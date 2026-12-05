@@ -69,14 +69,15 @@ internal sealed class WorkViewOverviewControl : UserControl, IDisposable
         _description = Wrap("");
         _description.Classes.Add("workspace-help");
         _pageLabel = Wrap("");
-        _pages = new ComboBox { Name = "WorkViewOverviewPageFilter", MinWidth = 0, MaxWidth = 220,
-            HorizontalAlignment = HorizontalAlignment.Stretch };
+        // Polish 05.12.: a fixed 220 under its label. Stretch with MaxWidth 220 centred the box in its wider star column, 80 dip right of "Page".
+        _pages = new ComboBox { Name = "WorkViewOverviewPageFilter", MinWidth = 0, Width = 220,
+            HorizontalAlignment = HorizontalAlignment.Left };
         _filter = new TextBox { Name = "WorkViewOverviewTextFilter", MinWidth = 0, Text = _textFilter,
             HorizontalAlignment = HorizontalAlignment.Stretch };
         _pages.SelectionChanged += OnPageChanged;
         _filter.TextChanged += OnTextChanged;
         var pageField = new StackPanel { Spacing = 4, Children = { _pageLabel, _pages } };
-        var fields = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,Auto"), ColumnSpacing = 8 };
+        var fields = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 8 };
         fields.Children.Add(pageField);
         // A visible label, not only a placeholder which disappears while searching.
         _textLabel = Wrap("");

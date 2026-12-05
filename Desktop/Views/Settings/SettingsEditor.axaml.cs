@@ -1017,7 +1017,9 @@ namespace MeowChan
             DownloadPathRow.RowSpacing = narrow ? 8 : 0;
             Grid.SetColumnSpan(DownloadPathInput, narrow ? 2 : 1);
             Grid.SetRow(DownloadPathActions, narrow ? 1 : 0);
-            SettingsFooterActions.Width = Math.Min(width, 280);
+            // At least the value column (280), so Discard and Save line up with the editors above; a longer label (German "Entwurf verwerfen")
+            // widens both equal columns instead of wrapping inside a fixed 136-dip half (polish 05.12.).
+            SettingsFooterActions.MinWidth = Math.Min(width, 280);
             Grid.SetColumn(SettingsFooterActions, narrow ? 0 : 1);
             Grid.SetRow(SettingsFooterActions, narrow ? 1 : 0);
             Grid.SetColumnSpan(SettingsFooterActions, narrow ? 2 : 1);
