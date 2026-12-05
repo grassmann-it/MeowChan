@@ -53,6 +53,8 @@
     "downloads.collectLinks.group": "Группировать по назначению",
     "downloads.collectLinks.submit": "Добавить выбранные ссылки",
     "downloads.collectLinks.checking": "Проверка ссылок…",
+    "downloads.collectLinks.stop": "Остановить проверку",
+    "downloads.collectLinks.stopping": "Остановка проверки…",
     "downloads.collectLinks.count": "Выбрано ссылок: {0} из {1}",
     "downloads.collectLinks.drop": "Перетаскивание",
     "downloads.collectLinks.line": "№ {0} · {1}, строка {2}",

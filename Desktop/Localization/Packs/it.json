@@ -53,6 +53,8 @@
     "downloads.collectLinks.group": "Raggruppa per destinazione",
     "downloads.collectLinks.submit": "Aggiungi i collegamenti selezionati",
     "downloads.collectLinks.checking": "Controllo dei collegamenti…",
+    "downloads.collectLinks.stop": "Interrompi controllo",
+    "downloads.collectLinks.stopping": "Interruzione del controllo…",
     "downloads.collectLinks.count": "Collegamenti selezionati: {0} di {1}",
     "downloads.collectLinks.drop": "Trascinamento",
     "downloads.collectLinks.line": "N. {0} · {1}, riga {2}",

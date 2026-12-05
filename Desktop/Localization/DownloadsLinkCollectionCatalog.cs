@@ -12,6 +12,8 @@ internal static class DownloadsLinkCollectionCatalog
         ("downloads.collectLinks.group", "Group by target", "Nach Ziel gruppieren"),
         ("downloads.collectLinks.submit", "Add selected links", "Ausgewählte Links hinzufügen"),
         ("downloads.collectLinks.checking", "Checking links…", "Links werden geprüft…"),
+        ("downloads.collectLinks.stop", "Stop check", "Prüfung anhalten"),
+        ("downloads.collectLinks.stopping", "Stopping the check…", "Prüfung wird angehalten…"),
         ("downloads.collectLinks.count", "Selected links: {0} of {1}", "Ausgewählte Links: {0} von {1}"),
         ("downloads.collectLinks.drop", "Drop", "Drag-and-drop"),
         ("downloads.collectLinks.line", "#{0} · {1}, line {2}", "#{0} · {1}, Zeile {2}"),
