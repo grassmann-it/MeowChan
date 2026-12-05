@@ -2,6 +2,7 @@ using System.Text.Json;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop.Booru;
+using MeowChan.Downloader;
 using MeowChan.Persistence;
 using MeowChan.PluginSdk;
 using MeowChan.Tests.Shared;
@@ -120,13 +121,15 @@ public sealed class BooruTabCatalogRedactionTests
     [InlineData("write")]
     [InlineData("manual")]
     [InlineData("upgrade")]
-    public void UndatedCacheAndCatalogMustBothAllowTheThumbnail(string path)
+    [InlineData("reopen")]
+    public async Task UndatedCacheAndCatalogMustBothAllowTheThumbnail(string path)
     {
         using TempDirectory root = new();
         string profile = Directory.CreateDirectory(Path.Combine(root.Path, "profile")).FullName;
         using ProfileLease lease = ProfileLease.Acquire(profile);
         lease.Admission.CompleteStartup();
-        SaveRules(lease, new(BooruPostClaimRating.General, "excluded_tag", []));
+        BooruContentSettings rules = new(BooruPostClaimRating.General, "excluded_tag", []);
+        SaveRules(lease, rules);
         BooruCatalogStore catalog = new(profile, lease);
         Store("41", unknown: true);
         Store("42");
@@ -142,6 +145,19 @@ public sealed class BooruTabCatalogRedactionTests
                 new(Cached("44"), [41, 42, 43]),
                 new(Cached("45"), [51, 52, 53])
             ])]);
+
+        if (path == "reopen")
+        {
+            BooruContentFilter filter = new(1, rules);
+            await using DownloadQueue downloads = new(1, 1L << 30);
+            BooruOriginalQueue originals = new(downloads, catalog, profile, allowsContent: claim => filter.Evaluate(claim).IsAllowed);
+            using BooruOriginalQueuePort port = new(originals, catalog, "danbooru");
+            var resolve = port.ResolveSavedContent();
+            BooruSearchTabRow[] rows = state.Tabs[0]!.Rows!;
+            Assert.All(rows.Take(4), row => Assert.Null(resolve(BooruPostView.From(row.Post, BooruPostKey.DefaultInstance, cached: true))));
+            Assert.NotNull(resolve(BooruPostView.From(rows[4].Post, BooruPostKey.DefaultInstance, cached: true)));
+            return;
+        }
 
         string tabFile = Path.Combine(profile, BooruTabDocument.FileName);
         if (path == "write")

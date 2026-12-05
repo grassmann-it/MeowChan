@@ -443,8 +443,15 @@ internal sealed class BooruOriginalQueue
         return candidate;
     }
 
-    internal BooruPostClaim ResultContent(BooruPostClaim candidate, long stamp, BooruPostClaim? stored) =>
-        CurrentContent(candidate, stamp, stored, ContentEvidence(candidate.Identity));
+    internal BooruPostClaim? ResultContent(BooruPostClaim candidate, long stamp, BooruPostClaim? stored)
+    {
+        // Reopening/revalidating a saved row also replaces its metadata, before the next
+        // tab save can check it. Do not lose either veto in that earlier projection.
+        if (stamp == 0 && stored is not null && !BooruContentFilter.AllowsUnsequenced(candidate, stored, AllowsContent))
+            return null;
+        var current = CurrentContent(candidate, stamp, stored, ContentEvidence(candidate.Identity));
+        return AllowsContent(current) ? current : null;
+    }
 
     private bool AllowsObservedContent(BooruPostClaim post) =>
         ContentEvidence(post.Identity).Known is not { } known

@@ -430,17 +430,10 @@ internal sealed record BooruCatalogSnapshot(
     /// A cached claim (a saved tab row) checked against the evidence of this catalog, including the pending fence
     /// and held observations. A cached row has no observation stamp that could establish which content fields are newer.
     /// </summary>
-    internal bool AllowsCachedClaim(BooruPostClaim cached, BooruContentFilter? filter)
-    {
-        if (TryGetPost(cached.Identity)?.Post is { } stored)
-        {
-            // Fill gaps in either claim, but neither source may override conflicting evidence
-            // from the other. In particular, observed Unknown and observed empty tags are not gaps.
-            return CheckContent(cached.WithContent(stored, stored.Fields & ~cached.Fields), filter).IsAllowed
-                && CheckContent(stored.WithContent(cached, cached.Fields & ~stored.Fields), filter).IsAllowed;
-        }
-        return CheckContent(cached, filter).IsAllowed;
-    }
+    internal bool AllowsCachedClaim(BooruPostClaim cached, BooruContentFilter? filter) =>
+        TryGetPost(cached.Identity)?.Post is { } stored
+            ? BooruContentFilter.AllowsUnsequenced(cached, stored, claim => CheckContent(claim, filter).IsAllowed)
+            : CheckContent(cached, filter).IsAllowed;
 
     // Retain the original schema for Danbooru-only profiles until they actually contain a scoped identity.
     internal const int CurrentSchemaVersion = 1;

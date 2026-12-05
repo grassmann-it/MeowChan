@@ -68,6 +68,14 @@ internal sealed class BooruContentFilter
 
     internal BooruContentDecision Evaluate(BooruPostClaim post) => Check(post, this);
 
+    internal static bool AllowsUnsequenced(BooruPostClaim cached, BooruPostClaim stored, Func<BooruPostClaim, bool> allows)
+    {
+        // Fill gaps in either claim, but neither source may override conflicting evidence
+        // from the other. In particular, observed Unknown and observed empty tags are not gaps.
+        return allows(cached.WithContent(stored, stored.Fields & ~cached.Fields))
+            && allows(stored.WithContent(cached, cached.Fields & ~stored.Fields));
+    }
+
     /// <summary>One decision for current evidence, shared by live results, saved media and original requests.</summary>
     internal static BooruContentDecision Check(BooruPostClaim post, BooruContentFilter? filter, bool unconfirmed = false, long? pageExceptionRevision = null,
         IReadOnlyList<BooruPostClaim>? inProgress = null)
