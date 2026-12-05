@@ -103,50 +103,71 @@ public sealed partial class Registry
         List<(MediaWork Old, DownloadQueue.StorageInspection Check)> inspected, HashSet<MediaWorkKey> keys,
         StorageConfirmationResult result, CancellationToken token)
     {
-        // Hashes finished and closed their handles. Revalidate routing, generation, cleanup,
-        // job ownership, exact old rows and file identity at publication.
-        using var routing = await _chanMediaAdmission.EnterAsync(token).ConfigureAwait(false);
-        using var gate = await _gate.EnterAsync(token).ConfigureAwait(false);
-        RequireStorageRoot(root);
-        if (_confirmedDownloadRoot != root) throw new DriveNotFoundException("The confirmed root changed.");
-        var first = batch[0];
-        if (access.FindOwnerSummary(first.ResourceUrl) is not { } summary || summary.Generation != first.Generation
-            || summary.Intent == WorkIntent.Suppressed)
+        while (true)
         {
-            result.Unresolved += inspected.Count;
-            return;
-        }
-        Resolve(summary.Url, out Resource? resource);
-        // A completed owner can contain a large final thread snapshot. Ordinary confirmation
-        // batches need only its scalar summary.
-        if (resource != null && _queue.HasArchiveCleanupReservations
-            && ArchiveCleanupWait(resource, access.FindResource(summary.Url)?.OutputRoot ?? root.Path) != null)
-        {
-            result.Unresolved += inspected.Count;
-            return;
-        }
-        token.ThrowIfCancellationRequested();
-        using var admission = EnterRegistryWriter();
-        IThread? live = LiveStorageThread(resource);
-        bool scheduled = _queue.CommitConfirmedTargets(live ?? resource?.Thread, root, inspected, admission, token, result);
-        if (scheduled && resource?.Thread != null)
-        {
-            var owner = access.FindResource(summary.Url);
-            if (owner == null || owner.Generation != summary.Generation || owner.Intent == WorkIntent.Suppressed)
-                throw new InvalidOperationException("The selected repair generation changed.");
-            if (owner.Intent == WorkIntent.Completed)
+            Task? oldLifetime = null;
+            // Hashes finished and closed their handles. Revalidate routing, generation, cleanup,
+            // job ownership, exact old rows and file identity at publication.
+            using (await _chanMediaAdmission.EnterAsync(token).ConfigureAwait(false))
+            using (await _gate.EnterAsync(token).ConfigureAwait(false))
             {
-                owner = CommitWorkState(owner with { Intent = WorkIntent.Repairing }, admission)
-                    ?? throw new InvalidOperationException("The selected repair generation changed.");
-                if (live != null) _queue.UpdateWorkOwner(live, owner);
+                RequireStorageRoot(root);
+                if (_confirmedDownloadRoot != root) throw new DriveNotFoundException("The confirmed root changed.");
+                var first = batch[0];
+                if (access.FindOwnerSummary(first.ResourceUrl) is not { } summary || summary.Generation != first.Generation
+                    || summary.Intent == WorkIntent.Suppressed)
+                {
+                    result.Unresolved += inspected.Count;
+                    return;
+                }
+                Resolve(summary.Url, out Resource? resource);
+                // Wait for any stopping watch of the same thread (e.g. TryCompleteAsync teardown) before
+                // deciding whether to reuse a live watch or admit a fresh Repairing watch.
+                if (resource != null)
+                {
+                    lock (_state)
+                    {
+                        if (_watches.TryGetValue(resource.Key, out Watch? existing) && existing.Stopping)
+                            oldLifetime = existing.Stopped.Task;
+                    }
+                }
+                if (oldLifetime == null)
+                {
+                    // A completed owner can contain a large final thread snapshot. Ordinary confirmation
+                    // batches need only its scalar summary.
+                    if (resource != null && _queue.HasArchiveCleanupReservations
+                        && ArchiveCleanupWait(resource, access.FindResource(summary.Url)?.OutputRoot ?? root.Path) != null)
+                    {
+                        result.Unresolved += inspected.Count;
+                        return;
+                    }
+                    token.ThrowIfCancellationRequested();
+                    using var admission = EnterRegistryWriter();
+                    IThread? live = LiveStorageThread(resource);
+                    bool scheduled = _queue.CommitConfirmedTargets(live ?? resource?.Thread, root, inspected, admission, token, result);
+                    if (scheduled && resource?.Thread != null)
+                    {
+                        var owner = access.FindResource(summary.Url);
+                        if (owner == null || owner.Generation != summary.Generation || owner.Intent == WorkIntent.Suppressed)
+                            throw new InvalidOperationException("The selected repair generation changed.");
+                        if (owner.Intent == WorkIntent.Completed)
+                        {
+                            owner = CommitWorkState(owner with { Intent = WorkIntent.Repairing }, admission)
+                                ?? throw new InvalidOperationException("The selected repair generation changed.");
+                            if (live != null) _queue.UpdateWorkOwner(live, owner);
+                        }
+                        if (live == null || owner.Intent == WorkIntent.Repairing) _workResources[resource.Key] = owner.RuntimeCopy();
+                        if (live == null) await AdmitAsync(resource, owner.OutputRoot, persist: false, admission: admission).ConfigureAwait(false);
+                    }
+                    var publishedBatch = batch.Select(MediaWorkKey.Of).ToHashSet();
+                    _queue.ReleaseStorageSelection(publishedBatch);
+                    keys.ExceptWith(publishedBatch);
+                    RefreshWorkCache();
+                    SignalChanged();
+                    return;
+                }
             }
-            if (live == null || owner.Intent == WorkIntent.Repairing) _workResources[resource.Key] = owner.RuntimeCopy();
-            if (live == null) await AdmitAsync(resource, owner.OutputRoot, persist: false, admission: admission).ConfigureAwait(false);
+            await oldLifetime!.WaitAsync(token).ConfigureAwait(false);
         }
-        var publishedBatch = batch.Select(MediaWorkKey.Of).ToHashSet();
-        _queue.ReleaseStorageSelection(publishedBatch);
-        keys.ExceptWith(publishedBatch);
-        RefreshWorkCache();
-        SignalChanged();
     }
 }
