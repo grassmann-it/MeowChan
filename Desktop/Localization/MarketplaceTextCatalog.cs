@@ -9,6 +9,8 @@ internal static class MarketplaceTextCatalog
         ("marketplace.settings", "Marketplace settings", "Marktplatz-Einstellungen"),
         ("marketplace.sources", "GitHub repositories", "GitHub-Repositories"),
         ("marketplace.sourceHint", "Enter up to {0} public GitHub repository URLs, one per line. Catalogs are fetched when you select Load catalog.", "Gib bis zu {0} öffentliche GitHub-Repository-URLs ein, eine pro Zeile. Der Abruf startet über „Katalog laden“."),
+        ("marketplace.sourceLimit", "Maximum repositories", "Maximale Anzahl an Repositories"),
+        ("marketplace.sourceLimitConflict", "Entered repositories: {0}. The limit is {1}. Raise the limit or remove repositories.", "Eingetragene Repositories: {0}. Das Limit ist {1}. Erhöhe das Limit oder entferne Repositories."),
         ("marketplace.indexLimit", "Maximum index size (KiB)", "Maximale Indexgröße (KiB)"),
         ("marketplace.entryLimit", "Maximum entries per index", "Maximale Eintragszahl pro Index"),
         ("marketplace.downloadLimit", "Maximum download per package (MiB)", "Maximale Downloadgröße pro Paket (MiB)"),

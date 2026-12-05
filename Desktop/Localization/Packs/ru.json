@@ -248,6 +248,8 @@
     "marketplace.settings": "Настройки каталога",
     "marketplace.sources": "Репозитории GitHub",
     "marketplace.sourceHint": "Укажите до {0} URL публичных репозиториев GitHub, по одному на строку. Для загрузки выберите «Загрузить каталог».",
+    "marketplace.sourceLimit": "Максимальное число репозиториев",
+    "marketplace.sourceLimitConflict": "Указано репозиториев: {0}. Лимит: {1}. Увеличьте лимит или удалите часть репозиториев.",
     "marketplace.indexLimit": "Предельный размер индекса (КиБ)",
     "marketplace.entryLimit": "Предельное число записей в индексе",
     "marketplace.downloadLimit": "Предельный объём загрузки пакета (МиБ)",
