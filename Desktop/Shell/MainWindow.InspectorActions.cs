@@ -22,6 +22,7 @@ public partial class MainWindow
         PresentInspectorAction(InspectorOpenBrowserButton, "location.open-source", Texts.T("detail.browser"));
         PresentInspectorOption(InspectorRetryAction, "watch.retry-media");
         PresentInspectorOption(InspectorExportAction, "export.open-html-dialog");
+        InspectorActionRow.ForgetOptionalWidths();
         CommandBindings.Apply(InspectorHtmlExport, "export.open-html-dialog");
         CommandBindings.Apply(InspectorRetryMenu, "watch.retry-media");
         SetInspectorIcon(InspectorMoreActions, "more-horizontal", "detail.moreActions");
@@ -47,8 +48,12 @@ public partial class MainWindow
 
     private void ApplyInspectorReadAndGallery()
     {
-        // The reason a thread cannot be read yet stands in the tip RefreshInspectorLocalActions writes with every selection.
-        PresentInspectorAction(InspectorReadPosts, "thread.read", Texts.T("detail.read"));
+        // Keep any disabled-reason tooltip ("Nothing captured yet") when localization runs independently of RefreshInspectorLocalActions.
+        bool ready = _restoreCompleted && !WorkspaceCommandBusy && !_selectionCommandRunning;
+        string? uncaptured = ready ? InspectorReadReason() : null;
+        PresentInspectorAction(InspectorReadPosts, "thread.read", Texts.T("detail.read"),
+            tip: CommandBindings.Tooltip("thread.read", uncaptured));
+        ToolTip.SetShowOnDisabled(InspectorReadPosts, true);
         PresentInspectorAction(InspectorGallery, "gallery.open", Texts.T("command.gallery.open.compact"));
     }
 
@@ -127,7 +132,7 @@ public partial class MainWindow
     /// </summary>
     private void RefreshInspectorOptions(ThreadRow[] threads, bool retryShownInErrorSection)
     {
-        bool hasThreads = DownloadsTabs.SelectedIndex != 1 && threads.Length > 0;
+        bool hasThreads = DownloadsTabs.SelectedIndex == 0 && threads.Length > 0;
         bool single = hasThreads && threads.Length == 1;
         MeowChan.Desktop.Controls.ActionLabelRow.SetOffered(InspectorExportAction, single);
         MeowChan.Desktop.Controls.ActionLabelRow.SetOffered(InspectorRetryAction,
@@ -142,7 +147,7 @@ public partial class MainWindow
     private void OnInspectorMoreActionsOpening(object? sender, EventArgs e)
     {
         ThreadRow[] rows = SelectedThreads();
-        bool hasThreads = DownloadsTabs.SelectedIndex != 1 && rows.Length > 0;
+        bool hasThreads = DownloadsTabs.SelectedIndex == 0 && rows.Length > 0;
         bool single = hasThreads && rows.Length == 1;
         bool CanPrioritize() => _restoreCompleted && !RowCommandBusy && !_selectionCommandRunning && UserPriorityAvailable();
         InspectorPriorityMenu.IsVisible = hasThreads && UserPriorityAvailable();
