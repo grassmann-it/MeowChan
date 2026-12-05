@@ -65,6 +65,7 @@ internal static class ExportCatalog
         ("export.historyLimit", "An export history limit was reached. Check the file size and entry limits in Settings.", "Eine Grenze der Exporthistorie wurde erreicht. Prüfe in den Einstellungen die Grenzen für Dateigröße und Eintragszahl."),
         ("export.historyWriteLimit", "The new history entry was not saved because an export history limit was reached. Check the file size and entry limits in Settings.", "Der neue Historieneintrag wurde wegen einer Grenze der Exporthistorie nicht gespeichert. Prüfe in den Einstellungen die Grenzen für Dateigröße und Eintragszahl."),
         ("export.openFailed", "Could not open the export folder: {0}", "Exportordner konnte nicht geöffnet werden: {0}"),
+        ("export.rememberDirectoryFailed", "Could not save the export folder as the last destination: {0}", "Der Exportordner konnte nicht als letztes Ziel gespeichert werden: {0}"),
         ("export.changed", "The selected export changed. Close and reopen this dialog to review it.", "Der gewählte Export hat sich geändert. Dialog schließen und zur erneuten Prüfung öffnen."),
         ("export.failed", "Export did not complete. Review the error and any preserved folder path below.", "Export wurde nicht abgeschlossen. Fehler und gegebenenfalls erhaltenen Ordnerpfad unten prüfen.")
     };

@@ -7,7 +7,6 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Avalonia.Platform.Storage;
 using Avalonia.Input;
 using Avalonia.Automation;
 using Avalonia.Controls.Templates;
@@ -365,6 +364,7 @@ public partial class ArchivePage
         if (assets.Length == 0)
             status.Text = missingCount > 0 ? Texts.Count("viewer.favorites.unavailable", missingCount) : Texts.T("viewer.export.empty");
         Button browse = CommandBindings.CreateButton("export.browse-parent", () => { }, iconWithLabel: true);
+        browse.Name = "OriginalExportBrowse";
         browse.IsEnabled = assets.Length > 0;
         Button openFolder = CommandBindings.CreateButton("location.open-folder", () => { }, iconWithLabel: true);
         Button start = CommandBindings.CreateButton("export.start-originals", () => { });
@@ -443,6 +443,8 @@ public partial class ArchivePage
         MeowChan.Desktop.Controls.DialogWindow.Frame(dialog, MeowChan.Desktop.Controls.DialogFrame.Build(choices, content, footer,
             MeowChan.Desktop.Controls.DialogFrame.ErrorStrip(error)), modal: true);
         using CancellationTokenSource run = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        CancellationToken token = run.Token;
+        bool CanUpdateDialog() => dialog.IsVisible && !token.IsCancellationRequested;
         bool running = false;
         dialog.Closing += (_, args) =>
         {
@@ -479,26 +481,46 @@ public partial class ArchivePage
         };
         browse.Click += async (_, _) =>
         {
-            IStorageProvider? storage = owner.StorageProvider;
-            if (storage == null || !storage.CanPickFolder) { Fail(Texts.T("settings.pickerUnavailable")); return; }
-            IReadOnlyList<IStorageFolder> folders = await storage.OpenFolderPickerAsync(new FolderPickerOpenOptions
-            { Title = Texts.T("viewer.export.destination"), AllowMultiple = false });
+            if (!browse.IsEnabled || !CanUpdateDialog()) return;
+            bool canStart = start.IsEnabled;
+            browse.IsEnabled = start.IsEnabled = false;
             try
             {
-                if (run.IsCancellationRequested) return;
-                if (folders.Count == 0) return;
-                string? path = folders[0].TryGetLocalPath();
-                if (path == null) { Fail(Texts.T("settings.pickerLocalOnly")); return; }
-                await RememberExportDirectoryAsync(path);
+                LocalFolderPickResult result;
+                try { result = await LocalFolderPicker.PickAsync(owner.StorageProvider, Texts.T("viewer.export.destination")); }
+                catch (Exception ex) { result = new(LocalFolderPickStatus.Failed, Error: ex.Message); }
+                if (!CanUpdateDialog()) return;
+                switch (result.Status)
+                {
+                    case LocalFolderPickStatus.Unavailable: Fail(Texts.T("settings.pickerUnavailable")); return;
+                    case LocalFolderPickStatus.NonLocal: Fail(Texts.T("settings.pickerLocalOnly")); return;
+                    case LocalFolderPickStatus.Failed: Fail(Texts.T("settings.pickerFailed", result.Error)); return;
+                }
+                if (result is not { Status: LocalFolderPickStatus.Selected, Path: { } path }) return;
+                try { await RememberExportDirectoryAsync(path); }
+                catch (Exception ex)
+                {
+                    if (CanUpdateDialog()) Fail(Texts.T("export.rememberDirectoryFailed", ex.Message));
+                    return;
+                }
+                if (!CanUpdateDialog()) return;
                 destination.Text = path;
-                start.IsEnabled = assets.Length > 0;
+                canStart = true;
                 openFolder.IsEnabled = true;
+                error.Text = string.Empty;
             }
-            finally { foreach (var folder in folders) folder.Dispose(); }
+            finally
+            {
+                if (CanUpdateDialog())
+                {
+                    browse.IsEnabled = true;
+                    start.IsEnabled = canStart;
+                }
+            }
         };
         start.Click += async (_, _) =>
         {
-            if (running || string.IsNullOrWhiteSpace(destination.Text)) return;
+            if (running || !start.IsEnabled || string.IsNullOrWhiteSpace(destination.Text)) return;
             bool xmp = writeXmp.IsChecked == true;
             bool withSidecar = xmp || writeSidecar.IsChecked == true;
             bool withRatings = xmp && ratingsOption.IsChecked == true;
