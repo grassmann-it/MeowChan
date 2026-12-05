@@ -304,6 +304,9 @@ public partial class MainWindow
             ? RetryMissingMediaWithTargetConfirmationAsync(target.WatchId) : System.Threading.Tasks.Task.FromResult(0);
         _diagnosticsPage.CanRetryMedia = target => !_isClosing && target.Kind == DiagnosticTargetKind.Thread
             && _session.CanRetryMissingMedia(target.WatchId);
+        _diagnosticsPage.BulkRetryConfirmThreshold = () => _config.BulkRetryConfirmTargets;
+        _diagnosticsPage.IsSessionPaused = () => _session.Projection.IsPaused;
+        _diagnosticsPage.ConfirmBulkRetryAsync = ConfirmMassRetryAsync;
         _diagnosticsPage.AttachFeedback(_feedback);
         _diagnosticsPage.GetTargetWaitStates = _session.GetTargetWaitStates;
         _diagnosticsPage.CheckTargetsAsync = () => _session.CheckTargetsAsync();

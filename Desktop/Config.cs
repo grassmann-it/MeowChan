@@ -248,6 +248,14 @@ namespace MeowChan
         internal const int ShutdownTimeLimitSecondsDefault = 30;
         internal const int ShutdownTimeLimitSecondsMinimum = 5;
         internal const int ShutdownTimeLimitSecondsMaximum = 600;
+        /// <summary>
+        /// Minimum number of threads or diagnostic targets in a bulk retry before MeowChan asks for confirmation and explains
+        /// what will be retried and what stays untouched. Applies immediately to subsequent bulk retry actions.
+        /// </summary>
+        public int BulkRetryConfirmTargets { get; set; } = BulkRetryConfirmTargetsDefault;
+        internal const int BulkRetryConfirmTargetsDefault = 5;
+        internal const int BulkRetryConfirmTargetsMinimum = 2;
+        internal const int BulkRetryConfirmTargetsMaximum = 500;
         /// <summary>Top speed of all downloads together in bytes per second. Edited in MiB/s; the maximum is a sanity bound far above any link.</summary>
         public long BandwidthLimiter { get; set; } = 1024 * 1024;
         internal const int BandwidthLimiterMaximumMiB = 100_000;
@@ -2119,6 +2127,8 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(WorkViewSwitchNoticeSeconds), "The work-view switch notice duration must be between 0 and 60 seconds.");
             if (ShutdownTimeLimitSeconds is < ShutdownTimeLimitSecondsMinimum or > ShutdownTimeLimitSecondsMaximum)
                 throw new ArgumentOutOfRangeException(nameof(ShutdownTimeLimitSeconds), "The shutdown time limit must be between 5 and 600 seconds.");
+            if (BulkRetryConfirmTargets is < BulkRetryConfirmTargetsMinimum or > BulkRetryConfirmTargetsMaximum)
+                throw new ArgumentOutOfRangeException(nameof(BulkRetryConfirmTargets), "BulkRetryConfirmTargets must be between " + BulkRetryConfirmTargetsMinimum + " and " + BulkRetryConfirmTargetsMaximum + ".");
             if (RecheckTimer < 10 || TimeSpan.FromSeconds(RecheckTimer).TotalMilliseconds > uint.MaxValue - 1)
                 throw new ArgumentOutOfRangeException(nameof(RecheckTimer), "The recheck interval must be between 10 seconds and the supported timer maximum.");
             AdaptiveRecheckSettings.Validate(AdaptiveRecheckMinimumSeconds, AdaptiveRecheckStartSeconds, AdaptiveRecheckMaximumSeconds);
@@ -2536,6 +2546,7 @@ namespace MeowChan
                 MinimizeToTray = MinimizeToTray,
                 CloseToTray = CloseToTray,
                 ShutdownTimeLimitSeconds = ShutdownTimeLimitSeconds,
+                BulkRetryConfirmTargets = BulkRetryConfirmTargets,
                 BandwidthLimiter = BandwidthLimiter,
                 MaxParallelDownloads = MaxParallelDownloads,
                 ParallelDownloadsSafetyLimit = ParallelDownloadsSafetyLimit,
@@ -2911,6 +2922,7 @@ namespace MeowChan
             MinimizeToTray = source.MinimizeToTray;
             CloseToTray = source.CloseToTray;
             ShutdownTimeLimitSeconds = source.ShutdownTimeLimitSeconds;
+            BulkRetryConfirmTargets = source.BulkRetryConfirmTargets;
             BandwidthLimiter = source.BandwidthLimiter;
             MaxParallelDownloads = source.MaxParallelDownloads;
             ParallelDownloadsSafetyLimit = source.ParallelDownloadsSafetyLimit;
@@ -3232,6 +3244,7 @@ namespace MeowChan
             MinimizeToTray = source.MinimizeToTray;
             CloseToTray = source.CloseToTray;
             ShutdownTimeLimitSeconds = source.ShutdownTimeLimitSeconds;
+            BulkRetryConfirmTargets = source.BulkRetryConfirmTargets;
             BandwidthLimiter = source.BandwidthLimiter;
             MaxParallelDownloads = source.MaxParallelDownloads;
             ParallelDownloadsSafetyLimit = source.ParallelDownloadsSafetyLimit;
@@ -3783,6 +3796,8 @@ namespace MeowChan
                     Storage.MediaStore.WriterManifestCacheMinMiB, Storage.MediaStore.WriterManifestCacheMaxMiB);
                 config.ShutdownTimeLimitSeconds = Math.Clamp(config.ShutdownTimeLimitSeconds,
                     ShutdownTimeLimitSecondsMinimum, ShutdownTimeLimitSecondsMaximum);
+                config.BulkRetryConfirmTargets = Math.Clamp(config.BulkRetryConfirmTargets,
+                    BulkRetryConfirmTargetsMinimum, BulkRetryConfirmTargetsMaximum);
 
                 config._relativePathBaseDirectory = relativePathBaseDirectory;
                 if (config.SchemaVersion != 1)

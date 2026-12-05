@@ -33,7 +33,10 @@ public sealed class ThreadRow : INotifyPropertyChanged, IDisposable
         row.Status = row.CompactStatus = Texts.T("shell.lastKnownStatus");
         row.Progress = Texts.T("progress.mediaOf", cached.CompletedMedia, cached.KnownMedia);
         row.Completion = cached.KnownMedia == 0 ? 0 : 100d * cached.CompletedMedia / cached.KnownMedia;
-        row.ErrorDetails = row.IssueDetails = row.ContextDetails = row.ExceptionHint = string.Empty;
+        row.ErrorDetails = row.IssueDetails = row.ContextDetails = row.ExceptionHint = row.ActionGuidance = string.Empty;
+        row.WorkSeverity = WorkStatusSeverity.Normal;
+        row.NeedsLocationConfirmation = false;
+        row.HasBlockingError = false;
         return row;
     }
     public ThreadSnapshot Snapshot { get; private set; }
@@ -78,6 +81,16 @@ public sealed class ThreadRow : INotifyPropertyChanged, IDisposable
     public bool ShowCompactStatus => !(_statusColumnVisible && CompactStatus == Status);
     /// <summary>The inspector offers a manual retry or location confirmation for this row.</summary>
     public bool NeedsIntervention { get; private set; }
+    /// <summary>Files in this thread still need their storage drive confirmed.</summary>
+    public bool NeedsLocationConfirmation { get; private set; }
+    /// <summary>Severity of the durable work state so harmless waiting states are never styled as errors.</summary>
+    public WorkStatusSeverity WorkSeverity { get; private set; }
+    /// <summary>Plain-language guidance explaining what happened and what (if anything) to do next.</summary>
+    public string ActionGuidance { get; private set; } = string.Empty;
+    /// <summary>Whether the thread has an active check, capture, selection or legacy failure.</summary>
+    public bool HasBlockingError { get; private set; }
+    /// <summary>True while the thread only waits for scheduled automatic retries without errors or required user action.</summary>
+    public bool IsWaitingOnly => WorkSeverity == WorkStatusSeverity.Waiting && !HasBlockingError && !NeedsIntervention;
     public bool IsHighPriority { get; private set; }
     public string PriorityDescription => IsHighPriority
         ? Texts.T("priority.rowDescription") : string.Empty;
@@ -209,12 +222,22 @@ public sealed class ThreadRow : INotifyPropertyChanged, IDisposable
 
         IssueDetails = ErrorDetails;
         ContextDetails = string.Empty;
+        ActionGuidance = string.Empty;
         NeedsIntervention = false;
+        NeedsLocationConfirmation = false;
+        WorkSeverity = WorkStatusSeverity.Normal;
+        HasBlockingError = snapshot.LastCheckFailure != null
+            || snapshot.Content?.CaptureFailure != null
+            || snapshot.Content?.SelectionFailure != null
+            || (snapshot.Work == null && (snapshot.MediaFailures.Count > 0 || snapshot.Activity == ThreadActivity.Error));
         CanRetryMedia = false;
         if (snapshot.Work is ThreadWorkSnapshot work)
         {
             WorkStatusPresentation presentation = WorkStatusFormatter.Format(work, _isPaused);
             NeedsIntervention = presentation.NeedsIntervention;
+            NeedsLocationConfirmation = presentation.NeedsLocationConfirmation;
+            WorkSeverity = presentation.Severity;
+            ActionGuidance = presentation.ActionGuidance;
             CanRetryMedia = presentation.CanRetry;
             Status = presentation.Status;
             IssueDetails = string.Join(Environment.NewLine, new[] { presentation.IssueDetails, ErrorDetails }.Where(value => !string.IsNullOrEmpty(value)));

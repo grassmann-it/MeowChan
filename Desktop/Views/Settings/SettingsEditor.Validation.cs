@@ -200,6 +200,7 @@ public partial class SettingsEditor
         NotifyLimitsHelpChanged();
         NotifyWorkViewNoticeHelpChanged();
         NotifyShutdownLimitHelpChanged();
+        NotifyBulkRetryHelpChanged();
         NotifyAdaptiveRecheckHelpChanged();
     }
 
@@ -226,6 +227,7 @@ public partial class SettingsEditor
     {
         foreach (var field in WorkViewNoticeNumericFields()) yield return field;
         foreach (var field in ShutdownLimitNumericFields()) yield return field;
+        foreach (var field in BulkRetryNumericFields()) yield return field;
         yield return (RecheckTimerInput, RecheckTimer, RecheckLabel, SecondsHelp, 10, 4294967, true);
         foreach (var field in AdaptiveRecheckNumericFields()) yield return field;
         foreach (var field in MediaVerificationNumericFields()) yield return field;

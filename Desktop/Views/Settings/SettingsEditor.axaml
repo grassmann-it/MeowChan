@@ -1613,6 +1613,23 @@
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="BulkRetryConfirmTargetsFieldLabel" Text="{Binding BulkRetryConfirmTargetsLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding BulkRetryConfirmTargetsHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <desktop:SettingsNumberInput x:Name="BulkRetryConfirmTargetsInput" AutomationProperties.AutomationId="BulkRetryConfirmTargetsInput"
+                                    AutomationProperties.LabeledBy="{Binding ElementName=BulkRetryConfirmTargetsFieldLabel}" AutomationProperties.Name="{Binding BulkRetryConfirmTargetsLabel}"
+                                    AutomationProperties.HelpText="{Binding BulkRetryConfirmTargetsHelp}" Value="{Binding BulkRetryConfirmTargets, Mode=TwoWay}"
+                                    Minimum="{Binding BulkRetryConfirmTargetsMinimum}" Maximum="{Binding BulkRetryConfirmTargetsMaximum}" Increment="1" Tag="{Binding BulkRetryConfirmTargetsHint}">
+                                    <ToolTip.Tip><TextBlock MaxWidth="360" TextWrapping="Wrap" Text="{Binding #BulkRetryConfirmTargetsInput.Tag}" /></ToolTip.Tip>
+                                </desktop:SettingsNumberInput>
+                                <TextBlock x:Name="BulkRetryConfirmTargetsInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="MediaVerificationHistoryLimitFieldLabel" Text="{Binding MediaVerificationHistoryLimitLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding MediaVerificationHistoryLimitHint}" Classes="workspace-help" TextWrapping="Wrap" />
                             </StackPanel>

@@ -110,6 +110,7 @@ public partial class SettingsEditor
             Flag(CheckInactiveMediaOnlyOnChangeInput, () => CheckInactiveMediaOnlyOnChange, value => CheckInactiveMediaOnlyOnChange = value, config => config.CheckInactiveMediaOnlyOnChange),
             Number(CompletedMediaVerificationHoursInput, () => CompletedMediaVerificationHours, value => CompletedMediaVerificationHours = value, config => config.CompletedMediaVerificationHours),
             Number(CompletedMediaVerificationsPerMinuteInput, () => CompletedMediaVerificationsPerMinute, value => CompletedMediaVerificationsPerMinute = value, config => config.CompletedMediaVerificationsPerMinute),
+            Number(BulkRetryConfirmTargetsInput, () => BulkRetryConfirmTargets, value => BulkRetryConfirmTargets = value, config => config.BulkRetryConfirmTargets),
             Number(MediaVerificationHistoryLimitInput, () => MediaVerificationHistoryLimit, value => MediaVerificationHistoryLimit = value, config => config.MediaVerificationHistoryLimit),
             Number(ParallelDownloadsInput, () => MaxParallelDownloads, value => MaxParallelDownloads = value, config => config.MaxParallelDownloads),
             Number(ParallelDownloadsSafetyInput, () => ParallelDownloadsSafetyLimit, value => ParallelDownloadsSafetyLimit = value, config => config.ParallelDownloadsSafetyLimit),

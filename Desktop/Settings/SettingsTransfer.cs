@@ -108,6 +108,7 @@ public static class SettingsTransfer
             MinimizeToTray = source.MinimizeToTray,
             CloseToTray = source.CloseToTray,
             ShutdownTimeLimitSeconds = source.ShutdownTimeLimitSeconds,
+            BulkRetryConfirmTargets = source.BulkRetryConfirmTargets,
             BandwidthLimiter = source.BandwidthLimiter,
             MaxParallelDownloads = source.MaxParallelDownloads,
             ParallelDownloadsSafetyLimit = source.ParallelDownloadsSafetyLimit,
