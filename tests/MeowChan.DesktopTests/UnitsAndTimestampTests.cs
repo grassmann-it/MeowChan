@@ -1,7 +1,9 @@
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Net;
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Booru;
@@ -209,8 +211,11 @@ public sealed class UnitsAndTimestampTests : IDisposable
         Assert.DoesNotContain("11/12/2026", headline, StringComparison.Ordinal);
     });
 
-    [Fact]
-    public void InterruptedTransfersDialogUsesTextsCultureNotAmbientThreadCulture() => BooruComponentDispatcher.Run(() =>
+    [Theory]
+    [InlineData(1536L, "1,5 KiB", "3 KiB")]
+    [InlineData(1572864L, "1,5 MiB", "3 MiB")]
+    [InlineData(1610612736L, "1,5 GiB", "3 GiB")]
+    public void InterruptedTransfersDialogUsesTextsCultureForDatesAndSizes(long bytes, string rowSize, string totalSize) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         CultureInfo previousCulture = CultureInfo.CurrentCulture;
@@ -223,17 +228,31 @@ public sealed class UnitsAndTimestampTests : IDisposable
 
             DateTimeOffset importedUtc = new(2026, 11, 12, 11, 30, 0, TimeSpan.Zero);
             InterruptedNativeMediaOperation op = new(false, Guid.NewGuid(), "sha256", new ResourceId("s", "b", "1"),
-                NativeMediaImportOperationState.Prepared, importedUtc, 2048);
-            InterruptedTransfersDialog dialog = new([op]);
+                NativeMediaImportOperationState.Prepared, importedUtc, bytes);
+            InterruptedTransfersDialog dialog = new([op, op with { Merge = true, OperationId = Guid.NewGuid() }]);
             try
             {
                 dialog.Show();
                 dialog.UpdateLayout();
                 StackPanel rows = Assert.Single(dialog.GetVisualDescendants().OfType<StackPanel>(),
                     panel => panel.Name == "InterruptedTransfersRows");
-                TextBlock row = Assert.IsType<TextBlock>(Assert.Single(rows.Children));
-                Assert.Contains(TimestampText.Detail(importedUtc, CultureInfo.GetCultureInfo("de")), row.Text);
-                Assert.DoesNotContain("11/12/2026", row.Text, StringComparison.Ordinal);
+                Assert.Equal(2, rows.Children.Count);
+                foreach (Control child in rows.Children)
+                {
+                    TextBlock row = Assert.IsType<TextBlock>(child);
+                    Assert.Contains(TimestampText.Detail(importedUtc, CultureInfo.GetCultureInfo("de")), row.Text);
+                    Assert.DoesNotContain("11/12/2026", row.Text, StringComparison.Ordinal);
+                    Assert.Contains(rowSize, row.Text);
+                    Assert.Equal(row.Text, AutomationProperties.GetName(row));
+                }
+
+                Button discard = Assert.Single(dialog.GetVisualDescendants().OfType<Button>(),
+                    button => button.Name == "InterruptedTransfersDiscard");
+                discard.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                string confirmation = $"Bestätigen: unterbrochene Operationen verwerfen (2) und {totalSize} löschen";
+                Assert.Equal(confirmation, discard.Content);
+                Assert.Equal(confirmation, AutomationProperties.GetName(discard));
+                Assert.False(dialog.Decision.IsCompleted);
             }
             finally { dialog.Close(); }
         }

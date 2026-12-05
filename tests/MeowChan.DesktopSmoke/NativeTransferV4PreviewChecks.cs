@@ -332,7 +332,7 @@ internal static class NativeTransferV4PreviewChecks
         // The production dialog intentionally keeps the empty plan/result slots in its
         // five-line summary; retain that shape so the smoke detects accidental UI drift.
         string expected = string.Join(Environment.NewLine,
-            Format("transfer.import.summary", threads.Length, threads.Sum(t => t.Posts), payloads, bytes),
+            Format("transfer.import.summaryWithSize", threads.Length, threads.Sum(t => t.Posts), payloads, SizeText.Format(bytes)),
             Counts("transfer.import.originals", Sum(threads, t => t.Originals)),
             Counts("transfer.import.previews", Sum(threads, t => t.Previews)),
             Counts("transfer.import.retained", Sum(threads, t => t.Retained)), planText, resultText);
@@ -418,13 +418,13 @@ internal static class NativeTransferV4PreviewChecks
         await SettleAsync(reclaimFake);
         Button two = reclaimFake.GetVisualDescendants().OfType<Button>().Single(x => x.Name == "MediaConflictsReclaim");
         two.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        await WaitUntilAsync(() => Equals(two.Content, Texts.T("transfer.conflicts.reclaim.confirm", 4096L, 2)));
+        await WaitUntilAsync(() => Equals(two.Content, Texts.T("transfer.conflicts.reclaim.confirmWithSize", "4 KiB", 2)));
         Require(reclaimed == 0, "The reclaim preview already deleted bytes.");
         reclaimFake.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
         await SettleAsync(reclaimFake);
         Require(reclaimed == 0 && Equals(two.Content, Texts.T("transfer.conflicts.reclaim")), "Escape did not cancel the reclaim confirmation.");
         two.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        await WaitUntilAsync(() => Equals(two.Content, Texts.T("transfer.conflicts.reclaim.confirm", 4096L, 2)));
+        await WaitUntilAsync(() => Equals(two.Content, Texts.T("transfer.conflicts.reclaim.confirmWithSize", "4 KiB", 2)));
         two.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await WaitUntilAsync(() => reclaimed == 1);
         Require(reclaimed == 1, "The confirmed reclaim did not run exactly once.");
@@ -441,14 +441,14 @@ internal static class NativeTransferV4PreviewChecks
         Button discard = confirmDialog.GetVisualDescendants().OfType<Button>().Single(x => x.Name == "InterruptedTransfersDiscard");
         Require(Equals(discard.Content, Texts.T("transfer.interrupted.discard")), "The interrupted-transfer action is not labeled.");
         discard.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        await WaitUntilAsync(() => Equals(discard.Content, Texts.T("transfer.interrupted.confirm", 1, 2048L)));
+        await WaitUntilAsync(() => Equals(discard.Content, Texts.T("transfer.interrupted.confirmWithSize", 1, "2 KiB")));
         Require(!confirmDialog.Decision.IsCompleted, "The first press already decided.");
         confirmDialog.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
         await SettleAsync(confirmDialog);
         Require(confirmDialog.IsVisible && !confirmDialog.Decision.IsCompleted && Equals(discard.Content, Texts.T("transfer.interrupted.discard")),
             "Escape did not only cancel the discard confirmation.");
         discard.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        await WaitUntilAsync(() => Equals(discard.Content, Texts.T("transfer.interrupted.confirm", 1, 2048L)));
+        await WaitUntilAsync(() => Equals(discard.Content, Texts.T("transfer.interrupted.confirmWithSize", 1, "2 KiB")));
         discard.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Require(await confirmDialog.Decision.WaitAsync(TimeSpan.FromSeconds(5)), "The confirmed discard did not answer true.");
         foreach (string way in new[] { "keep", "escape" })
@@ -489,7 +489,7 @@ internal static class NativeTransferV4PreviewChecks
 
         Click(Buttons("MediaConflictDiscard")[0]);
         await SettleAsync(fake);
-        Require(calls.Count == 0 && Equals(Buttons("MediaConflictDiscard")[0].Content, Texts.T("transfer.conflicts.confirmDiscard", 20L)),
+        Require(calls.Count == 0 && Equals(Buttons("MediaConflictDiscard")[0].Content, Texts.T("transfer.conflicts.confirmDiscardWithSize", "20 B")),
             "Discard acted without a named confirmation step.");
         fake.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
         await SettleAsync(fake);
@@ -513,7 +513,7 @@ internal static class NativeTransferV4PreviewChecks
             "Promote is offered for a decided alternative or withheld from a kept one.");
         Click(Buttons("MediaConflictPromote")[1]);
         await SettleAsync(fake);
-        Require(calls.Count == 2 && Equals(Buttons("MediaConflictPromote")[1].Content, Texts.T("transfer.conflicts.confirmPromote", 30L)),
+        Require(calls.Count == 2 && Equals(Buttons("MediaConflictPromote")[1].Content, Texts.T("transfer.conflicts.confirmPromoteWithSize", "30 B")),
             "Promote acted without a named confirmation step.");
         fake.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
         await SettleAsync(fake);

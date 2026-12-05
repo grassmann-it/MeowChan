@@ -864,7 +864,7 @@
                                                         <DataGridTemplateColumn.CellTemplate>
                                                             <DataTemplate x:DataType="desktop:ArchiveAssetRow">
                                                                 <TextBlock Text="{Binding Size}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
-                                                                           ToolTip.Tip="{Binding ExactSize}" VerticalAlignment="Center" />
+                                                                           ToolTip.Tip="{Binding Size}" VerticalAlignment="Center" />
                                                             </DataTemplate>
                                                         </DataGridTemplateColumn.CellTemplate>
                                                     </DataGridTemplateColumn>

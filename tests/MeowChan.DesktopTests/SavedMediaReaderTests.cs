@@ -899,7 +899,7 @@ public sealed class SavedMediaReaderTests
         Assert.StartsWith("Current", row.Version);
         Assert.StartsWith("Earlier", ShownRows(page, false).Single(asset => !asset.Asset.IsCurrent).Version);
         Assert.Contains("\u00A0KiB", row.TileSummary);
-        Assert.Equal(Texts.T("media.fact.byteSize", row.Asset.Length, SizeText.Format(row.Asset.Length)), row.ExactSize);
+        Assert.Equal(SizeText.Format(row.Asset.Length), row.Size);
         page.MediaTilesPreference = true;
         page.MediaTilesPreference = false;
         Assert.Equal(0, table.Columns[2].DisplayIndex);

@@ -1774,10 +1774,10 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         facts.Add(Texts.T("media.fact.author"), ArchivePresentation.PlainText(post?.Author));
         facts.Add(Texts.T("media.fact.posted"), TimestampText.Detail(post?.PostedAt));
         facts.Add(Texts.T("media.fact.file"), entry.Asset.OriginalFileName ?? entry.Asset.RequestedFileName, "GalleryPostFile", fileName: true);
-        facts.Add(Texts.T("media.fact.saved"), MediaProvenanceText.FactSize(entry.Asset.Length), "GalleryPostFileSize");
+        facts.Add(Texts.T("media.fact.saved"), SizeText.Format(entry.Asset.Length), "GalleryPostFileSize");
         var binding = entry.AttachmentResolution?.Binding;
         if (binding?.Provider.ExpectedSize is long size)
-            facts.Add(Texts.T("media.fact.source"), MediaProvenanceText.FactSize(size), "GalleryPostSourceSize");
+            facts.Add(Texts.T("media.fact.source"), SizeText.Format(size), "GalleryPostSourceSize");
         if (binding?.Provider.ProviderSizeHint is { } hint)
             facts.Add(Texts.T("media.fact.sourceHint"), Texts.T("media.fact.sizeHint", hint.RawValue, hint.UnitLabel, hint.Precision));
         facts.Add("SHA-256", entry.Asset.Sha256, "GalleryPostHash");

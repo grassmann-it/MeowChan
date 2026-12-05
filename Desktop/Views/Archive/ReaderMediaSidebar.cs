@@ -829,7 +829,7 @@ internal sealed partial class ReaderMediaSidebar : Border
     {
         get
         {
-            string text = ReaderMediaSidebarRules.HeaderText(_postLine, _fileName, _savedBytes is long bytes ? MediaProvenanceText.FactSize(bytes) + " " + _detail : _detail);
+            string text = ReaderMediaSidebarRules.HeaderText(_postLine, _fileName, _savedBytes is long bytes ? SizeText.Format(bytes) + " " + _detail : _detail);
             return text.Length > 0 ? text : Texts.T(TitleKey);
         }
     }
@@ -845,8 +845,8 @@ internal sealed partial class ReaderMediaSidebar : Border
         if (_savedBytes is long savedSize && _sourceBytes is long sourceSize && savedSize != sourceSize)
         {
             compactSize = size + " / " + SizeText.Format(sourceSize);
-            sizeDescription = Texts.T("media.fact.saved") + " · " + MediaProvenanceText.FactSize(savedSize) +
-                Environment.NewLine + Texts.T("media.fact.source") + " · " + MediaProvenanceText.FactSize(sourceSize);
+            sizeDescription = Texts.T("media.fact.saved") + " · " + SizeText.Format(savedSize) +
+                Environment.NewLine + Texts.T("media.fact.source") + " · " + SizeText.Format(sourceSize);
         }
         string dimensions = _videoSize is { } video ? MediaFactGrid.FormatDimensions(video.Width, video.Height) : _detail;
         if (_videoDuration is { } duration)
@@ -861,8 +861,8 @@ internal sealed partial class ReaderMediaSidebar : Border
         _facts.AddHiddenFields(_extraGrid, FactsVisible, SizesDiffer);
         if (_savedBytes is long saved && _sourceBytes is long source && saved != source)
         {
-            _extraGrid.Add(Texts.T("media.fact.saved"), MediaProvenanceText.FactSize(saved));
-            _extraGrid.Add(Texts.T("media.fact.source"), MediaProvenanceText.FactSize(source));
+            _extraGrid.Add(Texts.T("media.fact.saved"), SizeText.Format(saved));
+            _extraGrid.Add(Texts.T("media.fact.source"), SizeText.Format(source));
         }
         if (_sourceHint is { } hint) _extraGrid.Add(Texts.T("media.fact.sourceHint"),
             Texts.T("media.fact.sizeHint", hint.RawValue, hint.UnitLabel, hint.Precision));

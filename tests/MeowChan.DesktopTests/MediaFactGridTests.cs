@@ -61,8 +61,8 @@ public sealed class MediaFactGridTests
             const string longName = "A-very-long-file-name-that-keeps-going-without-spaces-and-has-a-long-ending.png";
             MediaFactGrid facts = new("Facts") { Width = width };
             facts.Add(Texts.T("media.fact.file"), longName, fileName: true);
-            facts.Add(Texts.T("media.fact.saved"), MediaProvenanceText.FactSize(1476233));
-            facts.Add(Texts.T("media.fact.source"), MediaProvenanceText.FactSize(1476233));
+            facts.Add(Texts.T("media.fact.saved"), SizeText.Format(1476233));
+            facts.Add(Texts.T("media.fact.source"), SizeText.Format(1476233));
             facts.Add(Texts.T("media.fact.author"), "");
             Window window = new() { Width = 520, Height = 320, Content = facts };
             try

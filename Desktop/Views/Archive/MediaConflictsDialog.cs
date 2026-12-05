@@ -143,7 +143,7 @@ internal sealed class MediaConflictsDialog : Window
             {
                 var done = await _doReclaim(_lifetime.Token);
                 _reclaimQuote = null;
-                _statusBoard.Reclaim(MediaConflictStatus.Information("transfer.conflicts.reclaim.done", done.Bytes));
+                _statusBoard.Reclaim(MediaConflictStatus.Reclaimed(done.Bytes));
             }
         }
         catch (OperationCanceledException) { return; }
@@ -155,7 +155,7 @@ internal sealed class MediaConflictsDialog : Window
     private void Render()
     {
         _reclaim.Content = _reclaimQuote is { } q
-            ? Texts.T("transfer.conflicts.reclaim.confirm", q.Bytes, q.Roots) : Texts.T("transfer.conflicts.reclaim");
+            ? Texts.T("transfer.conflicts.reclaim.confirmWithSize", SizeText.Format(q.Bytes), q.Roots) : Texts.T("transfer.conflicts.reclaim");
         Title = Texts.T("transfer.conflicts.title");
         _close.Content = Texts.T("action.close");
         _more.Content = Texts.T("transfer.conflicts.more", _loaded.Count, _total);
@@ -176,8 +176,8 @@ internal sealed class MediaConflictsDialog : Window
         TextBlock text = new()
         {
             TextWrapping = Avalonia.Media.TextWrapping.Wrap,
-            Text = string.Format(Texts.Culture, Texts.T("transfer.conflicts.row"), row.Resource.Source, row.Resource.Board,
-                row.Resource.Thread, row.ActiveBytes, row.CandidateBytes, StatusLabel(row.Status),
+            Text = Texts.T("transfer.conflicts.rowWithSizes", row.Resource.Source, row.Resource.Board,
+                row.Resource.Thread, SizeText.Format(row.ActiveBytes), SizeText.Format(row.CandidateBytes), StatusLabel(row.Status),
                 row.CandidateSha256[..12])
         };
         AutomationProperties.SetName(text, text.Text);
@@ -189,7 +189,7 @@ internal sealed class MediaConflictsDialog : Window
         keep.Click += async (_, _) => await DecideAsync(row, MediaConflictUserAction.Keep);
         bool confirm = _confirming == row.Id;
         Button discard = new() { Name = "MediaConflictDiscard", IsEnabled = open,
-            Content = confirm ? Texts.T("transfer.conflicts.confirmDiscard", row.CandidateBytes) : Texts.T("transfer.conflicts.discard") };
+            Content = confirm ? Texts.T("transfer.conflicts.confirmDiscardWithSize", SizeText.Format(row.CandidateBytes)) : Texts.T("transfer.conflicts.discard") };
         discard.Click += async (_, _) =>
         {
             if (_confirming == row.Id) await DecideAsync(row, MediaConflictUserAction.Discard);
@@ -199,7 +199,7 @@ internal sealed class MediaConflictsDialog : Window
         // version stays referenced until a later cleanup, so the action is not destructive by itself.
         bool confirmPromote = _confirmingPromote == row.Id;
         Button promote = new() { Name = "MediaConflictPromote", IsEnabled = open,
-            Content = confirmPromote ? Texts.T("transfer.conflicts.confirmPromote", row.CandidateBytes) : Texts.T("transfer.conflicts.promote") };
+            Content = confirmPromote ? Texts.T("transfer.conflicts.confirmPromoteWithSize", SizeText.Format(row.CandidateBytes)) : Texts.T("transfer.conflicts.promote") };
         MeowChan.Desktop.Controls.IconButtons.WithText(promote, "check");
         promote.Click += async (_, _) =>
         {

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -87,9 +86,9 @@ internal sealed class ManualImportSession
     internal bool CanImport => Stage == ManualImportStage.Ready && Plan is { Status: ManualImportPlanStatus.Ready }
         && NewCount + LinkedCount > 0 && BatchNameValid;
 
-    // The default name is stored and sorted as text, so it keeps the invariant ISO stamp; rule 2.8 covers display only.
+    // The name is a label; import chronology uses the independently stored CreatedAtUtc.
     internal static string DefaultBatchName(DateTimeOffset now) =>
-        Texts.T("import.batch.default", now.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture));
+        Texts.T("import.batch.default", TimestampText.Detail(now));
 
     /// <summary>Adds files or folders (each once) and checks the selection again.</summary>
     internal void AddRoots(IEnumerable<string> paths)

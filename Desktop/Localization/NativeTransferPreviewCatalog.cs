@@ -21,7 +21,7 @@ internal static class NativeTransferPreviewCatalog
         ("transfer.preview.idle", "Choose an exported MeowChan archive (transfer package) to inspect.", "Wähle ein exportiertes MeowChan-Archiv (Transferpaket), um es zu prüfen."),
         ("transfer.preview.inventoryOnly", "Inventory only — nothing is imported, applied, or merged.", "Nur Inventar — nichts wird importiert, übernommen oder zusammengeführt."),
         ("transfer.preview.cleanupRetained", "Cleanup did not finish; temporary inspection files may remain. No archive data was changed.", "Die Bereinigung wurde nicht abgeschlossen; temporäre Prüfdateien können zurückbleiben. Archivdaten wurden nicht geändert."),
-        ("transfer.preview.summary", "Threads: {0} · posts: {1} · unique payloads: {2} · {3:N0} bytes", "Threads: {0} · Posts: {1} · eindeutige Payloads: {2} · {3:N0} Bytes"),
+        ("transfer.preview.summaryWithSize", "Threads: {0} · posts: {1} · unique payloads: {2} · {3}", "Threads: {0} · Posts: {1} · eindeutige Payloads: {2} · {3}"),
         ("transfer.preview.thread", "{0} /{1}/ {2} · posts: {3}\n{4}\n{5}\n{6}", "{0} /{1}/ {2} · Posts: {3}\n{4}\n{5}\n{6}"),
         ("transfer.preview.originals", "Originals: contained {0} · omitted {1} · unknown {2} · unavailable {3} · failed {4} · cancelled {5}", "Originale: enthalten {0} · ausgelassen {1} · unbekannt {2} · nicht verfügbar {3} · fehlgeschlagen {4} · abgebrochen {5}"),
         ("transfer.preview.previews", "Previews: contained {0} · omitted {1} · unknown {2} · unavailable {3} · failed {4} · cancelled {5}", "Vorschauen: enthalten {0} · ausgelassen {1} · unbekannt {2} · nicht verfügbar {3} · fehlgeschlagen {4} · abgebrochen {5}"),

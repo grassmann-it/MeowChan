@@ -50,6 +50,30 @@ public sealed class ManualImportDesktopTests : IDisposable
                 ? new string('a', 64) : null, disposition == ManualImportDisposition.AlreadyInLibrary ? 2 : 0);
 
     [Fact]
+    public async Task ImportProjectionAndNewestSortUseTimestampsNotLocalizedNames()
+    {
+        using TempDirectory folder = new();
+        ManualImportBatch Batch(DateTimeOffset created)
+        {
+            Guid id = Guid.NewGuid();
+            return new(id, ManualImportSession.DefaultBatchName(created), created, created, ManualImportBatchState.Completed,
+                Path.Combine(folder.Path, id.ToString("N")), null, false, false, [], false,
+                [new(Guid.NewGuid(), ManualImportItemState.Committed, new string('a', 64), 100, "photo.png", SavedMediaKind.Image, ".png", "asset")]);
+        }
+
+        ManualImportBatch earlier = Batch(new(2026, 11, 15, 12, 0, 0, TimeSpan.Zero));
+        ManualImportBatch later = Batch(new(2026, 12, 15, 12, 0, 0, TimeSpan.Zero));
+        Assert.True(StringComparer.Ordinal.Compare(earlier.Name, later.Name) > 0);
+
+        var (entries, _) = await ManualImportMediaProjection.EntriesAsync(new(1, [later, earlier]), (directory, _) =>
+            Task.FromResult(new MediaAssetSnapshot(directory, MediaManifestStatus.Missing, null, null, [])));
+        Assert.Equal(new[] { earlier.Thread, later.Thread }, entries.Select(entry => entry.Thread));
+        Assert.Equal(new[] { earlier.Name, later.Name }, entries.Select(entry => entry.ThreadTitle));
+        Assert.Equal(new[] { later.Thread, earlier.Thread }, MediaLibraryView.Select(entries, MediaLibrarySort.Newest, includeMissing: true)
+            .Select(entry => entry.Thread));
+    }
+
+    [Fact]
     public async Task SessionChecksOnEverySelectionChangeAndImportsWithNameAndTags()
     {
         List<ManualImportRequest> requests = new();
@@ -58,11 +82,12 @@ public sealed class ManualImportDesktopTests : IDisposable
             Candidate("c.txt", ManualImportDisposition.Unsupported), Candidate("d.png", ManualImportDisposition.Unreadable));
         ManualImportBatch batch = new(Guid.NewGuid(), "x", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, ManualImportBatchState.Completed,
             "/dl/meowchan-import/x", null, false, false, new[] { "cat" }, true, Array.Empty<ManualImportItem>());
+        DateTimeOffset now = new(2026, 11, 13, 10, 5, 0, TimeSpan.Zero);
         ManualImportSession session = new((request, _, _) => { requests.Add(request); return Task.FromResult(plan); },
             (_, options, _, _) => { used = options; return Task.FromResult(new ManualImportOutcome(batch, true, true, null)); },
-            new DateTimeOffset(2026, 11, 13, 10, 5, 0, TimeSpan.Zero));
+            now);
 
-        Assert.StartsWith("Import 2026-11-13", session.BatchName);
+        Assert.Equal("Import " + TimestampText.Detail(now), session.BatchName);
         Assert.False(session.CanImport);
         session.AddRoots(new[] { "/tmp/one", "/tmp/one/", "/tmp/two" });
         await session.WorkTask;

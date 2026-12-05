@@ -438,8 +438,8 @@ internal sealed class NativeTransferImportDialog : Window
         }
 
         _summary.Text = string.Join(Environment.NewLine,
-            Label("transfer.import.summary", inventory.Threads.Length, inventory.Posts,
-                inventory.UniquePayloads, inventory.UniquePayloadBytes),
+            Label("transfer.import.summaryWithSize", inventory.Threads.Length, inventory.Posts,
+                inventory.UniquePayloads, SizeText.Format(inventory.UniquePayloadBytes)),
             Counts("transfer.import.originals", inventory.CurrentOriginals),
             Counts("transfer.import.previews", inventory.CurrentPreviews),
             Counts("transfer.import.retained", inventory.RetainedBindings),

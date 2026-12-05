@@ -76,9 +76,9 @@ internal sealed class InterruptedTransfersDialog : Window
     {
         Title = Texts.T("transfer.interrupted.title");
         _explanation.Text = Texts.T("transfer.interrupted.explanation");
-        long bytes = _operations.Sum(operation => operation.CandidateBytes);
         _discard.Content = _confirming
-            ? Texts.T("transfer.interrupted.confirm", _operations.Count, bytes) : Texts.T("transfer.interrupted.discard");
+            ? Texts.T("transfer.interrupted.confirmWithSize", _operations.Count, SizeText.Format(_operations.Sum(operation => operation.CandidateBytes)))
+            : Texts.T("transfer.interrupted.discard");
         _keep.Content = Texts.T("transfer.interrupted.keep");
         // The second press renames Discard to what it will delete; the accessible names follow the visible words.
         AutomationProperties.SetName(_discard, (string)_discard.Content);
@@ -92,8 +92,8 @@ internal sealed class InterruptedTransfersDialog : Window
             TextBlock row = new()
             {
                 TextWrapping = Avalonia.Media.TextWrapping.Wrap,
-                Text = Texts.T(operation.Merge ? "transfer.interrupted.row.merge" : "transfer.interrupted.row.import",
-                    resource, at, operation.CandidateBytes)
+                Text = Texts.T(operation.Merge ? "transfer.interrupted.row.mergeWithSize" : "transfer.interrupted.row.importWithSize",
+                     resource, at, SizeText.Format(operation.CandidateBytes))
             };
             // Each entry is named by its own line (what, where, when, how much), never by the list.
             AutomationProperties.SetName(row, row.Text);

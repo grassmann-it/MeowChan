@@ -102,7 +102,7 @@ internal static partial class DialogFrameChecks
             await VerifyFrameAsync(dialog, "interrupted transfers", "interrupted-transfers");
             Button discard = dialog.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "InterruptedTransfersDiscard");
             discard.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await TransferWaitAsync(() => Equals(discard.Content, Texts.T("transfer.interrupted.confirm", operations.Length, 2048L * operations.Length)));
+            await TransferWaitAsync(() => Equals(discard.Content, Texts.T("transfer.interrupted.confirmWithSize", operations.Length, SizeText.Format(2048L * operations.Length))));
             await TransferAtMinimumAsync(dialog, "interrupted transfers confirm minimum", "interrupted-transfers-min");
             Require(!dialog.Decision.IsCompleted, "interrupted transfers: the first press already decided.");
             // Escape first only withdraws the confirmation, the second Escape keeps everything.

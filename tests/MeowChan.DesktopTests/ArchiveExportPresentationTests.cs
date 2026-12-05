@@ -1,9 +1,11 @@
 using System.Globalization;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Localization;
 
 namespace MeowChan.DesktopTests;
 
+[Collection("Localization")]
 public sealed class ArchiveExportPresentationTests
 {
     [Fact]
@@ -22,14 +24,15 @@ public sealed class ArchiveExportPresentationTests
         Assert.Equal(directory.Path, Path.GetDirectoryName(third));
     }
 
-    // th-TH counts years in the Buddhist era and ar-SA in the Hijri calendar; file names and the ISO date shown for
-    // a saved search must not follow the operating system's calendar.
+    // Export file names stay invariant, but a saved search description uses the app language, not the OS culture.
     [Theory]
     [InlineData("th-TH")]
     [InlineData("ar-SA")]
     public void ExportFolderNamesAndSavedSearchDatesIgnoreTheOperatingSystemCalendar(string osCulture)
     {
         CultureInfo original = CultureInfo.CurrentCulture;
+        Texts.Initialize();
+        Texts.SetLanguage("de");
         try
         {
             CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(osCulture);
@@ -43,11 +46,15 @@ public sealed class ArchiveExportPresentationTests
             Assert.InRange(int.Parse(collection.AsSpan(collection.Length - 15, 4), CultureInfo.InvariantCulture), year - 1, year + 1);
 
             ArchiveSearchSpec spec = new(dateRange: new ArchiveDateRange(new DateOnly(2026, 3, 29), new DateOnly(2026, 4, 2), "Europe/Berlin"));
-            Assert.Contains("2026-03-29 – 2026-04-02", SavedArchiveSearchDescription.Describe(spec));
+            string description = SavedArchiveSearchDescription.Describe(spec);
+            Assert.Contains(TimestampText.Date(new DateOnly(2026, 3, 29)) + " – "
+                + TimestampText.Date(new DateOnly(2026, 4, 2)) + " · Europe/Berlin", description);
+            Assert.DoesNotContain("2026-03-29", description, StringComparison.Ordinal);
         }
         finally
         {
             CultureInfo.CurrentCulture = original;
+            Texts.SetLanguage("en");
         }
     }
 }

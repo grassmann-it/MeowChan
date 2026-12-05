@@ -326,7 +326,7 @@ public partial class ArchivePage
 
     private static string FavoriteLabel(FavoriteEntry entry) =>
         entry.Key.Thread.Source + " /" + entry.Key.Thread.Board + "/ " + entry.Key.Thread.Thread + " · " +
-        (entry.OriginalFileName ?? entry.Key.MediaIdentifier) + " · " + MediaProvenanceText.FactSize(entry.Length);
+        (entry.OriginalFileName ?? entry.Key.MediaIdentifier) + " · " + SizeText.Format(entry.Length);
 
     internal Func<(IReadOnlyDictionary<FavoriteAssetKey, int> Ratings, IReadOnlyDictionary<FavoriteAssetKey, string> Labels)>? ReadSidecarExportRatings { get; set; }
     internal Func<FavoriteExportAsset, bool>? AllowsSidecarExport { get; set; }
