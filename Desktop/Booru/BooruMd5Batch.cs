@@ -26,6 +26,7 @@ internal sealed class BooruMd5Batch(IReadOnlyList<MediaLibraryEntry> entries,
     internal int MissingHash { get; private set; }
     internal int Total => entries.Count;
     internal bool SourcesAllowed => allowsSource is null || entries.All(allowsSource);
+    internal bool ContentReady => contentFilter() is not null;
 
     internal BooruPostView? Current(BooruPostView post)
     {
@@ -46,12 +47,12 @@ internal sealed class BooruMd5Batch(IReadOnlyList<MediaLibraryEntry> entries,
             while (Completed < Total)
             {
                 token.ThrowIfCancellationRequested();
-                if (!isEnabled() || contentFilter() is null) return BooruCallStatus.Unavailable;
+                if (!isEnabled() || !ContentReady) return BooruCallStatus.Unavailable;
                 MediaLibraryEntry entry = entries[Completed];
                 if (allowsSource?.Invoke(entry) == false) return BooruCallStatus.Unavailable;
                 string? query = BooruMd5Lookup.Query(await readMd5(entry, token));
                 token.ThrowIfCancellationRequested();
-                if (allowsSource?.Invoke(entry) == false) return BooruCallStatus.Unavailable;
+                if (!ContentReady || allowsSource?.Invoke(entry) == false) return BooruCallStatus.Unavailable;
                 if (query is null)
                 {
                     MissingHash++;
@@ -77,7 +78,7 @@ internal sealed class BooruMd5Batch(IReadOnlyList<MediaLibraryEntry> entries,
                         && BooruMd5Lookup.Query(post.Original?.ExpectedMd5) == query).ToImmutableArray();
                     _checked.Add(query, matches);
                 }
-                if (contentFilter() is null || allowsSource?.Invoke(entry) == false) return BooruCallStatus.Unavailable;
+                if (!ContentReady || allowsSource?.Invoke(entry) == false) return BooruCallStatus.Unavailable;
                 string name = entry.Name ?? entry.MediaId ?? string.Empty;
                 BooruMd5Match[] allowed = matches.Select(Current).OfType<BooruPostView>()
                     .Select(post => new BooruMd5Match(name, post)).ToArray();

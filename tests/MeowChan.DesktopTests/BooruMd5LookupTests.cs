@@ -362,7 +362,7 @@ public sealed class BooruMd5LookupTests
         int attempts = 0;
         BooruMd5Batch batch = new([Entry("first")], (_, _) => Task.FromResult<string?>(Base64),
             new FakeBooruSearchPort(), () => false, () => null, new BooruManualClock(), 20);
-        BooruMd5BatchWindow window = new(batch, contentReady: false, enabled: false,
+        BooruMd5BatchWindow window = new(batch, enabled: false,
             _ => attempts++ == 0 ? Task.FromException(new IOException("offline")) : Task.CompletedTask, CancellationToken.None);
         string previous = Texts.Language;
         try
@@ -394,16 +394,58 @@ public sealed class BooruMd5LookupTests
     });
 
     [Fact]
+    public void BatchReadFailureLeavesCurrentFilePendingForExplicitResume() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        FakeBooruSearchPort search = new();
+        search.OnSearch = (query, _, _) => Task.FromResult(
+            BooruCallResult<BooruResultPage>.Ok(BooruUiFixtures.Page(query, 1, true, WithHash("3", Base64))));
+        BooruContentFilter? filter = null;
+        int reads = 0;
+        BooruMd5Batch batch = new([Entry("first")], (_, _) => ++reads == 1
+            ? Task.FromException<string?>(new IOException("unreadable")) : Task.FromResult<string?>(Base64),
+            search, () => true, () => filter, new BooruManualClock(), 20);
+        BooruMd5BatchWindow window = new(batch, enabled: true, _ => Task.CompletedTask, CancellationToken.None);
+        try
+        {
+            window.Show();
+            Button run = ById<Button>(window, "booru.md5.batch.run");
+            TextBlock status = ById<TextBlock>(window, "booru.md5.batch.status");
+            Assert.False(run.IsEnabled);
+            Assert.Equal(Texts.T("booru.md5.batch.contentRequired"), status.Text);
+            filter = new(1, new(BooruPostClaimRating.General, "", []));
+            window.RefreshContentBoundary();
+            Assert.True(run.IsEnabled);
+            Assert.Equal(0, reads);
+
+            Click(run);
+            await BooruTestSupport.WaitAsync(() => status.Text == Texts.T("booru.md5.batch.interrupted"), "the read failure");
+            Assert.True(run.IsEnabled);
+            Assert.Equal(Texts.T("booru.md5.batch.resume"), run.Content);
+            Assert.Equal(0, batch.Completed);
+            Assert.Empty(search.Searches);
+
+            Click(run);
+            await BooruTestSupport.WaitAsync(() => status.Text == Texts.T("booru.md5.batch.finished"), "the resumed lookup");
+            Assert.Equal(1, batch.Completed);
+            Assert.Equal(2, reads);
+            Assert.Single(search.Searches);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
     public void BatchSelectsTheFirstMatchAndShowsItsTags() => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         FakeBooruSearchPort search = new();
         search.OnSearch = (query, _, _) => Task.FromResult(
             BooruCallResult<BooruResultPage>.Ok(BooruUiFixtures.Page(query, 1, true, WithHash("3", Base64))));
+        FakeBooruQueuePort observations = new();
         BooruContentFilter filter = new(1, new(BooruPostClaimRating.General, "", []));
         BooruMd5Batch batch = new([Entry("first")], (_, _) => Task.FromResult<string?>(Base64),
-            search, () => true, () => filter, new BooruManualClock(), 20);
-        BooruMd5BatchWindow window = new(batch, contentReady: true, enabled: true, _ => Task.CompletedTask, CancellationToken.None);
+            search, () => true, () => filter, new BooruManualClock(), 20, observations);
+        BooruMd5BatchWindow window = new(batch, enabled: true, _ => Task.CompletedTask, CancellationToken.None);
         try
         {
             window.Show();
@@ -413,7 +455,15 @@ public sealed class BooruMd5LookupTests
             ListBox results = ById<ListBox>(window, "booru.md5.batch.matches");
             await BooruTestSupport.WaitAsync(() => results.Items.Count == 1, "the first MD5 match");
             Assert.Equal(0, results.SelectedIndex);
-            Assert.Contains("/posts/3", ById<TextBox>(window, "booru.md5.batch.details").Text);
+            TextBox details = ById<TextBox>(window, "booru.md5.batch.details");
+            Assert.Contains("/posts/3", details.Text);
+            Assert.Contains("blue_eyes", details.Text);
+            observations.OnResolveContent = post => post.WithContent(post.Post with { Tags = [] });
+            window.RefreshContentBoundary();
+            Assert.Single(results.Items);
+            Assert.Equal(0, results.SelectedIndex);
+            Assert.Contains("/posts/3", details.Text);
+            Assert.DoesNotContain("blue_eyes", details.Text);
             filter = new(2, new(null, "", []));
             window.RefreshContentBoundary();
             Assert.Empty(results.Items);
@@ -631,6 +681,8 @@ public sealed class BooruMd5LookupTests
                     Assert.Empty(harness.Search.Searches);
                 }
                 Assert.Empty(results.Items);
+                Assert.False(run.IsEnabled);
+                Assert.Equal(Texts.T("booru.md5.batch.contentRequired"), Find<TextBlock>("status").Text);
                 Assert.Equal(BooruContentProfileState.Missing, session.ReadBooruMd5ContentProfile().State);
                 Assert.True(content.HasChoice);
             }
