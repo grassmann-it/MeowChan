@@ -6,6 +6,49 @@ namespace MeowChan.Tests;
 
 public sealed partial class DownloadQueueTests
 {
+    [Fact]
+    public async Task SourceLimitDrainsExistingReservationsAndLeavesGlobalSlotsForOtherSources()
+    {
+        using TempDirectory directory = new();
+        using GatedMediaHandler first = new();
+        using GatedMediaHandler second = new();
+        using StubImageBoard firstBoard = new(first, "first");
+        using StubImageBoard secondBoard = new(second, "second");
+        await using DownloadQueue queue = new(3, 10 * 1024 * 1024);
+        queue.UpdateConcurrencyLimits(3, 3, 2);
+        IThread firstThread = Thread(firstBoard, 1);
+        IThread secondThread = Thread(secondBoard, 1);
+        try
+        {
+            for (int id = 0; id < 3; id++)
+                Assert.True(await queue.EnqueueAsync(CreateItem(firstBoard, firstThread, directory, $"first/{id}.bin", $"first-{id}")));
+            await first.WaitForStartsAsync(2);
+            Assert.Equal((2, 1, 0), queue.GetCapacitySnapshot());
+
+            queue.UpdateConcurrencyLimits(3, 3, 1);
+            Assert.True(await queue.EnqueueAsync(CreateItem(secondBoard, secondThread, directory, "second/0.bin", "second-0")));
+            await second.WaitForStartsAsync(1);
+            Assert.Equal((3, 1, 0), queue.GetCapacitySnapshot());
+            Assert.Equal(0, first.CancellationCount);
+            Assert.Equal(2, first.ActiveRequests);
+
+            second.Release(1);
+            first.Release(1);
+            await first.WaitForReturnAsync();
+            await TestWait.UntilAsync(() => queue.GetCapacitySnapshot().Active == 1);
+            Assert.Equal(2, first.RequestCount);
+
+            first.Release(1);
+            await first.WaitForStartsAsync(1);
+            first.Release(1);
+            await queue.WaitForIdleAsync().WaitAsync(TestWait.Timeout);
+            Assert.Equal(3, first.RequestCount);
+            Assert.Equal(1, second.RequestCount);
+            Assert.Equal((0, 0, 0), queue.GetCapacitySnapshot());
+        }
+        finally { await queue.StopAllAsync().WaitAsync(TestWait.Timeout); }
+    }
+
     [Theory]
     [InlineData(1000)]
     [InlineData(int.MaxValue)]

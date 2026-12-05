@@ -257,6 +257,8 @@ namespace MeowChan
         internal const int MaxParallelDownloadsMinimum = 1;
         internal const int MaxParallelDownloadsMaximum = Downloader.DownloadQueue.MaximumParallelDownloadsSafetyLimit;
         public int ParallelDownloadsSafetyLimit { get; set; } = Downloader.DownloadQueue.ProtectiveParallelDownloadsCeiling;
+        internal const int ParallelDownloadsPerSourceDefault = 8;
+        public int ParallelDownloadsPerSource { get; set; } = ParallelDownloadsPerSourceDefault;
         [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
         public bool AutomaticUpdateChecks { get; set; } = true;
         [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
@@ -2035,6 +2037,8 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(MaxParallelDownloads), "Parallel downloads must be between " + MaxParallelDownloadsMinimum + " and " + MaxParallelDownloadsMaximum + ".");
             if (ParallelDownloadsSafetyLimit is < 1 or > Downloader.DownloadQueue.MaximumParallelDownloadsSafetyLimit)
                 throw new ArgumentOutOfRangeException(nameof(ParallelDownloadsSafetyLimit), "The parallel download safety limit must be between 1 and 256.");
+            if (ParallelDownloadsPerSource is < 1 or > Downloader.DownloadQueue.MaximumParallelDownloadsSafetyLimit)
+                throw new ArgumentOutOfRangeException(nameof(ParallelDownloadsPerSource), "Parallel downloads per source must be between 1 and 256.");
             if (PluginMaximumProductionWorkers is < 1 or > 8)
                 throw new ArgumentOutOfRangeException(nameof(PluginMaximumProductionWorkers), "The plugin limit must be between 1 and 8.");
             if (PluginWorkerIdleMinutes is < 1 or > 30)
@@ -2406,6 +2410,7 @@ namespace MeowChan
                 BandwidthLimiter = BandwidthLimiter,
                 MaxParallelDownloads = MaxParallelDownloads,
                 ParallelDownloadsSafetyLimit = ParallelDownloadsSafetyLimit,
+                ParallelDownloadsPerSource = ParallelDownloadsPerSource,
                 AutomaticUpdateChecks = AutomaticUpdateChecks,
                 ShowInformationNotifications = ShowInformationNotifications,
                 ShowWarningNotifications = ShowWarningNotifications,
@@ -2764,6 +2769,7 @@ namespace MeowChan
             BandwidthLimiter = source.BandwidthLimiter;
             MaxParallelDownloads = source.MaxParallelDownloads;
             ParallelDownloadsSafetyLimit = source.ParallelDownloadsSafetyLimit;
+            ParallelDownloadsPerSource = source.ParallelDownloadsPerSource;
             AutomaticUpdateChecks = source.AutomaticUpdateChecks;
             ShowInformationNotifications = source.ShowInformationNotifications;
             ShowWarningNotifications = source.ShowWarningNotifications;
@@ -3068,6 +3074,7 @@ namespace MeowChan
             BandwidthLimiter = source.BandwidthLimiter;
             MaxParallelDownloads = source.MaxParallelDownloads;
             ParallelDownloadsSafetyLimit = source.ParallelDownloadsSafetyLimit;
+            ParallelDownloadsPerSource = source.ParallelDownloadsPerSource;
             AutomaticUpdateChecks = source.AutomaticUpdateChecks;
             ShowInformationNotifications = source.ShowInformationNotifications;
             ShowWarningNotifications = source.ShowWarningNotifications;

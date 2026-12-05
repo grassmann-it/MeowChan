@@ -1847,6 +1847,7 @@ public partial class DownloadQueue : IAsyncDisposable
                 node != null; node = node.Next)
             {
                 QueuedDownload candidate = node.Value;
+                if (_activeDownloadsBySource.GetValueOrDefault(candidate.Identity.Thread.Source) >= _parallelDownloadsPerSource) continue;
                 // Filter quota first: it is a field read, the target/cleanup checks are not.
                 if (candidate.Item.Filter != null && (_activeFilteredDownloads >= filterLimit || !candidate.Item.Filter.CanStart)) continue;
                 if (CleanupWaitLocked(candidate.Item) != null || IsTargetBlocked(candidate.Item, candidate.FullTransferDemand)) continue;
@@ -1883,6 +1884,8 @@ public partial class DownloadQueue : IAsyncDisposable
             job.ProducerUse = producerUse;
             if (_activeDownloads == 0) _workersDrained = CreateCompletionSource();
             _activeDownloads++;
+            string source = job.Identity.Thread.Source;
+            _activeDownloadsBySource[source] = _activeDownloadsBySource.GetValueOrDefault(source) + 1;
             ready.Add(job);
         }
         PulseCapacityLocked();
@@ -2165,6 +2168,10 @@ public partial class DownloadQueue : IAsyncDisposable
             lock (_stateLock)
             {
                 _activeDownloads--;
+                string source = job.Identity.Thread.Source;
+                int remainingForSource = _activeDownloadsBySource[source] - 1;
+                if (remainingForSource == 0) _activeDownloadsBySource.Remove(source);
+                else _activeDownloadsBySource[source] = remainingForSource;
                 if (job.Verification is { } verification)
                 {
                     _lastCompletedMediaVerification = _timeProvider.GetTimestamp();

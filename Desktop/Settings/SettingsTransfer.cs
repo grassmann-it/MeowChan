@@ -111,6 +111,7 @@ public static class SettingsTransfer
             BandwidthLimiter = source.BandwidthLimiter,
             MaxParallelDownloads = source.MaxParallelDownloads,
             ParallelDownloadsSafetyLimit = source.ParallelDownloadsSafetyLimit,
+            ParallelDownloadsPerSource = source.ParallelDownloadsPerSource,
             AutomaticUpdateChecks = source.AutomaticUpdateChecks,
             ShowInformationNotifications = source.ShowInformationNotifications,
             ShowWarningNotifications = source.ShowWarningNotifications,

@@ -260,10 +260,12 @@ public partial class SettingsEditor
         LoadMediaVerificationDraft(defaults);
         MaxParallelDownloads = defaults.MaxParallelDownloads;
         ParallelDownloadsSafetyLimit = defaults.ParallelDownloadsSafetyLimit;
+        ParallelDownloadsPerSource = defaults.ParallelDownloadsPerSource;
         BandwidthLimiterMB = ResetDefaults.BandwidthLimiterMiB;
         ResetNumber(RecheckTimerInput, defaults.RecheckTimer);
         ResetNumber(ParallelDownloadsInput, defaults.MaxParallelDownloads);
         ResetNumber(ParallelDownloadsSafetyInput, defaults.ParallelDownloadsSafetyLimit);
+        ResetNumber(ParallelDownloadsPerSourceInput, defaults.ParallelDownloadsPerSource);
         ResetNumber(BandwidthInput, BandwidthLimiterMB.Value);
         _destinationStatus = null;
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(DestinationStatusText)));

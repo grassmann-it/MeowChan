@@ -44,6 +44,7 @@ namespace MeowChan
         private decimal? _recheckTimer;
         private decimal? _maxParallelDownloads;
         private decimal? _parallelDownloadsSafetyLimit;
+        private decimal? _parallelDownloadsPerSource;
         private decimal? _bandwidthLimiterMB;
         private bool _saveUrlsOnExit;
         private bool _showBoardAdmissionWizard;
@@ -278,6 +279,7 @@ namespace MeowChan
             RecheckTimer = config.RecheckTimer;
             MaxParallelDownloads = config.MaxParallelDownloads;
             ParallelDownloadsSafetyLimit = config.ParallelDownloadsSafetyLimit;
+            ParallelDownloadsPerSource = config.ParallelDownloadsPerSource;
             SaveUrlsOnExit = config.SaveUrlsOnExit;
             ShowBoardAdmissionWizard = config.ShowBoardAdmissionWizard;
             MinimizeToTray = config.MinimizeToTray;
@@ -325,6 +327,7 @@ namespace MeowChan
             ResetNumber(RecheckTimerInput, RecheckTimer!.Value);
             ResetNumber(ParallelDownloadsInput, MaxParallelDownloads!.Value);
             ResetNumber(ParallelDownloadsSafetyInput, ParallelDownloadsSafetyLimit!.Value);
+            ResetNumber(ParallelDownloadsPerSourceInput, ParallelDownloadsPerSource!.Value);
             ResetNumber(BandwidthInput, BandwidthLimiterMB!.Value);
             ResetNumber(GallerySlideshowSecondsInput, GallerySlideshowSeconds!.Value);
             InitializeWorkViews();
@@ -538,6 +541,8 @@ namespace MeowChan
         public string ParallelLabel => Texts.T("settings.parallelDownloads");
         public string ParallelSafetyLabel => Texts.T("settings.parallelSafetyLimit");
         public string ParallelSafetyHint => Texts.T("settings.parallelSafetyHint");
+        public string ParallelDownloadsPerSourceLabel => Texts.T("settings.parallelDownloadsPerSource");
+        public string ParallelDownloadsPerSourceHint => Texts.T("settings.parallelDownloadsPerSourceHint");
         public string ParallelHint => Texts.T("settings.parallelHint");
         public string BandwidthHint => Texts.T("settings.bandwidthHint");
         // Live from the two drafts: the smaller value is what the queue applies. Empty while
@@ -709,6 +714,12 @@ namespace MeowChan
         {
             get => _parallelDownloadsSafetyLimit;
             set { SetField(ref _parallelDownloadsSafetyLimit, value, nameof(ParallelDownloadsSafetyLimit)); RaiseParallelEffectiveChanged(); }
+        }
+
+        public decimal? ParallelDownloadsPerSource
+        {
+            get => _parallelDownloadsPerSource;
+            set => SetField(ref _parallelDownloadsPerSource, value, nameof(ParallelDownloadsPerSource));
         }
 
         public decimal? BandwidthLimiterMB
@@ -888,6 +899,7 @@ namespace MeowChan
             RecheckTimer = _config.RecheckTimer;
             MaxParallelDownloads = _config.MaxParallelDownloads;
             ParallelDownloadsSafetyLimit = _config.ParallelDownloadsSafetyLimit;
+            ParallelDownloadsPerSource = _config.ParallelDownloadsPerSource;
             SaveUrlsOnExit = _config.SaveUrlsOnExit;
             ShowBoardAdmissionWizard = _config.ShowBoardAdmissionWizard;
             MinimizeToTray = _config.MinimizeToTray;
@@ -933,6 +945,7 @@ namespace MeowChan
             ResetNumber(RecheckTimerInput, RecheckTimer!.Value);
             ResetNumber(ParallelDownloadsInput, MaxParallelDownloads!.Value);
             ResetNumber(ParallelDownloadsSafetyInput, ParallelDownloadsSafetyLimit!.Value);
+            ResetNumber(ParallelDownloadsPerSourceInput, ParallelDownloadsPerSource!.Value);
             ResetNumber(BandwidthInput, BandwidthLimiterMB!.Value);
             ResetNumber(GallerySlideshowSecondsInput, GallerySlideshowSeconds!.Value);
             ResetGroupBaselines();
@@ -1055,6 +1068,7 @@ namespace MeowChan
                     nameof(GalleryAutoHideControlsLabel), nameof(GalleryOverlayPostContextLabel), nameof(GalleryOverlayHelp), nameof(GalleryPlaybackProfileHelp),
                     nameof(BehaviorTitle), nameof(DownloadPathLabel), nameof(BrowseLabel), nameof(PathHint),
                     nameof(RecheckLabel), nameof(RecheckFallbackHint), nameof(BandwidthLabel), nameof(BandwidthHint), nameof(ParallelLabel), nameof(ParallelHint), nameof(ParallelSafetyLabel), nameof(ParallelSafetyHint), nameof(RestoreSessionLabel),
+                    nameof(ParallelDownloadsPerSourceLabel), nameof(ParallelDownloadsPerSourceHint), nameof(ParallelDownloadsPerSourceHelp),
                     nameof(MonitorClipboardLabel), nameof(MonitorClipboardHint), nameof(SubmitUrlsOnPasteLabel), nameof(SubmitUrlsOnPasteHint),
                     nameof(BoardAdmissionWizardLabel), nameof(CloseToTrayLabel), nameof(MinimizeToTrayLabel), nameof(ThemeLabel), nameof(AnimationsLabel), nameof(AnimationsHint),
                     nameof(LanguageLabel), nameof(LanguagePacksLabel), nameof(LanguagePacksHint), nameof(WorkspaceModeLabel),
@@ -1337,6 +1351,8 @@ namespace MeowChan
                 ApplyMediaVerificationDraft(candidate);
                 candidate.MaxParallelDownloads = GetInteger(MaxParallelDownloads, Texts.T("settings.parallelLabel"), Config.MaxParallelDownloadsMinimum, Config.MaxParallelDownloadsMaximum);
                 candidate.ParallelDownloadsSafetyLimit = GetInteger(ParallelDownloadsSafetyLimit, ParallelSafetyLabel, 1, Downloader.DownloadQueue.MaximumParallelDownloadsSafetyLimit);
+                candidate.ParallelDownloadsPerSource = GetInteger(ParallelDownloadsPerSource, ParallelDownloadsPerSourceLabel,
+                    1, Downloader.DownloadQueue.MaximumParallelDownloadsSafetyLimit);
                 candidate.SaveUrlsOnExit = SaveUrlsOnExit;
                 candidate.ShowBoardAdmissionWizard = ShowBoardAdmissionWizard;
                 candidate.MinimizeToTray = MinimizeToTray;
@@ -1505,6 +1521,7 @@ namespace MeowChan
             RecheckTimer = _config.RecheckTimer;
             MaxParallelDownloads = _config.MaxParallelDownloads;
             ParallelDownloadsSafetyLimit = _config.ParallelDownloadsSafetyLimit;
+            ParallelDownloadsPerSource = _config.ParallelDownloadsPerSource;
             BandwidthLimiterMB = _config.BandwidthLimiter / (1024m * 1024m);
             VideoAutoplay = _config.VideoAutoplay;
             VideoStartMuted = _config.VideoStartMuted;
@@ -1545,6 +1562,7 @@ namespace MeowChan
             ResetNumber(RecheckTimerInput, RecheckTimer!.Value);
             ResetNumber(ParallelDownloadsInput, MaxParallelDownloads!.Value);
             ResetNumber(ParallelDownloadsSafetyInput, ParallelDownloadsSafetyLimit!.Value);
+            ResetNumber(ParallelDownloadsPerSourceInput, ParallelDownloadsPerSource!.Value);
             ResetNumber(BandwidthInput, BandwidthLimiterMB!.Value);
             ResetNumber(GallerySlideshowSecondsInput, GallerySlideshowSeconds!.Value);
             ResetGroupBaselines();
