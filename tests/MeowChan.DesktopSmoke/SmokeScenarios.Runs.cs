@@ -401,6 +401,10 @@ internal static partial class SmokeScenarios
             App = AppBuilder.Configure<ShowcaseSmokeApp>,
             Seed = ShowcaseData.SeedDownloadsInspectorAsync
         },
+        ["details-action-row"] = new(SmokeStage.AfterCommandRefresh, mainWindow => DetailsActionRowChecks.RunAsync(mainWindow)),
+        ["storage-confirmation-surfaces"] = new(SmokeStage.AfterCommandRefresh, mainWindow => StorageConfirmationSurfaceChecks.RunAsync(mainWindow)),
+        ["settings-groups-reset"] = new(SmokeStage.AfterCommandRefresh, mainWindow => SettingsGroupsResetChecks.RunAsync(mainWindow)),
+        ["plugin-page-v120"] = new(SmokeStage.AfterCommandRefresh, mainWindow => PluginPageV120Checks.RunAsync(mainWindow)),
         ["downloads-intake"] = new(SmokeStage.AfterCommandRefresh, async mainWindow =>
         {
             await DownloadsFeedbackChecks.RunAsync(mainWindow);
