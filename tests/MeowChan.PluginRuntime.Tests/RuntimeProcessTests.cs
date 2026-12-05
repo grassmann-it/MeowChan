@@ -526,6 +526,36 @@ public sealed class RuntimeProcessTests
     }
 
     [Fact]
+    public async Task ShutdownAtManualRetrySpawnBoundaryPreventsProcessStart()
+    {
+        using Workspace workspace = new();
+        int spawnBoundaries = 0;
+        Func<Task>? sealRecovery = null;
+        Task? recoveryStopped = null;
+        await using PluginWorkerManager manager = new()
+        {
+            BeforeWorkerProcessSpawn = start =>
+            {
+                if (Interlocked.Increment(ref spawnBoundaries) != 2) return;
+                // This hook runs after the token checks that preceded the old spawn.
+                // An unguarded Process.Start would fail here, not cancel the retry.
+                start.FileName = Path.Combine(workspace.Path, "missing-worker-executable");
+                recoveryStopped = sealRecovery!();
+            }
+        };
+        sealRecovery = manager.StopAutomaticRestartsAsync;
+        await using IPluginWorkerClient worker = await manager.StartAsync(Launch(workspace.Path), Artifact(), Configuration, new Services());
+        Assert.NotNull(worker.Snapshot.ProcessId);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => worker.RetryAsync().WaitAsync(HangGuard));
+        Assert.Equal(2, Volatile.Read(ref spawnBoundaries));
+        Assert.NotNull(recoveryStopped);
+        await recoveryStopped.WaitAsync(HangGuard);
+        Assert.Null(worker.Snapshot.ProcessId);
+        Assert.Empty(Directory.GetDirectories(workspace.Path));
+    }
+
+    [Fact]
     public async Task CancellingThreeWaitingCallsDoesNotCancelOrDuplicateProactiveRestart()
     {
         using Workspace workspace = new();

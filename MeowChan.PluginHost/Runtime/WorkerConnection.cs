@@ -141,8 +141,10 @@ internal sealed class WorkerConnection : IAsyncDisposable
     public static async Task<WorkerConnection> StartAsync(PluginWorkerLaunch launch, PluginArtifact artifact,
         PluginConfiguration configuration, IPluginHostServices services, PluginWorkerOptions options,
         IDisposable processLease, CancellationToken token, bool describeOnly = false, Func<long>? temporaryBytes = null,
-        FilterTemporaryBudget? sharedBudget = null, long workspaceQuota = 0, Action? onProcessStartAttempt = null,
-        Func<PluginArtifact, CancellationToken, Task<PluginArtifact>>? prepareArtifact = null)
+        FilterTemporaryBudget? sharedBudget = null, long workspaceQuota = 0,
+        Func<PluginArtifact, CancellationToken, Task<PluginArtifact>>? prepareArtifact = null, Action? onRecoveryStartAttempt = null,
+        Action<ProcessStartInfo>? beforeSpawn = null, Func<ProcessStartInfo, Process?>? spawnRecoveryProcess = null,
+        CancellationToken recoveryStop = default)
     {
         Process? process = null;
         WorkerConnection? connection = null;
@@ -170,11 +172,17 @@ internal sealed class WorkerConnection : IAsyncDisposable
             foreach (string argument in launch.Arguments) start.ArgumentList.Add(argument);
             ConfigureProcessEnvironment(start.Environment, options, workspaceQuota, workingDirectory, describeOnly);
             token.ThrowIfCancellationRequested();
-            span = PerformanceDiagnostics.Measure("plugin.worker.spawn", asset: artifact.ExecutionRevision);
-            onProcessStartAttempt?.Invoke();
-            process = Process.Start(start) ?? throw new PluginWorkerException("start", "Worker process could not be started.");
-            span.Dispose();
+            using (PerformanceDiagnostics.Measure("plugin.worker.spawn", asset: artifact.ExecutionRevision))
+            {
+                onRecoveryStartAttempt?.Invoke();
+                beforeSpawn?.Invoke(start);
+                process = (spawnRecoveryProcess is null ? Process.Start(start) : spawnRecoveryProcess(start))
+                    ?? throw new PluginWorkerException("start", "Worker process could not be started.");
+            }
             if (PerformanceWorkCounters.IsSharedActive) PerformanceWorkCounters.Shared.AddPluginWorkerStart();
+            // If shutdown sealed recovery just after the spawn won the lock,
+            // kill and reap the owned process in the failure path, before hello.
+            recoveryStop.ThrowIfCancellationRequested();
             try { process.PriorityClass = ProcessPriorityClass.BelowNormal; } catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or InvalidOperationException or PlatformNotSupportedException) { }
             connection = new WorkerConnection(process, new(Guid.NewGuid().ToString("N"), artifact.ExecutionRevision, configuration.Revision), options, services, processLease, workingDirectory, temporaryBytes, sharedBudget, workspaceQuota);
             span = PerformanceDiagnostics.Measure("plugin.worker.hello", asset: artifact.ExecutionRevision);
