@@ -180,6 +180,9 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             queue.CompletedMediaVerificationsPerMinute = Config.CompletedMediaVerificationsPerMinute;
             queue.CompletedMediaVerificationBacklog = Config.CompletedMediaVerificationBacklog;
             queue.CompletedMediaVerificationReadMiBPerMinute = Config.CompletedMediaVerificationReadMiBPerMinute;
+            // Start-time setting. A supplied test clock keeps the immediate recheck, like the restore stagger below.
+            queue.CompletedMediaVerificationStartDelay = downloadClock == null
+                ? TimeSpan.FromSeconds(Config.CompletedMediaVerificationStartDelaySeconds) : TimeSpan.Zero;
             queue.UpdateParallelDownloadsSafetyLimit(Config.ParallelDownloadsSafetyLimit);
             _downloadQueue = queue;
             queue.UpdateMinimumFreeSpaceBytes((long)Config.MinimumFreeSpaceGiB * 1024 * 1024 * 1024);

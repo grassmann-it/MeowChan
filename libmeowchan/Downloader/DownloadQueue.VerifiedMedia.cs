@@ -53,6 +53,34 @@ public partial class DownloadQueue
     private int _completedMediaVerificationReadMiBPerMinute = CompletedMediaVerificationReadDefaultMiBPerMinute;
     private long _lastCompletedMediaVerificationBytes;
 
+    internal const int CompletedMediaVerificationStartDelayMinSeconds = 0;
+    internal const int CompletedMediaVerificationStartDelayDefaultSeconds = 180;
+    internal const int CompletedMediaVerificationStartDelayMaxSeconds = 3_600;
+
+    // Zero in the library (tests and embedders recheck at once); the desktop host applies the setting.
+    private TimeSpan _completedMediaVerificationStartDelay;
+
+    /// <summary>
+    /// A setting: how long after this queue was created (the start of the session) the background recheck lane stays
+    /// idle. Restore, the first checks of all watches, the journal and the archive already read most in the first
+    /// minutes; rechecks proposed meanwhile stay scheduled and start afterwards at the configured rate and budget.
+    /// Downloads, repairs and retries are not delayed.
+    /// </summary>
+    internal TimeSpan CompletedMediaVerificationStartDelay
+    {
+        get { lock (_stateLock) return _completedMediaVerificationStartDelay; }
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(value, TimeSpan.FromSeconds(CompletedMediaVerificationStartDelayMinSeconds));
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(value, TimeSpan.FromSeconds(CompletedMediaVerificationStartDelayMaxSeconds));
+            lock (_stateLock)
+            {
+                _completedMediaVerificationStartDelay = value;
+                if (_scheduleTask != null) SignalScheduleLocked();
+            }
+        }
+    }
+
     /// <summary>
     /// A setting: the read budget of the background recheck lane in MiB per minute, on top of the file rate. After each
     /// recheck the lane waits until its bytes fit this budget. Repairs, downloads and retries are not limited by it.
@@ -140,10 +168,15 @@ public partial class DownloadQueue
         && _reservedExternalAdmissions == 0 && _reservedSuccessors == 0
         && !_interruptedDownloads.Any(job => job.Verification != null || !IsTargetBlocked(job.Item, job.FullTransferDemand));
 
-    private TimeSpan CompletedMediaVerificationDelayLocked() => _lastCompletedMediaVerification is long last
-        ? CompletedMediaVerificationSpacing(_completedMediaVerificationsPerMinute, _completedMediaVerificationReadMiBPerMinute,
-            _lastCompletedMediaVerificationBytes) - _timeProvider.GetElapsedTime(last)
-        : TimeSpan.Zero;
+    private TimeSpan CompletedMediaVerificationDelayLocked()
+    {
+        TimeSpan pace = _lastCompletedMediaVerification is long last
+            ? CompletedMediaVerificationSpacing(_completedMediaVerificationsPerMinute, _completedMediaVerificationReadMiBPerMinute,
+                _lastCompletedMediaVerificationBytes) - _timeProvider.GetElapsedTime(last)
+            : TimeSpan.Zero;
+        TimeSpan grace = _completedMediaVerificationStartDelay - _timeProvider.GetElapsedTime(_createdAt);
+        return grace > pace ? grace : pace;
+    }
 
     /// <summary>Time until the background recheck lane may start its next file (tests, diagnostics).</summary>
     internal TimeSpan CompletedMediaVerificationDelay

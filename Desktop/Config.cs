@@ -388,6 +388,11 @@ namespace MeowChan
         internal const int CompletedMediaVerificationBacklogMinimum = Downloader.DownloadQueue.CompletedMediaVerificationBacklogMinimum;
         internal const int CompletedMediaVerificationBacklogMaximum = Downloader.DownloadQueue.CompletedMediaVerificationBacklogMaximum;
         [JsonInclude]
+        internal int CompletedMediaVerificationStartDelaySeconds { get; set; } = CompletedMediaVerificationStartDelaySecondsDefault;
+        internal const int CompletedMediaVerificationStartDelaySecondsDefault = Downloader.DownloadQueue.CompletedMediaVerificationStartDelayDefaultSeconds;
+        internal const int CompletedMediaVerificationStartDelaySecondsMinimum = Downloader.DownloadQueue.CompletedMediaVerificationStartDelayMinSeconds;
+        internal const int CompletedMediaVerificationStartDelaySecondsMaximum = Downloader.DownloadQueue.CompletedMediaVerificationStartDelayMaxSeconds;
+        [JsonInclude]
         internal int CompletedMediaVerificationReadMiBPerMinute { get; set; } = CompletedMediaVerificationReadMiBPerMinuteDefault;
         internal const int CompletedMediaVerificationReadMiBPerMinuteDefault = Downloader.DownloadQueue.CompletedMediaVerificationReadDefaultMiBPerMinute;
         internal const int CompletedMediaVerificationReadMiBPerMinuteMinimum = Downloader.DownloadQueue.CompletedMediaVerificationReadMinMiBPerMinute;
@@ -1342,6 +1347,7 @@ namespace MeowChan
             DirtyResourceBudget = Math.Clamp(DirtyResourceBudget, DirtyResourceBudgetMinimum, DirtyResourceBudgetMaximum);
             CompletedMediaVerificationBacklog = Math.Clamp(CompletedMediaVerificationBacklog,
                 CompletedMediaVerificationBacklogMinimum, CompletedMediaVerificationBacklogMaximum);
+            CompletedMediaVerificationStartDelaySeconds = Math.Clamp(CompletedMediaVerificationStartDelaySeconds, CompletedMediaVerificationStartDelaySecondsMinimum, CompletedMediaVerificationStartDelaySecondsMaximum);
             CompletedMediaVerificationReadMiBPerMinute = Math.Clamp(CompletedMediaVerificationReadMiBPerMinute,
                 CompletedMediaVerificationReadMiBPerMinuteMinimum, CompletedMediaVerificationReadMiBPerMinuteMaximum);
             TrayHostProbeMinutes = Math.Clamp(TrayHostProbeMinutes, TrayHostProbeMinutesMinimum, TrayHostProbeMinutesMaximum);
@@ -2092,6 +2098,8 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(DirtyResourceBudget), $"The dirty resource budget must be between {DirtyResourceBudgetMinimum} and {DirtyResourceBudgetMaximum} resources.");
             if (CompletedMediaVerificationBacklog is < CompletedMediaVerificationBacklogMinimum or > CompletedMediaVerificationBacklogMaximum)
                 throw new ArgumentOutOfRangeException(nameof(CompletedMediaVerificationBacklog), $"The waiting background rechecks must be between {CompletedMediaVerificationBacklogMinimum} and {CompletedMediaVerificationBacklogMaximum} files.");
+            if (CompletedMediaVerificationStartDelaySeconds is < CompletedMediaVerificationStartDelaySecondsMinimum or > CompletedMediaVerificationStartDelaySecondsMaximum)
+                throw new ArgumentOutOfRangeException(nameof(CompletedMediaVerificationStartDelaySeconds), $"The background recheck start delay must be between {CompletedMediaVerificationStartDelaySecondsMinimum} and {CompletedMediaVerificationStartDelaySecondsMaximum} seconds.");
             if (CompletedMediaVerificationReadMiBPerMinute is < CompletedMediaVerificationReadMiBPerMinuteMinimum or > CompletedMediaVerificationReadMiBPerMinuteMaximum)
                 throw new ArgumentOutOfRangeException(nameof(CompletedMediaVerificationReadMiBPerMinute), $"The background recheck read budget must be between {CompletedMediaVerificationReadMiBPerMinuteMinimum} and {CompletedMediaVerificationReadMiBPerMinuteMaximum} MiB per minute.");
             if (TrayHostProbeMinutes is < TrayHostProbeMinutesMinimum or > TrayHostProbeMinutesMaximum)
@@ -2448,6 +2456,7 @@ namespace MeowChan
                 HostRecoverySeconds = HostRecoverySeconds,
                 DirtyResourceBudget = DirtyResourceBudget,
                 CompletedMediaVerificationBacklog = CompletedMediaVerificationBacklog,
+                CompletedMediaVerificationStartDelaySeconds = CompletedMediaVerificationStartDelaySeconds,
                 CompletedMediaVerificationReadMiBPerMinute = CompletedMediaVerificationReadMiBPerMinute,
                 TrayHostProbeMinutes = TrayHostProbeMinutes,
                 CompletionScanVisibleMilliseconds = CompletionScanVisibleMilliseconds,
@@ -2807,6 +2816,7 @@ namespace MeowChan
             HostRecoverySeconds = source.HostRecoverySeconds;
             DirtyResourceBudget = source.DirtyResourceBudget;
             CompletedMediaVerificationBacklog = source.CompletedMediaVerificationBacklog;
+            CompletedMediaVerificationStartDelaySeconds = source.CompletedMediaVerificationStartDelaySeconds;
             CompletedMediaVerificationReadMiBPerMinute = source.CompletedMediaVerificationReadMiBPerMinute;
             TrayHostProbeMinutes = source.TrayHostProbeMinutes;
             CompletionScanVisibleMilliseconds = source.CompletionScanVisibleMilliseconds;
@@ -3112,6 +3122,7 @@ namespace MeowChan
             HostRecoverySeconds = source.HostRecoverySeconds;
             DirtyResourceBudget = source.DirtyResourceBudget;
             CompletedMediaVerificationBacklog = source.CompletedMediaVerificationBacklog;
+            CompletedMediaVerificationStartDelaySeconds = source.CompletedMediaVerificationStartDelaySeconds;
             CompletedMediaVerificationReadMiBPerMinute = source.CompletedMediaVerificationReadMiBPerMinute;
             TrayHostProbeMinutes = source.TrayHostProbeMinutes;
             CompletionScanVisibleMilliseconds = source.CompletionScanVisibleMilliseconds;

@@ -71,6 +71,8 @@ public partial class DownloadQueue : IAsyncDisposable
     internal void ReleaseWriterManifests() => _mediaStore.ReleaseWriterManifests();
     private readonly TimeSpan _bodyIdleTimeout;
     private readonly TimeProvider _timeProvider;
+    // Start of the session for the background recheck start delay.
+    private readonly long _createdAt;
     private readonly ILogger _logger;
     private readonly CoalescedEvent<Action> _changes;
     private readonly Dictionary<IThread, WorkResource> _workOwners = new(ReferenceEqualityComparer.Instance);
@@ -497,6 +499,7 @@ public partial class DownloadQueue : IAsyncDisposable
         if (_bodyIdleTimeout <= TimeSpan.Zero || _bodyIdleTimeout.TotalMilliseconds > uint.MaxValue - 1)
             throw new ArgumentOutOfRangeException(nameof(bodyIdleTimeout));
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _createdAt = _timeProvider.GetTimestamp();
         StoppingToken = _lifetime.Token;
         _targets = new DownloadTargetGate(_timeProvider, StoppingToken);
         _targets.Changed += OnTargetsChanged;
