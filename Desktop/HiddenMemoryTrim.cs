@@ -16,14 +16,17 @@ internal static class HiddenMemoryTrim
     internal static long Runs => Interlocked.Read(ref _runs);
     internal static long PostBurstRuns => Interlocked.Read(ref _postBurstRuns);
 
-    internal static bool Run(Func<bool> canTrim)
+    internal static bool Run(Func<bool> canTrim) => Run(canTrim, SkiaMemoryPolicy.PurgeAllCaches, TrimNativeHeap);
+
+    internal static bool Run(Func<bool> canTrim, Action purgeSkiaCaches, Action trimNativeHeap)
     {
         if (Interlocked.CompareExchange(ref _running, 1, 0) != 0) return false;
         try
         {
             if (!canTrim()) return false;
             GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, blocking: false, compacting: false);
-            if (canTrim()) TrimNativeHeap();
+            if (canTrim()) purgeSkiaCaches();
+            if (canTrim()) trimNativeHeap();
             Interlocked.Increment(ref _runs);
             return true;
         }

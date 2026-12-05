@@ -195,6 +195,7 @@ internal sealed partial class BooruWorkbenchView
 
     private void ShowInGallery(BooruSearchView view, bool requestSample = false)
     {
+        if (_bitmapsHidden) return;
         BooruSearchView visible = view with { Rows = view.VisibleRows };
         _gallery.Show(visible, ResolveGalleryPost(visible), requestSample);
         if (!_applying) RenderSearchNotice(view, visible.Rows);

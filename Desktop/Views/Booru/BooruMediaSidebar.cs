@@ -75,6 +75,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
 
     internal Func<TimeSpan, CancellationToken, Task>? SampleDelayAsync { get; set; }
     internal Task SampleLoad { get; private set; } = Task.CompletedTask;
+    internal bool HasDecodedPictureForTests => _bitmap != null || _image.Source != null;
 
     internal PanelCloseButton Close { get; } = new("BooruMediaClose") { Focusable = false, IsTabStop = false };
     internal ToggleButton Info { get; } = new() { Name = "BooruMediaInfo", IsChecked = true };
@@ -428,6 +429,23 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         if (e.Property != IsVisibleProperty) return;
         if (!e.GetNewValue<bool>()) _sample.Pause();
         else if (IsEffectivelyVisible) FactsRefreshRequested?.Invoke();
+    }
+
+    /// <summary>
+    /// Releases the decoded sidebar preview/sample bitmap and GIF playback while the Booru page or main window
+    /// is hidden, keeping the target post intact so returning re-decodes locally from its in-memory preview bytes.
+    /// </summary>
+    internal void ReleaseHiddenPicture()
+    {
+        if (_disposed || _target is null) return;
+        BooruPreviewWork.Cancel(ref _previewDecode);
+        PreviewReady = Task.CompletedTask;
+        if (_sample.State == BooruGallerySampleState.Shown)
+            _sample.Reset(_target.Post.SampleUrl is not null);
+        else _sample.Pause();
+        _previewBytes = null;
+        _previewAnimated = false;
+        ReplacePicture(null, BooruGalleryPicture.None);
     }
 
     internal void Release()

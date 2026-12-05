@@ -157,6 +157,8 @@ public static class SettingsTransfer
             DownloadTrimAfterJobs = source.DownloadTrimAfterJobs,
             DownloadWaveTrimThresholdMiB = source.DownloadWaveTrimThresholdMiB,
             DownloadWaveTrimDelaySeconds = source.DownloadWaveTrimDelaySeconds,
+            SkiaResourceCacheMiB = source.SkiaResourceCacheMiB,
+            SkiaFontCacheMiB = source.SkiaFontCacheMiB,
             SlashTagSuggestionCount = source.SlashTagSuggestionCount,
             ShrinkWindowForBarebones = source.ShrinkWindowForBarebones,
             PrivateTagLimit = source.PrivateTagLimit,

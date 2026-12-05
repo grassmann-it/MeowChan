@@ -234,9 +234,16 @@ public partial class MainWindow
         // describing this projection before another workspace can change its sources.
         MediaPageHost.PropertyChanged += (_, e) =>
         {
-            if (e.Property != Avalonia.Visual.IsVisibleProperty || e.NewValue is not false) return;
-            _mediaPage?.CloseSizeOverview();
-            _ = _mediaPage?.PausePanelVideo();
+            if (e.Property != Avalonia.Visual.IsVisibleProperty) return;
+            if (e.NewValue is false)
+            {
+                _mediaPage?.CloseSizeOverview();
+                _mediaPage?.SuspendHiddenPanel();
+            }
+            else if (e.NewValue is true)
+            {
+                _mediaPage?.ResumeVisiblePanel();
+            }
         };
         MediaPageHost.Content = _mediaPage;
         AttachBooruOverflow(_mediaPage);

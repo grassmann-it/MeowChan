@@ -443,6 +443,16 @@ namespace MeowChan
         internal const int DownloadWaveTrimDelaySecondsDefault = 15;
         internal const int DownloadWaveTrimDelaySecondsMinimum = 0;
         internal const int DownloadWaveTrimDelaySecondsMaximum = 600;
+        [JsonInclude]
+        internal int SkiaResourceCacheMiB { get; set; } = SkiaResourceCacheMiBDefault;
+        internal const int SkiaResourceCacheMiBDefault = 16;
+        internal const int SkiaResourceCacheMiBMinimum = 4;
+        internal const int SkiaResourceCacheMiBMaximum = 256;
+        [JsonInclude]
+        internal int SkiaFontCacheMiB { get; set; } = SkiaFontCacheMiBDefault;
+        internal const int SkiaFontCacheMiBDefault = 2;
+        internal const int SkiaFontCacheMiBMinimum = 1;
+        internal const int SkiaFontCacheMiBMaximum = 64;
         /// <summary>Most slash-marker suggestions offered, without changing the text/token scan ceilings.</summary>
         public int SlashTagSuggestionCount { get; set; } = SlashTagSuggestionCountDefault;
         internal const int SlashTagSuggestionCountDefault = Tags.SlashTagSuggestions.DefaultSuggestionCount;
@@ -1405,6 +1415,8 @@ namespace MeowChan
             DownloadTrimAfterJobs = Math.Clamp(DownloadTrimAfterJobs, DownloadTrimAfterJobsMinimum, DownloadTrimAfterJobsMaximum);
             DownloadWaveTrimThresholdMiB = Math.Clamp(DownloadWaveTrimThresholdMiB, DownloadWaveTrimThresholdMiBMinimum, DownloadWaveTrimThresholdMiBMaximum);
             DownloadWaveTrimDelaySeconds = Math.Clamp(DownloadWaveTrimDelaySeconds, DownloadWaveTrimDelaySecondsMinimum, DownloadWaveTrimDelaySecondsMaximum);
+            SkiaResourceCacheMiB = Math.Clamp(SkiaResourceCacheMiB, SkiaResourceCacheMiBMinimum, SkiaResourceCacheMiBMaximum);
+            SkiaFontCacheMiB = Math.Clamp(SkiaFontCacheMiB, SkiaFontCacheMiBMinimum, SkiaFontCacheMiBMaximum);
             BooruLocalTagSuggestionCount = Math.Clamp(BooruLocalTagSuggestionCount, BooruLocalTagSuggestionMinimum, BooruLocalTagSuggestionMaximum);
             SlashTagSuggestionCount = Math.Clamp(SlashTagSuggestionCount, SlashTagSuggestionCountMinimum, SlashTagSuggestionCountMaximum);
             GalleryVideoSeekStepSeconds = Math.Clamp(GalleryVideoSeekStepSeconds, GalleryVideoSeekStepSecondsMinimum, GalleryVideoSeekStepSecondsMaximum);
@@ -2174,6 +2186,10 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(DownloadWaveTrimThresholdMiB), $"The download wave memory trim threshold must be between {DownloadWaveTrimThresholdMiBMinimum} and {DownloadWaveTrimThresholdMiBMaximum} MiB.");
             if (DownloadWaveTrimDelaySeconds is < DownloadWaveTrimDelaySecondsMinimum or > DownloadWaveTrimDelaySecondsMaximum)
                 throw new ArgumentOutOfRangeException(nameof(DownloadWaveTrimDelaySeconds), $"The download wave memory trim delay must be between {DownloadWaveTrimDelaySecondsMinimum} and {DownloadWaveTrimDelaySecondsMaximum} seconds.");
+            if (SkiaResourceCacheMiB is < SkiaResourceCacheMiBMinimum or > SkiaResourceCacheMiBMaximum)
+                throw new ArgumentOutOfRangeException(nameof(SkiaResourceCacheMiB), $"SkiaResourceCacheMiB must be between {SkiaResourceCacheMiBMinimum} and {SkiaResourceCacheMiBMaximum} MiB.");
+            if (SkiaFontCacheMiB is < SkiaFontCacheMiBMinimum or > SkiaFontCacheMiBMaximum)
+                throw new ArgumentOutOfRangeException(nameof(SkiaFontCacheMiB), $"SkiaFontCacheMiB must be between {SkiaFontCacheMiBMinimum} and {SkiaFontCacheMiBMaximum} MiB.");
             if (SlashTagSuggestionCount is < SlashTagSuggestionCountMinimum or > SlashTagSuggestionCountMaximum)
                 throw new ArgumentOutOfRangeException(nameof(SlashTagSuggestionCount), "SlashTagSuggestionCount is outside its supported range (" + SlashTagSuggestionCountMinimum + " to " + SlashTagSuggestionCountMaximum + ").");
             if (PrivateTagLimit is < PrivateTagMinimumLimit or > PrivateTagMaximumLimit)
@@ -2537,6 +2553,8 @@ namespace MeowChan
                 DownloadTrimAfterJobs = DownloadTrimAfterJobs,
                 DownloadWaveTrimThresholdMiB = DownloadWaveTrimThresholdMiB,
                 DownloadWaveTrimDelaySeconds = DownloadWaveTrimDelaySeconds,
+                SkiaResourceCacheMiB = SkiaResourceCacheMiB,
+                SkiaFontCacheMiB = SkiaFontCacheMiB,
                 SlashTagSuggestionCount = SlashTagSuggestionCount,
                 ShrinkWindowForBarebones = ShrinkWindowForBarebones,
                 PrivateTagLimit = PrivateTagLimit,
@@ -2906,6 +2924,8 @@ namespace MeowChan
             DownloadTrimAfterJobs = source.DownloadTrimAfterJobs;
             DownloadWaveTrimThresholdMiB = source.DownloadWaveTrimThresholdMiB;
             DownloadWaveTrimDelaySeconds = source.DownloadWaveTrimDelaySeconds;
+            SkiaResourceCacheMiB = source.SkiaResourceCacheMiB;
+            SkiaFontCacheMiB = source.SkiaFontCacheMiB;
             SlashTagSuggestionCount = source.SlashTagSuggestionCount;
             ShrinkWindowForBarebones = source.ShrinkWindowForBarebones;
             PrivateTagLimit = source.PrivateTagLimit;
@@ -3221,6 +3241,8 @@ namespace MeowChan
             DownloadTrimAfterJobs = source.DownloadTrimAfterJobs;
             DownloadWaveTrimThresholdMiB = source.DownloadWaveTrimThresholdMiB;
             DownloadWaveTrimDelaySeconds = source.DownloadWaveTrimDelaySeconds;
+            SkiaResourceCacheMiB = source.SkiaResourceCacheMiB;
+            SkiaFontCacheMiB = source.SkiaFontCacheMiB;
             SlashTagSuggestionCount = source.SlashTagSuggestionCount;
             ShrinkWindowForBarebones = source.ShrinkWindowForBarebones;
             PrivateTagLimit = source.PrivateTagLimit;

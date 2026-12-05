@@ -53,6 +53,12 @@ public partial class SettingsEditor
         AddCatalogLimitRow(nameof(Config.DownloadWaveTrimDelaySeconds), "budgets.downloadWaveTrimDelaySeconds",
             Config.DownloadWaveTrimDelaySecondsDefault, Config.DownloadWaveTrimDelaySecondsMinimum, Config.DownloadWaveTrimDelaySecondsMaximum,
             config => config.DownloadWaveTrimDelaySeconds, (config, value) => config.DownloadWaveTrimDelaySeconds = value, "settings.unitSeconds");
+        AddCatalogLimitRow(nameof(Config.SkiaResourceCacheMiB), "budgets.skiaResourceCacheMiB",
+            Config.SkiaResourceCacheMiBDefault, Config.SkiaResourceCacheMiBMinimum, Config.SkiaResourceCacheMiBMaximum,
+            config => config.SkiaResourceCacheMiB, (config, value) => config.SkiaResourceCacheMiB = value, "settings.unitMiB");
+        AddCatalogLimitRow(nameof(Config.SkiaFontCacheMiB), "budgets.skiaFontCacheMiB",
+            Config.SkiaFontCacheMiBDefault, Config.SkiaFontCacheMiBMinimum, Config.SkiaFontCacheMiBMaximum,
+            config => config.SkiaFontCacheMiB, (config, value) => config.SkiaFontCacheMiB = value, "settings.unitMiB");
         AddCatalogLimitRow(nameof(Config.DirtyResourceBudget), "budgets.dirtyResourceBudget",
             Config.DirtyResourceBudgetDefault, Config.DirtyResourceBudgetMinimum, Config.DirtyResourceBudgetMaximum,
             config => config.DirtyResourceBudget, (config, value) => config.DirtyResourceBudget = value);

@@ -51,6 +51,9 @@ internal sealed class TaggingThumbnails
 
     /// <summary>Files may have changed: earlier manifest views must prove their identity again.</summary>
     internal void Invalidate() => _manifests.Invalidate();
+
+    /// <summary>Drops retained manifest views while the main window is hidden in the tray or minimized.</summary>
+    internal void Clear() => _manifests.Clear();
 }
 
 /// <summary>
