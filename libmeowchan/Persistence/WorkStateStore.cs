@@ -868,18 +868,25 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
                 return StorageRelocationPaths.Equal(Path.GetDirectoryName(full), source) && names.Contains(name)
                     ? Path.Combine(destination, name) : path;
             });
+            var originalsByName = copiedOriginals?.Values.ToLookup(copy => copy.Asset.RequestedFileName, StringComparer.Ordinal);
             db.CreateFunction("relocated_work_original", (string target, string payload) =>
             {
                 if (newVolume == null || copiedOriginals is not { Count: > 0 }) return false;
                 try
                 {
                     MediaWork item = Read<MediaWork>(payload);
-                    return item.DestinationPath == target && item.CommittedAssetId is { } id
-                        && copiedOriginals.TryGetValue(id, out var copied)
-                        && copied.Asset.RequestedFileName == Path.GetFileName(target)
-                        && copied.Asset.Variant == item.Variant && copied.Asset.MediaIdentifier == item.MediaIdentifier
-                        && (item.AttachmentReferences.Count == 0 ? copied.Bindings.Count == 0
-                            : item.AttachmentReferences.Any(copied.Bindings.Contains));
+                    if (item.DestinationPath != target) return false;
+                    string name = Path.GetFileName(target);
+                    return item.CommittedAssetId is { } id
+                        ? copiedOriginals.TryGetValue(id, out var copied) && Matches(copied)
+                        : item.LegacyTarget?.Sha256 is { } sha && originalsByName![name]
+                            .Count(copy => Matches(copy) && string.Equals(copy.Asset.Sha256, sha, StringComparison.OrdinalIgnoreCase)) == 1;
+
+                    bool Matches(RelocatedWorkOriginal copy) =>
+                        copy.Asset.RequestedFileName == name
+                        && copy.Asset.Variant == item.Variant && copy.Asset.MediaIdentifier == item.MediaIdentifier
+                        && (item.AttachmentReferences.Count == 0 ? copy.Bindings.Count == 0
+                            : item.AttachmentReferences.Any(copy.Bindings.Contains));
                 }
                 catch (Exception error) when (error is JsonException or InvalidDataException or ArgumentException)
                 { return false; }
@@ -891,12 +898,20 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
                 UPDATE work_media
                 SET target=relocated_work_path(target),
                     payload=json_patch(json_set(
-                        CASE WHEN target IS NOT relocated_work_path(target)
-                            THEN json_remove(payload,'$.localOriginal','$.verificationReceipt','$.legacyTarget') ELSE payload END,
+                        CASE WHEN target IS relocated_work_path(target) THEN payload
+                            WHEN json_extract(payload,'$.legacyTarget.sha256') IS NULL
+                                THEN json_remove(payload,'$.localOriginal','$.verificationReceipt','$.legacyTarget')
+                            ELSE json_remove(payload,'$.localOriginal','$.verificationReceipt',
+                                '$.legacyTarget.file','$.legacyTarget.checkedAt','$.legacyTarget.mismatch') END,
                         '$.destinationPath',relocated_work_path(target),
                         '$.legacyPath',relocated_work_path(json_extract(payload,'$.legacyPath'))),
-                        CASE WHEN target IS NOT relocated_work_path(target) AND relocated_work_original(target,payload)
-                            THEN json_object('targetVolume',$volume) ELSE '{}' END)
+                        CASE WHEN target IS relocated_work_path(target) THEN '{}'
+                            WHEN relocated_work_original(target,payload) THEN json_object('targetVolume',$volume)
+                            WHEN json_extract(payload,'$.committedAssetId') IS NULL
+                                AND json_type(payload,'$.legacyTarget')='object'
+                                AND json_extract(payload,'$.targetVolume') IS NOT $volume
+                                THEN '{"targetVolume":null}'
+                            ELSE '{}' END)
                 WHERE resource_url=$url AND json_extract(payload,'$.status')=$succeeded
                     AND (target IS NOT relocated_work_path(target)
                     OR json_extract(payload,'$.legacyPath') IS NOT relocated_work_path(json_extract(payload,'$.legacyPath')));

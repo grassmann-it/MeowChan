@@ -75,7 +75,7 @@ public sealed class WorkStateStorageTargetPatchTests
     }
 
     [Fact]
-    public void SwitchCompletedStoragePathsClearsLegacyTargetWhenDestinationMovesAndKeepsItWhenOnlyLegacyPathMoves()
+    public void SwitchCompletedStoragePathsKeepsLegacyDigestButClearsPathEvidenceOnlyWhenDestinationMoves()
     {
         using TempDirectory profile = new();
         using TempDirectory root = new();
@@ -85,7 +85,7 @@ public sealed class WorkStateStorageTargetPatchTests
         string sha = new('b', 64);
         DateTimeOffset now = new(2026, 12, 5, 12, 0, 0, TimeSpan.Zero);
         RegularProfileFileIdentity identity = new(1, 2, 3, 100, 0, 100, 0);
-        LegacyCompletionTarget legacyTarget = new(identity, sha, now);
+        LegacyCompletionTarget legacyTarget = new(identity, sha, now, identity);
 
         using ProfileLease lease = ProfileLease.Acquire(profile.Path);
         WorkStateStore store = new(profile.Path, lease);
@@ -121,7 +121,7 @@ public sealed class WorkStateStorageTargetPatchTests
 
         Dictionary<string, MediaWork> rows = store.LoadMedia(Url, 1).ToDictionary(r => r.MediaIdentifier, StringComparer.Ordinal);
         Assert.Equal(Path.Combine(destDir, "a.bin"), rows["a"].DestinationPath);
-        Assert.Null(rows["a"].LegacyTarget);
+        Assert.Equal(new LegacyCompletionTarget(null, sha, null), rows["a"].LegacyTarget);
 
         Assert.Equal(Path.Combine(otherDir, "b.bin"), rows["b"].DestinationPath);
         Assert.Equal(Path.Combine(destDir, "b.bin"), rows["b"].LegacyPath);
