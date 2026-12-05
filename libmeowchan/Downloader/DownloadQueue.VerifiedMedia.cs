@@ -143,7 +143,8 @@ public partial class DownloadQueue
         return committed.MeasuredFile == receipt.FileIdentity ? receipt : null;
     }
 
-    private void ScheduleCompletedMediaVerification(DownloadItem item, WorkResource owner, MediaWork row, JobIdentity key)
+    private void ScheduleCompletedMediaVerification(DownloadItem item, WorkResource owner, MediaWork row, JobIdentity key,
+        bool migration = false)
     {
         // A watch that still polls proposes its unverified files again at its next check. Only such a proposal may
         // be left out while the schedule is full; a finished or one-time watch would not come back with it.
@@ -157,13 +158,17 @@ public partial class DownloadQueue
                 _completedMediaVerificationsLeftToNextCheck++;
                 return;
             }
-            _scheduled[key] = new ScheduledWork(item, row, VerifyCompleted: true);
+            _scheduled[key] = new ScheduledWork(item, row, VerifyCompleted: true, Migration: migration);
             SignalScheduleLocked();
         }
     }
 
-    private bool CanStartCompletedMediaVerificationLocked =>
-        !_paused && !_deferCompletedMediaVerification && !_legacyTargetCheckActive
+    private bool CanStartCompletedMediaVerificationLocked => CanStartBackgroundLaneLocked(migration: false);
+
+    // The background lane runs while downloads are idle. The opt-in tray profile holds receipt renewals only; migrations
+    // (deferred legacy targets, first binding of new evidence) keep running there at the same rate and budget.
+    private bool CanStartBackgroundLaneLocked(bool migration) =>
+        !_paused && (migration || !_deferCompletedMediaVerification) && !_legacyTargetCheckActive
         && _activeDownloads == 0 && _pendingDownloads.Count == 0 && _admissionWaiters.Count == 0
         && _reservedExternalAdmissions == 0 && _reservedSuccessors == 0
         && !_interruptedDownloads.Any(job => job.Verification != null || !IsTargetBlocked(job.Item, job.FullTransferDemand));
@@ -215,7 +220,7 @@ public partial class DownloadQueue
     {
         DownloadItem item = scheduled.Item;
         using Transition transition = EnterDurable(item);
-        if (!CanRenewCompletedMedia(item.Thread)
+        if (!scheduled.Migration && !CanRenewCompletedMedia(item.Thread)
             || !PrepareQueueProfile(ref item, transition.Admission, out _, scheduled: true)
             || !CanRunDurableLocked(item, transition.Admission, scheduled.Work))
         {
