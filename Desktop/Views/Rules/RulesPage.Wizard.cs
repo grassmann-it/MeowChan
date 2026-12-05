@@ -217,7 +217,7 @@ public partial class RulesPage
     /// <summary>An action without a command of its own: catalog icon before the translated label, the label as accessible name.</summary>
     private static void ApplyIconLabel(Button button, string icon, string label)
     {
-        if (button.ContentTemplate == null) CommandBindings.ShowIconBeforeText(button, icon);
+        if (button.ContentTemplate == null) CommandBindings.ShowIconBeforeText(button, icon, wrapLabel: true);
         button.Content = label;
         AutomationProperties.SetName(button, label);
     }

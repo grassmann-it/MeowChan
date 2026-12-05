@@ -40,9 +40,9 @@ public sealed partial class TaggingPage : UserControl, IDisposable
     private readonly TaggingHeader _header;
     private readonly ActionToolBar _listPresentation = new() { Name = "TaggingListPresentation" };
     private readonly Border _error = new() { Name = "TaggingError", Classes = { "workspace-error" }, IsVisible = false };
-    private readonly TextBlock _errorText = new() { Name = "TaggingErrorText", TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _errorText = new() { Name = "TaggingErrorText", Classes = { "workspace-error" }, TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _errorSource = new() { Name = "TaggingErrorSource", Classes = { "muted" }, TextWrapping = TextWrapping.Wrap };
-    private readonly Button _retryLoad = new() { Name = "TaggingRetryLoad", Classes = { "subtle" } };
+    private readonly Button _retryLoad = new() { Name = "TaggingRetryLoad", HorizontalAlignment = HorizontalAlignment.Left };
     private readonly TaggingProgressDock _progress = new() { Name = "TaggingProgress",
         [!DockPanel.HorizontalSpacingProperty] = new DynamicResourceExtension("Workspace.Space.4") };
     private readonly TextBlock _progressText = (new TextBlock { Name = "TaggingProgressText", Classes = { "tnum" },
@@ -60,7 +60,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
     private readonly TextBlock _empty = new() { Name = "TaggingEmpty" };
     private readonly WorkspaceEmptyState _emptyState = new() { Name = "TaggingEmptyState", IsVisible = false };
     // Empty-state actions side by side, centred; they wrap to a second line on a narrow page instead of running off both edges (like the Media page's).
-    private readonly WrapPanel _emptyActions = new() { Name = "TaggingEmptyActions", ItemSpacing = 8, LineSpacing = 8, HorizontalAlignment = HorizontalAlignment.Center };
+    private readonly WrapPanel _emptyActions = new() { Name = "TaggingEmptyActions", Classes = { "workspace-toolbar" }, HorizontalAlignment = HorizontalAlignment.Center };
     private readonly Button _emptyMedia = new() { Name = "TaggingEmptyMedia" };
     private readonly Button _emptyHow = new() { Name = "TaggingEmptyHow", Classes = { "link" } };
     private readonly Button _emptyReviewSkipped = new() { Name = "TaggingEmptyReviewSkipped" };
@@ -180,8 +180,8 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         _group.MaxWidth = groupColumn.MaxWidth;
         _filter.MaxWidth = filterColumn.MaxWidth;
         Grid filters = new() { Name = "TaggingResultFilters", ColumnDefinitions = new ColumnDefinitions { groupColumn, filterColumn },
-            ColumnSpacing = 8, Children = { _group, _filter } };
-        filters.MinWidth = groupColumn.MinWidth + filterColumn.MinWidth + filters.ColumnSpacing;
+            [!Grid.ColumnSpacingProperty] = new DynamicResourceExtension("Workspace.Space.BarGap"), Children = { _group, _filter } };
+        filters.MinWidth = groupColumn.MinWidth + filterColumn.MinWidth + WorkspaceMetrics.Space8;
         Grid.SetColumn(_filter, 1);
         return new TaggingHeader(walk, _addAndHelp, BuildStamp(), filters, _actions, _listPresentation,
             SetStampCompact, SetViewCompact, TrimStartLabel, SetWalkStacked) { Name = "TaggingHeader" };
@@ -231,7 +231,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         // The first row uses the shared page-title inset (LY-03).
         StackPanel header = new() { Name = "TaggingSections",
             [!StackPanel.SpacingProperty] = new DynamicResourceExtension("Workspace.Space.16"),
-            Margin = new Thickness(12, PageHeader.PageTopOffset, 12, 8) };
+            Margin = new Thickness(WorkspaceMetrics.Space12, PageHeader.PageTopOffset, WorkspaceMetrics.Space12, WorkspaceMetrics.Space8) };
         // A confirmation belongs immediately after its trigger row, before the next major section.
         StackPanel queueControls = new() { Name = "TaggingQueueControls",
             [!StackPanel.SpacingProperty] = new DynamicResourceExtension("Workspace.Space.8"),
@@ -632,6 +632,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         RenderStamp();
         _errorText.Text = _queueWork.ErrorText;
         _errorSource.Text = _queueWork.ErrorSource;
+        _errorSource.IsVisible = !string.IsNullOrEmpty(_errorSource.Text);
         _retryLoad.IsVisible = _queueWork.ErrorText != null;
         _retryLoad.IsEnabled = _queueWork.CanReload;
         UpdateActions();

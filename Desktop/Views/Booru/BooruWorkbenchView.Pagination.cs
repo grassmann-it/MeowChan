@@ -13,7 +13,7 @@ namespace MeowChan.Desktop.Booru;
 
 internal sealed partial class BooruWorkbenchView
 {
-    private readonly WrapPanel _pagerRow = new() { HorizontalAlignment = HorizontalAlignment.Center, ItemSpacing = 8, LineSpacing = 4 };
+    private readonly WrapPanel _pagerRow = new() { HorizontalAlignment = HorizontalAlignment.Center, Classes = { "workspace-toolbar" } };
     private readonly TextBox _jumpPage = new() { Width = 64, MaxLength = 4 };
     private readonly Button _jump = new() { Focusable = false, IsTabStop = false };
     private BooruResultRevision? _jumpRevision;
@@ -27,7 +27,7 @@ internal sealed partial class BooruWorkbenchView
         AutomationProperties.SetAutomationId(_jumpPage, "BooruPageNumber");
         AutomationProperties.SetAutomationId(_jump, "BooruPageJump");
         _pagerRow.Children.Add(_pager);
-        _pagerRow.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { _jumpPage, _jump } });
+        _pagerRow.Children.Add(new StackPanel { Classes = { "workspace-tool-group" }, Children = { _jumpPage, _jump } });
         _jumpPage.TextChanged += (_, _) => _jump.IsEnabled = JumpTarget(_model.Search.View).HasValue;
         _jumpPage.AddHandler(KeyDownEvent, async (_, e) =>
         {

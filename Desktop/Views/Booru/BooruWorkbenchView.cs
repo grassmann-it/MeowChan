@@ -142,29 +142,33 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     private readonly Border _statusHost = new() { Name = StatusName };
     private readonly TextBlock _statusText = new() { TextWrapping = TextWrapping.Wrap };
     private readonly Button _retry = new() { Name = RetryName, HorizontalAlignment = HorizontalAlignment.Left };
-    private readonly Grid _pager = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 8, HorizontalAlignment = HorizontalAlignment.Center };
-    private readonly Button _previous = new() { Name = PreviousName, Focusable = false, IsTabStop = false, Classes = { "booru-pager-button" } };
-    private readonly Button _next = new() { Name = NextName, Focusable = false, IsTabStop = false, Classes = { "booru-pager-button" } };
+    private readonly Grid _pager = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = WorkspaceTokens.Space(8), HorizontalAlignment = HorizontalAlignment.Center };
+    private readonly Button _previous = new() { Name = PreviousName, Focusable = false, IsTabStop = false, Classes = { "icon-square" } };
+    private readonly Button _next = new() { Name = NextName, Focusable = false, IsTabStop = false, Classes = { "icon-square" } };
     private readonly TextBlock _pageInfo = new() { Classes = { "workspace-meta", "tnum" }, VerticalAlignment = VerticalAlignment.Center,
         TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center };
     private readonly TextBlock _pageLimit = new() { TextWrapping = TextWrapping.Wrap, Classes = { "workspace-help" }, TextAlignment = TextAlignment.Center };
     private readonly Button _createWatcher = new() { Name = CreateWatcherName, HorizontalAlignment = HorizontalAlignment.Left };
     private readonly Border _noticeHost = new();
     private readonly TextBlock _noticeText = new() { Name = NoticeName, TextWrapping = TextWrapping.Wrap };
-    private readonly StackPanel _results = new() { Name = ResultsName, Spacing = 8 };
+    private readonly StackPanel _results = new() { Name = ResultsName, Spacing = WorkspaceTokens.Space(8) };
     private readonly TextBlock _watchersIntro = new()
     {
         Classes = { "workspace-help" }, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center
     };
     private readonly Border _watcherNoticeHost = new();
-    private readonly TextBlock _watcherNoticeText = new() { Name = WatcherNoticeName, TextWrapping = TextWrapping.Wrap };
-    private readonly TextBlock _watchersState = new() { TextWrapping = TextWrapping.Wrap };
-    private readonly Button _watchersReload = new();
+    private readonly TextBlock _watcherNoticeText = new()
+    {
+        Name = WatcherNoticeName, Opacity = 0, Height = 0, IsHitTestVisible = false, IsVisible = false
+    };
+    private readonly TextBlock _watcherListNotice = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _watchersState = new() { Classes = { WorkspaceEmptyState.TextClass } };
+    private readonly Button _watchersReload = new() { Classes = { "primary" } };
     private readonly Button _resetCooldown = new()
     {
         Name = ResetCooldownName, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center
     };
-    private readonly StackPanel _watchers = new() { Name = WatchersName, Spacing = 8 };
+    private readonly StackPanel _watchers = new() { Name = WatchersName, Spacing = WorkspaceTokens.Space(8) };
     private readonly TextBlock _linkNote = new() { Name = LinkNoteName, Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap, IsVisible = false };
 
     private (string Key, string Argument, bool Problem)? _linkNoteState;
@@ -394,7 +398,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         InitializeContentProfiles();
         WrapPanel actions = new()
         {
-            ItemSpacing = 8, LineSpacing = 4, VerticalAlignment = VerticalAlignment.Top,
+            Classes = { "workspace-toolbar" }, VerticalAlignment = VerticalAlignment.Top,
             Children = { _contentProfiles, _contentSettings, _previewPrivacyButton, _more, _searchHelp }
         };
         PageHeader.SetRole(actions, PageHeaderRole.Actions);
@@ -402,7 +406,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         PageHeader heading = new() { Children = { details, actions, _openWatchers } };
         _tabLimitHost.Child = _tabLimitText;
         AutomationProperties.SetLiveSetting(_tabLimitText, AutomationLiveSetting.Polite);
-        return new StackPanel { Spacing = 4, Children = { heading, _tabLimitHost } };
+        return new StackPanel { Spacing = WorkspaceTokens.Space(4), Children = { heading, _tabLimitHost } };
     }
 
     private Control BuildBody()
@@ -490,7 +494,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         _createWatcher.Click += async (_, _) => await _model.CreateWatcherAsync();
 
         _searchToolbar = BuildSearchToolbar();
-        StackPanel status = new() { Spacing = 8 };
+        StackPanel status = new() { Spacing = WorkspaceTokens.Space(8) };
         status.Children.Add(_statusText);
         status.Children.Add(_retry);
         WireSearchAccount(status);
@@ -509,7 +513,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         _noticeHost.Child = _noticeText;
         AutomationProperties.SetLiveSetting(_noticeText, AutomationLiveSetting.Polite);
 
-        StackPanel tab = new() { Spacing = 12, Margin = new Thickness(0, 12, 0, 0) };
+        StackPanel tab = new() { Spacing = WorkspaceTokens.Space(8), Margin = new Thickness(0, WorkspaceTokens.Space(12), 0, 0) };
         // Keep the live region in the search surface so its automation peer survives popup dismissal.
         AutomationProperties.SetAutomationId(_localTagStatus, LocalTagStatusName);
         AutomationProperties.SetLiveSetting(_localTagStatus, AutomationLiveSetting.Polite);
@@ -524,14 +528,14 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         Grid.SetIsSharedSizeScope(_results, true);
         AutomationProperties.SetAutomationId(_resultScroll, _resultScroll.Name);
         _resultScroll.Content = _results;
-        Grid hits = new() { RowDefinitions = new RowDefinitions("*,Auto"), Children = { _resultScroll } };
+        Grid hits = new() { RowDefinitions = new RowDefinitions("*,Auto"), Children = { _resultScroll, BuildEmptySearchResults() } };
         Control footer = BuildBottomBar();
         Grid.SetRow(footer, 1);
         hits.Children.Add(footer);
         Grid layout = new()
         {
             ColumnDefinitions = new ColumnDefinitions("*,0,0"), RowDefinitions = new RowDefinitions("Auto,*"),
-            RowSpacing = 8, Children = { tab, hits }
+            RowSpacing = WorkspaceTokens.Space(8), Children = { tab, hits }
         };
         Grid.SetColumnSpan(tab, 3);
         Grid.SetRow(hits, 1);
@@ -748,16 +752,20 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     {
         _storageHost.Child = _storageText;
         AutomationProperties.SetLiveSetting(_storageText, AutomationLiveSetting.Polite);
-        _watcherNoticeHost.Child = _watcherNoticeText;
+        _watcherNoticeHost.Child = _watcherListNotice;
+        AutomationProperties.SetAccessibilityView(_watcherListNotice, AccessibilityView.Raw);
         AutomationProperties.SetLiveSetting(_watcherNoticeText, AutomationLiveSetting.Polite);
         CommandBindings.EnsureIconBeforeText(_watchersReload, CardMenuIcons.Retry);
         CommandBindings.EnsureIconBeforeText(_resetCooldown, "skip-forward", wrapLabel: true);
-        _resetCooldown.Classes.Add("subtle");
-        _resetCooldown.HorizontalAlignment = HorizontalAlignment.Right;
-        _resetCooldown.MetaText();
+        _resetCooldown[!MaxWidthProperty] = new DynamicResourceExtension("Workspace.Form.ValueColumn");
+        _watchersReload.HorizontalAlignment = HorizontalAlignment.Center;
         ToolTip.SetShowOnDisabled(_resetCooldown, true);
         ViewportToolTip.OpenAbove(_resetCooldown);
-        _watchersReload.Click += async (_, _) => await DisplayedWatchers.RefreshAsync();
+        _watchersReload.Click += async (_, _) =>
+        {
+            if (_watchersReload.IsFocused) _watchersTab.Focus(NavigationMethod.Tab);
+            await DisplayedWatchers.RefreshAsync();
+        };
         _resetCooldown.Click += async (_, _) => await DisplayedWatchers.ResetProviderCooldownAsync();
         Grid header = new()
         {
@@ -772,12 +780,19 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         tab.Children.Add(_watcherNoticeHost);
         tab.Children.Add(_watcherSessionPause);
         tab.Children.Add(_storageHost);
-        tab.Children.Add(_watchersState);
-        tab.Children.Add(_watchersReload);
-        tab.Children.Add(_watchers);
-        return new ScrollViewer
+        var scroll = new ScrollViewer
         {
-            Content = tab, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled
+            Content = _watchers, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled
+        };
+        var empty = new WorkspaceEmptyState { Children = { _watchersState, _watchersReload } };
+        empty.Bind(IsVisibleProperty, _watchersState.GetObservable(IsVisibleProperty));
+        var viewport = new Panel { Children = { scroll, empty } };
+        Grid.SetRow(viewport, 1);
+        return new Grid
+        {
+            RowDefinitions = new("Auto,*"),
+            RowSpacing = WorkspaceTokens.Space(8),
+            Children = { tab, viewport, _watcherNoticeText }
         };
     }
 
@@ -1101,19 +1116,23 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             // While the row's next command runs it has no message; the line keeps the previous one instead of flashing.
             if (messageRow.Message is { } message)
             {
+                AutomationProperties.SetLiveSetting(_watcherNoticeText, message.Kind == BooruNoticeKind.Error
+                    ? AutomationLiveSetting.Assertive : AutomationLiveSetting.Polite);
                 _watcherNoticeText.Text = messageRow.Watcher.Query + ": " + BooruText.Notice(message);
-                ApplyTone(_watcherNoticeHost, message.Kind);
             }
-            _watcherNoticeHost.IsVisible = true;
+            _watcherNoticeText.IsVisible = true;
+            _watcherNoticeHost.IsVisible = false;
         }
         else
         {
             if (view.Notice is { } notice)
             {
-                _watcherNoticeText.Text = BooruText.Notice(notice);
+                AutomationProperties.SetLiveSetting(_watcherNoticeText, notice.Kind == BooruNoticeKind.Error
+                    ? AutomationLiveSetting.Assertive : AutomationLiveSetting.Polite);
+                _watcherListNotice.Text = _watcherNoticeText.Text = BooruText.Notice(notice);
                 ApplyTone(_watcherNoticeHost, notice.Kind);
             }
-            _watcherNoticeHost.IsVisible = view.Notice is not null;
+            _watcherNoticeText.IsVisible = _watcherNoticeHost.IsVisible = view.Notice is not null;
         }
         if (view.Storage is { NearLimit: true } storage)
         {
@@ -1638,9 +1657,9 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         // The query line names the card; the border itself carries no name, so the query is read once.
         Border card = new() { Name = "BooruWatcher:" + watcher.WatcherId };
         card.Classes.Add("workspace-card");
-        StackPanel panel = new() { Spacing = 8 };
+        StackPanel panel = new() { Spacing = WorkspaceTokens.Space(8) };
 
-        Grid head = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
+        Grid head = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceTokens.Space(8) };
         head.Children.Add(new SelectableTextBlock
         {
             Text = watcher.Query, Classes = { "mono", "card-title" }, TextWrapping = TextWrapping.Wrap
@@ -1832,7 +1851,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         {
             Border confirm = new();
             confirm.Classes.Add("workspace-warning");
-            StackPanel confirmPanel = new() { Spacing = 8 };
+            StackPanel confirmPanel = new() { Spacing = WorkspaceTokens.Space(8) };
             confirmPanel.Children.Add(new TextBlock { Text = Texts.T("booru.ui.watcher.removeAsk", watcher.Query), TextWrapping = TextWrapping.Wrap });
             confirmPanel.Children.Add(new TextBlock
             {
@@ -1911,7 +1930,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     {
         string? why = unavailableReason ?? (block == BooruWatcherBlock.None ? null : BooruText.WatcherBlock(block, cooling));
         Button button = new() { Name = name, Content = Texts.T(labelKey), IsEnabled = why is null };
-        CommandBindings.EnsureIconBeforeText(button, icon);
+        CommandBindings.EnsureIconBeforeText(button, icon, wrapLabel: true);
         string accessible = Texts.T(nameKey, query);
         AutomationProperties.SetAutomationId(button, name);
         AutomationProperties.SetName(button, accessible);

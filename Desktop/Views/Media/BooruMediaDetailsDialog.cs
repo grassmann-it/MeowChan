@@ -29,7 +29,7 @@ namespace MeowChan.Desktop;
 internal sealed class BooruMediaDetailsDialog : Window
 {
     internal const string DialogName = "BooruMediaDetailsDialog";
-    private readonly TextBlock _status = new() { Name = "BooruDetailsStatus", TextWrapping = TextWrapping.Wrap, MinHeight = 0 };
+    private readonly TextBlock _status = new() { Name = "BooruDetailsStatus", Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap, IsVisible = false };
     private readonly Func<bool>? _allowsContent;
     private bool _revoked;
     private readonly Func<Uri, Task> _open;
@@ -39,7 +39,7 @@ internal sealed class BooruMediaDetailsDialog : Window
     private readonly Func<bool>? _isSearchAvailable;
     private readonly Func<Window, Task<bool>>? _prepareSearch;
     private readonly List<ListBox> _tagLists = new();
-    private readonly TextBlock _tagStatus = new() { Name = "BooruSourceTagStatus", TextWrapping = TextWrapping.Wrap, MinHeight = 0 };
+    private readonly TextBlock _tagStatus = new() { Name = "BooruSourceTagStatus", Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap, IsVisible = false };
     private readonly TextBlock _tagSelection = new() { Name = "BooruSourceTagSelection", TextWrapping = TextWrapping.Wrap };
     private readonly Button _copySelectedTags = new() { Name = "BooruCopySelectedTags", IsEnabled = false };
     private readonly Button _useAsSearchButton = new() { Name = "BooruUseAsSearch", IsEnabled = false };
@@ -70,27 +70,31 @@ internal sealed class BooruMediaDetailsDialog : Window
         Title = Texts.T("booru.media.detail.title", postId, providerName);
         // Modals plan MD2: a read-only modal details dialog on the form step (fitted to the screen). The title stands in
         // the title bar only, and a lone Close button is left out: × at the top right and Escape close it.
-        DialogWindow.Configure(this, DialogSize.M, modal: true);
+        DialogWindow.Configure(this, DialogSize.M, modal: true, maximize: false);
 
-        StackPanel body = new() { Spacing = 8, Margin = new Thickness(16, 0, 16, 16) };
-        body.Children.Add(Badges(details, providerName));
-        foreach (string line in fileLines)
-            body.Children.Add(new SelectableTextBlock { Text = line, TextWrapping = TextWrapping.Wrap });
-        if (details == null) body.Children.Add(Note("BooruDetailsUnavailable", Texts.T("booru.media.details.unavailable")));
-        else
+        StackPanel body = new()
         {
-            body.Children.Add(PostRow(details));
+            Classes = { "workspace-dialog-content" },
+            [!MarginProperty] = new DynamicResourceExtension("Workspace.Inset.DialogBody")
+        };
+        StackPanel file = new() { Classes = { "workspace-section-header" }, Children = { Badges(details, providerName) } };
+        foreach (string line in fileLines)
+            file.Children.Add(new SelectableTextBlock { Text = line, TextWrapping = TextWrapping.Wrap });
+        if (details == null) file.Children.Add(Note("BooruDetailsUnavailable", Texts.T("booru.media.details.unavailable")));
+        else file.Children.Add(PostRow(details));
+        body.Children.Add(new Border { Classes = { "workspace-section" }, Child = file });
+        if (details != null)
+        {
             body.Children.Add(Section("BooruVersions", Texts.T("booru.media.variants.heading"), VariantLines(details),
                 Texts.T("booru.media.variants.note")));
             body.Children.Add(Section("BooruProvider", Texts.T("booru.media.provider.heading"), ProviderLines(details),
                 Texts.T("booru.media.provider.note")));
             body.Children.Add(Section("BooruFindings", Texts.T("booru.media.findings.heading"), FindingLines(details),
                 Texts.T("booru.media.findings.note")));
-            body.Children.Add(SourceTags(details));
+            body.Children.Add(new Border { Classes = { "workspace-section" }, Child = SourceTags(details) });
             AutomationProperties.SetLiveSetting(_tagStatus, AutomationLiveSetting.Polite);
         }
-        body.Children.Add(OwnTags());
-        body.Children.Add(_status);
+        body.Children.Add(new Border { Classes = { "workspace-section" }, Child = OwnTags() });
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
 
         DialogWindow.Frame(this, DialogFrame.Build(header: null, body, footer: null), modal: true);
@@ -135,7 +139,7 @@ internal sealed class BooruMediaDetailsDialog : Window
 
     private static Control Badges(BooruMediaDetails? details, string providerName)
     {
-        WrapPanel row = new() { Name = "BooruBadges", ItemSpacing = 8, LineSpacing = 8 };
+        WrapPanel row = new() { Name = "BooruBadges", Classes = { "workspace-tool-group" } };
         row.Children.Add(Chip("BooruBadgeSource", providerName));
         if (details != null)
         {
@@ -156,8 +160,8 @@ internal sealed class BooruMediaDetailsDialog : Window
         if (details.PostUrl is not { } postUrl) return where;
         Button open = new() { Name = "BooruOpenPost", Content = Texts.T("booru.media.openPost") };
         Button copy = new() { Name = "BooruCopyPost", Content = Texts.T("booru.media.copyPost") };
-        MeowChan.Desktop.Commands.CommandBindings.ShowIconBeforeText(open, "external-link");
-        MeowChan.Desktop.Commands.CommandBindings.ShowIconBeforeText(copy, "copy");
+        CommandBindings.ShowIconBeforeText(open, "external-link", wrapLabel: true);
+        CommandBindings.ShowIconBeforeText(copy, "copy", wrapLabel: true);
         ToolTip.SetTip(open, postUrl.AbsoluteUri);
         ToolTip.SetTip(copy, postUrl.AbsoluteUri);
         AutomationProperties.SetHelpText(open, postUrl.AbsoluteUri);
@@ -165,8 +169,10 @@ internal sealed class BooruMediaDetailsDialog : Window
         _initialFocus = open;
         open.Click += async (_, _) => await RunAsync(() => _open(postUrl), null, "booru.media.openFailed");
         copy.Click += async (_, _) => await RunAsync(() => _copy(postUrl), "booru.media.copied", "booru.media.copyFailed");
-        WrapPanel actions = new() { ItemSpacing = 8, LineSpacing = 8, Children = { open, copy } };
-        return new StackPanel { Name = "BooruPostRow", Spacing = 8, Children = { where, actions } };
+        WrapPanel actions = new() { Classes = { "workspace-tool-group" }, Children = { open, copy } };
+        var post = new PageHeader { Children = { where, actions } };
+        PageHeader.SetRole(actions, PageHeaderRole.Actions);
+        return new StackPanel { Name = "BooruPostRow", Classes = { "workspace-field" }, Children = { post, _status } };
     }
 
     private async Task RunAsync(Func<Task> action, string? successKey, string failureKey)
@@ -175,12 +181,20 @@ internal sealed class BooruMediaDetailsDialog : Window
         {
             if (!RefreshContentBoundary()) return;
             await action();
-            _status.Text = successKey == null ? string.Empty : Texts.T(successKey);
+            SetFeedback(_status, successKey == null ? null : Texts.T(successKey));
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
-            _status.Text = Texts.T(failureKey);
+            SetFeedback(_status, Texts.T(failureKey), error: true);
         }
+    }
+
+    private static void SetFeedback(TextBlock target, string? message, bool error = false)
+    {
+        target.Classes.Set("workspace-error", error);
+        AutomationProperties.SetLiveSetting(target, error ? AutomationLiveSetting.Assertive : AutomationLiveSetting.Polite);
+        target.IsVisible = !string.IsNullOrEmpty(message);
+        target.Text = message;
     }
 
     private static string VariantText(BooruMediaVariant variant) =>
@@ -202,9 +216,9 @@ internal sealed class BooruMediaDetailsDialog : Window
         yield return RatingText(details);
         yield return details.Score is int score ? Texts.T("booru.media.provider.score", score) : Texts.T("booru.media.provider.score", Texts.T("booru.field.absent"));
         if (details.FavoriteCount is int favorites) yield return Texts.T("booru.media.provider.favorites", favorites);
-        if (details.CreatedAtUtc is { } created) yield return Texts.T("booru.media.provider.created", created.ToLocalTime());
+        if (details.CreatedAtUtc is { } created) yield return Texts.T("booru.media.provider.created", TimestampText.Detail(created));
         if (!string.IsNullOrWhiteSpace(details.SourceClaim)) yield return Texts.T("booru.media.provider.source", details.SourceClaim!);
-        yield return Texts.T("booru.media.provider.seen", details.FirstSeenAtUtc.ToLocalTime(), details.LastSeenAtUtc.ToLocalTime());
+        yield return Texts.T("booru.media.provider.seen", TimestampText.Detail(details.FirstSeenAtUtc), TimestampText.Detail(details.LastSeenAtUtc));
     }
 
     internal static string FindingText(BooruMediaFinding finding)
@@ -227,7 +241,7 @@ internal sealed class BooruMediaDetailsDialog : Window
 
     private Control SourceTags(BooruMediaDetails details)
     {
-        StackPanel panel = new() { Name = "BooruSourceTags", Spacing = 4 };
+        StackPanel panel = new() { Name = "BooruSourceTags", Classes = { "workspace-section-header" } };
         TextBlock heading = new() { Text = Texts.T("booru.tags.sourceLabel"), TextWrapping = TextWrapping.Wrap };
         heading.Classes.Add("section-title");
         panel.Children.Add(heading);
@@ -240,20 +254,20 @@ internal sealed class BooruMediaDetailsDialog : Window
 
         // Actions first, so they are reachable without scrolling past a long tag list. Copying never needs the provider.
         Button copyAll = new() { Name = "BooruCopyAllTags", Content = Texts.T("booru.media.tags.copyAll") };
-        CommandBindings.EnsureIconBeforeText(copyAll, "copy");
+        CommandBindings.EnsureIconBeforeText(copyAll, "copy", wrapLabel: true);
         copyAll.Click += async (_, _) => await CopyTagsAsync(details.Tags.Select(tag => tag.Name).ToArray());
         _copySelectedTags.Content = Texts.T("booru.media.tags.copySelected");
-        CommandBindings.EnsureIconBeforeText(_copySelectedTags, "copy");
+        CommandBindings.EnsureIconBeforeText(_copySelectedTags, "copy", wrapLabel: true);
+        ToolTip.SetShowOnDisabled(_copySelectedTags, true);
         _copySelectedTags.Click += async (_, _) => await CopyTagsAsync(SelectedTagNames());
-        WrapPanel actions = new() { Name = "BooruSourceTagActions", ItemSpacing = 8, LineSpacing = 8 };
+        WrapPanel actions = new() { Name = "BooruSourceTagActions", Classes = { "workspace-toolbar" } };
         actions.Children.Add(copyAll);
         actions.Children.Add(_copySelectedTags);
         if (IsSearchActionAvailable())
         {
             _useAsSearchButton.Content = Texts.T("booru.media.tags.useAsSearch");
-            CommandBindings.EnsureIconBeforeText(_useAsSearchButton, "search");
-            ToolTip.SetTip(_useAsSearchButton, Texts.T("booru.media.tags.useAsSearch.tip"));
-            AutomationProperties.SetHelpText(_useAsSearchButton, Texts.T("booru.media.tags.useAsSearch.tip"));
+            CommandBindings.EnsureIconBeforeText(_useAsSearchButton, "search", wrapLabel: true);
+            ToolTip.SetShowOnDisabled(_useAsSearchButton, true);
             _useAsSearchButton.Click += (_, _) => OpenActions.Start(OpenSelectedTagDraftAsync, "booru.source-tags.open-search-draft");
             actions.Children.Add(_useAsSearchButton);
         }
@@ -272,19 +286,17 @@ internal sealed class BooruMediaDetailsDialog : Window
             TextBlock title = new() { Name = "BooruSourceTagCategory", Text = category, VerticalAlignment = VerticalAlignment.Center,
                 FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap };
             Button copyCategory = new() { Name = "BooruCopyCategory:" + group.Key, Content = Texts.T("booru.media.tags.copyCategory") };
-            CommandBindings.EnsureIconBeforeText(copyCategory, "copy");
+            CommandBindings.EnsureIconBeforeText(copyCategory, "copy", wrapLabel: true);
             AutomationProperties.SetName(copyCategory, Texts.T("booru.media.tags.copyCategoryFor", category));
             ToolTip.SetTip(copyCategory, Texts.T("booru.media.tags.copyCategoryFor", category));
             copyCategory.Click += async (_, _) => await CopyTagsAsync(names);
-            Grid header = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8, Margin = new Thickness(0, 8, 0, 0) };
-            header.Children.Add(title);
-            Grid.SetColumn(copyCategory, 1); header.Children.Add(copyCategory);
-            panel.Children.Add(header);
+            PageHeader header = new() { Children = { title, copyCategory } };
+            PageHeader.SetRole(copyCategory, PageHeaderRole.Actions);
 
             ListBox list = new()
             {
                 Name = "BooruSourceTagList:" + group.Key, SelectionMode = SelectionMode.Multiple | SelectionMode.Toggle,
-                ItemsPanel = new FuncTemplate<Panel?>(() => new WrapPanel { ItemSpacing = 4, LineSpacing = 4 }),
+                ItemsPanel = new FuncTemplate<Panel?>(() => new WrapPanel { ItemSpacing = WorkspaceTokens.Space(4), LineSpacing = WorkspaceTokens.Space(4) }),
                 ItemsSource = names.Select(name => SourceTagItem(name, group.Key)).ToArray()
             };
             ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
@@ -298,7 +310,7 @@ internal sealed class BooruMediaDetailsDialog : Window
                 await CopyTagsAsync(SelectedTagNames());
             };
             _tagLists.Add(list);
-            panel.Children.Add(list);
+            panel.Children.Add(new StackPanel { Classes = { "workspace-field" }, Children = { header, list } });
         }
         panel.Children.Add(Note("BooruSourceTagsNote", Texts.T("booru.media.sourceTags.note")));
         UpdateTagSelection();
@@ -324,6 +336,12 @@ internal sealed class BooruMediaDetailsDialog : Window
     {
         int count = SelectedTagNames().Count;
         _copySelectedTags.IsEnabled = count > 0;
+        string? emptyReason = count == 0 ? Texts.T("booru.media.tags.search.none") : null;
+        ToolTip.SetTip(_copySelectedTags, emptyReason);
+        AutomationProperties.SetHelpText(_copySelectedTags, emptyReason);
+        string searchTip = emptyReason ?? Texts.T("booru.media.tags.useAsSearch.tip");
+        ToolTip.SetTip(_useAsSearchButton, searchTip);
+        AutomationProperties.SetHelpText(_useAsSearchButton, searchTip);
         bool searchAvailable = IsSearchActionAvailable();
         _useAsSearchButton.IsEnabled = count > 0 && searchAvailable;
         if (!searchAvailable) _useAsSearchButton.IsVisible = false;
@@ -335,15 +353,15 @@ internal sealed class BooruMediaDetailsDialog : Window
     private async Task CopyTagsAsync(IReadOnlyList<string> names)
     {
         if (!RefreshContentBoundary()) return;
-        if (names.Count == 0) { _tagStatus.Text = Texts.T("booru.media.tags.search.none"); return; }
+        if (names.Count == 0) { SetFeedback(_tagStatus, Texts.T("booru.media.tags.search.none")); return; }
         try
         {
             await _copyText(BooruSourceTagSearch.Written(names));
-            _tagStatus.Text = Texts.Count("booru.media.tags.copied", names.Count);
+            SetFeedback(_tagStatus, Texts.Count("booru.media.tags.copied", names.Count));
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
-            _tagStatus.Text = Texts.T("booru.media.tags.copyFailed");
+            SetFeedback(_tagStatus, Texts.T("booru.media.tags.copyFailed"), error: true);
         }
     }
 
@@ -354,11 +372,11 @@ internal sealed class BooruMediaDetailsDialog : Window
         BooruTagSearchPlan plan = BooruSourceTagSearch.Plan(SelectedTagNames());
         switch (plan.Problem)
         {
-            case BooruTagSearchProblem.NothingSelected: _tagStatus.Text = Texts.T("booru.media.tags.search.none"); return;
+            case BooruTagSearchProblem.NothingSelected: SetFeedback(_tagStatus, Texts.T("booru.media.tags.search.none")); return;
             case BooruTagSearchProblem.TooMany:
-                _tagStatus.Text = Texts.T("booru.media.tags.search.tooMany", BooruSourceTagSearch.MaximumTags, plan.Count); return;
+                SetFeedback(_tagStatus, Texts.T("booru.media.tags.search.tooMany", BooruSourceTagSearch.MaximumTags, plan.Count)); return;
             case BooruTagSearchProblem.Unusable:
-                _tagStatus.Text = Texts.T("booru.media.tags.search.unusable", plan.Tag!); return;
+                SetFeedback(_tagStatus, Texts.T("booru.media.tags.search.unusable", plan.Tag!)); return;
         }
         string query = plan.Query!;
         // Re-check immediately before invoking the host. A dialog can outlive a disabled plugin,
@@ -379,7 +397,7 @@ internal sealed class BooruMediaDetailsDialog : Window
         if (opened) { Close(); return; }
         if (limit is { } count)
         {
-            _tagStatus.Text = Texts.T("booru.tabs.limit", count);
+            SetFeedback(_tagStatus, Texts.T("booru.tabs.limit", count));
             return;
         }
         // A host handoff that became stale while it was being resolved is not allowed to fall
@@ -394,17 +412,17 @@ internal sealed class BooruMediaDetailsDialog : Window
         {
             if (!RefreshContentBoundary()) return;
             await _copyText(query);
-            _tagStatus.Text = Texts.T("booru.media.tags.search.copied", query);
+            SetFeedback(_tagStatus, Texts.T("booru.media.tags.search.copied", query));
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
-            _tagStatus.Text = Texts.T("booru.media.tags.copyFailed");
+            SetFeedback(_tagStatus, Texts.T("booru.media.tags.copyFailed"), error: true);
         }
     }
 
     private static Control OwnTags()
     {
-        StackPanel panel = new() { Name = "BooruOwnTags", Spacing = 4 };
+        StackPanel panel = new() { Name = "BooruOwnTags", Classes = { "workspace-field" } };
         TextBlock heading = new() { Text = Texts.T("booru.media.ownTags.heading"), TextWrapping = TextWrapping.Wrap };
         heading.Classes.Add("section-title");
         panel.Children.Add(heading);
@@ -414,14 +432,14 @@ internal sealed class BooruMediaDetailsDialog : Window
 
     private static Control Section(string name, string heading, IEnumerable<string> lines, string note)
     {
-        StackPanel panel = new() { Name = name, Spacing = 4 };
+        StackPanel panel = new() { Name = name, Classes = { "workspace-field" } };
         TextBlock title = new() { Text = heading, TextWrapping = TextWrapping.Wrap };
         title.Classes.Add("section-title");
         panel.Children.Add(title);
         foreach (string line in lines)
             panel.Children.Add(new SelectableTextBlock { Name = name + "Line", Text = line, TextWrapping = TextWrapping.Wrap });
         panel.Children.Add(Note(name + "Note", note));
-        return panel;
+        return new Border { Classes = { "workspace-section" }, Child = panel };
     }
 
     private static TextBlock Note(string name, string text)

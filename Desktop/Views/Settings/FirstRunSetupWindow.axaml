@@ -1,9 +1,13 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:desktop="clr-namespace:MeowChan.Desktop"
+        xmlns:controls="clr-namespace:MeowChan.Desktop.Controls"
         x:Class="MeowChan.Desktop.FirstRunSetupWindow"
         WindowDecorations="BorderOnly" ExtendClientAreaToDecorationsHint="True" ExtendClientAreaTitleBarHeightHint="{x:Static desktop:WorkspaceMetrics.TitleBarHeight}"
         Background="{DynamicResource Workspace.Background}" Foreground="{DynamicResource Workspace.Text}">
+    <Window.Resources>
+        <x:Double x:Key="Setup.NumberFieldWidth">120</x:Double>
+    </Window.Resources>
     <Window.Styles>
         <Style Selector="TextBlock"><Setter Property="TextWrapping" Value="Wrap" /></Style>
     </Window.Styles>
@@ -12,11 +16,11 @@
         <!-- UX103 P7 dialog frame: fixed header, local error strip, scrolling body, fixed footer.
              No inner Tab cycle: the window cycle keeps the caption buttons reachable. -->
         <Grid Grid.Row="1" RowDefinitions="Auto,Auto,*,Auto">
-            <Border x:Name="DialogFrameHeader" Padding="16,16,16,8">
+            <Border x:Name="DialogFrameHeader" Padding="{StaticResource Workspace.Inset.Footer}">
                 <!-- Modals plan MD3: the title stands in the title bar only; the header keeps the introduction. -->
                 <TextBlock x:Name="SetupIntroduction" Classes="workspace-help" />
             </Border>
-            <Border x:Name="DialogFrameErrorStrip" Grid.Row="1" Padding="16,0,16,8">
+            <Border x:Name="DialogFrameErrorStrip" Grid.Row="1" Padding="{StaticResource Workspace.Inset.DialogBody}">
                 <Border.IsVisible>
                     <MultiBinding Converter="{x:Static BoolConverters.Or}">
                         <Binding ElementName="SetupError" Path="IsVisible" />
@@ -34,86 +38,93 @@
                 </Border>
             </Border>
             <ScrollViewer x:Name="DialogFrameBody" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                <StackPanel Spacing="{StaticResource Workspace.Space.8}" Margin="16,4,16,16">
-                    <StackPanel x:Name="SetupFields" Spacing="{StaticResource Workspace.Space.8}">
+                <StackPanel x:Name="SetupFields" Classes="workspace-dialog-content" Margin="{StaticResource Workspace.Inset.DialogBody}">
+                    <StackPanel Classes="workspace-field">
                         <TextBlock x:Name="SetupFolderLabel" Classes="workspace-field-label" />
-                        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
+                        <controls:PageHeader TitleMinWidth="{StaticResource Setup.NumberFieldWidth}">
                             <TextBox x:Name="SetupFolderInput" TextChanged="OnDraftChanged" AutomationProperties.LabeledBy="{Binding ElementName=SetupFolderLabel}" />
-                            <Button x:Name="SetupBrowseButton" Grid.Column="1" Click="OnBrowseClick" />
-                            <!-- While a check runs, its cancel button takes the check button's place in the path row instead of a loose row of its own. -->
-                            <Panel Grid.Column="2">
+                            <WrapPanel Classes="workspace-tool-group" controls:PageHeader.Role="Actions">
+                                <Button x:Name="SetupBrowseButton" Click="OnBrowseClick" />
+                                <!-- The code-behind swaps Check and Cancel in the same action slot. -->
                                 <Button x:Name="SetupCheckButton" Click="OnCheckClick" />
                                 <Button x:Name="SetupCancelCheckButton" Click="OnCancelCheckClick" IsVisible="False" />
-                            </Panel>
-                        </Grid>
+                            </WrapPanel>
+                        </controls:PageHeader>
                         <TextBlock x:Name="SetupFolderStatus" Classes="workspace-help" AutomationProperties.LiveSetting="Polite"
                                    IsVisible="{Binding !#SetupPathError.IsVisible}" />
-                        <TextBlock x:Name="SetupPathError" Classes="workspace-error" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                        <Border Classes="workspace-error" Padding="{StaticResource Workspace.Inset.Message}"
+                                IsVisible="{Binding #SetupPathError.IsVisible}">
+                            <TextBlock x:Name="SetupPathError" Classes="workspace-error" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                        </Border>
+                    </StackPanel>
+                    <StackPanel Classes="workspace-field">
                         <Grid ColumnDefinitions="*,*" ColumnSpacing="{StaticResource Workspace.Space.8}"
                               RowDefinitions="Auto,Auto,Auto" RowSpacing="{StaticResource Workspace.Space.4}">
                             <TextBlock x:Name="SetupBandwidthLabel" Classes="workspace-field-label" />
                             <TextBlock x:Name="SetupParallelLabel" Grid.Column="1" Classes="workspace-field-label" />
                             <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.8}" HorizontalAlignment="Left">
-                                <TextBox x:Name="SetupBandwidthInput" Width="120" TextAlignment="Right" TextChanged="OnDraftChanged"
+                                <TextBox x:Name="SetupBandwidthInput" Width="{StaticResource Setup.NumberFieldWidth}" TextAlignment="Right" TextChanged="OnDraftChanged"
                                          AutomationProperties.LabeledBy="{Binding ElementName=SetupBandwidthLabel}" />
                                 <TextBlock x:Name="SetupBandwidthUnit" Text="MiB/s" Classes="muted" VerticalAlignment="Center" />
                             </StackPanel>
-                            <TextBox x:Name="SetupParallelInput" Grid.Row="1" Grid.Column="1" Width="120" HorizontalAlignment="Left" TextAlignment="Right" TextChanged="OnDraftChanged"
+                            <TextBox x:Name="SetupParallelInput" Grid.Row="1" Grid.Column="1" Width="{StaticResource Setup.NumberFieldWidth}" HorizontalAlignment="Left" TextAlignment="Right" TextChanged="OnDraftChanged"
                                      AutomationProperties.LabeledBy="{Binding ElementName=SetupParallelLabel}" />
                             <TextBlock x:Name="SetupBandwidthHint" Grid.Row="2" Classes="workspace-help" />
                             <TextBlock x:Name="SetupEffectiveParallelLimit" Grid.Row="2" Grid.Column="1" Classes="workspace-help"
                                        AutomationProperties.LiveSetting="Polite" />
                         </Grid>
-                        <TextBlock x:Name="SetupLimitsError" Classes="workspace-error" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
-                        <Expander x:Name="SetupDetails" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
-                            <StackPanel Spacing="{StaticResource Workspace.Space.8}">
-                                <TextBlock x:Name="SetupNormalizedPath" Classes="workspace-help" />
-                                <TextBlock x:Name="SetupProbePolicy" Classes="workspace-help" />
-                                <TextBlock x:Name="SetupScopeHint" Classes="workspace-help" />
-                                <TextBlock x:Name="SetupParallelSafetyHint" Classes="workspace-help" />
-                                <TextBlock x:Name="SetupReserveHint" Classes="workspace-help" />
-                                <TextBlock x:Name="SetupSourcesLaterHint" Classes="workspace-help"
-                                           IsVisible="{Binding #SetupSourcesSection.IsVisible}" />
-                            </StackPanel>
-                        </Expander>
-                        <Border x:Name="SetupSourcesSection" AutomationProperties.AutomationId="SetupSourcesSection"
-                                Classes="workspace-card" Padding="12" Margin="0,4,0,0" IsVisible="False">
-                            <StackPanel Spacing="{StaticResource Workspace.Space.8}">
-                                <Grid ColumnDefinitions="*,2*" ColumnSpacing="{StaticResource Workspace.Space.8}">
-                                    <TextBlock x:Name="SetupSourcesHeading" Classes="section-title" VerticalAlignment="Center" />
-                                    <WrapPanel Grid.Column="1" ItemSpacing="{StaticResource Workspace.Space.BarGap}" LineSpacing="{StaticResource Workspace.Space.BarGap}"
-                                               HorizontalAlignment="Right" VerticalAlignment="Center">
-                                        <Button x:Name="SetupSourcesAllButton" AutomationProperties.AutomationId="SetupSourcesAllButton" Classes="subtle" Click="OnSetupSourcesAllClick" />
-                                        <Button x:Name="SetupSourcesSkipButton" AutomationProperties.AutomationId="SetupSourcesSkipButton" Classes="subtle" Click="OnSetupSourcesSkipClick" />
-                                    </WrapPanel>
-                                </Grid>
-                                <Border Classes="workspace-status workspace-warning-surface">
-                                    <StackPanel Spacing="{StaticResource Workspace.Space.4}">
-                                        <TextBlock x:Name="SetupSourcesContentWarning" AutomationProperties.AutomationId="SetupSourcesContentWarning" Classes="workspace-help workspace-status-warning" />
-                                        <Button x:Name="SetupSourcesSettingsLink" AutomationProperties.AutomationId="SetupSourcesSettingsLink"
-                                                Classes="subtle" HorizontalAlignment="Left" Click="OnSetupSourcesSettingsClick" />
-                                    </StackPanel>
-                                </Border>
-                                <UniformGrid x:Name="SetupSourcesGroups" Rows="1" ColumnSpacing="{StaticResource Workspace.Space.12}">
-                                    <StackPanel x:Name="SetupChanSourcesGroup" Spacing="{StaticResource Workspace.Space.4}" IsVisible="False">
-                                        <TextBlock x:Name="SetupChanSourcesLabel" Classes="workspace-field-label" />
-                                        <WrapPanel x:Name="SetupChanSourcesList" ItemSpacing="{StaticResource Workspace.Space.12}" LineSpacing="{StaticResource Workspace.Space.4}" />
-                                    </StackPanel>
-                                    <StackPanel x:Name="SetupBooruSourcesGroup" Spacing="{StaticResource Workspace.Space.4}" IsVisible="False">
-                                        <TextBlock x:Name="SetupBooruSourcesLabel" Classes="workspace-field-label" />
-                                        <WrapPanel x:Name="SetupBooruSourcesList" ItemSpacing="{StaticResource Workspace.Space.12}" LineSpacing="{StaticResource Workspace.Space.4}" />
-                                    </StackPanel>
-                                </UniformGrid>
-                            </StackPanel>
+                        <Border Classes="workspace-error" Padding="{StaticResource Workspace.Inset.Message}"
+                                IsVisible="{Binding #SetupLimitsError.IsVisible}">
+                            <TextBlock x:Name="SetupLimitsError" Classes="workspace-error" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
                         </Border>
                     </StackPanel>
+                    <Border x:Name="SetupSourcesSection" AutomationProperties.AutomationId="SetupSourcesSection"
+                            Classes="workspace-card" IsVisible="False">
+                        <StackPanel Spacing="{StaticResource Workspace.Space.8}">
+                            <controls:PageHeader>
+                                <TextBlock x:Name="SetupSourcesHeading" Classes="section-title" VerticalAlignment="Center" />
+                                <WrapPanel Classes="workspace-tool-group" controls:PageHeader.Role="Actions">
+                                    <Button x:Name="SetupSourcesAllButton" AutomationProperties.AutomationId="SetupSourcesAllButton" Click="OnSetupSourcesAllClick" />
+                                    <Button x:Name="SetupSourcesSkipButton" AutomationProperties.AutomationId="SetupSourcesSkipButton" Click="OnSetupSourcesSkipClick" />
+                                </WrapPanel>
+                            </controls:PageHeader>
+                            <Border Classes="workspace-status workspace-warning-surface">
+                                <StackPanel Spacing="{StaticResource Workspace.Space.4}">
+                                    <TextBlock x:Name="SetupSourcesContentWarning" AutomationProperties.AutomationId="SetupSourcesContentWarning" Classes="workspace-help workspace-status-warning" />
+                                    <Button x:Name="SetupSourcesSettingsLink" AutomationProperties.AutomationId="SetupSourcesSettingsLink"
+                                            HorizontalAlignment="Left" Click="OnSetupSourcesSettingsClick" />
+                                </StackPanel>
+                            </Border>
+                            <UniformGrid x:Name="SetupSourcesGroups" Rows="1" ColumnSpacing="{StaticResource Workspace.Space.12}">
+                                <StackPanel x:Name="SetupChanSourcesGroup" Spacing="{StaticResource Workspace.Space.4}" IsVisible="False">
+                                    <TextBlock x:Name="SetupChanSourcesLabel" Classes="workspace-field-label" />
+                                    <WrapPanel x:Name="SetupChanSourcesList" ItemSpacing="{StaticResource Workspace.Space.12}" LineSpacing="{StaticResource Workspace.Space.4}" />
+                                </StackPanel>
+                                <StackPanel x:Name="SetupBooruSourcesGroup" Spacing="{StaticResource Workspace.Space.4}" IsVisible="False">
+                                    <TextBlock x:Name="SetupBooruSourcesLabel" Classes="workspace-field-label" />
+                                    <WrapPanel x:Name="SetupBooruSourcesList" ItemSpacing="{StaticResource Workspace.Space.12}" LineSpacing="{StaticResource Workspace.Space.4}" />
+                                </StackPanel>
+                            </UniformGrid>
+                        </StackPanel>
+                    </Border>
+                    <Expander x:Name="SetupDetails" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                        <StackPanel Spacing="{StaticResource Workspace.Space.8}">
+                            <TextBlock x:Name="SetupNormalizedPath" Classes="workspace-help" />
+                            <TextBlock x:Name="SetupProbePolicy" Classes="workspace-help" />
+                            <TextBlock x:Name="SetupScopeHint" Classes="workspace-help" />
+                            <TextBlock x:Name="SetupParallelSafetyHint" Classes="workspace-help" />
+                            <TextBlock x:Name="SetupReserveHint" Classes="workspace-help" />
+                            <TextBlock x:Name="SetupSourcesLaterHint" Classes="workspace-help"
+                                       IsVisible="{Binding #SetupSourcesSection.IsVisible}" />
+                        </StackPanel>
+                    </Expander>
                 </StackPanel>
             </ScrollViewer>
             <Border x:Name="DialogFrameFooter" Grid.Row="3" Classes="workspace-dialog-footer">
                 <StackPanel Spacing="{StaticResource Workspace.Space.8}">
                     <TextBlock x:Name="SetupStatus" AutomationProperties.LiveSetting="Polite"
                                IsVisible="{Binding $self.Text, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                    <WrapPanel ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.8}" HorizontalAlignment="Right">
+                    <WrapPanel Classes="workspace-actions">
                         <Button x:Name="SetupLaterButton" Click="OnLaterClick" />
                         <Button x:Name="SetupAcceptButton" Classes="primary" Click="OnAcceptClick" />
                     </WrapPanel>

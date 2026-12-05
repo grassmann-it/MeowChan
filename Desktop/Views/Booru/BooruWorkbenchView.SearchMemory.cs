@@ -13,8 +13,8 @@ namespace MeowChan.Desktop.Booru;
 
 internal sealed partial class BooruWorkbenchView
 {
-    private readonly Button _searchHistory = new() { Name = "BooruSearchHistory", IsVisible = false, Classes = { "bar-flat", "icon-square" } };
-    private readonly Button _pinnedSearchTags = new() { Name = "BooruPinnedSearchTags", IsVisible = false, Classes = { "bar-flat", "icon-square" } };
+    private readonly Button _searchHistory = new() { Name = "BooruSearchHistory", IsVisible = false, Classes = { "icon-square" } };
+    private readonly Button _pinnedSearchTags = new() { Name = "BooruPinnedSearchTags", IsVisible = false, Classes = { "icon-square" } };
     private readonly MenuItem _searchHistoryItem = new() { Name = "BooruSearchHistoryOverflow" };
     private readonly MenuItem _pinnedSearchTagsItem = new() { Name = "BooruPinnedSearchTagsOverflow" };
     private BooruSearchMemoryStore? _searchMemory;

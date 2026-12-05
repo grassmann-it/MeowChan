@@ -19,11 +19,13 @@
         <!-- The label column of a rule row: the label's first line is centred on the 32 dip control beside it ((32 - 16) / 2), so
              label and control share one line whatever the hint under the label or the chips under the control add below. -->
         <Thickness x:Key="Rules.LabelInset">0,8,0,0</Thickness>
+        <Thickness x:Key="Rules.ExpanderBodyInset">0,8,0,0</Thickness>
+        <x:Double x:Key="Rules.NumberFieldWidth">120</x:Double>
     </UserControl.Resources>
     <UserControl.Styles>
         <!-- R6: the extensions field has the 32 dip input height of the fields around it (Ursa's tags and close buttons default to a 44 dip field);
              its tags stay readable and centred, the close button keeps a 16 dip hit area inside the tag. -->
-        <Style Selector="ursa|TagInput /template/ Border#PART_RootBorder"><Setter Property="MinHeight" Value="32" /></Style>
+        <Style Selector="ursa|TagInput /template/ Border#PART_RootBorder"><Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Input}" /></Style>
         <Style Selector="ursa|TagInput /template/ :is(Control)#PART_ItemsControl"><Setter Property="VerticalAlignment" Value="Center" /></Style>
         <Style Selector="ursa|TagInput ursa|ClosableTag /template/ Button#PART_CloseButton"><Setter Property="MinHeight" Value="16" /><Setter Property="MinWidth" Value="16" /><Setter Property="Padding" Value="4,0" /></Style>
         <!-- One rule row (the Settings row SP1: label cell with its hint on the left, the control in the 280 dip column), top-aligned
@@ -41,12 +43,12 @@
     </UserControl.Styles>
     <Grid RowDefinitions="*,Auto">
       <!-- The page area carries the shared page inset; the footer below it runs to the window edges. -->
-      <Grid Margin="{StaticResource Workspace.Inset.Page}" RowDefinitions="Auto,*">
+      <Grid Margin="{StaticResource Workspace.Inset.Page}" RowDefinitions="Auto,*" RowSpacing="{StaticResource Workspace.Space.16}">
         <!-- Header like Sources: title and the one-line precedence subtitle; the overview's primary action sits on the right edge.
              A centred reading column without a toolbar row (like Settings): nothing above the header but the page inset (the title
              starts where every page title starts, PageHeader.PageTopOffset; LY-03) and 16 to the content, the gap between the overview's
              sections, so the first section title does not read as part of the header. -->
-        <StackPanel x:Name="RulesHeader" Margin="0,0,0,16" MaxWidth="880" HorizontalAlignment="Center">
+        <StackPanel x:Name="RulesHeader" MaxWidth="880" HorizontalAlignment="Center">
             <!-- The shared page head keeps help at the right edge when Create rule moves below the title. -->
             <controls:PageHeader x:Name="RulesHeaderRow">
                 <StackPanel Classes="workspace-page-header">
@@ -56,7 +58,7 @@
                 <!-- One primary "Create rule" at a time: while the empty state shows, its button is the page's primary action and this one
                      hides (IsHeaderCreateVisible); with rules or drafts listed it is the overview's primary action here. HB2: the precedence
                      line stays as the subtitle; the popover adds what the line cannot say. -->
-                <WrapPanel x:Name="RulesHeaderActions" controls:PageHeader.Role="Actions" VerticalAlignment="Top">
+                <WrapPanel x:Name="RulesHeaderActions" Classes="workspace-toolbar" controls:PageHeader.Role="Actions" VerticalAlignment="Top">
                     <Button x:Name="CreateRuleButton" wv:WorkViewElement.Id="rules.overview.create" Classes="primary" VerticalAlignment="Top"
                             IsVisible="{Binding IsHeaderCreateVisible}" IsEnabled="{Binding IsEditable}" Click="OnCreateRule" />
                 </WrapPanel>
@@ -79,7 +81,7 @@
                             <TextBlock x:Name="RulesOverviewEmptyTitle" Classes="section-title" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" />
                             <TextBlock x:Name="RulesOverviewEmptyText" Classes="workspace-empty-text" />
                         </StackPanel>
-                        <WrapPanel x:Name="RulesOverviewEmptyActions" HorizontalAlignment="Center" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.8}">
+                        <WrapPanel x:Name="RulesOverviewEmptyActions" Classes="workspace-toolbar" HorizontalAlignment="Center">
                             <Button x:Name="CreateFirstRuleButton" Classes="primary" IsEnabled="{Binding IsEditable}" Click="OnCreateRule" />
                             <Button x:Name="StartFromTemplateButton" IsEnabled="{Binding IsEditable}" Click="OnStartFromTemplate" />
                         </WrapPanel>
@@ -104,17 +106,18 @@
                         <Button x:Name="RuleWizardCloseButton" controls:HeaderBar.IsBack="True" wv:WorkViewElement.Id="rules.wizard.close" VerticalAlignment="Top" Click="OnCloseWizard" />
                         <!-- Title and step chips on Back's line (32 dip, centred); a narrow row wraps the chips below the title. The chips name the
                              current step, so no caption repeats it: "Step n of 3 · …" is the chips' accessible name and polite live region. -->
-                        <WrapPanel x:Name="RuleWizardHeading" ItemSpacing="{StaticResource Workspace.Space.16}" LineSpacing="{StaticResource Workspace.Space.4}">
+                        <controls:PageHeader x:Name="RuleWizardHeading">
                             <Border MinHeight="{StaticResource Workspace.Size.Control}">
                                 <TextBlock x:Name="RulesEditingHeader" wv:WorkViewElement.Id="rules.scope.editing-header" Text="{Binding EditingLabel}" Classes="section-title" VerticalAlignment="Center" TextWrapping="Wrap" />
                             </Border>
-                            <WrapPanel x:Name="RuleWizardSteps" wv:WorkViewElement.Id="rules.wizard.steps" VerticalAlignment="Center" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.8}"
+                            <WrapPanel x:Name="RuleWizardSteps" wv:WorkViewElement.Id="rules.wizard.steps" Classes="workspace-toolbar"
+                                       controls:PageHeader.Role="Actions" VerticalAlignment="Center"
                                        AutomationProperties.Name="{Binding WizardStepLabel}" AutomationProperties.LiveSetting="Polite">
                                 <Button x:Name="RuleWizardStepScope" Classes="chip" Click="OnWizardStepClick" Tag="1" />
                                 <Button x:Name="RuleWizardStepSettings" Classes="chip" Click="OnWizardStepClick" Tag="2" />
                                 <Button x:Name="RuleWizardStepReview" Classes="chip" Click="OnWizardStepClick" Tag="3" />
                             </WrapPanel>
-                        </WrapPanel>
+                        </controls:PageHeader>
                         <Button x:Name="RulesMoreButton" controls:HeaderBar.IsEnd="True" Classes="bar-flat icon-square" VerticalAlignment="Top" IsVisible="False" Click="OnRulesMoreClick" />
                     </controls:HeaderBar>
                     <!-- Step 1: the scope. Its identity stays fixed while its values are edited; an existing rule or draft opens from the overview or below. -->
@@ -167,7 +170,7 @@
                         <Border Classes="workspace-section">
                         <Expander x:Name="RuleSavedScopesExpander" wv:WorkViewElement.Id="rules.scope.saved" AutomationProperties.Name="{Binding SavedScopesLabel}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
                             <Expander.Header><TextBlock Text="{Binding SavedScopesLabel}" Classes="section-title" TextWrapping="Wrap" /></Expander.Header>
-                            <StackPanel Classes="workspace-field" Margin="0,8,0,0">
+                            <StackPanel Classes="workspace-field" Margin="{StaticResource Rules.ExpanderBodyInset}">
                                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
                                     <ComboBox x:Name="RulesScopeList" HorizontalAlignment="Stretch" AutomationProperties.Name="{Binding SavedScopesLabel}"
                                               ItemsSource="{Binding ScopeChoices}" SelectedItem="{Binding SelectedScopeChoice, Mode=TwoWay}">
@@ -182,14 +185,16 @@
                     </StackPanel>
                     <!-- Step 2: the settings of the chosen scope. -->
                     <StackPanel x:Name="RuleWizardSettingsStep" Spacing="{StaticResource Workspace.Space.12}">
-                <Border Classes="workspace-section"><StackPanel Spacing="0" IsEnabled="{Binding IsEditable}">
+                <Border Classes="workspace-section"><StackPanel Spacing="{StaticResource Workspace.Space.8}" IsEnabled="{Binding IsEditable}">
                     <!-- The edited scope is named in the header row above; its breadcrumb and parent link start the card. -->
-                    <Grid x:Name="RuleBreadcrumbRow" wv:WorkViewElement.Id="rules.scope.breadcrumb" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" Margin="0,0,0,8">
+                    <controls:PageHeader x:Name="RuleBreadcrumbRow" wv:WorkViewElement.Id="rules.scope.breadcrumb">
                         <ursa:Breadcrumb x:Name="RuleScopeBreadcrumb" VerticalAlignment="Center"><ursa:Breadcrumb.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ursa:Breadcrumb.ItemsPanel></ursa:Breadcrumb>
-                        <Button x:Name="OpenParentRuleButton" Grid.Column="1" VerticalAlignment="Center" IsVisible="False" Click="OnOpenParentScope" />
-                    </Grid>
-                    <CheckBox x:Name="RuleEnabledInput" Content="{Binding EnabledLabel}" IsChecked="{Binding RuleEnabled, Mode=TwoWay}" />
-                    <TextBlock Text="{Binding EnabledHint}" Classes="workspace-help" TextWrapping="Wrap" Margin="0,4,0,8" />
+                        <Button x:Name="OpenParentRuleButton" controls:PageHeader.Role="Actions" VerticalAlignment="Center" IsVisible="False" Click="OnOpenParentScope" />
+                    </controls:PageHeader>
+                    <StackPanel Classes="workspace-field">
+                        <CheckBox x:Name="RuleEnabledInput" Content="{Binding EnabledLabel}" IsChecked="{Binding RuleEnabled, Mode=TwoWay}" />
+                        <TextBlock Text="{Binding EnabledHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                    </StackPanel>
                     <!-- Each value is a rule row; its own value (extensions, limit) follows as a row of its own with the hint under its label. -->
                     <StackPanel x:Name="RuleSettingsRows" Classes="rule-rows" IsEnabled="{Binding RuleEnabled}">
                         <Border Classes="settings-divider">
@@ -240,7 +245,7 @@
                                     <TextBlock Text="{Binding MegabytesHint}" Classes="workspace-help" TextWrapping="Wrap" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="1" Classes="workspace-field">
-                                    <TextBox AutomationProperties.Name="{Binding MegabytesLabel}" AutomationProperties.HelpText="{Binding MegabytesHint}" x:Name="RuleMegabytesInput" Text="{Binding MegabytesText, Mode=TwoWay}" PlaceholderText="10" />
+                                    <TextBox AutomationProperties.Name="{Binding MegabytesLabel}" AutomationProperties.HelpText="{Binding MegabytesHint}" x:Name="RuleMegabytesInput" Width="{StaticResource Rules.NumberFieldWidth}" HorizontalAlignment="Left" TextAlignment="Right" Text="{Binding MegabytesText, Mode=TwoWay}" PlaceholderText="10" />
                                     <TextBlock x:Name="RuleMegabytesErrorText" Text="{Binding MegabytesError}" Classes="workspace-error" TextWrapping="Wrap" IsVisible="{Binding HasMegabytesError}" AutomationProperties.LiveSetting="Assertive" />
                                 </StackPanel>
                             </Grid>
@@ -251,14 +256,14 @@
                     <!-- Folded in Barebones; an active filter opens it and names itself in the header. -->
                     <Expander x:Name="RulePluginExpander" wv:WorkViewElement.Id="rules.plugin-filter" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
                         <Expander.Header><TextBlock x:Name="RulePluginHeader" Classes="section-title" TextWrapping="Wrap" /></Expander.Header>
-                        <StackPanel x:Name="RulePluginPanel" Spacing="{StaticResource Workspace.Space.8}" Margin="0,8,0,0" />
+                        <StackPanel x:Name="RulePluginPanel" Spacing="{StaticResource Workspace.Space.8}" Margin="{StaticResource Rules.ExpanderBodyInset}" />
                     </Expander>
                 </Border>
                 <Border x:Name="RuleTemplatesCard" wv:WorkViewElement.Id="rules.templates" Classes="workspace-section">
                     <!-- Under More in Barebones (their shortcuts keep working), folded in Simple. -->
                     <Expander x:Name="RuleTemplatesExpander" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
                         <Expander.Header><TextBlock x:Name="RuleTemplatesHeader" Classes="section-title" TextWrapping="Wrap" /></Expander.Header>
-                        <StackPanel x:Name="RuleTemplatesPanel" Spacing="{StaticResource Workspace.Space.8}" Margin="0,8,0,0" />
+                        <StackPanel x:Name="RuleTemplatesPanel" Spacing="{StaticResource Workspace.Space.8}" Margin="{StaticResource Rules.ExpanderBodyInset}" />
                     </Expander>
                 </Border>
                     </StackPanel>
@@ -282,7 +287,7 @@
                                     <TextBlock x:Name="RuleEffectiveTypes" Text="{Binding EffectiveTypesLabel}" TextWrapping="Wrap" />
                                     <WrapPanel ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.4}">
                                         <TextBlock x:Name="RuleTypesOrigin" Text="{Binding TypesOriginLabel}" Classes="workspace-help" TextWrapping="Wrap" VerticalAlignment="Center" />
-                                        <Button x:Name="OpenTypesOriginButton" wv:WorkViewElement.Id="rules.preview.origin-types" Classes="link" Padding="4,0" MinHeight="24" VerticalAlignment="Center" IsEnabled="{Binding CanOpenTypesOrigin}" IsVisible="False"
+                                        <Button x:Name="OpenTypesOriginButton" wv:WorkViewElement.Id="rules.preview.origin-types" Classes="link" MinHeight="{StaticResource Workspace.Size.Control}" VerticalAlignment="Center" IsEnabled="{Binding CanOpenTypesOrigin}" IsVisible="False"
                                                 Click="OnOpenTypesOrigin" />
                                     </WrapPanel>
                                 </StackPanel>
@@ -295,7 +300,7 @@
                                     <TextBlock x:Name="RuleEffectiveSize" Text="{Binding EffectiveSizeLabel}" TextWrapping="Wrap" />
                                     <WrapPanel ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.4}">
                                         <TextBlock x:Name="RuleSizeOrigin" Text="{Binding SizeOriginLabel}" Classes="workspace-help" TextWrapping="Wrap" VerticalAlignment="Center" />
-                                        <Button x:Name="OpenSizeOriginButton" wv:WorkViewElement.Id="rules.preview.origin-size" Classes="link" Padding="4,0" MinHeight="24" VerticalAlignment="Center" IsEnabled="{Binding CanOpenSizeOrigin}" IsVisible="False"
+                                        <Button x:Name="OpenSizeOriginButton" wv:WorkViewElement.Id="rules.preview.origin-size" Classes="link" MinHeight="{StaticResource Workspace.Size.Control}" VerticalAlignment="Center" IsEnabled="{Binding CanOpenSizeOrigin}" IsVisible="False"
                                                 Click="OnOpenSizeOrigin" />
                                     </WrapPanel>
                                 </StackPanel>
@@ -314,14 +319,21 @@
         <!-- The footer bar (the Settings footer pattern) shows while the editor is open and on the overview only while it has
              something to say: saving, a confirmation, an error. The idle "n saved rules" line repeated the list's own heading. -->
         <Border x:Name="RulesFooterBar" Grid.Row="1" Classes="workspace-dialog-footer" IsVisible="{Binding HasFooter}">
-            <Grid x:Name="RulesFooter" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}" RowSpacing="{StaticResource Workspace.Space.8}"
-                  HorizontalAlignment="Center">
+            <controls:DialogFooterRow x:Name="RulesFooter" HorizontalSpacing="{StaticResource Workspace.Space.BarGap}"
+                                       HorizontalAlignment="Center">
+                <WrapPanel x:Name="RulesFooterActions" Classes="workspace-actions" DockPanel.Dock="Right" VerticalAlignment="Center" IsVisible="{Binding IsWizardOpen}">
+                    <Button x:Name="RuleWizardBackButton" wv:WorkViewElement.Id="rules.wizard.back" Click="OnWizardBack" />
+                    <Button x:Name="DiscardRuleButton" wv:WorkViewElement.Id="rules.footer.discard" IsEnabled="{Binding IsEditable}" Click="OnDiscardDraft" />
+                    <Button x:Name="RuleWizardNextButton" wv:WorkViewElement.Id="rules.wizard.next" Click="OnWizardNext" />
+                    <Button x:Name="OpenNewRuleScopeButton" Classes="primary" IsEnabled="{Binding IsEditable}" Click="OnOpenNewScope" />
+                    <Button x:Name="SaveRuleButton" wv:WorkViewElement.Id="rules.footer.save" Classes="primary" IsEnabled="{Binding CanSave}" Click="OnSaveRule" />
+                </WrapPanel>
                 <ScrollViewer MaxHeight="80" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel VerticalAlignment="Center">
                         <!-- A DockPanel, not a horizontal StackPanel: the stack measured the status at infinite width, so a long line never wrapped
                              and was cut at the footer's edge in a narrow window. -->
-                        <DockPanel>
-                            <ursa:LoadingIcon DockPanel.Dock="Left" Width="16" Height="16" Margin="0,0,8,0" VerticalAlignment="Center" IsVisible="{Binding IsBusy}" IsLoading="{Binding IsBusy}" Focusable="False" />
+                        <DockPanel HorizontalSpacing="{StaticResource Workspace.Space.BarGap}">
+                            <ursa:LoadingIcon DockPanel.Dock="Left" Width="{StaticResource Workspace.Size.Icon}" Height="{StaticResource Workspace.Size.Icon}" VerticalAlignment="Center" IsVisible="{Binding IsBusy}" IsLoading="{Binding IsBusy}" Focusable="False" />
                             <TextBlock x:Name="RuleStatusText" Text="{Binding StatusMessage}" VerticalAlignment="Center" Classes="muted" TextWrapping="Wrap" IsVisible="{Binding HasStatus}" AutomationProperties.LiveSetting="{Binding StatusLiveSetting}" />
                         </DockPanel>
                         <controls:WorkspaceBanner Type="Error" IsVisible="{Binding HasError}">
@@ -329,14 +341,7 @@
                         </controls:WorkspaceBanner>
                     </StackPanel>
                 </ScrollViewer>
-                <WrapPanel x:Name="RulesFooterActions" Classes="workspace-actions" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" IsVisible="{Binding IsWizardOpen}">
-                    <Button x:Name="RuleWizardBackButton" wv:WorkViewElement.Id="rules.wizard.back" Click="OnWizardBack" />
-                    <Button x:Name="DiscardRuleButton" wv:WorkViewElement.Id="rules.footer.discard" IsEnabled="{Binding IsEditable}" Click="OnDiscardDraft" />
-                    <Button x:Name="RuleWizardNextButton" wv:WorkViewElement.Id="rules.wizard.next" Click="OnWizardNext" />
-                    <Button x:Name="OpenNewRuleScopeButton" Classes="primary" IsEnabled="{Binding IsEditable}" Click="OnOpenNewScope" />
-                    <Button x:Name="SaveRuleButton" wv:WorkViewElement.Id="rules.footer.save" Classes="primary" IsEnabled="{Binding CanSave}" Click="OnSaveRule" />
-                </WrapPanel>
-            </Grid>
+            </controls:DialogFooterRow>
         </Border>
     </Grid>
 </UserControl>

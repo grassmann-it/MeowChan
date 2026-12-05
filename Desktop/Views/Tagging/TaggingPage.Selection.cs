@@ -18,14 +18,14 @@ namespace MeowChan;
 public sealed partial class TaggingPage
 {
     private readonly Border _selectionBar = new() { Name = "TaggingSelectionBar", Classes = { "tagging-selection" }, IsVisible = false,
-        Margin = new Thickness(0, 0, 0, 8) };
+        Margin = new Thickness(0, 0, 0, WorkspaceMetrics.Space8) };
     private readonly TextBlock _selectionText = new() { Name = "TaggingSelectionStatus", Classes = { "tnum" }, VerticalAlignment = VerticalAlignment.Center };
     private readonly Button _selTag = new TaggingActivationButton() { Name = "TaggingSelectionTag", Classes = { "bar-button" } };
     private readonly Button _selDone = new TaggingActivationButton() { Name = "TaggingSelectionDone", Classes = { "bar-button" } };
     private readonly Button _selSuggestions = new TaggingActivationButton() { Name = "TaggingSelectionSuggestions", IsVisible = false, Classes = { "bar-button" } };
     private readonly Button _selMore = new TaggingActivationButton() { Name = "TaggingSelectionMore", Classes = { "bar-button" } };
     private readonly TaggingControlRow _selectionRow = new() { Name = "TaggingSelectionRow" };
-    private readonly StackPanel _selectionEnd = new() { Name = "TaggingSelectionEnd", Orientation = Orientation.Horizontal, Spacing = 8 };
+    private readonly StackPanel _selectionEnd = new() { Name = "TaggingSelectionEnd", Classes = { "workspace-tool-group" } };
     private readonly Button _selClear = new TaggingActivationButton() { Name = "TaggingSelectionClear", Classes = { "bar-button" } };
     private ContextMenuHost? _selectionMenuHost;
 
@@ -62,7 +62,7 @@ public sealed partial class TaggingPage
             ClearSelection();
         };
 
-        StackPanel actions = new() { Name = "TaggingSelectionActions", Orientation = Orientation.Horizontal, Spacing = 8,
+        StackPanel actions = new() { Name = "TaggingSelectionActions", Classes = { "workspace-tool-group" },
             Children = { _selTag, _selDone, _selSuggestions, _selMore } };
         AutomationProperties.SetControlTypeOverride(_selectionEnd, AutomationControlType.Group);
         _selectionEnd.Children.AddRange([_selectionText, _selClear]);
@@ -89,7 +89,7 @@ public sealed partial class TaggingPage
         AutomationProperties.SetHelpText(_selMore, Texts.T("tagging.page.selection.name"));
         string clear = Texts.T("media.selection.clear");
         WorkspaceIcons.MakeSquare(_selClear, WorkspaceIcons.CloseSmall, clear);
-        string tip = clear + " · Esc";
+        string tip = clear + " · " + ShortcutGesture.Parse("Escape").Display(EffectiveShortcutBindings.CurrentPlatform);
         AutomationProperties.SetHelpText(_selClear, tip);
         ToolTip.SetTip(_selClear, tip);
         UpdateSelectionBar();

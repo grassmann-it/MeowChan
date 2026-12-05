@@ -115,6 +115,7 @@ public partial class PluginsPage : UserControl, IDisposable
         // region stays in the tree and announces the next status as before.
         C<TextBlock>("PluginTestStatus").PropertyChanged += (_, args) => { if (args.Property == TextBlock.TextProperty) FitStatusRow(); };
         C<Ursa.Controls.LoadingIcon>("PluginOperationLoading").PropertyChanged += (_, args) => { if (args.Property == IsVisibleProperty) FitStatusRow(); };
+        C<Button>("PluginCancel").PropertyChanged += (_, args) => { if (args.Property == IsVisibleProperty) FitStatusRow(); };
         FitStatusRow();
         _statusTimer.Tick += OnStatusTick;
         _catalogRefreshTimer.Tick += OnCatalogRefreshTick;
@@ -181,10 +182,11 @@ public partial class PluginsPage : UserControl, IDisposable
     }
     private void FitStatusRow()
     {
-        bool empty = string.IsNullOrEmpty(C<TextBlock>("PluginTestStatus").Text) && !C<Ursa.Controls.LoadingIcon>("PluginOperationLoading").IsVisible;
+        bool empty = string.IsNullOrEmpty(C<TextBlock>("PluginTestStatus").Text) && !C<Ursa.Controls.LoadingIcon>("PluginOperationLoading").IsVisible
+            && !C<Button>("PluginCancel").IsVisible;
         DockPanel row = C<DockPanel>("PluginStatusRow");
         row.MaxHeight = empty ? 0 : double.PositiveInfinity;
-        row.Margin = empty ? default : new Thickness(0, 8, 0, 0);
+        row.Margin = empty ? default : new Thickness(0, WorkspaceMetrics.Space8, 0, 0);
     }
     private void OnLanguageChanged(object? sender, EventArgs e)
     {

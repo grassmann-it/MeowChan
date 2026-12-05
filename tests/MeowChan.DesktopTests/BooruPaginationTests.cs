@@ -70,7 +70,7 @@ public sealed class BooruPaginationTests
             Assert.Equal(footer, Bounds(Find<Control>("BooruResultsFooter")));
             Assert.False(previous.IsEnabled);
             Assert.True(next.IsEnabled);
-            Assert.Equal(Texts.T("booru.ui.page.current", "1+", 20), label.Text);
+            Assert.Equal(Texts.T("booru.ui.page.current", 1, 20), label.Text);
 
             TextBox input = Find<TextBox>(BooruWorkbenchView.InputName);
             input.Text = "dog";
@@ -143,7 +143,7 @@ public sealed class BooruPaginationTests
             TextBox number = Find<TextBox>("BooruPageNumber");
             Button jump = Find<Button>("BooruPageJump");
             TextBlock info = Find<TextBlock>("BooruPageInfo");
-            Assert.Equal(Texts.T("booru.ui.page.current", "1+", 10), info.Text);
+            Assert.Equal(Texts.T("booru.ui.page.current", 1, 10), info.Text);
             number.Text = "3";
             Layout();
             Assert.False(jump.IsEnabled);
@@ -161,14 +161,14 @@ public sealed class BooruPaginationTests
             Assert.Equal(new[] { ("cat", 1), ("cat", 2) }, bounded.Searches);
             Assert.Equal(new[] { 10, 10 }, bounded.SearchLimits);
             Assert.False(Find<Button>(BooruWorkbenchView.NextName).IsEnabled);
-            Assert.Equal(Texts.T("booru.ui.page.current", "2+", 10), info.Text);
+            Assert.Equal(Texts.T("booru.ui.page.current", 2, 10), info.Text);
 
             booru.ShowQuery("dog");
             BooruComponentDispatcher.Wait(booru.Model.Search.SubmitAsync());
             Layout();
             Assert.Equal(("dog", 1), bounded.Searches.Last());
             Assert.Equal(8, bounded.SearchLimits.Last());
-            Assert.Equal(Texts.T("booru.ui.page.current", "1+", 8), info.Text);
+            Assert.Equal(Texts.T("booru.ui.page.current", 1, 8), info.Text);
             Assert.False(Find<Button>(BooruWorkbenchView.NextName).IsEnabled);
             Assert.Empty(harness.Search.Searches);
 
@@ -176,7 +176,7 @@ public sealed class BooruPaginationTests
                 Rows: [new(post.Post, null)], MaximumPage: 5, PostsPerPage: 20);
             booru.View.SearchTabs.RestoreTargets(new(0, [saved]));
             Layout();
-            Assert.Equal(Texts.T("booru.ui.page.current", "1+", 10), info.Text);
+            Assert.Equal(Texts.T("booru.ui.page.current", 1, 10), info.Text);
             number.Text = "3";
             Layout();
             Assert.False(jump.IsEnabled);
