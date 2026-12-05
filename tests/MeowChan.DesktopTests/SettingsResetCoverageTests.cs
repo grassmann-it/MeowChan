@@ -56,9 +56,10 @@ public sealed class SettingsResetCoverageTests : IDisposable
     /// <summary>Builds two editors over <c>new Config()</c>: the one the test moves and an untouched one that shows the defaults.</summary>
     private static void WithEditors(Action<SettingsEditor, SettingsEditor> test) => WithEditors(new Config(), test);
 
-    private static void WithEditors(Config config, Action<SettingsEditor, SettingsEditor> test) => BooruComponentDispatcher.Run(() =>
+    private static void WithEditors(Config config, Action<SettingsEditor, SettingsEditor> test, bool localTagger = false) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable scope = AvaloniaLocator.EnterScope();
+        using IDisposable? features = localTagger ? DesktopFeatureFlags.OverrideForTests(marketplace: false, localTagger: true) : null;
         AvaloniaLocator.CurrentMutable.Bind<ICursorFactory>().ToConstant(new DeadAffordanceGuard.RecordingCursorFactory());
         TokenApplication.Bind();
         SettingsEditor editor = new(config);
@@ -574,6 +575,105 @@ public sealed class SettingsResetCoverageTests : IDisposable
         }
         Assert.True(left.Count == 0, string.Join("\n", left));
     });
+
+    [Fact]
+    public void EveryVisibleSettingRowHasARowResetDefaultMatchingNewConfig() => WithEditors(new Config(), (editor, defaults) =>
+    {
+        editor.IsAvailable = true;
+        AssertBindingsFlow(editor);
+
+        Probe[] probes = Movable(Probes(editor)).ToArray();
+        Assert.True(probes.Length >= 280, "Expected every visible setting input across the seven resettable pages, found " + probes.Length);
+
+        // No visible setting input on the seven resettable pages may silently sit without an "...Input" name:
+        // the source-selector combo inside the Booru tab source-prefix row shares its row with BooruTabSourcePrefixInput,
+        // and FooterLayoutHost/MediaFoldersHost are managed sub-editors outside the row-reset surface.
+        List<string> unnamed = [];
+        foreach ((string page, _) in Sections)
+        {
+            Control root = editor.FindControl<Control>(page)!;
+            foreach (Control control in root.GetLogicalDescendants().OfType<Control>())
+            {
+                if (control.TemplatedParent != null || control is not (TextBox or ComboBox or CheckBox or NumericUpDown or ToggleSwitch or Slider or RadioButton))
+                    continue;
+                if (control.GetLogicalAncestors().OfType<Control>().Any(ancestor => ancestor.Name is "FooterLayoutHost" or "MediaFoldersHost"))
+                    continue;
+                if (control.Name is { } name && name.EndsWith("Input", StringComparison.Ordinal))
+                    continue;
+                if (control is ComboBox && control.Parent is Panel parent && parent.Children.Any(sibling => sibling.Name == "BooruTabSourcePrefixInput"))
+                    continue;
+                unnamed.Add(page + "/" + control.GetType().Name + " (Name=" + (control.Name ?? "<null>") + ")");
+            }
+        }
+        Assert.True(unnamed.Count == 0, "Unnamed setting inputs without row-reset coverage:\n" + string.Join("\n", unnamed));
+
+        // The registered DefaultSettings table matches the visible probes 1-to-1: no gap and no stale entry.
+        HashSet<string> probeNames = probes.Select(probe => probe.Name).ToHashSet(StringComparer.Ordinal);
+        string[] unregistered = probeNames.Except(editor.ResettableInputNames, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        string[] stale = editor.ResettableInputNames.Except(probeNames, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        Assert.True(unregistered.Length == 0, "Visible inputs missing from row-reset defaults: " + string.Join(", ", unregistered));
+        Assert.True(stale.Length == 0, "Stale row-reset defaults with no matching input: " + string.Join(", ", stale));
+
+        string atDefaultReason = Texts.T("ctxmenu.setting.atDefault");
+        List<string> problems = [];
+        foreach (Probe probe in probes)
+        {
+            Control twin = Twin(defaults, probe.Name);
+            ContextMenuBuilder? initialMenu = editor.ComposeRowMenu(probe.Control);
+            if (initialMenu == null)
+            {
+                problems.Add(probe.Name + ": ComposeRowMenu returned null");
+                continue;
+            }
+            ContextMenuEntry initialReset = Assert.Single(initialMenu.ToModel().Entries, entry => entry.CommandId == SettingsRowMenu.Reset);
+            if (initialReset.Available || initialReset.Reason != atDefaultReason)
+            {
+                problems.Add(probe.Name + ": at startup expected AtDefault, got Available=" + initialReset.Available + ", Reason=\"" + initialReset.Reason + "\"");
+                continue;
+            }
+
+            if (!Perturb(probe.Control, twin))
+            {
+                problems.Add(probe.Name + ": could not be moved away from its default");
+                continue;
+            }
+
+            ContextMenuEntry dirtyReset = Assert.Single(editor.ComposeRowMenu(probe.Control)!.ToModel().Entries,
+                entry => entry.CommandId == SettingsRowMenu.Reset);
+            if (!dirtyReset.Available || dirtyReset.Reason != null)
+            {
+                problems.Add(probe.Name + ": after edit expected Resettable, got Available=" + dirtyReset.Available + ", Reason=\"" + dirtyReset.Reason + "\"");
+                continue;
+            }
+
+            dirtyReset.Invoke!();
+            if (KeyOf(probe.Control) != KeyOf(twin))
+                problems.Add(probe.Name + ": row reset left " + StateOf(probe.Control) + ", default is " + StateOf(twin));
+
+            ContextMenuEntry restoredReset = Assert.Single(editor.ComposeRowMenu(probe.Control)!.ToModel().Entries,
+                entry => entry.CommandId == SettingsRowMenu.Reset);
+            if (restoredReset.Available || restoredReset.Reason != atDefaultReason)
+                problems.Add(probe.Name + ": after row reset expected AtDefault, got Available=" + restoredReset.Available + ", Reason=\"" + restoredReset.Reason + "\"");
+
+            if (probe.Control is NumericUpDown number)
+            {
+                number.Text = "not a number";
+                ContextMenuEntry rejectedReset = Assert.Single(editor.ComposeRowMenu(number)!.ToModel().Entries,
+                    entry => entry.CommandId == SettingsRowMenu.Reset);
+                if (!rejectedReset.Available || rejectedReset.Reason != null)
+                {
+                    problems.Add(probe.Name + ": with rejected raw text expected Resettable, got Available=" + rejectedReset.Available + ", Reason=\"" + rejectedReset.Reason + "\"");
+                    continue;
+                }
+                rejectedReset.Invoke!();
+                decimal? expected = ((NumericUpDown)twin).Value;
+                bool readable = decimal.TryParse(number.Text, NumberStyles.Number, CultureInfo.CurrentCulture, out decimal shown);
+                if (!readable || shown != expected || number.Value != expected)
+                    problems.Add(probe.Name + ": row reset left rejected text \"" + number.Text + "\" and value " + number.Value + ", default is " + expected);
+            }
+        }
+        Assert.True(problems.Count == 0, "Row-reset coverage failures (" + problems.Count + "):\n" + string.Join("\n", problems));
+    }, localTagger: true);
 
     // One representative of each group that the final review found untouched (tag queue limits, media widths, tagging group, folder-source limits,
     // header tagline, header monitor), named, so a regression reads as "the tagging group is not reset" and not as one of 195 lines.

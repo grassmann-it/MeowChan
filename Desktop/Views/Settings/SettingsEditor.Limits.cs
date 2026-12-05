@@ -229,12 +229,9 @@ public partial class SettingsEditor
     private TextBlock? CatalogLimitError(string name) => _catalogLimitRows.FirstOrDefault(row => row.Error.Name == name)?.Error;
 
     private IEnumerable<DefaultSetting> CatalogLimitDefaults() => _catalogLimitRows.Select(row =>
-        new DefaultSetting(row.Input.Name!, _ => row.Input.Value == row.Default
-            && decimal.TryParse(row.Input.Text, row.Input.ParsingNumberStyle, row.Input.NumberFormat, out decimal draft)
-            && draft == row.Default && !DataValidationErrors.GetHasErrors(row.Input),
-            _ => { ResetNumber(row.Input, row.Default); ClearResetNumberError(row.Input); }))
-        .Concat(_catalogToggleRows.Select(row => new DefaultSetting(row.Input.Name!,
-            _ => (row.Input.IsChecked == true) == row.Default, _ => row.Input.IsChecked = row.Default)));
+        Number(row.Input, () => row.Input.Value, value => row.Input.Value = value, config => row.Read(config)))
+        .Concat(_catalogToggleRows.Select(row =>
+            Flag(row.Input, () => row.Input.IsChecked == true, value => row.Input.IsChecked = value, config => row.Read(config))));
 
     private decimal? _archiveTagFilterTagsPerList = Config.ArchiveTagFilterTagsPerListDefault;
     public decimal? ArchiveTagFilterTagsPerList { get => _archiveTagFilterTagsPerList; set => SetField(ref _archiveTagFilterTagsPerList, value, nameof(ArchiveTagFilterTagsPerList)); }
