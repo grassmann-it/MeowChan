@@ -997,6 +997,34 @@ public sealed partial class PluginProfileStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task ConfirmBundledRepairRejectsLivePermissionAuthorityWithoutWriterGate()
+    {
+        var old = await Delivered("old", "one", source: true); var moved = await Delivered("new", "two", source: true);
+        string[] restrictions = [];
+        int authorityReads = 0;
+        PluginProfileStore store = new(profile, static _ => true, () =>
+        {
+            authorityReads++;
+            return restrictions;
+        });
+        var state = await store.ApplyBundledStartupAsync([old.Candidate], [old.Proof], [], 0);
+        state = await ReviewStore().ApplyBundledStartupAsync([moved.Candidate], [moved.Proof], [], state.Revision);
+        var preview = await store.PreviewBundledRepairsAsync();
+        var row = Assert.Single(preview.Rows);
+        Assert.True(row.CanConfirm);
+        int readsAtPreview = authorityReads;
+        byte[] before = await File.ReadAllBytesAsync(store.StorePath);
+
+        // Even while no rights are granted, there is no gate to keep that true through publication.
+        await Assert.ThrowsAsync<InvalidOperationException>(() => store.ConfirmBundledRepairAsync(row, preview.ProfileRevision));
+        Assert.Equal(readsAtPreview, authorityReads);
+        Assert.Equal(before, await File.ReadAllBytesAsync(store.StorePath));
+
+        restrictions = ["shared"];
+        Assert.Equal("inherited-grants", Assert.Single((await store.PreviewBundledRepairsAsync()).Rows).BlockedReason);
+    }
+
+    [Fact]
     public async Task ConfirmBundledRepairWaitsForPermissionWriterAndRejectsConcurrentGrant()
     {
         var old = await Delivered("old", "one", source: true); var moved = await Delivered("new", "two", source: true);

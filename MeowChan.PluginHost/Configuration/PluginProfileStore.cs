@@ -610,6 +610,10 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(repair);
+        const string blocked = "Bundled repair is blocked or the preview changed. Review it again.";
+        // A live authority without its writer gate can change even after the last rights check.
+        if (repairRestrictedSources is not null && repairPermissionGate is null)
+            throw new InvalidOperationException(blocked);
         if (repairPermissionGate is not null) await repairPermissionGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -619,7 +623,7 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                 BundledCandidateRepair? current = BundledCandidateMigration.Preview(document).Rows
                     .SingleOrDefault(row => row.PluginId == repair.PluginId && row.OldCandidateId == repair.OldCandidateId);
                 if (current is null || current != repair || !current.CanConfirm)
-                    throw new InvalidOperationException("Bundled repair is blocked or the preview changed. Review it again.");
+                    throw new InvalidOperationException(blocked);
                 PluginActivationSnapshot plugin = Find(document.Profile, current.PluginId);
                 PluginCandidateSnapshot candidate = AvailableCandidate(plugin, current.NewCandidateId!);
                 DeliveredCandidateProvenance proof = document.Provenance.Single(p => p.SlotId == current.SlotId &&
