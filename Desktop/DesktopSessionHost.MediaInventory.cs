@@ -106,17 +106,14 @@ internal sealed partial class DesktopSessionHost
         }
         else if (lane == 1 && _registry.BooruCatalog is { } catalog)
         {
-            var posts = catalog.ReadStorageRelocationSnapshot().Posts;
+            var posts = catalog.Read(sweepTemporaries: false).Posts;
             for (int i = 0; i < scanBudget && CanRunMediaInventory(); i++)
             {
                 token.ThrowIfCancellationRequested();
                 if (cursor.Booru >= posts.Count) { cursor.Booru = 0; break; }
                 var post = posts[cursor.Booru++];
-                if (BooruMediaProjection.DirectoryOf(post) is not { } directory || !CanReadInventoryDirectory(directory, post.OriginalOutputVolume)) continue;
-                var original = new MediaInventorySweep.Original(directory, null, post.LocalAssetId!, post.LocalPath,
-                    post.OriginalIdentity.StorageId, BooruOriginalDownloadPlan.Variant);
-                if (await sweep.ObserveAsync(original, CanRunMediaInventory, () => CanPeriodicallyVerifyBooru(post),
-                    slot, period, now, token).ConfigureAwait(false)) return true;
+                if (await ObserveBooruInventoryOriginalAsync(sweep, _profileLease, catalog, post, CanRunMediaInventory,
+                    () => CanPeriodicallyVerifyBooru(post), slot, period, now, token).ConfigureAwait(false)) return true;
             }
         }
         else if (lane == 2)
@@ -225,6 +222,40 @@ internal sealed partial class DesktopSessionHost
         Path.IsPathFullyQualified(directory) && !VirtualMediaManifests.OwnsDirectory(directory) && Directory.Exists(directory)
         && !FolderSourceEntries.NeedsRecall(File.GetAttributes(directory))
         && (volume == null || DownloadVolumeIdentity.Read(directory, requireExistingDirectory: true) == volume);
+
+    internal static Task<bool> ObserveBooruInventoryOriginalAsync(MediaInventorySweep sweep, ProfileLease lease,
+        BooruCatalogStore catalog, BooruPostRecord post, Func<bool> canRun, Func<bool> periodicAllowed,
+        bool slot, TimeSpan period, DateTimeOffset now, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (BooruMediaProjection.DirectoryOf(post) is not { } directory || !Allowed()
+            || !CanReadInventoryDirectory(directory, post.OriginalOutputVolume)) return Task.FromResult(false);
+        var original = new MediaInventorySweep.Original(directory, null, post.LocalAssetId!, post.LocalPath,
+            post.OriginalIdentity.StorageId, BooruOriginalDownloadPlan.Variant);
+        return sweep.ObserveAsync(original, Allowed, periodicAllowed, slot, period, now, token);
+
+        bool Allowed()
+        {
+            if (!canRun()) return false;
+            try
+            {
+                // The cursor supplies a candidate, not authority. Re-read rules, current link and
+                // pending content evidence together, without holding the lease during media I/O.
+                return lease.TryRunExclusive(() =>
+                {
+                    var current = catalog.Read(sweepTemporaries: false);
+                    if (current.TryGetPost(post.Identity) is not { } linked || linked.LocalAssetId != post.LocalAssetId
+                        || linked.LocalPath != post.LocalPath || linked.OriginalOutputVolume != post.OriginalOutputVolume) return false;
+                    var boundary = new MediaContentBoundary(new BooruContentProfileStore(lease).Load().Filter, () => current);
+                    return boundary.ReasonFor(post.Identity) == BooruContentReason.Allowed;
+                }, out bool allowed) && allowed;
+            }
+            catch (Exception error) when (error is ObjectDisposedException || ArchiveLocalFileCheck.IsReadFailure(error))
+            {
+                return false;
+            }
+        }
+    }
 
     private bool CanPeriodicallyVerifyBooru(BooruPostRecord post)
     {

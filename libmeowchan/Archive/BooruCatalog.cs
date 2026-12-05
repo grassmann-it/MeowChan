@@ -595,9 +595,11 @@ internal sealed class BooruCatalogStore
     internal Action? BeforeCatalogFenceReleaseFlushForTests { get; set; }
 
     /// <summary>Passively reads the current catalog under the live profile lease. The snapshot is immutable.</summary>
-    internal BooruCatalogSnapshot Read() => _lease.RunExclusive(() =>
+    internal BooruCatalogSnapshot Read() => Read(sweepTemporaries: true);
+
+    internal BooruCatalogSnapshot Read(bool sweepTemporaries) => _lease.RunExclusive(() =>
     {
-        lock (_sync) return LoadLocked().ForPresentation(this);
+        lock (_sync) return LoadLocked(sweepTemporaries).ForPresentation(this);
     });
 
     internal BooruCatalogSnapshot ReadStorageRelocationSnapshot() => _lease.RunExclusive(() =>
