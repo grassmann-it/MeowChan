@@ -31,6 +31,37 @@
   1–720) and the idle recheck rate cap (default 60 files/minute, range 1–600).
   Expiry alone does not schedule a check. **Check local files…** works
   independently of receipts.
+- **Check saved media from ended threads only when changed** (on by default)
+  checks file metadata only occasionally for ended threads and paused,
+  unwatched or unreachable sources. A detected change, a manual check or an
+  export still triggers a full check; turning it off restores the previous
+  background check schedule.
+- Background rechecks of saved files are capped by a read budget in MiB per
+  minute in addition to the files-per-minute rate (default 64 MiB/min, range
+  1–4096). Background folder hashing of media folders shares the same kind of
+  budget (default 64 MiB/min, range 1–4096); gallery and manual folder requests
+  read at full speed. Downloads, repairs and retries are not limited by either
+  budget.
+- Restored watches spread their first automatic check over a configurable
+  start window (default 120 seconds, range 0–900; 0 starts all first checks at
+  once), so a large profile no longer checks everything in the first seconds.
+  New watches and **Check now** still start immediately.
+- Under **Settings → Downloads**, **Parallel downloads per source** caps how
+  many transfer slots a single source may use within the total limit (default
+  8, range 1–256); a busy source can no longer fill the whole queue.
+- Bundled source plugins can share worker processes: each runs in its own
+  isolated slot in a shared host and reuses its runtime and protocol memory,
+  while plugin contexts and permissions stay separate. Under
+  **Settings → Storage and limits**, set how many delivered source plugins may
+  share one worker (default 8, range 1–32; 1 gives every source plugin its own
+  process). Own builds, marketplace packages, filters and taggers always run
+  in their own process. The change applies after a restart.
+- The network history graph keeps recording while the window is hidden in the
+  tray or minimized; only drawing pauses, and restoring the window shows the
+  collected history. The tray update interval now serves the tray tooltip
+  alone.
+- On macOS, clicking the Dock icon restores a main window hidden in the tray
+  or minimized, keeping its previous state such as maximized.
 - The Reader recognizes plain-text replies such as `>>123` and can link to
   captured posts even when the source did not provide a hyperlink.
 - Automatic hardware video decoding uses the GPU when possible. MeowChan can
@@ -40,6 +71,13 @@
   when you next open a video.
 - Toolbars move actions that can change places into **More** in a fixed order as
   space runs out. Some actions are always in the menu.
+- The Downloads details bar shows labels beside its action icons while the row
+  has room; **Check** names the next watch check in its short form, with the
+  full wording in the tooltip and screen-reader name. Optional actions such as
+  **Export** and **Retry missing media** move into **More** first when space
+  runs out, then labels give way from right to left; the details column can be
+  widened up to 600 pixels. The Booru gallery toolbar likewise labels its
+  open-post and new-window actions while the bar has room.
 - The ten preview languages are stored compressed in the app and load only when
   you choose them.
 

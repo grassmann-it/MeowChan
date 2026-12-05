@@ -625,6 +625,24 @@ The interface calls ongoing observation **watch** (German: **beobachten**).
 **Show details** (**Details anzeigen**) opens details in Downloads, Archive and
 Plugins; it is not a command to start watching or downloading.
 
+The details bar of the selected watch shows a label beside each action icon
+while the row has room. **Check** (German: **Prüfen**) starts the next check of
+the watch; boards check differently, and that full wording stays in the tooltip
+and the screen-reader name. When space runs out, optional actions such as
+**Export** and **Retry missing media** (German: **Exportieren** and
+**Fehlende Medien laden**) move into **More** first; after that the labels give
+way from right to left. The action icons themselves always stay on the row, and
+the details column can be widened up to 600 pixels.
+
+Die Detailleiste der ausgewählten Beobachtung zeigt neben jedem Aktionssymbol
+eine Beschriftung, solange die Zeile Platz hat. **Prüfen** startet die nächste
+Prüfung der Beobachtung; Boards prüfen anders, und diese vollständige
+Bezeichnung bleibt im Tooltip und im Screenreader-Namen. Wird der Platz knapp,
+wandern optionale Aktionen wie **Exportieren** und **Fehlende Medien laden**
+zuerst in **Mehr**; danach weichen die Beschriftungen von rechts nach links.
+Die Symbole selbst bleiben immer in der Zeile, und die Detailspalte lässt sich
+bis 600 Pixel breit ziehen.
+
 To save a single thread as it stands, enter its address in **Downloads**, open
 **⋯** beside the URL field and choose **Archive thread once**. If the field is
 empty, MeowChan uses the address on the clipboard. Downloads shows the progress
@@ -767,6 +785,17 @@ registered icon. A missing or unresponsive tray keeps taskbar access. Losing the
 host while hidden restores the window automatically. Existing profiles migrate
 the old Minimize to tray setting to Close to tray and leave the new Minimize to
 tray preference off, preserving the previous close behavior.
+
+On macOS, clicking MeowChan's Dock icon while the window is hidden in the tray
+or minimized restores it, through the same path as the tray icon. The restore
+keeps the window's previous state, such as maximized, and never revives a
+window that is already closing.
+
+**Deutsch:** Unter macOS stellst du das Fenster auch wieder her, indem du das
+MeowChan-Symbol im Dock anklickst, während das Fenster im Infobereich
+versteckt oder minimiert ist. Der Weg ist derselbe wie beim Symbol im
+Infobereich. Der frühere Zustand des Fensters – etwa maximiert – bleibt
+erhalten, und ein bereits schließendes Fenster wird nicht erneut geöffnet.
 
 ### Board admission and exclusions
 
@@ -1066,6 +1095,17 @@ Enter or a double-click on the body of an unsaved result opens the gallery. For
 saved results, those gestures use **Show in Media**. **Open in new window** uses
 the same navigation and remembers its last normal size and position. The side
 panel shows copyable Danbooru tags grouped by category.
+
+In the gallery toolbar, the quiet navigation actions carry a label beside their
+icon while the bar has room, like **Download original**: opening the post on the
+source and opening the gallery in a new window. The full action names stay in
+the tooltips and screen-reader names when a label no longer fits.
+
+In der Galerieleiste tragen die stillen Navigationsaktionen eine
+Beschriftung neben dem Symbol, solange die Leiste Platz hat, wie
+**Original herunterladen**: das Öffnen des Posts auf der Quelle und das Öffnen
+der Galerie in einem neuen Fenster. Die vollständigen Namen bleiben in Tooltips
+und Screenreader-Namen, wenn eine Beschriftung nicht mehr passt.
 
 Both viewers show the preview already fetched by Search when available. The gallery
 may fetch the provider's larger, reduced-size **sample** for the currently open
@@ -1410,6 +1450,16 @@ this page.
 
 The **Marketplace** button appears on this page with `MEOWCHAN_ENABLE_MARKETPLACE=1`.
 
+Bundled source plugins can share one worker process: up to the configured
+number of delivered source plugins run as separate slots in the same host and
+reuse its runtime and protocol memory, while every plugin keeps its own context
+and permissions. Own builds, marketplace packages, filters and taggers always
+run in a process of their own. The limit **Bundled source plugins per worker**
+(German: **Mitgelieferte Quell-Plugins je Worker-Prozess**) under
+**Settings → Storage and limits** sets how many may share one worker (default
+**8**, range **1–32**; **1** gives every source plugin its own process). The
+change applies after the next start of MeowChan.
+
 **Deutsch:** Öffne **Plugins** über die Fußleiste oder **Mehr**. Wähle unter
 **Anzeigen** zwischen **Quellen**, **Bildfilter** und **Alle Plugins**. Unter **Quellen**
 stehen registrierte Quellen und noch nicht aktive Quellenplugins in den Gruppen
@@ -1458,6 +1508,17 @@ ersetzt weder Prüfung noch nötigen Neustart. Bildfilterzugriff erteilst du nac
 wie vor je Regelbereich, nicht durch Öffnen der Seite.
 
 Mit `MEOWCHAN_ENABLE_MARKETPLACE=1` erscheint auf der Seite **Marktplatz**.
+
+Mitgelieferte Quell-Plugins können sich einen Worker-Prozess teilen: Bis zur
+eingestellten Zahl laufen mitgelieferte Quell-Plugins als getrennte Slots im
+selben Host und nutzen dessen Laufzeit- und Protokollspeicher gemeinsam, während
+jedes Plugin seinen eigenen Kontext und seine Berechtigungen behält. Eigene
+Builds, Marketplace-Pakete, Filter und Tagger laufen immer im eigenen Prozess.
+Die Grenze **Mitgelieferte Quell-Plugins je Worker-Prozess** unter
+**Einstellungen → Speicher und Grenzen** legt fest, wie viele sich einen Worker
+teilen dürfen (Standard **8**, Bereich **1–32**; **1** gibt jedem Quell-Plugin
+einen eigenen Prozess). Die Änderung wirkt nach dem nächsten Start von
+MeowChan.
 
 ### Additional sources and image filters
 
@@ -1867,10 +1928,48 @@ return to the same list and selection.
 deine Änderungen. **Zurück zu Downloads** bringt dich zu deiner Liste und
 Auswahl zurück.
 
+**Start window for restored watches.** After MeowChan starts, the first
+automatic check of each restored watch is spread over this window, half a
+second apart and never wider than the window. A short window makes a large
+profile check all its watches within a few seconds, which costs a burst of
+processor time and memory; a longer window checks the last watches later.
+Under **Settings → Storage and limits**, **Start window for restored threads
+(seconds)** (German: **Startfenster für wiederhergestellte Threads
+(Sekunden)**) sets the window (default **120**, range **0–900**; **0** starts
+all first checks at once). New watches and **Check now** always start
+immediately, and the window applies from the next start of MeowChan.
+
+**Startfenster für wiederhergestellte Threads.** Nach dem Start von MeowChan
+wird die erste automatische Prüfung jedes wiederhergestellten Threads über
+dieses Fenster verteilt, im Abstand von einer halben Sekunde und nie breiter
+als das Fenster. Ein kurzes Fenster lässt ein großes Profil alle Threads
+binnen weniger Sekunden prüfen, was eine Spitze bei Prozessorlast und
+Arbeitsspeicher kostet; ein längeres Fenster prüft die letzten Threads später.
+Unter **Einstellungen → Speicher und Grenzen** legt **Startfenster für
+wiederhergestellte Threads (Sekunden)** das Fenster fest (Standard **120**,
+Bereich **0–900**; **0** startet alle ersten Prüfungen sofort). Neue Threads
+und **Jetzt prüfen** starten immer sofort; das Fenster gilt ab dem nächsten
+Start von MeowChan.
+
 The default remains **1 MiB/s** and **5 parallel downloads**. The bandwidth setting
 is in bytes per second after the displayed MiB/s conversion; it is not a promise
 that a remote source can supply that speed. More concurrent requests do not bypass
 source admission, server cooldowns, disk work or media verification.
+
+**Parallel downloads per source.** Within the total limit, each source can use
+at most this many transfer slots at once, so a single busy source cannot fill
+the whole queue. Under **Settings → Downloads**, **Parallel downloads per
+source** (German: **Parallele Downloads je Quelle**) sets the cap (default
+**8**, range **1–256**). The total limit and the media transfer resource limit
+still apply; watched threads and queued files are not limited by it.
+
+**Parallele Downloads je Quelle.** Innerhalb der Gesamtgrenze kann jede Quelle
+höchstens so viele Übertragungsplätze gleichzeitig nutzen, sodass eine einzige
+beschäftigte Quelle nicht die ganze Warteschlange füllt. Unter
+**Einstellungen → Downloads** legt **Parallele Downloads je Quelle** die
+Grenze fest (Standard **8**, Bereich **1–256**). Gesamtgrenze und
+Ressourcenobergrenze für Mediendownloads gelten weiterhin; beobachtete Threads
+und wartende Dateien begrenzt sie nicht.
 
 **Recheck of saved files.** The download queue keeps a verification receipt
 for a verified original in the work journal, so it can be reused after a restart.
@@ -1888,6 +1987,23 @@ original or a changed file stamp, it queues the original for repair without
 waiting for the background recheck. An outside edit that preserves the stamp can
 stay unnoticed until the contents are actually checked again. **Check local
 files…** checks independently of the receipt.
+
+**Ended threads.** **Check saved media from ended threads only when changed**
+(German: **Gespeicherte Medien beendeter Threads nur bei Änderungen prüfen**)
+under **Settings → Downloads** is on by default. For ended threads and paused,
+unwatched or unreachable sources, MeowChan checks file metadata such as size
+and modification time only occasionally. A detected change, a manual check or
+an export still triggers a full check. Turn it off to restore the previous
+background check schedule.
+
+**Recheck read budget.** **Background recheck read budget (MiB per minute)**
+(German: **Lesebudget der Nachprüfung im Hintergrund (MiB pro Minute)**) under
+**Settings → Storage and limits** limits how much the background recheck of
+saved files reads per minute, in addition to the files-per-minute rate. After
+each file the recheck waits until its size fits this budget, so large videos no
+longer drive up disk reads. Downloads, repairs and retries are not limited;
+lower values spread the rechecks over a longer time (default **64 MiB**, range
+**1–4096 MiB**).
 
 **Prüfung gespeicherter Dateien.** Für ein geprüftes Original speichert die
 Download-Warteschlange eine Prüfquittung im Arbeitsjournal. Sie kann nach einem
@@ -1908,6 +2024,23 @@ es das Original zur Reparatur ein, ohne auf die Hintergrundprüfung zu warten.
 Eine Änderung von außen bei unverändertem Stempel kann bis zur nächsten
 tatsächlichen Inhaltsprüfung unbemerkt bleiben. **Lokale Dateien prüfen…** prüft
 unabhängig von der Quittung.
+
+**Beendete Threads.** **Gespeicherte Medien beendeter Threads nur bei
+Änderungen prüfen** unter **Einstellungen → Downloads** ist standardmäßig an.
+Bei beendeten Threads sowie pausierten, unbeobachteten oder nicht erreichbaren
+Quellen prüft MeowChan Dateimetadaten wie Größe und Änderungszeit nur
+gelegentlich. Eine erkannte Änderung, eine manuelle Prüfung und ein Export
+führen weiterhin zur vollständigen Prüfung. Schalte die Option aus, um zum
+bisherigen Prüfplan im Hintergrund zurückzukehren.
+
+**Lesebudget der Nachprüfung.** Das **Lesebudget der Nachprüfung im Hintergrund
+(MiB pro Minute)** unter **Einstellungen → Speicher und Grenzen** begrenzt, wie
+viel die Nachprüfung gespeicherter Dateien pro Minute liest, zusätzlich zur
+Rate in Dateien pro Minute. Nach jeder Datei wartet die Nachprüfung, bis deren
+Größe in dieses Budget passt; große Videos treiben die Leselast so nicht mehr
+hoch. Downloads, Reparaturen und Wiederholungen werden nicht begrenzt; kleinere
+Werte verteilen die Nachprüfung auf längere Zeit (Standard **64 MiB**, Bereich
+**1–4096 MiB**).
 
 Settings → **Media transfer resource limit** configures the safety cap
 (**1–256**, default **32**). Save to apply it immediately. Effective parallelism
@@ -1966,6 +2099,8 @@ minimum confidence and the suggestion store limit.
 | Free-space reserve (GiB) | 1 | 0 to 65536 |
 | Shutdown time limit (seconds) | 30 | 5 to 600 |
 | Known profiles | 32 | 1 to 256 |
+| Bundled source plugins per worker | 8 | 1 to 32 |
+| Start window for restored threads (seconds) | 120 | 0 to 900 |
 | Folder sources: files | 200000 | 1000 to 2000000 |
 | Folder sources: roots | 8 | 1 to 64 |
 | Folder sources: parallel hashing | 2 | 1 to 8 |
@@ -1973,6 +2108,8 @@ minimum confidence and the suggestion store limit.
 | Folder sources: rescan interval (minutes) | 0 | 0 to 1440 |
 | Folder sources: catalog size (MiB) | 256 | 16 to 4096 |
 | Folder sources: gallery hash window | 16 | 0 to 200 |
+| Folder sources: background read budget (MiB per minute) | 64 | 1 to 4096 |
+| Background recheck read budget (MiB per minute) | 64 | 1 to 4096 |
 | Local image tagger: manifest size (KiB) | 1024 | 64 to 8192 |
 | Local image tagger: model weights (MiB) | 1024 | 64 to 2048 |
 | Local image tagger: input tensor (MiB) | 64 | 1 to 256 |
@@ -2039,6 +2176,15 @@ target-path checks still apply. See the [settings and export limits reference
 **Slash-tag suggestions** bounds detected slash-tag suggestions, not the number of
 tags you can store or the separate quick-tag chip count. **Video scrub preview
 cache size (MiB)** budgets derived timeline previews on disk, not original videos.
+**Bundled source plugins per worker** caps how many delivered source plugins may
+share one worker process; own builds, marketplace packages, filters and taggers
+always run in their own process, and the value applies after a restart.
+**Start window for restored threads (seconds)** spreads the first automatic
+check of each restored watch after a start; **0** starts all first checks at
+once, while new watches and **Check now** always start immediately. The two
+read budgets cap how many MiB per minute the background recheck of saved files
+and background folder hashing may read; gallery and manual folder requests read
+at full speed, and downloads, repairs and retries are not limited by them.
 The table gives their defaults and minimum/maximum values from Config.
 
 **Deutsch (zusätzliche Grenzen):** **Archiv-Tagfilter: Tags je Liste** begrenzt jede
@@ -2056,6 +2202,18 @@ Einstellungen und Exportgrenzen](user-guide/settings-export-and-limits.md).
 nicht deine gespeicherten Tags oder die separate Zahl der Schnell-Taggen-Chips.
 **Größe des Video-Scrub-Vorschau-Caches (MiB)** begrenzt abgeleitete Zeitleisten-
 Vorschauen auf dem Datenträger (Standard 128 MiB, 8 bis 4096 MiB), nicht Originalvideos.
+**Mitgelieferte Quell-Plugins je Worker-Prozess** begrenzt, wie viele
+mitgelieferte Quell-Plugins sich einen Worker-Prozess teilen dürfen (Standard 8,
+1 bis 32); eigene Builds, Marketplace-Pakete, Filter und Tagger laufen immer im
+eigenen Prozess, und der Wert wirkt nach einem Neustart. **Startfenster für
+wiederhergestellte Threads (Sekunden)** verteilt die erste automatische Prüfung
+jedes wiederhergestellten Threads nach einem Start (Standard 120, 0 bis 900;
+**0** startet alle ersten Prüfungen sofort, neue Threads und **Jetzt prüfen**
+starten immer sofort). Die beiden Lesebudgets begrenzen, wie viele MiB pro
+Minute die Nachprüfung gespeicherter Dateien und das Hashen im Hintergrund von
+Ordnerquellen lesen dürfen (jeweils Standard 64 MiB, 1 bis 4096 MiB); die
+Galerie und manuelle Ordneranfragen lesen mit voller Geschwindigkeit, und
+Downloads, Reparaturen und Wiederholungen begrenzen sie nicht.
 Alle Größen sind binär: 1 KiB = 1024 Byte, 1 MiB = 1024 KiB.
 
 The last seven rows form the **Quick tagging** group (German: **Schnell-Taggen**).
@@ -2456,9 +2614,12 @@ Settings → **Session and window → Statistics** controls the sampling and per
 | Statistics saving interval (minutes) | 5 | 1 to 60 |
 | Most sources in the statistics | 64 | 8 to 256 |
 
-At the defaults, 120 readings at one second cover two minutes. When the window is
-hidden, sampling needs active downloads and the statistics tooltip option; hidden
-and idle does not run the sampling timer. The tray's statistics tooltip and its
+At the defaults, 120 readings at one second cover two minutes. While the window
+is hidden in the tray or minimized, MeowChan keeps recording the graph history
+at the statistics update interval and only pauses drawing it; restoring the
+window shows the collected history at once. The tray interval serves the tray
+tooltip alone: counters are read at that pace only when the tooltip option is
+on and downloads are active. The tray's statistics tooltip and its
 two menu lines can each be disabled. Like the header, the tray reports MeowChan's
 own I/O counters rather than operating-system totals. The menu lines open Statistics.
 
