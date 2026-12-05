@@ -464,6 +464,8 @@ internal sealed class BooruCatalogStore
         }
     }
 
+    internal bool HasObservationsInProgress => !_changes.ObservingPage.IsEmpty;
+
     internal ImmutableList<BooruPostClaim> ObservationsInProgress(BooruPostKey key) =>
         _changes.ObservingPage.GetValueOrDefault(key) ?? ImmutableList<BooruPostClaim>.Empty;
 
