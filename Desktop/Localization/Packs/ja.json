@@ -6984,7 +6984,7 @@
     "perf.recheck.state.paused": "一時停止",
     "perf.recheck.state.delayed": "次回まで {0}",
     "perf.recheck.rate": "スループット",
-    "perf.recheck.rateDetail": "{0} ファイル · セッション合計 {1}",
+    "perf.recheck.rateDetail": "このセッション：ファイル数 {0} · サイズ {1}",
     "perf.recheck.pending": "保留中の確認レコード",
     "perf.recheck.pendingDetail": "予定 {0} · 暫定 {1} · 旧形式 {2} · 次回対象 {3}",
     "perf.recheck.round": "確認ラウンド進捗",

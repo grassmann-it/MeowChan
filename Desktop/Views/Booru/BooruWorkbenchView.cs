@@ -1154,7 +1154,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         _watchersState.Classes.Set("workspace-error", view.Status == BooruWatcherListStatus.Failed);
         AutomationProperties.SetLiveSetting(_watchersState, view.Status == BooruWatcherListStatus.Failed
             ? AutomationLiveSetting.Assertive : AutomationLiveSetting.Polite);
-        AutomationProperties.SetName(_watchers, Texts.T("booru.ui.watchers.tab"));
+        AutomationProperties.SetName(_watchers, Texts.T("downloads.watcher.tab"));
         string resetLabel = Texts.T("booru.ui.watchers.resetCooldown", provider);
         _resetCooldown.Content = resetLabel;
         _resetCooldown.IsEnabled = !view.Resetting && (view.Status is BooruWatcherListStatus.Ready or BooruWatcherListStatus.Empty);

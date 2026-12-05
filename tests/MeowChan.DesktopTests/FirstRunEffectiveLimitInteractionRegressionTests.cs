@@ -176,6 +176,46 @@ public sealed class FirstRunEffectiveLimitInteractionRegressionTests : IDisposab
     }
 
     [Fact]
+    public void LocalizedBandwidthDraftCommitsExactBytesEvenAfterRelabeling() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory directory = new();
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
+        Texts.SetLanguage("de");
+        DownloadDestinationValidator validator = new(1, (path, _) => new(DownloadDestinationStatus.Ready, path));
+        TaskCompletionSource<FirstRunSetupValues> accepted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        FirstRunSetupWindow window = new(new Config { DownloadPath = directory.Path, BandwidthLimiter = 1310720 }, values =>
+        {
+            accepted.SetResult(values);
+            return Task.FromResult(new FirstRunSetupCommitResult(true));
+        }, validator);
+        try
+        {
+            window.Show();
+            TextBox bandwidth = window.FindControl<TextBox>("SetupBandwidthInput")!;
+            Button accept = window.FindControl<Button>("SetupAcceptButton")!;
+            Assert.Equal("1,25", bandwidth.Text);
+
+            bandwidth.Text = "1.5";
+            accept.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(window.FindControl<TextBlock>("SetupLimitsError")!.IsEffectivelyVisible);
+            Assert.False(accepted.Task.IsCompleted);
+
+            bandwidth.Text = "1,5";
+            Texts.SetLanguage("en");
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.Equal("1,5", bandwidth.Text);
+            Assert.Equal(Texts.T("setup.bandwidth") + " (MiB/s)", AutomationProperties.GetName(bandwidth));
+            accept.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+            FirstRunSetupValues result = BooruComponentDispatcher.Wait(accepted.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.Equal(1572864L, result.BandwidthBytesPerSecond);
+            Assert.Equal("en-US", CultureInfo.CurrentCulture.Name);
+        }
+        finally { if (window.IsVisible) window.Close(); }
+    });
+
+    [Fact]
     public void CheckingAValidFolderKeepsTheUnchangedParallelLimitErrorVisible() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -244,6 +284,8 @@ public sealed class FirstRunEffectiveLimitInteractionRegressionTests : IDisposab
             Parallel.Text = baseline.MaxParallelDownloads.ToString(CultureInfo.InvariantCulture);
             Draft = new(new(Folder.Text, Bandwidth.Text, Parallel.Text));
             Set(Window, "_baseline", Baseline);
+            // This constructor-free fixture explicitly supplies the draft culture.
+            Set(Window, "_inputCulture", CultureInfo.CurrentCulture);
             Set(Window, "_draft", Draft);
             Set(Window, "SetupFolderInput", Folder);
             Set(Window, "SetupBandwidthInput", Bandwidth);

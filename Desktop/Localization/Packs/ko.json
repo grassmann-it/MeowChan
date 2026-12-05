@@ -6984,7 +6984,7 @@
     "perf.recheck.state.paused": "일시 중지됨",
     "perf.recheck.state.delayed": "다음 실행까지 {0}",
     "perf.recheck.rate": "처리량",
-    "perf.recheck.rateDetail": "파일 {0}개 · 세션 누적 {1}",
+    "perf.recheck.rateDetail": "이번 세션: 파일 수 {0} · 크기 {1}",
     "perf.recheck.pending": "대기 중인 확인 영수증",
     "perf.recheck.pendingDetail": "예정 {0} · 임시 {1} · 구버전 {2} · 곧 검사 {3}",
     "perf.recheck.round": "확인 라운드",

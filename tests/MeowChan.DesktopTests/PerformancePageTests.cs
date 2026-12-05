@@ -135,11 +135,40 @@ public sealed class PerformancePageTests
         Assert.Equal(PerformanceMinuteFormatter.TsvHeader, lines[0]);
         Assert.Equal(3, lines.Length); // header + 1 completed minute + 1 final partial row
 
+        Assert.Equal(Texts.T("perf.export.done", "2"), page.StatusMessage.Text);
+        Texts.SetLanguage("de");
+        Assert.True(page.StatusOverlay.IsVisible);
+        Assert.Equal("2 Zeilen als TSV exportiert.", page.StatusMessage.Text);
+
         page.ClearHistory();
         Settle(window);
         Assert.Equal(0, hub.Snapshot().SampleCount);
         Assert.True(page.CpuSparkline.IsIdle);
         Assert.Equal(Texts.T("perf.clear.done"), page.StatusMessage.Text);
+        Texts.SetLanguage("en");
+        Assert.Equal("Performance history cleared.", page.StatusMessage.Text);
+    });
+
+    [Fact]
+    public void EllipsizedMetricCaptionsKeepTheirFullLocalizedTooltips() => Run(() =>
+    {
+        using PerformancePage page = new();
+        using PageHostWindow window = new(page);
+        (string Name, string Key)[] labels =
+        [
+            ("MemoryRssCaption", "perf.memory.rss"), ("MemoryHeapCaption", "perf.memory.heap"),
+            ("DiskReadCaption", "perf.disk.read"), ("DiskWriteCaption", "perf.disk.write")
+        ];
+        foreach (string language in new[] { "en", "de", "ru" })
+        {
+            Texts.SetLanguage(language);
+            foreach (var (name, key) in labels)
+            {
+                TextBlock caption = page.FindControl<TextBlock>(name)!;
+                Assert.Equal(Texts.Own(key), caption.Text);
+                Assert.Equal(caption.Text, ToolTip.GetTip(caption));
+            }
+        }
     });
 
     [Fact]
@@ -177,6 +206,20 @@ public sealed class PerformancePageTests
     });
 
     [Fact]
+    public void VerificationDetailsPairIndependentCountsAndBinarySizesInRussian() => Run(() =>
+    {
+        Texts.SetLanguage("ru");
+        using PerformancePage page = new();
+        TextBlock detail = page.FindControl<TextBlock>("RecheckRateDetail")!;
+        foreach (int count in new[] { 0, 1, 2, 5, 11, 21, 22 })
+        {
+            page.Apply(BuildSnapshot(deferredInTray: false, paused: false, readBudgetMiB: 64,
+                completedVerifications: count));
+            Assert.Equal($"За сеанс: файлов {count} · объём 128,0 MiB", detail.Text);
+        }
+    });
+
+    [Fact]
     public void PerformanceTextsAreTranslatedInAllTwelveLanguagesWithValidPlaceholders()
     {
         Texts.Initialize();
@@ -202,7 +245,7 @@ public sealed class PerformancePageTests
         }
     }
 
-    private static PerformanceMonitorSnapshot BuildSnapshot(bool deferredInTray, bool paused, int readBudgetMiB)
+    private static PerformanceMonitorSnapshot BuildSnapshot(bool deferredInTray, bool paused, int readBudgetMiB, int completedVerifications = 18)
     {
         VerificationDiagnosticsSnapshot verification = new(
             PendingScheduledVerifications: 12,
@@ -211,7 +254,7 @@ public sealed class PerformancePageTests
             LeftToNextCheck: 4,
             RoundDone: 25,
             RoundTotal: 40,
-            CompletedSessionVerifications: 18,
+            CompletedSessionVerifications: completedVerifications,
             CompletedSessionBytes: 128L << 20,
             ReadBudgetMiBPerMinute: readBudgetMiB,
             FilesPerMinuteLimit: 60,

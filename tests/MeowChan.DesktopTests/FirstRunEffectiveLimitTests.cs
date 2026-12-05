@@ -179,7 +179,7 @@ public sealed class FirstRunEffectiveLimitTests : IDisposable
         Assert.Contains("RefreshPreview();", synchronize);
         string preview = Between(source, "private void RefreshPreview()", "private void RefreshLabels()");
         Assert.Contains("RefreshParallelLimitPreview();", preview);
-        Assert.Contains("_baseline.ParallelDownloadsSafetyLimit, CultureInfo.CurrentCulture", preview);
+        Assert.Contains("_baseline.ParallelDownloadsSafetyLimit, _inputCulture", preview);
         Assert.Contains("TryParseLimits(\"1\", parallel, inputCulture", preview);
         Assert.Contains("Math.Min(requested, safetyLimit)", preview);
         Assert.Contains("AutomationProperties.SetHelpText(SetupParallelInput", preview);

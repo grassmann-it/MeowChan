@@ -7181,7 +7181,7 @@
     "perf.recheck.state.paused": "Pozastaveno",
     "perf.recheck.state.delayed": "Další za {0}",
     "perf.recheck.rate": "Propustnost",
-    "perf.recheck.rateDetail": "{0} souborů · {1} v relaci",
+    "perf.recheck.rateDetail": "V této relaci: soubory {0} · velikost {1}",
     "perf.recheck.pending": "Čekající potvrzení",
     "perf.recheck.pendingDetail": "Plánováno {0} · Předběžné {1} · Starší {2} · Brzy na řadě {3}",
     "perf.recheck.round": "Kolo potvrzení",

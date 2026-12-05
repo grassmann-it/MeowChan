@@ -85,7 +85,7 @@ internal static class FirstRunSettingsChecks
             string folder = Path.Combine(profile, "chosen ü 日本");
             Directory.CreateDirectory(folder);
             dialog.FindControl<TextBox>("SetupFolderInput")!.Text = folder;
-            dialog.FindControl<TextBox>("SetupBandwidthInput")!.Text = 2.5m.ToString(CultureInfo.CurrentCulture);
+            dialog.FindControl<TextBox>("SetupBandwidthInput")!.Text = 2.5m.ToString(Texts.Culture);
             dialog.FindControl<TextBox>("SetupParallelInput")!.Text = "3";
             if (action == "accept")
             {
@@ -95,7 +95,7 @@ internal static class FirstRunSettingsChecks
                 await Program.WaitUntilAsync(() => dialog.FindControl<TextBlock>("SetupLimitsError")!.IsVisible);
                 Require(dialog.IsVisible && host.Config.FirstRunSetupVersion == 0
                     && Config.LoadConfig(profile).FirstRunSetupPending, "Rejected setup completed or closed.");
-                dialog.FindControl<TextBox>("SetupBandwidthInput")!.Text = 2.5m.ToString(CultureInfo.CurrentCulture);
+                dialog.FindControl<TextBox>("SetupBandwidthInput")!.Text = 2.5m.ToString(Texts.Culture);
                 Click(dialog.FindControl<Button>("SetupAcceptButton")!);
                 await Program.WaitUntilAsync(() => !dialog.IsWorking && host.Config.FirstRunSetupVersion == 1);
                 // Activation warnings may keep the completed dialog open with an explicit Close.

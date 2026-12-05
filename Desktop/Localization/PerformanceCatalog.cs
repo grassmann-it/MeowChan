@@ -57,7 +57,7 @@ internal static class PerformanceCatalog
         ("perf.recheck.state.paused", "Paused", "Pausiert"),
         ("perf.recheck.state.delayed", "Next in {0}", "Nächste in {0}"),
         ("perf.recheck.rate", "Throughput", "Durchsatz"),
-        ("perf.recheck.rateDetail", "{0} files · {1} in session", "{0} Dateien · {1} in Sitzung"),
+        ("perf.recheck.rateDetail", "This session: files {0} · size {1}", "Diese Sitzung: Dateien {0} · Größe {1}"),
         ("perf.recheck.pending", "Pending receipts", "Ausstehende Quittungen"),
         ("perf.recheck.pendingDetail", "Scheduled {0} · Provisional {1} · Legacy {2} · Due soon {3}", "Geplant {0} · Vorläufig {1} · Altbestand {2} · Bald fällig {3}"),
         ("perf.recheck.round", "Receipt round", "Quittungsrunde"),

@@ -26,6 +26,9 @@ internal partial class FirstRunSetupWindow : Window
     // second line. The preferred 760 x 640 opening size is unchanged.
     internal const double FooterActionsMinimumWidth = 576;
     private readonly Config _baseline;
+    // Keep the numeric draft's culture for this dialog's lifetime: relabeling
+    // must not reinterpret a pending decimal or rewrite text under the caret.
+    private readonly CultureInfo _inputCulture;
     private readonly Func<FirstRunSetupValues, Task<FirstRunSetupCommitResult>> _accept;
     private readonly DownloadDestinationValidator _validator;
     private CancellationTokenSource? _checkWait;
@@ -68,11 +71,12 @@ internal partial class FirstRunSetupWindow : Window
         AppCaption.Attach(this);
         ThemeLogo.Follow(this);
         _baseline = baseline.Clone();
+        _inputCulture = Texts.Culture;
         _accept = accept;
         _validator = validator ?? DownloadDestinationValidator.Shared;
         SetupFolderInput.Text = baseline.DownloadPath;
-        SetupBandwidthInput.Text = (baseline.BandwidthLimiter / (1024m * 1024m)).ToString(CultureInfo.CurrentCulture);
-        SetupParallelInput.Text = baseline.MaxParallelDownloads.ToString(CultureInfo.CurrentCulture);
+        SetupBandwidthInput.Text = (baseline.BandwidthLimiter / (1024m * 1024m)).ToString(_inputCulture);
+        SetupParallelInput.Text = baseline.MaxParallelDownloads.ToString(_inputCulture);
         _draft = new(ReadRawDraft());
         InitializeSourceStep(bundledSources, openContentSettings);
         _initializing = false;
@@ -152,7 +156,7 @@ internal partial class FirstRunSetupWindow : Window
     private void RefreshParallelLimitPreview()
     {
         SetupEffectiveParallelLimit.Text = FormatParallelLimitPreview(SetupParallelInput.Text,
-            _baseline.ParallelDownloadsSafetyLimit, CultureInfo.CurrentCulture);
+            _baseline.ParallelDownloadsSafetyLimit, _inputCulture);
         AutomationProperties.SetHelpText(SetupParallelInput, Texts.T("setup.positiveLimits") + " "
             + SetupEffectiveParallelLimit.Text + " " + Texts.T("setup.parallelSafetyHint"));
     }
@@ -252,12 +256,12 @@ internal partial class FirstRunSetupWindow : Window
             return false;
         }
         if (!FirstRunSetupCoordinator.TryParseLimits(raw.Bandwidth, raw.Parallel,
-            CultureInfo.CurrentCulture, out long rate, out int parallel))
+            _inputCulture, out long rate, out int parallel))
         {
             SetupLimitsError.Text = Texts.T("setup.positiveLimits");
             SetupLimitsError.IsVisible = true;
             bool bandwidthValid = FirstRunSetupCoordinator.TryParseLimits(raw.Bandwidth, "1",
-                CultureInfo.CurrentCulture, out _, out _);
+                _inputCulture, out _, out _);
             Reveal(bandwidthValid ? SetupParallelInput : SetupBandwidthInput);
             return false;
         }

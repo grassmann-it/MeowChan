@@ -133,8 +133,11 @@ internal static class FirstRunSetupCoordinator
         out long bytesPerSecond, out int count)
     {
         bytesPerSecond = 0; count = 0;
-        if (!decimal.TryParse(bandwidthMiB, NumberStyles.Number, culture, out decimal rate) || rate <= 0 ||
-            !decimal.TryParse(parallel, NumberStyles.Number, culture, out decimal jobs) || jobs < Config.MaxParallelDownloadsMinimum ||
+        // The fields show ungrouped numbers. Reject a separator from another
+        // culture instead of reading e.g. "1,5" as "15" in English.
+        const NumberStyles ungroupedNumber = NumberStyles.Number & ~NumberStyles.AllowThousands;
+        if (!decimal.TryParse(bandwidthMiB, ungroupedNumber, culture, out decimal rate) || rate <= 0 ||
+            !decimal.TryParse(parallel, ungroupedNumber, culture, out decimal jobs) || jobs < Config.MaxParallelDownloadsMinimum ||
             jobs > Config.MaxParallelDownloadsMaximum || decimal.Truncate(jobs) != jobs) return false;
         try
         {

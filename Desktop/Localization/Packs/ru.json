@@ -7159,7 +7159,7 @@
     "perf.recheck.state.paused": "На паузе",
     "perf.recheck.state.delayed": "Следующая через {0}",
     "perf.recheck.rate": "Скорость",
-    "perf.recheck.rateDetail": "{0} файлов · {1} за сеанс",
+    "perf.recheck.rateDetail": "За сеанс: файлов {0} · объём {1}",
     "perf.recheck.pending": "Ожидающие квитанции",
     "perf.recheck.pendingDetail": "По плану {0} · Временные {1} · Устаревшие {2} · Скоро {3}",
     "perf.recheck.round": "Круг квитанций",

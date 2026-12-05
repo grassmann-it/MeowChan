@@ -7119,7 +7119,7 @@
     "perf.recheck.state.paused": "Pausada",
     "perf.recheck.state.delayed": "Próxima em {0}",
     "perf.recheck.rate": "Taxa",
-    "perf.recheck.rateDetail": "{0} arquivos · {1} na sessão",
+    "perf.recheck.rateDetail": "Nesta sessão: arquivos {0} · tamanho {1}",
     "perf.recheck.pending": "Recibos pendentes",
     "perf.recheck.pendingDetail": "Agendados {0} · Provisórios {1} · Legados {2} · Em breve {3}",
     "perf.recheck.round": "Rodada de recibos",

@@ -33,7 +33,7 @@ public partial class PerformancePage : UserControl, IDisposable
     private Func<bool>? _canApplySnapshot;
     private PerformanceMonitorSnapshot? _last;
     private string? _cpuGraphName, _memoryGraphName, _diskGraphName, _recheckGraphName, _workersGraphName, _downloadsGraphName, _threadsGraphName;
-    private string? _statusText;
+    private Func<string>? _formatStatus;
     private bool _exporting;
     private bool _ended;
     private IDisposable? _statusHide;
@@ -98,6 +98,7 @@ public partial class PerformancePage : UserControl, IDisposable
     internal void Deactivate()
     {
         ExportStatusPanel.IsVisible = false;
+        _formatStatus = null;
         _statusHide?.Dispose();
         _statusHide = null;
     }
@@ -163,12 +164,13 @@ public partial class PerformancePage : UserControl, IDisposable
         ThreadsCardTitle.Text = Texts.T("perf.threads.title");
         ThreadsProcessCaption.Text = Texts.T("perf.threads.process");
 
-        foreach (TextBlock title in new[]
+        foreach (TextBlock label in new[]
         {
             CpuCardTitle, MemoryCardTitle, DiskCardTitle, VerificationCardTitle,
-            WorkersCardTitle, DownloadsCardTitle, ThreadsCardTitle
+            WorkersCardTitle, DownloadsCardTitle, ThreadsCardTitle,
+            MemoryRssCaption, MemoryHeapCaption, DiskReadCaption, DiskWriteCaption
         })
-            ToolTip.SetTip(title, title.Text);
+            ToolTip.SetTip(label, label.Text);
 
         string now = Texts.T("perf.now");
         foreach (TextBlock end in new[]
@@ -178,7 +180,7 @@ public partial class PerformancePage : UserControl, IDisposable
         })
             end.Text = now;
 
-        if (_statusText != null) PerformanceStatus.Text = _statusText;
+        if (_formatStatus is { } formatStatus) PerformanceStatus.Text = formatStatus();
     }
 
     private void ApplyEmptyValues()
@@ -499,14 +501,14 @@ public partial class PerformancePage : UserControl, IDisposable
         (string content, int rowCount) = hub.BuildExportTsv();
         if (rowCount == 0)
         {
-            ShowTransientStatus(Texts.T("perf.export.empty"));
+            ShowTransientStatus(static () => Texts.T("perf.export.empty"));
             return false;
         }
 
         IStorageProvider? provider = storageProvider ?? TopLevel.GetTopLevel(this)?.StorageProvider;
         if (provider == null || !provider.CanSave)
         {
-            ShowTransientStatus(Texts.T("perf.export.failed", Texts.T("perf.export.unavailable")));
+            ShowTransientStatus(static () => Texts.T("perf.export.failed", Texts.T("perf.export.unavailable")));
             return false;
         }
 
@@ -521,7 +523,7 @@ public partial class PerformancePage : UserControl, IDisposable
             bool saved = await PerformanceTsvExport.ExportAsync(content, provider, DateTime.Now, token);
             if (_ended) return false;
             if (saved)
-                ShowTransientStatus(Texts.T("perf.export.done", rowCount.ToString("N0", Texts.Culture)));
+                ShowTransientStatus(() => Texts.T("perf.export.done", rowCount.ToString("N0", Texts.Culture)));
             return saved;
         }
         catch (OperationCanceledException)
@@ -530,7 +532,8 @@ public partial class PerformancePage : UserControl, IDisposable
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException or InvalidOperationException)
         {
-            if (!_ended) ShowTransientStatus(Texts.T("perf.export.failed", error.Message));
+            string detail = error.Message;
+            ShowTransientStatus(() => Texts.T("perf.export.failed", detail));
             return false;
         }
         finally
@@ -561,20 +564,22 @@ public partial class PerformancePage : UserControl, IDisposable
             CpuGraph, MemoryGraph, DiskGraph, RecheckGraph, WorkersGraph, DownloadsGraph, ThreadsGraph
         })
             graph.Clear();
-        ShowTransientStatus(Texts.T("perf.clear.done"));
+        ShowTransientStatus(static () => Texts.T("perf.clear.done"));
         if (_canApplySnapshot?.Invoke() != false) Apply(hub.Snapshot());
     }
 
-    private void ShowTransientStatus(string message)
+    private void ShowTransientStatus(Func<string> format)
     {
         if (_ended) return;
-        _statusText = message;
-        PerformanceStatus.Text = message;
+        _formatStatus = format;
+        PerformanceStatus.Text = format();
         ExportStatusPanel.IsVisible = true;
         _statusHide?.Dispose();
         _statusHide = DispatcherTimer.RunOnce(() =>
         {
-            if (!_ended) ExportStatusPanel.IsVisible = false;
+            if (_ended) return;
+            ExportStatusPanel.IsVisible = false;
+            _formatStatus = null;
         }, TimeSpan.FromSeconds(5));
     }
 

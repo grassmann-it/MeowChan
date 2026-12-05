@@ -256,7 +256,7 @@ internal static class FirstRunSetupChecks
             await Program.WaitUntilAsync(() => rate.IsFocused && window.FindControl<TextBlock>("SetupLimitsError")!.IsVisible);
             Require(rate.Text == "0" && attempts == 0, "Invalid zero rate was corrected or accepted.");
             rate.Text = "2";
-            string fractionalCount = 1.5m.ToString(System.Globalization.CultureInfo.CurrentCulture);
+            string fractionalCount = 1.5m.ToString(Texts.Culture);
             count.Text = fractionalCount;
             Click(accept);
             await Program.WaitUntilAsync(() => count.IsFocused);
