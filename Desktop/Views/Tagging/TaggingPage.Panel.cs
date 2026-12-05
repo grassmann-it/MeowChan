@@ -64,6 +64,8 @@ public sealed partial class TaggingPage
     internal Func<string, MediaLibraryEntry, Func<bool>, Task>? ExecutePanelDecisionAsync { get; set; }
     internal ToggleButton PanelToggle => _panelToggle;
     internal bool IsPanelShown => !_queueWork.Ended && _taggingPanel is { IsEffectivelyVisible: true };
+    /// <summary>The sidebar's header as read aloud and shown (tests); empty without a sidebar.</summary>
+    internal string PanelHeaderLine => _taggingPanel?.HeaderLine ?? string.Empty;
 
     internal void ConfigurePanelInfo(ReaderMediaPreferences preferences)
     {
