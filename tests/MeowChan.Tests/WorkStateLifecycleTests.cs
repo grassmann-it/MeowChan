@@ -440,6 +440,72 @@ public sealed class WorkStateLifecycleTests
         Assert.Empty(registry.Threads);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ShutdownRetriesFailedAdmissionMonitorStop(bool shutdownOverlapsFirstStop)
+    {
+        using TempDirectory directory = new();
+        using ProfileLease lease = ProfileLease.Acquire(directory.Path);
+        WorkStateStore work = new(directory.Path, lease);
+        using StubImageBoard provider = new();
+        TaskCompletionSource stopping = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource failFirstStop = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        InvalidOperationException startFailure = new("Monitor start failed.");
+        IOException stopFailure = new("First monitor stop failed.");
+        CompletedRetryMonitor monitor = new(provider.Board, new Uri(ThreadUrl))
+        {
+            StartFailure = startFailure,
+            BeforeStop = async attempt =>
+            {
+                if (attempt != 1) return;
+                stopping.SetResult();
+                await failFirstStop.Task.WaitAsync(TestWait.Timeout);
+                throw stopFailure;
+            }
+        };
+        provider.ThreadFactory = _ => monitor;
+        await using DownloadQueue queue = new(1, 1L << 30);
+        // DisposeAsync has no timeout and would hang the test runner on an epoch leak.
+        Registry registry = new([provider], queue, directory.Path, TimeSpan.FromMinutes(1), 60,
+            new SessionStore(directory.Path, lease), workStore: work);
+        Task? shutdown = null;
+        try
+        {
+            await registry.StartAsync(lease);
+            Task<AdmissionResult> addition = registry.AddAsync(ThreadUrl);
+            await stopping.Task.WaitAsync(TestWait.Timeout);
+            Assert.Equal(1, monitor.StopAttempts);
+            Assert.False(monitor.Drained);
+            Assert.Empty(registry.Threads);
+            if (shutdownOverlapsFirstStop)
+            {
+                // A monitor callback may need this gate before StopMonitoringAsync can finish.
+                Assert.Equal(AdmissionStatus.Invalid, (await registry.AddAsync("not a URL").WaitAsync(TestWait.Timeout)).Status);
+                shutdown = registry.StopAsync();
+                Assert.False(shutdown.IsCompleted);
+            }
+            failFirstStop.SetResult();
+
+            var failure = await Assert.ThrowsAsync<AggregateException>(() => addition.WaitAsync(TestWait.Timeout));
+            Assert.Collection(failure.InnerExceptions,
+                error => Assert.Same(startFailure, error),
+                error => Assert.Same(stopFailure, error));
+            if (!shutdownOverlapsFirstStop)
+                Assert.Throws<InvalidOperationException>(() => monitor.RegisterRemovalSink(_ => { }));
+        }
+        finally
+        {
+            failFirstStop.TrySetResult();
+            await (shutdown ?? registry.StopAsync()).WaitAsync(TestWait.Timeout);
+            await registry.DisposeAsync();
+        }
+        Assert.Equal(2, monitor.StopAttempts);
+        Assert.True(monitor.Drained);
+        Assert.Empty(registry.Threads);
+        using IDisposable owner = monitor.RegisterRemovalSink(_ => { });
+    }
+
     [Fact]
     public async Task ParallelCompletedRepairWaitsForRetiringWatchAndRetriesDifferentMedia()
     {
@@ -1097,13 +1163,17 @@ public sealed class WorkStateLifecycleTests
         private Task? _settling;
         private int _stopAttempts;
         internal int StopAttempts => Volatile.Read(ref _stopAttempts);
+        internal Exception? StartFailure { get; init; }
         internal Func<int, Task>? BeforeStop { get; init; }
         internal bool Drained { get; private set; }
 
         // Deterministically enter the real terminal callback before the retry is rejected.
         // That callback must acquire the Registry gate even when CapturePending is false.
-        void IThread.StartMonitoring(DownloadQueue queue, string outputDirectory, TimeSpan interval) =>
+        void IThread.StartMonitoring(DownloadQueue queue, string outputDirectory, TimeSpan interval)
+        {
             _settling = SettleTerminalWorkAsync();
+            if (StartFailure is { } failure) throw failure;
+        }
 
         async Task IThread.StopMonitoringAsync()
         {
