@@ -30,6 +30,8 @@ internal sealed class BooruPendingContentStore(ProfileLease lease)
     private const int MaximumBytes = 8 * 1024 * 1024;
     private const int MarkerMaximumBytes = 4096;
     private const int MaximumPostScopedMarkers = 32;
+    private static readonly Dictionary<BooruPostKey, BooruPostClaimPresence> EmptyPending = new();
+    private static readonly HashSet<BooruPostKey> EmptySavedTabs = new();
     private readonly string _path = Path.Combine(lease.ProfileDirectory, FileName);
     private readonly string _processing = Path.Combine(lease.ProfileDirectory, ProcessingFile);
     private readonly Dictionary<(string Source, string Instance), ScopeTracker> _scopes = new();
@@ -46,7 +48,14 @@ internal sealed class BooruPendingContentStore(ProfileLease lease)
         var identity = RegularProfileFile.TryGetIdentity(Path.Combine(lease.ProfileDirectory, BooruTabDocument.FileName));
         if (identity is null || identity != _tabsIdentity || _savedTabs is null)
         {
-            try { _savedTabs = BooruTabDocument.CachedContent(lease.ProfileDirectory).Select(row => row.Item1).ToHashSet(); }
+            try
+            {
+                HashSet<string> interned = new(StringComparer.Ordinal) { BooruPostKey.DefaultInstance };
+                HashSet<BooruPostKey>? keys = null;
+                foreach (var (rowKey, _) in BooruTabDocument.CachedContent(lease.ProfileDirectory))
+                    (keys ??= new HashSet<BooruPostKey>()).Add(InternKey(rowKey, interned));
+                _savedTabs = keys ?? EmptySavedTabs;
+            }
             catch (Exception error) when (error is JsonException or InvalidDataException or ProfileDocumentTooLargeException)
             {
                 // Older or damaged tabs are preserved. Recording the new evidence is safe for any later restoration.
@@ -57,6 +66,23 @@ internal sealed class BooruPendingContentStore(ProfileLease lease)
         }
         return _savedTabs.Contains(key);
     }
+
+    /// <summary>
+    /// Drops cached saved-tab keys and non-empty pending dictionaries while keeping all durability fences
+    /// (<see cref="_undurable"/>, <see cref="_scopes"/>, <see cref="_legacyOrphan"/>) intact. Setting
+    /// <see cref="_pending"/> to null makes <see cref="IsKnownClear"/> fail closed until the next lookup reloads disk.
+    /// Caller holds the profile lease.
+    /// </summary>
+    internal void ReleaseHiddenCache()
+    {
+        _savedTabs = null;
+        _tabsIdentity = null;
+        if (Volatile.Read(ref _pending) is { Count: > 0 })
+            Volatile.Write(ref _pending, null);
+    }
+
+    internal bool HasCachedSavedTabs => _savedTabs is not null;
+    internal bool HasLoadedPendingMap => Volatile.Read(ref _pending) is not null;
 
     internal static string MarkerPath(string profileDirectory, string source, string instance)
     {
@@ -380,34 +406,62 @@ internal sealed class BooruPendingContentStore(ProfileLease lease)
         {
             lease.EnsureDirectoryIdentity();
             File.Delete(_path);
+            Volatile.Write(ref _pending, EmptyPending);
+            return;
         }
-        else
-        {
-            byte[] data = JsonSerializer.SerializeToUtf8Bytes(next.Select(pair => new Entry(pair.Key, pair.Value)));
-            if (data.Length > MaximumBytes) throw new InvalidDataException("Too many unconfirmed Booru observations.");
-            AtomicJsonFile.ReplaceUnderLease(_path, data, lease.EnsureDirectoryIdentity, CancellationToken.None, flushDirectory: true);
-        }
+        byte[] data = JsonSerializer.SerializeToUtf8Bytes(next.Select(pair => new Entry(pair.Key, pair.Value)));
+        if (data.Length > MaximumBytes) throw new InvalidDataException("Too many unconfirmed Booru observations.");
+        AtomicJsonFile.ReplaceUnderLease(_path, data, lease.EnsureDirectoryIdentity, CancellationToken.None, flushDirectory: true);
         Volatile.Write(ref _pending, next);
     }
 
     private Dictionary<BooruPostKey, BooruPostClaimPresence> Load()
     {
         if (_pending is { } current) return current;
-        Dictionary<BooruPostKey, BooruPostClaimPresence> result = new();
-        if (RegularProfileFile.ReadBoundedText(_path, MaximumBytes) is { } json)
+        byte[]? bytes = RegularProfileFile.ReadBoundedBytes(_path, MaximumBytes);
+        if (bytes is null)
         {
-            try
+            Volatile.Write(ref _pending, EmptyPending);
+            return EmptyPending;
+        }
+        try
+        {
+            Entry[]? entries = JsonSerializer.Deserialize<Entry[]>(RegularProfileFile.Utf8JsonMemory(bytes).Span);
+            if (entries is null)
+                throw new InvalidDataException("Invalid pending Booru content observations.");
+            if (entries.Length == 0)
             {
-                var entries = JsonSerializer.Deserialize<Entry[]>(json);
-                if (entries is null || entries.Any(entry => entry is null || !entry.Post.IsValid
-                    || entry.Fields == 0 || (entry.Fields & ~(Fields | RecheckOriginal | LegacyUnknownMedia)) != 0
-                    || !result.TryAdd(entry.Post, entry.Fields.HasFlag(LegacyUnknownMedia)
-                        ? (entry.Fields & ~LegacyUnknownMedia) | RecheckOriginal : entry.Fields)))
+                Volatile.Write(ref _pending, EmptyPending);
+                return EmptyPending;
+            }
+            HashSet<string> interned = new(StringComparer.Ordinal) { BooruPostKey.DefaultInstance };
+            Dictionary<BooruPostKey, BooruPostClaimPresence> result = new(entries.Length);
+            for (int i = 0; i < entries.Length; i++)
+            {
+                Entry? entry = entries[i];
+                if (entry is null || !entry.Post.IsValid
+                    || entry.Fields == 0 || (entry.Fields & ~(Fields | RecheckOriginal | LegacyUnknownMedia)) != 0)
+                    throw new InvalidDataException("Invalid pending Booru content observations.");
+                BooruPostKey key = InternKey(entry.Post, interned);
+                BooruPostClaimPresence normalized = entry.Fields.HasFlag(LegacyUnknownMedia)
+                    ? (entry.Fields & ~LegacyUnknownMedia) | RecheckOriginal
+                    : entry.Fields;
+                if (!result.TryAdd(key, normalized))
                     throw new InvalidDataException("Invalid pending Booru content observations.");
             }
-            catch (JsonException error) { throw new InvalidDataException("Invalid pending Booru content observations.", error); }
+            Volatile.Write(ref _pending, result);
+            return result;
         }
-        Volatile.Write(ref _pending, result);
-        return result;
+        catch (JsonException error) { throw new InvalidDataException("Invalid pending Booru content observations.", error); }
+    }
+
+    private static BooruPostKey InternKey(BooruPostKey key, HashSet<string> interned) =>
+        new(InternText(key.SourceId, interned), InternText(key.InstanceId, interned), key.PostId);
+
+    private static string InternText(string value, HashSet<string> interned)
+    {
+        if (interned.TryGetValue(value, out string? existing)) return existing;
+        interned.Add(value);
+        return value;
     }
 }
