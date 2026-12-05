@@ -416,6 +416,7 @@ public sealed class SharedWorkerHostIsolationGapTests
 
         int pidBefore = Assert.IsType<int>(chan.Snapshot.ProcessId);
         Assert.Equal(pidBefore, fixture.Snapshot.ProcessId);
+        WorkerConnection connection = Assert.IsType<PluginWorkerClient>(fixture).CurrentConnection!;
 
         using (CancellationTokenSource cancel = new(TimeSpan.FromMilliseconds(150)))
         {
@@ -423,6 +424,7 @@ public sealed class SharedWorkerHostIsolationGapTests
                 () => fixture.ReadThreadAsync(new(new("fixture", "b", "hang")), new("fixture/b/hang", 1), cancel.Token).WaitAsync(Deadline));
         }
         await WaitExitedAsync(pidBefore);
+        Assert.Null(await connection.Terminated.WaitAsync(Deadline));
 
         CatalogSnapshot recovered = Assert.IsType<CatalogSnapshot>(
             await chan.ReadCatalogAsync(new(new("4chan", "g")), new("4chan/g", 2)).WaitAsync(Deadline));

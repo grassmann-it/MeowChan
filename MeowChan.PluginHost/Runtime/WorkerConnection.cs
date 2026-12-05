@@ -352,19 +352,18 @@ internal sealed class WorkerConnection : IAsyncDisposable
             // Unload is a control request; its owner retires the connection on timeout.
             if (publicationStarted && !unloading)
             {
-                bool awaitingAck = false;
                 try
                 {
                     using CancellationTokenSource grace = new(_options.CancellationGrace);
                     await _codec.WriteAsync(correlation with { Direction = "cancel" }, grace.Token).ConfigureAwait(false);
-                    awaitingAck = true;
                     WireEnvelope ack = await pending.Completion.Task.WaitAsync(grace.Token).ConfigureAwait(false);
                     if (ack.Direction == "response") onResponse?.Invoke();
                 }
-                catch (Exception exception)
+                catch (Exception)
                 {
-                    Fail(new PluginWorkerException("unresponsive", "Worker did not cooperate with cancellation."),
-                        awaitingAck && exception is OperationCanceledException && !pending.Completion.Task.IsCompleted ? pending : null);
+                    // A missing acknowledgement identifies the interrupted call,
+                    // not the slot that made the shared process unresponsive.
+                    Fail(new PluginWorkerException("unresponsive", "Worker did not cooperate with cancellation."));
                     _processTree.Kill();
                 }
             }
