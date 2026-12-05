@@ -344,7 +344,7 @@ public sealed class BackgroundPolicySettingsTests
         { nameof(Config.SessionVerifiedMediaHours), 0, 0, 720 },
         { nameof(Config.PluginWorkerGen0BudgetMiB), 4, 0, 64 },
         { nameof(Config.RestoreStartWindowSeconds), 120, 0, 900 },
-        { nameof(Config.CompletedMediaVerificationReadMiBPerMinute), 64, 1, 4_096 },
+        { nameof(Config.CompletedMediaVerificationReadMiBPerMinute), 64, 1, 256 },
         { nameof(Config.CompletedMediaVerificationStartDelaySeconds), 180, 0, 3_600 },
         { nameof(Config.HostRecoverySeconds), 60, 5, 900 },
         { nameof(Config.FollowUpJitterSeconds), 0, 0, 60 },

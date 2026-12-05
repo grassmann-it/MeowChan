@@ -419,7 +419,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
             WorkStateAccess.For(this).NoteCommittedWrite();
             return true;
         });
-        if (committed.Count > 0) WorkStateAccess.For(this).MarkDirty(first.ResourceUrl);
+        foreach (var row in committed) WorkStateAccess.For(this).MarkMediaDirty(MediaWorkKey.Of(row));
         return committed;
     }
 

@@ -36,13 +36,13 @@ public sealed class CompletedMediaVerificationStartDelayTests
         Assert.Equal(TimeSpan.FromSeconds(150), queue.CompletedMediaVerificationDelay);
 
         // A recheck that finished meanwhile (for example under an earlier, shorter setting) does not shorten the delay.
-        Record(queue, 0);
+        Record(queue, clock, 0);
         Assert.Equal(TimeSpan.FromSeconds(150), queue.CompletedMediaVerificationDelay);
 
         clock.Advance(TimeSpan.FromSeconds(150));
         Assert.Equal(TimeSpan.Zero, queue.CompletedMediaVerificationDelay);
         // After the delay only the pace of the last recheck counts.
-        Record(queue, 32L << 20);
+        Record(queue, clock, 32L << 20);
         Assert.Equal(TimeSpan.FromSeconds(30), queue.CompletedMediaVerificationDelay);
 
         // Zero restores the immediate start.
@@ -50,9 +50,9 @@ public sealed class CompletedMediaVerificationStartDelayTests
         Assert.Equal(TimeSpan.FromSeconds(30), queue.CompletedMediaVerificationDelay);
     }
 
-    private static void Record(DownloadQueue queue, long bytes)
+    private static void Record(DownloadQueue queue, BudgetTime clock, long bytes)
     {
         object sync = typeof(DownloadQueue).GetField("_stateLock", Hidden)!.GetValue(queue)!;
-        lock (sync) typeof(DownloadQueue).GetMethod("RecordCompletedMediaVerificationLocked", Hidden)!.Invoke(queue, [bytes]);
+        lock (sync) typeof(DownloadQueue).GetMethod("RecordCompletedMediaVerificationLocked", Hidden)!.Invoke(queue, [bytes, clock.GetTimestamp()]);
     }
 }

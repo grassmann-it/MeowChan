@@ -38,10 +38,17 @@ public partial class DiagnosticsPage
                 .Select(target => target.WatchId).Distinct().ToArray());
     }
 
-    internal void ShowStorageConfirmation(bool visible, bool enabled, string? message)
+    internal Func<Task>? CancelStorageCheckAsync { get; set; }
+    private async void OnCancelStorageClick(object? sender, RoutedEventArgs e)
+    {
+        if (CancelStorageCheckAsync != null) await CancelStorageCheckAsync();
+    }
+
+    internal void ShowStorageConfirmation(bool visible, bool enabled, string? message, bool cancelable)
     {
         ConfirmStorageButton.IsVisible = visible;
         ConfirmStorageButton.IsEnabled = enabled && _available;
+        CancelStorageButton.IsVisible = cancelable;
         StorageConfirmationStatus.Text = message;
         StorageConfirmationStatus.IsVisible = message != null;
     }

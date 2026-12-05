@@ -65,7 +65,8 @@ public sealed partial class DownloadRoutingTests
 
         // Released: the first file is measured at once; it takes the recheck slot, so the second waits for the file rate.
         queue.DeferLegacyTargetChecks = false;
-        await TestWait.UntilAsync(() => queue.CompletedMediaVerificationDelay > TimeSpan.FromSeconds(30));
+        await TestWait.UntilAsync(() => queue.CompletedMediaVerificationDelay > TimeSpan.FromSeconds(30)
+            && work.LoadMedia(Url, 1).Count(row => row.TargetVolume == root.Volume) == 1);
         Assert.Equal(1, Volatile.Read(ref hashes));
         Assert.Equal(1, queue.DeferredLegacyTargetCount);
         Assert.Single(work.LoadMedia(Url, 1), row => row.TargetVolume == root.Volume && row.Status == MediaWorkStatus.Succeeded);
@@ -107,7 +108,7 @@ public sealed partial class DownloadRoutingTests
         Assert.True(gone.RequiresTargetConfirmation);
 
         queue.DeferLegacyTargetChecks = false;
-        await TestWait.UntilAsync(() => queue.DeferredLegacyTargetCount == 0
+        await TestWait.UntilAsync(() => queue.AutomaticStorageProgress == null
             && work.LoadMedia(Url, 1).Any(row => row.MediaIdentifier == "1" && row.TargetVolume == root.Volume));
         Assert.Equal(1, Volatile.Read(ref hashes));
         Assert.Empty(transport.Requests);
@@ -142,9 +143,7 @@ public sealed partial class DownloadRoutingTests
 
         queue.DeferLegacyTargetChecks = false;
         Assert.True(laneHashing.Wait(TestWait.Timeout));
-        WorkResource owner = Assert.IsType<WorkResource>(WorkStateAccess.For(work).FindResource(Url));
-        IReadOnlyList<MediaWork> snapshot = work.LoadMedia(Url, 1);
-        Task confirmation = Task.Run(() => queue.RestoreLegacyTargets(owner, null, snapshot, root, root.Path, null, CancellationToken.None));
+        Task confirmation = registry.ConfirmStorageAsync(root, new Dictionary<string, long> { [Url] = 1 }, null, CancellationToken.None);
         object sync = typeof(DownloadQueue).GetField("_stateLock", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(queue)!;
         FieldInfo inFlight = typeof(DownloadQueue).GetField("_legacyTargetInFlight", BindingFlags.Instance | BindingFlags.NonPublic)!;
         await TestWait.UntilAsync(() =>
@@ -192,10 +191,11 @@ public sealed partial class DownloadRoutingTests
         await using (DownloadQueue queue = new(1, 1L << 30,
             new MediaStore(File.Move, onFileHashStarting: _ => Interlocked.Increment(ref hashes))))
         {
-            await queue.SetPausedAsync(true);
+            queue.CompletedMediaVerificationsPerMinute = 600;
             await using Registry registry = new([new FourChanImageBoard(client)], queue, downloads, TimeSpan.FromHours(1), 60,
                 persistSession: false, workStore: work) { ConfirmedDownloadRoot = root };
             await registry.StartAsync(lease);
+            await TestWait.UntilAsync(() => queue.AutomaticStorageProgress == null);
         }
         return (Volatile.Read(ref hashes), work.LoadMedia(Url, 1));
     }

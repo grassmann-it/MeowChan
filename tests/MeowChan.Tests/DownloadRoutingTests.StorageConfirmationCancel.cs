@@ -7,9 +7,12 @@ namespace MeowChan.Tests;
 
 public sealed partial class DownloadRoutingTests
 {
-    private sealed class CancelAfterFirstThread(CancellationTokenSource source) : IProgress<int>
+    private sealed class CancelBeforeLastPublication(CancellationTokenSource source) : IProgress<(int Done, int Total)>
     {
-        public void Report(int value) { if (value == 1) source.Cancel(); }
+        public void Report((int Done, int Total) value)
+        {
+            if (value == (2, 2)) source.Cancel();
+        }
     }
 
     [Fact]
@@ -47,30 +50,26 @@ public sealed partial class DownloadRoutingTests
         int persisted = 0;
         using (var admission = lease.Admission.EnterStoreWriter())
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-                registry.ConfirmStorageAsync(root, scope, () => persisted++, admission, new CancellationToken(canceled: true)));
+                registry.BindStorageRootAsync(root, () => persisted++, admission, new CancellationToken(canceled: true)));
         Assert.Equal(0, persisted);
         Assert.True(Assert.Single(work.LoadMedia(Url, 1)).RequiresTargetConfirmation);
 
-        // A cancel while the first thread is checked lets that thread finish and stops before the next one.
-        using CancellationTokenSource cancel = new();
-        StorageConfirmationResult stopped;
         using (var admission = lease.Admission.EnterStoreWriter())
-            stopped = await registry.ConfirmStorageAsync(root, scope, () => persisted++, admission, cancel.Token,
-                new CancelAfterFirstThread(cancel));
-        Assert.True(stopped.Canceled);
-        Assert.Equal(1, stopped.CheckedThreads);
-        Assert.Equal(1, stopped.Adopted);
+            await registry.BindStorageRootAsync(root, () => persisted++, admission, CancellationToken.None);
         Assert.Equal(1, persisted);
-        Assert.Equal(MediaWorkStatus.Succeeded, Assert.Single(work.LoadMedia(Url, 1)).Status);
-        Assert.True(Assert.Single(work.LoadMedia(other, 1)).RequiresTargetConfirmation);
+
+        // The last file has been measured, but only the earlier thread's batch has been published.
+        using CancellationTokenSource cancel = new();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => registry.ConfirmStorageAsync(root, scope,
+            new CancelBeforeLastPublication(cancel), cancel.Token));
+        var afterCancel = scope.Keys.Select(url => Assert.Single(work.LoadMedia(url, 1))).ToArray();
+        Assert.Single(afterCancel, media => media.Status == MediaWorkStatus.Succeeded);
+        Assert.Single(afterCancel, media => media.RequiresTargetConfirmation);
 
         // The rest is still a candidate: a later run without a cancel finishes it.
-        using var repeat = lease.Admission.EnterStoreWriter();
-        var rest = await registry.ConfirmStorageAsync(root, scope, () => { }, repeat);
-        Assert.False(rest.Canceled);
-        Assert.Equal(2, rest.CheckedThreads);
+        var rest = await registry.ConfirmStorageAsync(root, scope, null, CancellationToken.None);
         Assert.Equal(1, rest.Adopted);
-        Assert.Equal(MediaWorkStatus.Succeeded, Assert.Single(work.LoadMedia(other, 1)).Status);
+        Assert.All(scope.Keys, url => Assert.Equal(MediaWorkStatus.Succeeded, Assert.Single(work.LoadMedia(url, 1)).Status));
         Assert.Empty(transport.Requests);
     }
 }

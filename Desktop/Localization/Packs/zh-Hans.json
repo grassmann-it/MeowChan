@@ -368,7 +368,7 @@
     "budgets.restoreStartWindowSeconds": "已恢复串的启动窗口（秒）",
     "budgets.restoreStartWindowSecondsHint": "MeowChan 启动后，每个已恢复串的首次自动检查会分散在这个窗口内进行，间隔半秒，且不会超出窗口。窗口较短时，大型配置会在几秒内检查完所有串，造成处理器和内存占用的尖峰；窗口较长时，排在后面的串会更晚检查。设为 0 则同时开始所有首次检查。新添加的串和手动检查始终立即开始。从下次启动 MeowChan 起生效。默认值：{0} 秒。范围：{1}–{2} 秒。",
     "budgets.verificationReadBudget": "后台复查读取预算（MiB/分钟）",
-    "budgets.verificationReadBudgetHint": "在“后台复查（文件数/分钟）”之外，再限制后台复查已保存文件时每分钟读取的数据量。每复查完一个文件，都会等到其大小符合此预算后再继续，因此大视频不会再推高磁盘读取量。下载、修复和重试不受限制。数值越小，复查分布的时间越长。默认值：{0} MiB。范围：{1}–{2} MiB。",
+    "budgets.verificationReadBudgetHint": "存储位置确认和后台复查共用此磁盘读取限额。即使只检查一个大文件，此限额也同样适用。默认值：{0} MiB/分钟。范围：{1}–{2} MiB/分钟。",
     "budgets.verificationStartDelay": "启动后的后台复查（秒）",
     "budgets.verificationStartDelayHint": "MeowChan 启动后，等待这么长时间再开始后台复查已保存的文件。恢复关注、首次检查和读取日志本来就会在最初几分钟内读取最多的数据。在此期间登记的文件会等待，之后按设定的速度复查。下载、修复和重试会立即开始。下次启动时生效。0 表示立即开始。默认值：{0} 秒。范围：{1}–{2} 秒。",
     "budgets.hostRecoverySeconds": "服务器出错后的缓和请求时长（秒）",

@@ -16,11 +16,6 @@ internal sealed class StorageConfirmationResult
     internal int Scheduled { get; set; }
     internal int Unresolved { get; set; }
     internal int Downloaded { get { lock (_pending) return _downloaded; } }
-    // Threads the command finished before it returned. A user cancel stops between two threads:
-    // the finished ones keep their confirmation and the rest stay candidates for a later run.
-    internal int CheckedThreads { get; set; }
-    internal bool Canceled { get; set; }
-
     internal void TrackMissing(MediaWork row)
     {
         lock (_pending)

@@ -209,7 +209,7 @@ public sealed partial class MediaStore
 
     private static async Task<ManifestRead> ReadManifestAsync(string directory, string fileName,
         CancellationToken cancellationToken, SafeFileHandle? root = null, bool allowRecall = true,
-        Func<FileStream, RegularProfileFileIdentity?>? readHandleIdentity = null, bool durable = false)
+        Func<FileStream, RegularProfileFileIdentity?>? readHandleIdentity = null, bool durable = false, bool storageCheck = false)
     {
         cancellationToken.ThrowIfCancellationRequested();
         string path = Path.Combine(directory, fileName);
@@ -229,7 +229,8 @@ public sealed partial class MediaStore
                 throw new InvalidDataException("The media manifest exceeds the supported size limit.");
 
             using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            using ManifestReadStream reader = new(stream, hash, expectedLength);
+            using ManifestReadStream reader = new(stream, hash, expectedLength,
+                storageCheck ? IntegrityReadMeter.ReadLimit : null, cancellationToken);
             JsonException? jsonError = null;
             wire = null;
             try
@@ -253,7 +254,9 @@ public sealed partial class MediaStore
             if (jsonError != null)
             {
                 // Recover only the schema and corruption boundary on invalid input.
-                ManifestRead unreadable = await ClassifyUnreadableManifestAsync(stream, cancellationToken).ConfigureAwait(false);
+                // Storage checks only consume intact manifests. No second diagnostic pass over damaged bytes is needed.
+                ManifestRead unreadable = storageCheck ? NewManifestRead(corrupt: true)
+                    : await ClassifyUnreadableManifestAsync(stream, cancellationToken).ConfigureAwait(false);
                 return unreadable with { Generation = generation, Identity = identity };
             }
         }
@@ -363,7 +366,8 @@ public sealed partial class MediaStore
     // Streams a manifest file directly into System.Text.Json in small SOH chunks so large manifests
     // (85 KiB – 32 MiB) never allocate temporary LOH byte arrays while still computing the exact SHA-256
     // generation, newline indentation flag and length-stability checks in one pass.
-    private sealed class ManifestReadStream(FileStream source, IncrementalHash hash, long expectedLength) : Stream
+    private sealed class ManifestReadStream(FileStream source, IncrementalHash hash, long expectedLength,
+        BandwidthLimiter? limit, CancellationToken token) : Stream
     {
         private long _read;
         internal bool HasNewLine { get; private set; }
@@ -371,7 +375,13 @@ public sealed partial class MediaStore
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
             if (buffer.Length == 0) return 0;
+            if (limit != null && buffer.Length > MediaBufferSize) buffer = buffer[..MediaBufferSize];
             int read = await source.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+            if (limit != null)
+            {
+                IntegrityReadMeter.Add(read);
+                await limit.ThrottleAsync(read, cancellationToken).ConfigureAwait(false);
+            }
             Observe(buffer.Span[..read]);
             return read;
         }
@@ -382,7 +392,13 @@ public sealed partial class MediaStore
         public override int Read(Span<byte> buffer)
         {
             if (buffer.Length == 0) return 0;
+            if (limit != null && buffer.Length > MediaBufferSize) buffer = buffer[..MediaBufferSize];
             int read = source.Read(buffer);
+            if (limit != null)
+            {
+                IntegrityReadMeter.Add(read);
+                limit.ThrottleAsync(read, token).GetAwaiter().GetResult();
+            }
             Observe(buffer[..read]);
             return read;
         }

@@ -1,6 +1,8 @@
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
+using MeowChan.Downloader;
 using MeowChan.Gallery;
+using MeowChan.Http;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using MeowChan.Storage;
@@ -33,6 +35,89 @@ public sealed class TagQueueHostTests
     {
         await using (await StartAsync(temp.Path)) { }
         return temp.Path;
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LegacyStorageCheckLeavesQueuePageAndSettingsAvailable(bool manual)
+    {
+        using TempDirectory profile = new();
+        using TempDirectory downloads = new();
+        const int count = 64;
+        const long fileBytes = 64L << 20;
+        const string url = "https://boards.4chan.org/g/thread/123";
+        var root = Assert.IsType<DownloadRootBinding>(DownloadRootBinding.Capture(downloads.Path));
+        new Config { DownloadPath = root.Path, StoredDownloadRoot = root, DownloadsPaused = !manual,
+            CompletedMediaVerificationStartDelaySeconds = manual ? 180 : 0, AutomaticUpdateChecks = false, SaveUrlsOnExit = false }
+            .SaveConfig(profile.Path);
+        using (ProfileLease seed = ProfileLease.Acquire(profile.Path))
+        {
+            WorkStateStore journal = new(profile.Path, seed);
+            journal.CommitIntent(new() { Url = url, OutputRoot = root.Path, Generation = 1, IsThread = true, Intent = WorkIntent.Completed });
+            for (int i = 0; i < count; i++)
+            {
+                string path = Path.Combine(root.Path, $"{i}.bin");
+                using (var file = File.Create(path)) file.SetLength(fileBytes);
+                Assert.True(journal.CommitMedia(new() { ResourceUrl = url, Generation = 1, MediaIdentifier = i.ToString(),
+                    DestinationPath = path, DownloadUrl = $"https://i.4cdn.org/g/{i}.bin",
+                    ExpectedSize = fileBytes, Status = MediaWorkStatus.Succeeded }));
+            }
+            new TagQueueStore(profile.Path, seed).Add([Item(1)]);
+        }
+
+        TimeSpan deadline = TimeSpan.FromSeconds(15);
+        using ManualResetEventSlim release = new();
+        TaskCompletionSource hashing = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int hashes = 0;
+        var store = new MediaStore(File.Move, onFileHashStarting: _ =>
+        {
+            Interlocked.Increment(ref hashes);
+            hashing.TrySetResult();
+            if (!release.Wait(deadline + deadline)) throw new TimeoutException("Storage hash barrier timed out.");
+        });
+        var local = TransferMeter.For(TransferMeter.LocalKey);
+        long before = Interlocked.Read(ref local.DiskRead);
+        await using DesktopSessionHost host = OwnedUiDispatcher.CreateHost(() => new(profile.Path, [], mediaStore: store));
+        await host.StartAsync().WaitAsync(deadline);
+        Assert.Equal(0L, Interlocked.Read(ref local.DiskRead) - before);
+        Assert.Equal(0, Volatile.Read(ref hashes));
+        Assert.Equal((0, count), host.AutomaticStorageProgress!.Value);
+
+        using CancellationTokenSource cancel = new();
+        Task? confirmation = null;
+        var progress = new StorageTestProgress();
+        try
+        {
+            if (manual)
+                confirmation = host.ConfirmStorageAsync(root, new Dictionary<string, long> { [url] = 1 }, progress, cancel.Token);
+            else await host.SetPausedAsync(false).WaitAsync(deadline);
+            await hashing.Task.WaitAsync(deadline);
+            if (manual) Assert.Equal((0, count), progress.Value);
+            Assert.Equal(0, host.AcceptedCommandCount);
+            TaggingQueueController page = new(host);
+            await page.LoadAsync().WaitAsync(deadline);
+            Assert.Null(page.LoadError);
+            Assert.Equal(Item(1).Key, Assert.Single(page.Queue.Items).Key);
+            Config draft = host.Config.Clone();
+            draft.VideoVolume = 37;
+            await host.ApplySettingsAsync(draft).WaitAsync(deadline);
+            Assert.Equal(37, Config.LoadConfig(profile.Path).VideoVolume);
+            await host.SetPausedAsync(true).WaitAsync(deadline);
+            Assert.False(release.IsSet);
+            if (manual) cancel.Cancel();
+            else await host.CancelAutomaticStorageCheckAsync().WaitAsync(deadline);
+        }
+        finally { cancel.Cancel(); release.Set(); }
+        if (confirmation != null)
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => confirmation.WaitAsync(deadline));
+        Assert.All(Assert.Single(host.GetThreadWorkSnapshots()).Media, row => Assert.Null(row.TargetVolume));
+    }
+
+    private sealed class StorageTestProgress : IProgress<(int Done, int Total)>
+    {
+        public (int Done, int Total) Value { get; private set; }
+        public void Report((int Done, int Total) value) => Value = value;
     }
 
     [Fact]

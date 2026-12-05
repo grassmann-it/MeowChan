@@ -36,10 +36,11 @@ public partial class MainWindow
     private string? _confirmStorageItemIcon;
     private bool _confirmingStorage;
     private StorageConfirmationResult? _storageResult;
+    private bool _storageCanceled;
+    private bool _cancelingAutomaticStorage;
     // Set only while the check itself runs (after the dialog): the token the menu entry and the progress toast cancel.
     private CancellationTokenSource? _storageCheck;
-    private int _storageChecked;
-    private int _storageCheckTotal;
+    private (int Done, int Total)? _storageProgress;
     private IDisposable? _storageProgressDelay;
     private FeedbackToastContent? _storageProgressToast;
 
@@ -62,11 +63,12 @@ public partial class MainWindow
     private static string StorageResultText(StorageConfirmationResult result) =>
         Texts.T("work.storageResult", result.Adopted, result.Missing, result.Scheduled, result.Downloaded, result.Unresolved);
 
-    /// <summary>The footer's state text while a check runs ("Checking storage… 12/87"); null otherwise.</summary>
-    private string? StorageCheckStatus => _storageCheck == null ? null
-        : _storageChecked > 0 && _storageCheckTotal > 0
-            ? Texts.T("work.storageChecking") + " " + _storageChecked + "/" + _storageCheckTotal
-            : Texts.T("work.storageChecking");
+    private (int Done, int Total)? StorageProgress => _storageCheck != null ? _storageProgress
+        : _restoreCompleted ? _session.AutomaticStorageProgress : null;
+
+    private string? StorageCheckStatus => StorageProgress is { } count
+        ? $"{Texts.T("work.storageChecking")} {count.Done:N0}/{count.Total:N0}"
+        : _storageCheck != null ? Texts.T("work.storageChecking") : null;
 
     private void InitializeStorageConfirmation()
     {
@@ -78,20 +80,22 @@ public partial class MainWindow
     private void RefreshStorageConfirmation()
     {
         int affected = StorageCandidates().Count;
-        string? result = _storageResult is { } last ? StorageResultText(last) : null;
+        string? checking = StorageCheckStatus;
+        bool cancelable = checking != null && !_cancelingAutomaticStorage && _storageCheck is not { IsCancellationRequested: true };
+        string? result = _storageCanceled ? Texts.T("archive.localCheck.canceled")
+            : _storageResult is { } last ? StorageResultText(last) : null;
         _diagnosticsPage?.ShowStorageConfirmation(affected > 0, affected > 0 && !WorkspaceCommandBusy && !_confirmingStorage,
-            _confirmingStorage ? Texts.T("work.storageChecking") : result);
-        PresentConfirmStorageItem(affected, result);
+            checking ?? result, cancelable);
+        PresentConfirmStorageItem(affected, checking, cancelable, result);
     }
 
     // With nothing waiting the entry stays in its place, disabled, and says so; while a check runs it is the cancel entry.
-    private void PresentConfirmStorageItem(int affected, string? lastResult)
+    private void PresentConfirmStorageItem(int affected, string? checking, bool cancelable, string? lastResult)
     {
-        bool running = _storageCheck != null;
+        bool running = checking != null;
         string label = running ? Texts.T("work.storageCancel")
             : affected > 0 ? Texts.T("work.confirmLocation") + " (" + affected + ")" : Texts.T("work.confirmLocation");
-        string hint = running ? StorageCheckStatus ?? Texts.T("work.storageChecking")
-            : Texts.T(affected > 0 ? "work.adoptStorage" : "work.storageNothing");
+        string hint = checking ?? Texts.T(affected > 0 ? "work.adoptStorage" : "work.storageNothing");
         if (!running && lastResult != null) hint += Environment.NewLine + lastResult;
         string icon = running ? CancelStorageIcon : ConfirmStorageIcon;
         if (_confirmStorageItemIcon != icon)
@@ -100,34 +104,62 @@ public partial class MainWindow
             _confirmStorageItem.Icon = CommandBindings.NamedIcon(icon);
         }
         _confirmStorageItem.Header = label;
-        _confirmStorageItem.IsEnabled = running ? _storageCheck is { IsCancellationRequested: false }
+        _confirmStorageItem.IsEnabled = running ? cancelable && !_isClosing
             : affected > 0 && _restoreCompleted && !_isClosing && !WorkspaceCommandBusy && !_confirmingStorage;
         ToolTip.SetTip(_confirmStorageItem, hint);
         AutomationProperties.SetName(_confirmStorageItem, label);
         AutomationProperties.SetHelpText(_confirmStorageItem, hint);
     }
 
-    private void OnConfirmStorageMenuClick(object? sender, RoutedEventArgs e)
+    private async void OnConfirmStorageMenuClick(object? sender, RoutedEventArgs e)
     {
-        if (_storageCheck != null) { CancelStorageCheck(); return; }
+        if (_storageCheck != null || StorageProgress != null)
+        {
+            await CancelStorageCheckAsync();
+            return;
+        }
         // Let the menu close and return focus to its owner before the dialog opens.
         Dispatcher.UIThread.Post(() => OpenActions.Start(
             () => ConfirmStorageAsync(SelectedThreads().Select(row => row.Url), preferAll: true), "downloads.confirmLocation"),
             DispatcherPriority.Input);
     }
 
-    private void CancelStorageCheck()
+    private async Task CancelStorageCheckAsync()
     {
-        if (_storageCheck is not { IsCancellationRequested: false } check) return;
-        check.Cancel();
-        if (!_isClosing) RefreshStorageConfirmation();
+        if (_isClosing) return;
+        if (_storageCheck is { } check)
+        {
+            if (check.IsCancellationRequested) return;
+            Task canceled = check.CancelAsync();
+            RefreshStorageConfirmation();
+            await canceled;
+            return;
+        }
+        if (_cancelingAutomaticStorage || StorageProgress == null) return;
+        _cancelingAutomaticStorage = true;
+        RefreshStorageConfirmation();
+        try
+        {
+            await _session.CancelAutomaticStorageCheckAsync();
+            if (_storageCheck == null) _storageCanceled = true;
+        }
+        finally
+        {
+            _cancelingAutomaticStorage = false;
+            if (!_isClosing)
+            {
+                RefreshStorageConfirmation();
+                RefreshWorkspaceStatusText();
+            }
+        }
     }
 
-    private void BeginStorageCheck(CancellationTokenSource check, int total)
+    private void BeginStorageCheck(CancellationTokenSource check)
     {
         _storageCheck = check;
-        _storageChecked = 0;
-        _storageCheckTotal = total;
+        _storageProgress = null;
+        _storageResult = null;
+        _storageCanceled = false;
         _storageProgressDelay = DispatcherTimer.RunOnce(ShowStorageProgressToast, StorageProgressToastDelay);
         RefreshStorageConfirmation();
         RefreshWorkspaceStatusText();
@@ -136,6 +168,7 @@ public partial class MainWindow
     private void EndStorageCheck()
     {
         _storageCheck = null;
+        _storageProgress = null;
         _storageProgressDelay?.Dispose();
         _storageProgressDelay = null;
         FeedbackToastContent? toast = _storageProgressToast;
@@ -150,14 +183,11 @@ public partial class MainWindow
         _storageProgressDelay = null;
         if (_isClosing || _storageCheck is not { IsCancellationRequested: false } check) return;
         FeedbackToastContent? content = null;
-        content = ShowTransientActionNotification(Texts.T("work.confirmLocation"), Texts.T("work.storageChecking"),
+        content = ShowTransientActionNotification(Texts.T("work.confirmLocation"), StorageCheckStatus ?? Texts.T("work.storageChecking"),
             StorageProgressToastDuration,
             [
-                new FeedbackToastAction(Texts.T("action.cancel"), () =>
-                {
-                    if (ReferenceEquals(_storageCheck, check)) CancelStorageCheck();
-                    return Task.CompletedTask;
-                }, CancelStorageIcon)
+                new FeedbackToastAction(Texts.T("action.cancel"),
+                    () => ReferenceEquals(_storageCheck, check) ? CancelStorageCheckAsync() : Task.CompletedTask, CancelStorageIcon)
             ], () =>
             {
                 if (ReferenceEquals(_storageProgressToast, content)) _storageProgressToast = null;
@@ -166,19 +196,17 @@ public partial class MainWindow
     }
 
     // The Diagnostics segment shows a finished result in its own status line; everywhere else the toast is the result.
-    private void ReportStorageCheck(StorageConfirmationResult? result, int total)
+    private void ReportStorageCheck(StorageConfirmationResult? result)
     {
         string title = Texts.T("work.confirmLocation");
-        if (result is { Canceled: false })
+        if (result != null)
         {
             if (!DiagnosticsSegmentShown)
                 ShowNotification(title, StorageResultText(result),
                     result.Unresolved == 0 ? NotificationType.Success : NotificationType.Information, operation: "downloads.confirmLocation");
             return;
         }
-        string message = Texts.T("work.storageCanceled", result?.CheckedThreads ?? 0, total);
-        if (result is { CheckedThreads: > 0 }) message += Environment.NewLine + StorageResultText(result);
-        ShowNotification(title, message, NotificationType.Information, operation: "downloads.confirmLocation");
+        ShowNotification(title, Texts.T("archive.localCheck.canceled"), NotificationType.Information, operation: "downloads.confirmLocation");
     }
 
     /// <summary>
@@ -193,9 +221,7 @@ public partial class MainWindow
         Dictionary<string, long> selected = selectedUrls.Distinct(StringComparer.Ordinal).Where(all.ContainsKey)
             .ToDictionary(url => url, url => all[url], StringComparer.Ordinal);
         string path = _config.CanonicalDownloadPath;
-        StorageConfirmationResult? result = null;
         bool finished = false;
-        int total = 0;
         _confirmingStorage = true;
         try
         {
@@ -220,22 +246,25 @@ public partial class MainWindow
             DialogEscape.Attach(dialog, close: () => dialog.Close(false));
             if (!await dialog.ShowDialog<bool>(this) || _isClosing) return;
             Dictionary<string, long> scope = selection.IsChecked == true ? selected : all;
-            total = scope.Count;
             using CancellationTokenSource check = new();
-            BeginStorageCheck(check, total);
+            BeginStorageCheck(check);
             try
             {
-                result = await _session.ConfirmStorageAsync(root, scope, check.Token, new Progress<int>(done =>
+                var progress = new Progress<(int Done, int Total)>(value =>
                 {
                     if (_isClosing || !ReferenceEquals(_storageCheck, check)) return;
-                    _storageChecked = done;
+                    _storageProgress = value;
+                    RefreshStorageConfirmation();
                     RefreshWorkspaceStatusText();
-                }));
-                _storageResult = result;
+                });
+                _storageResult = await _session.ConfirmStorageAsync(root, scope, progress, check.Token);
                 finished = true;
             }
-            // The user canceled while the command still waited for its turn: nothing was checked.
-            catch (OperationCanceledException) when (check.IsCancellationRequested) { finished = true; }
+            catch (OperationCanceledException) when (check.IsCancellationRequested)
+            {
+                _storageCanceled = true;
+                finished = true;
+            }
             finally { EndStorageCheck(); }
         }
         catch (OperationCanceledException) { }
@@ -249,6 +278,6 @@ public partial class MainWindow
             _confirmingStorage = false;
             if (!_isClosing) RefreshStorageConfirmation();
         }
-        if (finished && !_isClosing) ReportStorageCheck(result, total);
+        if (finished && !_isClosing) ReportStorageCheck(_storageResult);
     }
 }
