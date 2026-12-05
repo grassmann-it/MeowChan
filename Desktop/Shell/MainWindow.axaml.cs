@@ -833,8 +833,13 @@ public partial class MainWindow : Window
     // P-065: a hidden or minimized window lets PixelBufferRelease drop unleased decoded previews after the configured delay.
     private void OnPixelBufferVisibilityChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
-        if (e.Property == IsVisibleProperty || e.Property == WindowStateProperty)
-            PixelBufferRelease.Shared.SetWindowHidden(!IsVisible || WindowState == WindowState.Minimized);
+        if (e.Property != IsVisibleProperty && e.Property != WindowStateProperty) return;
+        bool hidden = !IsVisible || WindowState == WindowState.Minimized;
+        PixelBufferRelease.Shared.SetWindowHidden(hidden);
+        // P53-RAM: the media index is derived data. In the tray it is the largest page-owned graph; show it again
+        // from the cache file instead of keeping it resident while nobody looks at it.
+        if (hidden) _mediaPage?.ReleaseHiddenState();
+        else if (_mediaWorkspaceSelected) _ = _mediaPage?.ActivateAsync();
     }
 
     private void SetupTrayIcon()

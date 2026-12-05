@@ -118,8 +118,16 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
         OutputDirectory = resource.OutputRoot;
         _firstEndObservation = resource.EndObservedAt;
         if (resource.FinalSnapshotJson != null)
-            RememberFinalSnapshot(JsonSerializer.Deserialize<CapturedThreadSnapshot>(resource.FinalSnapshotJson)
-                ?? throw new InvalidDataException("The durable final snapshot contains null."));
+        {
+            CapturedThreadSnapshot snapshot = JsonSerializer.Deserialize<CapturedThreadSnapshot>(resource.FinalSnapshotJson)
+                ?? throw new InvalidDataException("The durable final snapshot contains null.");
+            // A settled terminal capture is already archived; reply HTML is only needed until that commit. Keeping
+            // it in every restored watch was the largest per-thread object graph after a restart. An unfinished
+            // one-time archive keeps the full observation for its retry.
+            if (!resource.CapturePending && resource.Source != ThreadSourceStateValue.Active)
+                snapshot = ThreadContentContext.CompactCommitted(snapshot);
+            RememberFinalSnapshot(snapshot);
+        }
         if (resource.Source != ThreadSourceStateValue.Active)
             MarkPollingTerminal(resource.Source == ThreadSourceStateValue.Archived ? ThreadSourceState.Archived : ThreadSourceState.NotFound);
     }

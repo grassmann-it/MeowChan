@@ -108,12 +108,14 @@ public sealed partial class WatchRestoreAndSelectionDeltaTests
         using TempDirectory profile = new();
         using ProfileLease lease = ProfileLease.Acquire(profile.Path);
         WorkStateStore work = new(profile.Path, lease);
-        SeedJournal(work, profile.Path, 2);
+        SeedJournal(work, profile.Path, 5);
         var resource = Assert.Single(work.LoadResources());
         var rows = work.LoadMedia(JournalUrl, 1);
-        Assert.NotNull(work.CommitState(resource with { FinalSnapshotJson = new string('r', 160 * 1024) }));
-        Assert.True(work.CommitMedia(rows[0] with { Failure = new string('m', 160 * 1024) }));
-        Assert.True(work.CommitMedia(rows[1] with { Failure = new string('x', 300 * 1024) }));
+        Assert.NotNull(work.CommitState(resource with { FinalSnapshotJson = new string('r', 55 * 1024) }));
+        for (int index = 0; index < 4; index++)
+            Assert.True(work.CommitMedia(rows[index] with { Failure = new string('m', 55 * 1024) }));
+        // This row fits in a fresh budget but exceeds the per-row text limit.
+        Assert.True(work.CommitMedia(rows[4] with { Failure = new string('x', 65 * 1024) }));
 
         const long budget = 1024L * 1024;
         using (work.ShareValidatedPayloads(1))
@@ -121,22 +123,25 @@ public sealed partial class WatchRestoreAndSelectionDeltaTests
         {
             var cached = Assert.Single(work.LoadResources());
             long bytes = work.SharedPayloadBytes;
-            Assert.InRange(bytes, 600L * 1024, budget);
+            Assert.InRange(bytes, 220L * 1024, 240L * 1024);
             var first = work.LoadMedia(JournalUrl, 1);
             var second = work.LoadMedia(JournalUrl, 1);
             Assert.Same(cached, Assert.Single(work.LoadResources()));
-            Assert.Equal(bytes, work.SharedPayloadBytes);
-            Assert.NotSame(first[0], second[0]);
-            Assert.NotSame(first[1], second[1]);
-            Assert.Equal(300 * 1024, second[1].Failure!.Length);
+            Assert.InRange(work.SharedPayloadBytes, 880L * 1024, budget);
+            Assert.Same(first[0], second[0]);
+            Assert.NotSame(first[3], second[3]);
+            Assert.NotSame(first[4], second[4]);
+            Assert.Equal(65 * 1024, second[4].Failure!.Length);
         }
         Assert.Equal(0, work.SharedPayloadBytes);
 
         using (work.ShareValidatedPayloads(1))
         {
             var first = work.LoadMedia(JournalUrl, 1);
-            Assert.Same(first[0], work.LoadMedia(JournalUrl, 1)[0]);
-            Assert.InRange(work.SharedPayloadBytes, 600L * 1024, budget);
+            var second = work.LoadMedia(JournalUrl, 1);
+            Assert.Same(first[0], second[0]);
+            Assert.NotSame(first[4], second[4]);
+            Assert.InRange(work.SharedPayloadBytes, 880L * 1024, budget);
             Assert.NotSame(Assert.Single(work.LoadResources()), Assert.Single(work.LoadResources()));
         }
         Assert.Equal(0, work.SharedPayloadBytes);

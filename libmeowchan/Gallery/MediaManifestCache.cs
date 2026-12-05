@@ -125,6 +125,22 @@ internal sealed class MediaManifestCache
     }
 
     /// <summary>
+    /// Drops every kept view, for example while the media page is hidden in the tray. Kept views are derived from the
+    /// manifests and are read again when needed; clearing the budget counter makes the next read start from zero.
+    /// </summary>
+    internal void Clear()
+    {
+        lock (_slots)
+        {
+            _slots.Clear();
+            _recency.Clear();
+            _keptBytes = 0;
+            _round++;
+            _reservations = NewReservations();
+        }
+    }
+
+    /// <summary>
     /// The identity the manifest file has right now, or null when it cannot be pinned (missing, not a regular file, an
     /// unsupported platform, a custom opener). Only the current manifest name counts: a folder that still has only the
     /// legacy manifest is always read.

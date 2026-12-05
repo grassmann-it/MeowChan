@@ -29,6 +29,10 @@
     <VlcMacEnabled Condition="'$(RuntimeIdentifier)' == 'osx-x64' Or '$(RuntimeIdentifier)' == 'osx-arm64' Or ('$(RuntimeIdentifier)' == '' And $([MSBuild]::IsOSPlatform('OSX')))">true</VlcMacEnabled>
     <VlcMacEnabled Condition="'$(VlcMacEnabled)' == ''">false</VlcMacEnabled>
     <!-- Runtime and self-contained/single-file options are selected when publishing. -->
+    <!-- P53-RAM: runtimeconfig.template.json sets System.GC.ConserveMemory=5 for a desktop workload whose
+         large live objects (thread snapshots, media index) otherwise linger between checks. Workstation GC stays
+         selected deliberately; DATAS (System.GC.DynamicAdaptationMode=1) only adapts Server GC heaps and would
+         multiply the per-core heap baseline of this many-thread desktop process instead of lowering it. -->
   </PropertyGroup>
 
   <ItemGroup>

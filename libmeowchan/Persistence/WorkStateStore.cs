@@ -44,6 +44,16 @@ public sealed record WorkResource
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public FailureInfo? ArchiveOnceFailure { get; init; }
     public string? FinalSnapshotJson { get; init; }
+
+    /// <summary>
+    /// The long-lived in-memory form of this row. The durable final snapshot text stays only while an unfinished
+    /// one-time archive still needs it (<see cref="CapturePending"/>); otherwise the parsed snapshot on the watch is
+    /// the runtime owner and the text must not be kept as a second UTF-16 copy in every cache.
+    /// </summary>
+    internal WorkResource RuntimeCopy() => CapturePending || FinalSnapshotJson == null ? this : WithoutFinalSnapshot();
+
+    /// <summary>The row without the final snapshot text; for holders that never read it (queue owners, the work cache).</summary>
+    internal WorkResource WithoutFinalSnapshot() => FinalSnapshotJson == null ? this : this with { FinalSnapshotJson = null };
 }
 
 public sealed record MediaWork
@@ -425,7 +435,11 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
         if (previous.Intent == WorkIntent.Suppressed && resource.Intent != WorkIntent.Suppressed) return null;
         if (previous.EndObservedAt != null && resource.EndObservedAt != previous.EndObservedAt)
             throw new InvalidOperationException("The first observed source end is immutable within a generation.");
-        WriteResource(db, transaction, resource);
+        // Runtime copies omit the final snapshot text once it is no longer needed. A state write must keep the
+        // durable text instead of erasing it with such a copy; the caller still receives its runtime form.
+        WorkResource stored = resource.FinalSnapshotJson == null && previous.FinalSnapshotJson != null
+            ? resource with { FinalSnapshotJson = previous.FinalSnapshotJson } : resource;
+        WriteResource(db, transaction, stored);
         transaction.Commit();
         return resource;
     });

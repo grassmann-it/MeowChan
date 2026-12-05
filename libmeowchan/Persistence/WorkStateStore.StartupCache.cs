@@ -12,6 +12,8 @@ public sealed partial class WorkStateStore
     internal const int JournalStartupCacheMaxMiB = 256;
 
     private const int SharedPayloadLimit = 65_536;
+    // Keep large rows (notably final snapshots) out even if the startup budget still has room.
+    private const int SharedPayloadTextLimit = 64 * 1024;
     private readonly object _sharedGate = new();
     private StartupPayloadCache? _startupPayloads;
     private long _payloadParses, _sharedPayloadHits;
@@ -82,7 +84,7 @@ public sealed partial class WorkStateStore
         T value = Read<T>(payload);
         Interlocked.Increment(ref _payloadParses);
         ValidateKey(value);
-        if (identity != null)
+        if (identity != null && payload.Length <= SharedPayloadTextLimit)
         {
             long bytes = PayloadCharge(payload, value);
             lock (_sharedGate)

@@ -620,7 +620,9 @@ public partial class DownloadQueue : IAsyncDisposable
                     || saved.Any(media => reservation.MatchesPath(media.DestinationPath)
                         || media.LegacyPath != null && reservation.MatchesPath(media.LegacyPath))))
                     throw new InvalidOperationException("The archived resource is reserved for cleanup.");
-                _workOwners[thread] = current;
+                // Only generation, intent and source are read from an owner; the final snapshot text stays with
+                // the work store and the watch, never as a second copy per queued thread.
+                _workOwners[thread] = current.WithoutFinalSnapshot();
                 foreach (ScheduledWork work in restored) _scheduled[Prepare(work.Item).Job] = work;
                 foreach (MediaDownloadPartial partial in partials)
                     _downloadPartials[Prepare(partial.Item).Job] = partial;
@@ -1356,7 +1358,11 @@ public partial class DownloadQueue : IAsyncDisposable
     {
         lock (_stateLock)
         {
-            if (_workOwners.ContainsKey(thread)) { _workOwners[thread] = resource; SignalScheduleLocked(); }
+            if (_workOwners.ContainsKey(thread))
+            {
+                _workOwners[thread] = resource.WithoutFinalSnapshot();
+                SignalScheduleLocked();
+            }
         }
     }
 
