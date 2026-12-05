@@ -47,6 +47,60 @@ public partial class DownloadQueue
         }
     }
 
+    internal const int CompletedMediaVerificationReadMinMiBPerMinute = 1;
+    internal const int CompletedMediaVerificationReadDefaultMiBPerMinute = 64;
+    internal const int CompletedMediaVerificationReadMaxMiBPerMinute = 4_096;
+
+    private int _completedMediaVerificationReadMiBPerMinute = CompletedMediaVerificationReadDefaultMiBPerMinute;
+    private long _lastCompletedMediaVerificationBytes;
+
+    internal const int CompletedMediaVerificationStartDelayMinSeconds = 0;
+    internal const int CompletedMediaVerificationStartDelayDefaultSeconds = 180;
+    internal const int CompletedMediaVerificationStartDelayMaxSeconds = 3_600;
+
+    // Zero in the library (tests and embedders recheck at once); the desktop host applies the setting.
+    private TimeSpan _completedMediaVerificationStartDelay;
+
+    /// <summary>
+    /// A setting: how long after this queue was created (the start of the session) the background recheck lane stays
+    /// idle. Restore, the first checks of all watches, the journal and the archive already read most in the first
+    /// minutes; rechecks proposed meanwhile stay scheduled and start afterwards at the configured rate and budget.
+    /// Downloads, repairs and retries are not delayed.
+    /// </summary>
+    internal TimeSpan CompletedMediaVerificationStartDelay
+    {
+        get { lock (_stateLock) return _completedMediaVerificationStartDelay; }
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(value, TimeSpan.FromSeconds(CompletedMediaVerificationStartDelayMinSeconds));
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(value, TimeSpan.FromSeconds(CompletedMediaVerificationStartDelayMaxSeconds));
+            lock (_stateLock)
+            {
+                _completedMediaVerificationStartDelay = value;
+                if (_scheduleTask != null) SignalScheduleLocked();
+            }
+        }
+    }
+
+    /// <summary>
+    /// A setting: the read budget of the background recheck lane in MiB per minute, on top of the file rate. After each
+    /// recheck the lane waits until its bytes fit this budget. Repairs, downloads and retries are not limited by it.
+    /// </summary>
+    internal int CompletedMediaVerificationReadMiBPerMinute
+    {
+        get { lock (_stateLock) return _completedMediaVerificationReadMiBPerMinute; }
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(value, CompletedMediaVerificationReadMinMiBPerMinute);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(value, CompletedMediaVerificationReadMaxMiBPerMinute);
+            lock (_stateLock)
+            {
+                _completedMediaVerificationReadMiBPerMinute = value;
+                if (_scheduleTask != null) SignalScheduleLocked();
+            }
+        }
+    }
+
     // Called with the resource fence and after the authoritative owner's generation and intent were checked.
     private bool HasVerifiedMediaReceipt(DownloadItem item, WorkResource owner, MediaWork saved, DateTimeOffset now,
         out bool repairNeeded)
@@ -55,8 +109,11 @@ public partial class DownloadQueue
         if (saved.VerificationReceipt is not { Stamp: { } stamp } receipt || saved.CommittedAssetId == null
             || saved.CommittedAssetId != stamp.AssetId || saved.TargetVolume == null || receipt.Volume != saved.TargetVolume)
         {
-            // Absence of the nominal file is enough to prioritize verification, never to attest it.
-            repairNeeded = RegularProfileFile.TryGetIdentity(item.DestinationPath) == null;
+            // Absence of the nominal file, or a size no restore accepts, is enough to prioritize a repair, never to
+            // attest the file. Without a receipt (macOS, network, FUSE and whole-second filesystems, Windows without a
+            // USN journal) a truncated or extended original would otherwise wait for the throttled background lane.
+            repairNeeded = RegularProfileFile.TryGetIdentity(item.DestinationPath) is not { } file
+                || saved.ExpectedSize is long size && file.Size != size;
             return false;
         }
         lock (_stateLock)
@@ -90,7 +147,8 @@ public partial class DownloadQueue
         return committed.MeasuredFile == receipt.FileIdentity ? receipt : null;
     }
 
-    private void ScheduleCompletedMediaVerification(DownloadItem item, WorkResource owner, MediaWork row, JobIdentity key)
+    private void ScheduleCompletedMediaVerification(DownloadItem item, WorkResource owner, MediaWork row, JobIdentity key,
+        bool migration = false)
     {
         // A watch that still polls proposes its unverified files again at its next check. Only such a proposal may
         // be left out while the schedule is full; a finished or one-time watch would not come back with it.
@@ -104,27 +162,70 @@ public partial class DownloadQueue
                 _completedMediaVerificationsLeftToNextCheck++;
                 return;
             }
-            _scheduled[key] = new ScheduledWork(item, row, VerifyCompleted: true);
+            _scheduled[key] = new ScheduledWork(item, row, VerifyCompleted: true, Migration: migration);
             SignalScheduleLocked();
         }
     }
 
-    private bool CanStartCompletedMediaVerificationLocked =>
-        !_paused && !_deferCompletedMediaVerification
+    private bool CanStartCompletedMediaVerificationLocked => CanStartBackgroundLaneLocked(migration: false);
+
+    // The background lane runs while downloads are idle. The opt-in tray profile holds receipt renewals only; migrations
+    // (deferred legacy targets, first binding of new evidence) keep running there at the same rate and budget.
+    private bool CanStartBackgroundLaneLocked(bool migration) =>
+        !_paused && (migration || !_deferCompletedMediaVerification) && !_legacyTargetCheckActive
         && _activeDownloads == 0 && _pendingDownloads.Count == 0 && _admissionWaiters.Count == 0
         && _reservedExternalAdmissions == 0 && _reservedSuccessors == 0
         && !_interruptedDownloads.Any(job => job.Verification != null || !IsTargetBlocked(job.Item, job.FullTransferDemand));
 
-    private TimeSpan CompletedMediaVerificationDelayLocked() => _lastCompletedMediaVerification is long last
-        ? TimeSpan.FromTicks((TimeSpan.TicksPerMinute + _completedMediaVerificationsPerMinute - 1)
-            / _completedMediaVerificationsPerMinute) - _timeProvider.GetElapsedTime(last)
-        : TimeSpan.Zero;
+    private TimeSpan CompletedMediaVerificationDelayLocked()
+    {
+        TimeSpan pace = _lastCompletedMediaVerification is long last
+            ? CompletedMediaVerificationSpacing(_completedMediaVerificationsPerMinute, _completedMediaVerificationReadMiBPerMinute,
+                _lastCompletedMediaVerificationBytes) - _timeProvider.GetElapsedTime(last)
+            : TimeSpan.Zero;
+        TimeSpan grace = _completedMediaVerificationStartDelay - _timeProvider.GetElapsedTime(_createdAt);
+        return grace > pace ? grace : pace;
+    }
+
+    /// <summary>Time until the background recheck lane may start its next file (tests, diagnostics).</summary>
+    internal TimeSpan CompletedMediaVerificationDelay
+    {
+        get { lock (_stateLock) return CompletedMediaVerificationDelayLocked(); }
+    }
+
+    /// <summary>
+    /// The longest pause the read budget may impose after one file. A single large video at a small budget would otherwise
+    /// hold the whole lane, and the deferred legacy targets with it, for hours (2 GiB at 1 MiB per minute: 34 hours).
+    /// </summary>
+    internal static readonly TimeSpan CompletedMediaVerificationMaxReadPause = TimeSpan.FromMinutes(10);
+
+    /// <summary>
+    /// The pause after one recheck before the next may start: the slot of the file rate, or the time the read budget needs
+    /// for the bytes the last recheck read (at most <see cref="CompletedMediaVerificationMaxReadPause"/>), whichever is
+    /// longer. Without a file version for the receipt (macOS, network, FUSE and whole-second filesystems, files held open
+    /// by a writer, Windows volumes without a USN journal) no receipt is kept, so the lane rereads those saved files around
+    /// the clock; the file rate alone then let a few large videos read hundreds of MiB per minute.
+    /// </summary>
+    internal static TimeSpan CompletedMediaVerificationSpacing(int filesPerMinute, int readMiBPerMinute, long lastBytes)
+    {
+        long byFiles = (TimeSpan.TicksPerMinute + filesPerMinute - 1) / filesPerMinute;
+        double byBytes = Math.Ceiling(Math.Max(0L, lastBytes) * (double)TimeSpan.TicksPerMinute
+            / (readMiBPerMinute * (double)(1L << 20)));
+        return TimeSpan.FromTicks(Math.Max(byFiles, (long)Math.Min(byBytes, CompletedMediaVerificationMaxReadPause.Ticks)));
+    }
+
+    // Caller holds _stateLock. Bytes are what the finished recheck actually read from disk (zero if it never got to read).
+    private void RecordCompletedMediaVerificationLocked(long bytesRead)
+    {
+        _lastCompletedMediaVerification = _timeProvider.GetTimestamp();
+        _lastCompletedMediaVerificationBytes = Math.Max(0L, bytesRead);
+    }
 
     private async Task TryStartCompletedMediaVerificationAsync(ScheduledWork scheduled)
     {
         DownloadItem item = scheduled.Item;
         using Transition transition = await EnterDurableAsync(item, cancellationToken: StoppingToken).ConfigureAwait(false);
-        if (!CanRenewCompletedMedia(item.Thread)
+        if (!scheduled.Migration && !CanRenewCompletedMedia(item.Thread)
             || !PrepareQueueProfile(ref item, transition.Admission, out _, scheduled: true)
             || !CanRunDurableLocked(item, transition.Admission, scheduled.Work))
         {

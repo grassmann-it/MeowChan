@@ -226,7 +226,7 @@ public sealed partial class MediaStore
         // still need a measurement to corroborate SHA-1 in other binding evidence.
         FileDigest? digest = await TryHashFileAsync(path!, token, first.Actual.Length, CountersFor(item),
             captureIdentity: item.WorkResourceUrl != null,
-            additional: hasHistoricalReference ? AdditionalDigests.Sha1 : AdditionalDigests.None).ConfigureAwait(false);
+            additional: hasHistoricalReference ? AdditionalDigests.Sha1 : AdditionalDigests.None, releaseCache: true).ConfigureAwait(false);
         if (digest == null || digest.Length != first.Actual.Length
             || !string.Equals(digest.Sha256, first.Actual.Sha256, StringComparison.OrdinalIgnoreCase)
             || hasHistoricalReference && first.Actual.Sha1 is { } sha1 && !SameBase64Digest(sha1, Convert.ToBase64String(digest.Sha1)))

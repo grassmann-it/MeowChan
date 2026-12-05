@@ -12,9 +12,8 @@ public sealed partial class MediaStore
     private static async Task<RegularProfileFileIdentity?> ReadPublishedManifestProofAsync(string path, string generation,
         long length, CancellationToken token)
     {
-        if (!OperatingSystem.IsWindows()) return null;
-        // Rename changes the USN. Do not bless a fresh USN on the strength of the file id,
-        // size and mtime of a staging file whose writer has already closed.
+        // Rename changes the USN (and, on the usual Unix filesystems, the status-change time). Do not bless a fresh
+        // version on the strength of the file id, size and mtime of a staging file whose writer has already closed.
         using FileStream? file = MediaReceiptFile.TryOpen(path);
         if (file == null || MediaReceiptFile.Capture(file) is not { } before || before.Size != length) return null;
         try

@@ -63,6 +63,14 @@ public partial class SettingsEditor
         AddCatalogLimitRow(nameof(Config.RestoreStartWindowSeconds), "budgets.restoreStartWindowSeconds",
             Config.RestoreStartWindowSecondsDefault, Config.RestoreStartWindowSecondsMinimum, Config.RestoreStartWindowSecondsMaximum,
             config => config.RestoreStartWindowSeconds, (config, value) => config.RestoreStartWindowSeconds = value, "settings.unitSeconds");
+        AddCatalogLimitRow(nameof(Config.CompletedMediaVerificationStartDelaySeconds), "budgets.verificationStartDelay",
+            Config.CompletedMediaVerificationStartDelaySecondsDefault, Config.CompletedMediaVerificationStartDelaySecondsMinimum, Config.CompletedMediaVerificationStartDelaySecondsMaximum,
+            config => config.CompletedMediaVerificationStartDelaySeconds, (config, value) => config.CompletedMediaVerificationStartDelaySeconds = value, "settings.unitSeconds");
+        AddCatalogLimitRow(nameof(Config.CompletedMediaVerificationReadMiBPerMinute), "budgets.verificationReadBudget",
+            Config.CompletedMediaVerificationReadMiBPerMinuteDefault, Config.CompletedMediaVerificationReadMiBPerMinuteMinimum,
+            Config.CompletedMediaVerificationReadMiBPerMinuteMaximum,
+            config => config.CompletedMediaVerificationReadMiBPerMinute, (config, value) => config.CompletedMediaVerificationReadMiBPerMinute = value,
+            "settings.unitMiB");
         AddCatalogLimitRow(nameof(Config.HostRecoverySeconds), "budgets.hostRecoverySeconds",
             Config.HostRecoverySecondsDefault, Config.HostRecoverySecondsMinimum, Config.HostRecoverySecondsMaximum,
             config => config.HostRecoverySeconds, (config, value) => config.HostRecoverySeconds = value, "settings.unitSeconds");

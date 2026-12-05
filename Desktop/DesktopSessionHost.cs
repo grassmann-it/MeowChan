@@ -180,6 +180,13 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             queue.CompletedMediaVerificationHours = Config.CompletedMediaVerificationHours;
             queue.CompletedMediaVerificationsPerMinute = Config.CompletedMediaVerificationsPerMinute;
             queue.CompletedMediaVerificationBacklog = Config.CompletedMediaVerificationBacklog;
+            queue.CompletedMediaVerificationReadMiBPerMinute = Config.CompletedMediaVerificationReadMiBPerMinute;
+            // Start-time setting. A supplied test clock keeps the immediate recheck, like the restore stagger below.
+            queue.CompletedMediaVerificationStartDelay = downloadClock == null
+                ? TimeSpan.FromSeconds(Config.CompletedMediaVerificationStartDelaySeconds) : TimeSpan.Zero;
+            // Restore hands migrated completions without a confirmed target to the throttled background lane, which
+            // starts once the session is ready, instead of hashing them all before ready. A test clock keeps the old pass.
+            queue.DeferLegacyTargetChecks = downloadClock == null;
             queue.SessionVerifiedOriginalHours = Config.SessionVerifiedMediaHours;
             queue.UpdateConcurrencyLimits(Config.MaxParallelDownloads, Config.ParallelDownloadsSafetyLimit, Config.ParallelDownloadsPerSource);
             _downloadQueue = queue;
@@ -435,6 +442,8 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             // In the background: recovering pending originals may wait for queue admission (paused queue, space gate).
             if (State == DesktopSessionState.Ready) StartBooruInBackground();
             if (State == DesktopSessionState.Ready) StartMediaInventory();
+            if (State == DesktopSessionState.Ready) _downloadQueue.DeferLegacyTargetChecks = false;
+            if (State == DesktopSessionState.Ready) StartPerformanceMinutes();
             StorageRelocation?.StartFollowUp();
         }
         catch (Exception exception)
@@ -785,6 +794,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             _downloadQueue.CompletedMediaVerificationHours = candidate.CompletedMediaVerificationHours;
             _downloadQueue.CompletedMediaVerificationsPerMinute = candidate.CompletedMediaVerificationsPerMinute;
             _downloadQueue.CompletedMediaVerificationBacklog = candidate.CompletedMediaVerificationBacklog;
+            _downloadQueue.CompletedMediaVerificationReadMiBPerMinute = candidate.CompletedMediaVerificationReadMiBPerMinute;
             _downloadQueue.SessionVerifiedOriginalHours = candidate.SessionVerifiedMediaHours;
             if (!candidate.RememberReadingPosition) InvalidateReadingPositionWrites();
             readingFilesCleanedUp = candidate.TryCleanUpReadingPositionAfterOptOut();
@@ -1045,6 +1055,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         await Drain(startupCanceled).ConfigureAwait(false);
         await Drain(restoration).ConfigureAwait(false);
         await Drain(_mediaInventoryTask).ConfigureAwait(false);
+        await Drain(_performanceMinutesTask).ConfigureAwait(false);
         if (_storageRelocation is { } relocation)
             await Drain(relocation.DisposeAsync().AsTask()).ConfigureAwait(false);
         await Drain(_mediaTagReconcile ?? Task.CompletedTask).ConfigureAwait(false);

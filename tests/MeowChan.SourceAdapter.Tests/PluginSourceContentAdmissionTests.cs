@@ -340,9 +340,10 @@ public sealed partial class PluginSourceContentAdmissionTests(Xunit.Abstractions
         Assert.Equal(2, f.HttpRequests);
     }
 
-    // The durable receipt depends on Windows file sharing and USN evidence. Other platforms must
-    // take the hash path; on Windows a missing receipt is a regression, not a permitted fallback.
-    private static bool CanProveReceipt(MediaWork row) => OperatingSystem.IsWindows();
+    // The durable receipt depends on Windows file sharing and USN evidence, or on a local Linux/macOS filesystem
+    // with nanosecond status-change times. Network, FUSE and whole-second filesystems must take the hash path; on
+    // Windows, and wherever the workspace can capture a file version, a missing receipt is a regression.
+    private static bool CanProveReceipt(MediaWork row) => OperatingSystem.IsWindows() || HasNativeFileVersions(row.DestinationPath);
 
     private static async Task WaitForHashesAsync(DownloadQueue queue, IDisposable run, int count)
     {

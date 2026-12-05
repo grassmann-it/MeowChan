@@ -315,6 +315,11 @@ public sealed class BackgroundPolicySettingsTests
         [nameof(Config.RestoreStartWindowSeconds)] = new(config => config.RestoreStartWindowSeconds,
             (config, value) => config.RestoreStartWindowSeconds = value, Config.RestoreStartWindowSecondsDefault,
             Config.RestoreStartWindowSecondsMinimum, Config.RestoreStartWindowSecondsMaximum),
+        [nameof(Config.CompletedMediaVerificationReadMiBPerMinute)] = new(config => config.CompletedMediaVerificationReadMiBPerMinute,
+            (config, value) => config.CompletedMediaVerificationReadMiBPerMinute = value, Config.CompletedMediaVerificationReadMiBPerMinuteDefault,
+            Config.CompletedMediaVerificationReadMiBPerMinuteMinimum, Config.CompletedMediaVerificationReadMiBPerMinuteMaximum),
+        [nameof(Config.CompletedMediaVerificationStartDelaySeconds)] = new(config => config.CompletedMediaVerificationStartDelaySeconds, (config, value) => config.CompletedMediaVerificationStartDelaySeconds = value,
+            Config.CompletedMediaVerificationStartDelaySecondsDefault, Config.CompletedMediaVerificationStartDelaySecondsMinimum, Config.CompletedMediaVerificationStartDelaySecondsMaximum),
         [nameof(Config.HostRecoverySeconds)] = new(config => config.HostRecoverySeconds, (config, value) => config.HostRecoverySeconds = value,
             Config.HostRecoverySecondsDefault, Config.HostRecoverySecondsMinimum, Config.HostRecoverySecondsMaximum),
         [nameof(Config.FollowUpJitterSeconds)] = new(config => config.FollowUpJitterSeconds, (config, value) => config.FollowUpJitterSeconds = value,
@@ -333,6 +338,8 @@ public sealed class BackgroundPolicySettingsTests
         { nameof(Config.SessionVerifiedMediaHours), 0, 0, 720 },
         { nameof(Config.PluginWorkerGen0BudgetMiB), 4, 0, 64 },
         { nameof(Config.RestoreStartWindowSeconds), 120, 0, 900 },
+        { nameof(Config.CompletedMediaVerificationReadMiBPerMinute), 64, 1, 4_096 },
+        { nameof(Config.CompletedMediaVerificationStartDelaySeconds), 180, 0, 3_600 },
         { nameof(Config.HostRecoverySeconds), 60, 5, 900 },
         { nameof(Config.FollowUpJitterSeconds), 0, 0, 60 },
     };
@@ -448,6 +455,10 @@ public sealed class BackgroundPolicySettingsTests
     [InlineData("budgets.pluginWorkerShortLivedMiBHint")]
     [InlineData("budgets.restoreStartWindowSeconds")]
     [InlineData("budgets.restoreStartWindowSecondsHint")]
+    [InlineData("budgets.verificationReadBudget")]
+    [InlineData("budgets.verificationReadBudgetHint")]
+    [InlineData("budgets.verificationStartDelay")]
+    [InlineData("budgets.verificationStartDelayHint")]
     [InlineData("budgets.hostRecoverySeconds")]
     [InlineData("budgets.hostRecoverySecondsHint")]
     [InlineData("budgets.followUpJitterSeconds")]

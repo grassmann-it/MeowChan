@@ -371,11 +371,20 @@ internal static partial class RegularProfileFile
 
 /// <summary>
 /// Cache-validation identity of a regular profile file (see <see cref="RegularProfileFile.TryGetIdentity(string)"/>).
-/// <see cref="InodeHigh"/> is the high half of a 128-bit Windows file id and zero elsewhere.
+/// <see cref="InodeHigh"/> is the high half of a 128-bit Windows file id and zero elsewhere. Receipt versions
+/// (<see cref="MeowChan.Storage.MediaReceiptFile.Capture"/>) add <see cref="ChangeJournal"/> and <see cref="ChangeSequence"/>,
+/// and on Linux <see cref="ReceiptMetadata"/>, a digest of the statx mode, owner, group, link count, inode flags and
+/// birth time.
 /// </summary>
 internal readonly record struct RegularProfileFileIdentity(long Device, long Inode, long Size,
     long ModifiedSeconds, long ModifiedNanoseconds, long ChangedSeconds, long ChangedNanoseconds, long InodeHigh = 0,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     long? ChangeSequence = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    ulong? ChangeJournal = null);
+    ulong? ChangeJournal = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    ulong? ReceiptMetadata = null)
+{
+    /// <summary>The cache identity without the receipt version (change journal, sequence and Linux statx metadata).</summary>
+    internal RegularProfileFileIdentity WithoutReceiptVersion => this with { ChangeSequence = null, ChangeJournal = null, ReceiptMetadata = null };
+}

@@ -30,6 +30,28 @@ public sealed class RestoredWatchStaggerTests
     }
 
     [Fact]
+    public void TheDefaultWindowLetsTheHalfSecondSpacingApplyToLargeProfiles()
+    {
+        Assert.Equal((120, 0, 900), (Registry.RestoreStartWindowDefaultSeconds, Registry.RestoreStartWindowMinSeconds,
+            Registry.RestoreStartWindowMaxSeconds));
+        Assert.Equal(TimeSpan.FromSeconds(120), Registry.DefaultRestoreStartWindow);
+
+        // 288 restored watches: about 2.4 first checks per second instead of about 14 under the old fixed 20 s.
+        string[] large = Enumerable.Range(0, 288).Select(index => "w" + index).ToArray();
+        RestoreStartRamp<string> ramp = RestoreStartRamp<string>.Create(Registry.DefaultRestoreStartWindow, large)!;
+        TimeSpan[] delays = large.Select(key => ramp.Take(key)!.Value).ToArray();
+        Assert.Equal(TimeSpan.Zero, delays[0]);
+        Assert.Equal(TimeSpan.FromSeconds(120), delays[^1]);
+        Assert.Equal(delays.OrderBy(delay => delay), delays);
+        Assert.InRange(delays.Count(delay => delay < TimeSpan.FromSeconds(1)), 2, 3);
+
+        // A smaller profile keeps its half-second spacing and finishes as early as before.
+        string[] small = Enumerable.Range(0, 41).Select(index => "s" + index).ToArray();
+        RestoreStartRamp<string> quick = RestoreStartRamp<string>.Create(Registry.DefaultRestoreStartWindow, small)!;
+        Assert.Equal(TimeSpan.FromSeconds(20), small.Select(key => quick.Take(key)!.Value).Max());
+    }
+
+    [Fact]
     public async Task ADelayedFirstCheckWaitsForItsOffsetAndPublishesItsNextCheckOnce()
     {
         using TempDirectory directory = new();

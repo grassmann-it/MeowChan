@@ -169,7 +169,7 @@ public sealed partial class MediaStore
             if (item.ExpectedSize.HasValue && expectedMd5 != null)
             {
                 FileDigest? digest = await TryHashFileAsync(destination, cancellationToken, item.ExpectedSize.Value, CountersFor(item),
-                    captureIdentity: item.WorkResourceUrl != null).ConfigureAwait(false);
+                    captureIdentity: item.WorkResourceUrl != null, releaseCache: true).ConfigureAwait(false);
                 if (digest != null && MatchesExpected(item, expectedMd5, digest))
                 {
                     ValidateOriginalPublicationPath(manifestRead.Manifest, destination);
@@ -190,7 +190,8 @@ public sealed partial class MediaStore
                     cancellationToken.ThrowIfCancellationRequested();
                     if (LegacyTrashMediaAccess.IsReserved(item.ContentProfileLease?.ProfileDirectory, candidatePath)) continue;
                     FileDigest? candidateDigest = await TryHashFileAsync(candidatePath, cancellationToken,
-                        item.ExpectedSize.Value, CountersFor(item), captureIdentity: item.WorkResourceUrl != null).ConfigureAwait(false);
+                        item.ExpectedSize.Value, CountersFor(item), captureIdentity: item.WorkResourceUrl != null,
+                        releaseCache: true).ConfigureAwait(false);
                     if (candidateDigest == null || candidateDigest.Sha256 != candidateSha256
                         || !MatchesExpected(item, expectedMd5, candidateDigest))
                     {
@@ -991,12 +992,14 @@ public sealed partial class MediaStore
             FileOptions.Asynchronous | FileOptions.SequentialScan);
     }
 
+    // releaseCache: an integrity read of a saved original; see PageCacheAdvice.
     private static FileDigest HashFile(FileStream stream, CancellationToken token, SourceCounters? counters, AdditionalDigests additional,
-        long? maximumBytes = null)
+        long? maximumBytes = null, bool releaseCache = false)
     {
         counters ??= TransferMeter.For(TransferMeter.LocalKey);
         using MediaFileHasher hasher = new(additional);
         byte[] buffer = ArrayPool<byte>.Shared.Rent(MediaBufferSize);
+        long total = 0;
         try
         {
             while (true)
@@ -1007,18 +1010,27 @@ public sealed partial class MediaStore
                 if (maximumBytes is long maximum && checked(hasher.Length + read) > maximum)
                     throw new InvalidDataException("Actual media bytes exceed the effective rule limit.");
                 Interlocked.Add(ref counters.DiskRead, read);
+                total += read;
                 hasher.Append(buffer.AsSpan(0, read));
             }
 
             token.ThrowIfCancellationRequested();
             return hasher.Complete();
         }
-        finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+            if (releaseCache)
+            {
+                PageCacheAdvice.ReleaseRead(stream);
+                IntegrityReadMeter.Add(total);
+            }
+        }
     }
 
     private Task<FileDigest?> TryHashFileAsync(string path, CancellationToken cancellationToken,
         long? expectedLength = null, SourceCounters? counters = null, bool captureIdentity = false,
-        AdditionalDigests additional = AdditionalDigests.All) => Task.Run<FileDigest?>(() =>
+        AdditionalDigests additional = AdditionalDigests.All, bool releaseCache = false) => Task.Run<FileDigest?>(() =>
     {
         if (Directory.Exists(path)) return null;
 
@@ -1030,7 +1042,7 @@ public sealed partial class MediaStore
             RegularProfileFileIdentity? before = captureIdentity ? RegularProfileFile.TryGetIdentity(stream) : null;
             RegularProfileFileIdentity? proof = captureIdentity ? MediaReceiptFile.Capture(stream) : null;
             ObserveFileHash(path, additional);
-            FileDigest digest = HashFile(stream, cancellationToken, counters, additional);
+            FileDigest digest = HashFile(stream, cancellationToken, counters, additional, releaseCache: releaseCache);
             return before is { } stamp && stamp.Size == digest.Length
                 && RegularProfileFile.TryGetIdentity(stream) == stamp && RegularProfileFile.TryGetIdentity(path) == stamp
                 ? digest with { Identity = stamp, ReceiptIdentity = MediaReceiptFile.StillNames(path, stream, proof) ? proof : null } : digest;
@@ -1115,7 +1127,7 @@ public sealed partial class MediaStore
         if (expectedMd5 != null && string.IsNullOrEmpty(entry.Md5)) additional |= AdditionalDigests.Md5;
         if (item.ExpectedSha1 != null && entry.Sha1 == null) additional |= AdditionalDigests.Sha1;
         FileDigest? digest = await TryHashFileAsync(actualPath, cancellationToken, entry.Length, CountersFor(item),
-            captureIdentity, additional).ConfigureAwait(false);
+            captureIdentity, additional, releaseCache: true).ConfigureAwait(false);
         if (digest == null || digest.Length != entry.Length
             || !string.Equals(digest.Sha256, entry.Sha256, StringComparison.OrdinalIgnoreCase)
             || !MatchesExpected(item, expectedMd5, digest, entry.Md5, entry.Sha1))

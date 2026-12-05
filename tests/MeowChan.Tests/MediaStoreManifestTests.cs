@@ -168,8 +168,10 @@ public sealed class MediaStoreManifestTests(ITestOutputHelper output)
 
         var firstCommit = await Commit(store, first);
         string path = Path.Combine(directory.Path, MediaStore.ManifestFileName);
-        // Only Windows provides the durable file version proof; other platforms must verify bytes.
-        bool canProve = OperatingSystem.IsWindows();
+        // Windows (USN) and local Linux/macOS filesystems with nanosecond times provide the file version;
+        // network, FUSE and whole-second filesystems must verify bytes.
+        bool canProve = OperatingSystem.IsWindows()
+            || MediaReceiptFile.Read(first.DestinationPath) != null && MediaReceiptFile.Read(path) != null;
         var secondCommit = await Commit(store, second);
         if (!canProve)
         {

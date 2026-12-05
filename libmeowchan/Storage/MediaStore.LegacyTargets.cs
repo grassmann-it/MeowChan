@@ -65,8 +65,17 @@ public sealed partial class MediaStore
     // Asset IDs bind the requested and actual names as well as the bytes. A same-size
     // occupant at the nominal path cannot stand in for a known conflict publication.
     internal (RegularProfileFileIdentity File, string Sha256)? IdentifyLegacyOriginal(MediaWork row,
-        LegacyTargetManifest? manifest, CancellationToken token)
+        LegacyTargetManifest? manifest, CancellationToken token) => IdentifyLegacyOriginal(row, manifest, token, out _);
+
+    /// <summary>
+    /// As above; <paramref name="mismatch"/> is the identity of the file when its bytes were measured, stayed unchanged
+    /// during the read and did not match the row. Every other refusal (no file, an unsafe name, a change during the
+    /// read) leaves it null, so only a measured mismatch is remembered.
+    /// </summary>
+    internal (RegularProfileFileIdentity File, string Sha256)? IdentifyLegacyOriginal(MediaWork row,
+        LegacyTargetManifest? manifest, CancellationToken token, out RegularProfileFileIdentity? mismatch)
     {
+        mismatch = null;
         string path = row.DestinationPath;
         string name = Path.GetFileName(path);
         string stem = Path.GetFileNameWithoutExtension(name);
@@ -98,17 +107,20 @@ public sealed partial class MediaStore
         AdditionalDigests extra = checkMd5 ? AdditionalDigests.Md5 : AdditionalDigests.None;
         if (row.ExpectedSha1 != null) extra |= AdditionalDigests.Sha1;
         ObserveFileHash(path, extra);
-        FileDigest digest = HashFile(file, token, null, extra, identity.Size);
+        FileDigest digest = HashFile(file, token, null, extra, identity.Size, releaseCache: true);
+        bool unchanged = RegularProfileFile.TryGetIdentity(file) == identity && RegularProfileFile.TryGetIdentity(path) == identity;
         if (digest.Length != identity.Size
             || recordedSha != null && !string.Equals(recordedSha, digest.Sha256, StringComparison.OrdinalIgnoreCase)
             || checkMd5 && !SameBase64Digest(row.ExpectedMd5!, Convert.ToBase64String(digest.Md5))
             || row.ExpectedSha1 != null && !SameBase64Digest(row.ExpectedSha1, Convert.ToBase64String(digest.Sha1))
-            || row.ExpectedSha256 != null && !string.Equals(row.ExpectedSha256, digest.Sha256, StringComparison.OrdinalIgnoreCase))
+            || row.ExpectedSha256 != null && !string.Equals(row.ExpectedSha256, digest.Sha256, StringComparison.OrdinalIgnoreCase)
+            || publishedAsset != null && !string.Equals(publishedAsset, GetAssetId(name, new MediaManifestEntry
+                { MediaIdentifier = row.MediaIdentifier, Variant = row.Variant, FileName = name, Sha256 = digest.Sha256 }),
+                StringComparison.OrdinalIgnoreCase))
+        {
+            if (unchanged && digest.Length == identity.Size) mismatch = identity;
             return null;
-        if (publishedAsset != null && !string.Equals(publishedAsset, GetAssetId(name, new MediaManifestEntry
-            { MediaIdentifier = row.MediaIdentifier, Variant = row.Variant, FileName = name, Sha256 = digest.Sha256 }),
-            StringComparison.OrdinalIgnoreCase)) return null;
-        return RegularProfileFile.TryGetIdentity(file) == identity && RegularProfileFile.TryGetIdentity(path) == identity
-            ? (identity, digest.Sha256) : null;
+        }
+        return unchanged ? (identity, digest.Sha256) : null;
     }
 }

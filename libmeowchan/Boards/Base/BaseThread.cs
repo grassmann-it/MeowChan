@@ -686,9 +686,16 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
                 await _checkTrigger.WaitOrDelayAsync(token => Task.Delay(firstDelay, queue.Clock, token), cancellationToken)
                     .ConfigureAwait(false);
             }
+            bool firstCheck = true;
             while (!cancellationToken.IsCancellationRequested)
             {
                 _checkTrigger.Consume();
+                if (firstCheck)
+                {
+                    // The first-check rate after a start is what the restore ramp spreads (performance minute log).
+                    MeowChan.Diagnostics.BackgroundWorkCounters.Shared.AddFirstCheck();
+                    firstCheck = false;
+                }
                 SourceCheckDeferredException? deferredCheck = null;
                 bool sourceUnavailable = false;
                 bool succeeded = false;

@@ -71,6 +71,8 @@ public partial class DownloadQueue : IAsyncDisposable
     internal void ReleaseWriterManifests() => _mediaStore.ReleaseWriterManifests();
     private readonly TimeSpan _bodyIdleTimeout;
     private readonly TimeProvider _timeProvider;
+    // Start of the session for the background recheck start delay.
+    private readonly long _createdAt;
     private readonly ILogger _logger;
     private readonly CoalescedEvent<Action> _changes;
     private readonly Dictionary<IThread, WorkResource> _workOwners = new(ReferenceEqualityComparer.Instance);
@@ -500,6 +502,7 @@ public partial class DownloadQueue : IAsyncDisposable
         if (_bodyIdleTimeout <= TimeSpan.Zero || _bodyIdleTimeout.TotalMilliseconds > uint.MaxValue - 1)
             throw new ArgumentOutOfRangeException(nameof(bodyIdleTimeout));
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _createdAt = _timeProvider.GetTimestamp();
         StoppingToken = _lifetime.Token;
         _targets = new DownloadTargetGate(_timeProvider, StoppingToken);
         _targets.Changed += OnTargetsChanged;
@@ -865,7 +868,7 @@ public partial class DownloadQueue : IAsyncDisposable
                     if (_producerSuspended) continue;
                     pass = BeginTransition();
                     DateTimeOffset now = _timeProvider.GetUtcNow();
-                    bool? canStartVerification = null;
+                    bool? canStartRenewal = null, canStartMigration = null;
                     TimeSpan? verificationWait = null;
                     KeyValuePair<JobIdentity, ScheduledWork>? verificationDue = null;
                     // The heap keeps the least urgent of the retained entries at its root. Keep
@@ -873,24 +876,28 @@ public partial class DownloadQueue : IAsyncDisposable
                     PriorityQueue<KeyValuePair<JobIdentity, ScheduledWork>, ScheduledPriority>? dueBatch = null;
                     int dueOrder = 0;
 
-                    // True once one current recheck entry has decided this pass for all of them: none can start, they
-                    // wait for the rate slot, or this one starts. The others repeat that outcome, so they are passed
-                    // without their owner, cancellation and quarantine lookups.
-                    bool verificationSettled = false;
+                    // True once one current recheck entry has decided this pass for all of its kind: none can start, they
+                    // wait for the shared rate slot, or this one starts. The others repeat that outcome, so they are
+                    // passed without their owner, cancellation and quarantine lookups. Migrations differ from renewals
+                    // only in the opt-in tray profile, which holds renewals alone.
+                    bool renewalSettled = false, migrationSettled = false;
                     foreach (KeyValuePair<JobIdentity, ScheduledWork> entry in _scheduled)
                     {
                         ScheduledWork candidate = entry.Value;
-                        if (verificationSettled && candidate.VerifyCompleted) continue;
+                        if (candidate.VerifyCompleted && (candidate.Migration ? migrationSettled : renewalSettled)) continue;
                         if (_quarantined.Contains(entry.Key)) continue;
                         if (_cancelledThreads.TryGetValue(candidate.Item.Thread, out _) || !_workOwners.TryGetValue(candidate.Item.Thread, out WorkResource? owner)
                             || owner.Generation != candidate.Work.Generation) continue;
                         if (candidate.VerifyCompleted)
                         {
-                            canStartVerification ??= CanStartCompletedMediaVerificationLocked;
-                            if (!canStartVerification.Value)
+                            bool canStart;
+                            if (candidate.Migration) canStart = canStartMigration ??= CanStartBackgroundLaneLocked(migration: true);
+                            else canStart = canStartRenewal ??= CanStartBackgroundLaneLocked(migration: false);
+                            if (!canStart)
                             {
                                 capacityChanged = _capacityChanged.Task;
-                                verificationSettled = true;
+                                if (candidate.Migration) migrationSettled = true;
+                                else renewalSettled = true;
                                 continue;
                             }
                             verificationWait ??= CompletedMediaVerificationDelayLocked();
@@ -898,12 +905,12 @@ public partial class DownloadQueue : IAsyncDisposable
                             if (wait > TimeSpan.Zero)
                             {
                                 if (delay == null || wait < delay) delay = wait;
-                                verificationSettled = true;
+                                renewalSettled = migrationSettled = true;
                             }
                             else if (!IsTargetBlocked(candidate.Item))
                             {
                                 verificationDue = entry;
-                                verificationSettled = true;
+                                renewalSettled = migrationSettled = true;
                             }
                             continue;
                         }
@@ -1035,7 +1042,7 @@ public partial class DownloadQueue : IAsyncDisposable
             if (now >= deadline || (candidate.Work.DueAt ?? now) >= deadline) return false;
         }
         if (IsTargetBlocked(candidate.Item)) return false;
-        if (candidate.VerifyCompleted && (!CanStartCompletedMediaVerificationLocked
+        if (candidate.VerifyCompleted && (!CanStartBackgroundLaneLocked(candidate.Migration)
             || CompletedMediaVerificationDelayLocked() > TimeSpan.Zero)) return false;
         _cleanupTransits.Add(candidate.Item);
         return true;
@@ -1342,12 +1349,17 @@ public partial class DownloadQueue : IAsyncDisposable
         // next observation. The same provider retrieval keeps its retry budget.
         bool legacyEvidenceUpgrade = previous != null && previous.AcquisitionRevisionKey == null
             && item.AcquisitionRevisionKey != null && SameProviderRetrieval(previous, item);
+        // A completed row keeps its journal payload until a worker has bound the new references (see below).
+        bool completedEvidenceUpgrade = legacyEvidenceUpgrade && previous!.Status == MediaWorkStatus.Succeeded;
         bool newRevision = previous != null && !SameRetrieval(previous, item) && !legacyEvidenceUpgrade;
         if (previous is { CanRecoverLegacyTarget: true })
         {
             // Recover only the saved acquisition. A changed observation cannot confirm its target.
             if (newRevision || previous.Status != MediaWorkStatus.Succeeded) return false;
-            MediaWork recovered = CheckLegacyTarget(previous, owner, item.Thread, item.ConfirmedChanRoot, StoppingToken);
+            // The startup pass left this row to the background lane: the check does not hash it in between. A row
+            // whose original has gone since needs no read and is decided here at once.
+            if (!ReleaseDeferredLegacyTargetForCheck(previous)) return false;
+            MediaWork recovered = CheckLegacyTarget(previous, owner, item.Thread, item.ConfirmedChanRoot, StoppingToken, out _);
             if (WorkStateAccess.For(store).TryCommitMedia(recovered, previous, admission))
             {
                 route?.RememberJournalDestination(item);
@@ -1356,17 +1368,46 @@ public partial class DownloadQueue : IAsyncDisposable
             return false;
         }
         DateTimeOffset now = _timeProvider.GetUtcNow();
+        // A missing or replaced original of a confirmed legacy completion is a repair, not a renewal (see below).
+        bool repairNow = false;
         if (previous is { Status: MediaWorkStatus.Succeeded, LegacyTarget: { } legacy } && !newRevision)
         {
             // A reobservation may carry revision references the historical manifest never had.
             // Verify the saved acquisition locally; those new references do not authorize a transfer.
             if (!CanRenewCompletedMedia(item.Thread, owner)) return false;
-            TimeSpan? age = now - legacy.CheckedAt;
-            if (age >= TimeSpan.Zero && age < TimeSpan.FromHours(CompletedMediaVerificationHours)
-                && legacy.File is { } file && RegularProfileFile.TryGetIdentity(item.DestinationPath) == file
-                && _targets.ReadVolume(TargetPath(item)) == previous.TargetVolume) return false;
-            ScheduleCompletedMediaVerification(legacyEvidenceUpgrade ? RestoreItem(item.Thread, previous) : item,
-                owner, previous, prepared.Job);
+            RegularProfileFileIdentity? current = RegularProfileFile.TryGetIdentity(item.DestinationPath);
+            if (legacy.File is { } measured && current != measured)
+            {
+                // The measured file is gone or was replaced since its confirmation. It takes the download path at once,
+                // like a missing original of any completed row: the worker restores it with one hash when the bytes
+                // still match, or transfers it again, and binds it in the manifest. The throttled background lane
+                // (start delay, read budget, idle downloads only) is for renewals of unchanged files.
+                repairNow = true;
+            }
+            else
+            {
+                TimeSpan? age = now - legacy.CheckedAt;
+                if (age >= TimeSpan.Zero && age < TimeSpan.FromHours(CompletedMediaVerificationHours)
+                    && legacy.File != null && _targets.ReadVolume(TargetPath(item)) == previous.TargetVolume) return false;
+                ScheduleCompletedMediaVerification(legacyEvidenceUpgrade ? RestoreItem(item.Thread, previous) : item,
+                    owner, previous, prepared.Job);
+                return false;
+            }
+        }
+        // The first receipt of a completed row under new evidence is measured by the background lane at its file rate
+        // and read budget while downloads are idle, not by a download slot next to real transfers. Its migration job
+        // restores the saved original under the new evidence (one hash, which also yields the receipt) and commits
+        // keys, references and result together, after the manifest binding is written and the original verified
+        // (RecordDurableResultLocked). Until then the journal keeps the pre-revision row, so a job that is interrupted,
+        // dropped or lost at exit leaves nothing half-upgraded and the next observation proposes it again. Migration
+        // jobs also run for watches that no longer poll and in the opt-in tray profile, at the lane's rate and budget.
+        // A missing or differently sized original, and observations that take no receipts, use the repair path.
+        if (completedEvidenceUpgrade && allowVerifiedReceipt && previous is { LegacyTarget: null, ManualAttempt: false, DueAt: null }
+            && RegularProfileFile.TryGetIdentity(item.DestinationPath) is { } original
+            && (previous.ExpectedSize is not long expectedSize || original.Size == expectedSize))
+        {
+            route?.RememberJournalDestination(item);
+            ScheduleCompletedMediaVerification(item, owner, previous, prepared.Job, migration: true);
             return false;
         }
         MediaWork next = previous == null || newRevision ? new MediaWork
@@ -1385,7 +1426,7 @@ public partial class DownloadQueue : IAsyncDisposable
             LegacyPath = item.LegacyPath,
             AcquisitionRevisionKey = item.AcquisitionRevisionKey,
             AttachmentReferences = item.AttachmentReferences,
-            Status = legacyEvidenceUpgrade && previous.Status == MediaWorkStatus.Succeeded ? MediaWorkStatus.Ready : previous.Status,
+            Status = completedEvidenceUpgrade ? MediaWorkStatus.Ready : previous.Status,
             CommittedAssetId = legacyEvidenceUpgrade ? null : previous.CommittedAssetId,
             ResumeReceipt = legacyEvidenceUpgrade ? null : previous.ResumeReceipt,
             VerificationReceipt = !legacyEvidenceUpgrade && previous.TargetVolume == volume
@@ -1420,7 +1461,7 @@ public partial class DownloadQueue : IAsyncDisposable
         if ((newRevision || legacyEvidenceUpgrade) && TakeDownloadPartial(prepared.Job) is { } superseded)
             _mediaStore.DiscardDownloadPartial(superseded);
         route?.RememberJournalDestination(item);
-        if (allowVerifiedReceipt && next is { Status: MediaWorkStatus.Succeeded, ManualAttempt: false, DueAt: null })
+        if (allowVerifiedReceipt && !repairNow && next is { Status: MediaWorkStatus.Succeeded, ManualAttempt: false, DueAt: null })
         {
             // Inactive originals belong to the sparse read-only inventory, not the repair queue.
             if (!CanRenewCompletedMedia(item.Thread, owner)) return false;
@@ -1511,7 +1552,7 @@ public partial class DownloadQueue : IAsyncDisposable
             if (verification != null)
             {
                 if (!ReferenceEquals(_scheduled.GetValueOrDefault(jobIdentity), verification)) return false;
-                if (!CanStartCompletedMediaVerificationLocked)
+                if (!CanStartBackgroundLaneLocked(verification.Migration))
                 { full = true; return false; }
             }
 
@@ -1999,8 +2040,10 @@ public partial class DownloadQueue : IAsyncDisposable
                 if (CleanupWaitLocked(candidate.Item) != null || IsTargetBlocked(candidate.Item, candidate.FullTransferDemand)) continue;
                 if (candidate.Verification != null)
                 {
-                    // A hidden window keeps completed-media receipts for later: no full-file re-read in the tray.
-                    if (_activeDownloads == 0 && _admissionWaiters.Count == 0 && !_deferCompletedMediaVerification)
+                    // The opt-in tray profile keeps receipt renewals for later: no full-file re-read in the tray.
+                    // Migrations (first binding of new evidence) continue at the lane's rate and budget.
+                    if (_activeDownloads == 0 && _admissionWaiters.Count == 0
+                        && (!_deferCompletedMediaVerification || candidate.Verification.Migration))
                         verification ??= node;
                     continue;
                 }
@@ -2143,6 +2186,9 @@ public partial class DownloadQueue : IAsyncDisposable
         MediaCommitResult? committed = null;
         bool interrupted = false;
         bool targetBlocked = false;
+        // A recheck charges the bytes its integrity hashes actually read to the lane's read budget, not the size of a
+        // download that repaired the file or of whatever sits at the nominal path afterwards.
+        using IntegrityReadMeter.Scope? verificationReads = job.Verification == null ? null : IntegrityReadMeter.Measure();
         // An external owner has no journal: every job end that is neither a commit nor a reported
         // failure must reach it as a cancellation, or its completion would never terminate.
         bool externalReported = false;
@@ -2170,8 +2216,9 @@ public partial class DownloadQueue : IAsyncDisposable
                     .RequireProfileWriteAdmission(expectedLease);
             using (await EnterDurableAsync(job.Item, producerAdmission, continuation: true, cancellationToken: cancellation.Token).ConfigureAwait(false))
                 if (!CanRunDurableLocked(job.Item, producerAdmission, job.Verification?.Work)) return;
-            // The source may retire or become unavailable after the renewal was scheduled.
-            if (job.Verification != null && !CanRenewCompletedMedia(job.Item.Thread)) return;
+            // The source may retire or become unavailable after the renewal was scheduled. A migration job binds new
+            // evidence once and also runs for a watch that no longer polls.
+            if (job.Verification is { Migration: false } && !CanRenewCompletedMedia(job.Item.Thread)) return;
             if (job.Verification?.Work is { LegacyTarget: not null } legacyCompletion)
             {
                 RecheckBoundLegacyTarget(job.Item, legacyCompletion, producerAdmission, cancellation.Token);
@@ -2322,6 +2369,7 @@ public partial class DownloadQueue : IAsyncDisposable
             MediaWork? preservedDeadline = targetBlocked && job.Verification == null
                 ? await LoadBlockedDeadlineAsync(job.Item, producerAdmission).ConfigureAwait(false) : null;
             ExternalMediaCancellation? externalEnd = null;
+            long verificationBytes = verificationReads?.Bytes ?? 0;
             lock (_stateLock)
             {
                 _activeDownloads--;
@@ -2332,7 +2380,8 @@ public partial class DownloadQueue : IAsyncDisposable
                 else _activeDownloadsBySource[source] = remainingForSource;
                 if (job.Verification is { } verification)
                 {
-                    _lastCompletedMediaVerification = _timeProvider.GetTimestamp();
+                    RecordCompletedMediaVerificationLocked(verificationBytes);
+                    MeowChan.Diagnostics.BackgroundWorkCounters.Shared.AddRecheck(verificationBytes);
                     if ((interrupted || targetBlocked) && !_stopping && job.Replacement == null
                         && !_cancelledThreads.TryGetValue(job.Item.Thread, out _))
                         _scheduled.TryAdd(job.Identity, verification);
@@ -2591,7 +2640,8 @@ public partial class DownloadQueue : IAsyncDisposable
         WorkResourceSummary? current = WorkStateAccess.For(store).FindOwnerSummary(owner.Url);
         if (current == null || current.Value.Generation != owner.Generation || current.Value.Intent == WorkIntent.Suppressed) return false;
         MediaWork? media = FindMedia(store, owner, item);
-        if (media == null || string.IsNullOrWhiteSpace(media.TargetVolume) || !SameRetrieval(media, item)) return false;
+        if (media == null || string.IsNullOrWhiteSpace(media.TargetVolume)
+            || !SameRetrieval(media, item) && !(expected != null && AwaitsEvidenceUpgrade(media, item))) return false;
         if (expected != null && !WorkStateComparison.Equal(media, expected)) return false;
         DateTimeOffset now = _timeProvider.GetUtcNow();
         if (!media.ManualAttempt && media.HttpStatus == 404 && current.Value.EndObservedAt is DateTimeOffset end
@@ -2635,7 +2685,22 @@ public partial class DownloadQueue : IAsyncDisposable
         if (WorkStateAccess.For(store).FindOwnerSummary(owner.Url) is not { } resource
             || resource.Generation != owner.Generation || resource.Intent == WorkIntent.Suppressed) return null;
         MediaWork? previous = FindMedia(store, owner, item);
-        if (previous == null || !SameRetrieval(previous, item)) return null;
+        if (previous == null) return null;
+        // A migration job of a completed pre-revision row writes the new evidence only together with its result: on
+        // success after the worker bound the references in the manifest and verified the original, on failure as a
+        // retry without the old asset, like an upgrade through the repair path.
+        MediaWork basis = previous;
+        if (!SameRetrieval(previous, item))
+        {
+            if (!AwaitsEvidenceUpgrade(previous, item)) return null;
+            basis = previous with
+            {
+                DownloadUrl = item.DownloadUri.AbsoluteUri, OriginalFileName = item.OriginalFileName, LegacyPath = item.LegacyPath,
+                AcquisitionRevisionKey = item.AcquisitionRevisionKey, AttachmentReferences = item.AttachmentReferences,
+                CommittedAssetId = failure == null ? previous.CommittedAssetId : null,
+                ResumeReceipt = null, VerificationReceipt = null
+            };
+        }
         DateTimeOffset now = _timeProvider.GetUtcNow();
         int? status = (failure as HttpRequestException)?.StatusCode is HttpStatusCode http ? (int)http : null;
         int missing = status == 404 ? previous.ConsecutiveNotFound + 1 : 0;
@@ -2647,7 +2712,7 @@ public partial class DownloadQueue : IAsyncDisposable
                 || !SameReferences(committed.AttachmentRevisionKeys, item.AttachmentReferences.Select(reference => reference.RevisionKey)))
                 throw new InvalidDataException("Media completion lacks the exact committed revision receipt.");
             committed.RequirePublishedFile();
-            next = previous with { Status = MediaWorkStatus.Succeeded, Attempts = 0, ConsecutiveNotFound = 0,
+            next = basis with { Status = MediaWorkStatus.Succeeded, Attempts = 0, ConsecutiveNotFound = 0,
                 DueAt = null, Failure = null, HttpStatus = null, ManualAttempt = false,
                 FailureReason = null, ResumeReceipt = null, LegacyTarget = null, CommittedAssetId = committed.AssetId,
                 LocalOriginal = committed.LocalOriginal ?? RetainedLocalOriginal(previous, committed) };
@@ -2673,7 +2738,7 @@ public partial class DownloadQueue : IAsyncDisposable
             if (intervention || expired) reusable = null;
             MediaWorkFailureReason? reason = failure is HttpIOException { HttpRequestError: HttpRequestError.ResponseEnded }
                 or HttpRequestException { HttpRequestError: HttpRequestError.ResponseEnded } ? MediaWorkFailureReason.ResponseEnded : null;
-            next = previous with { Status = intervention ? MediaWorkStatus.NeedsIntervention
+            next = basis with { Status = intervention ? MediaWorkStatus.NeedsIntervention
                     : expired ? MediaWorkStatus.Expired : MediaWorkStatus.Waiting,
                 Attempts = attempt, ConsecutiveNotFound = missing, LastAttemptAt = now,
                 DueAt = expired ? null : due, Failure = reason == null ? failure.Message : null,
@@ -2803,6 +2868,9 @@ public partial class DownloadQueue : IAsyncDisposable
                 await Task.WhenAll(cancellations).ConfigureAwait(false);
                 await WaitForIdleAsync().ConfigureAwait(false);
                 if (_scheduleTask != null) await _scheduleTask.ConfigureAwait(false);
+                Task? legacyTargets;
+                lock (_stateLock) legacyTargets = _legacyTargetLane;
+                if (legacyTargets != null) await legacyTargets.ConfigureAwait(false);
                 Task durableDrained;
                 lock (_stateLock) durableDrained = _durableDrained.Task;
                 await durableDrained.ConfigureAwait(false);
@@ -2896,6 +2964,11 @@ public partial class DownloadQueue : IAsyncDisposable
         && first.ExpectedMd5 == second.ExpectedMd5 && first.ExpectedSha256 == second.ExpectedSha256 && first.ExpectedSha1 == second.ExpectedSha1 && first.ProviderSizeHint == second.ProviderSizeHint
         && first.DownloadUrl == second.DownloadUri.AbsoluteUri && first.OriginalFileName == second.OriginalFileName;
 
+    // A completed row saved before acquisition revision keys whose migration job carries the keys of a later observation.
+    private static bool AwaitsEvidenceUpgrade(MediaWork row, DownloadItem item) => row.AcquisitionRevisionKey == null
+        && item.AcquisitionRevisionKey != null && row.Status == MediaWorkStatus.Succeeded && row.LegacyTarget == null
+        && SameProviderRetrieval(row, item) && row.TargetVolume == item.ExpectedTargetVolume;
+
     private static bool SameRetrieval(MediaWork first, DownloadItem second) => SameProviderRetrieval(first, second)
         && first.TargetVolume == second.ExpectedTargetVolume
         && first.AcquisitionRevisionKey == second.AcquisitionRevisionKey
@@ -2917,7 +2990,8 @@ public partial class DownloadQueue : IAsyncDisposable
     }
 
     private sealed class PriorityState { public DownloadPriority Priority { get; set; } }
-    private sealed record ScheduledWork(DownloadItem Item, MediaWork Work, bool VerifyCompleted = false);
+    // Migration: a background-lane job that binds new evidence once (an upgraded completion), not a receipt renewal.
+    private sealed record ScheduledWork(DownloadItem Item, MediaWork Work, bool VerifyCompleted = false, bool Migration = false);
     private sealed class AdmissionWaiter(DownloadItem item, JobIdentity identity, bool parkBlocked)
     {
         private TaskCompletionSource _woken = CreateCompletionSource();

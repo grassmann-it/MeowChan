@@ -410,6 +410,16 @@ namespace MeowChan
         internal const int RestoreStartWindowSecondsMinimum = Registry.RestoreStartWindowSecondsMinimum;
         internal const int RestoreStartWindowSecondsMaximum = Registry.RestoreStartWindowSecondsMaximum;
         [JsonInclude]
+        internal int CompletedMediaVerificationStartDelaySeconds { get; set; } = CompletedMediaVerificationStartDelaySecondsDefault;
+        internal const int CompletedMediaVerificationStartDelaySecondsDefault = Downloader.DownloadQueue.CompletedMediaVerificationStartDelayDefaultSeconds;
+        internal const int CompletedMediaVerificationStartDelaySecondsMinimum = Downloader.DownloadQueue.CompletedMediaVerificationStartDelayMinSeconds;
+        internal const int CompletedMediaVerificationStartDelaySecondsMaximum = Downloader.DownloadQueue.CompletedMediaVerificationStartDelayMaxSeconds;
+        [JsonInclude]
+        internal int CompletedMediaVerificationReadMiBPerMinute { get; set; } = CompletedMediaVerificationReadMiBPerMinuteDefault;
+        internal const int CompletedMediaVerificationReadMiBPerMinuteDefault = Downloader.DownloadQueue.CompletedMediaVerificationReadDefaultMiBPerMinute;
+        internal const int CompletedMediaVerificationReadMiBPerMinuteMinimum = Downloader.DownloadQueue.CompletedMediaVerificationReadMinMiBPerMinute;
+        internal const int CompletedMediaVerificationReadMiBPerMinuteMaximum = Downloader.DownloadQueue.CompletedMediaVerificationReadMaxMiBPerMinute;
+        [JsonInclude]
         internal int TrayHostProbeMinutes { get; set; } = TrayHostProbeMinutesDefault;
         internal const int TrayHostProbeMinutesDefault = Desktop.LinuxTrayHostMonitor.ProbeMinutesDefault;
         internal const int TrayHostProbeMinutesMinimum = Desktop.LinuxTrayHostMonitor.ProbeMinutesMinimum;
@@ -1368,6 +1378,9 @@ namespace MeowChan
             SessionVerifiedMediaHours = Math.Clamp(SessionVerifiedMediaHours, SessionVerifiedMediaHoursMinimum, SessionVerifiedMediaHoursMaximum);
             PluginWorkerGen0BudgetMiB = Math.Clamp(PluginWorkerGen0BudgetMiB, PluginWorkerGen0BudgetMiBMinimum, PluginWorkerGen0BudgetMiBMaximum);
             RestoreStartWindowSeconds = Math.Clamp(RestoreStartWindowSeconds, RestoreStartWindowSecondsMinimum, RestoreStartWindowSecondsMaximum);
+            CompletedMediaVerificationStartDelaySeconds = Math.Clamp(CompletedMediaVerificationStartDelaySeconds, CompletedMediaVerificationStartDelaySecondsMinimum, CompletedMediaVerificationStartDelaySecondsMaximum);
+            CompletedMediaVerificationReadMiBPerMinute = Math.Clamp(CompletedMediaVerificationReadMiBPerMinute,
+                CompletedMediaVerificationReadMiBPerMinuteMinimum, CompletedMediaVerificationReadMiBPerMinuteMaximum);
             TrayHostProbeMinutes = Math.Clamp(TrayHostProbeMinutes, TrayHostProbeMinutesMinimum, TrayHostProbeMinutesMaximum);
             CompletionScanVisibleMilliseconds = Math.Clamp(CompletionScanVisibleMilliseconds,
                 Registry.CompletionScanVisibleMillisecondsMinimum, Registry.CompletionScanVisibleMillisecondsMaximum);
@@ -2127,6 +2140,10 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(PluginWorkerGen0BudgetMiB), $"The plugin process memory for short-lived data must be between {PluginWorkerGen0BudgetMiBMinimum} and {PluginWorkerGen0BudgetMiBMaximum} MiB.");
             if (RestoreStartWindowSeconds is < RestoreStartWindowSecondsMinimum or > RestoreStartWindowSecondsMaximum)
                 throw new ArgumentOutOfRangeException(nameof(RestoreStartWindowSeconds), $"The start window for restored threads must be between {RestoreStartWindowSecondsMinimum} and {RestoreStartWindowSecondsMaximum} seconds.");
+            if (CompletedMediaVerificationStartDelaySeconds is < CompletedMediaVerificationStartDelaySecondsMinimum or > CompletedMediaVerificationStartDelaySecondsMaximum)
+                throw new ArgumentOutOfRangeException(nameof(CompletedMediaVerificationStartDelaySeconds), $"The background recheck start delay must be between {CompletedMediaVerificationStartDelaySecondsMinimum} and {CompletedMediaVerificationStartDelaySecondsMaximum} seconds.");
+            if (CompletedMediaVerificationReadMiBPerMinute is < CompletedMediaVerificationReadMiBPerMinuteMinimum or > CompletedMediaVerificationReadMiBPerMinuteMaximum)
+                throw new ArgumentOutOfRangeException(nameof(CompletedMediaVerificationReadMiBPerMinute), $"The background recheck read budget must be between {CompletedMediaVerificationReadMiBPerMinuteMinimum} and {CompletedMediaVerificationReadMiBPerMinuteMaximum} MiB per minute.");
             if (TrayHostProbeMinutes is < TrayHostProbeMinutesMinimum or > TrayHostProbeMinutesMaximum)
                 throw new ArgumentOutOfRangeException(nameof(TrayHostProbeMinutes), $"The tray host control probe must be between {TrayHostProbeMinutesMinimum} and {TrayHostProbeMinutesMaximum} minutes.");
             if (CompletionScanVisibleMilliseconds is < Registry.CompletionScanVisibleMillisecondsMinimum or > Registry.CompletionScanVisibleMillisecondsMaximum)
@@ -2488,6 +2505,8 @@ namespace MeowChan
                 SessionVerifiedMediaHours = SessionVerifiedMediaHours,
                 PluginWorkerGen0BudgetMiB = PluginWorkerGen0BudgetMiB,
                 RestoreStartWindowSeconds = RestoreStartWindowSeconds,
+                CompletedMediaVerificationStartDelaySeconds = CompletedMediaVerificationStartDelaySeconds,
+                CompletedMediaVerificationReadMiBPerMinute = CompletedMediaVerificationReadMiBPerMinute,
                 TrayHostProbeMinutes = TrayHostProbeMinutes,
                 CompletionScanVisibleMilliseconds = CompletionScanVisibleMilliseconds,
                 CompletionScanTrayMilliseconds = CompletionScanTrayMilliseconds,
@@ -2852,6 +2871,8 @@ namespace MeowChan
             SessionVerifiedMediaHours = source.SessionVerifiedMediaHours;
             PluginWorkerGen0BudgetMiB = source.PluginWorkerGen0BudgetMiB;
             RestoreStartWindowSeconds = source.RestoreStartWindowSeconds;
+            CompletedMediaVerificationStartDelaySeconds = source.CompletedMediaVerificationStartDelaySeconds;
+            CompletedMediaVerificationReadMiBPerMinute = source.CompletedMediaVerificationReadMiBPerMinute;
             TrayHostProbeMinutes = source.TrayHostProbeMinutes;
             CompletionScanVisibleMilliseconds = source.CompletionScanVisibleMilliseconds;
             CompletionScanTrayMilliseconds = source.CompletionScanTrayMilliseconds;
@@ -3162,6 +3183,8 @@ namespace MeowChan
             SessionVerifiedMediaHours = source.SessionVerifiedMediaHours;
             PluginWorkerGen0BudgetMiB = source.PluginWorkerGen0BudgetMiB;
             RestoreStartWindowSeconds = source.RestoreStartWindowSeconds;
+            CompletedMediaVerificationStartDelaySeconds = source.CompletedMediaVerificationStartDelaySeconds;
+            CompletedMediaVerificationReadMiBPerMinute = source.CompletedMediaVerificationReadMiBPerMinute;
             TrayHostProbeMinutes = source.TrayHostProbeMinutes;
             CompletionScanVisibleMilliseconds = source.CompletionScanVisibleMilliseconds;
             CompletionScanTrayMilliseconds = source.CompletionScanTrayMilliseconds;
