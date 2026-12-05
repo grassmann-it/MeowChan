@@ -24,11 +24,11 @@ internal static class SourceOnboardingCatalog
         ("booru.disabledSource.enabling", "Enabling…", "Wird aktiviert…"),
         ("booru.disabledSource.enableNamed", "Enable {0}", "{0} aktivieren"),
         ("booru.disabledSource.enableTip", "Enables {0} right here without switching to the Plugins page.", "Aktiviert {0} direkt hier, ohne auf die Pluginseite zu wechseln."),
-        ("booru.disabledSource.pickerTip", "{0} is disabled. Select it to enable it directly in this tab.", "{0} ist deaktiviert. Auswählen, um es direkt in diesem Tab zu aktivieren."),
+        ("booru.disabledSource.pickerTip", "{0} is disabled. Select it to enable it directly in this tab.", "{0} ist deaktiviert. Wähle die Quelle aus, um sie direkt in diesem Tab zu aktivieren."),
         ("booru.disabledSource.accountSeparate", "Account credentials remain separate under Settings → Sources / Accounts.", "Zugangsdaten bleiben separat unter Einstellungen → Quellen / Konten."),
         ("reader.link.openInBooru", "Open in Booru ({0})", "In Booru öffnen ({0})"),
         ("reader.link.openInBooruDisabled", "Open in Booru ({0} — disabled)", "In Booru öffnen ({0} – deaktiviert)"),
-        ("sources.inline.unavailable", "This source plugin is currently unavailable.", "Dieses Quellen-Plugin ist derzeit nicht verfügbar."),
+        ("sources.inline.unavailable", "This source plugin is currently unavailable.", "Dieses Quell-Plugin ist derzeit nicht verfügbar."),
         ("sources.inline.needsRestart", "Enabled for next start; restart MeowChan to activate this plugin.", "Für den nächsten Start aktiviert; starte MeowChan neu, um dieses Plugin zu aktivieren."),
         ("sources.inline.needsRepair", "This plugin requires a repair review on the Plugins page before it can run.", "Dieses Plugin erfordert zuerst eine Reparaturprüfung auf der Pluginseite."),
         ("sources.inline.failed", "Could not change the source state: {0}", "Quellenstatus konnte nicht geändert werden: {0}")
