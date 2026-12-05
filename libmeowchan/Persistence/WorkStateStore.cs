@@ -302,8 +302,8 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
         ValidateMedia(next);
         using ProfileSqliteSession.SessionConnection db = Open();
         using SqliteTransaction transaction = db.BeginTransaction();
-        WorkResource? owner = FindResource(db, transaction, next.ResourceUrl);
-        if (owner == null || owner.Generation != next.Generation || owner.Intent == WorkIntent.Suppressed
+        WorkOwner? owner = FindOwner(db, transaction, next.ResourceUrl);
+        if (owner == null || owner.Value.Generation != next.Generation || owner.Value.Intent == WorkIntent.Suppressed
             || !WorkStateComparison.Equal(FindMedia(db, transaction, MediaWorkKey.Of(next)), expected)) return false;
         WriteMedia(db, transaction, next);
         transaction.Commit();
@@ -463,8 +463,8 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
         ValidateMedia(media);
         using ProfileSqliteSession.SessionConnection db = Open();
         using SqliteTransaction transaction = db.BeginTransaction();
-        WorkResource? owner = FindResource(db, transaction, media.ResourceUrl);
-        if (owner == null || owner.Generation != media.Generation || owner.Intent == WorkIntent.Suppressed) return false;
+        WorkOwner? owner = FindOwner(db, transaction, media.ResourceUrl);
+        if (owner == null || owner.Value.Generation != media.Generation || owner.Value.Intent == WorkIntent.Suppressed) return false;
         WriteMedia(db, transaction, media);
         transaction.Commit();
         return true;
@@ -945,6 +945,71 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
         return ReadShared<WorkResource>((string)payload, url);
     }
 
+    // One native JSON read of exactly the values Validate(WorkResource) and the required members check.
+    private const string OwnerFactsSql = "SELECT CASE WHEN json_valid(payload) THEN json_extract(payload," +
+        "'$.url','$.generation','$.intent','$.source','$.outputRoot','$.isThread') END FROM work_resources WHERE url=$url";
+
+    /// <summary>
+    /// Generation and intent of a watch row for an owner check. The row of a finished thread also holds its final
+    /// snapshot (hundreds of KiB of JSON text). The full point read copied and parsed that text once per medium of
+    /// the thread, on every admission round and every media commit. Here SQLite reads the checked values in place.
+    /// A missing, damaged or unexpected row takes the strict full read and is reported exactly as before.
+    /// </summary>
+    internal WorkOwner? FindOwner(string url) => RunRead(() =>
+    {
+        using ProfileSqliteSession.SessionConnection db = OpenReadOnly();
+        using SqliteTransaction transaction = db.BeginTransaction(deferred: true);
+        return FindOwner(db, transaction, url);
+    });
+
+    private WorkOwner? FindOwner(SqliteConnection db, SqliteTransaction transaction, string url)
+    {
+        string? facts;
+        using (SqliteCommand command = db.CreateCommand())
+        {
+            command.Transaction = transaction;
+            command.CommandText = OwnerFactsSql;
+            command.Parameters.AddWithValue("$url", url);
+            facts = command.ExecuteScalar() as string;
+        }
+        if (facts != null && TryReadOwnerFacts(facts, url, out WorkOwner owner))
+        {
+            Interlocked.Increment(ref _resourcePointReads);
+            Interlocked.Increment(ref _ownerFactReads);
+            return owner;
+        }
+        WorkResource? resource = FindResource(db, transaction, url);
+        if (resource == null) return null;
+        return new WorkOwner(resource.Generation, resource.Intent);
+    }
+
+    private long _ownerFactReads;
+    /// <summary>Owner checks answered without materializing the watch row (tests, diagnostics).</summary>
+    internal long OwnerFactReads => Interlocked.Read(ref _ownerFactReads);
+
+    private static bool TryReadOwnerFacts(string facts, string url, out WorkOwner owner)
+    {
+        owner = default;
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(facts);
+            JsonElement root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Array || root.GetArrayLength() != 6) return false;
+            JsonElement source = root[3];
+            if (root[0].ValueKind != JsonValueKind.String || !string.Equals(root[0].GetString(), url, StringComparison.Ordinal)
+                || root[1].ValueKind != JsonValueKind.Number || !root[1].TryGetInt64(out long generation) || generation < 1
+                || root[2].ValueKind != JsonValueKind.Number || !root[2].TryGetInt32(out int intent)
+                || !Enum.IsDefined((WorkIntent)intent)
+                || source.ValueKind != JsonValueKind.Null && (source.ValueKind != JsonValueKind.Number
+                    || !source.TryGetInt32(out int state) || !Enum.IsDefined((ThreadSourceStateValue)state))
+                || root[4].ValueKind != JsonValueKind.String || !Path.IsPathFullyQualified(root[4].GetString() ?? string.Empty)
+                || root[5].ValueKind is not (JsonValueKind.True or JsonValueKind.False)) return false;
+            owner = new WorkOwner(generation, (WorkIntent)intent);
+            return true;
+        }
+        catch (JsonException) { return false; }
+    }
+
     private static void WriteResource(SqliteConnection db, SqliteTransaction transaction, WorkResource resource)
     {
         using SqliteCommand command = db.CreateCommand();
@@ -964,7 +1029,11 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
     {
         T value = JsonSerializer.Deserialize<T>(payload, Json) ?? throw new InvalidDataException("A work state row contains null.");
         if (value is WorkResource resource) Validate(resource);
-        if (value is MediaWork media) Validate(media, mediaDerivations);
+        if (value is MediaWork media)
+        {
+            Validate(media, mediaDerivations);
+            return (T)(object)JournalText.Share(media);
+        }
         return value;
     }
     internal static void Validate(WorkResource resource)

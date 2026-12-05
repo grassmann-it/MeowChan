@@ -764,19 +764,25 @@ public partial class DownloadQueue : IAsyncDisposable
                     // at most one dispatch batch, even if thousands of retries have become due.
                     PriorityQueue<KeyValuePair<JobIdentity, ScheduledWork>, ScheduledPriority>? dueBatch = null;
                     int dueOrder = 0;
+
+                    // True once one current recheck entry has decided this pass for all of them: none can start, they
+                    // wait for the rate slot, or this one starts. The others repeat that outcome, so they are passed
+                    // without their owner, cancellation and quarantine lookups.
+                    bool verificationSettled = false;
                     foreach (KeyValuePair<JobIdentity, ScheduledWork> entry in _scheduled)
                     {
                         ScheduledWork candidate = entry.Value;
+                        if (verificationSettled && candidate.VerifyCompleted) continue;
                         if (_quarantined.Contains(entry.Key)) continue;
                         if (_cancelledThreads.TryGetValue(candidate.Item.Thread, out _) || !_workOwners.TryGetValue(candidate.Item.Thread, out WorkResource? owner)
                             || owner.Generation != candidate.Work.Generation) continue;
                         if (candidate.VerifyCompleted)
                         {
-                            if (verificationDue != null) continue;
                             canStartVerification ??= CanStartCompletedMediaVerificationLocked;
                             if (!canStartVerification.Value)
                             {
                                 capacityChanged = _capacityChanged.Task;
+                                verificationSettled = true;
                                 continue;
                             }
                             verificationWait ??= CompletedMediaVerificationDelayLocked();
@@ -784,8 +790,13 @@ public partial class DownloadQueue : IAsyncDisposable
                             if (wait > TimeSpan.Zero)
                             {
                                 if (delay == null || wait < delay) delay = wait;
+                                verificationSettled = true;
                             }
-                            else if (!IsTargetBlocked(candidate.Item)) verificationDue = entry;
+                            else if (!IsTargetBlocked(candidate.Item))
+                            {
+                                verificationDue = entry;
+                                verificationSettled = true;
+                            }
                             continue;
                         }
                         DateTimeOffset at = candidate.Work.DueAt ?? now;
@@ -1279,8 +1290,9 @@ public partial class DownloadQueue : IAsyncDisposable
         bool unchanged = WorkStateComparison.Equal(next, previous);
         if (unchanged)
         {
-            WorkResource? current = work.FindResource(owner.Url);
-            if (current == null || current.Generation != owner.Generation || current.Intent == WorkIntent.Suppressed)
+            // Generation and intent only: the full row of a finished thread carries its final snapshot text.
+            WorkOwner? current = work.FindOwner(owner.Url);
+            if (current == null || current.Value.Generation != owner.Generation || current.Value.Intent == WorkIntent.Suppressed)
                 return false;
         }
         else if (!work.TryCommitMedia(next, previous, admission)) return false;

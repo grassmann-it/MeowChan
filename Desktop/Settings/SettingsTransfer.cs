@@ -143,6 +143,7 @@ public static class SettingsTransfer
             FollowUpJitterSeconds = source.FollowUpJitterSeconds,
             HostRecoverySeconds = source.HostRecoverySeconds,
             DirtyResourceBudget = source.DirtyResourceBudget,
+            CompletedMediaVerificationBacklog = source.CompletedMediaVerificationBacklog,
             TrayHostProbeMinutes = source.TrayHostProbeMinutes,
             CompletionScanVisibleMilliseconds = source.CompletionScanVisibleMilliseconds,
             CompletionScanTrayMilliseconds = source.CompletionScanTrayMilliseconds,

@@ -47,31 +47,6 @@ public sealed partial class Registry
         => new(resource.Generation, new ThreadWorkSnapshot(resource.Url, resource.Intent, resource.Source,
             resource.EndObservedAt, resource.CapturePending, media) { ArchiveOnce = resource.ArchiveOnce }, counts);
 
-    private bool TryUpdateMedia(WorkStateAccess access, WorkResource resource, MediaWorkKey[]? keys,
-        out WorkCacheEntry? updated)
-    {
-        updated = null;
-        if (keys == null || !_workCacheEntries.TryGetValue(resource.Url, out WorkCacheEntry? prior)
-            || prior.Generation != resource.Generation || prior.Snapshot.Media is not ImmutableList<MediaWork> media)
-            return false;
-        CompletionMediaCounts counts = prior.Counts;
-        try
-        {
-            foreach (MediaWorkKey key in keys)
-            {
-                if (key.Generation != resource.Generation || access.FindMedia(key) is not { } row) return false;
-                media = CompletionMedia.Update(media, row, out MediaWork? previous);
-                counts = counts.Replace(previous, row);
-            }
-        }
-        catch (Exception exception) when (exception is InvalidDataException or JsonException)
-        {
-            return false; // Let the full read decide whether to hide the watch.
-        }
-        updated = CreateWorkCacheEntry(resource, media, counts);
-        return true;
-    }
-
     private void RefreshWorkCache(List<string>? warnings = null, IReadOnlySet<string>? reportedUnreadable = null)
     {
         if (_workStore == null) return;
@@ -97,13 +72,16 @@ public sealed partial class Registry
                 try
                 {
                     MediaWorkKey[]? keys = access.MergeLatestMediaKeys(change);
+                    if (keys != null && next.TryGetValue(url, out WorkCacheEntry? prior)
+                        && prior.Snapshot.Media is ImmutableList<MediaWork> media
+                        && TryRefreshMediaRows(access, media, prior.Generation, keys, prior.Counts) is { } updated)
+                    {
+                        next[url] = prior with { Snapshot = prior.Snapshot with { Media = updated.Media }, Counts = updated.Counts };
+                        incremental++;
+                        continue;
+                    }
                     WorkResource? resource = access.FindResource(url);
                     if (resource == null || !resource.IsThread) next.Remove(url);
-                    else if (TryUpdateMedia(access, resource, keys, out WorkCacheEntry? updated))
-                    {
-                        next[url] = updated!;
-                        incremental++;
-                    }
                     else
                     {
                         IReadOnlyList<MediaWork> rows = _workStore.LoadMedia(url, resource.Generation);
@@ -139,6 +117,34 @@ public sealed partial class Registry
             // this does not schedule a self-triggering persistence retry loop.
             access.InvalidateAll();
             throw;
+        }
+    }
+
+    /// <summary>
+    /// The cached rows of one watch with the given changed rows read again, in their unchanged order. Null when the
+    /// rows cannot be exchanged in place: a row that is new, was removed or belongs to another generation, or a store
+    /// that has no point reads. The caller then rereads the watch and all its rows, which also establishes the
+    /// journal's row order for a new row. Caller holds the resource fence.
+    /// </summary>
+    internal static (ImmutableList<MediaWork> Media, CompletionMediaCounts Counts)? TryRefreshMediaRows(
+        WorkStateAccess access, ImmutableList<MediaWork> current, long generation, MediaWorkKey[] rows,
+        CompletionMediaCounts counts)
+    {
+        if (!access.SupportsPointReads) return null;
+        try
+        {
+            foreach (MediaWorkKey key in rows)
+            {
+                if (key.Generation != generation || access.FindMedia(key) is not { } row) return null;
+                current = CompletionMedia.Update(current, row, out MediaWork? previous);
+                if (previous == null || MediaWorkKey.Of(previous) != key) return null;
+                counts = counts.Replace(previous, row);
+            }
+            return (current, counts);
+        }
+        catch (Exception exception) when (exception is InvalidDataException or JsonException)
+        {
+            return null; // Let the full read decide whether to hide the watch.
         }
     }
 

@@ -29,6 +29,12 @@ internal readonly record struct MediaWorkKey(string Url, long Generation, string
 
 internal readonly record struct WorkCacheChange(string Url, MediaWorkKey[]? MediaKeys);
 
+/// <summary>
+/// The two facts of a watch row that every owner check of a media admission or media commit reads. A finished
+/// thread's row also holds its final snapshot; an owner check never needs that text.
+/// </summary>
+internal readonly record struct WorkOwner(long Generation, WorkIntent Intent);
+
 internal static class WorkStateComparison
 {
     // MediaAttachmentReferences supplies immutable value equality, including JSON roundtrips.
@@ -54,8 +60,12 @@ internal sealed class WorkStateAccess
     /// <summary>Distinct dirty resources tracked between two projections before one full, consistent reread (P-072).</summary>
     internal const int DirtyResourceBudgetDefault = 256, DirtyResourceBudgetMinimum = 32, DirtyResourceBudgetMaximum = 4_096;
     private int _dirtyBudget = DirtyResourceBudgetDefault;
-    // null is an unknown change: only a full read of this watch can resolve it.
-    private const int MediaKeysPerResourceBudget = 64;
+    /// <summary>
+    /// Changed media rows remembered per resource. Beyond it the resource is reread as a whole: one batch read is then
+    /// cheaper than that many point reads. Both ways publish the same rows, so this is a crossover, not a user limit.
+    /// </summary>
+    internal const int DirtyMediaRowLimit = 32;
+    // Value null: the resource itself changed (or too many of its rows); otherwise exactly these media rows changed.
     private readonly Dictionary<string, HashSet<MediaWorkKey>?> _dirty = new(StringComparer.Ordinal);
     private bool _rebuild = true;
     private long _dirtyOverflows;
@@ -66,6 +76,11 @@ internal sealed class WorkStateAccess
     internal WorkQueryCounts Counts => new(Interlocked.Read(ref _resourcePoints), Interlocked.Read(ref _mediaPoints),
         Interlocked.Read(ref _conditionalWrites), Interlocked.Read(ref _fallbackReads), Interlocked.Read(ref _fallbackWrites));
     internal int GateCount => _gates.Count;
+    /// <summary>
+    /// True when the store answers a single row directly. A store without that capability serves a point read by
+    /// loading every row of the resource, so reading rows one by one would cost more than one batch read.
+    /// </summary>
+    internal bool SupportsPointReads => _store is IConditionalWorkStateStore;
 
     /// <summary>
     /// A setting. Repeated changes of one resource count once: the projection reads its latest row. Only the first resource
@@ -88,6 +103,23 @@ internal sealed class WorkStateAccess
         Interlocked.Increment(ref _fallbackReads);
         PerformanceDiagnostics.Record("work.query", "fallback-batch", value: 1);
         return _store.LoadResources().SingleOrDefault(resource => resource.Url == url);
+    }
+
+    /// <summary>
+    /// Generation and intent of the watch row for an owner check. The built-in journal reads them in place, without
+    /// materializing the row; other stores answer from their ordinary point read.
+    /// </summary>
+    internal WorkOwner? FindOwner(string url)
+    {
+        if (_store is not WorkStateStore sqlite)
+        {
+            WorkResource? resource = FindResource(url);
+            if (resource == null) return null;
+            return new WorkOwner(resource.Generation, resource.Intent);
+        }
+        Interlocked.Increment(ref _resourcePoints);
+        PerformanceDiagnostics.Record("work.query", "resource-point", watch: url, value: 1);
+        return sqlite.FindOwner(url);
     }
 
     // Only restore and the presentation cache tolerate unreadable rows. Foreign stores keep their strict API.
@@ -153,7 +185,7 @@ internal sealed class WorkStateAccess
         }
         if (committed)
         {
-            if (_store is WorkStateStore) MarkMediaDirty(MediaWorkKey.Of(next));
+            if (SupportsPointReads) MarkMediaDirty(MediaWorkKey.Of(next));
             else MarkDirty(next.ResourceUrl);
         }
         return committed;
@@ -170,17 +202,18 @@ internal sealed class WorkStateAccess
             if (_dirty.TryGetValue(url, out HashSet<MediaWorkKey>? keys))
             {
                 if (keys == null) return;
-                if (key == null || keys.Add(key.Value) && keys.Count > MediaKeysPerResourceBudget)
+                if (key == null || keys.Add(key.Value) && keys.Count > DirtyMediaRowLimit)
                     _dirty[url] = null;
                 return;
             }
             if (_dirty.Count >= _dirtyBudget)
             {
-                int tracked = _dirty.Count;
+                int count = _dirty.Count;
                 _dirty.Clear();
                 _rebuild = true;
                 Interlocked.Increment(ref _dirtyOverflows);
-                PerformanceDiagnostics.Record("work.dirty", "overflow", value: tracked + 1);
+                PerformanceDiagnostics.Record("work.dirty", "overflow", value: count + 1);
+                return;
             }
             else _dirty.Add(url, key == null ? null : new() { key.Value });
         }
@@ -196,7 +229,7 @@ internal sealed class WorkStateAccess
             if (!_dirty.Remove(change.Url, out HashSet<MediaWorkKey>? newer)) return change.MediaKeys;
             if (newer == null || change.MediaKeys == null) return null;
             newer.UnionWith(change.MediaKeys);
-            return newer.Count <= MediaKeysPerResourceBudget ? newer.ToArray() : null;
+            return newer.Count <= DirtyMediaRowLimit ? newer.ToArray() : null;
         }
     }
 
