@@ -453,7 +453,8 @@ public partial class SavedArchiveSearchesDialog : Window
             SavedArchiveSearchSnapshot result = await _host.LoadSavedArchiveSearchesAsync(_lifetime.Token);
             if (_closed || !Ready) return;
             _snapshot = result; Render(selected);
-            Status(result.Error == null ? Texts.T("savedSearch.hint") : Texts.T("savedSearch.readonly", result.Error), error: result.Error != null);
+            // A clean load says nothing in the footer: the header already shows the hint, the footer repeated it word for word (polish 05.12.).
+            Status(result.Error == null ? "" : Texts.T("savedSearch.readonly", result.Error), error: result.Error != null);
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         catch (ProfileBackupBlockedException blocked) { if (!_closed) Status(Texts.T("savedSearch.error", StoreBackupBlockedText.For(blocked)), error: true); }
@@ -500,7 +501,7 @@ public partial class SavedArchiveSearchesDialog : Window
         this.FindControl<TextBlock>("SavedSearchStatus")!.Text = text;
         this.FindControl<TextBlock>("SavedSearchError")!.Text = error ? text : "";
         this.FindControl<Border>("DialogFrameErrorStrip")!.IsVisible = error;
-        this.FindControl<ScrollViewer>("SavedSearchStatusHost")!.IsVisible = !error;
+        this.FindControl<ScrollViewer>("SavedSearchStatusHost")!.IsVisible = !error && text.Length > 0;
     }
     private void OnPageStateChanged() => Dispatcher.UIThread.Post(() => { if (!_closed) Refresh(); });
     private void OnHostStateChanged() => Dispatcher.UIThread.Post(() => { if (!_closed) { if (!Ready) { CloseForLifetime(); } else Refresh(); } });

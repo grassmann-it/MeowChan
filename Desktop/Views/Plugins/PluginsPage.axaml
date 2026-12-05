@@ -42,11 +42,13 @@
       </WrapPanel>
       <!-- The status row stays in the tree (its live region keeps announcing) but takes no height while it is empty. A DockPanel, not a
            horizontal StackPanel: the stack measured the line at infinite width, so a long status never wrapped and ran out of a narrow page. -->
-      <DockPanel x:Name="PluginStatusRow" Margin="0,8,0,0">
-        <ursa:LoadingIcon x:Name="PluginOperationLoading" DockPanel.Dock="Left" Width="16" Height="16" Margin="0,0,8,0" VerticalAlignment="Center" IsVisible="False" Focusable="False" />
+      <!-- Cancel belongs to the running operation, so it stands at the end of that operation's status line, not in a loose row below it
+           (it is only visible while the loading icon is, so the row never collapses under it). -->
+      <DockPanel x:Name="PluginStatusRow" Margin="0,8,0,0" HorizontalSpacing="{StaticResource Workspace.Space.8}">
+        <ursa:LoadingIcon x:Name="PluginOperationLoading" DockPanel.Dock="Left" Width="16" Height="16" VerticalAlignment="Center" IsVisible="False" Focusable="False" />
+        <Button x:Name="PluginCancel" DockPanel.Dock="Right" Click="OnCancelClick" VerticalAlignment="Center" IsVisible="False" />
         <TextBlock x:Name="PluginTestStatus" VerticalAlignment="Center" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
       </DockPanel>
-      <Button x:Name="PluginCancel" Click="OnCancelClick" HorizontalAlignment="Left" IsVisible="False" Margin="0,8,0,0" />
       <Expander x:Name="PluginInventoryProblems" wv:WorkViewElement.Id="plugins.header.inventory-problems" IsVisible="False" HorizontalAlignment="Stretch" Margin="0,8,0,0">
         <Expander.Header><ursa:Badge x:Name="PluginInventoryBadge" OverflowCount="2147483647"><TextBlock x:Name="PluginInventoryHeader" Margin="0,0,12,0" /></ursa:Badge></Expander.Header>
         <ScrollViewer MaxHeight="100"><TextBlock x:Name="PluginInventoryDiagnostics" TextWrapping="Wrap" /></ScrollViewer>
