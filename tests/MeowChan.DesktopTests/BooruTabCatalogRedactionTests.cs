@@ -70,9 +70,10 @@ public sealed class BooruTabCatalogRedactionTests
     });
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ProfileSnapshotsRedactRowsTheCatalogUpgradedOrTheFenceHolds(bool fenced)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void ProfileSnapshotsRedactRowsWithAHigherRatingInEitherStoreOrUnderFence(bool fenced, bool cachedHigher)
     {
         using TempDirectory root = new();
         string profile = Directory.CreateDirectory(Path.Combine(root.Path, "profile")).FullName;
@@ -81,10 +82,11 @@ public sealed class BooruTabCatalogRedactionTests
         BooruContentSettings rules = new(BooruPostClaimRating.Sensitive, "", []);
         SaveRules(lease, rules);
         BooruCatalogStore catalog = new(profile, lease);
-        catalog.UpsertPost(Claim("danbooru", "41", fenced ? BooruPostClaimRating.General : BooruPostClaimRating.Explicit,
-            fenced ? "g" : "e"), DateTimeOffset.UnixEpoch);
+        bool catalogHigher = !fenced && !cachedHigher;
+        catalog.UpsertPost(Claim("danbooru", "41", catalogHigher ? BooruPostClaimRating.Explicit : BooruPostClaimRating.General,
+            catalogHigher ? "e" : "g"), DateTimeOffset.UnixEpoch);
         BooruSearchTabState state = new(0, [new("danbooru", BooruPostKey.DefaultInstance, null, "cat",
-            Rows: [new(BooruUiFixtures.Post("41", rawRating: "g").Post, [11, 12, 13]),
+            Rows: [new(BooruUiFixtures.Post("41", rating: cachedHigher ? BooruRating.Explicit : BooruRating.General).Post, [11, 12, 13]),
                 new(BooruUiFixtures.Post("42", rawRating: "g").Post, [21, 22, 23])])]);
         // An older writer or an interrupted save left the cached claim without the catalog check.
         File.WriteAllBytes(Path.Combine(profile, BooruTabDocument.FileName),
@@ -102,6 +104,15 @@ public sealed class BooruTabCatalogRedactionTests
             string text = File.ReadAllText(Path.Combine(restored, BooruTabDocument.FileName));
             Assert.DoesNotContain(Convert.ToBase64String([11, 12, 13]), text);
             Assert.Contains(Convert.ToBase64String([21, 22, 23]), text);
+        }
+
+        if (!fenced)
+        {
+            BooruSearchTabStore store = new(lease);
+            store.Write(state);
+            BooruSearchTabState saved = Assert.IsType<BooruSearchTabState>(store.Read());
+            Assert.True(saved.Tabs[0]!.Rows![0].IsKeyOnly);
+            Assert.False(saved.Tabs[0]!.Rows![1].IsKeyOnly);
         }
     }
 

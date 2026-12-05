@@ -427,13 +427,20 @@ internal sealed record BooruCatalogSnapshot(
         TryGetPost(identity) is { } record && CheckContent(record.Post).IsAllowed ? record : null;
 
     /// <summary>
-    /// A cached claim (a saved tab row) checked against the newer evidence of this catalog: stored content fields replace the
-    /// cached ones, and the pending fence and held observations of a presentation snapshot apply as well.
+    /// A cached claim (a saved tab row) checked against the evidence of this catalog, including the pending fence
+    /// and held observations. A cached row has no observation stamp that could establish which rating is newer.
     /// </summary>
     internal bool AllowsCachedClaim(BooruPostClaim cached, BooruContentFilter? filter)
     {
-        BooruPostClaim merged = TryGetPost(cached.Identity)?.Post is { } stored ? cached.WithContent(stored, stored.Fields) : cached;
-        return CheckContent(merged, filter).IsAllowed;
+        if (TryGetPost(cached.Identity)?.Post is { } stored)
+        {
+            var fields = stored.Fields;
+            // Match the restored result policy: a lower, unsequenced rating cannot authorize cached media.
+            if (cached.Fields.HasFlag(BooruPostClaimPresence.Rating) && cached.Rating > stored.Rating)
+                fields &= ~BooruPostClaimPresence.Rating;
+            cached = cached.WithContent(stored, fields);
+        }
+        return CheckContent(cached, filter).IsAllowed;
     }
 
     // Retain the original schema for Danbooru-only profiles until they actually contain a scoped identity.
