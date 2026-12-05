@@ -22,7 +22,7 @@ using MeowChan.Ratings;
 namespace MeowChan.Desktop;
 
 /// <summary>Metadata only: no archive lookup, thumbnail, filesystem resolution or network.</summary>
-internal sealed class MediaRatingsManagerDialog : Window
+internal sealed class MediaRatingsManagerDialog : Window, IDisposable
 {
     private sealed record Row(MediaRatingEntry Entry) : INotifyPropertyChanged
     {
@@ -37,6 +37,7 @@ internal sealed class MediaRatingsManagerDialog : Window
         public override string ToString() => MediaRatingText.Row(Entry);
     }
     private readonly DesktopSessionHost _host;
+    private readonly CommandRouter _router;
     private IReadOnlyList<MediaRatingEntry> _entries = Array.Empty<MediaRatingEntry>();
     private readonly MeowChan.Desktop.Controls.SearchBox _search = new() { Name = "MediaRatingsSearch" };
     private readonly ListBox _list = new() { Name = "MediaRatingsList" };
@@ -106,10 +107,10 @@ internal sealed class MediaRatingsManagerDialog : Window
         frame.Children.OfType<ScrollViewer>().Single(child => child.Name == DialogFrame.BodyName).VerticalScrollBarVisibility =
             Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled;
         DialogWindow.Frame(this, frame, modal: true);
-        CommandRouter router = new(this);
-        router.Register(new("media.rating.remove-selected", this, () => IsVisible, () => !_busy && _frozen == null && _list.SelectedItem is Row, BeginRemove, Priority: 300));
-        KeyDown += (_, e) => router.Route(e);
-        Closed += (_, _) => { Volatile.Write(ref _closed, true); Texts.Changed -= OnLanguageChanged; router.Dispose(); };
+        _router = new(this);
+        _router.RegisterOwned(new("media.rating.remove-selected", this, () => IsVisible,
+            () => !_busy && _frozen == null && _list.SelectedItem is Row, BeginRemove, Priority: 300));
+        KeyDown += (_, e) => _router.Route(e);
         Texts.Changed += OnLanguageChanged;
         ApplyTexts();
         Closing += (_, e) => e.Cancel = _busy;
@@ -120,6 +121,21 @@ internal sealed class MediaRatingsManagerDialog : Window
         }, isBusy: () => _busy);
         Opened += (_, _) => { Reload(); _search.Focus(); };
     }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        try { Dispose(); }
+        finally { base.OnClosed(e); }
+    }
+
+    public void Dispose()
+    {
+        if (Volatile.Read(ref _closed)) return;
+        Volatile.Write(ref _closed, true); Texts.Changed -= OnLanguageChanged;
+        _router.Dispose();
+        GC.SuppressFinalize(this);
+    }
+
     private void OnLanguageChanged(object? sender, EventArgs args)
     {
         if (Volatile.Read(ref _closed)) return;

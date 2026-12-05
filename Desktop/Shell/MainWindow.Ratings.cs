@@ -99,7 +99,11 @@ public partial class MainWindow
         if (_isClosing || _ratingManagerOpen) return;
         _ratingManagerOpen = true;
         Control? origin = FocusManager?.GetFocusedElement() as Control;
-        try { await new MediaRatingsManagerDialog(_session).ShowDialog(this); }
+        try
+        {
+            using MediaRatingsManagerDialog dialog = new(_session);
+            await dialog.ShowDialog(this);
+        }
         finally
         {
             _ratingManagerOpen = false;
