@@ -1027,15 +1027,24 @@ public sealed partial class BooruCatalogStoreTests
         string pendingPath = Path.Combine(directory.Path, BooruPendingContentStore.FileName);
         const string seeded = """[{"Post":{"SourceId":"danbooru","InstanceId":"default","PostId":"42"},"Fields":2}]""";
         File.WriteAllText(pendingPath, seeded);
+        var observed = new BooruPostClaim("danbooru", "42", BooruPostClaimPresence.Rating,
+            Rating: BooruPostClaimRating.Explicit);
 
         using (ProfileLease lease = ProfileLease.Acquire(directory.Path))
         {
             BooruCatalogStore store = new(directory.Path, lease);
-            store.BeforeCatalogFenceReleaseFlushForTests = () => throw new IOException("simulated crash before the fence release");
+            store.UpsertPost(observed with { Rating = BooruPostClaimRating.General }, DateTimeOffset.UnixEpoch);
+            byte[] priorGeneration = File.ReadAllBytes(store.FilePath);
+            store.BeforeCatalogFenceReleaseFlushForTests = () =>
+            {
+                Assert.False(priorGeneration.AsSpan().SequenceEqual(File.ReadAllBytes(store.FilePath)));
+                Assert.Equal(seeded, File.ReadAllText(pendingPath));
+                throw new IOException("simulated crash before the fence release");
+            };
             Assert.Throws<IOException>(() =>
             {
-                store.SaveObservedContent(key, DateTimeOffset.UnixEpoch,
-                    default, null, withdraw: false, confirmed: BooruPostClaimPresence.Rating);
+                store.SaveObservedContent(key, DateTimeOffset.UnixEpoch.AddSeconds(1),
+                    default, observed, withdraw: false, confirmed: BooruPostClaimPresence.Rating);
             });
             // The catalog may have been replaced, but the last fence must not disappear.
             Assert.Equal(seeded, File.ReadAllText(pendingPath));

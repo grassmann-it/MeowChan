@@ -889,9 +889,9 @@ internal sealed class BooruCatalogStore
                     changed = true;
                 }
                 var remaining = required & ~confirmed;
-                // The last fence may only disappear after the renamed catalog entry is durable. The
-                // non-empty path is covered by the pending journal replacement's directory flush.
-                if (remaining == 0 && (changed || before != 0)) MakeCatalogPublicationDurableLocked();
+                // Make the catalog rename durable *before* replacing or deleting the pending
+                // evidence. Flushing after both namespace changes would leave a crash window.
+                if (remaining != required) MakeCatalogPublicationDurableLocked();
                 pending.Set(identity, remaining);
                 pending.ConfirmDurability(identity);
                 pending.ReleaseIdleMarker(identity.SourceId, identity.InstanceId);
