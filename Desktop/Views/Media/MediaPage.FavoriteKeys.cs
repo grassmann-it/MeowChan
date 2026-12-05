@@ -77,18 +77,25 @@ public partial class MediaPage
     private async Task WriteFavoriteKeyAsync(FavoriteKeyAction action, IReadOnlyList<MediaLibraryTileRow> rows, bool displayedOccurrence = false)
     {
         bool?[] effective = rows.Select(row => FavoriteKeyState(row, PendingFavorite, displayedOccurrence)).ToArray();
-        foreach ((int index, bool selected) in FavoriteKeys.Writes(action, effective))
+        IReadOnlyList<(int Index, bool Selected)> writes = FavoriteKeys.Writes(action, effective);
+        if (writes.Count == 0) return;
+        // User-data refreshes between batch writes replace _grid.ItemsSource via Present(keepView: true) without
+        // changing the query, content boundary or snapshot; guard on those so tiles 2..N are not silently aborted.
+        long query = _queryVersion, boundary = _stampBoundaryVersion;
+        MediaLibrarySnapshot? snapshot = _snapshot;
+        bool Current() => !_lifetime.IsCancellationRequested && _queryVersion == query
+            && _stampBoundaryVersion == boundary && ReferenceEquals(_snapshot, snapshot);
+        foreach ((int index, bool selected) in writes)
         {
-            if (_lifetime.IsCancellationRequested) return;
-            await SetTileFavoriteAsync(rows[index].Entry, selected);
+            if (!Current()) return;
+            await SetTileFavoriteAsync(rows[index].Entry, selected, Current);
         }
     }
 
     /// <summary>The explicit favourite write of a key: the shared media action "favorites.add" or "favorites.remove" for the shown occurrence.</summary>
-    private Task SetTileFavoriteAsync(MediaLibraryEntry entry, bool selected)
+    private Task SetTileFavoriteAsync(MediaLibraryEntry entry, bool selected, Func<bool> current)
     {
-        if (ExecuteMediaMenuActionAsync is not { } execute || _lifetime.IsCancellationRequested) return Task.CompletedTask;
-        object? rows = _grid.ItemsSource;
-        return execute(selected ? FavoriteKeys.AddId : FavoriteKeys.RemoveId, entry, () => !_lifetime.IsCancellationRequested && ReferenceEquals(rows, _grid.ItemsSource));
+        if (ExecuteMediaMenuActionAsync is not { } execute || !current()) return Task.CompletedTask;
+        return execute(selected ? FavoriteKeys.AddId : FavoriteKeys.RemoveId, entry, current);
     }
 }
