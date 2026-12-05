@@ -73,8 +73,11 @@ class FilterSelectionCommitContractTests(unittest.TestCase):
             "_minRating": (
                 "_minRating.SelectedIndex < 0",
                 "_minRating.SelectedIndex == 0 ? MediaFilterTermSet.WithoutField(terms, MediaFilterField.Rating)",
-                "MediaFilterTermSet.With(terms, MediaFilterTerm.Rating(_minRating.SelectedIndex))"),
+                "MediaFilterTermSet.With(terms, RatingChoices[_minRating.SelectedIndex - 1])"),
         }
+        rating_choices = section(self.media, "private static readonly MediaFilterTerm[] RatingChoices =", "private readonly ComboBox _orientationFilter")
+        self.assert_ordered(rating_choices, "Enumerable.Range(1, 5).Select(MediaFilterTerm.Rating)",
+                            "MediaFilterTerm.Unrated()", "Enumerable.Range(1, 5).Select(MediaFilterTerm.ExactRating)")
         for control, fragments in writes.items():
             handler = section(row, control + ".SelectionChanged +=", "};")
             for fragment in fragments:
@@ -98,11 +101,15 @@ class FilterSelectionCommitContractTests(unittest.TestCase):
         self.assert_ordered(all_terms, "foreach (MediaFilterTerm term in _terms) yield return term;",
                             "if (!MediaLibraryFilter.HasText(_nameFilter.Text)) yield break;",
                             "yield return MediaFilterTerm.Name(_nameFilter.Text!);")
-        rating = section(self.terms, "case MediaFilterField.Rating:", "case MediaFilterField.Name:")
-        self.assertIn("int.TryParse(term.Value, NumberStyles.None, CultureInfo.InvariantCulture, out int least)", rating)
-        self.assertIn("least is < 1 or > 5", rating)
+        rating = section(self.terms, "case MediaFilterField.Rating:", "case MediaFilterField.Label:")
+        self.assertIn('if (term.Value == "unrated") { unratedOnly = true; break; }', rating)
+        self.assertIn("bool exact = term.Value?.StartsWith('=') == true;", rating)
+        self.assertIn("ReadOnlySpan<char> digits = exact ? term.Value.AsSpan(1) : term.Value.AsSpan();", rating)
+        self.assertIn("int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out int stars)", rating)
+        self.assertIn("stars is < 1 or > 5", rating)
         self.assertIn("throw new ArgumentException", rating)
-        self.assertIn("rating = Math.Max(rating ?? 0, least);", rating)
+        self.assertIn("exactRating = stars;", rating)
+        self.assertIn("rating = Math.Max(rating ?? 0, stars);", rating)
         board = section(self.terms, "case MediaFilterField.Board:", "case MediaFilterField.Rating:")
         self.assertIn("else { board = term.Value; boardSource = term.Scope; }", board)
         translation = section(self.terms, "if (board != null)\n", "/// <summary>Whether the terms ask to show missing files")

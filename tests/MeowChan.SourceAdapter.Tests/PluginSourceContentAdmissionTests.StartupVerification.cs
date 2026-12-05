@@ -52,8 +52,42 @@ public sealed partial class PluginSourceContentAdmissionTests
         DownloadQueue queue = fixture.Queues[1];
         await restored.RestoreAsync().WaitAsync(Deadline);
         await afterRestart.Entered.Task.WaitAsync(Deadline);
-        // A successful byte verification with no durable proof may leave the row unchanged.
-        await WaitForHashesAsync(queue, run, 1);
+        if (removeReceipt && OperatingSystem.IsLinux() && hasNativeProof)
+        {
+            // Local Linux profiles bootstrap missing receipts from verified manifest metadata first
+            // and stagger the first full byte hash over the 72-hour renewal window.
+            DateTimeOffset started = clock.GetUtcNow();
+            MediaWork bootstrapped = Assert.Single(await WaitForMediaAsync(queue, reopened, generation, rows =>
+                Property(Assert.Single(rows), "VerificationReceipt") is { } provisional
+                && Property(provisional, "ProvisionalUntil") != null));
+            object provisionalReceipt = Property(bootstrapped, "VerificationReceipt")!;
+            DateTimeOffset due = Assert.IsType<DateTimeOffset>(Property(provisionalReceipt, "ProvisionalUntil"));
+            Assert.Equal(started, Assert.IsType<DateTimeOffset>(Property(provisionalReceipt, "VerifiedAt")));
+            Assert.InRange(due, started.AddTicks(1), started.AddHours(72));
+            Assert.Empty(DiagnosticEvents(run).Where(item => Equals(Property(item, "Phase"), "media.file.hash")));
+            Assert.Equal(1, fixture.HttpRequests);
+            Assert.False(afterRestart.Release.Task.IsCompleted);
+
+            TimeSpan wait = due - started;
+            await clock.WaitForTimerAsync(wait);
+            clock.Advance(wait);
+            TimeSpan minSpacing = TimeSpan.FromSeconds(1); // default 60 verifications/minute
+            if (wait < minSpacing)
+            {
+                TimeSpan remainingPace = minSpacing - wait;
+                await clock.WaitForTimerAsync(remainingPace);
+                clock.Advance(remainingPace);
+            }
+            await WaitForMediaAsync(queue, reopened, generation, rows =>
+                Property(Assert.Single(rows), "VerificationReceipt") is { } promoted
+                && Property(promoted, "ProvisionalUntil") == null);
+            await WaitForHashesAsync(queue, run, 1);
+        }
+        else
+        {
+            // A successful byte verification with no durable proof may leave the row unchanged.
+            await WaitForHashesAsync(queue, run, 1);
+        }
 
         MediaWork after = Assert.Single(reopened.LoadMedia(Url, generation));
         Assert.Equal(MediaWorkStatus.Succeeded, after.Status);
@@ -64,6 +98,7 @@ public sealed partial class PluginSourceContentAdmissionTests
         {
             Assert.NotNull(receipt);
             Assert.NotEqual(oldReceipt, receipt);
+            Assert.Null(Property(receipt, "ProvisionalUntil"));
             Assert.Equal(clock.GetUtcNow(), Assert.IsType<DateTimeOffset>(Property(receipt, "VerifiedAt")));
         }
         else Assert.Null(receipt);
