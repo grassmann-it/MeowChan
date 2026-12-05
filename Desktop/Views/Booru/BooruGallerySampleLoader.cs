@@ -80,15 +80,27 @@ internal sealed class BooruGallerySampleLoader
             {
                 await waitAsync(delay, token);
                 token.ThrowIfCancellationRequested();
-                if (AllowsMedia?.Invoke(post) == false) return;
-                BooruSampleResult result = await port.LoadSampleAsync(post, limits.Bytes, limits.CacheBytes,
-                    TimeSpan.FromSeconds(limits.TimeoutSeconds), token);
-                if (AllowsMedia?.Invoke(post) == false) return;
-                state = result.TimedOut ? BooruGallerySampleState.TimedOut : BooruGallerySampleState.Failed;
-                if (result.Bytes is { Length: > 0 } bytes && bytes.Length <= limits.Bytes)
+                if (AllowsMedia?.Invoke(post) == false)
                 {
-                    encoded = bytes;
-                    (image, state) = await Task.Run(() => decode(bytes, limits.MaximumWidth, limits.MaximumPixels), token);
+                    state = BooruGallerySampleState.Deferred;
+                }
+                else
+                {
+                    BooruSampleResult result = await port.LoadSampleAsync(post, limits.Bytes, limits.CacheBytes,
+                        TimeSpan.FromSeconds(limits.TimeoutSeconds), token);
+                    if (AllowsMedia?.Invoke(post) == false)
+                    {
+                        state = BooruGallerySampleState.Deferred;
+                    }
+                    else
+                    {
+                        state = result.TimedOut ? BooruGallerySampleState.TimedOut : BooruGallerySampleState.Failed;
+                        if (result.Bytes is { Length: > 0 } bytes && bytes.Length <= limits.Bytes)
+                        {
+                            encoded = bytes;
+                            (image, state) = await Task.Run(() => decode(bytes, limits.MaximumWidth, limits.MaximumPixels), token);
+                        }
+                    }
                 }
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
@@ -102,8 +114,14 @@ internal sealed class BooruGallerySampleLoader
 
             void Publish()
             {
-                if (token.IsCancellationRequested || AllowsMedia?.Invoke(post) == false) return;
+                if (token.IsCancellationRequested) return;
                 _cancel = null;
+                if (AllowsMedia?.Invoke(post) == false)
+                {
+                    State = BooruGallerySampleState.Deferred;
+                    changed();
+                    return;
+                }
                 if (image is not null && encoded is not null)
                 {
                     if (adopt(image, encoded)) image = null;

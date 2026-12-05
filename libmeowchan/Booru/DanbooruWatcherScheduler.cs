@@ -106,6 +106,7 @@ internal sealed partial class DanbooruWatcherScheduler : IAsyncDisposable
             throw new ArgumentException("The watcher search port declares invalid page limits.", nameof(search));
         _lifecycle = lifecycle;
         if (_lifecycle != null) _lifecycle.Changed += OnLifecycleChanged;
+        if (_sourceId is "e621" or "e926") _catalog.ProviderCooldownReset += OnSiblingProviderCooldownReset;
     }
 
     /// <summary>Raised outside locks after any visible change; read <see cref="GetSnapshot"/> afterwards.</summary>
@@ -223,6 +224,7 @@ internal sealed partial class DanbooruWatcherScheduler : IAsyncDisposable
         RunningCheck? running;
         List<ManualRequest> pending;
         if (_lifecycle != null) _lifecycle.Changed -= OnLifecycleChanged;
+        if (_sourceId is "e621" or "e926") _catalog.ProviderCooldownReset -= OnSiblingProviderCooldownReset;
         lock (_sync)
         {
             _stopping = true;
@@ -370,7 +372,20 @@ internal sealed partial class DanbooruWatcherScheduler : IAsyncDisposable
             result = new(true, null, null);
         }
         RaiseChanged();
+        _catalog.NotifyProviderCooldownReset(_sourceId);
         return result;
+    }
+
+    private void OnSiblingProviderCooldownReset(string resetSourceId)
+    {
+        string? siblingSource = _sourceId switch { "e621" => "e926", "e926" => "e621", _ => null };
+        if (!string.Equals(resetSourceId, siblingSource, StringComparison.Ordinal)) return;
+        lock (_sync)
+        {
+            if (_stopping) return;
+            _wake.TrySetResult();
+        }
+        RaiseChanged();
     }
 
     /// <summary>

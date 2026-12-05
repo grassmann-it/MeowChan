@@ -729,6 +729,7 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
                 finally
                 {
                     if (!committed) transportReset?.Dispose();
+                    else _catalog?.NotifyProviderCooldownReset(_sourceId);
                 }
             }, operation.Token).ConfigureAwait(false);
             return operation.IsCurrent ? result : Unavailable();

@@ -56,8 +56,7 @@ internal static class BooruSearchLinks
         string page = search.Page.ToString(CultureInfo.InvariantCulture);
         return search.ProviderId switch
         {
-            "safebooruorg" => $"https://{host}/index.php?page=post&s=list&tags={tags}",
-            "gelbooru" => $"https://{host}/index.php?page=post&s=list&tags={tags}&pid={(search.Page - 1).ToString(CultureInfo.InvariantCulture)}",
+            "safebooruorg" or "gelbooru" => $"https://{host}/index.php?page=post&s=list&tags={tags}",
             "konachan" or "yandere" => $"https://{host}/post?tags={tags}&page={page}",
             DerpibooruRules.SourceId => DerpibooruSearchLink(tags, page),
             _ => $"https://{host}/posts?tags={tags}&page={page}"

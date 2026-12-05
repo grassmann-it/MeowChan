@@ -575,6 +575,7 @@ internal sealed class BooruCatalogStore
         internal ConcurrentDictionary<BooruPostKey, byte> FailedContentWrites { get; } = new();
         internal event Action? LocalRatingChanged;
         internal event Action<BooruPostKey>? WatcherFindingsChanged;
+        internal event Action<string>? ProviderCooldownReset;
 
         internal long LocalRatingRevision => Volatile.Read(ref _localRatingRevision);
         internal long ObservationsInProgressRevision => Volatile.Read(ref _observationsInProgressRevision);
@@ -585,6 +586,7 @@ internal sealed class BooruCatalogStore
             LocalRatingChanged?.Invoke();
         }
         internal void PublishWatcherFindings(BooruPostKey post) => WatcherFindingsChanged?.Invoke(post);
+        internal void PublishProviderCooldownReset(string sourceId) => ProviderCooldownReset?.Invoke(sourceId);
     }
 
     private static readonly ConditionalWeakTable<ProfileLease, CatalogChanges> ChangesByProfile = new();
@@ -625,6 +627,14 @@ internal sealed class BooruCatalogStore
         add => _changes.LocalRatingChanged += value;
         remove => _changes.LocalRatingChanged -= value;
     }
+
+    internal event Action<string>? ProviderCooldownReset
+    {
+        add => _changes.ProviderCooldownReset += value;
+        remove => _changes.ProviderCooldownReset -= value;
+    }
+
+    internal void NotifyProviderCooldownReset(string sourceId) => _changes.PublishProviderCooldownReset(sourceId);
 
     internal long LocalRatingRevision => _changes.LocalRatingRevision;
 

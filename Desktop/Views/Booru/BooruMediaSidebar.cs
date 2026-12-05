@@ -448,6 +448,8 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         ReplacePicture(null, BooruGalleryPicture.None);
     }
 
+    internal bool HasTarget => _target is not null;
+
     internal void Release()
     {
         if (_target is null) return;
