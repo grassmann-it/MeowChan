@@ -97,6 +97,28 @@ public sealed class ProfileUpgradeOwnershipTests
     }
 
     [Fact]
+    public void MissingRollbackIndexStillBlocksACompletedUpgradeWhenTheDirectoryExists()
+    {
+        using TempDirectory temp = new();
+        string source = Directory.CreateDirectory(Path.Combine(temp.Path, "legacy")).FullName;
+        File.WriteAllText(Path.Combine(source, "settings.json"), "{}");
+        string working;
+        string backup;
+        using (ProfileLease first = ProfileUpgrade.Open(source, temp.Path))
+        {
+            working = first.ProfileDirectory;
+            backup = Assert.IsType<string>(ProfileUpgrade.SnapshotFor(working));
+            ProfileUpgrade.Complete(first, []);
+        }
+
+        File.Delete(Path.Combine(backup, ProfileSnapshot.FileName));
+        Assert.True(Directory.Exists(backup));
+        Assert.Throws<FileNotFoundException>(() => ProfileUpgrade.Open(source, temp.Path).Dispose());
+        Assert.Throws<FileNotFoundException>(() => ProfileUpgrade.Open(working, temp.Path).Dispose());
+        Assert.Equal(ProfileManifest.Ready, ProfileManifest.Read(working)!.State);
+    }
+
+    [Fact]
     public void UpgradeRespectsExistingLegacyLeaseWithoutChangingSource()
     {
         using TempDirectory temp = new();

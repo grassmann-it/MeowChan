@@ -76,7 +76,7 @@ internal static class ProfileUpgrade
             source = ProfileLease.Acquire(directory);
             if (ProfileManifest.Read(directory) is { } existing)
             {
-                legacySourceChanged = InspectWorking(source, existing, SnapshotFor(directory), null, operation, mediaLinksSkipped);
+                legacySourceChanged = InspectWorking(source, existing, SnapshotPathFor(directory), null, operation, mediaLinksSkipped);
                 ProfileSnapshotRequest.Process(source, existing, legacyDownloads, availableBytes, beforePublish, operation, backupFailed);
                 ProfileLease current = source;
                 source = null;
@@ -164,10 +164,12 @@ internal static class ProfileUpgrade
 
     internal static string? SnapshotFor(string profile)
     {
-        if (GenerationFor(profile) is not { } generation) return null;
-        string snapshot = Path.Combine(generation, SnapshotDirectoryName);
-        return File.Exists(Path.Combine(snapshot, ProfileSnapshot.FileName)) ? snapshot : null;
+        string? snapshot = SnapshotPathFor(profile);
+        return snapshot is not null && File.Exists(Path.Combine(snapshot, ProfileSnapshot.FileName)) ? snapshot : null;
     }
+
+    private static string? SnapshotPathFor(string profile) =>
+        GenerationFor(profile) is { } generation ? Path.Combine(generation, SnapshotDirectoryName) : null;
 
     internal static string BackupStagingParent(string profile) => Path.GetDirectoryName(GenerationFor(profile) ?? profile)!;
 
@@ -256,15 +258,11 @@ internal static class ProfileUpgrade
         operation.Token.ThrowIfCancellationRequested();
         if (backup is not null)
         {
-            ProfileSnapshot snapshot;
-            try { snapshot = ProfileSnapshot.Read(backup); }
-            catch (Exception error) when (manifest.State == ProfileManifest.Ready
-                && error is FileNotFoundException or DirectoryNotFoundException)
-            {
-                // First admission needed the verified rollback copy. A completed generation
-                // is usable even after that copy has been moved off this drive.
+            // Probe the directory entry, not its index: absence is allowed only after
+            // admission. An existing entry with a missing index is still an error.
+            if (manifest.State == ProfileManifest.Ready && !RegularProfileFile.TryGetEntryAttributes(backup, out _))
                 return false;
-            }
+            ProfileSnapshot snapshot = ProfileSnapshot.Read(backup);
             operation.Token.ThrowIfCancellationRequested();
             VerifyUpgrade(snapshot, manifest, backup, operation);
             operation.Token.ThrowIfCancellationRequested();
