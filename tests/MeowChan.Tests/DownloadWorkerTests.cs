@@ -369,6 +369,31 @@ public sealed class DownloadWorkerTests
         Assert.False(item.Thread.IsMediaDownloaded(item.MediaIdentifier));
     }
 
+    [Fact]
+    public async Task ChanCountsAndChargesTheReadThatRejectsTheBody()
+    {
+        using TempDirectory directory = new();
+        byte[] bytes = System.Text.Encoding.UTF8.GetBytes("<html>" + new string('x', 1024) + "</html>");
+        using StubImageBoard board = StubImageBoardFactory.Create((_, _) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = ChanBody(bytes, "application/octet-stream")
+            }));
+        DownloadItem item = CreateChanItem(board, directory, ".mp4");
+        BandwidthLimiter limiter = new(1L << 30, new ManualWorkerTime());
+        long reportedBytes = 0;
+        DownloadWorker worker = new(item, limiter) { BytesReceived = count => reportedBytes += count };
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => worker.ExecuteAsync(CancellationToken.None));
+
+        Assert.Equal(bytes.Length, worker.ReceivedBodyBytes);
+        Assert.Equal(bytes.Length, reportedBytes);
+        Assert.Equal((decimal)bytes.Length, limiter.OutstandingBytes);
+        Assert.Null(worker.CompletedResult);
+        Assert.False(File.Exists(item.DestinationPath));
+        Assert.False(item.Thread.IsMediaDownloaded(item.MediaIdentifier));
+    }
+
     [Theory]
     [InlineData(2, false)]
     [InlineData(20, false)]

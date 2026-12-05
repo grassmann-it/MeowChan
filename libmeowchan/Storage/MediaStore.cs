@@ -313,7 +313,7 @@ public sealed partial class MediaStore
         => CommitCoreAsync(item, source, cancellationToken, throttle, null, authorizeCommit, null);
 
     internal Task<MediaCommitResult> CommitDownloadAsync(DownloadItem item, Stream source,
-        CancellationToken cancellationToken, Func<int, CancellationToken, Task> throttle,
+        CancellationToken cancellationToken, Func<int, CancellationToken, Task>? throttle,
         MediaRangeValidator validator, MediaDownloadPartial? prefix, Action<MediaDownloadPartial> retain,
         ChanMediaBodyValidation? chanValidation)
         => CommitCoreAsync(item, source, cancellationToken, throttle, null, null, null,

@@ -210,8 +210,7 @@ public sealed class DownloadWorker
         try
         {
             Stream body = raw;
-            mime = chanValidation != null ? MediaMimeValidation.WrapChanBody(raw, chanValidation)
-                : acquiringItem.ExpectedMimeType is string expectedMime ? MediaMimeValidation.WrapBody(raw, expectedMime) : null;
+            mime = acquiringItem.ExpectedMimeType is string expectedMime ? MediaMimeValidation.WrapBody(raw, expectedMime) : null;
             if (mime != null)
             {
                 raw = null;
@@ -224,18 +223,28 @@ public sealed class DownloadWorker
                 raw = null;
                 body = profile;
             }
-            using IdleTimeoutReadStream timedSource = new IdleTimeoutReadStream(body, _bodyIdleTimeout, _timeProvider);
+            async Task AccountAndSniffChanReadAsync(ReadOnlyMemory<byte> bytes, CancellationToken token)
+            {
+                if (!bytes.IsEmpty) await RecordAndThrottleAsync(bytes.Length, token).ConfigureAwait(false);
+                chanValidation!.ValidateRead(bytes.Span, endOfStream: bytes.IsEmpty);
+            }
+
+            using IdleTimeoutReadStream timedSource = new(body, _bodyIdleTimeout, _timeProvider,
+                chanValidation == null ? null : AccountAndSniffChanReadAsync);
+            // Chan reads have already been counted, even if sniffing rejected the block.
+            Func<int, CancellationToken, Task>? throttle = chanValidation == null ? RecordAndThrottleAsync : null;
             MediaCommitResult completed;
             if (validator != null)
             {
-                completed = await _store.CommitDownloadAsync(verifiedItem, timedSource, cancellationToken, RecordAndThrottleAsync,
+                completed = await _store.CommitDownloadAsync(verifiedItem, timedSource, cancellationToken, throttle,
                     validator, prefix, partial => PartialDownload = partial, chanValidation).ConfigureAwait(false);
                 PartialDownload = null;
             }
             else if (filterLease == null)
-                completed = await _store.CommitAsync(verifiedItem, timedSource, cancellationToken, RecordAndThrottleAsync).ConfigureAwait(false);
+                completed = await _store.CommitAsync(verifiedItem, timedSource, cancellationToken, throttle).ConfigureAwait(false);
             else
-                completed = await filterLease.CommitAsync(verifiedItem, timedSource, _store, RecordAndThrottleAsync, cancellationToken).ConfigureAwait(false);
+                completed = await filterLease.CommitAsync(verifiedItem, timedSource, _store,
+                    throttle ?? (static (_, _) => Task.CompletedTask), cancellationToken).ConfigureAwait(false);
             CompletedResult = completed;
             DownloadedFromNetwork = true;
             // CommitAsync deliberately finishes its short manifest commit after publishing the file,

@@ -45,9 +45,6 @@ internal static class MediaMimeValidation
         return new SignatureValidatingStream(body, expected);
     }
 
-    internal static Stream WrapChanBody(Stream body, ChanMediaBodyValidation validation)
-        => new ChanValidatingStream(body, validation);
-
     internal static bool HasKnownMediaSignature(ReadOnlySpan<byte> bytes)
         => SignatureMatches("image/jpeg", bytes) || SignatureMatches("image/png", bytes)
             || SignatureMatches("image/gif", bytes) || SignatureMatches("image/webp", bytes)
@@ -118,12 +115,6 @@ internal static class MediaMimeValidation
                 _validated = true;
             }
         }
-    }
-
-    private sealed class ChanValidatingStream(Stream inner, ChanMediaBodyValidation validation) : BodyValidatingStream(inner)
-    {
-        protected override void ValidateRead(ReadOnlySpan<byte> read, bool endOfStream)
-            => validation.ValidateRead(read, endOfStream);
     }
 
     private abstract class BodyValidatingStream(Stream inner) : Stream
