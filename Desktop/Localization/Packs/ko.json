@@ -4797,6 +4797,7 @@
     "settings.profileFolderOpen": "폴더 열기",
     "profile.backup.title": "프로필 백업",
     "profile.backup.request": "다음 시작 시 백업 만들기",
+    "profile.backup.replaceRequest": "예약된 백업 요청 바꾸기",
     "profile.backup.mediaHint": "백업에는 프로필 내부에서 관리하는 이미지가 포함됩니다. 다운로드한 파일과 원래 드라이브의 휴지통에 있는 파일은 별도로 백업하세요. 복원한 프로필에서는 휴지통에 있는 해당 파일을 이동하거나 복원하거나 삭제할 수 없습니다.",
     "profile.backup.pending": "다음 시작 시 백업이 실행되도록 예약되었습니다.",
     "profile.backup.startupTitle": "프로필 백업을 만들고 있습니다…",

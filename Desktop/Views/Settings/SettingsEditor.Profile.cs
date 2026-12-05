@@ -111,14 +111,15 @@ namespace MeowChan
         {
             if (_profileBackups is null) return;
             _profileBackups.Header = Texts.T("profile.backup.title");
-            _profileBackupRequest.Content = Texts.T("profile.backup.request");
+            _profileBackupRequest.Content = Texts.T(_profileBackupStatus is { Pending: true }
+                ? "profile.backup.replaceRequest" : "profile.backup.request");
             _profileBackupMediaHint.Text = Texts.T("profile.backup.mediaHint");
             AutomationProperties.SetHelpText(_profileBackupRequest, _profileBackupMediaHint.Text);
             _profileBackupRetentionLabel.Text = Texts.T("profile.backup.retention");
             _profileBackupRetentionHint.Text = Texts.T("profile.backup.retentionHint", ProfileSnapshotRequest.DefaultRetention,
                 ProfileSnapshotRequest.MinimumRetention, ProfileSnapshotRequest.MaximumRetention);
             AutomationProperties.SetHelpText(_profileBackupRetention, _profileBackupRetentionHint.Text);
-            _profileBackupRequest.IsEnabled = !_profileBackupBusy && _profileBackupStatus is { Pending: false };
+            _profileBackupRequest.IsEnabled = !_profileBackupBusy && _profileBackupStatus is not null;
             _profileBackupRetention.IsEnabled = !_profileBackupBusy && _profileBackupStatus is not null;
             _profileBackupRetention.SelectedItem = _profileBackupStatus?.Retention;
             RefreshProfileBackupMessage();

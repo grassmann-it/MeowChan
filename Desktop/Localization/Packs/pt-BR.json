@@ -4829,6 +4829,7 @@
     "settings.profileFolderOpen": "Abrir pasta",
     "profile.backup.title": "Backups do perfil",
     "profile.backup.request": "Criar um backup na próxima inicialização",
+    "profile.backup.replaceRequest": "Substituir a solicitação de backup agendada",
     "profile.backup.mediaHint": "O backup inclui as imagens gerenciadas dentro do perfil. Faça um backup separado dos downloads e dos arquivos na lixeira da unidade original. O perfil restaurado não pode mover, restaurar nem excluir esses arquivos da lixeira.",
     "profile.backup.pending": "O backup está agendado para a próxima inicialização.",
     "profile.backup.startupTitle": "Criando um backup do perfil…",

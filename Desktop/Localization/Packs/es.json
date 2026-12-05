@@ -5030,6 +5030,7 @@
     "settings.profileFolderOpen": "Abrir carpeta",
     "profile.backup.title": "Copias de seguridad del perfil",
     "profile.backup.request": "Crear una copia en el próximo inicio",
+    "profile.backup.replaceRequest": "Sustituir la solicitud de copia programada",
     "profile.backup.mediaHint": "La copia de seguridad incluye las imágenes gestionadas dentro del perfil. Haz una copia aparte de las descargas y los archivos de la papelera de la unidad original. El perfil restaurado no puede mover, restaurar ni eliminar esos archivos de la papelera.",
     "profile.backup.pending": "La copia de seguridad está programada para el próximo inicio.",
     "profile.backup.startupTitle": "Creando una copia de seguridad del perfil…",

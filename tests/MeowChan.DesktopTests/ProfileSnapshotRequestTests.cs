@@ -729,8 +729,14 @@ public sealed class ProfileSnapshotRequestTests
         using (ProfileUpgrade.Open(profile, root.Path)) { }
         string first = Assert.Single(ProfileSnapshotRequest.ReadStatus(profile).Entries).Path;
 
+        string nested = Path.Combine("extra", "nested");
+        Directory.CreateDirectory(Path.Combine(profile, nested));
+        File.WriteAllText(Path.Combine(profile, nested, "payload.txt"), "new data");
         Schedule(profile);
         string backups = profile + ".backups";
+        string destination = Path.Combine(backups, RequestId(profile).ToString("N"));
+        string? staging = null;
+        List<string> flushes = [];
         List<Exception> failures = [];
         using (ProfileLease lease = ProfileLease.Acquire(profile))
         {
@@ -738,12 +744,27 @@ public sealed class ProfileSnapshotRequestTests
             {
                 BeforeBackupDirectoryFlushForTests = path =>
                 {
-                    if (path == backups) throw new IOException("Synthetic backup publication flush failure.");
+                    flushes.Add(path);
+                    if (path != backups)
+                    {
+                        staging ??= Assert.Single(Directory.EnumerateDirectories(backups, ".pending-*"));
+                        Assert.False(Directory.Exists(destination));
+                        return;
+                    }
+                    Assert.True(Directory.Exists(destination));
+                    Assert.True(Directory.Exists(first));
+                    throw new IOException("Synthetic backup publication flush failure.");
                 }
             };
             ProfileSnapshotRequest.Process(lease, ProfileManifest.Read(profile)!, root.Path, null, null, operation, failures.Add);
         }
         Assert.IsType<IOException>(Assert.Single(failures));
+        string staged = Assert.IsType<string>(staging);
+        string data = Path.Combine(staged, ProfileSnapshot.DataName);
+        string[] directories = ProfileSnapshot.Read(destination).Directories;
+        Assert.Contains(nested, directories);
+        Assert.Equal(directories.OrderDescending(StringComparer.Ordinal).Select(child => Path.Combine(data, child))
+            .Concat(new[] { data, staged, backups }), flushes);
         ProfileSnapshotStatus deferred = ProfileSnapshotRequest.ReadStatus(profile);
         Assert.True(deferred.Pending);
         Assert.Equal(2, deferred.Entries.Count);
@@ -756,6 +777,101 @@ public sealed class ProfileSnapshotRequestTests
         Assert.False(completed.Pending);
         Assert.Equal(replacement, Assert.Single(completed.Entries).Path);
         Assert.False(Directory.Exists(first));
+    }
+
+    [Fact]
+    public void RestartWithAMissingSnapshotPayloadAllowsANewRequest()
+    {
+        using TempDirectory root = new();
+        string profile = CreateProfile(root.Path, legacy: false);
+        const string payload = "unfinished.journal";
+        string live = Path.Combine(profile, payload);
+        File.WriteAllText(live, "older copy");
+        Schedule(profile);
+        using (ProfileUpgrade.Open(profile, root.Path)) { }
+        string first = Assert.Single(ProfileSnapshotRequest.ReadStatus(profile).Entries).Path;
+
+        File.WriteAllText(live, "interrupted copy");
+        Schedule(profile);
+        Guid interrupted = RequestId(profile);
+        using (ProfileUpgrade.Open(profile, root.Path)) { }
+        string backups = profile + ".backups";
+        string incomplete = Path.Combine(backups, interrupted.ToString("N"));
+        // Model a restart with the old request and a published name/index, but a lost data entry.
+        string missing = Path.Combine(incomplete, ProfileSnapshot.DataName, payload);
+        Assert.Equal("interrupted copy", File.ReadAllText(missing));
+        File.Delete(missing);
+        File.WriteAllText(Path.Combine(profile, ".meowchan-profile-backup-request"), JsonSerializer.Serialize(interrupted));
+        string foreign = Directory.CreateDirectory(Path.Combine(backups, Guid.NewGuid().ToString("N"))).FullName;
+        ProfileSnapshot previous = ProfileSnapshot.Read(first);
+        (previous with { Profile = previous.Profile with { ProfileId = Guid.NewGuid() } }).Write(foreign);
+        string sentinel = Path.Combine(foreign, "keep.txt");
+        File.WriteAllText(sentinel, "foreign data");
+
+        List<Exception> failures = [];
+        using (ProfileUpgrade.Open(profile, root.Path, backupFailed: failures.Add)) { }
+        Assert.IsType<InvalidDataException>(Assert.Single(failures));
+        Assert.True(ProfileSnapshotRequest.HasPending(profile));
+        previous.VerifyData(first);
+
+        File.WriteAllText(live, "fresh copy");
+        Schedule(profile);
+        Guid replacement = RequestId(profile);
+        Assert.NotEqual(interrupted, replacement);
+        using (ProfileUpgrade.Open(profile, root.Path)) { }
+        Assert.False(ProfileSnapshotRequest.HasPending(profile));
+        string fresh = Path.Combine(backups, replacement.ToString("N"));
+        ProfileSnapshot.Read(fresh).VerifyData(fresh);
+        Assert.Equal("fresh copy", File.ReadAllText(Path.Combine(fresh, ProfileSnapshot.DataName, payload)));
+        Assert.True(Directory.Exists(incomplete));
+        previous.VerifyData(first);
+        Assert.Equal("foreign data", File.ReadAllText(sentinel));
+    }
+
+    [Fact]
+    public void PermanentParentFlushFailureAllowsTwoDifferentRequestsWithoutRetiringCopies()
+    {
+        if (OperatingSystem.IsWindows()) return; // Directory fsync is the POSIX publication barrier.
+        using TempDirectory root = new();
+        string profile = CreateProfile(root.Path, legacy: false);
+        Schedule(profile, retention: 1);
+        using (ProfileUpgrade.Open(profile, root.Path)) { }
+        string first = Assert.Single(ProfileSnapshotRequest.ReadStatus(profile).Entries).Path;
+        string backups = profile + ".backups";
+        const string payload = "unfinished.journal";
+        string live = Path.Combine(profile, payload);
+        string parent = Path.GetDirectoryName(backups)!;
+        Guid? previous = null;
+
+        foreach (string content in new[] { "first request", "second request" })
+        {
+            File.WriteAllText(live, content);
+            Schedule(profile);
+            Guid request = RequestId(profile);
+            Assert.NotEqual<Guid?>(previous, request);
+            previous = request;
+            string destination = Path.Combine(backups, request.ToString("N"));
+            List<Exception> failures = [];
+            using (ProfileLease lease = ProfileLease.Acquire(profile))
+            {
+                ProfileCopyOperation operation = new(null, null, default)
+                {
+                    BeforeBackupDirectoryFlushForTests = path =>
+                    {
+                        if (path != parent) return;
+                        Assert.True(Directory.Exists(destination));
+                        Assert.True(Directory.Exists(first));
+                        throw new IOException("Permanent parent flush failure.");
+                    }
+                };
+                ProfileSnapshotRequest.Process(lease, ProfileManifest.Read(profile)!, root.Path, null, null, operation, failures.Add);
+            }
+            Assert.Equal("Permanent parent flush failure.", Assert.IsType<IOException>(Assert.Single(failures)).Message);
+            Assert.True(ProfileSnapshotRequest.HasPending(profile));
+            Assert.Equal(content, File.ReadAllText(Path.Combine(destination, ProfileSnapshot.DataName, payload)));
+            ProfileSnapshot.Read(first).VerifyData(first);
+        }
+        Assert.Equal(3, ProfileSnapshotRequest.ReadStatus(profile).Entries.Count);
     }
 
     [Fact]
@@ -1063,4 +1179,7 @@ public sealed class ProfileSnapshotRequestTests
         if (retention is { } limit) ProfileSnapshotRequest.SetRetention(lease, admission, limit);
         ProfileSnapshotRequest.Schedule(lease, admission);
     }
+
+    private static Guid RequestId(string profile) =>
+        JsonSerializer.Deserialize<Guid>(File.ReadAllText(Path.Combine(profile, ".meowchan-profile-backup-request")));
 }
