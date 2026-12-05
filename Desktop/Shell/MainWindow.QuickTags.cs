@@ -378,7 +378,7 @@ public partial class MainWindow
                 if (_isClosing || !_ratingChanges.Add(key)) continue;
                 try
                 {
-                    changed |= (await _session.SetMediaRatingAsync(key, value, token, checkLocalContent: token.CanBeCanceled)).Changed;
+                    changed |= (await _session.SetMediaRatingAsync(key, value, token)).Changed;
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
                 catch (Exception error) when (error is not OperationCanceledException and not OutOfMemoryException)
@@ -418,7 +418,7 @@ public partial class MainWindow
             if (window._isClosing || !window._ratingChanges.Add(key)) return;
             try
             {
-                await window._session.SetMediaRatingAsync(key, value, token, checkLocalContent: true);
+                await window._session.SetMediaRatingAsync(key, value, token);
                 Changed = true;
             }
             catch (Exception error) when (error is not OperationCanceledException and not OutOfMemoryException)

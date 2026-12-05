@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Security.Cryptography;
 using Avalonia;
 using Avalonia.Automation;
@@ -6,7 +7,9 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.FolderSources;
 using MeowChan.Gallery;
@@ -299,6 +302,40 @@ public sealed class FolderSourceDesktopTests : IDisposable
         Assert.DoesNotContain("_folder.TextChanged", source);
         Assert.Contains("_name.PropertyChanged += (_, e) => { if (e.Property == TextBox.TextProperty && !_syncing)", source);
         Assert.Contains("_folder.PropertyChanged += (_, e) => { if (e.Property == TextBox.TextProperty && !_syncing) { SuggestName();", source);
+    }
+
+    [Fact]
+    public void FolderSourceBoardFiltersShowTheFolderNameInsteadOfItsInternalGuid()
+    {
+        BooruComponentDispatcher.Run(() =>
+        {
+            Guid root = Guid.Parse("11111111-2222-3333-4444-555555555555");
+            Guid item = Guid.Parse("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
+            string boardId = FolderSourceIdentity.Format(root);
+            MediaLibraryEntry entry = new(FolderSourceIdentity.Thread(root), "Holiday", 0,
+                DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, null, null, null, null, null, "/synthetic/not-opened",
+                "asset-1", null, 7, FolderSourceIdentity.Format(item), FolderSourceIdentity.Variant, "a.png",
+                SavedMediaKind.Image, MediaLibraryPresence.Present, true, false)
+            { FolderItemId = FolderSourceIdentity.Format(item) };
+            MediaPage page = new(_ => throw new InvalidOperationException("The filter label check must not open archive data."));
+            try
+            {
+                typeof(MediaPage).GetField("_snapshot", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .SetValue(page, new MediaLibrarySnapshot([entry], [], [], complete: true));
+
+                FilterTermChoice boardChoice = Assert.Single(page.PickerChoices(),
+                    choice => choice.Field == MediaFilterField.Board && choice.Term.Scope == FolderSourceIdentity.Source);
+                Assert.Equal("Folder: Holiday", boardChoice.Label);
+                Assert.DoesNotContain(boardId, boardChoice.Label);
+
+                string description = page.DescribeCollection(MediaCollectionDefinition.Capture(
+                    [MediaFilterTerm.Board(FolderSourceIdentity.Source, boardId)], ArchiveTagMatch.All));
+                Assert.Contains("Folder: Holiday", description);
+                Assert.DoesNotContain(boardId, description);
+                Assert.DoesNotContain(FolderSourceIdentity.Source, description);
+            }
+            finally { page.EndLifetime(); }
+        });
     }
 
     private static string SourceDirectory([System.Runtime.CompilerServices.CallerFilePath] string file = "") => Path.GetDirectoryName(file)!;

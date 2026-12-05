@@ -54,6 +54,7 @@ internal sealed class MediaRatingsManagerDialog : Window, IDisposable
     private Func<string>? _errorLabel;
     private string? _errorDetails;
     private bool _busy;
+    private bool _pendingBoundaryRefresh;
     internal MediaRatingsManagerDialog(DesktopSessionHost host)
     {
         _host = host; Title = CommandCatalog.Label("media.rating.manage"); Name = "MediaRatingsManager";
@@ -174,22 +175,33 @@ internal sealed class MediaRatingsManagerDialog : Window, IDisposable
             : MediaRatingText.Catalog("media.rating.summary", count, _entries.Count);
     }
 
-    private void Reload()
+    private bool ReadAllowedEntries(out IReadOnlyList<MediaRatingEntry> allowed)
     {
         try
         {
             // The manager reads metadata only, but a blocked provider medium is not listed and cannot be selected for removal.
-            _entries = _host.GetMediaRatings()
-                .Where(entry => !BooruMediaIdentity.IsBooruThread(entry.Key.Thread) || _host.AllowsLocalMediaThread(entry.Key.Thread))
-                .ToArray();
-            Filter();
+            IReadOnlyList<MediaRatingEntry> all = _host.GetMediaRatings();
+            MediaContentBoundary? boundary = all.Any(entry => BooruMediaIdentity.IsBooruThread(entry.Key.Thread))
+                ? _host.ReadLocalMediaBoundary() : null;
+            allowed = boundary is null ? all
+                : all.Where(entry => !BooruMediaIdentity.IsBooruThread(entry.Key.Thread) || boundary.Allows(entry.Key.Thread)).ToArray();
+            return true;
         }
         catch (Exception error)
         {
             _errorDetails = error.Message;
             _errorLabel = () => MediaRatingText.Catalog("media.rating.error.load");
             RefreshErrorText(); _remove.IsEnabled = false;
+            allowed = Array.Empty<MediaRatingEntry>();
+            return false;
         }
+    }
+
+    private void Reload()
+    {
+        if (!ReadAllowedEntries(out IReadOnlyList<MediaRatingEntry> allowed)) return;
+        _entries = allowed;
+        Filter();
     }
     private void Filter()
     {
@@ -227,7 +239,7 @@ internal sealed class MediaRatingsManagerDialog : Window, IDisposable
         if (_busy || _frozen is not MediaRatingEntry entry) return;
         _busy = true; _confirm.IsEnabled = _cancel.IsEnabled = _close.IsEnabled = false; _errorLabel = null; _errorDetails = null; RefreshErrorText();
         bool success = false;
-        try { await _host.SetMediaRatingAsync(entry.Key, null, checkLocalContent: true); success = true; }
+        try { await _host.SetMediaRatingAsync(entry.Key, null); success = true; }
         catch (Exception error)
         {
             _errorDetails = error.Message;
@@ -235,6 +247,35 @@ internal sealed class MediaRatingsManagerDialog : Window, IDisposable
             RefreshErrorText();
         }
         finally { _busy = false; _confirm.IsEnabled = _cancel.IsEnabled = _close.IsEnabled = true; }
-        if (success) { EndConfirmation(restoreFocus: false); Reload(); if (IsVisible) _search.Focus(); }
+        if (success) { _pendingBoundaryRefresh = false; EndConfirmation(restoreFocus: false); Reload(); if (IsVisible) _search.Focus(); }
+        else if (_pendingBoundaryRefresh) RefreshContentBoundary();
+    }
+
+    internal void RefreshContentBoundary()
+    {
+        if (Volatile.Read(ref _closed)) return;
+        if (_busy) { _pendingBoundaryRefresh = true; return; }
+        _pendingBoundaryRefresh = false;
+        if (_frozen is { } frozen)
+        {
+            if (!ReadAllowedEntries(out IReadOnlyList<MediaRatingEntry> allowed)) return;
+            if (!allowed.Contains(frozen))
+            {
+                EndConfirmation(restoreFocus: false);
+                _entries = allowed;
+                Filter();
+                if (IsVisible) _search.Focus();
+                return;
+            }
+            _entries = allowed;
+            string query = _search.Text ?? string.Empty;
+            Row[] visible = _entries.Select(entry => new Row(entry))
+                .Where(row => row.ToString().Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
+            _list.ItemsSource = visible;
+            _list.SelectedItem = visible.FirstOrDefault(row => row.Entry == frozen);
+            RefreshSummary();
+            return;
+        }
+        Reload();
     }
 }

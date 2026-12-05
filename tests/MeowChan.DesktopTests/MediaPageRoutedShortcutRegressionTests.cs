@@ -3,6 +3,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Controls.Presenters;
 using Avalonia.VisualTree;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Gallery;
 
@@ -100,5 +101,60 @@ public sealed class MediaPageRoutedShortcutRegressionTests
         f.Page.TagPopoverAsync = (_, _, _, _, _) => { calls++; return Task.CompletedTask; };
         f.Press(editor, Key.R);
         Assert.Equal(0, calls);
+    });
+
+    [Fact]
+    public void MultiSelectionFavoriteKeysSurviveUserDataRowRefreshAcrossTiles() => MediaTileEnterTests.Run(f =>
+    {
+        MediaLibraryTileRow[] rows = f.Rows.Select(row => row with
+        {
+            StateOf = _ => new MediaLibraryEntryState(MediaLibraryFlag.No, true, null, true, [], [], null)
+        }).ToArray();
+        f.Grid.ItemsSource = rows;
+        f.Grid.Selection.SelectRange(0, 2);
+        List<(string Id, MediaLibraryEntry Entry)> written = new();
+        f.Page.ExecuteMediaMenuActionAsync = async (id, entry, current) =>
+        {
+            Assert.True(current());
+            await Task.Yield();
+            // Simulate an earlier tile's RefreshUserData -> Present(keepView: true) replacing Grid.ItemsSource mid-batch.
+            if (ReferenceEquals(entry, f.Entries[1])) f.Grid.ItemsSource = rows.ToArray();
+            Assert.True(current());
+            written.Add((id, entry));
+        };
+
+        f.Press(f.Grid, Key.M);
+        Assert.True(f.LastHandled);
+        BooruComponentDispatcher.Wait(f.Page.FavoriteKeyTask);
+
+        Assert.Equal(
+            new[] { ("favorites.add", f.Entries[0]), ("favorites.add", f.Entries[1]), ("favorites.add", f.Entries[2]) },
+            written);
+    });
+
+    [Fact]
+    public void MultiSelectionFavoriteKeysStopWhenContentBoundaryChanges() => MediaTileEnterTests.Run(f =>
+    {
+        MediaLibraryTileRow[] rows = f.Rows.Select(row => row with
+        {
+            StateOf = _ => new MediaLibraryEntryState(MediaLibraryFlag.No, true, null, true, [], [], null)
+        }).ToArray();
+        f.Grid.ItemsSource = rows;
+        f.Grid.Selection.SelectRange(0, 2);
+        List<MediaLibraryEntry> written = new();
+        f.Page.ExecuteMediaMenuActionAsync = async (_, entry, current) =>
+        {
+            Assert.True(current());
+            written.Add(entry);
+            await Task.Yield();
+            f.Page.RefreshContentBoundary(localRatingsChanged: true);
+            Assert.False(current());
+        };
+
+        f.Press(f.Grid, Key.M);
+        Assert.True(f.LastHandled);
+        BooruComponentDispatcher.Wait(f.Page.FavoriteKeyTask);
+
+        Assert.Equal(new[] { f.Entries[0] }, written);
     });
 }

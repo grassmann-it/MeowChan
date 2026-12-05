@@ -576,7 +576,7 @@ public sealed partial class MediaPage
     /// What the "+ Filter" picker offers besides the own tags: every type, sound, source and board of the index, the ratings and the
     /// three flags, without what the set already holds. Read from the index snapshot; no store access.
     /// </summary>
-    private IReadOnlyList<FilterTermChoice> PickerChoices()
+    internal IReadOnlyList<FilterTermChoice> PickerChoices()
     {
         List<FilterTermChoice> choices = new();
         if (_userData.PersonSnapshot is { } people)
@@ -623,9 +623,10 @@ public sealed partial class MediaPage
 
     private static string KindLabel(MediaLibraryKindFilter kind) => Texts.T("media.filter.kind." + MediaFilterTerm.TypeValue(kind));
 
-    // A board is "/g/" while its source is the included one, else "/g/ (source)", as in the board combo.
+    // A board is "/g/" while its source is the included one, else "/g/ (source)", as in the board combo;
+    // folder sources always show their folder name ("Folder: Holiday"), never their internal id.
     private string BoardLabel(string source, string board) =>
-        Included(MediaFilterField.Source)?.Value == source ? "/" + board + "/" : Texts.T("media.filter.boardOfSource", board, source);
+        BoardLabel(source, board, Included(MediaFilterField.Source)?.Value != source);
 
     private string TagLabel(Guid id) => _userData.TagSnapshot is { } tags && tags.ResolveId(new TagId(id)) is { } current
         ? tags.Find(current)?.Name.Display ?? Texts.T("tags.filter.deleted") : Texts.T("tags.filter.deleted");
@@ -670,7 +671,7 @@ public sealed partial class MediaPage
         if (source == FolderSources.FolderSourceIdentity.Source)
         {
             string? name = _snapshot?.Entries.FirstOrDefault(entry => entry.Thread.Source == source && entry.Thread.Board == board)?.ThreadTitle;
-            return Texts.T("folderSource.media.board", name ?? Texts.T("folderSource.media.unknown"));
+            return Texts.T("folderSource.media.board", string.IsNullOrWhiteSpace(name) ? Texts.T("folderSource.media.unknown") : name);
         }
         return withSource ? Texts.T("media.filter.boardOfSource", board, source) : "/" + board + "/";
     }

@@ -47,6 +47,7 @@ public sealed class CatalogEndgameTests
     {
         using TempDirectory folder = new();
         BudgetTime clock = new();
+        DateTimeOffset started = clock.GetUtcNow();
         await using var queue = new DownloadQueue(1, 1 << 20, timeProvider: clock) { AdaptiveRecheck = new(15, 60, 900) };
         using DelegateHandler transport = new((_, _) => throw new InvalidOperationException("No provider HTTP."));
         using HttpClient client = new(transport, disposeHandler: false);
@@ -57,19 +58,26 @@ public sealed class CatalogEndgameTests
             thread.StartMonitoring(queue, folder.Path, TimeSpan.FromSeconds(75));
             await clock.WaitForTimerAtAsync(TimeSpan.FromSeconds(60));
             Assert.Null(thread.GetSnapshot(default).Endgame);
+            Assert.Equal(started + TimeSpan.FromSeconds(60), thread.NextCheckAtUtc);
+            Assert.Equal(thread.NextCheckAtUtc, thread.GetSnapshot(default).NextCheckAtUtc);
             clock.Advance(TimeSpan.FromSeconds(5));
             thread.ObserveEndgame(new(10, Observed));
             await clock.WaitForTimerAtAsync(TimeSpan.FromSeconds(15));
             Assert.Equal(1, thread.Checks);
             Assert.Equal(10, thread.GetSnapshot(default).Endgame?.LastPage);
+            Assert.Equal(started + TimeSpan.FromSeconds(15), thread.NextCheckAtUtc);
+            Assert.Equal(thread.NextCheckAtUtc, thread.GetSnapshot(default).NextCheckAtUtc);
 
             clock.Advance(TimeSpan.FromSeconds(10));
             await clock.WaitForTimerAtAsync(TimeSpan.FromSeconds(30));
             Assert.Equal(2, thread.Checks);
+            Assert.Equal(started + TimeSpan.FromSeconds(30), thread.NextCheckAtUtc);
             thread.ObserveEndgame(null);
             await clock.WaitForTimerAtAsync(TimeSpan.FromSeconds(135)); // Normal 120s after the second check.
             Assert.Null(thread.GetSnapshot(default).Endgame);
             Assert.Equal(2, thread.Checks);
+            Assert.Equal(started + TimeSpan.FromSeconds(135), thread.NextCheckAtUtc);
+            Assert.Equal(thread.NextCheckAtUtc, thread.GetSnapshot(default).NextCheckAtUtc);
 
             thread.FailNext = true;
             clock.Advance(TimeSpan.FromSeconds(120));
@@ -79,6 +87,7 @@ public sealed class CatalogEndgameTests
             thread.ObserveEndgame(new(10, Observed));
             await clock.WaitForTimerAtAsync(TimeSpan.FromSeconds(375));
             Assert.False(clock.HasTimerAt(TimeSpan.FromSeconds(150)));
+            Assert.Equal(started + TimeSpan.FromSeconds(375), thread.NextCheckAtUtc);
         }
         finally
         {
