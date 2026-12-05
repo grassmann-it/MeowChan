@@ -35,8 +35,9 @@ internal sealed class ClipboardUrlMonitor
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
     private readonly HashSet<string> _seen = new(StringComparer.Ordinal);
     private readonly Queue<string> _seenOrder = new();
-    private bool _enabled, _polling, _startupBaselinePending;
+    private bool _enabled, _reading, _startupBaselinePending;
     private long _generation;
+    private long? _pollGeneration;
     private int _ownWritesInProgress;
     private (int Length, string Digest)? _ownText;
     private string? _lastTextHash, _pendingHash, _supportedHostsHash, _startupBaselineTextHash;
@@ -45,7 +46,7 @@ internal sealed class ClipboardUrlMonitor
     internal int UrlLimit { get; private set; } = MaximumUrls;
     /// <summary>Largest text, in UTF-8 bytes, that is searched at all (the "Clipboard: text searched (KiB)" setting).</summary>
     internal int TextLimit { get; private set; } = MaximumTextLength;
-    /// <summary>What the last poll had to leave out, until the clipboard changes or the user dismisses the suggestion.</summary>
+    /// <summary>What the last poll had to leave out, until the clipboard or limits change or the user dismisses the suggestion.</summary>
     internal ClipboardNotice Notice { get; private set; }
     private bool _oversized;
 
@@ -54,8 +55,17 @@ internal sealed class ClipboardUrlMonitor
     {
         if (urlLimit is < MinimumUrlLimit or > MaximumUrlLimit) throw new ArgumentOutOfRangeException(nameof(urlLimit));
         if (textLimitBytes < MinimumTextLimitKiB * 1024 || textLimitBytes > MaximumTextLimitKiB * 1024) throw new ArgumentOutOfRangeException(nameof(textLimitBytes));
+        if (urlLimit == UrlLimit && textLimitBytes == TextLimit) return;
         UrlLimit = urlLimit;
         TextLimit = textLimitBytes;
+        ++_generation;
+        _pollGeneration = null; // The next poll need not wait for stale classification, but native reads still cannot overlap.
+        Pending = Array.Empty<string>();
+        _pendingHash = _lastTextHash = null;
+        // Recompute a visible size notice, but do not revive a dismissed oversized episode.
+        if (Notice == ClipboardNotice.TextTooLong) _oversized = false;
+        Notice = ClipboardNotice.None;
+        // Startup and own-write digests, and history of dismissed URL batches, are independent of the limits.
     }
 
     /// <summary>The localized sentence for <see cref="Notice"/>, naming the setting and its page; null when nothing was left out.</summary>
@@ -142,16 +152,19 @@ internal sealed class ClipboardUrlMonitor
         // Snapshot the declared hosts before awaiting; host refreshes can invalidate even a busy poll.
         HashSet<string> hosts = new(supportedHosts, StringComparer.OrdinalIgnoreCase);
         SetSupportedHosts(hosts);
-        if (_polling || _ownWritesInProgress != 0) return;
+        if (_reading || _pollGeneration.HasValue || _ownWritesInProgress != 0) return;
         long generation = _generation;
         if (!canScan() || !_enabled || generation != _generation) return;
-        _polling = true;
+        _pollGeneration = generation;
         bool baselineOnly = _startupBaselinePending;
         // The controller also refreshes hosts in canScan. Check the generation afterwards.
-        bool Current() => _enabled && canScan() && generation == _generation;
+        bool Current() => generation == _generation && _enabled && canScan() && generation == _generation;
         try
         {
-            string? text = await readClipboard();
+            string? text;
+            _reading = true;
+            try { text = await readClipboard(); }
+            finally { _reading = false; }
             if (!Current()) return;
             if (_ownText is { } own)
             {
@@ -231,7 +244,10 @@ internal sealed class ClipboardUrlMonitor
             // A failed baseline remains pending. The controller handles access errors without logging contents.
             throw;
         }
-        finally { _polling = false; }
+        finally
+        {
+            if (_pollGeneration == generation) _pollGeneration = null;
+        }
     }
 
     internal static IReadOnlyList<string> ExtractCandidates(string text, IReadOnlyCollection<string> supportedHosts) =>
