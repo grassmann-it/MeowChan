@@ -28,7 +28,7 @@ internal static class BundledChangeDialogChecks
         var original = fixture.Services;
         SourcesPage sources = MergedSourcesSmoke.Create(new(store, original.Compiler, original.Inventory, original.PluginDirectory,
             original.DescribeTestAsync, original.StartTestWorkerAsync, original.ProbeAsync), out PluginsPage page);
-        ContentControl host = owner.FindControl<ContentControl>("SourcesPageHost")!;
+        ContentControl host = MergedSourcesSmoke.EnsureSourcesHost(owner);
         object? previous = host.Content;
         string language = Texts.Language;
         host.Content = sources;

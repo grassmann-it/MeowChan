@@ -117,18 +117,22 @@ internal static partial class PluginManagementChecks
             Button confirm = PopupAction(confirmation, PopConfirm.PART_ConfirmButton);
             Require(confirm.Focus(), "The Discard confirmation could not receive keyboard focus.");
             await input.KeyAsync(MediaNativeInput.Space);
-            await Program.WaitUntilAsync(() => !page.IsBusy && !page.IsDiscardConfirmationOpen && discard.IsFocused);
+            await Program.WaitUntilAsync(() => !page.IsBusy && !page.IsDiscardConfirmationOpen && !footer.IsEffectivelyVisible
+                && window.FocusManager?.GetFocusedElement() is Control focused
+                && focused.IsAttachedToVisualTree() && focused.IsEffectivelyVisible && page.IsVisualAncestorOf(focused));
             PluginProfileSnapshot afterDiscard = await profile.ReadAsync();
             string? restored = page.CurrentDraft?.Plugin.Text("number");
             long? pending = afterDiscard.Plugins.Single().Pending?.Configuration.PluginSettings.Values
                 .Single(value => value.Key == "number").Integer;
+            Control? afterDiscardFocus = window.FocusManager?.GetFocusedElement() as Control;
             bool visible = VisibleFooter();
-            Require(visible && restored == "4" && afterDiscard.Revision == saved.Revision && pending == 4,
-                $"Keyboard Discard did not restore the saved draft and return focus. "
+            Require(!visible && restored == "4" && afterDiscard.Revision == saved.Revision && pending == 4
+                && afterDiscardFocus != null && !ReferenceEquals(afterDiscardFocus, discard) && page.IsVisualAncestorOf(afterDiscardFocus),
+                $"Keyboard Discard did not restore the saved draft, hide the idle footer and return focus. "
                 + $"Restored={restored}; pending={pending}; revision={afterDiscard.Revision}; expected={saved.Revision}; "
-                + $"focus={discard.IsFocused}; footerVisible={visible}; body={InWindow(scroll)}; footer={InWindow(footer)}; "
+                + $"focus={afterDiscardFocus?.Name ?? afterDiscardFocus?.GetType().Name}; footerVisible={visible}; body={InWindow(scroll)}; footer={InWindow(footer)}; "
                 + $"discard={InWindow(discard)}; save={InWindow(save)}; error={error.Text}.");
-            Console.WriteLine($"PLUGIN DRAFT DISCARDED: revision={afterDiscard.Revision}; restored number=4; focus={discard.Name}");
+            Console.WriteLine($"PLUGIN DRAFT DISCARDED: revision={afterDiscard.Revision}; restored number=4; focus={afterDiscardFocus?.Name ?? afterDiscardFocus?.GetType().Name}");
 
             await input.KeyAsync(MediaNativeInput.Escape);
             await Program.WaitUntilAsync(() => page.FindControl<Grid>("PluginListPane")!.IsEffectivelyVisible

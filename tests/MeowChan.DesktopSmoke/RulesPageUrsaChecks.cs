@@ -9,7 +9,7 @@ internal static partial class RulesPageChecks
 {
     private static async Task CheckUrsaDraftWorkflowAsync(MainWindow window)
     {
-        ContentControl host = window.FindControl<ContentControl>("RulesPageHost")!; object? retained = host.Content;
+        ContentControl host = MergedSourcesSmoke.EnsureRulesHost(window); object? retained = host.Content;
         MediaRuleSet rules = new("ursa-rules", Array.Empty<MediaRule>()); RuleTemplateSet templates = RuleTemplateSet.Empty;
         int ruleWrites = 0, templateWrites = 0;
         TaskCompletionSource? templatePublicationGate = null;

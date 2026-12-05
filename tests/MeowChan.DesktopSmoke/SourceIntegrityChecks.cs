@@ -49,7 +49,7 @@ internal static class SourceIntegrityChecks
         Config initial = session.Config.Clone();
         ThemeVariant? originalTheme = Application.Current!.RequestedThemeVariant;
         double originalWidth = window.Width, originalHeight = window.Height;
-        ContentControl sourcesHost = C<ContentControl>(window, "SourcesPageHost");
+        ContentControl sourcesHost = MergedSourcesSmoke.EnsureSourcesHost(window);
         object? retainedSources = sourcesHost.Content;
         SourceMediaIntegrityPolicyService first = session.GetOrCreateSourceMediaIntegrityPolicy(PluginUxFixture.SourcePluginId, PluginUxFixture.SourceId);
         SourceMediaIntegrityPolicyService second = session.GetOrCreateSourceMediaIntegrityPolicy(PluginUxFixture.SourcePluginId, OtherSource);

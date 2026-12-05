@@ -19,7 +19,7 @@ internal static class PluginPageReviewChecks
         var initial = await fixture.Store.ReadAsync();
         initial = await fixture.Store.SetEnabledAsync(PluginUxFixture.FilterPluginId, true, initial.Revision);
         var sources = MergedSourcesSmoke.Create(fixture.Services, out var page);
-        var host = window.FindControl<ContentControl>("SourcesPageHost")!;
+        var host = MergedSourcesSmoke.EnsureSourcesHost(window);
         var retained = host.Content;
         var bindings = ShortcutService.CurrentSection;
         host.Content = sources;
@@ -138,7 +138,7 @@ internal static class PluginPageReviewChecks
             }
         };
         var sources = MergedSourcesSmoke.Create(services, out var page);
-        var host = window.FindControl<ContentControl>("SourcesPageHost")!;
+        var host = MergedSourcesSmoke.EnsureSourcesHost(window);
         var retained = host.Content;
         host.Content = sources;
         try

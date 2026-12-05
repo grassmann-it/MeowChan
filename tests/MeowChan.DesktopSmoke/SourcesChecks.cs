@@ -33,7 +33,7 @@ internal static class SourcesChecks
         Config initial = Config.LoadConfig();
         double width = window.Width;
         double height = window.Height;
-        ContentControl host = window.FindControl<ContentControl>("SourcesPageHost")!;
+        ContentControl host = MergedSourcesSmoke.EnsureSourcesHost(window);
         object? previous = host.Content;
         if (previous is SourcesPage livePage)
         {
@@ -52,7 +52,13 @@ internal static class SourcesChecks
             var selectedSource = CanonicalSourceIdentities(descriptors, pluginEntries).Single(row => row.Id == selectedRow.Id);
             MergedSourcesSmoke.OpenSourceRow(livePage, selectedRow.Id);
             var selectedData = MergedSourcesSmoke.SourceList(livePage).Current;
-            Require(selectedData?.Name == selectedSource.Name && selectedData.Active && selectedData.Status.Length > 0
+            string expectedStatus = selectedRow.Plugin is { } plugin
+                && livePage.PluginManagement.SourcePluginRowStatus(plugin, out _, out _, out _, out _) is { } pluginStatus
+                ? pluginStatus
+                : selectedRow.Classification?.Maturity == SourceWordingMaturity.Experimental
+                    ? Texts.T("sources.maturity.experimental")
+                    : string.Empty;
+            Require(selectedData?.Name == selectedSource.Name && selectedData.Active && selectedData.Status == expectedStatus
                 && livePage.FindControl<TextBlock>("SourceIdentity")!.Text == Texts.T("sources.identity", selectedSource.Id, selectedSource.Address),
                 "The displayed source lost its name, status or canonical address.");
             Require(selectedSource.Id != "e926" || selectedSource.Address == "https://e926.net/" && selectedRow.Plugin?.PluginId == "meowchan.official.e621",
@@ -442,9 +448,9 @@ internal static class SourcesChecks
                 var ordered = cards.Matches.ToArray();
                 Require(ordered.Select(row => row.Name).SequenceEqual(["Alpha experimental", "Mid plain", "Third stable", "Zeta stable"]),
                     "The Chans group was not ordered by label.");
-                Require(ordered[0].Warning && ordered[0].Status == Texts.T("sources.maturity.experimental")
-                    && ordered[1].Status == Texts.T("plugins.list.filter.Inactive") && !ordered[1].Active,
-                    "An experimental or inactive source lost its visible row status.");
+                Require(!ordered[0].Warning && ordered[0].Status == Texts.T("sources.maturity.experimental")
+                    && !ordered[1].Warning && ordered[1].Status == string.Empty && !ordered[1].Active,
+                    "An experimental or inactive source lost its expected row status.");
                 MergedSourcesSmoke.OpenSourceRow(page, "zeta");
                 Require(page.FindControl<TextBlock>("SourceMeta")!.Text == SourceWording.DescribeMeta(SourceWording.Badges(policies[0].Classification, true, false))
                     && !page.FindControl<TextBlock>("SourceExperimental")!.IsVisible, "The stable source detail lost its classification.");

@@ -23,7 +23,7 @@ internal static class PluginGroupChecks
         state = await fixture.Store.SetEnabledAsync(PluginUxFixture.FilterPluginId, true, state.Revision);
         await fixture.Store.SetEnabledAsync(PluginUxFixture.SourcePluginId, false, state.Revision);
         string language = Texts.Language;
-        ContentControl host = window.FindControl<ContentControl>("SourcesPageHost")!;
+        ContentControl host = MergedSourcesSmoke.EnsureSourcesHost(window);
         object? retained = host.Content;
         SourcesPage sources = MergedSourcesSmoke.Create(fixture.Services, out PluginsPage page); host.Content = sources;
         try

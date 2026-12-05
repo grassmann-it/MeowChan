@@ -24,7 +24,7 @@ internal static class PluginPageCaptureChecks
     {
         PluginUxFixture fixture = await PluginUxFixture.CreateAsync(Path.Combine(Config.GetConfigDirectory(), "plugin-page-captures"));
         SourcesPage sources = MergedSourcesSmoke.Create(fixture.Services, out PluginsPage page);
-        ContentControl host = window.FindControl<ContentControl>("SourcesPageHost")!;
+        ContentControl host = MergedSourcesSmoke.EnsureSourcesHost(window);
         object? retained = host.Content;
         string language = Texts.Language, mode = window.SessionHost.Config.WorkspaceMode;
         ThemeVariant? theme = Application.Current!.RequestedThemeVariant;
@@ -127,8 +127,9 @@ internal static class PluginPageCaptureChecks
         var rows = MergedSourcesSmoke.SourceList(sources);
         Require(rows.Matches.Count == 2 && rows.Matches.Single(row => row.Id == "capture-active").Active,
             "The Sources dropdown did not keep the registered source active.");
-        Require(rows.Matches.Single(row => row.Id == PluginUxFixture.SourceId).Status == Texts.T("plugins.list.filter.Inactive"),
-            "The described but unregistered source lost its inactive status.");
+        var inactive = rows.Matches.Single(row => row.Id == PluginUxFixture.SourceId);
+        Require(!inactive.Active && inactive.Status == string.Empty,
+            "The described but unregistered source lost its inactive state.");
         var back = sources.FindControl<Button>("SourceBackButton")!;
         if (back.IsVisible) back.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         rows.FocusId("capture-active");

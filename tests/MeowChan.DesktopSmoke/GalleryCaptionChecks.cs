@@ -274,7 +274,9 @@ internal static class GalleryCaptionChecks
                     Console.WriteLine("SMOKE gallery live theme panel: " + state);
                     if (!panel.IsEffectivelyVisible || panel.ActualThemeVariant != variant)
                         throw new InvalidOperationException(name + " lost its visible host theme during live theme change: " + state);
-                    Color background = Solid(panel.Background);
+                    // V2 (81d836065): docked GalleryOverlayInfo has Brushes.Transparent over viewer.Background;
+                    // composite against the host surface so contrast and theme-change checks inspect the rendered surface.
+                    Color background = Composite(panel.Background, Solid(viewer.Background));
                     colors.Add(name + ".background", background);
                     // Native button/selector text has its own state surfaces; its contrast
                     // is checked separately against the actual rendered template brushes.

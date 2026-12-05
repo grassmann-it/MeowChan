@@ -35,7 +35,7 @@ internal static class PluginReselectionChecks
         store.ModalReady = () => page.IsBusy && !CommandRouter.IsRoutingContextActive(page, page) &&
             owner.OwnedWindows.Any(modal => modal.IsVisible && ReferenceEquals(modal.Owner, owner) &&
                 CommandRouter.IsRoutingContextActive(modal, modal));
-        ContentControl host = owner.FindControl<ContentControl>("SourcesPageHost")!;
+        ContentControl host = MergedSourcesSmoke.EnsureSourcesHost(owner);
         object? previous = host.Content;
         string language = Texts.Language;
         host.Content = sources;

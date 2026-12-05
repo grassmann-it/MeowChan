@@ -174,10 +174,10 @@ internal static class FirstRunSetupChecks
                 && Bottom(body) <= Top(later) + 1 && Bottom(apply) <= window.ClientSize.Height + 1
                 && later.IsEffectivelyVisible && apply.IsEffectivelyVisible && later.IsEnabled && apply.IsEnabled,
                 "The footer moved or clipped its actions at the minimum height.");
-            foreach (Control target in new Control[] { Need<Button>("SetupBrowseButton"), check, rate, count, later, apply })
+            foreach (Control target in new Control[] { Need<Button>("SetupBrowseButton"), check, rate, count, Need<Expander>("SetupDetails"), later, apply })
             {
                 RawKeyboardInput.Press(window, Key.Tab);
-                Require(target.IsFocused, $"Unexpected focus before {target.Name}.");
+                Require(target.IsFocused || target.IsKeyboardFocusWithin, $"Unexpected focus before {target.Name}.");
             }
             RawKeyboardInput.Press(window, Key.Tab, RawInputModifiers.Shift);
             Require(later.IsFocused, "Shift+Tab did not return from Apply to Later.");

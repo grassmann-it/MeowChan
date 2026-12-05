@@ -32,7 +32,7 @@ internal static partial class BooruWorkbenchChecks
 
     private static async Task CheckRepairRouteAsync(MainWindow owner, BooruPage page, BooruUiHarness h, string shots)
     {
-        _ = owner.SettingsEditor; // builds the deferred Sources/Plugins pages the route opens
+        _ = MergedSourcesSmoke.EnsureSourcesHost(owner);
         PluginsPage plugins = (PluginsPage)typeof(MainWindow).GetField("_pluginsPage", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(owner)!;
         FieldInfo servicesField = typeof(PluginsPage).GetField("_services", BindingFlags.Instance | BindingFlags.NonPublic)!;
         PluginManagementServices? originalServices = (PluginManagementServices?)servicesField.GetValue(plugins);
