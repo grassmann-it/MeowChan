@@ -71,7 +71,8 @@
                           HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
                     <WrapPanel Classes="workspace-toolbar">
                         <ComboBox x:Name="DiagnosticSourceFilter" Width="170" SelectionChanged="OnDiagnosticFilterChanged" />
-                        <controls:SearchBox x:Name="DiagnosticTextFilter" AutomationProperties.AutomationId="DiagnosticTextFilter" Width="180" TextChanged="OnDiagnosticFilterChanged" />
+                        <!-- Wide enough for its placeholder ("Filter source, board, thread or message" and its German twin): at 180 it was cut mid-word. -->
+                        <controls:SearchBox x:Name="DiagnosticTextFilter" AutomationProperties.AutomationId="DiagnosticTextFilter" Width="340" TextChanged="OnDiagnosticFilterChanged" />
                         <CheckBox x:Name="DiagnosticProblemsOnly" IsCheckedChanged="OnDiagnosticFilterChanged" />
                         <CheckBox x:Name="DiagnosticIncludeWaiting" IsChecked="False"
                                   IsCheckedChanged="OnDiagnosticFilterChanged">

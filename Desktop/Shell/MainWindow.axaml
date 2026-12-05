@@ -579,8 +579,9 @@
                                 </StackPanel>
                             </StackPanel>
                         </ScrollViewer>
-                        <Border x:Name="InspectorPreviewHeader" Grid.Row="2" Margin="12,0" BorderBrush="{DynamicResource Workspace.Border}"
-                                BorderThickness="0,1,0,0" Padding="0,4" IsVisible="False">
+                        <!-- One rule above and one under the whole row (tabs, settings, collapse); the tab strip's own rule is hidden (WorkspaceStyles). -->
+                        <Border x:Name="InspectorPreviewHeader" Grid.Row="2" Margin="12,0,12,8" BorderBrush="{DynamicResource Workspace.Border}"
+                                BorderThickness="0,1,0,1" Padding="0,4,0,0" IsVisible="False">
                             <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.4}">
                                 <TabControl x:Name="InspectorPreviewTabs" Classes="inspector-preview-tabs" Padding="0"
                                             SelectionChanged="OnInspectorPreviewTabChanged" SelectedIndex="0">

@@ -28,6 +28,9 @@ public partial class StatusPage : UserControl
     private IoRates? _rates;
     private string? _strip;
     // The diagnostics tab shows its problem count as a badge (the chip language of the filter toggles), not as text in the name.
+    // Both segment labels are plain TextBlocks centred the same way: a string header became an AccessText with the header presenter's
+    // line height and stood 2 dip higher than the Diagnostics label next to it, which shares its row with the problem count.
+    private readonly TextBlock _statisticsLabel = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _diagnosticsLabel = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _diagnosticsBadgeText = new() { Classes = { "chip-label" }, VerticalAlignment = VerticalAlignment.Center };
     private readonly Border _diagnosticsBadge;
@@ -37,6 +40,7 @@ public partial class StatusPage : UserControl
         InitializeComponent();
         _diagnosticsBadge = new Border { Classes = { "chip-badge", "chip-compact" }, Child = _diagnosticsBadgeText, VerticalAlignment = VerticalAlignment.Center, IsVisible = false, IsHitTestVisible = false };
         AutomationProperties.SetAccessibilityView(_diagnosticsBadge, AccessibilityView.Raw);
+        StatisticsSegmentTab.Header = _statisticsLabel;
         DiagnosticsSegmentTab.Header = new StackPanel
         {
             Orientation = Orientation.Horizontal,
@@ -158,7 +162,8 @@ public partial class StatusPage : UserControl
 
     private void ApplySegmentHeaders()
     {
-        StatisticsSegmentTab.Header = Texts.T("nav.statistics");
+        _statisticsLabel.Text = Texts.T("nav.statistics");
+        AutomationProperties.SetName(StatisticsSegmentTab, _statisticsLabel.Text);
         int problems = _counts?.Problems ?? 0;
         _diagnosticsLabel.Text = Texts.T("nav.diagnostics");
         _diagnosticsBadgeText.Text = problems.ToString(System.Globalization.CultureInfo.CurrentCulture);

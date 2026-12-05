@@ -238,6 +238,7 @@ internal partial class FirstRunSetupWindow : Window
         SetupBrowseButton.IsEnabled = SetupCheckButton.IsEnabled = SetupAcceptButton.IsEnabled = !busy;
         SetupLaterButton.IsEnabled = !_committing;
         SetupCancelCheckButton.IsVisible = checking;
+        SetupCheckButton.IsVisible = !checking;
     }
 
     private bool TryReadDraft(FirstRunSetupRawDraft raw, out FirstRunSetupValues? values)

@@ -277,8 +277,14 @@ internal sealed class MediaHashSearchDialog : Window
         // UX103 P7: draft, search action and request status stay in the fixed header (the title is in the title bar);
         // scope, captured generation, page range and result rows scroll; paging/close stay fixed.
         var header = new StackPanel { Spacing = 8 };
-        header.Children.Add(_inputLabel); header.Children.Add(_input);
-        header.Children.Add(_search); header.Children.Add(_status);
+        // Polish 05.12.: Search stands at the end of the hash field's row (like Add after the Downloads URL field), not as a loose full-width
+        // button in a row of its own under the field.
+        var inputRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
+        Grid.SetColumn(_search, 1);
+        _search.VerticalAlignment = VerticalAlignment.Center;
+        inputRow.Children.Add(_input); inputRow.Children.Add(_search);
+        header.Children.Add(_inputLabel); header.Children.Add(inputRow);
+        header.Children.Add(_status);
         var body = new StackPanel { Spacing = 12, Margin = new Thickness(16, 0, 16, 16) };
         body.Children.Add(_scope); body.Children.Add(_generation);
         body.Children.Add(_page); body.Children.Add(_rows);
@@ -356,8 +362,9 @@ internal sealed class MediaHashSearchDialog : Window
         for (int index = 0; index < view.Page.Length; index++)
         {
             int capturedIndex = index;
+            // A result row reads like a list row: its text starts at the left edge, not centred in a full-width button (polish 05.12.).
             var button = new Button { Content = new TextBlock { Text = RowLabel(view.Page[index]), TextWrapping = TextWrapping.Wrap },
-                HorizontalAlignment = HorizontalAlignment.Stretch };
+                HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left };
             AutomationProperties.SetName(button, RowLabel(view.Page[index]));
             button.Click += (_, _) =>
             {

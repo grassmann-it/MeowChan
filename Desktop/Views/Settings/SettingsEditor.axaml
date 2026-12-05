@@ -241,7 +241,7 @@
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="DensityFieldLabel" Text="{Binding DensityLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                             </StackPanel>
-                            <ToggleSwitch x:Name="CompactDensityInput" AutomationProperties.LabeledBy="{Binding ElementName=DensityFieldLabel}" AutomationProperties.Name="{Binding DensityLabel}" IsChecked="{Binding CompactDensity, Mode=TwoWay}" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="{Binding CompactLabel}" OffContent="{Binding CompactLabel}" />
+                            <ToggleSwitch x:Name="CompactDensityInput" Classes="switch-labeled" AutomationProperties.LabeledBy="{Binding ElementName=DensityFieldLabel}" AutomationProperties.Name="{Binding DensityLabel}" IsChecked="{Binding CompactDensity, Mode=TwoWay}" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="{Binding CompactLabel}" OffContent="{Binding CompactLabel}" />
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">

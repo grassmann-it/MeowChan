@@ -40,9 +40,12 @@
                         <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
                             <TextBox x:Name="SetupFolderInput" TextChanged="OnDraftChanged" AutomationProperties.LabeledBy="{Binding ElementName=SetupFolderLabel}" />
                             <Button x:Name="SetupBrowseButton" Grid.Column="1" Click="OnBrowseClick" />
-                            <Button x:Name="SetupCheckButton" Grid.Column="2" Click="OnCheckClick" />
+                            <!-- While a check runs, its cancel button takes the check button's place in the path row instead of a loose row of its own. -->
+                            <Panel Grid.Column="2">
+                                <Button x:Name="SetupCheckButton" Click="OnCheckClick" />
+                                <Button x:Name="SetupCancelCheckButton" Click="OnCancelCheckClick" IsVisible="False" />
+                            </Panel>
                         </Grid>
-                        <Button x:Name="SetupCancelCheckButton" Click="OnCancelCheckClick" HorizontalAlignment="Right" IsVisible="False" />
                         <TextBlock x:Name="SetupFolderStatus" Classes="workspace-help" AutomationProperties.LiveSetting="Polite"
                                    IsVisible="{Binding !#SetupPathError.IsVisible}" />
                         <TextBlock x:Name="SetupPathError" Classes="workspace-error" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
@@ -78,7 +81,7 @@
                             <StackPanel Spacing="{StaticResource Workspace.Space.8}">
                                 <Grid ColumnDefinitions="*,2*" ColumnSpacing="{StaticResource Workspace.Space.8}">
                                     <TextBlock x:Name="SetupSourcesHeading" Classes="section-title" VerticalAlignment="Center" />
-                                    <WrapPanel Grid.Column="1" ItemSpacing="{StaticResource Workspace.Space.4}" LineSpacing="{StaticResource Workspace.Space.4}"
+                                    <WrapPanel Grid.Column="1" ItemSpacing="{StaticResource Workspace.Space.BarGap}" LineSpacing="{StaticResource Workspace.Space.BarGap}"
                                                HorizontalAlignment="Right" VerticalAlignment="Center">
                                         <Button x:Name="SetupSourcesAllButton" AutomationProperties.AutomationId="SetupSourcesAllButton" Classes="subtle" Click="OnSetupSourcesAllClick" />
                                         <Button x:Name="SetupSourcesSkipButton" AutomationProperties.AutomationId="SetupSourcesSkipButton" Classes="subtle" Click="OnSetupSourcesSkipClick" />
