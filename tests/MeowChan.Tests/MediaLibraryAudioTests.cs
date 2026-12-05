@@ -54,7 +54,7 @@ public sealed class MediaLibraryAudioTests
 
         string valid = File.ReadAllText(path);
         foreach (string damaged in new[] { "{bad", "", valid.Replace("\"Version\":1", "\"Version\":2"), valid.Replace("\"Entries\":[", "\"Extra\":1,\"Entries\":["),
-                     valid.Replace(Hash('a'), "nothex"), valid.Replace("\"sound\"", "\"loud\""), valid.Replace("\"P\":1", "\"P\":0") })
+                     valid.Replace(Hash('a'), "nothex"), valid.Replace("\"sound\"", "\"loud\""), valid.Replace($"\"P\":{MediaAudioProbe.Version}", "\"P\":0") })
         {
             File.WriteAllText(path, damaged);
             Assert.Null(MediaAudioCache.Load(path));
@@ -189,6 +189,30 @@ public sealed class MediaLibraryAudioTests
         MediaAudioMap rescanned = MediaLibraryAudioScanner.Scan(Snapshot(true, Entry("1", 'a')), loaded, _ => { opened++; return new MemoryStream(WithSound); });
         Assert.Equal(1, opened);
         Assert.Equal(MediaAudio.HasSound, rescanned.Get(Key('a')));
+    }
+
+    [Fact]
+    public void AProbeVersionOneSilentAnswerForADamagedVideoIsDiscardedAndReprobedAsUnknown()
+    {
+        using TempDirectory temp = new();
+        string path = Path.Combine(temp.Path, MediaAudioCache.FileName);
+        File.WriteAllText(path, $$"""{"Version":1,"Entries":[{"Sha":"{{Hash('a')}}","Len":1,"P":1,"R":"silent"}]}""");
+
+        MediaAudioMap? loaded = MediaAudioCache.Load(path);
+        Assert.NotNull(loaded);
+        Assert.False(loaded.WasProbed(Key('a')));
+
+        int opened = 0;
+        MediaLibraryEntry entry = Entry("1", 'a');
+        MediaAudioMap result = MediaLibraryAudioScanner.Scan(Snapshot(true, entry), loaded,
+            _ => { opened++; return new MemoryStream(MediaAudioProbeTests.Mp4WithOverflowingHandlerSize()); }, cachePath: path);
+        Assert.Equal(1, opened);
+        Assert.True(result.WasProbed(Key('a')));
+        Assert.Equal(MediaAudio.Unknown, result.Get(entry));
+        MediaAudioMap? saved = MediaAudioCache.Load(path);
+        Assert.NotNull(saved);
+        Assert.True(saved.WasProbed(Key('a')));
+        Assert.Equal(MediaAudio.Unknown, saved.Get(entry));
     }
 
     [Fact]

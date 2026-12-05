@@ -21,7 +21,7 @@ internal enum MediaAudio { Unknown, Silent, HasSound }
 internal static class MediaAudioProbe
 {
     /// <summary>Changes whenever the parser's answers can change, so cached results are probed again.</summary>
-    internal const int Version = 1;
+    internal const int Version = 2;
     /// <summary>Upper bound of bytes read from the file; seeking over payload is free.</summary>
     internal const int MaximumReadBytes = 4 * 1024 * 1024;
     private const int MaximumElements = 100_000;
