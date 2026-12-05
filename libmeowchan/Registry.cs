@@ -982,12 +982,14 @@ public sealed partial class Registry : IAsyncDisposable
     {
         ValidateRegistryAdmission(admission);
         if (_workStore == null) return 0;
+        (ResourceKey Key, Watch Watch)? retiring = null;
         await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
             ObjectDisposedException.ThrowIf(_stopping, this);
             if (Resolve(threadUrl, out Resource? resource) != AdmissionStatus.Added || resource?.Thread == null) return 0;
             if (_archiveCleanupReservations.ContainsKey(resource.Key)) return 0;
+            lock (_state) if (_watches.ContainsKey(resource.Key)) return 0;
             if (!_workResources.TryGetValue(resource.Key, out WorkResource? state))
             {
                 state = WorkStateAccess.For(_workStore).FindResource(resource.Url);
@@ -1018,23 +1020,25 @@ public sealed partial class Registry : IAsyncDisposable
                 if (admitted && (!_workResources.TryGetValue(resource.Key, out WorkResource? current)
                         || current.Intent != WorkIntent.Repairing))
                 {
-                    Watch? watch;
-                    lock (_state) _watches.TryGetValue(resource.Key, out watch);
-                    if (watch != null)
+                    lock (_state)
                     {
-                        DetachObservers(watch);
-                        await StopWatchAsync(watch).ConfigureAwait(false);
-                        watch.OwnerRegistration?.Dispose();
-                        lock (_state)
+                        if (_watches.TryGetValue(resource.Key, out Watch? watch))
                         {
-                            _watches.Remove(resource.Key);
-                            watch.Stopped.TrySetResult();
+                            watch.Stopping = true;
+                            retiring = (resource.Key, watch);
                         }
                     }
+                    if (retiring is { } rollback) DetachObservers(rollback.Watch);
                 }
             }
         }
-        finally { _gate.Release(); }
+        finally
+        {
+            _gate.Release();
+            // A terminal monitor callback can be waiting for _gate even on an already
+            // completed thread. Keep the retiring watch reserved, but drain outside the gate.
+            if (retiring is { } rollback) await DrainRetiringWatchAsync(rollback.Key, rollback.Watch).ConfigureAwait(false);
+        }
     }
 
     public CheckRequestStatus RequestCheck(IBoard board)
@@ -1136,16 +1140,21 @@ public sealed partial class Registry : IAsyncDisposable
         }
         finally { _gate.Release(); }
         if (alreadyStopping != null) { await alreadyStopping.ConfigureAwait(false); return; }
-        try { await StopWatchAsync(watch!).ConfigureAwait(false); }
+        await DrainRetiringWatchAsync(key, watch!).ConfigureAwait(false);
+    }
+
+    private async Task DrainRetiringWatchAsync(ResourceKey key, Watch watch)
+    {
+        try { await StopWatchAsync(watch).ConfigureAwait(false); }
         finally
         {
-            watch!.OwnerRegistration?.Dispose();
+            watch.OwnerRegistration?.Dispose();
             await _gate.WaitAsync().ConfigureAwait(false);
             try
             {
                 lock (_state) { _watches.Remove(key); }
                 InvalidateDiscovery();
-                watch!.Stopped.TrySetResult();
+                watch.Stopped.TrySetResult();
             }
             finally { _gate.Release(); }
             SignalChanged();

@@ -371,6 +371,8 @@ public sealed class WorkStateLifecycleTests
             Interlocked.Increment(ref requests);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
         });
+        CompletedRetryMonitor? monitor = null;
+        provider.ThreadFactory = uri => monitor = new CompletedRetryMonitor(provider.Board, uri);
         await using DownloadQueue queue = new(1, 1L << 30);
         await using Registry registry = new([provider], queue,
             directory.Path, TimeSpan.FromMinutes(1), 60, sessions, workStore: work);
@@ -380,6 +382,7 @@ public sealed class WorkStateLifecycleTests
 
         Assert.Equal(WorkIntent.Completed, work.LoadResources().Single().Intent);
         Assert.Equal(alreadyAttempted with { ManualAttempt = true }, work.LoadMedia(ThreadUrl, 1).Single());
+        Assert.True(monitor?.Drained);
         Assert.Empty(registry.Threads);
         Assert.Equal(0, Volatile.Read(ref requests));
     }
@@ -976,6 +979,23 @@ public sealed class WorkStateLifecycleTests
             await CaptureSourceStateAsync(ThreadSourceState.NotFound, cancellationToken);
             await SettleTerminalWorkAsync();
             await base.checkThreadAsync(queue, cancellationToken);
+        }
+    }
+
+    private sealed class CompletedRetryMonitor(IBoard board, Uri uri) : ProbeThread(board, uri), IThread
+    {
+        private Task? _settling;
+        internal bool Drained { get; private set; }
+
+        // Deterministically enter the real terminal callback before the retry is rejected.
+        // That callback must acquire the Registry gate even when CapturePending is false.
+        void IThread.StartMonitoring(DownloadQueue queue, string outputDirectory, TimeSpan interval) =>
+            _settling = SettleTerminalWorkAsync();
+
+        async Task IThread.StopMonitoringAsync()
+        {
+            await (_settling ?? throw new InvalidOperationException("The terminal monitor was not started.")).WaitAsync(TestWait.Timeout);
+            Drained = true;
         }
     }
     private sealed class ManualWorkTime : TimeProvider
