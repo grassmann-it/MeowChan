@@ -53,6 +53,7 @@ internal partial class FirstRunSetupWindow : Window
         Func<Window, Task>? openContentSettings = null)
     {
         InitializeComponent();
+        DialogFooter.Fill(DialogFrameFooter, SetupAcceptButton, [SetupLaterButton], SetupStatus);
         CommandBindings.ShowIconBeforeText(SetupBrowseButton, "folder");
         CommandBindings.ShowIconBeforeText(SetupCheckButton, "search");
         CommandBindings.ShowIconBeforeText(SetupCancelCheckButton, "x-circle", wrapLabel: true);
