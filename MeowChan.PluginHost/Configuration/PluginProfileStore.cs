@@ -606,41 +606,46 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
         return superseded.Count == 0 ? preview : preview with { Rows = preview.Rows.Where(row => !superseded.Contains(row.PluginId)).ToArray() };
     }
 
-    public Task<PluginProfileSnapshot> ConfirmBundledRepairAsync(BundledCandidateRepair repair, long expectedRevision,
+    public async Task<PluginProfileSnapshot> ConfirmBundledRepairAsync(BundledCandidateRepair repair, long expectedRevision,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(repair);
-        return MutateDocumentAsync(expectedRevision, async document =>
+        if (repairPermissionGate is not null) await repairPermissionGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            document = WithCurrentRepairRestrictions(document);
-            BundledCandidateRepair? current = BundledCandidateMigration.Preview(document).Rows
-                .SingleOrDefault(row => row.PluginId == repair.PluginId && row.OldCandidateId == repair.OldCandidateId);
-            if (current is null || current != repair || !current.CanConfirm)
-                throw new InvalidOperationException("Bundled repair is blocked or the preview changed. Review it again.");
-            PluginActivationSnapshot plugin = Find(document.Profile, current.PluginId);
-            PluginCandidateSnapshot candidate = AvailableCandidate(plugin, current.NewCandidateId!);
-            DeliveredCandidateProvenance proof = document.Provenance.Single(p => p.SlotId == current.SlotId &&
-                BundledCandidateMigration.Matches(p, candidate));
-            // Revalidate both delivered bytes and immutable cache before committing the exact reviewed build.
-            await PluginInstallationInventory.VerifyRepairTargetAsync(proof, candidate.Artifact!, candidate.Description!, cancellationToken).ConfigureAwait(false);
-            document = WithCurrentRepairRestrictions(document);
-            if (BundledCandidateMigration.HasInheritedRights(document, plugin, candidate, current.BuildChanged))
-                throw new InvalidOperationException("Bundled replacement would inherit permissions; repair is blocked.");
-            PreReplacementBasis previous = BundledCandidateMigration.TrustedPreReplacementBasis(document, plugin);
-            PluginReleaseSnapshot basis = previous.Release ?? throw new InvalidOperationException("No trusted pre-replacement configuration is retained.");
-            PluginReleaseSnapshot pending = new(candidate.CandidateId, candidate.Artifact!, candidate.Description!, basis.Configuration);
-            BundledRepairBinding binding = new(plugin.PluginId, plugin.SelectedCandidateId!, basis.ExecutionRevision,
-                candidate.CandidateId, candidate.Artifact!.ExecutionRevision, proof.SlotId)
-                { OriginalRelease = Clone(basis) };
-            // Keep the user's original selection as the anchor. Only this explicit, versioned binding
-            // selects a different execution at next startup. No owner/grant/pin/config rewrite.
-            return document with
+            return await MutateDocumentAsync(expectedRevision, async document =>
             {
-                Profile = Replace(document.Profile, plugin with { Pending = pending, AutomaticSdkTransition = null,
-                    Problem = PluginActivationProblems.RepairConfirmed }),
-                Bindings = document.Bindings.Where(b => b.PluginId != plugin.PluginId).Append(binding).ToArray()
-            };
-        }, cancellationToken);
+                document = WithCurrentRepairRestrictions(document);
+                BundledCandidateRepair? current = BundledCandidateMigration.Preview(document).Rows
+                    .SingleOrDefault(row => row.PluginId == repair.PluginId && row.OldCandidateId == repair.OldCandidateId);
+                if (current is null || current != repair || !current.CanConfirm)
+                    throw new InvalidOperationException("Bundled repair is blocked or the preview changed. Review it again.");
+                PluginActivationSnapshot plugin = Find(document.Profile, current.PluginId);
+                PluginCandidateSnapshot candidate = AvailableCandidate(plugin, current.NewCandidateId!);
+                DeliveredCandidateProvenance proof = document.Provenance.Single(p => p.SlotId == current.SlotId &&
+                    BundledCandidateMigration.Matches(p, candidate));
+                // Revalidate both delivered bytes and immutable cache before committing the exact reviewed build.
+                await PluginInstallationInventory.VerifyRepairTargetAsync(proof, candidate.Artifact!, candidate.Description!, cancellationToken).ConfigureAwait(false);
+                document = WithCurrentRepairRestrictions(document);
+                if (BundledCandidateMigration.HasInheritedRights(document, plugin, candidate, current.BuildChanged))
+                    throw new InvalidOperationException("Bundled replacement would inherit permissions; repair is blocked.");
+                PreReplacementBasis previous = BundledCandidateMigration.TrustedPreReplacementBasis(document, plugin);
+                PluginReleaseSnapshot basis = previous.Release ?? throw new InvalidOperationException("No trusted pre-replacement configuration is retained.");
+                PluginReleaseSnapshot pending = new(candidate.CandidateId, candidate.Artifact!, candidate.Description!, basis.Configuration);
+                BundledRepairBinding binding = new(plugin.PluginId, plugin.SelectedCandidateId!, basis.ExecutionRevision,
+                    candidate.CandidateId, candidate.Artifact!.ExecutionRevision, proof.SlotId)
+                    { OriginalRelease = Clone(basis) };
+                // Keep the user's original selection as the anchor. Only this explicit, versioned binding
+                // selects a different execution at next startup. No owner/grant/pin/config rewrite.
+                return document with
+                {
+                    Profile = Replace(document.Profile, plugin with { Pending = pending, AutomaticSdkTransition = null,
+                        Problem = PluginActivationProblems.RepairConfirmed }),
+                    Bindings = document.Bindings.Where(b => b.PluginId != plugin.PluginId).Append(binding).ToArray()
+                };
+            }, cancellationToken).ConfigureAwait(false);
+        }
+        finally { repairPermissionGate?.Release(); }
     }
 
     private BundledProfileDocument WithCurrentRepairRestrictions(BundledProfileDocument document) => repairRestrictedSources is null

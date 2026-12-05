@@ -997,6 +997,37 @@ public sealed partial class PluginProfileStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task ConfirmBundledRepairWaitsForPermissionWriterAndRejectsConcurrentGrant()
+    {
+        var old = await Delivered("old", "one", source: true); var moved = await Delivered("new", "two", source: true);
+        using SemaphoreSlim permissionGate = new(1, 1);
+        string[] restrictions = [];
+        PluginProfileStore store = new(profile, static _ => true, () => restrictions, permissionGate);
+        var state = await store.ApplyBundledStartupAsync([old.Candidate], [old.Proof], [], 0);
+        state = await ReviewStore().ApplyBundledStartupAsync([moved.Candidate], [moved.Proof], [], state.Revision);
+        var preview = await store.PreviewBundledRepairsAsync();
+        var row = Assert.Single(preview.Rows);
+        Assert.True(row.CanConfirm);
+        byte[] before = await File.ReadAllBytesAsync(store.StorePath);
+
+        await permissionGate.WaitAsync();
+        Task<PluginProfileSnapshot> confirm;
+        try
+        {
+            confirm = store.ConfirmBundledRepairAsync(row, preview.ProfileRevision);
+            Assert.False(confirm.IsCompleted);
+            // Waiting for the permission gate must not already hold the profile writer lease.
+            Assert.Equal(preview.ProfileRevision, (await Store().ReadAsync().WaitAsync(TimeSpan.FromSeconds(10))).Revision);
+            restrictions = ["shared"];
+        }
+        finally { permissionGate.Release(); }
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => confirm.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal(1, permissionGate.CurrentCount);
+        Assert.Equal(before, await File.ReadAllBytesAsync(store.StorePath));
+    }
+
+    [Fact]
     public async Task SourceOwnershipSurvivesRepairAndCompetingOwnerCannotBeOverridden()
     {
         var old = await Delivered("old", "one", source: true); var moved = await Delivered("new", "two", source: true);
