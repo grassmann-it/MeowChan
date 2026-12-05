@@ -41,10 +41,18 @@ internal static class ArtifactVerifier
 
     public static async Task<Dictionary<string, string>> VerifyAsync(PluginArtifact artifact, CancellationToken token)
     {
+        (Dictionary<string, string> resources, _) = await VerifyWithHashCountForTestAsync(artifact, token).ConfigureAwait(false);
+        return resources;
+    }
+
+    internal static async Task<(Dictionary<string, string> Resources, int FullHashes)> VerifyWithHashCountForTestAsync(
+        PluginArtifact artifact, CancellationToken token)
+    {
         if (string.IsNullOrWhiteSpace(artifact.ExecutionRevision) || string.IsNullOrWhiteSpace(artifact.CompilationFingerprint))
             throw new PluginWorkerException("artifact", "An artifact must identify its compilation and complete execution revision.");
+        int fullHashes = 0;
         string assembly = Path.GetFullPath(artifact.AssemblyPath);
-        await VerifyHashAsync(assembly, artifact.AssemblySha256, token).ConfigureAwait(false);
+        if (await VerifyHashAsync(assembly, artifact.AssemblySha256, token).ConfigureAwait(false)) fullHashes++;
         string root = Path.GetFullPath(artifact.ResourceRootPath ?? Path.GetDirectoryName(assembly)!);
         string prefix = Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar;
         Dictionary<string, string> resources = new(StringComparer.Ordinal);
@@ -59,10 +67,12 @@ internal static class ArtifactVerifier
             for (string? current = path; current != null && current.Length >= root.Length; current = Path.GetDirectoryName(current))
                 if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
                     throw new PluginWorkerException("resource", "Linked resource paths are not supported.");
-            if (!HasReceipt(artifact, path, resource.Sha256)) await VerifyHashAsync(path, resource.Sha256, token).ConfigureAwait(false);
+            if (!HasReceipt(artifact, path, resource.Sha256)
+                && await VerifyHashAsync(path, resource.Sha256, token).ConfigureAwait(false))
+                fullHashes++;
             if (!resources.TryAdd(resource.Name, path)) throw new PluginWorkerException("resource", "Duplicate applicable resource name.");
         }
-        return resources;
+        return (resources, fullHashes);
     }
     // A receipt replaces the second hash only while the file provably is the hashed one: same path, same expected
     // hash, a native identity (device, inode, size, modification and status-change time; a write, replacement or
@@ -80,12 +90,12 @@ internal static class ArtifactVerifier
         return false;
     }
 
-    private static async Task VerifyHashAsync(string path, string expected, CancellationToken token)
+    private static async Task<bool> VerifyHashAsync(string path, string expected, CancellationToken token)
     {
         if (expected.Length != 64 || !expected.All(Uri.IsHexDigit)) throw new PluginWorkerException("artifact", "Missing or malformed SHA-256.");
         token.ThrowIfCancellationRequested();
         string normalizedExpected = expected.ToLowerInvariant();
-        if (TryMatchCachedStamp(path, normalizedExpected, out _)) return;
+        if (TryMatchCachedStamp(path, normalizedExpected, out _)) return false;
 
         await using FileStream file = new(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous | FileOptions.SequentialScan);
         FileStamp before = FileStamp.Of(file.SafeFileHandle, path);
@@ -96,6 +106,7 @@ internal static class ArtifactVerifier
         FileStamp after = FileStamp.Of(file.SafeFileHandle, path);
         if (before.Native && before == after)
             RecordVerifiedStamp(path, normalizedExpected, before);
+        return true;
     }
 
     private static bool TryMatchCachedStamp(string path, string normalizedExpected, out long length)

@@ -78,11 +78,11 @@ public sealed class BundledStartupImportOptimizationTests
         }
 
         // Worker verification after warm import reuses the seeded native stamps without re-hashing on Linux.
-        long hashesBefore = ArtifactVerifier.FullHashCount;
-        Dictionary<string, string> verifiedResources = await ArtifactVerifier.VerifyAsync(artifact, CancellationToken.None);
+        (Dictionary<string, string> verifiedResources, int fullHashes) = await ArtifactVerifier.VerifyWithHashCountForTestAsync(
+            artifact, CancellationToken.None);
         Assert.True(verifiedResources.ContainsKey("data"));
         if (OperatingSystem.IsLinux())
-            Assert.Equal(hashesBefore, ArtifactVerifier.FullHashCount);
+            Assert.Equal(0, fullHashes);
 
         PluginDescription description = new("meowchan.test.sample", "Sample", "1.0.0", SdkContract.Version,
             "Sample test plugin", [], [], new SettingsSchema("1", []), []);
@@ -91,8 +91,9 @@ public sealed class BundledStartupImportOptimizationTests
         Assert.Equal(artifact.ExecutionRevision, provenance.ExecutionRevision);
 
         // Modifying the delivered assembly even with identical size and restored mtime invalidates the native stamp
-        // and must fail closed in RecordDeliveredAsync.
+        // (via ctime advance) and must fail closed in RecordDeliveredAsync.
         DateTime written = File.GetLastWriteTimeUtc(assemblyPath);
+        await Task.Delay(25);
         byte[] tampered = [0x4d, 0x5a, 0x90, 0x00, 0x11, 0x22, 0x33, 0xff];
         await File.WriteAllBytesAsync(assemblyPath, tampered);
         File.SetLastWriteTimeUtc(assemblyPath, written);
