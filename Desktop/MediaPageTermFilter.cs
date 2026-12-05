@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using MeowChan.Archive;
@@ -24,45 +25,179 @@ internal static class TagQueueKeys
 /// <summary>
 /// MP4: the provider's tags of the downloaded Booru media, by post id, read from one catalog snapshot (read-only, no network). Names are
 /// kept in lower case, the way <see cref="MediaFilterTerm.SourceTag"/> spells them. An entry that is no provider medium has none.
+/// Stored as a deduplicated lowercase tag table plus a packed flat index arena so large catalogs avoid per-post string arrays and never
+/// pin the source <see cref="BooruCatalogSnapshot"/> strongly.
 /// </summary>
 internal sealed class MediaSourceTagIndex
 {
-    private readonly Dictionary<BooruPostKey, string[]> _byPost;
+    private readonly record struct TagSlice(int Offset, int Count);
 
-    private MediaSourceTagIndex(BooruCatalogSnapshot? catalog, Dictionary<BooruPostKey, string[]> byPost)
+    private readonly WeakReference<BooruCatalogSnapshot>? _catalog;
+    private readonly Dictionary<BooruPostKey, TagSlice> _byPost;
+    private readonly string[] _tagTable;
+    private readonly ushort[]? _indices16;
+    private readonly int[]? _indices32;
+
+    private MediaSourceTagIndex(BooruCatalogSnapshot? catalog, Dictionary<BooruPostKey, TagSlice> byPost,
+        string[] tagTable, ushort[]? indices16, int[]? indices32)
     {
-        Catalog = catalog;
+        _catalog = catalog is null ? null : new WeakReference<BooruCatalogSnapshot>(catalog);
         _byPost = byPost;
+        _tagTable = tagTable;
+        _indices16 = indices16;
+        _indices32 = indices32;
     }
 
-    internal static MediaSourceTagIndex Empty { get; } = new(null, new Dictionary<BooruPostKey, string[]>());
+    internal static MediaSourceTagIndex Empty { get; } = new(null, new Dictionary<BooruPostKey, TagSlice>(),
+        Array.Empty<string>(), null, null);
 
-    /// <summary>The snapshot this index was made from (null for <see cref="Empty"/>).</summary>
-    internal BooruCatalogSnapshot? Catalog { get; }
+    /// <summary>The snapshot this index was made from while it is still alive (null for <see cref="Empty"/> or once collected).</summary>
+    internal BooruCatalogSnapshot? Catalog =>
+        _catalog is not null && _catalog.TryGetTarget(out BooruCatalogSnapshot? target) ? target : null;
+
+    internal bool IsFor(BooruCatalogSnapshot catalog) =>
+        _catalog is not null && _catalog.TryGetTarget(out BooruCatalogSnapshot? target) && ReferenceEquals(target, catalog);
 
     internal int PostCount => _byPost.Count;
+    internal int UniqueTagCount => _tagTable.Length;
 
     internal static MediaSourceTagIndex From(BooruCatalogSnapshot catalog)
     {
         ArgumentNullException.ThrowIfNull(catalog);
-        Dictionary<BooruPostKey, string[]> byPost = new(catalog.Posts.Count);
+        Dictionary<BooruPostKey, TagSlice> byPost = new(catalog.Posts.Count);
+        Dictionary<string, int> normalizedIds = new(StringComparer.Ordinal);
+        Dictionary<string, int> rawToNormalizedId = new(StringComparer.Ordinal);
+        List<string> tagTable = new();
+        List<int> flatIndices = new();
+        HashSet<int> postSeen = new();
+
+        // Keep a single foreach pass over catalog.Posts (CountingPosts contract).
         foreach (BooruPostRecord record in catalog.Posts)
         {
             if (!catalog.CheckContent(record.Post).IsAllowed) continue;
-            byPost[record.Identity] = record.Post.Tags.Select(tag => tag.Name?.Trim() ?? string.Empty).Where(MediaFilterTerm.IsSourceTagName)
-                .Select(name => name.ToLowerInvariant()).Distinct(StringComparer.Ordinal).ToArray();
+            int start = flatIndices.Count;
+            postSeen.Clear();
+            IReadOnlyList<BooruPostClaimTag> tags = record.Post.Tags;
+            for (int i = 0; i < tags.Count; i++)
+            {
+                string raw = tags[i].Name ?? string.Empty;
+                if (!rawToNormalizedId.TryGetValue(raw, out int tagId))
+                {
+                    string trimmed = raw.Trim();
+                    if (!MediaFilterTerm.IsSourceTagName(trimmed)) tagId = -1;
+                    else
+                    {
+                        string lower = trimmed.ToLowerInvariant();
+                        if (!normalizedIds.TryGetValue(lower, out tagId))
+                        {
+                            tagId = tagTable.Count;
+                            tagTable.Add(lower);
+                            normalizedIds.Add(lower, tagId);
+                        }
+                    }
+                    rawToNormalizedId.Add(raw, tagId);
+                }
+                if (tagId >= 0 && postSeen.Add(tagId)) flatIndices.Add(tagId);
+            }
+            byPost[record.Identity] = new TagSlice(start, flatIndices.Count - start);
         }
-        return new MediaSourceTagIndex(catalog, byPost);
+
+        return Pack(catalog, byPost, tagTable, flatIndices);
     }
 
     /// <summary>Test seam: an index over fixed post tags.</summary>
-    internal static MediaSourceTagIndex Of(IReadOnlyDictionary<string, string[]> posts) =>
-        new(null, posts.ToDictionary(pair => BooruPostKey.FromLegacy(BooruMediaIdentity.Source, pair.Key),
-            pair => pair.Value.Select(MediaFilterTerm.SourceTagValue).Distinct(StringComparer.Ordinal).ToArray()));
+    internal static MediaSourceTagIndex Of(IReadOnlyDictionary<string, string[]> posts)
+    {
+        Dictionary<BooruPostKey, TagSlice> byPost = new(posts.Count);
+        Dictionary<string, int> normalizedIds = new(StringComparer.Ordinal);
+        List<string> tagTable = new();
+        List<int> flatIndices = new();
+        HashSet<int> postSeen = new();
+
+        foreach (var pair in posts)
+        {
+            int start = flatIndices.Count;
+            postSeen.Clear();
+            foreach (string raw in pair.Value)
+            {
+                string lower = MediaFilterTerm.SourceTagValue(raw);
+                if (!normalizedIds.TryGetValue(lower, out int tagId))
+                {
+                    tagId = tagTable.Count;
+                    tagTable.Add(lower);
+                    normalizedIds.Add(lower, tagId);
+                }
+                if (postSeen.Add(tagId)) flatIndices.Add(tagId);
+            }
+            byPost[BooruPostKey.FromLegacy(BooruMediaIdentity.Source, pair.Key)] = new TagSlice(start, flatIndices.Count - start);
+        }
+
+        return Pack(null, byPost, tagTable, flatIndices);
+    }
+
+    private static MediaSourceTagIndex Pack(BooruCatalogSnapshot? catalog, Dictionary<BooruPostKey, TagSlice> byPost,
+        List<string> tagTable, List<int> flatIndices)
+    {
+        if (flatIndices.Count == 0)
+            return new MediaSourceTagIndex(catalog, byPost, Array.Empty<string>(), null, null);
+        string[] table = tagTable.ToArray();
+        if (table.Length <= ushort.MaxValue + 1)
+        {
+            ushort[] indices16 = new ushort[flatIndices.Count];
+            for (int i = 0; i < indices16.Length; i++) indices16[i] = (ushort)flatIndices[i];
+            return new MediaSourceTagIndex(catalog, byPost, table, indices16, null);
+        }
+        return new MediaSourceTagIndex(catalog, byPost, table, null, flatIndices.ToArray());
+    }
+
+    private string TagAt(int arenaIndex) =>
+        _tagTable[_indices16 is not null ? _indices16[arenaIndex] : _indices32![arenaIndex]];
 
     /// <summary>The source tags of the occurrence (empty for anything that is not a downloaded provider medium, or a post the catalog lacks).</summary>
     internal IReadOnlyList<string> TagsOf(MediaLibraryEntry entry) =>
-        entry.BooruIdentity is { } post && _byPost.TryGetValue(post, out string[]? tags) ? tags : Array.Empty<string>();
+        entry.BooruIdentity is { } post && _byPost.TryGetValue(post, out TagSlice slice) && slice.Count > 0
+            ? new TagSliceList(this, slice.Offset, slice.Count)
+            : Array.Empty<string>();
+
+    internal bool MatchesSourceTags(MediaLibraryEntry entry, string[] include, string[] exclude)
+    {
+        if (entry.BooruIdentity is not { } post || !_byPost.TryGetValue(post, out TagSlice slice) || slice.Count == 0)
+            return include.Length == 0;
+        for (int i = 0; i < exclude.Length; i++)
+            if (SliceContains(slice, exclude[i])) return false;
+        for (int i = 0; i < include.Length; i++)
+            if (!SliceContains(slice, include[i])) return false;
+        return true;
+    }
+
+    private bool SliceContains(TagSlice slice, string tag)
+    {
+        int end = slice.Offset + slice.Count;
+        for (int i = slice.Offset; i < end; i++)
+            if (string.Equals(TagAt(i), tag, StringComparison.Ordinal)) return true;
+        return false;
+    }
+
+    private sealed class TagSliceList(MediaSourceTagIndex owner, int offset, int count) : IReadOnlyList<string>
+    {
+        public int Count => count;
+
+        public string this[int index]
+        {
+            get
+            {
+                if ((uint)index >= (uint)count) throw new ArgumentOutOfRangeException(nameof(index));
+                return owner.TagAt(offset + index);
+            }
+        }
+
+        public IEnumerator<string> GetEnumerator()
+        {
+            for (int i = 0; i < count; i++) yield return owner.TagAt(offset + i);
+        }
+
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+    }
 }
 
 /// <summary>Keeps the source tag index of the last catalog snapshot, so a filter change does not read the catalog's tags again. Thread-safe.</summary>
@@ -77,7 +212,7 @@ internal sealed class MediaSourceTagIndexCache
         if (catalog == null) return MediaSourceTagIndex.Empty;
         lock (_sync)
         {
-            if (_last != null && ReferenceEquals(_last.Catalog, catalog)) return _last;
+            if (_last != null && _last.IsFor(catalog)) return _last;
             // The filter and tag count can request the same snapshot on different workers.
             return _last = MediaSourceTagIndex.From(catalog);
         }
@@ -156,18 +291,6 @@ internal sealed class MediaPageTermFilter
     {
         if (_inQueue is bool wanted && (TagQueueKeys.Of(entry) is { } key && queue!.Contains(key)) != wanted) return false;
         if (!NeedsSourceTags) return true;
-        IReadOnlyList<string> carried = sourceTags!.TagsOf(entry);
-        foreach (string tag in _exclude)
-            if (Carries(carried, tag)) return false;
-        foreach (string tag in _include)
-            if (!Carries(carried, tag)) return false;
-        return true;
-    }
-
-    private static bool Carries(IReadOnlyList<string> carried, string tag)
-    {
-        for (int i = 0; i < carried.Count; i++)
-            if (string.Equals(carried[i], tag, StringComparison.Ordinal)) return true;
-        return false;
+        return sourceTags!.MatchesSourceTags(entry, _include, _exclude);
     }
 }

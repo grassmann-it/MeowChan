@@ -108,7 +108,7 @@ internal sealed partial class DesktopSessionHost
                 if (await ObserveWorkOriginalAsync(sweep, media, Allowed, slot, period, now, token).ConfigureAwait(false)) return true;
             }
         }
-        else if (lane == 1 && _registry.BooruCatalog is { } catalog)
+        else if (lane == 1 && _registry.BooruCatalog is { } catalog && CanRunMediaInventory() && catalog.HasLinkedOriginals())
         {
             var posts = catalog.Read(sweepTemporaries: false).Posts;
             for (int i = 0; i < scanBudget && CanRunMediaInventory(); i++)

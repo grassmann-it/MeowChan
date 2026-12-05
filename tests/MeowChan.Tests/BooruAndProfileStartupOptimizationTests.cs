@@ -123,21 +123,21 @@ public sealed class BooruAndProfileStartupOptimizationTests
         bool hasFileIdentity = RegularProfileFile.TryGetIdentity(reportPath) is not null;
 
         BooruCatalogSnapshot first = BooruWatcherCheckReportStore.ReadCatalog(catalog);
-        Assert.Equal(1, BooruWatcherCheckReportStore.FullReadsFor(lease));
+        Assert.Equal(1, BooruWatcherCheckReportStore.ReadCountersForTests(lease).DiskReads);
         Assert.Equal("100", Assert.Single(Assert.Single(first.Watchers).LastCheckReport!.Posts).PostId);
 
         BooruCatalogSnapshot second = BooruWatcherCheckReportStore.ReadCatalog(catalog);
         Assert.NotSame(first, second);
         Assert.Equal("100", Assert.Single(Assert.Single(second.Watchers).LastCheckReport!.Posts).PostId);
         if (hasFileIdentity)
-            Assert.Equal(1, BooruWatcherCheckReportStore.FullReadsFor(lease));
+            Assert.Equal(1, BooruWatcherCheckReportStore.ReadCountersForTests(lease).DiskReads);
 
         BooruWatcherCheckReport updatedReport = new(Now.AddMinutes(5), DanbooruWatcherCheckKind.Completed,
             [new BooruWatcherCheckPost("200", DanbooruWatcherAdmissionResult.Queued)]);
         BooruWatcherCheckReportStore.Record(catalog, "danbooru", "w1", updatedReport, admission: null);
 
         BooruCatalogSnapshot third = BooruWatcherCheckReportStore.ReadCatalog(catalog);
-        Assert.Equal(hasFileIdentity ? 2 : 3, BooruWatcherCheckReportStore.FullReadsFor(lease));
+        Assert.Equal(hasFileIdentity ? 1 : 3, BooruWatcherCheckReportStore.ReadCountersForTests(lease).DiskReads);
         Assert.Equal("200", Assert.Single(Assert.Single(third.Watchers).LastCheckReport!.Posts).PostId);
     }
 }

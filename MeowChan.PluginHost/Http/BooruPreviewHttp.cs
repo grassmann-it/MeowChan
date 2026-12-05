@@ -112,6 +112,23 @@ public sealed partial class BooruPreviewHttp : IDisposable
     internal long AccessRevision => Interlocked.Read(ref _accessRevision);
 
     /// <summary>
+    /// Drops cached thumbnail and sample byte arrays (for example while the window is hidden in the tray) without
+    /// revoking access or retiring in-flight transfers. Returns the total bytes released.
+    /// </summary>
+    internal long ReleaseCachedBytes()
+    {
+        lock (_cacheSync)
+        {
+            long released = _cachedBytes + _sampleBytes;
+            _cache.Clear();
+            _order.Clear();
+            _cachedBytes = 0;
+            ClearSamples();
+            return released;
+        }
+    }
+
+    /// <summary>
     /// The account or access of the source changed. Kept thumbnails and samples are dropped, transfers started earlier
     /// lose their waiters (they return null) and can no longer fill the cache.
     /// </summary>

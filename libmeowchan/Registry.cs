@@ -377,11 +377,12 @@ public sealed partial class Registry : IAsyncDisposable
             ObjectDisposedException.ThrowIf(_stopping, this);
             if (_restored) return;
             if (_hasMutations) throw new InvalidOperationException("Restore the session before adding or removing watches.");
-            // Validate the additive Booru catalog at the same admitted restore
-            // boundary used by both public standalone startup and the desktop host.
+            // Validate the additive Booru catalog fail-closed at the same admitted restore
+            // boundary used by both public standalone startup and the desktop host, without
+            // pinning the full post/tag graph in memory until Booru or Media actually reads it.
             // An absent file remains the normal offline migration; malformed or
             // future data must fail closed before any watch is restored.
-            _booruCatalog?.Read();
+            _booruCatalog?.ValidateOnStartup();
             SessionLoadResult loaded = _sessionStore == null || !_persistSession
                 ? new SessionLoadResult(new SessionSnapshot(), null, false)
                 : await _sessionStore.LoadAsync(token).ConfigureAwait(false);

@@ -404,11 +404,17 @@ internal sealed class PixelBufferRelease
         public void Dispose() { lock (owner._gate) owner._targets.Remove(target); }
     }
 
+    private sealed class HiddenRegistration(PixelBufferRelease owner, Action action) : IDisposable
+    {
+        public void Dispose() { lock (owner._gate) owner._hiddenReleases.Remove(action); }
+    }
+
     /// <summary>The process-wide release of the desktop's preview caches.</summary>
     internal static PixelBufferRelease Shared { get; } = CreateShared();
 
     private readonly object _gate = new();
     private readonly List<Target> _targets = new();
+    private readonly List<Action> _hiddenReleases = new();
     private readonly Func<long> _now;
     private readonly Action<Action>? _queueTrim;
     private readonly Func<Func<bool>, bool> _returnMemory;
@@ -465,6 +471,8 @@ internal sealed class PixelBufferRelease
 
     internal TimeSpan Delay { get { lock (_gate) return TimeSpan.FromMilliseconds(_delayMilliseconds); } }
 
+    internal bool IsWindowHidden { get { lock (_gate) return _hiddenSince.HasValue; } }
+
     /// <summary>
     /// Adds a set of previews: <paramref name="openLeases"/> reports its leases, <paramref name="releaseUnused"/> drops its unleased
     /// previews. Booru and other preview caches register here as well; dispose the result to leave.
@@ -476,7 +484,19 @@ internal sealed class PixelBufferRelease
         return new Registration(this, target);
     }
 
-    /// <summary>The main window was hidden (tray, minimized) or shown again.</summary>
+    /// <summary>
+    /// Registers a cache-release callback that runs ONLY when the window has been hidden/minimized for the configured
+    /// release delay (and again after quiet background bursts), before <see cref="HiddenMemoryTrim"/> requests memory reclamation.
+    /// Never runs while the window is visible. Dispose the returned handle to unregister.
+    /// </summary>
+    internal IDisposable RegisterHiddenRelease(Action release)
+    {
+        ArgumentNullException.ThrowIfNull(release);
+        lock (_gate) _hiddenReleases.Add(release);
+        return new HiddenRegistration(this, release);
+    }
+
+    /// <summary>The main window was hidden (tray, minimized) or shown again; with a delay of 0 a hide releases at once.</summary>
     internal void SetWindowHidden(bool hidden, Func<(int Active, long Finished)>? downloadProgress = null)
     {
         bool now;
@@ -544,6 +564,7 @@ internal sealed class PixelBufferRelease
     {
         long visibility, finished;
         long? waveFinishedAt;
+        Action[] hiddenReleases;
         bool afterDownloads;
         lock (_gate)
         {
@@ -556,6 +577,7 @@ internal sealed class PixelBufferRelease
             visibility = _visibilityVersion;
             finished = _lastObservedDownloadJobs;
             waveFinishedAt = _hiddenWaveFinishedAt;
+            hiddenReleases = _hiddenReleases.ToArray();
             _trimQueued = true;
         }
 
@@ -563,6 +585,12 @@ internal sealed class PixelBufferRelease
         {
             try
             {
+                foreach (Action release in hiddenReleases)
+                {
+                    if (!CanTrim()) return;
+                    try { release(); }
+                    catch (Exception) { }
+                }
                 if (!_returnMemory(CanTrim)) return;
                 lock (_gate)
                 {

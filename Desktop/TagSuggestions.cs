@@ -116,11 +116,17 @@ internal sealed class TagSuggestionIndex
     {
         ArgumentNullException.ThrowIfNull(catalog);
         Dictionary<string, int> posts = new(StringComparer.Ordinal);
+        HashSet<string> seen = new(StringComparer.Ordinal);
         foreach (BooruPostRecord record in catalog.Posts)
         {
             if (!record.Identity.IsLegacyDanbooru || !catalog.CheckContent(record.Post).IsAllowed) continue;
-            foreach (string tag in record.Post.Tags.Select(item => item.Name).Distinct(StringComparer.Ordinal))
-                posts[tag] = posts.GetValueOrDefault(tag) + 1;
+            seen.Clear();
+            IReadOnlyList<BooruPostClaimTag> tags = record.Post.Tags;
+            for (int i = 0; i < tags.Count; i++)
+            {
+                string name = tags[i].Name;
+                if (seen.Add(name)) posts[name] = posts.GetValueOrDefault(name) + 1;
+            }
         }
         return FromSourceTags(posts.Select(item => (item.Key, item.Value)));
     }
@@ -360,13 +366,14 @@ internal sealed class SourceTagSuggestions
     internal SourceTagSuggestions(Func<BooruCatalogSnapshot?>? read = null) => Read = read;
     /// <summary>The Danbooru catalog reader; null offers no source group.</summary>
     internal Func<BooruCatalogSnapshot?>? Read { get; set; }
-    private BooruCatalogSnapshot? _snapshot;
+    // Retain only revision numbers instead of pinning the full BooruCatalogSnapshot in memory.
+    private bool _hasSnapshot;
+    private long _contentRevision;
+    private long? _filterRevision;
     private TagSuggestionIndex? _index;
-    // While a watcher or search page holds a stricter observation (HoldObservedPage), the index built from the stored
-    // claims may still list tags of a post that is now blocked: no source group until the page is committed or dropped.
-    internal TagSuggestionIndex? Current => (_store is null || _store.LocalRatingRevision == _snapshot?.ContentRevision
-            && !_store.HasObservationsInProgress)
-        && (_snapshot?.PresentationFilter is not { } filter || _content?.Snapshot.Revision == filter.Revision) ? _index : null;
+    internal TagSuggestionIndex? Current => (_store is null || (_hasSnapshot && _store.LocalRatingRevision == _contentRevision
+            && !_store.HasObservationsInProgress))
+        && (_filterRevision is not { } filterRevision || _content?.Snapshot.Revision == filterRevision) ? _index : null;
     /// <summary>Raised on the UI thread when a read completed with source tags.</summary>
     internal event Action? Loaded;
     internal Task LoadTask { get; private set; } = Task.CompletedTask;
@@ -378,26 +385,33 @@ internal sealed class SourceTagSuggestions
         LoadTask = LoadAsync(generation, read);
     }
 
+    private readonly record struct LoadedSourceTags(BooruCatalogStore? Store, bool HasSnapshot, long ContentRevision,
+        long? FilterRevision, TagSuggestionIndex? Index);
+
     private async Task LoadAsync(int generation, Func<BooruCatalogSnapshot?> read)
     {
-        TagSuggestionIndex? index;
-        BooruCatalogSnapshot? snapshot = null;
+        LoadedSourceTags loaded;
         try
         {
-            index = await Task.Run(() =>
+            loaded = await Task.Run(() =>
             {
-                snapshot = read();
-                return snapshot is null ? null : TagSuggestionIndex.FromCatalog(snapshot);
+                BooruCatalogSnapshot? snapshot = read();
+                if (snapshot is null) return default;
+                TagSuggestionIndex built = TagSuggestionIndex.FromCatalog(snapshot);
+                return new LoadedSourceTags(snapshot.SourceStore, true, snapshot.ContentRevision,
+                    snapshot.PresentationFilter?.Revision, built.Count > 0 ? built : null);
             });
         }
         // Best effort: an unreadable or closing catalog only means no source group, never a faulted field.
-        catch (Exception) { index = null; }
+        catch (Exception) { loaded = default; }
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             if (generation != _generation) return;
-            Observe(snapshot?.SourceStore);
-            _snapshot = snapshot;
-            _index = index is { Count: > 0 } ? index : null;
+            Observe(loaded.Store);
+            _hasSnapshot = loaded.HasSnapshot;
+            _contentRevision = loaded.ContentRevision;
+            _filterRevision = loaded.FilterRevision;
+            _index = loaded.Index;
             Loaded?.Invoke();
         });
     }
@@ -417,12 +431,24 @@ internal sealed class SourceTagSuggestions
     {
         if (_store is null) return;
         ++_generation;
+        _hasSnapshot = false;
+        _contentRevision = 0;
+        _filterRevision = null;
         _index = null;
         Loaded?.Invoke();
         Load();
     }, DispatcherPriority.Send);
 
-    internal void End() { ++_generation; Observe(null); _snapshot = null; _index = null; Loaded = null; }
+    internal void End()
+    {
+        ++_generation;
+        Observe(null);
+        _hasSnapshot = false;
+        _contentRevision = 0;
+        _filterRevision = null;
+        _index = null;
+        Loaded = null;
+    }
 }
 
 /// <summary>What a key in a tag field means to the bar or dialog around it.</summary>

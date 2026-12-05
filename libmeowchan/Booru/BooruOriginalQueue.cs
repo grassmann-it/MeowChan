@@ -505,8 +505,7 @@ internal sealed class BooruOriginalQueue
     /// silently re-admits work the user did not ask for. A queue stop is not a cancellation: an
     /// interrupted request stays pending.
     /// </summary>
-    internal IReadOnlyList<BooruPostRecord> GetPendingOriginals() => _catalog.Read().Posts
-        .Where(record => record.HasPendingOriginal && Owns(record.Identity)).ToArray();
+    internal IReadOnlyList<BooruPostRecord> GetPendingOriginals() => _catalog.ReadPendingOriginals(Owns);
 
     /// <summary>
     /// Restart recovery: re-admits every pending stored original from local data only. A medium that was

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -58,12 +59,145 @@ internal readonly record struct BooruOriginalIntentUpdate(BooruOriginalIntent In
 }
 
 /// <summary>A durable local observation connecting a provider post to a search or watcher.</summary>
-internal sealed record BooruFinding(
-    string FindingId,
-    BooruFindingKind Kind,
-    string? WatcherId,
-    string? Query,
-    DateTimeOffset FoundAtUtc);
+internal sealed record BooruFinding
+{
+    // When _postId is non-null, this finding is compacted: _findingIdOrSourceId holds the interned SourceId and
+    // FindingId is materialized on demand instead of retaining a ~150-260 B concatenated string per finding.
+    // When _postId is null (e.g. JSON deserialization before validation), _findingIdOrSourceId holds the raw FindingId verbatim.
+    private readonly string? _findingIdOrSourceId;
+    private readonly string? _postId;
+
+    [JsonConstructor]
+    public BooruFinding(
+        string FindingId,
+        BooruFindingKind Kind,
+        string? WatcherId,
+        string? Query,
+        DateTimeOffset FoundAtUtc)
+    {
+        _findingIdOrSourceId = FindingId;
+        _postId = null;
+        this.Kind = Kind;
+        this.WatcherId = WatcherId;
+        this.Query = Query;
+        this.FoundAtUtc = FoundAtUtc;
+    }
+
+    private BooruFinding(
+        string sourceId,
+        string postId,
+        BooruFindingKind kind,
+        string? watcherId,
+        string? query,
+        DateTimeOffset foundAtUtc)
+    {
+        _findingIdOrSourceId = sourceId;
+        _postId = postId;
+        Kind = kind;
+        WatcherId = watcherId;
+        Query = query;
+        FoundAtUtc = foundAtUtc;
+    }
+
+    private BooruFinding(BooruFinding original)
+    {
+        _findingIdOrSourceId = original._findingIdOrSourceId;
+        _postId = original._postId;
+        Kind = original.Kind;
+        WatcherId = original.WatcherId;
+        Query = original.Query;
+        FoundAtUtc = original.FoundAtUtc;
+    }
+
+    internal static BooruFinding Compact(
+        string sourceId,
+        string postId,
+        BooruFindingKind kind,
+        string? watcherId,
+        string? query,
+        DateTimeOffset foundAtUtc) =>
+        new(sourceId, postId, kind, watcherId, query, foundAtUtc);
+
+    public string FindingId
+    {
+        get => _postId is not null
+            ? ComposeFindingId(_findingIdOrSourceId!, _postId, Kind, WatcherId, Query)
+            : _findingIdOrSourceId!;
+        init
+        {
+            _findingIdOrSourceId = value;
+            _postId = null;
+        }
+    }
+
+    public BooruFindingKind Kind { get; init; }
+    public string? WatcherId { get; init; }
+    public string? Query { get; init; }
+    public DateTimeOffset FoundAtUtc { get; init; }
+
+    internal bool IsCompacted() => _postId is not null;
+
+    internal bool MatchesCompactedIdentity(BooruPostKey identity) =>
+        MatchesCompactedIdentity(identity.SourceId, identity.PostId);
+
+    internal bool MatchesCompactedIdentity(string sourceId, string postId) =>
+        _postId is not null
+        && string.Equals(_findingIdOrSourceId, sourceId, StringComparison.Ordinal)
+        && string.Equals(_postId, postId, StringComparison.Ordinal);
+
+    internal bool MatchesCompactedReference(string sourceId, string postId) =>
+        _postId is not null
+        && ReferenceEquals(_findingIdOrSourceId, sourceId)
+        && ReferenceEquals(_postId, postId);
+
+    internal bool MatchesFinding(BooruPostKey identity, BooruFindingKind kind, string? watcherId, string? query)
+    {
+        if (_postId is not null
+            && (watcherId is null || !watcherId.Contains('|'))
+            && (query is null || !query.Contains('|'))
+            && (WatcherId is null || !WatcherId.Contains('|'))
+            && (Query is null || !Query.Contains('|')))
+        {
+            return Kind == kind
+                && string.Equals(_postId, identity.PostId, StringComparison.Ordinal)
+                && string.Equals(_findingIdOrSourceId, identity.SourceId, StringComparison.Ordinal)
+                && string.Equals(WatcherId, watcherId, StringComparison.Ordinal)
+                && string.Equals(Query, query, StringComparison.Ordinal);
+        }
+        return string.Equals(FindingId, ComposeFindingId(identity.SourceId, identity.PostId, kind, watcherId, query),
+            StringComparison.Ordinal);
+    }
+
+    internal static string ComposeFindingId(string sourceId, string postId, BooruFindingKind kind,
+        string? watcherId, string? query) =>
+        string.Join("|", sourceId, postId, kind.ToString(), watcherId ?? string.Empty, query ?? string.Empty);
+
+    public bool Equals(BooruFinding? other)
+    {
+        if (ReferenceEquals(this, other)) return true;
+        if (other is null || Kind != other.Kind || FoundAtUtc != other.FoundAtUtc
+            || !string.Equals(WatcherId, other.WatcherId, StringComparison.Ordinal)
+            || !string.Equals(Query, other.Query, StringComparison.Ordinal))
+            return false;
+        if (_postId is not null && other._postId is not null)
+            return string.Equals(_findingIdOrSourceId, other._findingIdOrSourceId, StringComparison.Ordinal)
+                && string.Equals(_postId, other._postId, StringComparison.Ordinal);
+        return string.Equals(FindingId, other.FindingId, StringComparison.Ordinal);
+    }
+
+    public override int GetHashCode() =>
+        HashCode.Combine(Kind, WatcherId, Query, FoundAtUtc);
+
+    internal void Deconstruct(out string FindingId, out BooruFindingKind Kind, out string? WatcherId, out string? Query,
+        out DateTimeOffset FoundAtUtc)
+    {
+        FindingId = this.FindingId;
+        Kind = this.Kind;
+        WatcherId = this.WatcherId;
+        Query = this.Query;
+        FoundAtUtc = this.FoundAtUtc;
+    }
+}
 
 /// <summary>Which provider fields were present in the persisted observation.</summary>
 [Flags]
@@ -308,21 +442,29 @@ internal sealed record BooruCatalogSnapshot(
     internal static BooruCatalogSnapshot Empty => new(CurrentSchemaVersion,
         Array.Empty<BooruPostRecord>(), Array.Empty<BooruWatcherRecord>());
 
-    // Report and deadline overlays can share the immutable post list with the original snapshot.
-    private static readonly ConditionalWeakTable<IReadOnlyList<BooruPostRecord>, Dictionary<BooruPostKey, BooruPostRecord>> ByIdentity = new();
+    // Report and deadline overlays share both the immutable post list and the store's post-index dictionary.
+    private static readonly ConditionalWeakTable<IReadOnlyList<BooruPostRecord>, Dictionary<BooruPostKey, int>> PostIndices = new();
+
+    internal static void RegisterPostIndex(IReadOnlyList<BooruPostRecord> posts, Dictionary<BooruPostKey, int> index)
+    {
+        if (posts.Count > 0 && !PostIndices.TryGetValue(posts, out _))
+            PostIndices.AddOrUpdate(posts, index);
+    }
 
     /// <summary>One post of this snapshot by identity, or null (the first one of equal identity, as a scan would find).</summary>
     internal BooruPostRecord? TryGetPost(string sourceId, string postId) => TryGetPost(BooruPostKey.FromLegacy(sourceId, postId));
 
     internal BooruPostRecord? TryGetPost(BooruPostKey identity)
     {
-        Dictionary<BooruPostKey, BooruPostRecord> index = ByIdentity.GetValue(Posts, static posts =>
+        IReadOnlyList<BooruPostRecord> posts = Posts;
+        if (posts.Count == 0) return null;
+        Dictionary<BooruPostKey, int> index = PostIndices.GetValue(posts, static list =>
         {
-            Dictionary<BooruPostKey, BooruPostRecord> made = new(posts.Count);
-            foreach (BooruPostRecord record in posts) made.TryAdd(record.Identity, record);
+            Dictionary<BooruPostKey, int> made = new(list.Count);
+            for (int i = 0; i < list.Count; i++) made.TryAdd(list[i].Identity, i);
             return made;
         });
-        return index.GetValueOrDefault(identity);
+        return index.TryGetValue(identity, out int found) ? posts[found] : null;
     }
 }
 
@@ -374,6 +516,7 @@ internal sealed class BooruCatalogPageBatch(BooruCatalogStore store)
     internal BooruCatalogStore Store { get; } = store;
     internal Dictionary<BooruPostKey, (BooruPostRecord? Before, BooruPostRecord After)> Posts { get; } = new();
     internal List<Func<bool>> OwnerChecks { get; } = new();
+    internal HashSet<BooruPostClaimTag> Tags { get; } = new();
     internal bool IsClosed { get; private set; }
 
     private readonly TaskCompletionSource _publication = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -385,6 +528,7 @@ internal sealed class BooruCatalogPageBatch(BooruCatalogStore store)
         IsClosed = true;
         Posts.Clear();
         OwnerChecks.Clear();
+        Tags.Clear();
     }
 }
 
@@ -446,6 +590,7 @@ internal sealed class BooruCatalogStore
     private readonly JsonSerializerOptions _json;
     private readonly CatalogChanges _changes;
     private Cache? _cache;
+    private CatalogSummary? _summary;
     private long _documentLimitBytes = DefaultDocumentLimitBytes;
     private long _fullReads;
     private long _writes;
@@ -630,11 +775,93 @@ internal sealed class BooruCatalogStore
     internal BooruCatalogStoreCounters Counters => new(Interlocked.Read(ref _fullReads), Interlocked.Read(ref _writes),
         Interlocked.Read(ref _cachedReads));
 
+    internal bool HasCachedSnapshot
+    {
+        get { lock (_sync) return _cache is not null; }
+    }
+
+    /// <summary>
+    /// Drops the resident full catalog snapshot (posts, tags, findings, post index, vocabulary) and derived
+    /// pending/saved-tab caches while keeping the lightweight <see cref="_summary"/> and all fail-closed content
+    /// durability fences intact. Returns true when a cached snapshot was released.
+    /// </summary>
+    internal bool ReleaseCachedSnapshot()
+    {
+        bool released;
+        lock (_sync)
+        {
+            released = _cache is not null;
+            _cache = null;
+        }
+        try
+        {
+            _lease.TryRunExclusive(() =>
+            {
+                _changes.PendingContent.ReleaseHiddenCache();
+                return true;
+            }, out _);
+        }
+        catch (ObjectDisposedException) { }
+        return released;
+    }
+
     // These are instance-only test observers. They never grant authority and run while the
     // accepted store-writer token is pinned, immediately around the actual replacement.
     internal Action<ProfileAdmissionToken>? BeforeAdmittedMutationForTests { get; set; }
     internal Action<ProfileAdmissionToken>? AfterAdmittedMutationForTests { get; set; }
     internal Action? BeforeCatalogFenceReleaseFlushForTests { get; set; }
+
+    /// <summary>
+    /// Validates the catalog fail-closed at startup and caches only its lightweight summary (counts, watchers,
+    /// pending/linked flags) without retaining the full post/tag graph in memory until actually needed.
+    /// </summary>
+    internal void ValidateOnStartup() => _lease.RunExclusive(() =>
+    {
+        lock (_sync)
+        {
+            LoadSummaryLocked(sweepTemporaries: true);
+            return true;
+        }
+    });
+
+    /// <summary>Reads only the frozen watcher records, using the lightweight summary when the file is unchanged.</summary>
+    internal IReadOnlyList<BooruWatcherRecord> ReadWatchers(bool sweepTemporaries = true) => _lease.RunExclusive(() =>
+    {
+        lock (_sync) return LoadSummaryLocked(sweepTemporaries).Watchers;
+    });
+
+    /// <summary>
+    /// Reads posts with pending originals matching <paramref name="predicate"/> without loading the full post graph
+    /// when the validated summary shows no matching pending originals.
+    /// </summary>
+    internal IReadOnlyList<BooruPostRecord> ReadPendingOriginals(Func<BooruPostKey, bool> predicate)
+    {
+        ArgumentNullException.ThrowIfNull(predicate);
+        return _lease.RunExclusive(() =>
+        {
+            lock (_sync)
+            {
+                CatalogSummary summary = LoadSummaryLocked(sweepTemporaries: true);
+                bool any = false;
+                BooruPostKey[] keys = summary.PendingOriginalKeys;
+                for (int i = 0; i < keys.Length; i++)
+                {
+                    if (predicate(keys[i])) { any = true; break; }
+                }
+                if (!any) return ReadOnlyCollection<BooruPostRecord>.Empty;
+                Cache cache = LoadLocked(sweepTemporaries: false);
+                return cache.Snapshot.Posts
+                    .Where(record => record.HasPendingOriginal && predicate(record.Identity))
+                    .ToArray();
+            }
+        });
+    }
+
+    /// <summary>True when at least one stored post links a local asset, checked via the lightweight summary.</summary>
+    internal bool HasLinkedOriginals(bool sweepTemporaries = false) => _lease.RunExclusive(() =>
+    {
+        lock (_sync) return LoadSummaryLocked(sweepTemporaries).HasLinkedPosts;
+    });
 
     /// <summary>Passively reads the current catalog under the live profile lease. The snapshot is immutable.</summary>
     internal BooruCatalogSnapshot Read() => Read(sweepTemporaries: true);
@@ -667,7 +894,8 @@ internal sealed class BooruCatalogStore
                 BooruPostRecord relocated = post with
                 {
                     LocalPath = target,
-                    OriginalOutputRoot = post.OriginalOutputRoot is null ? null : (normalizedRoot ?? post.OriginalOutputRoot)
+                    OriginalOutputRoot = post.OriginalOutputRoot is null ? null
+                        : cache.Vocabulary.Intern(normalizedRoot ?? post.OriginalOutputRoot)
                 };
                 ValidatePostRecord(relocated);
                 (posts ??= cache.Snapshot.Posts.ToArray())[i] = relocated;
@@ -706,17 +934,27 @@ internal sealed class BooruCatalogStore
     {
         lock (_sync)
         {
-            Cache cache = LoadLocked();
-            var postCount = cache.Snapshot.Posts.Count;
-            if (presentationFilter is not null)
+            if (presentationFilter is null)
             {
-                var snapshot = cache.ForPresentation(this);
-                postCount = snapshot.Posts.Count(post => snapshot.CheckContent(post.Post, presentationFilter).IsAllowed);
+                CatalogSummary summary = LoadSummaryLocked(sweepTemporaries: true);
+                return new BooruCatalogUsage(summary.DocumentBytes, summary.PostCount, summary.Watchers.Count,
+                    DocumentLimitBytes);
             }
+            Cache cache = LoadLocked();
+            int postCount = AllowedPostCount(cache.ForPresentation(this), presentationFilter);
             return new BooruCatalogUsage(cache.DocumentBytes, postCount, cache.Snapshot.Watchers.Count,
                 DocumentLimitBytes);
         }
     });
+
+    private static int AllowedPostCount(BooruCatalogSnapshot snapshot, BooruContentFilter filter)
+    {
+        if (snapshot.SourceStore is { } store && !store._changes.ObservingPage.IsEmpty)
+            return new WatcherFindingCache(snapshot).AllowedPostCount(filter);
+        object cacheKey = (object?)snapshot.ContentUnconfirmed ?? snapshot.Posts;
+        return WatcherCounts.GetValue(cacheKey, _ => new WatcherFindingCache(snapshot with { PresentationFilter = null }))
+            .AllowedPostCount(filter);
+    }
 
     /// <summary>Visible findings, computed once per presentation revision and content filter.</summary>
     internal static IReadOnlyDictionary<(string Source, string Instance, string Watcher), BooruWatcherFindings> WatcherFindings(
@@ -735,6 +973,7 @@ internal sealed class BooruCatalogStore
         private readonly Lazy<Dictionary<(string, string, string), BooruWatcherFindings>> _unfiltered;
         private readonly ConditionalWeakTable<BooruContentFilter, Lazy<Dictionary<(string, string, string), BooruWatcherFindings>>>
             _filtered = new();
+        private readonly ConditionalWeakTable<BooruContentFilter, Lazy<int>> _allowedPostCounts = new();
 
         internal WatcherFindingCache(BooruCatalogSnapshot snapshot)
         {
@@ -744,6 +983,18 @@ internal sealed class BooruCatalogStore
 
         internal IReadOnlyDictionary<(string, string, string), BooruWatcherFindings> For(BooruContentFilter? filter) =>
             filter is null ? _unfiltered.Value : _filtered.GetValue(filter, value => new(() => Compute(value))).Value;
+
+        internal int AllowedPostCount(BooruContentFilter filter) =>
+            _allowedPostCounts.GetValue(filter, value => new(() => ComputeAllowedPostCount(value))).Value;
+
+        private int ComputeAllowedPostCount(BooruContentFilter filter)
+        {
+            int count = 0;
+            IReadOnlyList<BooruPostRecord> posts = _snapshot.Posts;
+            for (int i = 0; i < posts.Count; i++)
+                if (_snapshot.CheckContent(posts[i].Post, filter).IsAllowed) count++;
+            return count;
+        }
 
         private Dictionary<(string, string, string), BooruWatcherFindings> Compute(BooruContentFilter? filter)
         {
@@ -793,7 +1044,7 @@ internal sealed class BooruCatalogStore
                 cancellationToken.ThrowIfCancellationRequested();
                 Cache cache = LoadLocked();
                 int index = IndexOf(cache, post.Identity);
-                BooruPostRecord next = Merged(cache, index, FreezeClaim(post), observedAtUtc.ToUniversalTime());
+                BooruPostRecord next = Merged(cache, index, FreezeClaim(post, cache.Vocabulary, cache.TagTable), observedAtUtc.ToUniversalTime());
                 return WritePostLocked(cache, index, next, admission, cancellationToken);
             }
         });
@@ -826,7 +1077,7 @@ internal sealed class BooruCatalogStore
                 int index = IndexOf(cache, BooruPostKey.FromLegacy(sourceId, postId));
                 if (index < 0) throw new InvalidOperationException("A provider post must be stored before its finding.");
                 BooruPostRecord current = cache.Snapshot.Posts[index];
-                BooruPostRecord next = WithFinding(current, kind, watcherId, query, foundAtUtc.ToUniversalTime());
+                BooruPostRecord next = WithFinding(current, kind, watcherId, query, foundAtUtc.ToUniversalTime(), cache.Vocabulary);
                 // An identical finding only widens the observation range; nothing to write when that is unchanged.
                 if (next.Findings.Count == current.Findings.Count && next.FirstSeenAtUtc == current.FirstSeenAtUtc
                     && next.LastSeenAtUtc == current.LastSeenAtUtc)
@@ -876,12 +1127,13 @@ internal sealed class BooruCatalogStore
                     }
                 }
                 DateTimeOffset observed = observedAtUtc.ToUniversalTime();
-                BooruPostRecord next = WithFinding(MergeObservation(current, FreezeClaim(post), observed), kind, watcherId, query, observed);
+                BooruPostRecord next = WithFinding(MergeObservation(current, FreezeClaim(post, cache.Vocabulary, cache.TagTable, batch?.Tags), observed),
+                    kind, watcherId, query, observed, cache.Vocabulary);
                 if (decideIntent?.Invoke(next) is BooruOriginalIntentUpdate update)
                     next = WithOriginalIntent(next, update);
                 if (batch is null) return WritePostLocked(cache, index, next, admission, cancellationToken);
 
-                BooruPostRecord frozen = FreezePostRecord(next);
+                BooruPostRecord frozen = FreezePostRecord(next, cache.Vocabulary, cache.TagTable, batch.Tags, existing: current);
                 ValidatePostRecord(frozen);
                 batch.Posts[post.Identity] = (before, frozen);
                 return frozen;
@@ -926,7 +1178,7 @@ internal sealed class BooruCatalogStore
                 }
                 else if (content is not null)
                 {
-                    var next = Merged(cache, index, FreezeClaim(content), observedAtUtc);
+                    var next = Merged(cache, index, FreezeClaim(content, cache.Vocabulary, cache.TagTable), observedAtUtc);
                     WritePostLocked(cache, index, next, admission, cancellationToken);
                     changed = true;
                 }
@@ -1102,7 +1354,7 @@ internal sealed class BooruCatalogStore
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 Cache cache = LoadLocked();
-                BooruWatcherRecord canonical = FreezeWatcher(watcher);
+                BooruWatcherRecord canonical = FreezeWatcher(watcher, cache.Vocabulary);
                 int index = cache.Watchers.TryGetValue(canonical.WatcherId, out int found) ? found : -1;
                 if (index >= 0) EnsureWatcherSuccessor(cache.Snapshot.Watchers[index], canonical);
                 return WriteWatcherLocked(cache, index, canonical, admission, cancellationToken);
@@ -1143,7 +1395,7 @@ internal sealed class BooruCatalogStore
                     CheckStartHighWaterMarkCaptured = false,
                     PagesCheckedInRun = 0,
                     BudgetLimited = false
-                });
+                }, cache.Vocabulary);
                 WriteWatcherLocked(cache, index, removed, admission, cancellationToken);
                 return true;
             }
@@ -1181,27 +1433,34 @@ internal sealed class BooruCatalogStore
     private sealed class Cache
     {
         internal Cache(BooruCatalogSnapshot snapshot, long documentBytes, RegularProfileFileIdentity? identity,
-            BooruWatcherPauseFile.Generation? timedPauses = null)
+            BooruWatcherPauseFile.Generation? timedPauses = null, BooruCatalogVocabulary? vocabulary = null,
+            BooruTagTable? tagTable = null)
         {
             Snapshot = snapshot;
             DocumentBytes = documentBytes;
             Identity = identity;
             TimedPauses = timedPauses;
+            Vocabulary = vocabulary ?? new BooruCatalogVocabulary();
+            TagTable = tagTable;
             Posts = new Dictionary<BooruPostKey, int>(snapshot.Posts.Count);
             for (int index = 0; index < snapshot.Posts.Count; index++)
                 Posts[snapshot.Posts[index].Identity] = index;
+            BooruCatalogSnapshot.RegisterPostIndex(snapshot.Posts, Posts);
             Watchers = new Dictionary<string, int>(snapshot.Watchers.Count, StringComparer.Ordinal);
             for (int index = 0; index < snapshot.Watchers.Count; index++)
                 Watchers[snapshot.Watchers[index].WatcherId] = index;
         }
 
         private Cache(BooruCatalogSnapshot snapshot, long documentBytes, RegularProfileFileIdentity? identity,
-            Dictionary<BooruPostKey, int> posts, Dictionary<string, int> watchers, BooruWatcherPauseFile.Generation? timedPauses)
+            Dictionary<BooruPostKey, int> posts, Dictionary<string, int> watchers,
+            BooruWatcherPauseFile.Generation? timedPauses, BooruCatalogVocabulary vocabulary, BooruTagTable? tagTable)
         {
             Snapshot = snapshot;
             DocumentBytes = documentBytes;
             Identity = identity;
             TimedPauses = timedPauses;
+            Vocabulary = vocabulary;
+            TagTable = tagTable;
             Posts = posts;
             Watchers = watchers;
         }
@@ -1225,18 +1484,104 @@ internal sealed class BooruCatalogStore
         internal long DocumentBytes { get; }
         /// <summary>Null: this entry is not reusable (missing file, or the file changed while it was read).</summary>
         internal RegularProfileFileIdentity? Identity { get; }
+        /// <summary>Immutable once registered in <see cref="BooruCatalogSnapshot"/>; cloned on post append.</summary>
         internal Dictionary<BooruPostKey, int> Posts { get; }
         internal Dictionary<string, int> Watchers { get; }
         internal BooruWatcherPauseFile.Generation? TimedPauses { get; }
+        internal BooruCatalogVocabulary Vocabulary { get; }
+        internal BooruTagTable? TagTable { get; }
 
         /// <summary>The entry after a successful write; this entry is no longer used afterwards.</summary>
         internal Cache Next(BooruCatalogSnapshot snapshot, long documentBytes, RegularProfileFileIdentity? identity,
             BooruPostKey? addedPostKey, string? addedWatcherId, BooruWatcherPauseFile.Generation? timedPauses)
         {
-            if (addedPostKey is { } key) Posts.Add(key, snapshot.Posts.Count - 1);
+            Dictionary<BooruPostKey, int> posts = Posts;
+            if (addedPostKey is { } key)
+            {
+                // Never mutate a PostIndex dictionary already shared with an earlier live BooruCatalogSnapshot.
+                posts = new Dictionary<BooruPostKey, int>(Posts);
+                posts.Add(key, snapshot.Posts.Count - 1);
+            }
+            BooruCatalogSnapshot.RegisterPostIndex(snapshot.Posts, posts);
             if (addedWatcherId is not null) Watchers.Add(addedWatcherId, snapshot.Watchers.Count - 1);
-            return new Cache(snapshot, documentBytes, identity, Posts, Watchers, timedPauses);
+            return new Cache(snapshot, documentBytes, identity, posts, Watchers, timedPauses, Vocabulary, TagTable);
         }
+    }
+
+    /// <summary>
+    /// Lightweight validated projection of the catalog (watchers, counts, pending/linked flags) retained across
+    /// startup validation and hidden-window release so metadata checks avoid pinning the full post/tag graph.
+    /// </summary>
+    private sealed record CatalogSummary(
+        RegularProfileFileIdentity? Identity,
+        long DocumentBytes,
+        int PostCount,
+        IReadOnlyList<BooruWatcherRecord> Watchers,
+        BooruPostKey[] PendingOriginalKeys,
+        bool HasLinkedPosts);
+
+    private static CatalogSummary BuildSummary(IReadOnlyList<BooruPostRecord> posts, IReadOnlyList<BooruWatcherRecord> watchers,
+        long documentBytes, RegularProfileFileIdentity? identity)
+    {
+        List<BooruPostKey>? pending = null;
+        bool hasLinked = false;
+        for (int i = 0; i < posts.Count; i++)
+        {
+            BooruPostRecord post = posts[i];
+            if (post.HasPendingOriginal) (pending ??= new List<BooruPostKey>()).Add(post.Identity);
+            if (!hasLinked && post.LocalAssetId is { Length: > 0 }) hasLinked = true;
+        }
+        BooruPostKey[] pendingKeys = pending is null ? Array.Empty<BooruPostKey>() : pending.ToArray();
+        return new CatalogSummary(identity, documentBytes, posts.Count, watchers, pendingKeys, hasLinked);
+    }
+
+    /// <summary>Caller holds the lease monitor and <see cref="_sync"/>.</summary>
+    private CatalogSummary LoadSummaryLocked(bool sweepTemporaries = true)
+    {
+        if (sweepTemporaries && !_sweptTemporaries)
+        {
+            _sweptTemporaries = true;
+            SweepOrphanedTemporaries();
+        }
+        RegularProfileFileIdentity? before = RegularProfileFile.TryGetIdentity(_path);
+        if (before is { } current)
+        {
+            if (_cache is { Identity: { } cached } hit && cached == current)
+            {
+                Interlocked.Increment(ref _cachedReads);
+                return _summary is { Identity: { } summaryId } existingSummary && summaryId == current
+                    ? existingSummary
+                    : (_summary = BuildSummary(hit.Snapshot.Posts, hit.Snapshot.Watchers, hit.DocumentBytes, cached));
+            }
+            if (_summary is { Identity: { } summaryIdentity } summaryHit && summaryIdentity == current)
+            {
+                Interlocked.Increment(ref _cachedReads);
+                return summaryHit;
+            }
+        }
+
+        _cache = null;
+        _summary = null;
+        byte[] bytes;
+        RegularProfileFileIdentity? opened;
+        try { bytes = ReadBounded(_path, out opened); }
+        catch (FileNotFoundException)
+        {
+            return new CatalogSummary(null, 0, 0, ReadOnlyCollection<BooruWatcherRecord>.Empty,
+                Array.Empty<BooruPostKey>(), HasLinkedPosts: false);
+        }
+        Interlocked.Increment(ref _fullReads);
+        RegularProfileFileIdentity? after = RegularProfileFile.TryGetIdentity(_path);
+        RegularProfileFileIdentity? identity = before is { } stable && after == stable
+            && (opened == stable || stable is { Inode: 0, InodeHigh: 0 }) ? stable : null;
+        BooruCatalogSnapshot validated = ParseForLease(bytes, opened == identity ? opened : null);
+        IReadOnlyList<BooruWatcherRecord> watchers = FreezeWatchers(validated.Watchers, new BooruCatalogVocabulary());
+        BooruWatcherPauseFile.Generation? timedPauses = BooruWatcherPauseFile.Read(_path, bytes, identity);
+        if (timedPauses is not null)
+            watchers = RestorePauseDeadlines(watchers, timedPauses.Deadlines);
+        CatalogSummary summary = BuildSummary(validated.Posts, watchers, bytes.Length, identity);
+        if (identity is not null) _summary = summary;
+        return summary;
     }
 
     /// <summary>Caller holds the lease monitor and <see cref="_sync"/>.</summary>
@@ -1255,6 +1600,7 @@ internal sealed class BooruCatalogStore
         }
 
         _cache = null;
+        _summary = null;
         byte[] bytes;
         RegularProfileFileIdentity? opened;
         try { bytes = ReadBounded(_path, out opened); }
@@ -1263,30 +1609,31 @@ internal sealed class BooruCatalogStore
         RegularProfileFileIdentity? after = RegularProfileFile.TryGetIdentity(_path);
         RegularProfileFileIdentity? identity = before is { } stable && after == stable
             && (opened == stable || stable is { Inode: 0, InodeHigh: 0 }) ? stable : null;
-        RegularProfileFileIdentity? inspectedIdentity = opened == identity ? opened : null;
-        ValidatedProfileDocuments documents = ValidatedProfileDocuments.ForLease(_lease);
-        if (!documents.TryGetSnapshot(_path, inspectedIdentity, out BooruCatalogJsonInspection inspection))
-        {
-            inspection = BooruCatalogJsonInspection.Read(bytes);
-            documents.RememberSnapshot(_path, inspectedIdentity, inspection);
-        }
-        BooruCatalogSnapshot snapshot = Parse(bytes, _json, inspection);
+        BooruCatalogSnapshot snapshot = FreezeSnapshot(ParseForLease(bytes, opened == identity ? opened : null),
+            out BooruCatalogVocabulary vocabulary, out BooruTagTable? tagTable);
         BooruWatcherPauseFile.Generation? timedPauses = BooruWatcherPauseFile.Read(_path, bytes, identity);
         if (timedPauses is not null)
             snapshot = snapshot with { Watchers = RestorePauseDeadlines(snapshot.Watchers, timedPauses.Deadlines) };
         // Only an entry whose file did not change while it was read may be reused.
-        Cache loaded = new(snapshot, bytes.Length, identity, timedPauses);
-        if (loaded.Identity is not null) _cache = loaded;
+        Cache loaded = new(snapshot, bytes.Length, identity, timedPauses, vocabulary, tagTable);
+        if (loaded.Identity is not null)
+        {
+            _cache = loaded;
+            _summary = BuildSummary(snapshot.Posts, snapshot.Watchers, bytes.Length, identity);
+        }
         return loaded;
     }
 
     private static IReadOnlyList<BooruWatcherRecord> RestorePauseDeadlines(IReadOnlyList<BooruWatcherRecord> watchers,
-        Dictionary<string, DateTimeOffset> deadlines) =>
-        Array.AsReadOnly(watchers.Select(watcher =>
+        Dictionary<string, DateTimeOffset> deadlines)
+    {
+        if (watchers.Count == 0) return ReadOnlyCollection<BooruWatcherRecord>.Empty;
+        return Array.AsReadOnly(watchers.Select(watcher =>
             watcher.ResumeState == nameof(DanbooruWatcherState.Paused)
             && watcher.State is not ("Active" or "Removed")
             && deadlines.TryGetValue(watcher.WatcherId, out DateTimeOffset until)
                 ? watcher with { PauseUntilUtc = until.ToUniversalTime() } : watcher).ToArray());
+    }
 
     private static int IndexOf(Cache cache, BooruPostKey identity) =>
         cache.Posts.TryGetValue(identity, out int index) ? index : -1;
@@ -1310,18 +1657,26 @@ internal sealed class BooruCatalogStore
     }
 
     private static BooruPostRecord WithFinding(BooruPostRecord current, BooruFindingKind kind, string? watcherId,
-        string? query, DateTimeOffset observed)
+        string? query, DateTimeOffset observed, BooruCatalogVocabulary? vocabulary = null)
     {
-        string findingId = FindingIdentity(current.Identity, kind, watcherId, query);
         BooruPostRecord widened = current with
         {
             FirstSeenAtUtc = Earliest(current.FirstSeenAtUtc, observed),
             LastSeenAtUtc = Latest(current.LastSeenAtUtc, observed)
         };
-        if (current.Findings.Any(item => item.FindingId == findingId)) return widened;
+        for (int i = 0; i < current.Findings.Count; i++)
+            if (current.Findings[i].MatchesFinding(current.Identity, kind, watcherId, query))
+                return widened;
         if (current.Findings.Count >= MaximumFindings)
             throw new InvalidDataException("The Booru post has too many findings.");
-        return widened with { Findings = FreezeFindings(current.Findings.Append(new(findingId, kind, watcherId, query, observed))) };
+        string sourceId = vocabulary?.Intern(current.SourceId) ?? current.SourceId;
+        string? internedWatcherId = vocabulary?.InternOptional(watcherId) ?? watcherId;
+        string? internedQuery = vocabulary?.InternExistingOnly(query) ?? query;
+        BooruFinding added = BooruFinding.Compact(sourceId, current.PostId, kind, internedWatcherId, internedQuery, observed);
+        BooruFinding[] nextFindings = new BooruFinding[current.Findings.Count + 1];
+        for (int i = 0; i < current.Findings.Count; i++) nextFindings[i] = current.Findings[i];
+        nextFindings[^1] = added;
+        return widened with { Findings = Array.AsReadOnly(nextFindings) };
     }
 
     private static BooruPostRecord WithOriginalIntent(BooruPostRecord record, BooruOriginalIntentUpdate update)
@@ -1359,7 +1714,8 @@ internal sealed class BooruCatalogStore
     private BooruPostRecord WritePostLocked(Cache cache, int index, BooruPostRecord next, ProfileAdmissionToken admission,
         CancellationToken cancellationToken, bool stateChangeOnly = false)
     {
-        BooruPostRecord frozen = FreezePostRecord(next);
+        BooruPostRecord? existing = index >= 0 ? cache.Snapshot.Posts[index] : null;
+        BooruPostRecord frozen = FreezePostRecord(next, cache.Vocabulary, cache.TagTable, existing: existing);
         // The cached snapshot is validated; the changed record is validated by the same per-record rules, and the
         // index keeps the identity unique (a new identity is appended, a known one replaced in place).
         ValidatePostRecord(frozen);
@@ -1367,7 +1723,7 @@ internal sealed class BooruCatalogStore
         int schema = frozen.Identity.IsLegacyDanbooru ? cache.Snapshot.SchemaVersion : BooruCatalogSnapshot.ScopedIdentitySchemaVersion;
         WriteLocked(cache, cache.Snapshot with { SchemaVersion = schema, Posts = Array.AsReadOnly(posts) },
             index < 0 ? frozen.Identity : null, null, admission, cancellationToken, stateChangeOnly);
-        PublishPostChanges(index >= 0 ? cache.Snapshot.Posts[index] : null, frozen);
+        PublishPostChanges(existing, frozen);
         return frozen;
     }
 
@@ -1556,6 +1912,7 @@ internal sealed class BooruCatalogStore
             cancellationToken.ThrowIfCancellationRequested();
             // From here publication can change the catalog or its pause journal. Private page deltas never live in this cache.
             _cache = null;
+            _summary = null;
             BooruWatcherPauseFile.Generation? timedPauses = digest == null ? null
                 : BooruWatcherPauseFile.Prepare(_path, temporary, previous.TimedPauses, digest, deadlines, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
@@ -1574,8 +1931,11 @@ internal sealed class BooruCatalogStore
             AfterAdmittedMutationForTests?.Invoke(admission);
             var identity = RegularProfileFile.TryGetIdentity(_path);
             _cache = rebuildIndexes
-                ? new Cache(snapshot, length, identity, timedPauses)
+                ? new Cache(snapshot, length, identity, timedPauses, previous.Vocabulary, previous.TagTable)
                 : previous.Next(snapshot, length, identity, addedPostKey, addedWatcherId, timedPauses);
+            _summary = identity is not null
+                ? BuildSummary(snapshot.Posts, snapshot.Watchers, length, identity)
+                : null;
         }
         finally
         {
@@ -1636,10 +1996,21 @@ internal sealed class BooruCatalogStore
         byte[] bytes;
         try { bytes = ReadBounded(Path.Combine(profile, FileName), out _); }
         catch (FileNotFoundException) { return BooruCatalogSnapshot.Empty; }
-        return Parse(bytes, SnapshotJson, BooruCatalogJsonInspection.Read(bytes));
+        return FreezeSnapshot(ParseValidated(bytes, SnapshotJson, BooruCatalogJsonInspection.Read(bytes)), out _, out _);
     }
 
-    private static BooruCatalogSnapshot Parse(byte[] bytes, JsonSerializerOptions json, BooruCatalogJsonInspection inspection)
+    private BooruCatalogSnapshot ParseForLease(byte[] bytes, RegularProfileFileIdentity? inspectedIdentity)
+    {
+        ValidatedProfileDocuments documents = ValidatedProfileDocuments.ForLease(_lease);
+        if (!documents.TryGetSnapshot(_path, inspectedIdentity, out BooruCatalogJsonInspection inspection))
+        {
+            inspection = BooruCatalogJsonInspection.Read(bytes);
+            documents.RememberSnapshot(_path, inspectedIdentity, inspection);
+        }
+        return ParseValidated(bytes, _json, inspection);
+    }
+
+    private static BooruCatalogSnapshot ParseValidated(byte[] bytes, JsonSerializerOptions json, BooruCatalogJsonInspection inspection)
     {
         if (bytes.Length > MaximumDocumentBytes)
             throw new InvalidDataException("The Booru catalog exceeds its bounded size.");
@@ -1660,7 +2031,7 @@ internal sealed class BooruCatalogStore
             BooruCatalogSnapshot value = JsonSerializer.Deserialize<BooruCatalogSnapshot>(bytes, json)
                 ?? throw new InvalidDataException("The Booru catalog is empty.");
             ValidateSnapshot(value);
-            return FreezeSnapshot(value);
+            return value;
         }
         catch (InvalidDataException) { throw; }
         catch (Exception exception) when (exception is JsonException or NotSupportedException or ArgumentException
@@ -1668,6 +2039,12 @@ internal sealed class BooruCatalogStore
         {
             throw new InvalidDataException("The Booru catalog is malformed.", exception);
         }
+    }
+
+    private sealed class ValidationScratch
+    {
+        internal HashSet<string> TagNames { get; } = new(StringComparer.Ordinal);
+        internal HashSet<string> Findings { get; } = new(StringComparer.Ordinal);
     }
 
     private static void ValidateSnapshot(BooruCatalogSnapshot snapshot)
@@ -1678,16 +2055,17 @@ internal sealed class BooruCatalogStore
         if (snapshot.Posts is null || snapshot.Watchers is null)
             throw new InvalidDataException("The Booru catalog collections are missing.");
 
-        HashSet<BooruPostKey> postKeys = new();
+        ValidationScratch scratch = new();
+        HashSet<BooruPostKey> postKeys = new(snapshot.Posts.Count);
         foreach (BooruPostRecord? post in snapshot.Posts)
         {
             if (post is null) throw new InvalidDataException("The Booru catalog contains a null post.");
-            ValidatePostRecord(post);
+            ValidatePostRecord(post, scratch);
             if (!postKeys.Add(post.Identity) || snapshot.SchemaVersion == BooruCatalogSnapshot.CurrentSchemaVersion && !post.Identity.IsLegacyDanbooru)
                 throw new InvalidDataException("The Booru catalog contains an invalid or duplicate post identity.");
         }
 
-        HashSet<string> watcherKeys = new(StringComparer.Ordinal);
+        HashSet<string> watcherKeys = new(snapshot.Watchers.Count, StringComparer.Ordinal);
         foreach (BooruWatcherRecord? watcher in snapshot.Watchers)
         {
             if (watcher is null) throw new InvalidDataException("The Booru catalog contains a null watcher.");
@@ -1708,11 +2086,11 @@ internal sealed class BooruCatalogStore
             throw new InvalidDataException("The Booru catalog contains non-canonical watcher post ids.");
     }
 
-    private static void ValidatePostRecord(BooruPostRecord post)
+    private static void ValidatePostRecord(BooruPostRecord post, ValidationScratch? scratch = null)
     {
         if (post.Post is null) throw new InvalidDataException("The Booru catalog contains a post without a claim.");
         ValidateIdentity(post.Identity);
-        ValidatePostClaim(post.Post);
+        ValidatePostClaim(post.Post, scratch);
         if (post.Identity != post.Post.Identity)
             throw new InvalidDataException("The Booru catalog contains a mismatched post identity.");
         if (post.FirstSeenAtUtc > post.LastSeenAtUtc)
@@ -1745,18 +2123,39 @@ internal sealed class BooruCatalogStore
             throw new InvalidDataException("The Booru catalog keeps a completed link with an unfinished intent.");
         if (post.Findings is null || post.Findings.Count > MaximumFindings)
             throw new InvalidDataException("The Booru catalog contains invalid post findings.");
-        HashSet<string> findings = new(StringComparer.Ordinal);
-        foreach (BooruFinding? finding in post.Findings)
+        if (post.Findings.Count == 1)
         {
+            BooruFinding? finding = post.Findings[0];
             if (finding is null) throw new InvalidDataException("The Booru catalog contains a null finding.");
             ValidateFindingArguments(post.Identity, finding.Kind, finding.WatcherId, finding.Query);
-            string expected = FindingIdentity(post.Identity, finding.Kind, finding.WatcherId, finding.Query);
-            if (!findings.Add(finding.FindingId) || finding.FindingId != expected)
-                throw new InvalidDataException("The Booru catalog contains duplicate or invalid findings.");
+            if (finding.IsCompacted())
+            {
+                if (!finding.MatchesCompactedIdentity(post.Identity))
+                    throw new InvalidDataException("The Booru catalog contains duplicate or invalid findings.");
+            }
+            else
+            {
+                string expected = FindingIdentity(post.Identity, finding.Kind, finding.WatcherId, finding.Query);
+                if (finding.FindingId != expected)
+                    throw new InvalidDataException("The Booru catalog contains duplicate or invalid findings.");
+            }
+        }
+        else if (post.Findings.Count > 1)
+        {
+            HashSet<string> findings = scratch?.Findings ?? new HashSet<string>(post.Findings.Count, StringComparer.Ordinal);
+            findings.Clear();
+            foreach (BooruFinding? finding in post.Findings)
+            {
+                if (finding is null) throw new InvalidDataException("The Booru catalog contains a null finding.");
+                ValidateFindingArguments(post.Identity, finding.Kind, finding.WatcherId, finding.Query);
+                string expected = FindingIdentity(post.Identity, finding.Kind, finding.WatcherId, finding.Query);
+                if (!findings.Add(finding.FindingId) || finding.FindingId != expected)
+                    throw new InvalidDataException("The Booru catalog contains duplicate or invalid findings.");
+            }
         }
     }
 
-    private static void ValidatePostClaim(BooruPostClaim post)
+    private static void ValidatePostClaim(BooruPostClaim post, ValidationScratch? scratch = null)
     {
         ArgumentNullException.ThrowIfNull(post);
         ValidateIdentity(post.Identity);
@@ -1790,39 +2189,51 @@ internal sealed class BooruCatalogStore
             || !Has(fields, BooruPostClaimPresence.IsBanned) && post.IsBanned)
             throw new ArgumentException("The Booru post claim has values without corresponding presence fields.", nameof(post));
 
-        HashSet<string> tagNames = new(StringComparer.Ordinal);
-        foreach (BooruPostClaimTag? tag in post.Tags)
+        if (post.Tags.Count == 1)
         {
+            BooruPostClaimTag? tag = post.Tags[0];
             if (tag is null || !Enum.IsDefined(tag.Category))
                 throw new ArgumentException("The Booru post contains an invalid tag.", nameof(post));
             ValidateRequiredTag(tag.Name, nameof(tag.Name));
-            if (!tagNames.Add(tag.Name))
-                throw new ArgumentException("The Booru post contains duplicate tags.", nameof(post));
+        }
+        else if (post.Tags.Count > 1)
+        {
+            HashSet<string> tagNames = scratch?.TagNames ?? new HashSet<string>(post.Tags.Count, StringComparer.Ordinal);
+            tagNames.Clear();
+            foreach (BooruPostClaimTag? tag in post.Tags)
+            {
+                if (tag is null || !Enum.IsDefined(tag.Category))
+                    throw new ArgumentException("The Booru post contains an invalid tag.", nameof(post));
+                ValidateRequiredTag(tag.Name, nameof(tag.Name));
+                if (!tagNames.Add(tag.Name))
+                    throw new ArgumentException("The Booru post contains duplicate tags.", nameof(post));
+            }
         }
 
-        HashSet<BooruPostClaimMediaRole> mediaRoles = new();
+        int mediaRoleMask = 0;
+        Span<byte> decodedMd5 = stackalloc byte[16];
         foreach (BooruPostClaimMedia? media in post.Media)
         {
-            if (media is null || !Enum.IsDefined(media.Role) || !mediaRoles.Add(media.Role))
+            if (media is null || !Enum.IsDefined(media.Role))
                 throw new ArgumentException("The Booru post contains invalid or duplicate media variants.", nameof(post));
+            int roleBit = 1 << (int)media.Role;
+            if ((mediaRoleMask & roleBit) != 0)
+                throw new ArgumentException("The Booru post contains invalid or duplicate media variants.", nameof(post));
+            mediaRoleMask |= roleBit;
             ValidateMediaUrl(media.Url);
             ValidateOptionalText(media.Extension, nameof(media.Extension), 32);
-            if (media.Extension is not null && (!media.Extension.StartsWith(".", StringComparison.Ordinal)
-                || media.Extension.Length == 1 || !media.Extension[1..].All(char.IsAsciiLetterOrDigit)))
-                throw new ArgumentException("The Booru media extension is invalid.", nameof(post));
-            ValidateOptionalText(media.ExpectedMd5, nameof(media.ExpectedMd5), 128);
-            if (media.ExpectedMd5 is not null)
+            if (media.Extension is not null)
             {
-                try
-                {
-                    if (Convert.FromBase64String(media.ExpectedMd5).Length != 16)
-                        throw new FormatException();
-                }
-                catch (FormatException exception)
-                {
-                    throw new ArgumentException("The Booru media checksum is invalid.", nameof(post), exception);
-                }
+                if (!media.Extension.StartsWith(".", StringComparison.Ordinal) || media.Extension.Length == 1)
+                    throw new ArgumentException("The Booru media extension is invalid.", nameof(post));
+                for (int i = 1; i < media.Extension.Length; i++)
+                    if (!char.IsAsciiLetterOrDigit(media.Extension[i]))
+                        throw new ArgumentException("The Booru media extension is invalid.", nameof(post));
             }
+            ValidateOptionalText(media.ExpectedMd5, nameof(media.ExpectedMd5), 128);
+            if (media.ExpectedMd5 is not null
+                && (!Convert.TryFromBase64String(media.ExpectedMd5, decodedMd5, out int written) || written != 16))
+                throw new ArgumentException("The Booru media checksum is invalid.", nameof(post), new FormatException());
             if (media.ExpectedSize is < 0 || media.Width is < 0 || media.Height is < 0)
                 throw new ArgumentException("The Booru media claim dimensions are invalid.", nameof(post));
         }
@@ -1832,7 +2243,7 @@ internal sealed class BooruCatalogStore
     {
         ArgumentNullException.ThrowIfNull(watcher);
         ValidateRequiredText(watcher.WatcherId, nameof(watcher.WatcherId), 128);
-        if (watcher.WatcherId.Any(char.IsControl) || !BooruPostKey.IsToken(watcher.SourceId))
+        if (ContainsControl(watcher.WatcherId) || !BooruPostKey.IsToken(watcher.SourceId))
             throw new ArgumentException("The Booru watcher record is invalid.", nameof(watcher));
         ValidateRequiredText(watcher.Query, nameof(watcher.Query), 1024);
         if (!BooruProfileQuery.TryNormalizeStored(watcher.SourceId, watcher.Query, out string query) || query != watcher.Query)
@@ -2008,7 +2419,7 @@ internal sealed class BooruCatalogStore
         if (kind == BooruFindingKind.Watcher)
         {
             ValidateRequiredText(watcherId!, nameof(watcherId), 128);
-            if (watcherId!.Any(char.IsControl)) throw new ArgumentException("The watcher identity is invalid.", nameof(watcherId));
+            if (ContainsControl(watcherId!)) throw new ArgumentException("The watcher identity is invalid.", nameof(watcherId));
         }
         else if (watcherId is not null)
             throw new ArgumentException("Only watcher findings may carry a watcher identity.", nameof(watcherId));
@@ -2062,14 +2473,14 @@ internal sealed class BooruCatalogStore
     private static void ValidateRequiredTag(string value, string parameterName)
     {
         ValidateRequiredText(value, parameterName, MaximumClaimTextLength);
-        if (value.Any(char.IsWhiteSpace))
+        if (ContainsWhiteSpace(value))
             throw new ArgumentException("The Booru tag contains whitespace.", parameterName);
     }
 
     private static void ValidateRequiredText(string value, string parameterName, int maximumLength)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(value, parameterName);
-        if (value.Length > maximumLength || value.Any(char.IsControl))
+        if (value.Length > maximumLength || ContainsControl(value))
             throw new ArgumentException("The supplied text is invalid or exceeds its bound.", parameterName);
     }
 
@@ -2082,8 +2493,22 @@ internal sealed class BooruCatalogStore
     // must remain distinct from null and from an absent field (including when it clears an earlier claim).
     private static void ValidateProviderText(string? value, string parameterName, int maximumLength)
     {
-        if (value is not null && (value.Length > maximumLength || value.Any(char.IsControl)))
+        if (value is not null && (value.Length > maximumLength || ContainsControl(value)))
             throw new ArgumentException("The provider text is invalid or exceeds its bound.", parameterName);
+    }
+
+    private static bool ContainsWhiteSpace(string value)
+    {
+        foreach (char ch in value)
+            if (char.IsWhiteSpace(ch)) return true;
+        return false;
+    }
+
+    private static bool ContainsControl(string value)
+    {
+        foreach (char ch in value)
+            if (char.IsControl(ch)) return true;
+        return false;
     }
 
     private static bool Has(BooruPostClaimPresence value, BooruPostClaimPresence flag) => (value & flag) != 0;
@@ -2113,59 +2538,193 @@ internal sealed class BooruCatalogStore
         left >= right ? left : right;
 
     private static string FindingIdentity(BooruPostKey identity, BooruFindingKind kind, string? watcherId, string? query) =>
-        string.Join("|", identity.SourceId, identity.PostId, kind.ToString(), watcherId ?? string.Empty, query ?? string.Empty);
+        BooruFinding.ComposeFindingId(identity.SourceId, identity.PostId, kind, watcherId, query);
 
-    private static BooruPostClaim FreezeClaim(BooruPostClaim post, HashSet<BooruPostClaimTag>? knownTags = null) => post with
+    private static BooruPostClaim FreezeClaim(BooruPostClaim post, BooruCatalogVocabulary? vocabulary = null,
+        BooruTagTable? tagTable = null, HashSet<BooruPostClaimTag>? batchTags = null,
+        IReadOnlyList<BooruPostClaimTag>? compactTags = null, BooruPostClaim? existing = null,
+        string? sharedPostId = null)
     {
-        InstanceId = post.InstanceId == BooruPostKey.DefaultInstance ? null : post.InstanceId,
-        Tags = FreezeTags(post.Tags, knownTags),
-        Media = Array.AsReadOnly(post.Media.ToArray())
-    };
-
-    private static IReadOnlyList<BooruPostClaimTag> FreezeTags(IReadOnlyList<BooruPostClaimTag> tags, HashSet<BooruPostClaimTag>? knownTags)
-    {
-        BooruPostClaimTag[] copy = tags.ToArray();
-        if (knownTags != null)
+        string sourceId = vocabulary?.InternOptional(post.SourceId) ?? post.SourceId;
+        string? instanceId = post.InstanceId == BooruPostKey.DefaultInstance
+            ? null
+            : (vocabulary?.InternOptional(post.InstanceId) ?? post.InstanceId);
+        string postId = sharedPostId is not null && string.Equals(post.PostId, sharedPostId, StringComparison.Ordinal)
+            ? sharedPostId
+            : post.PostId;
+        string? rawRating = vocabulary?.InternOptional(post.RawRating) ?? post.RawRating;
+        string? sourceClaim = post.SourceClaim is { Length: 0 } ? string.Empty : post.SourceClaim;
+        IReadOnlyList<BooruPostClaimTag> tags = compactTags ?? FreezeTags(post.Tags, tagTable, batchTags, existing?.Tags);
+        IReadOnlyList<BooruPostClaimMedia> media = FreezeMedia(post.Media, vocabulary, existing?.Media);
+        return post with
         {
-            for (int i = 0; i < copy.Length; i++)
+            SourceId = sourceId,
+            PostId = postId,
+            InstanceId = instanceId,
+            RawRating = rawRating,
+            SourceClaim = sourceClaim,
+            Tags = tags,
+            Media = media
+        };
+    }
+
+    private static IReadOnlyList<BooruPostClaimTag> FreezeTags(IReadOnlyList<BooruPostClaimTag> tags,
+        BooruTagTable? tagTable, HashSet<BooruPostClaimTag>? batchTags, IReadOnlyList<BooruPostClaimTag>? existingFrozen)
+    {
+        if (tags.Count == 0) return ReadOnlyCollection<BooruPostClaimTag>.Empty;
+        if (tags is BooruCompactTagList || ReferenceEquals(tags, existingFrozen)) return tags;
+        BooruPostClaimTag[] copy = new BooruPostClaimTag[tags.Count];
+        for (int i = 0; i < copy.Length; i++)
+        {
+            BooruPostClaimTag tag = tags[i];
+            if (tagTable is not null && tagTable.TryGetExisting(tag, out BooruPostClaimTag existing))
+                tag = existing;
+            else if (batchTags is not null)
             {
-                if (knownTags.TryGetValue(copy[i], out var existing)) copy[i] = existing;
-                else knownTags.Add(copy[i]);
+                if (batchTags.TryGetValue(tag, out BooruPostClaimTag? pooled)) tag = pooled;
+                else batchTags.Add(tag);
             }
+            copy[i] = tag;
         }
         return Array.AsReadOnly(copy);
     }
 
-    private static BooruPostRecord FreezePostRecord(BooruPostRecord post, HashSet<BooruPostClaimTag>? knownTags = null) => post with
+    private static IReadOnlyList<BooruPostClaimMedia> FreezeMedia(IReadOnlyList<BooruPostClaimMedia> media,
+        BooruCatalogVocabulary? vocabulary, IReadOnlyList<BooruPostClaimMedia>? existingFrozen)
     {
-        InstanceId = post.InstanceId == BooruPostKey.DefaultInstance ? null : post.InstanceId,
-        Post = FreezeClaim(post.Post, knownTags),
-        Findings = FreezeFindings(post.Findings)
-    };
-
-    private static IReadOnlyList<BooruFinding> FreezeFindings(IEnumerable<BooruFinding> findings) =>
-        Array.AsReadOnly(findings.ToArray());
-
-    private static IReadOnlyList<BooruPostRecord> FreezePosts(IEnumerable<BooruPostRecord> posts)
-    {
-        // This set dies with the load. The frozen lists share only equal, immutable
-        // tag records (name and category); nothing is interned across profiles or generations.
-        HashSet<BooruPostClaimTag> knownTags = new();
-        return Array.AsReadOnly(posts.Select(post => FreezePostRecord(post, knownTags)).ToArray());
+        if (media.Count == 0) return ReadOnlyCollection<BooruPostClaimMedia>.Empty;
+        if (ReferenceEquals(media, existingFrozen)) return media;
+        BooruPostClaimMedia[] copy = new BooruPostClaimMedia[media.Count];
+        for (int i = 0; i < copy.Length; i++)
+        {
+            BooruPostClaimMedia item = media[i];
+            string? extension = vocabulary?.InternOptional(item.Extension) ?? item.Extension;
+            copy[i] = ReferenceEquals(extension, item.Extension) ? item : item with { Extension = extension };
+        }
+        return Array.AsReadOnly(copy);
     }
 
-    private static BooruWatcherRecord FreezeWatcher(BooruWatcherRecord watcher) => watcher with
+    private static BooruPostRecord FreezePostRecord(BooruPostRecord post, BooruCatalogVocabulary? vocabulary = null,
+        BooruTagTable? tagTable = null, HashSet<BooruPostClaimTag>? batchTags = null,
+        IReadOnlyList<BooruPostClaimTag>? compactTags = null, HashSet<string>? queryPool = null,
+        BooruPostRecord? existing = null)
     {
-        KnownPostIds = Array.AsReadOnly(CanonicalIds(watcher.KnownPostIds))
-    };
+        string sourceId = vocabulary?.InternOptional(post.SourceId) ?? post.SourceId;
+        string? instanceId = post.InstanceId == BooruPostKey.DefaultInstance
+            ? null
+            : (vocabulary?.InternOptional(post.InstanceId) ?? post.InstanceId);
+        string postId = existing is not null && string.Equals(post.PostId, existing.PostId, StringComparison.Ordinal)
+            ? existing.PostId
+            : post.PostId;
+        string? outputRoot = vocabulary?.InternOptional(post.OriginalOutputRoot) ?? post.OriginalOutputRoot;
+        string? outputVolume = vocabulary?.InternOptional(post.OriginalOutputVolume) ?? post.OriginalOutputVolume;
+        return post with
+        {
+            SourceId = sourceId,
+            PostId = postId,
+            InstanceId = instanceId,
+            OriginalOutputRoot = outputRoot,
+            OriginalOutputVolume = outputVolume,
+            Post = FreezeClaim(post.Post, vocabulary, tagTable, batchTags, compactTags, existing?.Post, sharedPostId: postId),
+            Findings = FreezeFindings(post.Findings, sourceId, postId, vocabulary, queryPool, existing?.Findings)
+        };
+    }
 
-    private static IReadOnlyList<BooruWatcherRecord> FreezeWatchers(IEnumerable<BooruWatcherRecord> watchers) =>
-        Array.AsReadOnly(watchers.Select(FreezeWatcher).ToArray());
+    private static IReadOnlyList<BooruFinding> FreezeFindings(IReadOnlyList<BooruFinding> findings, string sourceId,
+        string postId, BooruCatalogVocabulary? vocabulary, HashSet<string>? queryPool,
+        IReadOnlyList<BooruFinding>? existingFrozen)
+    {
+        if (findings.Count == 0) return ReadOnlyCollection<BooruFinding>.Empty;
+        if (ReferenceEquals(findings, existingFrozen)) return findings;
+        BooruFinding[] copy = new BooruFinding[findings.Count];
+        for (int i = 0; i < copy.Length; i++)
+            copy[i] = FreezeFinding(findings[i], sourceId, postId, vocabulary, queryPool);
+        return Array.AsReadOnly(copy);
+    }
 
-    private static BooruCatalogSnapshot FreezeSnapshot(BooruCatalogSnapshot snapshot) => new(
-        snapshot.SchemaVersion,
-        FreezePosts(snapshot.Posts),
-        FreezeWatchers(snapshot.Watchers));
+    private static BooruFinding FreezeFinding(BooruFinding finding, string sourceId, string postId,
+        BooruCatalogVocabulary? vocabulary, HashSet<string>? queryPool)
+    {
+        string? watcherId = vocabulary?.InternOptional(finding.WatcherId) ?? finding.WatcherId;
+        string? query = InternFindingQuery(finding.Query, vocabulary, queryPool);
+        if (finding.IsCompacted())
+        {
+            if (!finding.MatchesCompactedIdentity(sourceId, postId)) return finding;
+            if (ReferenceEquals(watcherId, finding.WatcherId) && ReferenceEquals(query, finding.Query)
+                && finding.MatchesCompactedReference(sourceId, postId))
+                return finding;
+            return BooruFinding.Compact(sourceId, postId, finding.Kind, watcherId, query, finding.FoundAtUtc);
+        }
+        if (string.Equals(finding.FindingId,
+            BooruFinding.ComposeFindingId(sourceId, postId, finding.Kind, watcherId, query), StringComparison.Ordinal))
+            return BooruFinding.Compact(sourceId, postId, finding.Kind, watcherId, query, finding.FoundAtUtc);
+        // Preserve an unexpected FindingId verbatim so ValidatePostRecord fails closed on it.
+        return finding;
+    }
+
+    private static string? InternFindingQuery(string? query, BooruCatalogVocabulary? vocabulary, HashSet<string>? queryPool)
+    {
+        if (query is null) return null;
+        if (vocabulary is not null && vocabulary.TryGetExisting(query, out string existing)) return existing;
+        if (queryPool is not null)
+        {
+            if (queryPool.TryGetValue(query, out string? pooled)) return pooled;
+            queryPool.Add(query);
+        }
+        return query;
+    }
+
+    private static IReadOnlyList<BooruPostRecord> FreezePosts(IReadOnlyList<BooruPostRecord> posts,
+        BooruCatalogVocabulary vocabulary, out BooruTagTable? tagTable)
+    {
+        if (posts.Count == 0)
+        {
+            tagTable = null;
+            return ReadOnlyCollection<BooruPostRecord>.Empty;
+        }
+        BooruTagTable.Build(posts, out tagTable, out IReadOnlyList<BooruPostClaimTag>[] compactTagLists);
+        // Temporary pool for non-watcher search queries; dies with the load.
+        HashSet<string> queryPool = new(StringComparer.Ordinal);
+        BooruPostRecord[] frozen = new BooruPostRecord[posts.Count];
+        for (int i = 0; i < posts.Count; i++)
+            frozen[i] = FreezePostRecord(posts[i], vocabulary, compactTags: compactTagLists[i], queryPool: queryPool);
+        return Array.AsReadOnly(frozen);
+    }
+
+    private static BooruWatcherRecord FreezeWatcher(BooruWatcherRecord watcher, BooruCatalogVocabulary? vocabulary = null)
+    {
+        string[] canonical = CanonicalIds(watcher.KnownPostIds);
+        return watcher with
+        {
+            WatcherId = vocabulary?.InternOptional(watcher.WatcherId) ?? watcher.WatcherId,
+            SourceId = vocabulary?.InternOptional(watcher.SourceId) ?? watcher.SourceId,
+            Query = vocabulary?.InternOptional(watcher.Query) ?? watcher.Query,
+            State = vocabulary?.InternOptional(watcher.State) ?? watcher.State,
+            ResumeState = vocabulary?.InternOptional(watcher.ResumeState) ?? watcher.ResumeState,
+            ErrorCode = vocabulary?.InternOptional(watcher.ErrorCode) ?? watcher.ErrorCode,
+            KnownPostIds = canonical.Length == 0 ? ReadOnlyCollection<string>.Empty : Array.AsReadOnly(canonical)
+        };
+    }
+
+    private static IReadOnlyList<BooruWatcherRecord> FreezeWatchers(IReadOnlyList<BooruWatcherRecord> watchers,
+        BooruCatalogVocabulary vocabulary)
+    {
+        if (watchers.Count == 0) return ReadOnlyCollection<BooruWatcherRecord>.Empty;
+        BooruWatcherRecord[] frozen = new BooruWatcherRecord[watchers.Count];
+        for (int i = 0; i < watchers.Count; i++)
+            frozen[i] = FreezeWatcher(watchers[i], vocabulary);
+        return Array.AsReadOnly(frozen);
+    }
+
+    private static BooruCatalogSnapshot FreezeSnapshot(BooruCatalogSnapshot snapshot,
+        out BooruCatalogVocabulary vocabulary, out BooruTagTable? tagTable)
+    {
+        vocabulary = new BooruCatalogVocabulary();
+        // Freeze watchers first so watcher ids, source ids and watcher queries seed the vocabulary before posts/findings.
+        IReadOnlyList<BooruWatcherRecord> watchers = FreezeWatchers(snapshot.Watchers, vocabulary);
+        IReadOnlyList<BooruPostRecord> posts = FreezePosts(snapshot.Posts, vocabulary, out tagTable);
+        return new(snapshot.SchemaVersion, posts, watchers);
+    }
 
     private static byte[] ReadBounded(string path, out RegularProfileFileIdentity? identity)
     {
