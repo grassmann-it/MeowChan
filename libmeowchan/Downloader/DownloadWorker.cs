@@ -181,13 +181,21 @@ public sealed class DownloadWorker
         if (response.StatusCode == HttpStatusCode.TooManyRequests)
             RetryAfterDelay = ParseRetryAfter(response.Headers.RetryAfter, _timeProvider);
         response.EnsureSuccessStatusCode();
+        if (response.StatusCode is not (HttpStatusCode.OK or HttpStatusCode.PartialContent))
+            throw new HttpRequestException(HttpRequestError.InvalidResponse, response.StatusCode.ToString(), statusCode: response.StatusCode);
         if (response.StatusCode == HttpStatusCode.PartialContent && prefix == null)
             throw new InvalidDataException("An unsolicited partial media response cannot be published.");
         if (prefix == null && FullTransferDemand is long checkedLength && contentLength > checkedLength
             && !await CanStartFullTransferAsync(acquiringItem, contentLength.Value, cancellationToken).ConfigureAwait(false)) return;
         ExpectedBodyBytes = prefix?.Remaining ?? contentLength;
-        MediaMimeValidation.ValidateContentType(acquiringItem.ExpectedMimeType,
-            response.Content.Headers.ContentType?.MediaType);
+        string? actualMime = response.Content.Headers.ContentType?.MediaType;
+        string? expectedMimeType = acquiringItem.ExpectedMimeType;
+        // A Chan CDN may label valid media as octet-stream. Do not require an exact type
+        // there, but do not publish an explicit HTML page as a known binary format.
+        if (expectedMimeType == null && (string.Equals(actualMime, "text/html", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(actualMime, "application/xhtml+xml", StringComparison.OrdinalIgnoreCase)))
+            expectedMimeType = MediaMimeValidation.FromExtension(Path.GetExtension(acquiringItem.DestinationPath));
+        MediaMimeValidation.ValidateContentType(expectedMimeType, actualMime);
         // Transport completeness is independent of provider metadata, including absent provider size.
         DownloadItem verifiedItem = acquiringItem.WithTransportLength(validator?.Length ?? contentLength);
         Stream? raw = await OpenBodyAsync(response.Content, cancellationToken, drainLateBody).ConfigureAwait(false);

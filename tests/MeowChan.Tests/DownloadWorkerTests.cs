@@ -287,6 +287,58 @@ public sealed class DownloadWorkerTests
     }
 
     [Theory]
+    [InlineData(HttpStatusCode.Accepted)]
+    [InlineData(HttpStatusCode.NoContent)]
+    [InlineData(HttpStatusCode.ResetContent)]
+    public async Task SuccessfulStatusWithoutAMediaRepresentationDoesNotPublish(HttpStatusCode status)
+    {
+        using TempDirectory directory = new();
+        using StubImageBoard board = StubImageBoardFactory.Create((_, _) =>
+            Task.FromResult(new HttpResponseMessage(status)));
+        IThread thread = board.GetThread(new Uri("https://stub.test/g/thread/123"));
+        DownloadItem item = new(new Uri("https://stub.test/media/456.jpg"),
+            Path.Combine(directory.Path, "456.jpg"), board, thread, "456");
+
+        HttpRequestException error = await Assert.ThrowsAsync<HttpRequestException>(() =>
+            new DownloadWorker(item, new BandwidthLimiter(1L << 30)).ExecuteAsync(CancellationToken.None));
+
+        Assert.Equal(status, error.StatusCode);
+        Assert.False(thread.IsMediaDownloaded(item.MediaIdentifier));
+        Assert.False(File.Exists(item.DestinationPath));
+    }
+
+    [Theory]
+    [InlineData("text/html", false)]
+    [InlineData("application/xhtml+xml", false)]
+    [InlineData("application/octet-stream", true)]
+    public async Task ChanImageRejectsExplicitHtmlWithoutRequiringAnExactMimeType(string mimeType, bool accepted)
+    {
+        using TempDirectory directory = new();
+        byte[] bytes = accepted ? Payload : "<html><title>Unavailable</title></html>"u8.ToArray();
+        using StubImageBoard board = StubImageBoardFactory.Create((_, _) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(bytes) { Headers = { ContentType = new(mimeType) } }
+            }));
+        IThread thread = board.GetThread(new Uri("https://stub.test/g/thread/123"));
+        DownloadItem item = new(new Uri("https://stub.test/media/456.jpg"),
+            Path.Combine(directory.Path, "456.jpg"), board, thread, "456");
+        DownloadWorker worker = new(item, new BandwidthLimiter(1L << 30));
+
+        if (accepted)
+        {
+            await worker.ExecuteAsync(CancellationToken.None);
+            Assert.Equal(Payload, await File.ReadAllBytesAsync(item.DestinationPath));
+        }
+        else
+        {
+            await Assert.ThrowsAsync<InvalidDataException>(() => worker.ExecuteAsync(CancellationToken.None));
+            Assert.False(File.Exists(item.DestinationPath));
+        }
+        Assert.Equal(accepted, thread.IsMediaDownloaded(item.MediaIdentifier));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task BodyStallTimesOutEvenWhenTheStreamIgnoresCancellation(bool ignoreCancellation)
