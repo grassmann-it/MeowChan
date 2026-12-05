@@ -147,7 +147,7 @@ public sealed class BooruAmbiguousNotFoundTests
         public async Task<string?> ObservePostAsync(BooruPostView post, CancellationToken cancellationToken)
         {
             Entered.TrySetResult();
-            await Resume.Task.WaitAsync(Deadline);
+            await Resume.Task.WaitAsync(Deadline, cancellationToken);
             catalog.UpsertPost(BooruClaimMapper.Map(post.ObservedPost), DateTimeOffset.UtcNow, cancellationToken);
             return null;
         }
