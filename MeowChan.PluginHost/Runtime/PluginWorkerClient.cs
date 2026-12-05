@@ -73,7 +73,7 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
         }
         finally { Interlocked.Decrement(ref _busy); await _manager.NotifyIdleAsync(this).ConfigureAwait(false); }
     }
-    private async Task<WorkerSlotLease> EnsureConnectionAsync(CancellationToken token)
+    private async Task<WorkerSlotLease> EnsureConnectionAsync(CancellationToken token, bool background = false)
     {
         using IDisposable connectionLease = await _connectionGate.EnterAsync(token).ConfigureAwait(false);
         try
@@ -100,10 +100,11 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
             }
             _state = "waiting-for-worker";
             bool isolate = _sharingGroup != null && _manager.IsCrashIsolated(_sharingGroup, _artifact.ExecutionRevision);
-            WorkerSlotLease slot = await _manager.StartSlotAsync(this, _launch, _artifact, _configuration, _services, _options, IsTestWorker,
-                isolate ? null : _sharingGroup, _hadFailure ? CountAutomaticAttempt : null, token).ConfigureAwait(false);
-            Description = slot.Description; _identity = slot.Identity;
             _crashIsolated = isolate;
+            WorkerSlotLease slot = await _manager.StartSlotAsync(this, _launch, _artifact, _configuration, _services, _options, IsTestWorker,
+                isolate ? null : _sharingGroup, _hadFailure ? CountAutomaticAttempt : null, token,
+                onlyIfCapacityAvailable: background && isolate).ConfigureAwait(false);
+            Description = slot.Description; _identity = slot.Identity;
             if (_hadFailure) Interlocked.Increment(ref _recoveryCount);
             _slot = _watchedSlot = slot;
             _state = "ready"; _hadFailure = false;
@@ -154,7 +155,7 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
                 long attemptsBefore = _automaticAttempts;
                 try
                 {
-                    await EnsureConnectionAsync(_lifetimeToken).ConfigureAwait(false);
+                    await EnsureConnectionAsync(_lifetimeToken, background: true).ConfigureAwait(false);
                     return;
                 }
                 catch (Exception) when (_automaticAttempts != attemptsBefore && !_lifetimeToken.IsCancellationRequested)

@@ -295,6 +295,50 @@ public sealed class SharedWorkerHostIsolationGapTests
     }
 
     [Fact]
+    public async Task IsolatedBackgroundRestartDoesNotEvictRecoveredSiblingAtProcessLimitOne()
+    {
+        using TempWorkspace workspace = new();
+        await using PluginWorkerManager manager = new(new()
+        {
+            MaximumProductionWorkers = 1,
+            MaximumAutomaticRestarts = 2
+        });
+        const string group = "bundled-sources";
+        PluginWorkerLaunch launch = Launch(workspace.Path);
+        await using IPluginWorkerClient chan = await manager.StartAsync(launch, ArtifactFromPath(BuiltTestBinaries.LibraryOf(
+            Path.Combine("plugins", "Official", "FourChan"), "MeowChan.Plugin.FourChan"), "capacity-chan"),
+            ConfigFor("cfg-chan", "4chan"), new RecordingServices(_ => """[{"threads":[{"no":55}]}]"""), sharingGroup: group);
+        await using IPluginWorkerClient fixture = await manager.StartAsync(launch,
+            ArtifactFromPath(typeof(FixturePlugin).Assembly.Location, "capacity-fixture"),
+            ConfigFor("cfg-fixture", "fixture", "danbooru"), new RecordingServices(_ => "ok"), sharingGroup: group);
+        Assert.Equal(chan.Snapshot.ProcessId, fixture.Snapshot.ProcessId);
+
+        Task CrashAsync(long generation) => Assert.ThrowsAsync<PluginWorkerException>(
+            () => fixture.ReadThreadAsync(new(new("fixture", "b", "crash")), new("fixture/b/crash", generation)).WaitAsync(Deadline));
+
+        await CrashAsync(1);
+        await WaitForRecoveryAsync(() => chan.Snapshot is { State: "ready", RecoveryCount: 1 }
+            && fixture.Snapshot is { State: "ready", RecoveryCount: 1 });
+        Assert.Equal(chan.Snapshot.ProcessId, fixture.Snapshot.ProcessId);
+
+        // Reset only the healthy slot's backoff (1s versus the culprit's 5s).
+        await chan.RetryAsync().WaitAsync(Deadline);
+        Assert.Equal(chan.Snapshot.ProcessId, fixture.Snapshot.ProcessId);
+        await CrashAsync(2);
+        await WaitForRecoveryAsync(() => chan.Snapshot is { State: "ready", RecoveryCount: 2 });
+        int siblingPid = Assert.IsType<int>(chan.Snapshot.ProcessId);
+        await WaitForRecoveryAsync(() => fixture.Snapshot is { IsCrashIsolated: true, State: "ready" or "unavailable" });
+        Assert.Equal("unavailable", fixture.Snapshot.State);
+        Assert.Null(fixture.Snapshot.ProcessId);
+        Assert.Equal(1L, fixture.Snapshot.RecoveryCount);
+        Assert.Equal(siblingPid, chan.Snapshot.ProcessId);
+        CatalogSnapshot sibling = Assert.IsType<CatalogSnapshot>(
+            await chan.ReadCatalogAsync(new(new("4chan", "g")), new("4chan/g", 1)).WaitAsync(Deadline));
+        Assert.Equal("55", Assert.Single(sibling.Snapshot.Threads).Id.ThreadId);
+        Assert.Equal(siblingPid, chan.Snapshot.ProcessId);
+    }
+
+    [Fact]
     public async Task RepeatedIdleSharedExitsDoNotQuarantineEitherPlugin()
     {
         using TempWorkspace workspace = new();

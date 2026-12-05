@@ -184,10 +184,12 @@ public sealed class PluginWorkerManager : IAsyncDisposable
 
     internal async Task<WorkerSlotLease> StartSlotAsync(PluginWorkerClient owner, PluginWorkerLaunch launch,
         PluginArtifact artifact, PluginConfiguration configuration, IPluginHostServices services,
-        PluginWorkerOptions options, bool testWorker, string? sharingGroup, Action? onProcessStartAttempt, CancellationToken token)
+        PluginWorkerOptions options, bool testWorker, string? sharingGroup, Action? onProcessStartAttempt, CancellationToken token,
+        bool onlyIfCapacityAvailable = false)
     {
         if (sharingGroup is null || testWorker || options.MaximumSharedPluginsPerWorker <= 1)
-            return await StartDedicatedSlotAsync(owner, launch, artifact, configuration, services, options, testWorker, onProcessStartAttempt, token).ConfigureAwait(false);
+            return await StartDedicatedSlotAsync(owner, launch, artifact, configuration, services, options, testWorker,
+                onProcessStartAttempt, token, onlyIfCapacityAvailable).ConfigureAwait(false);
 
         SharedHostKey key = new(sharingGroup, Path.GetFullPath(launch.ExecutablePath),
             string.Join('\u001f', launch.Arguments), Path.GetFullPath(launch.WorkingDirectory), options.HeapLimitBytes);
@@ -296,13 +298,15 @@ public sealed class PluginWorkerManager : IAsyncDisposable
 
     private async Task<WorkerSlotLease> StartDedicatedSlotAsync(PluginWorkerClient owner, PluginWorkerLaunch launch,
         PluginArtifact artifact, PluginConfiguration configuration, IPluginHostServices services,
-        PluginWorkerOptions options, bool testWorker, Action? onProcessStartAttempt, CancellationToken token)
+        PluginWorkerOptions options, bool testWorker, Action? onProcessStartAttempt, CancellationToken token,
+        bool onlyIfCapacityAvailable = false)
     {
         WorkerConnection? connection = null;
         try
         {
 #pragma warning disable CA2000 // The returned slot lease disposes the connection; finally handles failed transfers.
-            connection = await StartConnectionAsync(owner, launch, artifact, configuration, services, options, testWorker, onProcessStartAttempt, token).ConfigureAwait(false);
+            connection = await StartConnectionAsync(owner, launch, artifact, configuration, services, options, testWorker,
+                onProcessStartAttempt, token, onlyIfCapacityAvailable).ConfigureAwait(false);
 #pragma warning restore CA2000
             WorkerSlotLease slot = new(connection, connection.Identity, connection.Description,
                 static (conn, _) => conn.DisposeAsync().AsTask());
@@ -349,23 +353,16 @@ public sealed class PluginWorkerManager : IAsyncDisposable
 
     internal async Task<WorkerConnection> StartConnectionAsync(PluginWorkerClient owner, PluginWorkerLaunch launch,
         PluginArtifact artifact, PluginConfiguration configuration, IPluginHostServices services,
-        PluginWorkerOptions options, bool testWorker, Action? onProcessStartAttempt, CancellationToken token)
+        PluginWorkerOptions options, bool testWorker, Action? onProcessStartAttempt, CancellationToken token,
+        bool onlyIfCapacityAvailable = false)
     {
-        // Evict an idle revision when a different plugin needs capacity. Busy workers retain
-        // their leases. Serial calls enqueue only once at the global FIFO, so one source
-        // cannot flood the front of the shared call queue.
-        PluginWorkerClient[] idle;
-        lock (_sync) idle = _clients.Where(client => !ReferenceEquals(client, owner) && client.IsTestWorker == testWorker)
-            .OrderBy(client => client.LastUsed).ToArray();
         AsyncAdmission admission = testWorker ? _tests : _production;
-        Task<IDisposable> admitted = admission.EnterAsync(token);
-        if (!admitted.IsCompleted)
-            foreach (PluginWorkerClient candidate in idle)
-            {
-                await candidate.EvictIfIdleAsync(TimeSpan.Zero).ConfigureAwait(false);
-                if (admitted.IsCompleted) break;
-            }
-        IDisposable process = await admitted.ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        // An isolated background restart must not queue: even merely joining the
+        // queue lets NotifyIdleAsync evict a healthy slot on its behalf.
+        IDisposable process = onlyIfCapacityAvailable
+            ? admission.TryEnter() ?? throw new PluginWorkerException("capacity", "Plugin worker is unavailable.")
+            : await AdmitProcessAsync(owner, testWorker, admission, token).ConfigureAwait(false);
         try
         {
             using IDisposable starting = await _starts.EnterAsync(token).ConfigureAwait(false);
@@ -375,6 +372,24 @@ public sealed class PluginWorkerManager : IAsyncDisposable
                 onProcessStartAttempt: onProcessStartAttempt, prepareArtifact: PrepareArtifactForStartAsync).ConfigureAwait(false);
         }
         catch { process.Dispose(); throw; }
+    }
+
+    private async Task<IDisposable> AdmitProcessAsync(PluginWorkerClient owner, bool testWorker, AsyncAdmission admission, CancellationToken token)
+    {
+        // Evict an idle revision when a different plugin needs capacity. Busy workers retain
+        // their leases. Serial calls enqueue only once at the global FIFO, so one source
+        // cannot flood the front of the shared call queue.
+        PluginWorkerClient[] idle;
+        lock (_sync) idle = _clients.Where(client => !ReferenceEquals(client, owner) && client.IsTestWorker == testWorker)
+            .OrderBy(client => client.LastUsed).ToArray();
+        Task<IDisposable> admitted = admission.EnterAsync(token);
+        if (!admitted.IsCompleted)
+            foreach (PluginWorkerClient candidate in idle)
+            {
+                await candidate.EvictIfIdleAsync(TimeSpan.Zero).ConfigureAwait(false);
+                if (admitted.IsCompleted) break;
+            }
+        return await admitted.ConfigureAwait(false);
     }
     internal async Task NotifyIdleAsync(PluginWorkerClient client)
     {
