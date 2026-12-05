@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Threading;
+using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
@@ -53,12 +54,24 @@ public sealed partial class MediaPage
         UpdateAudioNote();
     }
 
+    private void RefreshAudioProbeForContentBoundary()
+    {
+        lock (_audioScanLock)
+        {
+            _activeAudioScan?.Cancel();
+            _audioScan = null;
+        }
+        _audioProgress = null;
+        UpdateAudioNote();
+        if (_snapshot is { } snapshot && _providerEntries > 0)
+            StartAudioProbe(snapshot);
+    }
+
     /// <summary>Starts (or restarts, for a newer index) the low-priority sound check of the videos in the index.</summary>
     private void StartAudioProbe(MediaLibrarySnapshot snapshot)
     {
         // A save/build that finished after the page gave its index up for the tray must not start a new scan.
         if (!ReferenceEquals(_snapshot, snapshot) || ShouldDeferAudioProbe?.Invoke() == true) return;
-        snapshot = SoundProbeSnapshot(snapshot);
         CancellationTokenSource scan;
         lock (_audioScanLock)
         {
@@ -69,8 +82,12 @@ public sealed partial class MediaPage
         }
         MediaAudioMap current = _audio;
         string? cachePath = AudioCachePath;
+        bool checkBoundary = _providerEntries > 0
+            || snapshot.Entries.Any(entry => entry.BooruPostId != null || BooruMediaIdentity.IsBooruThread(entry.Thread));
+        Func<BooruContentProfileSnapshot>? readProfile = checkBoundary ? ReadContentProfile : null;
+        Func<BooruCatalogSnapshot?>? readCatalog = checkBoundary ? ReadBooruCatalog : null;
         // Asynchronous throughout: no thread is held while a manifest or a video file is opened.
-        Task work = Task.Run(() => RunAudioScanAsync(snapshot, current, cachePath, scan), scan.Token);
+        Task work = Task.Run(() => RunAudioScanAsync(snapshot, current, cachePath, scan, checkBoundary, readProfile, readCatalog), scan.Token);
         AudioScanTask = work.ContinueWith(_ =>
         {
             lock (_audioScanLock)
@@ -82,26 +99,46 @@ public sealed partial class MediaPage
     }
 
     /// <summary>The index without provider videos the current content boundary withholds: never open, count or cache those.</summary>
-    private MediaLibrarySnapshot SoundProbeSnapshot(MediaLibrarySnapshot snapshot)
+    private static MediaLibrarySnapshot SoundProbeSnapshot(MediaLibrarySnapshot snapshot,
+        Func<BooruContentProfileSnapshot>? readProfile, Func<BooruCatalogSnapshot?>? readCatalog)
     {
-        if (_providerEntries == 0) return snapshot;
-        MediaContentBoundary boundary = new(ReadContentProfile?.Invoke()?.Filter, ReadBooruCatalog);
-        if (snapshot.Entries.All(entry => !BooruMediaIdentity.IsBooruThread(entry.Thread) || boundary.Allows(entry.Thread)))
-            return snapshot;
-        return new MediaLibrarySnapshot(
-            snapshot.Entries.Where(entry => !BooruMediaIdentity.IsBooruThread(entry.Thread) || boundary.Allows(entry.Thread)),
+        BooruContentFilter? filter = null;
+        bool profileUnavailable = false;
+        if (readProfile is not null)
+        {
+            try { filter = readProfile()?.Filter; }
+            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ObjectDisposedException)
+            { profileUnavailable = true; }
+        }
+        Func<BooruCatalogSnapshot?>? safeCatalog = profileUnavailable ? () => null
+            : readCatalog is null ? null
+            : () =>
+            {
+                try { return readCatalog(); }
+                catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ObjectDisposedException)
+                { return null; }
+            };
+        MediaContentBoundary boundary = new(filter, safeCatalog);
+        if (snapshot.Entries.All(boundary.Allows)) return snapshot;
+        return new MediaLibrarySnapshot(snapshot.Entries.Where(boundary.Allows),
             snapshot.Threads, snapshot.Warnings, snapshot.Complete, snapshot.ProviderManifests);
     }
 
     // Runs on the thread pool without blocking it; everything it shows goes through the dispatcher.
-    private async Task RunAudioScanAsync(MediaLibrarySnapshot snapshot, MediaAudioMap current, string? cachePath, CancellationTokenSource scan)
+    private async Task RunAudioScanAsync(MediaLibrarySnapshot snapshot, MediaAudioMap current, string? cachePath,
+        CancellationTokenSource scan, bool checkBoundary,
+        Func<BooruContentProfileSnapshot>? readProfile, Func<BooruCatalogSnapshot?>? readCatalog)
     {
         void Post(MediaAudioMap map, MediaAudioScanProgress? progress) =>
             Dispatcher.UIThread.Post(() => OnAudioUpdate(scan, map, progress));
         try
         {
+            if (checkBoundary) snapshot = SoundProbeSnapshot(snapshot, readProfile, readCatalog);
+            scan.Token.ThrowIfCancellationRequested();
             // The stored results are one small read and are shown at once; only opening the video files waits for the first previews.
             if (current.Count == 0 && cachePath != null && MediaAudioCache.Load(cachePath) is { } stored) { current = stored; Post(stored, null); }
+            MediaAudioCacheLimits? limits = AudioCacheLimits?.Invoke();
+            scan.Token.ThrowIfCancellationRequested();
             bool waited = false;
             RecentManifestViews manifests = new(_manifests);
             MediaAudioMap result = await MediaLibraryAudioScanner.ScanAsync(snapshot, current, async (entry, token) =>
@@ -109,11 +146,11 @@ public sealed partial class MediaPage
                 if (!waited) { waited = true; await WaitForFirstThumbnailWaveAsync(token).ConfigureAwait(false); }
                 return await OpenForAudioProbeAsync(manifests, entry, token).ConfigureAwait(false);
             },
-                (map, progress) => Post(map, progress), cachePath, scan.Token, AudioCacheLimits?.Invoke()).ConfigureAwait(false);
+                (map, progress) => Post(map, progress), cachePath, scan.Token, limits).ConfigureAwait(false);
             Post(result, null);
         }
         catch (OperationCanceledException) { }
-        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or InvalidOperationException)
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or InvalidOperationException or ObjectDisposedException)
         {
             Post(current, null); // Whatever could not be checked stays unknown.
         }

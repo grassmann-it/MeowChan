@@ -60,6 +60,7 @@ namespace MeowChan
             _optionsFor = null;
             if (_providerEntries > 0)
             {
+                RefreshAudioProbeForContentBoundary();
                 InvalidateSizeOverview();
                 Present(keepView: true, boundaryChanged: true);
             }
