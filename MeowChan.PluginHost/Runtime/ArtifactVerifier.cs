@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Microsoft.Win32.SafeHandles;
+using MeowChan.Persistence;
 using MeowChan.PluginHost.Compilation;
 using MeowChan.PluginHost.Contracts;
 
@@ -8,8 +9,12 @@ namespace MeowChan.PluginHost.Runtime;
 internal static class ArtifactVerifier
 {
     private const int MaximumCachedStamps = 128;
+    private static readonly StringComparer PathComparer = OperatingSystem.IsWindows()
+        ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+    private static readonly StringComparison PathComparison = OperatingSystem.IsWindows()
+        ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
     private static readonly object StampCacheGate = new();
-    private static readonly Dictionary<string, (string ExpectedLower, FileStamp Stamp)> VerifiedStampCache = new(StringComparer.Ordinal);
+    private static readonly Dictionary<string, (string ExpectedLower, FileStamp Stamp)> VerifiedStampCache = new(PathComparer);
     private static long s_fullHashes;
 
     /// <summary>Full SHA-256 reads performed across the host process (diagnostics and tests).</summary>
@@ -51,7 +56,7 @@ internal static class ArtifactVerifier
     {
         foreach (VerifiedFileReceipt receipt in artifact.VerifiedResources)
         {
-            if (!receipt.Stamp.Native || !string.Equals(receipt.FullPath, path, StringComparison.Ordinal)
+            if (!receipt.Stamp.Native || !string.Equals(receipt.FullPath, path, PathComparison)
                 || !string.Equals(receipt.Sha256, expected, StringComparison.OrdinalIgnoreCase)) continue;
             try { return FileStamp.Of(path) == receipt.Stamp; }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
@@ -68,7 +73,7 @@ internal static class ArtifactVerifier
         if (TryMatchCachedStamp(path, normalizedExpected)) return;
 
         await using FileStream file = new(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous | FileOptions.SequentialScan);
-        FileStamp stamp = FileStamp.Of(file.SafeFileHandle, path);
+        FileStamp stamp = FileStamp.OfExclusive(file.SafeFileHandle, path);
         Interlocked.Increment(ref s_fullHashes);
         string actual = Convert.ToHexStringLower(await SHA256.HashDataAsync(file, token).ConfigureAwait(false));
         if (!string.Equals(normalizedExpected, actual, StringComparison.Ordinal))
@@ -97,6 +102,13 @@ internal static class ArtifactVerifier
         try
         {
             using SafeFileHandle handle = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            if (OperatingSystem.IsWindows())
+            {
+                return RegularProfileFile.TryGetIdentity(path) is { } pathIdentity
+                    && RegularProfileFile.TryGetWindowsHandleIdentity(handle, out RegularProfileFileIdentity? handleIdentity)
+                    && handleIdentity == pathIdentity
+                    && FileStamp.OfExclusive(handle, path) == expectedStamp;
+            }
             return FileStamp.Of(path) == expectedStamp && FileStamp.Of(handle, path) == expectedStamp;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)

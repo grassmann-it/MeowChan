@@ -1,6 +1,8 @@
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 using System.Security.Cryptography;
+using MeowChan.Persistence;
 using Microsoft.Win32.SafeHandles;
 
 namespace MeowChan.PluginHost.Compilation;
@@ -182,9 +184,12 @@ internal enum ToolchainScope
 
 /// <summary>File identity for change detection inside one pass, never for trust. On Linux: device, inode, size and the
 /// modification and status-change times in nanoseconds (the status-change time cannot be set back by a writer).
-/// Elsewhere, or when statx is unavailable: size, last write and creation time from the file system API.</summary>
+/// On Windows for writer-denying handles (<see cref="OfExclusive"/>): volume serial, 128-bit file ID, size, last-write,
+/// change time and NTFS/ReFS change-journal USN. Elsewhere, or when native queries are unavailable: size, last write and
+/// creation time from the file system API.</summary>
 internal readonly record struct FileStamp(bool Native, ulong Device, ulong Inode, long Length,
-    long ModifiedSeconds, uint ModifiedNanoseconds, long ChangedSeconds, uint ChangedNanoseconds)
+    long ModifiedSeconds, uint ModifiedNanoseconds, long ChangedSeconds, uint ChangedNanoseconds,
+    ulong InodeHigh = 0, long ChangeSequence = 0)
 {
     private const int AtFdCwd = -100, AtSymlinkNoFollow = 0x100, AtEmptyPath = 0x1000;
     private const uint Required = 0x40 | 0x80 | 0x100 | 0x200; // STATX_MTIME | STATX_CTIME | STATX_INO | STATX_SIZE
@@ -209,6 +214,38 @@ internal readonly record struct FileStamp(bool Native, ulong Device, ulong Inode
             finally { if (added) handle.DangerousRelease(); }
         }
         return Portable(path);
+    }
+
+    /// <summary>
+    /// Identity of an open handle that denies write sharing (e.g. <see cref="FileShare.Read"/>).
+    /// On Windows, requiring no concurrent writer prevents NTFS USN coalescing while reading the handle's
+    /// 128-bit file ID and change-journal sequence (supporting both synchronous and overlapped handles).
+    /// </summary>
+    internal static FileStamp OfExclusive(SafeFileHandle handle, string path)
+    {
+        if (OperatingSystem.IsWindows())
+            return TryWindowsExclusiveNative(handle) ?? Portable(path);
+        return Of(handle, path);
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static FileStamp? TryWindowsExclusiveNative(SafeFileHandle handle)
+    {
+        try
+        {
+            if (!RegularProfileFile.TryGetWindowsHandleIdentity(handle, out RegularProfileFileIdentity? identity)
+                || identity is not { } id
+                || !RegularProfileFile.IsStableWindowsHandleIdentity(id)
+                || RegularProfileFile.TryReadWindowsChangeSequence(handle) is not { } usn)
+                return null;
+            return new FileStamp(true, unchecked((ulong)id.Device), unchecked((ulong)id.Inode), id.Size,
+                id.ModifiedSeconds, 0, id.ChangedSeconds, 0, unchecked((ulong)id.InodeHigh), usn);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ObjectDisposedException
+            or DllNotFoundException or EntryPointNotFoundException)
+        {
+            return null;
+        }
     }
 
     /// <summary>Identity of whatever the path names now; the final component is not followed.</summary>

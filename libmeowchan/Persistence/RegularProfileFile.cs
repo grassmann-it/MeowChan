@@ -112,7 +112,7 @@ internal static partial class RegularProfileFile
         }
     }
 
-    private static bool TryGetWindowsHandleIdentity(SafeFileHandle handle, out RegularProfileFileIdentity? identity)
+    internal static bool TryGetWindowsHandleIdentity(SafeFileHandle handle, out RegularProfileFileIdentity? identity)
     {
         identity = null;
         if (handle.IsClosed || handle.IsInvalid) return false;

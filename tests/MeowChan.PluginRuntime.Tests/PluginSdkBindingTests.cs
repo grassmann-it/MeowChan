@@ -131,6 +131,16 @@ public sealed class PluginSdkBindingTests
             Assert.True(ArtifactVerifier.HasCachedStampForTest(assemblyPath, assemblyHash));
             Assert.True(ArtifactVerifier.HasCachedStampForTest(resourcePath, resourceHash));
         }
+        else if (OperatingSystem.IsWindows())
+        {
+            using var probe = File.OpenHandle(assemblyPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            if (FileStamp.OfExclusive(probe, assemblyPath).Native)
+            {
+                Assert.True(ArtifactVerifier.HasCachedStampForTest(assemblyPath, assemblyHash));
+                Assert.True(ArtifactVerifier.HasCachedStampForTest(assemblyPath.ToUpperInvariant(), assemblyHash));
+                Assert.True(ArtifactVerifier.HasCachedStampForTest(resourcePath, resourceHash));
+            }
+        }
 
         // A second verification succeeds and preserves the resource map.
         Dictionary<string, string> second = await ArtifactVerifier.VerifyAsync(artifact, CancellationToken.None);
@@ -169,6 +179,15 @@ public sealed class PluginSdkBindingTests
         byte[] read = new byte[4];
         Assert.Equal(4, RandomAccess.Read(syncHandle, read, 0));
         Assert.Equal(new byte[] { 1, 2, 3, 4 }, read);
+    }
+
+    [Fact]
+    public void FileStampDistinguishesHighFileIdAndUsnChangeSequence()
+    {
+        FileStamp baseline = new(true, 0x1234, 42, 1024, 100, 0, 200, 0, InodeHigh: 7, ChangeSequence: 500);
+        Assert.Equal(baseline, baseline with { });
+        Assert.NotEqual(baseline, baseline with { InodeHigh = 8 });
+        Assert.NotEqual(baseline, baseline with { ChangeSequence = 501 });
     }
 
     // An "older SDK" stand-in under the real assembly name declares one type with a (string) constructor; a stale
