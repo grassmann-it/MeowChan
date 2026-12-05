@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Net;
+using System.Reflection;
 using MeowChan.Archive;
 using MeowChan.Downloader;
 using MeowChan.Favorites;
@@ -16,6 +17,7 @@ namespace MeowChan.SourceAdapter.Tests;
 
 public sealed class ArchiveThumbnailFallbackTests
 {
+    private const string PreviewVariant = "archive-preview";
     private const string CanonicalUrl = "https://2ch.su/media/res/471209.html";
     private const string ArchiveUrl = "https://2ch.life/media/arch/2022-09-23/res/471209.html";
     private const string PhotoOriginalUrl = "https://2ch.su/media/arch/2022-09-23/src/471209/16639000001230.jpg";
@@ -118,34 +120,34 @@ public sealed class ArchiveThumbnailFallbackTests
             Assert.Equal(ThreadSourceStateValue.Archived, resource.Source);
             IReadOnlyList<MediaWork> rows = work.LoadMedia(resource.Url, resource.Generation);
             MediaWork[] originals = rows.Where(row => row.Variant == "original").OrderBy(row => row.MediaIdentifier, StringComparer.Ordinal).ToArray();
-            MediaWork[] previews = rows.Where(row => row.Variant == ArchivePreviewMedia.Variant).OrderBy(row => row.MediaIdentifier, StringComparer.Ordinal).ToArray();
+            MediaWork[] previews = rows.Where(row => row.Variant == PreviewVariant).OrderBy(row => row.MediaIdentifier, StringComparer.Ordinal).ToArray();
             Assert.Equal(2, originals.Length);
             Assert.Equal(2, previews.Length);
             Assert.All(originals, row =>
             {
                 Assert.Equal(MediaWorkStatus.Expired, row.Status);
                 Assert.Equal(404, row.HttpStatus);
-                Assert.Equal(MediaWorkFailureReason.ArchivedOriginalMissing, row.FailureReason);
+                Assert.Equal("ArchivedOriginalMissing", InternalProperty(row, "FailureReason").GetValue(row)?.ToString());
                 Assert.Null(row.DueAt);
             });
             Assert.All(previews, row =>
             {
                 Assert.Equal(MediaWorkStatus.Succeeded, row.Status);
-                Assert.True(row.PreviewOnly);
+                Assert.True(ReadInternal<bool>(row, "PreviewOnly"));
                 Assert.EndsWith("~preview.jpg", row.DestinationPath, StringComparison.OrdinalIgnoreCase);
-                Assert.False(string.IsNullOrWhiteSpace(row.PreviewForRevisionKeys));
+                Assert.False(string.IsNullOrWhiteSpace(ReadInternal<string>(row, "PreviewForRevisionKeys")));
                 Assert.True(File.Exists(row.DestinationPath));
             });
 
             ThreadWorkSnapshot snapshot = new(resource.Url, resource.Intent, resource.Source, resource.EndObservedAt, resource.CapturePending, rows);
-            Assert.Equal(2, snapshot.ActiveMediaCount);
-            Assert.Equal(0, snapshot.SavedOriginals);
-            Assert.Equal(2, snapshot.SavedArchivePreviews);
+            Assert.Equal(2, ReadInternal<int>(snapshot, "ActiveMediaCount"));
+            Assert.Equal(0, ReadInternal<int>(snapshot, "SavedOriginals"));
+            Assert.Equal(2, ReadInternal<int>(snapshot, "SavedArchivePreviews"));
             Assert.Equal(2, snapshot.SavedMedia);
             Assert.Equal(0, snapshot.MissingMedia);
             Assert.Equal(0, snapshot.ErrorMedia);
-            Assert.True(snapshot.HasArchivePreviewFallbacks);
-            Assert.True(snapshot.IsArchivedThumbnailsOnly);
+            Assert.True(ReadInternal<bool>(snapshot, "HasArchivePreviewFallbacks"));
+            Assert.True(ReadInternal<bool>(snapshot, "IsArchivedThumbnailsOnly"));
         }
 
         // Verify manifest, strict original-only resolver, preview fallback resolver, gallery classification, and export guard.
@@ -153,28 +155,28 @@ public sealed class ArchiveThumbnailFallbackTests
         ResourceId threadId = new("2ch", "media", "471209");
         ArchivedThreadView view = (await reader.ReadThreadAsync(threadId))!;
         string threadDir = Path.Combine(mediaRoot, "2ch", "media", "471209");
-        MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(threadDir, profile.Path, CancellationToken.None);
+        MediaAssetSnapshot manifest = await OpenManifestAsync(threadDir, profile.Path);
         Assert.Equal(MediaManifestStatus.Available, manifest.Status);
         Assert.Empty(manifest.AttachmentBindings); // Previews are NEVER bound as originals.
         MediaAssetReference[] assets = manifest.GetPage(0, 10).ToArray();
         Assert.Equal(2, assets.Length);
         Assert.All(assets, asset =>
         {
-            Assert.True(asset.PreviewOnly);
-            Assert.Equal(ArchivePreviewMedia.Variant, asset.Variant);
+            Assert.True(ReadInternal<bool>(asset, "PreviewOnly"));
+            Assert.Equal(PreviewVariant, asset.Variant);
             Assert.EndsWith("~preview.jpg", asset.Path, StringComparison.OrdinalIgnoreCase);
-            Assert.False(string.IsNullOrWhiteSpace(asset.PreviewForRevisionKeys));
+            Assert.False(string.IsNullOrWhiteSpace(ReadInternal<string>(asset, "PreviewForRevisionKeys")));
         });
 
         CapturedPost op = Assert.Single(view.GetPosts());
         foreach (CapturedAttachment attachment in op.Attachments!)
         {
             Assert.Null(MediaAttachmentResolver.Resolve([manifest], threadId, op.PostId, attachment));
-            ResolvedMediaAttachment? preview = MediaAttachmentResolver.ResolvePreviewFallback([manifest], threadId, op.PostId, attachment);
+            ResolvedMediaAttachment? preview = ResolveInternal("ResolvePreviewFallback", manifest, threadId, op.PostId, attachment);
             Assert.NotNull(preview);
-            Assert.True(preview!.Asset.PreviewOnly);
+            Assert.True(ReadInternal<bool>(preview.Asset, "PreviewOnly"));
             Assert.Null(preview.Binding);
-            Assert.Equal(preview, MediaAttachmentResolver.ResolveOrPreview([manifest], threadId, op.PostId, attachment));
+            Assert.Equal(preview, ResolveInternal("ResolveOrPreview", manifest, threadId, op.PostId, attachment));
         }
 
         // Gallery exposes preview entries classified as Image (never Video for the .mp4 preview JPEG).
@@ -182,7 +184,7 @@ public sealed class ArchiveThumbnailFallbackTests
         Assert.Equal(2, gallery.Entries.Count);
         Assert.All(gallery.Entries, entry =>
         {
-            Assert.True(entry.Asset.PreviewOnly);
+            Assert.True(ReadInternal<bool>(entry.Asset, "PreviewOnly"));
             Assert.Equal(SavedMediaKind.Image, entry.Kind);
         });
 
@@ -232,7 +234,7 @@ public sealed class ArchiveThumbnailFallbackTests
 
             WorkResource firstResource = Assert.Single(work.LoadResources());
             IReadOnlyList<MediaWork> beforeRows = work.LoadMedia(firstResource.Url, firstResource.Generation);
-            MediaWork beforePreview = Assert.Single(beforeRows, row => row.Variant == ArchivePreviewMedia.Variant);
+            MediaWork beforePreview = Assert.Single(beforeRows, row => row.Variant == PreviewVariant);
             MediaWork beforeOriginal = Assert.Single(beforeRows, row => row.Variant == "original");
             previewPath = beforePreview.DestinationPath;
             originalPath = beforeOriginal.DestinationPath;
@@ -248,7 +250,7 @@ public sealed class ArchiveThumbnailFallbackTests
 
             IReadOnlyList<MediaWork> afterRows = work.LoadMedia(firstResource.Url, firstResource.Generation);
             MediaWork afterOriginal = Assert.Single(afterRows, row => row.Variant == "original");
-            MediaWork afterPreview = Assert.Single(afterRows, row => row.Variant == ArchivePreviewMedia.Variant);
+            MediaWork afterPreview = Assert.Single(afterRows, row => row.Variant == PreviewVariant);
             Assert.Equal(MediaWorkStatus.Succeeded, afterOriginal.Status);
             Assert.Equal(MediaWorkStatus.Excluded, afterPreview.Status);
             Assert.True(File.Exists(originalPath));
@@ -259,21 +261,21 @@ public sealed class ArchiveThumbnailFallbackTests
         ResourceId threadId = new("2ch", "media", "471209");
         ArchivedThreadView view = (await reader.ReadThreadAsync(threadId))!;
         string threadDir = Path.Combine(mediaRoot, "2ch", "media", "471209");
-        MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(threadDir, profile.Path, CancellationToken.None);
+        MediaAssetSnapshot manifest = await OpenManifestAsync(threadDir, profile.Path);
         MediaAssetReference saved = Assert.Single(manifest.GetPage(0, 10));
-        Assert.False(saved.PreviewOnly);
+        Assert.False(ReadInternal<bool>(saved, "PreviewOnly"));
         Assert.Equal("original", saved.Variant);
         Assert.NotEmpty(manifest.AttachmentBindings);
 
         CapturedPost op = Assert.Single(view.GetPosts());
         ResolvedMediaAttachment? resolved = MediaAttachmentResolver.Resolve([manifest], threadId, op.PostId, op.Attachments![0]);
         Assert.NotNull(resolved);
-        Assert.False(resolved!.Asset.PreviewOnly);
+        Assert.False(ReadInternal<bool>(resolved.Asset, "PreviewOnly"));
         Assert.NotNull(resolved.Binding);
 
         GalleryThreadResult gallery = GallerySelection.Build(view, [manifest], allSavedVersions: false, includeOtherMedia: true);
         GalleryEntry entry = Assert.Single(gallery.Entries);
-        Assert.False(entry.Asset.PreviewOnly);
+        Assert.False(ReadInternal<bool>(entry.Asset, "PreviewOnly"));
         Assert.Equal("original", entry.Asset.Variant);
     }
 
@@ -296,7 +298,8 @@ public sealed class ArchiveThumbnailFallbackTests
         await content.InitializeAsync();
         using PluginSourceImageBoard adapter = new(description, source.SourceId,
             _ => Task.FromResult<IPluginWorkerClient>(worker), mediaClient: mediaClient);
-        await using DownloadQueue queue = new(2, 1048576) { DownloadArchivedThumbnailsOnMissingOriginals = false };
+        await using DownloadQueue queue = new(2, 1048576);
+        InternalProperty(queue, "DownloadArchivedThumbnailsOnMissingOriginals").SetValue(queue, false);
         WorkStateStore work = new(profile.Path, lease);
         await using Registry registry = new(new[] { adapter }, queue, Path.Combine(profile.Path, "media"), TimeSpan.FromHours(1), 3600,
             contentRuntime: content, workStore: work);
@@ -312,14 +315,33 @@ public sealed class ArchiveThumbnailFallbackTests
         MediaWork original = Assert.Single(work.LoadMedia(resource.Url, resource.Generation));
         Assert.Equal(MediaWorkStatus.Expired, original.Status);
         Assert.Equal(404, original.HttpStatus);
-        Assert.Equal(MediaWorkFailureReason.ArchivedOriginalMissing, original.FailureReason);
+        Assert.Equal("ArchivedOriginalMissing", InternalProperty(original, "FailureReason").GetValue(original)?.ToString());
         Assert.Null(original.DueAt);
 
         ThreadWorkSnapshot snapshot = new(resource.Url, resource.Intent, resource.Source, resource.EndObservedAt, resource.CapturePending, [original]);
-        Assert.True(snapshot.HasArchivedOriginalsMissing);
-        Assert.False(snapshot.HasArchivePreviewFallbacks);
-        Assert.Equal(0, snapshot.SavedArchivePreviews);
+        Assert.True(ReadInternal<bool>(snapshot, "HasArchivedOriginalsMissing"));
+        Assert.False(ReadInternal<bool>(snapshot, "HasArchivePreviewFallbacks"));
+        Assert.Equal(0, ReadInternal<int>(snapshot, "SavedArchivePreviews"));
     }
+
+    // Inspect the persisted and projected fallback state without changing the library's public surface.
+    private static PropertyInfo InternalProperty(object instance, string name) =>
+        instance.GetType().GetProperty(name, BindingFlags.Instance | BindingFlags.NonPublic)
+        ?? throw new MissingMemberException(instance.GetType().FullName, name);
+
+    private static T ReadInternal<T>(object instance, string name) =>
+        Assert.IsType<T>(InternalProperty(instance, name).GetValue(instance));
+
+    private static Task<MediaAssetSnapshot> OpenManifestAsync(string directory, string profile) =>
+        Assert.IsAssignableFrom<Task<MediaAssetSnapshot>>(typeof(MediaAssetReader)
+            .GetMethod(nameof(MediaAssetReader.OpenAsync), BindingFlags.Static | BindingFlags.NonPublic,
+                [typeof(string), typeof(string), typeof(CancellationToken)])!
+            .Invoke(null, [directory, profile, CancellationToken.None]));
+
+    private static ResolvedMediaAttachment? ResolveInternal(string method, MediaAssetSnapshot manifest,
+        ResourceId thread, string postId, CapturedAttachment attachment) =>
+        (ResolvedMediaAttachment?)typeof(MediaAttachmentResolver).GetMethod(method, BindingFlags.Static | BindingFlags.NonPublic)!
+            .Invoke(null, [new[] { manifest }, thread, postId, attachment]);
 
     private sealed class RouteMediaHandler(Func<string, (HttpStatusCode Status, string? ContentType, byte[]? Body)> route) : HttpMessageHandler
     {
