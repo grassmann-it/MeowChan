@@ -233,13 +233,15 @@ internal sealed class WorkerConnection : IAsyncDisposable
         SlotBinding slot = new(slotIdentity, services);
         if (!_slots.TryAdd(slotIdentity.InstanceId, slot))
             throw new InvalidOperationException("Duplicate worker slot identity.");
+        bool workerSlotAttached = false;
         try
         {
             PluginDescription description;
             using (PerformanceDiagnostics.Measure("plugin.worker.describe", asset: artifact.ExecutionRevision))
                 description = await InvokeSlotAsync<InitializeRequest, PluginDescription>(slotIdentity, "describe",
                     new(Path.GetFullPath(artifact.AssemblyPath), resources, configuration, true,
-                        artifact.VerifyAssemblyOnLoad ? artifact.AssemblySha256 : null), null, _options.HandshakeTimeout, token).ConfigureAwait(false);
+                        artifact.VerifyAssemblyOnLoad ? artifact.AssemblySha256 : null), null, _options.HandshakeTimeout, token,
+                    onResponse: () => workerSlotAttached = true).ConfigureAwait(false);
             SdkValidation.ThrowIfInvalid(SdkValidation.ValidateDescription(description));
             SdkValidation.ThrowIfInvalid(SdkValidation.ValidateConfiguration(description, configuration));
             slot.Description = description;
@@ -247,7 +249,8 @@ internal sealed class WorkerConnection : IAsyncDisposable
         }
         catch
         {
-            _slots.TryRemove(slotIdentity.InstanceId, out _);
+            if (workerSlotAttached) await DetachSlotAsync(slotIdentity).ConfigureAwait(false);
+            else _slots.TryRemove(slotIdentity.InstanceId, out _);
             throw;
         }
     }
@@ -273,7 +276,8 @@ internal sealed class WorkerConnection : IAsyncDisposable
         InvokeSlotAsync<TRequest, TResponse>(Identity, operation, request, context, timeout, cancellationToken);
 
     internal async Task<TResponse> InvokeSlotAsync<TRequest, TResponse>(PluginWorkerIdentity slotIdentity, string operation,
-        TRequest request, PluginOperationContext? context, TimeSpan timeout, CancellationToken cancellationToken)
+        TRequest request, PluginOperationContext? context, TimeSpan timeout, CancellationToken cancellationToken,
+        Action? onResponse = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (_failure != null || !_slots.TryGetValue(slotIdentity.InstanceId, out SlotBinding? slot))
@@ -301,6 +305,7 @@ internal sealed class WorkerConnection : IAsyncDisposable
         {
             await _codec.WritePayloadAsync(outbound, lifetime.Token, WireJson.PayloadSizeHint(request)).ConfigureAwait(false);
             WireEnvelope response = await pending.Completion.Task.WaitAsync(lifetime.Token).ConfigureAwait(false);
+            if (response.Direction == "response") onResponse?.Invoke();
             lifetime.Token.ThrowIfCancellationRequested();
             if (response.Direction == "error")
             {
@@ -320,7 +325,8 @@ internal sealed class WorkerConnection : IAsyncDisposable
             {
                 using CancellationTokenSource grace = new(_options.CancellationGrace);
                 await _codec.WriteAsync(correlation with { Direction = "cancel" }, grace.Token).ConfigureAwait(false);
-                await pending.Completion.Task.WaitAsync(grace.Token).ConfigureAwait(false);
+                WireEnvelope ack = await pending.Completion.Task.WaitAsync(grace.Token).ConfigureAwait(false);
+                if (ack.Direction == "response") onResponse?.Invoke();
             }
             catch (Exception) { Fail(new PluginWorkerException("unresponsive", "Worker did not cooperate with cancellation.")); _processTree.Kill(); }
             if (cancellationToken.IsCancellationRequested) throw new OperationCanceledException(cancellationToken);
@@ -490,11 +496,12 @@ internal sealed class WorkerConnection : IAsyncDisposable
         catch (OperationCanceledException) when (parent.Token.IsCancellationRequested) { }
         catch (Exception exception)
         {
+            if (parent.Token.IsCancellationRequested) return;
             _log.Add(parent.Context?.BooruCall?.Account is null
                 ? exception.ToString()
                 : "Account-bound Booru host service failed.");
-            try { await _codec.WritePayloadAsync(request.WithPayload("error", new WireFailure("host-service", "The host rejected the service request.")), _lifetime.Token).ConfigureAwait(false); }
-            catch (Exception) when (_lifetime.IsCancellationRequested) { }
+            try { await _codec.WritePayloadAsync(request.WithPayload("error", new WireFailure("host-service", "The host rejected the service request.")), parent.Token).ConfigureAwait(false); }
+            catch (Exception) when (_lifetime.IsCancellationRequested || parent.Token.IsCancellationRequested) { }
         }
     }
 

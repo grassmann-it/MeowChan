@@ -193,6 +193,80 @@ public sealed class SharedWorkerHostTests
         Assert.Empty(Directory.GetDirectories(workspace.Path));
     }
 
+    [Fact]
+    public async Task DisposingActiveSlotOnSharedHostCancelsCleanlyWithoutKillingSibling()
+    {
+        using TempWorkspace workspace = new();
+        await using PluginWorkerManager manager = new(new() { MaximumSharedPluginsPerWorker = 4 });
+        PluginWorkerLaunch launch = Launch(workspace.Path);
+        string fourChanDll = BuiltTestBinaries.LibraryOf(Path.Combine("plugins", "Official", "FourChan"), "MeowChan.Plugin.FourChan");
+        string fixtureDll = typeof(FixturePlugin).Assembly.Location;
+
+        TaskCompletionSource enteredHttp = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        BlockingServices fixtureServices = new(enteredHttp);
+        RecordingServices chanServices = new(_ => """[{"threads":[{"no":7}]}]""");
+
+        await using IPluginWorkerClient first = await manager.StartAsync(launch, ArtifactFromPath(fixtureDll, "fixture-active-dispose"),
+            ConfigFor("cfg-fix", "fixture", "danbooru"), fixtureServices, sharingGroup: "bundled-sources");
+        await using IPluginWorkerClient second = await manager.StartAsync(launch, ArtifactFromPath(fourChanDll, "fourchan-active-dispose"),
+            ConfigFor("cfg-chan", "4chan"), chanServices, sharingGroup: "bundled-sources");
+
+        int sharedPid = Assert.IsType<int>(first.Snapshot.ProcessId);
+        Assert.Equal(sharedPid, second.Snapshot.ProcessId);
+
+        Task<ThreadReadResult> activeCall = first.ReadThreadAsync(new(new("fixture", "b", "http")), new("fixture/b/http", 1));
+        await enteredHttp.Task.WaitAsync(Deadline);
+
+        // Disposing one plugin while it has an in-flight call must wait for its bounded
+        // cancel handshake before detaching the slot, leaving the shared process and sibling intact.
+        await first.DisposeAsync().AsTask().WaitAsync(Deadline);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => activeCall.WaitAsync(Deadline));
+        Assert.Equal("stopped", first.Snapshot.State);
+
+        Assert.Equal(sharedPid, second.Snapshot.ProcessId);
+        CatalogSnapshot catalog = Assert.IsType<CatalogSnapshot>(
+            await second.ReadCatalogAsync(new(new("4chan", "g")), new("4chan/g", 1)).WaitAsync(Deadline));
+        Assert.Equal("7", Assert.Single(catalog.Snapshot.Threads).Id.ThreadId);
+        Assert.Equal(sharedPid, second.Snapshot.ProcessId);
+    }
+
+    [Fact]
+    public async Task FailedAttachOnSharedHostLeavesSiblingAliveWithSingleActiveSlot()
+    {
+        using TempWorkspace workspace = new();
+        await using PluginWorkerManager manager = new(new() { MaximumSharedPluginsPerWorker = 4 });
+        PluginWorkerLaunch launch = Launch(workspace.Path);
+        string fourChanDll = BuiltTestBinaries.LibraryOf(Path.Combine("plugins", "Official", "FourChan"), "MeowChan.Plugin.FourChan");
+        string fixtureDll = typeof(FixturePlugin).Assembly.Location;
+
+        RecordingServices chanServices = new(_ => """[{"threads":[{"no":9}]}]""");
+        RecordingServices fixtureServices = new(_ => "ok");
+
+        await using IPluginWorkerClient first = await manager.StartAsync(launch, ArtifactFromPath(fourChanDll, "fourchan-attach-fail"),
+            ConfigFor("cfg-chan", "4chan"), chanServices, sharingGroup: "bundled-sources");
+        int sharedPid = Assert.IsType<int>(first.Snapshot.ProcessId);
+
+        PluginConfiguration invalidConfig = new("cfg-bad",
+            new("1", [new SettingValue("unknown", SettingKind.Text, "x")]),
+            new Dictionary<string, SettingsSnapshot>(StringComparer.Ordinal)
+            {
+                ["fixture"] = new("1", []),
+                ["danbooru"] = new("1", [])
+            });
+        await Assert.ThrowsAsync<PluginWorkerException>(() => manager.StartAsync(launch,
+            ArtifactFromPath(fixtureDll, "fixture-attach-fail"), invalidConfig, fixtureServices,
+            sharingGroup: "bundled-sources").WaitAsync(Deadline));
+
+        PluginWorkerResourceSample sample = manager.SampleDetailedResources();
+        Assert.Equal(1, sample.LiveProcesses);
+        Assert.Equal(1, sample.ActiveSlots);
+        Assert.Equal(sharedPid, first.Snapshot.ProcessId);
+        CatalogSnapshot catalog = Assert.IsType<CatalogSnapshot>(
+            await first.ReadCatalogAsync(new(new("4chan", "g")), new("4chan/g", 1)).WaitAsync(Deadline));
+        Assert.Equal("9", Assert.Single(catalog.Snapshot.Threads).Id.ThreadId);
+        Assert.Equal(sharedPid, first.Snapshot.ProcessId);
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(33)]
@@ -238,6 +312,19 @@ public sealed class SharedWorkerHostTests
             byte[] payload = Encoding.UTF8.GetBytes(responder(request.Url));
             return Task.FromResult<HostHttpResult>(new HostHttpResponse(200, request.Url,
                 new Dictionary<string, string> { ["Content-Type"] = "application/json" }, payload));
+        }
+
+        public Task<ImageAssetChunk> ReadImageAsync(string assetToken, long offset, int count, PluginOperationContext operation, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+    }
+
+    private sealed class BlockingServices(TaskCompletionSource entered) : IPluginHostServices
+    {
+        public async Task<HostHttpResult> SendHttpAsync(HostHttpRequest request, PluginOperationContext operation, CancellationToken cancellationToken)
+        {
+            entered.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            throw new UnreachableException();
         }
 
         public Task<ImageAssetChunk> ReadImageAsync(string assetToken, long offset, int count, PluginOperationContext operation, CancellationToken cancellationToken) =>

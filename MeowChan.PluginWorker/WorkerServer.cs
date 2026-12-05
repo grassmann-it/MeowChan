@@ -33,9 +33,11 @@ internal sealed class WorkerServer : IDisposable
     private int _dirtySinceTrim;
     private int _trimRunning;
     private long _completedIdleTrims;
+    private long _releasedSlots;
 
     internal long CompletedIdleTrims => Interlocked.Read(ref _completedIdleTrims);
     internal int LoadedSlotCount => _slots.Count;
+    internal long ReleasedSlotCount => Interlocked.Read(ref _releasedSlots);
 
     public WorkerServer(Stream input, Stream output, TimeSpan? idleTrimDelay = null)
     {
@@ -86,9 +88,7 @@ internal sealed class WorkerServer : IDisposable
                     if (_slots.TryGetValue(envelope.WorkerInstance, out PluginSlot? cancelSlot))
                     {
                         cancelSlot.CheckIdentity(envelope);
-                        if (cancelSlot.Active?.RequestId == envelope.RequestId
-                            && envelope.RequestId != Volatile.Read(ref cancelSlot.CompletedRequestId))
-                            cancelSlot.ActiveCancellation?.Cancel();
+                        cancelSlot.CancelCall(envelope.RequestId);
                     }
                     else if (!MatchesHandshake(envelope))
                     {
@@ -113,7 +113,7 @@ internal sealed class WorkerServer : IDisposable
                         throw new InvalidDataException("Concurrent plugin calls are forbidden.");
                     _ = WireJson.Read<UnloadSlotRequest>(envelope.Payload);
                     _slots.TryRemove(envelope.WorkerInstance, out _);
-                    unloadSlot.Dispose();
+                    unloadSlot.RequestUnload();
                     ScheduleIdleTrim();
                     await _codec.WritePayloadAsync(envelope.WithPayload("response", new UnloadSlotResponse(true)), _shutdown.Token).ConfigureAwait(false);
                     continue;
@@ -141,7 +141,8 @@ internal sealed class WorkerServer : IDisposable
 
     private void StartDescribe(WireEnvelope envelope)
     {
-        PluginSlot? created = new(envelope.WorkerInstance, envelope.BuildRevision, envelope.ConfigurationRevision);
+        PluginSlot? created = new(envelope.WorkerInstance, envelope.BuildRevision, envelope.ConfigurationRevision,
+            () => Interlocked.Increment(ref _releasedSlots));
         try
         {
             if (!_slots.TryAdd(envelope.WorkerInstance, created))
@@ -159,11 +160,10 @@ internal sealed class WorkerServer : IDisposable
     private void StartSlotCall(PluginSlot slot, WireEnvelope envelope)
     {
         Interlocked.Increment(ref _trimGeneration);
-        slot.ActiveCancellation = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token);
-        slot.Active = envelope;
+        slot.BeginCall(envelope, _shutdown.Token);
         // Do not let synchronous plugin entrypoints block the private pipe reader/cancellation.
-        CancellationTokenSource callCancellation = slot.ActiveCancellation;
-        slot.ActiveTask = Task.Run(() => ExecuteAsync(slot, envelope, callCancellation), CancellationToken.None);
+        PluginSlot.CallState call = slot.ActiveCall!;
+        slot.ActiveTask = Task.Run(() => ExecuteAsync(slot, envelope, call), CancellationToken.None);
     }
 
     private bool MatchesHandshake(WireEnvelope envelope) =>
@@ -181,7 +181,7 @@ internal sealed class WorkerServer : IDisposable
     public void Dispose()
     {
         // A noncooperative plugin can still hold these objects until the host reaps the process.
-        if (_slots.Values.Any(static slot => slot.ActiveTask is { IsCompleted: false })) return;
+        if (_slots.Values.Any(static slot => slot.IsExecuting || slot.ActiveTask is { IsCompleted: false })) return;
         foreach (PluginSlot slot in _slots.Values) slot.Dispose();
         _slots.Clear();
         _codec.Dispose();
@@ -220,9 +220,10 @@ internal sealed class WorkerServer : IDisposable
         return (assembly, sdkBindingProblem);
     }
 
-    private async Task ExecuteAsync(PluginSlot slot, WireEnvelope envelope, CancellationTokenSource callCancellation)
+    private async Task ExecuteAsync(PluginSlot slot, WireEnvelope envelope, PluginSlot.CallState call)
     {
-        CancellationToken token = callCancellation.Token;
+        CancellationToken token = call.Token;
+        bool described = false;
         bool removeFailedSlot = false;
         try
         {
@@ -257,6 +258,7 @@ internal sealed class WorkerServer : IDisposable
                     Console.Error.WriteLine("Warning: the plugin was built against another MeowChan.PluginSdk: " + slot.SdkBindingProblem);
                 token.ThrowIfCancellationRequested();
                 await ReplyAsync(slot, envelope, description).ConfigureAwait(false);
+                described = true;
                 return;
             }
             if (slot.Plugin == null || slot.Configuration == null) throw new InvalidDataException("Describe required.");
@@ -326,7 +328,7 @@ internal sealed class WorkerServer : IDisposable
         }
         catch (Exception exception)
         {
-            if (envelope.Operation == "describe" && slot.Plugin == null)
+            if (envelope.Operation == "describe" && !described)
             {
                 _slots.TryRemove(slot.WorkerInstance, out _);
                 removeFailedSlot = true;
@@ -345,10 +347,8 @@ internal sealed class WorkerServer : IDisposable
         }
         finally
         {
-            await callCancellation.CancelAsync().ConfigureAwait(false);
-            if (ReferenceEquals(slot.ActiveCancellation, callCancellation)) slot.ActiveCancellation = null;
-            callCancellation.Dispose();
-            if (removeFailedSlot) slot.ReleaseResources();
+            await call.FinishAsync().ConfigureAwait(false);
+            if (slot.EndCall(call, removeFailedSlot)) slot.ReleaseResources();
             ScheduleIdleTrim();
         }
     }
@@ -460,15 +460,21 @@ internal sealed class WorkerServer : IDisposable
         finally { _services.TryRemove(requestId, out _); slot.ServiceSlots.Release(); }
     }
 
-    private sealed class PluginSlot(string workerInstance, string buildRevision, string configurationRevision) : IDisposable
+    private sealed class PluginSlot(string workerInstance, string buildRevision, string configurationRevision, Action? onReleased = null) : IDisposable
     {
+        private readonly object _gate = new();
+        private readonly Action? _onReleased = onReleased;
+        private int _activeExecutions;
+        private bool _unloadRequested;
+        private int _disposed;
+
         public string WorkerInstance { get; } = workerInstance;
         public string BuildRevision { get; } = buildRevision;
         public string ConfigurationRevision { get; } = configurationRevision;
         public PluginSlotLoadContext LoadContext { get; } = new();
         public SemaphoreSlim ServiceSlots { get; } = new(8, 8);
         public WireEnvelope? Active;
-        public CancellationTokenSource? ActiveCancellation;
+        public CallState? ActiveCall;
         public Task? ActiveTask;
         public string? CompletedRequestId;
         public IPlugin? Plugin;
@@ -476,9 +482,58 @@ internal sealed class WorkerServer : IDisposable
         public PluginConfiguration? Configuration;
         public Dictionary<string, string> Resources = new();
         public string? SdkBindingProblem;
-        private int _disposed;
 
         public bool HasActiveCall => Active is { } active && active.RequestId != Volatile.Read(ref CompletedRequestId);
+
+        public bool IsExecuting
+        {
+            get { lock (_gate) return _activeExecutions > 0; }
+        }
+
+        public void BeginCall(WireEnvelope envelope, CancellationToken shutdown)
+        {
+            lock (_gate)
+            {
+                Active = envelope;
+                ActiveCall = new CallState(shutdown);
+                _activeExecutions++;
+            }
+        }
+
+        public void CancelCall(string requestId)
+        {
+            CallState? call;
+            lock (_gate)
+            {
+                call = Active?.RequestId == requestId
+                    && requestId != Volatile.Read(ref CompletedRequestId)
+                    ? ActiveCall
+                    : null;
+            }
+            call?.Cancel();
+        }
+
+        public bool EndCall(CallState call, bool releaseOnCompletion)
+        {
+            lock (_gate)
+            {
+                if (ReferenceEquals(ActiveCall, call)) ActiveCall = null;
+                if (releaseOnCompletion) _unloadRequested = true;
+                if (_activeExecutions > 0) _activeExecutions--;
+                return _unloadRequested && _activeExecutions == 0;
+            }
+        }
+
+        public void RequestUnload()
+        {
+            bool releaseNow;
+            lock (_gate)
+            {
+                _unloadRequested = true;
+                releaseNow = _activeExecutions == 0;
+            }
+            if (releaseNow) ReleaseResources();
+        }
 
         public void CheckIdentity(WireEnvelope envelope)
         {
@@ -494,24 +549,96 @@ internal sealed class WorkerServer : IDisposable
             Description = null;
             Configuration = null;
             Resources = new();
-            ActiveCancellation?.Dispose();
-            ActiveCancellation = null;
+            ActiveCall?.Dispose();
+            ActiveCall = null;
             ServiceSlots.Dispose();
             try { LoadContext.Unload(); } catch (InvalidOperationException) { }
+            _onReleased?.Invoke();
         }
 
         public void Dispose()
         {
-            if (ActiveTask is { IsCompleted: false }) return;
+            if (IsExecuting || ActiveTask is { IsCompleted: false }) return;
             if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
             Plugin = null;
             Description = null;
             Configuration = null;
             Resources = new();
-            ActiveCancellation?.Dispose();
-            ActiveCancellation = null;
+            ActiveCall?.Dispose();
+            ActiveCall = null;
             ServiceSlots.Dispose();
             try { LoadContext.Unload(); } catch (InvalidOperationException) { }
+            _onReleased?.Invoke();
+        }
+
+        internal sealed class CallState(CancellationToken shutdown) : IDisposable
+        {
+            private readonly object _gate = new();
+            private readonly CancellationTokenSource _cancellation = CancellationTokenSource.CreateLinkedTokenSource(shutdown);
+            private bool _cancelling;
+            private bool _finished;
+            private int _disposed;
+
+            public CancellationToken Token => _cancellation.Token;
+
+            public void Cancel()
+            {
+                lock (_gate)
+                {
+                    if (_finished || _cancelling || Volatile.Read(ref _disposed) != 0) return;
+                    _cancelling = true;
+                }
+                Task cancelling;
+                try { cancelling = _cancellation.CancelAsync(); }
+                catch (Exception)
+                {
+                    CompleteCancel();
+                    return;
+                }
+                _ = cancelling.ContinueWith(static (task, state) =>
+                {
+                    _ = task.Exception;
+                    ((CallState)state!).CompleteCancel();
+                }, this, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            }
+
+            public async Task FinishAsync()
+            {
+                bool runCancel;
+                lock (_gate)
+                {
+                    if (_finished) return;
+                    _finished = true;
+                    runCancel = !_cancelling && Volatile.Read(ref _disposed) == 0;
+                    if (runCancel) _cancelling = true;
+                }
+                if (!runCancel) return;
+                try { await _cancellation.CancelAsync().ConfigureAwait(false); }
+                catch (Exception) { }
+                finally { CompleteCancel(); }
+            }
+
+            private void CompleteCancel()
+            {
+                bool disposeNow;
+                lock (_gate)
+                {
+                    _cancelling = false;
+                    disposeNow = _finished;
+                }
+                if (disposeNow) Dispose();
+            }
+
+            public void Dispose()
+            {
+                lock (_gate)
+                {
+                    _finished = true;
+                    if (_cancelling) return;
+                }
+                if (Interlocked.Exchange(ref _disposed, 1) == 0)
+                    _cancellation.Dispose();
+            }
         }
     }
 
