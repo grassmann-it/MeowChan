@@ -1,8 +1,10 @@
 using System.Diagnostics;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using MeowChan.PluginHost.Contracts;
 using MeowChan.PluginHost.Runtime;
+using MeowChan.PluginProtocol;
 using MeowChan.PluginRuntime.Fixture;
 using MeowChan.PluginSdk;
 using MeowChan.TestSupport;
@@ -228,6 +230,132 @@ public sealed class SharedWorkerHostTests
             await second.ReadCatalogAsync(new(new("4chan", "g")), new("4chan/g", 1)).WaitAsync(Deadline));
         Assert.Equal("7", Assert.Single(catalog.Snapshot.Threads).Id.ThreadId);
         Assert.Equal(sharedPid, second.Snapshot.ProcessId);
+    }
+
+    [Fact]
+    public async Task CancellingRequestQueuedAtFrameWriterKeepsSiblingOnSameProcess()
+    {
+        using TempWorkspace workspace = new();
+        await using PluginWorkerManager manager = new(new()
+        {
+            MaximumSharedPluginsPerWorker = 4,
+            CancellationGrace = TimeSpan.FromSeconds(1)
+        });
+        PluginWorkerLaunch launch = Launch(workspace.Path);
+        string fourChanDll = BuiltTestBinaries.LibraryOf(Path.Combine("plugins", "Official", "FourChan"), "MeowChan.Plugin.FourChan");
+        RecordingServices fixtureServices = new(_ => "must not run");
+        RecordingServices siblingServices = new(_ => """[{"threads":[{"no":11}]}]""");
+        await using IPluginWorkerClient first = await manager.StartAsync(launch,
+            ArtifactFromPath(typeof(FixturePlugin).Assembly.Location, "fixture-queued"),
+            ConfigFor("cfg-fixture", "fixture", "danbooru"), fixtureServices, sharingGroup: "bundled-sources");
+        await using IPluginWorkerClient sibling = await manager.StartAsync(launch, ArtifactFromPath(fourChanDll, "fourchan-queued"),
+            ConfigFor("cfg-chan", "4chan"), siblingServices, sharingGroup: "bundled-sources");
+
+        int pid = Assert.IsType<int>(first.Snapshot.ProcessId);
+        Assert.Equal(pid, sibling.Snapshot.ProcessId);
+        WorkerConnection connection = Assert.IsType<WorkerConnection>(Assert.IsType<PluginWorkerClient>(first).CurrentConnection);
+        Assert.Same(connection, Assert.IsType<PluginWorkerClient>(sibling).CurrentConnection);
+        FrameCodec codec = Assert.IsType<FrameCodec>(typeof(WorkerConnection).GetField("_codec", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(connection));
+        SemaphoreSlim writer = Assert.IsType<SemaphoreSlim>(typeof(FrameCodec).GetField("_writer", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(codec));
+        using CancellationTokenSource cancellation = new();
+
+        Assert.True(await writer.WaitAsync(Deadline));
+        try
+        {
+            // InvokeSlotAsync runs synchronously up to the occupied frame writer.
+            Task<ThreadReadResult> call = connection.InvokeSlotAsync<ThreadReadRequest, ThreadReadResult>(first.Identity,
+                "thread", new(new("fixture", "b", "http")), new("fixture/b/http", 1), Deadline, cancellation.Token);
+            Assert.False(call.IsCompleted);
+            await cancellation.CancelAsync();
+            // A local cancellation must finish even while the writer is still held.
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => call.WaitAsync(Deadline));
+            Assert.True(connection.IsAlive);
+        }
+        finally { writer.Release(); }
+
+        Assert.Equal(0, fixtureServices.RequestCount);
+        CatalogSnapshot catalog = Assert.IsType<CatalogSnapshot>(
+            await sibling.ReadCatalogAsync(new(new("4chan", "g")), new("4chan/g", 1)).WaitAsync(Deadline));
+        Assert.Equal("11", Assert.Single(catalog.Snapshot.Threads).Id.ThreadId);
+        Assert.Equal(pid, sibling.Snapshot.ProcessId);
+    }
+
+    [Fact]
+    public async Task CancelAfterFailedDescribeRemovesSlotKeepsSiblingOnSameProcess()
+    {
+        using TempWorkspace workspace = new();
+        using CancellationTokenSource timeout = new(Deadline);
+        PluginWorkerLaunch launch = Launch(workspace.Path);
+        ProcessStartInfo start = new(launch.ExecutablePath)
+        {
+            UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
+            WorkingDirectory = workspace.Path
+        };
+        foreach (string argument in launch.Arguments) start.ArgumentList.Add(argument);
+        PluginWorkerOptions options = new();
+        WorkerConnection.ConfigureProcessEnvironment(start.Environment, options, options.MaximumTemporaryBytes, workspace.Path, describeOnly: false);
+        using Process process = Process.Start(start) ?? throw new InvalidOperationException("Could not start worker.");
+        using FrameCodec codec = new(process.StandardOutput.BaseStream, process.StandardInput.BaseStream);
+        int pid = process.Id;
+        try
+        {
+            WireEnvelope hello = Request("keep", "hello", new HelloRequest(ProtocolVersion.Operations));
+            await codec.WriteAsync(hello, timeout.Token);
+            Assert.Equal("response", (await ReadReply(hello)).Direction);
+
+            var good = ArtifactFromPath(BuiltTestBinaries.LibraryOf(Path.Combine("plugins", "Official", "FourChan"),
+                "MeowChan.Plugin.FourChan"), "build");
+            WireEnvelope sibling = Request("keep", "describe", new InitializeRequest(good.AssemblyPath,
+                new Dictionary<string, string>(), ConfigFor("cfg", "4chan"), true, good.AssemblySha256));
+            await codec.WriteAsync(sibling, timeout.Token);
+            Assert.Equal("response", (await ReadReply(sibling)).Direction);
+
+            PluginConfiguration invalid = ConfigFor("cfg", "fixture", "danbooru") with
+            {
+                PluginSettings = new("1", [new SettingValue("unknown", SettingKind.Text, "x")])
+            };
+            var fixture = ArtifactFromPath(typeof(FixturePlugin).Assembly.Location, "build");
+            WireEnvelope failed = Request("extra", "describe", new InitializeRequest(fixture.AssemblyPath,
+                new Dictionary<string, string>(), invalid, true, fixture.AssemblySha256));
+            await codec.WriteAsync(failed, timeout.Token);
+
+            // The warning is written after slot removal and before error publication.
+            // Don't consume the reply yet: the host can still send cancel in this state.
+            string? line;
+            do { line = await process.StandardError.ReadLineAsync(timeout.Token); }
+            while (line is not null && !line.StartsWith("Warning: describe failed (", StringComparison.Ordinal));
+            Assert.NotNull(line);
+            await codec.WriteAsync(failed with { Direction = "cancel", Payload = WireJson.NullElement }, timeout.Token);
+            Assert.Equal("error", (await ReadReply(failed)).Direction);
+
+            WireEnvelope settings = Request("keep", "settings", new SettingsValidationRequest(SettingScope.Plugin, new("1", [])));
+            await codec.WriteAsync(settings, timeout.Token);
+            WireEnvelope response = await ReadReply(settings);
+            Assert.Equal("response", response.Direction);
+            Assert.Empty(WireJson.Read<IReadOnlyList<FieldValidationError>>(response.Payload));
+            Assert.Equal(pid, process.Id);
+            Assert.False(process.HasExited);
+            process.StandardInput.Close();
+            await process.WaitForExitAsync(timeout.Token);
+            Assert.Equal(0, process.ExitCode);
+        }
+        finally
+        {
+            if (!process.HasExited) process.Kill(entireProcessTree: true);
+            await process.WaitForExitAsync().WaitAsync(Deadline);
+        }
+
+        static WireEnvelope Request<T>(string slot, string operation, T payload) =>
+            new(ProtocolVersion.Major, "request", operation, Guid.NewGuid().ToString("N"), slot, "build", "cfg",
+                null, null, null, null, null, WireJson.Element(payload));
+
+        async Task<WireEnvelope> ReadReply(WireEnvelope request)
+        {
+            WireEnvelope response = Assert.IsType<WireEnvelope>(await codec.ReadAsync(timeout.Token));
+            Assert.Equal(request.RequestId, response.RequestId);
+            Assert.Equal(request.WorkerInstance, response.WorkerInstance);
+            return response;
+        }
     }
 
     [Fact]

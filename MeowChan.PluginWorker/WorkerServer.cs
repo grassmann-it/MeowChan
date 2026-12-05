@@ -90,10 +90,8 @@ internal sealed class WorkerServer : IDisposable
                         cancelSlot.CheckIdentity(envelope);
                         cancelSlot.CancelCall(envelope.RequestId);
                     }
-                    else if (!MatchesHandshake(envelope))
-                    {
-                        throw new InvalidDataException("Stale worker or execution revision.");
-                    }
+                    // A failed describe removes its slot before sending the error. A late
+                    // cancel has no live call to affect; the original error is still the reply.
                     continue;
                 }
                 if (envelope.Direction != "request") throw new InvalidDataException("Unexpected frame direction.");

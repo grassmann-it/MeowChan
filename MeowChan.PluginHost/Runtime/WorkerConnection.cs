@@ -301,9 +301,15 @@ internal sealed class WorkerConnection : IAsyncDisposable
         _temporaryActivity.Writer.TryWrite(0);
         TResponse result;
         bool callSucceeded = false;
+        bool publicationStarted = false;
         try
         {
-            await _codec.WritePayloadAsync(outbound, lifetime.Token, WireJson.PayloadSizeHint(request)).ConfigureAwait(false);
+            await _codec.TryWritePayloadAsync(outbound, publish =>
+            {
+                publicationStarted = true;
+                publish();
+                return true;
+            }, lifetime.Token, WireJson.PayloadSizeHint(request)).ConfigureAwait(false);
             WireEnvelope response = await pending.Completion.Task.WaitAsync(lifetime.Token).ConfigureAwait(false);
             if (response.Direction == "response") onResponse?.Invoke();
             lifetime.Token.ThrowIfCancellationRequested();
@@ -319,16 +325,19 @@ internal sealed class WorkerConnection : IAsyncDisposable
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested || deadline.IsCancellationRequested)
         {
-            // Keep the completion for the cancellation acknowledgment, but its lifetime already
-            // forbids every host service and rejects the result for the original caller.
-            try
+            // Before publication there is nothing for the worker to acknowledge. Once it
+            // starts, the codec finishes the frame and keeps cancel ordered behind it.
+            if (publicationStarted)
             {
-                using CancellationTokenSource grace = new(_options.CancellationGrace);
-                await _codec.WriteAsync(correlation with { Direction = "cancel" }, grace.Token).ConfigureAwait(false);
-                WireEnvelope ack = await pending.Completion.Task.WaitAsync(grace.Token).ConfigureAwait(false);
-                if (ack.Direction == "response") onResponse?.Invoke();
+                try
+                {
+                    using CancellationTokenSource grace = new(_options.CancellationGrace);
+                    await _codec.WriteAsync(correlation with { Direction = "cancel" }, grace.Token).ConfigureAwait(false);
+                    WireEnvelope ack = await pending.Completion.Task.WaitAsync(grace.Token).ConfigureAwait(false);
+                    if (ack.Direction == "response") onResponse?.Invoke();
+                }
+                catch (Exception) { Fail(new PluginWorkerException("unresponsive", "Worker did not cooperate with cancellation.")); _processTree.Kill(); }
             }
-            catch (Exception) { Fail(new PluginWorkerException("unresponsive", "Worker did not cooperate with cancellation.")); _processTree.Kill(); }
             if (cancellationToken.IsCancellationRequested) throw new OperationCanceledException(cancellationToken);
             throw new PluginWorkerException("timeout", "Plugin operation exceeded its deadline.");
         }
