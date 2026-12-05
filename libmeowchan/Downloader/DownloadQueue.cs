@@ -579,21 +579,34 @@ public partial class DownloadQueue : IAsyncDisposable
     }
 
     /// <summary>Restores work before a provider lifetime starts; no endpoint request is required.</summary>
-    public void BindWork(IThread thread, WorkResource resource)
+    public void BindWork(IThread thread, WorkResource resource) => BindWork(thread, resource, preloadedMedia: null);
+
+    internal void BindWork(IThread thread, WorkResource resource, IReadOnlyList<MediaWork>? preloadedMedia)
     {
         ArgumentNullException.ThrowIfNull(thread);
+        ArgumentNullException.ThrowIfNull(resource);
         IWorkStateStore store = _workStore ?? throw new InvalidOperationException("Configure durable work before binding watches.");
         using IDisposable transition = BeginTransition(executing: false);
         IReadOnlyList<MediaWork> saved;
         bool restoreVerification;
         int legacyRestarts = 0;
-        using (IDisposable fence = WorkStateAccess.For(store).Enter(resource.Url))
+        WorkStateAccess access = WorkStateAccess.For(store);
+        using (IDisposable fence = access.Enter(resource.Url))
         {
             lock (_stateLock)
                 if (_stopping || _cancelledThreads.TryGetValue(thread, out _)) return;
-            WorkResource? current = WorkStateAccess.For(store).FindResource(resource.Url);
-            if (current == null || current.Generation != resource.Generation || current.Intent == WorkIntent.Suppressed) return;
-            saved = store.LoadMedia(resource.Url, resource.Generation);
+            // Read scalar owner facts in place so finished threads never materialize FinalSnapshotJson only to drop it.
+            WorkResourceSummary? current = access.FindOwnerSummary(resource.Url);
+            if (current == null || current.Value.Generation != resource.Generation || current.Value.Intent == WorkIntent.Suppressed) return;
+            WorkResource owner = resource.WithoutFinalSnapshot() with
+            {
+                Intent = current.Value.Intent,
+                Source = current.Value.Source,
+                EndObservedAt = current.Value.EndObservedAt,
+                CapturePending = current.Value.CapturePending,
+                ArchiveOnce = current.Value.ArchiveOnce
+            };
+            saved = preloadedMedia ?? store.LoadMedia(resource.Url, resource.Generation);
             // Filter binding and receipt validation can perform I/O outside the queue state lock.
             List<ScheduledWork> restored = new();
             List<MediaDownloadPartial> partials = new();
@@ -626,7 +639,7 @@ public partial class DownloadQueue : IAsyncDisposable
                     throw new InvalidOperationException("The archived resource is reserved for cleanup.");
                 // Only generation, intent and source are read from an owner; the final snapshot text stays with
                 // the work store and the watch, never as a second copy per queued thread.
-                _workOwners[thread] = current.WithoutFinalSnapshot();
+                _workOwners[thread] = owner;
                 foreach (ScheduledWork work in restored) _scheduled[Prepare(work.Item).Job] = work;
                 foreach (MediaDownloadPartial partial in partials)
                     _downloadPartials[Prepare(partial.Item).Job] = partial;

@@ -516,20 +516,36 @@ public sealed partial class Registry : IAsyncDisposable
             _session = normalized;
             RefreshWorkCache(warnings, publish: false);
             PublishWorkCache();
+            (long Connection, long Version, long CommittedWrites)? restoreJournalVersion =
+                _workStore is WorkStateStore sqliteStore && !WorkStateAccess.For(_workStore).HasDirtyChanges
+                    ? sqliteStore.ReadJournalVersion() : null;
             _restored = true;
             _restoreRequired = false;
             _restoreRamp = RestoreStartRamp<ResourceKey>.Create(RestoreStartWindow, resources.Values
                 .Where(resource => resource.Thread != null && !_suppressed.Contains(resource.Key)).Select(resource => resource.Key));
+            bool allRestoredAdmitted = true;
             foreach (Resource resource in resources.Values)
             {
                 if (resource.Thread != null && _suppressed.Contains(resource.Key)) continue;
-                try { added.Add(await AdmitAsync(resource, roots[resource.Url], persist: false, discovered: discovered.Contains(resource.Url), admission: admission).ConfigureAwait(false)); }
-                catch (Exception exception) { warnings.Add($"Could not start restored watch '{resource.Url}': {exception.Message}. Its saved entry was retained."); }
+                try
+                {
+                    added.Add(await AdmitAsync(resource, roots[resource.Url], persist: false, discovered: discovered.Contains(resource.Url),
+                        admission: admission, restoreJournalVersion: restoreJournalVersion).ConfigureAwait(false));
+                }
+                catch (Exception exception)
+                {
+                    allRestoredAdmitted = false;
+                    warnings.Add($"Could not start restored watch '{resource.Url}': {exception.Message}. Its saved entry was retained.");
+                }
             }
             // No settled final snapshot text may survive restore in the long-lived resource map, even when a watch
             // could not be re-admitted. Unfinished one-time archives keep it for their retry.
             foreach (ResourceKey key in _workResources.Keys.ToArray())
                 _workResources[key] = _workResources[key].RuntimeCopy();
+            _restoredCleanJournalVersion = allRestoredAdmitted && restoreJournalVersion is { } clean
+                && _workStore is WorkStateStore finalSqlite
+                && !WorkStateAccess.For(_workStore).HasDirtyChanges
+                && finalSqlite.ReadJournalVersion() == clean ? clean : null;
         }
         finally { _gate.Release(); }
         foreach (string warning in warnings) Warn(warning);
@@ -649,14 +665,15 @@ public sealed partial class Registry : IAsyncDisposable
 
     // Caller holds the gate. Reserve the exclusive owner before changing durable or watch state.
     private async Task<AdmissionResult> AdmitAsync(Resource resource, string outputRoot, bool persist, bool discovered = false,
-        ProfileAdmissionToken? admission = null, bool archiveOnce = false)
+        ProfileAdmissionToken? admission = null, bool archiveOnce = false,
+        (long Connection, long Version, long CommittedWrites)? restoreJournalVersion = null)
     {
         if (ArchiveCleanupWait(resource, outputRoot) != null)
             throw new InvalidOperationException("The archived resource is reserved for cleanup.");
         Watch watch = new Watch { Thread = resource.Thread, Board = resource.Board, OutputRoot = outputRoot };
         IDisposable ownerRegistration = RegisterWatchOwner(resource, watch, _producerEpoch);
         watch.OwnerRegistration = ownerRegistration;
-        try { return await AdmitOwnedAsync(resource, watch, persist, discovered, admission, archiveOnce).ConfigureAwait(false); }
+        try { return await AdmitOwnedAsync(resource, watch, persist, discovered, admission, archiveOnce, restoreJournalVersion).ConfigureAwait(false); }
         catch
         {
             // A pre-activation commit failure releases the reservation without cancelling the resource.
@@ -667,7 +684,8 @@ public sealed partial class Registry : IAsyncDisposable
 
     // Ownership is reserved; durable intent still precedes activation and public success.
     private async Task<AdmissionResult> AdmitOwnedAsync(Resource resource, Watch watch, bool persist, bool discovered,
-        ProfileAdmissionToken? admission, bool archiveOnce)
+        ProfileAdmissionToken? admission, bool archiveOnce,
+        (long Connection, long Version, long CommittedWrites)? restoreJournalVersion = null)
     {
         string outputRoot = watch.OutputRoot;
         SessionSnapshot previous = _session;
@@ -726,7 +744,17 @@ public sealed partial class Registry : IAsyncDisposable
                         ?? throw new InvalidOperationException("Profile content requires its accepted command admission."),
                         contentThread, outputRoot, restored: !persist).ConfigureAwait(false);
                 // Bind captured decisions before restoring media work; resumed transfers use the same rule path.
-                if (durable != null) _queue.BindWork(resource.Thread, durable);
+                if (durable != null)
+                {
+                    IReadOnlyList<MediaWork>? preloadedMedia = !persist
+                        && restoreJournalVersion is { } expectedVersion
+                        && _workStore is WorkStateStore sqlite
+                        && _workCacheEntries.TryGetValue(resource.Url, out WorkCacheEntry? cached)
+                        && cached.Generation == durable.Generation
+                        && sqlite.ReadJournalVersion() == expectedVersion
+                        ? cached.Snapshot.Media : null;
+                    _queue.BindWork(resource.Thread, durable, preloadedMedia);
+                }
                 // The watch owns the parsed final snapshot now. Keeping the durable text here as well multiplied it
                 // by every thread. An unfinished one-time archive keeps it until its capture is settled.
                 if (durable != null) _workResources[resource.Key] = durable.RuntimeCopy();

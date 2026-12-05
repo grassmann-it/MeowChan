@@ -83,6 +83,7 @@ internal sealed class WorkStateAccess
     private readonly Dictionary<string, HashSet<MediaWorkKey>?> _dirty = new(StringComparer.Ordinal);
     private bool _rebuild = true;
     private long _dirtyOverflows;
+    private long _committedWrites;
     private long _resourcePoints, _mediaPoints, _conditionalWrites, _fallbackReads, _fallbackWrites;
     internal static WorkStateAccess For(IWorkStateStore store) => Instances.GetValue(
         store is WorkStateStore sqlite ? sqlite.CoordinationIdentity : store, _ => new(store));
@@ -90,6 +91,9 @@ internal sealed class WorkStateAccess
     internal WorkQueryCounts Counts => new(Interlocked.Read(ref _resourcePoints), Interlocked.Read(ref _mediaPoints),
         Interlocked.Read(ref _conditionalWrites), Interlocked.Read(ref _fallbackReads), Interlocked.Read(ref _fallbackWrites));
     internal int GateCount => _gates.Count;
+    internal bool HasDirtyChanges { get { lock (_sync) return _rebuild || _dirty.Count > 0; } }
+    internal long CommittedWrites => Interlocked.Read(ref _committedWrites);
+    internal void NoteCommittedWrite() => Interlocked.Increment(ref _committedWrites);
     /// <summary>
     /// True when the store answers a single row directly. A store without that capability serves a point read by
     /// loading every row of the resource, so reading rows one by one would cost more than one batch read.
