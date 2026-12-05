@@ -218,10 +218,10 @@ public sealed class BuiltMenuIconAuditTests
             Assert.All(intakeCheckboxes, item => Assert.Null(item.Icon));
             MenuItem[] intakeActions = intakeItems.OfType<MenuItem>()
                 .Where(row => row.ToggleType == MenuItemToggleType.None).ToArray();
-            Assert.Equal(7, intakeActions.Length);
+            Assert.Equal(8, intakeActions.Length);
             MenuIconAudit.Verify("downloads-intake", intakeActions);
             Assert.Equal(
-                new[] { "clipboard", "link", "archive", "download-cloud", "list", "sliders", "hard-drive" },
+                new[] { "clipboard", "link", "archive", "download-cloud", "list", "sliders", "hard-drive", "folder-check" },
                 intakeActions.Select(MenuIcons.KeyOf).ToArray());
         }
         finally

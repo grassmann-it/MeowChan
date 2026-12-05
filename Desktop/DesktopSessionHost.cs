@@ -642,10 +642,11 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         finally { _commands.Release(); }
     }
 
-    internal Task<StorageConfirmationResult> ConfirmStorageAsync(DownloadRootBinding root, IReadOnlyDictionary<string, long> generations)
+    internal Task<StorageConfirmationResult> ConfirmStorageAsync(DownloadRootBinding root, IReadOnlyDictionary<string, long> generations,
+        CancellationToken cancel = default, IProgress<int>? progress = null)
         => RunInteractiveWithAdmissionAsync<StorageConfirmationResult>(nameof(ConfirmStorageAsync), root.Path, async admission =>
         {
-            await _commands.WaitAsync().ConfigureAwait(false);
+            await _commands.WaitAsync(cancel).ConfigureAwait(false);
             try
             {
                 EnsureReady();
@@ -657,7 +658,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                 {
                     candidate.SaveConfigAdmitted(_profileLease.ProfileDirectory, admission);
                     PublishConfig(candidate);
-                }, admission).ConfigureAwait(false);
+                }, admission, cancel, progress).ConfigureAwait(false);
             }
             finally { _commands.Release(); }
         });
