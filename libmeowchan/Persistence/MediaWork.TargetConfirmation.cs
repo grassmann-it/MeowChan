@@ -28,6 +28,12 @@ public sealed partial record MediaWork
 
     internal bool RequiresTargetConfirmation => string.IsNullOrWhiteSpace(TargetVolume) && Status != MediaWorkStatus.Excluded;
 
+    internal bool NeedsStorageCheck => Status != MediaWorkStatus.Excluded
+        && (Status != MediaWorkStatus.Succeeded || RequiresTargetConfirmation || ManualAttempt);
+
+    internal bool IsStorageConfirmationCandidate => Status != MediaWorkStatus.Excluded
+        && (RequiresTargetConfirmation || ManualAttempt || Status != MediaWorkStatus.Succeeded && CommittedAssetId != null);
+
     internal bool CanRequestRetry => Status != MediaWorkStatus.Excluded
         && (RequiresTargetConfirmation || Status != MediaWorkStatus.Succeeded && !ManualAttempt);
 }

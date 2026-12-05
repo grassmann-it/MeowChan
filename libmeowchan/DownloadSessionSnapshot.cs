@@ -65,19 +65,24 @@ public sealed record ThreadWorkSnapshot(string Url, WorkIntent Intent, ThreadSou
     /// <summary>Media that need the user (intervention or expired).</summary>
     public int ErrorMedia => Counts.Errors;
     internal int UnconfirmedTargets => Counts.Unconfirmed;
+    internal bool NeedsStorageCheck => Counts.NeedsStorageCheck;
+    internal bool HasStorageCandidates => Counts.HasStorageCandidates || Intent == WorkIntent.Repairing && Counts.NeedsStorageCheck;
     public DateTimeOffset? NextDueAt => Counts.NextDue;
 
     // P-055: rows, sorting, tooltips and the header read these counts many times per frame. They are computed once per
     // immutable media list. The cache is keyed by the list instance (not a field), so record equality and `with`
     // copies stay exactly as before: a copy with another media list gets its own counts.
-    private sealed record MediaCounts(int Saved, int Errors, int Unconfirmed, DateTimeOffset? NextDue);
+    private sealed record MediaCounts(int Saved, int Errors, int Unconfirmed, DateTimeOffset? NextDue, bool HasStorageCandidates, bool NeedsStorageCheck);
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IReadOnlyList<MediaWork>, MediaCounts> CountCache = new();
     private MediaCounts Counts => CountCache.GetValue(Media, static media =>
     {
         int saved = 0, errors = 0, unconfirmed = 0;
+        bool hasStorageCandidates = false, needsStorageCheck = false;
         DateTimeOffset? next = null;
         foreach (MediaWork item in media)
         {
+            needsStorageCheck |= item.NeedsStorageCheck;
+            hasStorageCandidates |= item.IsStorageConfirmationCandidate;
             if (item.RequiresTargetConfirmation)
             {
                 unconfirmed++;
@@ -88,7 +93,7 @@ public sealed record ThreadWorkSnapshot(string Url, WorkIntent Intent, ThreadSou
             else if (item.Status is MediaWorkStatus.NeedsIntervention or MediaWorkStatus.Expired) errors++;
             if (item.Status == MediaWorkStatus.Waiting && item.DueAt is { } due && (next == null || due < next)) next = due;
         }
-        return new MediaCounts(saved, errors, unconfirmed, next);
+        return new MediaCounts(saved, errors, unconfirmed, next, hasStorageCandidates, needsStorageCheck);
     });
 }
 

@@ -999,7 +999,7 @@ public sealed partial class MediaStore
 
     // releaseCache: an integrity read of a saved original; see PageCacheAdvice.
     private static FileDigest HashFile(FileStream stream, CancellationToken token, SourceCounters? counters, AdditionalDigests additional,
-        long? maximumBytes = null, bool releaseCache = false)
+        long? maximumBytes = null, bool releaseCache = false, Downloader.BandwidthLimiter? readLimit = null)
     {
         counters ??= TransferMeter.For(TransferMeter.LocalKey);
         using MediaFileHasher hasher = new(additional);
@@ -1016,6 +1016,7 @@ public sealed partial class MediaStore
                     throw new InvalidDataException("Actual media bytes exceed the effective rule limit.");
                 Interlocked.Add(ref counters.DiskRead, read);
                 total += read;
+                readLimit?.ThrottleAsync(read, token).GetAwaiter().GetResult();
                 hasher.Append(buffer.AsSpan(0, read));
             }
 

@@ -62,6 +62,11 @@ public sealed partial class MediaStore
         return dot >= 0 && ConflictDigest(name, stem[..(dot + 1)], extension, matchJournalName: true) != null;
     }
 
+    private readonly Downloader.BandwidthLimiter _storageCheckReadLimit = new(64L * 1024 * 1024);
+
+    internal static bool IsStorageTargetName(string name) => IsSafeFileName(name) && !IsMetadataName(name)
+        && !IsLegacyConflictName(name, Path.GetFileNameWithoutExtension(name), Path.GetExtension(name));
+
     // Asset IDs bind the requested and actual names as well as the bytes. A same-size
     // occupant at the nominal path cannot stand in for a known conflict publication.
     internal (RegularProfileFileIdentity File, string Sha256)? IdentifyLegacyOriginal(MediaWork row,
@@ -84,8 +89,7 @@ public sealed partial class MediaStore
         // A committed asset identifies the actual bytes, including an explicitly accepted
         // provider size/MD5 mismatch. Provider-only rows have no such independent evidence.
         bool checkMd5 = publishedAsset == null && row.ExpectedMd5 != null;
-        if (!IsSafeFileName(name) || IsMetadataName(name)
-            || IsLegacyConflictName(name, stem, extension)
+        if (!IsStorageTargetName(name)
             || row.LocalOriginal is { } local && !PathsEqual(local.Name, name)
             || row.VerificationReceipt is { } receipt && !PathsEqual(receipt.Stamp?.OriginalPath ?? string.Empty, path)
             || RegularProfileFile.TryGetIdentity(path) is not { } identity
@@ -107,7 +111,7 @@ public sealed partial class MediaStore
         AdditionalDigests extra = checkMd5 ? AdditionalDigests.Md5 : AdditionalDigests.None;
         if (row.ExpectedSha1 != null) extra |= AdditionalDigests.Sha1;
         ObserveFileHash(path, extra);
-        FileDigest digest = HashFile(file, token, null, extra, identity.Size, releaseCache: true);
+        FileDigest digest = HashFile(file, token, null, extra, identity.Size, releaseCache: true, readLimit: _storageCheckReadLimit);
         bool unchanged = RegularProfileFile.TryGetIdentity(file) == identity && RegularProfileFile.TryGetIdentity(path) == identity;
         if (digest.Length != identity.Size
             || recordedSha != null && !string.Equals(recordedSha, digest.Sha256, StringComparison.OrdinalIgnoreCase)

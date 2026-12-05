@@ -307,6 +307,8 @@ public partial class MainWindow
         _diagnosticsPage.BulkRetryConfirmThreshold = () => _config.BulkRetryConfirmTargets;
         _diagnosticsPage.IsSessionPaused = () => _session.Projection.IsPaused;
         _diagnosticsPage.ConfirmBulkRetryAsync = ConfirmMassRetryAsync;
+        _diagnosticsPage.ConfirmStorageAsync = ids => ConfirmStorageAsync(_session.Projection.View.Threads
+            .Where(entry => ids.Contains(entry.WatchId)).Select(entry => entry.Snapshot.Url));
         _diagnosticsPage.AttachFeedback(_feedback);
         _diagnosticsPage.GetTargetWaitStates = _session.GetTargetWaitStates;
         _diagnosticsPage.CheckTargetsAsync = () => _session.CheckTargetsAsync();
@@ -777,7 +779,11 @@ public partial class MainWindow
         if (_galleryCoversWorkspace || _sessionRowsApplying) { _sessionDirtyWhileCovered = true; return; }
         DesktopSessionView current = view ?? _session.Projection.View;
         DiagnosticsSnapshot? snapshot = RefreshStatusCounts(current);
-        if (DiagnosticsSegmentShown) _diagnosticsPage?.Refresh(current, !WorkspaceCommandBusy, snapshot);
+        if (DiagnosticsSegmentShown)
+        {
+            _diagnosticsPage?.Refresh(current, !WorkspaceCommandBusy, snapshot);
+            RefreshStorageConfirmation();
+        }
     }
 
     private System.Collections.Generic.IEnumerable<MeowChan.Archive.ArchiveBoardIdentity> GetRuleSuggestionContexts()

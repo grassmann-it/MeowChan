@@ -144,7 +144,7 @@ public sealed partial class DownloadRoutingTests
         Assert.True(laneHashing.Wait(TestWait.Timeout));
         WorkResource owner = Assert.IsType<WorkResource>(WorkStateAccess.For(work).FindResource(Url));
         IReadOnlyList<MediaWork> snapshot = work.LoadMedia(Url, 1);
-        Task confirmation = Task.Run(() => queue.RestoreLegacyTargets(owner, null, snapshot, root, null, CancellationToken.None));
+        Task confirmation = Task.Run(() => queue.RestoreLegacyTargets(owner, null, snapshot, root, root.Path, null, CancellationToken.None));
         object sync = typeof(DownloadQueue).GetField("_stateLock", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(queue)!;
         FieldInfo inFlight = typeof(DownloadQueue).GetField("_legacyTargetInFlight", BindingFlags.Instance | BindingFlags.NonPublic)!;
         await TestWait.UntilAsync(() =>

@@ -642,6 +642,26 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         finally { _commands.Release(); }
     }
 
+    internal Task<StorageConfirmationResult> ConfirmStorageAsync(DownloadRootBinding root, IReadOnlyDictionary<string, long> generations)
+        => RunInteractiveWithAdmissionAsync<StorageConfirmationResult>(nameof(ConfirmStorageAsync), root.Path, async admission =>
+        {
+            await _commands.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                EnsureReady();
+                Config candidate = Config.Clone();
+                candidate.StoredDownloadRoot = root;
+                if (candidate.ConfirmedDownloadRoot != root)
+                    throw new DriveNotFoundException("The configured download folder changed.");
+                return await _registry.ConfirmStorageAsync(root, generations, () =>
+                {
+                    candidate.SaveConfigAdmitted(_profileLease.ProfileDirectory, admission);
+                    PublishConfig(candidate);
+                }, admission).ConfigureAwait(false);
+            }
+            finally { _commands.Release(); }
+        });
+
     internal bool CanRetryMissingMedia(long watchId)
     {
         DesktopSessionProjection frame = Projection;

@@ -14,16 +14,19 @@ using MeowChan.Storage;
 
 public partial class DownloadQueue
 {
+    internal volatile StorageConfirmationResult? LatestStorageConfirmation;
+
     /// <summary>
     /// Confirms the saved targets of migrated completions (restore and an explicit confirmation from the settings). A
     /// file already measured as not matching its row is not hashed again while it is unchanged: the same bytes cannot
     /// match the same row, so it stays for intervention; a retry of the row clears the measurement. While
     /// <see cref="DeferLegacyTargetChecks"/> is set the rows that need a read wait for the background lane instead.
     /// </summary>
-    internal void RestoreLegacyTargets(WorkResource owner, IThread? thread, IReadOnlyList<MediaWork> media, DownloadRootBinding? root,
-        ProfileAdmissionToken? admission, CancellationToken token)
+    internal bool RestoreLegacyTargets(WorkResource owner, IThread? thread, IReadOnlyList<MediaWork> media,
+        DownloadRootBinding? root, string configuredPath, ProfileAdmissionToken? admission, CancellationToken token,
+        StorageConfirmationResult? bulk = null)
     {
-        if (DeferLegacyTargets(thread, media, root, out IReadOnlyList<MediaWork> decideNow)) media = decideNow;
+        if (bulk == null && DeferLegacyTargets(thread, media, root, configuredPath, out IReadOnlyList<MediaWork> decideNow)) media = decideNow;
         else if (WithdrawDeferredLegacyTargets(media) is { } raced && _workStore is { } store)
         {
             // The lane may have committed its measurement of this row before it saw the withdrawal: decide the
@@ -32,34 +35,206 @@ public partial class DownloadQueue
             media = media.Select(row => MediaWorkKey.Of(row) == raced ? access.FindMedia(raced) : row)
                 .OfType<MediaWork>().ToArray();
         }
-        if (media.Count == 0) return;
-        List<(MediaWork Old, MediaWork Next)>? changes = null;
+        if (media.Count == 0) return false;
+        List<(MediaWork Old, MediaWork Next)> changes = new();
         var manifest = new MediaStore.LegacyTargetManifest();
         foreach (MediaWork row in media)
         {
-            if (!row.CanRecoverLegacyTarget) continue;
-            if (row.LegacyTarget?.IsKnownMismatch(row.DestinationPath) == true) continue;
+            if (!row.NeedsStorageCheck) continue;
+            if (bulk == null && row.LegacyTarget?.IsKnownMismatch(row.DestinationPath) == true) continue;
             token.ThrowIfCancellationRequested();
-            MediaWork next = CheckLegacyTarget(row, owner, thread, root, token, out _, manifest);
-            if (next != row) (changes ??= new()).Add((row, next));
+            MediaWork next = CheckStoredTarget(row, root, configuredPath, token, out bool missing, manifest, classifyMissing: bulk != null);
+            if (bulk != null)
+            {
+                if (missing) bulk.TrackMissing(row);
+                if (missing && thread != null)
+                {
+                    next = row with { TargetVolume = root!.Volume, Status = MediaWorkStatus.Ready, ManualAttempt = true,
+                        DueAt = null, LegacyTarget = null, VerificationReceipt = null,
+                        LocalOriginal = null, ResumeReceipt = row.TargetVolume == root.Volume ? row.ResumeReceipt : null };
+                }
+                else if (next.Status != MediaWorkStatus.Succeeded)
+                {
+                    bulk.Unresolved++;
+                    // A retry already waiting for this folder must not fetch over an unverified occupant.
+                    if (next.Status is MediaWorkStatus.Ready or MediaWorkStatus.Waiting
+                        && IsUnderRoot(next.DestinationPath, root!.Path) && File.Exists(next.DestinationPath))
+                        next = next with { Status = MediaWorkStatus.NeedsIntervention, ManualAttempt = false, DueAt = null };
+                }
+            }
+            if (next != row || bulk != null && missing && thread != null) changes.Add((row, next));
         }
-        if (changes != null) CommitLegacyTargets(changes, admission);
+        if (changes.Count == 0) return false;
+
+        return CommitStorageChecks(owner, thread, root, configuredPath, changes, admission, token, bulk);
     }
 
-    // All rows came from one owner's snapshot. Validate the generation and exact old
-    // payloads at publication. No file reads under a SQLite write transaction.
-    private void CommitLegacyTargets(List<(MediaWork Old, MediaWork Next)> changes, ProfileAdmissionToken? admission)
+    // Validate the generation, exact old payload and target again at publication.
+    private bool CommitStorageChecks(WorkResource owner, IThread? thread, DownloadRootBinding? root, string configuredPath,
+        List<(MediaWork Old, MediaWork Next)> changes, ProfileAdmissionToken? admission, CancellationToken token,
+        StorageConfirmationResult? bulk = null)
     {
         IWorkStateStore store = _workStore!;
         WorkStateAccess access = WorkStateAccess.For(store);
-        using var fence = access.Enter(changes[0].Old.ResourceUrl);
-        if (store is WorkStateStore sqlite && admission != null)
-            sqlite.CommitLegacyTargets(changes, admission);
-        else
-            foreach (var (old, next) in changes) access.TryCommitMedia(next, old, admission);
+        List<MediaWork> committed;
+        bool scheduled = false;
+        using (access.Enter(owner.Url))
+        {
+            // A live worker owns its result. A scheduler or waiter that has not started yet
+            // will validate the replaced row again before transferring.
+            token.ThrowIfCancellationRequested();
+            changes.RemoveAll(change =>
+            {
+                var row = change.Next;
+                bool busy = false;
+                if (thread != null)
+                {
+                    var key = Prepare(thread, row.MediaIdentifier, row.Variant, row.DestinationPath).Job;
+                    lock (_stateLock) busy = _jobs.ContainsKey(key);
+                }
+                // Files earlier in the batch may have changed while later ones were hashed.
+                if (!busy && CanPublishStorageCheck(row, configuredPath, root)) return false;
+                if (bulk != null && row.Status is MediaWorkStatus.Succeeded or MediaWorkStatus.Ready) bulk.Unresolved++;
+                return true;
+            });
+            if (changes.Count == 0) return false;
+            if (store is WorkStateStore sqlite && admission != null)
+                committed = sqlite.CommitLegacyTargets(changes, admission);
+            else
+            {
+                committed = new();
+                foreach (var (old, next) in changes)
+                    if (access.TryCommitMedia(next, old, admission)) committed.Add(next);
+            }
+            if (bulk != null && committed.Count < changes.Count)
+            {
+                var published = committed.Select(MediaWorkKey.Of).ToHashSet();
+                bulk.Unresolved += changes.Count(change => change.Next.Status is (MediaWorkStatus.Succeeded or MediaWorkStatus.Ready)
+                    && !published.Contains(MediaWorkKey.Of(change.Old)));
+            }
+            foreach (MediaWork row in committed)
+            {
+                if (row.Status == MediaWorkStatus.Succeeded)
+                {
+                    bulk?.RecordAdopted();
+                    if (thread != null) RetireAdoptedSchedule(Prepare(thread, row.MediaIdentifier, row.Variant, row.DestinationPath).Job);
+                }
+                else if (thread != null && row.Status == MediaWorkStatus.NeedsIntervention)
+                {
+                    var key = Prepare(thread, row.MediaIdentifier, row.Variant, row.DestinationPath).Job;
+                    lock (_stateLock) if (_scheduled.Remove(key)) SignalScheduleLocked();
+                }
+                else if (bulk != null && row is { ManualAttempt: true, Status: MediaWorkStatus.Ready } && thread != null)
+                {
+                    scheduled = true;
+                    bulk.Scheduled++;
+                    var item = RestoreItem(thread, row, explicitRetry: true);
+                    lock (_stateLock)
+                    {
+                        if (ItemOwnerCurrentLocked(item, owner))
+                        {
+                            var key = Prepare(item).Job;
+                            _quarantined.Remove(key);
+                            _scheduled[key] = new ScheduledWork(item, row);
+                            SignalScheduleLocked();
+                        }
+                    }
+                }
+            }
+        }
+        if (thread is BaseThread live)
+        {
+            foreach (MediaWork row in committed)
+                if (row.Status == MediaWorkStatus.Succeeded)
+                    live.MarkMediaAsDownloaded(row.MediaIdentifier, row.DestinationPath, row.Variant);
+        }
+        return scheduled;
     }
 
-    private sealed record DeferredLegacyTarget(IThread? Thread, MediaWork Row, DownloadRootBinding? Root);
+    internal async Task ReconcileUnobservedTargetsAsync(BaseThread thread, ThreadWorkSnapshot journal,
+        IReadOnlyList<DownloadItem> selected, CancellationToken token)
+    {
+        if (_workStore == null) return;
+        var observed = selected.Select(item => (item.MediaIdentifier, item.Variant, item.DestinationPath)).ToHashSet();
+        foreach (MediaWork row in journal.Media)
+        {
+            token.ThrowIfCancellationRequested();
+            if (!row.NeedsStorageCheck || observed.Contains((row.MediaIdentifier, row.Variant, row.DestinationPath)) || !File.Exists(row.DestinationPath)) continue;
+            var item = RestoreItem(thread, row);
+            if (!await WaitForProducerAsync(token, thread).ConfigureAwait(false)) return;
+            using var routing = await thread.EnterChanMediaAdmissionAsync(token).ConfigureAwait(false);
+            try
+            {
+                using var transition = await EnterDurableAsync(item, cancellationToken: token).ConfigureAwait(false);
+                var key = Prepare(item).Job;
+                WorkResource? owner;
+                lock (_stateLock)
+                    if (!_workOwners.TryGetValue(thread, out owner) || !ItemOwnerCurrentLocked(item, owner)
+                        || CleanupWaitLocked(item) != null || _jobs.ContainsKey(key)) continue;
+                if (GetQueueProfileError(item, transition.Admission, out _, requireToken: true) == null
+                    && WorkStateComparison.Equal(FindMedia(_workStore, owner, item), row))
+                    if (ReleaseDeferredLegacyTargetForCheck(row))
+                        ReconcileObservedTarget(item, owner, row, key, transition.Admission, token);
+            }
+            catch (ProducerSuspendedException) { return; }
+        }
+    }
+
+    private bool ReconcileObservedTarget(DownloadItem item, WorkResource owner, MediaWork row, JobIdentity key,
+        ProfileAdmissionToken? admission, CancellationToken token)
+    {
+        var thread = item.Thread as BaseThread;
+        var recovered = CheckStoredTarget(row, item.ConfirmedChanRoot ?? thread?.ConfirmedChanRoot,
+            thread?.MediaOutputRoot ?? owner.OutputRoot, token, out _);
+        if (recovered == row) return false;
+        if (WorkStateAccess.For(_workStore!).TryCommitMedia(recovered, row, admission))
+        {
+            if (recovered.Status == MediaWorkStatus.Succeeded)
+            {
+                RetireAdoptedSchedule(key);
+                LatestStorageConfirmation?.RecordSaved(recovered, fromNetwork: false);
+                if (thread != null) thread.MarkMediaAsDownloaded(row.MediaIdentifier, row.DestinationPath, row.Variant);
+                else item.Thread.MarkMediaAsDownloaded(row.MediaIdentifier, row.DestinationPath);
+            }
+            _changes.Signal();
+        }
+        return true;
+    }
+
+    private void RetireAdoptedSchedule(JobIdentity key)
+    {
+        MediaDownloadPartial? partial;
+        lock (_stateLock)
+        {
+            if (_scheduled.Remove(key)) SignalScheduleLocked();
+            _downloadPartials.Remove(key, out partial);
+            _quarantined.Remove(key);
+        }
+        if (partial != null) _mediaStore.DiscardDownloadPartial(partial);
+    }
+
+    private bool CanPublishStorageCheck(MediaWork row, string configuredPath, DownloadRootBinding? root)
+    {
+        if (row.Status != MediaWorkStatus.Succeeded && !row.ManualAttempt || row.RequiresTargetConfirmation) return true;
+        string path = row.DestinationPath;
+        try
+        {
+            string directory = Path.GetDirectoryName(path)!;
+            string rootPath = root?.Path ?? configuredPath;
+            if (!Directory.Exists(rootPath) || ProfileSnapshot.FindLinkedEntry(path) != null
+                || _targets.ReadVolume(rootPath) != row.TargetVolume || _targets.ReadVolume(directory) != row.TargetVolume
+                || LegacyTrashMediaAccess.IsReserved((_boundProfileLease ?? (_workStore as WorkStateStore)?.ProfileLease)?.ProfileDirectory, path))
+                return false;
+            if (row.Status == MediaWorkStatus.Succeeded)
+                return row.LegacyTarget?.File is { } file && RegularProfileFile.TryGetIdentity(path) == file;
+            return Directory.Exists(directory) ? !RegularProfileFile.TryGetEntryAttributes(path, out _)
+                : DownloadVolumeIdentity.FindExistingDirectory(directory) != null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        { return false; }
+    }
+
+    private sealed record DeferredLegacyTarget(IThread? Thread, MediaWork Row, DownloadRootBinding? Root, string ConfiguredPath);
 
     // The row the lane is measuring. An explicit pass over it cancels the measurement and waits for Done.
     private sealed record LegacyTargetCheck(DeferredLegacyTarget Target, CancellationTokenSource Cancel, TaskCompletionSource Done);
@@ -103,7 +278,7 @@ public partial class DownloadQueue
     /// explicit confirmation) is left as it is; a settings change of the root is applied by that explicit
     /// confirmation. False when not deferring.
     /// </summary>
-    private bool DeferLegacyTargets(IThread? thread, IReadOnlyList<MediaWork> media, DownloadRootBinding? root,
+    private bool DeferLegacyTargets(IThread? thread, IReadOnlyList<MediaWork> media, DownloadRootBinding? root, string configuredPath,
         out IReadOnlyList<MediaWork> decideNow)
     {
         decideNow = [];
@@ -113,9 +288,9 @@ public partial class DownloadQueue
         List<DeferredLegacyTarget> rows = [];
         foreach (MediaWork row in media)
         {
-            if (!row.CanRecoverLegacyTarget || row.LegacyTarget?.IsKnownMismatch(row.DestinationPath) == true) continue;
+            if (!row.NeedsStorageCheck || row.LegacyTarget?.IsKnownMismatch(row.DestinationPath) == true) continue;
             if (LegacyTargetNeedsNoRead(row)) now.Add(row);
-            else rows.Add(new DeferredLegacyTarget(thread, row, root));
+            else rows.Add(new DeferredLegacyTarget(thread, row, root, configuredPath));
         }
         decideNow = now;
         lock (_stateLock)
@@ -248,9 +423,9 @@ public partial class DownloadQueue
                 }
 
                 DeferredLegacyTarget next = check.Target;
-                long measured = 0;
+                using IntegrityReadMeter.Scope measured = IntegrityReadMeter.Measure();
                 bool retry = false;
-                try { measured = CheckDeferredLegacyTarget(next, check.Cancel.Token); }
+                try { CheckDeferredLegacyTarget(next, check.Cancel.Token); }
                 catch (ProducerSuspendedException) { retry = true; }
                 // Stop, or an explicit confirmation took the row over (WithdrawDeferredLegacyTargets).
                 catch (OperationCanceledException) when (check.Cancel.IsCancellationRequested) { }
@@ -267,9 +442,10 @@ public partial class DownloadQueue
                         if (retry && !_stopping && !check.Cancel.IsCancellationRequested) _deferredLegacyTargets.AddFirst(next);
                         else _deferredLegacyTargetKeys.Remove(MediaWorkKey.Of(next.Row));
                         // Only a measured file takes a slot of the shared rate and budget.
-                        if (measured > 0)
+                        if (measured.Bytes > 0)
                         {
-                            RecordCompletedMediaVerificationLocked(measured);
+                            RecordCompletedMediaVerificationLocked(measured.Bytes);
+                            if (PerformanceWorkCounters.IsSharedActive) PerformanceWorkCounters.Shared.AddLegacyTarget(measured.Bytes);
                         }
                         if (_scheduleTask != null) SignalScheduleLocked();
                     }
@@ -283,23 +459,22 @@ public partial class DownloadQueue
     // Short enough that a release, a rate change or idle downloads are picked up promptly; one lock per poll.
     private static readonly TimeSpan LegacyTargetLanePoll = TimeSpan.FromSeconds(2);
 
-    // Returns the bytes measured (zero when the row was decided without reading its file).
-    private long CheckDeferredLegacyTarget(DeferredLegacyTarget deferred, CancellationToken token)
+    private void CheckDeferredLegacyTarget(DeferredLegacyTarget deferred, CancellationToken token)
     {
-        if (_workStore is not { } store) return 0;
+        if (_workStore is not { } store) return;
         WorkStateAccess access = WorkStateAccess.For(store);
         MediaWork row = deferred.Row;
-        if (!WorkStateComparison.Equal(access.FindMedia(MediaWorkKey.Of(row)), row)) return 0;
+        if (!WorkStateComparison.Equal(access.FindMedia(MediaWorkKey.Of(row)), row)) return;
         if (access.FindResource(row.ResourceUrl) is not { } owner || owner.Generation != row.Generation
-            || owner.Intent == WorkIntent.Suppressed) return 0;
-        MediaWork next = CheckLegacyTarget(row, owner, deferred.Thread, deferred.Root, token, out long measured);
-        if (next == row) return measured;
+            || owner.Intent == WorkIntent.Suppressed) return;
+        MediaWork next = CheckStoredTarget(row, deferred.Root, deferred.ConfiguredPath, token, out _);
+        if (next == row) return;
         // A withdrawal during the read wins; one after this point is resolved by the explicit pass from the journal.
         token.ThrowIfCancellationRequested();
         using (Transition transition = BeginTransition(executing: true))
-            CommitLegacyTargets([(row, next)], transition.Admission);
+            CommitStorageChecks(owner, deferred.Thread, deferred.Root, deferred.ConfiguredPath,
+                [(row, next)], transition.Admission, token);
         _changes.Signal();
-        return measured;
     }
 
     private void RecheckBoundLegacyTarget(DownloadItem item, MediaWork row, ProfileAdmissionToken? admission, CancellationToken token)
@@ -309,7 +484,7 @@ public partial class DownloadQueue
         string directory = TargetPath(item);
         // This generation already owns a volume for this exact path, independent of later settings changes.
         DownloadRootBinding bound = new(directory, row.TargetVolume!);
-        MediaWork next = CheckOriginalOnVolume(row, directory, bound, token, out _);
+        MediaWork next = InspectOriginal(row, directory, bound, token, null, out _, out RegularProfileFileIdentity? mismatch) ?? UnconfirmedLegacyTarget(row, mismatch);
         using (EnterDurable(item, admission, continuation: true))
         {
             token.ThrowIfCancellationRequested();
@@ -319,62 +494,64 @@ public partial class DownloadQueue
             thread.MarkMediaPending(item.MediaIdentifier, item.DestinationPath, item.Variant);
     }
 
-    private MediaWork CheckLegacyTarget(MediaWork row, WorkResource owner, IThread? thread, DownloadRootBinding? root,
-        CancellationToken token, out long measuredBytes, MediaStore.LegacyTargetManifest? manifest = null)
+    private static bool IsUnderRoot(string path, string root) => Path.GetDirectoryName(path) is { } directory
+        && ProfileSnapshot.PathComparer.Equals(path, Path.GetFullPath(path))
+        && DownloadTargetGate.IsInside(directory, root, OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+
+    private MediaWork CheckStoredTarget(MediaWork row, DownloadRootBinding? root,
+        string configuredPath, CancellationToken token, out bool missing, MediaStore.LegacyTargetManifest? manifest = null, bool classifyMissing = false)
     {
-        measuredBytes = 0;
+        missing = false;
+        // An INT-R4 retry recorded the volume for this exact destination. It can prove this
+        // row under the current configured root even when the profile predates root bindings.
+        bool hasConfirmedRoot = root != null;
+        if (root == null && !string.IsNullOrWhiteSpace(row.TargetVolume))
+            root = new(configuredPath, row.TargetVolume);
+        if (row.LegacyTarget?.IsKnownMismatch(row.DestinationPath) == true && !classifyMissing) return row;
+        RegularProfileFileIdentity? mismatch = null;
         string path = row.DestinationPath;
         try
         {
             string? directory = Path.GetDirectoryName(path);
-            if (root != null && !string.IsNullOrWhiteSpace(root.Volume) && directory != null
-                && ProfileSnapshot.PathComparer.Equals(path, Path.GetFullPath(path))
-                && DownloadTargetGate.IsInside(directory, root.Path, OperatingSystem.IsWindows()
-                    ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)
-                && (ProfileSnapshot.PathComparer.Equals(ProfileLease.NormalizeDirectory(owner.OutputRoot), root.Path)
-                    || thread != null && ProfileSnapshot.PathComparer.Equals(StorageLayout.FindThreadRoot(directory, thread), root.Path)))
-            {
-                try { return CheckOriginalOnVolume(row, directory, root, token, out measuredBytes, manifest); }
-                finally
-                {
-                    if (measuredBytes > 0 && PerformanceWorkCounters.IsSharedActive)
-                        PerformanceWorkCounters.Shared.AddLegacyTarget(measuredBytes);
-                }
-            }
+            if (root != null && directory != null && IsUnderRoot(path, root.Path) && (classifyMissing || File.Exists(path))
+                && InspectOriginal(row, directory, root, token, manifest, out missing, out mismatch, hasConfirmedRoot) is { } saved)
+                return saved;
         }
-        catch (Exception error) when (error is ArgumentException or IOException or NotSupportedException) { }
-        return UnconfirmedLegacyTarget(row);
+        catch (Exception error) when (error is ArgumentException or IOException or UnauthorizedAccessException or NotSupportedException) { }
+        return row.CanRecoverLegacyTarget ? UnconfirmedLegacyTarget(row, mismatch) : row;
     }
 
-    private MediaWork CheckOriginalOnVolume(MediaWork row, string directory, DownloadRootBinding root, CancellationToken token,
-        out long measuredBytes, MediaStore.LegacyTargetManifest? manifest = null)
+    private MediaWork? InspectOriginal(MediaWork row, string directory, DownloadRootBinding root, CancellationToken token,
+        MediaStore.LegacyTargetManifest? manifest, out bool missing, out RegularProfileFileIdentity? mismatch, bool hasConfirmedRoot = false)
     {
-        measuredBytes = 0;
+        missing = false;
+        mismatch = null;
         string path = row.DestinationPath;
         string? profile = (_boundProfileLease ?? (_workStore as WorkStateStore)?.ProfileLease)?.ProfileDirectory;
-        RegularProfileFileIdentity? mismatch = null;
         try
         {
-            (RegularProfileFileIdentity File, string Sha256)? proof = null;
-            if ((row.VerificationReceipt == null || row.VerificationReceipt.Volume == root.Volume)
-                && ProfileSnapshot.FindLinkedEntry(path) == null && !LegacyTrashMediaAccess.IsReserved(profile, path)
-                && _targets.ReadVolume(root.Path) == root.Volume && _targets.ReadVolume(directory) == root.Volume)
+            if (!hasConfirmedRoot && row.VerificationReceipt is { } receipt && receipt.Volume != root.Volume
+                || !MediaStore.IsStorageTargetName(Path.GetFileName(path)) || ProfileSnapshot.FindLinkedEntry(path) != null
+                || !Directory.Exists(root.Path) || _targets.ReadVolume(root.Path) != root.Volume
+                || _targets.ReadVolume(directory) != root.Volume || LegacyTrashMediaAccess.IsReserved(profile, path)) return null;
+            // Windows distinguishes a missing directory from a missing leaf in GetEntryAttributes.
+            if (!Directory.Exists(directory) || !RegularProfileFile.TryGetEntryAttributes(path, out _))
             {
-                proof = _mediaStore.IdentifyLegacyOriginal(row, manifest, token, out mismatch);
-                measuredBytes = proof?.File.Size ?? mismatch?.Size ?? 0;
+                missing = DownloadVolumeIdentity.FindExistingDirectory(directory) != null;
+                return null;
             }
-            if (proof is { } found
-                && ProfileSnapshot.FindLinkedEntry(path) == null && _targets.ReadVolume(directory) == root.Volume
-                && RegularProfileFile.TryGetIdentity(path) == found.File)
-                return row with { TargetVolume = root.Volume, Status = MediaWorkStatus.Succeeded,
-                    LegacyTarget = new(found.File, found.Sha256, _timeProvider.GetUtcNow()), DueAt = null };
+            if (_mediaStore.IdentifyLegacyOriginal(row, manifest, token, out mismatch) is not { } proof
+                || ProfileSnapshot.FindLinkedEntry(path) != null || _targets.ReadVolume(directory) != root.Volume
+                || RegularProfileFile.TryGetIdentity(path) != proof.File) return null;
+            return row with { TargetVolume = root.Volume, Status = MediaWorkStatus.Succeeded,
+                LegacyTarget = new(proof.File, proof.Sha256, _timeProvider.GetUtcNow()), DueAt = null,
+                ManualAttempt = false, Attempts = 0, ConsecutiveNotFound = 0, Failure = null, FailureReason = null,
+                HttpStatus = null, ResumeReceipt = null, VerificationReceipt = null,
+                LocalOriginal = row.LocalOriginal?.FileIdentity == proof.File ? row.LocalOriginal : null };
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException
-            or ArgumentException or NotSupportedException)
-        {
-            // An inaccessible or ambiguous saved target remains available for explicit confirmation.
-        }
-        return UnconfirmedLegacyTarget(row, mismatch);
+            or ArgumentException or NotSupportedException) { return null; }
     }
 
     // A refusal without a new measurement keeps an earlier mismatch; it only applies while that file is unchanged.

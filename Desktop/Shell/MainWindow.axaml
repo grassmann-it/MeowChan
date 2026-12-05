@@ -225,6 +225,12 @@
                             Grid.Column="2" Classes="bar-flat icon-square" />
                     <TextBlock x:Name="AdmissionLiveStatus" Classes="visually-hidden" AutomationProperties.LiveSetting="Polite" />
                 </Grid>
+                <WrapPanel x:Name="StorageConfirmationBar" IsVisible="False">
+                    <Button x:Name="ConfirmStorageButton" Classes="localized" Tag="work.adoptStorage" IsVisible="False"
+                            Click="OnConfirmStorageClick" />
+                    <TextBlock x:Name="StorageConfirmationStatus" Classes="workspace-meta" VerticalAlignment="Center"
+                               TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" IsVisible="False" />
+                </WrapPanel>
                 <Border x:Name="DownloadsDisabledSourceBar" AutomationProperties.AutomationId="DownloadsDisabledSourceBar"
                         Classes="workspace-status workspace-warning-surface" IsVisible="False">
                     <Grid ColumnDefinitions="Auto,*,Auto,Auto" RowDefinitions="Auto,Auto"
