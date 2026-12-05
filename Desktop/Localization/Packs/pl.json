@@ -6845,6 +6845,8 @@
     "downloadStorage.volumeCheckIncomplete": "Nie udało się zakończyć sprawdzania dysku. Spróbuj ponownie.",
     "downloadStorage.volumeUnconfirmed": "W tym profilu nie zapisano dysku dla folderu pobierania. Wybierz i zapisz folder w Ustawienia → Pobieranie, aby potwierdzić dysk.",
     "downloadStorage.pathHint": "Wybierz, co zrobić z istniejącymi plikami podczas zapisywania innego folderu pobrań.",
+    "downloadStorage.checkInactiveMediaOnlyOnChange": "Sprawdzaj zapisane multimedia z zakończonych wątków tylko po zmianie",
+    "downloadStorage.checkInactiveMediaOnlyOnChangeHint": "Domyślnie włączone. W przypadku zakończonych wątków oraz wstrzymanych, nieobserwowanych lub niedostępnych źródeł MeowChan tylko od czasu do czasu sprawdza metadane plików (np. rozmiar i czas modyfikacji). Po wykryciu zmiany, przy sprawdzaniu ręcznym lub podczas eksportu nadal odbywa się pełna kontrola. Wyłącz tę opcję, aby przywrócić poprzedni harmonogram kontroli w tle.",
     "downloadStorage.verificationHours": "Sprawdzaj zapisane pliki ponownie po (godziny)",
     "downloadStorage.verificationHoursHint": "MeowChan zapisuje potwierdzenie weryfikacji wraz ze znacznikiem pliku (np. rozmiarem i czasem modyfikacji). Dopóki potwierdzenie jest ważne, niezmienione pliki mogą pominąć pełną kontrolę. Brakujące lub zmienione pliki trafiają do kolejki napraw natychmiast po wykryciu. Polecenie „Sprawdź pliki lokalne” zawsze wykonuje pełną kontrolę. Domyślna wartość to {0} godz. Wpisz od {1} do {2} godz.",
     "downloadStorage.verificationsPerMinute": "Ponowne sprawdzanie w tle (pliki na minutę)",

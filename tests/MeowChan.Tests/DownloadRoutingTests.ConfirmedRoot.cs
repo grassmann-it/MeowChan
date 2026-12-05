@@ -26,6 +26,8 @@ public sealed partial class DownloadRoutingTests
         int hashes = 0;
         MediaStore media = new(File.Move, onFileHashStarting: _ => Interlocked.Increment(ref hashes));
         DownloadQueue queue = new(1, 1L << 30, media);
+        // Exercise legacy target recovery with explicit observations of a stopped watch.
+        queue.CheckInactiveMediaOnlyOnChange = false;
         queue.TargetGate.ProbeOverride = (_, _, _, _) => Task.FromResult<string?>(null);
         await using Registry registry = new([new FourChanImageBoard(client)], queue, downloads.Path, TimeSpan.FromHours(1), 60,
             persistSession: false, workStore: work) { ConfirmedDownloadRoot = confirmed };

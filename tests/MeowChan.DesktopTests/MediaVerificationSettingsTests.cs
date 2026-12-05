@@ -1,5 +1,7 @@
+using System.Reflection;
 using MeowChan.Desktop;
 using MeowChan.Downloader;
+using MeowChan.Interfaces;
 
 namespace MeowChan.DesktopTests;
 
@@ -18,6 +20,47 @@ public sealed class MediaVerificationSettingsTests
             Assert.Equal(60, queue.CompletedMediaVerificationsPerMinute);
         }
         finally { await queue.StopAllAsync(); }
+    }
+
+    [Fact]
+    public void InactiveMediaChecksDefaultToOnForNewAndLegacyProfiles()
+    {
+        using TempDirectory profile = new();
+        string settings = Path.Combine(profile.Path, "settings.json");
+        File.WriteAllText(settings, "{}");
+
+        Assert.True(new Config().CheckInactiveMediaOnlyOnChange);
+        Config loaded = Config.LoadConfig(profile.Path);
+        Assert.Null(loaded.LoadWarning);
+        Assert.True(loaded.CheckInactiveMediaOnlyOnChange);
+        Assert.Equal("{}", File.ReadAllText(settings));
+    }
+
+    [Fact]
+    public async Task HostRestoresOptOutAtStartupAndAppliesBothChoicesWithoutRestart()
+    {
+        using TempDirectory profile = new();
+        new Config
+        {
+            AutomaticUpdateChecks = false, SaveUrlsOnExit = false,
+            DownloadPath = Path.Combine(profile.Path, "media"), CheckInactiveMediaOnlyOnChange = false
+        }.SaveConfig(profile.Path);
+        TimeSpan timeout = TimeSpan.FromSeconds(15);
+        await using DesktopSessionHost host = new(profile.Path, Array.Empty<IImageBoard>());
+        FieldInfo field = typeof(DesktopSessionHost).GetField("_downloadQueue", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        DownloadQueue queue = Assert.IsType<DownloadQueue>(field.GetValue(host));
+        Assert.False(queue.CheckInactiveMediaOnlyOnChange);
+        await host.StartAsync().WaitAsync(timeout);
+
+        foreach (bool enabled in new[] { true, false })
+        {
+            Config draft = host.Config.Clone();
+            draft.CheckInactiveMediaOnlyOnChange = enabled;
+            await host.ApplySettingsAsync(draft).WaitAsync(timeout);
+            Assert.Equal(enabled, queue.CheckInactiveMediaOnlyOnChange);
+            Assert.Equal(enabled, host.Config.CheckInactiveMediaOnlyOnChange);
+            Assert.Equal(enabled, Config.LoadConfig(profile.Path).CheckInactiveMediaOnlyOnChange);
+        }
     }
 
     [Theory]
@@ -72,15 +115,23 @@ public sealed class MediaVerificationSettingsTests
     }
 
     [Fact]
-    public void ExportedPreferencesLoadWithTheExplicit24HourChoiceAndCustomRate()
+    public void ExportedPreferencesPreserveTheExplicit24HourChoiceCustomRateAndOptOut()
     {
         using TempDirectory profile = new();
-        Config config = new() { CompletedMediaVerificationHours = 24, CompletedMediaVerificationsPerMinute = 17 };
+        Config config = new() { CompletedMediaVerificationHours = 24, CompletedMediaVerificationsPerMinute = 17, CheckInactiveMediaOnlyOnChange = false };
         File.WriteAllText(Path.Combine(profile.Path, "settings.json"), SettingsTransfer.Export(config).ToJsonString());
 
         Config loaded = Config.LoadConfig(profile.Path);
         Assert.Null(loaded.LoadWarning);
         Assert.Equal(24, loaded.CompletedMediaVerificationHours);
         Assert.Equal(17, loaded.CompletedMediaVerificationsPerMinute);
+        Assert.False(loaded.CheckInactiveMediaOnlyOnChange);
+        Assert.False(loaded.Clone().CheckInactiveMediaOnlyOnChange);
+        Config applied = new();
+        applied.CopySettingsFieldsFrom(loaded);
+        Assert.False(applied.CheckInactiveMediaOnlyOnChange);
+        Config copied = new();
+        copied.CopyFrom(loaded);
+        Assert.False(copied.CheckInactiveMediaOnlyOnChange);
     }
 }

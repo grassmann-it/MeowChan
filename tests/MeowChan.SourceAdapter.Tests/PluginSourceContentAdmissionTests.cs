@@ -134,6 +134,8 @@ public sealed partial class PluginSourceContentAdmissionTests(Xunit.Abstractions
         WorkStateStore store = new(f.Lease.ProfileDirectory, f.Lease);
         BaseThread thread = await AddAsync(f.NewRegistry(workStore: store, clock: clock));
         DownloadQueue queue = Assert.Single(f.Queues);
+        // This test drives a stopped watch manually to exercise the original receipt/repair path.
+        typeof(DownloadQueue).GetProperty("CheckInactiveMediaOnlyOnChange", Hidden)!.SetValue(queue, false);
         using (Completion settled = new(thread))
         {
             first.Release.TrySetResult();

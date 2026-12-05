@@ -8,9 +8,19 @@ namespace MeowChan;
 
 public partial class SettingsEditor
 {
+    private bool _checkInactiveMediaOnlyOnChange;
     private decimal? _completedMediaVerificationHours;
     private decimal? _completedMediaVerificationsPerMinute;
     private decimal? _mediaVerificationHistoryLimit;
+
+    public bool CheckInactiveMediaOnlyOnChange
+    {
+        get => _checkInactiveMediaOnlyOnChange;
+        set => SetField(ref _checkInactiveMediaOnlyOnChange, value, nameof(CheckInactiveMediaOnlyOnChange));
+    }
+
+    public string CheckInactiveMediaOnlyOnChangeLabel => Texts.T("downloadStorage.checkInactiveMediaOnlyOnChange");
+    public string CheckInactiveMediaOnlyOnChangeHint => Texts.T("downloadStorage.checkInactiveMediaOnlyOnChangeHint");
 
     public decimal? CompletedMediaVerificationHours
     {
@@ -57,6 +67,7 @@ public partial class SettingsEditor
 
     private void LoadMediaVerificationDraft(Config config)
     {
+        CheckInactiveMediaOnlyOnChange = config.CheckInactiveMediaOnlyOnChange;
         CompletedMediaVerificationHours = config.CompletedMediaVerificationHours;
         CompletedMediaVerificationsPerMinute = config.CompletedMediaVerificationsPerMinute;
         MediaVerificationHistoryLimit = config.MediaVerificationHistoryLimit;
@@ -69,6 +80,7 @@ public partial class SettingsEditor
 
     private void ApplyMediaVerificationDraft(Config candidate)
     {
+        candidate.CheckInactiveMediaOnlyOnChange = CheckInactiveMediaOnlyOnChange;
         candidate.CompletedMediaVerificationHours = GetInteger(CompletedMediaVerificationHours, CompletedMediaVerificationHoursLabel,
             DownloadQueue.CompletedMediaVerificationMinHours, DownloadQueue.CompletedMediaVerificationMaxHours);
         candidate.CompletedMediaVerificationsPerMinute = GetInteger(CompletedMediaVerificationsPerMinute, CompletedMediaVerificationsPerMinuteLabel,
@@ -92,7 +104,8 @@ public partial class SettingsEditor
     }
 
     private void RaiseMediaVerificationTextsChanged() => Raise(
-        [nameof(CompletedMediaVerificationHoursLabel), nameof(CompletedMediaVerificationHoursHint), nameof(CompletedMediaVerificationHoursHelp),
+        [nameof(CheckInactiveMediaOnlyOnChangeLabel), nameof(CheckInactiveMediaOnlyOnChangeHint),
+         nameof(CompletedMediaVerificationHoursLabel), nameof(CompletedMediaVerificationHoursHint), nameof(CompletedMediaVerificationHoursHelp),
          nameof(CompletedMediaVerificationsPerMinuteLabel), nameof(CompletedMediaVerificationsPerMinuteHint), nameof(CompletedMediaVerificationsPerMinuteHelp),
          nameof(MediaVerificationHistoryLimitLabel), nameof(MediaVerificationHistoryLimitHint), nameof(MediaVerificationHistoryLimitHelp)]);
 }

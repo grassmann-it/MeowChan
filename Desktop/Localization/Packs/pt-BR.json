@@ -6784,6 +6784,8 @@
     "downloadStorage.volumeCheckIncomplete": "Não foi possível concluir a verificação da unidade. Tente novamente.",
     "downloadStorage.volumeUnconfirmed": "Este perfil não tem uma unidade registrada para a pasta de downloads. Escolha e salve a pasta em Configurações → Downloads para confirmar a unidade.",
     "downloadStorage.pathHint": "Escolha o que fazer com os arquivos existentes ao salvar outra pasta de downloads.",
+    "downloadStorage.checkInactiveMediaOnlyOnChange": "Verificar as mídias salvas de tópicos encerrados só quando houver alterações",
+    "downloadStorage.checkInactiveMediaOnlyOnChangeHint": "Ativada por padrão. Para tópicos encerrados e fontes pausadas, não acompanhadas ou inacessíveis, o MeowChan só confere os metadados dos arquivos (como tamanho e data de modificação) de vez em quando. Ao detectar uma alteração, na verificação manual ou durante a exportação, a verificação completa continua sendo feita. Desative esta opção para voltar à programação anterior de verificações em segundo plano.",
     "downloadStorage.verificationHours": "Verificar novamente os arquivos salvos após (horas)",
     "downloadStorage.verificationHoursHint": "O MeowChan salva um comprovante de verificação com um identificador do arquivo (por exemplo, o tamanho e a data de modificação). Enquanto o comprovante estiver válido, arquivos sem alterações podem dispensar a verificação completa. Arquivos ausentes ou alterados entram na fila de reparo assim que são detectados. «Verificar arquivos locais» sempre faz uma verificação completa. O padrão é {0} horas. Insira de {1} a {2} horas.",
     "downloadStorage.verificationsPerMinute": "Verificações em segundo plano (arquivos por minuto)",

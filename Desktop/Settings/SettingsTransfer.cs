@@ -92,6 +92,7 @@ public static class SettingsTransfer
             AdaptiveRecheckStartSeconds = source.AdaptiveRecheckStartSeconds,
             AdaptiveRecheckMinimumSeconds = source.AdaptiveRecheckMinimumSeconds,
             AdaptiveRecheckMaximumSeconds = source.AdaptiveRecheckMaximumSeconds,
+            CheckInactiveMediaOnlyOnChange = source.CheckInactiveMediaOnlyOnChange,
             CompletedMediaVerificationHours = source.CompletedMediaVerificationHours,
             CompletedMediaVerificationsPerMinute = source.CompletedMediaVerificationsPerMinute,
             MediaVerificationHistoryLimit = source.MediaVerificationHistoryLimit,

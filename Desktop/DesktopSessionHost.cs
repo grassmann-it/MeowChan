@@ -174,6 +174,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             _content = new ThreadContentRuntime(_profileLease.ProfileDirectory, _profileLease);
             queue = new DownloadQueue(Config.MaxParallelDownloads, Config.BandwidthLimiter, timeProvider: downloadClock, logger: _logger);
             queue.AdaptiveRecheck = Config.GetAdaptiveRecheckSettings();
+            queue.CheckInactiveMediaOnlyOnChange = Config.CheckInactiveMediaOnlyOnChange;
             queue.CompletedMediaVerificationHours = Config.CompletedMediaVerificationHours;
             queue.CompletedMediaVerificationsPerMinute = Config.CompletedMediaVerificationsPerMinute;
             queue.UpdateParallelDownloadsSafetyLimit(Config.ParallelDownloadsSafetyLimit);
@@ -427,6 +428,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             if (State == DesktopSessionState.Ready) StartFolderSources();
             // In the background: recovering pending originals may wait for queue admission (paused queue, space gate).
             if (State == DesktopSessionState.Ready) StartBooruInBackground();
+            if (State == DesktopSessionState.Ready) StartMediaInventory();
             StorageRelocation?.StartFollowUp();
         }
         catch (Exception exception)
@@ -771,6 +773,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                     PublishConfig(candidate);
                 }, admission).ConfigureAwait(false);
             _downloadQueue.AdaptiveRecheck = candidate.GetAdaptiveRecheckSettings();
+            _downloadQueue.CheckInactiveMediaOnlyOnChange = candidate.CheckInactiveMediaOnlyOnChange;
             _downloadQueue.CompletedMediaVerificationHours = candidate.CompletedMediaVerificationHours;
             _downloadQueue.CompletedMediaVerificationsPerMinute = candidate.CompletedMediaVerificationsPerMinute;
             if (!candidate.RememberReadingPosition) InvalidateReadingPositionWrites();
@@ -1030,6 +1033,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         { try { await task.ConfigureAwait(false); } catch (Exception error) { errors.Add(error); } }
         await Drain(startupCanceled).ConfigureAwait(false);
         await Drain(restoration).ConfigureAwait(false);
+        await Drain(_mediaInventoryTask).ConfigureAwait(false);
         if (_storageRelocation is { } relocation)
             await Drain(relocation.DisposeAsync().AsTask()).ConfigureAwait(false);
         await Drain(_mediaTagReconcile ?? Task.CompletedTask).ConfigureAwait(false);

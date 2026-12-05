@@ -1289,6 +1289,8 @@ public partial class DownloadQueue : IAsyncDisposable
         route?.RememberJournalDestination(item);
         if (allowVerifiedReceipt && next is { Status: MediaWorkStatus.Succeeded, ManualAttempt: false, DueAt: null })
         {
+            // Inactive originals belong to the sparse read-only inventory, not the repair queue.
+            if (!CanRenewCompletedMedia(item.Thread, owner)) return false;
             if (HasVerifiedMediaReceipt(item, owner, next, now, out bool repairNeeded)) return false;
             if (!repairNeeded)
             {
@@ -2006,6 +2008,8 @@ public partial class DownloadQueue : IAsyncDisposable
                     .RequireProfileWriteAdmission(expectedLease);
             using (EnterDurable(job.Item, producerAdmission, continuation: true))
                 if (!CanRunDurableLocked(job.Item, producerAdmission, job.Verification?.Work)) return;
+            // The source may retire or become unavailable after the renewal was scheduled.
+            if (job.Verification != null && !CanRenewCompletedMedia(job.Item.Thread)) return;
             string target = TargetPath(job.Item);
             initialPartial = ValidateDownloadPartial(job.Item, expectedLease) == null
                 ? null : TakeDownloadPartial(job.Identity);

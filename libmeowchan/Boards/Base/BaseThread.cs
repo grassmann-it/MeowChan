@@ -539,6 +539,16 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
         }
     }
 
+    internal bool HasRunningMonitor
+    {
+        get
+        {
+            lock (_monitoringLock)
+                return _monitoringTask is { IsCompleted: false }
+                    && _monitoringCancellation is { IsCancellationRequested: false };
+        }
+    }
+
     public CheckRequestStatus RequestCheck()
     {
         lock (_monitoringLock)

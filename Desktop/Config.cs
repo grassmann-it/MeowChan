@@ -175,6 +175,8 @@ namespace MeowChan
             }
             : null;
         [JsonInclude]
+        internal bool CheckInactiveMediaOnlyOnChange { get; set; } = true;
+        [JsonInclude]
         internal int CompletedMediaVerificationHours { get; set; } = Downloader.DownloadQueue.CompletedMediaVerificationDefaultHours;
         [JsonInclude]
         internal int CompletedMediaVerificationsPerMinute { get; set; } = Downloader.DownloadQueue.CompletedMediaVerificationsDefaultPerMinute;
@@ -2352,6 +2354,7 @@ namespace MeowChan
                 AdaptiveRecheckStartSeconds = AdaptiveRecheckStartSeconds,
                 AdaptiveRecheckMinimumSeconds = AdaptiveRecheckMinimumSeconds,
                 AdaptiveRecheckMaximumSeconds = AdaptiveRecheckMaximumSeconds,
+                CheckInactiveMediaOnlyOnChange = CheckInactiveMediaOnlyOnChange,
                 CompletedMediaVerificationHours = CompletedMediaVerificationHours,
                 CompletedMediaVerificationsPerMinute = CompletedMediaVerificationsPerMinute,
                 MediaVerificationHistoryLimit = MediaVerificationHistoryLimit,
@@ -2711,6 +2714,7 @@ namespace MeowChan
             AdaptiveRecheckStartSeconds = source.AdaptiveRecheckStartSeconds;
             AdaptiveRecheckMinimumSeconds = source.AdaptiveRecheckMinimumSeconds;
             AdaptiveRecheckMaximumSeconds = source.AdaptiveRecheckMaximumSeconds;
+            CheckInactiveMediaOnlyOnChange = source.CheckInactiveMediaOnlyOnChange;
             CompletedMediaVerificationHours = source.CompletedMediaVerificationHours;
             CompletedMediaVerificationsPerMinute = source.CompletedMediaVerificationsPerMinute;
             MediaVerificationHistoryLimit = source.MediaVerificationHistoryLimit;
@@ -3016,6 +3020,7 @@ namespace MeowChan
             AdaptiveRecheckStartSeconds = source.AdaptiveRecheckStartSeconds;
             AdaptiveRecheckMinimumSeconds = source.AdaptiveRecheckMinimumSeconds;
             AdaptiveRecheckMaximumSeconds = source.AdaptiveRecheckMaximumSeconds;
+            CheckInactiveMediaOnlyOnChange = source.CheckInactiveMediaOnlyOnChange;
             CompletedMediaVerificationHours = source.CompletedMediaVerificationHours;
             CompletedMediaVerificationsPerMinute = source.CompletedMediaVerificationsPerMinute;
             MediaVerificationHistoryLimit = source.MediaVerificationHistoryLimit;

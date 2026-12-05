@@ -115,7 +115,8 @@ public partial class DownloadQueue
     {
         DownloadItem item = scheduled.Item;
         using Transition transition = EnterDurable(item);
-        if (!PrepareQueueProfile(ref item, transition.Admission, out _, scheduled: true)
+        if (!CanRenewCompletedMedia(item.Thread)
+            || !PrepareQueueProfile(ref item, transition.Admission, out _, scheduled: true)
             || !CanRunDurableLocked(item, transition.Admission, scheduled.Work))
         {
             ReleaseScheduledWork(scheduled);
