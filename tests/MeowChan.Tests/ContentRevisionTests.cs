@@ -28,8 +28,8 @@ public sealed class ContentRevisionTests
         using ProfileLease lease = ProfileLease.Acquire(profile.Path);
         await using ThreadContentRuntime runtime = new ThreadContentRuntime(profile.Path, lease);
         await runtime.InitializeAsync();
-        RevisionTransport transport = new RevisionTransport();
-        using HttpClient client = new HttpClient(transport);
+        using RevisionTransport transport = new RevisionTransport();
+        using HttpClient client = new HttpClient(transport, disposeHandler: false);
         DownloadQueue queue = new DownloadQueue(1, 1L << 30);
         IImageBoard provider = eightKun ? new ControlledEightKunProvider(client) : new ControlledProvider(client);
         await using Registry registry = new Registry(new[] { provider }, queue,
@@ -94,7 +94,7 @@ public sealed class ContentRevisionTests
     public async Task OnlyLatestSuccessorRemainsAndRevertingToActiveBytesRemovesTheSuccessor(bool revert)
     {
         using TempDirectory directory = new TempDirectory();
-        RevisionTransport transport = new RevisionTransport();
+        using RevisionTransport transport = new RevisionTransport();
         using StubImageBoard provider = new StubImageBoard(transport);
         ProbeThread thread = new ProbeThread(provider.Board, new Uri("https://stub.test/g/thread/123")) { TotalMediaCount = 1 };
         DownloadQueue queue = new DownloadQueue(1, 1L << 30, maxPendingDownloads: 1);
@@ -142,7 +142,7 @@ public sealed class ContentRevisionTests
     public async Task CancellationDropsSuccessorAndDrainsCountsWithoutPublishingPartialFiles(bool stopAll)
     {
         using TempDirectory directory = new TempDirectory();
-        RevisionTransport transport = new RevisionTransport();
+        using RevisionTransport transport = new RevisionTransport();
         using StubImageBoard provider = new StubImageBoard(transport);
         ProbeThread thread = new ProbeThread(provider.Board, new Uri("https://stub.test/g/thread/123"));
         DownloadQueue queue = new DownloadQueue(1, 1L << 30);
@@ -181,7 +181,7 @@ public sealed class ContentRevisionTests
     public async Task FailedOldRetrievalDoesNotDropAQueuedRevisionOrLeaveItsFailureAfterSuccess()
     {
         using TempDirectory directory = new TempDirectory();
-        RevisionTransport transport = new RevisionTransport { FailFirstMedia = true };
+        using RevisionTransport transport = new RevisionTransport { FailFirstMedia = true };
         using StubImageBoard provider = new StubImageBoard(transport);
         ProbeThread thread = new ProbeThread(provider.Board, new Uri("https://stub.test/g/thread/123")) { TotalMediaCount = 1 };
         DownloadQueue queue = new DownloadQueue(1, 1L << 30);
@@ -214,8 +214,8 @@ public sealed class ContentRevisionTests
         using ProfileLease lease = ProfileLease.Acquire(profile.Path);
         await using ThreadContentRuntime runtime = new ThreadContentRuntime(profile.Path, lease);
         await runtime.InitializeAsync();
-        RevisionTransport transport = new RevisionTransport { TextOnly = true };
-        using HttpClient client = new HttpClient(transport);
+        using RevisionTransport transport = new RevisionTransport { TextOnly = true };
+        using HttpClient client = new HttpClient(transport, disposeHandler: false);
         DownloadQueue queue = new DownloadQueue(1, 1L << 30);
         await using Registry registry = new Registry(new IImageBoard[] { new ControlledProvider(client) }, queue,
             Path.Combine(profile.Path, "media"), TimeSpan.FromHours(1), 60, persistSession: false, contentRuntime: runtime);
@@ -245,8 +245,8 @@ public sealed class ContentRevisionTests
         await using ThreadContentRuntime runtime = new ThreadContentRuntime(profile.Path, lease);
         await runtime.InitializeAsync();
         Sql(runtime.Catalog.DatabasePath, "CREATE TRIGGER fail_capture BEFORE INSERT ON archive_posts BEGIN SELECT RAISE(ABORT,'fixture'); END;");
-        RevisionTransport transport = new RevisionTransport { TextOnly = true };
-        using HttpClient client = new HttpClient(transport);
+        using RevisionTransport transport = new RevisionTransport { TextOnly = true };
+        using HttpClient client = new HttpClient(transport, disposeHandler: false);
         DownloadQueue queue = new DownloadQueue(1, 1L << 30);
         await using Registry registry = new Registry(new IImageBoard[] { new ControlledProvider(client) }, queue,
             Path.Combine(profile.Path, "media"), TimeSpan.FromHours(1), 60, persistSession: false, contentRuntime: runtime);

@@ -94,7 +94,7 @@ public sealed partial class DownloadQueueTests
     public async Task TwentyFiveThreadsUseBoundedEffectiveCapacityWithoutChangingPreference(int configured)
     {
         using TempDirectory directory = new();
-        GatedMediaHandler handler = new();
+        using GatedMediaHandler handler = new();
         using StubImageBoard board = new(handler);
         DownloadQueue queue = new(configured, 10 * 1024 * 1024);
         int effective = Math.Min(configured, DownloadQueue.ProtectiveParallelDownloadsCeiling);

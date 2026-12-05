@@ -21,7 +21,8 @@ internal static partial class MediaPageChecks
         string exportPath = Path.Combine(profile, "contact-sheet.png");
         string language = Texts.Language;
         using IDisposable scope = AvaloniaLocator.EnterScope();
-        var provider = new SettingsChecks.FixtureStorageProvider { PickedSaveFile = new ContactSheetDestination(exportPath) };
+        using ContactSheetDestination destination = new(exportPath);
+        var provider = new SettingsChecks.FixtureStorageProvider { PickedSaveFile = destination };
         AvaloniaLocator.CurrentMutable.Bind<IStorageProviderFactory>().ToConstant(new SettingsChecks.FixtureStorageProviderFactory(provider));
         try
         {

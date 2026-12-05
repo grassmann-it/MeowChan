@@ -230,7 +230,7 @@ public sealed class NativeTransferArchiveExporterMediaTests
     }
     private static async Task<MediaCommitResult> CommitExtraAsync(NativeTransferArchiveFixture fixture, string mediaId, byte[] bytes, string path)
     {
-        using StubImageBoard board = new(new DelegateHandler((_, _) => throw new InvalidOperationException("No network in synthetic commit.")));
+        using StubImageBoard board = StubImageBoardFactory.Create((_, _) => throw new InvalidOperationException("No network in synthetic commit."));
         DownloadItem item = new(new Uri("https://i.4cdn.org/b/" + mediaId + ".jpg"), path, board,
             board.GetThread(new Uri("https://stub.test/g/thread/7001")), mediaId, bytes.Length, Convert.ToBase64String(MD5.HashData(bytes)), "synthetic-extra.jpg");
         using MemoryStream input = new(bytes, false);

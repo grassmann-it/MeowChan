@@ -448,6 +448,8 @@ internal sealed class B9World : IDisposable
 
     public void Dispose()
     {
+        Provider.Dispose();
+        Cdn.Dispose();
         try { Directory.Delete(Root, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
 }

@@ -414,18 +414,16 @@ public sealed class TargetBudgetTests
 
     private sealed class StubProvider : IDisposable
     {
-        private readonly DelegateHandler _handler;
         internal StubImageBoard Board { get; }
         internal StubProvider(Action requested, byte[] payload)
         {
-            _handler = new((_, _) =>
+            Board = StubImageBoardFactory.Create((_, _) =>
             {
                 requested();
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(payload) });
             });
-            Board = new(_handler);
         }
-        public void Dispose() { Board.Dispose(); _handler.Dispose(); }
+        public void Dispose() => Board.Dispose();
     }
     private static DownloadItem Item(StubImageBoard board, TempDirectory directory, string target, int id)
     {

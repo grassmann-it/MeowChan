@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
@@ -15,7 +16,7 @@ public partial class ArchivePage
     private const double ReaderReferenceWideWidth = 760;
     private (ResourceId Thread, string Post)? _readerReference;
     private CapturedPost? _readerReferencePost;
-    private string? _readerReferenceDisplayLimit;
+    private string? _readerReferenceLanguage;
     private bool _showCompactReaderReference;
 
     private void AddReaderReferenceMenuItem(ContextMenuBuilder menu, ResourceId thread, ArchivePostRow row)
@@ -73,22 +74,20 @@ public partial class ArchivePage
         }
         CapturedPost post = current.Posts[index];
         ReaderReferenceTitle.Text = Texts.T("reader.reference.title", PostMenuText.Number(post.PostId));
-        string displayLimit = Texts.T("archive.displayLimit");
         bool changedPost = !ReferenceEquals(_readerReferencePost, post);
-        if (changedPost || (_readerReferenceDisplayLimit != null && _readerReferenceDisplayLimit != displayLimit))
+        if (changedPost || _readerReferenceLanguage != Texts.Language)
         {
             _readerReferencePost = post;
+            _readerReferenceLanguage = Texts.Language;
             var (text, marks) = ArchiveText.PlainTextWithMarks(post.Html);
-            _readerReferenceDisplayLimit = null;
+            ArchiveQuoteRow[] quotes = ArchiveQuoteParser.Parse(current.Summary.Id, current.Summary.Url, post, text)
+                .Select(quote => new ArchiveQuoteRow(quote) { IsDead = ArchiveQuoteRow.IsUnavailable(current, quote) }).ToArray();
             if (text.Length > ReaderBodyFormatting.DisplayTextLimit)
-            {
-                _readerReferenceDisplayLimit = displayLimit;
-                text = text[..ReaderBodyFormatting.DisplayTextLimit] + "\n\n" + displayLimit;
-            }
+                text = text[..ReaderBodyFormatting.DisplayTextLimit] + "\n\n" + Texts.T("archive.displayLimit");
             ReaderReferenceSubject.Text = post.Subject;
             ReaderReferenceSubject.IsVisible = !string.IsNullOrWhiteSpace(post.Subject);
             if (changedPost) ReaderReferenceBody.SpoilersRevealed = false;
-            ReaderReferenceBody.Document = ReaderBodyFormatting.Format(text, Array.Empty<ArchiveQuoteRow>(), marks);
+            ReaderReferenceBody.Document = ReaderBodyFormatting.Format(text, quotes, marks, " " + Texts.T("reader.quoteNotCaptured"));
             ReaderReferenceEmpty.IsVisible = string.IsNullOrWhiteSpace(text) && !ReaderReferenceSubject.IsVisible;
         }
         LayoutReaderReference();
@@ -107,7 +106,7 @@ public partial class ArchivePage
         object? focused = TopLevel.GetTopLevel(ReaderReferenceLayout)?.FocusManager?.GetFocusedElement();
         bool restoreFocus = IsReaderReferenceSource(focused);
         _readerReferencePost = null;
-        _readerReferenceDisplayLimit = null;
+        _readerReferenceLanguage = null;
         ReaderReferenceBody.Document = null;
         ReaderReferenceSubject.Text = null;
         LayoutReaderReference();

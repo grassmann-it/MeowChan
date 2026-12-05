@@ -376,7 +376,8 @@ public sealed class BooruB9AcceptanceTests
         using B9World world = new();
         B9Post running = world.Post(8101);
         B9Post waiting = world.Post(8102);
-        world.Cdn.Gate = new SemaphoreSlim(0);
+        using SemaphoreSlim gate = new(0);
+        world.Cdn.Gate = gate;
         BooruOriginalDownloadOutcome interrupted;
         await using (B9Session first = new(world))
         {
@@ -416,7 +417,8 @@ public sealed class BooruB9AcceptanceTests
         B9Post post = world.Post(8201);
         world.Post(8200);
         world.Provider.Publish("cat_ears", 8200);
-        world.Cdn.Gate = new SemaphoreSlim(0);
+        using SemaphoreSlim gate = new(0);
+        world.Cdn.Gate = gate;
         string watcher;
         await using (B9Session first = new(world))
         {

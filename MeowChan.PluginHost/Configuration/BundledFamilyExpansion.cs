@@ -9,6 +9,22 @@ internal static class BundledFamilyExpansion
     private const string Danbooru = "meowchan.official.danbooru";
     private const string Gelbooru = "meowchan.official.gelbooru02";
     private const string Vichan = "meowchan.source.vichan";
+    private const string Endchan = "meowchan.source.endchan";
+    private const string Magrathea = "magrathea";
+    private const string MagratheaHost = "magrathea.endchan.net";
+    private static readonly SourceDescription MagratheaDeclaration = new(
+        Magrathea, "Endchan Magrathea", new Uri("https://magrathea.endchan.net/"),
+        SourceCapabilities.ThreadRead | SourceCapabilities.BoardCatalog | SourceCapabilities.PostCapture | SourceCapabilities.OriginalMedia,
+        [
+            new UrlRoute(SourceResourceKind.Board, MagratheaHost, "/{board}/", IsCanonical: true)
+                { BoardIdentifierKind = RouteIdentifierKind.AsciiWord },
+            new UrlRoute(SourceResourceKind.Board, MagratheaHost, "/{board}/catalog.html", AllowTrailingSlash: false)
+                { BoardIdentifierKind = RouteIdentifierKind.AsciiWord },
+            new UrlRoute(SourceResourceKind.Thread, MagratheaHost, "/{board}/thread/{thread}.html", IsCanonical: true, AllowTrailingSlash: false)
+                { BoardIdentifierKind = RouteIdentifierKind.AsciiWord, ThreadIdentifierKind = RouteIdentifierKind.Decimal }
+        ],
+        [new(MagratheaHost, HttpHostPurpose.Metadata | HttpHostPurpose.OriginalMedia)],
+        new("1", []), PostOrderKind.DecimalPostId) { Maturity = SourceMaturity.Experimental };
     private const string VichanManifest = "MeowChan.Plugin.VichanFamily.plugin.json";
     private const string Dobrochan = "dobrochan";
     private const string DobrochanHost = "rf.dobrochan.net";
@@ -66,7 +82,11 @@ internal static class BundledFamilyExpansion
         GelbooruAccountOperations, new Uri("https://gelbooru.com/index.php?page=account&s=options"));
 
     internal static bool IsKnownAddition(string pluginId, string sourceId) =>
-        (pluginId, sourceId) is (Danbooru, "aibooru") or (Gelbooru, "gelbooru") or (Vichan, Dobrochan);
+        (pluginId, sourceId) is (Danbooru, "aibooru") or (Gelbooru, "gelbooru") or (Vichan, Dobrochan) or (Endchan, Magrathea);
+
+    // Both Endchan adapters use its existing plugin switch. Rights and settings are scoped by source ID.
+    internal static string? RequiredSiteOptIn(string pluginId, string addedSource) =>
+        (pluginId, addedSource) == (Endchan, Magrathea) ? null : addedSource;
 
     internal static string? AddedSource(string? slot, PluginDescription previous, PluginDescription target)
     {
@@ -79,6 +99,8 @@ internal static class BundledFamilyExpansion
                 "https://danbooru.donmai.us/", "https://aibooru.online/"),
             Gelbooru => ("MeowChan.Plugin.Gelbooru02.plugin.json", "safebooruorg", "gelbooru",
                 "https://safebooru.org/", "https://gelbooru.com/"),
+            Endchan => ("MeowChan.Plugin.Endchan.plugin.json", "endchan", Magrathea,
+                "https://endchan.net/", "https://magrathea.endchan.net/"),
             _ => (null, null, null, null, null)
         };
         if (manifest is null || slot != BundledCandidateMigration.Slot(manifest) ||
@@ -94,7 +116,16 @@ internal static class BundledFamilyExpansion
         SourceDescription? retained = target.Sources.FirstOrDefault(source => source.SourceId == retainedId);
         SourceDescription? added = target.Sources.FirstOrDefault(source => source.SourceId == addedId);
         if (before.SourceId != retainedId || retained is null || before.BaseUri.AbsoluteUri != retainedOrigin ||
-            added is null || added.BaseUri.AbsoluteUri != addedOrigin || added.Routes.Count != 0 ||
+            added is null || added.BaseUri.AbsoluteUri != addedOrigin) return null;
+
+        if (previous.PluginId == Endchan)
+        {
+            if (!Same(MagratheaDeclaration, added with { Name = MagratheaDeclaration.Name })) return null;
+            // Version 1.0.1 briefly accepted Magrathea URLs as aliases of endchan. Only those
+            // routes move to the new source; the existing source keeps its own endpoints and rights.
+            before = before with { Routes = before.Routes.Where(route => route.Host != MagratheaHost).ToArray() };
+        }
+        else if (added.Routes.Count != 0 ||
             added.Capabilities != (SourceCapabilities.PostSearch | SourceCapabilities.OriginalMedia | SourceCapabilities.Previews) ||
             !KnownAddedDeclaration(added)) return null;
 

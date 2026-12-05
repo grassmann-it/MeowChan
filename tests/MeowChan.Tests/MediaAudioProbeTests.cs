@@ -22,7 +22,11 @@ public sealed class MediaAudioProbeTests
         return result;
     }
 
-    private static MediaAudio Probe(byte[] bytes) => MediaAudioProbe.Probe(new MemoryStream(bytes));
+    private static MediaAudio Probe(byte[] bytes)
+    {
+        using MemoryStream stream = new(bytes);
+        return MediaAudioProbe.Probe(stream);
+    }
 
     // Counts what the probe actually reads; seeking over payload must not show up here.
     private sealed class CountingStream(Stream inner) : Stream

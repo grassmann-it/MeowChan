@@ -124,7 +124,7 @@ public sealed class BooruJobLifetimeTests
     public async Task CloseWhileBodyIsReadAbortsTheReadWithoutRetry()
     {
         ManualClock clock = new();
-        BlockingContent content = new();
+        using BlockingContent content = new();
         int sends = 0;
         using Handler handler = new((_, _) =>
         {
@@ -345,7 +345,7 @@ public sealed class BooruJobLifetimeTests
         Assert.Equal(0, sends);
 
         PluginOperationContext operation = new("booru/op", 1);
-        PluginHostHttp.MetadataHistory owner = Assert.IsType<PluginHostHttp.MetadataHistory>(
+        using PluginHostHttp.MetadataHistory owner = Assert.IsType<PluginHostHttp.MetadataHistory>(
             PluginHostHttp.MetadataHistory.BindOperation(operation, CancellationToken.None, clock));
         BooruJob job = Assert.IsType<BooruJob>(PluginHostHttp.MetadataHistory.BooruJobFor(operation, clock));
         Assert.Same(job, PluginHostHttp.MetadataHistory.BooruJobFor(operation, clock));

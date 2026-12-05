@@ -11,18 +11,26 @@ public sealed class FrameCodecTests
     [Fact]
     public async Task CancellationDuringAWriteStillCompletesTheFrameSoTheNextFrameIsReadable()
     {
-        StalledPipe pipe = new();
+        using StalledPipe pipe = new();
         using FrameCodec writer = new(Stream.Null, pipe);
         using CancellationTokenSource cancel = new();
         Task first = writer.WriteAsync(Envelope("first", "a"), cancel.Token);
-        await pipe.Stalled.Task.WaitAsync(Deadline); // part of the frame is already on the pipe
-        cancel.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first.WaitAsync(Deadline));
-        Task second = writer.WriteAsync(Envelope("second", "b"), CancellationToken.None);
-        pipe.Resume();
-        await second.WaitAsync(Deadline);
+        try
+        {
+            await pipe.Stalled.Task.WaitAsync(Deadline); // part of the frame is already on the pipe
+            cancel.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first.WaitAsync(Deadline));
+        }
+        finally
+        {
+            // The next frame cannot finish until the previous write has released the codec's lock.
+            Task second = writer.WriteAsync(Envelope("second", "b"), CancellationToken.None);
+            pipe.Resume();
+            await second.WaitAsync(Deadline);
+        }
 
-        using FrameCodec reader = new(new MemoryStream(pipe.Written.ToArray()), Stream.Null);
+        using MemoryStream input = new(pipe.Written.ToArray());
+        using FrameCodec reader = new(input, Stream.Null);
         Assert.Equal("first", (await reader.ReadAsync(CancellationToken.None))!.RequestId);
         WireEnvelope next = (await reader.ReadAsync(CancellationToken.None))!;
         Assert.Equal("second", next.RequestId);
@@ -38,12 +46,13 @@ public sealed class FrameCodecTests
         string text = string.Concat(Enumerable.Repeat("Привет <b>&amp;</b> ", SdkLimits.MaximumTextLength / 20));
         string[] posts = [text, text, text, text, text];
         Assert.True(posts.Sum(System.Text.Encoding.UTF8.GetByteCount) < SdkLimits.MaximumMetadataBytes);
-        MemoryStream wire = new();
+        using MemoryStream wire = new();
         using (FrameCodec writer = new(Stream.Null, wire))
             await writer.WriteAsync(Envelope("large", posts), CancellationToken.None);
         Assert.True(wire.Length <= ProtocolVersion.MaximumFrameBytes + 4);
 
-        using FrameCodec reader = new(new MemoryStream(wire.ToArray()), Stream.Null);
+        wire.Position = 0;
+        using FrameCodec reader = new(wire, Stream.Null);
         WireEnvelope envelope = (await reader.ReadAsync(CancellationToken.None))!;
         Assert.Equal(posts, WireJson.Read<string[]>(envelope.Payload));
     }
@@ -78,6 +87,11 @@ public sealed class FrameCodecTests
             WriteAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
         public override Task FlushAsync(CancellationToken cancellationToken) => Task.CompletedTask;
         public override void Flush() { }
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) Written.Dispose();
+            base.Dispose(disposing);
+        }
         public override bool CanRead => false;
         public override bool CanSeek => false;
         public override bool CanWrite => true;

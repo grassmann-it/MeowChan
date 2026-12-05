@@ -165,7 +165,8 @@ public partial class PluginsPage
         BindAction("PluginWatches", "plugins.watches");
         if (this.FindControl<Button>("PluginSettingsAction") != null) BindAction("PluginSettingsAction", "plugins.show-settings");
         PluginEntryPresentation view = ListPresentation(entry);
-        C<Button>("PluginSelectCandidate").IsVisible = view.CandidateChoiceRequired;
+        // One primary action at a time: the repair review or SDK transition outranks a plain build choice.
+        C<Button>("PluginSelectCandidate").IsVisible = view.CandidateChoiceRequired && !view.NeedsRepairReview && !view.HasAutomaticSdkTransition;
         Button sdkTransition = C<Button>("PluginApproveSdkTransition");
         sdkTransition.Content = Texts.T("plugins.sdkTransition.action");
         CommandBindings.EnsureIconBeforeText(sdkTransition, "check"); // The same icon the Sources page gives its copy of this action.

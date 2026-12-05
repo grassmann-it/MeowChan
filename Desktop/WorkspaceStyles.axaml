@@ -3153,6 +3153,11 @@
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Border}" />
         <Setter Property="BorderThickness" Value="0,0,0,1" />
     </Style>
+    <!-- The plugin detail's one status card: a quiet raised surface, its state and build facts, one next action at most. -->
+    <Style Selector="Border.plugin-status-card">
+        <Setter Property="Padding" Value="12" />
+        <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Control}" />
+    </Style>
     <Style Selector="Path.plugin-row-warning">
         <Setter Property="Stroke" Value="{DynamicResource Workspace.Warning}" />
     </Style>

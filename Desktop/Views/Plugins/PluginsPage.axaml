@@ -58,7 +58,7 @@
     <Grid x:Name="PluginSplit" Grid.Row="1" ColumnSpacing="{StaticResource Workspace.Space.16}">
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="360" />
-        <ColumnDefinition Width="*" MaxWidth="820" />
+        <ColumnDefinition Width="*" />
       </Grid.ColumnDefinitions>
       <!-- The empty hint sits in the top stack: a hidden row of its own would still add the grid's row spacing twice. -->
       <Grid x:Name="PluginListPane" RowDefinitions="Auto,*,Auto" RowSpacing="{StaticResource Workspace.Space.8}">
@@ -87,18 +87,28 @@
                       <TextBlock x:Name="PluginAuthor" Classes="workspace-meta" VerticalAlignment="Center" TextWrapping="Wrap" IsVisible="False" />
                     </WrapPanel>
                   </controls:HeaderBar>
-                  <controls:WorkspaceBanner x:Name="PluginAttentionBanner" Type="Warning" IsVisible="False">
-                    <StackPanel Spacing="8">
-                      <TextBlock x:Name="PluginAttention" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
-                      <TextBlock x:Name="PluginLifecycleNext" Classes="workspace-help" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
-                      <WrapPanel Classes="workspace-toolbar">
-                        <Button x:Name="PluginApproveSdkTransition" wv:WorkViewElement.Id="plugins.detail.sdk-transition" Click="OnApproveSdkTransitionClick" IsVisible="False" />
-                        <Button x:Name="PluginReviewRepair" Click="OnReviewBundledRepairsClick" IsVisible="False" />
-                      </WrapPanel>
-                    </StackPanel>
-                  </controls:WorkspaceBanner>
-                  <!-- Installed → Enabled → Active: three chips built in code, then the one next action as a sentence. -->
-                  <WrapPanel x:Name="PluginStepChips" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.4}" />
+                  <!-- One status card for the selected build: state, current build facts and at most one next action. A normal
+                       update is information, not an error surface. The lifecycle step projection stays in the tree for its
+                       spoken step names; the card states the same state on one line. -->
+                  <Border x:Name="PluginStatusCard" Classes="workspace-status plugin-status-card">
+                    <Grid RowDefinitions="Auto,Auto" RowSpacing="{StaticResource Workspace.Space.8}">
+                      <StackPanel Spacing="{StaticResource Workspace.Space.4}">
+                        <StackPanel Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.8}">
+                          <StackPanel x:Name="PluginStatusIconHost" Orientation="Horizontal" VerticalAlignment="Center" />
+                          <TextBlock x:Name="PluginStatusTitle" Classes="section-title" TextWrapping="Wrap" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <TextBlock x:Name="PluginStatusBuild" Classes="workspace-meta" TextWrapping="Wrap" />
+                        <TextBlock x:Name="PluginAttention" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                        <TextBlock x:Name="PluginLifecycleNext" Classes="workspace-help" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                        <WrapPanel x:Name="PluginStatusActions" Classes="workspace-toolbar">
+                          <Button x:Name="PluginApproveSdkTransition" Classes="primary" wv:WorkViewElement.Id="plugins.detail.sdk-transition" Click="OnApproveSdkTransitionClick" IsVisible="False" />
+                          <Button x:Name="PluginReviewRepair" Classes="primary" Click="OnReviewBundledRepairsClick" IsVisible="False" />
+                          <Button x:Name="PluginSelectCandidate" Classes="primary" Click="OnSelectCandidateClick" />
+                        </WrapPanel>
+                      </StackPanel>
+                      <WrapPanel x:Name="PluginStepChips" Grid.Row="1" IsVisible="False" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.4}" />
+                    </Grid>
+                  </Border>
                   <TextBlock x:Name="PluginDescriptionOrigin" Classes="workspace-help" TextWrapping="Wrap" IsVisible="False" />
                   <TextBlock x:Name="PluginDescription" TextWrapping="Wrap" />
                   <TextBlock x:Name="PluginStatus" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
@@ -107,10 +117,13 @@
                     <TextBlock x:Name="PluginFilesHeading" Classes="section-title" TextWrapping="Wrap" />
                     <TextBlock x:Name="PluginFilesHint" Classes="workspace-help" TextWrapping="Wrap" />
                     <StackPanel x:Name="PluginFileChoices" Spacing="{StaticResource Workspace.Space.4}" />
+                    <Expander x:Name="PluginOlderBuildsExpander" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" IsVisible="False">
+                      <Expander.Header><TextBlock x:Name="PluginOlderBuildsHeading" TextWrapping="Wrap" /></Expander.Header>
+                      <StackPanel x:Name="PluginOlderBuilds" Spacing="{StaticResource Workspace.Space.4}" Margin="0,8,0,0" />
+                    </Expander>
                   </StackPanel>
                   <WrapPanel x:Name="PluginPrimaryActions" Classes="workspace-toolbar">
                     <Button x:Name="PluginEnabled" Click="OnEnabledClick" />
-                    <Button x:Name="PluginSelectCandidate" Click="OnSelectCandidateClick" />
                     <Button x:Name="PluginWatches" BorderThickness="0,0,0,1" wv:WorkViewElement.Id="plugins.detail.watches" Click="OnWatchesClick" />
                     <Button x:Name="PluginMoreActions" Classes="icon-square" Click="OnPluginMoreActionsClick" />
                   </WrapPanel>
@@ -172,7 +185,7 @@
               </Expander>
             </StackPanel>
           </ScrollViewer>
-          <Border x:Name="PluginDraftFooter" AutomationProperties.AutomationId="PluginDraftFooter" Grid.Row="1" wv:WorkViewElement.Id="plugins.detail.draft-footer" Classes="workspace-card-footer">
+          <Border x:Name="PluginDraftFooter" AutomationProperties.AutomationId="PluginDraftFooter" Grid.Row="1" wv:WorkViewElement.Id="plugins.detail.draft-footer" Classes="workspace-card-footer" IsVisible="False">
             <StackPanel Spacing="{StaticResource Workspace.Space.4}">
               <TextBlock x:Name="PluginDraftStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
               <SelectableTextBlock x:Name="PluginDraftReasons" AutomationProperties.AutomationId="PluginDraftReasons" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" Focusable="True" Classes="workspace-help" />

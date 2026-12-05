@@ -208,11 +208,14 @@ public sealed class DownloadQueueRangeRetryTests
     public async Task AdmissionAndWorkerProbeTheRemainingBytesEvenWithoutProviderSize(bool providerSizeKnown)
     {
         int calls = 0;
-        await using Rig rig = new((request, _) => Task.FromResult(Interlocked.Increment(ref calls) == 1
-            ? Response(new StreamContent(new InterruptedBody(Payload[..Offset])), 0)
-            : Response(new ByteArrayContent(Payload[Offset..]), Assert.IsType<RangeHeaderValue>(request.Headers.Range).Ranges.Single().From == Offset
-                ? Offset : throw new InvalidOperationException("The retry did not begin at the validated offset."))),
-            expectedSize: providerSizeKnown ? Payload.Length : null);
+        await using Rig rig = new((request, _) =>
+        {
+            if (Interlocked.Increment(ref calls) == 1)
+                return Task.FromResult(Response(new StreamContent(new InterruptedBody(Payload[..Offset])), 0));
+            if (Assert.IsType<RangeHeaderValue>(request.Headers.Range).Ranges.Single().From != Offset)
+                throw new InvalidOperationException("The retry did not begin at the validated offset.");
+            return Task.FromResult(Response(new ByteArrayContent(Payload[Offset..]), Offset));
+        }, expectedSize: providerSizeKnown ? Payload.Length : null);
         SpaceProbe space = new(Payload.Length);
         rig.Queue.TargetGate.ProbeOverride = space.ProbeAsync;
         Assert.True(rig.Queue.TryEnqueue(rig.Item));

@@ -56,7 +56,8 @@ public sealed partial class ArchiveReader : IAsyncDisposable
             using SqliteConnection connection = ArchiveSql.OpenConnection(path, SqliteOpenMode.ReadOnly);
             using SqliteTransaction validation = connection.BeginTransaction(deferred: true);
             ArchiveSql.ValidateSchema(connection, validation);
-            bool hasIndexedBacklinks = ArchiveSql.GetPragma(connection, "user_version", validation) > 1;
+            bool hasIndexedBacklinks = ArchiveSql.GetPragma(connection, "user_version", validation) >= 2
+                && ArchiveSql.HasCurrentQuoteIndex(connection, validation);
             validation.Commit();
             cancellationToken.ThrowIfCancellationRequested();
             return new ArchiveReader(path, hasIndexedBacklinks, gate, epoch);

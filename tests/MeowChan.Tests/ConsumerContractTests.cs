@@ -187,7 +187,7 @@ public sealed class ConsumerContractTests
     public async Task RegistryCountsAndNotificationsFollowTheCurrentWatchInstanceAcrossReplacement()
     {
         using TempDirectory directory = new TempDirectory();
-        HeldMediaHandler handler = new HeldMediaHandler();
+        using HeldMediaHandler handler = new HeldMediaHandler();
         using StubImageBoard provider = new StubImageBoard(handler);
         DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth);
         await using Registry registry = CreateRegistry(provider, queue, directory.Path);
@@ -374,7 +374,8 @@ public sealed class ConsumerContractTests
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
                 cancellationObserved.TrySetResult();
-                await releaseCleanup.Task.WaitAsync(TestWait.Timeout);
+                // Cleanup must remain blocked after the check token has been cancelled.
+                await releaseCleanup.Task.WaitAsync(TestWait.Timeout, CancellationToken.None);
                 throw;
             }
         }
