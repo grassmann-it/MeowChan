@@ -1946,7 +1946,6 @@
     "work.unconfirmedFiles": "Arquivos com local de armazenamento não confirmado: {0}",
     "work.confirmLocationSummary": "Arquivos aguardando confirmação: {0}. Confira os arquivos na unidade desejada. Para confirmar a pasta, selecione-a novamente nas configurações e salve.",
     "work.intervention": "Precisa de nova tentativa",
-    "work.confirmLocation": "Confirmar local de armazenamento",
     "work.completed": "Concluído",
     "work.stopped": "Parado manualmente",
     "work.repairing": "Tentando de novo mídias ausentes",

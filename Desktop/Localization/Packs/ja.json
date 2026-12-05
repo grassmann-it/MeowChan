@@ -2284,7 +2284,6 @@
     "work.unconfirmedFiles": "保存先が未確認のファイル: {0}",
     "work.confirmLocationSummary": "確認待ちのファイル: {0}。目的のドライブにファイルがあることを確認してください。フォルダーを確定するには、設定でもう一度選択して保存してください。",
     "work.intervention": "再試行が必要",
-    "work.confirmLocation": "保存場所を確認",
     "work.completed": "完了",
     "work.stopped": "手動で停止",
     "work.repairing": "欠けたメディアを再試行中",

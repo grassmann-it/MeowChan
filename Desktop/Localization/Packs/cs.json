@@ -1969,7 +1969,6 @@
     "work.unconfirmedFiles": "Soubory s nepotvrzeným umístěním úložiště: {0}",
     "work.confirmLocationSummary": "Soubory čekající na potvrzení: {0}. Zkontrolujte soubory na správném disku. Složku potvrdíte tak, že ji znovu vyberete v nastavení a volbu uložíte.",
     "work.intervention": "Vyžaduje nový pokus",
-    "work.confirmLocation": "Potvrdit umístění úložiště",
     "work.completed": "Dokončeno",
     "work.stopped": "Zastaveno ručně",
     "work.repairing": "Opakuje se stahování chybějících médií",

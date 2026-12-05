@@ -2284,7 +2284,6 @@
     "work.unconfirmedFiles": "存储位置尚未确认的文件数：{0}",
     "work.confirmLocationSummary": "等待确认的文件数：{0}。请检查目标驱动器上的文件。要确认文件夹，请在设置中重新选择该文件夹并保存。",
     "work.intervention": "需要重试",
-    "work.confirmLocation": "确认存储位置",
     "work.completed": "已完成",
     "work.stopped": "已手动停止",
     "work.repairing": "正在重试缺失的媒体",

@@ -1946,7 +1946,6 @@
     "work.unconfirmedFiles": "File con posizione di archiviazione da confermare: {0}",
     "work.confirmLocationSummary": "File in attesa di conferma: {0}. Controlla i file nell’unità prevista. Per confermare la cartella, selezionala di nuovo nelle impostazioni e salva.",
     "work.intervention": "Serve un nuovo tentativo",
-    "work.confirmLocation": "Confermare la posizione di archiviazione",
     "work.completed": "Completato",
     "work.stopped": "Fermato manualmente",
     "work.repairing": "Nuovo tentativo per i media mancanti",

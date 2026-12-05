@@ -2422,7 +2422,6 @@
     "work.unconfirmedFiles": "Fichiers dont l’emplacement de stockage reste à confirmer : {0}",
     "work.confirmLocationSummary": "Fichiers en attente de confirmation : {0}. Vérifiez les fichiers sur le lecteur prévu. Pour confirmer le dossier, sélectionnez-le à nouveau dans les paramètres et enregistrez.",
     "work.intervention": "Nouvelle tentative nécessaire",
-    "work.confirmLocation": "Confirmer l’emplacement de stockage",
     "work.completed": "Terminé",
     "work.stopped": "Arrêté manuellement",
     "work.repairing": "Nouvelle tentative pour les médias manquants",

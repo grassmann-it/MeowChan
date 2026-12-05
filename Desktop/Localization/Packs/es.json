@@ -2422,7 +2422,6 @@
     "work.unconfirmedFiles": "Archivos con una ubicación de almacenamiento sin confirmar: {0}",
     "work.confirmLocationSummary": "Archivos pendientes de confirmación: {0}. Revisa los archivos en la unidad prevista. Para confirmar la carpeta, vuelve a seleccionarla en Ajustes y guarda.",
     "work.intervention": "Requiere un reintento",
-    "work.confirmLocation": "Confirmar la ubicación de almacenamiento",
     "work.completed": "Completado",
     "work.stopped": "Detenido manualmente",
     "work.repairing": "Reintentando medios ausentes",
