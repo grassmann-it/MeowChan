@@ -64,20 +64,25 @@ internal sealed class BooruPendingContentStore(ProfileLease lease)
         return Path.Combine(profileDirectory, ObservationMarkerPrefix + id);
     }
 
+    // Published markers are portable fences: the global name and the scoped hash contain no
+    // profile path. Only unpublished AtomicJsonFile staging names may be dropped by snapshots.
     internal static bool IsLocalMarkerResidue(string name)
     {
         if (Path.GetFileName(name).Length != name.Length) return false;
-        if (name.Equals(ProcessingFile, StringComparison.OrdinalIgnoreCase)
-            || name.Equals("." + ProcessingFile + ".tmp", StringComparison.OrdinalIgnoreCase)
+        if (name.Equals("." + ProcessingFile + ".tmp", StringComparison.OrdinalIgnoreCase)
             || name.Equals(TemporaryFileName, StringComparison.OrdinalIgnoreCase))
             return true;
         ReadOnlySpan<char> candidate = name.AsSpan();
-        if (candidate.StartsWith("." + ObservationMarkerPrefix, StringComparison.OrdinalIgnoreCase)
-            && candidate.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase))
-            candidate = candidate[1..^4];
-        return candidate.StartsWith(ObservationMarkerPrefix, StringComparison.OrdinalIgnoreCase)
-            && IsSha256Hex(candidate[ObservationMarkerPrefix.Length..]);
+        return candidate.StartsWith("." + ObservationMarkerPrefix, StringComparison.OrdinalIgnoreCase)
+            && candidate.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)
+            && IsSha256Hex(candidate[(1 + ObservationMarkerPrefix.Length)..^4]);
     }
+
+    internal static bool IsPublishedFence(string name) =>
+        name.Equals(ProcessingFile, StringComparison.OrdinalIgnoreCase)
+        || name.Equals(FileName, StringComparison.OrdinalIgnoreCase)
+        || (name.StartsWith(ObservationMarkerPrefix, StringComparison.OrdinalIgnoreCase)
+            && IsSha256Hex(name.AsSpan(ObservationMarkerPrefix.Length)));
 
     private static bool IsSha256Hex(ReadOnlySpan<char> value)
     {

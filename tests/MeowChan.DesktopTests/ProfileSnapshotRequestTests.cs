@@ -886,27 +886,33 @@ public sealed class ProfileSnapshotRequestTests
         Assert.Equal(1L << 30, new FileInfo(large).Length);
     }
 
-    [Fact]
-    public void BooruRequestMarkersAreExcludedFromSnapshotsAndStrippedOnRestoreWhilePendingEvidenceTravels()
+    [Theory]
+    [InlineData("scoped")]
+    [InlineData("global")]
+    [InlineData("pending")]
+    public void BooruFenceSurvivesSnapshotAndRestoreWithoutOtherEvidence(string fence)
     {
         using TempDirectory root = new();
         string profile = CreateProfile(root.Path, legacy: false);
         BooruPostKey pendingKey = BooruPostKey.FromLegacy("e621", "42");
-        BooruPostKey cleanKey = BooruPostKey.FromLegacy("e621", "99");
-        string markerPath = BooruPendingContentStore.MarkerPath(profile, pendingKey.SourceId, pendingKey.InstanceId);
-        string markerName = Path.GetFileName(markerPath);
-        string markerTempName = "." + markerName + ".tmp";
-        string processingName = BooruPendingContentStore.ProcessingFile;
-        string processingTempName = "." + processingName + ".tmp";
-        string pendingTempName = BooruPendingContentStore.TemporaryFileName;
-
-        File.WriteAllText(Path.Combine(profile, BooruPendingContentStore.FileName),
-            JsonSerializer.Serialize(new[] { new { Post = pendingKey, Fields = BooruPostClaimPresence.Rating } }));
-        File.WriteAllText(markerPath, "open");
-        File.WriteAllText(Path.Combine(profile, markerTempName), "open");
-        File.WriteAllText(Path.Combine(profile, processingName), "1");
-        File.WriteAllText(Path.Combine(profile, processingTempName), "1");
-        File.WriteAllText(Path.Combine(profile, pendingTempName), "[]");
+        BooruPostKey otherKey = BooruPostKey.FromLegacy("e621", "99");
+        string scopedName = Path.GetFileName(BooruPendingContentStore.MarkerPath(profile, pendingKey.SourceId, pendingKey.InstanceId));
+        string fenceName = fence switch
+        {
+            "scoped" => scopedName,
+            "global" => BooruPendingContentStore.ProcessingFile,
+            _ => BooruPendingContentStore.FileName
+        };
+        string evidence = fence switch
+        {
+            "scoped" => "{\"Posts\":[\"42\"]}",
+            "global" => "1",
+            _ => JsonSerializer.Serialize(new[] { new { Post = pendingKey, Fields = BooruPostClaimPresence.Rating } })
+        };
+        File.WriteAllText(Path.Combine(profile, fenceName), evidence);
+        string[] stagingNames = ["." + scopedName + ".tmp", "." + BooruPendingContentStore.ProcessingFile + ".tmp",
+            BooruPendingContentStore.TemporaryFileName];
+        foreach (string name in stagingNames) File.WriteAllText(Path.Combine(profile, name), "unpublished");
 
         string backup = Path.Combine(root.Path, "backup");
         ProfileSnapshot snapshot;
@@ -915,48 +921,30 @@ public sealed class ProfileSnapshotRequestTests
             ProfileManifest manifest = Assert.IsType<ProfileManifest>(ProfileManifest.Read(profile));
             snapshot = ProfileSnapshot.CaptureManual(lease, backup, manifest, root.Path, _ => long.MaxValue, default);
         }
+        Assert.Equal(fenceName, Assert.Single(snapshot.Files.Where(file => BooruPendingContentStore.IsPublishedFence(file.Name))).Name);
+        foreach (string name in stagingNames) Assert.DoesNotContain(snapshot.Files, file => file.Name == name);
 
-        string[] transientNames = [markerName, markerTempName, processingName, processingTempName, pendingTempName];
-        Assert.Contains(snapshot.Files, file => file.Name == BooruPendingContentStore.FileName);
-        foreach (string name in transientNames)
-            Assert.DoesNotContain(snapshot.Files, file => file.Name == name);
-
-        string restored = Path.Combine(root.Path, "restored");
-        snapshot.RestoreData(backup, restored, default);
-        Assert.True(File.Exists(Path.Combine(restored, BooruPendingContentStore.FileName)));
-        foreach (string name in transientNames)
-            Assert.False(File.Exists(Path.Combine(restored, name)));
-        using (ProfileLease restoredLease = ProfileLease.Acquire(restored))
-        {
-            BooruCatalogStore catalog = new(restored, restoredLease);
-            Assert.True(catalog.NeedsContentConfirmation(pendingKey));
-            Assert.False(catalog.NeedsContentConfirmation(cleanKey));
-        }
-
-        // An older snapshot that still captured transient markers must drop them on restore.
-        string dataDir = Path.Combine(backup, ProfileSnapshot.DataName);
-        byte[] markerBytes = "open"u8.ToArray();
-        byte[] processingBytes = "1"u8.ToArray();
-        File.WriteAllBytes(Path.Combine(dataDir, markerName), markerBytes);
-        File.WriteAllBytes(Path.Combine(dataDir, processingName), processingBytes);
+        // Older inventories can list staging files. Verify the checksums but do not restore them.
+        byte[] residue = "unpublished"u8.ToArray();
+        foreach (string name in stagingNames) File.WriteAllBytes(Path.Combine(backup, ProfileSnapshot.DataName, name), residue);
         ProfileSnapshot older = snapshot with
         {
-            Files = snapshot.Files
-                .Append(new ProfileSnapshotFile(markerName, markerBytes.LongLength, Convert.ToHexString(SHA256.HashData(markerBytes))))
-                .Append(new ProfileSnapshotFile(processingName, processingBytes.LongLength, Convert.ToHexString(SHA256.HashData(processingBytes))))
+            Files = snapshot.Files.Concat(stagingNames.Select(name =>
+                new ProfileSnapshotFile(name, residue.LongLength, Convert.ToHexString(SHA256.HashData(residue)))))
                 .OrderBy(file => file.Name, StringComparer.Ordinal).ToArray()
         };
-        string restoredOlder = Path.Combine(root.Path, "restored-older");
-        older.RestoreData(backup, restoredOlder, default);
-        Assert.True(File.Exists(Path.Combine(restoredOlder, BooruPendingContentStore.FileName)));
-        Assert.False(File.Exists(Path.Combine(restoredOlder, markerName)));
-        Assert.False(File.Exists(Path.Combine(restoredOlder, processingName)));
-        using (ProfileLease olderLease = ProfileLease.Acquire(restoredOlder))
-        {
-            BooruCatalogStore catalog = new(restoredOlder, olderLease);
-            Assert.True(catalog.NeedsContentConfirmation(pendingKey));
-            Assert.False(catalog.NeedsContentConfirmation(cleanKey));
-        }
+        string restored = Path.Combine(root.Path, "restored");
+        older.RestoreData(backup, restored, default);
+        Assert.Equal(evidence, File.ReadAllText(Path.Combine(restored, fenceName)));
+        foreach (string name in stagingNames) Assert.False(File.Exists(Path.Combine(restored, name)));
+        using ProfileLease restoredLease = ProfileLease.Acquire(restored);
+        BooruCatalogStore catalog = new(restored, restoredLease);
+        Assert.True(catalog.NeedsContentConfirmation(pendingKey));
+        Assert.Equal(fence == "global", catalog.NeedsContentConfirmation(otherKey));
+
+        string legacy = Path.Combine(root.Path, "legacy");
+        Assert.Throws<InvalidDataException>(() => older.RestoreData(backup, legacy, default, forLegacy113: true));
+        Assert.False(Directory.Exists(legacy));
     }
 
     [Fact]

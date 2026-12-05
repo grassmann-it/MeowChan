@@ -340,6 +340,8 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
     internal void RestoreData(string snapshotDirectory, string target, ProfileCopyOperation operation, bool rebindPaths = false,
         string? privateStagingParent = null, bool forLegacy113 = false)
     {
+        if (forLegacy113 && Files.Any(file => BooruPendingContentStore.IsPublishedFence(file.Name)))
+            throw new InvalidDataException("This snapshot contains unconfirmed Booru observations. Restore it with the current version; version 1.1.3 cannot enforce the pending fence.");
         if (Directory.Exists(target) || File.Exists(target))
             throw new IOException("The profile restore requires a fresh directory.");
         string staging = target + ".pending-" + Guid.NewGuid().ToString("N");
