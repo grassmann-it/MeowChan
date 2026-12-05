@@ -8,6 +8,7 @@ using MeowChan.Persistence;
 
 namespace MeowChan.DesktopTests;
 
+[Collection("Booru exact navigation")]
 public sealed class BooruDerivedTagMemoryTests
 {
     private static readonly DateTimeOffset Observed = new(2026, 4, 10, 12, 0, 0, TimeSpan.Zero);
@@ -57,11 +58,11 @@ public sealed class BooruDerivedTagMemoryTests
     }
 
     [Fact]
-    public async Task LocalTagSuggestionsDoNotPinCollectedCatalogSnapshotsAndSupportClear()
+    public void LocalTagSuggestionsDoNotPinCollectedCatalogSnapshotsAndSupportClear()
     {
         BooruLocalTagSuggestions suggestions = new();
         BooruLocalTagSuggestions.Scope scope = new("danbooru", BooruPostKey.DefaultInstance, null, null);
-        WeakReference<BooruCatalogSnapshot> snapshotRef = await RunLookupAsync(suggestions, scope);
+        WeakReference<BooruCatalogSnapshot> snapshotRef = RunLookup(suggestions, scope);
 
         Assert.True(suggestions.HasCachedIndexes);
         CollectUntilDead(snapshotRef);
@@ -72,12 +73,12 @@ public sealed class BooruDerivedTagMemoryTests
         GC.KeepAlive(suggestions);
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        static async Task<WeakReference<BooruCatalogSnapshot>> RunLookupAsync(
+        static WeakReference<BooruCatalogSnapshot> RunLookup(
             BooruLocalTagSuggestions target, BooruLocalTagSuggestions.Scope queryScope)
         {
             BooruCatalogSnapshot snapshot = new(BooruCatalogSnapshot.CurrentSchemaVersion,
                 [Post("20", "cat_ears", "cat_tail")], []);
-            BooruLocalTagSuggestions.Suggestion[] matches = await target.FindAsync(() => snapshot, queryScope, "ca", 10);
+            BooruLocalTagSuggestions.Suggestion[] matches = target.FindAsync(() => snapshot, queryScope, "ca", 10).GetAwaiter().GetResult();
             Assert.Equal(["cat_ears", "cat_tail"], matches.Select(item => item.Name));
             Assert.True(target.IsCurrent(snapshot));
             return new WeakReference<BooruCatalogSnapshot>(snapshot);

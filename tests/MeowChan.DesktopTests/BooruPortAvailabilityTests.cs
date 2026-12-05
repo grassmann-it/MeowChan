@@ -570,7 +570,7 @@ public sealed class BooruPortAvailabilityTests
             Assert.Null(await held.Previews.LoadPreviewAsync(Post("13"), CancellationToken.None));
             Assert.Equal(2, f.Http.Previews);
             Assert.False(f.Composition.IsAvailable);
-            Assert.True(f.Http.PreviewToken.IsCancellationRequested);
+            await WaitAsync(() => f.Http.PreviewToken.IsCancellationRequested);
         }
         finally { f.Http.ReleasePreviews.TrySetResult(); }
         Assert.Null(await first.WaitAsync(Deadline));

@@ -711,7 +711,8 @@ public sealed class SettingsResetCoverageTests : IDisposable
         Control perfContainer = editor.FindControl<Control>("SettingsDownloadsPerformanceGroup")!;
         Control[] perfInputs = perfContainer.GetLogicalDescendants().OfType<Control>()
             .Where(control => control.Name is { } n && n.EndsWith("Input", StringComparison.Ordinal)).ToArray();
-        Assert.Equal(7, perfInputs.Length);
+        Assert.Equal(8, perfInputs.Length);
+        Assert.Contains(perfInputs, input => input.Name == "WriterManifestCacheMiBInput");
 
         NumericUpDown recheck = editor.FindControl<NumericUpDown>("RecheckTimerInput")!;
         NumericUpDown parallel = editor.FindControl<NumericUpDown>("ParallelDownloadsInput")!;

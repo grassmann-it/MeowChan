@@ -144,6 +144,7 @@ public sealed class NativeTransferV4ConsumerBoundaryTests
         AssertNoOperations(files.Profile);
         // Unlike valid one-thread media v4, rootless v4 still rejects before SQL.
         await target.DisposeAsync();
+        before = Files(files.Profile); // Closing the last writer checkpoints SQLite before the disposed-target check.
         v4.Position = 0;
         NativeTextImportPreparation rejected = await target.PrepareNativeTextImportAsync(v4);
         Assert.Equal(NativeTextImportError.InvalidPackage, rejected.Error);
@@ -248,8 +249,10 @@ public sealed class NativeTransferV4ConsumerBoundaryTests
         string[] directoriesBefore = Directory.GetDirectories(files.Profile, "*", SearchOption.AllDirectories)
             .OrderBy(path => path, StringComparer.Ordinal).ToArray();
         await AssertRejectedAsync();
+        Assert.Equal(before, Files(files.Profile));
         AssertNoOperations(files.Profile);
         await target.DisposeAsync(); // Only unsupported input keeps this pre-target sentinel.
+        before = Files(files.Profile);
         await AssertRejectedAsync();
         Assert.Equal(before, Files(files.Profile));
         Assert.Equal(directoriesBefore, Directory.GetDirectories(files.Profile, "*", SearchOption.AllDirectories)

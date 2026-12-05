@@ -11,7 +11,7 @@
 #
 # Modes:
 #   auto          Detect via `dotnet <assembly> --list-scenarios` whether `ui-render-matrix`
-#                 (MEOWCHAN_UI_RENDER_MATRIX_ONLY=1) is compiled into the smoke assembly;
+#                 is advertised by the smoke assembly's scenario registry;
 #                 use direct-matrix if available, otherwise fall back to smoke-reuse.
 #   smoke-reuse   Reuse existing MeowChan.DesktopSmoke scenarios (zero C# changes required)
 #                 and report exact vs. reference vs. uncovered cells honestly in the manifest.
@@ -397,6 +397,7 @@ check_prerequisites() {
 
 # Check whether the built MeowChan.DesktopSmoke.dll advertises the dedicated `ui-render-matrix` scenario.
 detect_execution_mode() {
+    DIRECT_MATRIX_INVOCATION=(normal ui-render-matrix)
     if [[ "$MODE" == "smoke-reuse" ]]; then
         EFFECTIVE_MODE="smoke-reuse"
         return 0
@@ -414,11 +415,21 @@ detect_execution_mode() {
         return 0
     fi
 
-    local has_direct=0
+    local has_direct=0 invocation
     if [[ "$DRY_RUN" -eq 0 ]]; then
-        if env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE \
+        if invocation="$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE \
             dotnet "$ASSEMBLY" --list-scenarios 2>/dev/null \
-            | python3 -c 'import json, sys; ids = {json.loads(l).get("id") for l in sys.stdin if l.startswith("{")}; sys.exit(0 if "ui-render-matrix" in ids else 1)'; then
+            | python3 -c '
+import json, sys
+for line in sys.stdin:
+    if not line.startswith("{"):
+        continue
+    entry = json.loads(line)
+    if entry.get("id") == "ui-render-matrix" and not entry.get("error") and not entry.get("skip"):
+        print(entry["mode"], entry["scenario"], *entry["environment"], sep="\n")
+        sys.exit(0)
+sys.exit(1)')"; then
+            mapfile -t DIRECT_MATRIX_INVOCATION <<< "$invocation"
             has_direct=1
         fi
     fi
@@ -1211,10 +1222,10 @@ main() {
         run_smoke_scenario \
             "direct-matrix" \
             "all" \
-            "normal" \
-            "normal+MEOWCHAN_UI_RENDER_MATRIX_ONLY" \
+            "${DIRECT_MATRIX_INVOCATION[0]}" \
+            "${DIRECT_MATRIX_INVOCATION[1]}" \
             "$OUTPUT/runs/direct-matrix" \
-            "MEOWCHAN_UI_RENDER_MATRIX_ONLY=1" \
+            "${DIRECT_MATRIX_INVOCATION[@]:2}" \
             "MEOWCHAN_UI_MATRIX_SURFACES=$SURFACES_CSV" \
             "MEOWCHAN_UI_MATRIX_WIDTHS=$WIDTHS_CSV" \
             "MEOWCHAN_UI_MATRIX_HEIGHT=$HEIGHT" \

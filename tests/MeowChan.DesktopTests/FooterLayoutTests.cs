@@ -584,7 +584,8 @@ public sealed class FooterLayoutTests
         string[] expectedSuffixes =
         [
             "title", "displays", "statusLines", "network.hint", "disk.hint", "statusLines.hint", "help", "booruHint",
-            "booruActions", "booruActions.hint", "show", "always", "moveUp", "moveDown", "reset", "reset.hint", "position", "shortcut"
+            "booruActions", "booruActions.hint", "show", "always", "moveUp", "moveDown", "reset", "reset.hint", "position", "shortcut",
+            "shortcutsHelp"
         ];
         string[] keys = FooterSettingsCatalog.Entries.Select(entry => entry.Key).ToArray();
         Assert.Equal(expectedSuffixes.Select(suffix => prefix + suffix).Order(StringComparer.Ordinal), keys.Order(StringComparer.Ordinal));

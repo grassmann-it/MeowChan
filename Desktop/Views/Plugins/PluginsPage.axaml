@@ -8,7 +8,7 @@
   <Grid RowDefinitions="Auto,*" Margin="{StaticResource Workspace.Inset.Page}" RowSpacing="{StaticResource Workspace.Space.8}">
     <StackPanel Spacing="0">
       <controls:PageHeader x:Name="PluginsPageHeader" StackBelowWidth="876">
-        <StackPanel x:Name="PluginsTitleStack" Classes="workspace-page-header" Spacing="2">
+        <StackPanel x:Name="PluginsTitleStack" Classes="workspace-page-header">
           <TextBlock x:Name="PluginsTitle" Classes="page-title" MinHeight="28" />
           <TextBlock x:Name="PluginsSubtitle" TextWrapping="Wrap" Classes="muted" />
         </StackPanel>
@@ -55,7 +55,7 @@
         <ScrollViewer MaxHeight="96"><TextBlock x:Name="PluginPageError" TextWrapping="Wrap" Classes="workspace-error" AutomationProperties.LiveSetting="Assertive" /></ScrollViewer>
       </controls:WorkspaceBanner>
     </StackPanel>
-    <Grid x:Name="PluginSplit" Grid.Row="1" ColumnSpacing="{StaticResource Workspace.Space.16}">
+    <Grid x:Name="PluginSplit" Grid.Row="1" ColumnSpacing="{StaticResource Workspace.Space.Card}">
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="360" />
         <ColumnDefinition Width="*" />

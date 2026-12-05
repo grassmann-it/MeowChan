@@ -41,8 +41,9 @@ public sealed class BooruAmbiguousNotFoundTests
             BooruOriginalQueue originals = new(queue, catalog, mediaRoot, client, [mediaHost], sourceId: sourceId);
             using BooruOriginalQueuePort queuePort = new(originals, catalog, sourceId);
             BooruPostKey key = BooruPostKey.FromLegacy(sourceId, "42");
+            string postHost = sourceId == "danbooru" ? "danbooru.donmai.us" : mediaHost;
             BooruPost full = new(new(sourceId, "42"), BooruFieldPresence.Media | BooruFieldPresence.Rating,
-                new($"https://{mediaHost}/posts/42"), Rating: BooruRating.General, RawRating: "g",
+                new($"https://{postHost}/posts/42"), Rating: BooruRating.General, RawRating: "g",
                 Media: [new(BooruMediaRole.Original, new($"https://{mediaHost}/data/42.jpg"), ".jpg",
                     Image.Length, 10, 10, Convert.ToBase64String(MD5.HashData(Image)))]);
 

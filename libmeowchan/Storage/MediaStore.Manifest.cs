@@ -339,9 +339,14 @@ public sealed partial class MediaStore
             using JsonDocument document = await JsonDocument.ParseAsync(stream, cancellationToken: token).ConfigureAwait(false);
             JsonElement root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object) return NewManifestRead(corrupt: true);
-            int? version = root.TryGetProperty("Version", out JsonElement value) && value.ValueKind == JsonValueKind.Number
-                && value.TryGetInt32(out int declared) ? declared : null;
-            RequireSupportedManifestVersion(version ?? 0);
+            int? version = null;
+            foreach (JsonProperty property in root.EnumerateObject())
+            {
+                if (!property.NameEquals("Version") || property.Value.ValueKind != JsonValueKind.Number
+                    || !property.Value.TryGetInt32(out int declared)) continue;
+                RequireSupportedManifestVersion(declared);
+                version = Math.Max(version ?? declared, declared);
+            }
             return NewManifestRead(corrupt: true) with
             {
                 SourceVersion = version,
@@ -355,7 +360,7 @@ public sealed partial class MediaStore
             // Syntactically damaged evidence must never be treated as replaceable legacy garbage.
             return NewManifestRead(corrupt: true) with
             {
-                HasStructuredCorruption = MediaRepresentationWire.HasReadableProperty(bytes, token)
+                HasStructuredCorruption = MediaRepresentationWire.HasReadableProperty(RegularProfileFile.Utf8JsonMemory(bytes).Span, token)
             };
         }
     }

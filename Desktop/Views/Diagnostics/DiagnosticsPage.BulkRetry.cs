@@ -30,12 +30,12 @@ public partial class DiagnosticsPage
 
     internal Func<long[], Task>? ConfirmStorageAsync { get; set; }
 
-    private async void OnConfirmStorageClick(object? sender, RoutedEventArgs e)
+    private void OnConfirmStorageClick(object? sender, RoutedEventArgs e)
     {
-        if (!_ended && _available && ConfirmStorageAsync != null)
-            await ConfirmStorageAsync(SelectedDiagnostics().Select(entry => entry.Target)
+        if (!_ended && _available && ConfirmStorageAsync is { } confirm)
+            OpenActions.Start(() => confirm(SelectedDiagnostics().Select(entry => entry.Target)
                 .OfType<DiagnosticTarget>().Where(target => target.Kind == DiagnosticTargetKind.Thread)
-                .Select(target => target.WatchId).Distinct().ToArray());
+                .Select(target => target.WatchId).Distinct().ToArray()), "diagnostics.storageConfirmation");
     }
 
     internal void ShowStorageConfirmation(bool visible, bool enabled, string? message)

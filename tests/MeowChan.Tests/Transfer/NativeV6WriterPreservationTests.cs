@@ -10,6 +10,10 @@ namespace MeowChan.Tests.Transfer;
 // Synthetic v6 wire over real MediaStore fixtures; not a journalled native importer.
 public sealed class NativeV6WriterPreservationTests
 {
+    private static readonly JsonSerializerOptions CompactManifestOptions = new()
+    {
+        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
+    };
     private const string ManifestName = ".meowchan-manifest.json";
     private static readonly byte[] OriginalBytes = [1, 3, 5, 7];
     private static readonly byte[] PreviewBytes = [2, 4, 6, 8, 10];
@@ -151,7 +155,7 @@ public sealed class NativeV6WriterPreservationTests
             };
             JsonObject manifest = await ReadAsync(directory);
             manifest["Version"] = 5;
-            manifest["AttachmentBindings"]![binding.Reference.RevisionKey] = JsonSerializer.SerializeToNode(binding);
+            manifest["AttachmentBindings"]![binding.Reference.RevisionKey] = JsonSerializer.SerializeToNode(binding, CompactManifestOptions);
             await File.WriteAllTextAsync(Path.Combine(directory, ManifestName), manifest.ToJsonString());
         }
         MediaAssetSnapshot snapshot = await MediaAssetReader.OpenAsync(directory);
@@ -191,6 +195,8 @@ public sealed class NativeV6WriterPreservationTests
             await File.WriteAllBytesAsync(Path.Combine(directory, member.Blob!.RelativeFileName), PreviewBytes);
         JsonObject manifest = await ReadAsync(directory);
         manifest["Version"] = 6;
+        manifest["AttachmentBindings"] = JsonSerializer.SerializeToNode(
+            manifest["AttachmentBindings"]!.Deserialize<Dictionary<string, MediaAttachmentBinding>>());
         manifest["OriginalEvidence"] = JsonSerializer.SerializeToNode(evidence);
         manifest["DerivedRepresentations"] = JsonSerializer.SerializeToNode(derived);
         await File.WriteAllTextAsync(Path.Combine(directory, ManifestName), manifest.ToJsonString());

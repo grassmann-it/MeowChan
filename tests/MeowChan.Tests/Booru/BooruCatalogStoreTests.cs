@@ -584,7 +584,9 @@ public sealed partial class BooruCatalogStoreTests
         Assert.Equal(warm.FullReads + 1, store.Counters.FullReads);
 
         // Damage underneath is never hidden by the cache: the read fails closed, and keeps failing.
-        File.WriteAllText(store.FilePath, text.Replace("\"schemaVersion\": 1", "\"schemaVersion\": 99"));
+        JsonObject damaged = JsonNode.Parse(text)!.AsObject();
+        damaged["schemaVersion"] = 99;
+        File.WriteAllText(store.FilePath, damaged.ToJsonString());
         Assert.Throws<InvalidDataException>(() => store.Read());
         Assert.Throws<InvalidDataException>(() => store.TryGetPost("danbooru", "70"));
         Assert.Throws<InvalidDataException>(() => store.UpsertPost(Post("72"), DateTimeOffset.UtcNow));
@@ -819,7 +821,7 @@ public sealed partial class BooruCatalogStoreTests
         BooruCatalogStore store = new(directory.Path, lease);
         WriteRepresentativeCatalog(store);
         string text = File.ReadAllText(store.FilePath);
-        const string original = "\"highWaterMark\": \"123\"";
+        const string original = "\"highWaterMark\":\"123\"";
         Assert.Contains(original, text);
         // "Last wins" would silently erase the fence and re-announce every older post.
         File.WriteAllText(store.FilePath, text.Replace(original, original + ", \"highWaterMark\": null", StringComparison.Ordinal));
@@ -840,7 +842,7 @@ public sealed partial class BooruCatalogStoreTests
         store.UpsertWatcher(new("w-idle", "danbooru", "cat", "Active", DateTimeOffset.Parse("2026-11-12T12:00:00Z"),
             HighWaterMark: "500", BaselineEstablished: true, ResumeState: "Active", PageSize: 20, PageBudget: 5));
         string text = File.ReadAllText(store.FilePath);
-        const string fence = "\"highWaterMark\": \"500\"";
+        const string fence = "\"highWaterMark\":\"500\"";
         Assert.Contains(fence, text);
 
         if (damage == "duplicate-highWaterMark")

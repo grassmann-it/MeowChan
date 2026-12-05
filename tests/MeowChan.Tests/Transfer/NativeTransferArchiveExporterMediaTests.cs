@@ -191,9 +191,9 @@ public sealed class NativeTransferArchiveExporterMediaTests
     public async Task NullableOrderChangedWithoutSummaryRevisionChangeStillInvalidatesFreeze()
     {
         await using NativeTransferArchiveFixture fixture = await NativeTransferArchiveFixture.CreateAsync(decimalPostOrder: true);
+        using ProfileLease lease = ProfileLease.Acquire(fixture.ProfilePath);
         await using ArchiveReader reader = await ArchiveReader.OpenAsync(fixture.ProfilePath);
         NativeTransferArchiveSnapshot snapshot = (await NativeTransferArchiveExporter.FreezeAsync(reader, fixture.ThreadId, At, PackageId)).Snapshot!;
-        using (ProfileLease lease = ProfileLease.Acquire(fixture.ProfilePath))
         await using (SqliteConnection connection = new("Data Source=" + Path.Combine(fixture.ProfilePath, "archive.db") + ";Pooling=False"))
         {
             await connection.OpenAsync(); await using SqliteCommand command = connection.CreateCommand();

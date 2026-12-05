@@ -58,6 +58,9 @@ internal static class BooruCompositionChecks
             MinimumFreeSpaceGiB = 0, CloseToTray = false, MinimizeToTray = false, WorkspaceMode = "Advanced", MaxParallelDownloads = 1,
             RestoreBooruSearchTabs = false }
             .SaveConfig(profile);
+        // The isolated profile has made its content choice, as required before the Add line may read a post.
+        File.WriteAllText(Path.Combine(profile, BooruContentProfileStore.FileName),
+            """{"schemaVersion":1,"revision":1,"settings":{"maximumRating":"explicit","globalBlacklist":"","sourceBlacklists":[]}}""");
         using DanbooruStub stub = new();
         uint[] colors = { 0xFFD9534F, 0xFF5CB85C, 0xFF428BCA, 0xFFF0AD4E };
         for (int index = 0; index < colors.Length; index++)

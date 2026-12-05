@@ -92,9 +92,9 @@ public sealed class NativeTransferArchivePublisherTests
     public async Task DeletedThreadCannotPublishFrozenDataAndPrivateStageIsRemoved()
     {
         await using NativeTransferArchiveFixture fixture = await NativeTransferArchiveFixture.CreateAsync();
+        using MeowChan.Persistence.ProfileLease lease = MeowChan.Persistence.ProfileLease.Acquire(fixture.ProfilePath);
         await using ArchiveReader reader = await ArchiveReader.OpenAsync(fixture.ProfilePath);
         NativeTransferArchiveSnapshot snapshot = await FreezeAsync(reader, fixture);
-        using (MeowChan.Persistence.ProfileLease lease = MeowChan.Persistence.ProfileLease.Acquire(fixture.ProfilePath))
         await using (ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(fixture.ProfilePath, lease))
             await catalog.DeleteThreadsAsync([fixture.ThreadId]);
         using TempDirectory output = new(); string target = Path.Combine(output.Path, "thread.zip");

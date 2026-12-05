@@ -21,8 +21,8 @@ public partial class MainWindow
     private bool _confirmingStorage;
     private StorageConfirmationResult? _storageResult;
 
-    private async void OnConfirmStorageClick(object? sender, RoutedEventArgs e)
-        => await ConfirmStorageAsync(SelectedThreads().Select(row => row.Url));
+    private void OnConfirmStorageClick(object? sender, RoutedEventArgs e)
+        => OpenActions.Start(() => ConfirmStorageAsync(SelectedThreads().Select(row => row.Url)), "downloads.storageConfirmation");
 
     private void RefreshStorageConfirmation()
     {

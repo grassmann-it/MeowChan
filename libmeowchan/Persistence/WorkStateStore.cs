@@ -408,7 +408,11 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
                 id.Value = old.MediaIdentifier;
                 variant.Value = old.Variant;
                 target.Value = old.DestinationPath;
-                patch.Value = JsonSerializer.Serialize(new { next.Status, next.TargetVolume, next.LegacyTarget, next.DueAt,
+                // Include an explicit null mismatch so a successful recheck removes the old rejection from the merge patch.
+                var legacyTarget = next.LegacyTarget is { } evidence
+                    ? new { evidence.File, evidence.Sha256, evidence.CheckedAt, evidence.Mismatch }
+                    : null;
+                patch.Value = JsonSerializer.Serialize(new { next.Status, next.TargetVolume, LegacyTarget = legacyTarget, next.DueAt,
                     next.ManualAttempt, next.Attempts, next.ConsecutiveNotFound, next.HttpStatus, next.Failure, next.FailureReason,
                     next.ResumeReceipt, next.VerificationReceipt, next.LocalOriginal }, Json);
                 update.ExecuteNonQuery();

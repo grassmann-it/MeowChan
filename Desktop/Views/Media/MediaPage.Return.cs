@@ -194,7 +194,7 @@ public sealed partial class MediaPage
         if (tile.DataContext is not MediaLibraryTileRow row || row.Index != index
             || !ReferenceEquals(row, _grid.Items[index]) || !ReferenceEquals(row.Tile, _tiles[index])
             || !ReferenceEquals(row.Entry, exact) || !tile.IsEffectivelyVisible) return ExactEntryFocusResult.Failed;
-        bool focused = tile.Focus();
+        bool focused = tile.IsKeyboardFocusWithin || tile.Focus();
         if (!Current()) return ExactEntryFocusResult.Cancelled;
         return focused ? ExactEntryFocusResult.Focused : ExactEntryFocusResult.Failed;
     }

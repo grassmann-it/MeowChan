@@ -262,24 +262,28 @@ internal sealed partial class DesktopSessionHost
                 if (BooruMediaIdentity.TryGetPostKey(group.Key, out var booruPost))
                 {
                     if (!booruCatalogRead) { booruCatalog = ReadBooruCatalog(); booruCatalogRead = true; }
-                    if (booruCatalog?.VisiblePost(booruPost) is { } booruRecord
-                        && BooruMediaProjection.DirectoryOf(booruRecord) is { } booruDirectory)
-                        directories.Add(booruDirectory);
                     // Never fall through to the archive/folder or legacy thread layout for a provider post: a refused or
                     // unlinked post has no verified original, and the old danbooru/posts path is not its current geometry.
-                    continue;
+                    if (booruCatalog?.VisiblePost(booruPost) is not { } booruRecord
+                        || BooruMediaProjection.DirectoryOf(booruRecord) is not { } booruDirectory)
+                        continue;
+                    directories.Clear();
+                    directories.Add(booruDirectory);
                 }
-                // A folder source file has no folder of its own: each favorite names its virtual item folder (answered by the shadow catalog).
-                if (FolderSources.FolderSourceIdentity.TryGetRootId(group.Key, out Guid folderRoot))
-                    foreach (FavoriteEntry folderFavorite in group)
-                        if (FolderSources.FolderSourceIdentity.TryParseId(folderFavorite.Key.MediaIdentifier, out Guid folderItem))
-                            directories.Add(FolderSources.FolderSourceIdentity.VirtualDirectory(_profileLease.ProfileDirectory, folderRoot, folderItem));
-                try
+                else
                 {
-                    directories.Add(StorageLayout.GetThreadDirectory(Config.DownloadPath,
-                        group.Key.Source, group.Key.Board, group.Key.Thread!));
+                    // A folder source file has no folder of its own: each favorite names its virtual item folder.
+                    if (FolderSources.FolderSourceIdentity.TryGetRootId(group.Key, out Guid folderRoot))
+                        foreach (FavoriteEntry folderFavorite in group)
+                            if (FolderSources.FolderSourceIdentity.TryParseId(folderFavorite.Key.MediaIdentifier, out Guid folderItem))
+                                directories.Add(FolderSources.FolderSourceIdentity.VirtualDirectory(_profileLease.ProfileDirectory, folderRoot, folderItem));
+                    try
+                    {
+                        directories.Add(StorageLayout.GetThreadDirectory(Config.DownloadPath,
+                            group.Key.Source, group.Key.Board, group.Key.Thread!));
+                    }
+                    catch (ArgumentException) { /* Older provider identities may not use storage-safe segments. */ }
                 }
-                catch (ArgumentException) { /* Older provider identities may not use storage-safe segments. */ }
 
                 foreach (string directory in directories.Distinct(StringComparer.Ordinal)
                     .OrderBy(path => path, StringComparer.Ordinal))

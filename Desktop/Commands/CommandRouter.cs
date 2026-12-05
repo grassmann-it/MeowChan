@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.LogicalTree;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Controls;
 
@@ -20,20 +22,21 @@ public sealed record CommandRegistration(string CommandId, Control Owner, Func<b
 
 public sealed class CommandRouter : IDisposable
 {
-    private static readonly List<WeakReference<CommandRouter>> Routers = new();
+    private static readonly ConditionalWeakTable<Dispatcher, List<WeakReference<CommandRouter>>> Routers = new();
     private readonly Control _root;
     private readonly List<CommandRegistration> _registrations = new();
     private bool _disposed;
     public CommandRouter(Control root)
     {
         _root = root;
-        Routers.RemoveAll(w => !w.TryGetTarget(out _));
-        Routers.Add(new(this));
+        List<WeakReference<CommandRouter>> routers = Routers.GetOrCreateValue(root.Dispatcher);
+        routers.RemoveAll(w => !w.TryGetTarget(out _));
+        routers.Add(new(this));
     }
     internal static bool HasExplicitRegistration(string id, Control context)
     {
         var top = TopLevel.GetTopLevel(context);
-        return Routers.Any(w => w.TryGetTarget(out var router) && !router._disposed &&
+        return Routers.TryGetValue(context.Dispatcher, out var routers) && routers.Any(w => w.TryGetTarget(out var router) && !router._disposed &&
             router._registrations.Any(r => r.CommandId == id && TopLevel.GetTopLevel(r.Owner) == top));
     }
     /// <summary>Registers for the entire router lifetime; Dispose clears these with detachable registrations.</summary>
@@ -137,36 +140,37 @@ public sealed class CommandRouter : IDisposable
     /// <summary>The open popup carriers of all top levels (UI thread only). Entries are re-validated at every query.</summary>
     internal static class OpenPopups
     {
-        private static readonly List<object> Open = new();
-        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<TopLevel, object> Seeded = new();
-        private static bool _tracking;
+        private static readonly ConditionalWeakTable<Dispatcher, List<WeakReference<AvaloniaObject>>> Open = new();
+        private static readonly ConditionalWeakTable<TopLevel, object> Seeded = new();
+        private static readonly object SeedMarker = new();
 
         /// <summary>Full logical-tree walks (diagnostics and tests): the seed per top level and unresolved fallbacks.</summary>
         internal static int TreeWalks { get; set; }
-        internal static int Count => Open.Count;
+        internal static int Count => Open.TryGetValue(Dispatcher.UIThread, out var carriers) ? carriers.Count : 0;
 
-        internal static void EnsureTracking()
+        static OpenPopups()
         {
-            if (_tracking) return;
-            _tracking = true;
             MenuBase.IsOpenProperty.Changed.AddClassHandler<ContextMenu>((menu, change) => Track(menu, change.NewValue is true));
             FlyoutBase.IsOpenProperty.Changed.AddClassHandler<FlyoutBase>((flyout, change) => Track(flyout, change.NewValue is true));
             MenuItem.IsSubMenuOpenProperty.Changed.AddClassHandler<MenuItem>((item, change) => Track(item, change.NewValue is true));
             ComboBox.IsDropDownOpenProperty.Changed.AddClassHandler<ComboBox>((box, change) => Track(box, change.NewValue is true));
         }
 
+        internal static void EnsureTracking() { }
+
         /// <summary>True once per top level: the caller walks the tree that time and the walk seeds the set.</summary>
         internal static bool Seed(TopLevel top)
         {
             if (Seeded.TryGetValue(top, out _)) return false;
-            Seeded.AddOrUpdate(top, Open);
+            Seeded.AddOrUpdate(top, SeedMarker);
             return true;
         }
 
-        private static void Track(object carrier, bool open)
+        private static void Track(AvaloniaObject carrier, bool open)
         {
-            if (open) { if (!Open.Contains(carrier)) Open.Add(carrier); }
-            else Open.Remove(carrier);
+            List<WeakReference<AvaloniaObject>> carriers = Open.GetOrCreateValue(carrier.Dispatcher);
+            carriers.RemoveAll(entry => !entry.TryGetTarget(out var target) || ReferenceEquals(target, carrier));
+            if (open) carriers.Add(new(carrier));
         }
 
         internal static void Remember(Control control)
@@ -179,10 +183,14 @@ public sealed class CommandRouter : IDisposable
         internal static bool Any(Control root, out bool unresolved)
         {
             unresolved = false;
-            for (int i = Open.Count - 1; i >= 0; i--)
+            if (!Open.TryGetValue(root.Dispatcher, out var carriers)) return false;
+            for (int i = carriers.Count - 1; i >= 0; i--)
             {
-                object carrier = Open[i];
-                if (!StillOpen(carrier)) { Open.RemoveAt(i); continue; }
+                if (!carriers[i].TryGetTarget(out var carrier) || !StillOpen(carrier))
+                {
+                    carriers.RemoveAt(i);
+                    continue;
+                }
                 Control? owner = Owner(carrier);
                 if (owner == null) { unresolved = true; continue; }
                 if (ReferenceEquals(owner, root) || root.IsLogicalAncestorOf(owner)) return true;
@@ -190,7 +198,7 @@ public sealed class CommandRouter : IDisposable
             return false;
         }
 
-        private static bool StillOpen(object carrier) => carrier switch
+        private static bool StillOpen(AvaloniaObject carrier) => carrier switch
         {
             ContextMenu menu => menu.IsOpen,
             FlyoutBase flyout => flyout.IsOpen,
@@ -200,7 +208,7 @@ public sealed class CommandRouter : IDisposable
         };
 
         // The control the legacy walk would have matched: the one carrying the menu or flyout, or the item/box itself.
-        private static Control? Owner(object carrier) => carrier switch
+        private static Control? Owner(AvaloniaObject carrier) => carrier switch
         {
             // An open context menu sits in a popup whose logical parent is the control that carries it.
             ContextMenu menu => menu.PlacementTarget is { } target && ReferenceEquals(target.ContextMenu, menu) ? target

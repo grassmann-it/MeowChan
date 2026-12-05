@@ -71,7 +71,7 @@ public sealed class CompletedMediaRepairRoutingTests
             {
                 ResourceUrl = Url, Generation = 1, MediaIdentifier = "m1", DestinationPath = path, DownloadUrl = Download,
                 TargetVolume = DownloadVolumeIdentity.Read(directory) ?? "fixture-volume", ExpectedSize = 3,
-                Status = MediaWorkStatus.Succeeded, CommittedAssetId = "asset"
+                Status = MediaWorkStatus.Succeeded, CommittedAssetId = new string('a', 64)
             })));
             _observed = new DownloadItem(new Uri(Download), path, _board, thread, "m1", expectedSize: 3);
         }

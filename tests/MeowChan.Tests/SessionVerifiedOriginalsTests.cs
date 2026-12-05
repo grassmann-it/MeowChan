@@ -231,7 +231,7 @@ public sealed class SessionVerifiedOriginalsTests
 
     private static object Job(DownloadItem item)
     {
-        object prepared = typeof(DownloadQueue).GetMethod("Prepare", Hidden)!.Invoke(null, [item])!;
+        object prepared = typeof(DownloadQueue).GetMethod("Prepare", Hidden, [typeof(DownloadItem)])!.Invoke(null, [item])!;
         return prepared.GetType().GetProperty("Job")!.GetValue(prepared)!;
     }
 

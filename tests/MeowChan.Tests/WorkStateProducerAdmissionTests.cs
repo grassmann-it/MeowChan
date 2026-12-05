@@ -258,7 +258,8 @@ public sealed class WorkStateProducerAdmissionTests
     }
 
     private static Dictionary<string, string> Inventory(string directory) => Directory.GetFiles(directory, "*", SearchOption.AllDirectories)
-        .Where(file => Path.GetFileName(file) is not (".meowchan-profile.lock" or ".ochan-profile.lock"))
+        // Read marks in SQLite's shared memory are transient; still compare both durable SQLite files.
+        .Where(file => Path.GetFileName(file) is not (".meowchan-profile.lock" or ".ochan-profile.lock" or "work-state.sqlite-shm"))
         .ToDictionary(file => Path.GetRelativePath(directory, file), file => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file))));
     private static WorkResource Resource(string root) => new()
     {

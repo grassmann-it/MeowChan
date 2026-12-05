@@ -1,3 +1,4 @@
+using System.Text.Json;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Gallery;
@@ -35,9 +36,9 @@ public sealed partial class BooruOriginalQueueTests
             original.Catalog.UpsertPost(legacy, observed);
             original.Catalog.SetOriginalIntent(legacy.Identity,
                 new BooruOriginalIntentUpdate(BooruOriginalIntent.Requested, AwaitingAdmission: true));
-            string document = File.ReadAllText(original.Catalog.FilePath);
-            Assert.Contains("\"schemaVersion\": 1", document, StringComparison.Ordinal);
-            Assert.DoesNotContain("instanceId", document, StringComparison.OrdinalIgnoreCase);
+            using JsonDocument document = JsonDocument.Parse(File.ReadAllBytes(original.Catalog.FilePath));
+            Assert.Equal(1, document.RootElement.GetProperty("schemaVersion").GetInt32());
+            Assert.DoesNotContain("instanceId", document.RootElement.GetRawText(), StringComparison.OrdinalIgnoreCase);
             Assert.Equal(legacy.Identity, Assert.Single(original.Catalog.Read().Posts).Identity);
         }
 

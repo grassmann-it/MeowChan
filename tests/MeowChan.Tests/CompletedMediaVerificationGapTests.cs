@@ -253,7 +253,8 @@ public sealed class CompletedMediaVerificationGapTests
             // When the regular retry becomes due while m0 is still running, m2 is admitted into the pending queue
             // while m1 stays parked until both m0 and m2 finish.
             clock.Advance(TimeSpan.FromMinutes(5));
-            await TestWait.UntilAsync(() => admitted.Contains("m2"), "Due regular retry was not admitted while active transfer ran.");
+            await TestWait.UntilAsync(() => admitted.Contains("m2") && queue.ScheduledWorkCount == 1,
+                "Due regular retry was not admitted and removed from the schedule while the active transfer ran.");
             Assert.Equal(["m2"], admitted.ToArray());
             Assert.Equal(1, queue.ScheduledWorkCount);
 
