@@ -98,7 +98,7 @@ public sealed partial class MediaStore
         AdditionalDigests extra = checkMd5 ? AdditionalDigests.Md5 : AdditionalDigests.None;
         if (row.ExpectedSha1 != null) extra |= AdditionalDigests.Sha1;
         ObserveFileHash(path, extra);
-        FileDigest digest = HashFile(file, token, null, extra, identity.Size);
+        FileDigest digest = HashFile(file, token, null, extra, identity.Size, releaseCache: true);
         if (digest.Length != identity.Size
             || recordedSha != null && !string.Equals(recordedSha, digest.Sha256, StringComparison.OrdinalIgnoreCase)
             || checkMd5 && !SameBase64Digest(row.ExpectedMd5!, Convert.ToBase64String(digest.Md5))
