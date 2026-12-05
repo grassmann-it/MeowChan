@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -44,6 +45,20 @@ internal static class MediaMimeValidation
         return new SignatureValidatingStream(body, expected);
     }
 
+    internal static Stream WrapChanBody(Stream body, ChanMediaBodyValidation validation)
+        => new ChanValidatingStream(body, validation);
+
+    internal static bool HasKnownMediaSignature(ReadOnlySpan<byte> bytes)
+        => SignatureMatches("image/jpeg", bytes) || SignatureMatches("image/png", bytes)
+            || SignatureMatches("image/gif", bytes) || SignatureMatches("image/webp", bytes)
+            || SignatureMatches("video/webm", bytes) || SignatureMatches("application/zip", bytes)
+            || SignatureMatches("application/pdf", bytes)
+            // ISO BMFF: recognize the file type box without restricting the major brand
+            // (MP4, AVIF, etc.). This is a format hint, not a decoder or the Booru check.
+            || (bytes.Length >= 12 && bytes[0] == 0 && bytes[4..8].SequenceEqual("ftyp"u8)
+                && BinaryPrimitives.ReadUInt32BigEndian(bytes) is 1 or >= 16)
+            || (bytes.Length >= 14 && bytes[..2].SequenceEqual("BM"u8) && bytes[6..10].SequenceEqual("\0\0\0\0"u8));
+
     private static string? Normalize(string? value)
     {
         if (string.IsNullOrWhiteSpace(value)) return null;
@@ -82,12 +97,37 @@ internal static class MediaMimeValidation
         _ => 0
     };
 
-    private sealed class SignatureValidatingStream(Stream inner, string expected) : Stream
+    private sealed class SignatureValidatingStream(Stream inner, string expected) : BodyValidatingStream(inner)
     {
         private readonly byte[] _prefix = new byte[MaximumSignatureBytes];
         private int _prefixLength;
         private bool _validated;
 
+        protected override void ValidateRead(ReadOnlySpan<byte> read, bool endOfStream)
+        {
+            if (_validated) return;
+            int copy = Math.Min(read.Length, _prefix.Length - _prefixLength);
+            read[..copy].CopyTo(_prefix.AsSpan(_prefixLength));
+            _prefixLength += copy;
+            int required = RequiredBytes(expected);
+            if (required == 0) { _validated = true; return; }
+            if (_prefixLength >= required || endOfStream)
+            {
+                if (!SignatureMatches(expected, _prefix.AsSpan(0, _prefixLength)))
+                    throw new InvalidDataException($"The media bytes do not match the expected MIME type '{expected}'.");
+                _validated = true;
+            }
+        }
+    }
+
+    private sealed class ChanValidatingStream(Stream inner, ChanMediaBodyValidation validation) : BodyValidatingStream(inner)
+    {
+        protected override void ValidateRead(ReadOnlySpan<byte> read, bool endOfStream)
+            => validation.ValidateRead(read, endOfStream);
+    }
+
+    private abstract class BodyValidatingStream(Stream inner) : Stream
+    {
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
             if (buffer.Length == 0) return 0;
@@ -104,21 +144,7 @@ internal static class MediaMimeValidation
             return read;
         }
 
-        private void ValidateRead(ReadOnlySpan<byte> read, bool endOfStream)
-        {
-            if (_validated) return;
-            int copy = Math.Min(read.Length, _prefix.Length - _prefixLength);
-            read[..copy].CopyTo(_prefix.AsSpan(_prefixLength));
-            _prefixLength += copy;
-            int required = RequiredBytes(expected);
-            if (required == 0) { _validated = true; return; }
-            if (_prefixLength >= required || endOfStream)
-            {
-                if (!SignatureMatches(expected, _prefix.AsSpan(0, _prefixLength)))
-                    throw new InvalidDataException($"The media bytes do not match the expected MIME type '{expected}'.");
-                _validated = true;
-            }
-        }
+        protected abstract void ValidateRead(ReadOnlySpan<byte> read, bool endOfStream);
 
         protected override void Dispose(bool disposing)
         {

@@ -190,12 +190,18 @@ public sealed class DownloadWorker
         ExpectedBodyBytes = prefix?.Remaining ?? contentLength;
         string? actualMime = response.Content.Headers.ContentType?.MediaType;
         string? expectedMimeType = acquiringItem.ExpectedMimeType;
-        // A Chan CDN may label valid media as octet-stream. Do not require an exact type
-        // there, but do not publish an explicit HTML page as a known binary format.
-        if (expectedMimeType == null && (string.Equals(actualMime, "text/html", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(actualMime, "application/xhtml+xml", StringComparison.OrdinalIgnoreCase)))
+        bool htmlHeader = string.Equals(actualMime, "text/html", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(actualMime, "application/xhtml+xml", StringComparison.OrdinalIgnoreCase);
+        // Booru originals (including the unknown-extension fallback) retain their existing policy.
+        bool sniffChanBody = expectedMimeType == null && acquiringItem.Thread is not IExternalMediaWorkOwner;
+        if (expectedMimeType == null && !sniffChanBody && htmlHeader)
             expectedMimeType = MediaMimeValidation.FromExtension(Path.GetExtension(acquiringItem.DestinationPath));
         MediaMimeValidation.ValidateContentType(expectedMimeType, actualMime);
+        ChanMediaBodyValidation? chanValidation = sniffChanBody
+            ? new ChanMediaBodyValidation(htmlHeader
+                && MediaMimeValidation.FromExtension(Path.GetExtension(acquiringItem.DestinationPath)) != null,
+                validator?.Length)
+            : null;
         // Transport completeness is independent of provider metadata, including absent provider size.
         DownloadItem verifiedItem = acquiringItem.WithTransportLength(validator?.Length ?? contentLength);
         Stream? raw = await OpenBodyAsync(response.Content, cancellationToken, drainLateBody).ConfigureAwait(false);
@@ -204,9 +210,10 @@ public sealed class DownloadWorker
         try
         {
             Stream body = raw;
-            if (acquiringItem.ExpectedMimeType is string expectedMime)
+            mime = chanValidation != null ? MediaMimeValidation.WrapChanBody(raw, chanValidation)
+                : acquiringItem.ExpectedMimeType is string expectedMime ? MediaMimeValidation.WrapBody(raw, expectedMime) : null;
+            if (mime != null)
             {
-                mime = MediaMimeValidation.WrapBody(raw, expectedMime);
                 raw = null;
                 body = mime;
             }
@@ -222,7 +229,7 @@ public sealed class DownloadWorker
             if (validator != null)
             {
                 completed = await _store.CommitDownloadAsync(verifiedItem, timedSource, cancellationToken, RecordAndThrottleAsync,
-                    validator, prefix, partial => PartialDownload = partial).ConfigureAwait(false);
+                    validator, prefix, partial => PartialDownload = partial, chanValidation).ConfigureAwait(false);
                 PartialDownload = null;
             }
             else if (filterLease == null)

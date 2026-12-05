@@ -1,8 +1,10 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Threading.Channels;
 using MeowChan.Downloader;
 using MeowChan.Interfaces;
+using MeowChan.Persistence;
 using MeowChan.Storage;
 
 namespace MeowChan.Tests;
@@ -10,6 +12,9 @@ namespace MeowChan.Tests;
 public sealed class DownloadWorkerTests
 {
     private static readonly byte[] Payload = [1, 2, 3, 5, 8, 13, 21, 34];
+    private static readonly byte[] JpegHeader = Convert.FromHexString("FFD8FFE000104A46494600010100000100010000");
+    private static readonly byte[] WebMHeader = Convert.FromHexString("1A45DFA39F4286810142F7810142F2810442F381084282847765626D4287810442858102");
+    private static readonly byte[] Mp4Header = Convert.FromHexString("00000018667479706D703432000000006D70343269736F6D");
 
     [Fact]
     public async Task FailedBodyIsObservableAndTheNextAttemptDownloadsTheWholeFile()
@@ -307,35 +312,127 @@ public sealed class DownloadWorkerTests
         Assert.False(File.Exists(item.DestinationPath));
     }
 
+    public static IEnumerable<object?[]> ChanMediaResponses()
+    {
+        foreach (var (extension, bytes) in new[] { (".jpg", JpegHeader), (".webm", WebMHeader), (".mp4", Mp4Header) })
+        {
+            foreach (string? mime in new string?[] { null, "application/octet-stream", "text/html", "application/xhtml+xml", "text/plain" })
+                yield return [extension, mime, bytes];
+        }
+        yield return [".png", "text/html", Convert.FromHexString("89504E470D0A1A0A0000000D49484452000000010000000108060000001F15C489")];
+        yield return [".gif", "text/html", Convert.FromHexString("47494638396101000100800000000000FFFFFF")];
+        yield return [".webp", "text/html", Convert.FromHexString("5249464612000000574542505650384C050000002F00000000")];
+    }
+
     [Theory]
-    [InlineData("text/html", false)]
-    [InlineData("application/xhtml+xml", false)]
-    [InlineData("application/octet-stream", true)]
-    public async Task ChanImageRejectsExplicitHtmlWithoutRequiringAnExactMimeType(string mimeType, bool accepted)
+    [MemberData(nameof(ChanMediaResponses))]
+    public async Task ChanAcceptsMediaMagicRegardlessOfContentType(string extension, string? mime, byte[] bytes)
     {
         using TempDirectory directory = new();
-        byte[] bytes = accepted ? Payload : "<html><title>Unavailable</title></html>"u8.ToArray();
         using StubImageBoard board = StubImageBoardFactory.Create((_, _) =>
-            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new ByteArrayContent(bytes) { Headers = { ContentType = new(mimeType) } }
-            }));
-        IThread thread = board.GetThread(new Uri("https://stub.test/g/thread/123"));
-        DownloadItem item = new(new Uri("https://stub.test/media/456.jpg"),
-            Path.Combine(directory.Path, "456.jpg"), board, thread, "456");
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = ChanBody(bytes, mime) }));
+        DownloadItem item = CreateChanItem(board, directory, extension);
         DownloadWorker worker = new(item, new BandwidthLimiter(1L << 30));
 
-        if (accepted)
+        await worker.ExecuteAsync(CancellationToken.None);
+
+        Assert.NotNull(worker.CompletedResult);
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(item.DestinationPath));
+        Assert.True(item.Thread.IsMediaDownloaded(item.MediaIdentifier));
+    }
+
+    public static IEnumerable<object?[]> ChanErrorResponses()
+    {
+        foreach (string? mime in new string?[] { null, "application/octet-stream", "text/html", "application/xhtml+xml", "text/plain", "video/mp4" })
         {
-            await worker.ExecuteAsync(CancellationToken.None);
-            Assert.Equal(Payload, await File.ReadAllBytesAsync(item.DestinationPath));
+            yield return [".mp4", mime, "\uFEFF \r\n<!-- proxy --> <!DOCTYPE HTML><html><title>Unavailable</title></html>"u8.ToArray()];
+            yield return [".mp4", mime, Array.Empty<byte>()];
+        }
+        yield return [".bin", "application/octet-stream", "<html><title>Unavailable</title></html>"u8.ToArray()];
+    }
+
+    [Theory]
+    [MemberData(nameof(ChanErrorResponses))]
+    public async Task ChanRejectsHtmlOrEmptyBodyBeforePublication(string extension, string? mime, byte[] bytes)
+    {
+        using TempDirectory directory = new();
+        using StubImageBoard board = StubImageBoardFactory.Create((_, _) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = ChanBody(bytes, mime) }));
+        DownloadItem item = CreateChanItem(board, directory, extension);
+        DownloadWorker worker = new(item, new BandwidthLimiter(1L << 30));
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => worker.ExecuteAsync(CancellationToken.None));
+
+        Assert.Null(worker.CompletedResult);
+        Assert.False(File.Exists(item.DestinationPath));
+        Assert.False(File.Exists(Path.Combine(directory.Path, MediaStore.ManifestFileName)));
+        Assert.False(item.Thread.IsMediaDownloaded(item.MediaIdentifier));
+    }
+
+    [Theory]
+    [InlineData(2, false)]
+    [InlineData(20, false)]
+    [InlineData(2, true)]
+    [InlineData(20, true)]
+    public async Task ChanResumeSniffsTheLogicalFileStart(int offset, bool html)
+    {
+        using TempDirectory directory = new();
+        byte[] bytes = html ? "<html><title>Unavailable</title></html>"u8.ToArray() : Mp4Header;
+        const string etag = "\"media\"";
+        int requests = 0;
+        using StubImageBoard board = StubImageBoardFactory.Create((request, _) =>
+        {
+            requests++;
+            Assert.Equal($"bytes={offset}-", request.Headers.Range?.ToString());
+            Assert.Equal(etag, request.Headers.IfRange?.ToString());
+            ByteArrayContent tail = ChanBody(bytes[offset..], html ? "application/octet-stream" : "text/html");
+            tail.Headers.ContentRange = new ContentRangeHeaderValue(offset, bytes.Length - 1, bytes.Length);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.PartialContent)
+            {
+                Content = tail, Headers = { ETag = new EntityTagHeaderValue(etag) }
+            });
+        });
+        DownloadItem item = CreateChanItem(board, directory, ".mp4");
+        // A previously journaled prefix, possibly produced by the worker before it sniffed bodies.
+        string path = Path.Combine(directory.Path, $".meowchan-media-{Guid.NewGuid():N}.part");
+        byte[] retained = bytes[..offset];
+        await File.WriteAllBytesAsync(path, retained);
+        var partial = new MediaDownloadPartial(path, item, MediaIntegrityValidation.Acquisition(item),
+            new MediaRangeValidator(item.DownloadUri, bytes.Length, new EntityTagHeaderValue(etag), null),
+            RegularProfileFile.TryGetIdentity(path)!.Value, Convert.ToHexStringLower(SHA256.HashData(retained)));
+        DownloadWorker worker = new(item, new BandwidthLimiter(1L << 30))
+        {
+            EnableResume = true, PartialDownload = partial
+        };
+
+        if (html)
+        {
+            await Assert.ThrowsAsync<InvalidDataException>(() => worker.ExecuteAsync(CancellationToken.None));
+            Assert.Null(worker.CompletedResult);
+            Assert.False(File.Exists(item.DestinationPath));
+            Assert.False(File.Exists(Path.Combine(directory.Path, MediaStore.ManifestFileName)));
         }
         else
         {
-            await Assert.ThrowsAsync<InvalidDataException>(() => worker.ExecuteAsync(CancellationToken.None));
-            Assert.False(File.Exists(item.DestinationPath));
+            await worker.ExecuteAsync(CancellationToken.None);
+            Assert.NotNull(worker.CompletedResult);
+            Assert.Equal(bytes, await File.ReadAllBytesAsync(item.DestinationPath));
+            Assert.False(File.Exists(path));
         }
-        Assert.Equal(accepted, thread.IsMediaDownloaded(item.MediaIdentifier));
+        Assert.Equal(1, requests);
+        Assert.Equal(offset, worker.InitialPartialOffset);
+        Assert.Equal(!html, item.Thread.IsMediaDownloaded(item.MediaIdentifier));
+    }
+
+    private static DownloadItem CreateChanItem(StubImageBoard board, TempDirectory directory, string extension)
+        => new(new Uri("https://stub.test/media/456" + extension), Path.Combine(directory.Path, "456" + extension),
+            board, board.GetThread(new Uri("https://stub.test/g/thread/123")), "456");
+
+    private static ByteArrayContent ChanBody(byte[] bytes, string? mime)
+    {
+        ByteArrayContent content = new(bytes);
+        if (mime != null) content.Headers.ContentType = new MediaTypeHeaderValue(mime);
+        return content;
     }
 
     [Theory]
