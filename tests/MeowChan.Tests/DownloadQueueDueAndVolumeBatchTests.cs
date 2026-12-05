@@ -228,7 +228,7 @@ public sealed class DownloadQueueDueAndVolumeBatchTests(ITestOutputHelper output
 
         using StubImageBoard board = new();
         ProbeThread thread = new(board.Board, new Uri(ScheduleUrl));
-        DownloadQueue queue = new(1, long.MaxValue);
+        await using DownloadQueue queue = new(1, long.MaxValue);
         queue.TargetGate.VolumeOverride = _ => volume;
         queue.TargetGate.MeasureOverride = (_, _) => Task.FromResult<long?>(long.MaxValue);
         ConcurrentQueue<string> admitted = new();

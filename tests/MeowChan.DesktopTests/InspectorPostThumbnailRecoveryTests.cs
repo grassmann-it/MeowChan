@@ -10,6 +10,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Updates;
+using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using Semi.Avalonia.DataGrid;
 

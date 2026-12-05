@@ -191,7 +191,8 @@ public sealed class AdapterCancellationTests
         using CancellationHandler handler = new CancellationHandler("/boards.json", false, gate);
         using HttpClient client = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
         IImageBoard provider = eightKun ? new ObservedEightKunProvider(client) : new ObservedFourChanProvider(client);
-        await using Registry registry = NewRegistry(provider, new DownloadQueue(2, 1024 * 1024), directory.Path);
+        await using DownloadQueue queue = new(2, 1024 * 1024);
+        await using Registry registry = NewRegistry(provider, queue, directory.Path);
 
         try
         {

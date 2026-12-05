@@ -312,7 +312,8 @@ public sealed class WorkStateLifecycleTests
         int created = 0;
         provider.ThreadFactory = uri => { Interlocked.Increment(ref created); return new TerminalProbeThread(provider.Board, uri); };
         provider.Board.OnCheck = () => Task.FromResult<IEnumerable<IThread>>([provider.GetThread(new Uri(ThreadUrl))]);
-        await using Registry registry = new([provider], new DownloadQueue(1, 1L << 30),
+        await using DownloadQueue queue = new(1, 1L << 30);
+        await using Registry registry = new([provider], queue,
             directory.Path, TimeSpan.FromMinutes(1), 60, workStore: work);
         await registry.AddAsync("https://stub.test/g/catalog");
         await TestWait.UntilAsync(() => work.LoadResources().Any(item => item.Url == ThreadUrl && item.Intent == WorkIntent.Completed));
@@ -340,7 +341,8 @@ public sealed class WorkStateLifecycleTests
             Interlocked.Increment(ref requests);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden));
         });
-        await using Registry registry = new([provider], new DownloadQueue(1, 1L << 30),
+        await using DownloadQueue queue = new(1, 1L << 30);
+        await using Registry registry = new([provider], queue,
             directory.Path, TimeSpan.FromMinutes(1), 60, sessions, workStore: work);
         await registry.StartAsync(lease);
         Assert.Equal(1, await registry.RetryCompletedMediaAsync(ThreadUrl));
@@ -369,7 +371,8 @@ public sealed class WorkStateLifecycleTests
             Interlocked.Increment(ref requests);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
         });
-        await using Registry registry = new([provider], new DownloadQueue(1, 1L << 30),
+        await using DownloadQueue queue = new(1, 1L << 30);
+        await using Registry registry = new([provider], queue,
             directory.Path, TimeSpan.FromMinutes(1), 60, sessions, workStore: work);
         await registry.StartAsync(lease);
 
@@ -418,7 +421,8 @@ public sealed class WorkStateLifecycleTests
             var repairing = Assert.Single(work.LoadResources());
             Assert.NotNull(work.CommitState(repairing with { Intent = WorkIntent.Completed }));
         }
-        await using (Registry second = new([provider], new DownloadQueue(1, 1L << 30),
+        await using (DownloadQueue secondQueue = new(1, 1L << 30))
+        await using (Registry second = new([provider], secondQueue,
             directory.Path, TimeSpan.FromMinutes(1), 60, sessions, workStore: work))
         {
             // The successful first Registry leaves this caller-owned lease Ready.
@@ -455,7 +459,8 @@ public sealed class WorkStateLifecycleTests
             Interlocked.Increment(ref requests);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
         });
-        await using Registry registry = new([provider], new DownloadQueue(1, 1L << 30),
+        await using DownloadQueue queue = new(1, 1L << 30);
+        await using Registry registry = new([provider], queue,
             directory.Path, TimeSpan.FromMinutes(1), 60, sessions, workStore: work);
         await registry.StartAsync(lease);
         await TestWait.UntilAsync(() => work.LoadResources().Single().Intent == WorkIntent.Completed);
@@ -577,7 +582,8 @@ public sealed class WorkStateLifecycleTests
         work.CommitIntent(new WorkResource { Url = ThreadUrl, OutputRoot = previousRoot, Generation = 7,
             Intent = WorkIntent.Completed, IsThread = true, Source = ThreadSourceStateValue.NotFound });
         using StubImageBoard provider = new();
-        await using Registry registry = new([provider], new DownloadQueue(1, 1L << 30),
+        await using DownloadQueue queue = new(1, 1L << 30);
+        await using Registry registry = new([provider], queue,
             Path.Combine(directory.Path, "new-default"), TimeSpan.FromMinutes(1), 60, persistSession: false, workStore: work);
         await registry.AddAsync(ThreadUrl);
         WorkResource admitted = Assert.Single(work.LoadResources());
@@ -628,7 +634,8 @@ public sealed class WorkStateLifecycleTests
         using TempDirectory directory = new();
         FailingIntentStore store = new();
         using StubImageBoard provider = new();
-        await using Registry registry = new([provider], new DownloadQueue(1, 1L << 30), directory.Path,
+        await using DownloadQueue queue = new(1, 1L << 30);
+        await using Registry registry = new([provider], queue, directory.Path,
             TimeSpan.FromMinutes(1), 60, workStore: store);
         store.Fail = true;
         await Assert.ThrowsAsync<IOException>(() => registry.AddAsync(ThreadUrl));
@@ -653,7 +660,8 @@ public sealed class WorkStateLifecycleTests
         FailingIntentStore store = new() { FailCompletion = true };
         using StubImageBoard provider = new();
         provider.ThreadFactory = uri => new TerminalProbeThread(provider.Board, uri);
-        await using Registry registry = new([provider], new DownloadQueue(1, 1L << 30), directory.Path,
+        await using DownloadQueue queue = new(1, 1L << 30);
+        await using Registry registry = new([provider], queue, directory.Path,
             TimeSpan.FromMinutes(1), 60, workStore: store);
         await registry.AddAsync(ThreadUrl);
         await TestWait.UntilAsync(() => registry.GetSnapshot().Warnings.Any(warning => warning.Contains("Completion could not be committed")));
@@ -700,7 +708,8 @@ public sealed class WorkStateLifecycleTests
         MemoryWorkStateStore store = new();
         using StubImageBoard provider = new();
         provider.ThreadFactory = uri => new EndCallbackProbe(provider.Board, uri);
-        await using Registry registry = new([provider], new DownloadQueue(1, 1L << 30), directory.Path,
+        await using DownloadQueue queue = new(1, 1L << 30);
+        await using Registry registry = new([provider], queue, directory.Path,
             TimeSpan.FromMinutes(1), 60, workStore: store);
         EndCallbackProbe old = Assert.IsType<EndCallbackProbe>((await registry.AddAsync(ThreadUrl)).Thread);
         await registry.RemoveThreadAsync(old);
@@ -736,7 +745,8 @@ public sealed class WorkStateLifecycleTests
             Interlocked.Increment(ref requests);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) });
         });
-        await using Registry registry = new([provider], new DownloadQueue(1, 1L << 30), directory.Path,
+        await using DownloadQueue queue = new(1, 1L << 30);
+        await using Registry registry = new([provider], queue, directory.Path,
             TimeSpan.FromMinutes(1), 60, workStore: work);
         await registry.RestoreAsync();
         await registry.RestoreAsync();

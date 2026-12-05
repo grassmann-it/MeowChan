@@ -1,4 +1,5 @@
 using MeowChan.Desktop;
+using MeowChan.Testing;
 using Serilog;
 using Serilog.Core;
 using Serilog.Events;
@@ -11,7 +12,7 @@ public sealed class BufferedLogSinkTests
     [Fact]
     public void RoutineLinesWaitForABatchWhileAWarningWritesEverythingInOrderAtOnce()
     {
-        RecordingSink inner = new();
+        using RecordingSink inner = new();
         using BufferedLogSink sink = new(inner, Timeout.InfiniteTimeSpan);
         sink.Emit(Event(LogEventLevel.Information, "first"));
         sink.Emit(Event(LogEventLevel.Debug, "second"));
@@ -27,7 +28,7 @@ public sealed class BufferedLogSinkTests
     [Fact]
     public void ThePendingThresholdAndDisposalWriteTheRemainingLines()
     {
-        RecordingSink inner = new();
+        using RecordingSink inner = new();
         using BufferedLogSink sink = new(inner, Timeout.InfiniteTimeSpan);
         for (int index = 0; index < BufferedLogSink.FlushThreshold; index++) sink.Emit(Event(LogEventLevel.Information, $"line {index}"));
         Assert.Equal(BufferedLogSink.FlushThreshold, inner.Messages.Count);
@@ -45,7 +46,7 @@ public sealed class BufferedLogSinkTests
     [Fact]
     public async Task ARoutineLineReachesTheFileAfterTheFlushDelayWithoutAnotherEvent()
     {
-        RecordingSink inner = new();
+        using RecordingSink inner = new();
         using BufferedLogSink sink = new(inner);
         sink.Emit(Event(LogEventLevel.Information, "quiet"));
         DateTime deadline = DateTime.UtcNow + TimeSpan.FromSeconds(30);
@@ -82,7 +83,7 @@ public sealed class BufferedLogSinkTests
         try
         {
             using (Logger log = DesktopLog.Configure(new LoggerConfiguration(), root,
-                openFile: path => new RecordingFile(RollingBatchLogFile.OpenFile(path), operations),
+                openFile: path => new RecordingFile(path, operations),
                 flushDelay: Timeout.InfiniteTimeSpan).CreateLogger())
             {
                 for (int index = 0; index < BufferedLogSink.FlushThreshold - 1; index++)
@@ -122,7 +123,7 @@ public sealed class BufferedLogSinkTests
             string payload = new('ä', 120); // Two events exceed the limit in UTF-8, but not in characters.
             string[] expected = Enumerable.Range(0, 8).Select(index => $"Routine {index}: {payload}").ToArray();
             using (Logger log = DesktopLog.Configure(new LoggerConfiguration(), root, fileSizeLimitBytes: sizeLimit,
-                openFile: path => new RecordingFile(RollingBatchLogFile.OpenFile(path), operations),
+                openFile: path => new RecordingFile(path, operations),
                 flushDelay: Timeout.InfiniteTimeSpan).CreateLogger())
             {
                 foreach (string message in expected) log.Information("{Message}", message);
@@ -145,30 +146,32 @@ public sealed class BufferedLogSinkTests
         .Select(line => line[(line.IndexOf("] ", StringComparison.Ordinal) + 2)..]).ToArray();
 
     // Count actual calls forwarded to the unbuffered FileStream, not BufferedLogSink drains.
-    private sealed class RecordingFile(Stream file, List<string> operations) : Stream
+    private sealed class RecordingFile(string path, List<string> operations) : Stream
     {
+        private readonly Stream _file = RollingBatchLogFile.OpenFile(path);
+
         public override bool CanRead => false;
-        public override bool CanSeek => file.CanSeek;
-        public override bool CanWrite => file.CanWrite;
-        public override long Length => file.Length;
-        public override long Position { get => file.Position; set => file.Position = value; }
+        public override bool CanSeek => _file.CanSeek;
+        public override bool CanWrite => _file.CanWrite;
+        public override long Length => _file.Length;
+        public override long Position { get => _file.Position; set => _file.Position = value; }
         public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-        public override long Seek(long offset, SeekOrigin origin) => file.Seek(offset, origin);
-        public override void SetLength(long value) => file.SetLength(value);
+        public override long Seek(long offset, SeekOrigin origin) => _file.Seek(offset, origin);
+        public override void SetLength(long value) => _file.SetLength(value);
         public override void Write(byte[] buffer, int offset, int count) => Write(buffer.AsSpan(offset, count));
         public override void Write(ReadOnlySpan<byte> buffer)
         {
-            file.Write(buffer);
+            _file.Write(buffer);
             operations.Add("write");
         }
         public override void Flush()
         {
-            file.Flush();
+            _file.Flush();
             operations.Add("flush");
         }
         protected override void Dispose(bool disposing)
         {
-            if (disposing) file.Dispose();
+            if (disposing) _file.Dispose();
             base.Dispose(disposing);
         }
     }

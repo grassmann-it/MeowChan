@@ -653,7 +653,7 @@ public sealed class LocalOriginalCopyTests
 
         public async ValueTask DisposeAsync()
         {
-            try { await Queue.StopAllAsync().WaitAsync(TestWait.Timeout); }
+            try { await Queue.DisposeAsync().AsTask().WaitAsync(TestWait.Timeout); }
             finally
             {
                 _client.Dispose();

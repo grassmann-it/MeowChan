@@ -34,7 +34,7 @@ public sealed class PreviewCacheAndDecodeLifetimeTests
 
         Task<Preview?>[] views = { Miss(), Miss(), Miss() };
         Assert.Equal(1, inflight.Running);
-        Preview result = new();
+        using Preview result = new();
         decoded.SetResult(result);
         Preview?[] shown = await Task.WhenAll(views).WaitAsync(Wait);
 
@@ -64,7 +64,7 @@ public sealed class PreviewCacheAndDecodeLifetimeTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled).WaitAsync(Wait);
         Assert.False(decodeToken.IsCancellationRequested);
 
-        Preview result = new();
+        using Preview result = new();
         decoded.SetResult(result);
         Assert.Same(result, await remaining.WaitAsync(Wait));
         Assert.Equal(1, cache.LeasesOf(result));
@@ -92,7 +92,7 @@ public sealed class PreviewCacheAndDecodeLifetimeTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => second).WaitAsync(Wait);
 
         // The native decode ignored the token and still delivered a bitmap: it is freed, not kept alive by nobody.
-        Preview late = new();
+        using Preview late = new();
         decoded.SetResult(late);
         await WaitUntil(() => late.Disposals == 1);
         Assert.Equal(0, cache.Count);
@@ -110,7 +110,7 @@ public sealed class PreviewCacheAndDecodeLifetimeTests
         gone.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => abandoned).WaitAsync(Wait);
 
-        Preview fresh = new();
+        using Preview fresh = new();
         Preview? shown = await MediaTileThumbnails.KeepGatedAsync(cache, inflight, null, ThumbnailDecodePriority.Image, "bytes",
             _ => Task.FromResult<Preview?>(fresh), CancellationToken.None).WaitAsync(Wait);
         Assert.Same(fresh, shown);
@@ -127,7 +127,7 @@ public sealed class PreviewCacheAndDecodeLifetimeTests
         Task<Preview?> Miss() => MediaTileThumbnails.KeepGatedAsync(cache, inflight, null, ThumbnailDecodePriority.Image, "bytes",
             _ => decoded.Task, CancellationToken.None);
         Task<Preview?> a = Miss(), b = Miss();
-        Preview large = new(bytes: 100);
+        using Preview large = new(bytes: 100);
         decoded.SetResult(large);
         await Task.WhenAll(a, b).WaitAsync(Wait);
 
@@ -337,7 +337,8 @@ public sealed class PreviewCacheAndDecodeLifetimeTests
     public async Task AWarmPosterIsLeasedAfterTheOriginalCheckWithoutReadingThePosterPng()
     {
         MediaThumbnailCache<Preview> cache = Cache();
-        Preview kept = cache.Add("poster", new());
+        using Preview decodedKept = new();
+        Preview kept = cache.Add("poster", decodedKept);
         cache.Release(kept);
         int pngReads = 0, originalChecks = 0, decodes = 0;
         Preview? shown = await MediaTileThumbnails.KeepVerifiedPosterAsync(cache, "poster",
@@ -356,7 +357,8 @@ public sealed class PreviewCacheAndDecodeLifetimeTests
     public async Task AWarmPosterWhoseOriginalNoLongerVerifiesIsNotShown()
     {
         MediaThumbnailCache<Preview> cache = Cache();
-        Preview kept = cache.Add("poster", new());
+        using Preview decodedKept = new();
+        Preview kept = cache.Add("poster", decodedKept);
         cache.Release(kept);
         int pngReads = 0;
         Preview? shown = await MediaTileThumbnails.KeepVerifiedPosterAsync(cache, "poster",
@@ -398,8 +400,10 @@ public sealed class PreviewCacheAndDecodeLifetimeTests
     public void ReleasingUnusedPreviewsKeepsEveryLeasedOneValid()
     {
         MediaThumbnailCache<Preview> cache = Cache();
-        Preview shown = cache.Add("shown", new());
-        Preview idle = cache.Add("idle", new());
+        using Preview decodedShown = new();
+        Preview shown = cache.Add("shown", decodedShown);
+        using Preview decodedIdle = new();
+        Preview idle = cache.Add("idle", decodedIdle);
         cache.Release(idle);
 
         Assert.Equal(1, cache.ReleaseUnused());
@@ -419,7 +423,8 @@ public sealed class PreviewCacheAndDecodeLifetimeTests
         release.Configure(30);
         MediaThumbnailCache<Preview> cache = Cache();
         using IDisposable registration = release.Register(() => cache.OpenLeases, cache.ReleaseUnused);
-        Preview a = cache.Add("a", new());
+        using Preview decodedA = new();
+        Preview a = cache.Add("a", decodedA);
         cache.Release(a);
 
         Assert.Equal(0, release.Check()); // idle from now on
@@ -443,8 +448,10 @@ public sealed class PreviewCacheAndDecodeLifetimeTests
         release.Configure(30);
         MediaThumbnailCache<Preview> cache = Cache();
         using IDisposable registration = release.Register(() => cache.OpenLeases, cache.ReleaseUnused);
-        Preview held = cache.Add("held", new());
-        Preview spare = cache.Add("spare", new());
+        using Preview decodedHeld = new();
+        Preview held = cache.Add("held", decodedHeld);
+        using Preview decodedSpare = new();
+        Preview spare = cache.Add("spare", decodedSpare);
         cache.Release(spare);
 
         release.SetWindowHidden(true);
@@ -455,7 +462,8 @@ public sealed class PreviewCacheAndDecodeLifetimeTests
         Assert.Equal(1, spare.Disposals);
         Assert.Equal(0, held.Disposals);
         release.SetWindowHidden(false);
-        Preview late = cache.Add("late", new());
+        using Preview decodedLate = new();
+        Preview late = cache.Add("late", decodedLate);
         cache.Release(late);
         now = 100_000;
         Assert.Equal(0, release.Check()); // shown again and the set is in use: nothing goes
@@ -469,8 +477,10 @@ public sealed class PreviewCacheAndDecodeLifetimeTests
         release.Configure(0);
         MediaThumbnailCache<Preview> cache = Cache();
         using IDisposable registration = release.Register(() => cache.OpenLeases, cache.ReleaseUnused);
-        Preview held = cache.Add("held", new());
-        Preview spare = cache.Add("spare", new());
+        using Preview decodedHeld = new();
+        Preview held = cache.Add("held", decodedHeld);
+        using Preview decodedSpare = new();
+        Preview spare = cache.Add("spare", decodedSpare);
         cache.Release(spare);
         release.SetWindowHidden(true);
         Assert.Equal(1, spare.Disposals);
@@ -483,8 +493,10 @@ public sealed class PreviewCacheAndDecodeLifetimeTests
     {
         GalleryImageCache<Preview> cache = new(_ => new Avalonia.PixelSize(10, 10), 1024 * 1024);
         GalleryImageInfo info = new(10, 10, "Png", false);
-        Preview shown = cache.Add("shown", new(), info);
-        Preview idle = cache.Add("idle", new(), info);
+        using Preview decodedShown = new();
+        Preview shown = cache.Add("shown", decodedShown, info);
+        using Preview decodedIdle = new();
+        Preview idle = cache.Add("idle", decodedIdle, info);
         cache.Release(idle);
         Assert.Equal(1, cache.ReleaseUnused());
         Assert.Equal(1, idle.Disposals);

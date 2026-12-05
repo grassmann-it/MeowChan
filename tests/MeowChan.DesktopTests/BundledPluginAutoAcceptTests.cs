@@ -358,8 +358,8 @@ public sealed class BundledPluginAutoAcceptTests
         PluginProfileStore store = new(profile);
         PluginProfileSnapshot prior = await store.ApplyBundledStartupAsync(
             [repairSource.Observation, repairFilter.Observation, orphan.Observation], [sourceProof, filterProof], ["kohlchan"], 0);
-        string filterKey = Assert.Single(repairFilter.Observation.Description!.Filters).FilterKey;
-        prior = await store.SetFilterGrantAsync(filterPlugin, filterKey, new FilterGrantScope("4chan", null, null),
+        string filterKey = Assert.Single(repairFilter.Observation.Description!.Filters).Key;
+        prior = await store.SetGrantAsync(filterPlugin, filterKey, new PluginGrantScope("4chan"),
             FilterDataAccess.CandidateMetadata, prior.Revision);
         Assert.Contains(prior.Grants, grant => grant.PluginId == filterPlugin && grant.Access == FilterDataAccess.CandidateMetadata);
 

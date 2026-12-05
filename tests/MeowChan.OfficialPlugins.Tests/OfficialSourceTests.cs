@@ -100,7 +100,8 @@ public sealed class OfficialSourceTests
         using HttpClient client = new(transport, disposeHandler: false);
         FourChanImageBoard provider = new(client);
         IThread thread = provider.GetThread(new Uri("https://boards.4chan.org/g/thread/123"));
-        await Assert.ThrowsAsync<InvalidDataException>(() => thread.checkThreadAsync(new DownloadQueue(1, 1024)));
+        await using DownloadQueue queue = new(1, 1024);
+        await Assert.ThrowsAsync<InvalidDataException>(() => thread.checkThreadAsync(queue));
         Assert.Equal(ThreadSourceState.Active, thread.SourceState);
         Assert.Equal(0, thread.TotalMediaCount);
     }
@@ -118,7 +119,8 @@ public sealed class OfficialSourceTests
         using HttpClient client = new(transport, disposeHandler: false);
         IImageBoard provider = eightKun ? new EightKunImageBoard(client) : new FourChanImageBoard(client);
         IThread thread = provider.GetThread(new Uri(eightKun ? "https://8kun.top/g/res/123.html" : "https://boards.4chan.org/g/thread/123"));
-        await Assert.ThrowsAsync<InvalidDataException>(() => thread.checkThreadAsync(new DownloadQueue(1, 1024)));
+        await using DownloadQueue queue = new(1, 1024);
+        await Assert.ThrowsAsync<InvalidDataException>(() => thread.checkThreadAsync(queue));
         Assert.Equal(ThreadSourceState.Active, thread.SourceState);
         Assert.Equal(0, thread.TotalMediaCount);
     }

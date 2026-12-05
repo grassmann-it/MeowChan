@@ -381,7 +381,8 @@ public sealed partial class BooruCatalogStoreTests
         File.WriteAllText(Path.Combine(directory.Path, BooruCatalogStore.FileName), contents);
         using ProfileLease lease = ProfileLease.Acquire(directory.Path);
         using StubImageBoard provider = new();
-        await using Registry registry = new([provider], new DownloadQueue(1, 1024 * 1024),
+        await using DownloadQueue queue = new(1, 1024 * 1024);
+        await using Registry registry = new([provider], queue,
             directory.Path, TimeSpan.FromHours(1), 3600, persistSession: false);
 
         registry.PrepareProfileProducers(lease);
@@ -955,7 +956,8 @@ public sealed partial class BooruCatalogStoreTests
 
         using ProfileLease lease = ProfileLease.Acquire(directory.Path);
         using StubImageBoard provider = new();
-        await using Registry registry = new([provider], new DownloadQueue(1, 1024 * 1024),
+        await using DownloadQueue queue = new(1, 1024 * 1024);
+        await using Registry registry = new([provider], queue,
             directory.Path, TimeSpan.FromHours(1), 3600, persistSession: false);
         registry.PrepareProfileProducers(lease);
         using (ProfileAdmissionToken startup = lease.Admission.EnterStartupWriter())

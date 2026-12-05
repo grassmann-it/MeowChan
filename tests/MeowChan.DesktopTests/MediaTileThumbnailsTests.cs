@@ -80,7 +80,8 @@ public sealed class MediaTileThumbnailsTests
         File.Delete(Path.Combine(second.Directory!, "clip.webm"));
         Assert.Null(await Load());
         Assert.Equal(1, decodes);
-        Preview next = cache.Add("another", new());
+        using Preview decodedNext = new();
+        Preview next = cache.Add("another", decodedNext);
         Assert.True(initial.Disposed); cache.Release(next); // no double lease in the warm/failed paths
     }
 
@@ -180,10 +181,12 @@ public sealed class MediaTileThumbnailsTests
     public void ThePreviewSetKeepsTheMostRecentlyUsedAndNeverDisposesAPreviewATileStillShows()
     {
         MediaThumbnailCache<Preview> cache = new(2);
-        Preview a = cache.Add("a", new Preview()), b = cache.Add("b", new Preview());
+        using Preview decodedA = new(), decodedB = new();
+        Preview a = cache.Add("a", decodedA), b = cache.Add("b", decodedB);
         cache.Release(b);
         Assert.Same(a, cache.TryAcquire("a")); // a is used again, b is now the oldest
-        Preview c = cache.Add("c", new Preview());
+        using Preview decodedC = new();
+        Preview c = cache.Add("c", decodedC);
         Assert.Equal(2, cache.Count);
         Assert.True(b.Disposed); // pushed out and nobody shows it
         Assert.Null(cache.TryAcquire("b"));
@@ -201,12 +204,13 @@ public sealed class MediaTileThumbnailsTests
     public void ADuplicateAddSharesTheStoredPreviewAndDisposesTheNewDecode()
     {
         MediaThumbnailCache<Preview> cache = new(4);
-        Preview first = cache.Add("k", new Preview()), second = new();
+        using Preview decodedFirst = new(), second = new();
+        Preview first = cache.Add("k", decodedFirst);
         Assert.Same(first, cache.Add("k", second));
         Assert.True(second.Disposed);
         Assert.False(first.Disposed);
         Assert.Equal(1, cache.Count);
-        Preview unknown = new();
+        using Preview unknown = new();
         cache.Release(unknown); // not from the set: the caller's own bitmap
         Assert.True(unknown.Disposed);
     }

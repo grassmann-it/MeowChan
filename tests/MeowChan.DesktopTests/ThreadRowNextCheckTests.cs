@@ -20,7 +20,7 @@ public sealed class ThreadRowNextCheckTests
         Texts.SetLanguage("en");
         try
         {
-            ThreadRow row = new(new DesktopThreadEntry(1, Snapshot(ThreadActivity.Finished, Now.AddSeconds(42)), "Offline fixture", "/g/"));
+            using ThreadRow row = new(new DesktopThreadEntry(1, Snapshot(ThreadActivity.Finished, Now.AddSeconds(42)), "Offline fixture", "/g/"));
             List<string?> changes = new();
             row.PropertyChanged += (_, args) => changes.Add(args.PropertyName);
 

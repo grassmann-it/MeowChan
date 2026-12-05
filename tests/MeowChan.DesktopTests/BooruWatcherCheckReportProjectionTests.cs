@@ -3,6 +3,7 @@ using MeowChan.Booru;
 using MeowChan.Desktop.Booru;
 using MeowChan.Gallery;
 using MeowChan.Storage;
+using MeowChan.Tests.Shared;
 
 namespace MeowChan.DesktopTests;
 
@@ -128,7 +129,7 @@ public sealed class BooruWatcherCheckReportProjectionTests
         using TempDirectory folder = new();
         string file = Path.Combine(folder.Path, "newest.bin");
         File.WriteAllBytes(file, [1, 2, 3]);
-        BooruWatcherRecord watcher = Watcher(new("101", DanbooruWatcherAdmissionResult.AlreadyLinked));
+        BooruWatcherRecord watcher = Watcher(new BooruWatcherCheckPost("101", DanbooruWatcherAdmissionResult.AlreadyLinked));
         BooruPostRecord post = Post("101", "saved-asset", file);
         BooruPostKey other = new("danbooru", BooruPostKey.DefaultInstance, "999");
         MediaAssetReference wrongOriginal = new("saved-asset", BooruMediaKey.Original(other).StorageId,

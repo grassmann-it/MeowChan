@@ -50,10 +50,9 @@ public sealed class VideoDecodingNativeTests(ITestOutputHelper output)
         GalleryEntry invalid = await EntryAsync(fixtures, profile.Path, "invalid.mp4", token);
         VideoDecodingSession session = new(profile.Path);
         Window window = new() { Width = 1280, Height = 800 };
-        GalleryVideoPlayer player = new();
+        GalleryVideoPlayer player = new() { VideoDecoding = session };
         try
         {
-            player.VideoDecoding = session;
             player.Configure(autoplay: true, startMuted: true, volume: 0);
             window.Content = player;
             window.Show();

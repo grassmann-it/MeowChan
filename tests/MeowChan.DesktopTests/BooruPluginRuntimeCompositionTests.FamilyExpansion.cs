@@ -19,6 +19,7 @@ using MeowChan.PluginHost.Installation;
 using MeowChan.PluginHost.Secrets;
 using MeowChan.PluginSdk;
 using MeowChan.Secrets;
+using MeowChan.Tests.Shared;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 

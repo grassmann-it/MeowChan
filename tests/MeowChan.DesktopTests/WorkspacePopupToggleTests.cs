@@ -1111,8 +1111,8 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             Assert.Equal(2, inactiveActions.Children.Count);
             Assert.False(inactive.IsExpanded);
 
-            string disabledId = Assert.Single(plugins.Entries, entry => entry.Activation?.Enabled == true).PluginId!;
             var profile = await services.ProfileStore.ReadAsync();
+            string disabledId = Assert.Single(profile.Plugins, plugin => plugin.Enabled).PluginId;
             await services.ProfileStore.SetEnabledAsync(disabledId, false, profile.Revision);
             await sources.ActivateAsync();
             Layout(window);

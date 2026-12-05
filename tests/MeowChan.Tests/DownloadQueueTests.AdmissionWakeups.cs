@@ -10,7 +10,7 @@ public sealed partial class DownloadQueueTests
     {
         const int waiting = 24;
         using TempDirectory directory = new TempDirectory();
-        GatedMediaHandler handler = new GatedMediaHandler();
+        using GatedMediaHandler handler = new GatedMediaHandler();
         using StubImageBoard board = new StubImageBoard(handler);
         await using DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth, maxPendingDownloads: 1);
         try

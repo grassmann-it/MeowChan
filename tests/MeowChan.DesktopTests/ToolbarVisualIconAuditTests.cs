@@ -150,7 +150,9 @@ public sealed class ToolbarVisualIconAuditTests
     {
         using TempDirectory profile = new();
         new Config { CloseToTray = false, MonitorClipboardUrls = false, FirstRunSetupVersion = 1, WorkspaceMode = WorkView.Advanced.ToSetting() }.SaveConfig(profile.Path);
-        MainWindow window = new(new DesktopSessionHost(profile.Path, [])) { Width = 1600, Height = 900 };
+        MainWindow window = MainWindow.CreateWithSessionFactory(() => new DesktopSessionHost(profile.Path, []));
+        window.Width = 1600;
+        window.Height = 900;
         TaskCompletionSource closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
         window.Closed += (_, _) => closed.TrySetResult();
         try

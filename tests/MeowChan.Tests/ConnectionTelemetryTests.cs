@@ -120,8 +120,21 @@ public sealed class ConnectionTelemetryTests
 
     private static HttpClient Client(ConnectionTelemetry telemetry, IWebProxy? proxy = null)
     {
-        SocketsHttpHandler handler = new() { AllowAutoRedirect = false, UseProxy = proxy is not null, Proxy = proxy };
-        return new HttpClient(telemetry.Instrument(handler), disposeHandler: true) { Timeout = TimeSpan.FromSeconds(30) };
+        SocketsHttpHandler? handler = new() { AllowAutoRedirect = false, UseProxy = proxy is not null, Proxy = proxy };
+        HttpMessageHandler? counter = null;
+        try
+        {
+            counter = telemetry.Instrument(handler);
+            handler = null;
+            HttpClient client = new(counter, disposeHandler: true) { Timeout = TimeSpan.FromSeconds(30) };
+            counter = null;
+            return client;
+        }
+        finally
+        {
+            counter?.Dispose();
+            handler?.Dispose();
+        }
     }
 
     private sealed class LoopbackServer : IAsyncDisposable
@@ -200,7 +213,7 @@ public sealed class ConnectionTelemetryTests
         public async ValueTask DisposeAsync()
         {
             _stop.Cancel();
-            _listener.Stop();
+            _listener.Dispose();
             await _accepting;
             _stop.Dispose();
         }

@@ -40,7 +40,7 @@ public sealed partial class ArchiveCatalog
         try
         {
             decision = privateConsent ?? NativePrivateConsentDecision.Issue(this, package,
-                NativePrivateConsentProvenance.FromPackage(package));
+                NativePrivateConsentProvenance.FromPackage(package), cancellationToken: cancellationToken);
             if (!decision.IsIssuedBy(this) || !decision.MatchesPackage(package))
                 return new(null, NativeMediaImportError.PrivateConsentNotIssued);
         }

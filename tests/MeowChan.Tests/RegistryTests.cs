@@ -80,7 +80,8 @@ public sealed class RegistryTests
             OnCheck = () => Task.FromException(new HttpRequestException("Synthetic initial request failure"))
         };
         provider.ThreadFactory = _ => thread;
-        await using Registry registry = CreateRegistry(provider, new DownloadQueue(1, 1024 * 1024), directory.Path);
+        await using DownloadQueue queue = new(1, 1024 * 1024);
+        await using Registry registry = CreateRegistry(provider, queue, directory.Path);
         Assert.Equal(AdmissionStatus.Added, (await registry.AddAsync(thread.Url)).Status);
         await TestWait.UntilAsync(() => thread.Clock.Waits == 1);
         Assert.Equal("Error", thread.Status);
@@ -104,7 +105,8 @@ public sealed class RegistryTests
         ProbeThread successful = new ProbeThread(provider.Board, uri);
         int attempts = 0;
         provider.ThreadFactory = _ => Interlocked.Increment(ref attempts) == 1 ? failed : successful;
-        await using Registry registry = CreateRegistry(provider, new DownloadQueue(1, 1024 * 1024), directory.Path);
+        await using DownloadQueue queue = new(1, 1024 * 1024);
+        await using Registry registry = CreateRegistry(provider, queue, directory.Path);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => registry.AddAsync(uri.ToString()));
         Assert.Empty(registry.Threads);
@@ -130,7 +132,8 @@ public sealed class RegistryTests
         };
         int created = 0;
         provider.ThreadFactory = uri => Interlocked.Increment(ref created) == 1 ? old : new ProbeThread(provider.Board, uri);
-        await using Registry registry = CreateRegistry(provider, new DownloadQueue(1, 1024 * 1024), directory.Path);
+        await using DownloadQueue queue = new(1, 1024 * 1024);
+        await using Registry registry = CreateRegistry(provider, queue, directory.Path);
         try
         {
             await registry.AddAsync(old.Url);
@@ -161,7 +164,8 @@ public sealed class RegistryTests
     {
         using TempDirectory directory = new TempDirectory();
         using StubImageBoard provider = new StubImageBoard();
-        await using Registry registry = CreateRegistry(provider, new DownloadQueue(1, 1024 * 1024), directory.Path);
+        await using DownloadQueue queue = new(1, 1024 * 1024);
+        await using Registry registry = CreateRegistry(provider, queue, directory.Path);
         int delivered = 0;
         registry.StateChanged += () => throw new InvalidOperationException("Synthetic observer failure");
         registry.StateChanged += () => Interlocked.Increment(ref delivered);
@@ -189,7 +193,8 @@ public sealed class RegistryTests
     {
         using TempDirectory directory = new TempDirectory();
         using StubImageBoard provider = new StubImageBoard();
-        await using Registry registry = CreateRegistry(provider, new DownloadQueue(1, 1024 * 1024), directory.Path);
+        await using DownloadQueue queue = new(1, 1024 * 1024);
+        await using Registry registry = CreateRegistry(provider, queue, directory.Path);
         Assert.Null(registry.ClassifyAdmission(url));
         Assert.Equal(expected, (await registry.AddAsync(url)).Status);
         Assert.Empty(registry.Threads);

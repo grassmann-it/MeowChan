@@ -160,8 +160,31 @@ internal static class DesktopLog
     {
         Directory = directory;
         if (directory == null) return configuration;
-        return configuration.WriteTo.Sink(new BufferedLogSink(
-            new RollingBatchLogFile(directory, FileFormatter, fileSizeLimitBytes, openFile), flushDelay));
+        BufferedLogSink? sink = null;
+        try
+        {
+            sink = CreateFileSink(directory, fileSizeLimitBytes, openFile, flushDelay);
+            LoggerConfiguration configured = configuration.WriteTo.Sink(sink);
+            sink = null; // Serilog disposes the registered sink with the logger.
+            return configured;
+        }
+        finally { sink?.Dispose(); }
+    }
+
+    private static BufferedLogSink CreateFileSink(string directory, long fileSizeLimitBytes,
+        Func<string, Stream>? openFile, TimeSpan? flushDelay)
+    {
+        RollingBatchLogFile? file = null;
+        try
+        {
+#pragma warning disable CA2000 // If construction of the buffer throws, finally disposes the file sink; otherwise the buffer owns it.
+            file = new RollingBatchLogFile(directory, FileFormatter, fileSizeLimitBytes, openFile);
+#pragma warning restore CA2000
+            BufferedLogSink sink = new(file, flushDelay);
+            file = null; // The buffer now owns the file sink.
+            return sink;
+        }
+        finally { file?.Dispose(); }
     }
 
     /// <summary>

@@ -18,7 +18,8 @@ public sealed class PublicStandaloneStartupLifecycleTests
         using TempDirectory profile = new();
         using ProfileLease lease = ProfileLease.Acquire(profile.Path);
         using StubImageBoard provider = new();
-        await using Registry registry = new([provider], new DownloadQueue(1, 1024 * 1024),
+        await using DownloadQueue queue = new(1, 1024 * 1024);
+        await using Registry registry = new([provider], queue,
             profile.Path, TimeSpan.FromHours(1), 3600, persistSession: false);
 
         await registry.StartAsync(lease).WaitAsync(Deadline);
@@ -38,7 +39,8 @@ public sealed class PublicStandaloneStartupLifecycleTests
         File.WriteAllText(Path.Combine(profile.Path, BooruCatalogStore.FileName), contents);
         using ProfileLease lease = ProfileLease.Acquire(profile.Path);
         using StubImageBoard provider = new();
-        await using Registry registry = new([provider], new DownloadQueue(1, 1024 * 1024),
+        await using DownloadQueue queue = new(1, 1024 * 1024);
+        await using Registry registry = new([provider], queue,
             profile.Path, TimeSpan.FromHours(1), 3600, persistSession: false);
 
         await Assert.ThrowsAsync<InvalidDataException>(() => registry.StartAsync(lease).WaitAsync(Deadline));
@@ -287,7 +289,8 @@ public sealed class PublicStandaloneStartupLifecycleTests
         using StubImageBoard provider = new();
         InvalidOperationException loadFailure = new("Synthetic terminal session load failure.");
         TerminalSessionStore session = new(canceled, cancellation, loadFailure);
-        await using Registry registry = new([provider], new DownloadQueue(1, 1048576), profile.Path,
+        await using DownloadQueue queue = new(1, 1048576);
+        await using Registry registry = new([provider], queue, profile.Path,
             TimeSpan.FromHours(1), 3600, sessionStore: session);
         Task start = registry.StartAsync(lease, cancellation.Token);
         if (canceled)

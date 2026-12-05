@@ -26,7 +26,7 @@ public sealed partial class DownloadRoutingTests
         if (legacyCase == "conflict-name") await File.WriteAllBytesAsync(nominal, collision);
         using RoutingTransport transport = new([777], (_, _) => Task.FromResult(HttpStatusCode.OK));
         using HttpClient client = new(transport, disposeHandler: false);
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         queue.TargetGate.ProbeOverride = (_, _, _, _) => Task.FromResult<string?>(null);
         await using Registry registry = new([new FourChanImageBoard(client)], queue, downloads.Path, TimeSpan.FromHours(1), 60,
             persistSession: false, workStore: work) { ConfirmedDownloadRoot = root };

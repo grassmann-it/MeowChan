@@ -80,7 +80,8 @@ public sealed class LifetimeCancellationTests
             }
             return [late];
         };
-        await using Registry registry = new([provider], new DownloadQueue(1, 1024 * 1024), directory.Path, TimeSpan.FromMinutes(1), 60);
+        await using DownloadQueue queue = new(1, 1024 * 1024);
+        await using Registry registry = new([provider], queue, directory.Path, TimeSpan.FromMinutes(1), 60);
         try
         {
             ProbeThread independent = Assert.IsType<ProbeThread>((await registry.AddAsync("https://stub.test/g/thread/123")).Thread);

@@ -3,6 +3,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Updates;
 using MeowChan.Persistence;
+using MeowChan.Tests.Shared;
 
 namespace MeowChan.DesktopTests;
 
@@ -262,7 +263,7 @@ public sealed partial class HiddenShellAndPreferenceFlushTests
     public void FlushEndsTheBundlingWindowAndWritesTheNewestValue()
     {
         if (!OperatingSystem.IsLinux()) return;
-        RunWithShell(async (host, _) =>
+        RunWithShell(async (host, window) =>
         {
             await host.FlushPreferencesAsync();
             int before = host.ViewPreferenceWrites;
@@ -279,7 +280,7 @@ public sealed partial class HiddenShellAndPreferenceFlushTests
     {
         if (!OperatingSystem.IsLinux()) return;
         string? last = null;
-        RunWithShell(async (host, _) =>
+        RunWithShell(async (host, window) =>
         {
             _ = host.SaveViewPreferencesAsync(config => config.LastExportDirectory = "/pending-1");
             _ = host.SaveViewPreferencesAsync(config => config.LastExportDirectory = "/pending-2");

@@ -35,8 +35,7 @@ public sealed class GalleryPlaybackLanguageRefreshTests : IDisposable
         {
             string code = language.Code;
             Texts.SetLanguage(code);
-            using Stream? stream = code is "en" or "de" ? null : Texts.OpenBundledPack(code);
-            using var pack = stream == null ? null : JsonDocument.Parse(stream);
+            using JsonDocument? pack = code is "en" or "de" ? null : ReadBundledPack(code);
             foreach (var entry in GalleryPlaybackCatalog.Entries)
             {
                 Assert.StartsWith("viewer.playback.", entry.Key);
@@ -55,6 +54,12 @@ public sealed class GalleryPlaybackLanguageRefreshTests : IDisposable
         // Existing Settings API must not be replaced with the viewer's shorter wording.
         Assert.Equal(Texts.T("settings.galleryPlayback.slideshow"), GalleryPlaybackCatalog.Slideshow);
         Assert.Equal(GalleryPlaybackCatalog.OverlayControls, GalleryPlaybackCatalog.AutoHideControls);
+    }
+
+    private static JsonDocument ReadBundledPack(string code)
+    {
+        using Stream stream = Texts.OpenBundledPack(code);
+        return JsonDocument.Parse(stream);
     }
 
     [Fact]
