@@ -99,8 +99,8 @@ public sealed partial class WatchRestoreAndSelectionDeltaTests
     private static ThreadContentContext ContentOf(BaseThread thread) => (ThreadContentContext)typeof(BaseThread)
         .GetField("_content", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(thread)!;
 
-    private static StubImageBoard OfflineStub() => new(new DelegateHandler((_, _) =>
-        throw new InvalidOperationException("Snapshot fixture must not access the network.")));
+    private static StubImageBoard OfflineStub() => new((_, _) =>
+        throw new InvalidOperationException("Snapshot fixture must not access the network."));
 
     private sealed class SnapshotThread(IBoard board) : BaseThread
     {

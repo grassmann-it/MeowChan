@@ -495,8 +495,11 @@ public sealed class PreviewCacheAndDecodeLifetimeTests
 
     // ---- P-086: one engine and one private copy per scrub session ----
 
-    private static Task<VerifiedVideoFile> CopyAsync(byte[] bytes) =>
-        VerifiedVideoFile.CreateAsync(new MemoryStream(bytes), ".webm", CancellationToken.None);
+    private static async Task<VerifiedVideoFile> CopyAsync(byte[] bytes)
+    {
+        using MemoryStream source = new(bytes);
+        return await VerifiedVideoFile.CreateAsync(source, ".webm", CancellationToken.None);
+    }
 
     [Fact]
     public async Task TheSessionCopyIsMadeOnceAndReusedWhileItIsUnchanged()
