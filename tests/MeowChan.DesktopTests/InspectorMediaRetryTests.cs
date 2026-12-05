@@ -15,7 +15,7 @@ public sealed class InspectorMediaRetryTests
     [InlineData(MediaWorkStatus.Expired, 404)]
     public void RetryIsAvailableBesideTheFailureOutsideIntervention(MediaWorkStatus status, int httpStatus) => Run(fixture =>
     {
-        DesktopThreadEntry entry = Thread(1, status: status);
+        DesktopThreadEntry entry = Thread(1, status: status, targetVolume: "fixture-volume");
         ThreadWorkSnapshot work = entry.Snapshot.Work!;
         entry = entry with { Snapshot = entry.Snapshot with
         {
@@ -32,7 +32,7 @@ public sealed class InspectorMediaRetryTests
         Assert.Contains(httpStatus.ToString(System.Globalization.CultureInfo.InvariantCulture), error.Text);
         Assert.True(retry.IsEffectivelyVisible && retry.IsEnabled);
 
-        fixture.ShowThreads([Thread(1, status: MediaWorkStatus.Ready)], 1);
+        fixture.ShowThreads([Thread(1, status: MediaWorkStatus.Ready, targetVolume: "fixture-volume")], 1);
         fixture.Layout();
         Assert.False(error.IsEffectivelyVisible);
         Assert.False(retry.IsEffectivelyVisible);
@@ -42,7 +42,8 @@ public sealed class InspectorMediaRetryTests
     [Fact]
     public void RetryKeepsTheDisplayedWatchWhileRowsAreUpdatingAndRechecksTheSelection() => Run(fixture =>
     {
-        fixture.ShowThreads([Thread(1, status: MediaWorkStatus.NeedsIntervention), Thread(2, status: MediaWorkStatus.NeedsIntervention)], 1, 2);
+        fixture.ShowThreads([Thread(1, status: MediaWorkStatus.NeedsIntervention, targetVolume: "fixture-volume"),
+            Thread(2, status: MediaWorkStatus.NeedsIntervention, targetVolume: "fixture-volume")], 1, 2);
         fixture.Select(1);
         fixture.CallWindow("OpenWorkspaceDetails");
         fixture.Layout();
@@ -76,7 +77,7 @@ public sealed class InspectorMediaRetryTests
     [Fact]
     public void RetryStaysEnabledThroughSeveralProjectionsAndChangesOnlyWhenEligibilityChanges() => Run(fixture =>
     {
-        DesktopThreadEntry blocked = Thread(1, status: MediaWorkStatus.NeedsIntervention);
+        DesktopThreadEntry blocked = Thread(1, status: MediaWorkStatus.NeedsIntervention, targetVolume: "fixture-volume");
         fixture.ShowThreads([blocked], 1);
         fixture.Select(1);
         fixture.CallWindow("OpenWorkspaceDetails");
@@ -97,7 +98,7 @@ public sealed class InspectorMediaRetryTests
             Assert.Empty(changes);
         }
 
-        fixture.ShowThreads([Thread(1, status: MediaWorkStatus.Succeeded)], 1);
+        fixture.ShowThreads([Thread(1, status: MediaWorkStatus.Succeeded, targetVolume: "fixture-volume")], 1);
         Assert.Equal(new[] { false }, changes);
         Assert.False(retry.IsEnabled);
         Assert.True(check.IsEnabled);

@@ -9,6 +9,7 @@ namespace MeowChan.DesktopTests;
 
 // Hidden spoilers need a 1-dip outline around the area each run paints. The reader smokes check
 // the resolved brush, hidden run and visible outline against the card in the chosen scheme.
+[Collection("Avalonia global state")]
 public sealed class ReaderSpoilerOutlineTests
 {
     private static readonly ResourceId Thread = new("4chan", "g", "100");

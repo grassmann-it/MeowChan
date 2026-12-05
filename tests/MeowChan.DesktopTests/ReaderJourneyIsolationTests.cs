@@ -15,6 +15,7 @@ using ArchiveCatalog = MeowChan.Archive.ArchiveCatalog;
 namespace MeowChan.DesktopTests;
 
 // Source/selector contracts only, not evidence that native GUI journeys passed.
+[Collection("Avalonia global state")]
 public sealed class ReaderJourneyIsolationTests
 {
     [Theory]

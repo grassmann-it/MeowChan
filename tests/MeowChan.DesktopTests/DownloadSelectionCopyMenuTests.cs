@@ -85,7 +85,7 @@ public sealed class DownloadSelectionCopyMenuTests
             bool inOverflow = toolbar.OverflowHost!.Children.Contains(copy);
             Assert.True(direct ^ inOverflow,
                 $"Expected watch.copy-all-links to appear either directly or in overflow for {language}/{mode} at 760 DIP (direct={direct}, inOverflow={inOverflow}).");
-            Assert.Equal(Texts.T("downloads.copySessionUrls", 2), AutomationProperties.GetName(copy));
+            Assert.Equal(Texts.T("downloads.copyListUrls", 2), AutomationProperties.GetName(copy));
             Assert.True(copy.IsEnabled);
             Assert.True(copy.Focusable);
 

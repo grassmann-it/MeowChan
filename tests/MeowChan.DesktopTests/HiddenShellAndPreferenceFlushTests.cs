@@ -82,7 +82,7 @@ public sealed partial class HiddenShellAndPreferenceFlushTests
                 await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
                 Task probe = page.AudioScanTask;
                 Task build = page.BuildTask;
-                var video = page.Snapshot!.Entries.Single(entry => entry.Name == "next.mp4");
+                var video = page.Snapshot!.Entries.Single(entry => entry.Name == "clip.mp4");
                 main.Hide();
                 Assert.True(main.ShellHidden);
                 Assert.Null(page.Snapshot);
