@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Data;
 using System.Threading;
 using Microsoft.Data.Sqlite;
@@ -13,15 +14,20 @@ namespace MeowChan.Persistence;
 /// </summary>
 internal sealed class ProfileSqliteSession
 {
+    internal const int MaxPreparedCommandsPerConnection = 32;
+
     private readonly object _writerGate = new();
     private readonly object _readerGate = new();
     private readonly ProfileLease _lease;
     private readonly ProfileSqliteDatabaseKind _databaseKind;
     private readonly Func<string, SqliteOpenMode, SqliteConnection>? _open;
     private readonly SqliteOpenMode _writerMode;
+    private readonly Dictionary<string, PreparedEntry> _writerPrepared = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, PreparedEntry> _readerPrepared = new(StringComparer.Ordinal);
     private SqliteConnection? _writer;
     private SqliteConnection? _reader;
     private long _writerOpens, _readerOpens, _transientOpens, _quiesces, _memoryShrinks;
+    private long _preparedHits, _preparedMisses, _preparedCachedCount;
     // Numbers every native connection the session opens, so users can remember "validated" without keeping it alive.
     private long _connectionGeneration, _writerGeneration, _readerGeneration;
     private long _writerTuningVersion = -1, _readerTuningVersion = -1;
@@ -53,6 +59,9 @@ internal sealed class ProfileSqliteSession
 
     internal long MemoryShrinks => Interlocked.Read(ref _memoryShrinks);
 
+    internal (long Hits, long Misses, long CachedCount) PreparedStats =>
+        (Interlocked.Read(ref _preparedHits), Interlocked.Read(ref _preparedMisses), Interlocked.Read(ref _preparedCachedCount));
+
     /// <summary>The read-only connection; dispose the result to release it (it closes only when short-lived).</summary>
     internal SessionConnection Read() => Enter(write: false);
 
@@ -77,7 +86,7 @@ internal sealed class ProfileSqliteSession
                 if (_lease.Admission.Phase != ProfileAdmissionPhase.Stopped && _writer is { } writer)
                 {
                     EnsureWriterTuning(writer);
-                    return new SessionConnection(this, pin, writer, transient: false, _writerGeneration, _writerGate);
+                    return new SessionConnection(this, pin, writer, transient: false, _writerGeneration, _writerGate, _writerPrepared);
                 }
                 heldGate = null;
                 if (writerEntered) Monitor.Exit(_writerGate);
@@ -91,7 +100,7 @@ internal sealed class ProfileSqliteSession
                 if (write) throw new InvalidOperationException("Profile database writes have stopped.");
                 Interlocked.Increment(ref _transientOpens);
                 return new SessionConnection(this, pin, OpenTransientReader(), transient: true,
-                    Interlocked.Increment(ref _connectionGeneration), targetGate);
+                    Interlocked.Increment(ref _connectionGeneration), targetGate, preparedCache: null);
             }
             if (write)
             {
@@ -101,7 +110,7 @@ internal sealed class ProfileSqliteSession
                     _writerGeneration = Interlocked.Increment(ref _connectionGeneration);
                 }
                 else EnsureWriterTuning(_writer);
-                return new SessionConnection(this, pin, _writer!, transient: false, _writerGeneration, _writerGate);
+                return new SessionConnection(this, pin, _writer!, transient: false, _writerGeneration, _writerGate, _writerPrepared);
             }
             if (_reader == null)
             {
@@ -109,7 +118,7 @@ internal sealed class ProfileSqliteSession
                 _readerGeneration = Interlocked.Increment(ref _connectionGeneration);
             }
             else EnsureReaderTuning(_reader);
-            return new SessionConnection(this, pin, _reader, transient: false, _readerGeneration, _readerGate);
+            return new SessionConnection(this, pin, _reader, transient: false, _readerGeneration, _readerGate, _readerPrepared);
         }
         catch
         {
@@ -133,6 +142,7 @@ internal sealed class ProfileSqliteSession
     {
         if (ReferenceEquals(connection, _writer))
         {
+            DisposePrepared(_writerPrepared);
             Volatile.Write(ref _writer, null);
             JournalMode = null;
             Synchronous = null;
@@ -140,6 +150,7 @@ internal sealed class ProfileSqliteSession
         }
         if (ReferenceEquals(connection, _reader))
         {
+            DisposePrepared(_readerPrepared);
             _reader = null;
             _readerTuningVersion = -1;
             _readerMmapActive = false;
@@ -154,6 +165,9 @@ internal sealed class ProfileSqliteSession
         lock (_readerGate)
         {
             Interlocked.Increment(ref _quiesces);
+            // Finalize all prepared statements before closing connections or switching journal mode to DELETE.
+            DisposePrepared(_readerPrepared);
+            DisposePrepared(_writerPrepared);
             SqliteConnection? reader = _reader, writer = _writer;
             bool readerMmap = _readerMmapActive;
             _reader = null;
@@ -183,6 +197,98 @@ internal sealed class ProfileSqliteSession
                 writer?.Dispose();
             }
         }
+    }
+
+    private void DisposePrepared(Dictionary<string, PreparedEntry> cache)
+    {
+        if (cache.Count == 0) return;
+        int removed = cache.Count;
+        foreach (PreparedEntry entry in cache.Values) entry.Dispose();
+        cache.Clear();
+        Interlocked.Add(ref _preparedCachedCount, -removed);
+    }
+
+    private PreparedCommandLease RentPrepared(SqliteConnection connection, Dictionary<string, PreparedEntry>? cache,
+        string sql, SqliteTransaction? transaction, Action<SqliteCommand>? configureParameters)
+    {
+        if (cache != null)
+        {
+            if (cache.TryGetValue(sql, out PreparedEntry? existing))
+            {
+                if (!existing.InUse && !existing.Disposed && existing.Command.DataReader == null)
+                {
+                    existing.InUse = true;
+                    existing.Command.Transaction = transaction;
+                    Interlocked.Increment(ref _preparedHits);
+                    return new PreparedCommandLease(this, existing.Command, cache, sql, existing);
+                }
+                // Re-entrant execution of the same SQL while an outer reader is still open: use a transient command.
+                Interlocked.Increment(ref _preparedMisses);
+                return CreateTransientCommandLease(connection, sql, transaction, configureParameters);
+            }
+
+            if (cache.Count < MaxPreparedCommandsPerConnection)
+            {
+                Interlocked.Increment(ref _preparedMisses);
+                SqliteCommand? created = null;
+                try
+                {
+#pragma warning disable CA2000 // Ownership transfers into the session cache (disposed on Discard/Quiesce/Invalidate); finally disposes on failure.
+                    created = connection.CreateCommand();
+#pragma warning restore CA2000
+                    created.CommandText = sql;
+                    created.Transaction = transaction;
+                    configureParameters?.Invoke(created);
+                    created.Prepare();
+#pragma warning disable CA2000 // Ownership transfers into cache dictionary; finally disposes created if Add fails.
+                    PreparedEntry entry = new(created) { InUse = true };
+#pragma warning restore CA2000
+                    cache.Add(sql, entry);
+                    created = null;
+                    Interlocked.Increment(ref _preparedCachedCount);
+                    return new PreparedCommandLease(this, entry.Command, cache, sql, entry);
+                }
+                finally { created?.Dispose(); }
+            }
+        }
+
+        Interlocked.Increment(ref _preparedMisses);
+        return CreateTransientCommandLease(connection, sql, transaction, configureParameters);
+    }
+
+    internal static PreparedCommandLease RentCommand(SqliteConnection connection, SessionConnection? session,
+        string sql, SqliteTransaction? transaction = null, Action<SqliteCommand>? configureParameters = null) =>
+        session != null
+            ? session.RentPrepared(sql, transaction, configureParameters)
+            : CreateTransientCommandLease(connection, sql, transaction, configureParameters);
+
+    internal static PreparedCommandLease CreateTransientCommandLease(SqliteConnection connection, string sql,
+        SqliteTransaction? transaction = null, Action<SqliteCommand>? configureParameters = null)
+    {
+        SqliteCommand? created = null;
+        try
+        {
+#pragma warning disable CA2000 // Ownership transfers to the returned PreparedCommandLease, whose Dispose disposes the command.
+            created = connection.CreateCommand();
+#pragma warning restore CA2000
+            created.CommandText = sql;
+            created.Transaction = transaction;
+            configureParameters?.Invoke(created);
+            SqliteCommand owned = created;
+            created = null;
+            return new PreparedCommandLease(owner: null, owned, cache: null, key: null, entry: null);
+        }
+        finally { created?.Dispose(); }
+    }
+
+    private void EvictPrepared(Dictionary<string, PreparedEntry> cache, string key, PreparedEntry entry)
+    {
+        if (cache.TryGetValue(key, out PreparedEntry? current) && ReferenceEquals(current, entry))
+        {
+            cache.Remove(key);
+            Interlocked.Decrement(ref _preparedCachedCount);
+        }
+        entry.Dispose();
     }
 
     /// <summary>
@@ -334,6 +440,82 @@ internal sealed class ProfileSqliteSession
         return command.ExecuteScalar();
     }
 
+    internal sealed class PreparedEntry(SqliteCommand command) : IDisposable
+    {
+        internal SqliteCommand Command { get; } = command;
+        internal bool InUse;
+        internal bool Invalidated;
+        internal bool Disposed;
+
+        public void Dispose()
+        {
+            if (Disposed) return;
+            Disposed = true;
+            InUse = false;
+            Command.Transaction = null;
+            Command.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Scoped borrow of a session-prepared <see cref="SqliteCommand"/> (or a transient command when caching is
+    /// unavailable). Callers must not dispose <see cref="Command"/> directly; disposing the lease clears its
+    /// transaction reference and returns it to the session cache, or disposes it when uncached or invalidated.
+    /// </summary>
+    internal readonly struct PreparedCommandLease : IDisposable
+    {
+        private readonly ProfileSqliteSession? _owner;
+        private readonly Dictionary<string, PreparedEntry>? _cache;
+        private readonly string? _key;
+        private readonly PreparedEntry? _entry;
+
+        internal PreparedCommandLease(ProfileSqliteSession? owner, SqliteCommand command,
+            Dictionary<string, PreparedEntry>? cache, string? key, PreparedEntry? entry)
+        {
+            _owner = owner;
+            Command = command;
+            _cache = cache;
+            _key = key;
+            _entry = entry;
+        }
+
+        internal SqliteCommand Command { get; }
+
+        /// <summary>Evicts and disposes the underlying prepared statement after a SQLite execution error.</summary>
+        internal void Invalidate()
+        {
+            if (_entry != null && _cache != null && _key != null && _owner != null)
+            {
+                _entry.Invalidated = true;
+                _owner.EvictPrepared(_cache, _key, _entry);
+            }
+            else
+            {
+                Command.Dispose();
+            }
+        }
+
+        public void Dispose()
+        {
+            if (_entry == null)
+            {
+                Command.Dispose();
+                return;
+            }
+            if (_entry.Invalidated || _entry.Disposed) return;
+            if (_entry.Command.DataReader != null)
+            {
+                if (_cache != null && _key != null && _owner != null)
+                    _owner.EvictPrepared(_cache, _key, _entry);
+                else
+                    _entry.Dispose();
+                return;
+            }
+            _entry.Command.Transaction = null;
+            _entry.InUse = false;
+        }
+    }
+
     /// <summary>
     /// One use of a session connection. It keeps the session's lock until disposed, so uses of one database never
     /// interleave; a short-lived connection is closed on dispose, a session connection stays open.
@@ -344,9 +526,11 @@ internal sealed class ProfileSqliteSession
         private readonly bool _transient;
         private readonly IDisposable _pin;
         private readonly object _gate;
+        private readonly Dictionary<string, PreparedEntry>? _preparedCache;
         private bool _released;
 
-        internal SessionConnection(ProfileSqliteSession owner, IDisposable pin, SqliteConnection connection, bool transient, long generation, object gate)
+        internal SessionConnection(ProfileSqliteSession owner, IDisposable pin, SqliteConnection connection,
+            bool transient, long generation, object gate, Dictionary<string, PreparedEntry>? preparedCache = null)
         {
             _owner = owner;
             _pin = pin;
@@ -354,6 +538,7 @@ internal sealed class ProfileSqliteSession
             _transient = transient;
             Generation = generation;
             _gate = gate;
+            _preparedCache = preparedCache;
         }
 
         internal SqliteConnection Connection { get; }
@@ -362,6 +547,10 @@ internal sealed class ProfileSqliteSession
         internal long Generation { get; }
 
         internal SqliteCommand CreateCommand() => Connection.CreateCommand();
+
+        internal PreparedCommandLease RentPrepared(string sql, SqliteTransaction? transaction = null,
+            Action<SqliteCommand>? configureParameters = null) =>
+            _owner.RentPrepared(Connection, _preparedCache, sql, transaction, configureParameters);
 
         internal SqliteTransaction BeginTransaction() => Connection.BeginTransaction();
 
