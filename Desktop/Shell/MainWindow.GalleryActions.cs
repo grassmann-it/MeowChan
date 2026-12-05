@@ -83,6 +83,8 @@ public partial class MainWindow
         if (!Current() || snapshot is null) return true;
         if (_galleryContent?.Generation == snapshot.Generation) return false;
         Volatile.Write(ref _galleryContent, snapshot);
+        // Tag surfaces opened under the previous boundary are closed before the gallery filters its entries.
+        CloseMediaTagSurfaces();
         viewer.Filmstrip.RefreshPreviewTreatment();
         if (snapshot.Boundary is not { } boundary || _galleryEntries.All(entry => boundary.Allows(entry.Key.Thread)))
         {

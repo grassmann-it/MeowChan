@@ -250,6 +250,8 @@ public partial class MainWindow
             if (_isClosing) return;
             Interlocked.Increment(ref _boundaryRefreshRuns);
             bool ratingsChanged = (pending & 2) != 0;
+            // An open tag popover or dialog belongs to the old boundary; it must not stay over a now-blocked medium.
+            CloseMediaTagSurfaces();
             BooruDetailsWindow?.RefreshContentBoundary();
             RefreshInspectorContentBoundary();
             _mediaPage?.RefreshContentBoundary(ratingsChanged);
