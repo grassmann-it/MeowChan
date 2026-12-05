@@ -1247,8 +1247,9 @@ public partial class DownloadQueue : IAsyncDisposable
         bool unchanged = WorkStateComparison.Equal(next, previous);
         if (unchanged)
         {
-            WorkResource? current = work.FindResource(owner.Url);
-            if (current == null || current.Generation != owner.Generation || current.Intent == WorkIntent.Suppressed)
+            // Generation and intent only: the full row of a finished thread carries its final snapshot text.
+            WorkOwner? current = work.FindOwner(owner.Url);
+            if (current == null || current.Value.Generation != owner.Generation || current.Value.Intent == WorkIntent.Suppressed)
                 return false;
         }
         else if (!work.TryCommitMedia(next, previous, admission)) return false;

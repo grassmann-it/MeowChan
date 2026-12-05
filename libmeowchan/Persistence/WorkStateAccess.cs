@@ -27,6 +27,12 @@ internal readonly record struct MediaWorkKey(string Url, long Generation, string
         media.MediaIdentifier, media.Variant, media.DestinationPath);
 }
 
+/// <summary>
+/// The two facts of a watch row that every owner check of a media admission or media commit reads. A finished
+/// thread's row also holds its final snapshot; an owner check never needs that text.
+/// </summary>
+internal readonly record struct WorkOwner(long Generation, WorkIntent Intent);
+
 internal static class WorkStateComparison
 {
     // MediaAttachmentReferences supplies immutable value equality, including JSON roundtrips.
@@ -84,6 +90,23 @@ internal sealed class WorkStateAccess
         Interlocked.Increment(ref _fallbackReads);
         PerformanceDiagnostics.Record("work.query", "fallback-batch", value: 1);
         return _store.LoadResources().SingleOrDefault(resource => resource.Url == url);
+    }
+
+    /// <summary>
+    /// Generation and intent of the watch row for an owner check. The built-in journal reads them in place, without
+    /// materializing the row; other stores answer from their ordinary point read.
+    /// </summary>
+    internal WorkOwner? FindOwner(string url)
+    {
+        if (_store is not WorkStateStore sqlite)
+        {
+            WorkResource? resource = FindResource(url);
+            if (resource == null) return null;
+            return new WorkOwner(resource.Generation, resource.Intent);
+        }
+        Interlocked.Increment(ref _resourcePoints);
+        PerformanceDiagnostics.Record("work.query", "resource-point", watch: url, value: 1);
+        return sqlite.FindOwner(url);
     }
 
     // Only restore and the presentation cache tolerate unreadable rows. Foreign stores keep their strict API.
