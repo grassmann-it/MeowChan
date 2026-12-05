@@ -226,12 +226,24 @@ public partial class MainWindow
         _archivePage.OpenMediaGallery = (entries, start, origin) => OpenMediaGalleryAsync(entries, start, origin,
             threadMedia: _archivePage.ThreadMediaForGallery(entries));
         _archivePage.OpenResultsGallery = (query, workFilter, origin) => OpenSearchGalleryAsync(query, workFilter, origin);
-        // The shell hides the host, not the page, when another page is shown (as for the media page host): inline and sidebar reader videos pause then.
+        // The shell hides the host, not the page, when another page is shown (as for the media page host):
+        // release decoded sidebar/preview bitmaps and pause inline videos unless the detached large reader is open.
         ArchivePageHost.PropertyChanged += (_, e) =>
         {
-            if (e.Property != Avalonia.Visual.IsVisibleProperty || e.NewValue is not false) return;
-            _archivePage?.MediaSidebar?.InvalidateTagEditor();
-            _ = _archivePage?.PauseInlineVideos();
+            if (e.Property != Avalonia.Visual.IsVisibleProperty) return;
+            if (e.NewValue is false)
+            {
+                if (_largeReaderOpen)
+                {
+                    _archivePage?.MediaSidebar?.InvalidateTagEditor();
+                    _ = _archivePage?.PauseInlineVideos();
+                }
+                else _archivePage?.ReleaseHiddenMedia();
+            }
+            else if (e.NewValue is true && !_largeReaderOpen)
+            {
+                _archivePage?.ResumeMediaSidebar();
+            }
         };
         ArchivePageHost.Content = _archivePage;
         MeowChan.Diagnostics.PerformanceDiagnostics.Record("startup.pages", "archive-done");

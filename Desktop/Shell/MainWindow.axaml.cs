@@ -847,8 +847,18 @@ public partial class MainWindow : Window
         PixelBufferRelease.Shared.SetWindowHidden(hidden, hidden ? _session.GetDownloadMemoryTrimProgress : null);
         // P53-RAM: the media index is derived data. In the tray it is the largest page-owned graph; show it again
         // from the cache file instead of keeping it resident while nobody looks at it.
-        if (hidden) _mediaPage?.ReleaseHiddenState(deferAudioProbe: _config.BackgroundProfileEnabled);
-        else if (_mediaWorkspaceSelected) _ = _mediaPage?.ActivateAsync();
+        if (hidden)
+        {
+            _mediaPage?.ReleaseHiddenState(deferAudioProbe: _config.BackgroundProfileEnabled);
+            _archivePage?.ReleaseHiddenState();
+            _taggingPage?.ReleaseHiddenState();
+        }
+        else
+        {
+            if (_mediaWorkspaceSelected) _ = _mediaPage?.ActivateAsync();
+            if (_selectedPage == WorkspacePage.Archive || _largeReaderOpen) _archivePage?.ResumeAfterHidden();
+            if (_selectedPage == WorkspacePage.Tagging) _taggingPage?.ResumeVisiblePanel();
+        }
     }
 
     private void SetupTrayIcon()

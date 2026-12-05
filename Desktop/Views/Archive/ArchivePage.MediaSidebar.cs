@@ -760,6 +760,47 @@ public partial class ArchivePage
             RefreshMediaSidebar();
     }
 
+    /// <summary>
+    /// Releases decoded sidebar and preview bitmaps and pauses inline videos while the Archive page
+    /// (or the entire window) is hidden, keeping the open thread, selection and sidebar choice intact.
+    /// </summary>
+    internal void ReleaseHiddenMedia()
+    {
+        if (_ended) return;
+        CancelMediaSidebarLoad();
+        CancelSidebarStripLoad();
+        _sidebarFollowTimer?.Stop();
+        _sidebarAnnounceTimer?.Stop();
+        _mediaSidebar?.InvalidateTagEditor();
+        bool hadSidebarMedia = _mediaSidebar is { Load.HasPicture: true } || _mediaSidebar is { StripVisible: true }
+            || _displayedSidebarMedium != null || _savedMediaSidebarRow != null;
+        _mediaSidebar?.ReleasePicture();
+        _mediaSidebar?.ClearStrip();
+        if (_mediaSidebarShown && hadSidebarMedia) _mediaSidebarDirty = true;
+        ClosePreview();
+        _ = PauseInlineVideos();
+    }
+
+    /// <summary>
+    /// Releases decoded media bitmaps and derived reference caches while the main window is hidden in the tray
+    /// or minimized, keeping cached row media counts so restoring the window requires no extra disk scans.
+    /// </summary>
+    internal void ReleaseHiddenState()
+    {
+        if (_ended) return;
+        ReleaseHiddenMedia();
+        CancelArchiveMediaCounts();
+        _archiveMediaCountCache.ReleaseWorkSnapshotReferences();
+        InvalidateSuggestions();
+    }
+
+    /// <summary>Restores the Archive sidebar picture after the main window returns from the tray or minimize.</summary>
+    internal void ResumeAfterHidden()
+    {
+        if (_ended) return;
+        ResumeMediaSidebar();
+    }
+
     private void CancelMediaSidebarLoad()
     {
         _mediaSidebar?.Load.Cancel();

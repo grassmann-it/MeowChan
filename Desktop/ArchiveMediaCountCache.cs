@@ -47,6 +47,7 @@ internal sealed class ArchiveMediaCountCache
 
     internal int Epoch { get; private set; }
     internal int Count => _entries.Count;
+    internal int RetainedWorkSnapshotCount => _stamps.Count;
     /// <summary>Work stamps built from a new snapshot instance.</summary>
     internal long StampsBuilt { get; private set; }
     /// <summary>Work stamps reused because the session returned the same snapshot instance.</summary>
@@ -105,6 +106,12 @@ internal sealed class ArchiveMediaCountCache
         foreach (ResourceId id in _entries.Keys.Where(id => !ids.Contains(id)).ToArray()) _entries.Remove(id);
         foreach (string url in _stamps.Keys.Where(url => !urls.Contains(url)).ToArray()) _stamps.Remove(url);
     }
+
+    /// <summary>
+    /// Drops strong references to old <see cref="ThreadWorkSnapshot"/> graphs while the window is hidden
+    /// without discarding cached counts, avoiding extra manifest scans when the window is restored.
+    /// </summary>
+    internal void ReleaseWorkSnapshotReferences() => _stamps.Clear();
 
     internal void Clear()
     {
