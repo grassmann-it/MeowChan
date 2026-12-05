@@ -248,7 +248,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
         _lease.RunStoreWrite(admission, () =>
         {
             bool result = TryCommitMediaCore(next, expected);
-            if (result) WorkStateAccess.For(this).MarkDirty(next.ResourceUrl);
+            if (result) WorkStateAccess.For(this).MarkMediaDirty(MediaWorkKey.Of(next));
             return result;
         });
 
@@ -351,7 +351,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
         {
             using IDisposable fence = WorkStateAccess.For(this).Enter(media.ResourceUrl);
             bool result = CommitMediaCore(media);
-            if (result) WorkStateAccess.For(this).MarkDirty(media.ResourceUrl);
+            if (result) WorkStateAccess.For(this).MarkMediaDirty(MediaWorkKey.Of(media));
             return result;
         });
 

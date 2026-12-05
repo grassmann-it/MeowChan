@@ -58,7 +58,13 @@ internal sealed class WorkStateAccess
     /// <summary>Distinct dirty resources tracked between two projections before one full, consistent reread (P-072).</summary>
     internal const int DirtyResourceBudgetDefault = 256, DirtyResourceBudgetMinimum = 32, DirtyResourceBudgetMaximum = 4_096;
     private int _dirtyBudget = DirtyResourceBudgetDefault;
-    private readonly HashSet<string> _dirty = new(StringComparer.Ordinal);
+    /// <summary>
+    /// Changed media rows remembered per resource. Beyond it the resource is reread as a whole: one batch read is then
+    /// cheaper than that many point reads. Both ways publish the same rows, so this is a crossover, not a user limit.
+    /// </summary>
+    internal const int DirtyMediaRowLimit = 32;
+    // Value null: the resource itself changed (or too many of its rows); otherwise exactly these media rows changed.
+    private readonly Dictionary<string, HashSet<MediaWorkKey>?> _dirty = new(StringComparer.Ordinal);
     private bool _rebuild = true;
     private long _dirtyOverflows;
     private long _resourcePoints, _mediaPoints, _conditionalWrites, _fallbackReads, _fallbackWrites;
@@ -170,37 +176,66 @@ internal sealed class WorkStateAccess
             PerformanceDiagnostics.Record("work.conditional", "confirmed-after-error", watch: next.ResourceUrl, asset: next.MediaIdentifier, epoch: next.Generation);
             committed = true;
         }
-        if (committed) MarkDirty(next.ResourceUrl);
+        if (committed) MarkMediaDirty(MediaWorkKey.Of(next));
         return committed;
     }
 
-    internal void MarkDirty(string url)
+    /// <summary>The resource row changed, or an unknown part of the resource: the projection rereads it and all its media.</summary>
+    internal void MarkDirty(string url) => MarkDirty(url, null);
+
+    /// <summary>
+    /// Exactly one media row of an otherwise unchanged resource was written. The projection reads that row alone
+    /// instead of every media row of the thread; a resource-level mark of the same resource always wins.
+    /// </summary>
+    internal void MarkMediaDirty(MediaWorkKey row) => MarkDirty(row.Url, row);
+
+    private void MarkDirty(string url, MediaWorkKey? row)
     {
         lock (_sync)
         {
             if (_rebuild) return;
-            if (_dirty.Count >= _dirtyBudget && !_dirty.Contains(url))
+            bool tracked = _dirty.TryGetValue(url, out HashSet<MediaWorkKey>? rows);
+            if (!tracked && _dirty.Count >= _dirtyBudget)
             {
-                int tracked = _dirty.Count;
+                int count = _dirty.Count;
                 _dirty.Clear();
                 _rebuild = true;
                 Interlocked.Increment(ref _dirtyOverflows);
-                PerformanceDiagnostics.Record("work.dirty", "overflow", value: tracked + 1);
+                PerformanceDiagnostics.Record("work.dirty", "overflow", value: count + 1);
+                return;
             }
-            else _dirty.Add(url);
+            if (row is not { } key) _dirty[url] = null;
+            else if (!tracked) _dirty[url] = new HashSet<MediaWorkKey> { key };
+            else if (rows == null) return; // the whole resource is already due
+            else if (rows.Count < DirtyMediaRowLimit || rows.Contains(key)) rows.Add(key);
+            else _dirty[url] = null;
         }
     }
 
-    internal bool IsDirty(string url) { lock (_sync) return _rebuild || _dirty.Contains(url); }
+    internal bool IsDirty(string url) { lock (_sync) return _rebuild || _dirty.ContainsKey(url); }
     internal void ClearDirty(string url) { lock (_sync) if (!_rebuild) _dirty.Remove(url); }
     internal void InvalidateAll() { lock (_sync) { _rebuild = true; _dirty.Clear(); } }
     internal (bool Full, string[] Urls) TakeDirty()
     {
+        (bool full, KeyValuePair<string, MediaWorkKey[]?>[] entries) = TakeDirtyRows();
+        return (full, Array.ConvertAll(entries, entry => entry.Key));
+    }
+
+    /// <summary>
+    /// The dirty resources since the last take. Per resource: null when the resource itself must be reread, otherwise
+    /// exactly the media rows written since.
+    /// </summary>
+    internal (bool Full, KeyValuePair<string, MediaWorkKey[]?>[] Entries) TakeDirtyRows()
+    {
         lock (_sync)
         {
-            (bool, string[]) batch = (_rebuild, _dirty.ToArray());
+            KeyValuePair<string, MediaWorkKey[]?>[] entries = new KeyValuePair<string, MediaWorkKey[]?>[_dirty.Count];
+            int index = 0;
+            foreach (KeyValuePair<string, HashSet<MediaWorkKey>?> entry in _dirty)
+                entries[index++] = new KeyValuePair<string, MediaWorkKey[]?>(entry.Key, entry.Value?.ToArray());
+            bool full = _rebuild;
             _rebuild = false; _dirty.Clear();
-            return batch;
+            return (full, entries);
         }
     }
     internal (bool Full, int Count) DirtyCount { get { lock (_sync) return (_rebuild, _dirty.Count); } }

@@ -48,19 +48,32 @@ public sealed partial class Registry
     {
         if (_workStore == null) return;
         WorkStateAccess access = WorkStateAccess.For(_workStore);
-        (bool full, string[] urls) = access.TakeDirty();
-        if (!full && urls.Length == 0) return;
+        (bool full, KeyValuePair<string, MediaWorkKey[]?>[] dirty) = access.TakeDirtyRows();
+        if (!full && dirty.Length == 0) return;
         using var measurement = PerformanceDiagnostics.Measure("registry.work-cache");
         try
         {
             Dictionary<string, WorkCacheEntry> next = full ? new(StringComparer.Ordinal) : new(_workCacheEntries, StringComparer.Ordinal);
             // Full reconstruction is explicit: startup/recovery, unknown invalidation or bounded-set overflow.
-            if (full) urls = access.LoadReadableResources().Resources.Where(resource => resource.IsThread).Select(resource => resource.Url).ToArray();
-            foreach (string url in urls)
+            if (full) dirty = access.LoadReadableResources().Resources.Where(resource => resource.IsThread)
+                .Select(resource => new KeyValuePair<string, MediaWorkKey[]?>(resource.Url, null)).ToArray();
+            long rowRefreshes = 0;
+            foreach (KeyValuePair<string, MediaWorkKey[]?> entry in dirty)
             {
+                string url = entry.Key;
                 using IDisposable fence = access.Enter(url);
                 try
                 {
+                    // Only media rows of an unchanged watch were written (a finished download, a receipt, a retry
+                    // state): read exactly those rows. Rereading the thread parsed all of its rows for one change
+                    // and replaced them all with new long-lived copies.
+                    if (entry.Value is { } rows && next.TryGetValue(url, out WorkCacheEntry? cached)
+                        && TryRefreshMediaRows(access, cached.Snapshot.Media, cached.Generation, rows) is { } media)
+                    {
+                        next[url] = cached with { Snapshot = cached.Snapshot with { Media = Array.AsReadOnly(media) } };
+                        rowRefreshes += rows.Length;
+                        continue;
+                    }
                     WorkResource? resource = access.FindResource(url);
                     if (resource == null || !resource.IsThread) next.Remove(url);
                     else next[url] = CreateWorkCacheEntry(resource, _workStore.LoadMedia(url, resource.Generation));
@@ -74,7 +87,8 @@ public sealed partial class Registry
             }
             _workCacheEntries = next;
             PublishWorkCache();
-            PerformanceDiagnostics.Record("registry.work-cache", full ? "full" : "targeted", value: urls.Length);
+            PerformanceDiagnostics.Record("registry.work-cache", full ? "full" : "targeted", value: dirty.Length);
+            if (rowRefreshes > 0) PerformanceDiagnostics.Record("registry.work-cache", "rows", value: rowRefreshes);
         }
         catch
         {
@@ -83,6 +97,41 @@ public sealed partial class Registry
             access.InvalidateAll();
             throw;
         }
+    }
+
+    /// <summary>
+    /// The cached rows of one watch with the given changed rows read again, in their unchanged order. Null when the
+    /// rows cannot be exchanged in place: a row that is new, was removed or belongs to another generation. The
+    /// caller then rereads the watch and all its rows, which also establishes the journal's row order for a new row.
+    /// Caller holds the resource fence.
+    /// </summary>
+    internal static MediaWork[]? TryRefreshMediaRows(WorkStateAccess access, IReadOnlyList<MediaWork> current,
+        long generation, MediaWorkKey[] rows)
+    {
+        MediaWork[]? next = null;
+        foreach (MediaWorkKey key in rows)
+        {
+            if (key.Generation != generation) return null;
+            int index = -1;
+            for (int candidate = 0; candidate < current.Count; candidate++)
+            {
+                MediaWork item = current[candidate];
+                if (string.Equals(item.MediaIdentifier, key.MediaId, StringComparison.Ordinal)
+                    && string.Equals(item.Variant, key.Variant, StringComparison.Ordinal)
+                    && string.Equals(item.DestinationPath, key.Target, StringComparison.Ordinal)
+                    && string.Equals(item.ResourceUrl, key.Url, StringComparison.Ordinal))
+                {
+                    index = candidate;
+                    break;
+                }
+            }
+            if (index < 0) return null;
+            MediaWork? row = access.FindMedia(key);
+            if (row == null) return null;
+            next ??= current.ToArray();
+            next[index] = row;
+        }
+        return next ?? current.ToArray();
     }
 
     private void PublishWorkCache()

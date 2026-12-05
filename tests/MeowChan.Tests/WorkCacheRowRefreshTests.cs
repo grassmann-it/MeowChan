@@ -1,0 +1,142 @@
+using MeowChan.Persistence;
+
+namespace MeowChan.Tests;
+
+// A written media row of an otherwise unchanged watch is tracked and read alone. The work cache no longer parses every
+// media row of the thread for one finished download, receipt or retry state.
+public sealed class WorkCacheRowRefreshTests
+{
+    private const string Url = "https://stub.test/g/thread/123";
+
+    [Fact]
+    public void AWrittenMediaRowIsTrackedAloneAndAResourceChangeWins()
+    {
+        WorkStateAccess access = WorkStateAccess.For(new MemoryWorkStateStore());
+        Assert.True(access.TakeDirtyRows().Full); // the initial view is always built in full
+        MediaWorkKey a = Key("a"), b = Key("b");
+        access.MarkMediaDirty(a);
+        access.MarkMediaDirty(a);
+        access.MarkMediaDirty(b);
+        Assert.True(access.IsDirty(Url));
+        Assert.Equal((false, 1), access.DirtyCount);
+
+        (bool full, KeyValuePair<string, MediaWorkKey[]?>[] entries) = access.TakeDirtyRows();
+        Assert.False(full);
+        KeyValuePair<string, MediaWorkKey[]?> entry = Assert.Single(entries);
+        Assert.Equal(Url, entry.Key);
+        Assert.Equal(new[] { a, b }, entry.Value!.OrderBy(key => key.MediaId, StringComparer.Ordinal).ToArray());
+        Assert.False(access.IsDirty(Url));
+
+        // A change of the watch row itself makes the whole resource due, whether it comes before or after row marks.
+        access.MarkMediaDirty(a);
+        access.MarkDirty(Url);
+        access.MarkMediaDirty(b);
+        Assert.Null(Assert.Single(access.TakeDirtyRows().Entries).Value);
+
+        // The URL view of the dirty set is unchanged.
+        access.MarkMediaDirty(a);
+        (bool rebuild, string[] urls) = access.TakeDirty();
+        Assert.False(rebuild);
+        Assert.Equal([Url], urls);
+    }
+
+    [Fact]
+    public void ManyWrittenRowsOfOneResourceBecomeOneResourceReread()
+    {
+        WorkStateAccess access = WorkStateAccess.For(new MemoryWorkStateStore());
+        Assert.True(access.TakeDirtyRows().Full);
+        for (int index = 0; index < WorkStateAccess.DirtyMediaRowLimit; index++) access.MarkMediaDirty(Key("m" + index));
+        access.MarkMediaDirty(Key("m0")); // already tracked: still row by row
+        Assert.Equal(WorkStateAccess.DirtyMediaRowLimit, Assert.Single(access.TakeDirtyRows().Entries).Value!.Length);
+
+        for (int index = 0; index <= WorkStateAccess.DirtyMediaRowLimit; index++) access.MarkMediaDirty(Key("m" + index));
+        Assert.Null(Assert.Single(access.TakeDirtyRows().Entries).Value);
+    }
+
+    [Fact]
+    public void RowMarksCountOncePerResourceInTheDirtyBudget()
+    {
+        WorkStateAccess access = WorkStateAccess.For(new MemoryWorkStateStore());
+        access.DirtyResourceBudget = WorkStateAccess.DirtyResourceBudgetMinimum;
+        Assert.True(access.TakeDirtyRows().Full);
+        for (int index = 0; index < WorkStateAccess.DirtyResourceBudgetMinimum; index++)
+            access.MarkMediaDirty(new MediaWorkKey(Url + index, 1, "a", "original", "/media/a"));
+        access.MarkMediaDirty(new MediaWorkKey(Url + 0, 1, "b", "original", "/media/b"));
+        Assert.Equal((false, WorkStateAccess.DirtyResourceBudgetMinimum), access.DirtyCount);
+
+        access.MarkMediaDirty(new MediaWorkKey(Url + "x", 1, "a", "original", "/media/a"));
+        Assert.Equal((true, 0), access.DirtyCount);
+        Assert.Equal(1, access.DirtyOverflows);
+        Assert.True(access.TakeDirtyRows().Full);
+    }
+
+    [Fact]
+    public void OneWrittenRowIsReadAloneAndItsNeighboursKeepTheirInstances()
+    {
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        WorkStateStore work = new(profile.Path, lease);
+        WorkStateAccess access = WorkStateAccess.For(work);
+        Seed(work, profile.Path, 5);
+        IReadOnlyList<MediaWork> cached = work.LoadMedia(Url, 1);
+        Assert.True(access.TakeDirtyRows().Full);
+
+        MediaWork changed = cached[2] with { Status = MediaWorkStatus.NeedsIntervention, Attempts = 1, Failure = "changed" };
+        Assert.True(work.CommitMedia(changed));
+        (bool full, KeyValuePair<string, MediaWorkKey[]?>[] entries) = access.TakeDirtyRows();
+        Assert.False(full);
+        MediaWorkKey[] rows = Assert.Single(entries).Value!;
+        Assert.Equal(MediaWorkKey.Of(changed), Assert.Single(rows));
+
+        WorkStoreQueryCounts before = work.QueryCounts;
+        MediaWork[]? refreshed = Registry.TryRefreshMediaRows(access, cached, 1, rows);
+        WorkStoreQueryCounts after = work.QueryCounts;
+
+        Assert.NotNull(refreshed);
+        Assert.Equal(before.MediaBatchReads, after.MediaBatchReads);
+        Assert.Equal(1, after.MediaPointReads - before.MediaPointReads);
+        Assert.Equal(1, after.MaterializedRows - before.MaterializedRows);
+        Assert.Equal(changed, refreshed[2]);
+        for (int index = 0; index < cached.Count; index++)
+            if (index != 2) Assert.Same(cached[index], refreshed[index]);
+        // Exactly the rows, in the order, that a reread of the whole thread publishes.
+        Assert.Equal(work.LoadMedia(Url, 1).ToArray(), refreshed);
+    }
+
+    [Fact]
+    public void NewRemovedOrOtherGenerationRowsFallBackToTheResourceReread()
+    {
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        WorkStateStore work = new(profile.Path, lease);
+        WorkStateAccess access = WorkStateAccess.For(work);
+        Seed(work, profile.Path, 2);
+        IReadOnlyList<MediaWork> cached = work.LoadMedia(Url, 1);
+
+        // The first admission of a medium: the cache does not hold the row yet.
+        MediaWork added = Row(profile.Path, "new");
+        Assert.True(work.CommitMedia(added));
+        Assert.Null(Registry.TryRefreshMediaRows(access, cached, 1, [MediaWorkKey.Of(added)]));
+        // A row of another generation than the cached watch.
+        Assert.Null(Registry.TryRefreshMediaRows(access, cached, 2, [MediaWorkKey.Of(cached[0])]));
+        // A cached row that the journal no longer holds.
+        MediaWork ghost = Row(profile.Path, "ghost");
+        Assert.Null(Registry.TryRefreshMediaRows(access, [.. cached, ghost], 1, [MediaWorkKey.Of(ghost)]));
+        // Several rows are exchanged together or not at all.
+        Assert.Null(Registry.TryRefreshMediaRows(access, cached, 1, [MediaWorkKey.Of(cached[0]), MediaWorkKey.Of(added)]));
+    }
+
+    private static MediaWorkKey Key(string id) => new(Url, 1, id, "original", "/media/" + id);
+
+    private static void Seed(WorkStateStore work, string root, int media)
+    {
+        work.CommitIntent(new WorkResource { Url = Url, OutputRoot = root, Generation = 1, Intent = WorkIntent.Watching, IsThread = true });
+        for (int index = 0; index < media; index++) Assert.True(work.CommitMedia(Row(root, "m" + index)));
+    }
+
+    private static MediaWork Row(string root, string id) => new()
+    {
+        ResourceUrl = Url, Generation = 1, MediaIdentifier = id, DestinationPath = Path.Combine(root, "media", id + ".png"),
+        DownloadUrl = $"https://stub.test/{id}.png", Status = MediaWorkStatus.Waiting
+    };
+}
