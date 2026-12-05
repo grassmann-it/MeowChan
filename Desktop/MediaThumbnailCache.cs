@@ -410,19 +410,27 @@ internal sealed class PixelBufferRelease
     private readonly object _gate = new();
     private readonly List<Target> _targets = new();
     private readonly Func<long> _now;
+    private readonly Action? _afterHiddenRelease;
     private long _delayMilliseconds = Config.PixelBufferReleaseSecondsDefault * 1000L;
     private long? _hiddenSince;
+    // True once the current hide has had its release pass followed by the memory return; a new hide starts over.
+    private bool _hiddenReleaseDone;
     private static Timer? _timer;
 
     /// <param name="now">Milliseconds of a monotonic clock. Only the shared instance starts the periodic timer.</param>
-    internal PixelBufferRelease(Func<long>? now = null)
+    /// <param name="afterHiddenRelease">
+    /// Called once per hide, after the first release pass of a window that stayed hidden for the delay. The shared
+    /// instance returns the freed memory to the operating system there (<see cref="HiddenMemoryTrim"/>).
+    /// </param>
+    internal PixelBufferRelease(Func<long>? now = null, Action? afterHiddenRelease = null)
     {
         _now = now ?? (() => Environment.TickCount64);
+        _afterHiddenRelease = afterHiddenRelease;
     }
 
     private static PixelBufferRelease CreateShared()
     {
-        PixelBufferRelease release = new();
+        PixelBufferRelease release = new(afterHiddenRelease: HiddenMemoryTrim.Request);
         release._targets.Add(new Target(() => MediaTileThumbnails.Cache.OpenLeases, MediaTileThumbnails.Cache.ReleaseUnused));
         release._targets.Add(new Target(() => GalleryImageCache.Shared.OpenLeases, GalleryImageCache.Shared.ReleaseUnused));
         return release;
@@ -463,6 +471,7 @@ internal sealed class PixelBufferRelease
         {
             if (hidden == _hiddenSince.HasValue) return;
             _hiddenSince = hidden ? _now() : null;
+            _hiddenReleaseDone = false;
             now = hidden && _delayMilliseconds == 0;
         }
         if (now) Check();
@@ -473,11 +482,14 @@ internal sealed class PixelBufferRelease
     {
         List<Target> due = new();
         long now = _now();
+        bool returnMemory;
         lock (_gate)
         {
             // Due sets are released at every check while they stay due: what was added since (a preload, a late decode) goes too,
             // and a set that is already empty costs one pass over nothing.
             bool hiddenDue = _hiddenSince is { } hidden && now - hidden >= _delayMilliseconds;
+            returnMemory = hiddenDue && !_hiddenReleaseDone;
+            if (returnMemory) _hiddenReleaseDone = true;
             foreach (Target target in _targets)
             {
                 int leases;
@@ -495,6 +507,8 @@ internal sealed class PixelBufferRelease
             try { released += target.ReleaseUnused(); }
             catch (Exception) { } // A failing set must not stop the others; it is tried again after its next use.
         }
+        // After the release, so that what was just dropped is part of what goes back to the system.
+        if (returnMemory) _afterHiddenRelease?.Invoke();
         return released;
     }
 }
