@@ -1,45 +1,81 @@
 using System;
+using System.Collections.Generic;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 
 namespace MeowChan.Desktop;
 
-/// <summary>A realized tile can keep the same layout viewport when its window is minimized.</summary>
+/// <summary>
+/// A realized tile can keep the same layout viewport when its window is minimized or a page host hides.
+/// Observing both the owning window and the tile's visual ancestors releases thumbnail leases as soon as
+/// the page or window stops being shown, so idle pixel buffers can be reclaimed while other pages are active.
+/// </summary>
 internal static class ThumbnailViewport
 {
     internal static void Track(Control tile, Action<bool> setVisible)
     {
         Rect? viewport = null;
-        bool windowVisible = false;
-        void Update() => setVisible(windowVisible && tile.IsEffectivelyVisible
+        bool hostVisible = false;
+        void Update() => setVisible(hostVisible && tile.IsEffectivelyVisible
             && viewport is { } area && new Rect(tile.Bounds.Size).Intersects(area));
 
         tile.EffectiveViewportChanged += (_, e) => { viewport = e.EffectiveViewport; Update(); };
         tile.DetachedFromVisualTree += (_, _) => viewport = null;
-        TrackWindow(tile, visible => { windowVisible = visible; Update(); });
+        TrackWindow(tile, visible => { hostVisible = visible; Update(); });
     }
 
     internal static void TrackWindow(Control tile, Action<bool> setVisible)
     {
         Window? window = null;
-        void Update() => setVisible(window is not { IsVisible: false } && window is not { WindowState: WindowState.Minimized });
+        List<Visual> ancestors = new();
+        bool attached = false;
+        void Update() => setVisible(attached && tile.IsEffectivelyVisible
+            && window is not { IsVisible: false } && window is not { WindowState: WindowState.Minimized });
 
-        void WindowChanged(object? sender, AvaloniaPropertyChangedEventArgs change)
+        void AncestorChanged(object? sender, AvaloniaPropertyChangedEventArgs change)
         {
-            if (change.Property == Visual.IsVisibleProperty || change.Property == Window.WindowStateProperty) Update();
+            if (change.Property == Window.WindowStateProperty) { Update(); return; }
+            if (change.Property != Visual.IsVisibleProperty) return;
+            if (change.NewValue is false) setVisible(false);
+            else
+            {
+                Update();
+                Dispatcher.UIThread.Post(Update, DispatcherPriority.Loaded);
+            }
         }
 
-        tile.AttachedToVisualTree += (_, _) =>
+        void Attach()
         {
+            if (attached) return;
+            attached = true;
             window = TopLevel.GetTopLevel(tile) as Window;
-            if (window != null) window.PropertyChanged += WindowChanged;
+            foreach (Visual ancestor in tile.GetSelfAndVisualAncestors())
+            {
+                ancestors.Add(ancestor);
+                ancestor.PropertyChanged += AncestorChanged;
+            }
+            if (window != null && !ancestors.Contains(window))
+            {
+                ancestors.Add(window);
+                window.PropertyChanged += AncestorChanged;
+            }
             Update();
-        };
-        tile.DetachedFromVisualTree += (_, _) =>
+        }
+
+        void Detach()
         {
-            if (window != null) window.PropertyChanged -= WindowChanged;
+            if (!attached) return;
+            attached = false;
+            foreach (Visual ancestor in ancestors) ancestor.PropertyChanged -= AncestorChanged;
+            ancestors.Clear();
             window = null;
             setVisible(false);
-        };
+        }
+
+        tile.AttachedToVisualTree += (_, _) => Attach();
+        tile.DetachedFromVisualTree += (_, _) => Detach();
+        if (tile.IsAttachedToVisualTree()) Attach();
     }
 }
