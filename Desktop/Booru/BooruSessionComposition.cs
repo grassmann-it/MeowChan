@@ -240,6 +240,9 @@ internal sealed class BooruSessionComposition : IAsyncDisposable
     internal BooruWorkbenchServices Services { get; }
     internal BooruPreviewHttp Previews => _previewHttp;
 
+    /// <summary>Drops idle cached preview and sample byte arrays while hidden in the tray without revoking access.</summary>
+    internal long ReleaseCachedPreviewBytes() => Volatile.Read(ref _previewHttp).ReleaseCachedBytes();
+
     /// <summary>Also closed while a disabled generation is draining; old handles use the same gate.</summary>
     internal bool IsAvailable => _availability.IsAvailable;
     internal event Action? AvailabilityChanged;

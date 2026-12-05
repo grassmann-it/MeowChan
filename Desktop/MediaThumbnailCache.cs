@@ -404,11 +404,17 @@ internal sealed class PixelBufferRelease
         public void Dispose() { lock (owner._gate) owner._targets.Remove(target); }
     }
 
+    private sealed class HiddenRegistration(PixelBufferRelease owner, Action action) : IDisposable
+    {
+        public void Dispose() { lock (owner._gate) owner._hiddenReleases.Remove(action); }
+    }
+
     /// <summary>The process-wide release of the desktop's preview caches.</summary>
     internal static PixelBufferRelease Shared { get; } = CreateShared();
 
     private readonly object _gate = new();
     private readonly List<Target> _targets = new();
+    private readonly List<Action> _hiddenReleases = new();
     private readonly Func<long> _now;
     private readonly Action? _afterHiddenRelease;
     private long _delayMilliseconds = Config.PixelBufferReleaseSecondsDefault * 1000L;
@@ -457,6 +463,8 @@ internal sealed class PixelBufferRelease
 
     internal TimeSpan Delay { get { lock (_gate) return TimeSpan.FromMilliseconds(_delayMilliseconds); } }
 
+    internal bool IsWindowHidden { get { lock (_gate) return _hiddenSince.HasValue; } }
+
     /// <summary>
     /// Adds a set of previews: <paramref name="openLeases"/> reports its leases, <paramref name="releaseUnused"/> drops its unleased
     /// previews. Booru and other preview caches register here as well; dispose the result to leave.
@@ -466,6 +474,18 @@ internal sealed class PixelBufferRelease
         Target target = new(openLeases, releaseUnused);
         lock (_gate) _targets.Add(target);
         return new Registration(this, target);
+    }
+
+    /// <summary>
+    /// Registers a cache-release callback that runs ONLY when the window has been hidden/minimized for the configured
+    /// release delay (and again after quiet background bursts), right before <see cref="HiddenMemoryTrim"/> compacts memory.
+    /// Never runs while the window is visible. Dispose the returned handle to unregister.
+    /// </summary>
+    internal IDisposable RegisterHiddenRelease(Action release)
+    {
+        ArgumentNullException.ThrowIfNull(release);
+        lock (_gate) _hiddenReleases.Add(release);
+        return new HiddenRegistration(this, release);
     }
 
     /// <summary>The main window was hidden (tray, minimized) or shown again; with a delay of 0 a hide releases at once.</summary>
@@ -530,15 +550,29 @@ internal sealed class PixelBufferRelease
             try { released += target.ReleaseUnused(); }
             catch (Exception) { } // A failing set must not stop the others; it is tried again after its next use.
         }
-        // After the release, so that what was just dropped is part of what goes back to the system.
-        if (_afterHiddenRelease != null && TryClaimMemoryReturn()) _afterHiddenRelease();
+        // Release hidden-only caches (such as the Booru catalog, check reports and preview bytes) right before
+        // returning memory to the OS, once per hide and after quiet download bursts (never while visible).
+        if (TryClaimMemoryReturn(out Action[]? hiddenReleases))
+        {
+            if (hiddenReleases != null)
+            {
+                foreach (Action release in hiddenReleases)
+                {
+                    try { release(); }
+                    catch (Exception) { }
+                }
+            }
+            _afterHiddenRelease?.Invoke();
+        }
         return released;
     }
 
-    private bool TryClaimMemoryReturn()
+    private bool TryClaimMemoryReturn(out Action[]? hiddenReleases)
     {
         lock (_gate)
         {
+            hiddenReleases = null;
+            if (_afterHiddenRelease == null && _hiddenReleases.Count == 0) return false;
             long now = _now();
             if (_hiddenSince is not { } hidden || now - hidden < _delayMilliseconds) return false;
             (int active, long finished) = _downloadProgress?.Invoke() ?? default;
@@ -550,6 +584,7 @@ internal sealed class PixelBufferRelease
                 return false;
             _hiddenReleaseDone = true;
             _downloadJobsAtLastTrim = finished;
+            if (_hiddenReleases.Count > 0) hiddenReleases = _hiddenReleases.ToArray();
             return true;
         }
     }

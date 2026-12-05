@@ -234,11 +234,13 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             MeowChan.Diagnostics.PerformanceDiagnostics.Record("startup.host.ctor", "updates-done");
             upgradeCancellation.ThrowIfCancellationRequested();
             StartIoStats();
+            _booruHiddenRelease = PixelBufferRelease.Shared.RegisterHiddenRelease(ReleaseHiddenBooruCaches);
         }
         catch
         {
             try
             {
+                TryCleanup("booru hidden release", () => _booruHiddenRelease?.Dispose());
                 TryCleanup("download queue", () => queue?.DisposeAsync().AsTask().GetAwaiter().GetResult());
                 TryCleanup("folder sources", () => StopFolderSourcesAsync().GetAwaiter().GetResult());
                 // The probe may already be running describe workers and writing its cache.
@@ -1032,6 +1034,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
     private async Task RunEngineShutdownAsync(Task restoration)
     {
         using var measurement = MeowChan.Diagnostics.PerformanceDiagnostics.Measure("host.shutdown.engine", epoch: _epoch);
+        lock (_lifecycle) { _booruHiddenRelease?.Dispose(); _booruHiddenRelease = null; }
         Task startupCanceled = _startupCancellation.CancelAsync();
         // Danbooru watchers stop first, while the shared queue still runs and the profile still accepts writes.
         Task booruStopped = await StopBooruBeforeQueueAsync().ConfigureAwait(false);
@@ -1184,6 +1187,8 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                     _startupCancellation.Dispose();
                     _commands.Dispose();
                     _booruGate.Dispose();
+                    _booruHiddenRelease?.Dispose();
+                    _booruHiddenRelease = null;
                     _profileStartupAdmission?.Dispose();
                     _profileStartupAdmission = null;
                     lock (_ratingsSync)

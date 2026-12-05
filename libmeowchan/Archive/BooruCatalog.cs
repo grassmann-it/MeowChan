@@ -743,6 +743,31 @@ internal sealed class BooruCatalogStore
         get { lock (_sync) return _cache is not null; }
     }
 
+    /// <summary>
+    /// Drops the resident full catalog snapshot (posts, tags, findings, post index, vocabulary) and derived
+    /// pending/saved-tab caches while keeping the lightweight <see cref="_summary"/> and all fail-closed content
+    /// durability fences intact. Returns true when a cached snapshot was released.
+    /// </summary>
+    internal bool ReleaseCachedSnapshot()
+    {
+        bool released;
+        lock (_sync)
+        {
+            released = _cache is not null;
+            _cache = null;
+        }
+        try
+        {
+            _lease.TryRunExclusive(() =>
+            {
+                _changes.PendingContent.ReleaseHiddenCache();
+                return true;
+            }, out _);
+        }
+        catch (ObjectDisposedException) { }
+        return released;
+    }
+
     // These are instance-only test observers. They never grant authority and run while the
     // accepted store-writer token is pinned, immediately around the actual replacement.
     internal Action<ProfileAdmissionToken>? BeforeAdmittedMutationForTests { get; set; }

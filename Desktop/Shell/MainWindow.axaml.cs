@@ -845,9 +845,14 @@ public partial class MainWindow : Window
         if (e.Property != IsVisibleProperty && e.Property != WindowStateProperty) return;
         bool hidden = !IsVisible || WindowState == WindowState.Minimized;
         PixelBufferRelease.Shared.SetWindowHidden(hidden, hidden ? _session.GetDownloadMemoryTrimProgress : null);
-        // P53-RAM: the media index is derived data. In the tray it is the largest page-owned graph; show it again
-        // from the cache file instead of keeping it resident while nobody looks at it.
-        if (hidden) _mediaPage?.ReleaseHiddenState(deferAudioProbe: _config.BackgroundProfileEnabled);
+        // P53-RAM: the media index and Booru UI caches are derived data. In the tray, release them instead of
+        // keeping them resident while nobody looks at them; the catalog summary and content boundaries remain intact.
+        if (hidden)
+        {
+            _mediaPage?.ReleaseHiddenState(deferAudioProbe: _config.BackgroundProfileEnabled);
+            _booruPage?.ReleaseHiddenState();
+            if (!_downloadsWatcherDetailsOpen) _downloadsWatcherDetails = null;
+        }
         else if (_mediaWorkspaceSelected) _ = _mediaPage?.ActivateAsync();
     }
 

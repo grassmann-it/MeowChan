@@ -1864,6 +1864,16 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
 
     // ---- lifetime ----------------------------------------------------------------------------------------------
 
+    /// <summary>Drops derived local-tag indexes, popups and unshown decoded bitmaps while hidden in the tray.</summary>
+    internal void ReleaseHiddenState()
+    {
+        if (_closed) return;
+        DismissLocalTags();
+        _localTags.Clear();
+        _tileHoverPreview.Clear();
+        PruneBitmaps();
+    }
+
     public void Dispose()
     {
         if (_closed) return;
