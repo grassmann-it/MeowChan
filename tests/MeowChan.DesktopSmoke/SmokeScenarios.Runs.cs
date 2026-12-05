@@ -58,6 +58,10 @@ internal static partial class SmokeScenarios
     // by their parent's checks.
     internal static readonly IReadOnlyDictionary<string, SmokeRun> Runs = new Dictionary<string, SmokeRun>(StringComparer.Ordinal)
     {
+        ["ui-render-matrix"] = new(SmokeStage.Ready, _ => throw new InvalidOperationException(UiRenderMatrixUnavailable))
+        {
+            Precondition = () => UiRenderMatrixUnavailable
+        },
         ["startup-first-frame"] = new(SmokeStage.BeforeVisible, mainWindow => StartupFirstFrameChecks.RunAsync(mainWindow))
         {
             App = AppBuilder.Configure<StartupFirstFrameSmokeApp>,
@@ -401,6 +405,10 @@ internal static partial class SmokeScenarios
             App = AppBuilder.Configure<ShowcaseSmokeApp>,
             Seed = ShowcaseData.SeedDownloadsInspectorAsync
         },
+        ["details-action-row"] = new(SmokeStage.AfterCommandRefresh, mainWindow => DetailsActionRowChecks.RunAsync(mainWindow)),
+        ["storage-confirmation-surfaces"] = new(SmokeStage.AfterCommandRefresh, mainWindow => StorageConfirmationSurfaceChecks.RunAsync(mainWindow)),
+        ["settings-groups-reset"] = new(SmokeStage.AfterCommandRefresh, mainWindow => SettingsGroupsResetChecks.RunAsync(mainWindow)),
+        ["plugin-page-v120"] = new(SmokeStage.AfterCommandRefresh, mainWindow => PluginPageV120Checks.RunAsync(mainWindow)),
         ["downloads-intake"] = new(SmokeStage.AfterCommandRefresh, async mainWindow =>
         {
             await DownloadsFeedbackChecks.RunAsync(mainWindow);

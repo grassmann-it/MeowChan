@@ -48,6 +48,7 @@ internal static partial class SmokeScenarios
     internal const string FunctionalAudio = "MEOWCHAN_REQUIRE_FUNCTIONAL_AUDIO=1";
     private const string ExternalDriver = "needs its independent native driver and exchange directory";
     private const string Provenance = "provenance-bound evidence run: needs an executed source digest and a fresh output directory";
+    private const string UiRenderMatrixUnavailable = "dedicated UI render matrix renderer is not included; use screenshot-matrix.sh --mode smoke-reuse";
 
     // The pages of the work-views smoke, in capture order (declared before All, which reads it); each has its own alternative run (work-views-<page>).
     internal static readonly string[] WorkViewPages =
@@ -191,6 +192,8 @@ internal static partial class SmokeScenarios
         Root("ui-catalog", "MEOWCHAN_UI_CATALOG_ONLY", "ui catalog: pages, page modes, overlays, popovers, flyouts, context menus and work-view tiers of the real main window over the offline showcase archive in Light/Dark x EN/DE (pages also narrow) as PNGs plus one index.html grouped by catalog areas; nothing confirmed or saved, no network; review evidence, not a rendering-fidelity or Windows/macOS claim")
             with { NightlySkip = string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MEOWCHAN_UI_CATALOG_OUTPUT"))
                 ? "screenshot evidence run: set MEOWCHAN_UI_CATALOG_OUTPUT to a fresh directory to run it" : null },
+        Root("ui-render-matrix", "MEOWCHAN_UI_RENDER_MATRIX_ONLY", "UI render matrix")
+            with { NightlySkip = UiRenderMatrixUnavailable },
         Root("html-export-action-layout", "MEOWCHAN_HTML_EXPORT_ACTION_LAYOUT_ONLY", "HTML export dialog action labels: actual single/collection controls, 640/480 DIP, ES/FR/RU; managed input, no Windows/macOS or language-quality acceptance"),
         Root("shortcut-issue-language", "MEOWCHAN_SHORTCUT_ISSUE_LANGUAGE_ONLY", "shortcut issue refresh: real Settings controls and retained validation in five languages; managed input, synthetic profile, no OS keyboard or language-quality acceptance"),
         Root("export-status-language", "MEOWCHAN_EXPORT_STATUS_LANGUAGE_ONLY", "export status refresh: actual single/collection export, backup, failure and cancellation in five languages; offline synthetic profile, managed input, no native Windows/macOS acceptance"),
@@ -331,6 +334,10 @@ internal static partial class SmokeScenarios
         Root("action-overflow", "MEOWCHAN_ACTION_OVERFLOW_ONLY") with { NightlySkip = Provenance },
         Root("download-search", "MEOWCHAN_DOWNLOAD_SEARCH_ONLY"),
         Root("downloads-inspector", "MEOWCHAN_DOWNLOADS_INSPECTOR_ONLY", "Downloads inspector: local preview tiles, exact gallery entry, focus return and retry during progress projections"),
+        Root("details-action-row", "MEOWCHAN_DETAILS_ACTION_ROW_ONLY", "details action row: ActionLabelRow monotonic labels at 520/288 dip, optional Retry/Export without More duplication, multi-selection promotion and labeled board row in EN/DE; passive synthetic snapshots, no network or Windows/macOS acceptance"),
+        Root("storage-confirmation-surfaces", "MEOWCHAN_STORAGE_CONFIRMATION_SURFACES_ONLY", "storage confirmation surfaces: Downloads intake and thread context menus without the retired URL-bar strip, Status Diagnostics confirm/cancel/grouped overview layout at 800/1414/1920 dip, passive 2ch/Wizchan archive URL routes, and Linux provisional receipt/read-budget defaults; no network or Windows/macOS acceptance"),
+        Root("settings-groups-reset", "MEOWCHAN_SETTINGS_GROUPS_RESET_ONLY", "settings groups and resets: technical group progressive disclosure across Barebones/Simple/Advanced, 11 per-group reset buttons, isolated draft-only resets for Downloads performance and Background/Tray/Pacing, R6 auto-expand and EN/DE search into collapsed technical groups; managed input, no Windows/macOS acceptance"),
+        Root("plugin-page-v120", "MEOWCHAN_PLUGIN_PAGE_V120_ONLY", "plugin page v1.2.0: truthful status card across active/older/disabled/pending-config builds, collapsed older builds reset on reopen, conditional primary actions, two-column empty span and multi-slot shared worker host display at 1414/1920/860 dip; passive fixture only, no compilation, worker launch or Windows/macOS acceptance"),
         Root("downloads-intake", "MEOWCHAN_DOWNLOADS_INTAKE_ONLY", "Downloads intake: inline warning, on-demand report and focus, isolated clipboard paste matrix, routed URL drop"),
         Root("settings-footer", "MEOWCHAN_SETTINGS_FOOTER_ONLY"),
         Root("ui-refinement", "MEOWCHAN_UI_REFINEMENT_ONLY"),

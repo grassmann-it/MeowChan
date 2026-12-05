@@ -114,7 +114,7 @@ Wichtig: `matrix-manifest.json` und `index.html` weisen **jede nicht exakt getro
 
 ### Modus `direct-matrix` (Schnittstelle für das C#-Folgeszenario `ui-render-matrix`)
 
-Sobald ein Folgeschritt mit Build-/Testfreigabe das Root-Szenario `ui-render-matrix` (`MEOWCHAN_UI_RENDER_MATRIX_ONLY=1`, z. B. `tests/MeowChan.DesktopSmoke/UiRenderMatrixChecks.cs`) in `SmokeScenarios.cs` / `SmokeScenarios.Runs.cs` ergänzt, erkennt `--mode auto` es automatisch über `dotnet <assembly> --list-scenarios` und übergibt genau diesen Vertrag:
+Der Selektor `MEOWCHAN_UI_RENDER_MATRIX_ONLY=1` ist als Root-Szenario `ui-render-matrix` registriert, bleibt ohne den dedizierten Renderer aber nicht ausführbar. `--mode auto` ignoriert übersprungene Einträge in `dotnet <assembly> --list-scenarios` und verwendet weiterhin `smoke-reuse`. Sobald ein Folgeschritt den Renderer ergänzt und den Eintrag freigibt, übergibt das Skript für `direct-matrix` diesen Vertrag:
 
 | Umgebungsvariable | Beispielwert | Beschreibung |
 |---|---|---|
