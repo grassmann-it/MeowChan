@@ -137,12 +137,15 @@ internal static class MediaAudioCache
 
     /// <summary>
     /// Atomic replace. A map above <paramref name="limits"/> (default: the default limits) is written with the first entries in
-    /// key order that fit, never above the technical ceilings; the rest is probed again when needed. Returns false when nothing
-    /// was written (not even an empty document fits); IO failures throw for the caller to ignore.
+    /// key order that fit, never above the technical ceilings; the rest is probed again when needed. The optional
+    /// <paramref name="publish"/> invokes the replacement synchronously if still authorized, or returns false without
+    /// replacing. Returns false when nothing was published; IO failures throw for the caller to ignore.
     /// </summary>
-    internal static bool Save(string path, MediaAudioMap map, MediaAudioCacheLimits? limits = null, CancellationToken token = default)
+    internal static bool Save(string path, MediaAudioMap map, MediaAudioCacheLimits? limits = null, CancellationToken token = default,
+        Func<Action, bool>? publish = null)
     {
         ArgumentNullException.ThrowIfNull(map);
+        token.ThrowIfCancellationRequested();
         MediaAudioCacheLimits effective = limits ?? MediaAudioCacheLimits.Default;
         long maximumBytes = Math.Min(Math.Max(0, effective.Bytes), MaximumBytes);
         int keep = Math.Min(Math.Max(0, effective.Entries), EntryCeiling);
@@ -196,8 +199,13 @@ internal static class MediaAudioCache
                 if (stream.Length != size) throw new IOException("The audio cache size does not match its prediction.");
                 stream.Flush(flushToDisk: true);
             }
-            token.ThrowIfCancellationRequested();
-            File.Move(temporary, path, overwrite: true);
+            void Replace()
+            {
+                token.ThrowIfCancellationRequested();
+                File.Move(temporary, path, overwrite: true);
+            }
+            if (publish != null) return publish(Replace);
+            Replace();
         }
         finally
         {

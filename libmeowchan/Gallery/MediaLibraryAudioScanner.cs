@@ -59,7 +59,7 @@ internal static class MediaLibraryAudioScanner
     /// and returns the map with the new answers. <paramref name="open"/> gives a stream for an occurrence or null
     /// when its file is unavailable; the next occurrence of the same bytes is then tried. Progress and the growing
     /// map are reported at most every <see cref="ReportInterval"/>; the map is saved to <paramref name="cachePath"/>
-    /// now and then and at the end, also when cancelled (then <see cref="OperationCanceledException"/> follows), within
+    /// now and then and at the end unless cancelled, within
     /// <paramref name="cacheLimits"/> (default: the default limits).
     /// </summary>
     internal static MediaAudioMap Scan(MediaLibrarySnapshot snapshot, MediaAudioMap known, Func<MediaLibraryEntry, Stream?> open,
@@ -74,11 +74,12 @@ internal static class MediaLibraryAudioScanner
 
     /// <summary>
     /// <see cref="Scan"/> with an asynchronous opener (the media page reads manifests asynchronously), so no thread waits
-    /// while a manifest or file is opened.
+    /// while a manifest or file is opened. An optional publisher guards the atomic replacement against superseding scans.
     /// </summary>
     internal static async Task<MediaAudioMap> ScanAsync(MediaLibrarySnapshot snapshot, MediaAudioMap known,
         Func<MediaLibraryEntry, CancellationToken, Task<Stream?>> open, Action<MediaAudioMap, MediaAudioScanProgress>? report = null,
-        string? cachePath = null, CancellationToken cancellationToken = default, MediaAudioCacheLimits? cacheLimits = null)
+        string? cachePath = null, CancellationToken cancellationToken = default, MediaAudioCacheLimits? cacheLimits = null,
+        Func<Action, bool>? publishCache = null)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(known);
@@ -111,19 +112,20 @@ internal static class MediaLibraryAudioScanner
                 if (changed && cachePath != null && now - lastSave >= SaveInterval)
                 {
                     map = Merge(map, fresh);
-                    TrySave(cachePath, map, cacheLimits);
+                    TrySave(cachePath, map, cacheLimits, cancellationToken, publishCache);
                     lastSave = now;
                     changed = false;
                 }
             }
             map = Merge(map, fresh);
             if (pending.Count > 0) report?.Invoke(map, new(pending.Count, pending.Count));
+            cancellationToken.ThrowIfCancellationRequested();
             return map;
         }
         finally
         {
-            // Also on cancellation: what was learned so far is kept.
-            if (changed && cachePath != null) TrySave(cachePath, Merge(map, fresh), cacheLimits);
+            if (changed && cachePath != null && !cancellationToken.IsCancellationRequested)
+                TrySave(cachePath, Merge(map, fresh), cacheLimits, cancellationToken, publishCache);
         }
     }
 
@@ -133,6 +135,7 @@ internal static class MediaLibraryAudioScanner
     {
         foreach (MediaLibraryEntry entry in group)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             try
             {
                 using Stream? stream = await open(entry, cancellationToken).ConfigureAwait(false);
@@ -152,9 +155,10 @@ internal static class MediaLibraryAudioScanner
         return merged;
     }
 
-    private static void TrySave(string path, MediaAudioMap map, MediaAudioCacheLimits? limits)
+    private static void TrySave(string path, MediaAudioMap map, MediaAudioCacheLimits? limits,
+        CancellationToken cancellationToken, Func<Action, bool>? publishCache)
     {
-        try { MediaAudioCache.Save(path, map, limits); }
+        try { MediaAudioCache.Save(path, map, limits, cancellationToken, publishCache); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { } // A cache is optional.
     }
 }

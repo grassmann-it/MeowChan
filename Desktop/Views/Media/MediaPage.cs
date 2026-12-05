@@ -316,7 +316,7 @@ public sealed partial class MediaPage : UserControl
     private void SetSnapshot(MediaLibrarySnapshot snapshot)
     {
         _snapshot = snapshot;
-        _providerEntries = snapshot.Entries.Count(entry => entry.BooruPostId != null);
+        _providerEntries = snapshot.Entries.Count(entry => entry.BooruPostId != null || BooruMediaIdentity.IsBooruThread(entry.Thread));
     }
 
     /// <summary>Rebuilds the index (reusing unchanged threads), for example after an import added files.</summary>

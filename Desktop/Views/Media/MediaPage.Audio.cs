@@ -24,7 +24,7 @@ public sealed partial class MediaPage
     private readonly TextBlock _audioNote = new() { Name = "MediaAudioNote", TextWrapping = Avalonia.Media.TextWrapping.Wrap, IsVisible = false, Classes = { "muted" } };
     private MediaAudioMap _audio = MediaAudioMap.Empty;
     private MediaAudioScanProgress? _audioProgress;
-    // The latest identity is also used by queued UI updates after the worker finishes.
+    // The latest identity guards cache publication and queued UI updates (even after the worker finishes).
     private CancellationTokenSource? _audioScan;
     private readonly object _audioScanLock = new();
     private CancellationTokenSource? _activeAudioScan;
@@ -34,6 +34,8 @@ public sealed partial class MediaPage
     internal Task AudioScanTask { get; private set; } = Task.CompletedTask;
     internal MediaAudioMap AudioResults => _audio;
     internal int UncheckedVideos => _audioUnknown;
+    // Called on the worker after results are merged, before they are reported to the UI or saved.
+    internal Action<MediaAudioMap, MediaAudioScanProgress>? AudioScanProgressForTests { get; set; }
 
     private bool SoundFilterActive => HasField(MediaFilterField.Sound);
 
@@ -82,8 +84,7 @@ public sealed partial class MediaPage
         }
         MediaAudioMap current = _audio;
         string? cachePath = AudioCachePath;
-        bool checkBoundary = _providerEntries > 0
-            || snapshot.Entries.Any(entry => entry.BooruPostId != null || BooruMediaIdentity.IsBooruThread(entry.Thread));
+        bool checkBoundary = _providerEntries > 0;
         Func<BooruContentProfileSnapshot>? readProfile = checkBoundary ? ReadContentProfile : null;
         Func<BooruCatalogSnapshot?>? readCatalog = checkBoundary ? ReadBooruCatalog : null;
         // Asynchronous throughout: no thread is held while a manifest or a video file is opened.
@@ -131,6 +132,17 @@ public sealed partial class MediaPage
     {
         void Post(MediaAudioMap map, MediaAudioScanProgress? progress) =>
             Dispatcher.UIThread.Post(() => OnAudioUpdate(scan, map, progress));
+        bool PublishCache(Action replace)
+        {
+            // Preparing and flushing the temporary file stays outside this lock. The atomic replace
+            // and scan invalidation are ordered so a superseded scan cannot commit after its successor.
+            lock (_audioScanLock)
+            {
+                if (!ReferenceEquals(_audioScan, scan) || scan.IsCancellationRequested) return false;
+                replace();
+                return true;
+            }
+        }
         try
         {
             if (checkBoundary) snapshot = SoundProbeSnapshot(snapshot, readProfile, readCatalog);
@@ -145,8 +157,11 @@ public sealed partial class MediaPage
             {
                 if (!waited) { waited = true; await WaitForFirstThumbnailWaveAsync(token).ConfigureAwait(false); }
                 return await OpenForAudioProbeAsync(manifests, entry, token).ConfigureAwait(false);
-            },
-                (map, progress) => Post(map, progress), cachePath, scan.Token, limits).ConfigureAwait(false);
+            }, (map, progress) =>
+            {
+                AudioScanProgressForTests?.Invoke(map, progress);
+                Post(map, progress);
+            }, cachePath, scan.Token, limits, PublishCache).ConfigureAwait(false);
             Post(result, null);
         }
         catch (OperationCanceledException) { }
@@ -179,6 +194,7 @@ public sealed partial class MediaPage
         try { manifest = await manifests.ReadAsync(entry.Directory, token).ConfigureAwait(false); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException) { return null; }
         // Only the file the index recorded: same hash in the manifest and the same length on disk.
+        token.ThrowIfCancellationRequested();
         return MediaLibraryAudioScanner.OpenForProbe(manifest.FindById(entry.AssetId), entry.Sha256, entry.Length);
     }
 
