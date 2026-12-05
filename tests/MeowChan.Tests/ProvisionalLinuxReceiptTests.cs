@@ -37,7 +37,8 @@ public sealed class ProvisionalLinuxReceiptTests
 
         int hashes = 0;
         var start = DateTimeOffset.UtcNow;
-        var first = await RestoreAt(start);
+        var first = await RestoreAt(start,
+            waitFor: r => r.All(m => m.VerificationReceipt?.ProvisionalUntil != null));
         Assert.Equal(0, hashes);
         Assert.All(first, row =>
         {
@@ -88,6 +89,43 @@ public sealed class ProvisionalLinuxReceiptTests
             }
             return Read();
         }
+    }
+
+    [UnixMediaReceiptFact]
+    public async Task LegacyManifestBootstrapWaitsForTheBackgroundLane()
+    {
+        using TempDirectory profile = new();
+        using TempDirectory downloads = new();
+        var root = Assert.IsType<DownloadRootBinding>(DownloadRootBinding.Capture(downloads.Path));
+        var row = Assert.Single(WriteManifest(root.Path, "a"));
+        File.AppendAllText(Path.Combine(root.Path, MediaStore.ManifestFileName), new string(' ', 512 * 1024));
+        using (var seed = ProfileLease.Acquire(profile.Path))
+        {
+            WorkStateStore store = new(profile.Path, seed);
+            store.CommitIntent(new() { Url = Url, OutputRoot = root.Path, Generation = 1, IsThread = true, Intent = WorkIntent.Completed });
+            Assert.True(store.CommitMedia(row));
+        }
+
+        using var lease = ProfileLease.Acquire(profile.Path);
+        WorkStateStore work = new(profile.Path, lease);
+        int hashes = 0;
+        await using DownloadQueue queue = new(1, 1L << 30,
+            new MediaStore(File.Move, onFileHashStarting: _ => Interlocked.Increment(ref hashes)))
+        { DeferLegacyTargetChecks = true, CompletedMediaVerificationReadMiBPerMinute = 256 };
+        await using Registry registry = new([], queue, root.Path, TimeSpan.FromHours(1), 60,
+            persistSession: false, workStore: work) { ConfirmedDownloadRoot = root };
+        await registry.StartAsync(lease).WaitAsync(TestWait.Timeout);
+
+        // Desktop opens the lane after Ready. Commands can use the registry while the receipt is still pending.
+        Assert.Equal(1, queue.DeferredLegacyTargetCount);
+        Assert.Null(Assert.Single(work.LoadMedia(Url, 1)).VerificationReceipt);
+        await registry.ApplyOptionsAsync(new() { DownloadPath = root.Path, ConfirmedDownloadRoot = root },
+            persistSession: false).WaitAsync(TestWait.Timeout);
+
+        queue.DeferLegacyTargetChecks = false;
+        await TestWait.UntilAsync(() => Assert.Single(work.LoadMedia(Url, 1)).VerificationReceipt?.ProvisionalUntil != null);
+        Assert.Equal(0, hashes);
+        Assert.Equal(root.Volume, Assert.Single(work.LoadMedia(Url, 1)).TargetVolume);
     }
 
     [UnixMediaReceiptFact]
