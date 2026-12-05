@@ -111,13 +111,14 @@ internal sealed class ManualImportKnownMedia
     internal bool Complete { get; }
     internal int Occurrences(string sha256) => _counts.GetValueOrDefault(sha256);
 
-    internal static ManualImportKnownMedia From(MediaLibrarySnapshot snapshot)
+    internal static ManualImportKnownMedia From(MediaLibrarySnapshot snapshot, MediaContentBoundary? boundary = null)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         Dictionary<string, int> counts = new(StringComparer.Ordinal);
         Dictionary<string, List<(string, string)>> files = new(StringComparer.Ordinal);
         foreach (MediaLibraryEntry entry in snapshot.Entries)
-            if (entry.Presence == MediaLibraryPresence.Present && entry.Sha256 is { Length: 64 } sha)
+            if (entry.Presence == MediaLibraryPresence.Present && entry.Sha256 is { Length: 64 } sha
+                && (boundary is null || boundary.Allows(entry)))
             {
                 counts[sha] = counts.GetValueOrDefault(sha) + 1;
                 if (entry.Directory != null && entry.AssetId != null)

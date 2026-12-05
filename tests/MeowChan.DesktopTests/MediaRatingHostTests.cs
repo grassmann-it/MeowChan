@@ -1,6 +1,8 @@
 using MeowChan.Archive;
+using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Favorites;
+using MeowChan.Gallery;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using MeowChan.Ratings;
@@ -107,5 +109,36 @@ public sealed class MediaRatingHostTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => host.SetMediaRatingAsync(Key, 4));
         Assert.True(await host.SetFavoriteAsync(new FavoriteEntry(Key, 10, "gone.png"), true));
         Assert.Single(host.GetFavorites()); Assert.Equal("{bad", File.ReadAllText(file));
+    }
+
+    [Fact]
+    public async Task DirectRatingWriteEnforcesBooruContentBoundaryByDefault()
+    {
+        using TempDirectory temp = new();
+        new Config { DownloadsPaused = true }.SaveConfig(temp.Path);
+        using (ProfileLease lease = ProfileLease.Acquire(temp.Path))
+        {
+            lease.Admission.CompleteStartup();
+            BooruContentProfileStore content = new(lease);
+            using (ProfileAdmissionToken writer = lease.Admission.EnterOrdinaryWriter())
+                content.SaveAdmitted(new(BooruPostClaimRating.General, "", []), content.Load().Revision, writer);
+            BooruCatalogStore catalog = new(temp.Path, lease);
+            catalog.UpsertPost(new BooruPostClaim("danbooru", "41", BooruPostClaimPresence.Rating,
+                Rating: BooruPostClaimRating.General, RawRating: "g"), DateTimeOffset.UnixEpoch);
+            catalog.UpsertPost(new BooruPostClaim("danbooru", "42", BooruPostClaimPresence.Rating,
+                Rating: BooruPostClaimRating.Explicit, RawRating: "e"), DateTimeOffset.UnixEpoch);
+        }
+
+        await using DesktopSessionHost host = new(temp.Path, Array.Empty<IImageBoard>());
+        await host.StartAsync();
+        FavoriteAssetKey allowed = new(BooruMediaIdentity.Thread("41"), "41", "original", new string('a', 64));
+        FavoriteAssetKey blocked = new(BooruMediaIdentity.Thread("42"), "42", "original", new string('b', 64));
+
+        Assert.True((await host.SetMediaRatingAsync(allowed, 4)).Changed);
+        Assert.Equal(4, host.GetMediaRating(allowed));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => host.SetMediaRatingAsync(blocked, 5));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => host.SetMediaRatingAsync(blocked, 5, checkLocalContent: false));
+        Assert.Null(host.GetMediaRating(blocked));
     }
 }

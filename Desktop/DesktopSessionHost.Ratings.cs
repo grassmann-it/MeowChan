@@ -89,11 +89,10 @@ internal sealed partial class DesktopSessionHost
     }
 
     internal Task<MediaRatingCommit> SetMediaRatingAsync(FavoriteAssetKey key, int? value, CancellationToken token = default,
-        bool checkLocalContent = false)
-        => RunInteractiveAsync(nameof(SetMediaRatingAsync), key.ToString(), () => SetMediaRatingAdmittedCoreAsync(key, value, token, checkLocalContent));
+        bool checkLocalContent = true)
+        => RunInteractiveAsync(nameof(SetMediaRatingAsync), key.ToString(), () => SetMediaRatingAdmittedCoreAsync(key, value, token));
 
-    private async Task<MediaRatingCommit> SetMediaRatingAdmittedCoreAsync(FavoriteAssetKey key, int? value, CancellationToken token,
-        bool checkLocalContent)
+    private async Task<MediaRatingCommit> SetMediaRatingAdmittedCoreAsync(FavoriteAssetKey key, int? value, CancellationToken token)
     {
         await _commands.WaitAsync(token).ConfigureAwait(false);
         try
@@ -103,7 +102,8 @@ internal sealed partial class DesktopSessionHost
             lock (_ratingsSync)
             {
                 LoadMediaRatingsIfNeeded();
-                commit = checkLocalContent && BooruMediaIdentity.IsBooruThread(key.Thread)
+                // A rating is a write on the medium and follows the same content boundary as labels, favorites and tags.
+                commit = BooruMediaIdentity.IsBooruThread(key.Thread)
                     ? _profileLease.RunExclusive(() =>
                     {
                         token.ThrowIfCancellationRequested();
