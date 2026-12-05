@@ -211,6 +211,55 @@ internal sealed class WorkStateAccess
         return committed;
     }
 
+    // Caller owns the URL fence. Commits all matching rows in one FULL-sync transaction on SQLite.
+    internal List<MediaWork> TryCommitMediaBatch(string url, long generation,
+        IReadOnlyList<(MediaWork Next, MediaWork Expected)> updates, ProfileAdmissionToken? admission = null)
+    {
+        if (updates.Count == 0) return new();
+        if (_store is not WorkStateStore sqlite)
+        {
+            List<MediaWork> fallback = new(updates.Count);
+            foreach (var (next, expected) in updates)
+                if (TryCommitMedia(next, expected, admission)) fallback.Add(next);
+            return fallback;
+        }
+        if (admission != null) return sqlite.RunAdmitted(admission, () => TryCommitMediaBatchCore(sqlite, url, generation, updates));
+        using ProfileAdmissionToken local = sqlite.ProfileLease.Admission.EnterStoreWriter();
+        return sqlite.RunAdmitted(local, () => TryCommitMediaBatchCore(sqlite, url, generation, updates));
+    }
+
+    private List<MediaWork> TryCommitMediaBatchCore(WorkStateStore sqlite, string url, long generation,
+        IReadOnlyList<(MediaWork Next, MediaWork Expected)> updates)
+    {
+        Interlocked.Increment(ref _conditionalWrites);
+        List<MediaWork> committed;
+        try
+        {
+            using (PerformanceDiagnostics.Measure("work.conditional", watch: url, epoch: generation))
+                committed = sqlite.TryCommitMediaBatchCore(url, generation, updates);
+        }
+        catch (Exception error) when (error is not InvalidOperationException)
+        {
+            // A write can throw after adopting its transaction. Confirm committed rows before reporting success.
+            List<MediaWork> confirmed = new();
+            try
+            {
+                WorkOwner? owner = FindOwner(url);
+                if (owner != null && owner.Value.Generation == generation && owner.Value.Intent != WorkIntent.Suppressed)
+                {
+                    foreach (var (next, _) in updates)
+                        if (WorkStateComparison.Equal(FindMedia(MediaWorkKey.Of(next)), next)) confirmed.Add(next);
+                }
+            }
+            catch { /* Keep the original persistence failure when recovery cannot establish authority. */ }
+            if (confirmed.Count == 0) throw;
+            PerformanceDiagnostics.Record("work.conditional", "confirmed-after-error", watch: url, epoch: generation, value: confirmed.Count);
+            committed = confirmed;
+        }
+        foreach (MediaWork row in committed) MarkMediaDirty(MediaWorkKey.Of(row));
+        return committed;
+    }
+
     internal void MarkDirty(string url) => MarkDirty(url, null);
     internal void MarkMediaDirty(MediaWorkKey key) => MarkDirty(key.Url, key);
 

@@ -518,6 +518,53 @@ public sealed class WorkStateTransitionTests
         finally { await queue.StopAllAsync(); }
     }
 
+    [Fact]
+    public async Task MassMediaRetryBatchesSqliteUpdatesIntoOneConditionalWrite()
+    {
+        using TempDirectory directory = new();
+        using ProfileLease lease = ProfileLease.Acquire(directory.Path);
+        WorkStateStore store = new(directory.Path, lease);
+        WorkResource owner = Owner(store, directory.Path);
+        using StubImageBoard board = new();
+        ProbeThread thread = new(board.Board, new Uri(Url));
+        string? volume = DownloadVolumeIdentity.Read(directory.Path);
+        for (int index = 0; index < 12; index++)
+        {
+            Assert.True(store.CommitMedia(new MediaWork
+            {
+                ResourceUrl = Url, Generation = 1, MediaIdentifier = $"m{index}",
+                DestinationPath = Path.Combine(directory.Path, $"m{index}.bin"),
+                DownloadUrl = $"https://stub.test/m{index}.bin", TargetVolume = volume,
+                Status = MediaWorkStatus.NeedsIntervention, Attempts = 3, Failure = "503"
+            }));
+        }
+        Assert.True(store.CommitMedia(new MediaWork
+        {
+            ResourceUrl = Url, Generation = 1, MediaIdentifier = "done",
+            DestinationPath = Path.Combine(directory.Path, "done.bin"),
+            DownloadUrl = "https://stub.test/done.bin", TargetVolume = volume,
+            Status = MediaWorkStatus.Succeeded, CommittedAssetId = new string('a', 64)
+        }));
+
+        await using DownloadQueue queue = new(1, 1L << 30);
+        lease.Admission.CompleteStartup();
+        queue.SetPaused(true);
+        queue.ConfigureWorkState(store);
+        queue.BindWork(thread, owner);
+        WorkQueryCounts before = WorkStateAccess.For(store).Counts;
+        try
+        {
+            Assert.Equal(12, queue.RequestMediaRetry(thread));
+            WorkQueryCounts after = WorkStateAccess.For(store).Counts;
+            Assert.Equal(1, after.ConditionalWrites - before.ConditionalWrites);
+            IReadOnlyList<MediaWork> saved = store.LoadMedia(Url, 1);
+            Assert.Equal(12, saved.Count(row => row.Status == MediaWorkStatus.Ready && row.ManualAttempt));
+            Assert.Equal(MediaWorkStatus.Succeeded, saved.Single(row => row.MediaIdentifier == "done").Status);
+            Assert.Equal(0, queue.RequestMediaRetry(thread));
+        }
+        finally { await queue.StopAllAsync(); }
+    }
+
     private static WorkResource Owner(IWorkStateStore store, string root) => store.CommitIntent(new()
         { Url = Url, OutputRoot = root, Generation = 1, Intent = WorkIntent.Watching, IsThread = true });
 

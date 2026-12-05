@@ -32,6 +32,25 @@ public partial class DownloadQueue
         catch { transition.Dispose(); throw; }
     }
 
+    private async ValueTask<Transition> EnterDurableAsync(DownloadItem item, ProfileAdmissionToken? admission = null,
+        bool continuation = false, CancellationToken cancellationToken = default)
+    {
+        Transition transition = BeginTransition(item, admission, executing: !continuation);
+        try
+        {
+            IWorkStateStore? store = JournalFor(item);
+            if (store != null)
+            {
+                string url = ResourceUrl(item);
+                using (PerformanceDiagnostics.Measure("queue.resource.wait", request: item.WorkOperationId, watch: item.Thread.ThreadUri.AbsoluteUri,
+                    asset: item.AcquisitionRevisionKey ?? item.MediaIdentifier + ":" + item.Variant, epoch: item.WorkGeneration ?? 0))
+                    transition.Fence = await WorkStateAccess.For(store).EnterAsync(url, cancellationToken).ConfigureAwait(false);
+            }
+            return transition;
+        }
+        catch { transition.Dispose(); throw; }
+    }
+
     /// <summary>
     /// The chan work journal governing <paramref name="item"/>, or null when the queue is volatile or the
     /// item belongs to an <see cref="IExternalMediaWorkOwner"/> whose durability lives elsewhere.

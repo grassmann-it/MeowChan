@@ -315,6 +315,34 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
         return true;
     });
 
+    // One FULL-sync transaction for a watch's media retry batch under its URL fence.
+    // Preserves exact per-row compare-and-swap against Expected and returns only the committed rows.
+    internal List<MediaWork> TryCommitMediaBatchCore(string url, long generation,
+        IReadOnlyList<(MediaWork Next, MediaWork Expected)> updates) => _lease.RunExclusive(() =>
+    {
+        List<MediaWork> committed = new(updates.Count);
+        if (updates.Count == 0) return committed;
+        foreach (var (next, expected) in updates)
+        {
+            if (next.ResourceUrl != url || next.Generation != generation || MediaWorkKey.Of(next) != MediaWorkKey.Of(expected))
+                throw new ArgumentException("A conditional batch update cannot change its media key or owner.", nameof(updates));
+            ValidateMedia(next);
+        }
+        using ProfileSqliteSession.SessionConnection db = Open();
+        using SqliteTransaction transaction = db.BeginTransaction();
+        WorkOwner? owner = FindOwner(db, transaction, url);
+        if (owner == null || owner.Value.Generation != generation || owner.Value.Intent == WorkIntent.Suppressed)
+            return committed;
+        foreach (var (next, expected) in updates)
+        {
+            if (!WorkStateComparison.Equal(FindMedia(db, transaction, MediaWorkKey.Of(next)), expected)) continue;
+            WriteMedia(db, transaction, next);
+            committed.Add(next);
+        }
+        if (committed.Count > 0) transaction.Commit();
+        return committed;
+    });
+
     // One FULL-sync transaction per restored thread, including all local-original locator updates.
     // The caller holds its resource fence and supplies only rows from that generation.
     internal void CommitLegacyTargets(List<(MediaWork Old, MediaWork Next)> changes, ProfileAdmissionToken admission)

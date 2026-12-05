@@ -13,7 +13,8 @@ namespace MeowChan.Persistence;
 /// </summary>
 internal sealed class ProfileSqliteSession
 {
-    private readonly object _gate = new();
+    private readonly object _writerGate = new();
+    private readonly object _readerGate = new();
     private readonly ProfileLease _lease;
     private readonly Func<string, SqliteOpenMode, SqliteConnection>? _open;
     private readonly SqliteOpenMode _writerMode;
@@ -59,48 +60,67 @@ internal sealed class ProfileSqliteSession
     private SessionConnection Enter(bool write, bool preferExistingWriter = false)
     {
         IDisposable pin = _lease.PinDatabase();
-        bool entered = false;
+        object? heldGate = null;
         try
         {
-            Monitor.Enter(_gate, ref entered);
+            if (!write && preferExistingWriter && Volatile.Read(ref _writer) != null)
+            {
+                bool writerEntered = false;
+                Monitor.Enter(_writerGate, ref writerEntered);
+                if (writerEntered) heldGate = _writerGate;
+                if (_lease.Admission.Phase != ProfileAdmissionPhase.Stopped && _writer is { } writer)
+                    return new SessionConnection(this, pin, writer, transient: false, _writerGeneration, _writerGate);
+                heldGate = null;
+                if (writerEntered) Monitor.Exit(_writerGate);
+            }
+            object targetGate = write ? _writerGate : _readerGate;
+            bool entered = false;
+            Monitor.Enter(targetGate, ref entered);
+            if (entered) heldGate = targetGate;
             if (_lease.Admission.Phase == ProfileAdmissionPhase.Stopped)
             {
                 if (write) throw new InvalidOperationException("Profile database writes have stopped.");
                 Interlocked.Increment(ref _transientOpens);
                 return new SessionConnection(this, pin, OpenConnection(SqliteOpenMode.ReadOnly), transient: true,
-                    ++_connectionGeneration);
+                    Interlocked.Increment(ref _connectionGeneration), targetGate);
             }
-            if (preferExistingWriter && _writer is { } writer)
-                return new SessionConnection(this, pin, writer, transient: false, _writerGeneration);
-            if (write ? _writer == null : _reader == null)
+            if (write)
             {
-                if (write) { _writer = OpenWriter(); _writerGeneration = ++_connectionGeneration; }
-                else { _reader = OpenReader(); _readerGeneration = ++_connectionGeneration; }
+                if (_writer == null)
+                {
+                    Volatile.Write(ref _writer, OpenWriter());
+                    _writerGeneration = Interlocked.Increment(ref _connectionGeneration);
+                }
+                return new SessionConnection(this, pin, _writer!, transient: false, _writerGeneration, _writerGate);
             }
-            return write ? new SessionConnection(this, pin, _writer!, transient: false, _writerGeneration)
-                : new SessionConnection(this, pin, _reader!, transient: false, _readerGeneration);
+            if (_reader == null)
+            {
+                _reader = OpenReader();
+                _readerGeneration = Interlocked.Increment(ref _connectionGeneration);
+            }
+            return new SessionConnection(this, pin, _reader, transient: false, _readerGeneration, _readerGate);
         }
         catch
         {
-            if (entered) Monitor.Exit(_gate);
+            if (heldGate != null) Monitor.Exit(heldGate);
             pin.Dispose();
             throw;
         }
     }
 
-    private void Release(SqliteConnection connection, bool transient)
+    private void Release(SqliteConnection connection, bool transient, object gate)
     {
         try
         {
             // A broken connection is not reused; the next use opens (and configures) a fresh one.
             if (transient || connection.State != ConnectionState.Open) Discard(connection);
         }
-        finally { Monitor.Exit(_gate); }
+        finally { Monitor.Exit(gate); }
     }
 
     private void Discard(SqliteConnection connection)
     {
-        if (ReferenceEquals(connection, _writer)) { _writer = null; JournalMode = null; Synchronous = null; }
+        if (ReferenceEquals(connection, _writer)) { Volatile.Write(ref _writer, null); JournalMode = null; Synchronous = null; }
         if (ReferenceEquals(connection, _reader)) _reader = null;
         connection.Dispose();
     }
@@ -108,12 +128,13 @@ internal sealed class ProfileSqliteSession
     // Called under exclusive database admission, after all uses (including passive readers) drain.
     internal void Quiesce(bool strict)
     {
-        lock (_gate)
+        lock (_writerGate)
+        lock (_readerGate)
         {
             Interlocked.Increment(ref _quiesces);
             SqliteConnection? reader = _reader, writer = _writer;
             _reader = null;
-            _writer = null;
+            Volatile.Write(ref _writer, null);
             try
             {
                 reader?.Dispose();
@@ -190,15 +211,17 @@ internal sealed class ProfileSqliteSession
         private readonly ProfileSqliteSession _owner;
         private readonly bool _transient;
         private readonly IDisposable _pin;
+        private readonly object _gate;
         private bool _released;
 
-        internal SessionConnection(ProfileSqliteSession owner, IDisposable pin, SqliteConnection connection, bool transient, long generation)
+        internal SessionConnection(ProfileSqliteSession owner, IDisposable pin, SqliteConnection connection, bool transient, long generation, object gate)
         {
             _owner = owner;
             _pin = pin;
             Connection = connection;
             _transient = transient;
             Generation = generation;
+            _gate = gate;
         }
 
         internal SqliteConnection Connection { get; }
@@ -218,7 +241,7 @@ internal sealed class ProfileSqliteSession
         {
             if (_released) return;
             _released = true;
-            try { _owner.Release(Connection, _transient); }
+            try { _owner.Release(Connection, _transient, _gate); }
             finally { _pin.Dispose(); }
         }
     }
