@@ -9,7 +9,10 @@ using MeowChan.Persistence;
 internal sealed record VerifiedMediaReceipt(VerifiedOriginalStamp Stamp, string Volume, DateTimeOffset VerifiedAt);
 
 /// <summary>
-/// Evidence for the exact original and manifest file verified by the media writer. The persisted part names the
+/// Evidence for the exact original and manifest file verified by the media writer. The file versions come from
+/// <see cref="MediaReceiptFile.Capture"/>: the USN on Windows, the statx identity with nanosecond status-change time on
+/// local Linux and macOS filesystems. Either is a strong change detector; bit rot without a metadata change is found
+/// when the receipt expires and the file is hashed again. The persisted part names the
 /// manifest revision that was current at verification. While the writing watch is live, its publication record
 /// additionally vouches for later manifest revisions this writer published without changing the verified asset.
 /// </summary>
@@ -32,11 +35,11 @@ internal sealed record VerifiedOriginalStamp(string OriginalPath, RegularProfile
     internal bool Matches(VerifiedManifestStamp? publications, out bool originalMismatch)
     {
         originalMismatch = false;
-        if (!OperatingSystem.IsWindows() || File.ChangeJournal == null || File.ChangeSequence == null
+        if (File.ChangeJournal == null || File.ChangeSequence == null
             || Manifest.ChangeJournal == null || Manifest.ChangeSequence == null
             || File.ChangeJournal != Manifest.ChangeJournal || File.Device != Manifest.Device) return false;
-        // Keep both Windows handles open until the decision: neither path can be written or replaced
-        // between the original check and the manifest check.
+        // Keep both handles open until the decision. On Windows neither path can be written or replaced between the
+        // original check and the manifest check; on Unix the status-change times in both versions reveal such a change.
         using FileStream? original = MediaReceiptFile.TryOpen(OriginalPath);
         originalMismatch = original == null || !MediaReceiptFile.StillNames(OriginalPath, original, File);
         if (originalMismatch) return false;

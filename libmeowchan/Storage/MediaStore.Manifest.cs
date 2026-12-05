@@ -69,12 +69,14 @@ public sealed partial class MediaStore
     private async Task<ManifestRead> ReadCachedWriterManifestAsync(string directory, CancellationToken token, bool durable)
     {
         token.ThrowIfCancellationRequested();
-        durable = durable && OperatingSystem.IsWindows();
         string path = Path.Combine(directory, ManifestFileName);
         RegularProfileFileIdentity? identity = RegularProfileFile.TryGetIdentity(path);
         ManifestRead? cached = FindWriterManifest(directory, identity);
-        if (cached != null && (!durable
-            || cached.ReceiptIdentity is { } expected && MediaReceiptFile.Read(path) == expected))
+        if (cached != null && (!durable || (cached.ReceiptIdentity is { } expected
+                ? MediaReceiptFile.Read(path) == expected
+                // A Unix filesystem without receipt versions (network, FUSE, whole-second times) would not
+                // yield one on a reread either; only a version that could now be captured is worth the reread.
+                : !OperatingSystem.IsWindows() && MediaReceiptFile.Read(path) == null)))
             return cached;
 
         ManifestRead read = await ReadManifestAsync(directory, ManifestFileName, token,

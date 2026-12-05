@@ -17,10 +17,12 @@ internal static class MediaReceiptFile
 
     // On Windows the caller MUST have opened without write sharing. A weak path stamp (including
     // receipts written by previous releases without USN) can never compare equal to this version.
+    // On Linux and macOS the version is the statx identity with its nanosecond status-change time on a local
+    // filesystem (see RegularProfileFile.TryGetUnixReceiptIdentity): a strong change detector, not a proof of
+    // the bytes. Bit rot without a metadata change is found by the periodic renewal of the receipt.
     internal static RegularProfileFileIdentity? Capture(FileStream file)
     {
-        // Unix timestamps and advisory locks cannot rule out external or mapped writers.
-        if (!OperatingSystem.IsWindows()) return null;
+        if (!OperatingSystem.IsWindows()) return RegularProfileFile.TryGetUnixReceiptIdentity(file);
         try
         {
             return RegularProfileFile.TryGetIdentity(file) is { } identity
@@ -35,7 +37,6 @@ internal static class MediaReceiptFile
 
     internal static RegularProfileFileIdentity? Read(string path)
     {
-        if (!OperatingSystem.IsWindows()) return null;
         using FileStream? file = TryOpen(path);
         return file == null ? null : Capture(file);
     }

@@ -186,9 +186,9 @@ public partial class DownloadQueue
 
     /// <summary>
     /// The pause after one recheck before the next may start: the slot of the file rate, or the time the read budget needs
-    /// for the bytes the last recheck read, whichever is longer. Without a durable file-version proof (every platform but
-    /// Windows with a USN journal) no receipt is ever kept, so the lane rereads saved files around the clock; the file rate
-    /// alone then let a few large videos read hundreds of MiB per minute.
+    /// for the bytes the last recheck read, whichever is longer. Without a file version for the receipt (network, FUSE and
+    /// whole-second filesystems, Windows volumes without a USN journal) no receipt is kept, so the lane rereads those saved
+    /// files around the clock; the file rate alone then let a few large videos read hundreds of MiB per minute.
     /// </summary>
     internal static TimeSpan CompletedMediaVerificationSpacing(int filesPerMinute, int readMiBPerMinute, long lastBytes)
     {
