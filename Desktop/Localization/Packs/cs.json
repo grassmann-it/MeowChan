@@ -183,6 +183,7 @@
     "media.managed.dbUnknown": "Změnu velikosti databáze se nepodařilo změřit.",
     "media.managed.failed": "Akci se nepodařilo dokončit. {0}",
     "media.managed.stopped": "Zastaveno. Dokončené změny zůstávají uložené.",
+    "media.managed.stoppedSummary": "Zastaveno. {0}",
     "media.managed.imageFiles": "Obrázky",
     "media.managed.imageUnsupported": "Tento obrázek nebylo možné bezpečně zobrazit. Originál lze exportovat.",
     "booru.accounts.uaTitle": "ID Danbooru v hlavičce User-Agent",

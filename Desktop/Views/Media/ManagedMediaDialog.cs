@@ -52,6 +52,12 @@ internal sealed class ManagedMediaDialog : Window
     private bool _showingPreview;
     private Key? _previewOpeningKey;
     private Action? _cancel;
+    private Func<string?>? _stoppedSummary;
+
+    internal IStorageProvider? StorageProviderForTests { get; set; }
+    internal Func<int, CancellationToken, Task>? BeforeBatchStepForTests { get; set; }
+
+    private IStorageProvider Files => StorageProviderForTests ?? StorageProvider;
 
     private bool InTrash => _tabs.SelectedIndex == 1;
     private ListBox CurrentList => InTrash ? _trash : _images;
@@ -176,9 +182,9 @@ internal sealed class ManagedMediaDialog : Window
         _tabs.IsEnabled = !_busy;
         _import.IsVisible = _open.IsVisible = _export.IsVisible = _park.IsVisible = _compress.IsVisible = !trash;
         _restore.IsVisible = _purge.IsVisible = _purgeAll.IsVisible = trash;
-        _import.IsEnabled = ready && !trash && StorageProvider.CanOpen;
+        _import.IsEnabled = ready && !trash && Files.CanOpen;
         _open.IsEnabled = _park.IsEnabled = ready && entry is { IsTrashed: false };
-        _export.IsEnabled = _open.IsEnabled && StorageProvider.CanSave;
+        _export.IsEnabled = _open.IsEnabled && Files.CanSave;
         _compress.IsEnabled = _open.IsEnabled && entry is { IsCompressed: false, MediaType: "image/bmp" };
         _restore.IsEnabled = _purge.IsEnabled = ready && entry is { IsTrashed: true };
         _purgeAll.IsEnabled = ready && trash && _trash.ItemCount != 0;
@@ -245,6 +251,7 @@ internal sealed class ManagedMediaDialog : Window
         using CancellationTokenSource cancellation = new();
         _busy = true;
         _cancel = cancellation.Cancel;
+        _stoppedSummary = null;
         UpdateActions();
         _stop.Focus();
         Report(progress);
@@ -252,7 +259,7 @@ internal sealed class ManagedMediaDialog : Window
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
             if (!_closed && _loaded) await ReloadAfterFailureAsync();
-            Report(Texts.T("media.managed.stopped"));
+            Report(_stoppedSummary?.Invoke() ?? Texts.T("media.managed.stopped"));
         }
         catch (Exception error) when (IsOperationFailure(error))
         {
@@ -261,6 +268,7 @@ internal sealed class ManagedMediaDialog : Window
         }
         finally
         {
+            _stoppedSummary = null;
             _cancel = null;
             _busy = false;
             if (!_closed)
@@ -270,6 +278,9 @@ internal sealed class ManagedMediaDialog : Window
             }
         }
     }
+
+    private static string StoppedSummary(string completed, string? failures) =>
+        Texts.T("media.managed.stoppedSummary", failures is null ? completed : completed + " " + failures);
 
     private void FocusCurrentView()
     {
@@ -353,7 +364,7 @@ internal sealed class ManagedMediaDialog : Window
 
     private async Task ImportAsync(CancellationToken token)
     {
-        IReadOnlyList<IStorageFile> files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        IReadOnlyList<IStorageFile> files = await Files.OpenFilePickerAsync(new FilePickerOpenOptions
         {
             Title = Texts.T("media.managed.import"), AllowMultiple = true,
             FileTypeFilter = [new FilePickerFileType(Texts.T("media.managed.imageFiles")) { Patterns = ["*.bmp", "*.png", "*.jpg", "*.jpeg", "*.webp", "*.gif"] }]
@@ -363,8 +374,12 @@ internal sealed class ManagedMediaDialog : Window
         string? failure = null;
         try
         {
+            if (files.Count == 0) return;
+            _stoppedSummary = () => StoppedSummary(Texts.Count("media.managed.imported", imported),
+                failed == 0 ? null : Texts.Count("media.managed.importFailures", failed, failed, failure!));
             for (int i = 0; i < files.Count; i++)
             {
+                if (BeforeBatchStepForTests is { } step) await step(i, token);
                 token.ThrowIfCancellationRequested();
                 Report(Texts.T("media.managed.importProgress", i + 1, files.Count));
                 try
@@ -376,7 +391,6 @@ internal sealed class ManagedMediaDialog : Window
             }
         }
         finally { foreach (IStorageFile file in files) file.Dispose(); }
-        if (files.Count == 0) return;
         await ReloadAsync(token, last);
         Report(Texts.Count("media.managed.imported", imported)
             + (failed == 0 ? string.Empty : " " + Texts.Count("media.managed.importFailures", failed, failed, failure!)));
@@ -424,7 +438,7 @@ internal sealed class ManagedMediaDialog : Window
 
     private async Task ExportAsync(ManagedMediaEntry entry, CancellationToken token)
     {
-        using IStorageFile? destination = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        using IStorageFile? destination = await Files.SaveFilePickerAsync(new FilePickerSaveOptions
         {
             Title = Texts.T("media.managed.export"), SuggestedFileName = entry.DisplayName
         });
@@ -448,16 +462,19 @@ internal sealed class ManagedMediaDialog : Window
         string message = all ? Texts.T("media.managed.purgeAllAsk", entries.Length) : Texts.T("media.managed.purgeAsk", entries[0].DisplayName);
         if (!await DialogPrompt.ConfirmAsync(this, Texts.T("media.managed.trash"), message, action, Texts.T("action.cancel"),
             automationId: "ManagedMediaPurgeConfirm")) return;
-        token.ThrowIfCancellationRequested();
         int done = 0, failed = 0;
         long? change = 0;
         string? failure = null;
-        foreach (ManagedMediaEntry entry in entries)
+        _stoppedSummary = () => StoppedSummary(Texts.Count("media.managed.purged", done),
+            failed == 0 ? null : Texts.Count("media.managed.purgeFailures", failed, failed, failure!));
+        token.ThrowIfCancellationRequested();
+        for (int i = 0; i < entries.Length; i++)
         {
+            if (BeforeBatchStepForTests is { } step) await step(i, token);
             token.ThrowIfCancellationRequested();
             try
             {
-                change += DatabaseSavings(await _host.PurgeManagedImageAsync(entry, token));
+                change += DatabaseSavings(await _host.PurgeManagedImageAsync(entries[i], token));
                 done++;
             }
             catch (Exception error) when (IsOperationFailure(error)) { failed++; failure ??= error.Message; }

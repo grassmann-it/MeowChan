@@ -175,6 +175,7 @@
     "media.managed.dbUnknown": "无法测量数据库大小的变化。",
     "media.managed.failed": "无法完成操作。{0}",
     "media.managed.stopped": "操作已停止。已完成的更改仍然保留。",
+    "media.managed.stoppedSummary": "操作已停止。{0}",
     "media.managed.imageFiles": "图像",
     "media.managed.imageUnsupported": "无法安全显示此图像。可以导出原始文件。",
     "booru.accounts.uaTitle": "User-Agent 中的 Danbooru 用户 ID",

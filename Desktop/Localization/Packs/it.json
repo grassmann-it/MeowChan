@@ -179,6 +179,7 @@
     "media.managed.dbUnknown": "Impossibile misurare la variazione della dimensione del database.",
     "media.managed.failed": "Impossibile completare l’azione. {0}",
     "media.managed.stopped": "Operazione interrotta. Le modifiche completate restano salvate.",
+    "media.managed.stoppedSummary": "Operazione interrotta. {0}",
     "media.managed.imageFiles": "Immagini",
     "media.managed.imageUnsupported": "Non è stato possibile visualizzare questa immagine in sicurezza. Puoi esportare l’originale.",
     "booru.accounts.uaTitle": "ID Danbooru nello User-Agent",

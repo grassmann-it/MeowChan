@@ -182,6 +182,7 @@
     "media.managed.dbUnknown": "Nie udało się zmierzyć zmiany rozmiaru bazy danych.",
     "media.managed.failed": "Nie udało się ukończyć działania. {0}",
     "media.managed.stopped": "Zatrzymano działanie. Wprowadzone zmiany pozostają zapisane.",
+    "media.managed.stoppedSummary": "Zatrzymano działanie. {0}",
     "media.managed.imageFiles": "Obrazy",
     "media.managed.imageUnsupported": "Nie udało się bezpiecznie wyświetlić tego obrazu. Można wyeksportować oryginał.",
     "booru.accounts.uaTitle": "Identyfikator Danbooru w nagłówku User-Agent",
