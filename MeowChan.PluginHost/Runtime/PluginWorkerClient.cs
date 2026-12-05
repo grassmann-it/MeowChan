@@ -6,6 +6,9 @@ namespace MeowChan.PluginHost.Runtime;
 
 internal sealed class PluginWorkerClient : IPluginWorkerClient
 {
+    // Independent of the sliding rate limit: a broken startup must stop even
+    // when the backoff ages earlier attempts out of that window.
+    private const int MaximumConsecutiveFailedStarts = 3;
     private readonly PluginWorkerManager _manager;
     private readonly PluginWorkerLaunch _launch;
     private readonly PluginArtifact _artifact;
@@ -27,6 +30,7 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
     private bool _hadFailure;
     private volatile bool _crashIsolated;
     private long _automaticAttempts;
+    private int _consecutiveFailedStarts;
     private long _recoveryCount;
     private volatile bool _disposed;
     private readonly object _disposeGate = new();
@@ -76,6 +80,7 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
     private async Task<WorkerSlotLease> EnsureConnectionAsync(CancellationToken token, bool background = false)
     {
         using IDisposable connectionLease = await _connectionGate.EnterAsync(token).ConfigureAwait(false);
+        long attemptsBefore = _automaticAttempts;
         try
         {
             if (_slot is { IsAlive: true } live) return live;
@@ -107,6 +112,7 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
             Description = slot.Description; _identity = slot.Identity;
             if (_hadFailure) Interlocked.Increment(ref _recoveryCount);
             _slot = _watchedSlot = slot;
+            _consecutiveFailedStarts = 0;
             _state = "ready"; _hadFailure = false;
             _ = RecoverOnExitAsync(slot);
             return slot;
@@ -115,6 +121,9 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
         {
             if (_state == "waiting-for-worker" && _hadFailure && _lastSnapshot != null && exception is PluginWorkerException failure)
                 _lastSnapshot = _lastSnapshot with { FailureCode = failure.Code, FailureMessage = failure.Message };
+            if (_automaticAttempts != attemptsBefore && !token.IsCancellationRequested && exception is not OperationCanceledException
+                && ++_consecutiveFailedStarts >= Math.Min(MaximumConsecutiveFailedStarts, _options.MaximumAutomaticRestarts))
+                _state = "intervention-required";
             if (!_disposed && _state != "intervention-required") _state = "unavailable";
             throw;
         }
@@ -147,22 +156,31 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
         Interlocked.Increment(ref _busy);
         try
         {
-            using IDisposable activity = await _slotActivity.EnterAsync(_lifetimeToken).ConfigureAwait(false);
-            if (_disposed || _lifetimeToken.IsCancellationRequested || !ReferenceEquals(_watchedSlot, slot)) return;
-            _watchedSlot = null;
             while (true)
             {
+                using IDisposable activity = await _slotActivity.EnterAsync(_lifetimeToken).ConfigureAwait(false);
+                // A foreground call may have recovered the slot, or a manual
+                // retry/eviction may have taken ownership since the last attempt.
+                if (_disposed || _lifetimeToken.IsCancellationRequested || !ReferenceEquals(_watchedSlot, slot)) return;
                 long attemptsBefore = _automaticAttempts;
+                bool tryAgain = false;
                 try
                 {
                     await EnsureConnectionAsync(_lifetimeToken, background: true).ConfigureAwait(false);
-                    return;
                 }
-                catch (Exception) when (_automaticAttempts != attemptsBefore && !_lifetimeToken.IsCancellationRequested)
+                catch (Exception exception) when (_automaticAttempts != attemptsBefore && exception is not OperationCanceledException
+                    && !_lifetimeToken.IsCancellationRequested && !_manager.RecoveryToken.IsCancellationRequested
+                    && _state != "intervention-required")
                 {
                     // A failed spawn/handshake consumes an attempt. Admission and other
                     // pre-start failures don't: leave them retryable without spinning.
+                    tryAgain = true;
                 }
+                finally
+                {
+                    if (!tryAgain && ReferenceEquals(_watchedSlot, slot)) _watchedSlot = null;
+                }
+                if (!tryAgain) return;
             }
         }
         catch (Exception) { /* EnsureConnectionAsync publishes the worker state. */ }
@@ -190,7 +208,7 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
                 if (_slot is { IsAlive: false } dead) await ReleaseDeadSlotAsync(dead).ConfigureAwait(false);
                 _watchedSlot = null;
                 if (_slot != null) { await _slot.DisposeAsync().ConfigureAwait(false); _slot = null; }
-                _restarts.Clear(); _hadFailure = false;
+                _restarts.Clear(); _consecutiveFailedStarts = 0; _hadFailure = false;
                 _state = "starting";
             }
             try { await EnsureConnectionAsync(linked.Token).ConfigureAwait(false); }

@@ -526,11 +526,55 @@ public sealed class RuntimeProcessTests
     }
 
     [Fact]
-    public async Task RestartBudgetRequiresExplicitRetryAfterThreeFailedStarts()
+    public async Task WaitingCallGetsATurnBetweenFailedBackgroundStarts()
+    {
+        using Workspace workspace = new();
+        TaskCompletionSource preparing = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource resume = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int starts = 0;
+        await using PluginWorkerManager manager = new(new() { MaximumAutomaticRestarts = 2 })
+        {
+            PrepareArtifactForStartAsync = async (artifact, token) =>
+            {
+                if (Interlocked.Increment(ref starts) == 2)
+                {
+                    preparing.TrySetResult();
+                    await resume.Task.WaitAsync(token);
+                }
+                return artifact;
+            }
+        };
+        PluginWorkerLaunch normal = Launch(workspace.Path);
+        List<string> arguments = [.. normal.Arguments];
+        await using IPluginWorkerClient worker = await manager.StartAsync(normal with { Arguments = arguments }, Artifact(), Configuration, new Services());
+        arguments.Clear();
+        arguments.AddRange(Launch(workspace.Path, "version").Arguments);
+        await Assert.ThrowsAsync<PluginWorkerException>(() => worker.ReadThreadAsync(Thread("crash"), Operation));
+
+        Task<ThreadReadResult> waiting;
+        try
+        {
+            await preparing.Task.WaitAsync(HangGuard);
+            waiting = worker.ReadThreadAsync(Thread(), Operation);
+            Assert.False(waiting.IsCompleted);
+        }
+        finally { resume.TrySetResult(); }
+        // The waiting call owns the second attempt and sees its handshake failure
+        // rather than waiting until the background path has exhausted both attempts.
+        PluginWorkerException failure = await Assert.ThrowsAsync<PluginWorkerException>(() => waiting.WaitAsync(HangGuard));
+        Assert.Equal("protocol", failure.Code);
+        Assert.Equal("intervention-required", worker.Snapshot.State);
+        Assert.Equal(3, Volatile.Read(ref starts));
+    }
+
+    [Theory]
+    [InlineData(3, 10)]
+    [InlineData(10, 1)]
+    public async Task RestartBudgetRequiresExplicitRetryAfterThreeFailedStarts(int maximumRestarts, int windowMinutes)
     {
         using Workspace workspace = new();
         int starts = 0;
-        await using PluginWorkerManager manager = new()
+        await using PluginWorkerManager manager = new(new() { MaximumAutomaticRestarts = maximumRestarts, RestartWindowMinutes = windowMinutes })
         {
             PrepareArtifactForStartAsync = (artifact, _) =>
             {
