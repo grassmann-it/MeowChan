@@ -151,6 +151,30 @@ public sealed class BooruTabCatalogRedactionTests
         Assert.Contains(Convert.ToBase64String([21, 22, 23]), afterMigration);
     }
 
+    [Fact]
+    public void SavingRulesDuringARequestRedactsHeldEvidenceButKeepsAllowedNeighbors()
+    {
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        lease.Admission.CompleteStartup();
+        SaveRules(lease, new(BooruPostClaimRating.Explicit, "", []));
+        BooruCatalogStore catalog = new(profile.Path, lease);
+        foreach (string id in new[] { "41", "42" })
+            catalog.UpsertPost(Claim("danbooru", id, BooruPostClaimRating.General, "g"), DateTimeOffset.UnixEpoch);
+        BooruSearchTabStore tabs = new(lease);
+        tabs.Write(new(0, [new("danbooru", null, null, "cat",
+            Rows: [new(BooruUiFixtures.Post("41", rawRating: "g").Post, [11, 12, 13]),
+                new(BooruUiFixtures.Post("42", rawRating: "g").Post, [21, 22, 23])])]));
+
+        using (catalog.BeginContentRequest("danbooru"))
+        using (catalog.HoldObservedPage([Claim("danbooru", "41", BooruPostClaimRating.Explicit, "e")]))
+            SaveRules(lease, new(BooruPostClaimRating.General, "", []));
+
+        string saved = File.ReadAllText(Path.Combine(profile.Path, BooruTabDocument.FileName));
+        Assert.DoesNotContain(Convert.ToBase64String([11, 12, 13]), saved);
+        Assert.Contains(Convert.ToBase64String([21, 22, 23]), saved);
+    }
+
     private static BooruPostClaim Claim(string source, string id, BooruPostClaimRating rating, string raw) =>
         new(source, id, BooruPostClaimPresence.Rating, Rating: rating, RawRating: raw);
 
