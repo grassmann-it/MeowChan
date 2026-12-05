@@ -408,6 +408,26 @@ namespace MeowChan
         internal const int DownloadTrimAfterJobsDefault = 32;
         internal const int DownloadTrimAfterJobsMinimum = 0;
         internal const int DownloadTrimAfterJobsMaximum = 4096;
+        [JsonInclude]
+        internal int SqliteArchiveCacheMiB { get; set; } = SqliteArchiveCacheMiBDefault;
+        internal const int SqliteArchiveCacheMiBDefault = ProfileSqliteTuning.DefaultArchiveCacheMiB;
+        internal const int SqliteArchiveCacheMiBMinimum = ProfileSqliteTuning.MinimumArchiveCacheMiB;
+        internal const int SqliteArchiveCacheMiBMaximum = ProfileSqliteTuning.MaximumArchiveCacheMiB;
+        [JsonInclude]
+        internal int SqliteWorkCacheMiB { get; set; } = SqliteWorkCacheMiBDefault;
+        internal const int SqliteWorkCacheMiBDefault = ProfileSqliteTuning.DefaultWorkCacheMiB;
+        internal const int SqliteWorkCacheMiBMinimum = ProfileSqliteTuning.MinimumWorkCacheMiB;
+        internal const int SqliteWorkCacheMiBMaximum = ProfileSqliteTuning.MaximumWorkCacheMiB;
+        [JsonInclude]
+        internal int SqliteMmapMiB { get; set; } = SqliteMmapMiBDefault;
+        internal const int SqliteMmapMiBDefault = ProfileSqliteTuning.DefaultMmapMiB;
+        internal const int SqliteMmapMiBMinimum = ProfileSqliteTuning.MinimumMmapMiB;
+        internal const int SqliteMmapMiBMaximum = ProfileSqliteTuning.MaximumMmapMiB;
+        [JsonInclude]
+        internal int SqliteWalCheckpointMiB { get; set; } = SqliteWalCheckpointMiBDefault;
+        internal const int SqliteWalCheckpointMiBDefault = ProfileSqliteTuning.DefaultWalCheckpointMiB;
+        internal const int SqliteWalCheckpointMiBMinimum = ProfileSqliteTuning.MinimumWalCheckpointMiB;
+        internal const int SqliteWalCheckpointMiBMaximum = ProfileSqliteTuning.MaximumWalCheckpointMiB;
         /// <summary>Most slash-marker suggestions offered, without changing the text/token scan ceilings.</summary>
         public int SlashTagSuggestionCount { get; set; } = SlashTagSuggestionCountDefault;
         internal const int SlashTagSuggestionCountDefault = Tags.SlashTagSuggestions.DefaultSuggestionCount;
@@ -1356,6 +1376,10 @@ namespace MeowChan
             CompletionScanTrayMilliseconds = Math.Clamp(CompletionScanTrayMilliseconds,
                 Registry.CompletionScanTrayMillisecondsMinimum, Registry.CompletionScanTrayMillisecondsMaximum);
             DownloadTrimAfterJobs = Math.Clamp(DownloadTrimAfterJobs, DownloadTrimAfterJobsMinimum, DownloadTrimAfterJobsMaximum);
+            SqliteArchiveCacheMiB = Math.Clamp(SqliteArchiveCacheMiB, SqliteArchiveCacheMiBMinimum, SqliteArchiveCacheMiBMaximum);
+            SqliteWorkCacheMiB = Math.Clamp(SqliteWorkCacheMiB, SqliteWorkCacheMiBMinimum, SqliteWorkCacheMiBMaximum);
+            SqliteMmapMiB = Math.Clamp(SqliteMmapMiB, SqliteMmapMiBMinimum, SqliteMmapMiBMaximum);
+            SqliteWalCheckpointMiB = Math.Clamp(SqliteWalCheckpointMiB, SqliteWalCheckpointMiBMinimum, SqliteWalCheckpointMiBMaximum);
             BooruLocalTagSuggestionCount = Math.Clamp(BooruLocalTagSuggestionCount, BooruLocalTagSuggestionMinimum, BooruLocalTagSuggestionMaximum);
             SlashTagSuggestionCount = Math.Clamp(SlashTagSuggestionCount, SlashTagSuggestionCountMinimum, SlashTagSuggestionCountMaximum);
             GalleryVideoSeekStepSeconds = Math.Clamp(GalleryVideoSeekStepSeconds, GalleryVideoSeekStepSecondsMinimum, GalleryVideoSeekStepSecondsMaximum);
@@ -2111,6 +2135,14 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(CompletionScanTrayMilliseconds), $"Hidden completion scan spacing must be between {Registry.CompletionScanTrayMillisecondsMinimum} and {Registry.CompletionScanTrayMillisecondsMaximum} milliseconds.");
             if (DownloadTrimAfterJobs is < DownloadTrimAfterJobsMinimum or > DownloadTrimAfterJobsMaximum)
                 throw new ArgumentOutOfRangeException(nameof(DownloadTrimAfterJobs));
+            if (SqliteArchiveCacheMiB is < SqliteArchiveCacheMiBMinimum or > SqliteArchiveCacheMiBMaximum)
+                throw new ArgumentOutOfRangeException(nameof(SqliteArchiveCacheMiB), $"The archive database page cache must be between {SqliteArchiveCacheMiBMinimum} and {SqliteArchiveCacheMiBMaximum} MiB.");
+            if (SqliteWorkCacheMiB is < SqliteWorkCacheMiBMinimum or > SqliteWorkCacheMiBMaximum)
+                throw new ArgumentOutOfRangeException(nameof(SqliteWorkCacheMiB), $"The work-state database page cache must be between {SqliteWorkCacheMiBMinimum} and {SqliteWorkCacheMiBMaximum} MiB.");
+            if (SqliteMmapMiB is < SqliteMmapMiBMinimum or > SqliteMmapMiBMaximum)
+                throw new ArgumentOutOfRangeException(nameof(SqliteMmapMiB), $"The SQLite memory-mapped read window must be between {SqliteMmapMiBMinimum} and {SqliteMmapMiBMaximum} MiB.");
+            if (SqliteWalCheckpointMiB is < SqliteWalCheckpointMiBMinimum or > SqliteWalCheckpointMiBMaximum)
+                throw new ArgumentOutOfRangeException(nameof(SqliteWalCheckpointMiB), $"The SQLite WAL checkpoint threshold must be between {SqliteWalCheckpointMiBMinimum} and {SqliteWalCheckpointMiBMaximum} MiB.");
             if (SlashTagSuggestionCount is < SlashTagSuggestionCountMinimum or > SlashTagSuggestionCountMaximum)
                 throw new ArgumentOutOfRangeException(nameof(SlashTagSuggestionCount), "SlashTagSuggestionCount is outside its supported range (" + SlashTagSuggestionCountMinimum + " to " + SlashTagSuggestionCountMaximum + ").");
             if (PrivateTagLimit is < PrivateTagMinimumLimit or > PrivateTagMaximumLimit)
@@ -2465,6 +2497,10 @@ namespace MeowChan
                 CompletionScanVisibleMilliseconds = CompletionScanVisibleMilliseconds,
                 CompletionScanTrayMilliseconds = CompletionScanTrayMilliseconds,
                 DownloadTrimAfterJobs = DownloadTrimAfterJobs,
+                SqliteArchiveCacheMiB = SqliteArchiveCacheMiB,
+                SqliteWorkCacheMiB = SqliteWorkCacheMiB,
+                SqliteMmapMiB = SqliteMmapMiB,
+                SqliteWalCheckpointMiB = SqliteWalCheckpointMiB,
                 SlashTagSuggestionCount = SlashTagSuggestionCount,
                 ShrinkWindowForBarebones = ShrinkWindowForBarebones,
                 PrivateTagLimit = PrivateTagLimit,
@@ -2826,6 +2862,10 @@ namespace MeowChan
             CompletionScanVisibleMilliseconds = source.CompletionScanVisibleMilliseconds;
             CompletionScanTrayMilliseconds = source.CompletionScanTrayMilliseconds;
             DownloadTrimAfterJobs = source.DownloadTrimAfterJobs;
+            SqliteArchiveCacheMiB = source.SqliteArchiveCacheMiB;
+            SqliteWorkCacheMiB = source.SqliteWorkCacheMiB;
+            SqliteMmapMiB = source.SqliteMmapMiB;
+            SqliteWalCheckpointMiB = source.SqliteWalCheckpointMiB;
             SlashTagSuggestionCount = source.SlashTagSuggestionCount;
             ShrinkWindowForBarebones = source.ShrinkWindowForBarebones;
             PrivateTagLimit = source.PrivateTagLimit;
@@ -3133,6 +3173,10 @@ namespace MeowChan
             CompletionScanVisibleMilliseconds = source.CompletionScanVisibleMilliseconds;
             CompletionScanTrayMilliseconds = source.CompletionScanTrayMilliseconds;
             DownloadTrimAfterJobs = source.DownloadTrimAfterJobs;
+            SqliteArchiveCacheMiB = source.SqliteArchiveCacheMiB;
+            SqliteWorkCacheMiB = source.SqliteWorkCacheMiB;
+            SqliteMmapMiB = source.SqliteMmapMiB;
+            SqliteWalCheckpointMiB = source.SqliteWalCheckpointMiB;
             SlashTagSuggestionCount = source.SlashTagSuggestionCount;
             ShrinkWindowForBarebones = source.ShrinkWindowForBarebones;
             PrivateTagLimit = source.PrivateTagLimit;
@@ -3610,6 +3654,14 @@ namespace MeowChan
                     WorkViewSwitchNoticeSecondsMinimum, WorkViewSwitchNoticeSecondsMaximum);
                 config.PluginSourcesPerWorker = Math.Clamp(config.PluginSourcesPerWorker,
                     PluginSourcesPerWorkerMinimum, PluginSourcesPerWorkerMaximum);
+                config.SqliteArchiveCacheMiB = Math.Clamp(config.SqliteArchiveCacheMiB,
+                    SqliteArchiveCacheMiBMinimum, SqliteArchiveCacheMiBMaximum);
+                config.SqliteWorkCacheMiB = Math.Clamp(config.SqliteWorkCacheMiB,
+                    SqliteWorkCacheMiBMinimum, SqliteWorkCacheMiBMaximum);
+                config.SqliteMmapMiB = Math.Clamp(config.SqliteMmapMiB,
+                    SqliteMmapMiBMinimum, SqliteMmapMiBMaximum);
+                config.SqliteWalCheckpointMiB = Math.Clamp(config.SqliteWalCheckpointMiB,
+                    SqliteWalCheckpointMiBMinimum, SqliteWalCheckpointMiBMaximum);
                 config.CompletedMediaVerificationHours = Math.Clamp(config.CompletedMediaVerificationHours,
                     Downloader.DownloadQueue.CompletedMediaVerificationMinHours, Downloader.DownloadQueue.CompletedMediaVerificationMaxHours);
                 config.CompletedMediaVerificationsPerMinute = Math.Clamp(config.CompletedMediaVerificationsPerMinute,

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -18,13 +19,39 @@ internal static class HiddenMemoryTrim
     private static int _postBurstRunning;
     private static long _runs;
     private static long _postBurstRuns;
+    private static long _databaseTrimInvocations;
     private static volatile bool _nativeTrimUnavailable;
+    private static readonly object s_databaseTrimLock = new();
+    private static readonly List<Action> s_databaseTrimCallbacks = [];
 
     /// <summary>Completed trims (tests, diagnostics).</summary>
     internal static long Runs => Interlocked.Read(ref _runs);
 
     /// <summary>Completed non-blocking post-burst trims (tests, diagnostics).</summary>
     internal static long PostBurstRuns => Interlocked.Read(ref _postBurstRuns);
+
+    /// <summary>Database cache-shrink passes run across registered profile leases (tests, diagnostics).</summary>
+    internal static long DatabaseTrimInvocations => Interlocked.Read(ref _databaseTrimInvocations);
+
+    /// <summary>
+    /// Registers a best-effort SQLite cache-shrink callback invoked right before native heap trimming so freed
+    /// SQLite page-cache slabs can be returned to the OS by <c>malloc_trim(0)</c>.
+    /// </summary>
+    internal static void RegisterDatabaseTrim(Action callback)
+    {
+        ArgumentNullException.ThrowIfNull(callback);
+        lock (s_databaseTrimLock)
+        {
+            if (!s_databaseTrimCallbacks.Contains(callback))
+                s_databaseTrimCallbacks.Add(callback);
+        }
+    }
+
+    internal static void UnregisterDatabaseTrim(Action callback)
+    {
+        ArgumentNullException.ThrowIfNull(callback);
+        lock (s_databaseTrimLock) s_databaseTrimCallbacks.Remove(callback);
+    }
 
     /// <summary>Starts one trim on a worker thread. A request while one is running is dropped.</summary>
     internal static void Request()
@@ -59,6 +86,7 @@ internal static class HiddenMemoryTrim
         GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
         // Previews whose owners were dropped without an explicit dispose free their native pixels here.
         GC.WaitForPendingFinalizers();
+        TrimDatabaseCaches();
         TrimNativeHeap();
         Interlocked.Increment(ref _runs);
     }
@@ -66,8 +94,25 @@ internal static class HiddenMemoryTrim
     internal static void RunPostBurstTrim()
     {
         GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+        TrimDatabaseCaches();
         TrimNativeHeap();
         Interlocked.Increment(ref _postBurstRuns);
+    }
+
+    private static void TrimDatabaseCaches()
+    {
+        Action[] callbacks;
+        lock (s_databaseTrimLock)
+        {
+            if (s_databaseTrimCallbacks.Count == 0) return;
+            callbacks = s_databaseTrimCallbacks.ToArray();
+        }
+        foreach (Action callback in callbacks)
+        {
+            try { callback(); }
+            catch (Exception) { } // Returning SQLite cache memory is an optimization; a failure must not stop heap trim.
+        }
+        Interlocked.Increment(ref _databaseTrimInvocations);
     }
 
     private static void TrimNativeHeap()
