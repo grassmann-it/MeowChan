@@ -57,6 +57,47 @@ public sealed class FrameCodecTests
         Assert.Equal(posts, WireJson.Read<string[]>(envelope.Payload));
     }
 
+    [Fact]
+    public async Task StreamingTypedPayloadMatchesLegacyEnvelopeBytesAndPreservesPreSizedCapacity()
+    {
+        byte[] body = new byte[96 * 1024];
+        for (int index = 0; index < body.Length; index++) body[index] = (byte)(index * 31 + 7);
+        HostHttpResult httpResponse = new HostHttpResponse(200, new Uri("https://2ch.hk/b/res/42.json"),
+            new Dictionary<string, string> { ["Content-Type"] = "application/json", ["ETag"] = "\"rev-1\"" },
+            body, new SourceValidators("\"rev-1\"", DateTimeOffset.UnixEpoch));
+
+        WireEnvelope legacy = new(ProtocolVersion.Major, "serviceResult", "http", "req-http-1",
+            "worker-1", "build-1", "config-1", "2ch/b/42", 9, "rule-1", "grant-1", "parent-1",
+            WireJson.Element(httpResponse));
+        WireEnvelope<HostHttpResult> streamed = legacy.WithPayload("serviceResult", httpResponse);
+        int hint = WireJson.PayloadSizeHint(httpResponse);
+        Assert.True(hint >= body.Length * 4 / 3);
+
+        using (FrameBuffer preSized = FrameBuffer.SerializePayload(streamed, hint))
+        {
+            Assert.True(preSized.BufferCapacity >= preSized.Memory.Length);
+            Assert.InRange(preSized.BufferCapacity, preSized.Memory.Length, preSized.Memory.Length + 4096);
+        }
+
+        using MemoryStream legacyWire = new();
+        using MemoryStream streamedWire = new();
+        using (FrameCodec legacyWriter = new(Stream.Null, legacyWire))
+            await legacyWriter.WriteAsync(legacy, CancellationToken.None);
+        using (FrameCodec streamedWriter = new(Stream.Null, streamedWire))
+            await streamedWriter.WritePayloadAsync(streamed, CancellationToken.None, hint);
+
+        Assert.Equal(legacyWire.ToArray(), streamedWire.ToArray());
+
+        streamedWire.Position = 0;
+        using FrameCodec reader = new(streamedWire, Stream.Null);
+        WireEnvelope decoded = Assert.IsType<WireEnvelope>(await reader.ReadAsync(CancellationToken.None));
+        HostHttpResponse actual = Assert.IsType<HostHttpResponse>(WireJson.Read<HostHttpResult>(decoded.Payload));
+        Assert.Equal(200, actual.StatusCode);
+        Assert.Equal(body, actual.Body);
+        Assert.Equal(("2ch/b/42", 9L, "rule-1", "grant-1", "parent-1"),
+            (decoded.ResourceId, decoded.Generation, decoded.RuleRevision, decoded.GrantRevision, decoded.ParentRequestId));
+    }
+
     private static WireEnvelope Envelope<T>(string requestId, T payload) => new(ProtocolVersion.Major, "response", "thread", requestId,
         "worker", "build", "config", null, null, null, null, null, WireJson.Element(payload));
 

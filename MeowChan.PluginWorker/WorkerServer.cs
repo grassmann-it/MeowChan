@@ -250,7 +250,7 @@ internal sealed class WorkerServer : IDisposable
             if (code is not ("cancelled" or "frame-too-large"))
                 Console.Error.WriteLine($"Warning: {envelope.Operation} failed ({code}): {message}");
             Volatile.Write(ref _completedRequestId, envelope.RequestId);
-            try { await _codec.WriteAsync(envelope with { Direction = "error", Payload = WireJson.Element(new WireFailure(code, message)) }, _shutdown.Token).ConfigureAwait(false); }
+            try { await _codec.WritePayloadAsync(envelope.WithPayload("error", new WireFailure(code, message)), _shutdown.Token).ConfigureAwait(false); }
             catch (Exception) when (_shutdown.IsCancellationRequested) { }
         }
         finally
@@ -278,11 +278,11 @@ internal sealed class WorkerServer : IDisposable
 
     private Task ReplyAsync<T>(WireEnvelope request, T response)
     {
-        WireEnvelope reply = request with { Direction = "response", Payload = WireJson.Element(response) };
+        WireEnvelope<T> reply = request.WithPayload("response", response);
         // Publishing completion precedes writing the response: the host may issue its next
         // serial request as soon as these bytes arrive, before our async task continuation runs.
         Volatile.Write(ref _completedRequestId, request.RequestId);
-        return _codec.WriteAsync(reply, _shutdown.Token);
+        return _codec.WritePayloadAsync(reply, _shutdown.Token, WireJson.PayloadSizeHint(response));
     }
 
     private async Task<TResponse> ServiceAsync<TRequest, TResponse>(WireEnvelope parent, string operation,
@@ -295,8 +295,11 @@ internal sealed class WorkerServer : IDisposable
         _services[requestId] = completion;
         try
         {
-            await _codec.WriteAsync(parent with { Direction = "service", Operation = operation,
-                RequestId = requestId, ParentRequestId = parent.RequestId, Payload = WireJson.Element(request) }, token).ConfigureAwait(false);
+            WireEnvelope<TRequest> outbound = new(parent.Version, "service", operation, requestId,
+                parent.WorkerInstance, parent.BuildRevision, parent.ConfigurationRevision,
+                parent.ResourceId, parent.Generation, parent.RuleRevision, parent.GrantRevision,
+                parent.RequestId, request);
+            await _codec.WritePayloadAsync(outbound, token, WireJson.PayloadSizeHint(request)).ConfigureAwait(false);
             WireEnvelope response = await completion.Task.WaitAsync(token).ConfigureAwait(false);
             if (response.ParentRequestId != parent.RequestId || response.Operation != operation
                 || response.ResourceId != parent.ResourceId || response.Generation != parent.Generation

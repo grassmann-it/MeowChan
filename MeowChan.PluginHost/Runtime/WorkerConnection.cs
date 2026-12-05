@@ -196,12 +196,13 @@ internal sealed class WorkerConnection : IAsyncDisposable
         if (operation == ProtocolVersion.TaggerBatch && !_supportsTagger)
             throw new PluginWorkerException("capability", "The worker does not support local tagging.");
         string id = Guid.NewGuid().ToString("N");
-        WireEnvelope envelope = new(ProtocolVersion.Major, "request", operation, id, Identity.InstanceId,
+        WireEnvelope correlation = new(ProtocolVersion.Major, "request", operation, id, Identity.InstanceId,
             Identity.ExecutionRevision, Identity.ConfigurationRevision, context?.ResourceId, context?.Generation,
-            context?.RuleRevision, context?.GrantRevision, null, WireJson.Element(request));
+            context?.RuleRevision, context?.GrantRevision, null, WireJson.NullElement);
+        WireEnvelope<TRequest> outbound = correlation.WithPayload("request", request);
         using CancellationTokenSource deadline = new(timeout);
         using CancellationTokenSource lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token, _lifetime.Token);
-        Pending pending = new(envelope, context, lifetime.Token, request);
+        Pending pending = new(correlation, context, lifetime.Token, request);
         // A typed booru operation owns exactly one booru job for all of its host HTTP
         // service calls. It lives no longer than this call and is linked to its lifetime
         // (caller cancellation, operation deadline, worker failure).
@@ -212,7 +213,7 @@ internal sealed class WorkerConnection : IAsyncDisposable
         TResponse result;
         try
         {
-            await _codec.WriteAsync(envelope, lifetime.Token).ConfigureAwait(false);
+            await _codec.WritePayloadAsync(outbound, lifetime.Token, WireJson.PayloadSizeHint(request)).ConfigureAwait(false);
             WireEnvelope response = await pending.Completion.Task.WaitAsync(lifetime.Token).ConfigureAwait(false);
             lifetime.Token.ThrowIfCancellationRequested();
             if (response.Direction == "error")
@@ -231,7 +232,7 @@ internal sealed class WorkerConnection : IAsyncDisposable
             try
             {
                 using CancellationTokenSource grace = new(_options.CancellationGrace);
-                await _codec.WriteAsync(envelope with { Direction = "cancel" }, grace.Token).ConfigureAwait(false);
+                await _codec.WriteAsync(correlation with { Direction = "cancel" }, grace.Token).ConfigureAwait(false);
                 await pending.Completion.Task.WaitAsync(grace.Token).ConfigureAwait(false);
             }
             catch (Exception) { Fail(new PluginWorkerException("unresponsive", "Worker did not cooperate with cancellation.")); _processTree.Kill(); }
@@ -388,7 +389,7 @@ internal sealed class WorkerConnection : IAsyncDisposable
             _log.Add(parent.Context?.BooruCall?.Account is null
                 ? exception.ToString()
                 : "Account-bound Booru host service failed.");
-            try { await _codec.WriteAsync(request with { Direction = "error", Payload = WireJson.Element(new WireFailure("host-service", "The host rejected the service request.")) }, _lifetime.Token).ConfigureAwait(false); }
+            try { await _codec.WritePayloadAsync(request.WithPayload("error", new WireFailure("host-service", "The host rejected the service request.")), _lifetime.Token).ConfigureAwait(false); }
             catch (Exception) when (_lifetime.IsCancellationRequested) { }
         }
     }
@@ -396,15 +397,15 @@ internal sealed class WorkerConnection : IAsyncDisposable
     internal static async Task WriteHttpServiceReplyAsync(FrameCodec codec, WireEnvelope request, HostHttpResult response,
         BooruAccountBinding.Operation? account, CancellationToken token)
     {
-        WireEnvelope reply = request with { Direction = "serviceResult", Payload = WireJson.Element(response) };
-        if (await codec.TryWriteAsync(reply, account is null ? null : account.TryPublish, token).ConfigureAwait(false)) return;
+        WireEnvelope<HostHttpResult> reply = request.WithPayload("serviceResult", response);
+        if (await codec.TryWritePayloadAsync(reply, account is null ? null : account.TryPublish, token, WireJson.PayloadSizeHint(response)).ConfigureAwait(false)) return;
 
-        reply = reply with { Payload = WireJson.Element<HostHttpResult>(Http.BooruHostHttp.StaleSource()) };
-        await codec.WriteAsync(reply, token).ConfigureAwait(false);
+        reply = reply with { Payload = Http.BooruHostHttp.StaleSource() };
+        await codec.WritePayloadAsync(reply, token).ConfigureAwait(false);
     }
 
     private Task ServiceReplyAsync<T>(WireEnvelope request, T response, CancellationToken token) =>
-        _codec.WriteAsync(request with { Direction = "serviceResult", Payload = WireJson.Element(response) }, token);
+        _codec.WritePayloadAsync(request.WithPayload("serviceResult", response), token, WireJson.PayloadSizeHint(response));
 
     private async Task ReadLogsAsync()
     {
