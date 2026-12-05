@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO.Compression;
 using System.Text.Json;
 using MeowChan.Desktop.Localization;
 
@@ -199,6 +200,49 @@ public sealed class LocalizationTests : IDisposable
         Assert.Equal("En este archivo multimedia: 2 · etiquetas propias: 5", Texts.T("tags.dialog.summary", 2, 5));
         Assert.Equal("En todas las apariciones marcadas: 2, en algunas: 3 · etiquetas propias: 5",
             Texts.T("tags.dialog.summaryMany", 2, 3, 5));
+    }
+
+    [Fact]
+    public void CompleteRussianPackFromTheReleasedTagLoadsAsAUserPack()
+    {
+        using TempDirectory directory = new();
+        string path = Path.Combine(directory.Path, "ru.json");
+        using (var resource = typeof(LocalizationTests).Assembly.GetManifestResourceStream("ru-v113.json.gz")!)
+        using (GZipStream gzip = new(resource, CompressionMode.Decompress))
+        using (FileStream file = File.Create(path)) gzip.CopyTo(file);
+        byte[] before = File.ReadAllBytes(path);
+        for (int start = 0; start < 2; start++)
+        {
+            Texts.Initialize(directory.Path);
+            Texts.SetLanguage("ru");
+            Assert.Empty(Texts.Warnings);
+            Assert.Equal("ru", Texts.Language);
+            Assert.Equal("Настройки", Texts.Own("settings.title"));
+            Assert.Null(Texts.Own("booru.ui.repair.openPlugin"));
+            Assert.Equal(before, File.ReadAllBytes(path));
+        }
+    }
+
+    [Theory]
+    [InlineData("viewer.playback.numberHelp", "Ayuda")]
+    [InlineData("shell.tagline.quip.acmeanvils", "ACME")]
+    [InlineData("downloads.copySessionUrls", "Copiar URL de la sesión ({0})")]
+    [InlineData("booru.ui.post.favorites.few", "{0} favoritos en Danbooru")]
+    public void PartialReleasedUserPackWithOnlyHistoricalKeysSurvivesTwoStarts(string key, string translation)
+    {
+        using TempDirectory directory = new();
+        WritePack(directory, "es-MX", new() { [key] = translation });
+        string path = Path.Combine(directory.Path, "es-MX.json");
+        byte[] before = File.ReadAllBytes(path);
+        for (int start = 0; start < 2; start++)
+        {
+            Texts.Initialize(directory.Path);
+            Texts.SetLanguage("es-MX");
+            Assert.Equal("es-MX", Texts.Language);
+            Assert.Empty(Texts.Warnings);
+            Assert.Equal("Settings", Texts.T("settings.title"));
+            Assert.Equal(before, File.ReadAllBytes(path));
+        }
     }
 
     [Theory]

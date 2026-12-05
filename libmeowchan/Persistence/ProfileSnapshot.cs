@@ -178,7 +178,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
         ManagedMediaDatabase.PrepareProfileCopy(root, recover: false);
         LegacyTrashStore.PrepareProfileCopy(root);
         // The upgrade source is never changed: a write-ahead log left in it is refused, not folded in.
-        ProfileSqliteMaintenance.PrepareProfileCopy(root, recover: false);
+        ProfileSqliteMaintenance.PrepareProfileCopy(root, recover: false, preserveRollbackJournal: true);
         // A current owner with a missing manifest is not a legacy source.
         // Copying its references without revocation could leave them releasable.
         if (StorageRelocationOwnership.ReadOwnerEpoch(root) is not null)

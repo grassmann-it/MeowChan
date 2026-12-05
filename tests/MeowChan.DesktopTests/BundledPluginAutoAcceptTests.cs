@@ -206,7 +206,7 @@ public sealed class BundledPluginAutoAcceptTests
             var added = target.Sources.Single(source => source.SourceId == "magrathea");
             if (hadAliases)
                 retained = retained with { Routes = [.. retained.Routes, .. added.Routes.Select(route => route with { IsCanonical = false })] };
-            PluginDescription predecessor = target with { PluginVersion = hadAliases ? "1.0.1" : "1.0.0",
+            PluginDescription predecessor = previousSdk == "1.1.0" ? Endchan113.Describe() : target with { PluginVersion = hadAliases ? "1.0.1" : "1.0.0",
                 SdkVersion = previousSdk, Sources = [retained] };
             string slot = BundledCandidateMigration.Slot(manifest);
             Assert.Null(BundledFamilyExpansion.AddedSource(BundledCandidateMigration.Slot("Foreign.plugin.json"), predecessor, target));

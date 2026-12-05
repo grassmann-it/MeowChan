@@ -1485,7 +1485,13 @@ internal sealed class BooruCatalogStore
             BeforeAdmittedMutationForTests?.Invoke(admission);
             checkPublication?.Invoke();
             cancellationToken.ThrowIfCancellationRequested();
-            File.Move(temporary, _path, overwrite: true);
+            if (previous.DocumentBytes != 0 && previous.Snapshot.SchemaVersion < snapshot.SchemaVersion)
+            {
+                string backup = _path + ".pre-scoped-" + Guid.NewGuid().ToString("N");
+                if (!OperatingSystem.IsWindows() || !WindowsProfileCopyAccess.TryReplaceWithEquivalentAcl(temporary, _path, backup))
+                    File.Replace(temporary, _path, backup);
+            }
+            else File.Move(temporary, _path, overwrite: true);
             Interlocked.Increment(ref _writes);
             if (timedPauses is null && previous.TimedPauses is not null) BooruWatcherPauseFile.Remove(_path);
             AfterAdmittedMutationForTests?.Invoke(admission);

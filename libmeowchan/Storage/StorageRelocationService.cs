@@ -192,6 +192,8 @@ internal sealed class StorageRelocationService : IAsyncDisposable
     {
         RelocationJournal? journal = _journal.Read();
         if (journal == null) return;
+        RelocationJournal confirmed = _journal.ConfirmLegacyVolumes(journal);
+        if (confirmed != journal) journal = Save(confirmed, admission, preservePrevious: true);
         Volatile.Write(ref _status, journal);
         if (journal.Current is { Switching: true } stage)
         {
@@ -910,9 +912,9 @@ internal sealed class StorageRelocationService : IAsyncDisposable
             throw new StorageRelocationFileException(StorageRelocationIssueCode.InsufficientSpace, root, SpaceIssue(root).Detail);
     }
 
-    private RelocationJournal Save(RelocationJournal journal, ProfileAdmissionToken admission)
+    private RelocationJournal Save(RelocationJournal journal, ProfileAdmissionToken admission, bool preservePrevious = false)
     {
-        _journal.Write(journal, admission);
+        _journal.Write(journal, admission, preservePrevious);
         Volatile.Write(ref _status, journal);
         return journal;
     }

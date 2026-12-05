@@ -17,19 +17,22 @@ internal static class ProfileSqliteMaintenance
     /// Prepare a copy under the caller's database drain (or source locks for an offline copy).
     /// A live session has already been checkpointed and closed by the drain.
     /// </summary>
-    internal static void PrepareProfileCopy(string profile, bool recover)
+    internal static void PrepareProfileCopy(string profile, bool recover, bool preserveRollbackJournal = false)
     {
         if (recover) RecoverAfterCrashIfNeeded(profile, requireRollback: true);
         foreach (string name in WalDatabases)
         {
             string path = Path.Combine(profile, name);
-            if (HasEntry(path + "-wal") || HasEntry(path + "-shm") || HasEntry(path + "-journal"))
+            // An upgrade keeps the legacy rollback journal verbatim and replays it only on the working copy.
+            if (HasEntry(path + "-wal") || HasEntry(path + "-shm") ||
+                !preserveRollbackJournal && HasEntry(path + "-journal"))
                 throw new InvalidDataException($"Open the profile to recover '{name}' before copying it.");
+            if (preserveRollbackJournal) ProfileSnapshot.CheckProfileEntry(path + "-journal");
         }
     }
 
     /// <summary>
-    /// Folds a log left by a crash into its database and returns it to the rollback journal. Explicit maintenance
+    /// Checkpoints a WAL or lets SQLite replay a hot rollback journal before inspection. Explicit maintenance
     /// also converts an existing WAL-mode database whose sidecar was removed on last close. Links are refused.
     /// </summary>
     internal static void RecoverAfterCrashIfNeeded(string profile, bool requireRollback = false)
@@ -38,17 +41,25 @@ internal static class ProfileSqliteMaintenance
         {
             string path = Path.Combine(profile, name);
             bool hasLog = HasEntry(path + "-wal");
-            if (!hasLog && !requireRollback) continue;
+            bool hotRollback = !hasLog && HasRollbackHeader(path + "-journal");
+            if (!hasLog && !hotRollback && !requireRollback) continue;
             foreach (string suffix in new[] { "", "-journal", "-wal", "-shm" })
                 ProfileSnapshot.CheckProfileEntry(path + suffix);
             var (sqlite, walHeader) = ReadHeader(path);
-            if (!sqlite && hasLog)
-                throw new InvalidDataException($"'{name}' has a write-ahead log but is not a SQLite database.");
-            if (!hasLog && !walHeader) continue;
+            if (!sqlite && (hasLog || hotRollback))
+                throw new InvalidDataException($"'{name}' has a recovery journal but is not a SQLite database.");
+            if (!hasLog && !hotRollback && !walHeader) continue;
             using (SqliteConnection db = new(new SqliteConnectionStringBuilder
                    { DataSource = path, Mode = SqliteOpenMode.ReadWrite, Pooling = false, DefaultTimeout = 5 }.ToString()))
             {
                 db.Open();
+                if (hotRollback && !walHeader)
+                {
+                    // Force SQLite to replay the rollback journal on this owned copy before inspection.
+                    using SqliteCommand command = db.CreateCommand();
+                    command.CommandText = "PRAGMA schema_version";
+                    _ = command.ExecuteScalar();
+                }
                 RequireRollbackJournal(db);
             }
             if (HasEntry(path + "-wal") || HasEntry(path + "-shm"))
@@ -80,6 +91,17 @@ internal static class ProfileSqliteMaintenance
         {
             throw new IOException($"'{name}' is still in use and could not enter the DELETE journal mode.", error);
         }
+    }
+
+    private static bool HasRollbackHeader(string journal)
+    {
+        if (!HasEntry(journal)) return false;
+        ProfileSnapshot.CheckProfileEntry(journal);
+        using FileStream stream = RegularProfileFile.OpenRead(journal);
+        ReadOnlySpan<byte> magic = [0xd9, 0xd5, 0x05, 0xf9, 0x20, 0xa1, 0x63, 0xd7];
+        Span<byte> header = stackalloc byte[8];
+        return stream.Length > 512 && stream.ReadAtLeast(header, header.Length, throwOnEndOfStream: false) == header.Length
+            && header.SequenceEqual(magic);
     }
 
     private static bool HasEntry(string path)
