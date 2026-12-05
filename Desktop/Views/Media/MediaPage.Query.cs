@@ -203,7 +203,7 @@ public sealed partial class MediaPage
     {
         PrivateTagStoreSnapshot? tags = _userData.TagSnapshot;
         MediaPersonSnapshot? people = _userData.PersonSnapshot;
-        IReadOnlyList<MediaLibraryEntry> entries = _snapshot?.Entries ?? Array.Empty<MediaLibraryEntry>();
+        IReadOnlyList<MediaLibraryEntry> entries = BoundaryVisibleEntries(_snapshot?.Entries ?? Array.Empty<MediaLibraryEntry>());
         // Sources, boards and threads of the index, distinct, computed once for this call (the index may be large).
         Lazy<string[]> sources = new(() => entries.Select(entry => entry.Thread.Source).Distinct(StringComparer.Ordinal).ToArray());
         Lazy<(string Source, string Board)[]> boards = new(() => entries.Select(entry => (entry.Thread.Source, entry.Thread.Board)).Distinct().ToArray());

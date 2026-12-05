@@ -595,7 +595,7 @@ public sealed partial class MediaPage
             Offer(MediaFilterTerm.Orientation(orientation), Texts.T("media.filter.orientation." + orientation));
         Offer(MediaFilterTerm.Sound(MediaLibrarySoundFilter.WithSound), Texts.T("media.filter.sound.with"));
         Offer(MediaFilterTerm.Sound(MediaLibrarySoundFilter.WithoutSound), Texts.T("media.filter.sound.without"));
-        IReadOnlyList<MediaLibraryEntry> entries = _snapshot?.Entries ?? Array.Empty<MediaLibraryEntry>();
+        IReadOnlyList<MediaLibraryEntry> entries = BoundaryVisibleEntries(_snapshot?.Entries ?? Array.Empty<MediaLibraryEntry>());
         foreach (string source in entries.Select(entry => entry.Thread.Source).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
             Offer(MediaFilterTerm.Source(source), SourceLabel(source));
         string? included = Included(MediaFilterField.Source)?.Value;
@@ -638,7 +638,7 @@ public sealed partial class MediaPage
     private void RenderSourceOptions()
     {
         _optionsFor = _snapshot;
-        IReadOnlyList<MediaLibraryEntry> entries = _snapshot?.Entries ?? Array.Empty<MediaLibraryEntry>();
+        IReadOnlyList<MediaLibraryEntry> entries = BoundaryVisibleEntries(_snapshot?.Entries ?? Array.Empty<MediaLibraryEntry>());
         string? selected = Included(MediaFilterField.Source)?.Value;
         List<Choice> options = new[] { new Choice(null, Texts.T("media.filter.anySource")) }
             .Concat(entries.Select(entry => entry.Thread.Source).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)
@@ -677,7 +677,7 @@ public sealed partial class MediaPage
 
     private void RenderBoardOptions()
     {
-        IReadOnlyList<MediaLibraryEntry> entries = _snapshot?.Entries ?? Array.Empty<MediaLibraryEntry>();
+        IReadOnlyList<MediaLibraryEntry> entries = BoundaryVisibleEntries(_snapshot?.Entries ?? Array.Empty<MediaLibraryEntry>());
         string? source = Included(MediaFilterField.Source)?.Value;
         BoardChoice? selected = Included(MediaFilterField.Board) is { Scope: { } boardSource } board ? new BoardChoice(boardSource, board.Value, board.Value) : null;
         List<BoardChoice> options = new[] { new BoardChoice(null, null, Texts.T("media.filter.anyBoard")) }
