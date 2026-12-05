@@ -285,6 +285,35 @@ public sealed class QuotePreviewMediaTests : IDisposable
     });
 
     [Fact]
+    public void ShutdownWaitsForSupersededLoadsAfterTheLatestLoadHasFinished() => OnOwnDispatcher(() =>
+    {
+        QuotePreviewMedia media = new();
+        TaskCompletionSource<Bitmap?> first = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<Bitmap?> second = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        CancellationToken firstToken = default, secondToken = default;
+        Size box = new(840, 600);
+        media.Show(Row("first.gif", (_, _, token) => { firstToken = token; return first.Task; }), 1, box, 1, ReaderInlineVideoOptions.Default);
+        Task firstLoad = media.LoadTask;
+        media.Show(Row("second.gif", (_, _, token) => { secondToken = token; return second.Task; }), 1, box, 1, ReaderInlineVideoOptions.Default);
+        Task secondLoad = media.LoadTask;
+        media.Show(Row("last.png", (_, _, _) => Task.FromResult<Bitmap?>(null)), 1, box, 1, ReaderInlineVideoOptions.Default);
+        BooruComponentDispatcher.Wait(media.LoadTask);
+        Assert.True(firstToken.IsCancellationRequested);
+        Assert.True(secondToken.IsCancellationRequested);
+
+        Task shutdown = media.CloseForShutdownAsync();
+        Assert.False(shutdown.IsCompleted);
+        second.SetResult(Picture(40, 30));
+        BooruComponentDispatcher.Wait(secondLoad);
+        Assert.False(shutdown.IsCompleted);
+        first.SetResult(Picture(40, 30));
+        BooruComponentDispatcher.Wait(shutdown);
+        Assert.True(firstLoad.IsCompletedSuccessfully);
+        Assert.Null(media.Shown);
+        Assert.Null(media.Picture.Source);
+    });
+
+    [Fact]
     public void WithAutoplayOffAVideoKeepsItsStillPictureAndNoPlayerIsMade() => OnOwnDispatcher(() =>
     {
         QuotePreviewMedia media = new() { Autoplay = false };

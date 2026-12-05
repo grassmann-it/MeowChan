@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
@@ -246,6 +247,7 @@ internal sealed class QuotePreviewMedia : IReaderInlineVideoOwner
     // The inline player always moves its bar into a host; the preview has no bar (a click on the picture pauses and continues).
     private readonly Panel _transport = new();
     private readonly ReaderInlineVideoController _videos = new();
+    private readonly List<Task> _loads = new();
     private CancellationTokenSource? _loading;
     private Bitmap? _bitmap;
     private GalleryGifPlayback? _gif;
@@ -320,7 +322,10 @@ internal sealed class QuotePreviewMedia : IReaderInlineVideoOwner
         _count.IsVisible = counted.Length > 0;
         CancellationTokenSource loading = new();
         _loading = loading;
+        // Cancellation only asks the old load to stop; it may still be opening or disposing a GIF.
+        _loads.RemoveAll(task => task.IsCompletedSuccessfully);
         LoadTask = LoadAsync(row, box, scaling, readerVideo, request, loading);
+        if (!LoadTask.IsCompletedSuccessfully) _loads.Add(LoadTask);
     }
 
     /// <summary>No medium can be shown (not saved, all files deleted): the frame is left out and the note says why.</summary>
@@ -484,7 +489,7 @@ internal sealed class QuotePreviewMedia : IReaderInlineVideoOwner
     {
         _stopping = true;
         Clear();
-        return Task.WhenAll(JoinQuietlyAsync(LoadTask), _videos.CloseForShutdownAsync(), _gifRetirement);
+        return Task.WhenAll(Task.WhenAll(_loads.Select(JoinQuietlyAsync)), _videos.CloseForShutdownAsync(), _gifRetirement);
     }
 
     private static async Task JoinQuietlyAsync(Task task)
