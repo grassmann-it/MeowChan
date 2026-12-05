@@ -152,6 +152,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
     internal BooruPostKey? CurrentPost => _currentPost;
     internal string? CurrentPostId => _currentId;
     internal BooruGalleryPicture Picture => _picture;
+    internal bool HasDecodedPictureForTests => _previewBitmap != null || _sampleBitmap != null || _image.Source != null;
     internal BooruGallerySampleState SampleState => _sample.State;
     internal Control Stage => _stage;
     internal string StatusText => _status.Text ?? string.Empty;
@@ -246,6 +247,35 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         _resultView = null;
         _rows = ImmutableArray<BooruResultRowView>.Empty;
         ResetPost(null);
+    }
+
+    /// <summary>
+    /// Releases decoded preview and sample bitmaps while the Booru page or main window is hidden,
+    /// keeping the current post and row list intact so returning re-decodes locally without network I/O.
+    /// </summary>
+    internal void ReleaseHiddenPictures()
+    {
+        if (_disposed) return;
+        BooruPreviewWork.Cancel(ref _previewDecode);
+        if (_sample.State == BooruGallerySampleState.Shown)
+            _sample.Reset(Samples?.Invoke() != null && CurrentRow?.Post.SampleUrl is not null);
+        else _sample.Pause();
+        _previewBytes = null;
+        _picture = BooruGalleryPicture.None;
+        _image.Source = null;
+        Release(_previewBitmap);
+        _previewBitmap = null;
+        Release(_sampleBitmap);
+        _sampleBitmap = null;
+    }
+
+    /// <summary>Restores the current post's preview (and resumes its sample if visible) after being hidden.</summary>
+    internal void RestoreHiddenPictures()
+    {
+        if (_disposed || CurrentRow is not { } row) return;
+        if (_picture == BooruGalleryPicture.None && _previewBytes == null) ShowPreview(row);
+        StartSampleIfVisible(row);
+        Render(row);
     }
 
     private void ResetPost(BooruPostKey? post)

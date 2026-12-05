@@ -37,6 +37,12 @@ public partial class MainWindow
         _session.BooruWatcherQueued += OnBooruWatcherQueued;
         _session.BooruChanged += OnBooruChanged;
         InitializeBooruMedia();
+        BooruPageHost.PropertyChanged += (_, e) =>
+        {
+            if (e.Property != Avalonia.Visual.IsVisibleProperty) return;
+            if (e.NewValue is false) _booruPage?.ReleaseHiddenBitmaps();
+            else if (e.NewValue is true) _booruPage?.RestoreVisibleBitmaps();
+        };
         Closed += (_, _) =>
         {
             _session.BooruWatcherQueued -= OnBooruWatcherQueued;

@@ -109,6 +109,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     private readonly bool _ownsModel;
     private readonly Dictionary<(BooruPostKey Post, int DecodeWidth), CachedBitmap> _bitmaps = new();
     private readonly Dictionary<BooruPostKey, ResultPreview> _resultPreviews = new();
+    private bool _bitmapsHidden;
     private readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly IDisposable _keyContextHost;
 
@@ -1454,6 +1455,13 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         preview.Presentation.SetTreatment(treatment, resetReveal: postChanged);
         if (previous is not null && previous.Preview == row.Preview && ReferenceEquals(previous.PreviewBytes, row.PreviewBytes)) return;
         var key = (Post: row.Post.Identity, preview.DecodeWidth);
+        if (_bitmapsHidden)
+        {
+            preview.Row = null;
+            ShowPreview(preview, null, row.Preview);
+            if (_bitmaps.Remove(key, out CachedBitmap? hiddenCached)) hiddenCached.Dispose();
+            return;
+        }
         if (row.Preview != BooruPreviewState.Ready || !_model.Search.IsMediaAllowed(row.Post)
             || row.PreviewBytes is not { Length: > 0 } bytes || bytes.Length > limits.Bytes)
         {
@@ -1476,7 +1484,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             () => DecodeThumbnail(bytes, key.DecodeWidth, limits.MaximumPixels),
             bitmap =>
             {
-                if (_closed || _model.Search.View.ResultRevision != _renderedResultRevision
+                if (_closed || _bitmapsHidden || _model.Search.View.ResultRevision != _renderedResultRevision
                     || !_bitmaps.TryGetValue(key, out CachedBitmap? current) || current != pending
                     || !_resultPreviews.TryGetValue(key.Post, out ResultPreview? live) || live.DecodeWidth != key.DecodeWidth
                     || live.Row is not { } latest || !ReferenceEquals(latest.PreviewBytes, bytes)
@@ -1563,6 +1571,53 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             _bitmaps[key].Dispose();
             _bitmaps.Remove(key);
         }
+    }
+
+    internal int DecodedBitmapCountForTests => _bitmaps.Count;
+    internal bool BitmapsHiddenForTests => _bitmapsHidden;
+    internal BooruMediaSidebar MediaSidebarForTests => _mediaSidebar;
+
+    /// <summary>
+    /// Releases all decoded result thumbnails, inline gallery bitmaps and sidebar preview bitmaps while
+    /// the Booru page or main window is hidden. Keeps search rows and their encoded preview bytes so
+    /// returning re-decodes locally without any provider/network requests or selection/scroll loss.
+    /// </summary>
+    internal void ReleaseHiddenBitmaps()
+    {
+        if (_closed || _bitmapsHidden) return;
+        _bitmapsHidden = true;
+        _tileHoverPreview.Clear();
+        foreach (ResultPreview preview in _resultPreviews.Values)
+        {
+            preview.Image.Source = null;
+            preview.Row = null;
+            preview.Frame.Child = preview.Placeholder;
+            preview.Frame.Classes.Set("workspace-thumb-placeholder", true);
+        }
+        foreach (CachedBitmap cached in _bitmaps.Values) cached.Dispose();
+        _bitmaps.Clear();
+        _gallery.ReleaseHiddenPictures();
+        _mediaSidebar.ReleaseHiddenPicture();
+        _sidebarContent = null;
+    }
+
+    /// <summary>Re-decodes result, gallery and sidebar previews from in-memory bytes when shown again.</summary>
+    internal void RestoreVisibleBitmaps()
+    {
+        if (_closed || !_bitmapsHidden) return;
+        _bitmapsHidden = false;
+        BooruSearchView view = _model.Search.View;
+        ImmutableArray<BooruResultRowView> shown = view.VisibleRows;
+        BooruGallerySampleLimits limits = ReadGallerySampleSettings();
+        foreach (BooruResultRowView row in shown)
+            if (_resultPreviews.TryGetValue(row.Post.Identity, out ResultPreview? preview))
+                UpdatePreview(row, preview, limits);
+        if (_resultView == BooruResultView.Gallery && !shown.IsEmpty)
+        {
+            RebuildGallery(view);
+            _gallery.RestoreHiddenPictures();
+        }
+        RenderMediaSidebar(view);
     }
 
     // ---- watcher cards ------------------------------------------------------------------------------------

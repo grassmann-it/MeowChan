@@ -226,6 +226,7 @@ internal sealed partial class BooruWorkbenchView
             if (reclaimFocus != null) FocusSidebarHit(reclaimFocus);
             return;
         }
+        if (_bitmapsHidden) return;
 
         RefreshSidebarFacts();
         int cursor = view.Rows.IndexWhere(row => row.Post.PostId == _cursorPostId);

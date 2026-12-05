@@ -852,12 +852,14 @@ public partial class MainWindow : Window
             _mediaPage?.ReleaseHiddenState(deferAudioProbe: _config.BackgroundProfileEnabled);
             _archivePage?.ReleaseHiddenState();
             _taggingPage?.ReleaseHiddenState();
+            _booruPage?.ReleaseHiddenBitmaps();
         }
         else
         {
             if (_mediaWorkspaceSelected) _ = _mediaPage?.ActivateAsync();
             if (_selectedPage == WorkspacePage.Archive || _largeReaderOpen) _archivePage?.ResumeAfterHidden();
             if (_selectedPage == WorkspacePage.Tagging) _taggingPage?.ResumeVisiblePanel();
+            if (_selectedPage == WorkspacePage.Booru) _booruPage?.RestoreVisibleBitmaps();
         }
     }
 
