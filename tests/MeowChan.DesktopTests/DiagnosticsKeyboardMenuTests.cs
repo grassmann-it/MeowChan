@@ -2,7 +2,9 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
@@ -109,7 +111,7 @@ public sealed class DiagnosticsKeyboardMenuTests
         var snapshot = new DiagnosticsSnapshot(0, 0, 0, 0, [problem]);
         void Refresh() => page.Refresh(view, available: true, snapshot: snapshot);
         Refresh();
-        var overview = page.FindControl<TextBlock>("DiagnosticOverview")!;
+        var overview = page.FindControl<Expander>("DiagnosticOverviewSection")!;
         var detail = page.FindControl<TextBlock>("DiagnosticSelectionTitle")!;
         DataGrid grid = page.FindControl<DataGrid>("PlatformGrid")!;
         Assert.True(overview.IsVisible);
@@ -140,13 +142,14 @@ public sealed class DiagnosticsKeyboardMenuTests
 
         Refresh(first, duplicate, blocked, waiting);
         var summary = page.FindControl<TextBlock>("DiagnosticFilterSummary")!;
-        var overview = page.FindControl<TextBlock>("DiagnosticOverview")!;
+        var overview = page.FindControl<ItemsControl>("DiagnosticOverview")!;
         var section = page.FindControl<Expander>("DiagnosticOverviewSection")!;
         var grid = page.FindControl<DataGrid>("DiagnosticsGrid")!;
         Assert.True(summary.IsVisible);
         Assert.Equal("Entries: 4 / 4 · selected: 0 · 1 retry target", summary.Text);
         Assert.Equal("Overview of the current entries", Assert.IsType<TextBlock>(section.Header).Text);
-        Assert.Equal("Check · Timeout × 3" + Environment.NewLine + "Request · Waiting × 1", overview.Text);
+        Assert.Equal(new[] { "Check · Timeout × 3", "Request · Waiting × 1" },
+            overview.ItemsSource!.Cast<DiagnosticOverviewRow>().Select(row => row.FullText));
         section.IsExpanded = false;
         grid.SelectedItem = first;
         var updated = first with { Details = "Updated details" };
@@ -160,6 +163,92 @@ public sealed class DiagnosticsKeyboardMenuTests
         Assert.False(section.IsExpanded);
         Assert.Equal("Entries: 4 / 4 · selected: 0 · 1 retry target", summary.Text);
     }, canRetry: target => target.WatchId == 1);
+
+    [Fact]
+    public void OverviewGroupsStorageConfirmationByVisibleThreadAndNamesBlankMessages() => Run(page =>
+    {
+        DiagnosticEntry Confirmation(int watch, int selected) =>
+            new($"work:{watch}:{selected}", "Media error", $"Watch {watch}", $"Confirm storage location · 0/{selected} saved / selected", "",
+                new DiagnosticTarget(DiagnosticTargetKind.Thread, watch))
+            {
+                Kind = DiagnosticKind.Media, NeedsStorageConfirmation = true,
+                ResourceId = new(watch == 1 ? "one" : "many", "b", watch.ToString())
+            };
+        DiagnosticEntry[] confirmations = Enumerable.Range(1, 87).Select(watch => Confirmation(watch, watch + 111)).ToArray();
+        DiagnosticEntry[] blank = Enumerable.Range(1, 354).Select(index =>
+            new DiagnosticEntry($"media:{index}", "Media error", "Watch 1", index % 2 == 0 ? " " : "", "", null)
+            { Kind = DiagnosticKind.Media }).ToArray();
+        DesktopSessionView view = new([], [], [], DesktopSessionState.Ready, null);
+        page.Refresh(view, available: true, snapshot: new DiagnosticsSnapshot(0, 0, 87, 0,
+            [.. confirmations, Confirmation(1, 201), .. blank]));
+        ItemsControl overview = page.FindControl<ItemsControl>("DiagnosticOverview")!;
+        Assert.Equal(new[] { "Media error · No message provided × 354", "Confirm storage location × 87 threads" },
+            overview.ItemsSource!.Cast<DiagnosticOverviewRow>().Select(row => row.FullText));
+
+        page.FilterSource("one");
+        Assert.Equal("Confirm storage location × 1 thread", Assert.Single(overview.ItemsSource!.Cast<DiagnosticOverviewRow>()).FullText);
+        Assert.All(page.FindControl<DataGrid>("DiagnosticsGrid")!.ItemsSource!.Cast<DiagnosticEntry>(),
+            entry => Assert.Contains("saved / selected", entry.Summary));
+    });
+
+    [Theory]
+    [InlineData(800, false)]
+    [InlineData(1414, true)]
+    [InlineData(1920, true)]
+    public void LongOverviewKeepsTheTableSizeAndTopAlignment(double width, bool sideBySide) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Application.Current!.Styles.Add(new DataGridSemiTheme());
+        using DiagnosticsPage page = new();
+        Window window = new() { Width = width, Height = 800, Content = page };
+        DesktopSessionView view = new([], [], [], DesktopSessionState.Ready, null);
+        string longMessage = "Response status code does not indicate success: 404 (Not Found). " + new string('x', 500);
+        var entry = new DiagnosticEntry("media", "Media error", "Thread", "404", "", null) { Kind = DiagnosticKind.Media };
+        DiagnosticEntry[] Entries(Func<int, string> message) => Enumerable.Range(1, 44)
+            .Select(index => entry with { Key = $"media:{index}", Summary = message(index) }).ToArray();
+        void Refresh(DiagnosticEntry[] entries) => page.Refresh(view, available: true, snapshot: new DiagnosticsSnapshot(0, 0, 0, 0, entries));
+
+        try
+        {
+            Refresh(Entries(_ => entry.Summary));
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            var split = page.FindControl<Grid>("DiagnosticSplit")!;
+            var list = page.FindControl<Border>("DiagnosticListPane")!;
+            var detail = page.FindControl<Border>("DiagnosticDetailPane")!;
+            Rect shortLayout = list.Bounds;
+
+            Refresh(Entries(index => index <= 19 ? longMessage : $"Other failure {index}: {longMessage}"));
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Assert.Equal(shortLayout, list.Bounds);
+            Assert.Equal(0d, list.Bounds.Top);
+            Assert.Equal(sideBySide ? 360 : split.Bounds.Width, detail.Bounds.Width, 3);
+            if (sideBySide)
+            {
+                Assert.Equal(list.Bounds.Top, detail.Bounds.Top);
+                Assert.Equal(split.Bounds.Width - 360 - split.ColumnSpacing, list.Bounds.Width, 3);
+            }
+            else
+            {
+                Assert.True(detail.Bounds.Top > list.Bounds.Bottom);
+                Assert.Equal(split.Bounds.Width, list.Bounds.Width, 3);
+            }
+
+            ItemsControl overview = page.FindControl<ItemsControl>("DiagnosticOverview")!;
+            ScrollViewer overviewScroll = overview.GetVisualAncestors().OfType<ScrollViewer>().First();
+            Assert.InRange(overviewScroll.Bounds.Height, 1, 280);
+            string fullMessage = $"Media error · {longMessage} × 19";
+            var row = Assert.Single(overview.GetVisualDescendants().OfType<Grid>(), grid => Equals(ToolTip.GetTip(grid), fullMessage));
+            var label = Assert.IsType<TextBlock>(row.Children[0]);
+            Assert.Equal(2, label.MaxLines);
+            Assert.Equal(TextTrimming.CharacterEllipsis, label.TextTrimming);
+            Assert.Contains(label.TextLayout.TextLines, line => line.HasCollapsed);
+            Assert.Equal("× 19", Assert.IsType<TextBlock>(row.Children[1]).Text);
+        }
+        finally { window.Close(); }
+    });
 
     private static void Run(Action<DiagnosticsPage> test, Func<DiagnosticTarget, bool>? canRetry = null) => BooruComponentDispatcher.Run(() =>
     {
