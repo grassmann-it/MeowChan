@@ -1077,7 +1077,9 @@ public sealed class ProfileUpgradeReturnTests
         Activate(main, main.FindControl<Button>("SettingsNavigationButton")!);
         Assert.True(main.SettingsPageVisible);
         SettingsEditor editor = main.SettingsEditor;
+        BooruReviewTestPlatform.Resize(main, width);
         ContextGestures.Settle(main);
+        Assert.Equal(width, main.ClientSize.Width);
         Assert.True(editor.CanOpenSectionNavigation);
         const string storageSection = "settings.worker-budgets";
         var categories = editor.FindControl<StackPanel>("SettingsCategoryLinks")!;

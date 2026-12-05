@@ -38,10 +38,10 @@ public sealed class WorkViewShellDownloadsTests
         Assert.All(Across("shell.footer.view-switch"), presence => Assert.Equal(Presence.Required, presence));
     }
 
-    // Search, Details and Copy list URLs use the available width. Columns… stays in More.
+    // Details stays visible. Search and Copy list URLs use available width, and Columns… prefers More.
     [Theory]
     [InlineData("downloads.toolbar.search", Presence.Direct, Presence.Direct, Presence.Direct, "input.focus-download-search")]
-    [InlineData("downloads.toolbar.details", Presence.Direct, Presence.Direct, Presence.Direct, "thread.details")]
+    [InlineData("downloads.toolbar.details", Presence.Required, Presence.Required, Presence.Required, "thread.details")]
     [InlineData("downloads.toolbar.columns", Presence.Overflow, Presence.Overflow, Presence.Overflow, "table.choose-columns")]
     [InlineData("downloads.toolbar.copy-urls", Presence.Direct, Presence.Direct, Presence.Direct, "watch.copy-all-links")]
     public void DownloadsToolbarFollowsThePlanMatrix(string id, Presence barebones, Presence simple, Presence advanced, string command)
@@ -51,7 +51,13 @@ public sealed class WorkViewShellDownloadsTests
         Assert.Equal(command, entry.CommandId);
         // A shortcut command keeps its default or assignment whatever the placement (R2): the row only names the command.
         Assert.True(CommandCatalog.TryGet(command, out _));
-        Assert.Equal(barebones == Presence.Direct ? OverflowMode.AsNeeded : OverflowMode.Always, WorkViewPresenter.ToolBarMode(entry.Barebones));
+        OverflowMode expectedMode = barebones switch
+        {
+            Presence.Required => OverflowMode.Never,
+            Presence.Direct => OverflowMode.AsNeeded,
+            _ => OverflowMode.Always
+        };
+        Assert.Equal(expectedMode, WorkViewPresenter.ToolBarMode(entry.Barebones));
     }
 
     [Fact]

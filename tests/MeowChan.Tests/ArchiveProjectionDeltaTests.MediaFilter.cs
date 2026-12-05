@@ -69,7 +69,8 @@ public partial class ArchiveProjectionDeltaTests
         MediaLibraryUserData renamed = new(new PrivateTagStoreSnapshot(4, "fp", [MediaFilterDefinition(MediaFilterCat, "kitten"),
             MediaFilterDefinition(MediaFilterDog, "dog")], [], [MediaFilterTag(MediaFilterCat, entries[3])]), MediaFilterFavorites, MediaFilterRatings);
         Assert.Null(MediaLibraryTagDelta.Between(before, renamed));
-        MediaLibraryUserData otherFavorites = new(after.TagSnapshot, [], MediaFilterRatings);
+        FavoriteEntry favorite = new(new FavoriteAssetKey(entries[0].Thread, "fixture", "original", new string('a', 64)), 3, null);
+        MediaLibraryUserData otherFavorites = new(after.TagSnapshot, [favorite], MediaFilterRatings);
         Assert.Null(MediaLibraryTagDelta.Between(before, otherFavorites));
         Assert.Null(MediaLibraryTagDelta.Between(before, MediaLibraryUserData.Unavailable));
     }

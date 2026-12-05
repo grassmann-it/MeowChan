@@ -299,7 +299,7 @@ public sealed class DownloadsSelectionMenuTests
             // The normal capture worker keeps publishing and executing host commands. Drive only the
             // shell's application of those frames, with the Delete continuation held between steps.
             fixture.WindowField<CoalescedUiUpdate>("_sessionRefresh").Dispose();
-            using PerformanceDiagnostics.DiagnosticRun trace = PerformanceDiagnostics.BeginRun("downloads-delete", "fixture", "paused-watches");
+            using PerformanceDiagnostics.DiagnosticRun trace = PerformanceDiagnostics.BeginRun("downloads-delete", "fixture", "paused-watches", countEveryEvent: true);
             long sixth = await DeleteAcrossFramesAsync(fixture, grid, frozen);
             await BooruTestSupport.WaitAsync(() => !fixture.WindowField<bool>("_selectionCommandRunning"), "selection command completion");
             DesktopSessionProjection final = await host.CaptureProjectionAsync().WaitAsync(Deadline);

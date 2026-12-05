@@ -71,6 +71,14 @@ public sealed class NonWindowsDirectoryRenameTheoryAttribute : TheoryAttribute
 
 internal static class TestWait
 {
+    internal static void AssertUnchangedDatabasePages(byte[] before, byte[] after)
+    {
+        // Switching SQLite into WAL and back advances the change counter and version-valid-for value.
+        Assert.Equal(before[..24], after[..24]);
+        Assert.Equal(before[28..92], after[28..92]);
+        Assert.Equal(before[96..], after[96..]);
+    }
+
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
 
     public static async Task UntilAsync(Func<bool> condition, string description = "Expected asynchronous state was not reached.")

@@ -332,11 +332,15 @@ public sealed class ArchiveThumbnailFallbackTests
     private static T ReadInternal<T>(object instance, string name) =>
         Assert.IsType<T>(InternalProperty(instance, name).GetValue(instance));
 
-    private static Task<MediaAssetSnapshot> OpenManifestAsync(string directory, string profile) =>
-        Assert.IsAssignableFrom<Task<MediaAssetSnapshot>>(typeof(MediaAssetReader)
-            .GetMethod(nameof(MediaAssetReader.OpenAsync), BindingFlags.Static | BindingFlags.NonPublic,
-                [typeof(string), typeof(string), typeof(CancellationToken)])!
-            .Invoke(null, [directory, profile, CancellationToken.None]));
+    private static Task<MediaAssetSnapshot> OpenManifestAsync(string directory, string profile)
+    {
+        MethodInfo open = typeof(MediaAssetReader).GetMethod(nameof(MediaAssetReader.OpenAsync),
+            BindingFlags.Static | BindingFlags.NonPublic,
+            [typeof(string), typeof(string), typeof(CancellationToken), typeof(bool)])
+            ?? throw new MissingMethodException(nameof(MediaAssetReader), nameof(MediaAssetReader.OpenAsync));
+        return Assert.IsAssignableFrom<Task<MediaAssetSnapshot>>(
+            open.Invoke(null, [directory, profile, CancellationToken.None, true]));
+    }
 
     private static ResolvedMediaAttachment? ResolveInternal(string method, MediaAssetSnapshot manifest,
         ResourceId thread, string postId, CapturedAttachment attachment) =>

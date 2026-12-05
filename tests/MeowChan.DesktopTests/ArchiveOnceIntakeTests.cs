@@ -54,7 +54,12 @@ public sealed class ArchiveOnceIntakeTests
                 box => AutomationProperties.GetAutomationId(box) == "admission.results");
             Assert.Contains(Texts.T("admission.archiveOncePending"), report.Text);
             Assert.Equal(Url, input.Text);
-            Assert.True(Assert.Single(host.GetThreadWorkSnapshots()).ArchiveOnce);
+            // Journal projection runs in the background after the admission operation has completed.
+            while (host.GetThreadWorkSnapshots().Count == 0)
+                await Task.Delay(10, deadline.Token);
+            var archived = Assert.Single(host.GetThreadWorkSnapshots());
+            Assert.Equal(Url, archived.Url);
+            Assert.True(archived.ArchiveOnce);
         }
         finally { transport.Release.TrySetResult(); }
     });

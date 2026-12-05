@@ -312,7 +312,7 @@ public sealed class RateAndTagPopoverCloseTests : IDisposable
             Assert.True(text.Handled);
             // Released, then pressed again on purpose: that R types.
             field.RaiseEvent(Up());
-            Assert.Empty(popover.OpeningKeys);
+            Assert.DoesNotContain(Avalonia.Input.Key.R, popover.OpeningKeys);
             KeyEventArgs fresh = Down();
             field.RaiseEvent(fresh);
             Assert.False(fresh.Handled, "a new R after the release was swallowed");

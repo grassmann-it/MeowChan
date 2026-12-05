@@ -394,9 +394,20 @@ internal static class SettingsChecks
                     == window.Editor.ReserveInputHelp);
                 Require(Avalonia.Automation.AutomationProperties.GetHelpText(window.Editor.FindControl<NumericUpDown>("ReserveInput")!)?.Contains(window.Editor.ReserveHint) == true,
                     "Discard removed the reserve explanation from accessible help.");
-                foreach (string advanced in new[] { "ProductionWorkersInput", "WorkerIdleMinutesInput", "SourceHeapMiBInput", "FilterHeapMiBInput" })
-                    Require(Avalonia.Automation.AutomationProperties.GetHelpText(window.Editor.FindControl<NumericUpDown>(advanced)!)?.Contains(window.Editor.BudgetRestartHint) == true,
-                        "Discard or a language change removed the advanced budget restart explanation.");
+                (string Input, string Hint)[] advancedBudgets =
+                [
+                    ("ProductionWorkersInput", window.Editor.ProductionWorkersHint),
+                    ("WorkerIdleMinutesInput", window.Editor.WorkerIdleMinutesHint),
+                    ("SourceHeapMiBInput", window.Editor.SourceHeapMiBHint),
+                    ("FilterHeapMiBInput", window.Editor.FilterHeapMiBHint)
+                ];
+                string restart = language == "de" ? "gilt nach Neustart" : "applies after restart";
+                foreach (var (advanced, hint) in advancedBudgets)
+                {
+                    var help = Avalonia.Automation.AutomationProperties.GetHelpText(window.Editor.FindControl<NumericUpDown>(advanced)!);
+                    Require(hint.Contains(restart, StringComparison.Ordinal) && help?.Contains(hint, StringComparison.Ordinal) == true,
+                        $"Discard or a language change removed the restart explanation for {advanced}.");
+                }
                 Require(!window.Editor.HasError && !window.Editor.HasErrorDetails, "Discard retained validation or technical error state.");
             }
         }

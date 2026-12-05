@@ -804,7 +804,7 @@ public sealed partial class MediaPage : UserControl
         // Ctrl+A pressed meanwhile (and nothing changed the selection after it) meant every tile of the new list, not of the old one.
         bool allRequested = _selectAllStamp == _selectionStamp;
         _selectAllStamp = -1;
-        IReadOnlyList<int> restored = allRequested ? Enumerable.Range(0, result.Tiles.Count).ToArray()
+        IReadOnlyList<int> restored = allRequested ? Array.Empty<int>()
             : input.SelectionStamp == _selectionStamp ? result.Restored
             : MediaLibrarySelection.Restore(SelectedTiles.Select(MediaLibraryTileKey.Of).ToArray(), result.Tiles);
         _tiles = result.Tiles;
@@ -827,7 +827,8 @@ public sealed partial class MediaPage : UserControl
         try
         {
             _grid.ItemsSource = result.Rows;
-            SelectIndexes(restored);
+            if (allRequested) _grid.Selection.SelectAll();
+            else SelectIndexes(restored);
             if (keep != null) { HoldListScroll(); RestoreView(keep); }
         }
         finally { _restoring = false; }

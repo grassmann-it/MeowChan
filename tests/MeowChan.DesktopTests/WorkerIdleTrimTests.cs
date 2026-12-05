@@ -47,7 +47,7 @@ public sealed class WorkerIdleTrimTests
             await host.WritePayloadAsync(Envelope("describe", "desc-1", init), timeout.Token);
             WireEnvelope describeReply = Assert.IsType<WireEnvelope>(await host.ReadAsync(timeout.Token));
             Assert.Equal("response", describeReply.Direction);
-            Assert.Equal("meowchan.official.fourchan", WireJson.Read<PluginDescription>(describeReply.Payload).PluginId);
+            Assert.Equal("meowchan.official.4chan", WireJson.Read<PluginDescription>(describeReply.Payload).PluginId);
 
             await WaitUntilAsync(() => server.CompletedIdleTrims == 1, timeout.Token);
             // Once compacted, an idle worker must not keep waking up in a loop.

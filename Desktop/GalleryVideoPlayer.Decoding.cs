@@ -92,7 +92,7 @@ internal sealed partial class GalleryVideoPlayer
         playback.Surface?.ResetBlackProbe();
         VideoStartupWatch watch = new(_timeline, playback.Surface?.CapturedFrames ?? playback.Media.Statistics.DisplayedPictures);
         playback.Probe = watch;
-        _ = WatchFirstFramesAsync(playback, watch, Stopwatch.GetTimestamp());
+        OpenActions.Start(() => WatchFirstFramesAsync(playback, watch, Stopwatch.GetTimestamp()), "gallery.video.frameProbe");
     }
 
     // Bound to this playback (player identity and its watch), not to the timeline revision: focus loss or an
@@ -209,7 +209,7 @@ internal sealed partial class GalleryVideoPlayer
     private void QueueDecodeFailure(MediaPlayer player, long generation, VideoDecodeFailure reason)
     {
         if (IsCurrentPlayer(player, generation))
-            _ = Task.Run(() => RecoverDecodingAsync(player, generation, reason));
+            OpenActions.Start(() => Task.Run(() => RecoverDecodingAsync(player, generation, reason)), "gallery.video.recoverDecoding");
     }
 
     private async Task RecoverDecodingAsync(MediaPlayer player, long generation, VideoDecodeFailure reason)
@@ -222,7 +222,11 @@ internal sealed partial class GalleryVideoPlayer
             if (_intent.Current.Mode == VideoPlaybackMode.Stopped) return;
             if (!playback.Automatic)
             {
-                Post(generation, () => { if (IsCurrentPlayer(player, generation)) _ = FailAsync(generation); });
+                Post(generation, () =>
+                {
+                    if (IsCurrentPlayer(player, generation))
+                        OpenActions.Start(() => FailAsync(generation), "gallery.video.decodeFailure");
+                });
                 return;
             }
             uint codec = reason is VideoDecodeFailure.BackendError or VideoDecodeFailure.NoFrame ? VideoCodec(playback) : 0;
@@ -250,7 +254,7 @@ internal sealed partial class GalleryVideoPlayer
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            Post(generation, () => _ = FailAsync(generation, exception));
+            Post(generation, () => OpenActions.Start(() => FailAsync(generation, exception), "gallery.video.fallbackFailure"));
             Serilog.Log.Debug(exception, "Could not restart video playback with software decoding.");
         }
         finally { _operations.Release(); }

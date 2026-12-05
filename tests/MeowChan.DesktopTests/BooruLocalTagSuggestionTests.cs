@@ -225,7 +225,9 @@ public sealed class BooruLocalTagSuggestionTests(ITestOutputHelper output)
         using DanbooruTestBinding binding = new(transport);
         await using DesktopSessionHost host = await BooruCompositionHostTests.StartAsync(profile.Path, transport, () => binding.Binding, paused: true);
         BooruSessionComposition composition = Assert.IsType<BooruSessionComposition>(host.BooruComposition);
-        composition.Catalog.UpsertPost(Post(Danbooru, 101, Tag("cloud")).Post, ObservedAt);
+        await host.SaveBooruContentAsync(new(await host.ReadBooruContentForEditAsync(), BooruPostClaimRating.General, ""));
+        var source = Danbooru with { InstanceId = composition.Services.Search.InstanceId };
+        composition.Catalog.UpsertPost(Post(source, 101, Tag("cloud")).Post, ObservedAt);
         await host.DefinePrivateTagAsync("cloud_private");
         using SearchFixture fixture = new(new BooruWorkbenchModel(composition.Services), host.ReadBooruCatalog);
         fixture.Type("cl");

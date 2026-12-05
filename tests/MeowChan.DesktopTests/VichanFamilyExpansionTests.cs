@@ -141,6 +141,7 @@ public sealed class VichanFamilyExpansionTests
     [InlineData("retained-origin")]
     [InlineData("retained-capability")]
     [InlineData("retained-host-purpose")]
+    [InlineData("retained-other-archive-route")]
     [InlineData("prior-right")]
     [InlineData("foreign-slot")]
     [InlineData("older-sdk")]
@@ -163,6 +164,11 @@ public sealed class VichanFamilyExpansionTests
                     {
                         Routes = source.Routes.Select(route => route.Kind == SourceResourceKind.Thread
                             ? route with { NormalizeDecimalThreadId = false } : route).ToArray()
+                    },
+                    ("retained-other-archive-route", "wizchan") => source with
+                    {
+                        Routes = source.Routes.Select(route => route.PathTemplate == "/{board}/archive/res/{thread}.html"
+                            ? route with { PathTemplate = "/{board}/backup/res/{thread}.html" } : route).ToArray()
                     },
                     ("retained-origin", "lainchan") => source with { BaseUri = new Uri("https://lainchan.org/other/") },
                     ("retained-capability", "lainchan") => source with { Capabilities = source.Capabilities | SourceCapabilities.Previews },

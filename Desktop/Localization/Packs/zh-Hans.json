@@ -344,7 +344,7 @@
     "budgets.boardArchiveCacheLimit": "缓存的版面存档",
     "budgets.boardArchiveCacheLimitHint": "每个来源在内存中缓存的版面存档数量上限。默认值为 {0}，范围为 {1}–{2}。",
     "budgets.pluginSourcesPerWorker": "每个工作进程可共享的内置来源插件数",
-    "budgets.pluginSourcesPerWorkerHint": "在保持各自权限和上下文隔离的前提下，允许多少个内置来源插件共享同一个工作进程以节省内存（自定义构建、Marketplace 包、过滤器和打标器始终独立进程运行；重启后生效）。设为 1 可严格逐插件隔离；低内存且启用较多内置来源时可调高。默认：{0}。范围：{1}–{2}。",
+    "budgets.pluginSourcesPerWorkerHint": "在保持各自权限和上下文隔离的前提下，允许多少个内置来源插件共享同一个工作进程以节省内存（自定义构建、扩展市场的包、过滤器和打标器始终独立进程运行；重启后生效）。设为 1 可严格逐插件隔离；低内存且启用较多内置来源时可调高。默认：{0}。范围：{1}–{2}。",
     "budgets.trayHostProbeMinutes": "Linux 托盘服务后备检查间隔（分钟）",
     "budgets.trayHostProbeMinutesHint": "仅限 Linux：隐藏在托盘时，针对不发送 D-Bus 信号的桌面面板确认其仍可连接的后备检查间隔（普通面板重启会立即检测到）。仅在托盘图标会无声消失的定制 Linux 状态栏上调小。默认：{0} 分钟。范围：{1}–{2} 分钟。",
     "budgets.dirtyResourceBudget": "触发整表刷新的变更关注串数量",

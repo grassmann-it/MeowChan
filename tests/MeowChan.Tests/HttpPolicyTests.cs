@@ -373,7 +373,9 @@ public sealed class HttpPolicyTests
             return Task.FromResult(response);
         });
         using HttpClient transport = new HttpClient(handler, disposeHandler: false);
-        using HttpClient client = Client(transport, "4chan", new RequestPolicyState(clock, () => 0));
+        // Keep the recovery pace active beyond the 120-second Retry-After to verify both admission fences.
+        RequestPolicyState state = new(clock, () => 0) { RecoveryQuietPeriod = TimeSpan.FromSeconds(180) };
+        using HttpClient client = Client(transport, "4chan", state);
         Task<HttpResponseMessage> expired = client.GetAsync("https://i.4cdn.org/g/first.jpg");
         clock.Advance(TimeSpan.FromSeconds(60));
         await Assert.ThrowsAsync<TimeoutException>(async () => await expired.WaitAsync(TestWait.Timeout));

@@ -152,11 +152,12 @@ public sealed class IncrementalCompletionGapTests
         await registry.StartAsync(lease);
         await WakeAsync();
 
+        string volume = Assert.IsType<DownloadRootBinding>(DownloadRootBinding.Capture(directory.Path)).Volume;
         // Phase A: single existing row change in Url1 -> incremental point read only (no batch read for Url1 or Url2).
         using (ProfileAdmissionToken admission = lease.Admission.EnterOrdinaryWriter())
         {
             MediaWork row = Row(Url1, directory.Path, "m00");
-            Assert.True(store.TryCommitMediaAdmitted(row with { Status = MediaWorkStatus.Succeeded }, row, admission));
+            Assert.True(store.TryCommitMediaAdmitted(row with { Status = MediaWorkStatus.Succeeded, TargetVolume = volume }, row, admission));
         }
         WorkStoreQueryCounts beforeA = store.QueryCounts;
         await WakeAsync();
@@ -169,7 +170,7 @@ public sealed class IncrementalCompletionGapTests
         // Phase B: inserting a new row into Url1 falls back to a per-watch batch read for Url1 only (Url2 untouched).
         using (ProfileAdmissionToken admission = lease.Admission.EnterOrdinaryWriter())
         {
-            Assert.True(store.TryCommitMediaAdmitted(Row(Url1, directory.Path, "m99") with { Status = MediaWorkStatus.Succeeded },
+            Assert.True(store.TryCommitMediaAdmitted(Row(Url1, directory.Path, "m99") with { Status = MediaWorkStatus.Succeeded, TargetVolume = volume },
                 null, admission));
         }
         WorkStoreQueryCounts beforeB = store.QueryCounts;
@@ -186,7 +187,7 @@ public sealed class IncrementalCompletionGapTests
             for (int i = 1; i <= WorkStateAccess.DirtyMediaRowLimit + 1; i++)
             {
                 MediaWork current = Row(Url1, directory.Path, $"m{i:D2}");
-                Assert.True(store.TryCommitMediaAdmitted(current with { Status = MediaWorkStatus.Succeeded }, current, admission));
+                Assert.True(store.TryCommitMediaAdmitted(current with { Status = MediaWorkStatus.Succeeded, TargetVolume = volume }, current, admission));
             }
         }
         WorkStoreQueryCounts beforeC = store.QueryCounts;

@@ -67,10 +67,12 @@ public sealed class TargetBudgetTests
             offline = false;
             clock.Advance(TimeSpan.FromSeconds(1));
             Assert.True(await waiting.WaitAsync(TestWait.Timeout));
-            // The real transfer also owns a byte-budget timer; pay that separate debt explicitly.
-            await clock.WaitForTimerAtAsync(TimeSpan.FromSeconds(60) + TimeSpan.FromMilliseconds(1));
-            clock.Advance(TimeSpan.FromMilliseconds(1));
-            await queue.WaitForIdleAsync().WaitAsync(TestWait.Timeout);
+            // The transfer may also wait for byte-budget debt. The target's own 60-second interval was checked above.
+            Task idle = queue.WaitForIdleAsync();
+            TimeSpan byteDue = TimeSpan.FromSeconds(60) + TimeSpan.FromMilliseconds(1);
+            await TestWait.UntilAsync(() => idle.IsCompleted || clock.HasTimerAt(byteDue));
+            if (!idle.IsCompleted) clock.Advance(TimeSpan.FromMilliseconds(1));
+            await idle.WaitAsync(TestWait.Timeout);
             Assert.True(File.Exists(item.DestinationPath));
             offline = true;
             DownloadItem cancelled = Item(board, directory, "cancelled", 2);

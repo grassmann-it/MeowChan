@@ -549,9 +549,9 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
     });
 
     [Theory]
-    [InlineData("Barebones", "de", "Listen-URLs kopieren (3)", true)]
-    [InlineData("Simple", "de", "Listen-URLs kopieren (3)", true)]
-    [InlineData("Advanced", "de", "Listen-URLs kopieren (3)", true)]
+    [InlineData("Barebones", "de", "Listen-URLs kopieren (3)", false)]
+    [InlineData("Simple", "de", "Listen-URLs kopieren (3)", false)]
+    [InlineData("Advanced", "de", "Listen-URLs kopieren (3)", false)]
     [InlineData("Barebones", "ru", "Копировать URL списка (3)", false)]
     [InlineData("Simple", "ru", "Копировать URL списка (3)", false)]
     [InlineData("Advanced", "ru", "Копировать URL списка (3)", false)]

@@ -42,9 +42,11 @@ public sealed class PolishEContractTests : IDisposable
             Assert.Equal("Abschnitt zurücksetzen…", Texts.T("settings.reset"));
             Texts.SetLanguage("en");
 
+            ShortcutBindingsSection shortcuts = ShortcutService.CurrentSection;
             SettingsEditor editor = new(new Config());
             try
             {
+                ShortcutService.Publish(shortcuts.Set("settings.save", [ShortcutGesture.Parse("F8")]));
                 // E2: Discard draft carries no redundant tooltip when unbound; Save keeps its shortcut tooltip.
                 Button cancel = editor.FindControl<Button>("CancelSettingsButton")!;
                 Button save = editor.FindControl<Button>("SaveSettingsButton")!;
@@ -68,7 +70,7 @@ public sealed class PolishEContractTests : IDisposable
                 Button more = editor.FindControl<Button>("SettingsMoreButton")!;
                 Assert.Equal(CommandBindings.Tooltip(SettingsEditor.MoreActionsCommandId), ToolTip.GetTip(more));
             }
-            finally { editor.EndLifetime(); }
+            finally { editor.EndLifetime(); ShortcutService.Publish(shortcuts); }
         });
 
     [Fact]

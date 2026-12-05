@@ -369,10 +369,13 @@ public sealed class BooruPageHostContractTests
         Assert.Contains("if (_disposed) return;", source);
         Assert.Contains("KeyDown -= OnKeyDown;", source);
         Assert.Equal(1, source.Split("_view.Dispose();", StringSplitOptions.None).Length - 1);
+        Assert.Contains("if (!_disposed) _view.ReleaseHiddenBitmaps();", source);
+        Assert.Contains("if (!_disposed) _view.RestoreVisibleBitmaps();", source);
+        Assert.DoesNotMatch(@"\b(?:Writeable)?Bitmap\b", source);
         foreach (string forbidden in new[] { "WindowChrome.", "DialogFrame.", "DialogFit.", "Close();", "CloseButton", "BackButton",
             "OnAttachedToVisualTree", "OnDetachedFromVisualTree", "AttachedToVisualTree +=", "DetachedFromVisualTree +=",
             "SubmitAsync(", "RefreshAsync(", "CheckNowAsync(", "RetryAsync(", "SourceAdmission", "ShowBooruTools",
-            "Texts.Changed", "DispatcherTimer", "Bitmap", "new BooruWorkbenchWindow" })
+            "Texts.Changed", "DispatcherTimer", "new BooruWorkbenchWindow" })
             Assert.DoesNotContain(forbidden, source);
     }
 

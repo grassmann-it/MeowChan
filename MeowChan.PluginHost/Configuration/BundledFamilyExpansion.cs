@@ -26,6 +26,9 @@ internal static class BundledFamilyExpansion
         [new(MagratheaHost, HttpHostPurpose.Metadata | HttpHostPurpose.OriginalMedia)],
         new("1", []), PostOrderKind.DecimalPostId) { Maturity = SourceMaturity.Experimental };
     private const string VichanManifest = "MeowChan.Plugin.VichanFamily.plugin.json";
+    private static readonly UrlRoute WizchanArchiveRoute = new(SourceResourceKind.Thread,
+        "wizchan.org", "/{board}/archive/res/{thread}.html", AllowTrailingSlash: false)
+    { ThreadIdentifierKind = RouteIdentifierKind.Decimal };
     private const string Dobrochan = "dobrochan";
     private const string DobrochanHost = "rf.dobrochan.net";
     private static readonly string[] VichanPredecessorSites = ["lainchan", "leftypol", "sushichan", "uboachan", "wizchan"];
@@ -144,7 +147,7 @@ internal static class BundledFamilyExpansion
     private static string? AddedVichanSource(string? slot, PluginDescription previous, PluginDescription target)
     {
         // Both 1.1.3 (SDK 1.1.0) and INT-D (SDK 1.2.0) shipped these five sites.
-        // Require the verified family slot, the exact new site's declaration and unchanged old sites.
+        // Require the verified family slot, the exact new site's declaration and unchanged rights for the old sites.
         if (slot != BundledCandidateMigration.Slot(VichanManifest) || target.PluginId != Vichan ||
             previous.SdkVersion is not ("1.1.0" or "1.2.0") || target.SdkVersion != "1.2.0" ||
             previous.DeclarationStatus != PluginDeclarationStatus.Available ||
@@ -158,7 +161,12 @@ internal static class BundledFamilyExpansion
         {
             SourceDescription? before = previous.Sources.FirstOrDefault(source => source.SourceId == id);
             SourceDescription? retained = target.Sources.FirstOrDefault(source => source.SourceId == id);
-            if (before is null || retained is null || !Same(before, retained)) return null;
+            if (before is null || retained is null) return null;
+            // Wizchan shipped an archive page on its existing host. Accept precisely that appended route.
+            if (id == "wizchan" && retained.Routes.Count == before.Routes.Count + 1 &&
+                !before.Routes.Contains(WizchanArchiveRoute) && retained.Routes[^1] == WizchanArchiveRoute)
+                retained = retained with { Routes = retained.Routes.Take(before.Routes.Count).ToArray() };
+            if (!Same(before, retained)) return null;
         }
 
         SourceDescription? added = target.Sources.FirstOrDefault(source => source.SourceId == Dobrochan);

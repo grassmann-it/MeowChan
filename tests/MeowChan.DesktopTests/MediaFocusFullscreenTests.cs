@@ -360,7 +360,7 @@ public sealed class MediaFocusFullscreenTests : IDisposable
             presentation = Source("Desktop/Shell/MainWindow.Presentation.cs"), gallery = Source("Desktop/Shell/MainWindow.Gallery.cs");
         Assert.Contains("_mediaPage.FocusModeChanged += on => { _mediaFocusActive = on; UpdateMediaFocusChrome(); };", media);
         // Navigation reapplies the chrome after changing the page, with room for other unconditional hooks.
-        Assert.Matches(@"(?m)^        _selectedPage = page;\r?\n(?:        \w+\(\);\r?\n)*        UpdateMediaFocusChrome\(\);", navigation);
+        Assert.Matches(@"(?m)^        _selectedPage = page;\r?\n(?:        (?:_mediaWorkspaceSelected = page == WorkspacePage\.Media|\w+\(\));\r?\n)*        UpdateMediaFocusChrome\(\);", navigation);
         // A saved setting applies to a mode that is already on.
         Assert.Contains("UpdateMediaFocusChrome();", presentation);
         // A gallery covering Media recomputes media focus. Window fullscreen controls the shared title bar independently.
@@ -626,6 +626,7 @@ public sealed class MediaFocusFullscreenTests : IDisposable
             Border frame = window.FindControl<Border>("WorkspaceTitleBarFrame")!;
             Border strip = window.FindControl<Border>("MediaFocusHeaderStrip")!;
             Assert.False(frame.IsVisible);
+            window.MouseMove(new Point(300, 250));
             window.MouseMove(strip.TranslatePoint(new Point(strip.Bounds.Width / 2, 3), window)!.Value);
             Layout();
             Assert.True(frame.IsVisible);

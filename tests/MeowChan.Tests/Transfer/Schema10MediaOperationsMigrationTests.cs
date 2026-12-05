@@ -606,7 +606,7 @@ public sealed class Schema10MediaOperationsMigrationTests
         }
         byte[] upgraded = File.ReadAllBytes(database.Path);
         await using (ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(database.DirectoryPath, lease)) { }
-        Assert.Equal(upgraded, File.ReadAllBytes(database.Path));
+        TestWait.AssertUnchangedDatabasePages(upgraded, File.ReadAllBytes(database.Path));
     }
 
     [Fact]

@@ -122,13 +122,19 @@ public sealed partial class HiddenShellAndPreferenceFlushTests
     public void RestoreWithoutAHiddenProjectionDoesNotReconcileRows()
     {
         if (!OperatingSystem.IsLinux()) return;
-        RunWithShell(async (_, main) =>
+        RunWithShell(async (host, main) =>
         {
+            // This branch requires no projection between hide and restore. Drain the background publisher first.
+            var close = typeof(DesktopSessionHost).GetMethod("CloseProjectionAsync",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            await (Task)close.Invoke(host, null)!;
             await WaitIdleRowsAsync(main);
             int framesBefore = main.SessionRowFramesBegun;
+            long version = host.Projection.Version;
             main.Hide();
             main.Show();
             await Task.Delay(300);
+            Assert.Equal(version, host.Projection.Version);
             Assert.Equal(framesBefore, main.SessionRowFramesBegun);
             Assert.Equal(0, main.HiddenSessionProjectionsSkipped);
         });
@@ -196,6 +202,7 @@ public sealed partial class HiddenShellAndPreferenceFlushTests
     {
         BooruComponentDispatcher.Run(async () =>
         {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
             BooruUiHarness harness = new();
             var model = new MeowChan.Desktop.Booru.BooruWorkbenchModel(harness.Services);
             using var view = new MeowChan.Desktop.Booru.BooruWorkbenchView(model, ownsModel: true);
@@ -243,6 +250,7 @@ public sealed partial class HiddenShellAndPreferenceFlushTests
     {
         BooruComponentDispatcher.Run(async () =>
         {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
             var target = new Button { Content = "target" };
             var menu = new ContextMenu { Items = { new MenuItem { Header = "one" } } };
             target.ContextMenu = menu;
@@ -283,6 +291,7 @@ public sealed partial class HiddenShellAndPreferenceFlushTests
     {
         BooruComponentDispatcher.Run(async () =>
         {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
             var panel = new StackPanel();
             Window window = new() { Width = 800, Height = 600, Content = panel };
             window.Show();

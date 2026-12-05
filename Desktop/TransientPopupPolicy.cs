@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using Avalonia;
@@ -20,6 +21,13 @@ internal static class TransientPopupPolicy
     private static readonly ConditionalWeakTable<Control, TransientHover> Tips = new();
     private static readonly ConditionalWeakTable<ListBoxItem, TransientHover> Tiles = new();
     private static readonly ConditionalWeakTable<Popup, PopupLease> Popups = new();
+    private static readonly HashSet<Control> ReflowingAnchors = new();
+
+    internal static void PreserveDuringLayout(Control anchor)
+    {
+        if (ReflowingAnchors.Add(anchor))
+            Dispatcher.UIThread.Post(() => ReflowingAnchors.Remove(anchor), DispatcherPriority.Background);
+    }
 
     internal static void Install()
     {
@@ -135,6 +143,7 @@ internal static class TransientPopupPolicy
         private void Detached(object? s, VisualTreeAttachmentEventArgs e) => _popup.Close();
         private void Scrolled(object? s, ScrollChangedEventArgs e)
         {
+            if (ReflowingAnchors.Contains(_anchor)) return;
             // Reflow can adjust the offset along the resized axis in the same layout pass.
             bool scrolledHorizontally = e.OffsetDelta.X != 0 && e.ExtentDelta.X == 0 && e.ViewportDelta.X == 0;
             bool scrolledVertically = e.OffsetDelta.Y != 0 && e.ExtentDelta.Y == 0 && e.ViewportDelta.Y == 0;

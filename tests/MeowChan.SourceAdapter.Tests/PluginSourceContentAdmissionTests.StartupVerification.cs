@@ -35,6 +35,8 @@ public sealed partial class PluginSourceContentAdmissionTests
         Assert.NotNull(before.CommittedAssetId);
         string path = before.DestinationPath;
         bool hasNativeProof = HasNativeFileVersions(path);
+        before = SeedMeasuredReceipt(store, before, clock.GetUtcNow(),
+            OperatingSystem.IsLinux() ? clock.GetUtcNow().AddHours(24) : null);
         object? oldReceipt = Property(before, "VerificationReceipt");
         Assert.Equal(hasNativeProof, oldReceipt != null);
         await original.StopAsync().WaitAsync(Deadline);
@@ -52,8 +54,21 @@ public sealed partial class PluginSourceContentAdmissionTests
         DownloadQueue queue = fixture.Queues[1];
         await restored.RestoreAsync().WaitAsync(Deadline);
         await afterRestart.Entered.Task.WaitAsync(Deadline);
-        // A successful byte verification with no durable proof may leave the row unchanged.
+        if (OperatingSystem.IsLinux() && hasNativeProof && removeReceipt)
+        {
+            var bootstrapped = await WaitForMediaAsync(queue, reopened, generation, rows =>
+                Property(Assert.Single(rows), "VerificationReceipt") is { } receipt && Property(receipt, "ProvisionalUntil") != null);
+            object provisional = Property(Assert.Single(bootstrapped), "VerificationReceipt")!;
+            DateTimeOffset due = Assert.IsType<DateTimeOffset>(Property(provisional, "ProvisionalUntil"));
+            Assert.DoesNotContain(DiagnosticEvents(run), item => Equals(Property(item, "Phase"), "media.file.hash"));
+            clock.Advance(due - clock.GetUtcNow());
+            WakeStorageLane(queue);
+        }
         await WaitForHashesAsync(queue, run, 1);
+        if (hasNativeProof)
+            await WaitForMediaAsync(queue, reopened, generation, rows =>
+                Property(Assert.Single(rows), "VerificationReceipt") is { } current
+                && Property(current, "ProvisionalUntil") == null && !Equals(current, oldReceipt));
 
         MediaWork after = Assert.Single(reopened.LoadMedia(Url, generation));
         Assert.Equal(MediaWorkStatus.Succeeded, after.Status);
@@ -76,12 +91,15 @@ public sealed partial class PluginSourceContentAdmissionTests
     private static bool HasNativeFileVersions(string original)
     {
         // Probe support independently of the receipt created by the queue. Windows alone does not imply USN support.
-        MethodInfo read = typeof(MediaStore).Assembly.GetType("MeowChan.Storage.MediaReceiptFile", throwOnError: true)!
-            .GetMethod("Read", BindingFlags.Static | BindingFlags.NonPublic)!;
-        object? file = read.Invoke(null, [original]);
-        object? manifest = read.Invoke(null, [Path.Combine(Path.GetDirectoryName(original)!, ".meowchan-manifest.json")]);
+        object? file = ReadReceiptFile(original);
+        object? manifest = ReadReceiptFile(Path.Combine(Path.GetDirectoryName(original)!, ".meowchan-manifest.json"));
         return file != null && manifest != null
             && Equals(Property(file, "ChangeJournal"), Property(manifest, "ChangeJournal"))
             && Equals(Property(file, "Device"), Property(manifest, "Device"));
     }
+
+    private static object? ReadReceiptFile(string path) =>
+        typeof(MediaStore).Assembly.GetType("MeowChan.Storage.MediaReceiptFile", throwOnError: true)!
+            .GetMethod("Read", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, [path]);
+
 }

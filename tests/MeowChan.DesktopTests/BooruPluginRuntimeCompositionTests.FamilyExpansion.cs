@@ -45,6 +45,7 @@ public sealed partial class BooruPluginRuntimeCompositionTests
         using TempDirectory folder = new();
         string profile = Path.Combine(folder.Path, "profile");
         Directory.CreateDirectory(profile);
+        if (damagedReselectionDigest) Configure(profile);
         string pluginId = gelbooru ? "meowchan.official.gelbooru02" : PluginId;
         string oldSource = gelbooru ? "safebooruorg" : "danbooru";
         string newSource = gelbooru ? "gelbooru" : "aibooru";
@@ -131,7 +132,6 @@ public sealed partial class BooruPluginRuntimeCompositionTests
             envelope["sha256"] = Convert.ToHexString(SHA256.HashData(bound));
             await File.WriteAllBytesAsync(store.StorePath, JsonSerializer.SerializeToUtf8Bytes(envelope));
 
-            Configure(profile);
             using DanbooruStub stub = new();
             DesktopSessionHost host = Create(profile, stub);
             try

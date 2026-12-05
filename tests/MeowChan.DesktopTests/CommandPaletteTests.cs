@@ -93,8 +93,10 @@ public sealed class CommandPaletteTests
 
         static void Press(Window target, PhysicalKey key, RawInputModifiers modifiers = RawInputModifiers.None)
         {
+            Window returnTarget = target.Owner as Window ?? target;
             target.KeyPressQwerty(key, modifiers);
-            target.KeyReleaseQwerty(key, modifiers);
+            // Escape and Enter may close the dialog during key-down, returning keyboard input to its owner.
+            (target.IsVisible ? target : returnTarget).KeyReleaseQwerty(key, modifiers);
         }
     });
 

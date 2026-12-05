@@ -1499,6 +1499,7 @@ public partial class DownloadQueue : IAsyncDisposable
                 && Equals(previous.AttachmentReferences, item.AttachmentReferences)
                 ? previous.VerificationReceipt : null
         };
+        if (repairNow) next = next with { Status = MediaWorkStatus.Ready };
         if (next.RequiresTargetConfirmation)
         {
             // Do not rewrite an unresolved historical retry on passive observations.

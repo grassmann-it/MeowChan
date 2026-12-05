@@ -78,7 +78,8 @@ public sealed class ArchiveListThumbnailsTests
         var readList = page.Method(nameof(ArchivePage.ReadListPreviewAsync));
         Assert.Single(readList.Calls(nameof(MediaAssetReader.OpenAsync), nameof(MediaAssetReader)));
         Assert.Single(readList.Calls(nameof(ArchivePage.SelectListPreview)));
-        Assert.Single(page.Method(nameof(ArchivePage.SelectListPreview)).Calls("Resolve", "MediaAttachmentResolver"));
+        Assert.Single(page.Method(nameof(ArchivePage.SelectListPreview))
+            .Calls(nameof(MediaAttachmentResolver.ResolveOrPreview), nameof(MediaAttachmentResolver)));
         var loadList = Assert.Single(list.Calls(nameof(ArchiveListThumbnails.LoadAsync), nameof(ArchiveListThumbnails)));
         Assert.True(resolveList.Span.End < loadList.SpanStart);
         Assert.Contains(loadList.ArgumentList.Arguments, argument => argument.Expression is IdentifierNameSyntax { Identifier.ValueText: "_thumbnailGate" });

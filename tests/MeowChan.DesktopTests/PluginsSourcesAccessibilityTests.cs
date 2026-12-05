@@ -63,7 +63,7 @@ public sealed class PluginsSourcesAccessibilityTests : IDisposable
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         PluginSelectionList list = new() { Width = 360 };
         PluginListRow entry = new("first", "first", PluginListGroup.Chans, "Example Source",
-            "Active", null, true, true, true, false);
+            "Example Source", "Active", true, true, true, false);
         Window window = new() { Width = 420, Height = 300, Content = list };
         window.Show();
         try

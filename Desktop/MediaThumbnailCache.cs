@@ -321,7 +321,7 @@ internal sealed class ThumbnailInflight<T> where T : class, IDisposable
         }
         flight.Ticket.Promote(priority);
         using CancellationTokenRegistration registration = token.Register(() => Leave(flight, waiter, token));
-        if (started != null) _ = FlyAsync(started, produce);
+        if (started != null) OpenActions.Start(() => FlyAsync(started, produce), "media.thumbnail.produce");
         return await waiter.Result.Task.ConfigureAwait(false);
     }
 

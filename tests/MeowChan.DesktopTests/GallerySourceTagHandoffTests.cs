@@ -42,7 +42,7 @@ public sealed class GallerySourceTagHandoffTests
             Assert.Equal(Tag, Assert.Single(dialog.SelectedTagNames()));
             Assert.Equal(origin, window.SelectedPage);
             Assert.Null(window.BooruPageForTests);
-            Assert.False(host.BooruContent!.HasChoice);
+            Assert.True(host.BooruContent!.HasChoice);
         }, finishStart: finishStart);
     }
 
@@ -98,7 +98,7 @@ public sealed class GallerySourceTagHandoffTests
             await BooruTestSupport.WaitAsync(() => window.BooruDetailsWindow == null, "the installed-source draft");
             BooruPage page = AssertDraft(window);
             Assert.NotNull(page.Model.FindDisabledSource(Source, BooruPostKey.DefaultInstance));
-            Assert.False(host.BooruContent!.HasChoice);
+            Assert.True(host.BooruContent!.HasChoice);
         });
 
     [Fact]
@@ -111,26 +111,13 @@ public sealed class GallerySourceTagHandoffTests
         });
 
     [Fact]
-    public void SameActiveSourceReceivesTheDraftOnlyAfterContentConfirmation() =>
+    public void SameActiveSourceReceivesTheDraftAfterTheGalleryContentChoice() =>
         WithGalleryDetails(BooruPostKey.DefaultInstance, active: true, async (host, window, dialog) =>
         {
             var opened = Assert.Single(host.ActiveBooruServices, s => s.Search.ProviderId == Source);
-            async Task<BooruContentDialog> RequestChoice()
-            {
-                Click(SearchButton(dialog));
-                await BooruTestSupport.WaitAsync(() => dialog.OwnedWindows.OfType<BooruContentDialog>().Any(w => w.IsVisible), "content choice");
-                Assert.Null(window.BooruPageForTests);
-                return Assert.Single(dialog.OwnedWindows.OfType<BooruContentDialog>());
-            }
-
-            Click(ContentButton(await RequestChoice(), "BooruContentCancel"));
-            await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => { }, Avalonia.Threading.DispatcherPriority.Background);
-            Assert.True(dialog.IsVisible);
-            Assert.False(host.BooruContent!.HasChoice);
-            Assert.Equal(Tag, Assert.Single(dialog.SelectedTagNames()));
-            Click(ContentButton(await RequestChoice(), "BooruContentConfirm"));
+            Assert.True(host.BooruContent!.HasChoice);
+            Click(SearchButton(dialog));
             await BooruTestSupport.WaitAsync(() => window.BooruDetailsWindow == null, "the approved draft");
-            Assert.True(host.BooruContent.HasChoice);
             Assert.Contains(opened, AssertDraft(window).Model.Sources);
         });
 
@@ -243,6 +230,8 @@ public sealed class GallerySourceTagHandoffTests
             && host.IsBooruSourceActive(Owner, Source) == active, "the initial source composition");
         Assert.Contains(host.GetInstalledBooruWorkbenchSources(), item => item.Source.SourceId == Source && item.PluginId == Owner);
         Assert.False(host.BooruContent!.HasChoice);
+        Assert.Null(await window.OpenMediaGalleryAsync([entry], entry.EntryKey));
+        await host.SaveBooruContentAsync(new(await host.ReadBooruContentForEditAsync(), BooruPostClaimRating.General, ""));
         Task<SourceToggleResult>? activation = null;
         if (finishStart != null)
         {
@@ -278,9 +267,6 @@ public sealed class GallerySourceTagHandoffTests
 
     private static Button SearchButton(BooruMediaDetailsDialog dialog) =>
         Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), button => button.Name == "BooruUseAsSearch");
-
-    private static Button ContentButton(BooruContentDialog dialog, string id) =>
-        Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetAutomationId(button) == id);
 
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 }

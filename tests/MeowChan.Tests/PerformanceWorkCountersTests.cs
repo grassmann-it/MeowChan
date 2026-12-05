@@ -15,14 +15,17 @@ public sealed class PerformanceWorkCountersTests
         Assert.False(PerformanceWorkCounters.IsSharedActive);
 
         using (PerformanceReadScope.BeginIfActive()) { }
+        long accumulated = 0;
         long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
         for (int index = 0; index < 1000; index++)
         {
             using PerformanceReadScope scope = PerformanceReadScope.BeginIfActive();
             PerformanceReadScope.Add(4096);
-            Assert.Equal(0, scope.Bytes);
+            accumulated += scope.Bytes;
         }
-        Assert.Equal(allocatedBefore, GC.GetAllocatedBytesForCurrentThread());
+        long allocatedAfter = GC.GetAllocatedBytesForCurrentThread();
+        Assert.Equal(allocatedBefore, allocatedAfter);
+        Assert.Equal(0, accumulated);
 
         using (IDisposable first = PerformanceWorkCounters.ActivateShared())
         {
@@ -143,8 +146,6 @@ public sealed class PerformanceWorkCountersTests
         // Inactive: nothing recorded into shared counters.
         Assert.Equal(baseline, PerformanceWorkCounters.Shared.Read());
 
-        long expectedFirstBytes = Encoding.UTF8.GetByteCount("hello") + Encoding.UTF8.GetByteCount("anon")
-            + Encoding.UTF8.GetByteCount("äöü body text");
         long expectedSecondBytes = Encoding.UTF8.GetByteCount("reply") + Encoding.UTF8.GetByteCount("second post content");
 
         using (PerformanceWorkCounters.ActivateShared())
@@ -155,7 +156,7 @@ public sealed class PerformanceWorkCountersTests
 
         PerformanceWorkTotals delta = PerformanceWorkCounters.Shared.Read().Since(baseline);
         Assert.Equal(1, delta.Captures);
-        Assert.Equal(expectedFirstBytes, delta.CaptureReadBytes);
+        Assert.Equal(0, delta.CaptureReadBytes); // The unchanged first post is skipped by its digest.
         Assert.Equal(expectedSecondBytes, delta.CaptureWrittenBytes);
     }
 }

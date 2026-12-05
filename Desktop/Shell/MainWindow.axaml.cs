@@ -854,7 +854,8 @@ public partial class MainWindow : Window
         }
         else
         {
-            if (_mediaWorkspaceSelected) _ = _mediaPage?.ActivateAsync();
+            if (_mediaWorkspaceSelected && _mediaPage is { } media)
+                OpenActions.Start(() => media.ActivateAsync(), "media.resumeAfterHidden");
             if (_selectedPage == WorkspacePage.Archive || _largeReaderOpen) _archivePage?.ResumeAfterHidden();
             if (_selectedPage == WorkspacePage.Tagging) _taggingPage?.ResumeVisiblePanel();
             if (_selectedPage == WorkspacePage.Booru) _booruPage?.RestoreVisibleBitmaps();

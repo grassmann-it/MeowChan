@@ -292,8 +292,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
+        if (_closed || _attached) return;
         _attached = true;
-        if (_closed) return;
         _localTagStore = LocalTagSession?.LocalMediaCatalog;
         if (_localTagStore != null) _localTagStore.LocalRatingChanged += OnSuggestionEvidenceChanged;
         foreach (var source in _model.Sources) source.Queue.LocalStatesChanged += OnSuggestionEvidenceChanged;
@@ -307,7 +307,6 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
-        _attached = false;
         DetachSuggestionEvents();
         DismissLocalTags();
         _clock.Stop();
@@ -589,6 +588,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
 
     private void DetachSuggestionEvents()
     {
+        if (!_attached) return;
+        _attached = false;
         if (_localTagStore != null) _localTagStore.LocalRatingChanged -= OnSuggestionEvidenceChanged;
         _localTagStore = null;
         foreach (var source in _model.Sources) source.Queue.LocalStatesChanged -= OnSuggestionEvidenceChanged;

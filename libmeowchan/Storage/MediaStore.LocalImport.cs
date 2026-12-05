@@ -54,7 +54,7 @@ public sealed partial class MediaStore
                 FileShare.None, 81920, FileOptions.Asynchronous | FileOptions.SequentialScan))
             {
                 digest = await CopyAndHashAsync(source, temporaryStream, cancellationToken, null, expectedLength).ConfigureAwait(false);
-                if (digest.Length != expectedLength || digest.Sha256 != expectedSha256)
+                if (digest.Length != expectedLength || !digest.Sha256.Equals(expectedSha256, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("The source file changed after it was checked.");
                 await temporaryStream.FlushAsync(cancellationToken).ConfigureAwait(false);
                 temporaryStream.Flush(flushToDisk: true);
