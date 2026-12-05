@@ -307,6 +307,7 @@ public sealed class ArchiveDeletionHostTests
         Assert.Equal(DesktopSessionState.Ready, host.State);
         Registry registry = Assert.IsType<Registry>(typeof(DesktopSessionHost)
             .GetField("_registry", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(host));
+        await registry.ScheduleStartupJournalPrune().WaitAsync(Timeout);
         WorkStateStore activeJournal = Assert.IsType<WorkStateStore>(registry.StorageRelocationWorkStore);
         Assert.Empty(activeJournal.LoadMedia(registration.Url, 1));
         Assert.Empty(activeJournal.LoadMedia(registration.Url, 2));

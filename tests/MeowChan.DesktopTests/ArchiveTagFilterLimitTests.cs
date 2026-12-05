@@ -32,7 +32,7 @@ public sealed class ArchiveTagFilterLimitTests : IDisposable
         List<Guid> full = Enumerable.Range(1, ArchiveTagFilter.MaximumTagsPerList).Select(Id).ToList();
         List<Guid> other = [Id(100)];
         string? tooMany = ArchivePage.DraftTagRefusal(full, other, Id(99));
-        Assert.Equal(Texts.T("tags.filter.error.tooMany", 32), tooMany);
+        Assert.Equal(Texts.T("coreLimits.tags.tooMany", 32), tooMany);
         Assert.Throws<ArgumentException>(() => new ArchiveTagFilter(full.Append(Id(99)), other));
         // A tag already in the list changes nothing; the 32nd tag still fits.
         Assert.Null(ArchivePage.DraftTagRefusal(full, other, Id(1)));
@@ -50,16 +50,16 @@ public sealed class ArchiveTagFilterLimitTests : IDisposable
             foreach (string language in new[] { "en", "de", "es", "fr", "ru" })
             {
                 Texts.SetLanguage(language);
-                string tooMany = Texts.T("tags.filter.error.tooMany", ArchiveTagFilter.MaximumTagsPerList);
+                string tooMany = Texts.T("coreLimits.tags.tooMany", ArchiveTagFilter.MaximumTagsPerList);
                 Assert.Contains("32", tooMany);
                 Assert.DoesNotContain("{0}", tooMany);
-                Assert.NotEqual("tags.filter.error.tooMany", tooMany);
+                Assert.NotEqual("coreLimits.tags.tooMany", tooMany);
                 Assert.NotEqual("tags.filter.error.both", Texts.T("tags.filter.error.both"));
                 if (language != "en")
                     Assert.NotEqual(Texts.T("tags.filter.error.both"), English("tags.filter.error.both"));
             }
             Texts.SetLanguage("de");
-            Assert.DoesNotContain("Sie ", Texts.T("tags.filter.error.tooMany", 32));
+            Assert.DoesNotContain("Sie ", Texts.T("coreLimits.tags.tooMany", 32));
         }
         finally { Texts.SetLanguage(previous); }
     }

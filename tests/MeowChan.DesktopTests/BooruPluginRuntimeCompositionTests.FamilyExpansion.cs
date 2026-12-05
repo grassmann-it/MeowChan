@@ -142,7 +142,7 @@ public sealed partial class BooruPluginRuntimeCompositionTests
                 Assert.Null(deferred.Active);
                 Assert.Equal(prior.CandidateId, deferred.SelectedCandidateId);
                 Assert.Equal(prior.ExecutionRevision, deferred.LastGood!.ExecutionRevision);
-                Assert.Contains("backup digest differs", deferred.Problem, StringComparison.Ordinal);
+                Assert.Equal(PluginActivationProblems.ReselectionBackupUnverified, deferred.Problem);
                 Assert.DoesNotContain(newSource, host.Plugins!.BooruSources.Keys);
                 Assert.Equal(beforeStartup, await File.ReadAllBytesAsync(store.PreReselectionBackupPath));
                 Assert.Equal(wrongDigest, await File.ReadAllBytesAsync(digestPath));

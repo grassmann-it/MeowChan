@@ -51,7 +51,9 @@ public sealed class BooruStatusCatalogTests : IDisposable
                 Assert.NotEqual(entry.Key, text);
                 Assert.Equal(Placeholders(english), Placeholders(text));
                 // A pack entry that silently fell back to English would hide a missing translation.
-                if (language != "en" && !MayEqualEnglish.Contains(entry.Key))
+                // "in {0}" is genuinely identical in English and German, while other packs translate it.
+                if (language != "en" && !MayEqualEnglish.Contains(entry.Key)
+                    && !(language == "de" && entry.Key == "booru.watcher.time.future"))
                     Assert.True(text != english, language + " is untranslated: " + entry.Key);
             }
         }

@@ -166,7 +166,7 @@ public sealed class BooruListLayoutTests
             if (tagLimit == 12) Assert.Equal(12, visible.Length);
             else Assert.InRange(visible.Length, 13, 199);
             Button longChip = visible[0];
-            Assert.Contains(new string('n', 300), AutomationProperties.GetName(longChip));
+            Assert.Contains(new string('n', 256), AutomationProperties.GetName(longChip));
             Assert.InRange(longChip.Bounds.Width, 1, 240);
             Assert.Contains(visible, chip => chip.Name!.EndsWith("meta_tag_199", StringComparison.Ordinal));
         }
@@ -835,7 +835,7 @@ public sealed class BooruListLayoutTests
                 "1boy", "blue_hat", "english_text", "green_nails", "long_hair", "closed_eyes", "retro_coloring", "wide_shot"
             ];
             BooruTag[] tags = Enumerable.Range(0, tagCount).Select(index => new BooruTag(
-                tagCount == 200 && index == 0 ? new string('n', 300) : index < names.Length ? names[index] :
+                tagCount == 200 && index == 0 ? new string('n', 256) : index < names.Length ? names[index] :
                     (index >= tagCount - 2 && !singleCategory ? "meta_tag_" : "general_tag_") + index,
                 singleCategory ? BooruTagCategory.General : index switch
                 {
@@ -852,9 +852,9 @@ public sealed class BooruListLayoutTests
                 Tags = tags,
                 Fields = states && id == 102 ? post.Fields & ~BooruFieldPresence.Score : post.Fields,
                 IsDeleted = states && id == 104,
-                Score = id - 101,
+                Score = states && id == 102 ? (int?)null : id - 101,
                 Media = [post.Media!.First(media => media.Role == BooruMediaRole.Preview),
-                    original with { Width = 2048, Height = 1291, ExpectedSize = 472064, Extension = id == 102 ? "gif" : "png" }]
+                    original with { Width = 2048, Height = 1291, ExpectedSize = 472064, Extension = id == 102 ? ".gif" : ".png" }]
             });
         }
 

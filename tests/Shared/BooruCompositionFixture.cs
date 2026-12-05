@@ -195,7 +195,8 @@ internal sealed class DanbooruStub : HttpMessageHandler
             if (url.AbsolutePath.StartsWith("/posts/", StringComparison.Ordinal) && url.AbsolutePath.EndsWith(".json", StringComparison.Ordinal)
                 && long.TryParse(url.AbsolutePath["/posts/".Length..^".json".Length], out long postId))
                 return _posts.TryGetValue(postId, out DanbooruStubPost? post)
-                    ? (HttpStatusCode.OK, post.ToJson().ToJsonString()) : (HttpStatusCode.NotFound, "{\"success\":false}");
+                    ? (HttpStatusCode.OK, post.ToJson().ToJsonString())
+                    : (HttpStatusCode.NotFound, "{\"success\":false,\"error\":\"ActiveRecord::RecordNotFound\",\"message\":\"That record was not found\"}");
         }
         return (HttpStatusCode.NotFound, "{}");
     }

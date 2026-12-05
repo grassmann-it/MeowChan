@@ -24,8 +24,13 @@ public sealed class BooruLocalMediaTagHostTests
         Tags: [new BooruPostClaimTag("provider_tag", BooruPostClaimTagCategory.General)],
         Media: [new BooruPostClaimMedia(BooruPostClaimMediaRole.Original, "https://cdn.donmai.us/original/a.png", ".png", Bytes.Length, 64, 64)]);
 
+    private static void WriteContentChoice(string profile) => File.WriteAllText(
+        Path.Combine(profile, BooruContentProfileStore.FileName),
+        """{"schemaVersion":1,"revision":1,"settings":{"maximumRating":"explicit","globalBlacklist":"","sourceBlacklists":[]}}""");
+
     private static async Task SeedPostAsync(string profile, string id, byte[] bytes)
     {
+        WriteContentChoice(profile);
         string directory = Path.Combine(profile, "danbooru", id);
         Directory.CreateDirectory(directory);
         await File.WriteAllBytesAsync(Path.Combine(directory, id + ".png"), bytes);

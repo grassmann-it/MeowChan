@@ -137,6 +137,10 @@ public sealed class ArchiveCleanupAcceptanceHostTests
             {
                 string replacement = keeperPath + ".replacement";
                 File.WriteAllBytes(replacement, bytes);
+                // On Windows VerifiedAlbumCopies holds keeperPath with FILE_SHARE_READ | FILE_SHARE_DELETE,
+                // so replacing the path requires moving the held file away before placing the replacement.
+                if (OperatingSystem.IsWindows())
+                    File.Move(keeperPath, Path.Combine(fixture.Output, "keeper.moved"));
                 File.Move(replacement, keeperPath, overwrite: true);
             }
             changed = true;
@@ -174,29 +178,52 @@ public sealed class ArchiveCleanupAcceptanceHostTests
         string moved = Path.Combine(fixture.Output, "moved.bin");
         byte[] expected = await File.ReadAllBytesAsync(original);
         byte[] replacement = [9, 8, 7];
-        await using (DesktopSessionHost host = await fixture.StartAsync())
+        using (ProfileLease lease = ProfileLease.Acquire(fixture.Profile)) ProfileUpgrade.Complete(lease, [fixture.Output]);
+        await using (DesktopSessionHost host = await fixture.StartAsync(admitProfileUpgrade: true))
         {
             var plan = await host.PrepareArchiveCleanupExecutionAsync(await host.PrepareArchiveCleanupAsync([]), [id]);
             Assert.True(plan.CanExecute, string.Join("; ", plan.Reasons));
-            host.AtArchiveCleanupDeletionBoundaryForTests = () =>
+            if (OperatingSystem.IsWindows())
             {
-                File.Move(original, moved);
-                File.WriteAllBytes(original, replacement);
-            };
+                // On Windows OpenHeldFile pins the filename (no FILE_SHARE_DELETE), blocking a rename at the deletion boundary.
+                bool namePinned = false;
+                host.AtArchiveCleanupDeletionBoundaryForTests = () =>
+                {
+                    if (namePinned) return;
+                    Assert.True(File.Exists(original));
+                    Assert.Throws<IOException>(() => File.Move(original, moved));
+                    namePinned = true;
+                };
 
-            var result = await host.ExecuteArchiveCleanupAsync(plan);
-            Assert.Empty(result.DeletedThreads);
-            Assert.Equal(0, result.DeletedFileCount);
-            Assert.Contains(result.Errors, error => error.Contains("deletion boundary"));
-            Assert.Equal(expected, await File.ReadAllBytesAsync(moved));
-            Assert.Equal(replacement, await File.ReadAllBytesAsync(original));
-            Assert.True(File.Exists(Path.Combine(media, ".meowchan-manifest.json")));
+                var result = await host.ExecuteArchiveCleanupAsync(plan);
+                Assert.True(namePinned);
+                Assert.Equal(new[] { id }, result.DeletedThreads);
+                Assert.Empty(result.Errors);
+                Assert.False(File.Exists(original));
+                Assert.False(File.Exists(moved));
+            }
+            else
+            {
+                host.AtArchiveCleanupDeletionBoundaryForTests = () =>
+                {
+                    File.Move(original, moved);
+                    File.WriteAllBytes(original, replacement);
+                };
+
+                var result = await host.ExecuteArchiveCleanupAsync(plan);
+                Assert.Empty(result.DeletedThreads);
+                Assert.Equal(0, result.DeletedFileCount);
+                Assert.Contains(result.Errors, error => error.Contains("deletion boundary"));
+                Assert.Equal(expected, await File.ReadAllBytesAsync(moved));
+                Assert.Equal(replacement, await File.ReadAllBytesAsync(original));
+                Assert.True(File.Exists(Path.Combine(media, ".meowchan-manifest.json")));
+            }
             Assert.Empty(Directory.EnumerateDirectories(media));
             Assert.Empty(Directory.EnumerateFiles(fixture.Profile, "archive-cleanup-*.json"));
+            await host.ScheduleProfileBackupAsync();
         }
 
-        await using DesktopSessionHost restarted = await fixture.StartAsync();
-        await restarted.ScheduleProfileBackupAsync();
+        await using DesktopSessionHost restarted = await fixture.StartAsync(admitProfileUpgrade: true);
         ProfileSnapshotStatus backup = await restarted.ReadProfileBackupsAsync();
         Assert.False(backup.Pending);
         Assert.Single(backup.Entries);
@@ -296,10 +323,13 @@ public sealed class ArchiveCleanupAcceptanceHostTests
 
             string recordedIdentity = persisted["DirectoryIdentity"]!.GetValue<string>();
             string changedDeviceIdentity = (recordedIdentity[0] == '0' ? '1' : '0') + recordedIdentity[1..];
+            long changedDevice = unchecked((long)Convert.ToUInt64(changedDeviceIdentity[..16], 16));
             var rebootedJournal = interruptedJournal with { DirectoryIdentity = changedDeviceIdentity };
             Assert.True(rebootedJournal.MatchesDirectory(currentIdentity, volume));
             Assert.False(rebootedJournal.MatchesDirectory(currentIdentity, "foreign-volume"));
             persisted["DirectoryIdentity"] = changedDeviceIdentity;
+            foreach (JsonNode? file in persisted["Files"]!.AsArray())
+                file!["Identity"]!["Device"] = changedDevice;
             await File.WriteAllTextAsync(journalPath, persisted.ToJsonString());
         }
 

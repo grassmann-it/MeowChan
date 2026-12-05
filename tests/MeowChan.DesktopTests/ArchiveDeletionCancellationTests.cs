@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Reflection;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Favorites;
@@ -10,6 +11,7 @@ using MeowChan.Storage;
 
 namespace MeowChan.DesktopTests;
 
+[Collection("Avalonia global state")]
 public sealed class ArchiveDeletionCancellationTests
 {
     [Theory]
@@ -42,7 +44,7 @@ public sealed class ArchiveDeletionCancellationTests
                 await metadata.AddVideoMarkAsync(GalleryFile(temp.Path, id, directory, "clip.webm"), 84_001, "Scene name", CancellationToken.None);
             }
         }
-        await using DesktopSessionHost host = new(temp.Path, Array.Empty<IImageBoard>());
+        await using DesktopSessionHost host = OwnedUiDispatcher.CreateHost(() => new(temp.Path, Array.Empty<IImageBoard>()));
         await host.StartAsync();
         ArchivePermanentDeletionPlan plan = await host.PrepareArchiveDeletionAsync(ids);
         Assert.False(plan.Files.HasBlockers, string.Join("; ", plan.Files.Directories.Select(item => item.Blocker)));
@@ -145,7 +147,7 @@ public sealed class ArchiveDeletionCancellationTests
             await new GalleryFileMetadataStore(lease).SetRotationAsync(
                 GalleryFile(temp.Path, id, Path.Combine(temp.Path, "missing"), "image.png"), 90, CancellationToken.None);
         }
-        await using DesktopSessionHost host = new(temp.Path, Array.Empty<IImageBoard>());
+        await using DesktopSessionHost host = OwnedUiDispatcher.CreateHost(() => new(temp.Path, Array.Empty<IImageBoard>()));
         await host.StartAsync();
         ArchivePermanentDeletionPlan plan = await host.PrepareArchiveDeletionAsync([id]);
         using CancellationTokenSource cancellation = new(); cancellation.Cancel();
@@ -184,7 +186,7 @@ public sealed class ArchiveDeletionCancellationTests
             await store.AddVideoMarkAsync(keptVideo, 84_001, "Sibling mark", CancellationToken.None);
         }
 
-        await using DesktopSessionHost host = new(temp.Path, Array.Empty<IImageBoard>());
+        await using DesktopSessionHost host = OwnedUiDispatcher.CreateHost(() => new(temp.Path, Array.Empty<IImageBoard>()));
         await host.StartAsync();
         ArchivePermanentDeletionPlan plan = await host.PrepareArchiveDeletionAsync([deleted]);
         string stage = Path.Combine(temp.Path, "." + ProfileSnapshot.GalleryFileMetadataName + ".tmp");
@@ -202,8 +204,9 @@ public sealed class ArchiveDeletionCancellationTests
 
         if (reimport)
         {
-            await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(temp.Path, host.ProfileLeaseForTests);
-            await catalog.RegisterThreadAsync(registration);
+            ThreadContentRuntime content = Assert.IsType<ThreadContentRuntime>(typeof(DesktopSessionHost)
+                .GetField("_content", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(host));
+            await content.Catalog.RegisterThreadAsync(registration);
             await host.GalleryFileMetadata.AddVideoMarkAsync(video, 84_002, "Reimported mark", CancellationToken.None);
         }
 

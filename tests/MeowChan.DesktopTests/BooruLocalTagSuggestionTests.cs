@@ -221,6 +221,8 @@ public sealed class BooruLocalTagSuggestionTests(ITestOutputHelper output)
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using TempDirectory profile = new();
+        await File.WriteAllTextAsync(Path.Combine(profile.Path, BooruContentProfileStore.FileName),
+            """{"schemaVersion":1,"revision":1,"settings":{"maximumRating":"explicit","globalBlacklist":"","sourceBlacklists":[]}}""");
         using DanbooruStub transport = new();
         using DanbooruTestBinding binding = new(transport);
         await using DesktopSessionHost host = await BooruCompositionHostTests.StartAsync(profile.Path, transport, () => binding.Binding, paused: true);
