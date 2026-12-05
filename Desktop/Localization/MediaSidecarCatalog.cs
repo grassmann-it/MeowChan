@@ -32,7 +32,7 @@ internal static class MediaSidecarCatalog
         ("media.sidecar.colorChange", "Color label · {0} → {1}", "Farblabel · {0} → {1}"),
         ("media.sidecar.empty", "None", "Keins"),
         ("media.sidecar.noRatingChanges", "The supported rating fields match the existing values.", "Die unterstützten Bewertungsfelder entsprechen den vorhandenen Werten."),
-        ("media.sidecar.ratingsUnavailable", "The rating store is unavailable. Stars and labels cannot be reviewed or applied.", "Der Bewertungsspeicher ist nicht verfügbar. Sterne und Farblabel können nicht geprüft oder übernommen werden."),
+        ("media.sidecar.ratingsUnavailable", "The rating store is unavailable. Stars and labels cannot be reviewed or applied.", "Der Bewertungsspeicher ist nicht verfügbar. Sterne und Farblabels können nicht geprüft oder übernommen werden."),
         ("media.sidecar.conflict", "Local metadata changed. Choose the sidecar again to review the current values.", "Die lokalen Metadaten haben sich geändert. Wähle die Begleitdatei erneut, um die aktuellen Werte zu prüfen."),
         ("media.sidecar.targetChanged", "The selected original changed or is no longer available for sidecar import.", "Das gewählte Original hat sich geändert oder ist für den Begleitdatei-Import nicht mehr verfügbar."),
         ("media.sidecar.readFailed", "The sidecar could not be read for this verified original. Choose a supported local Hydrus JSON or digiKam XMP file.", "Die Begleitdatei konnte für dieses geprüfte Original nicht gelesen werden. Wähle eine unterstützte lokale Hydrus-JSON- oder digiKam-XMP-Datei."),

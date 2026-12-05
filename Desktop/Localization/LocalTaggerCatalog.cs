@@ -13,7 +13,7 @@ internal static class LocalTaggerCatalog
         ("localTagger.checking", "Checking local model files…", "Lokale Modelldateien werden geprüft…"),
         ("localTagger.importing", "Verifying and importing the model…", "Modell wird geprüft und importiert…"),
         ("localTagger.installed", "Verified model installed: {0}", "Geprüftes Modell installiert: {0}"),
-        ("localTagger.invalid", "The installed model could not be verified.", "Das installierte Modell konnte nicht verifiziert werden."),
+        ("localTagger.invalid", "The installed model could not be verified.", "Das installierte Modell konnte nicht geprüft werden."),
         ("localTagger.empty", "No model is installed.", "Kein Modell installiert."),
         ("localTagger.engineUnavailable", "CPU tagging is unavailable until a model and adapter are approved.", "CPU-Tagging ist erst nach Freigabe von Modell und Adapter verfügbar."),
         ("localTagger.limits", "Import limits: {0} for the manifest, {1} for the model weights.", "Importlimits: {0} für das Manifest, {1} für die Modellgewichte."),

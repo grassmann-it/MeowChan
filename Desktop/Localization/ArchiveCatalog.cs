@@ -18,7 +18,7 @@ internal static class ArchiveCatalog
         ("archive.localCheck.board", "{0} / {1} · Archived threads", "{0} / {1} · Archivierte Threads"),
         ("archive.localCheck.running", "Checking recorded originals… Threads checked: {0:N0}", "Gespeicherte Originale werden geprüft… Geprüfte Threads: {0:N0}"),
         ("archive.localCheck.canceling", "Stopping the check…", "Prüfung wird abgebrochen…"),
-        ("archive.localCheck.canceled", "The check was canceled.", "Die Prüfung wurde abgebrochen."),
+        ("archive.localCheck.canceled", "The check was cancelled.", "Die Prüfung wurde abgebrochen."),
         ("archive.localCheck.unavailable", "The selected archive could not be checked.", "Das gewählte Archiv konnte nicht geprüft werden."),
         ("archive.localCheck.driveUnavailable", "Recorded drive unavailable", "Gespeichertes Laufwerk nicht verfügbar"),
         ("archive.localCheck.empty", "There are no recorded local originals to check.", "Es gibt keine belegten lokalen Originale zur Prüfung."),
