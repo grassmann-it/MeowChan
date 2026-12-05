@@ -379,17 +379,14 @@ public sealed partial class ArchiveReader : IAsyncDisposable
         IReadOnlyList<(string PostId, int Length)> prefixes, CancellationToken cancellationToken) =>
         ReadAsync((connection, transaction) =>
         {
-            ArchiveQuotePage[] pages = new ArchiveQuotePage[prefixes.Count];
-            for (int i = 0; i < pages.Length; i++)
+            for (int i = 0; i < prefixes.Count; i++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 (string postId, int length) = prefixes[i];
-                ArchivePostId post = new(thread, postId);
-                ValidatePostId(post);
+                ValidatePostId(new ArchivePostId(thread, postId));
                 ArgumentOutOfRangeException.ThrowIfNegative(length);
-                pages[i] = ArchiveSql.ReadQuotes(connection, transaction, post, true, 0, length, cancellationToken);
             }
-            return pages;
+            return ArchiveSql.ReadBacklinkPrefixes(connection, transaction, thread, prefixes, cancellationToken);
         }, cancellationToken);
 
     private Task<ArchiveQuotePage> QuotePageAsync(ArchivePostId post, bool backlinks, int offset, int limit, CancellationToken cancellationToken)

@@ -94,6 +94,18 @@ public partial class SettingsEditor
         AddCatalogLimitRow(nameof(Config.FollowUpJitterSeconds), "budgets.followUpJitterSeconds",
             Config.FollowUpJitterSecondsDefault, Config.FollowUpJitterSecondsMinimum, Config.FollowUpJitterSecondsMaximum,
             config => config.FollowUpJitterSeconds, (config, value) => config.FollowUpJitterSeconds = value, "settings.unitSeconds");
+        AddCatalogLimitRow(nameof(Config.SqliteArchiveCacheMiB), "budgets.sqliteArchiveCacheMiB",
+            Config.SqliteArchiveCacheMiBDefault, Config.SqliteArchiveCacheMiBMinimum, Config.SqliteArchiveCacheMiBMaximum,
+            config => config.SqliteArchiveCacheMiB, (config, value) => config.SqliteArchiveCacheMiB = value, "settings.unitMiB");
+        AddCatalogLimitRow(nameof(Config.SqliteWorkCacheMiB), "budgets.sqliteWorkCacheMiB",
+            Config.SqliteWorkCacheMiBDefault, Config.SqliteWorkCacheMiBMinimum, Config.SqliteWorkCacheMiBMaximum,
+            config => config.SqliteWorkCacheMiB, (config, value) => config.SqliteWorkCacheMiB = value, "settings.unitMiB");
+        AddCatalogLimitRow(nameof(Config.SqliteMmapMiB), "budgets.sqliteMmapMiB",
+            Config.SqliteMmapMiBDefault, Config.SqliteMmapMiBMinimum, Config.SqliteMmapMiBMaximum,
+            config => config.SqliteMmapMiB, (config, value) => config.SqliteMmapMiB = value, "settings.unitMiB");
+        AddCatalogLimitRow(nameof(Config.SqliteWalCheckpointMiB), "budgets.sqliteWalCheckpointMiB",
+            Config.SqliteWalCheckpointMiBDefault, Config.SqliteWalCheckpointMiBMinimum, Config.SqliteWalCheckpointMiBMaximum,
+            config => config.SqliteWalCheckpointMiB, (config, value) => config.SqliteWalCheckpointMiB = value, "settings.unitMiB");
         AddCatalogToggleRow(nameof(Config.BackgroundProfileEnabled), "settings.backgroundProfile", defaultValue: false,
             config => config.BackgroundProfileEnabled, (config, value) => config.BackgroundProfileEnabled = value);
         UpdateCatalogLimitTexts();

@@ -23,15 +23,15 @@ public sealed class WorkPointReadReuseTests
         IConditionalWorkStateStore reads = work;
         ProfileSqliteSession session = work.DatabaseSession;
 
-        long reuses = session.ReaderCommandReuses;
+        long reuses = session.PreparedStats.Hits;
         long points = work.QueryCounts.MediaPointReads;
         Assert.Equal("a", reads.FindMedia(MediaWorkKey.Of(first))?.MediaIdentifier);
-        long afterFirst = session.ReaderCommandReuses, readers = session.Counters.ReaderOpens;
+        long afterFirst = session.PreparedStats.Hits, readers = session.Counters.ReaderOpens;
         Assert.Equal("b", reads.FindMedia(MediaWorkKey.Of(second))?.MediaIdentifier);
         Assert.Null(reads.FindMedia(MediaWorkKey.Of(Media(profile.Path, "missing"))));
         Assert.Equal("a", reads.FindMedia(MediaWorkKey.Of(first))?.MediaIdentifier);
         // The first read compiled the statement (unless an earlier read of this session already had); the others reused it.
-        Assert.Equal(3, session.ReaderCommandReuses - afterFirst);
+        Assert.Equal(3, session.PreparedStats.Hits - afterFirst);
         Assert.InRange(afterFirst - reuses, 0, 1);
         Assert.Equal(4, work.QueryCounts.MediaPointReads - points);
 
@@ -45,14 +45,14 @@ public sealed class WorkPointReadReuseTests
         Assert.Null(reads.FindMedia(MediaWorkKey.Of(first with { Generation = 2 })));
         Assert.Null(reads.FindMedia(MediaWorkKey.Of(first with { DestinationPath = first.DestinationPath + ".other" })));
 
-        long ownerReuses = session.ReaderCommandReuses, facts = work.OwnerFactReads;
+        long ownerReuses = session.PreparedStats.Hits, facts = work.OwnerFactReads;
         Assert.Equal((WorkOwner?)new WorkOwner(1, WorkIntent.Watching), work.FindOwner(Url));
-        long afterOwner = session.ReaderCommandReuses;
+        long afterOwner = session.PreparedStats.Hits;
         Assert.Equal((WorkOwner?)new WorkOwner(1, WorkIntent.Watching), work.FindOwner(Url));
         Assert.Null(work.FindOwner("https://stub.test/g/thread/999"));
         Assert.InRange(afterOwner - ownerReuses, 0, 1);
         // The unknown watch reused the facts statement and then took the strict full read, which is not kept.
-        Assert.Equal(2, session.ReaderCommandReuses - afterOwner);
+        Assert.Equal(2, session.PreparedStats.Hits - afterOwner);
         Assert.Equal(2, work.OwnerFactReads - facts);
 
         // The owner statement sees a new generation and a suppression at once.
@@ -77,13 +77,13 @@ public sealed class WorkPointReadReuseTests
         Assert.Equal(0, reads.FindMedia(MediaWorkKey.Of(media))?.Attempts);
 
         // Closing the session connections releases the kept statements with their reader.
-        long opens = session.Counters.ReaderOpens, reuses = session.ReaderCommandReuses;
+        long opens = session.Counters.ReaderOpens, reuses = session.PreparedStats.Hits;
         session.Quiesce(strict: true);
         Assert.Equal(0, reads.FindMedia(MediaWorkKey.Of(media))?.Attempts);
         Assert.Equal(opens + 1, session.Counters.ReaderOpens);
-        Assert.Equal(reuses, session.ReaderCommandReuses);
+        Assert.Equal(reuses, session.PreparedStats.Hits);
         Assert.Equal(0, reads.FindMedia(MediaWorkKey.Of(media))?.Attempts);
-        Assert.Equal(reuses + 1, session.ReaderCommandReuses);
+        Assert.Equal(reuses + 1, session.PreparedStats.Hits);
 
         // A row deleted behind the store's back is gone for the kept statement as well.
         session.Quiesce(strict: true);

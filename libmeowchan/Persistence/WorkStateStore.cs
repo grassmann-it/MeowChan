@@ -247,32 +247,57 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
         return found;
     });
 
+    private const string LoadMediaSql =
+        "SELECT media_id,variant,target,payload FROM work_media WHERE resource_url=$url AND generation=$generation ORDER BY media_id,variant,target";
+    private const string FindMediaSql =
+        "SELECT payload FROM work_media WHERE resource_url=$url AND generation=$generation AND media_id=$id AND variant=$variant AND target=$target";
+    private const string WriteMediaSql =
+        "INSERT INTO work_media(resource_url,generation,media_id,variant,target,payload) VALUES($url,$generation,$id,$variant,$target,$payload) ON CONFLICT(resource_url,generation,media_id,variant,target) DO UPDATE SET payload=excluded.payload";
+    private const string FindResourceSql = "SELECT payload FROM work_resources WHERE url=$url";
+    private const string WriteResourceSql =
+        "INSERT INTO work_resources(url,payload) VALUES($url,$payload) ON CONFLICT(url) DO UPDATE SET payload=excluded.payload";
+
     private IEnumerable<MediaWork> EnumerateMedia(string url, long generation)
     {
         Interlocked.Increment(ref _mediaBatchReads);
         using ProfileSqliteSession.SessionConnection db = OpenReadOnly();
-        using SqliteCommand command = db.CreateCommand();
-        command.CommandText = "SELECT media_id,variant,target,payload FROM work_media WHERE resource_url=$url AND generation=$generation ORDER BY media_id,variant,target";
-        command.Parameters.AddWithValue("$url", url);
-        command.Parameters.AddWithValue("$generation", generation);
-        using SqliteDataReader reader = command.ExecuteReader();
-        long count = 0;
-        while (reader.Read())
+        using ProfileSqliteSession.PreparedCommandLease lease = db.RentPrepared(LoadMediaSql, transaction: null, static command =>
         {
-            MediaWorkKey key = new(url, generation, reader.GetString(0), reader.GetString(1), reader.GetString(2));
-            MediaWork media = ReadShared<MediaWork>(reader.GetString(3), url, key);
-            Interlocked.Increment(ref _materializedRows);
-            count++;
-            yield return media;
+            command.Parameters.Add("$url", SqliteType.Text);
+            command.Parameters.Add("$generation", SqliteType.Integer);
+        });
+        SqliteDataReader reader;
+        try
+        {
+            SqliteCommand command = lease.Command;
+            command.Parameters[0].Value = url;
+            command.Parameters[1].Value = generation;
+            reader = command.ExecuteReader();
         }
-        PerformanceDiagnostics.Record("work.sql", "media-batch", watch: url, epoch: generation, value: count);
+        catch (SqliteException)
+        {
+            lease.Invalidate();
+            throw;
+        }
+        using (reader)
+        {
+            long count = 0;
+            while (reader.Read())
+            {
+                MediaWorkKey key = new(url, generation, reader.GetString(0), reader.GetString(1), reader.GetString(2));
+                MediaWork media = ReadShared<MediaWork>(reader.GetString(3), url, key);
+                Interlocked.Increment(ref _materializedRows);
+                count++;
+                yield return media;
+            }
+            PerformanceDiagnostics.Record("work.sql", "media-batch", watch: url, epoch: generation, value: count);
+        }
     }
 
     WorkResource? IConditionalWorkStateStore.FindResource(string url) => RunRead(() =>
     {
         using ProfileSqliteSession.SessionConnection db = OpenReadOnly();
-        using SqliteTransaction transaction = db.BeginTransaction(deferred: true);
-        return FindResource(db, transaction, url);
+        return FindResource(db, transaction: null, url);
     });
 
     // Every check of a watch reads each of its media rows here. The single statement is its own read transaction
@@ -280,18 +305,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
     MediaWork? IConditionalWorkStateStore.FindMedia(MediaWorkKey key) => RunRead(() =>
     {
         using ProfileSqliteSession.SessionConnection db = OpenReadOnly();
-        Interlocked.Increment(ref _mediaPointReads);
-        object? payload = db.ReadScalar(MediaPointSql, key, static (parameters, row) =>
-        {
-            parameters.AddWithValue("$url", row.Url);
-            parameters.AddWithValue("$generation", row.Generation);
-            parameters.AddWithValue("$id", row.MediaId);
-            parameters.AddWithValue("$variant", row.Variant);
-            parameters.AddWithValue("$target", row.Target);
-        });
-        if (payload == null) return null;
-        Interlocked.Increment(ref _materializedRows);
-        return ReadShared<MediaWork>((string)payload, key.Url, key);
+        return FindMedia(db, transaction: null, key);
     });
 
     bool IConditionalWorkStateStore.TryCommitMedia(MediaWork next, MediaWork? expected)
@@ -387,6 +401,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
             var status = update.Parameters.Add("$status", SqliteType.Integer);
             var volume = update.Parameters.Add("$volume", SqliteType.Text);
             var proof = update.Parameters.Add("$proof", SqliteType.Text);
+            update.Prepare();
             foreach (var (old, next) in changes)
             {
                 if (old.ResourceUrl != owner.Value.Url || old.Generation != owner.Value.Generation || MediaWorkKey.Of(old) != MediaWorkKey.Of(next))
@@ -572,37 +587,69 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
         return true;
     });
 
-    private const string MediaPointSql = "SELECT payload FROM work_media WHERE resource_url=$url AND generation=$generation AND media_id=$id AND variant=$variant AND target=$target";
-
-    private MediaWork? FindMedia(SqliteConnection db, SqliteTransaction transaction, MediaWorkKey key)
+    private MediaWork? FindMedia(ProfileSqliteSession.SessionConnection db, SqliteTransaction? transaction, MediaWorkKey key)
     {
         Interlocked.Increment(ref _mediaPointReads);
-        using SqliteCommand command = db.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = MediaPointSql;
-        command.Parameters.AddWithValue("$url", key.Url);
-        command.Parameters.AddWithValue("$generation", key.Generation);
-        command.Parameters.AddWithValue("$id", key.MediaId);
-        command.Parameters.AddWithValue("$variant", key.Variant);
-        command.Parameters.AddWithValue("$target", key.Target);
-        object? payload = command.ExecuteScalar();
+        object? payload;
+        using (ProfileSqliteSession.PreparedCommandLease lease = db.RentPrepared(FindMediaSql, transaction, static command =>
+        {
+            command.Parameters.Add("$url", SqliteType.Text);
+            command.Parameters.Add("$generation", SqliteType.Integer);
+            command.Parameters.Add("$id", SqliteType.Text);
+            command.Parameters.Add("$variant", SqliteType.Text);
+            command.Parameters.Add("$target", SqliteType.Text);
+        }))
+        {
+            try
+            {
+                SqliteCommand command = lease.Command;
+                command.Parameters[0].Value = key.Url;
+                command.Parameters[1].Value = key.Generation;
+                command.Parameters[2].Value = key.MediaId;
+                command.Parameters[3].Value = key.Variant;
+                command.Parameters[4].Value = key.Target;
+                payload = command.ExecuteScalar();
+            }
+            catch (SqliteException)
+            {
+                lease.Invalidate();
+                throw;
+            }
+        }
         if (payload == null) return null;
         Interlocked.Increment(ref _materializedRows);
         return ReadShared<MediaWork>((string)payload, key.Url, key);
     }
 
-    private static void WriteMedia(SqliteConnection db, SqliteTransaction transaction, MediaWork media)
+    private static void WriteMedia(ProfileSqliteSession.SessionConnection db, SqliteTransaction transaction, MediaWork media)
     {
-        using SqliteCommand command = db.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = "INSERT INTO work_media(resource_url,generation,media_id,variant,target,payload) VALUES($url,$generation,$id,$variant,$target,$payload) ON CONFLICT(resource_url,generation,media_id,variant,target) DO UPDATE SET payload=excluded.payload";
-        command.Parameters.AddWithValue("$url", media.ResourceUrl);
-        command.Parameters.AddWithValue("$generation", media.Generation);
-        command.Parameters.AddWithValue("$id", media.MediaIdentifier);
-        command.Parameters.AddWithValue("$variant", media.Variant);
-        command.Parameters.AddWithValue("$target", media.DestinationPath);
-        command.Parameters.AddWithValue("$payload", JsonSerializer.Serialize(media, Json));
-        command.ExecuteNonQuery();
+        using (ProfileSqliteSession.PreparedCommandLease lease = db.RentPrepared(WriteMediaSql, transaction, static command =>
+        {
+            command.Parameters.Add("$url", SqliteType.Text);
+            command.Parameters.Add("$generation", SqliteType.Integer);
+            command.Parameters.Add("$id", SqliteType.Text);
+            command.Parameters.Add("$variant", SqliteType.Text);
+            command.Parameters.Add("$target", SqliteType.Text);
+            command.Parameters.Add("$payload", SqliteType.Text);
+        }))
+        {
+            try
+            {
+                SqliteCommand command = lease.Command;
+                command.Parameters[0].Value = media.ResourceUrl;
+                command.Parameters[1].Value = media.Generation;
+                command.Parameters[2].Value = media.MediaIdentifier;
+                command.Parameters[3].Value = media.Variant;
+                command.Parameters[4].Value = media.DestinationPath;
+                command.Parameters[5].Value = JsonSerializer.Serialize(media, Json);
+                command.ExecuteNonQuery();
+            }
+            catch (SqliteException)
+            {
+                lease.Invalidate();
+                throw;
+            }
+        }
         WriteLocalOriginalLocator(db, transaction, media);
     }
 
@@ -668,7 +715,12 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
                     if (rows == 0) continue;
                     try
                     {
-                        WorkResource? owner = FindResource(db, transaction, candidate.Url);
+                        using SqliteCommand read = db.CreateCommand();
+                        read.Transaction = transaction;
+                        read.CommandText = FindResourceSql;
+                        read.Parameters.AddWithValue("$url", candidate.Url);
+                        WorkResource? owner = read.ExecuteScalar() is string payload
+                            ? ReadShared<WorkResource>(payload, candidate.Url) : null;
                         if (owner?.Generation != candidate.Generation) continue;
                         owners.Add((owner.Url, owner.Generation, owner.IsThread));
                         superseded += rows;
@@ -943,7 +995,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
     {
         SqliteConnection db = new(new SqliteConnectionStringBuilder
         {
-            DataSource = path, Mode = mode, Pooling = false, DefaultTimeout = 5
+            DataSource = path, Mode = mode, Cache = SqliteCacheMode.Private, Pooling = false, DefaultTimeout = 5
         }.ToString());
         try
         {
@@ -953,6 +1005,8 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
                 ? "PRAGMA trusted_schema=OFF; PRAGMA query_only=ON;"
                 : "PRAGMA trusted_schema=OFF; PRAGMA synchronous=FULL;";
             options.ExecuteNonQuery();
+            ProfileSqliteTuning.ApplyConnectionPragmas(db, ProfileSqliteDatabaseKind.WorkState,
+                ProfileSqliteConnectionRole.TransientMaintenance, ProfileStorageKind.Unknown, tuning: null);
             return db;
         }
         catch { db.Dispose(); throw; }
@@ -984,10 +1038,16 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
     private static (long Connection, long Version) GetProjectionVersion(ProfileSqliteSession.SessionConnection db,
         SqliteTransaction? transaction = null)
     {
-        using SqliteCommand command = db.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = "PRAGMA data_version";
-        return (db.Generation, (long)command.ExecuteScalar()!);
+        using ProfileSqliteSession.PreparedCommandLease lease = db.RentPrepared("PRAGMA data_version", transaction);
+        try
+        {
+            return (db.Generation, (long)lease.Command.ExecuteScalar()!);
+        }
+        catch (SqliteException)
+        {
+            lease.Invalidate();
+            throw;
+        }
     }
 
     private ProfileSqliteSession.SessionConnection OpenReadOnly() => Session.Read();
@@ -999,21 +1059,33 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
     {
         // Initialization and rare maintenance own short-lived native connections. Pooling would retain database
         // handles beyond the profile lease and prevent moving/deleting a closed profile on Windows.
-        return mode == SqliteOpenMode.ReadOnly ? OpenConnection()
-            : ProfileSqliteJournalPolicy.OpenTransientWriter(OpenConnection, _lease.StorageKind(), ValidateInheritedWalSchema);
+        SqliteConnection db = mode == SqliteOpenMode.ReadOnly ? OpenConnection()
+            : ProfileSqliteJournalPolicy.OpenTransientWriter(OpenConnection, _lease.StorageKind(),
+                ValidateInheritedWalSchema, _lease.SqliteTuning);
+        try
+        {
+            ProfileSqliteTuning.ApplyConnectionPragmas(db, ProfileSqliteDatabaseKind.WorkState,
+                ProfileSqliteConnectionRole.TransientMaintenance, _lease.StorageKind(), _lease.SqliteTuning);
+            return db;
+        }
+        catch
+        {
+            db.Dispose();
+            throw;
+        }
 
         SqliteConnection OpenConnection()
         {
-            SqliteConnection db = new(new SqliteConnectionStringBuilder
-            { DataSource = _databasePath, Mode = mode, Pooling = false }.ToString());
+            SqliteConnection connection = new(new SqliteConnectionStringBuilder
+            { DataSource = _databasePath, Mode = mode, Cache = SqliteCacheMode.Private, Pooling = false }.ToString());
             try
             {
-                db.Open();
-                return db;
+                connection.Open();
+                return connection;
             }
             catch
             {
-                db.Dispose();
+                connection.Dispose();
                 throw;
             }
         }
@@ -1042,6 +1114,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
 
     private static void Initialize(SqliteConnection db)
     {
+        ProfileSqliteTuning.ApplyNewDatabasePageSizeIfEmpty(db, ProfileSqliteDatabaseKind.WorkState);
         using SqliteTransaction transaction = db.BeginTransaction();
         using SqliteCommand command = db.CreateCommand();
         command.Transaction = transaction;
@@ -1081,14 +1154,24 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
         transaction.Commit();
     }
 
-    private WorkResource? FindResource(SqliteConnection db, SqliteTransaction transaction, string url)
+    private WorkResource? FindResource(ProfileSqliteSession.SessionConnection db, SqliteTransaction? transaction, string url)
     {
         Interlocked.Increment(ref _resourcePointReads);
-        using SqliteCommand command = db.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = "SELECT payload FROM work_resources WHERE url=$url";
-        command.Parameters.AddWithValue("$url", url);
-        object? payload = command.ExecuteScalar();
+        object? payload;
+        using (ProfileSqliteSession.PreparedCommandLease lease = db.RentPrepared(FindResourceSql, transaction,
+            static command => command.Parameters.Add("$url", SqliteType.Text)))
+        {
+            try
+            {
+                lease.Command.Parameters[0].Value = url;
+                payload = lease.Command.ExecuteScalar();
+            }
+            catch (SqliteException)
+            {
+                lease.Invalidate();
+                throw;
+            }
+        }
         if (payload == null) return null;
         Interlocked.Increment(ref _materializedRows);
         return ReadShared<WorkResource>((string)payload, url);
@@ -1113,32 +1196,28 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
     internal WorkResourceSummary? FindOwnerSummary(string url) => RunRead<WorkResourceSummary?>(() =>
     {
         using ProfileSqliteSession.SessionConnection db = OpenReadOnly();
-        // Asked once per medium of every check: the session reader keeps this one statement compiled.
-        if (db.ReadScalar(OwnerFactsSql, url, static (parameters, watch) => parameters.AddWithValue("$url", watch)) is string facts
-            && TryReadOwnerSummary(facts, url, out WorkResourceSummary summary))
-        {
-            Interlocked.Increment(ref _resourcePointReads);
-            Interlocked.Increment(ref _ownerFactReads);
-            return summary;
-        }
-        // Missing, damaged or unexpected: the strict full read decides and reports it exactly as before.
-        using SqliteTransaction transaction = db.BeginTransaction(deferred: true);
-        WorkResource? resource = FindResource(db, transaction, url);
-        return resource == null ? null : WorkResourceSummary.From(resource);
+        return FindOwnerSummary(db, transaction: null, url);
     });
 
-    private WorkOwner? FindOwner(SqliteConnection db, SqliteTransaction transaction, string url)
+    private WorkOwner? FindOwner(ProfileSqliteSession.SessionConnection db, SqliteTransaction? transaction, string url)
         => FindOwnerSummary(db, transaction, url)?.Owner;
 
-    private WorkResourceSummary? FindOwnerSummary(SqliteConnection db, SqliteTransaction transaction, string url)
+    private WorkResourceSummary? FindOwnerSummary(ProfileSqliteSession.SessionConnection db, SqliteTransaction? transaction, string url)
     {
         string? facts;
-        using (SqliteCommand command = db.CreateCommand())
+        using (ProfileSqliteSession.PreparedCommandLease lease = db.RentPrepared(OwnerFactsSql, transaction,
+            static command => command.Parameters.Add("$url", SqliteType.Text)))
         {
-            command.Transaction = transaction;
-            command.CommandText = OwnerFactsSql;
-            command.Parameters.AddWithValue("$url", url);
-            facts = command.ExecuteScalar() as string;
+            try
+            {
+                lease.Command.Parameters[0].Value = url;
+                facts = lease.Command.ExecuteScalar() as string;
+            }
+            catch (SqliteException)
+            {
+                lease.Invalidate();
+                throw;
+            }
         }
         if (facts != null && TryReadOwnerSummary(facts, url, out WorkResourceSummary summary))
         {
@@ -1201,14 +1280,25 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
         return false;
     }
 
-    private static void WriteResource(SqliteConnection db, SqliteTransaction transaction, WorkResource resource)
+    private static void WriteResource(ProfileSqliteSession.SessionConnection db, SqliteTransaction transaction, WorkResource resource)
     {
-        using SqliteCommand command = db.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = "INSERT INTO work_resources(url,payload) VALUES($url,$payload) ON CONFLICT(url) DO UPDATE SET payload=excluded.payload";
-        command.Parameters.AddWithValue("$url", resource.Url);
-        command.Parameters.AddWithValue("$payload", JsonSerializer.Serialize(resource, Json));
-        command.ExecuteNonQuery();
+        using ProfileSqliteSession.PreparedCommandLease lease = db.RentPrepared(WriteResourceSql, transaction, static command =>
+        {
+            command.Parameters.Add("$url", SqliteType.Text);
+            command.Parameters.Add("$payload", SqliteType.Text);
+        });
+        try
+        {
+            SqliteCommand command = lease.Command;
+            command.Parameters[0].Value = resource.Url;
+            command.Parameters[1].Value = JsonSerializer.Serialize(resource, Json);
+            command.ExecuteNonQuery();
+        }
+        catch (SqliteException)
+        {
+            lease.Invalidate();
+            throw;
+        }
     }
 
     private readonly WorkMediaDerivationCache _mediaDerivations = new();

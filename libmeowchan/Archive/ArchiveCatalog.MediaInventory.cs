@@ -17,9 +17,9 @@ public sealed partial class ArchiveCatalog
     internal Task<IReadOnlyList<string>> ReadInventoryDirectoriesAsync(ResourceId id, CancellationToken token)
     {
         ArchiveValidation.ValidateId(id);
-        return ReadSnapshotAsync((db, tx) => ArchiveSql.ReadMediaDirectories(db, tx, id), token);
+        return ReadSessionSnapshotAsync((session, tx) => ArchiveSql.ReadMediaDirectories(session.Connection, tx, id, session), token);
     }
 
     internal Task<ArchiveLocalFileCheckThread?> ReadInventoryClaimsAsync(ResourceId id, CancellationToken token) =>
-        ReadSnapshotAsync((db, tx) => ArchiveReader.ReadLocalFileCheckThread(db, tx, id, token), token);
+        ReadSessionSnapshotAsync((session, tx) => ArchiveReader.ReadLocalFileCheckThread(session.Connection, tx, id, token, session, ArchiveSql.SchemaVersion), token);
 }

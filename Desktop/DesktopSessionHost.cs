@@ -44,6 +44,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
     private readonly object _projection = new object();
     private readonly SemaphoreSlim _commands = new SemaphoreSlim(1, 1);
     private readonly ProfileLease _profileLease;
+    private readonly Action? _databaseTrimCallback;
     private readonly Registry _registry;
     private readonly ThreadContentRuntime _content;
     private readonly ILogger _logger;
@@ -68,10 +69,24 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
     // The journal coordinator of this profile's work store (P-072 dirty budget).
     private WorkStateAccess? _workStateAccess;
     internal int WorkStateDirtyBudget => _workStateAccess?.DirtyResourceBudget ?? 0;
+    internal ProfileSqliteTuning SqliteTuning => _profileLease.SqliteTuning;
+
+    private void ApplySqliteTuning(Config config, bool trimWhenChanged = false)
+    {
+        long before = _profileLease.SqliteTuning.Version;
+        _profileLease.SqliteTuning.Configure(
+            config.SqliteArchiveCacheMiB,
+            config.SqliteWorkCacheMiB,
+            config.SqliteMmapMiB,
+            config.SqliteWalCheckpointMiB);
+        if (trimWhenChanged && _profileLease.SqliteTuning.Version != before)
+            _profileLease.TryTrimDatabaseMemory();
+    }
 
     // P53-PERF-V3 operating limits; applied at startup and after each saved settings change.
     private void ApplyOperatingLimits(Config config)
     {
+        ApplySqliteTuning(config, trimWhenChanged: true);
         if (_workStateAccess is { } access) access.DirtyResourceBudget = config.DirtyResourceBudget;
         // One profile per process: every session policy without its own value follows this profile's setting (P-075).
         MeowChan.Http.RequestPolicyState.DefaultRecoveryQuietPeriod = TimeSpan.FromSeconds(config.HostRecoverySeconds);
@@ -159,12 +174,15 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                 UpgradeMediaLinksSkipped = opened.MediaLinksSkipped;
             }
             else _profileLease = ProfileLease.Acquire(profileDirectory);
+            _databaseTrimCallback = _profileLease.TryTrimDatabaseMemory;
+            HiddenMemoryTrim.RegisterDatabaseTrim(_databaseTrimCallback);
             MeowChan.Diagnostics.PerformanceDiagnostics.Record("startup.host.ctor", "lease");
             _profileStartupAdmission = _profileLease.Admission.EnterStartupWriter(upgradeCancellation);
             Config = global::MeowChan.Config.LoadConfig(_profileLease.ProfileDirectory, _profileLease);
             // Fail closed: nothing may write into a profile whose settings were not read as they are. The startup
             // window explains the files and the way out (SettingsRecoveryRequiredException.LocalizedMessage).
             if (!Config.AllowsOrdinaryWrites) throw SettingsRecoveryRequiredException.For(Config, _profileLease.ProfileDirectory);
+            ApplySqliteTuning(Config);
             VideoDecoding = new VideoDecodingSession(_profileLease.ProfileDirectory, Config.VideoHardwareDecoding);
             ApplyArchivePersistenceLimits();
             _boardAdmission = OpenBoardAdmissionStore();
@@ -270,6 +288,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             }
             finally
             {
+                if (_databaseTrimCallback != null) HiddenMemoryTrim.UnregisterDatabaseTrim(_databaseTrimCallback);
                 _startupCancellation.Dispose();
                 _commands.Dispose();
                 _profileLease?.Dispose();
@@ -1210,6 +1229,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                     {
                         _ratingsStore = null; _ratingEntries = null; _ratingValues = null; _ratingLoadError = null;
                     }
+                    if (_databaseTrimCallback != null) HiddenMemoryTrim.UnregisterDatabaseTrim(_databaseTrimCallback);
                     _profileLease.Dispose();
                     StateChanged = null;
                 }

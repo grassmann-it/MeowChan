@@ -502,7 +502,8 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
     private void RewriteArchive(string path)
     {
         if (!File.Exists(path)) return;
-        using SqliteConnection connection = ArchiveSql.OpenConnection(path, SqliteOpenMode.ReadWrite);
+        using SqliteConnection connection = ArchiveSql.OpenConnection(path, SqliteOpenMode.ReadWrite,
+            role: ProfileSqliteConnectionRole.TransientMaintenance);
         ArchiveSql.ValidateSchema(connection);
         int version = ArchiveSql.GetPragma(connection, "user_version");
         connection.CreateFunction("upgrade_path", (string? value) => value is null ? null : Map(value));
@@ -554,7 +555,8 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
     private void RewriteWork(string path)
     {
         if (!File.Exists(path)) return;
-        using SqliteConnection connection = ArchiveSql.OpenConnection(path, SqliteOpenMode.ReadWrite);
+        using SqliteConnection connection = ArchiveSql.OpenConnection(path, SqliteOpenMode.ReadWrite,
+            role: ProfileSqliteConnectionRole.TransientMaintenance);
         connection.CreateFunction("upgrade_path", (string value) => Map(value));
         connection.CreateFunction<string, string>("upgrade_resource", value => RewritePayload(value, "resource"));
         connection.CreateFunction<string, string>("upgrade_media", value => RewritePayload(value, "media"));
@@ -608,7 +610,8 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
         try
         {
             using (RegularProfileFile.OpenRead(path)) { }
-            using SqliteConnection connection = ArchiveSql.OpenConnection(path, SqliteOpenMode.ReadOnly);
+            using SqliteConnection connection = ArchiveSql.OpenConnection(path, SqliteOpenMode.ReadOnly,
+                role: ProfileSqliteConnectionRole.TransientMaintenance);
             using SqliteCommand command = connection.CreateCommand();
             command.CommandText = query;
             using SqliteDataReader rows = command.ExecuteReader();

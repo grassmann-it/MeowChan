@@ -47,25 +47,52 @@ public sealed partial class WorkStateStore
         """;
     private const int MaximumLocalOriginalCandidates = 4;
 
-    private static void WriteLocalOriginalLocator(SqliteConnection db, SqliteTransaction transaction, MediaWork media)
+    private const string WriteLocalOriginalLocatorSql = """
+        INSERT INTO work_local_originals(resource_url,generation,media_id,variant,target,profile_identity,sha256)
+        VALUES($url,$generation,$media,$variant,$target,$owner,$sha)
+        ON CONFLICT(resource_url,generation,media_id,variant,target) DO UPDATE
+            SET profile_identity=excluded.profile_identity,sha256=excluded.sha256
+        """;
+
+    private const string FindLocalOriginalsSelect = """
+        SELECT w.resource_url,w.generation,w.media_id,w.variant,w.target,w.payload
+        FROM work_local_originals h INDEXED BY work_local_original_sha
+        JOIN work_media w USING(resource_url,generation,media_id,variant,target)
+        WHERE h.profile_identity=$owner AND h.sha256=$sha
+        """;
+    private const string FindLocalOriginalsBeforeSql = FindLocalOriginalsSelect + " AND h.resource_url<$url LIMIT $budget";
+    private const string FindLocalOriginalsAfterSql = FindLocalOriginalsSelect + " AND h.resource_url>$url LIMIT $budget";
+
+    private static void WriteLocalOriginalLocator(ProfileSqliteSession.SessionConnection db, SqliteTransaction transaction, MediaWork media)
     {
         if (media.Status != MediaWorkStatus.Succeeded || media.LocalOriginal is not { } receipt) return;
-        using SqliteCommand command = db.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = """
-            INSERT INTO work_local_originals(resource_url,generation,media_id,variant,target,profile_identity,sha256)
-            VALUES($url,$generation,$media,$variant,$target,$owner,$sha)
-            ON CONFLICT(resource_url,generation,media_id,variant,target) DO UPDATE
-                SET profile_identity=excluded.profile_identity,sha256=excluded.sha256
-            """;
-        command.Parameters.AddWithValue("$url", media.ResourceUrl);
-        command.Parameters.AddWithValue("$generation", media.Generation);
-        command.Parameters.AddWithValue("$media", media.MediaIdentifier);
-        command.Parameters.AddWithValue("$variant", media.Variant);
-        command.Parameters.AddWithValue("$target", media.DestinationPath);
-        command.Parameters.AddWithValue("$owner", receipt.ProfileIdentity);
-        command.Parameters.AddWithValue("$sha", receipt.Sha256);
-        command.ExecuteNonQuery();
+        using ProfileSqliteSession.PreparedCommandLease lease = db.RentPrepared(WriteLocalOriginalLocatorSql, transaction, static command =>
+        {
+            command.Parameters.Add("$url", SqliteType.Text);
+            command.Parameters.Add("$generation", SqliteType.Integer);
+            command.Parameters.Add("$media", SqliteType.Text);
+            command.Parameters.Add("$variant", SqliteType.Text);
+            command.Parameters.Add("$target", SqliteType.Text);
+            command.Parameters.Add("$owner", SqliteType.Text);
+            command.Parameters.Add("$sha", SqliteType.Text);
+        });
+        try
+        {
+            SqliteCommand command = lease.Command;
+            command.Parameters[0].Value = media.ResourceUrl;
+            command.Parameters[1].Value = media.Generation;
+            command.Parameters[2].Value = media.MediaIdentifier;
+            command.Parameters[3].Value = media.Variant;
+            command.Parameters[4].Value = media.DestinationPath;
+            command.Parameters[5].Value = receipt.ProfileIdentity;
+            command.Parameters[6].Value = receipt.Sha256;
+            command.ExecuteNonQuery();
+        }
+        catch (SqliteException)
+        {
+            lease.Invalidate();
+            throw;
+        }
     }
 
     internal IReadOnlyList<MediaWork> FindLocalOriginals(string sha256, string targetResourceUrl, CancellationToken token) =>
@@ -75,41 +102,44 @@ public sealed partial class WorkStateStore
             string owner = ProfileDirectoryIdentity.Capture(_lease.ProfileDirectory).RelocationToken;
             using ProfileSqliteSession.SessionConnection db = OpenReadOnly();
             using SqliteTransaction read = db.BeginTransaction(deferred: true);
-            using SqliteCommand command = db.CreateCommand();
-            command.Transaction = read;
-            // Each range starts at another resource, even if the target has thousands of equal attachments.
-            const string select = """
-                SELECT w.resource_url,w.generation,w.media_id,w.variant,w.target,w.payload
-                FROM work_local_originals h INDEXED BY work_local_original_sha
-                JOIN work_media w USING(resource_url,generation,media_id,variant,target)
-                WHERE h.profile_identity=$owner AND h.sha256=$sha
-                """;
-            command.CommandText = select + " AND h.resource_url<$url LIMIT $budget";
-            command.Parameters.AddWithValue("$owner", owner);
-            command.Parameters.AddWithValue("$sha", sha256);
-            command.Parameters.AddWithValue("$url", targetResourceUrl);
-            command.Parameters.AddWithValue("$budget", MaximumLocalOriginalCandidates);
             List<MediaWork> candidates = new();
-            ReadCandidates();
+            // Each range starts at another resource, even if the target has thousands of equal attachments.
+            ReadCandidates(FindLocalOriginalsBeforeSql, MaximumLocalOriginalCandidates);
             if (candidates.Count < MaximumLocalOriginalCandidates)
-            {
-                command.CommandText = select + " AND h.resource_url>$url LIMIT $budget";
-                command.Parameters["$budget"].Value = MaximumLocalOriginalCandidates - candidates.Count;
-                ReadCandidates();
-            }
+                ReadCandidates(FindLocalOriginalsAfterSql, MaximumLocalOriginalCandidates - candidates.Count);
             return candidates;
 
-            void ReadCandidates()
+            void ReadCandidates(string sql, int budget)
             {
-                using SqliteDataReader rows = command.ExecuteReader();
-                while (rows.Read())
+                using ProfileSqliteSession.PreparedCommandLease lease = db.RentPrepared(sql, read, static command =>
                 {
-                    token.ThrowIfCancellationRequested();
-                    MediaWork media = Read<MediaWork>(rows.GetString(5));
-                    MediaWorkKey key = new(rows.GetString(0), rows.GetInt64(1), rows.GetString(2), rows.GetString(3), rows.GetString(4));
-                    if (MediaWorkKey.Of(media) == key && media.Status == MediaWorkStatus.Succeeded
-                        && media.CommittedAssetId != null && media.LocalOriginal?.Sha256 == sha256)
-                        candidates.Add(media);
+                    command.Parameters.Add("$owner", SqliteType.Text);
+                    command.Parameters.Add("$sha", SqliteType.Text);
+                    command.Parameters.Add("$url", SqliteType.Text);
+                    command.Parameters.Add("$budget", SqliteType.Integer);
+                });
+                try
+                {
+                    SqliteCommand command = lease.Command;
+                    command.Parameters[0].Value = owner;
+                    command.Parameters[1].Value = sha256;
+                    command.Parameters[2].Value = targetResourceUrl;
+                    command.Parameters[3].Value = budget;
+                    using SqliteDataReader rows = command.ExecuteReader();
+                    while (rows.Read())
+                    {
+                        token.ThrowIfCancellationRequested();
+                        MediaWork media = Read<MediaWork>(rows.GetString(5));
+                        MediaWorkKey key = new(rows.GetString(0), rows.GetInt64(1), rows.GetString(2), rows.GetString(3), rows.GetString(4));
+                        if (MediaWorkKey.Of(media) == key && media.Status == MediaWorkStatus.Succeeded
+                            && media.CommittedAssetId != null && media.LocalOriginal?.Sha256 == sha256)
+                            candidates.Add(media);
+                    }
+                }
+                catch (SqliteException)
+                {
+                    lease.Invalidate();
+                    throw;
                 }
             }
         });
