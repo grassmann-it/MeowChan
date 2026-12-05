@@ -236,6 +236,8 @@
     "marketplace.settings": "マーケットプレイスの設定",
     "marketplace.sources": "GitHub リポジトリ",
     "marketplace.sourceHint": "公開 GitHub リポジトリの URL を最大 {0} 件、1 行に 1 件入力します。「カタログを読み込む」を選ぶと取得を開始します.",
+    "marketplace.sourceLimit": "リポジトリの最大数",
+    "marketplace.sourceLimitConflict": "入力済みのリポジトリは {0} 件ですが、上限は {1} 件です。上限を引き上げるか、リポジトリを削除してください。",
     "marketplace.indexLimit": "インデックスの最大サイズ（KiB）",
     "marketplace.entryLimit": "インデックスあたりの最大項目数",
     "marketplace.downloadLimit": "パッケージごとの最大ダウンロードサイズ（MiB）",

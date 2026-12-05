@@ -236,6 +236,8 @@
     "marketplace.settings": "市场设置",
     "marketplace.sources": "GitHub 仓库",
     "marketplace.sourceHint": "每行输入一个公开 GitHub 仓库网址，最多 {0} 个。选择“加载目录”后才会获取目录。",
+    "marketplace.sourceLimit": "仓库数量上限",
+    "marketplace.sourceLimitConflict": "已输入 {0} 个仓库，上限为 {1} 个。请提高上限或移除部分仓库。",
     "marketplace.indexLimit": "索引大小上限（KiB）",
     "marketplace.entryLimit": "每个索引的条目数上限",
     "marketplace.downloadLimit": "每个软件包的下载大小上限（MiB）",

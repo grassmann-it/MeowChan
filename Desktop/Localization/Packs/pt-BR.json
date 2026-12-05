@@ -241,6 +241,8 @@
     "marketplace.settings": "Configurações do catálogo",
     "marketplace.sources": "Repositórios do GitHub",
     "marketplace.sourceHint": "Insira até {0} URLs de repositórios públicos do GitHub, uma por linha. Selecione Carregar catálogo para consultá-los.",
+    "marketplace.sourceLimit": "Número máximo de repositórios",
+    "marketplace.sourceLimitConflict": "Repositórios inseridos: {0}. O limite é {1}. Aumente o limite ou remova repositórios.",
     "marketplace.indexLimit": "Tamanho máximo do índice (KiB)",
     "marketplace.entryLimit": "Máximo de entradas por índice",
     "marketplace.downloadLimit": "Tamanho máximo de download por pacote (MiB)",

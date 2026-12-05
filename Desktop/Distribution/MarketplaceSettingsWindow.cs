@@ -32,12 +32,19 @@ internal static class MarketplaceSettingsWindow
         Window window = DialogWindow.Create(Texts.T("marketplace.settings"), DialogSize.M, modal: true);
         TextBox sources = new()
         {
-            Name = "MarketplaceSources", AcceptsReturn = true, MinHeight = 104, MaxLength = MarketplaceSettings.MaximumSources * 241,
+            Name = "MarketplaceSources", AcceptsReturn = true, MinHeight = 104,
+            MaxLength = MarketplaceSettings.SourceRange.Maximum * (MarketplaceSettings.MaximumSourceLength + "\r\n".Length),
             Text = string.Join(Environment.NewLine, settings.Sources), TextWrapping = TextWrapping.Wrap
         };
         TextBlock sourceLabel = Label("marketplace.sources", sources);
-        TextBlock help = new() { Text = Texts.T("marketplace.sourceHint", MarketplaceSettings.MaximumSources), TextWrapping = TextWrapping.Wrap, Classes = { "workspace-help" } };
-        AutomationProperties.SetHelpText(sources, help.Text);
+        TextBlock help = new() { TextWrapping = TextWrapping.Wrap, Classes = { "workspace-help" } };
+        SettingsNumberInput sourceLimit = Number(settings.SourceLimit, MarketplaceSettings.SourceRange);
+        sourceLimit.Name = "MarketplaceSourceLimit";
+        TextBlock sourceError = new()
+        {
+            Name = "MarketplaceSourceLimitError", Classes = { "workspace-error" }, TextWrapping = TextWrapping.Wrap, IsVisible = false
+        };
+        AutomationProperties.SetLiveSetting(sourceError, AutomationLiveSetting.Assertive);
         SettingsNumberInput index = Number(settings.IndexKiB, MarketplaceSettings.IndexRange);
         SettingsNumberInput entries = Number(settings.Entries, MarketplaceSettings.EntryRange);
         SettingsNumberInput download = Number(settings.DownloadMiB, MarketplaceSettings.DownloadRange);
@@ -52,20 +59,30 @@ internal static class MarketplaceSettingsWindow
             Margin = new Thickness(WorkspaceMetrics.SectionInset), Spacing = 8,
             Children =
             {
-                sourceLabel, help, sources, Label("marketplace.indexLimit", index), index,
+                sourceLabel, help, sources, Label("marketplace.sourceLimit", sourceLimit), sourceLimit, sourceError,
+                Label("marketplace.indexLimit", index), index,
                 Label("marketplace.entryLimit", entries), entries, Label("marketplace.downloadLimit", download), download
             }
         };
         DialogWindow.Frame(window, DialogFrame.Build(null, fields, DialogFooter.Build(save, [cancel], status, statusAbove: true)), modal: true);
         DialogEscape.Attach(window);
+        UpdateSourceLimit();
+        sources.TextChanged += (_, _) => UpdateSourceLimit();
+        sourceLimit.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == NumericUpDown.TextProperty) UpdateSourceLimit();
+        };
         window.Opened += (_, _) => sources.Focus(NavigationMethod.Tab);
         cancel.Click += (_, _) => window.Close();
         save.Click += (_, _) =>
         {
             try
             {
-                string[] repositories = (sources.Text ?? string.Empty).Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-                session.SaveSettings(new(1, repositories, Read(index), Read(entries), Read(download)), CancellationToken.None);
+                status.Text = null;
+                string[] repositories = ReadSources();
+                int limit = Read(sourceLimit);
+                if (!ShowSourceLimit(limit, repositories.Length)) return;
+                session.SaveSettings(new(1, repositories, Read(index), Read(entries), Read(download), limit), CancellationToken.None);
                 window.Close();
             }
             catch (Exception error) when (MarketplaceStore.IsDataError(error) || error is InvalidOperationException)
@@ -74,6 +91,22 @@ internal static class MarketplaceSettingsWindow
             }
         };
         await window.ShowDialog(owner);
+
+        string[] ReadSources() =>
+            (sources.Text ?? string.Empty).Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+
+        void UpdateSourceLimit() =>
+            ShowSourceLimit(TryRead(sourceLimit, out int limit) ? limit : null, ReadSources().Length);
+
+        bool ShowSourceLimit(int? limit, int count)
+        {
+            help.Text = Texts.T("marketplace.sourceHint", limit ?? settings.SourceLimit);
+            AutomationProperties.SetHelpText(sources, help.Text);
+            bool conflict = limit is int maximum && count > maximum;
+            sourceError.IsVisible = conflict;
+            sourceError.Text = conflict ? Texts.T("marketplace.sourceLimitConflict", count, limit) : null;
+            return !conflict;
+        }
     }
 
     private static TextBlock Label(string key, Control input)
@@ -95,7 +128,10 @@ internal static class MarketplaceSettingsWindow
         return input;
     }
 
+    private static bool TryRead(SettingsNumberInput input, out int value) =>
+        int.TryParse(input.Text, NumberStyles.Integer, input.NumberFormat, out value) && value >= input.Minimum && value <= input.Maximum;
+
     private static int Read(SettingsNumberInput input) =>
-        int.TryParse(input.Text, NumberStyles.Integer, input.NumberFormat, out int value) && value >= input.Minimum && value <= input.Maximum
+        TryRead(input, out int value)
             ? value : throw new ArgumentException("Invalid marketplace limit.");
 }

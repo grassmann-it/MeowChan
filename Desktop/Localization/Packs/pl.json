@@ -244,6 +244,8 @@
     "marketplace.settings": "Ustawienia sklepu",
     "marketplace.sources": "Repozytoria GitHub",
     "marketplace.sourceHint": "Wpisz do {0} adresów URL publicznych repozytoriów GitHub, po jednym w wierszu. Wybierz Wczytaj katalog, aby je pobrać.",
+    "marketplace.sourceLimit": "Maksymalna liczba repozytoriów",
+    "marketplace.sourceLimitConflict": "Liczba wpisanych repozytoriów: {0}. Limit wynosi {1}. Zwiększ limit lub usuń część repozytoriów.",
     "marketplace.indexLimit": "Maksymalny rozmiar indeksu (KiB)",
     "marketplace.entryLimit": "Maksymalna liczba wpisów w indeksie",
     "marketplace.downloadLimit": "Maksymalny rozmiar pobierania pakietu (MiB)",

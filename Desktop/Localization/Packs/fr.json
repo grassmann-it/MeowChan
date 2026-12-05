@@ -241,6 +241,8 @@
     "marketplace.settings": "Paramètres du catalogue",
     "marketplace.sources": "Dépôts GitHub",
     "marketplace.sourceHint": "Saisissez jusqu’à {0} URL de dépôts GitHub publics, une par ligne. Utilisez Charger le catalogue pour les consulter.",
+    "marketplace.sourceLimit": "Nombre maximal de dépôts",
+    "marketplace.sourceLimitConflict": "Dépôts saisis : {0}. La limite est de {1}. Augmentez la limite ou retirez des dépôts.",
     "marketplace.indexLimit": "Taille maximale de l’index (KiB)",
     "marketplace.entryLimit": "Nombre maximal d’entrées par index",
     "marketplace.downloadLimit": "Taille maximale d’un téléchargement par paquet (MiB)",
