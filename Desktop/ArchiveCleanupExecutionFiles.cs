@@ -216,9 +216,16 @@ internal static class ArchiveCleanupExecutionFiles
                             if (RegularProfileFile.TryGetIdentity(file.Path) != identity || RegularProfileFile.TryGetIdentity(held) != identity)
                                 throw new InvalidDataException("Owned media changed at the deletion boundary.");
                             SafeFileHandle deleteHandle = held.SafeFileHandle;
-                            byte delete = 1;
-                            if (!SetDisposition(deleteHandle, 4 /* FileDispositionInfo */, ref delete, 1))
-                                throw new IOException($"The owned media could not be deleted (native error {Marshal.GetLastPInvokeError()}).");
+                            uint posixFlags = 0x1 | 0x2 | 0x4; // DELETE | POSIX_SEMANTICS | FORCE_IMAGE_SECTION_CHECK
+                            if (!SetDispositionEx(deleteHandle, 21 /* FileDispositionInfoEx */, ref posixFlags, sizeof(uint)))
+                            {
+                                int posixError = Marshal.GetLastPInvokeError();
+                                if (!ShouldFallbackToLegacyDisposition(posixError))
+                                    throw new IOException($"The owned media could not be deleted (native error {posixError}).");
+                                byte delete = 1;
+                                if (!SetDisposition(deleteHandle, 4 /* FileDispositionInfo */, ref delete, 1))
+                                    throw new IOException($"The owned media could not be deleted (native error {Marshal.GetLastPInvokeError()}).");
+                            }
                             // Close the marked handle inside the commit fence. The enclosing scope owns the stream.
                             deleteHandle.Dispose();
                             removed = true;
@@ -407,7 +414,16 @@ internal static class ArchiveCleanupExecutionFiles
         return identity;
     }
 
-    [DllImport("kernel32.dll", EntryPoint = "SetFileInformationByHandle", SetLastError = true)]
+    internal static bool ShouldFallbackToLegacyDisposition(int win32Error) =>
+        win32Error is 1 /* ERROR_INVALID_FUNCTION */ or 50 /* ERROR_NOT_SUPPORTED */ or 87 /* ERROR_INVALID_PARAMETER */;
+
+    [DllImport("kernel32.dll", EntryPoint = "SetFileInformationByHandle", ExactSpelling = true, SetLastError = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetDispositionEx(SafeFileHandle file, int informationClass, ref uint flags, uint size);
+
+    [DllImport("kernel32.dll", EntryPoint = "SetFileInformationByHandle", ExactSpelling = true, SetLastError = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetDisposition(SafeFileHandle file, int informationClass, ref byte delete, uint size);
 

@@ -340,6 +340,32 @@ public sealed class MediaStoreManifestTests(ITestOutputHelper output)
         Assert.False(MediaStore.HasConflictingFileClaims(matching, caseInsensitiveFileNames: true));
     }
 
+    [Fact]
+    public async Task ConsecutiveManifestPublicationsSucceedWhilePassiveReaderHoldsEarlierGeneration()
+    {
+        using TempDirectory directory = new();
+        using StubImageBoard board = new();
+        MediaStore store = new();
+        await Commit(store, Item(board, directory.Path, 0, bound: true));
+        string manifestPath = Path.Combine(directory.Path, MediaStore.ManifestFileName);
+        byte[] firstGeneration = await File.ReadAllBytesAsync(manifestPath);
+
+        using (FileStream passiveReader = new(manifestPath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
+        {
+            // Two consecutive publications reuse the fixed claimed manifest name while the passive reader keeps generation 1 open.
+            await Commit(store, Item(board, directory.Path, 1, bound: true));
+            await Commit(store, Item(board, directory.Path, 2, bound: true));
+
+            byte[] readFromHeld = new byte[firstGeneration.Length];
+            await passiveReader.ReadExactlyAsync(readFromHeld);
+            Assert.Equal(-1, passiveReader.ReadByte());
+            Assert.Equal(firstGeneration, readFromHeld);
+        }
+
+        MediaAssetSnapshot snapshot = await MediaAssetReader.OpenAsync(directory.Path);
+        Assert.Equal(3, snapshot.Count);
+    }
+
     private static DownloadItem Item(StubImageBoard board, string directory, int ordinal, bool bound)
     {
         string id = $"m{ordinal}";
