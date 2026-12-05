@@ -1,0 +1,801 @@
+"""Offline contract tests for scripts/release/check-1.2.0.sh."""
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+import zipfile
+
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+CHECK_SCRIPT = REPO_ROOT / 'scripts' / 'release' / 'check-1.2.0.sh'
+VERSION = '1.2.0'
+PACKAGE_IDS = ('libmeowchan', 'MeowChan.PluginSdk', 'MeowChan.PluginHost')
+ASSET_SUFFIXES = (
+    'win-x64.zip',
+    'osx-arm64.dmg',
+    'osx-x64.dmg',
+    'linux-x64.AppImage',
+    'linux-arm64.AppImage',
+    'linux-x64-bundled-vlc.tar.gz',
+    'linux-x64-system-vlc.tar.gz',
+    'linux-arm64-bundled-vlc.tar.gz',
+    'linux-arm64-system-vlc.tar.gz',
+    'current-video-sources.7z',
+)
+
+
+def sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def write_text(path: Path, text: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding='utf-8')
+    return path
+
+
+def make_nupkg(directory: Path, pkg_id: str, version: str, *, nuspec_version: str | None = None, deps: dict[str, str] | None = None) -> Path:
+    directory.mkdir(parents=True, exist_ok=True)
+    nupkg = directory / f'{pkg_id}.{version}.nupkg'
+    dep_xml = ''
+    if deps:
+        items = ''.join(f'<dependency id="{dep_id}" version="{dep_ver}" />' for dep_id, dep_ver in deps.items())
+        dep_xml = f'<dependencies><group targetFramework="net10.0">{items}</group></dependencies>'
+    nuspec = (
+        '<?xml version="1.0" encoding="utf-8"?>\n'
+        '<package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd">\n'
+        '  <metadata>\n'
+        f'    <id>{pkg_id}</id>\n'
+        f'    <version>{nuspec_version or version}</version>\n'
+        f'    {dep_xml}\n'
+        '  </metadata>\n'
+        '</package>\n'
+    )
+    with zipfile.ZipFile(nupkg, 'w') as zf:
+        zf.writestr(f'{pkg_id}.nuspec', nuspec)
+    return nupkg
+
+
+def build_valid_repo(root: Path, version: str = VERSION) -> None:
+    """Populate a minimal, complete synthetic repository that passes all 6 checks."""
+    public_names = [f'MeowChan-{version}-{suffix}' for suffix in ASSET_SUFFIXES]
+    tag = f'v{version}'
+    base_dl = f'https://github.com/grassmann-it/MeowChan/releases/download/{tag}'
+
+    # scripts/assemble-video-sources.py (self-contained public_names provider for isolation)
+    write_text(
+        root / 'scripts' / 'assemble-video-sources.py',
+        'def public_names(version):\n'
+        '    prefix = f"MeowChan-{version}-"\n'
+        '    return [prefix + s for s in (\n'
+        + ''.join(f'        "{s}",\n' for s in ASSET_SUFFIXES)
+        + '    )]\n',
+    )
+
+    # .github/workflows/upload-verified-release.yml
+    labels_entries = ', '.join(f"'{s}': 'Label {s}'" for s in ASSET_SUFFIXES)
+    write_text(
+        root / '.github' / 'workflows' / 'upload-verified-release.yml',
+        'name: Upload verified release assets\n'
+        'jobs:\n'
+        '  upload:\n'
+        '    steps:\n'
+        '      - run: |\n'
+        '          names = sources.public_names(version) + ["SHA256SUMS"]\n'
+        f'          LABELS = {{{labels_entries}}}\n',
+    )
+
+    # Directory.Build.props & shipped project files
+    write_text(
+        root / 'Directory.Build.props',
+        f'<Project>\n  <PropertyGroup>\n    <Version>{version}</Version>\n  </PropertyGroup>\n</Project>\n',
+    )
+    write_text(
+        root / 'MeowChan.csproj',
+        '<Project Sdk="Microsoft.NET.Sdk">\n'
+        '  <ItemGroup>\n'
+        '    <EmbeddedResource Include="CHANGELOG.md" LogicalName="MeowChan.CHANGELOG.md" />\n'
+        '  </ItemGroup>\n'
+        '</Project>\n',
+    )
+    for rel, pkg_id in (
+        ('libmeowchan/libmeowchan.csproj', 'libmeowchan'),
+        ('MeowChan.PluginSdk/MeowChan.PluginSdk.csproj', 'MeowChan.PluginSdk'),
+        ('MeowChan.PluginHost/MeowChan.PluginHost.csproj', 'MeowChan.PluginHost'),
+        ('MeowChan.PluginWorker/MeowChan.PluginWorker.csproj', None),
+        ('MeowChan.PluginCompiler/MeowChan.PluginCompiler.csproj', None),
+        ('plugins/Official/FourChan/MeowChan.Plugin.FourChan.csproj', None),
+        ('plugins/Examples/Endchan/MeowChan.Plugin.Endchan.csproj', None),
+    ):
+        pkg_tag = f'    <PackageId>{pkg_id}</PackageId>\n' if pkg_id else ''
+        write_text(
+            root / rel,
+            f'<Project Sdk="Microsoft.NET.Sdk">\n  <PropertyGroup>\n{pkg_tag}  </PropertyGroup>\n</Project>\n',
+        )
+
+    # Intentional non-release exceptions (must NOT trigger failures)
+    write_text(
+        root / 'app.manifest',
+        '<assembly manifestVersion="1.0"><assemblyIdentity version="1.0.0.0" name="MeowChan.Desktop"/></assembly>\n',
+    )
+    write_text(
+        root / 'packaging' / 'homebrew' / 'Formula' / 'meowchan.rb',
+        'class Meowchan < Formula\n  version "0.9.0-preview.3"\nend\n',
+    )
+    write_text(
+        root / 'samples' / 'MeowChan.PluginSdk.Legacy102Probe' / 'LegacyPlugin' / 'LegacyPlugin.csproj',
+        '<Project><PropertyGroup><Version>1.0.2</Version></PropertyGroup></Project>\n',
+    )
+
+    # In-code version contracts
+    write_text(
+        root / 'MeowChan.PluginSdk' / 'SdkContract.cs',
+        f'namespace MeowChan.PluginSdk;\npublic static class SdkContract {{ public const string Version = "{version}"; }}\n',
+    )
+    write_text(
+        root / 'MeowChan.PluginSdk' / 'PublicAPI.Shipped.txt',
+        f'const MeowChan.PluginSdk.SdkContract.Version = "{version}" -> string!\n',
+    )
+    write_text(
+        root / 'libmeowchan' / 'Persistence' / 'ProfileManifest.cs',
+        f'internal sealed record ProfileManifest {{ private const string Current = "{version}"; }}\n',
+    )
+    write_text(
+        root / 'libmeowchan' / 'Persistence' / 'ProfileUpgrade.cs',
+        f'internal static class ProfileUpgrade {{ private const string GenerationSuffix = ".{version}"; }}\n',
+    )
+
+    # Marketplace index & public plugin inventory & supporting docs
+    write_text(
+        root / 'docs' / 'marketplace' / 'index.json',
+        json.dumps(
+            {
+                'schemaVersion': 1,
+                'entries': [
+                    {'id': 'meowchan.tagger.joytag', 'minAppVersion': version, 'minSdkVersion': '1.1.0'},
+                ],
+            },
+            indent=2,
+        )
+        + '\n',
+    )
+    write_text(
+        root / 'docs' / 'releases' / 'public-plugin-inventory.md',
+        f'# Public desktop plugin inventory\n\nThe MeowChan {version} build uses an explicit allowlist.\n',
+    )
+    write_text(root / 'docs' / 'native-video-archive.md', '# Video sources archive\n\nAll sizes are in MiB and GiB.\n')
+    write_text(root / 'docs' / 'Help.md', '# Help\n\n## Upgrading and backups\n\nLimit: 256 MiB and 64 KiB.\n')
+    write_text(root / 'docs' / 'Downloader.md', '# Downloader\n\nDefault speed limit: 1 MiB/s.\n')
+
+    # Localization catalogs (with dotted resource key 'rules.megabytes' to test no false positive)
+    write_text(
+        root / 'Desktop' / 'Localization' / 'RulesCatalog.cs',
+        'namespace MeowChan.Desktop.Localization;\n'
+        'internal static class RulesCatalog {\n'
+        '    // Historical note: 10 MB became 10 MiB\n'
+        '    internal static readonly (string, string, string)[] Entries = [\n'
+        '        ("rules.megabytes", "Limit in MiB", "Grenze in MiB"),\n'
+        '        ("rules.size", "{0} KiB / {1} GiB", "{0} KiB / {1} GiB"),\n'
+        '    ];\n'
+        '}\n',
+    )
+    write_text(
+        root / 'Desktop' / 'Localization' / 'Packs' / 'fr.json',
+        json.dumps({'code': 'fr', 'strings': {'rules.megabytes': 'Limite en Mio', 'rules.size': '{0} MiB'}}, indent=2) + '\n',
+    )
+
+    # Release runbook
+    runbook_rows = '\n'.join(f'| Asset | `{name}` |' for name in public_names + ['SHA256SUMS'])
+    write_text(
+        root / 'docs' / 'releases' / f'release-runbook-{version}.md',
+        f'# MeowChan {version} veröffentlichen\n\n| Plattform | Assets |\n| --- | --- |\n{runbook_rows}\n',
+    )
+
+    # Public bilingual release notes (Downloads first, all 11 assets, IEC units only, no placeholders)
+    rn_rows = '\n'.join(f'| Package {i} | [{name}]({base_dl}/{name}) |' for i, name in enumerate(public_names + ['SHA256SUMS'], 1))
+    write_text(
+        root / 'docs' / 'releases' / f'v{version}.md',
+        f'# MeowChan {version}\n\n'
+        '## Downloads\n\n'
+        '| Platform / package | Download |\n'
+        '| --- | --- |\n'
+        f'{rn_rows}\n\n'
+        f'See [video sources guide](https://github.com/grassmann-it/MeowChan/blob/{tag}/docs/native-video-archive.md).\n\n'
+        '## English\n\n'
+        '### Performance\n\n'
+        'Compared against `1.2.0-alpha1` / P52: idle memory is 947 MiB RSS (+ 220 MiB plugin worker) and 188 MiB/min disk reads.\n'
+        'Preview limit defaults to 80 MP and peak memory reached 2.1 GiB under burst load.\n\n'
+        '## Deutsch\n\n'
+        '### Performance\n\n'
+        'Verglichen mit `1.2.0-alpha1` / P52: Leerlauf 947 MiB RSS (+ 220 MiB Plugin-Worker) und 188 MiB/min Lesezugriffe.\n',
+    )
+
+    # CHANGELOG.md (topmost 1.2.0 section + historical 1.1.0 section with legacy "10 MB" prose)
+    write_text(
+        root / 'CHANGELOG.md',
+        '# Changelog\n\n'
+        f'## {version}\n\n'
+        '- Save verification receipts in the work journal (default 72 hours).\n'
+        '- Limit disk caches in KiB, MiB and GiB.\n'
+        f'- See the [{version} release notes](docs/releases/v{version}.md).\n\n'
+        '## 1.1.0\n\n'
+        '- Historical migration: a legacy "10 MB" rule displays as 9.537 MiB.\n',
+    )
+
+    # README.md with 5 project badges, 5 platform badges, CTA, Release notes link, and Downloads table
+    write_text(
+        root / 'README.md',
+        '<h1 align="center">MeowChan</h1>\n\n'
+        f'<p align="center"><strong>{version}</strong></p>\n\n'
+        '<p align="center">\n'
+        '  <a href="https://github.com/grassmann-it/MeowChan/releases/latest"><img alt="Version" src="https://img.shields.io/github/v/release/grassmann-it/MeowChan?style=for-the-badge"></a>\n'
+        '  <a href="https://github.com/grassmann-it/MeowChan/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/grassmann-it/MeowChan/total?style=for-the-badge"></a>\n'
+        '  <a href="https://github.com/grassmann-it/MeowChan/releases/latest"><img alt="Latest downloads" src="https://img.shields.io/github/downloads/grassmann-it/MeowChan/latest/total?style=for-the-badge"></a>\n'
+        '  <a href="https://github.com/grassmann-it/MeowChan/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/grassmann-it/MeowChan?style=for-the-badge"></a>\n'
+        '  <a href="https://github.com/grassmann-it/MeowChan/commits"><img alt="Last commit" src="https://img.shields.io/github/last-commit/grassmann-it/MeowChan?style=for-the-badge"></a>\n'
+        '</p>\n\n'
+        '<p align="center">\n'
+        f'  <a href="{base_dl}/MeowChan-{version}-win-x64.zip"><img alt="Download for Windows x64" src="https://img.shields.io/badge/Windows-x64-0078D6?style=for-the-badge"></a>\n'
+        f'  <a href="{base_dl}/MeowChan-{version}-osx-arm64.dmg"><img alt="Download for macOS Apple Silicon" src="https://img.shields.io/badge/macOS-Apple%20Silicon-000000?style=for-the-badge"></a>\n'
+        f'  <a href="{base_dl}/MeowChan-{version}-osx-x64.dmg"><img alt="Download for macOS Intel" src="https://img.shields.io/badge/macOS-Intel-555555?style=for-the-badge"></a>\n'
+        f'  <a href="{base_dl}/MeowChan-{version}-linux-x64.AppImage"><img alt="Download for Linux x64" src="https://img.shields.io/badge/Linux-x64-FCC624?style=for-the-badge"></a>\n'
+        f'  <a href="{base_dl}/MeowChan-{version}-linux-arm64.AppImage"><img alt="Download for Linux arm64" src="https://img.shields.io/badge/Linux-arm64-E2B33C?style=for-the-badge"></a>\n'
+        '</p>\n\n'
+        f'[**Get MeowChan {version} →**](https://github.com/grassmann-it/MeowChan/releases/tag/{tag}) · '
+        f'[User guide](docs/Help.md) · [Release notes](docs/releases/v{version}.md) · '
+        f'[Performance](docs/releases/v{version}.md#performance) · [Changes](CHANGELOG.md#120)\n\n'
+        '## Downloads\n\n'
+        f'| Platform | Download {version} |\n'
+        '| --- | --- |\n'
+        f'| Windows x64 | [ZIP]({base_dl}/MeowChan-{version}-win-x64.zip) |\n'
+        f'| macOS — Apple Silicon | [DMG]({base_dl}/MeowChan-{version}-osx-arm64.dmg) |\n'
+        f'| macOS — Intel | [DMG]({base_dl}/MeowChan-{version}-osx-x64.dmg) |\n'
+        f'| Linux x64 | [AppImage]({base_dl}/MeowChan-{version}-linux-x64.AppImage) |\n'
+        f'| Linux ARM64 | [AppImage]({base_dl}/MeowChan-{version}-linux-arm64.AppImage) |\n\n'
+        f'[SHA256 checksums]({base_dl}/SHA256SUMS) · [Upgrading](docs/Help.md#upgrading-and-backups)\n',
+    )
+
+
+def run_check(root: Path, *extra_args: str, json_output: bool = True) -> tuple[subprocess.CompletedProcess[str], dict | None]:
+    cmd = ['bash', str(CHECK_SCRIPT), '--root', str(root), *extra_args]
+    if json_output:
+        cmd.append('--json')
+    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    data = json.loads(proc.stdout) if json_output and proc.stdout.strip() else None
+    return proc, data
+
+
+def check_by_name(payload: dict, name: str) -> dict:
+    return next(c for c in payload['checks'] if c['name'] == name)
+
+
+class ReleaseCheckTests(unittest.TestCase):
+    def test_valid_synthetic_repo_passes_all_six_checks_json_and_text(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            build_valid_repo(root)
+
+            proc, data = run_check(root)
+            self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
+            self.assertEqual('meowchan.release-check.v1', data['schema'])
+            self.assertTrue(data['passed'])
+            self.assertEqual(
+                ['asset-names', 'readme-badges', 'release-notes', 'binary-units', 'versions', 'changelog'],
+                [c['name'] for c in data['checks']],
+            )
+            for check in data['checks']:
+                self.assertTrue(check['passed'], f'{check["name"]}: {check["errors"]}')
+
+            text_proc, _ = run_check(root, json_output=False)
+            self.assertEqual(0, text_proc.returncode, text_proc.stdout + text_proc.stderr)
+            self.assertIn('Summary: PASSED (6/6 checks passed, 0 error(s))', text_proc.stdout)
+
+    # ---- 1. asset-names ----
+
+    def test_asset_names_rejects_legacy_numeric_prefix_and_missing_assets(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            build_valid_repo(root)
+            rn = root / 'docs' / 'releases' / 'v1.2.0.md'
+            text = rn.read_text(encoding='utf-8')
+            text = text.replace('MeowChan-1.2.0-win-x64.zip', '01-MeowChan-1.2.0-win-x64.zip')
+            text = text.replace('MeowChan-1.2.0-current-video-sources.7z', 'MeowChan-1.2.0-video-sources.tar.gz')
+            rn.write_text(text, encoding='utf-8')
+
+            proc, data = run_check(root, '--check', 'asset-names')
+            self.assertEqual(1, proc.returncode)
+            c = check_by_name(data, 'asset-names')
+            self.assertFalse(c['passed'])
+            joined = '\n'.join(c['errors'])
+            self.assertIn('legacy numeric prefix', joined)
+            self.assertIn('MeowChan-1.2.0-current-video-sources.7z', joined)
+            self.assertIn('MeowChan-1.2.0-win-x64.zip', joined)
+
+    def test_asset_names_reads_public_names_dynamically(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            build_valid_repo(root)
+            # Mutate the fixture's public_names() to add a hypothetical 11th archive
+            sources = root / 'scripts' / 'assemble-video-sources.py'
+            sources.write_text(
+                sources.read_text(encoding='utf-8').replace(
+                    '"current-video-sources.7z",',
+                    '"current-video-sources.7z",\n        "freebsd-x64.tar.gz",',
+                ),
+                encoding='utf-8',
+            )
+            proc, data = run_check(root, '--check', 'asset-names')
+            self.assertEqual(1, proc.returncode)
+            joined = '\n'.join(check_by_name(data, 'asset-names')['errors'])
+            self.assertIn('MeowChan-1.2.0-freebsd-x64.tar.gz', joined)
+
+    def test_asset_names_detects_mismatched_label_and_fork_url_and_workflow_labels(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            build_valid_repo(root)
+            rn = root / 'docs' / 'releases' / 'v1.2.0.md'
+            rn.write_text(
+                rn.read_text(encoding='utf-8').replace(
+                    '[MeowChan-1.2.0-osx-x64.dmg](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-osx-x64.dmg)',
+                    '[03-MeowChan-1.2.0-osx-x64.dmg](https://github.com/some-fork/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-osx-x64.dmg)',
+                ),
+                encoding='utf-8',
+            )
+            wf = root / '.github' / 'workflows' / 'upload-verified-release.yml'
+            wf.write_text(wf.read_text(encoding='utf-8').replace("'win-x64.zip': 'Label win-x64.zip', ", ''), encoding='utf-8')
+
+            proc, data = run_check(root, '--check', 'asset-names')
+            self.assertEqual(1, proc.returncode)
+            joined = '\n'.join(check_by_name(data, 'asset-names')['errors'])
+            self.assertIn('some-fork/MeowChan', joined)
+            self.assertIn('does not match download filename', joined)
+            self.assertIn('LABELS missing suffixes', joined)
+
+    def test_asset_names_staged_and_candidate_dirs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            build_valid_repo(root)
+            staged = root / 'staged'
+            staged.mkdir()
+            sums_lines = []
+            for suffix in ASSET_SUFFIXES:
+                name = f'MeowChan-{VERSION}-{suffix}'
+                payload = f'payload-{name}\n'.encode('utf-8')
+                (staged / name).write_bytes(payload)
+                sums_lines.append(f'{sha256_bytes(payload)}  {name}\n')
+            (staged / 'SHA256SUMS').write_text(''.join(sorted(sums_lines, key=lambda l: l.split('  ')[1])), encoding='utf-8')
+
+            proc, data = run_check(root, '--check', 'asset-names', '--staged-dir', str(staged))
+            self.assertEqual(0, proc.returncode, proc.stdout)
+            self.assertTrue(check_by_name(data, 'asset-names')['passed'])
+
+            # Corrupt one staged file: fails with hash verification, passes with --no-verify-hashes
+            (staged / f'MeowChan-{VERSION}-win-x64.zip').write_bytes(b'tampered')
+            proc_bad, data_bad = run_check(root, '--check', 'asset-names', '--staged-dir', str(staged))
+            self.assertEqual(1, proc_bad.returncode)
+            self.assertIn('SHA-256 mismatch', '\n'.join(check_by_name(data_bad, 'asset-names')['errors']))
+
+            proc_skip, _ = run_check(root, '--check', 'asset-names', '--staged-dir', str(staged), '--no-verify-hashes')
+            self.assertEqual(0, proc_skip.returncode)
+
+            # Extra unexpected file in staged-dir must fail even with --no-verify-hashes
+            (staged / '01-MeowChan-1.2.0-win-x64.zip').write_bytes(b'extra')
+            proc_extra, data_extra = run_check(root, '--check', 'asset-names', '--staged-dir', str(staged), '--no-verify-hashes')
+            self.assertEqual(1, proc_extra.returncode)
+            self.assertIn('unexpected extra files', '\n'.join(check_by_name(data_extra, 'asset-names')['errors']))
+
+            # Build valid candidate directory with desktop assets + 3 NuGet packages + inventory + SHA256SUMS
+            cand = root / 'candidate'
+            cand.mkdir()
+            rows = []
+            cand_sums = {}
+            for suffix in ASSET_SUFFIXES:
+                name = f'MeowChan-{VERSION}-{suffix}'
+                payload = f'cand-{name}\n'.encode('utf-8')
+                (cand / name).write_bytes(payload)
+                digest = sha256_bytes(payload)
+                cand_sums[name] = digest
+                rows.append({'file': name, 'bytes': len(payload), 'sha256': digest})
+            for pkg_id in PACKAGE_IDS:
+                deps = {'libmeowchan': VERSION, 'MeowChan.PluginSdk': VERSION} if pkg_id == 'MeowChan.PluginHost' else None
+                pkg_path = make_nupkg(cand, pkg_id, VERSION, deps=deps)
+                payload = pkg_path.read_bytes()
+                digest = sha256_bytes(payload)
+                cand_sums[pkg_path.name] = digest
+                rows.append({'file': pkg_path.name, 'bytes': len(payload), 'sha256': digest})
+            cvs = next(r for r in rows if r['file'] == f'MeowChan-{VERSION}-current-video-sources.7z')
+            inv_bytes = (
+                json.dumps(
+                    {
+                        'schema': 'meowchan.stable-candidate.v1',
+                        'channel': 'stable',
+                        'version': VERSION,
+                        'assets': rows,
+                        'current_video_sources': cvs,
+                    },
+                    indent=2,
+                )
+                + '\n'
+            ).encode('utf-8')
+            (cand / 'candidate-inventory.json').write_bytes(inv_bytes)
+            cand_sums['candidate-inventory.json'] = sha256_bytes(inv_bytes)
+            (cand / 'SHA256SUMS').write_text(
+                ''.join(f'{cand_sums[k]}  {k}\n' for k in sorted(cand_sums)),
+                encoding='utf-8',
+            )
+
+            proc_cand, data_cand = run_check(root, '--check', 'asset-names', '--check', 'versions', '--candidate-dir', str(cand))
+            self.assertEqual(0, proc_cand.returncode, proc_cand.stdout)
+            self.assertTrue(data_cand['passed'])
+
+    def test_asset_names_rejects_runbook_drift_and_staged_symlink(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            build_valid_repo(root)
+            rb = root / 'docs' / 'releases' / 'release-runbook-1.2.0.md'
+            rb.write_text(
+                rb.read_text(encoding='utf-8').replace('`MeowChan-1.2.0-win-x64.zip`', '`01-MeowChan-1.2.0-win-x64.zip`'),
+                encoding='utf-8',
+            )
+            staged = root / 'staged'
+            staged.mkdir()
+            target = root / 'outside.bin'
+            target.write_bytes(b'data')
+            (staged / f'MeowChan-{VERSION}-win-x64.zip').symlink_to(target)
+
+            proc, data = run_check(root, '--check', 'asset-names', '--staged-dir', str(staged))
+            self.assertEqual(1, proc.returncode)
+            joined = '\n'.join(check_by_name(data, 'asset-names')['errors'])
+            self.assertIn('legacy numeric prefix in runbook', joined)
+            self.assertIn('public asset table is missing', joined)
+            self.assertIn('non-regular or symlink entry', joined)
+
+    # ---- 2. readme-badges ----
+
+    def test_readme_badges_rejects_wrong_repo_stale_version_missing_alt_and_missing_platform(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            build_valid_repo(root)
+            readme = root / 'README.md'
+            text = readme.read_text(encoding='utf-8')
+            text = text.replace(
+                'alt="Version" src="https://img.shields.io/github/v/release/grassmann-it/MeowChan?style=for-the-badge"',
+                'alt="" src="https://img.shields.io/github/v/release/other-org/MeowChan/v1.1.3?style=for-the-badge"',
+            )
+            text = text.replace(
+                '  <a href="https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-linux-arm64.AppImage">'
+                '<img alt="Download for Linux arm64" src="https://img.shields.io/badge/Linux-arm64-E2B33C?style=for-the-badge"></a>\n',
+                '',
+            )
+            readme.write_text(text, encoding='utf-8')
+
+            proc, data = run_check(root, '--check', 'readme-badges')
+            self.assertEqual(1, proc.returncode)
+            joined = '\n'.join(check_by_name(data, 'readme-badges')['errors'])
+            self.assertIn('project badge is missing alt text', joined)
+            self.assertIn('does not target grassmann-it/MeowChan', joined)
+            self.assertIn("hardcodes stale version '1.1.3'", joined)
+            self.assertIn('missing platform download badges for: MeowChan-1.2.0-linux-arm64.AppImage', joined)
+
+    def test_readme_badges_catches_b2_numeric_prefix_and_swapped_platform(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            build_valid_repo(root)
+            readme = root / 'README.md'
+            text = readme.read_text(encoding='utf-8')
+            # Reproduce B2 (01- prefix on Windows badge) and swap Apple Silicon -> osx-x64.dmg
+            text = text.replace(
+                'releases/download/v1.2.0/MeowChan-1.2.0-win-x64.zip"><img alt="Download for Windows x64"',
+                'releases/download/v1.2.0/01-MeowChan-1.2.0-win-x64.zip"><img alt="Download for Windows x64"',
+            )
+            text = text.replace(
+                'releases/download/v1.2.0/MeowChan-1.2.0-osx-arm64.dmg"><img alt="Download for macOS Apple Silicon"',
+                'releases/download/v1.2.0/MeowChan-1.2.0-osx-x64.dmg"><img alt="Download for macOS Apple Silicon"',
+            )
+            readme.write_text(text, encoding='utf-8')
+
+            proc, data = run_check(root, '--check', 'readme-badges')
+            self.assertEqual(1, proc.returncode)
+            joined = '\n'.join(check_by_name(data, 'readme-badges')['errors'])
+            self.assertIn('legacy numeric prefix', joined)
+            self.assertIn('does not match target asset', joined)
+            self.assertIn('duplicate platform badge', joined)
+
+    def test_readme_badges_supports_markdown_syntax_and_catches_broken_anchor_and_stale_release_notes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            build_valid_repo(root)
+            readme = root / 'README.md'
+            # Convert one HTML platform badge to Markdown badge syntax -> should still pass
+            text = readme.read_text(encoding='utf-8').replace(
+                '<a href="https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-win-x64.zip">'
+                '<img alt="Download for Windows x64" src="https://img.shields.io/badge/Windows-x64-0078D6?style=for-the-badge"></a>',
+                '[![Download for Windows x64](https://img.shields.io/badge/Windows-x64-0078D6?style=for-the-badge)]'
+                '(https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-win-x64.zip)',
+            )
+            readme.write_text(text, encoding='utf-8')
+            proc_ok, _ = run_check(root, '--check', 'readme-badges')
+            self.assertEqual(0, proc_ok.returncode, proc_ok.stdout)
+
+            # Now break Release notes target and CHANGELOG heading anchor
+            readme.write_text(
+                text.replace('[Release notes](docs/releases/v1.2.0.md)', '[Release notes](CHANGELOG.md#120)'),
+                encoding='utf-8',
+            )
+            cl = root / 'CHANGELOG.md'
+            cl.write_text(cl.read_text(encoding='utf-8').replace('## 1.2.0', '## 1.2.0 — 2026-12-05'), encoding='utf-8')
+
+            proc_bad, data_bad = run_check(root, '--check', 'readme-badges')
+            self.assertEqual(1, proc_bad.returncode)
+            joined = '\n'.join(check_by_name(data_bad, 'readme-badges')['errors'])
+            self.assertIn("Release notes link points to 'CHANGELOG.md#120'", joined)
+            self.assertIn('broken markdown anchor', joined)
+
+    # ---- 3. release-notes ----
+
+    def test_release_notes_catches_placeholders_comments_alpha_banners_and_section_order(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            build_valid_repo(root)
+            rn = root / 'docs' / 'releases' / 'v1.2.0.md'
+            rn.write_text(
+                '# MeowChan 1.2.0\n\n'
+                '## English\n\n'
+                '*Status: Alpha2 measurement — preliminary figures to be updated after the final release measurement.*\n'
+                '- CPU: {{CPU_TRAY}} % (TODO fill final value, <SHA>)\n\n'
+                '## Downloads\n\n'
+                'See [missing](https://github.com/grassmann-it/MeowChan/blob/v1.1.3/docs/missing.md).\n\n'
+                '## Deutsch\n\n'
+                '*Stand: Alpha2-Messung — vorläufige Werte, die nach der finalen Release-Messung aktualisiert werden.*\n'
+                '<!-- EDITOR NOTES: delete this block before publishing. -->\n',
+                encoding='utf-8',
+            )
+
+            proc, data = run_check(root, '--check', 'release-notes')
+            self.assertEqual(1, proc.returncode)
+            joined = '\n'.join(check_by_name(data, 'release-notes')['errors'])
+            self.assertIn('requires "## Downloads" first', joined)
+            self.assertIn('alpha status banner', joined)
+            self.assertIn('preliminary measurement notice', joined)
+            self.assertIn('mustache placeholder', joined)
+            self.assertIn('unfinished marker word', joined)
+            self.assertIn('angle-bracket placeholder', joined)
+            self.assertIn('HTML comment / editor block', joined)
+            self.assertIn('editor notes marker', joined)
+            self.assertIn('blob link targets v1.1.3', joined)
+            self.assertIn('blob link target does not exist', joined)
+
+    def test_release_notes_override_path_option(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            build_valid_repo(root)
+            external = root / 'external-body.md'
+            external.write_text((root / 'docs' / 'releases' / 'v1.2.0.md').read_text(encoding='utf-8'), encoding='utf-8')
+            (root / 'docs' / 'releases' / 'v1.2.0.md').unlink()
+
+            proc, data = run_check(root, '--release-notes', str(external))
+            self.assertEqual(0, proc.returncode, proc.stdout)
+            self.assertTrue(data['passed'])
+
+    def test_release_notes_rejects_wrong_h1_missing_deutsch_and_german_placeholders(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            build_valid_repo(root)
+            rn = root / 'docs' / 'releases' / 'v1.2.0.md'
+            rn.write_text(
+                '# MeowChan 1.1.3\n\n'
+                '## Downloads\n\n'
+                'Table.\n\n'
+                '## English\n\n'
+                '- Value: ??? MiB [PLATZHALTER] (planned) DO NOT PUBLISH\n',
+                encoding='utf-8',
+            )
+            proc, data = run_check(root, '--check', 'release-notes')
+            self.assertEqual(1, proc.returncode)
+            joined = '\n'.join(check_by_name(data, 'release-notes')['errors'])
+            self.assertIn('does not start with "# MeowChan 1.2.0"', joined)
+            self.assertIn('missing required "## Deutsch" section', joined)
+            self.assertIn('question-mark placeholder', joined)
+            self.assertIn('bracketed placeholder', joined)
+            self.assertIn('draft/planned tag', joined)
+            self.assertIn('do-not-publish marker', joined)
+
+    # ---- 4. binary-units ----
+
+    def test_binary_units_rejects_decimal_units_across_docs_changelog_and_localization(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            build_valid_repo(root)
+
+            # Inject decimal units in release notes, 1.2.0 changelog, JSON pack, and C# display text
+            rn = root / 'docs' / 'releases' / 'v1.2.0.md'
+            rn.write_text(rn.read_text(encoding='utf-8') + '\nMemory: 1.5 GB, speed 12 MB/s, cache 512kB, extra 20MB.\n', encoding='utf-8')
+
+            cl = root / 'CHANGELOG.md'
+            cl.write_text(cl.read_text(encoding='utf-8').replace('KiB, MiB and GiB', 'KB and megabytes'), encoding='utf-8')
+
+            pack = root / 'Desktop' / 'Localization' / 'Packs' / 'fr.json'
+            pack.write_text(json.dumps({'code': 'fr', 'strings': {'limit': 'Limite 100 MB'}}), encoding='utf-8')
+
+            loc_cs = root / 'Desktop' / 'Localization' / 'RulesCatalog.cs'
+            loc_cs.write_text(
+                loc_cs.read_text(encoding='utf-8').replace('"Limit in MiB"', '"Limit in MB"'),
+                encoding='utf-8',
+            )
+
+            proc, data = run_check(root, '--check', 'binary-units')
+            self.assertEqual(1, proc.returncode)
+            joined = '\n'.join(check_by_name(data, 'binary-units')['errors'])
+            self.assertIn("decimal unit 'GB'", joined)
+            self.assertIn("decimal unit 'MB/s'", joined)
+            self.assertIn("decimal unit 'kB'", joined)
+            self.assertIn("decimal unit 'MB'", joined)
+            self.assertIn("decimal unit 'KB'", joined)
+            self.assertIn("decimal unit 'megabytes'", joined)
+            self.assertIn('Desktop/Localization/Packs/fr.json[limit]', joined)
+            self.assertIn('Desktop/Localization/RulesCatalog.cs', joined)
+            # Historical 1.1.0 changelog section ("10 MB") must NOT be flagged
+            self.assertNotIn('9.537', joined)
+
+    def test_binary_units_ignores_urls_containing_mb_or_gb(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            build_valid_repo(root)
+            rn = root / 'docs' / 'releases' / 'v1.2.0.md'
+            rn.write_text(
+                rn.read_text(encoding='utf-8') + '\nReference: https://example.invalid/files/10MB/test-GB.png\n',
+                encoding='utf-8',
+            )
+            proc, data = run_check(root, '--check', 'binary-units')
+            self.assertEqual(0, proc.returncode, proc.stdout)
+            self.assertTrue(check_by_name(data, 'binary-units')['passed'])
+
+    # ---- 5. versions ----
+
+    def test_versions_detects_mismatches_in_props_csproj_sdk_profile_marketplace_and_nupkgs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            build_valid_repo(root)
+
+            # Mutate multiple version locations
+            (root / 'Directory.Build.props').write_text(
+                '<Project><PropertyGroup><Version>1.1.3</Version></PropertyGroup></Project>\n',
+                encoding='utf-8',
+            )
+            (root / 'plugins' / 'Official' / 'FourChan' / 'MeowChan.Plugin.FourChan.csproj').write_text(
+                '<Project><PropertyGroup><Version>1.1.3</Version><VersionSuffix>beta.1</VersionSuffix></PropertyGroup></Project>\n',
+                encoding='utf-8',
+            )
+            write_text(
+                root / 'plugins' / 'Directory.Build.props',
+                '<Project><PropertyGroup><Version>1.0.0</Version></PropertyGroup></Project>\n',
+            )
+            (root / 'MeowChan.PluginSdk' / 'SdkContract.cs').write_text(
+                'public static class SdkContract { public const string Version = "1.1.0"; }\n',
+                encoding='utf-8',
+            )
+            (root / 'libmeowchan' / 'Persistence' / 'ProfileManifest.cs').write_text(
+                'internal sealed record ProfileManifest { private const string Current = "1.1.3"; }\n',
+                encoding='utf-8',
+            )
+            (root / 'docs' / 'marketplace' / 'index.json').write_text(
+                json.dumps({'schemaVersion': 1, 'entries': [{'id': 'future', 'minAppVersion': '2.0.0'}]}),
+                encoding='utf-8',
+            )
+            (root / 'docs' / 'releases' / 'public-plugin-inventory.md').write_text(
+                'The MeowChan 1.1.3 build uses an explicit allowlist.\n',
+                encoding='utf-8',
+            )
+
+            pkgs = root / 'packages'
+            make_nupkg(pkgs, 'libmeowchan', VERSION, nuspec_version='1.1.3')
+            make_nupkg(pkgs, 'MeowChan.PluginSdk', VERSION)
+            make_nupkg(pkgs, 'MeowChan.PluginHost', VERSION, deps={'libmeowchan': '1.1.3', 'MeowChan.PluginSdk': VERSION})
+
+            proc, data = run_check(root, '--check', 'versions', '--packages-dir', str(pkgs))
+            self.assertEqual(1, proc.returncode)
+            joined = '\n'.join(check_by_name(data, 'versions')['errors'])
+            self.assertIn('Directory.Build.props', joined)
+            self.assertIn('MeowChan.Plugin.FourChan.csproj', joined)
+            self.assertIn('plugins/Directory.Build.props', joined)
+            self.assertIn('SdkContract.cs', joined)
+            self.assertIn('ProfileManifest.cs', joined)
+            self.assertIn('minAppVersion', joined)
+            self.assertIn('public-plugin-inventory.md', joined)
+            self.assertIn(".nuspec <version> is '1.1.3'", joined)
+            self.assertIn('internal dependency libmeowchan', joined)
+
+    def test_versions_rejects_missing_package_id_and_shipped_api_and_upgrade_suffix(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            build_valid_repo(root)
+            (root / 'libmeowchan' / 'libmeowchan.csproj').write_text('<Project><PropertyGroup /></Project>\n', encoding='utf-8')
+            (root / 'MeowChan.PluginSdk' / 'PublicAPI.Shipped.txt').write_text(
+                'const MeowChan.PluginSdk.SdkContract.Version = "1.1.0" -> string!\n',
+                encoding='utf-8',
+            )
+            (root / 'libmeowchan' / 'Persistence' / 'ProfileUpgrade.cs').write_text(
+                'internal static class ProfileUpgrade { private const string GenerationSuffix = ".1.1.3"; }\n',
+                encoding='utf-8',
+            )
+
+            proc, data = run_check(root, '--check', 'versions')
+            self.assertEqual(1, proc.returncode)
+            joined = '\n'.join(check_by_name(data, 'versions')['errors'])
+            self.assertIn('expected <PackageId>libmeowchan</PackageId>', joined)
+            self.assertIn('PublicAPI.Shipped.txt', joined)
+            self.assertIn('ProfileUpgrade.cs', joined)
+
+    # ---- 6. changelog ----
+
+    def test_changelog_supports_bracketed_v_heading_and_rejects_misordered_draft_empty_or_unembedded(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            build_valid_repo(root)
+
+            # Valid AboutReleaseNotes format: ## [v1.2.0] — 2026-12-05
+            cl = root / 'CHANGELOG.md'
+            cl.write_text('# Changelog\n\n## [v1.2.0] — 2026-12-05\n\n- Offline notes ready.\n', encoding='utf-8')
+            proc_ok, _ = run_check(root, '--check', 'changelog')
+            self.assertEqual(0, proc_ok.returncode, proc_ok.stdout)
+
+            # Now introduce Unreleased above 1.2.0, planned marker, duplicate section, placeholder, broken link, missing embed
+            cl.write_text(
+                '# Changelog\n\n'
+                '## Unreleased\n\n- Pending.\n\n'
+                '## 1.2.0 (planned)\n\n'
+                '- TODO finish entry with {{CPU_TRAY}} and [dead](docs/does-not-exist.md).\n\n'
+                '## v1.2.0\n\n- Duplicate.\n',
+                encoding='utf-8',
+            )
+            (root / 'MeowChan.csproj').write_text('<Project Sdk="Microsoft.NET.Sdk"></Project>\n', encoding='utf-8')
+
+            proc_bad, data_bad = run_check(root, '--check', 'changelog')
+            self.assertEqual(1, proc_bad.returncode)
+            joined = '\n'.join(check_by_name(data_bad, 'changelog')['errors'])
+            self.assertIn('EmbeddedResource Include="CHANGELOG.md"', joined)
+            self.assertIn('duplicate "## 1.2.0" sections', joined)
+            self.assertIn('must be the first release section', joined)
+            self.assertIn('draft/planned marker', joined)
+            self.assertIn('mustache placeholder', joined)
+            self.assertIn('broken local link', joined)
+
+    def test_changelog_rejects_empty_and_bulletless_sections(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            build_valid_repo(root)
+            cl = root / 'CHANGELOG.md'
+            cl.write_text('# Changelog\n\n## 1.2.0\n\n## 1.1.3\n\n- Old.\n', encoding='utf-8')
+            proc_empty, data_empty = run_check(root, '--check', 'changelog')
+            self.assertEqual(1, proc_empty.returncode)
+            self.assertIn('section body is empty', '\n'.join(check_by_name(data_empty, 'changelog')['errors']))
+
+            cl.write_text('# Changelog\n\n## 1.2.0\n\nOnly prose without bullets.\n', encoding='utf-8')
+            proc_prose, data_prose = run_check(root, '--check', 'changelog')
+            self.assertEqual(1, proc_prose.returncode)
+            self.assertIn('at least one "- " bullet item', '\n'.join(check_by_name(data_prose, 'changelog')['errors']))
+
+    # ---- CLI & live repo smoke tests ----
+
+    def test_cli_validation_errors_return_exit_2(self) -> None:
+        for argv in (
+            ['--version', 'not-a-semver'],
+            ['--check', 'unknown-check'],
+            ['--root', '/nonexistent/path/meowchan-releasecheck'],
+        ):
+            proc = subprocess.run(['bash', str(CHECK_SCRIPT), *argv], capture_output=True, text=True, check=False)
+            self.assertEqual(2, proc.returncode, f'argv={argv} stderr={proc.stderr}')
+
+    def test_live_repo_versions_changelog_and_binary_units_pass(self) -> None:
+        proc, data = run_check(REPO_ROOT, '--check', 'versions', '--check', 'changelog', '--check', 'binary-units')
+        self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
+        self.assertTrue(data['passed'])
+        self.assertEqual(['versions', 'changelog', 'binary-units'], [c['name'] for c in data['checks']])
+
+
+if __name__ == '__main__':
+    unittest.main()
