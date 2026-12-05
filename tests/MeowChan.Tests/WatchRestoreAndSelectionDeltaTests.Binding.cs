@@ -71,6 +71,33 @@ public sealed partial class WatchRestoreAndSelectionDeltaTests
     }
 
     [Fact]
+    public async Task WatchBindingsReuseTheLeaseReaderAndValidateOnlyOnFirstUse()
+    {
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        ArchiveThreadSummary summary;
+        await using (ArchiveCatalog seed = await ArchiveCatalog.OpenAsync(profile.Path, lease))
+        {
+            await seed.CaptureAsync(BindingSnapshot(profile.Path));
+            summary = await seed.RegisterThreadAsync(new(BindThread, "https://stub.test/g/thread/123", "fixture", profile.Path, true));
+        }
+
+        await using ThreadContentRuntime runtime = new(profile.Path, lease);
+        await runtime.InitializeAsync();
+        ArchiveCatalog catalog = runtime.Catalog;
+        long before = catalog.DatabaseSession.Counters.ReaderOpens;
+        for (int i = 0; i < 16; i++)
+        {
+            ThreadContentContext context = new(runtime, summary);
+            await context.InitializeFiltersAsync(CancellationToken.None);
+            Assert.Equal("Opening words", context.OpeningTitle);
+        }
+
+        Assert.Equal(before + 1, catalog.DatabaseSession.Counters.ReaderOpens);
+        Assert.Equal(1L, catalog.SchemaValidations);
+    }
+
+    [Fact]
     public async Task IdenticalRegistrationWritesNoRowButChangedMasterDataStillUpdates()
     {
         using TempDirectory profile = new();

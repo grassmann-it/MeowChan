@@ -741,8 +741,7 @@ public partial class DownloadQueue : IAsyncDisposable
             catch (OperationCanceledException) when (_lifetime.IsCancellationRequested || _stopping) { return; }
             BeforeSchedulePass?.Invoke();
             Transition? pass = null;
-            List<KeyValuePair<JobIdentity, ScheduledWork>> due = new();
-            KeyValuePair<JobIdentity, ScheduledWork>? verificationDue = null;
+            KeyValuePair<JobIdentity, ScheduledWork>[] due;
             Task changed;
             Task? capacityChanged = null;
             TimeSpan? delay = null;
@@ -758,6 +757,11 @@ public partial class DownloadQueue : IAsyncDisposable
                     DateTimeOffset now = _timeProvider.GetUtcNow();
                     bool? canStartVerification = null;
                     TimeSpan? verificationWait = null;
+                    KeyValuePair<JobIdentity, ScheduledWork>? verificationDue = null;
+                    // The heap keeps the least urgent of the retained entries at its root. Keep
+                    // at most one dispatch batch, even if thousands of retries have become due.
+                    PriorityQueue<KeyValuePair<JobIdentity, ScheduledWork>, ScheduledPriority>? dueBatch = null;
+                    int dueOrder = 0;
                     foreach (KeyValuePair<JobIdentity, ScheduledWork> entry in _scheduled)
                     {
                         ScheduledWork candidate = entry.Value;
@@ -793,15 +797,26 @@ public partial class DownloadQueue : IAsyncDisposable
                         }
                         // A blocked volume parks only its own entries; other targets stay due.
                         if (IsTargetBlocked(candidate.Item)) continue;
-                        if (at <= now) due.Add(entry);
+                        if (at <= now)
+                        {
+                            // Missing due dates sort before dated work. Within the same priority and
+                            // date retain scan order, including at the boundary between batches.
+                            ScheduledPriority priority = new(candidate.Work.ManualAttempt, candidate.Work.DueAt, dueOrder++);
+                            dueBatch ??= new();
+                            if (dueBatch.Count < MaxScheduledBatch) dueBatch.Enqueue(entry, priority);
+                            else dueBatch.EnqueueDequeue(entry, priority);
+                        }
                         else if (delay == null || at - now < delay) delay = at - now;
                     }
-                    if (due.Count == 0 && verificationDue is { } verification) due.Add(verification);
                     foreach (ScheduledWork item in expired) _cleanupTransits.Add(item.Item);
-                    // One scan yields an ordered batch: manual retries first, then by due time.
+                    // Reverse the worst-first heap order: manual retries first, then earliest due.
                     // Every entry is revalidated just before its own admission (see TryClaimDueLocked).
-                    if (due.Count > 1) due.Sort(static (a, b) => CompareDue(a.Value, b.Value));
-                    if (due.Count > MaxScheduledBatch) due.RemoveRange(MaxScheduledBatch, due.Count - MaxScheduledBatch);
+                    if (dueBatch != null)
+                    {
+                        due = new KeyValuePair<JobIdentity, ScheduledWork>[dueBatch.Count];
+                        for (int index = due.Length - 1; index >= 0; index--) due[index] = dueBatch.Dequeue();
+                    }
+                    else due = verificationDue is { } verification ? [verification] : [];
                     changed = _scheduleChanged.Task;
                 }
                 foreach (ScheduledWork item in expired)
@@ -816,7 +831,7 @@ public partial class DownloadQueue : IAsyncDisposable
                     finally { lock (_stateLock) _cleanupTransits.Remove(item.Item); }
                 }
                 if (expired.Count > 0) _changes.Signal();
-                if (due.Count > 0)
+                if (due.Length > 0)
                 {
                     pass.Dispose();
                     pass = null;
@@ -872,11 +887,17 @@ public partial class DownloadQueue : IAsyncDisposable
     // Upper bound per scan so new manual retries and changed schedule state are seen promptly.
     private const int MaxScheduledBatch = 64;
 
-    private static int CompareDue(ScheduledWork a, ScheduledWork b)
+    // PriorityQueue is a min-heap; compare in reverse dispatch order so overflow discards the worst entry.
+    private readonly record struct ScheduledPriority(bool Manual, DateTimeOffset? DueAt, int ScanOrder)
+        : IComparable<ScheduledPriority>
     {
-        int manual = b.Work.ManualAttempt.CompareTo(a.Work.ManualAttempt);
-        if (manual != 0) return manual;
-        return Nullable.Compare(a.Work.DueAt, b.Work.DueAt);
+        public int CompareTo(ScheduledPriority other)
+        {
+            int manual = Manual.CompareTo(other.Manual);
+            if (manual != 0) return manual;
+            int due = Nullable.Compare(other.DueAt, DueAt);
+            return due != 0 ? due : other.ScanOrder.CompareTo(ScanOrder);
+        }
     }
 
     // Revalidates one batched due entry under the state lock, exactly like the scan that selected it:
