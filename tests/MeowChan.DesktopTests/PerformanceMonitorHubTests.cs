@@ -178,6 +178,41 @@ public sealed class PerformanceMonitorHubTests
     }
 
     [Fact]
+    public void ClearRejectsATickThatReadBeforeTheReset()
+    {
+        IoManualClock clock = new(BaseUtc);
+        FakePerformanceProbe probe = new(BaseUtc);
+        using PerformanceMonitorHub hub = new(probe, clock,
+            new PerformanceMonitorOptions { SampleIntervalMs = 2000 }, activateGlobalCounters: false);
+        using PerformanceMonitorSubscription sub = hub.Subscribe(PerformanceMonitorMode.Visible);
+        probe.Step(TimeSpan.FromSeconds(2), 500, 2L << 20, 0, 0);
+        clock.Advance(TimeSpan.FromSeconds(2));
+        Assert.Equal(1, hub.Snapshot().SampleCount);
+
+        probe.Step(TimeSpan.FromSeconds(2), 500, 2L << 20, 0, 0);
+        probe.AfterCapture = () =>
+        {
+            probe.AfterCapture = null;
+            probe.Step(TimeSpan.FromSeconds(1), 0, 0, 0, 0);
+            hub.Clear();
+        };
+        clock.Advance(TimeSpan.FromSeconds(2));
+
+        PerformanceMonitorSnapshot cleared = hub.Snapshot();
+        Assert.True(cleared.HasBaseline);
+        Assert.False(cleared.HasRates);
+        Assert.Equal(0, cleared.SampleCount);
+        Assert.Equal(0, hub.BuildExportTsv().RowCount);
+
+        probe.Step(TimeSpan.FromSeconds(2), 200, 1L << 20, 0, 0);
+        clock.Advance(TimeSpan.FromSeconds(2));
+        PerformanceMonitorSnapshot resumed = hub.Snapshot();
+        Assert.Equal(1, resumed.SampleCount);
+        Assert.Equal(2.0, resumed.Latest.ElapsedSeconds);
+        Assert.Equal(1L << 20, resumed.Latest.RawDiskReadBytes);
+    }
+
+    [Fact]
     public void BuildExportTsvMatchesUnified63ColumnSchemaUnderGermanCultureAndIsNonDestructive()
     {
         CultureInfo previous = CultureInfo.CurrentCulture;
@@ -298,6 +333,7 @@ public sealed class PerformanceMonitorHubTests
 
         internal int CaptureCount { get; private set; }
         internal int ActiveDownloads { get; set; } = 3;
+        internal Action? AfterCapture { get; set; }
 
         internal void Step(TimeSpan delta, long cpuDeltaMs, long diskReadDelta, long diskWriteDelta, long recheckDelta)
         {
@@ -338,6 +374,7 @@ public sealed class PerformanceMonitorHubTests
                 DeferredInTray: false,
                 Paused: false,
                 SessionVerifiedOriginals: 30);
+            AfterCapture?.Invoke();
             return new PerformanceProbeReading(minute, 450L << 20, verification);
         }
     }
