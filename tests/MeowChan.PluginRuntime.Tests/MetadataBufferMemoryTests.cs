@@ -67,7 +67,7 @@ public sealed class MetadataBufferMemoryTests
             payload[index] = (byte)('a' + (index % 26));
 
         byte[] wire = gzip ? Gzip(payload) : payload;
-        using HttpClient transport = new(new Handler(request =>
+        using Handler handler = new(request =>
         {
             // Force chunked/unknown content-length stream delivery to exercise multi-chunk accumulation.
             HttpResponseMessage response = new(HttpStatusCode.OK)
@@ -77,7 +77,8 @@ public sealed class MetadataBufferMemoryTests
             };
             if (gzip) response.Content.Headers.ContentEncoding.Add("gzip");
             return response;
-        }));
+        });
+        using HttpClient transport = new(handler, disposeHandler: false);
 
         using PluginHostHttp http = new(transport, new RequestPolicyState(), new FixturePlugin().Describe().Sources);
         HostHttpResponse result = Assert.IsType<HostHttpResponse>(
@@ -106,7 +107,7 @@ public sealed class MetadataBufferMemoryTests
         Assert.True(payload.Length > 200 * 1024);
 
         byte[] wire = gzip ? Gzip(payload) : payload;
-        using HttpClient transport = new(new Handler(request =>
+        using Handler handler = new(request =>
         {
             HttpResponseMessage response = new(HttpStatusCode.OK)
             {
@@ -116,7 +117,8 @@ public sealed class MetadataBufferMemoryTests
             response.Content.Headers.ContentType = new("application/json");
             if (gzip) response.Content.Headers.ContentEncoding.Add("gzip");
             return response;
-        }));
+        });
+        using HttpClient transport = new(handler, disposeHandler: false);
 
         using BooruHostHttp host = new(transport, new RequestPolicyState(), [source]);
         using BooruJob job = new(TimeProvider.System, CancellationToken.None);

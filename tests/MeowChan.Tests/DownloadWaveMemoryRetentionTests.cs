@@ -79,7 +79,7 @@ public sealed class DownloadWaveMemoryRetentionTests
             await queue.WaitForIdleAsync().WaitAsync(TestTimeout);
             Assert.Equal(2, queue.TagReconciledThreadCount);
 
-            await queue.CancelThreadAsync(firstThread).WaitAsync(TestTimeout);
+            await queue.CancelDownloadsForThreadAsync(firstThread).WaitAsync(TestTimeout);
             Assert.Equal(1, queue.TagReconciledThreadCount);
 
             await queue.StopAllAsync().WaitAsync(TestTimeout);

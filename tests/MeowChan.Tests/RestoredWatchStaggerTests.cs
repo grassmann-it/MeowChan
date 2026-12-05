@@ -32,8 +32,8 @@ public sealed class RestoredWatchStaggerTests
     [Fact]
     public void TheDefaultWindowLetsTheHalfSecondSpacingApplyToLargeProfiles()
     {
-        Assert.Equal((120, 0, 900), (Registry.RestoreStartWindowDefaultSeconds, Registry.RestoreStartWindowMinSeconds,
-            Registry.RestoreStartWindowMaxSeconds));
+        Assert.Equal((120, 0, 900), (Registry.RestoreStartWindowSecondsDefault, Registry.RestoreStartWindowSecondsMinimum,
+            Registry.RestoreStartWindowSecondsMaximum));
         Assert.Equal(TimeSpan.FromSeconds(120), Registry.DefaultRestoreStartWindow);
 
         // 288 restored watches: about 2.4 first checks per second instead of about 14 under the old fixed 20 s.
