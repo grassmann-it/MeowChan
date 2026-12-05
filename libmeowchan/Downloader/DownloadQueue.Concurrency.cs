@@ -10,6 +10,8 @@ public partial class DownloadQueue
     public const int MaximumParallelDownloadsSafetyLimit = 256;
 
     private int _parallelDownloadsSafetyLimit = ProtectiveParallelDownloadsCeiling;
+    private int _parallelDownloadsPerSource = MaximumParallelDownloadsSafetyLimit;
+    private readonly Dictionary<string, int> _activeDownloadsBySource = new(StringComparer.Ordinal);
 
     /// <summary>The instance's resource safety fence, independent of the requested parallelism.</summary>
     public int ParallelDownloadsSafetyLimit
@@ -42,6 +44,17 @@ public partial class DownloadQueue
     /// Existing active transfers still drain normally after a reduction.
     /// </summary>
     public void UpdateConcurrencyLimits(int requested, int safetyLimit)
+        => UpdateConcurrencyLimitsCore(requested, safetyLimit, null);
+
+    /// <summary>Atomically changes both global limits and the maximum worker reservations per provider.</summary>
+    public void UpdateConcurrencyLimits(int requested, int safetyLimit, int perSource)
+    {
+        if (perSource is < 1 or > MaximumParallelDownloadsSafetyLimit)
+            throw new ArgumentOutOfRangeException(nameof(perSource));
+        UpdateConcurrencyLimitsCore(requested, safetyLimit, perSource);
+    }
+
+    private void UpdateConcurrencyLimitsCore(int requested, int safetyLimit, int? perSource)
     {
         if (requested <= 0) throw new ArgumentOutOfRangeException(nameof(requested), "Max parallel downloads must be greater than zero.");
         ValidateParallelDownloadsSafetyLimit(safetyLimit);
@@ -50,6 +63,7 @@ public partial class DownloadQueue
         {
             _maxParallelDownloads = requested;
             _parallelDownloadsSafetyLimit = safetyLimit;
+            if (perSource.HasValue) _parallelDownloadsPerSource = perSource.Value;
             ready = ReserveWorkersLocked();
         }
         StartWorkers(ready);

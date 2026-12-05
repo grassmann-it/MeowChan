@@ -413,14 +413,18 @@ internal sealed class PixelBufferRelease
     private readonly Action? _afterHiddenRelease;
     private long _delayMilliseconds = Config.PixelBufferReleaseSecondsDefault * 1000L;
     private long? _hiddenSince;
-    // True once the current hide has had its release pass followed by the memory return; a new hide starts over.
     private bool _hiddenReleaseDone;
+    private int _downloadTrimAfterJobs = Config.DownloadTrimAfterJobsDefault;
+    private Func<(int Active, long Finished)>? _downloadProgress;
+    private long _downloadJobsAtLastTrim;
+    private long _lastObservedDownloadJobs;
+    private long? _downloadsQuietSince;
     private static Timer? _timer;
 
     /// <param name="now">Milliseconds of a monotonic clock. Only the shared instance starts the periodic timer.</param>
     /// <param name="afterHiddenRelease">
-    /// Called once per hide, after the first release pass of a window that stayed hidden for the delay. The shared
-    /// instance returns the freed memory to the operating system there (<see cref="HiddenMemoryTrim"/>).
+    /// Called after preview release for a sufficiently long hide, and again after enough download jobs drain.
+    /// The shared instance uses <see cref="HiddenMemoryTrim"/> to return memory to the operating system.
     /// </param>
     internal PixelBufferRelease(Func<long>? now = null, Action? afterHiddenRelease = null)
     {
@@ -437,12 +441,13 @@ internal sealed class PixelBufferRelease
     }
 
     /// <summary>The configured delay in seconds (0 = at the next check). Starts the periodic check on first use.</summary>
-    internal void Configure(int seconds)
+    internal void Configure(int seconds, int downloadTrimAfterJobs = Config.DownloadTrimAfterJobsDefault)
     {
         long delay = Math.Max(0, (long)seconds) * 1000;
         lock (_gate)
         {
             _delayMilliseconds = delay;
+            _downloadTrimAfterJobs = downloadTrimAfterJobs;
             long period = Math.Clamp(delay / 4, 1000, 15_000);
             if (!ReferenceEquals(this, Shared)) return;
             if (_timer == null) _timer = new Timer(_ => Check(), null, period, period);
@@ -464,7 +469,7 @@ internal sealed class PixelBufferRelease
     }
 
     /// <summary>The main window was hidden (tray, minimized) or shown again; with a delay of 0 a hide releases at once.</summary>
-    internal void SetWindowHidden(bool hidden)
+    internal void SetWindowHidden(bool hidden, Func<(int Active, long Finished)>? downloadProgress = null)
     {
         bool now;
         lock (_gate)
@@ -472,6 +477,10 @@ internal sealed class PixelBufferRelease
             if (hidden == _hiddenSince.HasValue) return;
             _hiddenSince = hidden ? _now() : null;
             _hiddenReleaseDone = false;
+            _downloadProgress = hidden ? downloadProgress : null;
+            (int active, long finished) = _downloadProgress?.Invoke() ?? default;
+            _downloadJobsAtLastTrim = _lastObservedDownloadJobs = finished;
+            _downloadsQuietSince = active == 0 ? _hiddenSince : null;
             now = hidden && _delayMilliseconds == 0;
         }
         if (now) Check();
@@ -482,14 +491,11 @@ internal sealed class PixelBufferRelease
     {
         List<Target> due = new();
         long now = _now();
-        bool returnMemory;
         lock (_gate)
         {
             // Due sets are released at every check while they stay due: what was added since (a preload, a late decode) goes too,
             // and a set that is already empty costs one pass over nothing.
             bool hiddenDue = _hiddenSince is { } hidden && now - hidden >= _delayMilliseconds;
-            returnMemory = hiddenDue && !_hiddenReleaseDone;
-            if (returnMemory) _hiddenReleaseDone = true;
             foreach (Target target in _targets)
             {
                 int leases;
@@ -508,7 +514,26 @@ internal sealed class PixelBufferRelease
             catch (Exception) { } // A failing set must not stop the others; it is tried again after its next use.
         }
         // After the release, so that what was just dropped is part of what goes back to the system.
-        if (returnMemory) _afterHiddenRelease?.Invoke();
+        if (_afterHiddenRelease != null && TryClaimMemoryReturn()) _afterHiddenRelease();
         return released;
+    }
+
+    private bool TryClaimMemoryReturn()
+    {
+        lock (_gate)
+        {
+            long now = _now();
+            if (_hiddenSince is not { } hidden || now - hidden < _delayMilliseconds) return false;
+            (int active, long finished) = _downloadProgress?.Invoke() ?? default;
+            if (active > 0) _downloadsQuietSince = null;
+            else if (_downloadsQuietSince == null || finished != _lastObservedDownloadJobs) _downloadsQuietSince = now;
+            _lastObservedDownloadJobs = finished;
+            if (_downloadsQuietSince is not { } quiet || now - quiet < _delayMilliseconds) return false;
+            if (_hiddenReleaseDone && (_downloadTrimAfterJobs == 0 || finished - _downloadJobsAtLastTrim < _downloadTrimAfterJobs))
+                return false;
+            _hiddenReleaseDone = true;
+            _downloadJobsAtLastTrim = finished;
+            return true;
+        }
     }
 }

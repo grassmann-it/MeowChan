@@ -109,8 +109,9 @@ internal sealed class StubImageBoard : IImageBoard, IDisposable
         Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) })) { }
 
     // Explicit transports are owned by the caller; a delegate creates an owned transport instead.
-    public StubImageBoard(HttpMessageHandler handler)
+    public StubImageBoard(HttpMessageHandler handler, string name = "stub")
     {
+        Name = name;
         Board = new ProbeBoard(this);
         _client = new HttpClient(handler, disposeHandler: false);
     }
@@ -134,7 +135,7 @@ internal sealed class StubImageBoard : IImageBoard, IDisposable
         finally { handler?.Dispose(); }
     }
 
-    public string Name => "stub";
+    public string Name { get; } = "stub";
     public string NiceName => "Synthetic provider";
     public Uri BaseUri => new("https://stub.test/");
     public ProbeBoard Board { get; }

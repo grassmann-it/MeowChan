@@ -257,6 +257,8 @@ namespace MeowChan
         internal const int MaxParallelDownloadsMinimum = 1;
         internal const int MaxParallelDownloadsMaximum = Downloader.DownloadQueue.MaximumParallelDownloadsSafetyLimit;
         public int ParallelDownloadsSafetyLimit { get; set; } = Downloader.DownloadQueue.ProtectiveParallelDownloadsCeiling;
+        internal const int ParallelDownloadsPerSourceDefault = 8;
+        public int ParallelDownloadsPerSource { get; set; } = ParallelDownloadsPerSourceDefault;
         [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
         public bool AutomaticUpdateChecks { get; set; } = true;
         [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
@@ -396,6 +398,11 @@ namespace MeowChan
         internal int CompletionScanVisibleMilliseconds { get; set; } = Registry.CompletionScanVisibleMillisecondsDefault;
         [JsonInclude]
         internal int CompletionScanTrayMilliseconds { get; set; } = Registry.CompletionScanTrayMillisecondsDefault;
+        [JsonInclude]
+        internal int DownloadTrimAfterJobs { get; set; } = DownloadTrimAfterJobsDefault;
+        internal const int DownloadTrimAfterJobsDefault = 32;
+        internal const int DownloadTrimAfterJobsMinimum = 0;
+        internal const int DownloadTrimAfterJobsMaximum = 4096;
         /// <summary>Most slash-marker suggestions offered, without changing the text/token scan ceilings.</summary>
         public int SlashTagSuggestionCount { get; set; } = SlashTagSuggestionCountDefault;
         internal const int SlashTagSuggestionCountDefault = Tags.SlashTagSuggestions.DefaultSuggestionCount;
@@ -1342,6 +1349,7 @@ namespace MeowChan
                 Registry.CompletionScanVisibleMillisecondsMinimum, Registry.CompletionScanVisibleMillisecondsMaximum);
             CompletionScanTrayMilliseconds = Math.Clamp(CompletionScanTrayMilliseconds,
                 Registry.CompletionScanTrayMillisecondsMinimum, Registry.CompletionScanTrayMillisecondsMaximum);
+            DownloadTrimAfterJobs = Math.Clamp(DownloadTrimAfterJobs, DownloadTrimAfterJobsMinimum, DownloadTrimAfterJobsMaximum);
             BooruLocalTagSuggestionCount = Math.Clamp(BooruLocalTagSuggestionCount, BooruLocalTagSuggestionMinimum, BooruLocalTagSuggestionMaximum);
             SlashTagSuggestionCount = Math.Clamp(SlashTagSuggestionCount, SlashTagSuggestionCountMinimum, SlashTagSuggestionCountMaximum);
             GalleryVideoSeekStepSeconds = Math.Clamp(GalleryVideoSeekStepSeconds, GalleryVideoSeekStepSecondsMinimum, GalleryVideoSeekStepSecondsMaximum);
@@ -2035,6 +2043,8 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(MaxParallelDownloads), "Parallel downloads must be between " + MaxParallelDownloadsMinimum + " and " + MaxParallelDownloadsMaximum + ".");
             if (ParallelDownloadsSafetyLimit is < 1 or > Downloader.DownloadQueue.MaximumParallelDownloadsSafetyLimit)
                 throw new ArgumentOutOfRangeException(nameof(ParallelDownloadsSafetyLimit), "The parallel download safety limit must be between 1 and 256.");
+            if (ParallelDownloadsPerSource is < 1 or > Downloader.DownloadQueue.MaximumParallelDownloadsSafetyLimit)
+                throw new ArgumentOutOfRangeException(nameof(ParallelDownloadsPerSource), "Parallel downloads per source must be between 1 and 256.");
             if (PluginMaximumProductionWorkers is < 1 or > 8)
                 throw new ArgumentOutOfRangeException(nameof(PluginMaximumProductionWorkers), "The plugin limit must be between 1 and 8.");
             if (PluginWorkerIdleMinutes is < 1 or > 30)
@@ -2091,6 +2101,8 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(CompletionScanVisibleMilliseconds), $"Visible completion scan spacing must be between {Registry.CompletionScanVisibleMillisecondsMinimum} and {Registry.CompletionScanVisibleMillisecondsMaximum} milliseconds.");
             if (CompletionScanTrayMilliseconds is < Registry.CompletionScanTrayMillisecondsMinimum or > Registry.CompletionScanTrayMillisecondsMaximum)
                 throw new ArgumentOutOfRangeException(nameof(CompletionScanTrayMilliseconds), $"Hidden completion scan spacing must be between {Registry.CompletionScanTrayMillisecondsMinimum} and {Registry.CompletionScanTrayMillisecondsMaximum} milliseconds.");
+            if (DownloadTrimAfterJobs is < DownloadTrimAfterJobsMinimum or > DownloadTrimAfterJobsMaximum)
+                throw new ArgumentOutOfRangeException(nameof(DownloadTrimAfterJobs));
             if (SlashTagSuggestionCount is < SlashTagSuggestionCountMinimum or > SlashTagSuggestionCountMaximum)
                 throw new ArgumentOutOfRangeException(nameof(SlashTagSuggestionCount), "SlashTagSuggestionCount is outside its supported range (" + SlashTagSuggestionCountMinimum + " to " + SlashTagSuggestionCountMaximum + ").");
             if (PrivateTagLimit is < PrivateTagMinimumLimit or > PrivateTagMaximumLimit)
@@ -2406,6 +2418,7 @@ namespace MeowChan
                 BandwidthLimiter = BandwidthLimiter,
                 MaxParallelDownloads = MaxParallelDownloads,
                 ParallelDownloadsSafetyLimit = ParallelDownloadsSafetyLimit,
+                ParallelDownloadsPerSource = ParallelDownloadsPerSource,
                 AutomaticUpdateChecks = AutomaticUpdateChecks,
                 ShowInformationNotifications = ShowInformationNotifications,
                 ShowWarningNotifications = ShowWarningNotifications,
@@ -2442,6 +2455,7 @@ namespace MeowChan
                 TrayHostProbeMinutes = TrayHostProbeMinutes,
                 CompletionScanVisibleMilliseconds = CompletionScanVisibleMilliseconds,
                 CompletionScanTrayMilliseconds = CompletionScanTrayMilliseconds,
+                DownloadTrimAfterJobs = DownloadTrimAfterJobs,
                 SlashTagSuggestionCount = SlashTagSuggestionCount,
                 ShrinkWindowForBarebones = ShrinkWindowForBarebones,
                 PrivateTagLimit = PrivateTagLimit,
@@ -2764,6 +2778,7 @@ namespace MeowChan
             BandwidthLimiter = source.BandwidthLimiter;
             MaxParallelDownloads = source.MaxParallelDownloads;
             ParallelDownloadsSafetyLimit = source.ParallelDownloadsSafetyLimit;
+            ParallelDownloadsPerSource = source.ParallelDownloadsPerSource;
             AutomaticUpdateChecks = source.AutomaticUpdateChecks;
             ShowInformationNotifications = source.ShowInformationNotifications;
             ShowWarningNotifications = source.ShowWarningNotifications;
@@ -2800,6 +2815,7 @@ namespace MeowChan
             TrayHostProbeMinutes = source.TrayHostProbeMinutes;
             CompletionScanVisibleMilliseconds = source.CompletionScanVisibleMilliseconds;
             CompletionScanTrayMilliseconds = source.CompletionScanTrayMilliseconds;
+            DownloadTrimAfterJobs = source.DownloadTrimAfterJobs;
             SlashTagSuggestionCount = source.SlashTagSuggestionCount;
             ShrinkWindowForBarebones = source.ShrinkWindowForBarebones;
             PrivateTagLimit = source.PrivateTagLimit;
@@ -3068,6 +3084,7 @@ namespace MeowChan
             BandwidthLimiter = source.BandwidthLimiter;
             MaxParallelDownloads = source.MaxParallelDownloads;
             ParallelDownloadsSafetyLimit = source.ParallelDownloadsSafetyLimit;
+            ParallelDownloadsPerSource = source.ParallelDownloadsPerSource;
             AutomaticUpdateChecks = source.AutomaticUpdateChecks;
             ShowInformationNotifications = source.ShowInformationNotifications;
             ShowWarningNotifications = source.ShowWarningNotifications;
@@ -3104,6 +3121,7 @@ namespace MeowChan
             TrayHostProbeMinutes = source.TrayHostProbeMinutes;
             CompletionScanVisibleMilliseconds = source.CompletionScanVisibleMilliseconds;
             CompletionScanTrayMilliseconds = source.CompletionScanTrayMilliseconds;
+            DownloadTrimAfterJobs = source.DownloadTrimAfterJobs;
             SlashTagSuggestionCount = source.SlashTagSuggestionCount;
             ShrinkWindowForBarebones = source.ShrinkWindowForBarebones;
             PrivateTagLimit = source.PrivateTagLimit;

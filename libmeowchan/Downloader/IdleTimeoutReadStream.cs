@@ -20,6 +20,7 @@ internal sealed class IdleTimeoutReadStream : Stream
     private readonly List<ReadDeadline> _active = new();
     private ReadDeadline? _idle;
     private bool _disposed;
+    private volatile bool _detachedRead;
 
     public IdleTimeoutReadStream(Stream inner, TimeSpan idleTimeout, TimeProvider timeProvider)
     {
@@ -38,6 +39,9 @@ internal sealed class IdleTimeoutReadStream : Stream
     public override bool CanRead => _inner.CanRead;
     public override bool CanSeek => false;
     public override bool CanWrite => false;
+    // A detached read can still mutate the caller's memory. Its array must
+    // stay out of the pool even after this wrapper or the response is disposed.
+    internal bool CanReturnReadBuffer => !_detachedRead;
     public override long Length => throw new NotSupportedException();
     public override long Position
     {
@@ -88,7 +92,10 @@ internal sealed class IdleTimeoutReadStream : Stream
                 // WaitAsync can win before the deadline's forwarding callback.
                 linked.RequestCancellation();
                 if (read != null)
+                {
+                    if (!read.IsCompleted) _detachedRead = true;
                     _ = ObserveLateReadAsync(read);
+                }
                 cancellationToken.ThrowIfCancellationRequested();
                 if (deadline.Expired)
                     throw new TimeoutException("The media body did not supply data within the idle timeout.", exception);
