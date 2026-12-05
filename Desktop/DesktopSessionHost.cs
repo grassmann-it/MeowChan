@@ -179,6 +179,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             queue.CompletedMediaVerificationHours = Config.CompletedMediaVerificationHours;
             queue.CompletedMediaVerificationsPerMinute = Config.CompletedMediaVerificationsPerMinute;
             queue.CompletedMediaVerificationBacklog = Config.CompletedMediaVerificationBacklog;
+            queue.CompletedMediaVerificationReadMiBPerMinute = Config.CompletedMediaVerificationReadMiBPerMinute;
             queue.UpdateParallelDownloadsSafetyLimit(Config.ParallelDownloadsSafetyLimit);
             _downloadQueue = queue;
             queue.UpdateMinimumFreeSpaceBytes((long)Config.MinimumFreeSpaceGiB * 1024 * 1024 * 1024);
@@ -782,6 +783,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             _downloadQueue.CompletedMediaVerificationHours = candidate.CompletedMediaVerificationHours;
             _downloadQueue.CompletedMediaVerificationsPerMinute = candidate.CompletedMediaVerificationsPerMinute;
             _downloadQueue.CompletedMediaVerificationBacklog = candidate.CompletedMediaVerificationBacklog;
+            _downloadQueue.CompletedMediaVerificationReadMiBPerMinute = candidate.CompletedMediaVerificationReadMiBPerMinute;
             if (!candidate.RememberReadingPosition) InvalidateReadingPositionWrites();
             readingFilesCleanedUp = candidate.TryCleanUpReadingPositionAfterOptOut();
             Commands.ShortcutService.Publish(Config.ShortcutBindings);

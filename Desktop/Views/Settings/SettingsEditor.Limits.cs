@@ -48,6 +48,11 @@ public partial class SettingsEditor
             Config.CompletedMediaVerificationBacklogDefault, Config.CompletedMediaVerificationBacklogMinimum,
             Config.CompletedMediaVerificationBacklogMaximum,
             config => config.CompletedMediaVerificationBacklog, (config, value) => config.CompletedMediaVerificationBacklog = value);
+        AddCatalogLimitRow(nameof(Config.CompletedMediaVerificationReadMiBPerMinute), "budgets.verificationReadBudget",
+            Config.CompletedMediaVerificationReadMiBPerMinuteDefault, Config.CompletedMediaVerificationReadMiBPerMinuteMinimum,
+            Config.CompletedMediaVerificationReadMiBPerMinuteMaximum,
+            config => config.CompletedMediaVerificationReadMiBPerMinute, (config, value) => config.CompletedMediaVerificationReadMiBPerMinute = value,
+            "settings.unitMiB");
         AddCatalogLimitRow(nameof(Config.HostRecoverySeconds), "budgets.hostRecoverySeconds",
             Config.HostRecoverySecondsDefault, Config.HostRecoverySecondsMinimum, Config.HostRecoverySecondsMaximum,
             config => config.HostRecoverySeconds, (config, value) => config.HostRecoverySeconds = value, "settings.unitSeconds");

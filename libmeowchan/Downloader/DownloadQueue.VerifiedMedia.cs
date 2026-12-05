@@ -46,6 +46,32 @@ public partial class DownloadQueue
         }
     }
 
+    internal const int CompletedMediaVerificationReadMinMiBPerMinute = 1;
+    internal const int CompletedMediaVerificationReadDefaultMiBPerMinute = 64;
+    internal const int CompletedMediaVerificationReadMaxMiBPerMinute = 4_096;
+
+    private int _completedMediaVerificationReadMiBPerMinute = CompletedMediaVerificationReadDefaultMiBPerMinute;
+    private long _lastCompletedMediaVerificationBytes;
+
+    /// <summary>
+    /// A setting: the read budget of the background recheck lane in MiB per minute, on top of the file rate. After each
+    /// recheck the lane waits until its bytes fit this budget. Repairs, downloads and retries are not limited by it.
+    /// </summary>
+    internal int CompletedMediaVerificationReadMiBPerMinute
+    {
+        get { lock (_stateLock) return _completedMediaVerificationReadMiBPerMinute; }
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(value, CompletedMediaVerificationReadMinMiBPerMinute);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(value, CompletedMediaVerificationReadMaxMiBPerMinute);
+            lock (_stateLock)
+            {
+                _completedMediaVerificationReadMiBPerMinute = value;
+                if (_scheduleTask != null) SignalScheduleLocked();
+            }
+        }
+    }
+
     // Called with the resource fence and after the authoritative owner's generation and intent were checked.
     private bool HasVerifiedMediaReceipt(DownloadItem item, WorkResource owner, MediaWork saved, DateTimeOffset now,
         out bool repairNeeded)
@@ -115,9 +141,42 @@ public partial class DownloadQueue
         && !_interruptedDownloads.Any(job => job.Verification != null || !IsTargetBlocked(job.Item, job.FullTransferDemand));
 
     private TimeSpan CompletedMediaVerificationDelayLocked() => _lastCompletedMediaVerification is long last
-        ? TimeSpan.FromTicks((TimeSpan.TicksPerMinute + _completedMediaVerificationsPerMinute - 1)
-            / _completedMediaVerificationsPerMinute) - _timeProvider.GetElapsedTime(last)
+        ? CompletedMediaVerificationSpacing(_completedMediaVerificationsPerMinute, _completedMediaVerificationReadMiBPerMinute,
+            _lastCompletedMediaVerificationBytes) - _timeProvider.GetElapsedTime(last)
         : TimeSpan.Zero;
+
+    /// <summary>Time until the background recheck lane may start its next file (tests, diagnostics).</summary>
+    internal TimeSpan CompletedMediaVerificationDelay
+    {
+        get { lock (_stateLock) return CompletedMediaVerificationDelayLocked(); }
+    }
+
+    /// <summary>
+    /// The pause after one recheck before the next may start: the slot of the file rate, or the time the read budget needs
+    /// for the bytes the last recheck read, whichever is longer. Without a durable file-version proof (every platform but
+    /// Windows with a USN journal) no receipt is ever kept, so the lane rereads saved files around the clock; the file rate
+    /// alone then let a few large videos read hundreds of MiB per minute.
+    /// </summary>
+    internal static TimeSpan CompletedMediaVerificationSpacing(int filesPerMinute, int readMiBPerMinute, long lastBytes)
+    {
+        long byFiles = (TimeSpan.TicksPerMinute + filesPerMinute - 1) / filesPerMinute;
+        double byBytes = Math.Ceiling(Math.Max(0L, lastBytes) * (double)TimeSpan.TicksPerMinute
+            / (readMiBPerMinute * (double)(1L << 20)));
+        return TimeSpan.FromTicks(Math.Max(byFiles, (long)Math.Min(byBytes, TimeSpan.MaxValue.Ticks / 2)));
+    }
+
+    // Caller holds _stateLock. Bytes are the size of the file the finished recheck read (zero if it never got to read).
+    private void RecordCompletedMediaVerificationLocked(long bytesRead)
+    {
+        _lastCompletedMediaVerification = _timeProvider.GetTimestamp();
+        _lastCompletedMediaVerificationBytes = Math.Max(0L, bytesRead);
+    }
+
+    // The committed length when the recheck restored or replaced the file, else the size of the file it hashed.
+    private static long CompletedMediaVerificationBytes(DownloadItem item, MediaCommitResult? committed, bool read)
+        => !read ? 0 : committed?.Length
+            ?? (string.IsNullOrWhiteSpace(item.DestinationPath) ? null : RegularProfileFile.TryGetIdentity(item.DestinationPath)?.Size)
+            ?? 0;
 
     private void TryStartCompletedMediaVerification(ScheduledWork scheduled)
     {

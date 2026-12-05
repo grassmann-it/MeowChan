@@ -1985,6 +1985,8 @@ public partial class DownloadQueue : IAsyncDisposable
         MediaCommitResult? committed = null;
         bool interrupted = false;
         bool targetBlocked = false;
+        // A recheck that reached its file read counts the file against the lane's read budget.
+        bool verificationRead = false;
         // An external owner has no journal: every job end that is neither a commit nor a reported
         // failure must reach it as a cancellation, or its completion would never terminate.
         bool externalReported = false;
@@ -2016,6 +2018,7 @@ public partial class DownloadQueue : IAsyncDisposable
             if (job.Verification != null && !CanRenewCompletedMedia(job.Item.Thread)) return;
             if (job.Verification?.Work is { LegacyTarget: not null } legacyCompletion)
             {
+                verificationRead = true;
                 RecheckBoundLegacyTarget(job.Item, legacyCompletion, producerAdmission, cancellation.Token);
                 return;
             }
@@ -2061,6 +2064,7 @@ public partial class DownloadQueue : IAsyncDisposable
             }
             // Use only an actual consumer/runtime lease, never a token-self check
             // or a lookup of whichever producer epoch happens to be installed now.
+            verificationRead = job.Verification != null;
             await worker.ExecuteAdmittedAsync(expectedLease, producerAdmission, cancellation.Token).ConfigureAwait(false);
             if (worker.TargetBlocked)
             {
@@ -2162,12 +2166,15 @@ public partial class DownloadQueue : IAsyncDisposable
             // Read the durable 404 deadline before taking the state lock; it is only applied if still needed.
             MediaWork? preservedDeadline = targetBlocked && job.Verification == null ? LoadBlockedDeadline(job.Item, producerAdmission) : null;
             ExternalMediaCancellation? externalEnd = null;
+            // Outside the state lock: the fallback is one stat of the rechecked file.
+            long verificationBytes = job.Verification == null ? 0
+                : CompletedMediaVerificationBytes(job.Item, committed, verificationRead);
             lock (_stateLock)
             {
                 _activeDownloads--;
                 if (job.Verification is { } verification)
                 {
-                    _lastCompletedMediaVerification = _timeProvider.GetTimestamp();
+                    RecordCompletedMediaVerificationLocked(verificationBytes);
                     if ((interrupted || targetBlocked) && !_stopping && job.Replacement == null
                         && !_cancelledThreads.TryGetValue(job.Item.Thread, out _))
                         _scheduled.TryAdd(job.Identity, verification);

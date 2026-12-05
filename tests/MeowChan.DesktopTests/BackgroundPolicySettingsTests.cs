@@ -302,6 +302,9 @@ public sealed class BackgroundPolicySettingsTests
         [nameof(Config.CompletedMediaVerificationBacklog)] = new(config => config.CompletedMediaVerificationBacklog,
             (config, value) => config.CompletedMediaVerificationBacklog = value, Config.CompletedMediaVerificationBacklogDefault,
             Config.CompletedMediaVerificationBacklogMinimum, Config.CompletedMediaVerificationBacklogMaximum),
+        [nameof(Config.CompletedMediaVerificationReadMiBPerMinute)] = new(config => config.CompletedMediaVerificationReadMiBPerMinute,
+            (config, value) => config.CompletedMediaVerificationReadMiBPerMinute = value, Config.CompletedMediaVerificationReadMiBPerMinuteDefault,
+            Config.CompletedMediaVerificationReadMiBPerMinuteMinimum, Config.CompletedMediaVerificationReadMiBPerMinuteMaximum),
         [nameof(Config.HostRecoverySeconds)] = new(config => config.HostRecoverySeconds, (config, value) => config.HostRecoverySeconds = value,
             Config.HostRecoverySecondsDefault, Config.HostRecoverySecondsMinimum, Config.HostRecoverySecondsMaximum),
         [nameof(Config.FollowUpJitterSeconds)] = new(config => config.FollowUpJitterSeconds, (config, value) => config.FollowUpJitterSeconds = value,
@@ -315,6 +318,7 @@ public sealed class BackgroundPolicySettingsTests
         { nameof(Config.CompletionScanTrayMilliseconds), 5_000, 100, 10_000 },
         { nameof(Config.DirtyResourceBudget), 256, 32, 4_096 },
         { nameof(Config.CompletedMediaVerificationBacklog), 4_096, 64, 1_000_000 },
+        { nameof(Config.CompletedMediaVerificationReadMiBPerMinute), 64, 1, 4_096 },
         { nameof(Config.HostRecoverySeconds), 60, 5, 900 },
         { nameof(Config.FollowUpJitterSeconds), 0, 0, 60 },
     };
@@ -420,6 +424,8 @@ public sealed class BackgroundPolicySettingsTests
     [InlineData("budgets.dirtyResourceBudgetHint")]
     [InlineData("budgets.verificationBacklog")]
     [InlineData("budgets.verificationBacklogHint")]
+    [InlineData("budgets.verificationReadBudget")]
+    [InlineData("budgets.verificationReadBudgetHint")]
     [InlineData("budgets.hostRecoverySeconds")]
     [InlineData("budgets.hostRecoverySecondsHint")]
     [InlineData("budgets.followUpJitterSeconds")]
