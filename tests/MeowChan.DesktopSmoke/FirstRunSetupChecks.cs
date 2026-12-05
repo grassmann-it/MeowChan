@@ -173,11 +173,18 @@ internal static class FirstRunSetupChecks
             Require(Math.Abs(footerTop - Top(later)) <= 1 && Math.Abs(Top(later) - Top(apply)) <= 1
                 && Bottom(body) <= Top(later) + 1 && Bottom(apply) <= window.ClientSize.Height + 1
                 && later.IsEffectivelyVisible && apply.IsEffectivelyVisible && later.IsEnabled && apply.IsEnabled,
-                "The footer moved or clipped its actions at the minimum height.");
-            foreach (Control target in new Control[] { Need<Button>("SetupBrowseButton"), check, rate, count, later, apply })
+                FormattableString.Invariant($"""
+                    The footer moved or clipped its actions at the minimum height.
+                    Initial Later top={footerTop}; Later={Top(later)}..{Bottom(later)}; Apply={Top(apply)}..{Bottom(apply)};
+                    body bottom={Bottom(body)}; Later visible/enabled={later.IsEffectivelyVisible}/{later.IsEnabled};
+                    Apply visible/enabled={apply.IsEffectivelyVisible}/{apply.IsEnabled}; {Geometry()}
+                    """));
+            Expander details = Need<Expander>("SetupDetails");
+            foreach (Control target in new Control[] { Need<Button>("SetupBrowseButton"), check, rate, count, details, later, apply })
             {
                 RawKeyboardInput.Press(window, Key.Tab);
-                Require(target.IsFocused, $"Unexpected focus before {target.Name}.");
+                Require(target.IsFocused || ReferenceEquals(target, details) && details.IsKeyboardFocusWithin,
+                    $"Unexpected focus before {target.Name}.");
             }
             RawKeyboardInput.Press(window, Key.Tab, RawInputModifiers.Shift);
             Require(later.IsFocused, "Shift+Tab did not return from Apply to Later.");

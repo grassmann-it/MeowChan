@@ -337,8 +337,12 @@ internal static partial class GalleryPlaybackFeatureChecks
         viewer.ContextOpenChanged += _ => contextWrites++;
         Slider volume = Find<Slider>(viewer, "GalleryVideoVolume");
         if (Environment.GetEnvironmentVariable("MEOWCHAN_REQUIRE_FUNCTIONAL_AUDIO") == "1")
-            Require(evidence.AudioAvailable && evidence.AudioTracks > 0 && evidence.PlayedAudioBuffers > 0,
-                "MEOWCHAN_REQUIRE_FUNCTIONAL_AUDIO=1 requires actual available audio, an audio track and played audio buffers before transport volume branch selection.");
+            await UntilAsync(async () =>
+            {
+                evidence = await player.InspectPlaybackAsync();
+                return evidence.AudioAvailable && evidence.AudioTracks > 0 && evidence.PlayedAudioBuffers > 0
+                    && volume.IsEffectivelyEnabled;
+            }, "The real audio fixture did not report rendered audio buffers and enable volume.");
         bool nativeUnavailable = !evidence.AudioAvailable;
         bool ProvesNativeUnavailable(GalleryVideoPlayer.PlaybackEvidence sample) =>
             sample.HasPlayback && !sample.AudioAvailable && sample.AudioTracks > 0
@@ -348,7 +352,7 @@ internal static partial class GalleryPlaybackFeatureChecks
         else
         {
             Require(evidence.AudioAvailable && evidence.AudioTracks > 0, "Synthetic audio track is unavailable; volume acceptance cannot silently skip.");
-            Require(volume.IsEffectivelyEnabled, "Real audio fixture did not enable volume.");
+            await UntilAsync(() => volume.IsEffectivelyEnabled, "Real audio fixture did not enable volume.");
         }
         // A no-output fixture disables the volume slider. Its hover is still a real
         // pointer motion, but the disabled popup child is not an actionable native
