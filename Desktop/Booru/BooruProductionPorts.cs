@@ -196,6 +196,25 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
     public Task<BooruLoadResult> RetryOriginalAsync(string postId, CancellationToken cancellationToken) =>
         RetryOriginalAsync(postId, saveRefusalOnly: false, cancellationToken);
 
+    public async Task<BooruLoadResult> RetryOriginalAsync(BooruPostView post, BooruLoadOrigin origin, string? query,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(post);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (post.SourceId != _sourceId || post.Identity.InstanceId != _instanceId || !_originals.Owns(post.Identity))
+            return new BooruLoadResult(BooruLoadStatus.Failed, BooruCodes.BooruSource);
+        bool stored;
+        try { stored = await Task.Run(() => _catalog.TryGetPost(post.Identity) is not null, cancellationToken).ConfigureAwait(false); }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception exception) when (BooruCatalogPersistenceException.IsStoreWriteFailure(exception))
+        {
+            return new BooruLoadResult(BooruLoadStatus.Failed, BooruCodes.NotAdmitted);
+        }
+        return stored
+            ? await RetryOriginalAsync(post.PostId, saveRefusalOnly: false, cancellationToken).ConfigureAwait(false)
+            : await LoadOriginalAsync(post, origin, query, cancellationToken).ConfigureAwait(false);
+    }
+
     public Task<BooruLoadResult> SaveOriginalRefusalAsync(string postId, CancellationToken cancellationToken) =>
         RetryOriginalAsync(postId, saveRefusalOnly: true, cancellationToken);
 

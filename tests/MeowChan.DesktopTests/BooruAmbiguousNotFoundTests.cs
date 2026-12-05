@@ -159,6 +159,50 @@ public sealed class BooruAmbiguousNotFoundTests
         Assert.Equal(0, queuePort.ActiveHolds);
     }
 
+    [Fact]
+    public async Task RetryOriginalAdmitsDirectlyWhenFirstAttemptFailedBeforeStoringPost()
+    {
+        using TempDirectory root = new();
+        using ProfileLease lease = ProfileLease.Acquire(root.Path);
+        BooruCatalogStore catalog = new(root.Path, lease);
+        catalog.Read();
+        await using DownloadQueue queue = new(1, 1L << 30);
+        try
+        {
+            queue.ConfigureWorkState(new WorkStateStore(root.Path, lease));
+            lease.Admission.CompleteStartup();
+            await queue.SetPausedAsync(true);
+            using StubImageHandler handler = new();
+            using HttpClient client = new(handler, disposeHandler: false);
+            string mediaRoot = Path.Combine(root.Path, "media");
+            Directory.CreateDirectory(mediaRoot);
+            BooruOriginalQueue originals = new(queue, catalog, mediaRoot, client);
+            using BooruOriginalQueuePort queuePort = new(originals, catalog, "danbooru");
+            BooruPost full = new(new("danbooru", "42"), BooruFieldPresence.Media | BooruFieldPresence.Rating,
+                new("https://danbooru.donmai.us/posts/42"), Rating: BooruRating.General, RawRating: "g",
+                Media: [new(BooruMediaRole.Original, new("https://cdn.donmai.us/data/42.jpg"), ".jpg",
+                    Image.Length, 10, 10, Convert.ToBase64String(MD5.HashData(Image)))]);
+            BooruPostView view = BooruPostView.From(full);
+
+            // Post 42 has no catalog record yet (simulating an earlier failed/offline initial LoadOriginalAsync).
+            Assert.Null(catalog.TryGetPost(view.Identity));
+            BooruLoadResult retried = await ((IBooruQueuePort)queuePort).RetryOriginalAsync(view, BooruLoadOrigin.Search, "cat", default);
+            Assert.Equal(BooruLoadStatus.Queued, retried.Status);
+            Assert.Equal(BooruOriginalIntent.Requested, catalog.TryGetPost(view.Identity)!.OriginalIntent);
+
+            // After cancelling the now-stored post, RetryOriginalAsync re-admits the stored claim cleanly.
+            Assert.True(await queuePort.CancelOriginalAsync("42", default));
+            Assert.Equal(BooruOriginalIntent.Cancelled, catalog.TryGetPost(view.Identity)!.OriginalIntent);
+            BooruLoadResult retriedStored = await ((IBooruQueuePort)queuePort).RetryOriginalAsync(view, BooruLoadOrigin.Search, "cat", default);
+            Assert.Equal(BooruLoadStatus.Queued, retriedStored.Status);
+            Assert.Equal(BooruOriginalIntent.Requested, catalog.TryGetPost(view.Identity)!.OriginalIntent);
+        }
+        finally
+        {
+            await queue.StopAllAsync().WaitAsync(Deadline);
+        }
+    }
+
     private sealed class TrackingHoldQueuePort : IBooruQueuePort
     {
         internal int ActiveHolds { get; private set; }

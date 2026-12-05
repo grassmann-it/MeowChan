@@ -26,6 +26,8 @@ internal static class BooruAddUrl
         BooruAddPostOutcome Failure(string text) => new(null, Line(text));
         try
         {
+            if (services.Content is { HasChoice: false })
+                return Failure(BooruCodeLabel(BooruCodes.ContentBlocked));
             BooruCallResult<BooruPostView> read = await services.Search.ReadObservedPostAsync(postId, services.Queue, token).ConfigureAwait(false);
             if (read.Status != BooruCallStatus.Ok)
                 return Failure(ReadFailure(read, services.Search.ProviderName));
@@ -33,12 +35,13 @@ internal static class BooruAddUrl
                 return Failure(Texts.T("booru.ui.status.failed", BooruCodeLabel("wrong_post")));
             // The content boundary comes before the original's own availability: a blocked post is not
             // reported as merely "restricted" or "no original", and it never reaches the queue.
-            if (services.Content is { } content && (!content.HasChoice || !content.Allows(post)))
+            BooruPostView? resolved = services.Queue.ResolveContent(post);
+            if (resolved is null || services.Content is { } content && (!content.HasChoice || !content.Allows(resolved)))
                 return Failure(BooruCodeLabel(BooruCodes.ContentBlocked));
-            if (post.OriginalAccess != BooruOriginalAccess.Available)
-                return Failure(Texts.T(BooruText.Prefix + "load." + (post.OriginalAccess == BooruOriginalAccess.Restricted
+            if (resolved.OriginalAccess != BooruOriginalAccess.Available)
+                return Failure(Texts.T(BooruText.Prefix + "load." + (resolved.OriginalAccess == BooruOriginalAccess.Restricted
                     ? BooruRowLoad.Restricted : BooruRowLoad.NoOriginal)));
-            BooruLoadResult load = await services.Queue.LoadOriginalAsync(post, BooruLoadOrigin.OneShot, null, token).ConfigureAwait(false);
+            BooruLoadResult load = await services.Queue.LoadOriginalAsync(resolved, BooruLoadOrigin.OneShot, null, token).ConfigureAwait(false);
             return load.Status switch
             {
                 BooruLoadStatus.Queued => new(MeowChan.AdmissionStatus.Added, Line(Texts.T(BooruText.Prefix + "load.Queued"))),

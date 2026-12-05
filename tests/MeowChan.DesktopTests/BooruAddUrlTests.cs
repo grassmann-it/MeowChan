@@ -70,8 +70,25 @@ public sealed class BooruAddUrlTests : IDisposable
         BooruAddPostOutcome outcome = await BooruAddUrl.LoadPostAsync(services, "8", CancellationToken.None);
 
         Assert.Null(outcome.Status);
+        Assert.Equal(0, _h.Search.Requests);
         Assert.Empty(_h.Queue.Loads);
         Assert.Contains("#8", outcome.Text);
+    }
+
+    [BooruSharedFact]
+    public async Task LocallyBlockedPostReportsContentBlockedBeforeOriginalAvailability()
+    {
+        _h.Search.OnPost = (id, _) => Task.FromResult(BooruCallResult<BooruPostView>.Ok(
+            BooruUiFixtures.Post(id, BooruOriginalAccess.Restricted, BooruRating.General)));
+        _h.Queue.OnResolveContent = _ => null;
+        BooruWorkbenchServices services = WithContent(MeowChan.Booru.BooruContentProfileState.Ready,
+            BooruPostClaimRating.Sensitive);
+
+        BooruAddPostOutcome outcome = await BooruAddUrl.LoadPostAsync(services, "8", CancellationToken.None);
+
+        Assert.Null(outcome.Status);
+        Assert.Empty(_h.Queue.Loads);
+        Assert.Contains(BooruText.CodeText(BooruCodes.ContentBlocked), outcome.Text);
     }
 
     [BooruSharedTheory]

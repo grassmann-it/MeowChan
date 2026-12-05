@@ -629,6 +629,44 @@ public sealed class BooruSearchModelTests : IDisposable
     }
 
     [Fact]
+    public async Task LoadAndRetryCleanUpHandingAndActionLockWhenMediaBecomesDisallowedMidAction()
+    {
+        _h.Serve(perPage: 1);
+        await BooruTestSupport.SearchAsync(_model, "cat");
+
+        bool disallow = false;
+        _h.Queue.OnResolveContent = post => disallow ? null : post;
+        void BlockOnceHanding()
+        {
+            if (_model.View.Rows is [{ Load: BooruRowLoad.Handing }]) disallow = true;
+        }
+        _model.Changed += BlockOnceHanding;
+        try
+        {
+            await _model.LoadOriginalAsync("101");
+            Assert.Empty(_h.Queue.Loads);
+            Assert.Equal(BooruRowLoad.Failed, _model.View.Rows[0].Load);
+            Assert.Equal(BooruCodes.ContentBlocked, _model.View.Rows[0].LoadCode);
+
+            disallow = false;
+            await _model.RetryOriginalAsync("101");
+            Assert.Empty(_h.Queue.Retries);
+            Assert.Equal(BooruRowLoad.Failed, _model.View.Rows[0].Load);
+            Assert.Equal(BooruCodes.ContentBlocked, _model.View.Rows[0].LoadCode);
+        }
+        finally
+        {
+            _model.Changed -= BlockOnceHanding;
+            _h.Queue.OnResolveContent = null;
+        }
+
+        // Once media is allowed again, Retry is not wedged by a leaked _originalActions entry.
+        await _model.RetryOriginalAsync("101");
+        Assert.Equal(new[] { "101" }, _h.Queue.Retries);
+        Assert.Equal(BooruRowLoad.Queued, _model.View.Rows[0].Load);
+    }
+
+    [Fact]
     public async Task CancelAndRetryMutationsAreSingleFlightForOneRow()
     {
         _h.Serve(perPage: 1);
