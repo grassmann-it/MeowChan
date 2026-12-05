@@ -331,7 +331,7 @@ public partial class DownloadQueue : IAsyncDisposable
                 await WaitUntilResumedAsync(StoppingToken).ConfigureAwait(false);
                 if (delay > TimeSpan.Zero)
                 {
-                    try { await changed.WaitAsync(delay, _timeProvider, StoppingToken).ConfigureAwait(false); }
+                    try { await changed.WaitAsync(delay > MaxTimerWait ? MaxTimerWait : delay, _timeProvider, StoppingToken).ConfigureAwait(false); }
                     catch (TimeoutException) { }
                 }
                 else
