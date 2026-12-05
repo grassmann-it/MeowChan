@@ -219,6 +219,7 @@ public sealed class LocalizationTests : IDisposable
             Assert.Equal("ru", Texts.Language);
             Assert.Equal("Настройки", Texts.Own("settings.title"));
             Assert.Null(Texts.Own("booru.ui.repair.openPlugin"));
+            Assert.Null(Texts.Own("plugins.filesHint"));
             Assert.Equal(before, File.ReadAllBytes(path));
         }
     }
@@ -228,6 +229,9 @@ public sealed class LocalizationTests : IDisposable
     [InlineData("shell.tagline.quip.acmeanvils", "ACME")]
     [InlineData("downloads.copySessionUrls", "Copiar URL de la sesión ({0})")]
     [InlineData("booru.ui.post.favorites.few", "{0} favoritos en Danbooru")]
+    [InlineData("plugins.filesHint", "Elige un archivo con «{0}».")]
+    [InlineData("downloads.watcher.counts", "{0} de {1}")]
+    [InlineData("downloads.watcher.findingRow", "{0}: {1}")]
     public void PartialReleasedUserPackWithOnlyHistoricalKeysSurvivesTwoStarts(string key, string translation)
     {
         using TempDirectory directory = new();
