@@ -43,18 +43,22 @@ internal sealed partial class DesktopSessionHost
                     bool slot = true;
                     var work = GetThreadWorkSnapshots();
                     // Rotate first access to the single byte slot, so a permanently busy lane cannot starve another.
-                    for (int i = 0; i < 3 && CanRunMediaInventory(); i++)
+                    try
                     {
-                        int lane = (i + start) % 3;
-                        try
+                        for (int i = 0; i < 3 && CanRunMediaInventory(); i++)
                         {
-                            if (await RunMediaInventorySliceAsync(sweep, cursor, work, lane, slot, token).ConfigureAwait(false)) slot = false;
-                        }
-                        catch (Exception error) when (ArchiveLocalFileCheck.IsReadFailure(error))
-                        {
-                            PerformanceDiagnostics.Record("media.inventory", "inventory-unavailable", value: lane);
+                            int lane = (i + start) % 3;
+                            try
+                            {
+                                if (await RunMediaInventorySliceAsync(sweep, cursor, work, lane, slot, token).ConfigureAwait(false)) slot = false;
+                            }
+                            catch (Exception error) when (ArchiveLocalFileCheck.IsReadFailure(error))
+                            {
+                                PerformanceDiagnostics.Record("media.inventory", "inventory-unavailable", value: lane);
+                            }
                         }
                     }
+                    finally { sweep.ClearPassCache(); }
                 }
                 await Task.Delay(TimeSpan.FromMinutes(1), token).ConfigureAwait(false);
             }
@@ -165,7 +169,8 @@ internal sealed partial class DesktopSessionHost
                     var receipt = receipts[asset.AssetId].LastOrDefault();
                     if (receipt != null)
                     {
-                        if (await ObserveWorkOriginalAsync(sweep, receipt, Allowed, slot, period, now, token).ConfigureAwait(false)) return true;
+                        if (await ObserveWorkOriginalAsync(sweep, receipt, Allowed, slot, period, now, token,
+                            knownPath: TryMatchKnownManifestPath(receipt, asset)).ConfigureAwait(false)) return true;
                         continue;
                     }
                     // A directory alone can be shared. Require a thread binding or a legacy
@@ -202,8 +207,14 @@ internal sealed partial class DesktopSessionHost
         void AdvanceDirectory() { cursor.ArchiveDirectory++; cursor.ArchiveAsset = 0; }
     }
 
+    internal static string? TryMatchKnownManifestPath(MediaWork media, MediaAssetReference asset) =>
+        media.CommittedAssetId == asset.AssetId && asset.Variant == media.Variant
+        && asset.RequestedFileName == Path.GetFileName(media.DestinationPath)
+        && (media.MediaIdentifier == null || asset.MediaIdentifier == media.MediaIdentifier)
+            ? asset.Path : null;
+
     private Task<bool> ObserveWorkOriginalAsync(MediaInventorySweep sweep, MediaWork media, Func<bool> allowed,
-        bool slot, TimeSpan period, DateTimeOffset now, CancellationToken token)
+        bool slot, TimeSpan period, DateTimeOffset now, CancellationToken token, string? knownPath = null)
     {
         if (media is not { Status: MediaWorkStatus.Succeeded, CommittedAssetId: { } asset }
             || Path.GetDirectoryName(media.DestinationPath) is not { } directory
@@ -214,7 +225,7 @@ internal sealed partial class DesktopSessionHost
             && ProfileSnapshot.PathComparer.Equals(Path.GetDirectoryName(receipt.Stamp.OriginalPath), directory)
             ? receipt.Stamp : null;
         var original = new MediaInventorySweep.Original(directory, Path.GetFileName(media.DestinationPath),
-            asset, null, media.MediaIdentifier, media.Variant, verified, media.LocalOriginal);
+            asset, knownPath, media.MediaIdentifier, media.Variant, verified, media.LocalOriginal);
         return sweep.ObserveAsync(original, allowed, () => !_downloadQueue.CheckInactiveMediaOnlyOnChange, slot, period, now, token);
     }
 
