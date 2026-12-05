@@ -16,6 +16,9 @@ internal sealed class BackgroundWorkPolicy
     /// <summary>Whether deferrable background work waits right now.</summary>
     internal bool DeferBackgroundWork { get { lock (_sync) return _enabled && _hidden; } }
 
+    /// <summary>The window is hidden independently of the opt-in; maintenance whose result only feeds the window can use it.</summary>
+    internal bool WindowHidden { get { lock (_sync) return _hidden; } }
+
     /// <summary>Times the profile started deferring (tests, diagnostics).</summary>
     internal long Deferrals => Interlocked.Read(ref _deferrals);
 

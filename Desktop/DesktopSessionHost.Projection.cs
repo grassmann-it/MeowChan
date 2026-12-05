@@ -114,6 +114,13 @@ internal sealed partial class DesktopSessionHost
     private bool _captureUrgent;
     private bool _projectionWindowVisible = true;
     private long? _lastCaptureEnd;
+
+    /// <summary>
+    /// Coalescing spacing while the shell is hidden in the tray or minimized. A hidden window still needs a current
+    /// pause state and tray summary, but no 250 ms progress cadence over hundreds of watches; urgent captures
+    /// (commands, restore, lifecycle) still wake the loop immediately.
+    /// </summary>
+    internal static TimeSpan HiddenProjectionSpacing { get; set; } = TimeSpan.FromSeconds(10);
     private long _projectionVersion;
     private volatile bool _projectionClosed;
     private long _captureCount, _coalescedRequests, _captureFailures, _lastCaptureTicks, _maxCaptureTicks;
@@ -193,7 +200,7 @@ internal sealed partial class DesktopSessionHost
                 if (_pendingCapture == null) { _captureRunning = false; return; }
                 if (!_captureUrgent && !_captureAdmissionClosed && _lastCaptureEnd is long last)
                 {
-                    TimeSpan spacing = _projectionWindowVisible ? TimeSpan.FromMilliseconds(250) : TimeSpan.FromSeconds(2);
+                    TimeSpan spacing = _projectionWindowVisible ? TimeSpan.FromMilliseconds(250) : HiddenProjectionSpacing;
                     remaining = spacing - _downloadQueue.Clock.GetElapsedTime(last);
                 }
                 if (remaining > TimeSpan.Zero)

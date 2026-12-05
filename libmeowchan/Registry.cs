@@ -1188,7 +1188,10 @@ public sealed partial class Registry : IAsyncDisposable
                     {
                         if (_lastCompletionScanEnd is long last)
                         {
-                            TimeSpan spacing = _completionWindowVisible ? TimeSpan.FromMilliseconds(200) : TimeSpan.FromSeconds(1);
+                            // A hidden window has no visible completion to catch: slow the durable completion sweep
+                            // from five per second to one every five seconds. The next visible capture reads the
+                            // newest state; a completion that arrives meanwhile keeps its wakeup below.
+                            TimeSpan spacing = _completionWindowVisible ? TimeSpan.FromMilliseconds(200) : TimeSpan.FromSeconds(5);
                             TimeSpan remaining = spacing - Stopwatch.GetElapsedTime(last);
                             if (remaining > TimeSpan.Zero)
                                 await Task.Delay(remaining, _queue.StoppingToken).ConfigureAwait(false);

@@ -17,6 +17,7 @@ namespace MeowChan;
 public partial class ArchivePage
 {
     private DispatcherTimer? _readerUpdateTimer;
+    private bool _readerUpdateTimerParked;
     private bool _checkingReaderUpdate;
     private bool _readerUpdateCatchUp;
     private long _readerCoverageRevision;
@@ -184,12 +185,30 @@ public partial class ArchivePage
         if (e.Property == Visual.IsVisibleProperty || e.Property == Window.WindowStateProperty) ReaderVisibilityChanged();
     }
 
-    // Hiding rejects a probe that is still running (same epoch as gallery coverage); showing again catches up once.
+    // Hiding rejects a probe that is still running (same epoch as gallery coverage) and parks the 2 s timer itself;
+    // showing starts it again and catches up once.
     private void ReaderVisibilityChanged()
     {
         bool shown = ReaderWindowShown;
         if (shown == _readerWindowShown) return;
         _readerWindowShown = shown;
+        // Only a timer this visibility rule parked is restarted: a caller that stopped it deliberately keeps it stopped.
+        if (_readerUpdateTimer != null)
+        {
+            if (shown)
+            {
+                if (_readerUpdateTimerParked)
+                {
+                    _readerUpdateTimerParked = false;
+                    _readerUpdateTimer.Start();
+                }
+            }
+            else if (_readerUpdateTimer.IsEnabled)
+            {
+                _readerUpdateTimerParked = true;
+                _readerUpdateTimer.Stop();
+            }
+        }
         ++_readerCoverageRevision;
         _readerUpdateCatchUp = true;
         if (shown && !_ended && !_obscuredByGallery && !_checkingReaderUpdate) ReaderVisibilityCatchUpTask = CheckReaderUpdatesAsync();

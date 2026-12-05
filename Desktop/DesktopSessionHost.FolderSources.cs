@@ -35,6 +35,7 @@ internal sealed partial class DesktopSessionHost
     private Timer? _folderSourceRescanTimer;
     private Timer? _folderSourceNotify;
     private int _folderSourceNotifyPending;
+    private bool _folderSourceRescanPending;
     private bool _folderSourcesStopped;
 
     // Adoption constructs the host on a worker. The lease we hold here stays with
@@ -369,6 +370,17 @@ internal sealed partial class DesktopSessionHost
 
     private async Task RescanAllFolderSourcesOnTimerAsync()
     {
+        // P-096 gap: the opt-in tray profile deferred the hashing pass but not the timer that feeds it. A scan is
+        // maintenance whose only result is a refreshed window; it waits while hidden and runs once on release.
+        lock (_folderSourceSync)
+        {
+            if (_folderSourcesStopped) return;
+            if (_backgroundWork.WindowHidden)
+            {
+                _folderSourceRescanPending = true;
+                return;
+            }
+        }
         IReadOnlyList<FolderSourceRoot> roots;
         try { roots = FolderSourceCatalog.ReadRoots(); }
         catch (Exception error) when (FolderSourceFailure(error)) { return; }

@@ -81,17 +81,30 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
     private readonly BackgroundWorkPolicy _backgroundWork = new();
     internal BackgroundWorkPolicy BackgroundWork => _backgroundWork;
 
-    /// <summary>The main window went to the tray (hidden) or came back; deferrable background work follows the profile.</summary>
+    /// <summary>The main window went to the tray or was minimized; deferrable background work follows the profile.</summary>
     internal void SetWindowHiddenInTray(bool hidden)
     {
-        if (_backgroundWork.SetWindowHidden(hidden)) ApplyBackgroundWork();
+        // Completion receipts renew by hashing whole media files. Nobody sees a hidden window, and the receipt age is
+        // only a maintenance deadline, so the verification lane waits for the next visible window (no tray disk read).
+        _downloadQueue.DeferCompletedMediaVerification = hidden;
+        _backgroundWork.SetWindowHidden(hidden);
+        // Apply even when the opt-in profile is off: the folder-source rescan uses the hidden state independently and
+        // must run its pending catch-up on release.
+        ApplyBackgroundWork();
     }
 
     private void ApplyBackgroundWork()
     {
+        bool catchUpRescan;
         // Same lock as the hasher's creation, which reads the current state when it is built.
         lock (_folderSourceSync)
+        {
             if (_folderSourceHasher is { } hasher) hasher.BackgroundDeferred = _backgroundWork.DeferBackgroundWork;
+            // A timer rescan that fell into a hidden window runs once on release instead of being lost.
+            catchUpRescan = !_backgroundWork.WindowHidden && _folderSourceRescanPending;
+            if (catchUpRescan) _folderSourceRescanPending = false;
+        }
+        if (catchUpRescan) _ = Task.Run(RescanAllFolderSourcesOnTimerAsync);
     }
     internal long ReceivedMediaBytes => _registry.ReceivedMediaBytes;
     internal ExportHistoryStore ExportHistory { get; }

@@ -84,7 +84,8 @@ public partial class DownloadQueue
     }
 
     private bool CanStartCompletedMediaVerificationLocked =>
-        !_paused && _activeDownloads == 0 && _pendingDownloads.Count == 0 && _admissionWaiters.Count == 0
+        !_paused && !_deferCompletedMediaVerification
+        && _activeDownloads == 0 && _pendingDownloads.Count == 0 && _admissionWaiters.Count == 0
         && _reservedExternalAdmissions == 0 && _reservedSuccessors == 0
         && !_interruptedDownloads.Any(job => job.Verification != null || !IsTargetBlocked(job.Item, job.FullTransferDemand));
 
