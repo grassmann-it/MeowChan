@@ -387,10 +387,10 @@ public sealed partial class Registry : IAsyncDisposable
                 warnings.Add(pruneWarning);
             WorkResourceLoad journal = _workStore == null ? new WorkResourceLoad(Array.Empty<WorkResource>(), Array.Empty<UnreadableWorkRow>())
                 : WorkStateAccess.For(_workStore).LoadReadableResources();
-            RefreshWorkCache(warnings);
+            HashSet<string> unreadable = journal.Unreadable.Select(row => row.Url).ToHashSet(StringComparer.Ordinal);
+            RefreshWorkCache(warnings, unreadable);
             IReadOnlyList<WorkResource> durable = journal.Resources.Select(saved =>
                 RecoverInterruptedRepair(saved, admission)).ToArray();
-            HashSet<string> unreadable = journal.Unreadable.Select(row => row.Url).ToHashSet(StringComparer.Ordinal);
             foreach (UnreadableWorkRow row in journal.Unreadable)
                 warnings.Add($"Could not read durable watch '{row.Url}' ({row.Reason}); it was not restored and its journal entry was retained.");
             Dictionary<string, WorkResource> byUrl = durable.ToDictionary(item => item.Url, StringComparer.Ordinal);

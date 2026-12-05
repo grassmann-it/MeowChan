@@ -10,6 +10,33 @@ public sealed class MediaRuleDecisionTests
     private static readonly ResourceId Thread = new ResourceId("4chan", "g", "123");
 
     [Fact]
+    public async Task BatchSharesEqualRulesWhilePreservingPerCandidateEvidenceAndHistoricalOverrides()
+    {
+        await using DecisionFixture fixture = await DecisionFixture.CreateAsync();
+        await fixture.Rules.SaveAsync([OnlyJpeg()]);
+        await fixture.Catalog.GetOrCreateDecisionAsync(fixture.Metadata("1", size: 5), fixture.Rules);
+        await fixture.Catalog.GetOrCreateDecisionAsync(fixture.Metadata("2", extension: ".png", size: 7), fixture.Rules);
+        await fixture.Catalog.GetOrCreateDecisionAsync(fixture.Metadata("3", size: 9), fixture.Rules);
+        await ExecuteSqlAsync(fixture.Catalog.DatabasePath, """
+            UPDATE media_decisions SET selection_json=json_set(selection_json,'$.SizeMode',2,'$.MaximumBytes',10)
+            WHERE media_id='3'
+            """);
+        var rows = await fixture.Catalog.GetDecisionsAsync(Thread);
+        Assert.Same(rows[0].Selection.EffectiveRule, rows[1].Selection.EffectiveRule);
+        Assert.Equal(MediaSelectionReason.TypeExcluded, rows[1].Selection.Reason);
+        Assert.Equal(7L, rows[1].Selection.SizeBytes);
+        Assert.Equal(rows[0].Selection.EffectiveRule.Revision, rows[2].Selection.EffectiveRule.Revision);
+        Assert.Equal(10L, rows[2].Selection.EffectiveRule.SizeLimit.Bytes);
+        Assert.NotSame(rows[0].Selection.EffectiveRule, rows[2].Selection.EffectiveRule);
+
+        await ExecuteSqlAsync(fixture.Catalog.DatabasePath, """
+            UPDATE media_decisions SET selection_json=json_set(selection_json,'$.TypesOrigin.Thread','unexpected')
+            WHERE media_id='2'
+            """);
+        await Assert.ThrowsAsync<InvalidDataException>(() => fixture.Catalog.GetDecisionsAsync(Thread));
+    }
+
+    [Fact]
     public async Task ExclusionsSurviveChangedRulesMetadataAndRestartWhileNewCandidatesUseNewRules()
     {
         await using DecisionFixture fixture = await DecisionFixture.CreateAsync();

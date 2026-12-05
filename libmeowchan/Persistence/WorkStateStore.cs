@@ -182,15 +182,25 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
         return new WorkResourceLoad(resources, unreadable);
     });
 
+    // Discovery for a full projection rebuild. A key conveys no authority: the caller
+    // re-reads and validates the current row under its URL fence before loading media.
+    internal string[] LoadResourceUrls() => RunRead(() =>
+    {
+        Interlocked.Increment(ref _resourceBatchReads);
+        using ProfileSqliteSession.SessionConnection db = OpenReadOnly();
+        using SqliteCommand command = db.CreateCommand();
+        command.CommandText = "SELECT url FROM work_resources ORDER BY url";
+        using SqliteDataReader reader = command.ExecuteReader();
+        List<string> urls = new();
+        while (reader.Read()) urls.Add(reader.GetString(0));
+        PerformanceDiagnostics.Record("work.sql", "resource-keys", value: urls.Count);
+        return urls.ToArray();
+    });
+
     private IReadOnlyList<WorkResource> LoadResourcesCore(List<UnreadableWorkRow>? unreadable) =>
-        EnumerateResources(unreadable, skipUnreadable: unreadable != null).ToList();
+        EnumerateResources(unreadable).ToList();
 
-    // A full presentation refresh needs only the thread keys. Do not hold all
-    // final snapshots alive while collecting them (then reload under each fence).
-    internal string[] LoadReadableThreadUrls() => RunRead(() => EnumerateResources(null, skipUnreadable: true)
-        .Where(resource => resource.IsThread).Select(resource => resource.Url).ToArray());
-
-    private IEnumerable<WorkResource> EnumerateResources(List<UnreadableWorkRow>? unreadable, bool skipUnreadable)
+    private IEnumerable<WorkResource> EnumerateResources(List<UnreadableWorkRow>? unreadable)
     {
         Interlocked.Increment(ref _resourceBatchReads);
         using ProfileSqliteSession.SessionConnection db = OpenReadOnly();
@@ -206,9 +216,9 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
             {
                 resource = ReadShared<WorkResource>(reader.GetString(1), url);
             }
-            catch (Exception exception) when (skipUnreadable && exception is InvalidDataException or JsonException)
+            catch (Exception exception) when (unreadable != null && exception is (InvalidDataException or JsonException))
             {
-                unreadable?.Add(new UnreadableWorkRow(url, exception.Message));
+                unreadable.Add(new UnreadableWorkRow(url, exception.Message));
                 continue;
             }
             Interlocked.Increment(ref _materializedRows);

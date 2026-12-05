@@ -246,7 +246,13 @@ public sealed partial class ArchiveCatalog
         command.Parameters.AddWithValue("$thread", resource.Thread!);
         List<CandidateDecision> decisions = new List<CandidateDecision>();
         using SqliteDataReader reader = command.ExecuteReader();
-        while (reader.Read()) decisions.Add(ReadDecision(reader, resource));
+        EffectiveMediaRule? previous = null;
+        while (reader.Read())
+        {
+            CandidateDecision decision = ReadDecision(reader, resource, previous);
+            decisions.Add(decision);
+            previous = decision.Selection.EffectiveRule;
+        }
         return new ReadOnlyCollection<CandidateDecision>(decisions);
     }
 
@@ -283,7 +289,7 @@ public sealed partial class ArchiveCatalog
             AND media_id=$media AND variant=$variant;
         """;
 
-    private static CandidateDecision ReadDecision(SqliteDataReader reader, ResourceId resource)
+    private static CandidateDecision ReadDecision(SqliteDataReader reader, ResourceId resource, EffectiveMediaRule? previous = null)
     {
         try
         {
@@ -295,7 +301,7 @@ public sealed partial class ArchiveCatalog
                     AttachmentReferences = ReadAttachmentReferences(CandidateOptionalString(reader, 13)),
                     ExpectedSha1 = CandidateOptionalString(reader, 14), ProviderSizeHint = ArchiveSql.ReadSizeHint(CandidateOptionalString(reader, 15)) };
             metadata = CopyCandidateIntegrity(metadata);
-            MediaSelectionResult selection = DeserializeSelection(reader.GetString(9));
+            MediaSelectionResult selection = DeserializeSelection(reader.GetString(9), previous);
             DateTimeOffset decidedAt = DateTimeOffset.ParseExact(reader.GetString(10), "O", CultureInfo.InvariantCulture);
             return new CandidateDecision(metadata, selection, decidedAt);
         }
@@ -346,7 +352,7 @@ public sealed partial class ArchiveCatalog
         return JsonSerializer.Serialize(document, CandidateSelectionJsonContext.Default.CandidateSelectionDocument);
     }
 
-    private static MediaSelectionResult DeserializeSelection(string json)
+    private static MediaSelectionResult DeserializeSelection(string json, EffectiveMediaRule? previous)
     {
         try
         {
@@ -361,9 +367,7 @@ public sealed partial class ArchiveCatalog
             bool excluded = document.Reason is MediaSelectionReason.TypeExcluded or MediaSelectionReason.SizeExceeded or MediaSelectionReason.FilterNoMatch;
             if (excluded != (document.Outcome == MediaSelectionOutcome.Excluded))
                 throw new InvalidDataException("The saved candidate selection outcome and reason conflict.");
-            EffectiveMediaRule effective = new EffectiveMediaRule(document.Revision,
-                new MediaTypeSelection(document.TypesMode, document.Extensions), new MediaSizeLimit(document.SizeMode, document.MaximumBytes),
-                FromOriginDocument(document.TypesOrigin), FromOriginDocument(document.SizeOrigin)) { ImageFilter = document.ImageFilter ?? MediaImageFilterRule.Disabled, ImageFilterOrigin = document.ImageFilterOrigin == null ? null : FromOriginDocument(document.ImageFilterOrigin) };
+            EffectiveMediaRule effective = RestoreEffectiveRule(document, previous);
             string? extension = document.ObservedExtension == null ? null : MediaTypeSelection.NormalizeExtension(document.ObservedExtension);
             if (effective.TypesOrigin.Revision != effective.Revision || effective.SizeLimitOrigin.Revision != effective.Revision)
                 throw new InvalidDataException("The saved rule origin revisions conflict.");
@@ -383,6 +387,37 @@ public sealed partial class ArchiveCatalog
             throw new InvalidDataException("A saved candidate selection is damaged; it was not reevaluated.", exception);
         }
     }
+
+    // A watch commonly restores hundreds of decisions from one rule revision. The revision alone
+    // is insufficient: imported or historical rows can have different effective values and origins.
+    private static EffectiveMediaRule RestoreEffectiveRule(CandidateSelectionDocument row, EffectiveMediaRule? previous)
+    {
+        MediaImageFilterRule filter = row.ImageFilter ?? MediaImageFilterRule.Disabled;
+        if (previous != null && previous.Revision == row.Revision
+            && previous.SizeLimit.Mode == row.SizeMode && previous.SizeLimit.Bytes == row.MaximumBytes
+            && previous.Types.Mode == row.TypesMode && row.Extensions.SequenceEqual(previous.Types.Extensions, StringComparer.Ordinal)
+            && SameOrigin(row.TypesOrigin, previous.TypesOrigin) && SameOrigin(row.SizeOrigin, previous.SizeLimitOrigin)
+            && SameOrigin(row.ImageFilterOrigin, previous.ImageFilterOrigin) && SameFilter(filter, previous.ImageFilter))
+            return previous;
+
+        return new EffectiveMediaRule(row.Revision, new MediaTypeSelection(row.TypesMode, row.Extensions),
+            new MediaSizeLimit(row.SizeMode, row.MaximumBytes), FromOriginDocument(row.TypesOrigin), FromOriginDocument(row.SizeOrigin))
+        {
+            ImageFilter = filter,
+            ImageFilterOrigin = row.ImageFilterOrigin == null ? null : FromOriginDocument(row.ImageFilterOrigin)
+        };
+    }
+
+    private static bool SameOrigin(CandidateRuleOriginDocument? row, MediaRuleOrigin? origin) =>
+        row == null || origin == null ? row == null && origin == null
+        : row.Revision == origin.Revision && row.Kind == origin.Scope?.Kind && row.Source == origin.Scope?.Source
+            && row.Board == origin.Scope?.Board && row.Thread == origin.Scope?.Thread;
+
+    private static bool SameFilter(MediaImageFilterRule first, MediaImageFilterRule second) =>
+        ReferenceEquals(first, second) || first.Mode == second.Mode && first.PluginId == second.PluginId
+        && first.FilterKey == second.FilterKey && first.SchemaVersion == second.SchemaVersion
+        && first.Parameters.Count == second.Parameters.Count
+        && first.Parameters.All(pair => second.Parameters.TryGetValue(pair.Key, out string? value) && value == pair.Value);
 
     private static CandidateRuleOriginDocument ToOriginDocument(MediaRuleOrigin origin)
         => new CandidateRuleOriginDocument

@@ -114,14 +114,14 @@ internal static class BooruWatcherPauseFile
     /// A failed catalog publish leaves its previous generation available. The next reader uses only the
     /// generation belonging to the catalog it actually opened.
     /// </summary>
-    internal static Generation Prepare(string catalogPath, string stagedPath, Generation? previous, byte[] catalog,
+    internal static Generation Prepare(string catalogPath, string stagedPath, Generation? previous, string catalogHash,
         Dictionary<string, DateTimeOffset> deadlines, CancellationToken token)
     {
         FileStamp stamp;
         using (FileStream stage = RegularProfileFile.OpenRead(stagedPath))
             stamp = FileStamp.From(RegularProfileFile.TryGetIdentity(stage))
                 ?? throw new IOException("The new catalog revision could not be identified.");
-        Generation next = new(Digest(catalog), stamp, deadlines);
+        Generation next = new(catalogHash, stamp, deadlines);
         Generation[] generations = previous is null ? [next] : [previous, next];
         AtomicJsonFile.ReplaceUnderLease(PathFor(catalogPath), Serialize(generations), checkAuthority: null, token);
         return next;

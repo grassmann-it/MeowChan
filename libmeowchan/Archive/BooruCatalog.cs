@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -1111,7 +1112,8 @@ internal sealed class BooruCatalogStore
 
     /// <summary>
     /// A validated, frozen snapshot plus its lookup indexes. The indexes belong to exactly one live cache entry; a
-    /// successful write extends them for the next entry, a failed write discards the whole entry.
+    /// successful write extends them for the next entry. Publication invalidates the old entry before changing the
+    /// catalog or its pause journal; a failure while only writing the temporary file leaves the old entry usable.
     /// </summary>
     private sealed class Cache
     {
@@ -1443,39 +1445,42 @@ internal sealed class BooruCatalogStore
         bool rebuildIndexes = false, Action? checkPublication = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(snapshot, _json);
-        long limit = DocumentLimitBytes;
-        // The limit stops growth only: a write that does not enlarge the document (pause, resume, a shrinking
-        // rewrite) stays possible even when the document is already above a limit that was lowered afterwards, and a
-        // pure state change (cancel, remove) gets a small slack because a longer state name is a few bytes larger.
-        long allowed = WriteCeiling(previous.DocumentBytes, limit, stateChangeOnly);
-        if (bytes.Length > allowed) throw CatalogFull(bytes.Length, limit);
-        PublishLocked(previous, snapshot, bytes, addedPostKey, addedWatcherId, admission, cancellationToken,
-            rebuildIndexes, checkPublication);
+        PublishLocked(previous, snapshot, null, addedPostKey, addedWatcherId, admission, cancellationToken,
+            stateChangeOnly, rebuildIndexes, checkPublication);
     }
 
-    private void PublishLocked(Cache previous, BooruCatalogSnapshot snapshot, byte[] bytes, BooruPostKey? addedPostKey,
+    private void PublishLocked(Cache previous, BooruCatalogSnapshot snapshot, byte[]? prepared, BooruPostKey? addedPostKey,
         string? addedWatcherId, ProfileAdmissionToken admission, CancellationToken cancellationToken,
-        bool rebuildIndexes = false, Action? checkPublication = null)
+        bool stateChangeOnly = false, bool rebuildIndexes = false, Action? checkPublication = null)
     {
+        long limit = DocumentLimitBytes;
+        // A relocation callback already preflighted its exact bytes while holding the profile lock.
+        long allowed = prepared?.LongLength ?? WriteCeiling(previous.DocumentBytes, limit, stateChangeOnly);
         var deadlines = snapshot.Watchers.Where(watcher => watcher.PauseUntilUtc.HasValue)
             .ToDictionary(watcher => watcher.WatcherId, watcher => watcher.PauseUntilUtc!.Value, StringComparer.Ordinal);
         string directory = Path.GetDirectoryName(_path)!;
         Directory.CreateDirectory(directory);
         string temporary = Path.Combine(directory, $".{FileName}.{Guid.NewGuid():N}.tmp");
-        // Whatever happens from here, the cached entry may no longer describe the file.
-        _cache = null;
         try
         {
-            using (FileStream stream = new(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None,
-                       81920, FileOptions.WriteThrough))
+            long length;
+            string? digest;
+            using (FileStream stream = new(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            using (IncrementalHash? hash = deadlines.Count == 0 ? null : IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
+            using (BooruCatalogOutput output = new(stream, allowed, hash, cancellationToken))
             {
-                stream.Write(bytes);
+                if (prepared != null) output.Write(prepared);
+                else JsonSerializer.Serialize(output, snapshot, _json);
+                length = output.Length;
+                if (length > allowed) throw CatalogFull(length, limit);
+                digest = hash == null ? null : Convert.ToHexString(hash.GetHashAndReset());
                 stream.Flush(flushToDisk: true);
             }
             cancellationToken.ThrowIfCancellationRequested();
-            BooruWatcherPauseFile.Generation? timedPauses = deadlines.Count == 0 ? null
-                : BooruWatcherPauseFile.Prepare(_path, temporary, previous.TimedPauses, bytes, deadlines, cancellationToken);
+            // From here publication can change the catalog or its pause journal. Private page deltas never live in this cache.
+            _cache = null;
+            BooruWatcherPauseFile.Generation? timedPauses = digest == null ? null
+                : BooruWatcherPauseFile.Prepare(_path, temporary, previous.TimedPauses, digest, deadlines, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             BeforeAdmittedMutationForTests?.Invoke(admission);
             checkPublication?.Invoke();
@@ -1486,8 +1491,8 @@ internal sealed class BooruCatalogStore
             AfterAdmittedMutationForTests?.Invoke(admission);
             var identity = RegularProfileFile.TryGetIdentity(_path);
             _cache = rebuildIndexes
-                ? new Cache(snapshot, bytes.Length, identity, timedPauses)
-                : previous.Next(snapshot, bytes.Length, identity, addedPostKey, addedWatcherId, timedPauses);
+                ? new Cache(snapshot, length, identity, timedPauses)
+                : previous.Next(snapshot, length, identity, addedPostKey, addedWatcherId, timedPauses);
         }
         finally
         {

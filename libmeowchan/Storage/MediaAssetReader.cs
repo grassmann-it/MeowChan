@@ -318,12 +318,10 @@ public sealed partial class MediaStore
         if (read.Corrupt)
             return CorruptAssetSnapshot(directory);
 
-        Dictionary<string, string> currentAssets = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (KeyValuePair<string, MediaManifestEntry> current in read.Manifest.Entries)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (!IsValidAssetEntry(directory, current.Key, current.Value)) return CorruptAssetSnapshot(directory);
-            currentAssets.Add(current.Key, GetAssetId(current.Key, current.Value));
         }
         List<MediaAssetReference> assets = new List<MediaAssetReference>(read.Manifest.Assets.Count);
         foreach (KeyValuePair<string, MediaManifestAsset> pair in read.Manifest.Assets)
@@ -334,29 +332,30 @@ public sealed partial class MediaStore
                 || pair.Key != GetAssetId(asset.RequestedFileName, asset.Entry))
                 return CorruptAssetSnapshot(directory);
             MediaManifestEntry entry = asset.Entry;
-            bool current = currentAssets.TryGetValue(asset.RequestedFileName, out string? currentId)
-                && currentId == pair.Key;
+            // ReadManifestAsync projects each current entry into Assets with AddAsset, retaining
+            // this exact object. Historical wire entries are independent, even for the same name.
+            bool current = ReferenceEquals(entry, read.Manifest.Entries.GetValueOrDefault(asset.RequestedFileName));
             assets.Add(new MediaAssetReference(pair.Key, entry.MediaIdentifier, entry.Variant, asset.RequestedFileName,
                 Path.Combine(directory, entry.FileName), entry.Length, entry.Sha256.ToLowerInvariant(),
                 entry.SourceUrl, entry.OriginalFileName, current) { Md5 = entry.Md5, Sha1 = entry.Sha1 });
         }
+        MediaAssetSnapshot snapshot = new(directory, MediaManifestStatus.Available, read.SourceVersion,
+            read.Generation, assets, attachmentBindings: read.Manifest.AttachmentBindings,
+            originalEvidence: read.Manifest.OriginalEvidence, derivedRepresentations: read.Manifest.DerivedRepresentations,
+            supersedes: read.Manifest.Supersedes);
         try
         {
-            Dictionary<string, MediaAssetReference> byId = assets.ToDictionary(asset => asset.AssetId, StringComparer.Ordinal);
             foreach (var pair in read.Manifest.AttachmentBindings)
             {
                 MediaIntegrityValidation.ValidateBinding(pair.Key, pair.Value);
                 MediaAttachmentBinding binding = pair.Value;
-                if (!byId.TryGetValue(binding.AssetId, out MediaAssetReference? asset)
+                if (snapshot.FindById(binding.AssetId) is not { } asset
                     || !MediaAttachmentResolver.BindingMatchesAsset(binding, asset)) return CorruptAssetSnapshot(directory);
             }
         }
         catch (Exception error) when (error is InvalidDataException or ArgumentException or FormatException or NullReferenceException)
         { return CorruptAssetSnapshot(directory); }
-        return new MediaAssetSnapshot(directory, MediaManifestStatus.Available, read.SourceVersion,
-            read.Generation, assets, attachmentBindings: read.Manifest.AttachmentBindings,
-            originalEvidence: read.Manifest.OriginalEvidence, derivedRepresentations: read.Manifest.DerivedRepresentations,
-            supersedes: read.Manifest.Supersedes);
+        return snapshot;
     }
 
     private static MediaAssetSnapshot CorruptAssetSnapshot(string directory)
