@@ -726,7 +726,7 @@ public sealed partial class Registry : IAsyncDisposable
                 if (snapshot.Intent == WorkIntent.Suppressed || !OperatingSystem.IsLinux() && !snapshot.NeedsStorageCheck) continue;
                 Resolve(snapshot.Url, out Resource? resource);
                 if (resource != null && _archiveCleanupReservations.ContainsKey(resource.Key)) continue;
-                selected.Add((LiveStorageThread(resource) ?? resource?.Thread, snapshot.Media));
+                selected.Add((LiveStorageThread(resource, out _) ?? resource?.Thread, snapshot.Media));
             }
         }
         foreach (var (thread, rows) in selected) _queue.QueueLegacyTargets(thread, rows, root, epoch);

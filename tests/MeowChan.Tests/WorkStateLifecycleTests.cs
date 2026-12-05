@@ -507,6 +507,118 @@ public sealed class WorkStateLifecycleTests
     }
 
     [Fact]
+    public async Task StorageConfirmationDoesNotPublishAgainstFailedWatchRetirement()
+    {
+        await ConfirmStorageDuringWatchSetupRollbackAsync(failStop: true, changeSelection: false);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StorageConfirmationWaitsForWatchRetirementAndRevalidatesSelection(bool changeSelection)
+    {
+        await ConfirmStorageDuringWatchSetupRollbackAsync(failStop: false, changeSelection: changeSelection);
+    }
+
+    private static async Task ConfirmStorageDuringWatchSetupRollbackAsync(bool failStop, bool changeSelection)
+    {
+        using TempDirectory directory = new();
+        using ProfileLease lease = ProfileLease.Acquire(directory.Path);
+        WorkStateStore work = new(directory.Path, lease);
+        SeedCompletedMissing(work, directory.Path);
+        var root = Assert.IsType<DownloadRootBinding>(DownloadRootBinding.Capture(directory.Path));
+        MediaWork row = Assert.Single(work.LoadMedia(ThreadUrl, 1)) with { TargetVolume = null };
+        Assert.True(work.CommitMedia(row));
+        await using DownloadQueue queue = new(1, 1L << 30);
+        await queue.SetPausedAsync(true);
+        using StubImageBoard provider = new();
+        TaskCompletionSource stopping = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource publishing = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        InvalidOperationException startFailure = new("Monitor start failed.");
+        IOException stopFailure = new("First monitor stop failed.");
+        CompletedRetryMonitor retiring = new(provider.Board, new Uri(ThreadUrl))
+        {
+            StartFailure = startFailure,
+            BeforeStop = async attempt =>
+            {
+                if (attempt != 1) return;
+                stopping.SetResult();
+                await release.Task.WaitAsync(TestWait.Timeout);
+                if (failStop) throw stopFailure;
+            }
+        };
+        // Bound cleanup: a regression holding the Registry gate must not hang the runner.
+        Registry registry = new([provider], queue, directory.Path, TimeSpan.FromMinutes(1), 60,
+            new SessionStore(directory.Path, lease), workStore: work) { ConfirmedDownloadRoot = root };
+        using CancellationTokenSource cancel = new();
+        try
+        {
+            await registry.StartAsync(lease);
+            provider.ThreadFactory = _ => retiring;
+            Task<int> retry = registry.RetryCompletedMediaAsync(ThreadUrl);
+            await stopping.Task.WaitAsync(TestWait.Timeout);
+            provider.ThreadFactory = uri =>
+            {
+                // This resolve runs at publication, under both gates, after measurement.
+                publishing.TrySetResult();
+                return new ProbeThread(provider.Board, uri);
+            };
+            Task<StorageConfirmationResult> confirmation = registry.ConfirmStorageAsync(root,
+                new Dictionary<string, long> { [ThreadUrl] = 1 }, null, cancel.Token);
+            await publishing.Task.WaitAsync(TestWait.Timeout);
+            // Acquiring both gates here proves publication yielded to the retiring watch.
+            using (var admission = lease.Admission.EnterStoreWriter())
+                await registry.BindStorageRootAsync(root, () => { }, admission, cancel.Token).WaitAsync(TestWait.Timeout);
+            Assert.Equal(row, Assert.Single(work.LoadMedia(ThreadUrl, 1)));
+            Assert.Equal(WorkIntent.Completed, Assert.Single(work.LoadResources()).Intent);
+            Assert.False(confirmation.IsCompleted);
+
+            if (changeSelection)
+            {
+                row = row with { Failure = "Changed after measurement." };
+                Assert.True(work.CommitMedia(row));
+            }
+            release.SetResult();
+
+            if (failStop)
+            {
+                await Assert.ThrowsAsync<AggregateException>(() => retry.WaitAsync(TestWait.Timeout));
+                Assert.Same(stopFailure, await Assert.ThrowsAsync<IOException>(() => confirmation.WaitAsync(TestWait.Timeout)));
+            }
+            else
+            {
+                Assert.Same(startFailure, await Assert.ThrowsAsync<InvalidOperationException>(() => retry.WaitAsync(TestWait.Timeout)));
+                StorageConfirmationResult result = await confirmation.WaitAsync(TestWait.Timeout);
+                Assert.Equal(changeSelection ? 0 : 1, result.Scheduled);
+                Assert.Equal(changeSelection ? 1 : 0, result.Unresolved);
+            }
+
+            MediaWork saved = Assert.Single(work.LoadMedia(ThreadUrl, 1));
+            if (failStop || changeSelection)
+            {
+                Assert.Equal(row, saved);
+                Assert.Equal(WorkIntent.Completed, Assert.Single(work.LoadResources()).Intent);
+                Assert.Empty(registry.Threads);
+            }
+            else
+            {
+                Assert.Equal(MediaWorkStatus.Ready, saved.Status);
+                Assert.True(saved.ManualAttempt);
+                Assert.Equal(WorkIntent.Repairing, Assert.Single(work.LoadResources()).Intent);
+                Assert.NotSame(retiring, Assert.Single(registry.Threads));
+            }
+        }
+        finally
+        {
+            cancel.Cancel();
+            release.TrySetResult();
+            await registry.StopAsync().WaitAsync(TestWait.Timeout);
+            await registry.DisposeAsync();
+        }
+    }
+
+    [Fact]
     public async Task ParallelCompletedRepairWaitsForRetiringWatchAndRetriesDifferentMedia()
     {
         using TempDirectory directory = new();

@@ -13,11 +13,14 @@ using MeowChan.Persistence;
 
 public sealed partial class Registry
 {
-    private IThread? LiveStorageThread(Resource? resource)
+    private IThread? LiveStorageThread(Resource? resource, out Task? stopping)
     {
         lock (_state)
-            return resource != null && _watches.TryGetValue(resource.Key, out Watch? watch) && watch.Ready && !watch.Stopping
-                ? watch.Thread : null;
+        {
+            Watch? watch = resource == null ? null : _watches.GetValueOrDefault(resource.Key);
+            stopping = watch?.StopAttempt?.Task;
+            return watch is { Ready: true, Stopping: false } ? watch.Thread : null;
+        }
     }
 
     internal async Task BindStorageRootAsync(DownloadRootBinding root, Action persistRoot,
@@ -104,60 +107,72 @@ public sealed partial class Registry
         List<(MediaWork Old, DownloadQueue.StorageInspection Check)> inspected, HashSet<MediaWorkKey> keys,
         StorageConfirmationResult result, CancellationToken token)
     {
-        ProfileAdmissionToken? admission = null;
-        try
+        Task? stopping = null;
+        while (true)
         {
-            // Hashes finished and closed their handles. Revalidate routing, generation, cleanup,
-            // job ownership, exact old rows and file identity at publication.
-            using var routing = await _chanMediaAdmission.EnterAsync(token).ConfigureAwait(false);
-            using var gate = await _gate.EnterAsync(token).ConfigureAwait(false);
-            RequireStorageRoot(root);
-            if (_confirmedDownloadRoot != root) throw new DriveNotFoundException("The confirmed root changed.");
-            var first = batch[0];
-            if (access.FindOwnerSummary(first.ResourceUrl) is not { } summary || summary.Generation != first.Generation
-                || summary.Intent == WorkIntent.Suppressed)
+            // Monitor callbacks may need either gate. A failed stop still owns the key:
+            // propagate its error without touching the batch; otherwise revalidate from the top.
+            if (stopping != null) await stopping.WaitAsync(token).ConfigureAwait(false);
+            ProfileAdmissionToken? admission = null;
+            try
             {
-                result.Unresolved += inspected.Count;
-                return;
-            }
-            Resolve(summary.Url, out Resource? resource);
-            // A completed owner can contain a large final thread snapshot. Ordinary confirmation
-            // batches need only its scalar summary.
-            if (resource != null && _queue.HasArchiveCleanupReservations
-                && ArchiveCleanupWait(resource, access.FindResource(summary.Url)?.OutputRoot ?? root.Path) != null)
-            {
-                result.Unresolved += inspected.Count;
-                return;
-            }
-            token.ThrowIfCancellationRequested();
-            admission = EnterRegistryWriter();
-            IThread? live = LiveStorageThread(resource);
-            bool scheduled = _queue.CommitConfirmedTargets(live ?? resource?.Thread, root, inspected, admission, token, result);
-            if (scheduled && resource?.Thread != null)
-            {
-                var owner = access.FindResource(summary.Url);
-                if (owner == null || owner.Generation != summary.Generation || owner.Intent == WorkIntent.Suppressed)
-                    throw new InvalidOperationException("The selected repair generation changed.");
-                if (owner.Intent == WorkIntent.Completed)
+                // Hashes finished and closed their handles. Revalidate routing, generation, cleanup,
+                // job ownership, exact old rows and file identity at publication.
+                using var routing = await _chanMediaAdmission.EnterAsync(token).ConfigureAwait(false);
+                using var gate = await _gate.EnterAsync(token).ConfigureAwait(false);
+                RequireStorageRoot(root);
+                if (_confirmedDownloadRoot != root) throw new DriveNotFoundException("The confirmed root changed.");
+                var first = batch[0];
+                if (access.FindOwnerSummary(first.ResourceUrl) is not { } summary || summary.Generation != first.Generation
+                    || summary.Intent == WorkIntent.Suppressed)
                 {
-                    owner = CommitWorkState(owner with { Intent = WorkIntent.Repairing }, admission)
-                        ?? throw new InvalidOperationException("The selected repair generation changed.");
-                    if (live != null) _queue.UpdateWorkOwner(live, owner);
+                    result.Unresolved += inspected.Count;
+                    return;
                 }
-                if (live == null || owner.Intent == WorkIntent.Repairing) _workResources[resource.Key] = owner.RuntimeCopy();
-                if (live == null) await AdmitAsync(resource, owner.OutputRoot, persist: false, admission: admission).ConfigureAwait(false);
+                Resolve(summary.Url, out Resource? resource);
+                // A completed owner can contain a large final thread snapshot. Ordinary confirmation
+                // batches need only its scalar summary.
+                if (resource != null && _queue.HasArchiveCleanupReservations
+                    && ArchiveCleanupWait(resource, access.FindResource(summary.Url)?.OutputRoot ?? root.Path) != null)
+                {
+                    result.Unresolved += inspected.Count;
+                    return;
+                }
+                // A stopping watch isn't live, but still owns the key. Don't publish media work
+                // before we know a replacement can use it.
+                IThread? live = LiveStorageThread(resource, out stopping);
+                if (stopping != null) continue;
+
+                token.ThrowIfCancellationRequested();
+                admission = EnterRegistryWriter();
+                bool scheduled = _queue.CommitConfirmedTargets(live ?? resource?.Thread, root, inspected, admission, token, result);
+                if (scheduled && resource?.Thread != null)
+                {
+                    var owner = access.FindResource(summary.Url);
+                    if (owner == null || owner.Generation != summary.Generation || owner.Intent == WorkIntent.Suppressed)
+                        throw new InvalidOperationException("The selected repair generation changed.");
+                    if (owner.Intent == WorkIntent.Completed)
+                    {
+                        owner = CommitWorkState(owner with { Intent = WorkIntent.Repairing }, admission)
+                            ?? throw new InvalidOperationException("The selected repair generation changed.");
+                        if (live != null) _queue.UpdateWorkOwner(live, owner);
+                    }
+                    if (live == null || owner.Intent == WorkIntent.Repairing) _workResources[resource.Key] = owner.RuntimeCopy();
+                    if (live == null) await AdmitAsync(resource, owner.OutputRoot, persist: false, admission: admission).ConfigureAwait(false);
+                }
+                var publishedBatch = batch.Select(MediaWorkKey.Of).ToHashSet();
+                _queue.ReleaseStorageSelection(publishedBatch);
+                keys.ExceptWith(publishedBatch);
+                RefreshWorkCache();
+                SignalChanged();
+                return;
             }
-            var publishedBatch = batch.Select(MediaWorkKey.Of).ToHashSet();
-            _queue.ReleaseStorageSelection(publishedBatch);
-            keys.ExceptWith(publishedBatch);
-            RefreshWorkCache();
-            SignalChanged();
+            catch (WatchSetupFailure failure)
+            {
+                ExceptionDispatchInfo.Throw(await DrainFailedWatchSetupAsync(failure).ConfigureAwait(false));
+                throw;
+            }
+            finally { admission?.Dispose(); }
         }
-        catch (WatchSetupFailure failure)
-        {
-            ExceptionDispatchInfo.Throw(await DrainFailedWatchSetupAsync(failure).ConfigureAwait(false));
-            throw;
-        }
-        finally { admission?.Dispose(); }
     }
 }
