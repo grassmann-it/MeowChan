@@ -69,6 +69,28 @@ public partial class DownloadQueue : IAsyncDisposable
     internal void SetWriterManifestCacheMiB(int mebibytes) => _mediaStore.SetWriterManifestCacheMiB(mebibytes);
     internal void SetVerificationHistoryLimit(int limit) => _mediaStore.SetVerificationHistoryLimit(limit);
     internal void ReleaseWriterManifests() => _mediaStore.ReleaseWriterManifests();
+    internal int TagReconciledThreadCount => _tagReconciledThreads.Count;
+
+    /// <summary>
+    /// Drops cached writer manifests, prunes expired file-verification memos and trims excess capacity from
+    /// wave-sized internal dictionaries/sets without discarding live queued, scheduled or partial state.
+    /// </summary>
+    internal void TrimIdleMemory()
+    {
+        _mediaStore.ReleaseWriterManifests();
+        lock (_stateLock)
+        {
+            _jobs.TrimExcess();
+            _scheduled.TrimExcess();
+            _threads.TrimExcess();
+            _workOwners.TrimExcess();
+            _downloadPartials.TrimExcess();
+            _quarantined.TrimExcess();
+            _activeDownloadsBySource.TrimExcess();
+            _cleanupTransits.TrimExcess();
+            _transitionItems.TrimExcess();
+        }
+    }
     private readonly TimeSpan _bodyIdleTimeout;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger _logger;
@@ -1717,6 +1739,7 @@ public partial class DownloadQueue : IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(thread);
         ThreadIdentity identity = GetThreadIdentity(thread);
+        _tagReconciledThreads.TryRemove(new ResourceId(thread.Board.ImageBoard.Name, thread.Board.BoardCode, thread.ThreadId), out _);
         Cleanup cleanup = new Cleanup();
         ThreadState? threadState;
         List<QueuedDownload> ready;
@@ -1797,6 +1820,7 @@ public partial class DownloadQueue : IAsyncDisposable
 
             _stopping = true;
             _downloadPartials.Clear();
+            _tagReconciledThreads.Clear();
             _producerClosed = true;
             _metadataAdmission.Close();
             waiters = _admissionWaiters.ToArray();
@@ -2600,7 +2624,7 @@ public partial class DownloadQueue : IAsyncDisposable
         if (failure == null)
         {
             if (committed?.AssetId == null || committed.AcquisitionRevisionKey != item.AcquisitionRevisionKey
-                || !SameReferences(committed.AttachmentRevisionKeys, item.AttachmentReferences.Select(reference => reference.RevisionKey)))
+                || !SameReferences(committed.AttachmentRevisionKeys, item.AttachmentReferences))
                 throw new InvalidDataException("Media completion lacks the exact committed revision receipt.");
             committed.RequirePublishedFile();
             next = previous with { Status = MediaWorkStatus.Succeeded, Attempts = 0, ConsecutiveNotFound = 0,
@@ -2846,7 +2870,7 @@ public partial class DownloadQueue : IAsyncDisposable
         && string.Equals(first.ExpectedMd5, second.ExpectedMd5, StringComparison.Ordinal)
         && first.ExpectedSha256 == second.ExpectedSha256 && first.ExpectedSha1 == second.ExpectedSha1 && first.ProviderSizeHint == second.ProviderSizeHint && first.DownloadUri == second.DownloadUri
         && first.OriginalFileName == second.OriginalFileName && first.AcquisitionRevisionKey == second.AcquisitionRevisionKey
-        && SameReferences(first.AttachmentReferences.Select(reference => reference.RevisionKey), second.AttachmentReferences.Select(reference => reference.RevisionKey));
+        && SameReferences(first.AttachmentReferences, second.AttachmentReferences);
 
     private static bool SameProviderRetrieval(MediaWork first, DownloadItem second) => first.ExpectedSize == second.ExpectedSize
         && first.ExpectedMd5 == second.ExpectedMd5 && first.ExpectedSha256 == second.ExpectedSha256 && first.ExpectedSha1 == second.ExpectedSha1 && first.ProviderSizeHint == second.ProviderSizeHint
@@ -2855,10 +2879,71 @@ public partial class DownloadQueue : IAsyncDisposable
     private static bool SameRetrieval(MediaWork first, DownloadItem second) => SameProviderRetrieval(first, second)
         && first.TargetVolume == second.ExpectedTargetVolume
         && first.AcquisitionRevisionKey == second.AcquisitionRevisionKey
-        && SameReferences(first.AttachmentReferences.Select(reference => reference.RevisionKey), second.AttachmentReferences.Select(reference => reference.RevisionKey));
+        && SameReferences(first.AttachmentReferences, second.AttachmentReferences);
 
-    private static bool SameReferences(IEnumerable<string> first, IEnumerable<string> second) =>
-        first.OrderBy(key => key, StringComparer.Ordinal).SequenceEqual(second.OrderBy(key => key, StringComparer.Ordinal));
+    internal static bool SameReferences(IReadOnlyList<AttachmentRevisionReference> first, IReadOnlyList<AttachmentRevisionReference> second)
+    {
+        int count = first.Count;
+        if (count != second.Count) return false;
+        if (count == 0) return true;
+        if (count == 1) return string.Equals(first[0].RevisionKey, second[0].RevisionKey, StringComparison.Ordinal);
+
+        bool sameOrder = true;
+        for (int index = 0; index < count; index++)
+        {
+            if (!string.Equals(first[index].RevisionKey, second[index].RevisionKey, StringComparison.Ordinal))
+            {
+                sameOrder = false;
+                break;
+            }
+        }
+        if (sameOrder) return true;
+
+        string[] left = new string[count];
+        string[] right = new string[count];
+        for (int index = 0; index < count; index++)
+        {
+            left[index] = first[index].RevisionKey;
+            right[index] = second[index].RevisionKey;
+        }
+        Array.Sort(left, StringComparer.Ordinal);
+        Array.Sort(right, StringComparer.Ordinal);
+        for (int index = 0; index < count; index++)
+            if (!string.Equals(left[index], right[index], StringComparison.Ordinal)) return false;
+        return true;
+    }
+
+    internal static bool SameReferences(IReadOnlyList<string> first, IReadOnlyList<AttachmentRevisionReference> second)
+    {
+        int count = first.Count;
+        if (count != second.Count) return false;
+        if (count == 0) return true;
+        if (count == 1) return string.Equals(first[0], second[0].RevisionKey, StringComparison.Ordinal);
+
+        bool sameOrder = true;
+        for (int index = 0; index < count; index++)
+        {
+            if (!string.Equals(first[index], second[index].RevisionKey, StringComparison.Ordinal))
+            {
+                sameOrder = false;
+                break;
+            }
+        }
+        if (sameOrder) return true;
+
+        string[] left = new string[count];
+        string[] right = new string[count];
+        for (int index = 0; index < count; index++)
+        {
+            left[index] = first[index];
+            right[index] = second[index].RevisionKey;
+        }
+        Array.Sort(left, StringComparer.Ordinal);
+        Array.Sort(right, StringComparer.Ordinal);
+        for (int index = 0; index < count; index++)
+            if (!string.Equals(left[index], right[index], StringComparison.Ordinal)) return false;
+        return true;
+    }
 
     private static TaskCompletionSource CreateCompletionSource()
     {

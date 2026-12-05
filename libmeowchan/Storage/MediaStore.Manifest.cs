@@ -124,8 +124,10 @@ public sealed partial class MediaStore
         lock (_writerManifestSync)
         {
             _writerManifests.Clear();
+            _writerManifests.TrimExcess();
             _cachedManifestBytes = 0;
         }
+        PruneExpiredVerifiedFiles();
     }
 
     private void RememberWriterManifest(string directory, ManifestRead read)

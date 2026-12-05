@@ -1206,22 +1206,66 @@ public sealed partial class MediaStore
         }
     }
 
+    internal int VerifiedFileCacheCount
+    {
+        get
+        {
+            lock (_verificationCacheSync) return _verifiedFiles.Count;
+        }
+    }
+
+    internal void PruneExpiredVerifiedFiles()
+    {
+        lock (_verificationCacheSync)
+        {
+            if (_verifiedFiles.Count == 0)
+            {
+                _verifiedFiles.TrimExcess();
+                return;
+            }
+            PruneExpiredVerifiedFilesLocked();
+            _verifiedFiles.TrimExcess();
+        }
+    }
+
+    private void PruneExpiredVerifiedFilesLocked()
+    {
+        List<string>? expired = null;
+        foreach (KeyValuePair<string, VerifiedFile> entry in _verifiedFiles)
+        {
+            TimeSpan age = _timeProvider.GetElapsedTime(entry.Value.VerifiedAtTimestamp);
+            if (age < TimeSpan.Zero || age >= VerificationCacheLifetime)
+            {
+                expired ??= new List<string>();
+                expired.Add(entry.Key);
+            }
+        }
+        if (expired != null)
+        {
+            foreach (string key in expired) _verifiedFiles.Remove(key);
+        }
+    }
+
     private void RememberVerifiedFile(string key, VerificationFingerprint fingerprint, FileDigest digest)
     {
         lock (_verificationCacheSync)
         {
             if (!_verifiedFiles.ContainsKey(key) && _verifiedFiles.Count >= _verificationCacheCapacity)
             {
-                string? evicted = null;
-                foreach (string existing in _verifiedFiles.Keys)
+                PruneExpiredVerifiedFilesLocked();
+                if (_verifiedFiles.Count >= _verificationCacheCapacity)
                 {
-                    evicted = existing;
-                    break;
-                }
+                    string? evicted = null;
+                    foreach (string existing in _verifiedFiles.Keys)
+                    {
+                        evicted = existing;
+                        break;
+                    }
 
-                if (evicted != null)
-                {
-                    _verifiedFiles.Remove(evicted);
+                    if (evicted != null)
+                    {
+                        _verifiedFiles.Remove(evicted);
+                    }
                 }
             }
 
