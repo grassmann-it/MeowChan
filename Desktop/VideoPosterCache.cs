@@ -154,7 +154,7 @@ internal static class VideoPosterCache
         token.ThrowIfCancellationRequested();
         VideoPosterAttemptDiagnostics? diagnostics = testSeam?.Diagnostics;
         if (manifest.FindById(asset.AssetId) != asset) return null;
-        if (SavedMediaTypes.Classify(asset.OriginalFileName ?? asset.Path) != SavedMediaKind.Video
+        if (SavedMediaTypes.Classify(asset.PreviewFileName) != SavedMediaKind.Video
             || asset.Length <= 0 || asset.Length > MaximumVideoBytes || asset.Sha256.Length != 64
             || asset.Sha256.Any(character => !char.IsAsciiHexDigit(character))) return null;
         // Prefer the actual owner of this manifest, including an upgraded working copy or a folder session.
@@ -349,7 +349,7 @@ internal static class VideoPosterCache
     {
         token.ThrowIfCancellationRequested();
         if (manifest.FindById(asset.AssetId) != asset) return false;
-        if (SavedMediaTypes.Classify(asset.OriginalFileName ?? asset.Path) != SavedMediaKind.Video
+        if (SavedMediaTypes.Classify(asset.PreviewFileName) != SavedMediaKind.Video
             || asset.Length <= 0 || asset.Length > MaximumVideoBytes || asset.Sha256.Length != 64
             || asset.Sha256.Any(character => !char.IsAsciiHexDigit(character))) return false;
         admission ??= Admission;

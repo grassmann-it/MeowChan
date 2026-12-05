@@ -67,11 +67,11 @@ public sealed class ArchiveMediaTileView : UserControl
     /// <summary>Where the picture is drawn, in the preview's coordinates (the picture's own mark sits on it; badge, star and check mark are on the slot corners).</summary>
     internal Rect PictureBounds => _tile.PictureBounds;
     internal static bool UsesVideoPoster(ArchiveAssetRow row) =>
-        MeowChan.Gallery.SavedMediaTypes.Classify(row.Asset.OriginalFileName ?? row.Asset.Path) == MeowChan.Gallery.SavedMediaKind.Video;
+        MeowChan.Gallery.SavedMediaTypes.Classify(row.Asset.PreviewFileName) == MeowChan.Gallery.SavedMediaKind.Video;
     /// <summary>I7: GIF, video or other file by the saved name (no file is read); empty for still images. The badges name GIF and video themselves; only "other file" is added to the tile's name.</summary>
     internal static string KindLabel(ArchiveAssetRow row)
     {
-        string name = row.Asset.OriginalFileName ?? row.Asset.Path;
+        string name = row.Asset.PreviewFileName;
         return MeowChan.Gallery.SavedMediaTypes.Classify(name) switch
         {
             MeowChan.Gallery.SavedMediaKind.Image => string.Equals(System.IO.Path.GetExtension(name), ".gif", StringComparison.OrdinalIgnoreCase)
@@ -270,7 +270,7 @@ public sealed class ArchiveMediaTileView : UserControl
     {
         ArchiveAssetRow? row = DataContext as ArchiveAssetRow;
         // GIF and video are said by the badges' sentence ("Video", "Animated image"); only "file" (neither a picture nor a video) is added here.
-        string kind = row != null && MeowChan.Gallery.SavedMediaTypes.Classify(row.Asset.OriginalFileName ?? row.Asset.Path)
+        string kind = row != null && MeowChan.Gallery.SavedMediaTypes.Classify(row.Asset.PreviewFileName)
             is not (MeowChan.Gallery.SavedMediaKind.Image or MeowChan.Gallery.SavedMediaKind.Video) ? KindLabel(row) : string.Empty;
         string badges = BadgeDescription;
         string description = string.Join(Environment.NewLine, new[] { _tile.Title.Text, kind, badges, _status.Text, _rating.Text, _message.Text }.Where(part => !string.IsNullOrEmpty(part)));

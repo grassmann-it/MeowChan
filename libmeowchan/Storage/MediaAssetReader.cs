@@ -24,6 +24,8 @@ public sealed record MediaAssetReference(string AssetId, string MediaIdentifier,
     string RequestedFileName, string Path, long Length, string Sha256, string SourceUrl,
     string? OriginalFileName, bool IsCurrent)
 {
+    internal string PreviewFileName => PreviewOnly ? Path : OriginalFileName ?? Path;
+
     /// <summary>The checksum of the published bytes; permits matching a captured provider attachment.</summary>
     public string Md5 { get; init; } = string.Empty;
     public string? Sha1 { get; init; }

@@ -77,7 +77,7 @@ class LocalPosterSurfaceContractTests(unittest.TestCase):
         poster_call = "return await LoadLibraryPosterAsync(tile, openManifest, posterCacheDirectory, token)"
         self.assert_ordered(load, "if (entry.Kind == SavedMediaKind.Video)", poster_call,
             "MediaAssetReference? asset = Matching(manifest, entry);", "if (asset == null) return null;",
-            "if (SavedMediaTypes.Classify(asset.OriginalFileName ?? asset.Path) == SavedMediaKind.Video)",
+            "if (SavedMediaTypes.Classify(asset.PreviewFileName) == SavedMediaKind.Video)",
             poster_call, "return await KeepGatedAsync(null, ThumbnailDecodePriority.Image, MediaLibraryGrouping.ByteKey(entry),")
         library = section(self.media, "private static async Task<Bitmap?> LoadLibraryPosterAsync(",
                           "internal static async Task<(byte[] Png, string AssetId)?> PosterPngAsync(")
