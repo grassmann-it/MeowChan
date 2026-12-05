@@ -129,19 +129,19 @@ internal sealed class BooruPage : UserControl, IDisposable
         // normal page insets, a bounded body for the results viewport, and the workbench's notes below.
         Grid layout = new() { Name = "BooruPageLayout", RowDefinitions = new RowDefinitions("Auto,*,Auto") };
         header.Classes.Add("workspace-page-header");
-        Border heading = new() { Name = "BooruPageHeader", Child = header, Margin = new Thickness(12, PageHeader.PageTopOffset, 12, 8) };
+        Border heading = new() { Name = "BooruPageHeader", Child = header, Margin = new Thickness(WorkspaceMetrics.Space12, PageHeader.PageTopOffset, WorkspaceMetrics.Space12, WorkspaceMetrics.Space8) };
         ScrollViewer scroll = new()
         {
-            Name = "BooruPageScroll", Content = body, Padding = new Thickness(12),
+            Name = "BooruPageScroll", Content = body, Padding = new Thickness(WorkspaceMetrics.Space12),
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled
         };
         Border surface = new()
         {
-            Name = "BooruPageBody", Child = scroll, Margin = new Thickness(12, 0, 12, 8),
+            Name = "BooruPageBody", Child = scroll, Margin = new Thickness(WorkspaceMetrics.Space12, 0, WorkspaceMetrics.Space12, WorkspaceMetrics.Space8),
             Classes = { "workspace-section-flush" }
         };
-        footer.Margin = new Thickness(12, 0, 12, 8);
+        footer.Margin = new Thickness(WorkspaceMetrics.Space12, 0, WorkspaceMetrics.Space12, WorkspaceMetrics.Space8);
         Border notes = new() { Name = "BooruPageNotes", Child = footer };
         layout.Children.Add(heading);
         Grid.SetRow(surface, 1); layout.Children.Add(surface);

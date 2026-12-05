@@ -9,7 +9,6 @@ using Avalonia.Controls.Templates;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Input;
-using Avalonia.Media;
 using Avalonia.Threading;
 using MeowChan.Booru;
 using MeowChan.Desktop.Commands;
@@ -27,10 +26,7 @@ internal sealed partial class BooruWorkbenchView
         HorizontalAlignment = HorizontalAlignment.Left,
         // Limit the closed selection. The popup measures its own item labels.
         MaxWidth = 168,
-        SelectionBoxItemTemplate = new FuncDataTemplate<string>((name, _) => new TextBlock
-        {
-            Text = name, TextTrimming = TextTrimming.CharacterEllipsis
-        }),
+        SelectionBoxItemTemplate = new FuncDataTemplate<string>((name, _) => new TrimTipTextBlock { Text = name }),
         IsVisible = false
     };
 
@@ -82,7 +78,6 @@ internal sealed partial class BooruWorkbenchView
         string label = Texts.T("booru.tabs.source");
         _sourcePicker.PlaceholderText = label;
         AutomationProperties.SetName(_sourcePicker, label);
-        ToolTip.SetTip(_sourcePicker, label);
         foreach (ComboBoxItem item in items)
             if (item.Tag is BooruDisabledSourceInfo disabled)
             {
@@ -98,6 +93,7 @@ internal sealed partial class BooruWorkbenchView
             : item.Tag is BooruDisabledSourceInfo declared && declared.Source.SourceId == view.ProviderId
                 && view.InstanceId == BooruPostKey.DefaultInstance);
         _sourcePicker.SelectedItem = selection;
+        ToolTip.SetTip(_sourcePicker, selection?.Content as string ?? label);
         // A restored draft can refer to a removed source or instance. Let the user choose its replacement.
         bool visible = items.Length > 1 || (items.Length == 1 && selection is null);
         if (!visible && _sourcePicker.IsVisible)
@@ -117,9 +113,9 @@ internal sealed partial class BooruWorkbenchView
     private const string DownloadAllCommand = "booru.search.download-all";
     private readonly Button _searchOverflow = new()
     {
-        Name = SearchOverflowName, Classes = { "bar-flat", "icon-square" }
+        Name = SearchOverflowName, Classes = { "icon-square" }
     };
-    private readonly Button _openSearch = new() { Name = OpenSearchName, Classes = { "bar-flat", "icon-square" } };
+    private readonly Button _openSearch = new() { Name = OpenSearchName, Classes = { "icon-square" } };
     private readonly MenuItem _openSearchItem = new();
     private StackPanel _ratingButtons = null!;
     private SearchAction _bulkDownloadAction = null!;
@@ -130,7 +126,6 @@ internal sealed partial class BooruWorkbenchView
     {
         foreach (Button action in new[] { _alternateSubmit, _createWatcher, _downloadAll, _cancel })
         {
-            action.Classes.Add("bar-flat");
             action.Classes.Add("booru-search-action");
         }
         AutomationProperties.SetAutomationId(_alternateSubmit, AlternateSubmitName);
@@ -165,7 +160,7 @@ internal sealed partial class BooruWorkbenchView
             if (BooruSearchLinks.ForSearch(_model.Search.View) is { } url)
                 OpenActions.Start(() => OpenLinkAsync(url, failureKey: "booru.tabs.openSearchFailed"), "booru.search.openBrowser");
         };
-        _ratingButtons = new() { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
+        _ratingButtons = new() { Orientation = Orientation.Horizontal, Spacing = WorkspaceTokens.Space(4), VerticalAlignment = VerticalAlignment.Center };
         foreach (RatingSwitch rating in _ratings)
         {
             _ratingButtons.Children.Add(rating.Button);
@@ -394,7 +389,7 @@ internal sealed partial class BooruWorkbenchView
 
     private sealed class SearchToolbar : Panel
     {
-        internal const double Gap = 8;
+        internal const double Gap = WorkspaceMetrics.Space8;
         internal const double MinimumInputWidth = 160;
         private const double PreferredInputWidth = 320;
         private const double MaximumInputWidth = 512;
@@ -403,6 +398,7 @@ internal sealed partial class BooruWorkbenchView
         private readonly Button _submit;
         private readonly SearchAction[] _optional;
         private readonly MenuFlyout _menu;
+        private readonly Separator _ratingDivider = new() { IsVisible = false };
         private bool _splitSources, _splitActions;
         private readonly StackPanel _actions = new() { Name = "BooruSearchActions", Orientation = Orientation.Horizontal, Spacing = Gap };
 
@@ -415,6 +411,7 @@ internal sealed partial class BooruWorkbenchView
             foreach (SearchAction action in optional)
             {
                 _actions.Children.Add(action.Slot);
+                if (ReferenceEquals(action, optional[^1])) menu.Items.Add(_ratingDivider);
                 foreach (MenuItem item in action.Items) menu.Items.Add(item);
             }
             _actions.Children.Add(cancel);
@@ -489,6 +486,8 @@ internal sealed partial class BooruWorkbenchView
                     displacedFocus = focused;
                 action.SetInline(showInline);
             }
+            _ratingDivider.IsVisible = _optional[^1].Items.Any(item => item.IsVisible)
+                && _optional.Take(_optional.Length - 1).Any(action => action.Items.Any(item => item.IsVisible));
             _actions.Measure(Avalonia.Size.Infinity);
 
             if (displacedFocus != null) RestoreDisplacedFocus(displacedFocus);

@@ -100,13 +100,14 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
         _toolbar.Close = Close;
 
         _presentation = new(_viewer, () => Row is { } row && PreviewTreatment(row.Post) != BooruPreviewTreatment.Hide);
-        Grid stage = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8, Children = { _presentation, _tags } };
+        Grid stage = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { _presentation, _tags } };
         Grid.SetColumn(_tags, 1);
         _tags.StackWhenNarrow(stage, _tags, 1, inline: false);
-        StackPanel caption = new() { Spacing = 4, Children = { _attribution, _caption } };
+        StackPanel caption = new() { Classes = { "workspace-field" }, Children = { _attribution, _caption } };
         Grid root = new()
         {
-            RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 8, Margin = new Thickness(12),
+            RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = WorkspaceTokens.Space(8),
+            [!MarginProperty] = new DynamicResourceExtension("Workspace.Inset.Page"),
             Children = { _toolbar, stage, caption }
         };
         Grid.SetRow(stage, 1);

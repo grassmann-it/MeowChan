@@ -106,7 +106,7 @@ internal sealed class BooruGalleryToolbar : Border
 
     private static StackPanel Group(params Control[] controls)
     {
-        StackPanel group = new() { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
+        StackPanel group = new() { Orientation = Orientation.Horizontal, Spacing = WorkspaceTokens.Space(4), VerticalAlignment = VerticalAlignment.Center };
         group.Children.AddRange(controls);
         return group;
     }

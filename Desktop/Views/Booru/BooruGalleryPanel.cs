@@ -135,7 +135,8 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         _toolbarFocus = PointerFocusReclaim.Attach(_toolbar, FocusStage);
         SetDock(BooruGalleryDock.Right, _tags);
 
-        Grid middle = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 8 };
+        Grid middle = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
+        _left.Margin = new Thickness(0, 0, WorkspaceTokens.Space(8), 0);
         middle.Children.Add(_left);
         Grid.SetColumn(_stage, 1);
         middle.Children.Add(_stage);
@@ -144,7 +145,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         _right.VerticalContentAlignment = VerticalAlignment.Stretch;
         _tags.StackWhenNarrow(middle, _right, 2, inline: true);
 
-        StackPanel frame = new() { Spacing = 8, Children = { _toolbar, middle, _attribution, _bottom, _status } };
+        StackPanel frame = new() { Spacing = WorkspaceTokens.Space(8), Children = { _toolbar, middle, _attribution, _bottom, _status } };
         Child = frame;
         AttachedToVisualTree += (_, _) => ObserveVisibility();
         DetachedFromVisualTree += (_, _) => StopObservingVisibility();

@@ -49,7 +49,7 @@ internal sealed partial class BooruWorkbenchView
         public void Dispose() => _menu.Dispose();
     }
 
-    private readonly Button _openWatchers = new() { Name = OpenWatchersName, Classes = { "bar-flat" } };
+    private readonly Button _openWatchers = new() { Name = OpenWatchersName };
     private readonly TextBlock _tabLimitText = new() { Name = TabLimitNoticeName, TextWrapping = TextWrapping.Wrap };
     private readonly Border _tabLimitHost = new() { Classes = { "workspace-status", "workspace-status-warning" }, IsVisible = false };
     private TabHeader? _watcherHeader;
@@ -176,6 +176,11 @@ internal sealed partial class BooruWorkbenchView
     private readonly TextBlock _bottomStatusText = new() { TextWrapping = TextWrapping.Wrap };
     private bool _wideViewToggle;
     private string? _viewToggleKey;
+    private readonly Button _resetLoadFilter = new()
+    {
+        Name = "BooruResetLoadFilter", Classes = { "primary" }, HorizontalAlignment = HorizontalAlignment.Center, IsVisible = false
+    };
+    private WorkspaceEmptyState _emptySearchResults = null!;
     /// <summary>The page is wide enough for the words "List" and "Grid" beside the icons of the view switch (dip).</summary>
     private const double ViewToggleLabelsMinimumWidth = 720;
 
@@ -194,14 +199,36 @@ internal sealed partial class BooruWorkbenchView
         return _bottomBar;
     }
 
-    /// <summary>A successful or empty result is reported under the list; failures, pauses and the repair route stay above it.</summary>
+    private WorkspaceEmptyState BuildEmptySearchResults()
+    {
+        _emptySearchResults = WorkspaceEmptyState.Create("BooruEmptySearchResults", string.Empty, _resetLoadFilter);
+        _emptySearchResults.IsVisible = false;
+        AutomationProperties.SetLiveSetting(_emptySearchResults.Sentence!, AutomationLiveSetting.Polite);
+        CommandBindings.EnsureIconBeforeText(_resetLoadFilter, "filter", wrapLabel: true);
+        _resetLoadFilter.Click += (_, _) =>
+        {
+            _loadFilter.Focus(NavigationMethod.Tab);
+            _model.Search.SetLoadFilter(BooruLoadFilter.All);
+        };
+        return _emptySearchResults;
+    }
+
+    /// <summary>Shows empty results in the viewport and reports populated results alongside the pager.</summary>
     private void RenderBottomStatus(BooruSearchView view)
     {
         bool below = view.Status is BooruSearchStatus.Results or BooruSearchStatus.Empty && !_retry.IsVisible;
         bool compact = below && view.Status == BooruSearchStatus.Results && _pager.IsVisible
             && _resultView == BooruResultView.Gallery;
         string? filterSummary = compact ? LoadFilterSummary(view, view.VisibleRows.Length) : null;
-        _bottomStatusHost.IsVisible = below && (!compact || filterSummary is not null);
+        bool empty = below && view.VisibleRows.IsEmpty;
+        _emptySearchResults.IsVisible = empty;
+        if (empty)
+        {
+            _emptySearchResults.Sentence!.Text = _statusText.Text;
+            _resetLoadFilter.IsVisible = LoadFilterSummary(view, 0) is not null;
+            _resetLoadFilter.Content = Texts.T("booru.ui.loadFilter.all");
+        }
+        _bottomStatusHost.IsVisible = below && !empty && (!compact || filterSummary is not null);
         _bottomBar.IsVisible = _bottomStatusHost.IsVisible || _pagerRow.IsVisible || _pageLimit.IsVisible;
         WorkViewElement.SetStateVisible(_statusHost, !below && !_disabledSourceHost.IsVisible);
         string? executed = ExecutedSearchText(view);
@@ -693,7 +720,7 @@ internal sealed partial class BooruWorkbenchView
         AutomationProperties.SetAutomationId(draft, TabDraftMarkerName);
         AutomationProperties.SetAccessibilityView(draft, AccessibilityView.Raw);
         draft.AttachedToVisualTree += (_, _) => draft.Content ??= CommandBindings.NamedIcon("edit-2", 12);
-        StackPanel header = new() { Orientation = Orientation.Horizontal, Spacing = 8, Children = { title, draft, close } };
+        StackPanel header = new() { Classes = { "workspace-tool-group" }, Children = { title, draft, close } };
         item.Header = header;
         item.SizeChanged += (_, e) => { if (e.WidthChanged && item.IsSelected) QueueActiveTabReveal(); };
         return new TabHeader(title, close, draft);

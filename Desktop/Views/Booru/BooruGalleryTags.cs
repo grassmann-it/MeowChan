@@ -1,9 +1,11 @@
 using System;
 using System.Linq;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using MeowChan.Desktop.Localization;
 
@@ -16,7 +18,7 @@ internal sealed class BooruGalleryTags : ScrollViewer
 
     private const double DockWidth = 224;
     private const double StackBreakpoint = 560;
-    private readonly StackPanel _groups = new() { Spacing = 8 };
+    private readonly StackPanel _groups = new() { Spacing = WorkspaceTokens.Space(8) };
     private BooruPostView? _post;
     private string? _language;
 
@@ -25,6 +27,8 @@ internal sealed class BooruGalleryTags : ScrollViewer
         Name = "BooruGalleryTags";
         Width = DockWidth;
         Focusable = true;
+        this[!FocusAdornerProperty] = new DynamicResourceExtension("Workspace.InsetViewportFocusAdorner");
+        Padding = new Thickness(WorkspaceTokens.Space(8));
         HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
         Content = _groups;
         IsVisible = false;
@@ -34,6 +38,8 @@ internal sealed class BooruGalleryTags : ScrollViewer
     {
         stage.RowDefinitions = new RowDefinitions(inline ? "Auto,Auto" : "*,Auto");
         bool compact = false;
+        Thickness sideGap = new(WorkspaceTokens.Space(8), 0, 0, 0);
+        dock.Margin = sideGap;
         stage.SizeChanged += (_, args) =>
         {
             bool stack = args.NewSize.Width < StackBreakpoint;
@@ -44,9 +50,15 @@ internal sealed class BooruGalleryTags : ScrollViewer
                 Grid.SetRow(dock, stack ? 1 : 0);
                 Grid.SetColumn(dock, stack ? 0 : column);
                 Grid.SetColumnSpan(dock, stack ? stage.ColumnDefinitions.Count : 1);
-                stage.RowSpacing = stack ? 8 : 0;
+                stage.RowSpacing = stack && dock.IsVisible ? WorkspaceTokens.Space(8) : 0;
+                dock.Margin = stack ? default : sideGap;
             }
             if (!inline) MaxHeight = stack ? args.NewSize.Height / 3 : double.PositiveInfinity;
+        };
+        dock.PropertyChanged += (_, args) =>
+        {
+            if (args.Property == IsVisibleProperty && compact)
+                stage.RowSpacing = dock.IsVisible ? WorkspaceTokens.Space(8) : 0;
         };
     }
 
@@ -90,8 +102,8 @@ internal sealed class BooruGalleryTags : ScrollViewer
             AutomationProperties.SetName(tags, category + ": " + tags.Text);
             _groups.Children.Add(new StackPanel
             {
-                Spacing = 4,
-                Children = { new TextBlock { Text = category, Classes = { "workspace-meta" } }, tags }
+                Classes = { "workspace-field" },
+                Children = { new TextBlock { Text = category, Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap }, tags }
             });
         }
         if (changedPost) ScrollToHome();
