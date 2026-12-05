@@ -60,6 +60,43 @@ public sealed class ProfileUpgradeOwnershipTests
     }
 
     [Fact]
+    public void MovingTheRollbackCopyDoesNotBlockACompletedUpgradeOrAdmitAPreparingOne()
+    {
+        using TempDirectory temp = new();
+        string source = Directory.CreateDirectory(Path.Combine(temp.Path, "legacy")).FullName;
+        File.WriteAllText(Path.Combine(source, "settings.json"), "{}");
+        string working;
+        string backup;
+        Guid generation;
+        using (ProfileLease first = ProfileUpgrade.Open(source, temp.Path))
+        {
+            working = first.ProfileDirectory;
+            backup = Assert.IsType<string>(ProfileUpgrade.SnapshotFor(working));
+            generation = ProfileManifest.Read(working)!.Generation;
+        }
+
+        string offDrive = Path.Combine(temp.Path, "offline-backup");
+        Directory.Move(backup, offDrive);
+        Assert.ThrowsAny<IOException>(() => ProfileUpgrade.Open(source, temp.Path).Dispose());
+        Assert.Equal(ProfileManifest.Preparing, ProfileManifest.Read(working)!.State);
+
+        Directory.Move(offDrive, backup);
+        using (ProfileLease verified = ProfileUpgrade.Open(source, temp.Path))
+        {
+            ProfileUpgrade.Complete(verified, []);
+            File.WriteAllText(Path.Combine(working, "only-in-working-copy.txt"), "keep this");
+        }
+        Directory.Move(backup, offDrive);
+
+        using ProfileLease reopened = ProfileUpgrade.Open(source, temp.Path);
+        Assert.Equal(working, reopened.ProfileDirectory);
+        Assert.Equal(generation, ProfileManifest.Read(working)!.Generation);
+        Assert.Equal("keep this", File.ReadAllText(Path.Combine(working, "only-in-working-copy.txt")));
+        Assert.Null(ProfileUpgrade.SnapshotFor(working));
+        Assert.Equal(generation, ProfileSnapshot.Read(offDrive).Profile.Generation);
+    }
+
+    [Fact]
     public void UpgradeRespectsExistingLegacyLeaseWithoutChangingSource()
     {
         using TempDirectory temp = new();

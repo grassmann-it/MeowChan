@@ -256,7 +256,15 @@ internal static class ProfileUpgrade
         operation.Token.ThrowIfCancellationRequested();
         if (backup is not null)
         {
-            ProfileSnapshot snapshot = ProfileSnapshot.Read(backup);
+            ProfileSnapshot snapshot;
+            try { snapshot = ProfileSnapshot.Read(backup); }
+            catch (Exception error) when (manifest.State == ProfileManifest.Ready
+                && error is FileNotFoundException or DirectoryNotFoundException)
+            {
+                // First admission needed the verified rollback copy. A completed generation
+                // is usable even after that copy has been moved off this drive.
+                return false;
+            }
             operation.Token.ThrowIfCancellationRequested();
             VerifyUpgrade(snapshot, manifest, backup, operation);
             operation.Token.ThrowIfCancellationRequested();
