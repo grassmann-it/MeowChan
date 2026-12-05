@@ -229,6 +229,7 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
     }
 
     internal string MediaOutputRoot => _mediaOutputRoot?.Invoke() ?? OutputDirectory;
+    internal Func<ThreadWorkSnapshot?>? ReadJournalWork { get; set; }
     internal bool HasChanMediaRouting => _enterChanMediaAdmission != null;
     internal async ValueTask<IDisposable?> EnterChanMediaAdmissionAsync(CancellationToken token) =>
         _enterChanMediaAdmission == null ? null : await _enterChanMediaAdmission(token).ConfigureAwait(false);
@@ -1073,6 +1074,10 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
         CancellationToken cancellationToken)
     {
         if (selected == null) return;
+        // A provider can drop a post between observations. Its saved destination remains
+        // locally recoverable even though this snapshot no longer proposes that descriptor.
+        if (ReadJournalWork?.Invoke() is { NeedsStorageCheck: true } journal)
+            await queue.ReconcileUnobservedTargetsAsync(this, journal, selected, cancellationToken).ConfigureAwait(false);
         foreach (DownloadItem item in selected)
         {
             cancellationToken.ThrowIfCancellationRequested();

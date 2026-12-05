@@ -34,6 +34,7 @@ public sealed class DownloadWorker
     internal long? FullTransferDemand { get; set; }
     internal bool TargetBlocked { get; private set; }
     internal long ReceivedBodyBytes { get; private set; }
+    internal bool DownloadedFromNetwork { get; private set; }
     internal long? ExpectedBodyBytes { get; private set; }
     internal string? TransferHost { get; private set; }
 
@@ -217,6 +218,7 @@ public sealed class DownloadWorker
             else
                 completed = await filterLease.CommitAsync(verifiedItem, timedSource, _store, RecordAndThrottleAsync, cancellationToken).ConfigureAwait(false);
             CompletedResult = completed;
+            DownloadedFromNetwork = true;
             // CommitAsync deliberately finishes its short manifest commit after publishing the file,
             // even when cancellation arrives then. This is a verified completion, not a partial file.
             if (_notifyThread) NotifyDownloaded();

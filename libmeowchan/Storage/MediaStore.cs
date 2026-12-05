@@ -992,7 +992,7 @@ public sealed partial class MediaStore
     }
 
     private static FileDigest HashFile(FileStream stream, CancellationToken token, SourceCounters? counters, AdditionalDigests additional,
-        long? maximumBytes = null)
+        long? maximumBytes = null, Downloader.BandwidthLimiter? readLimit = null)
     {
         counters ??= TransferMeter.For(TransferMeter.LocalKey);
         using MediaFileHasher hasher = new(additional);
@@ -1007,6 +1007,7 @@ public sealed partial class MediaStore
                 if (maximumBytes is long maximum && checked(hasher.Length + read) > maximum)
                     throw new InvalidDataException("Actual media bytes exceed the effective rule limit.");
                 Interlocked.Add(ref counters.DiskRead, read);
+                readLimit?.ThrottleAsync(read, token).GetAwaiter().GetResult();
                 hasher.Append(buffer.AsSpan(0, read));
             }
 

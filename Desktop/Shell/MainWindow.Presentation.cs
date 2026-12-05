@@ -395,6 +395,7 @@ public partial class MainWindow
         }
         RefreshDownloadSearchPresentation();
         RefreshMediaRetryControls();
+        RefreshStorageConfirmation();
         DesktopSessionProjection priorityFrame = _appliedSessionProjection ?? _session.Projection;
         foreach (ThreadRow row in UrlList) row.ApplyUserPriority(priorityFrame.HighPriorityWatches.Contains(row.WatchId));
         string summary, fullSummary;

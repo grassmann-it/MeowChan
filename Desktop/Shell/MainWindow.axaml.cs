@@ -554,11 +554,7 @@ public partial class MainWindow : Window
             else if (WorkStatusFormatter.StorageConfirmationSummary(_session.GetThreadWorkSnapshots()) is { } locations)
             {
                 ShowActionNotification(Texts.T("work.confirmLocation"), locations, NotificationType.Warning,
-                    [new(Texts.T("settings.downloadPath"), () =>
-                    {
-                        ShowSettingsAt(nameof(Config.DownloadPath));
-                        return Task.CompletedTask;
-                    })], operation: "downloads.confirmLocation");
+                    [new(Texts.T("work.adoptStorage"), () => ConfirmStorageAsync(Array.Empty<string>()))], operation: "downloads.confirmLocation");
             }
             if (_session.BoardAdmissionRecovered)
                 ShowNotification(Texts.T("notification.session"), Texts.T("boardAdmission.recoveredBackup"),

@@ -292,6 +292,8 @@ public partial class MainWindow
             ? RetryMissingMediaWithTargetConfirmationAsync(target.WatchId) : System.Threading.Tasks.Task.FromResult(0);
         _diagnosticsPage.CanRetryMedia = target => !_isClosing && target.Kind == DiagnosticTargetKind.Thread
             && _session.CanRetryMissingMedia(target.WatchId);
+        _diagnosticsPage.ConfirmStorageAsync = ids => ConfirmStorageAsync(_session.Projection.View.Threads
+            .Where(entry => ids.Contains(entry.WatchId)).Select(entry => entry.Snapshot.Url));
         _diagnosticsPage.AttachFeedback(_feedback);
         _diagnosticsPage.GetTargetWaitStates = _session.GetTargetWaitStates;
         _diagnosticsPage.CheckTargetsAsync = () => _session.CheckTargetsAsync();
@@ -761,7 +763,11 @@ public partial class MainWindow
         if (_galleryCoversWorkspace || _sessionRowsApplying) { _sessionDirtyWhileCovered = true; return; }
         DesktopSessionView current = view ?? _session.Projection.View;
         DiagnosticsSnapshot? snapshot = RefreshStatusCounts(current);
-        if (DiagnosticsSegmentShown) _diagnosticsPage?.Refresh(current, !WorkspaceCommandBusy, snapshot);
+        if (DiagnosticsSegmentShown)
+        {
+            _diagnosticsPage?.Refresh(current, !WorkspaceCommandBusy, snapshot);
+            RefreshStorageConfirmation();
+        }
     }
 
     private System.Collections.Generic.IEnumerable<MeowChan.Archive.ArchiveBoardIdentity> GetRuleSuggestionContexts()

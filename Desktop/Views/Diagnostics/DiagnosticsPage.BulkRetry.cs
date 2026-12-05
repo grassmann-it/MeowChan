@@ -25,6 +25,24 @@ public partial class DiagnosticsPage
     internal Func<DiagnosticTarget, Task<int>>? RetryMediaAsync { get; set; }
     internal Func<DiagnosticTarget, bool>? CanRetryMedia { get; set; }
 
+    internal Func<long[], Task>? ConfirmStorageAsync { get; set; }
+
+    private async void OnConfirmStorageClick(object? sender, RoutedEventArgs e)
+    {
+        if (!_ended && _available && ConfirmStorageAsync != null)
+            await ConfirmStorageAsync(SelectedDiagnostics().Select(entry => entry.Target)
+                .OfType<DiagnosticTarget>().Where(target => target.Kind == DiagnosticTargetKind.Thread)
+                .Select(target => target.WatchId).Distinct().ToArray());
+    }
+
+    internal void ShowStorageConfirmation(bool visible, bool enabled, string? message)
+    {
+        ConfirmStorageButton.IsVisible = visible;
+        ConfirmStorageButton.IsEnabled = enabled && _available;
+        StorageConfirmationStatus.Text = message;
+        StorageConfirmationStatus.IsVisible = message != null;
+    }
+
     private DiagnosticEntry[] SelectedDiagnostics()
     {
         HashSet<string> keys = DiagnosticSelectionKeys();

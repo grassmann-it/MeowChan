@@ -541,8 +541,8 @@ public sealed partial class Registry : IAsyncDisposable
         // Completed resources may never have a live watch or another provider observation.
         if (owner.IsThread && owner.Intent != WorkIntent.Suppressed
             && _workCacheEntries.TryGetValue(owner.Url, out var cached) && cached.Generation == owner.Generation
-            && cached.Snapshot.UnconfirmedTargets > 0)
-            _queue.RestoreLegacyTargets(owner, thread, cached.Snapshot.Media, ConfirmedDownloadRoot, admission, token);
+            && cached.Snapshot.NeedsStorageCheck)
+            _queue.RestoreLegacyTargets(owner, thread, cached.Snapshot.Media, ConfirmedDownloadRoot, _outputDirectory, admission, token);
     }
 
     private WorkResource RecoverInterruptedRepair(WorkResource saved, ProfileAdmissionToken? admission)
@@ -637,11 +637,11 @@ public sealed partial class Registry : IAsyncDisposable
         var access = WorkStateAccess.For(_workStore!);
         foreach (var cached in _workCacheEntries.Values)
         {
-            if (cached.Snapshot.UnconfirmedTargets == 0 || cached.Snapshot.Intent == WorkIntent.Suppressed) continue;
+            if (cached.Snapshot.Intent == WorkIntent.Suppressed || !cached.Snapshot.NeedsStorageCheck) continue;
             if (access.FindResource(cached.Snapshot.Url) is not { } owner) continue;
             Resolve(owner.Url, out Resource? resource);
             if (resource != null && _archiveCleanupReservations.ContainsKey(resource.Key)) continue;
-            RestoreLegacyTargets(owner, resource?.Thread, admission, _queue.StoppingToken);
+            RestoreLegacyTargets(owner, LiveStorageThread(resource) ?? resource?.Thread, admission, _queue.StoppingToken);
         }
         RefreshWorkCache();
         _stateChanges.Signal();
@@ -711,6 +711,8 @@ public sealed partial class Registry : IAsyncDisposable
                         throw new NotSupportedException("The saved one-time request requires thread archive services.");
                     if (resource.Thread is BaseThread durableThread)
                     {
+                        string url = resource.Url;
+                        durableThread.ReadJournalWork = () => Volatile.Read(ref _workCacheByUrl).GetValueOrDefault(url);
                         durableThread.SetTimeProvider(_queue.Clock);
                         // A settled row keeps only a runtime copy in the map. Re-admission (retry, un-suppress) reads
                         // the one row back so the watch still gets its final snapshot; the map itself stays trimmed.

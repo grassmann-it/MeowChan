@@ -1192,7 +1192,7 @@ public partial class DownloadQueue : IAsyncDisposable
                         using Transition transition = await EnterDurableAsync(item, cancellationToken: cancellationToken).ConfigureAwait(false);
                         // Store I/O happens outside the state lock; ownership is re-validated before publication.
                         if (!PrepareDurableAdmission(ref item, prepared, expected, transition.Admission, route,
-                            allowVerifiedReceipt: parkBlocked && expected == null)) return false;
+                            allowVerifiedReceipt: parkBlocked && expected == null, cancellationToken: cancellationToken)) return false;
                         lock (_stateLock)
                         {
                             if (_stopping || _cancelledThreads.TryGetValue(item.Thread, out _)) return false;
@@ -1305,15 +1305,20 @@ public partial class DownloadQueue : IAsyncDisposable
     private static PreparedDownload Prepare(DownloadItem item)
     {
         ArgumentNullException.ThrowIfNull(item);
-        ThreadIdentity threadIdentity = GetThreadIdentity(item.Thread);
-        string destinationPath = Path.GetFullPath(item.DestinationPath);
+        return Prepare(item.Thread, item.MediaIdentifier, item.Variant, item.DestinationPath);
+    }
+
+    private static PreparedDownload Prepare(IThread thread, string mediaIdentifier, string variant, string path)
+    {
+        ThreadIdentity threadIdentity = GetThreadIdentity(thread);
+        string destinationPath = Path.GetFullPath(path);
         if (OperatingSystem.IsWindows()) destinationPath = destinationPath.ToUpperInvariant();
-        return new PreparedDownload(threadIdentity, new JobIdentity(threadIdentity, item.MediaIdentifier, item.Variant, destinationPath));
+        return new PreparedDownload(threadIdentity, new JobIdentity(threadIdentity, mediaIdentifier, variant, destinationPath));
     }
 
     /// <summary>Caller holds the resource fence, never _stateLock during I/O.</summary>
     private bool PrepareDurableAdmission(ref DownloadItem item, PreparedDownload prepared, MediaWork? expected = null,
-        ProfileAdmissionToken? admission = null, BaseThread? route = null, bool allowVerifiedReceipt = false)
+        ProfileAdmissionToken? admission = null, BaseThread? route = null, bool allowVerifiedReceipt = false, CancellationToken cancellationToken = default)
     {
         if (!PrepareQueueProfile(ref item, admission, out ProfileLease? lease, scheduled: expected != null)) return false;
         // Keep a profile mismatch as a deferred failure, without consulting the
@@ -1333,9 +1338,9 @@ public partial class DownloadQueue : IAsyncDisposable
         }
         item = item.WithWorkAuthority(owner.Url, owner.Generation);
         MediaWork? previous = FindMedia(store, owner, item);
-        // A scheduler retry already has an admitted row. It neither rewrites that
-        // row nor releases its schedule while waiting for target/capacity.
-        if (expected != null) return WorkStateComparison.Equal(previous, expected);
+        // A scheduler retry owns an exact journal row. It may settle it locally before
+        // waiting for target/capacity, but cannot admit a descriptor that superseded it.
+        if (expected != null && !WorkStateComparison.Equal(previous, expected)) return false;
         // Reobservations inherit existing bindings. A completed legacy row may recover
         // a missing binding from its confirmed root and an existing original.
         string? volume = previous == null ? FirstChanVolume(item) : previous.TargetVolume;
@@ -1345,18 +1350,19 @@ public partial class DownloadQueue : IAsyncDisposable
         bool legacyEvidenceUpgrade = previous != null && previous.AcquisitionRevisionKey == null
             && item.AcquisitionRevisionKey != null && SameProviderRetrieval(previous, item);
         bool newRevision = previous != null && !SameRetrieval(previous, item) && !legacyEvidenceUpgrade;
-        if (previous is { CanRecoverLegacyTarget: true })
+        if (previous is { NeedsStorageCheck: true } && !newRevision)
         {
-            // Recover only the saved acquisition. A changed observation cannot confirm its target.
-            if (newRevision || previous.Status != MediaWorkStatus.Succeeded) return false;
-            MediaWork recovered = CheckLegacyTarget(previous, owner, item.Thread, item.ConfirmedChanRoot, StoppingToken);
-            if (WorkStateAccess.For(store).TryCommitMedia(recovered, previous, admission))
+            bool inFlight;
+            lock (_stateLock) inFlight = _jobs.ContainsKey(prepared.Job);
+            if (!inFlight && ReconcileObservedTarget(item, owner, previous, prepared.Job, admission,
+                cancellationToken.CanBeCanceled ? cancellationToken : StoppingToken))
             {
                 route?.RememberJournalDestination(item);
-                _changes.Signal();
+                return false;
             }
-            return false;
         }
+        if (expected != null) return true;
+        if (previous is { CanRecoverLegacyTarget: true }) return false;
         DateTimeOffset now = _timeProvider.GetUtcNow();
         if (previous is { Status: MediaWorkStatus.Succeeded, LegacyTarget: { } legacy } && !newRevision)
         {
@@ -2125,7 +2131,18 @@ public partial class DownloadQueue : IAsyncDisposable
                 job.Item.WithProfileWriteAdmission(producerAdmission!, expectedLease)
                     .RequireProfileWriteAdmission(expectedLease);
             using (await EnterDurableAsync(job.Item, producerAdmission, continuation: true, cancellationToken: cancellation.Token).ConfigureAwait(false))
+            {
                 if (!CanRunDurableLocked(job.Item, producerAdmission, job.Verification?.Work)) return;
+                // The original may reappear while an accepted retry waits for a slot or the drive.
+                if (job.Verification == null && JournalFor(job.Item) is { } journal && File.Exists(job.Item.DestinationPath))
+                {
+                    WorkResource? owner;
+                    lock (_stateLock) _workOwners.TryGetValue(job.Item.Thread, out owner);
+                    if (owner != null && FindMedia(journal, owner, job.Item) is { NeedsStorageCheck: true } row
+                        && (row.IsStorageConfirmationCandidate || row.Attempts > 0)
+                        && ReconcileObservedTarget(job.Item, owner, row, job.Identity, producerAdmission, cancellation.Token)) return;
+                }
+            }
             // The source may retire or become unavailable after the renewal was scheduled.
             if (job.Verification != null && !CanRenewCompletedMedia(job.Item.Thread)) return;
             if (job.Verification?.Work is { LegacyTarget: not null } legacyCompletion)
@@ -2263,6 +2280,7 @@ public partial class DownloadQueue : IAsyncDisposable
                         if (job.Item.Thread is Boards.Base.BaseThread thread)
                             thread.MarkMediaAsDownloaded(job.Item.MediaIdentifier, job.Item.DestinationPath, job.Item.Variant);
                         else job.Item.Thread.MarkMediaAsDownloaded(job.Item.MediaIdentifier, job.Item.DestinationPath);
+                        LatestStorageConfirmation?.RecordSaved(recorded, worker!.DownloadedFromNetwork);
                         RememberSessionVerifiedOriginal(job.Identity, job.Item, recorded, committed!);
                     }
                 }
@@ -2552,6 +2570,7 @@ public partial class DownloadQueue : IAsyncDisposable
         MediaWork? media = FindMedia(store, owner, item);
         if (media == null || string.IsNullOrWhiteSpace(media.TargetVolume) || !SameRetrieval(media, item)) return false;
         if (expected != null && !WorkStateComparison.Equal(media, expected)) return false;
+        if (expected == null && media is { Status: MediaWorkStatus.Succeeded, LegacyTarget: not null }) return false;
         DateTimeOffset now = _timeProvider.GetUtcNow();
         if (!media.ManualAttempt && media.HttpStatus == 404 && current.Value.EndObservedAt is DateTimeOffset end
             && now >= end.AddHours(12))
