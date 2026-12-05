@@ -249,6 +249,7 @@ public partial class PluginsPage
         bool empty = list == PluginList && _catalog != null && matches.Length == 0;
         C<WorkspaceEmptyState>("PluginsEmptyState").IsVisible = empty;
         PluginList.IsVisible = !empty;
+        UpdateListEmptySpan();
         C<Button>("PluginsEmptyAdd").IsVisible = !filtered;
         SetLabel("PluginsEmptyReset", "plugins.list.reset", "media.filter.reset-all", filtered);
         SetLabel("PluginListReset", "plugins.list.reset", "media.filter.reset-all", filtered && !empty);
@@ -273,6 +274,14 @@ public partial class PluginsPage
             AutomationProperties.SetName(button, label);
             if (visible is { } show) button.IsVisible = show;
         }
+    }
+
+    private void UpdateListEmptySpan()
+    {
+        Grid list = C<Grid>("PluginListPane");
+        bool spanAll = list.IsVisible && C<WorkspaceEmptyState>("PluginsEmptyState").IsVisible
+            && !_narrow && !C<Border>("PluginDetailCard").IsVisible;
+        Grid.SetColumnSpan(list, spanAll ? 2 : 1);
     }
 
     private void OnListSearchChanged(object? sender, TextChangedEventArgs e) => ProjectActiveList();

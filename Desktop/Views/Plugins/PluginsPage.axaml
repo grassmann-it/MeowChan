@@ -72,7 +72,7 @@
       <!-- One detail card with a scrolling body and a pinned draft footer; in a short card the reasons give up height first. -->
       <Border x:Name="PluginDetailCard" Grid.Column="1" Classes="workspace-section" IsVisible="False">
         <Grid x:Name="PluginDetailLayout" RowDefinitions="*,Auto" RowSpacing="{StaticResource Workspace.Space.8}">
-          <ScrollViewer x:Name="PluginDetailsPane" AutomationProperties.AutomationId="PluginDetailsPane">
+          <ScrollViewer x:Name="PluginDetailsPane" HorizontalScrollBarVisibility="Disabled" AutomationProperties.AutomationId="PluginDetailsPane">
             <StackPanel x:Name="PluginDetailContent" Spacing="{StaticResource Workspace.Space.12}">
               <Border x:Name="PluginPurposeCard">
                 <StackPanel Classes="workspace-section-header">
@@ -95,8 +95,8 @@
                           <TextBlock x:Name="PluginStatusTitle" Grid.Column="1" Classes="section-title" TextWrapping="Wrap" VerticalAlignment="Center" />
                         </Grid>
                         <TextBlock x:Name="PluginStatusBuild" Classes="workspace-meta" TextWrapping="Wrap" />
-                        <TextBlock x:Name="PluginAttention" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
-                        <TextBlock x:Name="PluginLifecycleNext" Classes="workspace-help" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                        <TextBlock x:Name="PluginAttention" Classes="plugin-prose" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                        <TextBlock x:Name="PluginLifecycleNext" Classes="workspace-help plugin-prose" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                         <WrapPanel x:Name="PluginStatusActions" Classes="workspace-toolbar" IsVisible="False">
                           <Button x:Name="PluginApproveSdkTransition" Classes="primary" wv:WorkViewElement.Id="plugins.detail.sdk-transition" Click="OnApproveSdkTransitionClick" IsVisible="False" />
                           <Button x:Name="PluginReviewRepair" Classes="primary" Click="OnReviewBundledRepairsClick" IsVisible="False" />
@@ -106,13 +106,13 @@
                       <WrapPanel x:Name="PluginStepChips" Grid.Row="1" IsVisible="False" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.4}" />
                     </Grid>
                   </Border>
-                  <TextBlock x:Name="PluginDescriptionOrigin" Classes="workspace-help" TextWrapping="Wrap" IsVisible="False" />
-                  <TextBlock x:Name="PluginDescription" TextWrapping="Wrap" />
+                  <TextBlock x:Name="PluginDescriptionOrigin" Classes="workspace-help plugin-prose" TextWrapping="Wrap" IsVisible="False" />
+                  <TextBlock x:Name="PluginDescription" Classes="plugin-prose" TextWrapping="Wrap" />
                   <TextBlock x:Name="PluginStatus" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                   <!-- Several files for one plugin: the list shows one card; the files are chosen here. -->
                   <StackPanel x:Name="PluginFilesPanel" Spacing="{StaticResource Workspace.Space.4}" IsVisible="False">
                     <TextBlock x:Name="PluginFilesHeading" Classes="section-title" TextWrapping="Wrap" />
-                    <TextBlock x:Name="PluginFilesHint" Classes="workspace-help" TextWrapping="Wrap" />
+                    <TextBlock x:Name="PluginFilesHint" Classes="workspace-help plugin-prose" TextWrapping="Wrap" />
                     <StackPanel x:Name="PluginFileChoices" Spacing="{StaticResource Workspace.Space.4}" />
                     <Expander x:Name="PluginOlderBuildsExpander" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" IsVisible="False">
                       <Expander.Header><TextBlock x:Name="PluginOlderBuildsHeading" TextWrapping="Wrap" /></Expander.Header>
@@ -133,13 +133,13 @@
                     <Button x:Name="PluginIdChip" Classes="chip" MaxWidth="260" IsVisible="False" Click="OnCopyPluginIdClick"><TextBlock x:Name="PluginCompactId" Classes="chip-label" TextTrimming="CharacterEllipsis" MaxLines="1" /></Button>
                   </WrapPanel>
                   <TextBlock x:Name="PluginIdCopyStatus" Classes="workspace-help" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" IsVisible="False" />
-                  <TextBlock x:Name="PluginExperimentalHint" Classes="workspace-help" TextWrapping="Wrap" IsVisible="False" />
+                  <TextBlock x:Name="PluginExperimentalHint" Classes="workspace-help plugin-prose" TextWrapping="Wrap" IsVisible="False" />
                   <TextBlock x:Name="PluginDraftSummary" Classes="workspace-status" TextWrapping="Wrap" IsVisible="False" />
-                  <TextBlock x:Name="PluginStatusHint" TextWrapping="Wrap" IsVisible="False" />
+                  <TextBlock x:Name="PluginStatusHint" Classes="plugin-prose" TextWrapping="Wrap" IsVisible="False" />
                   <controls:StatFooterRow x:Name="PluginStats" />
-                  <TextBlock x:Name="PluginCapabilities" Classes="workspace-help" TextWrapping="Wrap" IsVisible="False" />
-                  <SelectableTextBlock x:Name="PluginActivationReasons" TextWrapping="Wrap" Focusable="True" />
-                  <SelectableTextBlock x:Name="PluginActionHint" TextWrapping="Wrap" Focusable="True" Classes="workspace-help" IsVisible="False" />
+                  <TextBlock x:Name="PluginCapabilities" Classes="workspace-help plugin-prose" TextWrapping="Wrap" IsVisible="False" />
+                  <SelectableTextBlock x:Name="PluginActivationReasons" Classes="plugin-prose" TextWrapping="Wrap" Focusable="True" />
+                  <SelectableTextBlock x:Name="PluginActionHint" TextWrapping="Wrap" Focusable="True" Classes="workspace-help plugin-prose" IsVisible="False" />
                 </StackPanel>
               </Border>
               <Expander x:Name="PluginSettingsExpander" HorizontalAlignment="Stretch">
@@ -158,7 +158,7 @@
                   <StackPanel x:Name="PluginSourceExpander" Spacing="{StaticResource Workspace.Space.8}">
                     <TextBlock x:Name="PluginSourceToolsHeading" Classes="section-title" TextWrapping="Wrap" />
                     <TextBlock x:Name="PluginSourcePath" TextWrapping="Wrap" />
-                    <TextBlock x:Name="PluginTestHint" TextWrapping="Wrap" Classes="workspace-help" />
+                    <TextBlock x:Name="PluginTestHint" TextWrapping="Wrap" Classes="workspace-help plugin-prose" />
                     <WrapPanel Classes="workspace-toolbar">
                       <Button x:Name="PluginEdit" Click="OnEditClick" />
                       <Button x:Name="PluginDefaultEditor" Click="OnDefaultEditorClick" />
@@ -171,7 +171,7 @@
                     <TextBox x:Name="PluginProbeResult" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="300" />
                     <Expander x:Name="PluginEditorExpander" HorizontalAlignment="Stretch">
                       <StackPanel Spacing="{StaticResource Workspace.Space.8}">
-                        <TextBlock x:Name="PluginEditorHint" TextWrapping="Wrap" />
+                        <TextBlock x:Name="PluginEditorHint" Classes="plugin-prose" TextWrapping="Wrap" />
                         <TextBox x:Name="PluginEditorExecutable" />
                         <TextBox x:Name="PluginEditorArguments" AcceptsReturn="True" MinHeight="70" />
                         <Button x:Name="PluginEditorSave" Click="OnEditorSaveClick" HorizontalAlignment="Left" />

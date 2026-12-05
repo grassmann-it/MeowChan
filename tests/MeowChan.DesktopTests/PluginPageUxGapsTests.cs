@@ -3,7 +3,10 @@ using System.Xml.Linq;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Media;
+using Avalonia.Threading;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Plugins;
@@ -290,6 +293,73 @@ public sealed class PluginPageUxGapsTests
         }
     });
 
+    [Fact]
+    public void WidthAndReadingMeasureSpanEmptyStatesKeepScrollBoundedAndStackNarrowOverviewRows() => OnUiAsync(async () =>
+    {
+        string previous = Texts.Language;
+        Texts.SetLanguage("en");
+        using TempDirectory temp = new();
+        PluginProfileStore store = new(temp.Path);
+        PluginCandidateObservation sourceObs = Observation("cand-source", "777777777777", "1.0.0", Path.Combine(temp.Path, "source.cs"));
+        await store.ApplyStartupAsync([sourceObs], 0);
+        PluginManagementServices services = CreatePassiveServices(store, temp.Path,
+            new PluginInstallationCandidate(sourceObs.CandidateId, sourceObs.CandidatePath!, PluginCandidateKind.Source, 100, Array.Empty<PluginBuildDiagnostic>()));
+
+        SourcesPage sources = new();
+        PluginsPage plugins = sources.PluginManagement;
+        Window window = Show(sources, width: 1414);
+        try
+        {
+            plugins.Attach(services);
+            await sources.ActivateAsync();
+            DesktopSessionView session = new([], [], [], DesktopSessionState.Ready, null);
+            ProviderDescriptor healthy = new("healthy-width", "Healthy Source", new Uri("https://healthy-width.example.test/"),
+                ProviderCapabilities.ThreadWatch, ["healthy-width.example.test"], null, true);
+            sources.Refresh([healthy], session, true);
+            window.UpdateLayout();
+
+            // Detail scroll viewer disables horizontal scrollbar so prose wraps inside the pane.
+            Assert.Equal(ScrollBarVisibility.Disabled, plugins.FindControl<ScrollViewer>("PluginDetailsPane")!.HorizontalScrollBarVisibility);
+
+            // Empty ImageFilters category in wide mode spans both columns instead of cramping into 360 dip.
+            plugins.SetFilter(SourcesPluginsFilter.ImageFilters);
+            window.UpdateLayout();
+            Grid listPane = plugins.FindControl<Grid>("PluginListPane")!;
+            Assert.True(plugins.FindControl<MeowChan.Desktop.Controls.WorkspaceEmptyState>("PluginsEmptyState")!.IsVisible);
+            Assert.Equal(2, Grid.GetColumnSpan(listPane));
+            plugins.SetFilter(SourcesPluginsFilter.AllPlugins);
+            window.UpdateLayout();
+            Assert.Equal(1, Grid.GetColumnSpan(listPane));
+
+            // Wide overview uses the available pane width (> 820 dip at 1414 px).
+            plugins.SetFilter(SourcesPluginsFilter.Sources);
+            window.UpdateLayout();
+            Border overviewPanel = sources.FindControl<Border>("SourceOverviewPanel")!;
+            Assert.True(overviewPanel.IsEffectivelyVisible);
+            Assert.True(overviewPanel.Bounds.Width > 820);
+
+            // Narrow healthy summary announces the all-good sentence instead of a blank triangle.
+            window.Width = 800;
+            Layout(window);
+            ToggleButton disclosure = sources.FindControl<ToggleButton>("SourceOverviewDisclosure")!;
+            TextBlock summary = sources.FindControl<TextBlock>("SourceOverviewSummary")!;
+            Assert.True(disclosure.IsEffectivelyVisible);
+            string expectedAllGood = Texts.T("sources.overview.allGood", 2, 2);
+            Assert.Equal(expectedAllGood, AutomationProperties.GetName(disclosure));
+            Assert.EndsWith(expectedAllGood, summary.Text, StringComparison.Ordinal);
+
+            // WorkspaceStyles defines the 820-dip reading measure for prose blocks.
+            string styles = File.ReadAllText(Root("Desktop/WorkspaceStyles.axaml"));
+            Assert.Contains("TextBlock.plugin-prose, SelectableTextBlock.plugin-prose", styles, StringComparison.Ordinal);
+        }
+        finally
+        {
+            window.Close();
+            sources.EndLifetime();
+            Texts.SetLanguage(previous);
+        }
+    });
+
     private static void OnUi(Action test) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -307,8 +377,14 @@ public sealed class PluginPageUxGapsTests
         Window window = new() { Width = width, Height = height, Content = content, Classes = { MotionPolicy.OffClass } };
         window.Show();
         window.PlatformImpl!.Activated?.Invoke();
-        window.UpdateLayout();
+        Layout(window);
         return window;
+    }
+
+    private static void Layout(TopLevel root)
+    {
+        Dispatcher.UIThread.RunJobs();
+        root.UpdateLayout();
     }
 
     private static PluginCandidateObservation Observation(string candidateId, string execution, string version, string path, string? pluginId = null) =>

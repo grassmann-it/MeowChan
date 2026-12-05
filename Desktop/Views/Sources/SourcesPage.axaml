@@ -39,8 +39,8 @@
                                 </Expander.Header>
                                 <StackPanel x:Name="SourceOverviewInactiveActions" />
                             </Expander>
-                            <TextBlock Tag="sources.overview.pick" Classes="workspace-help localized" TextWrapping="Wrap" />
-                            <TextBlock Tag="sources.overview.session" Classes="workspace-help localized" TextWrapping="Wrap" />
+                            <TextBlock Tag="sources.overview.pick" Classes="workspace-help localized plugin-prose" TextWrapping="Wrap" />
+                            <TextBlock Tag="sources.overview.session" Classes="workspace-help localized plugin-prose" TextWrapping="Wrap" />
                             <Button x:Name="SourcesMediaFoldersLink" Classes="bar-flat" HorizontalAlignment="Left" IsVisible="False" Click="OnMediaFoldersLinkClick">
                                 <TextBlock Tag="sources.mediaFoldersLink" Classes="workspace-help localized" TextWrapping="Wrap" />
                             </Button>
@@ -59,7 +59,7 @@
                     </controls:HeaderBar>
                     <controls:WorkspaceBanner x:Name="SourceAttentionBanner" Type="Warning" ShowSeverityIcon="True" IsVisible="False">
                         <StackPanel Spacing="8">
-                            <TextBlock x:Name="SourceAttentionReason" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                            <TextBlock x:Name="SourceAttentionReason" Classes="plugin-prose" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                             <WrapPanel Classes="workspace-toolbar">
                                 <Button x:Name="SourcePluginSdk" Click="OnSourcePluginSdkClick" IsVisible="False" />
                                 <Button x:Name="SourcePluginReview" Click="OnSourcePluginReviewClick" IsVisible="False" />
@@ -68,9 +68,9 @@
                         </StackPanel>
                     </controls:WorkspaceBanner>
                     <TextBlock x:Name="SourceMeta" Classes="workspace-meta" TextWrapping="Wrap" />
-                    <TextBlock x:Name="SourceExperimental" Classes="workspace-help" TextWrapping="Wrap" IsVisible="False" />
+                    <TextBlock x:Name="SourceExperimental" Classes="workspace-help plugin-prose" TextWrapping="Wrap" IsVisible="False" />
                     <StackPanel x:Name="SourceMediaIntegrityPanel" wv:WorkViewElement.Id="sources.detail.media-integrity" Spacing="{StaticResource Workspace.Space.8}" IsVisible="False">
-                        <TextBlock x:Name="SourceMediaIntegrityExplanation" TextWrapping="Wrap" />
+                        <TextBlock x:Name="SourceMediaIntegrityExplanation" Classes="plugin-prose" TextWrapping="Wrap" />
                         <CheckBox x:Name="SourceAllowProviderMismatch" Click="OnSourceMediaPermissionClick">
                             <WrapPanel ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.4}">
                                 <TextBlock x:Name="SourceAllowProviderMismatchLabel" TextWrapping="Wrap" />
@@ -86,7 +86,7 @@
                             </ScrollViewer>
                         </controls:WorkspaceBanner>
                     </StackPanel>
-                    <TextBlock x:Name="SourceAccountHint" Classes="workspace-help" TextWrapping="Wrap" IsVisible="False" />
+                    <TextBlock x:Name="SourceAccountHint" Classes="workspace-help plugin-prose" TextWrapping="Wrap" IsVisible="False" />
                     <Button x:Name="SourceAccountButton" HorizontalAlignment="Left" IsVisible="False" Click="OnSourceAccountClick" />
                     <Button x:Name="SourceWebsiteButton" wv:WorkViewElement.Id="sources.detail.website" HorizontalAlignment="Left" Click="OnWebsiteClick" />
                     <!-- The capability cards fold in Barebones; whether capture works at all stays visible below them. -->
@@ -94,7 +94,7 @@
                         <Expander.Header><TextBlock Tag="ud.sources.capabilities" Classes="section-title localized" TextWrapping="Wrap" /></Expander.Header>
                         <WrapPanel x:Name="CapabilityCards" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.8}" Margin="0,8,0,0" />
                     </Expander>
-                    <TextBlock x:Name="SourceCaptureAvailability" Classes="workspace-help" TextWrapping="Wrap" />
+                    <TextBlock x:Name="SourceCaptureAvailability" Classes="workspace-help plugin-prose" TextWrapping="Wrap" />
                     <Expander x:Name="AdapterDetails" wv:WorkViewElement.Id="sources.detail.technical" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
                         <StackPanel Spacing="{StaticResource Workspace.Space.8}" Margin="0,8,0,0">
                             <TextBlock x:Name="SourceIdentity" Classes="workspace-meta mono" TextWrapping="Wrap" />
@@ -143,7 +143,7 @@
                             </WrapPanel>
                         </StackPanel>
                     </Border>
-                    <TextBlock Tag="sources.reachabilityNote" Classes="workspace-help localized" TextWrapping="Wrap" />
+                    <TextBlock Tag="sources.reachabilityNote" Classes="workspace-help localized plugin-prose" TextWrapping="Wrap" />
                     <controls:WorkspaceBanner Type="Error" x:Name="SourcesActionErrorBanner" wv:WorkViewElement.Id="sources.detail.error" IsVisible="False">
                         <ScrollViewer MaxHeight="120" HorizontalScrollBarVisibility="Disabled"><TextBlock x:Name="SourcesActionError" Classes="workspace-error" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive" /></ScrollViewer>
                     </controls:WorkspaceBanner>

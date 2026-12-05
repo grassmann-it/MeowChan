@@ -448,6 +448,7 @@ public partial class PluginsPage : UserControl, IDisposable
         C<ContentControl>("SourceContentHost").IsVisible = sources && (!_narrow || !showingSourcePlugin);
         Border detail = C<Border>("PluginDetailCard");
         detail.IsVisible = hasSelection && _showDetails;
+        UpdateListEmptySpan();
         FitHeaderActions();
         C<Button>("PluginBack").IsVisible = detail.IsVisible && !list.IsVisible;
         if (showingSourcePlugin) CommandBindings.ApplyLabeled(C<Button>("PluginBack"), "sources.back", Texts.T("sources.backToSource"));
