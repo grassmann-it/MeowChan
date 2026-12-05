@@ -191,6 +191,20 @@ internal static partial class ArchiveSql
         command.Parameters.AddWithValue("$thread", id.Thread!);
     }
 
+    internal static void AddIdParameters(SqliteCommand command)
+    {
+        command.Parameters.Add("$source", SqliteType.Text);
+        command.Parameters.Add("$board", SqliteType.Text);
+        command.Parameters.Add("$thread", SqliteType.Text);
+    }
+
+    internal static void BindIdParameters(SqliteCommand command, ResourceId id)
+    {
+        command.Parameters[0].Value = id.Source;
+        command.Parameters[1].Value = id.Board;
+        command.Parameters[2].Value = id.Thread!;
+    }
+
     internal static string Date(DateTimeOffset value) => value.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
     private static DateTimeOffset ParseDate(string value) => DateTimeOffset.ParseExact(value, "O", CultureInfo.InvariantCulture);
     private static string? NullableString(SqliteDataReader reader, int ordinal) => reader.IsDBNull(ordinal) ? null : reader.GetString(ordinal);
@@ -201,13 +215,34 @@ internal static partial class ArchiveSql
         (SELECT count(*) FROM archive_posts p WHERE p.source=t.source AND p.board=t.board AND p.thread=t.thread)
         """;
 
-    internal static ArchiveThreadSummary? ReadSummary(SqliteConnection connection, SqliteTransaction? transaction, ResourceId id)
+    private const string ReadSummarySql =
+        $"SELECT {SummaryColumns} FROM archive_threads t WHERE t.source=$source AND t.board=$board AND t.thread=$thread";
+
+    private const string ReadOpeningPostSql =
+        "SELECT fields,html FROM archive_posts WHERE source=$source AND board=$board AND thread=$thread AND post=$post";
+
+    private const string ReadPostOrderListSql =
+        "SELECT post FROM archive_posts WHERE source=$source AND board=$board AND thread=$thread ORDER BY ordinal,post";
+
+    private const string ReadMediaDirectoriesSql =
+        "SELECT directory FROM archive_media_directories WHERE source=$source AND board=$board AND thread=$thread ORDER BY directory";
+
+    internal static ArchiveThreadSummary? ReadSummary(SqliteConnection connection, SqliteTransaction? transaction,
+        ResourceId id, ProfileSqliteSession.SessionConnection? session = null)
     {
-        using SqliteCommand command = Command(connection, transaction,
-            $"SELECT {SummaryColumns} FROM archive_threads t WHERE t.source=$source AND t.board=$board AND t.thread=$thread");
-        AddId(command, id);
-        using SqliteDataReader reader = command.ExecuteReader();
-        return reader.Read() ? ReadSummaryRow(reader) : null;
+        using ProfileSqliteSession.PreparedCommandLease lease = ProfileSqliteSession.RentCommand(
+            connection, session, ReadSummarySql, transaction, AddIdParameters);
+        try
+        {
+            BindIdParameters(lease.Command, id);
+            using SqliteDataReader reader = lease.Command.ExecuteReader();
+            return reader.Read() ? ReadSummaryRow(reader) : null;
+        }
+        catch (SqliteException)
+        {
+            lease.Invalidate();
+            throw;
+        }
     }
 
     internal static ArchiveThreadPage ReadPage(SqliteConnection connection, SqliteTransaction transaction, int offset, int limit)
@@ -298,8 +333,9 @@ internal static partial class ArchiveSql
             reader.GetInt32(11), reader.GetInt64(10));
     }
 
-    internal static ArchivedThreadView? ReadThread(SqliteConnection connection, SqliteTransaction transaction, ResourceId id)
-        => ReadThreadSnapshot(connection, transaction, id, CancellationToken.None);
+    internal static ArchivedThreadView? ReadThread(SqliteConnection connection, SqliteTransaction transaction,
+        ResourceId id, ProfileSqliteSession.SessionConnection? session = null, int? schemaVersion = null)
+        => ReadThreadSnapshot(connection, transaction, id, CancellationToken.None, includePostText: true, session, schemaVersion);
 
     /// <summary>
     /// A thread read in one transaction. Without <paramref name="includePostText"/> the posts carry no subject, author or HTML:
@@ -307,51 +343,69 @@ internal static partial class ArchiveSql
     /// media projections; it is never shown, exported or merged.
     /// </summary>
     internal static ArchivedThreadView? ReadThreadSnapshot(SqliteConnection connection, SqliteTransaction transaction, ResourceId id,
-        CancellationToken cancellationToken, bool includePostText = true)
+        CancellationToken cancellationToken, bool includePostText = true,
+        ProfileSqliteSession.SessionConnection? session = null, int? schemaVersion = null)
     {
-        ArchiveThreadSummary? summary = ReadSummary(connection, transaction, id);
+        ArchiveThreadSummary? summary = ReadSummary(connection, transaction, id, session);
         if (summary == null) return null;
-        Dictionary<string, List<CapturedAttachment>> attachments = ReadAttachmentsByPost(connection, transaction, id, cancellationToken);
-        using SqliteCommand postsCommand = Command(connection, transaction, $"""
-            SELECT post,ordinal,fields,posted_at,{(includePostText ? "subject,author,html" : "NULL,NULL,NULL")},is_deleted,{PostAttachmentPresenceColumn(connection, transaction)}
+        int version = schemaVersion ?? GetPragma(connection, "user_version", transaction);
+        Dictionary<string, List<CapturedAttachment>> attachments = ReadAttachmentsByPost(connection, transaction, id, cancellationToken, version, session);
+        string postsSql = $"""
+            SELECT post,ordinal,fields,posted_at,{(includePostText ? "subject,author,html" : "NULL,NULL,NULL")},is_deleted,{PostAttachmentPresenceColumn(version)}
             FROM archive_posts WHERE source=$source AND board=$board AND thread=$thread ORDER BY ordinal,post
-            """);
-        AddId(postsCommand, id);
-        using SqliteDataReader postsReader = postsCommand.ExecuteReader();
+            """;
         List<CapturedPost> posts = new List<CapturedPost>();
-        while (postsReader.Read())
+        using (ProfileSqliteSession.PreparedCommandLease lease = ProfileSqliteSession.RentCommand(
+            connection, session, postsSql, transaction, AddIdParameters))
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            string post = postsReader.GetString(0);
-            PostFieldPresence fields = (PostFieldPresence)postsReader.GetInt32(2);
-            if ((fields & ~PostFieldPresence.All) != 0) throw new InvalidDataException("The archive contains invalid post field flags.");
-            bool hasAttachments = attachments.TryGetValue(post, out List<CapturedAttachment>? list);
-            bool attachmentsWereNull = ReadPostAttachmentPresence(postsReader, 8, fields, hasAttachments);
-            posts.Add(new CapturedPost(post, postsReader.GetInt64(1), fields,
-                postsReader.IsDBNull(3) ? null : ParseDate(postsReader.GetString(3)), NullableString(postsReader, 4),
-                NullableString(postsReader, 5), NullableString(postsReader, 6), postsReader.GetInt32(7) == 1,
-                attachmentsWereNull ? null : hasAttachments
-                    ? Array.AsReadOnly(list!.ToArray()) : Array.Empty<CapturedAttachment>()));
+            try
+            {
+                BindIdParameters(lease.Command, id);
+                using SqliteDataReader postsReader = lease.Command.ExecuteReader();
+                while (postsReader.Read())
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    string post = postsReader.GetString(0);
+                    PostFieldPresence fields = (PostFieldPresence)postsReader.GetInt32(2);
+                    if ((fields & ~PostFieldPresence.All) != 0) throw new InvalidDataException("The archive contains invalid post field flags.");
+                    bool hasAttachments = attachments.TryGetValue(post, out List<CapturedAttachment>? list);
+                    bool attachmentsWereNull = ReadPostAttachmentPresence(postsReader, 8, fields, hasAttachments);
+                    posts.Add(new CapturedPost(post, postsReader.GetInt64(1), fields,
+                        postsReader.IsDBNull(3) ? null : ParseDate(postsReader.GetString(3)), NullableString(postsReader, 4),
+                        NullableString(postsReader, 5), NullableString(postsReader, 6), postsReader.GetInt32(7) == 1,
+                        attachmentsWereNull ? null : hasAttachments
+                            ? Array.AsReadOnly(list!.ToArray()) : Array.Empty<CapturedAttachment>()));
+                }
+            }
+            catch (SqliteException)
+            {
+                lease.Invalidate();
+                throw;
+            }
         }
         cancellationToken.ThrowIfCancellationRequested();
-        return new ArchivedThreadView(summary, posts, ReadMediaDirectories(connection, transaction, id),
-            ReadPostOrder(connection, transaction, id),
+        return new ArchivedThreadView(summary, posts, ReadMediaDirectories(connection, transaction, id, session),
+            ReadPostOrder(connection, transaction, id, version, session),
             Path.IsPathFullyQualified(connection.DataSource) ? Path.GetDirectoryName(connection.DataSource) : null);
     }
 
     private static Dictionary<string, List<CapturedAttachment>> ReadAttachmentsByPost(SqliteConnection connection,
-        SqliteTransaction transaction, ResourceId id, CancellationToken cancellationToken)
+        SqliteTransaction transaction, ResourceId id, CancellationToken cancellationToken,
+        int schemaVersion, ProfileSqliteSession.SessionConnection? session = null)
     {
         Dictionary<string, List<CapturedAttachment>> attachments = new Dictionary<string, List<CapturedAttachment>>(StringComparer.Ordinal);
-        using (SqliteCommand command = Command(connection, transaction, """
+        string sql = """
             SELECT post,position,media_id,variant,url,original_name,planned_path,expected_size,expected_md5
-            """ + AttachmentDimensionsColumns(connection, transaction) + ",is_deleted"
-            + AttachmentIntegrityColumns(connection, transaction) + "\n" + """
+            """ + AttachmentDimensionsColumns(schemaVersion) + ",is_deleted"
+            + AttachmentIntegrityColumns(schemaVersion) + "\n" + """
             FROM archive_attachments WHERE source=$source AND board=$board AND thread=$thread ORDER BY post,position
-            """))
+            """;
+        using ProfileSqliteSession.PreparedCommandLease lease = ProfileSqliteSession.RentCommand(
+            connection, session, sql, transaction, AddIdParameters);
+        try
         {
-            AddId(command, id);
-            using SqliteDataReader reader = command.ExecuteReader();
+            BindIdParameters(lease.Command, id);
+            using SqliteDataReader reader = lease.Command.ExecuteReader();
             while (reader.Read())
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -367,6 +421,11 @@ internal static partial class ArchiveSql
                         ExpectedSha1 = NullableString(reader, 14), ProviderSizeHint = ReadSizeHint(NullableString(reader, 15)) });
             }
         }
+        catch (SqliteException)
+        {
+            lease.Invalidate();
+            throw;
+        }
         return attachments;
     }
 
@@ -376,53 +435,84 @@ internal static partial class ArchiveSql
     /// one consistent state. Lightweight posts carry identity and attachments only (no HTML or other fields).
     /// </summary>
     internal static ArchiveWatchBinding? ReadWatchBinding(SqliteConnection connection, SqliteTransaction transaction, ResourceId id,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, ProfileSqliteSession.SessionConnection? session = null, int? schemaVersion = null)
     {
-        if (ReadSummary(connection, transaction, id) == null) return null;
+        if (ReadSummary(connection, transaction, id, session) == null) return null;
+        int version = schemaVersion ?? GetPragma(connection, "user_version", transaction);
         string? openingHtml = null;
-        using (SqliteCommand opening = Command(connection, transaction,
-            "SELECT fields,html FROM archive_posts WHERE source=$source AND board=$board AND thread=$thread AND post=$post"))
-        {
-            AddId(opening, id);
-            opening.Parameters.AddWithValue("$post", id.Thread!);
-            using SqliteDataReader reader = opening.ExecuteReader();
-            if (reader.Read())
+        using (ProfileSqliteSession.PreparedCommandLease openingLease = ProfileSqliteSession.RentCommand(
+            connection, session, ReadOpeningPostSql, transaction, static command =>
             {
-                PostFieldPresence fields = (PostFieldPresence)reader.GetInt32(0);
-                if ((fields & ~PostFieldPresence.All) != 0) throw new InvalidDataException("The archive contains invalid post field flags.");
-                if (fields.HasFlag(PostFieldPresence.Html)) openingHtml = NullableString(reader, 1);
+                AddIdParameters(command);
+                command.Parameters.Add("$post", SqliteType.Text);
+            }))
+        {
+            try
+            {
+                SqliteCommand opening = openingLease.Command;
+                BindIdParameters(opening, id);
+                opening.Parameters[3].Value = id.Thread!;
+                using SqliteDataReader reader = opening.ExecuteReader();
+                if (reader.Read())
+                {
+                    PostFieldPresence fields = (PostFieldPresence)reader.GetInt32(0);
+                    if ((fields & ~PostFieldPresence.All) != 0) throw new InvalidDataException("The archive contains invalid post field flags.");
+                    if (fields.HasFlag(PostFieldPresence.Html)) openingHtml = NullableString(reader, 1);
+                }
+            }
+            catch (SqliteException)
+            {
+                openingLease.Invalidate();
+                throw;
             }
         }
-        Dictionary<string, List<CapturedAttachment>> attachments = ReadAttachmentsByPost(connection, transaction, id, cancellationToken);
+        Dictionary<string, List<CapturedAttachment>> attachments = ReadAttachmentsByPost(connection, transaction, id, cancellationToken, version, session);
         List<CapturedPost> posts = new List<CapturedPost>(attachments.Count);
         if (attachments.Count != 0)
         {
             // Same post order as the full snapshot; the last observation of a media id wins exactly as before.
-            using SqliteCommand order = Command(connection, transaction,
-                "SELECT post FROM archive_posts WHERE source=$source AND board=$board AND thread=$thread ORDER BY ordinal,post");
-            AddId(order, id);
-            using SqliteDataReader reader = order.ExecuteReader();
-            while (reader.Read())
+            using ProfileSqliteSession.PreparedCommandLease orderLease = ProfileSqliteSession.RentCommand(
+                connection, session, ReadPostOrderListSql, transaction, AddIdParameters);
+            try
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                string post = reader.GetString(0);
-                if (attachments.TryGetValue(post, out List<CapturedAttachment>? list))
-                    posts.Add(new CapturedPost(post, 0, PostFieldPresence.Attachments, Attachments: Array.AsReadOnly(list.ToArray())));
+                BindIdParameters(orderLease.Command, id);
+                using SqliteDataReader reader = orderLease.Command.ExecuteReader();
+                while (reader.Read())
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    string post = reader.GetString(0);
+                    if (attachments.TryGetValue(post, out List<CapturedAttachment>? list))
+                        posts.Add(new CapturedPost(post, 0, PostFieldPresence.Attachments, Attachments: Array.AsReadOnly(list.ToArray())));
+                }
+            }
+            catch (SqliteException)
+            {
+                orderLease.Invalidate();
+                throw;
             }
         }
         cancellationToken.ThrowIfCancellationRequested();
-        return new ArchiveWatchBinding(openingHtml, posts.AsReadOnly(), ArchiveCatalog.ReadDecisions(connection, transaction, id));
+        return new ArchiveWatchBinding(openingHtml, posts.AsReadOnly(), ArchiveCatalog.ReadDecisions(connection, transaction, id, session, version));
     }
 
-    internal static IReadOnlyList<string> ReadMediaDirectories(SqliteConnection connection, SqliteTransaction transaction, ResourceId id)
+    internal static IReadOnlyList<string> ReadMediaDirectories(SqliteConnection connection, SqliteTransaction transaction,
+        ResourceId id, ProfileSqliteSession.SessionConnection? session = null)
     {
-        using SqliteCommand command = Command(connection, transaction,
-            "SELECT directory FROM archive_media_directories WHERE source=$source AND board=$board AND thread=$thread ORDER BY directory");
-        AddId(command, id);
-        using SqliteDataReader reader = command.ExecuteReader();
-        List<string> directories = new List<string>();
-        while (reader.Read()) directories.Add(reader.GetString(0));
-        return Array.AsReadOnly(directories.ToArray());
+        using ProfileSqliteSession.PreparedCommandLease lease = ProfileSqliteSession.RentCommand(
+            connection, session, ReadMediaDirectoriesSql, transaction, AddIdParameters);
+        try
+        {
+            BindIdParameters(lease.Command, id);
+            using SqliteDataReader reader = lease.Command.ExecuteReader();
+            List<string> directories = new List<string>();
+            while (reader.Read()) directories.Add(reader.GetString(0));
+            return Array.AsReadOnly(directories.ToArray());
+        }
+        catch (SqliteException)
+        {
+            lease.Invalidate();
+            throw;
+        }
     }
 }
 

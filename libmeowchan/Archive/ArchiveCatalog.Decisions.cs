@@ -38,17 +38,16 @@ public sealed partial class ArchiveCatalog
         ArgumentNullException.ThrowIfNull(candidate);
         ArgumentNullException.ThrowIfNull(rules);
         ValidateCandidateIntegrity(candidate);
-        return WriteAdmittedAsync(admission, (SqliteConnection connection, SqliteTransaction transaction) =>
-        {
-            using DecisionCommands commands = new DecisionCommands(connection, transaction);
-            return GetOrCreateDecision(commands, candidate, rules, previouslySaved, registerMediaDirectory);
-        }, cancellationToken);
+        return WriteSessionAdmittedAsync(admission, (session, transaction) =>
+            GetOrCreateDecision(session, transaction, candidate, rules, previouslySaved, registerMediaDirectory),
+            cancellationToken);
     }
 
     /// <summary>
-    /// P-019: one transaction for a bounded group of first-intent decisions. Prepared statements are reused for
-    /// every candidate. Each row is re-read inside the transaction, so a group retried after cancellation or a
-    /// partial failure is idempotent: existing decisions are returned unchanged, only acquisition metadata refreshes.
+    /// P-019: one transaction for a bounded group of first-intent decisions. Prepared statements are reused across
+    /// candidates and transactions on the session writer. Each row is re-read inside the transaction, so a group retried
+    /// after cancellation or a partial failure is idempotent: existing decisions are returned unchanged, only acquisition
+    /// metadata refreshes.
     /// </summary>
     internal Task<IReadOnlyList<CandidateDecision>> GetOrCreateDecisionsAdmittedAsync(ProfileAdmissionToken admission,
         IReadOnlyList<CandidateDecisionRequest> requests, MediaRuleStore rules, CancellationToken cancellationToken = default,
@@ -60,29 +59,47 @@ public sealed partial class ArchiveCatalog
         foreach (var request in copied)
             ValidateCandidateIntegrity(request.Candidate ?? throw new ArgumentNullException(nameof(requests)));
         if (copied.Length == 0) return Task.FromResult<IReadOnlyList<CandidateDecision>>(Array.Empty<CandidateDecision>());
-        return WriteAdmittedAsync(admission, (SqliteConnection connection, SqliteTransaction transaction) =>
+        return WriteSessionAdmittedAsync(admission, (session, transaction) =>
         {
-            using DecisionCommands commands = new DecisionCommands(connection, transaction);
             CandidateDecision[] decisions = new CandidateDecision[copied.Length];
             for (int index = 0; index < copied.Length; index++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                decisions[index] = GetOrCreateDecision(commands, copied[index].Candidate, rules, copied[index].PreviouslySaved,
+                decisions[index] = GetOrCreateDecision(session, transaction, copied[index].Candidate, rules, copied[index].PreviouslySaved,
                     registerMediaDirectory);
             }
             return (IReadOnlyList<CandidateDecision>)Array.AsReadOnly(decisions);
         }, cancellationToken);
     }
 
-    private static CandidateDecision GetOrCreateDecision(DecisionCommands commands, CandidateMetadata candidate,
-        MediaRuleStore rules, bool previouslySaved, bool registerMediaDirectory)
+    private const string InsertDecisionSql = """
+        INSERT INTO media_decisions (source_id, board_id, thread_id, media_id, variant,
+            download_uri, destination_path, expected_size, expected_md5, original_filename,
+            legacy_path, extension, selection_json, decided_at_utc,expected_sha256,acquisition_revision_key,attachment_references_json,expected_sha1,provider_size_hint_json)
+        VALUES ($source,$board,$thread,$media,$variant,$uri,$destination,$size,$md5,$name,
+            $legacy,$extension,$selection,$decided,$sha,$acquisition,$references,$sha1,$sizeHint);
+        """;
+
+    private const string UpdateDecisionSql = """
+        UPDATE media_decisions SET download_uri=$uri, expected_size=$size, expected_md5=$md5,
+            original_filename=$name, extension=$extension, expected_sha256=$sha, expected_sha1=$sha1, provider_size_hint_json=$sizeHint,
+            acquisition_revision_key=$acquisition, attachment_references_json=$references
+        WHERE source_id=$source AND board_id=$board AND thread_id=$thread AND media_id=$media AND variant=$variant;
+        """;
+
+    private const string UpdateDecisionSelectionSql =
+        "UPDATE media_decisions SET selection_json=$selection WHERE source_id=$source AND board_id=$board AND thread_id=$thread AND media_id=$media AND variant=$variant";
+
+    private const string BumpThreadRevisionSql =
+        "UPDATE archive_threads SET revision=revision+1 WHERE source=$source AND board=$board AND thread=$thread";
+
+    private static CandidateDecision GetOrCreateDecision(ProfileSqliteSession.SessionConnection session, SqliteTransaction transaction,
+        CandidateMetadata candidate, MediaRuleStore rules, bool previouslySaved, bool registerMediaDirectory)
     {
-        SqliteConnection connection = commands.Connection;
-        SqliteTransaction transaction = commands.Transaction;
-        CandidateDecision? existing = commands.Find(candidate.Key);
+        CandidateDecision? existing = FindDecision(session.Connection, transaction, candidate.Key, session, ArchiveSql.SchemaVersion);
         if (existing != null)
         {
-            if (registerMediaDirectory) RecordSelectedMediaDirectory(connection, transaction, existing);
+            if (registerMediaDirectory) RecordSelectedMediaDirectory(session, transaction, existing);
             CandidateMetadata updated = new CandidateMetadata(candidate.Key, candidate.DownloadUri,
                 existing.Metadata.DestinationPath, candidate.ExpectedSize, candidate.ExpectedMd5,
                 candidate.OriginalFileName, existing.Metadata.LegacyPath, candidate.Extension)
@@ -90,10 +107,23 @@ public sealed partial class ArchiveCatalog
                     AttachmentReferences = candidate.AttachmentReferences };
             if ((updated with { AttachmentReferences = existing.Metadata.AttachmentReferences }) == existing.Metadata
                 && updated.AttachmentReferences.SequenceEqual(existing.Metadata.AttachmentReferences)) return existing;
-            SqliteCommand update = commands.Update();
-            AddCandidateKey(update, candidate.Key);
-            AddObservedMetadata(update, updated);
-            update.ExecuteNonQuery();
+            using ProfileSqliteSession.PreparedCommandLease updateLease = session.RentPrepared(UpdateDecisionSql, transaction, static command =>
+            {
+                AddCandidateKeyParameters(command);
+                AddObservedMetadataParameters(command);
+            });
+            try
+            {
+                SqliteCommand update = updateLease.Command;
+                BindCandidateKeyParameters(update, candidate.Key);
+                BindObservedMetadataParameters(update, updated, offset: 5);
+                update.ExecuteNonQuery();
+            }
+            catch (SqliteException)
+            {
+                updateLease.Invalidate();
+                throw;
+            }
             return existing with { Metadata = updated };
         }
 
@@ -102,80 +132,53 @@ public sealed partial class ArchiveCatalog
                 rules.Resolve(candidate.Key.Resource), candidate.Extension, candidate.ExpectedSize)
             : rules.Evaluate(candidate.Key.Resource, candidate.Extension, candidate.ExpectedSize);
         CandidateDecision created = new CandidateDecision(candidate, selection, DateTimeOffset.UtcNow);
-        SqliteCommand insert = commands.Insert();
-        AddCandidateKey(insert, candidate.Key);
-        AddObservedMetadata(insert, candidate);
-        insert.Parameters.AddWithValue("$destination", candidate.DestinationPath);
-        insert.Parameters.AddWithValue("$legacy", (object?)candidate.LegacyPath ?? DBNull.Value);
-        insert.Parameters.AddWithValue("$selection", SerializeSelection(selection));
-        insert.Parameters.AddWithValue("$decided", created.DecidedAtUtc.ToString("O", CultureInfo.InvariantCulture));
-        insert.ExecuteNonQuery();
-        if (registerMediaDirectory) RecordSelectedMediaDirectory(connection, transaction, created);
+        using (ProfileSqliteSession.PreparedCommandLease insertLease = session.RentPrepared(InsertDecisionSql, transaction, static command =>
+        {
+            AddCandidateKeyParameters(command);
+            AddObservedMetadataParameters(command);
+            command.Parameters.Add("$destination", SqliteType.Text);
+            command.Parameters.Add("$legacy", SqliteType.Text);
+            command.Parameters.Add("$selection", SqliteType.Text);
+            command.Parameters.Add("$decided", SqliteType.Text);
+        }))
+        {
+            try
+            {
+                SqliteCommand insert = insertLease.Command;
+                BindCandidateKeyParameters(insert, candidate.Key);
+                BindObservedMetadataParameters(insert, candidate, offset: 5);
+                insert.Parameters[15].Value = candidate.DestinationPath;
+                insert.Parameters[16].Value = (object?)candidate.LegacyPath ?? DBNull.Value;
+                insert.Parameters[17].Value = SerializeSelection(selection);
+                insert.Parameters[18].Value = created.DecidedAtUtc.ToString("O", CultureInfo.InvariantCulture);
+                insert.ExecuteNonQuery();
+            }
+            catch (SqliteException)
+            {
+                insertLease.Invalidate();
+                throw;
+            }
+        }
+        if (registerMediaDirectory) RecordSelectedMediaDirectory(session, transaction, created);
         return created;
     }
 
-    /// <summary>
-    /// P-019: per-transaction prepared decision statements. Microsoft.Data.Sqlite keeps a command's compiled
-    /// statement while its text is unchanged, so only parameters are rebound for each candidate.
-    /// </summary>
-    private sealed class DecisionCommands(SqliteConnection connection, SqliteTransaction transaction) : IDisposable
-    {
-        private SqliteCommand? _find, _insert, _update;
-        internal SqliteConnection Connection => connection;
-        internal SqliteTransaction Transaction => transaction;
-
-        internal CandidateDecision? Find(CandidateKey key)
-        {
-            _find ??= ArchiveSql.Command(connection, transaction, FindDecisionSql(connection, transaction));
-            _find.Parameters.Clear();
-            AddCandidateKey(_find, key);
-            using SqliteDataReader reader = _find.ExecuteReader();
-            return reader.Read() ? ReadDecision(reader, key.Resource) : null;
-        }
-
-        internal SqliteCommand Insert()
-        {
-            _insert ??= ArchiveSql.Command(connection, transaction, """
-                INSERT INTO media_decisions (source_id, board_id, thread_id, media_id, variant,
-                    download_uri, destination_path, expected_size, expected_md5, original_filename,
-                    legacy_path, extension, selection_json, decided_at_utc,expected_sha256,acquisition_revision_key,attachment_references_json,expected_sha1,provider_size_hint_json)
-                VALUES ($source,$board,$thread,$media,$variant,$uri,$destination,$size,$md5,$name,
-                    $legacy,$extension,$selection,$decided,$sha,$acquisition,$references,$sha1,$sizeHint);
-                """);
-            _insert.Parameters.Clear();
-            return _insert;
-        }
-
-        internal SqliteCommand Update()
-        {
-            _update ??= ArchiveSql.Command(connection, transaction, """
-                UPDATE media_decisions SET download_uri=$uri, expected_size=$size, expected_md5=$md5,
-                    original_filename=$name, extension=$extension, expected_sha256=$sha, expected_sha1=$sha1, provider_size_hint_json=$sizeHint,
-                    acquisition_revision_key=$acquisition, attachment_references_json=$references
-                WHERE source_id=$source AND board_id=$board AND thread_id=$thread AND media_id=$media AND variant=$variant;
-                """);
-            _update.Parameters.Clear();
-            return _update;
-        }
-
-        public void Dispose()
-        {
-            _find?.Dispose();
-            _insert?.Dispose();
-            _update?.Dispose();
-        }
-    }
-
-    private static void RecordSelectedMediaDirectory(SqliteConnection connection, SqliteTransaction transaction, CandidateDecision decision)
+    private static void RecordSelectedMediaDirectory(ProfileSqliteSession.SessionConnection session, SqliteTransaction transaction, CandidateDecision decision)
     {
         ResourceId id = decision.Metadata.Key.Resource;
         if (decision.Selection.Outcome != MediaSelectionOutcome.Selected
-            || !InsertMediaDirectory(connection, transaction, id, Path.GetDirectoryName(decision.Metadata.DestinationPath)!)) return;
-        using SqliteCommand update = ArchiveSql.Command(connection, transaction, """
-            UPDATE archive_threads SET revision=revision+1 WHERE source=$source AND board=$board AND thread=$thread
-            """);
-        ArchiveSql.AddId(update, id);
-        update.ExecuteNonQuery();
+            || !InsertMediaDirectory(session.Connection, transaction, id, Path.GetDirectoryName(decision.Metadata.DestinationPath)!, session)) return;
+        using ProfileSqliteSession.PreparedCommandLease lease = session.RentPrepared(BumpThreadRevisionSql, transaction, ArchiveSql.AddIdParameters);
+        try
+        {
+            ArchiveSql.BindIdParameters(lease.Command, id);
+            lease.Command.ExecuteNonQuery();
+        }
+        catch (SqliteException)
+        {
+            lease.Invalidate();
+            throw;
+        }
     }
 
     /// <summary>Reads durable acquisition intent for one thread, including after its source disappears.</summary>
@@ -183,7 +186,7 @@ public sealed partial class ArchiveCatalog
     {
         ArgumentNullException.ThrowIfNull(resource);
         _ = MediaRuleScope.ForThread(resource.Source, resource.Board, resource.Thread!);
-        return ReadAsync(connection => ReadDecisions(connection, null, resource), cancellationToken);
+        return ReadSessionAsync(session => ReadDecisions(session.Connection, null, resource, session, ArchiveSql.SchemaVersion), cancellationToken);
     }
 
 
@@ -192,8 +195,8 @@ public sealed partial class ArchiveCatalog
     internal Task<ArchiveWatchBinding?> ReadWatchBindingAsync(ResourceId resource, CancellationToken cancellationToken)
     {
         ArchiveValidation.ValidateId(resource);
-        return ReadSnapshotAsync((connection, transaction) =>
-            ArchiveSql.ReadWatchBinding(connection, transaction, resource, cancellationToken), cancellationToken);
+        return ReadSessionSnapshotAsync((session, transaction) =>
+            ArchiveSql.ReadWatchBinding(session.Connection, transaction, resource, cancellationToken, session, ArchiveSql.SchemaVersion), cancellationToken);
     }
 
     internal Task<CandidateDecision?> RecordFilterOmissionAsync(CandidateDecision expected, bool? noMatch,
@@ -206,47 +209,66 @@ public sealed partial class ArchiveCatalog
 
     internal Task<CandidateDecision?> RecordFilterOmissionAdmittedAsync(ProfileAdmissionToken admission,
         CandidateDecision expected, bool? noMatch, string reason, CancellationToken cancellationToken)
-        => WriteAdmittedAsync(admission, (SqliteConnection connection, SqliteTransaction transaction) =>
+        => WriteSessionAdmittedAsync(admission, (session, transaction) =>
         {
-            CandidateDecision? current = FindDecision(connection, transaction, expected.Metadata.Key);
+            CandidateDecision? current = FindDecision(session.Connection, transaction, expected.Metadata.Key, session, ArchiveSql.SchemaVersion);
             if (current == null || current.Metadata != expected.Metadata) return null;
             MediaSelectionResult selection = expected.Selection with {
                 Outcome = noMatch == true ? MediaSelectionOutcome.Excluded : noMatch == false ? MediaSelectionOutcome.TechnicalOmission : MediaSelectionOutcome.Selected,
                 Reason = noMatch == true ? MediaSelectionReason.FilterNoMatch : noMatch == false ? MediaSelectionReason.FilterUnavailable : expected.Metadata.ExpectedSize.HasValue ? MediaSelectionReason.Allowed : MediaSelectionReason.AllowedUnknownSize, FilterReason = reason };
-            using SqliteCommand command = connection.CreateCommand();
-            command.Transaction = transaction;
-            command.CommandText = "UPDATE media_decisions SET selection_json=$selection WHERE source_id=$source AND board_id=$board AND thread_id=$thread AND media_id=$media AND variant=$variant";
-            AddCandidateKey(command, expected.Metadata.Key);
-            command.Parameters.AddWithValue("$selection", SerializeSelection(selection));
-            command.ExecuteNonQuery();
+            using ProfileSqliteSession.PreparedCommandLease lease = session.RentPrepared(UpdateDecisionSelectionSql, transaction, static command =>
+            {
+                AddCandidateKeyParameters(command);
+                command.Parameters.Add("$selection", SqliteType.Text);
+            });
+            try
+            {
+                SqliteCommand command = lease.Command;
+                BindCandidateKeyParameters(command, expected.Metadata.Key);
+                command.Parameters[5].Value = SerializeSelection(selection);
+                command.ExecuteNonQuery();
+            }
+            catch (SqliteException)
+            {
+                lease.Invalidate();
+                throw;
+            }
             return current with { Selection = selection };
         }, cancellationToken);
 
     internal static IReadOnlyList<CandidateDecision> ReadDecisions(SqliteConnection connection,
-        SqliteTransaction? transaction, ResourceId resource)
+        SqliteTransaction? transaction, ResourceId resource,
+        ProfileSqliteSession.SessionConnection? session = null, int? schemaVersion = null)
     {
-        using SqliteCommand command = connection.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = """
+        int version = schemaVersion ?? ArchiveSql.GetPragma(connection, "user_version", transaction);
+        string sql = """
             SELECT media_id,variant,download_uri,destination_path,expected_size,expected_md5,
                 original_filename,legacy_path,extension,selection_json,decided_at_utc
-            """ + ArchiveSql.CandidateIntegrityColumns(connection, transaction) + "\n" + """
+            """ + ArchiveSql.CandidateIntegrityColumns(version) + "\n" + """
             FROM media_decisions WHERE source_id=$source AND board_id=$board AND thread_id=$thread
             ORDER BY media_id,variant;
             """;
-        command.Parameters.AddWithValue("$source", resource.Source);
-        command.Parameters.AddWithValue("$board", resource.Board);
-        command.Parameters.AddWithValue("$thread", resource.Thread!);
-        List<CandidateDecision> decisions = new List<CandidateDecision>();
-        using SqliteDataReader reader = command.ExecuteReader();
-        EffectiveMediaRule? previous = null;
-        while (reader.Read())
+        using ProfileSqliteSession.PreparedCommandLease lease = ProfileSqliteSession.RentCommand(
+            connection, session, sql, transaction, ArchiveSql.AddIdParameters);
+        try
         {
-            CandidateDecision decision = ReadDecision(reader, resource, previous);
-            decisions.Add(decision);
-            previous = decision.Selection.EffectiveRule;
+            ArchiveSql.BindIdParameters(lease.Command, resource);
+            List<CandidateDecision> decisions = new List<CandidateDecision>();
+            using SqliteDataReader reader = lease.Command.ExecuteReader();
+            EffectiveMediaRule? previous = null;
+            while (reader.Read())
+            {
+                CandidateDecision decision = ReadDecision(reader, resource, previous);
+                decisions.Add(decision);
+                previous = decision.Selection.EffectiveRule;
+            }
+            return new ReadOnlyCollection<CandidateDecision>(decisions);
         }
-        return new ReadOnlyCollection<CandidateDecision>(decisions);
+        catch (SqliteException)
+        {
+            lease.Invalidate();
+            throw;
+        }
     }
 
     internal static void CreateDecisionSchema(SqliteConnection connection, SqliteTransaction transaction)
@@ -266,18 +288,29 @@ public sealed partial class ArchiveCatalog
         command.ExecuteNonQuery();
     }
 
-    private static CandidateDecision? FindDecision(SqliteConnection connection, SqliteTransaction transaction, CandidateKey key)
+    private static CandidateDecision? FindDecision(SqliteConnection connection, SqliteTransaction transaction, CandidateKey key,
+        ProfileSqliteSession.SessionConnection? session = null, int? schemaVersion = null)
     {
-        using SqliteCommand command = ArchiveSql.Command(connection, transaction, FindDecisionSql(connection, transaction));
-        AddCandidateKey(command, key);
-        using SqliteDataReader reader = command.ExecuteReader();
-        return reader.Read() ? ReadDecision(reader, key.Resource) : null;
+        int version = schemaVersion ?? ArchiveSql.GetPragma(connection, "user_version", transaction);
+        using ProfileSqliteSession.PreparedCommandLease lease = ProfileSqliteSession.RentCommand(
+            connection, session, FindDecisionSql(version), transaction, AddCandidateKeyParameters);
+        try
+        {
+            BindCandidateKeyParameters(lease.Command, key);
+            using SqliteDataReader reader = lease.Command.ExecuteReader();
+            return reader.Read() ? ReadDecision(reader, key.Resource) : null;
+        }
+        catch (SqliteException)
+        {
+            lease.Invalidate();
+            throw;
+        }
     }
 
-    private static string FindDecisionSql(SqliteConnection connection, SqliteTransaction transaction) => """
+    private static string FindDecisionSql(int version) => """
         SELECT media_id,variant,download_uri,destination_path,expected_size,expected_md5,
             original_filename,legacy_path,extension,selection_json,decided_at_utc
-        """ + ArchiveSql.CandidateIntegrityColumns(connection, transaction) + "\n" + """
+        """ + ArchiveSql.CandidateIntegrityColumns(version) + "\n" + """
         FROM media_decisions WHERE source_id=$source AND board_id=$board AND thread_id=$thread
             AND media_id=$media AND variant=$variant;
         """;
@@ -306,28 +339,47 @@ public sealed partial class ArchiveCatalog
 
     private static string? CandidateOptionalString(SqliteDataReader reader, int ordinal) => reader.IsDBNull(ordinal) ? null : reader.GetString(ordinal);
 
-    private static void AddCandidateKey(SqliteCommand command, CandidateKey key)
+    private static void AddCandidateKeyParameters(SqliteCommand command)
     {
-        command.Parameters.AddWithValue("$source", key.Resource.Source);
-        command.Parameters.AddWithValue("$board", key.Resource.Board);
-        command.Parameters.AddWithValue("$thread", key.Resource.Thread!);
-        command.Parameters.AddWithValue("$media", key.MediaId);
-        command.Parameters.AddWithValue("$variant", key.Variant);
+        ArchiveSql.AddIdParameters(command);
+        command.Parameters.Add("$media", SqliteType.Text);
+        command.Parameters.Add("$variant", SqliteType.Text);
     }
 
-    private static void AddObservedMetadata(SqliteCommand command, CandidateMetadata candidate)
+    private static void BindCandidateKeyParameters(SqliteCommand command, CandidateKey key)
     {
-        command.Parameters.AddWithValue("$uri", candidate.DownloadUri.AbsoluteUri);
-        command.Parameters.AddWithValue("$size", (object?)candidate.ExpectedSize ?? DBNull.Value);
-        command.Parameters.AddWithValue("$md5", (object?)candidate.ExpectedMd5 ?? DBNull.Value);
-        command.Parameters.AddWithValue("$sha1", (object?)candidate.ExpectedSha1 ?? DBNull.Value);
-        command.Parameters.AddWithValue("$sizeHint", (object?)ArchiveSql.WriteSizeHint(candidate.ProviderSizeHint) ?? DBNull.Value);
-        command.Parameters.AddWithValue("$sha", (object?)candidate.ExpectedSha256 ?? DBNull.Value);
-        command.Parameters.AddWithValue("$acquisition", (object?)candidate.AcquisitionRevisionKey ?? DBNull.Value);
-        command.Parameters.AddWithValue("$references", candidate.AttachmentReferences.Count == 0 ? (object)DBNull.Value
-            : JsonSerializer.Serialize(candidate.AttachmentReferences));
-        command.Parameters.AddWithValue("$name", (object?)candidate.OriginalFileName ?? DBNull.Value);
-        command.Parameters.AddWithValue("$extension", (object?)candidate.Extension ?? DBNull.Value);
+        ArchiveSql.BindIdParameters(command, key.Resource);
+        command.Parameters[3].Value = key.MediaId;
+        command.Parameters[4].Value = key.Variant;
+    }
+
+    private static void AddObservedMetadataParameters(SqliteCommand command)
+    {
+        command.Parameters.Add("$uri", SqliteType.Text);
+        command.Parameters.Add("$size", SqliteType.Integer);
+        command.Parameters.Add("$md5", SqliteType.Text);
+        command.Parameters.Add("$sha1", SqliteType.Text);
+        command.Parameters.Add("$sizeHint", SqliteType.Text);
+        command.Parameters.Add("$sha", SqliteType.Text);
+        command.Parameters.Add("$acquisition", SqliteType.Text);
+        command.Parameters.Add("$references", SqliteType.Text);
+        command.Parameters.Add("$name", SqliteType.Text);
+        command.Parameters.Add("$extension", SqliteType.Text);
+    }
+
+    private static void BindObservedMetadataParameters(SqliteCommand command, CandidateMetadata candidate, int offset)
+    {
+        command.Parameters[offset].Value = candidate.DownloadUri.AbsoluteUri;
+        command.Parameters[offset + 1].Value = (object?)candidate.ExpectedSize ?? DBNull.Value;
+        command.Parameters[offset + 2].Value = (object?)candidate.ExpectedMd5 ?? DBNull.Value;
+        command.Parameters[offset + 3].Value = (object?)candidate.ExpectedSha1 ?? DBNull.Value;
+        command.Parameters[offset + 4].Value = (object?)ArchiveSql.WriteSizeHint(candidate.ProviderSizeHint) ?? DBNull.Value;
+        command.Parameters[offset + 5].Value = (object?)candidate.ExpectedSha256 ?? DBNull.Value;
+        command.Parameters[offset + 6].Value = (object?)candidate.AcquisitionRevisionKey ?? DBNull.Value;
+        command.Parameters[offset + 7].Value = candidate.AttachmentReferences.Count == 0 ? (object)DBNull.Value
+            : JsonSerializer.Serialize(candidate.AttachmentReferences);
+        command.Parameters[offset + 8].Value = (object?)candidate.OriginalFileName ?? DBNull.Value;
+        command.Parameters[offset + 9].Value = (object?)candidate.Extension ?? DBNull.Value;
     }
 
     private static string SerializeSelection(MediaSelectionResult selection)

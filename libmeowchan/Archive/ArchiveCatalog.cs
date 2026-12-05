@@ -167,10 +167,10 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
             cancellationToken.ThrowIfCancellationRequested();
             PreloadedProof? proof = await PreloadRegistrationProofAsync(registration.Id, registration.MediaDirectory, cancellationToken)
                 .ConfigureAwait(false);
-            return await WriteAdmittedAsync(admission, (connection, transaction) =>
+            return await WriteSessionAdmittedAsync(admission, (session, transaction) =>
             {
-                Register(connection, transaction, registration, DateTimeOffset.UtcNow, proof, cancellationToken);
-                return ArchiveSql.ReadSummary(connection, transaction, registration.Id)!;
+                Register(session, transaction, registration, DateTimeOffset.UtcNow, proof, cancellationToken);
+                return ArchiveSql.ReadSummary(session.Connection, transaction, registration.Id, session)!;
             }, cancellationToken, dispatched: true).ConfigureAwait(false);
         }
     }
@@ -183,21 +183,87 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
         return CompleteOwnedWriteAsync(admission, () => UpdateObservedTitleAdmittedAsync(admission, id, title, cancellationToken));
     }
 
+    private const string UpdateObservedTitleSql = """
+        UPDATE archive_threads SET title=$title,search_text=$search,revision=revision+1
+        WHERE source=$source AND board=$board AND thread=$thread AND title<>$title
+        """;
+
+    private const string SetCaptureEnabledSql =
+        "UPDATE archive_threads SET capture_enabled=$enabled, revision=revision+1 WHERE source=$source AND board=$board AND thread=$thread";
+
+    private const string UpdateSourceStateSql =
+        "UPDATE archive_threads SET source_state=$state, revision=revision+1 WHERE source=$source AND board=$board AND thread=$thread";
+
+    private const string UpdateLastCapturedSql =
+        "UPDATE archive_threads SET last_captured_at=$captured, revision=revision+1 WHERE source=$source AND board=$board AND thread=$thread";
+
+    private const string HasMediaDirectorySql =
+        "SELECT 1 FROM archive_media_directories WHERE source=$source AND board=$board AND thread=$thread AND directory=$directory";
+
+    private const string RegisterThreadSql = """
+        INSERT INTO archive_threads(source,board,thread,url,title,media_directory,source_state,capture_enabled,first_seen_at,revision,search_text)
+        VALUES($source,$board,$thread,$url,$title,$directory,$state,$capture,$first,0,$search)
+        ON CONFLICT(source,board,thread) DO UPDATE SET url=excluded.url,
+            title=CASE WHEN $hasTitle=1 AND ($observed=1 OR trim(archive_threads.title)='') THEN excluded.title ELSE archive_threads.title END,
+            search_text=CASE WHEN $hasTitle=1 AND ($observed=1 OR trim(archive_threads.title)='') THEN excluded.search_text ELSE archive_threads.search_text END,
+            media_directory=excluded.media_directory,
+            source_state=CASE WHEN $observed=1 OR archive_threads.last_captured_at IS NULL THEN excluded.source_state ELSE archive_threads.source_state END
+        WHERE archive_threads.url IS NOT excluded.url OR archive_threads.media_directory IS NOT excluded.media_directory
+            OR ($hasTitle=1 AND ($observed=1 OR trim(archive_threads.title)='')
+                AND (archive_threads.title IS NOT excluded.title OR archive_threads.search_text IS NOT excluded.search_text))
+            OR (($observed=1 OR archive_threads.last_captured_at IS NULL) AND archive_threads.source_state IS NOT excluded.source_state)
+        """;
+
+    private const string InsertMediaDirectorySql = """
+        INSERT INTO archive_media_directories(source,board,thread,directory)
+        VALUES($source,$board,$thread,$directory) ON CONFLICT DO NOTHING
+        """;
+
+    private const string WritePostSql = """
+        INSERT INTO archive_posts(source,board,thread,post,ordinal,fields,posted_at,subject,author,html,is_deleted,search_text,attachments_were_null)
+        VALUES($source,$board,$thread,$post,$ordinal,$fields,$posted,$subject,$author,$html,$deleted,$search,$attachmentsNull)
+        ON CONFLICT(source,board,thread,post) DO UPDATE SET ordinal=excluded.ordinal,fields=excluded.fields,
+            posted_at=excluded.posted_at,subject=excluded.subject,author=excluded.author,html=excluded.html,is_deleted=excluded.is_deleted,search_text=excluded.search_text,
+            attachments_were_null=excluded.attachments_were_null
+        """;
+
+    private const string WriteAttachmentSql = """
+        INSERT INTO archive_attachments(source,board,thread,post,position,media_id,variant,url,original_name,planned_path,expected_size,expected_md5,width,height,is_deleted,expected_sha256,attachment_revision_key,expected_sha1,provider_size_hint_json)
+        VALUES($source,$board,$thread,$post,$position,$media,$variant,$url,$name,$path,$size,$md5,$width,$height,$deleted,$sha,$attachmentRevision,$sha1,$sizeHint)
+        ON CONFLICT(source,board,thread,post,position) DO UPDATE SET
+            media_id=excluded.media_id,variant=excluded.variant,url=excluded.url,original_name=excluded.original_name,
+            planned_path=excluded.planned_path,expected_size=excluded.expected_size,expected_md5=excluded.expected_md5,
+            width=excluded.width,height=excluded.height,is_deleted=excluded.is_deleted,expected_sha256=excluded.expected_sha256,
+            attachment_revision_key=excluded.attachment_revision_key,expected_sha1=excluded.expected_sha1,
+            provider_size_hint_json=excluded.provider_size_hint_json
+        """;
+
     internal Task UpdateObservedTitleAdmittedAsync(ProfileAdmissionToken admission, ResourceId id, string title,
         CancellationToken cancellationToken = default)
     {
         ArchiveValidation.ValidateId(id);
-        return WriteAdmittedAsync(admission, (connection, transaction) =>
+        return WriteSessionAdmittedAsync(admission, (session, transaction) =>
         {
             if (string.IsNullOrWhiteSpace(title)) return true;
-            using SqliteCommand command = ArchiveSql.Command(connection, transaction, """
-                UPDATE archive_threads SET title=$title,search_text=$search,revision=revision+1
-                WHERE source=$source AND board=$board AND thread=$thread AND title<>$title
-                """);
-            ArchiveSql.AddId(command, id);
-            command.Parameters.AddWithValue("$title", title);
-            command.Parameters.AddWithValue("$search", id.Source + "\n" + id.Board + "\n" + id.Thread + "\n" + ArchiveText.PlainText(title));
-            command.ExecuteNonQuery();
+            using ProfileSqliteSession.PreparedCommandLease lease = session.RentPrepared(UpdateObservedTitleSql, transaction, static command =>
+            {
+                ArchiveSql.AddIdParameters(command);
+                command.Parameters.Add("$title", SqliteType.Text);
+                command.Parameters.Add("$search", SqliteType.Text);
+            });
+            try
+            {
+                SqliteCommand command = lease.Command;
+                ArchiveSql.BindIdParameters(command, id);
+                command.Parameters[3].Value = title;
+                command.Parameters[4].Value = id.Source + "\n" + id.Board + "\n" + id.Thread + "\n" + ArchiveText.PlainText(title);
+                command.ExecuteNonQuery();
+            }
+            catch (SqliteException)
+            {
+                lease.Invalidate();
+                throw;
+            }
             return true;
         }, cancellationToken);
     }
@@ -205,7 +271,7 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
     public Task<bool?> GetCaptureEnabledAsync(ResourceId id, CancellationToken cancellationToken = default)
     {
         ArchiveValidation.ValidateId(id);
-        return ReadAsync<bool?>(connection => ArchiveSql.ReadSummary(connection, null, id)?.CaptureEnabled, cancellationToken);
+        return ReadSessionAsync<bool?>(session => ArchiveSql.ReadSummary(session.Connection, null, id, session)?.CaptureEnabled, cancellationToken);
     }
 
     public Task SetCaptureEnabledAsync(ResourceId id, bool enabled, CancellationToken cancellationToken = default)
@@ -218,13 +284,25 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
         CancellationToken cancellationToken = default)
     {
         ArchiveValidation.ValidateId(id);
-        return WriteAdmittedAsync(admission, (connection, transaction) =>
+        return WriteSessionAdmittedAsync(admission, (session, transaction) =>
         {
-            using SqliteCommand command = ArchiveSql.Command(connection, transaction,
-                "UPDATE archive_threads SET capture_enabled=$enabled, revision=revision+1 WHERE source=$source AND board=$board AND thread=$thread");
-            ArchiveSql.AddId(command, id);
-            command.Parameters.AddWithValue("$enabled", enabled ? 1 : 0);
-            if (command.ExecuteNonQuery() != 1) throw new KeyNotFoundException("The archive thread is not registered.");
+            using ProfileSqliteSession.PreparedCommandLease lease = session.RentPrepared(SetCaptureEnabledSql, transaction, static command =>
+            {
+                ArchiveSql.AddIdParameters(command);
+                command.Parameters.Add("$enabled", SqliteType.Integer);
+            });
+            try
+            {
+                SqliteCommand command = lease.Command;
+                ArchiveSql.BindIdParameters(command, id);
+                command.Parameters[3].Value = enabled ? 1 : 0;
+                if (command.ExecuteNonQuery() != 1) throw new KeyNotFoundException("The archive thread is not registered.");
+            }
+            catch (SqliteException)
+            {
+                lease.Invalidate();
+                throw;
+            }
             return true;
         }, cancellationToken);
     }
@@ -241,13 +319,25 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
     {
         ArchiveValidation.ValidateId(id);
         if (!Enum.IsDefined(sourceState)) throw new ArgumentOutOfRangeException(nameof(sourceState));
-        return WriteAdmittedAsync(admission, (connection, transaction) =>
+        return WriteSessionAdmittedAsync(admission, (session, transaction) =>
         {
-            using SqliteCommand command = ArchiveSql.Command(connection, transaction,
-                "UPDATE archive_threads SET source_state=$state, revision=revision+1 WHERE source=$source AND board=$board AND thread=$thread");
-            ArchiveSql.AddId(command, id);
-            command.Parameters.AddWithValue("$state", (int)sourceState);
-            if (command.ExecuteNonQuery() != 1) throw new KeyNotFoundException("The archive thread is not registered.");
+            using ProfileSqliteSession.PreparedCommandLease lease = session.RentPrepared(UpdateSourceStateSql, transaction, static command =>
+            {
+                ArchiveSql.AddIdParameters(command);
+                command.Parameters.Add("$state", SqliteType.Integer);
+            });
+            try
+            {
+                SqliteCommand command = lease.Command;
+                ArchiveSql.BindIdParameters(command, id);
+                command.Parameters[3].Value = (int)sourceState;
+                if (command.ExecuteNonQuery() != 1) throw new KeyNotFoundException("The archive thread is not registered.");
+            }
+            catch (SqliteException)
+            {
+                lease.Invalidate();
+                throw;
+            }
             return true;
         }, cancellationToken);
     }
@@ -288,19 +378,20 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
             cancellationToken.ThrowIfCancellationRequested();
             PreloadedProof? proof = await PreloadRegistrationProofAsync(captured.Id, captured.MediaDirectory, cancellationToken)
                 .ConfigureAwait(false);
-            return await WriteAdmittedAsync(admission, (connection, transaction) => CaptureLocked(connection, transaction, proof),
+            return await WriteSessionAdmittedAsync(admission, (session, transaction) => CaptureLocked(session, transaction, proof),
                 cancellationToken, dispatched: true).ConfigureAwait(false);
         }
 
-        bool CaptureLocked(SqliteConnection connection, SqliteTransaction transaction, PreloadedProof? proof)
+        bool CaptureLocked(ProfileSqliteSession.SessionConnection session, SqliteTransaction transaction, PreloadedProof? proof)
         {
-            ArchiveThreadSummary? before = ArchiveSql.ReadSummary(connection, transaction, captured.Id);
+            SqliteConnection connection = session.Connection;
+            ArchiveThreadSummary? before = ArchiveSql.ReadSummary(connection, transaction, captured.Id, session);
             bool urlChanged = before != null && before.Url != captured.Url;
-            Register(connection, transaction, new ArchiveThreadRegistration(captured.Id, captured.Url,
+            Register(session, transaction, new ArchiveThreadRegistration(captured.Id, captured.Url,
                 captured.Title, captured.MediaDirectory, true, captured.SourceState), captured.CapturedAt, proof,
                 cancellationToken, observedContent: true);
-            ArchiveSql.WritePostOrder(connection, transaction, captured.Id, captured.DecimalPostOrder);
-            ArchivedThreadView current = ArchiveSql.ReadThread(connection, transaction, captured.Id)!;
+            ArchiveSql.WritePostOrder(connection, transaction, captured.Id, captured.DecimalPostOrder, session);
+            ArchivedThreadView current = ArchiveSql.ReadThread(connection, transaction, captured.Id, session, ArchiveSql.SchemaVersion)!;
             Dictionary<string, CapturedPost> prior = current.Posts.ToDictionary(post => post.PostId, StringComparer.Ordinal);
             foreach (CapturedPost next in captured.Posts)
             {
@@ -308,10 +399,10 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
                 CapturedPost merged = prior.TryGetValue(next.PostId, out CapturedPost? previous)
                     ? ArchiveCaptureMerge.MergePost(previous, KeepRelocatedAttachmentPaths(connection, transaction, captured.Id, previous, next)) : next;
                 if (previous == null || !SamePostFields(previous, merged))
-                    WritePost(connection, transaction, captured.Id, merged);
-                WriteChangedAttachments(connection, transaction, captured.Id, previous, merged);
+                    WritePost(session, transaction, captured.Id, merged);
+                WriteChangedAttachments(session, transaction, captured.Id, previous, merged);
                 if (previous == null || previous.Html != merged.Html || urlChanged)
-                    ArchiveSql.WriteQuotes(connection, transaction, current.Summary, merged);
+                    ArchiveSql.WriteQuotes(connection, transaction, current.Summary, merged, session);
             }
             if (urlChanged)
             {
@@ -319,14 +410,26 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
                 foreach (CapturedPost retained in current.Posts.Where(post => !observed.Contains(post.PostId)))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    ArchiveSql.WriteQuotes(connection, transaction, current.Summary, retained);
+                    ArchiveSql.WriteQuotes(connection, transaction, current.Summary, retained, session);
                 }
             }
-            using SqliteCommand update = ArchiveSql.Command(connection, transaction,
-                "UPDATE archive_threads SET last_captured_at=$captured, revision=revision+1 WHERE source=$source AND board=$board AND thread=$thread");
-            ArchiveSql.AddId(update, captured.Id);
-            update.Parameters.AddWithValue("$captured", ArchiveSql.Date(captured.CapturedAt));
-            update.ExecuteNonQuery();
+            using ProfileSqliteSession.PreparedCommandLease updateLease = session.RentPrepared(UpdateLastCapturedSql, transaction, static command =>
+            {
+                ArchiveSql.AddIdParameters(command);
+                command.Parameters.Add("$captured", SqliteType.Text);
+            });
+            try
+            {
+                SqliteCommand update = updateLease.Command;
+                ArchiveSql.BindIdParameters(update, captured.Id);
+                update.Parameters[3].Value = ArchiveSql.Date(captured.CapturedAt);
+                update.ExecuteNonQuery();
+            }
+            catch (SqliteException)
+            {
+                updateLease.Invalidate();
+                throw;
+            }
             return true;
         }
     }
@@ -352,11 +455,20 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
     private Task<T> WriteAdmittedAsync<T>(ProfileAdmissionToken admission,
         Func<SqliteConnection, SqliteTransaction, T> operation, CancellationToken cancellationToken, bool dispatched)
     {
+        ArgumentNullException.ThrowIfNull(operation);
+        return WriteSessionAdmittedAsync(admission, (session, transaction) => operation(session.Connection, transaction),
+            cancellationToken, dispatched);
+    }
+
+    private Task<T> WriteSessionAdmittedAsync<T>(ProfileAdmissionToken admission,
+        Func<ProfileSqliteSession.SessionConnection, SqliteTransaction, T> operation, CancellationToken cancellationToken = default,
+        bool dispatched = false)
+    {
         ArgumentNullException.ThrowIfNull(admission);
         ArgumentNullException.ThrowIfNull(operation);
         if (!dispatched) BeforeWriteDispatchForTests?.Invoke(admission);
         return Task.Run(() => _lease.RunStoreWrite(admission,
-            () => WriteTransaction(admission, operation, cancellationToken)), cancellationToken);
+            () => WriteSessionTransaction(admission, operation, cancellationToken)), cancellationToken);
     }
 
     // Only live Apply owns Exclusive. Startup is deliberately NOT an alternative,
@@ -370,23 +482,22 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
             throw new InvalidOperationException("Catalog transfer writes require exclusive profile admission.");
         BeforeWriteDispatchForTests?.Invoke(admission);
         return Task.Run(() => _lease.RunPrivateStoreCommit(admission,
-            () => WriteTransaction(admission, operation, cancellationToken)), cancellationToken);
+            () => WriteSessionTransaction(admission, (session, transaction) => operation(session.Connection, transaction), cancellationToken)), cancellationToken);
     }
 
     // Entire synchronous SQL lifetime, including rollback/disposal on faults and
     // commit on success, stays inside the lease's real consumer pin.
-    private T WriteTransaction<T>(ProfileAdmissionToken admission,
-        Func<SqliteConnection, SqliteTransaction, T> operation, CancellationToken cancellationToken)
+    private T WriteSessionTransaction<T>(ProfileAdmissionToken admission,
+        Func<ProfileSqliteSession.SessionConnection, SqliteTransaction, T> operation, CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         cancellationToken.ThrowIfCancellationRequested();
         T result;
         using (ProfileSqliteSession.SessionConnection session = Session.Write())
         {
-            SqliteConnection connection = session.Connection;
-            using SqliteTransaction transaction = connection.BeginTransaction();
+            using SqliteTransaction transaction = session.Connection.BeginTransaction();
             ValidateOnce(session, transaction, ref _validatedWriter);
-            result = operation(connection, transaction);
+            result = operation(session, transaction);
             cancellationToken.ThrowIfCancellationRequested();
             transaction.Commit();
         }
@@ -433,25 +544,30 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
     // Reads wait only for the catalog's own session, not for the lease monitor every other store's writes hold
     // (P53-PERF-3). A read never takes the monitor while it holds the session, so the lock order stays acyclic.
     internal Task<T> ReadAsync<T>(Func<SqliteConnection, T> operation, CancellationToken cancellationToken = default)
+        => ReadSessionAsync(session => operation(session.Connection), cancellationToken);
+
+    private Task<T> ReadSessionAsync<T>(Func<ProfileSqliteSession.SessionConnection, T> operation, CancellationToken cancellationToken = default)
         => Task.Run(() =>
         {
             using IDisposable pin = _lease.PinDatabase();
             ObjectDisposedException.ThrowIf(_disposed, this);
             cancellationToken.ThrowIfCancellationRequested();
             using ProfileSqliteSession.SessionConnection session = Session.Read();
-            SqliteConnection connection = session.Connection;
             ValidateOnce(session, null, ref _validatedReader);
-            T result = operation(connection);
+            T result = operation(session);
             cancellationToken.ThrowIfCancellationRequested();
             return result;
         }, cancellationToken);
 
     private Task<T> ReadSnapshotAsync<T>(Func<SqliteConnection, SqliteTransaction, T> read, CancellationToken token) =>
-        ReadAsync(connection =>
+        ReadSessionSnapshotAsync((session, transaction) => read(session.Connection, transaction), token);
+
+    private Task<T> ReadSessionSnapshotAsync<T>(Func<ProfileSqliteSession.SessionConnection, SqliteTransaction, T> read, CancellationToken token) =>
+        ReadSessionAsync(session =>
         {
-            using SqliteTransaction transaction = connection.BeginTransaction(deferred: true);
+            using SqliteTransaction transaction = session.Connection.BeginTransaction(deferred: true);
             T result;
-            try { result = read(connection, transaction); }
+            try { result = read(session, transaction); }
             catch (Exception) when (token.IsCancellationRequested) { throw new OperationCanceledException(token); }
             token.ThrowIfCancellationRequested();
             transaction.Commit();
@@ -473,14 +589,26 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
 
     private async Task<PreloadedProof?> PreloadRegistrationProofAsync(ResourceId id, string mediaDirectory, CancellationToken token)
     {
-        string? fresh = await ReadAsync(connection =>
+        string? fresh = await ReadSessionAsync(session =>
         {
-            string directory = RelocatedRegistrationDirectory(connection, null, id, mediaDirectory);
-            using SqliteCommand known = ArchiveSql.Command(connection, null,
-                "SELECT 1 FROM archive_media_directories WHERE source=$source AND board=$board AND thread=$thread AND directory=$directory");
-            ArchiveSql.AddId(known, id);
-            known.Parameters.AddWithValue("$directory", directory);
-            return known.ExecuteScalar() == null ? directory : null;
+            string directory = RelocatedRegistrationDirectory(session.Connection, null, id, mediaDirectory);
+            using ProfileSqliteSession.PreparedCommandLease lease = session.RentPrepared(HasMediaDirectorySql, transaction: null, static known =>
+            {
+                ArchiveSql.AddIdParameters(known);
+                known.Parameters.Add("$directory", SqliteType.Text);
+            });
+            try
+            {
+                SqliteCommand known = lease.Command;
+                ArchiveSql.BindIdParameters(known, id);
+                known.Parameters[3].Value = directory;
+                return known.ExecuteScalar() == null ? directory : null;
+            }
+            catch (SqliteException)
+            {
+                lease.Invalidate();
+                throw;
+            }
         }, token).ConfigureAwait(false);
         // Almost every capture names a directory the thread already has: no file system access at all.
         return fresh == null ? null : new PreloadedProof(fresh, await CaptureExportProofAsync(fresh, token).ConfigureAwait(false));
@@ -501,39 +629,51 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
         catch (Exception error) when (ArchiveReader.IsExportDirectoryProofFailure(error)) { return null; }
     }
 
-    private void Register(SqliteConnection connection, SqliteTransaction transaction,
+    private void Register(ProfileSqliteSession.SessionConnection session, SqliteTransaction transaction,
         ArchiveThreadRegistration registration, DateTimeOffset firstSeenAt, PreloadedProof? preloaded, CancellationToken token,
         bool observedContent = false)
     {
+        SqliteConnection connection = session.Connection;
         string mediaDirectory = RelocatedRegistrationDirectory(connection, transaction, registration.Id, registration.MediaDirectory);
         ArchiveCleanupJournal.RemoveBeforeRegistration(_lease.ProfileDirectory, CanonicalDeletionDirectory(mediaDirectory),
             () => ReadCleanupOwnedDirectories(connection, transaction, token));
-        using SqliteCommand command = ArchiveSql.Command(connection, transaction, """
-            INSERT INTO archive_threads(source,board,thread,url,title,media_directory,source_state,capture_enabled,first_seen_at,revision,search_text)
-            VALUES($source,$board,$thread,$url,$title,$directory,$state,$capture,$first,0,$search)
-            ON CONFLICT(source,board,thread) DO UPDATE SET url=excluded.url,
-                title=CASE WHEN $hasTitle=1 AND ($observed=1 OR trim(archive_threads.title)='') THEN excluded.title ELSE archive_threads.title END,
-                search_text=CASE WHEN $hasTitle=1 AND ($observed=1 OR trim(archive_threads.title)='') THEN excluded.search_text ELSE archive_threads.search_text END,
-                media_directory=excluded.media_directory,
-                source_state=CASE WHEN $observed=1 OR archive_threads.last_captured_at IS NULL THEN excluded.source_state ELSE archive_threads.source_state END
-            WHERE archive_threads.url IS NOT excluded.url OR archive_threads.media_directory IS NOT excluded.media_directory
-                OR ($hasTitle=1 AND ($observed=1 OR trim(archive_threads.title)='')
-                    AND (archive_threads.title IS NOT excluded.title OR archive_threads.search_text IS NOT excluded.search_text))
-                OR (($observed=1 OR archive_threads.last_captured_at IS NULL) AND archive_threads.source_state IS NOT excluded.source_state)
-            """);
         // P-018: identical master data matches no row of the upsert, so a repeated registration writes no page.
-        ArchiveSql.AddId(command, registration.Id);
-        command.Parameters.AddWithValue("$url", registration.Url);
-        command.Parameters.AddWithValue("$title", string.IsNullOrWhiteSpace(registration.Title) ? string.Empty : registration.Title);
-        command.Parameters.AddWithValue("$hasTitle", string.IsNullOrWhiteSpace(registration.Title) ? 0 : 1);
-        command.Parameters.AddWithValue("$search", registration.Id.Source + "\n" + registration.Id.Board + "\n" + registration.Id.Thread + "\n" + ArchiveText.PlainText(registration.Title));
-        command.Parameters.AddWithValue("$directory", mediaDirectory);
-        command.Parameters.AddWithValue("$state", (int)registration.SourceState);
-        command.Parameters.AddWithValue("$capture", registration.CaptureEnabled ? 1 : 0);
-        command.Parameters.AddWithValue("$first", ArchiveSql.Date(firstSeenAt));
-        command.Parameters.AddWithValue("$observed", observedContent ? 1 : 0);
-        command.ExecuteNonQuery();
-        if (!InsertMediaDirectory(connection, transaction, registration.Id, mediaDirectory)) return;
+        using (ProfileSqliteSession.PreparedCommandLease lease = session.RentPrepared(RegisterThreadSql, transaction, static command =>
+        {
+            ArchiveSql.AddIdParameters(command);
+            command.Parameters.Add("$url", SqliteType.Text);
+            command.Parameters.Add("$title", SqliteType.Text);
+            command.Parameters.Add("$hasTitle", SqliteType.Integer);
+            command.Parameters.Add("$search", SqliteType.Text);
+            command.Parameters.Add("$directory", SqliteType.Text);
+            command.Parameters.Add("$state", SqliteType.Integer);
+            command.Parameters.Add("$capture", SqliteType.Integer);
+            command.Parameters.Add("$first", SqliteType.Text);
+            command.Parameters.Add("$observed", SqliteType.Integer);
+        }))
+        {
+            try
+            {
+                SqliteCommand command = lease.Command;
+                ArchiveSql.BindIdParameters(command, registration.Id);
+                command.Parameters[3].Value = registration.Url;
+                command.Parameters[4].Value = string.IsNullOrWhiteSpace(registration.Title) ? string.Empty : registration.Title;
+                command.Parameters[5].Value = string.IsNullOrWhiteSpace(registration.Title) ? 0 : 1;
+                command.Parameters[6].Value = registration.Id.Source + "\n" + registration.Id.Board + "\n" + registration.Id.Thread + "\n" + ArchiveText.PlainText(registration.Title);
+                command.Parameters[7].Value = mediaDirectory;
+                command.Parameters[8].Value = (int)registration.SourceState;
+                command.Parameters[9].Value = registration.CaptureEnabled ? 1 : 0;
+                command.Parameters[10].Value = ArchiveSql.Date(firstSeenAt);
+                command.Parameters[11].Value = observedContent ? 1 : 0;
+                command.ExecuteNonQuery();
+            }
+            catch (SqliteException)
+            {
+                lease.Invalidate();
+                throw;
+            }
+        }
+        if (!InsertMediaDirectory(connection, transaction, registration.Id, mediaDirectory, session)) return;
         // Existing paths cannot acquire proof on a later registration: the files there may already have been replaced.
         // Only the proof read for exactly this new directory counts. If the directory resolved differently since (a
         // relocation in between), it stays without proof rather than reading files inside the transaction.
@@ -541,15 +681,27 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
             ArchiveSql.WriteExportMediaRegistration(connection, transaction, registration.Id, mediaDirectory, proof);
     }
 
-    private static bool InsertMediaDirectory(SqliteConnection connection, SqliteTransaction transaction, ResourceId id, string path)
+    private static bool InsertMediaDirectory(SqliteConnection connection, SqliteTransaction transaction, ResourceId id,
+        string path, ProfileSqliteSession.SessionConnection? session = null)
     {
-        using SqliteCommand directory = ArchiveSql.Command(connection, transaction, """
-            INSERT INTO archive_media_directories(source,board,thread,directory)
-            VALUES($source,$board,$thread,$directory) ON CONFLICT DO NOTHING
-            """);
-        ArchiveSql.AddId(directory, id);
-        directory.Parameters.AddWithValue("$directory", path);
-        return directory.ExecuteNonQuery() != 0;
+        using ProfileSqliteSession.PreparedCommandLease lease = ProfileSqliteSession.RentCommand(
+            connection, session, InsertMediaDirectorySql, transaction, static directory =>
+            {
+                ArchiveSql.AddIdParameters(directory);
+                directory.Parameters.Add("$directory", SqliteType.Text);
+            });
+        try
+        {
+            SqliteCommand directory = lease.Command;
+            ArchiveSql.BindIdParameters(directory, id);
+            directory.Parameters[3].Value = path;
+            return directory.ExecuteNonQuery() != 0;
+        }
+        catch (SqliteException)
+        {
+            lease.Invalidate();
+            throw;
+        }
     }
 
     private static bool SamePostFields(CapturedPost previous, CapturedPost post) =>
@@ -559,30 +711,46 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
         && previous.IsDeleted == post.IsDeleted
         && (previous.Attachments == null) == (post.Attachments == null);
 
-    private static void WritePost(SqliteConnection connection, SqliteTransaction transaction, ResourceId id, CapturedPost post)
+    private static void WritePost(ProfileSqliteSession.SessionConnection session, SqliteTransaction transaction, ResourceId id, CapturedPost post)
     {
-        using SqliteCommand command = ArchiveSql.Command(connection, transaction, """
-            INSERT INTO archive_posts(source,board,thread,post,ordinal,fields,posted_at,subject,author,html,is_deleted,search_text,attachments_were_null)
-            VALUES($source,$board,$thread,$post,$ordinal,$fields,$posted,$subject,$author,$html,$deleted,$search,$attachmentsNull)
-            ON CONFLICT(source,board,thread,post) DO UPDATE SET ordinal=excluded.ordinal,fields=excluded.fields,
-                posted_at=excluded.posted_at,subject=excluded.subject,author=excluded.author,html=excluded.html,is_deleted=excluded.is_deleted,search_text=excluded.search_text,
-                attachments_were_null=excluded.attachments_were_null
-            """);
-        ArchiveSql.AddId(command, id);
-        command.Parameters.AddWithValue("$post", post.PostId);
-        command.Parameters.AddWithValue("$ordinal", post.Ordinal);
-        command.Parameters.AddWithValue("$fields", (int)post.Fields);
-        command.Parameters.AddWithValue("$posted", post.PostedAt.HasValue ? ArchiveSql.Date(post.PostedAt.Value) : DBNull.Value);
-        command.Parameters.AddWithValue("$subject", (object?)post.Subject ?? DBNull.Value);
-        command.Parameters.AddWithValue("$author", (object?)post.Author ?? DBNull.Value);
-        command.Parameters.AddWithValue("$html", (object?)post.Html ?? DBNull.Value);
-        command.Parameters.AddWithValue("$search", post.PostId + "\n" + ArchiveText.PlainText(post.Subject) + "\n" + ArchiveText.PlainText(post.Author) + "\n" + ArchiveText.PlainText(post.Html));
-        command.Parameters.AddWithValue("$deleted", post.IsDeleted ? 1 : 0);
-        command.Parameters.AddWithValue("$attachmentsNull", post.Attachments == null ? 1 : 0);
-        command.ExecuteNonQuery();
+        using ProfileSqliteSession.PreparedCommandLease lease = session.RentPrepared(WritePostSql, transaction, static command =>
+        {
+            ArchiveSql.AddIdParameters(command);
+            command.Parameters.Add("$post", SqliteType.Text);
+            command.Parameters.Add("$ordinal", SqliteType.Integer);
+            command.Parameters.Add("$fields", SqliteType.Integer);
+            command.Parameters.Add("$posted", SqliteType.Text);
+            command.Parameters.Add("$subject", SqliteType.Text);
+            command.Parameters.Add("$author", SqliteType.Text);
+            command.Parameters.Add("$html", SqliteType.Text);
+            command.Parameters.Add("$search", SqliteType.Text);
+            command.Parameters.Add("$deleted", SqliteType.Integer);
+            command.Parameters.Add("$attachmentsNull", SqliteType.Integer);
+        });
+        try
+        {
+            SqliteCommand command = lease.Command;
+            ArchiveSql.BindIdParameters(command, id);
+            command.Parameters[3].Value = post.PostId;
+            command.Parameters[4].Value = post.Ordinal;
+            command.Parameters[5].Value = (int)post.Fields;
+            command.Parameters[6].Value = post.PostedAt.HasValue ? ArchiveSql.Date(post.PostedAt.Value) : DBNull.Value;
+            command.Parameters[7].Value = (object?)post.Subject ?? DBNull.Value;
+            command.Parameters[8].Value = (object?)post.Author ?? DBNull.Value;
+            command.Parameters[9].Value = (object?)post.Html ?? DBNull.Value;
+            command.Parameters[10].Value = post.PostId + "\n" + ArchiveText.PlainText(post.Subject) + "\n" + ArchiveText.PlainText(post.Author) + "\n" + ArchiveText.PlainText(post.Html);
+            command.Parameters[11].Value = post.IsDeleted ? 1 : 0;
+            command.Parameters[12].Value = post.Attachments == null ? 1 : 0;
+            command.ExecuteNonQuery();
+        }
+        catch (SqliteException)
+        {
+            lease.Invalidate();
+            throw;
+        }
     }
 
-    private static void WriteChangedAttachments(SqliteConnection connection, SqliteTransaction transaction,
+    private static void WriteChangedAttachments(ProfileSqliteSession.SessionConnection session, SqliteTransaction transaction,
         ResourceId id, CapturedPost? previous, CapturedPost post)
     {
         if (post.Attachments is not { Count: > 0 } attachments) return;
@@ -590,38 +758,58 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
         // merged rows against the ordered rows read from SQLite in one pass.
         IReadOnlyList<CapturedAttachment> old = previous?.Attachments ?? Array.Empty<CapturedAttachment>();
         int oldIndex = 0;
-        foreach (CapturedAttachment attachment in attachments)
+        for (int index = 0; index < attachments.Count; index++)
         {
+            CapturedAttachment attachment = attachments[index];
             while (oldIndex < old.Count && old[oldIndex].Position < attachment.Position) oldIndex++;
             if (oldIndex < old.Count && old[oldIndex] == attachment) continue;
-            using SqliteCommand insert = ArchiveSql.Command(connection, transaction, """
-                INSERT INTO archive_attachments(source,board,thread,post,position,media_id,variant,url,original_name,planned_path,expected_size,expected_md5,width,height,is_deleted,expected_sha256,attachment_revision_key,expected_sha1,provider_size_hint_json)
-                VALUES($source,$board,$thread,$post,$position,$media,$variant,$url,$name,$path,$size,$md5,$width,$height,$deleted,$sha,$attachmentRevision,$sha1,$sizeHint)
-                ON CONFLICT(source,board,thread,post,position) DO UPDATE SET
-                    media_id=excluded.media_id,variant=excluded.variant,url=excluded.url,original_name=excluded.original_name,
-                    planned_path=excluded.planned_path,expected_size=excluded.expected_size,expected_md5=excluded.expected_md5,
-                    width=excluded.width,height=excluded.height,is_deleted=excluded.is_deleted,expected_sha256=excluded.expected_sha256,
-                    attachment_revision_key=excluded.attachment_revision_key,expected_sha1=excluded.expected_sha1,
-                    provider_size_hint_json=excluded.provider_size_hint_json
-                """);
-            ArchiveSql.AddId(insert, id);
-            insert.Parameters.AddWithValue("$post", post.PostId);
-            insert.Parameters.AddWithValue("$position", attachment.Position);
-            insert.Parameters.AddWithValue("$media", (object?)attachment.MediaId ?? DBNull.Value);
-            insert.Parameters.AddWithValue("$variant", attachment.Variant);
-            insert.Parameters.AddWithValue("$url", (object?)attachment.Url ?? DBNull.Value);
-            insert.Parameters.AddWithValue("$name", (object?)attachment.OriginalFileName ?? DBNull.Value);
-            insert.Parameters.AddWithValue("$path", (object?)attachment.PlannedPath ?? DBNull.Value);
-            insert.Parameters.AddWithValue("$size", (object?)attachment.ExpectedSize ?? DBNull.Value);
-            insert.Parameters.AddWithValue("$md5", (object?)attachment.ExpectedMd5 ?? DBNull.Value);
-            insert.Parameters.AddWithValue("$width", (object?)attachment.Width ?? DBNull.Value);
-            insert.Parameters.AddWithValue("$height", (object?)attachment.Height ?? DBNull.Value);
-            insert.Parameters.AddWithValue("$sha", (object?)attachment.ExpectedSha256 ?? DBNull.Value);
-            insert.Parameters.AddWithValue("$sha1", (object?)attachment.ExpectedSha1 ?? DBNull.Value);
-            insert.Parameters.AddWithValue("$sizeHint", (object?)ArchiveSql.WriteSizeHint(attachment.ProviderSizeHint) ?? DBNull.Value);
-            insert.Parameters.AddWithValue("$attachmentRevision", (object?)attachment.AttachmentRevisionKey ?? DBNull.Value);
-            insert.Parameters.AddWithValue("$deleted", attachment.IsDeleted ? 1 : 0);
-            insert.ExecuteNonQuery();
+            using ProfileSqliteSession.PreparedCommandLease lease = session.RentPrepared(WriteAttachmentSql, transaction, static insert =>
+            {
+                ArchiveSql.AddIdParameters(insert);
+                insert.Parameters.Add("$post", SqliteType.Text);
+                insert.Parameters.Add("$position", SqliteType.Integer);
+                insert.Parameters.Add("$media", SqliteType.Text);
+                insert.Parameters.Add("$variant", SqliteType.Text);
+                insert.Parameters.Add("$url", SqliteType.Text);
+                insert.Parameters.Add("$name", SqliteType.Text);
+                insert.Parameters.Add("$path", SqliteType.Text);
+                insert.Parameters.Add("$size", SqliteType.Integer);
+                insert.Parameters.Add("$md5", SqliteType.Text);
+                insert.Parameters.Add("$width", SqliteType.Integer);
+                insert.Parameters.Add("$height", SqliteType.Integer);
+                insert.Parameters.Add("$sha", SqliteType.Text);
+                insert.Parameters.Add("$sha1", SqliteType.Text);
+                insert.Parameters.Add("$sizeHint", SqliteType.Text);
+                insert.Parameters.Add("$attachmentRevision", SqliteType.Text);
+                insert.Parameters.Add("$deleted", SqliteType.Integer);
+            });
+            try
+            {
+                SqliteCommand insert = lease.Command;
+                ArchiveSql.BindIdParameters(insert, id);
+                insert.Parameters[3].Value = post.PostId;
+                insert.Parameters[4].Value = attachment.Position;
+                insert.Parameters[5].Value = (object?)attachment.MediaId ?? DBNull.Value;
+                insert.Parameters[6].Value = attachment.Variant;
+                insert.Parameters[7].Value = (object?)attachment.Url ?? DBNull.Value;
+                insert.Parameters[8].Value = (object?)attachment.OriginalFileName ?? DBNull.Value;
+                insert.Parameters[9].Value = (object?)attachment.PlannedPath ?? DBNull.Value;
+                insert.Parameters[10].Value = (object?)attachment.ExpectedSize ?? DBNull.Value;
+                insert.Parameters[11].Value = (object?)attachment.ExpectedMd5 ?? DBNull.Value;
+                insert.Parameters[12].Value = (object?)attachment.Width ?? DBNull.Value;
+                insert.Parameters[13].Value = (object?)attachment.Height ?? DBNull.Value;
+                insert.Parameters[14].Value = (object?)attachment.ExpectedSha256 ?? DBNull.Value;
+                insert.Parameters[15].Value = (object?)attachment.ExpectedSha1 ?? DBNull.Value;
+                insert.Parameters[16].Value = (object?)ArchiveSql.WriteSizeHint(attachment.ProviderSizeHint) ?? DBNull.Value;
+                insert.Parameters[17].Value = (object?)attachment.AttachmentRevisionKey ?? DBNull.Value;
+                insert.Parameters[18].Value = attachment.IsDeleted ? 1 : 0;
+                insert.ExecuteNonQuery();
+            }
+            catch (SqliteException)
+            {
+                lease.Invalidate();
+                throw;
+            }
         }
     }
 }

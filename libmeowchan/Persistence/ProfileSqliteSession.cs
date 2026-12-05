@@ -14,7 +14,7 @@ namespace MeowChan.Persistence;
 /// </summary>
 internal sealed class ProfileSqliteSession
 {
-    internal const int MaxPreparedCommandsPerConnection = 32;
+    internal const int MaxPreparedCommandsPerConnection = 48;
 
     private readonly object _writerGate = new();
     private readonly object _readerGate = new();
