@@ -15,6 +15,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Persistence;
 using MeowChan.Tests.Shared;
 using Xunit.Abstractions;
 
@@ -238,6 +239,52 @@ public sealed class BooruLocalTagSuggestionTests(ITestOutputHelper output)
         Assert.Equal("cloud", fixture.Input.Text);
         Assert.Empty(transport.Requests);
         Assert.Equal(0, binding.Worker.SearchCalls);
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void StricterHeldPagePreventsPublishingOrKeepingStaleSuggestions(bool holdBeforePublication) => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        BooruCatalogStore store = new(profile.Path, lease);
+        BooruPostClaim cloud = Post(Danbooru, 101, Tag("cloud")).Post;
+        store.UpsertPost(cloud, ObservedAt);
+        store.UpsertPost(Post(Danbooru, 102, Tag("clue")).Post, ObservedAt);
+        BooruContentFilter filter = new(1, new(BooruPostClaimRating.General, "", []));
+        TaskCompletionSource building = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        CancellationToken token = BooruComponentDispatcher.Cancellation;
+        int reads = 0;
+        BooruUiHarness harness = new();
+        using SearchFixture fixture = new(new BooruWorkbenchModel(harness.Services), () =>
+        {
+            BooruCatalogSnapshot snapshot = store.Read() with { PresentationFilter = filter };
+            if (!holdBeforePublication || Interlocked.Increment(ref reads) != 1) return snapshot;
+            return snapshot with { ContentUnconfirmed = key =>
+            {
+                building.TrySetResult(); // The worker has captured the revision and started building the unfenced index.
+                release.Task.WaitAsync(token).GetAwaiter().GetResult();
+                return snapshot.ContentUnconfirmed?.Invoke(key) == true;
+            } };
+        });
+        try
+        {
+            fixture.Type("cl");
+            if (holdBeforePublication) await building.Task.WaitAsync(token);
+            else await fixture.WaitForTag("cloud");
+            using (store.HoldObservedPage([cloud with { Rating = BooruPostClaimRating.Explicit, RawRating = "e" }]))
+            {
+                release.TrySetResult();
+                if (holdBeforePublication) await fixture.WaitForTag("clue");
+                else await BooruTestSupport.WaitAsync(() => fixture.Row("cloud") is null && fixture.Row("clue") is not null,
+                    "refreshed suggestions for the held page");
+                Assert.Null(fixture.Row("cloud"));
+            }
+        }
+        finally { release.TrySetResult(); }
     });
 
     [Fact]

@@ -574,12 +574,17 @@ internal sealed class BooruCatalogStore
         internal ConcurrentDictionary<BooruPostKey, ImmutableList<BooruPostClaim>> ObservingPage { get; } = new();
         internal ConcurrentDictionary<BooruPostKey, byte> FailedContentWrites { get; } = new();
         internal event Action? LocalRatingChanged;
+        internal event Action? ObservedPageStarted;
         internal event Action<BooruPostKey>? WatcherFindingsChanged;
         internal event Action<string>? ProviderCooldownReset;
 
         internal long LocalRatingRevision => Volatile.Read(ref _localRatingRevision);
         internal long ObservationsInProgressRevision => Volatile.Read(ref _observationsInProgressRevision);
-        internal void AdvanceObservationsInProgressRevision() => Interlocked.Increment(ref _observationsInProgressRevision);
+        internal void OnObservedPageStarted()
+        {
+            Interlocked.Increment(ref _observationsInProgressRevision);
+            Publish(() => ObservedPageStarted?.Invoke());
+        }
         internal void PublishLocalRating()
         {
             Interlocked.Increment(ref _localRatingRevision);
@@ -628,6 +633,12 @@ internal sealed class BooruCatalogStore
         remove => _changes.LocalRatingChanged -= value;
     }
 
+    internal event Action? ObservedPageStarted
+    {
+        add => _changes.ObservedPageStarted += value;
+        remove => _changes.ObservedPageStarted -= value;
+    }
+
     internal event Action<string>? ProviderCooldownReset
     {
         add => _changes.ProviderCooldownReset += value;
@@ -650,7 +661,7 @@ internal sealed class BooruCatalogStore
             _changes = changes;
             _posts = posts;
             foreach (var post in posts) changes.ObservingPage.AddOrUpdate(post.Identity, ImmutableList.Create(post), (_, prior) => prior.Add(post));
-            if (posts.Count > 0) changes.AdvanceObservationsInProgressRevision();
+            if (posts.Count > 0) changes.OnObservedPageStarted();
         }
 
         public void Dispose()

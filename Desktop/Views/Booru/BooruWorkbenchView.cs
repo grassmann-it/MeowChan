@@ -298,8 +298,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         base.OnAttachedToVisualTree(e);
         _attached = true;
         if (_closed) return;
-        _localTagStore = LocalTagSession?.LocalMediaCatalog;
-        if (_localTagStore != null) _localTagStore.LocalRatingChanged += OnSuggestionEvidenceChanged;
+        SetSuggestionStore(LocalTagSession?.LocalMediaCatalog);
         foreach (var source in _model.Sources) source.Queue.LocalStatesChanged += OnSuggestionEvidenceChanged;
         LayoutUpdated += OnListLayoutUpdated;
         LayoutUpdated += OnClockLayoutUpdated;
@@ -591,10 +590,25 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         if (!_closed && _attached && _localTagDraft != null) QueueLocalTags();
     }, DispatcherPriority.Send);
 
+    private void SetSuggestionStore(BooruCatalogStore? store)
+    {
+        if (ReferenceEquals(_localTagStore, store)) return;
+        if (_localTagStore is { } previous)
+        {
+            previous.LocalRatingChanged -= OnSuggestionEvidenceChanged;
+            previous.ObservedPageStarted -= OnSuggestionEvidenceChanged;
+        }
+        _localTagStore = store;
+        if (store is not null)
+        {
+            store.LocalRatingChanged += OnSuggestionEvidenceChanged;
+            store.ObservedPageStarted += OnSuggestionEvidenceChanged;
+        }
+    }
+
     private void DetachSuggestionEvents()
     {
-        if (_localTagStore != null) _localTagStore.LocalRatingChanged -= OnSuggestionEvidenceChanged;
-        _localTagStore = null;
+        SetSuggestionStore(null);
         foreach (var source in _model.Sources) source.Queue.LocalStatesChanged -= OnSuggestionEvidenceChanged;
     }
 
@@ -624,11 +638,19 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             // Coalesce edits made during a catalog read. Only the latest draft may publish rows.
             while (_localTagDraft is { } draft)
             {
-                BooruLocalTagSuggestions.Suggestion[] tags = await _localTags.FindAsync(read, draft.Scope,
+                BooruCatalogSnapshot? catalog = null;
+                BooruLocalTagSuggestions.Suggestion[] tags = await _localTags.FindAsync(() => catalog = read(), draft.Scope,
                     draft.Text[draft.PrefixStart..], draft.Limit);
                 if (!ReferenceEquals(draft, _localTagDraft)) continue;
                 if (tags.Length == 0 || draft != ReadLocalTagDraft(_model.Search.View)) DismissLocalTags();
-                else ShowLocalTags(draft, tags);
+                else
+                {
+                    if (_attached && catalog?.SourceStore is { } store) SetSuggestionStore(store);
+                    // This is the exact snapshot read by the worker. Validate its live revisions here,
+                    // after the await, without issuing a second catalog read on the dispatcher.
+                    if (!_localTags.IsCurrent(catalog)) QueueLocalTags();
+                    else ShowLocalTags(draft, tags);
+                }
                 break;
             }
         }

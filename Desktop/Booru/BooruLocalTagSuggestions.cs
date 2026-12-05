@@ -40,7 +40,8 @@ internal sealed class BooruLocalTagSuggestions
     private bool IsCurrentLocked(BooruCatalogSnapshot? latest)
     {
         if (latest is null || !_hasCatalog) return false;
-        if (latest.SourceStore is { } store && store.ObservationsInProgressRevision != _observationsRevision)
+        if (latest.SourceStore is { } store && (store.ObservationsInProgressRevision != _observationsRevision
+            || store.LocalRatingRevision != latest.ContentRevision))
             return false;
         if (_postsRef is null || !_postsRef.TryGetTarget(out IReadOnlyList<BooruPostRecord>? posts)
             || !ReferenceEquals(latest.Posts, posts))
