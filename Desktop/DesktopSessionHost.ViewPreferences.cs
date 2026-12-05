@@ -290,7 +290,9 @@ internal sealed partial class DesktopSessionHost
             Exception? failure = null;
             try
             {
-                using var measurement = PerformanceDiagnostics.Measure("host.preferences." + unit, epoch: _epoch);
+                using PerformanceDiagnostics.Measurement measurement = PerformanceDiagnostics.AnyActive
+                    ? PerformanceDiagnostics.Measure("host.preferences." + unit, epoch: _epoch)
+                    : default;
                 await _commands.WaitAsync().ConfigureAwait(false);
                 try
                 {

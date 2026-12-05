@@ -262,6 +262,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             upgradeCancellation.ThrowIfCancellationRequested();
             StartIoStats();
             _booruHiddenRelease = PixelBufferRelease.Shared.RegisterHiddenRelease(ReleaseHiddenBooruCaches);
+            StartPerformanceMinutes();
         }
         catch
         {
@@ -273,6 +274,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                 TryCleanup("folder sources", () => StopFolderSourcesAsync().GetAwaiter().GetResult());
                 // The probe may already be running describe workers and writing its cache.
                 TryCleanup("startup cancellation", _startupCancellation.Cancel);
+                TryCleanup("performance minutes", () => _performanceMinutesTask.GetAwaiter().GetResult());
                 TryCleanup("plugin session", () => Plugins?.DisposeAsync().AsTask().GetAwaiter().GetResult());
                 TryCleanup("update session", () => Updates?.DisposeAsync().AsTask().GetAwaiter().GetResult());
                 TryCleanup("registry", () => _registry?.DisposeAsync().AsTask().GetAwaiter().GetResult());
@@ -466,7 +468,6 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             if (State == DesktopSessionState.Ready) StartBooruInBackground();
             if (State == DesktopSessionState.Ready) StartMediaInventory();
             if (State == DesktopSessionState.Ready) _downloadQueue.DeferLegacyTargetChecks = false;
-            if (State == DesktopSessionState.Ready) StartPerformanceMinutes();
             StorageRelocation?.StartFollowUp();
         }
         catch (Exception exception)
@@ -1078,9 +1079,9 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         async Task Drain(Task task)
         { try { await task.ConfigureAwait(false); } catch (Exception error) { errors.Add(error); } }
         await Drain(startupCanceled).ConfigureAwait(false);
+        await Drain(_performanceMinutesTask).ConfigureAwait(false);
         await Drain(restoration).ConfigureAwait(false);
         await Drain(_mediaInventoryTask).ConfigureAwait(false);
-        await Drain(_performanceMinutesTask).ConfigureAwait(false);
         if (_storageRelocation is { } relocation)
             await Drain(relocation.DisposeAsync().AsTask()).ConfigureAwait(false);
         await Drain(_mediaTagReconcile ?? Task.CompletedTask).ConfigureAwait(false);

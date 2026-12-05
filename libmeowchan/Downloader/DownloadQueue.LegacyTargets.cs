@@ -265,7 +265,6 @@ public partial class DownloadQueue
                     if (measured > 0)
                     {
                         RecordCompletedMediaVerificationLocked(measured);
-                        MeowChan.Diagnostics.BackgroundWorkCounters.Shared.AddLegacyTarget(measured);
                     }
                     if (_scheduleTask != null) SignalScheduleLocked();
                 }
@@ -328,7 +327,14 @@ public partial class DownloadQueue
                     ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)
                 && (ProfileSnapshot.PathComparer.Equals(ProfileLease.NormalizeDirectory(owner.OutputRoot), root.Path)
                     || thread != null && ProfileSnapshot.PathComparer.Equals(StorageLayout.FindThreadRoot(directory, thread), root.Path)))
-                return CheckOriginalOnVolume(row, directory, root, token, out measuredBytes, manifest);
+            {
+                try { return CheckOriginalOnVolume(row, directory, root, token, out measuredBytes, manifest); }
+                finally
+                {
+                    if (measuredBytes > 0 && PerformanceWorkCounters.IsSharedActive)
+                        PerformanceWorkCounters.Shared.AddLegacyTarget(measuredBytes);
+                }
+            }
         }
         catch (Exception error) when (error is ArgumentException or IOException or NotSupportedException) { }
         return UnconfirmedLegacyTarget(row);

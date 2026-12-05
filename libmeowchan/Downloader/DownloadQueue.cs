@@ -2216,10 +2216,13 @@ public partial class DownloadQueue : IAsyncDisposable
     {
         using ProfileProducerEpoch.Use? producerUse = job.ProducerUse;
         ProfileAdmissionToken? producerAdmission = producerUse?.Admission;
-        using var measurement = PerformanceDiagnostics.Measure("queue.worker", request: job.Item.WorkOperationId,
-            watch: job.Item.Thread.ThreadUri.AbsoluteUri, asset: job.Item.AcquisitionRevisionKey ?? job.Item.MediaIdentifier + ":" + job.Item.Variant,
-            epoch: job.Item.WorkGeneration ?? 0);
+        using var measurement = PerformanceDiagnostics.Enabled
+            ? PerformanceDiagnostics.Measure("queue.worker", request: job.Item.WorkOperationId,
+                watch: job.Item.Thread.ThreadUri.AbsoluteUri, asset: job.Item.AcquisitionRevisionKey ?? job.Item.MediaIdentifier + ":" + job.Item.Variant,
+                epoch: job.Item.WorkGeneration ?? 0)
+            : PerformanceDiagnostics.Measure("queue.worker");
         bool succeeded = false;
+        bool downloadFailed = false;
         MediaCommitResult? committed = null;
         bool interrupted = false;
         bool targetBlocked = false;
@@ -2243,6 +2246,7 @@ public partial class DownloadQueue : IAsyncDisposable
                 GetQueueProfileError(job.Item, producerAdmission, out expectedLease, requireToken: true)) is { } failure)
             {
                 externalReported = true;
+                downloadFailed = true;
                 InvalidOperationException error = new(failure);
                 ReportDownloadFailure(job.Item, error);
                 _logger.Error(error, "Error downloading {DownloadUri}", job.Item.DownloadUri);
@@ -2320,9 +2324,12 @@ public partial class DownloadQueue : IAsyncDisposable
         }
         catch (StaleMediaWorkException)
         {
-            PerformanceDiagnostics.Record("queue.worker.result", "superseded", request: job.Item.WorkOperationId,
-                watch: job.Item.Thread.ThreadUri.AbsoluteUri, asset: job.Item.AcquisitionRevisionKey ?? job.Item.MediaIdentifier,
-                epoch: job.Item.WorkGeneration ?? 0);
+            if (PerformanceDiagnostics.Enabled)
+                PerformanceDiagnostics.Record("queue.worker.result", "superseded", request: job.Item.WorkOperationId,
+                    watch: job.Item.Thread.ThreadUri.AbsoluteUri, asset: job.Item.AcquisitionRevisionKey ?? job.Item.MediaIdentifier,
+                    epoch: job.Item.WorkGeneration ?? 0);
+            else if (PerformanceDiagnostics.HasPhaseObserver)
+                PerformanceDiagnostics.Record("queue.worker.result");
             // A newer revision owns the slot. The old acquisition has no result authority.
         }
         catch (OperationCanceledException) when (job.ThreadState.Token.IsCancellationRequested || job.EpochToken.IsCancellationRequested)
@@ -2334,6 +2341,7 @@ public partial class DownloadQueue : IAsyncDisposable
         catch (MediaFilterOmissionException omission)
         {
             externalReported = true;
+            if (!omission.IsNoMatch) downloadFailed = true;
             try
             {
                 if (await RecordFilterOmissionAsync(job.Item, omission, producerAdmission).ConfigureAwait(false))
@@ -2364,7 +2372,11 @@ public partial class DownloadQueue : IAsyncDisposable
                 Quarantine(job.Item, persistenceFailure);
             }
             externalReported |= standalone || result != null;
-            if (externalReported) ReportDownloadFailure(job.Item, exception);
+            if (externalReported)
+            {
+                downloadFailed = true;
+                ReportDownloadFailure(job.Item, exception);
+            }
             if (standalone || result?.Status == MediaWorkStatus.NeedsIntervention)
                 _logger.Error(exception, "Error downloading {DownloadUri}", job.Item.DownloadUri);
         }
@@ -2400,6 +2412,13 @@ public partial class DownloadQueue : IAsyncDisposable
                 }
                 await CarryMediaTagsAsync(job.Item, committed, producerAdmission).ConfigureAwait(false);
             }
+            if (PerformanceWorkCounters.IsSharedActive)
+            {
+                if (job.Verification != null)
+                else
+                    PerformanceWorkCounters.Shared.AddDownload(succeeded, downloadFailed,
+                        reused: committed?.Reused == true, bytes: committed is { Reused: false } ? committed.Length : 0);
+            }
             Cleanup cleanup = new Cleanup();
             List<QueuedDownload> ready;
             // Read the durable 404 deadline before taking the state lock; it is only applied if still needed.
@@ -2418,7 +2437,7 @@ public partial class DownloadQueue : IAsyncDisposable
                 if (job.Verification is { } verification)
                 {
                     RecordCompletedMediaVerificationLocked(verificationBytes);
-                    MeowChan.Diagnostics.BackgroundWorkCounters.Shared.AddRecheck(verificationBytes);
+                    if (PerformanceWorkCounters.IsSharedActive) PerformanceWorkCounters.Shared.AddRecheck(verificationBytes);
                     if ((interrupted || targetBlocked) && !_stopping && job.Replacement == null
                         && !_cancelledThreads.TryGetValue(job.Item.Thread, out _))
                         _scheduled.TryAdd(job.Identity, verification);
@@ -2793,8 +2812,11 @@ public partial class DownloadQueue : IAsyncDisposable
         {
             lock (_stateLock) return ItemOwnerCurrentLocked(item, owner) ? next : null;
         }
-        PerformanceDiagnostics.Record("queue.worker.result", next.Status.ToString(), request: item.WorkOperationId,
-            watch: owner.Url, asset: item.AcquisitionRevisionKey ?? item.MediaIdentifier + ":" + item.Variant, epoch: owner.Generation);
+        if (PerformanceDiagnostics.Enabled)
+            PerformanceDiagnostics.Record("queue.worker.result", next.Status.ToString(), request: item.WorkOperationId,
+                watch: owner.Url, asset: item.AcquisitionRevisionKey ?? item.MediaIdentifier + ":" + item.Variant, epoch: owner.Generation);
+        else if (PerformanceDiagnostics.HasPhaseObserver)
+            PerformanceDiagnostics.Record("queue.worker.result");
         if (next.Status == MediaWorkStatus.Waiting && next.DueAt != null)
         {
             bool scheduled = false;

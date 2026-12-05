@@ -692,9 +692,9 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
                 _checkTrigger.Consume();
                 if (firstCheck)
                 {
-                    // The first-check rate after a start is what the restore ramp spreads (performance minute log).
-                    MeowChan.Diagnostics.BackgroundWorkCounters.Shared.AddFirstCheck();
                     firstCheck = false;
+                    if (MeowChan.Diagnostics.PerformanceWorkCounters.IsSharedActive)
+                        MeowChan.Diagnostics.PerformanceWorkCounters.Shared.AddFirstCheck();
                 }
                 SourceCheckDeferredException? deferredCheck = null;
                 bool sourceUnavailable = false;

@@ -64,6 +64,7 @@ internal sealed class WorkerConnection : IAsyncDisposable
         }
     }
     internal bool IsSlotAlive(string instanceId) => IsAlive && _slots.ContainsKey(instanceId);
+    internal int ActiveSlotCount => _slots.Count;
     public PluginWorkerSnapshot Snapshot => GetSlotSnapshot(Identity);
     internal PluginWorkerSnapshot GetSlotSnapshot(PluginWorkerIdentity slotIdentity) =>
         new(slotIdentity, IsSlotAlive(slotIdentity.InstanceId) ? "ready" : "unavailable", _processId,
@@ -168,6 +169,7 @@ internal sealed class WorkerConnection : IAsyncDisposable
             onProcessStartAttempt?.Invoke();
             process = Process.Start(start) ?? throw new PluginWorkerException("start", "Worker process could not be started.");
             span.Dispose();
+            if (PerformanceWorkCounters.IsSharedActive) PerformanceWorkCounters.Shared.AddPluginWorkerStart();
             try { process.PriorityClass = ProcessPriorityClass.BelowNormal; } catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or InvalidOperationException or PlatformNotSupportedException) { }
             connection = new WorkerConnection(process, new(Guid.NewGuid().ToString("N"), artifact.ExecutionRevision, configuration.Revision), options, services, processLease, workingDirectory, temporaryBytes, sharedBudget, workspaceQuota);
             span = PerformanceDiagnostics.Measure("plugin.worker.hello", asset: artifact.ExecutionRevision);
@@ -294,6 +296,7 @@ internal sealed class WorkerConnection : IAsyncDisposable
         if (!_pending.TryAdd(id, pending)) { booruOperation?.Dispose(); throw new InvalidOperationException(); }
         _temporaryActivity.Writer.TryWrite(0);
         TResponse result;
+        bool callSucceeded = false;
         try
         {
             await _codec.WritePayloadAsync(outbound, lifetime.Token, WireJson.PayloadSizeHint(request)).ConfigureAwait(false);
@@ -307,6 +310,7 @@ internal sealed class WorkerConnection : IAsyncDisposable
                 throw new PluginWorkerException(error.Code, error.Message);
             }
             result = WireJson.Read<TResponse>(response.Payload);
+            callSucceeded = true;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested || deadline.IsCancellationRequested)
         {
@@ -333,6 +337,8 @@ internal sealed class WorkerConnection : IAsyncDisposable
         }
         finally
         {
+            if (PerformanceWorkCounters.IsSharedActive)
+                PerformanceWorkCounters.Shared.AddPluginCall(failed: !callSucceeded || Volatile.Read(ref _failure) != null);
             _pending.TryRemove(id, out _);
             // Close the job first: in-flight booru waits and transport calls of this
             // operation abort, and no later service call can reserve another send.

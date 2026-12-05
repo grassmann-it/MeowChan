@@ -445,12 +445,18 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
             cancellationToken.ThrowIfCancellationRequested();
             PreloadedProof? proof = await PreloadRegistrationProofAsync(captured.Id, captured.MediaDirectory, cancellationToken)
                 .ConfigureAwait(false);
-            return await WriteSessionAdmittedAsync(admission, (session, transaction) => CaptureLocked(session, transaction, proof),
+            (bool committed, long readBytes, long writtenBytes) = await WriteSessionAdmittedAsync(admission,
+                (session, transaction) => CaptureLocked(session, transaction, proof),
                 cancellationToken, dispatched: true).ConfigureAwait(false);
+            if (committed && MeowChan.Diagnostics.PerformanceWorkCounters.IsSharedActive)
+                MeowChan.Diagnostics.PerformanceWorkCounters.Shared.AddCapture(readBytes, writtenBytes);
+            return committed;
         }
 
-        bool CaptureLocked(ProfileSqliteSession.SessionConnection session, SqliteTransaction transaction, PreloadedProof? proof)
+        (bool Committed, long ReadBytes, long WrittenBytes) CaptureLocked(ProfileSqliteSession.SessionConnection session, SqliteTransaction transaction, PreloadedProof? proof)
         {
+            bool countCapture = MeowChan.Diagnostics.PerformanceWorkCounters.IsSharedActive;
+            long readBytes = 0, writtenBytes = 0;
             SqliteConnection connection = session.Connection;
             string? beforeUrl = ArchiveSql.ReadCaptureUrl(connection, transaction, captured.Id);
             bool urlChanged = beforeUrl != null && beforeUrl != captured.Url;
@@ -467,10 +473,15 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
                 if (delta.Matches(next.PostId, digest)) continue;
                 BeforeCapturePostReadForTests?.Invoke(next.PostId);
                 CapturedPost? previous = delta.ReadPost(next.PostId, cancellationToken);
+                if (countCapture && previous != null)
+                    readBytes += MeowChan.Diagnostics.PerformanceWorkCounters.EstimatePostContentBytes(previous);
                 CapturedPost merged = previous != null
                     ? ArchiveCaptureMerge.MergePost(previous, KeepRelocatedAttachmentPaths(connection, transaction, captured.Id, previous, next)) : next;
                 if (previous == null || !SamePostFields(previous, merged))
+                {
                     WritePost(session, transaction, captured.Id, merged);
+                    if (countCapture) writtenBytes += MeowChan.Diagnostics.PerformanceWorkCounters.EstimatePostContentBytes(merged);
+                }
                 WriteChangedAttachments(session, transaction, captured.Id, previous, merged);
                 if (!urlChanged && (previous == null || previous.Html != merged.Html))
                     ArchiveSql.WriteQuotes(connection, transaction, captured.Id, captured.Url, merged, session);
@@ -495,7 +506,7 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
                 updateLease.Invalidate();
                 throw;
             }
-            return true;
+            return (true, readBytes, writtenBytes);
         }
     }
 

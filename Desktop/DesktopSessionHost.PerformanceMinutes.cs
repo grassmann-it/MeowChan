@@ -1,62 +1,116 @@
 using System;
 using System.Diagnostics;
-using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
-using MeowChan.Desktop.Stats;
 using MeowChan.Diagnostics;
+using MeowChan.PluginHost.Runtime;
 
 namespace MeowChan.Desktop;
 
 /// <summary>
-/// For measurement runs only (<c>MEOWCHAN_PERF_MINUTES=1</c>): one log line per minute with the background work that
-/// explains start and idle disk reads, next to an external per-minute sampler of CPU, RSS and read bytes. Off by
-/// default, so ordinary sessions write no extra log lines.
+/// Opt-in per-minute unified performance reporter (<c>MEOWCHAN_PERF_MINUTES=1</c> / <c>MEOWCHAN_PERF_MINUTES_FILE</c>).
+/// Combines background rechecks, legacy targets, first checks, archive captures, downloads, TransferMeter I/O,
+/// managed GC/heap, host process metrics, plugin workers and <see cref="PerformanceDiagnostics"/> phases into one
+/// machine-parseable minute format. Off by default: normal sessions start no timer, activate no counters and allocate nothing.
 /// </summary>
 internal sealed partial class DesktopSessionHost
 {
-    internal const string PerformanceMinutesVariable = "MEOWCHAN_PERF_MINUTES";
+    internal const string PerformanceMinutesVariable = PerformanceMinuteOptions.EnabledVariable;
     private Task _performanceMinutesTask = Task.CompletedTask;
 
     private void StartPerformanceMinutes()
     {
-        if (Environment.GetEnvironmentVariable(PerformanceMinutesVariable) != "1") return;
-        _performanceMinutesTask = Task.Run(RunPerformanceMinutesAsync);
+        if (PerformanceMinuteOptions.FromEnvironment() is not { } options) return;
+        _performanceMinutesTask = RunPerformanceMinutesAsync(options);
     }
 
-    private async Task RunPerformanceMinutesAsync()
+    private async Task RunPerformanceMinutesAsync(PerformanceMinuteOptions options)
     {
+        // Activate shared workload counters and bounded phase aggregation synchronously before the first await
+        // so startup work is captured from the beginning of the session.
+        using IDisposable counterActivation = PerformanceWorkCounters.ActivateShared();
+        using PerformanceDiagnostics.PhaseObserver? phaseObserver = PerformanceDiagnostics.TryBeginPhaseObservation();
+        using PeriodicTimer timer = new(options.Interval);
+
         CancellationToken token = _startupCancellation.Token;
+        DateTimeOffset processStartUtc = ReadProcessStartUtc();
+        PerformanceMinuteReading initial = CapturePerformanceMinuteReading(processStartUtc);
+        PerformanceMinuteReading previous = initial;
+        bool tsvEnabled = options.TsvPath != null;
+
+        void EmitMinute(PerformanceMinuteReading current, bool isFinal)
+        {
+            PerformancePhaseSnapshot phaseDelta = phaseObserver?.TakeDelta()
+                ?? new PerformancePhaseSnapshot(Stopwatch.Frequency, 0, 0, Array.Empty<PerformancePhaseTotal>());
+            PerformanceMinuteDelta delta = PerformanceMinuteDelta.Between(previous, current, phaseDelta, isFinal);
+            _logger.Information("{PerformanceMinute}", PerformanceMinuteFormatter.FormatMinuteLine(in delta));
+            if (tsvEnabled && options.TsvPath is { } tsvPath
+                && !PerformanceMinuteFileWriter.TryAppendTsvRow(tsvPath, PerformanceMinuteFormatter.FormatTsvRow(in delta), out Exception? writeError))
+            {
+                tsvEnabled = false;
+                _logger.Warning(writeError, "Performance minute TSV output stopped for {Path}.", tsvPath);
+            }
+        }
+
         try
         {
-            DateTime processStart;
-            using (Process process = Process.GetCurrentProcess()) processStart = process.StartTime.ToUniversalTime();
-            using PeriodicTimer timer = new(TimeSpan.FromMinutes(1));
-            BackgroundWorkTotals previous = BackgroundWorkCounters.Shared.Read();
             while (await timer.WaitForNextTickAsync(token).ConfigureAwait(false))
             {
-                BackgroundWorkTotals current = BackgroundWorkCounters.Shared.Read();
-                _logger.Information("{PerformanceMinute}", FormatPerformanceMinute(DateTime.UtcNow - processStart, current.Since(previous), current));
+                PerformanceMinuteReading current = CapturePerformanceMinuteReading(processStartUtc);
+                EmitMinute(current, isFinal: false);
                 previous = current;
             }
         }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        catch (Exception error) { _logger.Warning(error, "The performance minute log stopped"); }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            try
+            {
+                PerformanceMinuteReading finalReading = CapturePerformanceMinuteReading(processStartUtc);
+                if ((finalReading.Uptime - previous.Uptime).TotalSeconds >= 1.0)
+                    EmitMinute(finalReading, isFinal: true);
+                PerformancePhaseSnapshot phaseTotals = phaseObserver?.SnapshotTotals()
+                    ?? new PerformancePhaseSnapshot(Stopwatch.Frequency, 0, 0, Array.Empty<PerformancePhaseTotal>());
+                _logger.Information("{PerformanceSession}", PerformanceMinuteFormatter.FormatSessionLine(initial, finalReading, phaseTotals));
+            }
+            catch (Exception error)
+            {
+                _logger.Warning(error, "The final performance minute summary could not be written.");
+            }
+        }
+        catch (Exception error)
+        {
+            _logger.Warning(error, "The performance minute log stopped.");
+        }
     }
 
-    /// <summary>
-    /// One tab-free, culture-independent line: uptime in seconds (as the external sampler), then the last minute and the
-    /// session totals. Sizes in binary units. Capture content counts characters of the captured posts.
-    /// </summary>
-    internal static string FormatPerformanceMinute(TimeSpan uptime, BackgroundWorkTotals minute, BackgroundWorkTotals total)
+    private PerformanceMinuteReading CapturePerformanceMinuteReading(DateTimeOffset processStartUtc)
     {
-        CultureInfo invariant = CultureInfo.InvariantCulture;
-        string Size(long bytes) => ByteUnits.Size(bytes, invariant);
-        return string.Create(invariant,
-            $"Performance minute uptime_s={(long)uptime.TotalSeconds}: rechecks {minute.RecheckFiles} files {Size(minute.RecheckBytes)}, "
-            + $"legacy targets {minute.LegacyTargetFiles} files {Size(minute.LegacyTargetBytes)}, first checks {minute.FirstChecks}, "
-            + $"captures {minute.Captures} content {Size(minute.CaptureBytes)}; session: rechecks {total.RecheckFiles} files "
-            + $"{Size(total.RecheckBytes)}, legacy targets {total.LegacyTargetFiles} files {Size(total.LegacyTargetBytes)}, "
-            + $"first checks {total.FirstChecks}, captures {total.Captures} content {Size(total.CaptureBytes)}");
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        TimeSpan uptime = now >= processStartUtc ? now - processStartUtc : TimeSpan.Zero;
+        (int active, int pending, int waiting) = _downloadQueue.GetCapacitySnapshot();
+        (_, long finishedDownloads) = _downloadQueue.GetMemoryTrimProgress();
+        long receivedBytes = _downloadQueue.ReceivedMediaBytes;
+        PluginWorkerResourceSample workers = Plugins?.Runtime.SampleDetailedResources() ?? default;
+        return new PerformanceMinuteReading(
+            TimestampUtc: now,
+            Uptime: uptime,
+            Work: PerformanceWorkCounters.Shared.Read(),
+            Transfer: TransferMeterTotals.ReadShared(),
+            Queue: new QueueOccupancyReading(active, pending, waiting, receivedBytes, finishedDownloads),
+            Runtime: GcAndProcessReading.SampleCurrent(),
+            Workers: workers);
+    }
+
+    private static DateTimeOffset ReadProcessStartUtc()
+    {
+        try
+        {
+            using Process self = Process.GetCurrentProcess();
+            return new DateTimeOffset(self.StartTime.ToUniversalTime(), TimeSpan.Zero);
+        }
+        catch (Exception)
+        {
+            return DateTimeOffset.UtcNow;
+        }
     }
 }
