@@ -51,6 +51,7 @@ public sealed partial class DownloadRoutingTests
         if (matchingVolume && originalPresent)
             await TestWait.UntilAsync(() => Volatile.Read(ref hashes) > initialHashes);
         await queue.WaitForIdleAsync().WaitAsync(TestWait.Timeout);
+        await TestWait.UntilAsync(() => queue.AutomaticStorageProgress == null);
         MediaWork afterFirstCheck = Assert.Single(work.LoadMedia(Url, 1));
         if (matchingVolume && originalPresent)
         {

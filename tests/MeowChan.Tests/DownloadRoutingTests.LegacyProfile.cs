@@ -13,13 +13,13 @@ public sealed partial class DownloadRoutingTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task LegacyProfileIsReconciledBeforeWatchesRun(bool missingFile)
+    public async Task LegacyProfileUsesMetadataBeforeTheBackgroundLaneRuns(bool missingFile)
     {
         using TempDirectory profile = new();
         using TempDirectory downloads = new();
         const string completedUrl = "https://boards.4chan.org/g/thread/456";
         DownloadRootBinding root = Assert.IsType<DownloadRootBinding>(DownloadRootBinding.Capture(downloads.Path));
-        using RoutingTransport transport = new([777], (_, _) => Task.FromResult(HttpStatusCode.OK));
+        using RoutingTransport transport = new([], (_, _) => Task.FromResult(HttpStatusCode.OK));
         using HttpClient client = new(transport, disposeHandler: false);
         using (ProfileLease seed = ProfileLease.Acquire(profile.Path))
         {
@@ -48,12 +48,21 @@ public sealed partial class DownloadRoutingTests
             using ProfileLease lease = ProfileLease.Acquire(profile.Path);
             WorkStateStore work = new(profile.Path, lease);
             int hashes = 0;
+            BudgetTime clock = new();
             await using DownloadQueue queue = new(1, 1L << 30,
-                new MediaStore(File.Move, onFileHashStarting: _ => Interlocked.Increment(ref hashes)));
+                new MediaStore(File.Move, onFileHashStarting: _ => Interlocked.Increment(ref hashes)), timeProvider: clock);
             await queue.SetPausedAsync(true);
             await using Registry registry = new([new FourChanImageBoard(client)], queue, downloads.Path, TimeSpan.FromHours(1), 60,
                 new SessionStore(profile.Path, lease), workStore: work) { ConfirmedDownloadRoot = root };
             await registry.StartAsync(lease);
+            Assert.Equal(0, Volatile.Read(ref hashes));
+            await queue.SetPausedAsync(false);
+            await TestWait.UntilAsync(() =>
+            {
+                clock.Advance(TimeSpan.FromSeconds(2));
+                return queue.AutomaticStorageProgress == null && registry.GetWorkSnapshots().Single(row => row.Url == Url).SavedMedia == 143
+                    && registry.GetWorkSnapshots().Single(row => row.Url == completedUrl).SavedMedia == (missingFile ? 94 : 95);
+            });
             var active = Assert.Single(registry.GetSnapshot().Threads);
             Assert.Equal(143, active.Work!.SavedMedia);
             Assert.Equal(0, active.Work.UnconfirmedTargets);
@@ -106,7 +115,7 @@ public sealed partial class DownloadRoutingTests
             new SessionStore(profile.Path, lease), workStore: work) { ConfirmedDownloadRoot = DownloadRootBinding.Capture(downloads.Path) };
         await registry.StartAsync(lease);
         // The genuinely new media file proves the provider observation and the workers ran.
-        await TestWait.UntilAsync(() => work.LoadMedia(Url, 1).Count(row => row.Status == MediaWorkStatus.Succeeded) == 2);
+        await TestWait.UntilAsync(() => work.LoadMedia(Url, 1).Count(row => row.Status == MediaWorkStatus.Succeeded && !row.RequiresTargetConfirmation) == 2);
         await queue.WaitForIdleAsync().WaitAsync(TestWait.Timeout);
         var thread = Assert.Single(registry.Threads);
         var provider = new MediaProviderMetadata("777", "original", old.DownloadUrl, old.OriginalFileName, Bytes.Length, Md5, null);
@@ -161,6 +170,7 @@ public sealed partial class DownloadRoutingTests
         Assert.Equal(5, Assert.Single(registry.GetWorkSnapshots()).UnconfirmedTargets);
         DownloadRootBinding root = Assert.IsType<DownloadRootBinding>(DownloadRootBinding.Capture(downloads.Path));
         await registry.ApplyOptionsAsync(new() { DownloadPath = downloads.Path, ConfirmedDownloadRoot = root }, persistSession: false);
+        await TestWait.UntilAsync(() => queue.AutomaticStorageProgress == null && registry.GetWorkSnapshots().Single().SavedMedia == 1);
         var snapshot = Assert.Single(registry.GetWorkSnapshots());
         Assert.Equal(1, snapshot.SavedMedia);
         Assert.Equal(4, snapshot.UnconfirmedTargets);

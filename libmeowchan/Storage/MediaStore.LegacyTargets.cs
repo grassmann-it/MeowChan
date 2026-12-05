@@ -27,7 +27,7 @@ public sealed partial class MediaStore
                 if (_path != path || _read?.Identity != identity)
                 {
                     using var handle = ProfileDirectoryIdentity.OpenDirectory(directory);
-                    _read = ReadManifestAsync(directory, manifestName, token, handle, allowRecall: false).GetAwaiter().GetResult();
+                    _read = ReadManifestAsync(directory, manifestName, token, handle, allowRecall: false, storageCheck: true).GetAwaiter().GetResult();
                     _path = path;
                     if (_read.Manifest.Assets.Values.Any(asset => asset?.Entry == null))
                         _read = _read with { Corrupt = true };
@@ -61,8 +61,6 @@ public sealed partial class MediaStore
         dot = stem.LastIndexOf('.', dot - 1);
         return dot >= 0 && ConflictDigest(name, stem[..(dot + 1)], extension, matchJournalName: true) != null;
     }
-
-    private readonly Downloader.BandwidthLimiter _storageCheckReadLimit = new(64L * 1024 * 1024);
 
     internal static bool IsStorageTargetName(string name) => IsSafeFileName(name) && !IsMetadataName(name)
         && !IsLegacyConflictName(name, Path.GetFileNameWithoutExtension(name), Path.GetExtension(name));
@@ -111,7 +109,7 @@ public sealed partial class MediaStore
         AdditionalDigests extra = checkMd5 ? AdditionalDigests.Md5 : AdditionalDigests.None;
         if (row.ExpectedSha1 != null) extra |= AdditionalDigests.Sha1;
         ObserveFileHash(path, extra);
-        FileDigest digest = HashFile(file, token, null, extra, identity.Size, releaseCache: true, readLimit: _storageCheckReadLimit);
+        FileDigest digest = HashFile(file, token, null, extra, identity.Size, releaseCache: true);
         bool unchanged = RegularProfileFile.TryGetIdentity(file) == identity && RegularProfileFile.TryGetIdentity(path) == identity;
         if (digest.Length != identity.Size
             || recordedSha != null && !string.Equals(recordedSha, digest.Sha256, StringComparison.OrdinalIgnoreCase)

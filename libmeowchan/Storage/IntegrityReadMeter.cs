@@ -1,7 +1,7 @@
 namespace MeowChan.Storage;
 
 using System;
-using System.Runtime.CompilerServices;
+using MeowChan.Downloader;
 using System.Threading;
 
 /// <summary>
@@ -13,36 +13,40 @@ using System.Threading;
 /// </summary>
 internal static class IntegrityReadMeter
 {
-    private static readonly AsyncLocal<StrongBox<long>?> Current = new();
+    private static readonly AsyncLocal<Scope?> Current = new();
 
     /// <summary>Starts counting for the current asynchronous flow. Dispose ends it.</summary>
-    internal static Scope Measure() => new();
+    internal static Scope Measure(BandwidthLimiter? limiter = null) => new(limiter);
+
+    internal static BandwidthLimiter? ReadLimit => Current.Value?.Limiter;
 
     internal static void Add(long bytes)
     {
-        if (bytes > 0 && Current.Value is { } total) Interlocked.Add(ref total.Value, bytes);
+        if (bytes > 0 && Current.Value is { } total) Interlocked.Add(ref total.Total, bytes);
     }
 
     internal sealed class Scope : IDisposable
     {
-        private readonly StrongBox<long> _total = new();
-        private readonly StrongBox<long>? _outer;
+        internal long Total;
+        internal BandwidthLimiter? Limiter { get; }
+        private readonly Scope? _outer;
         private bool _disposed;
 
-        internal Scope()
+        internal Scope(BandwidthLimiter? limiter)
         {
             _outer = Current.Value;
-            Current.Value = _total;
+            Limiter = limiter;
+            Current.Value = this;
         }
 
         /// <summary>Bytes read so far by integrity hashes in this scope.</summary>
-        internal long Bytes => Interlocked.Read(ref _total.Value);
+        internal long Bytes => Interlocked.Read(ref Total);
 
         public void Dispose()
         {
             if (_disposed) return;
             _disposed = true;
-            if (ReferenceEquals(Current.Value, _total)) Current.Value = _outer;
+            if (ReferenceEquals(Current.Value, this)) Current.Value = _outer;
         }
     }
 }

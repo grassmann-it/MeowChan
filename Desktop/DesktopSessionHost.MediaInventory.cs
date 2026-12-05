@@ -39,6 +39,7 @@ internal sealed partial class DesktopSessionHost
             {
                 if (CanRunMediaInventory())
                 {
+                    using var reads = _downloadQueue.MeasureVerificationReads();
                     int start = cursor.Lane++ % 3;
                     bool slot = true;
                     var work = GetThreadWorkSnapshots();

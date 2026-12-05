@@ -50,10 +50,16 @@ public sealed partial class DownloadRoutingTests
         Assert.Equal(13, work.LoadMedia(url, 1).Count(row => row.Status == MediaWorkStatus.Succeeded));
         using RoutingTransport transport = new([], (_, _) => Task.FromResult(HttpStatusCode.OK));
         using HttpClient client = new(transport, disposeHandler: false);
-        await using DownloadQueue queue = new(2, 1L << 30);
+        BudgetTime clock = new();
+        await using DownloadQueue queue = new(2, 1L << 30, timeProvider: clock);
         await using Registry registry = new([new FourChanImageBoard(client)], queue, root.Path, TimeSpan.FromHours(1), 60,
             workStore: work) { ConfirmedDownloadRoot = storedRootBinding ? root : null };
         await registry.StartAsync(lease);
+        await TestWait.UntilAsync(() =>
+        {
+            clock.Advance(TimeSpan.FromSeconds(2));
+            return registry.GetWorkSnapshots().Single().SavedMedia == 88;
+        });
         var snapshot = Assert.Single(registry.GetWorkSnapshots());
         Assert.Equal(88, snapshot.SavedMedia);
         Assert.Equal(0, snapshot.ErrorMedia);
@@ -99,6 +105,7 @@ public sealed partial class DownloadRoutingTests
         await File.WriteAllBytesAsync(row.DestinationPath, Bytes);
         await File.WriteAllBytesAsync(omitted.DestinationPath, Bytes);
         await thread.checkThreadAsync(queue).WaitAsync(TestWait.Timeout);
+        await TestWait.UntilAsync(() => queue.AutomaticStorageProgress == null);
         Assert.All(work.LoadMedia(Url, 1), saved => Assert.Equal(MediaWorkStatus.Succeeded, saved.Status));
         Assert.True(thread.IsMediaDownloaded("777"));
         Assert.True(thread.IsMediaDownloaded("778"));
@@ -137,10 +144,9 @@ public sealed partial class DownloadRoutingTests
         await using Registry registry = new([new FourChanImageBoard(client)], queue, root.Path, TimeSpan.FromHours(1), 60, workStore: work);
         await registry.StartAsync(lease);
         int persisted = 0;
-        StorageConfirmationResult result;
         using (var admission = lease.Admission.EnterStoreWriter())
-            result = await registry.ConfirmStorageAsync(root, new Dictionary<string, long> { [Url] = 1, [other] = 2 },
-                () => persisted++, admission);
+            await registry.BindStorageRootAsync(root, () => persisted++, admission, CancellationToken.None);
+        var result = await registry.ConfirmStorageAsync(root, new Dictionary<string, long> { [Url] = 1, [other] = 2 }, null, CancellationToken.None);
         Assert.Equal(1, persisted);
         Assert.Equal(1, result.Adopted);
         Assert.Equal(1, result.Missing);
@@ -161,8 +167,7 @@ public sealed partial class DownloadRoutingTests
         var remaining = Assert.Single(work.LoadMedia(other, 1));
         Directory.CreateDirectory(Path.GetDirectoryName(remaining.DestinationPath)!);
         await File.WriteAllBytesAsync(remaining.DestinationPath, Bytes);
-        using var repeat = lease.Admission.EnterStoreWriter();
-        var all = await registry.ConfirmStorageAsync(root, new Dictionary<string, long> { [Url] = 1, [other] = 1 }, () => { }, repeat);
+        var all = await registry.ConfirmStorageAsync(root, new Dictionary<string, long> { [Url] = 1, [other] = 1 }, null, CancellationToken.None);
         Assert.Equal(1, all.Adopted);
         Assert.Equal(0, all.Missing);
         Assert.Equal(0, all.Scheduled);

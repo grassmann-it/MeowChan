@@ -251,6 +251,7 @@ internal sealed class MediaInventorySweep(string profile, Action<string, string>
                     }
                     int read = await file.ReadAsync(buffer.AsMemory(0, 128 * 1024), token).ConfigureAwait(false);
                     if (read == 0) break;
+                    if (IntegrityReadMeter.ReadLimit is { } limit) await limit.ThrottleAsync(read, token).ConfigureAwait(false);
                     hash.AppendData(buffer, 0, read);
                     untilPolicyCheck -= read;
                 }

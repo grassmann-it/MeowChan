@@ -587,7 +587,7 @@ public sealed partial class Registry : IAsyncDisposable
         if (owner.IsThread && owner.Intent != WorkIntent.Suppressed
             && _workCacheEntries.TryGetValue(owner.Url, out var cached) && cached.Generation == owner.Generation
             && cached.Snapshot.NeedsStorageCheck)
-            _queue.RestoreLegacyTargets(owner, thread, cached.Snapshot.Media, ConfirmedDownloadRoot, _outputDirectory, admission, token);
+            _queue.RestoreLegacyTargets(thread, cached.Snapshot.Media, ConfirmedDownloadRoot, _outputDirectory, admission, token);
     }
 
     private WorkResource RecoverInterruptedRepair(WorkResource saved, ProfileAdmissionToken? admission)
@@ -651,6 +651,9 @@ public sealed partial class Registry : IAsyncDisposable
                 }
                 throw;
             }
+            if (reconfirmedRoot || _confirmedDownloadRoot != options.ConfirmedDownloadRoot
+                || !ProfileSnapshot.PathComparer.Equals(_outputDirectory, nextRoot))
+                _queue.ResetAutomaticStorageChecks(cancel: false);
             Volatile.Write(ref _outputDirectory, nextRoot);
             bool checkTargets = options.ConfirmedDownloadRoot != null && (reconfirmedRoot || _confirmedDownloadRoot != options.ConfirmedDownloadRoot);
             _confirmedDownloadRoot = options.ConfirmedDownloadRoot;
@@ -668,28 +671,34 @@ public sealed partial class Registry : IAsyncDisposable
             _boardInterval = options.RecheckInterval;
             _persistSession = persistSession;
             if (!persistSession) _restoreRequired = false;
-            if (checkTargets && _workStore != null)
-                await Task.Run(() => RecheckLegacyTargets(admission), _queue.StoppingToken).ConfigureAwait(false);
+            if (checkTargets && options.ConfirmedDownloadRoot is { } confirmed)
+            {
+                long epoch = _queue.StorageCheckEpoch;
+                Track(_ => QueueReconfirmedTargetsAsync(confirmed, epoch));
+            }
         }
         finally { _gate.Release(); }
     }
 
-    // Settings can explicitly confirm the existing path. Reuse the restore checks while
-    // the settings gates still fix the chosen root, off the UI thread.
-    private void RecheckLegacyTargets(ProfileAdmissionToken? admission)
+    private async Task QueueReconfirmedTargetsAsync(DownloadRootBinding root, long epoch)
     {
-        RefreshWorkCache();
-        var access = WorkStateAccess.For(_workStore!);
-        foreach (var cached in _workCacheEntries.Values)
+        // Snapshot immutable media rows and resolve watch handles. Neither this worker's enumeration
+        // nor the lane's file checks occupy the settings command.
+        List<(IThread? Thread, IReadOnlyList<MediaWork> Rows)> selected = [];
+        using (await _gate.EnterAsync(_queue.StoppingToken).ConfigureAwait(false))
         {
-            if (cached.Snapshot.Intent == WorkIntent.Suppressed || !cached.Snapshot.NeedsStorageCheck) continue;
-            if (access.FindResource(cached.Snapshot.Url) is not { } owner) continue;
-            Resolve(owner.Url, out Resource? resource);
-            if (resource != null && _archiveCleanupReservations.ContainsKey(resource.Key)) continue;
-            RestoreLegacyTargets(owner, LiveStorageThread(resource) ?? resource?.Thread, admission, _queue.StoppingToken);
+            if (_stopping || _confirmedDownloadRoot != root || epoch != _queue.StorageCheckEpoch) return;
+            RefreshWorkCache();
+            foreach (var cached in _workCacheEntries.Values)
+            {
+                var snapshot = cached.Snapshot;
+                if (snapshot.Intent == WorkIntent.Suppressed || !snapshot.NeedsStorageCheck) continue;
+                Resolve(snapshot.Url, out Resource? resource);
+                if (resource != null && _archiveCleanupReservations.ContainsKey(resource.Key)) continue;
+                selected.Add((LiveStorageThread(resource) ?? resource?.Thread, snapshot.Media));
+            }
         }
-        RefreshWorkCache();
-        _stateChanges.Signal();
+        foreach (var (thread, rows) in selected) _queue.QueueLegacyTargets(thread, rows, root, epoch);
     }
 
     // Caller holds the gate. Reserve the exclusive owner before changing durable or watch state.

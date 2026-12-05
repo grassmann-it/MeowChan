@@ -720,7 +720,10 @@ public sealed partial class MediaStore
                     }
                     if (handoverIndex != null) handoverIndex.Identity = manifestIdentity;
                     if (stagedFile != null) verifyLocalManifest!();
-                    if (manifestProof != null && (!reused || localPublication != null))
+                    // A journalled download publishes its measured bytes now. If the rename invalidated
+                    // the original proof, the next completed-media check can issue it under the read budget.
+                    if (manifestProof != null && (item.AcquirePublicationFence == null || item.WorkResourceUrl == null)
+                        && (!reused || localPublication != null))
                     {
                         // A local publication handle can own DELETE access on Windows. Release it
                         // before measuring the final name under the receipt's stronger sharing mode.
@@ -999,11 +1002,12 @@ public sealed partial class MediaStore
 
     // releaseCache: an integrity read of a saved original; see PageCacheAdvice.
     private static FileDigest HashFile(FileStream stream, CancellationToken token, SourceCounters? counters, AdditionalDigests additional,
-        long? maximumBytes = null, bool releaseCache = false, Downloader.BandwidthLimiter? readLimit = null)
+        long? maximumBytes = null, bool releaseCache = false)
     {
         counters ??= TransferMeter.For(TransferMeter.LocalKey);
         using MediaFileHasher hasher = new(additional);
         byte[] buffer = ArrayPool<byte>.Shared.Rent(MediaBufferSize);
+        var readLimit = releaseCache ? IntegrityReadMeter.ReadLimit : null;
         long total = 0;
         try
         {
@@ -1012,11 +1016,11 @@ public sealed partial class MediaStore
                 token.ThrowIfCancellationRequested();
                 int read = stream.Read(buffer.AsSpan(0, MediaBufferSize));
                 if (read == 0) break;
-                if (maximumBytes is long maximum && checked(hasher.Length + read) > maximum)
-                    throw new InvalidDataException("Actual media bytes exceed the effective rule limit.");
                 Interlocked.Add(ref counters.DiskRead, read);
                 total += read;
                 readLimit?.ThrottleAsync(read, token).GetAwaiter().GetResult();
+                if (maximumBytes is long maximum && checked(hasher.Length + read) > maximum)
+                    throw new InvalidDataException("Actual media bytes exceed the effective rule limit.");
                 hasher.Append(buffer.AsSpan(0, read));
             }
 
@@ -1103,7 +1107,7 @@ public sealed partial class MediaStore
         SourceCounters? counters = null, bool captureIdentity = false)
     {
         FileDigest? actual = await TryHashFileAsync(path, cancellationToken, expected.Length, counters,
-            captureIdentity: captureIdentity, additional: AdditionalDigests.None).ConfigureAwait(false);
+            captureIdentity: captureIdentity, additional: AdditionalDigests.None, releaseCache: IntegrityReadMeter.ReadLimit != null).ConfigureAwait(false);
         return actual != null && actual.Length == expected.Length && actual.Sha256 == expected.Sha256 ? actual : null;
     }
 

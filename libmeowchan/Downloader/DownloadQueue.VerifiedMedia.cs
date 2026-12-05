@@ -49,10 +49,14 @@ public partial class DownloadQueue
 
     internal const int CompletedMediaVerificationReadMinMiBPerMinute = 1;
     internal const int CompletedMediaVerificationReadDefaultMiBPerMinute = 64;
-    internal const int CompletedMediaVerificationReadMaxMiBPerMinute = 4_096;
+    internal const int CompletedMediaVerificationReadMaxMiBPerMinute = 256;
 
     private int _completedMediaVerificationReadMiBPerMinute = CompletedMediaVerificationReadDefaultMiBPerMinute;
     private long _lastCompletedMediaVerificationBytes;
+    private readonly BandwidthLimiter _verificationReadLimit;
+    private static long VerificationBytesPerSecond(int miBPerMinute) => ((long)miBPerMinute << 20) / 60;
+
+    internal IntegrityReadMeter.Scope MeasureVerificationReads() => IntegrityReadMeter.Measure(_verificationReadLimit);
 
     internal const int CompletedMediaVerificationStartDelayMinSeconds = 0;
     internal const int CompletedMediaVerificationStartDelayDefaultSeconds = 180;
@@ -83,8 +87,7 @@ public partial class DownloadQueue
     }
 
     /// <summary>
-    /// A setting: the read budget of the background recheck lane in MiB per minute, on top of the file rate. After each
-    /// recheck the lane waits until its bytes fit this budget. Repairs, downloads and retries are not limited by it.
+    /// Shared budget for integrity reads in MiB per minute. Each read block spends budget as the file is measured.
     /// </summary>
     internal int CompletedMediaVerificationReadMiBPerMinute
     {
@@ -96,6 +99,7 @@ public partial class DownloadQueue
             lock (_stateLock)
             {
                 _completedMediaVerificationReadMiBPerMinute = value;
+                _verificationReadLimit.UpdateMaxBytesPerSecond(VerificationBytesPerSecond(value));
                 if (_scheduleTask != null) SignalScheduleLocked();
             }
         }
@@ -126,13 +130,16 @@ public partial class DownloadQueue
             || _targets.ReadVolume(directory) != receipt.Volume
             || LegacyTrashMediaAccess.IsReserved(item.ContentProfileLease?.ProfileDirectory, path))
             return false;
-        // A changed or unprovable original takes the repair lane; ordinary renewal or a changed manifest
-        // uses the background lane. After restart only the journal's manifest revision counts.
+        // A receipt can stop matching after a remount or while another process has the file open.
+        // An existing original of the recorded size still needs a budgeted verification.
         bool matches = stamp.Matches(_mediaStore.FindVerifiedManifest(item), out repairNeeded);
+        if (repairNeeded && RegularProfileFile.TryGetIdentity(path) is { } current && current.Size == stamp.File.Size)
+            repairNeeded = false;
         TimeSpan age = now - receipt.VerifiedAt;
         if (!matches || age < TimeSpan.Zero || age >= TimeSpan.FromHours(CompletedMediaVerificationHours)) return false;
-        repairNeeded = item.Thread is BaseThread thread && !thread.IsMediaDownloaded(item.MediaIdentifier, item.Variant, item.DestinationPath);
-        return !repairNeeded;
+        if (item.Thread is BaseThread thread && !thread.IsMediaDownloaded(item.MediaIdentifier, item.Variant, item.DestinationPath))
+            thread.MarkMediaAsDownloaded(item.MediaIdentifier, item.DestinationPath, item.Variant);
+        return true;
     }
 
     // The local reuse locator is not a hash-skipping receipt. Preserve it using the file
@@ -215,9 +222,10 @@ public partial class DownloadQueue
     }
 
     // Caller holds _stateLock. Bytes are what the finished recheck actually read from disk (zero if it never got to read).
-    private void RecordCompletedMediaVerificationLocked(long bytesRead)
+    private void RecordCompletedMediaVerificationLocked(long bytesRead, long startedAt)
     {
-        _lastCompletedMediaVerification = _timeProvider.GetTimestamp();
+        // Time already spent throttling this file counts towards its slot.
+        _lastCompletedMediaVerification = startedAt;
         _lastCompletedMediaVerificationBytes = Math.Max(0L, bytesRead);
     }
 

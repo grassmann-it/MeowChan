@@ -307,6 +307,7 @@ public partial class MainWindow
         _diagnosticsPage.BulkRetryConfirmThreshold = () => _config.BulkRetryConfirmTargets;
         _diagnosticsPage.IsSessionPaused = () => _session.Projection.IsPaused;
         _diagnosticsPage.ConfirmBulkRetryAsync = ConfirmMassRetryAsync;
+        _diagnosticsPage.CancelStorageCheckAsync = CancelStorageCheckAsync;
         _diagnosticsPage.ConfirmStorageAsync = ids => ConfirmStorageAsync(_session.Projection.View.Threads
             .Where(entry => ids.Contains(entry.WatchId)).Select(entry => entry.Snapshot.Url));
         _diagnosticsPage.AttachFeedback(_feedback);

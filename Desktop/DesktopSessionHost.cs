@@ -155,7 +155,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         Func<string, ProfileLease, IWorkStateStore>? workStoreFactory = null, Stats.IoStatsHub? ioStats = null,
         string? readOnlyStartupSource = null, bool admitProfileUpgrade = false, bool temporaryProfile = false,
         Action<string, long>? upgradeProgress = null, CancellationToken upgradeCancellation = default,
-        bool acceptBundledPlugins = false, TimeProvider? downloadClock = null)
+        bool acceptBundledPlugins = false, TimeProvider? downloadClock = null, MediaStore? mediaStore = null)
     {
         _admitProfileUpgrade = admitProfileUpgrade;
         _logger = logger ?? Log.Logger;
@@ -193,7 +193,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             ExportHistory = new ExportHistoryStore(_profileLease.ProfileDirectory, _profileLease);
             CollectionExportHistory = new CollectionExportHistoryStore(_profileLease.ProfileDirectory, _profileLease);
             _content = new ThreadContentRuntime(_profileLease.ProfileDirectory, _profileLease);
-            queue = new DownloadQueue(Config.MaxParallelDownloads, Config.BandwidthLimiter, timeProvider: downloadClock, logger: _logger);
+            queue = new DownloadQueue(Config.MaxParallelDownloads, Config.BandwidthLimiter, mediaStore, timeProvider: downloadClock, logger: _logger);
             queue.AdaptiveRecheck = Config.GetAdaptiveRecheckSettings();
             queue.CheckInactiveMediaOnlyOnChange = Config.CheckInactiveMediaOnlyOnChange;
             queue.CompletedMediaVerificationHours = Config.CompletedMediaVerificationHours;
@@ -204,8 +204,8 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             queue.CompletedMediaVerificationStartDelay = downloadClock == null
                 ? TimeSpan.FromSeconds(Config.CompletedMediaVerificationStartDelaySeconds) : TimeSpan.Zero;
             // Restore hands migrated completions without a confirmed target to the throttled background lane, which
-            // starts once the session is ready, instead of hashing them all before ready. A test clock keeps the old pass.
-            queue.DeferLegacyTargetChecks = downloadClock == null;
+            // starts once the session is ready.
+            queue.DeferLegacyTargetChecks = true;
             queue.SessionVerifiedOriginalHours = Config.SessionVerifiedMediaHours;
             queue.UpdateConcurrencyLimits(Config.MaxParallelDownloads, Config.ParallelDownloadsSafetyLimit, Config.ParallelDownloadsPerSource);
             _downloadQueue = queue;
@@ -642,25 +642,40 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         finally { _commands.Release(); }
     }
 
-    internal Task<StorageConfirmationResult> ConfirmStorageAsync(DownloadRootBinding root, IReadOnlyDictionary<string, long> generations)
-        => RunInteractiveWithAdmissionAsync<StorageConfirmationResult>(nameof(ConfirmStorageAsync), root.Path, async admission =>
+    internal (int Done, int Total)? AutomaticStorageProgress => _downloadQueue.AutomaticStorageProgress;
+    internal Task CancelAutomaticStorageCheckAsync() => Task.Run(() => _downloadQueue.ResetAutomaticStorageChecks(cancel: true));
+    private Task<StorageConfirmationResult>? _storageConfirmation;
+
+    internal Task<StorageConfirmationResult> ConfirmStorageAsync(DownloadRootBinding root, IReadOnlyDictionary<string, long> generations,
+        IProgress<(int Done, int Total)>? progress = null, CancellationToken token = default)
+    {
+        lock (_lifecycle)
         {
-            await _commands.WaitAsync().ConfigureAwait(false);
-            try
+            EnsureReady();
+            if (_storageConfirmation is { IsCompleted: false })
+                throw new InvalidOperationException("A storage check is already running.");
+            return _storageConfirmation = Task.Run(async () =>
             {
-                EnsureReady();
-                Config candidate = Config.Clone();
-                candidate.StoredDownloadRoot = root;
-                if (candidate.ConfirmedDownloadRoot != root)
-                    throw new DriveNotFoundException("The configured download folder changed.");
-                return await _registry.ConfirmStorageAsync(root, generations, () =>
+                using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(token, _startupCancellation.Token);
+                await _commands.WaitAsync(lifetime.Token).ConfigureAwait(false);
+                try
                 {
-                    candidate.SaveConfigAdmitted(_profileLease.ProfileDirectory, admission);
-                    PublishConfig(candidate);
-                }, admission).ConfigureAwait(false);
-            }
-            finally { _commands.Release(); }
-        });
+                    using var admission = _profileLease.Admission.EnterOrdinaryWriter();
+                    Config candidate = Config.Clone();
+                    candidate.StoredDownloadRoot = root;
+                    if (candidate.ConfirmedDownloadRoot != root)
+                        throw new DriveNotFoundException("The configured download folder changed.");
+                    await _registry.BindStorageRootAsync(root, () =>
+                    {
+                        candidate.SaveConfigAdmitted(_profileLease.ProfileDirectory, admission);
+                        PublishConfig(candidate);
+                    }, admission, lifetime.Token).ConfigureAwait(false);
+                }
+                finally { _commands.Release(); }
+                return await _registry.ConfirmStorageAsync(root, generations, progress, lifetime.Token).ConfigureAwait(false);
+            });
+        }
+    }
 
     internal bool CanRetryMissingMedia(long watchId)
     {
@@ -1092,6 +1107,11 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         lock (_lifecycle) { _booruHiddenRelease?.Dispose(); _booruHiddenRelease = null; }
         Task startupCanceled = _startupCancellation.CancelAsync();
         // Danbooru watchers stop first, while the shared queue still runs and the profile still accepts writes.
+        if (_storageConfirmation is { } storage)
+        {
+            // The caller observes the result. Shutdown only joins the profile user before closing its stores.
+            await ((Task)storage).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        }
         Task booruStopped = await StopBooruBeforeQueueAsync().ConfigureAwait(false);
         Task queueStopped = _downloadQueue.DisposeAsync().AsTask();
         RetireSourceMediaIntegrityPolicies();

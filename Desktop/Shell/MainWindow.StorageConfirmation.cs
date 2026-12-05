@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -19,24 +20,43 @@ namespace MeowChan;
 public partial class MainWindow
 {
     private bool _confirmingStorage;
+    private CancellationTokenSource? _storageCheckCancellation;
+    private (int Done, int Total)? _storageProgress;
+    private bool _storageCanceled;
     private StorageConfirmationResult? _storageResult;
 
     private async void OnConfirmStorageClick(object? sender, RoutedEventArgs e)
         => await ConfirmStorageAsync(SelectedThreads().Select(row => row.Url));
 
+    private async void OnCancelStorageClick(object? sender, RoutedEventArgs e) => await CancelStorageCheckAsync();
+
+    private async Task CancelStorageCheckAsync()
+    {
+        if (_storageCheckCancellation is { } manual) await manual.CancelAsync();
+        else await _session.CancelAutomaticStorageCheckAsync();
+        _storageCanceled = true;
+        if (!_isClosing) RefreshStorageConfirmation();
+    }
+
     private void RefreshStorageConfirmation()
     {
         bool affected = _restoreCompleted && _session.GetThreadWorkSnapshots()
             .Any(work => work.Intent != WorkIntent.Suppressed && work.HasStorageCandidates);
-        string? status = _confirmingStorage ? Texts.T("work.storageChecking") : _storageResult is { } result
+        var progress = _storageCheckCancellation != null ? _storageProgress
+            : _restoreCompleted ? _session.AutomaticStorageProgress : null;
+        bool cancelable = _storageCheckCancellation != null || progress != null;
+        string? status = progress is { } count ? $"{Texts.T("work.storageChecking")} {count.Done:N0}/{count.Total:N0}"
+            : _storageCheckCancellation != null ? Texts.T("work.storageChecking")
+            : _storageCanceled ? Texts.T("archive.localCheck.canceled") : _storageResult is { } result
             ? Texts.T("work.storageResult", result.Adopted, result.Missing, result.Scheduled, result.Downloaded, result.Unresolved) : null;
         bool enabled = affected && !WorkspaceCommandBusy && !_confirmingStorage;
         StorageConfirmationBar.IsVisible = DownloadsTabs.SelectedIndex == 0 && (affected || status != null);
         ConfirmStorageButton.IsVisible = affected;
         ConfirmStorageButton.IsEnabled = enabled;
+        CancelStorageButton.IsVisible = cancelable;
         StorageConfirmationStatus.Text = status;
         StorageConfirmationStatus.IsVisible = status != null;
-        _diagnosticsPage?.ShowStorageConfirmation(affected, enabled, status);
+        _diagnosticsPage?.ShowStorageConfirmation(affected, enabled, status, cancelable);
     }
 
     private async Task ConfirmStorageAsync(IEnumerable<string> selectedUrls)
@@ -69,7 +89,20 @@ public partial class MainWindow
             cancel.Click += (_, _) => dialog.Close(false);
             DialogEscape.Attach(dialog, close: () => dialog.Close(false));
             if (!await dialog.ShowDialog<bool>(this) || _isClosing) return;
-            _storageResult = await _session.ConfirmStorageAsync(root, selection.IsChecked == true ? selected : all);
+            using CancellationTokenSource cancellation = new();
+            _storageCheckCancellation = cancellation;
+            _storageResult = null;
+            _storageCanceled = false;
+            _storageProgress = null;
+            var progress = new Progress<(int Done, int Total)>(value =>
+            {
+                if (_isClosing || _storageCheckCancellation != cancellation) return;
+                _storageProgress = value;
+                RefreshStorageConfirmation();
+            });
+            RefreshStorageConfirmation();
+            _storageResult = await _session.ConfirmStorageAsync(root, selection.IsChecked == true ? selected : all,
+                progress, cancellation.Token);
         }
         catch (OperationCanceledException) { }
         catch (Exception error)
@@ -79,6 +112,8 @@ public partial class MainWindow
         }
         finally
         {
+            _storageCheckCancellation = null;
+            _storageProgress = null;
             _confirmingStorage = false;
             if (!_isClosing) RefreshStorageConfirmation();
         }

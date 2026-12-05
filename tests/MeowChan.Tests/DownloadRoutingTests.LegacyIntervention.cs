@@ -44,6 +44,7 @@ public sealed partial class DownloadRoutingTests
         transport.NotModified = true;
         await thread.checkThreadAsync(queue).WaitAsync(TestWait.Timeout);
         await queue.WaitForIdleAsync().WaitAsync(TestWait.Timeout);
+        await TestWait.UntilAsync(() => queue.AutomaticStorageProgress == null);
         MediaWork intervention = Read();
         Assert.Equal(MediaWorkStatus.NeedsIntervention, intervention.Status);
         Assert.Null(intervention.TargetVolume);

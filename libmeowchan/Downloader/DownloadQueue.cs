@@ -178,6 +178,7 @@ public partial class DownloadQueue : IAsyncDisposable
                 if (_stopping) throw new InvalidOperationException("The queue is stopping.");
                 if (_paused == paused) return;
                 _paused = paused;
+                _wakeStorageLane.TrySetResult();
                 _metadataAdmission.SetPaused(paused);
                 if (paused)
                 {
@@ -533,6 +534,7 @@ public partial class DownloadQueue : IAsyncDisposable
             exception => _logger.Error(exception, "Download queue observer failed"));
         _bandwidthLimiter = new BandwidthLimiter(maxBandwidthBytesPerSecond, _timeProvider, _logger);
         _mediaStore = mediaStore ?? new MediaStore();
+        _verificationReadLimit = new(VerificationBytesPerSecond(_completedMediaVerificationReadMiBPerMinute), _timeProvider, _logger);
         _maxParallelDownloads = maxParallelDownloads;
     }
 
@@ -920,7 +922,7 @@ public partial class DownloadQueue : IAsyncDisposable
                     {
                         ScheduledWork candidate = entry.Value;
                         if (candidate.VerifyCompleted && (candidate.Migration ? migrationSettled : renewalSettled)) continue;
-                        if (_quarantined.Contains(entry.Key)) continue;
+                        if (IsLegacyTargetDeferredLocked(candidate.Work) || _quarantined.Contains(entry.Key)) continue;
                         if (_cancelledThreads.TryGetValue(candidate.Item.Thread, out _) || !_workOwners.TryGetValue(candidate.Item.Thread, out WorkResource? owner)
                             || owner.Generation != candidate.Work.Generation) continue;
                         if (candidate.VerifyCompleted)
@@ -1068,7 +1070,7 @@ public partial class DownloadQueue : IAsyncDisposable
     // deadline and a target blocked since the scan all leave the entry to the next scan.
     private bool TryClaimDueLocked(JobIdentity key, ScheduledWork candidate, DateTimeOffset now)
     {
-        if (!ReferenceEquals(_scheduled.GetValueOrDefault(key), candidate) || _quarantined.Contains(key)) return false;
+        if (!ReferenceEquals(_scheduled.GetValueOrDefault(key), candidate) || _quarantined.Contains(key) || IsLegacyTargetDeferredLocked(candidate.Work)) return false;
         if (_cancelledThreads.TryGetValue(candidate.Item.Thread, out _) || !_workOwners.TryGetValue(candidate.Item.Thread, out WorkResource? owner)
             || owner.Generation != candidate.Work.Generation) return false;
         if (!candidate.Work.ManualAttempt && owner.EndObservedAt is DateTimeOffset end && candidate.Work.HttpStatus == 404)
@@ -2233,7 +2235,8 @@ public partial class DownloadQueue : IAsyncDisposable
         bool targetBlocked = false;
         // A recheck charges the bytes its integrity hashes actually read to the lane's read budget, not the size of a
         // download that repaired the file or of whatever sits at the nominal path afterwards.
-        using IntegrityReadMeter.Scope? verificationReads = job.Verification == null ? null : IntegrityReadMeter.Measure();
+        long verificationStartedAt = job.Verification == null ? 0 : _timeProvider.GetTimestamp();
+        using IntegrityReadMeter.Scope? verificationReads = job.Verification == null ? null : MeasureVerificationReads();
         // An external owner has no journal: every job end that is neither a commit nor a reported
         // failure must reach it as a cancellation, or its completion would never terminate.
         bool externalReported = false;
@@ -2260,18 +2263,34 @@ public partial class DownloadQueue : IAsyncDisposable
             if (expectedLease != null)
                 job.Item.WithProfileWriteAdmission(producerAdmission!, expectedLease)
                     .RequireProfileWriteAdmission(expectedLease);
+            MediaWork? returned = null;
+            string? returnedRoot = null;
             using (await EnterDurableAsync(job.Item, producerAdmission, continuation: true, cancellationToken: cancellation.Token).ConfigureAwait(false))
             {
                 if (!CanRunDurableLocked(job.Item, producerAdmission, job.Verification?.Work)) return;
-                // The original may reappear while an accepted retry waits for a slot or the drive.
                 if (job.Verification == null && JournalFor(job.Item) is { } journal && File.Exists(job.Item.DestinationPath))
                 {
                     WorkResource? owner;
                     lock (_stateLock) _workOwners.TryGetValue(job.Item.Thread, out owner);
                     if (owner != null && FindMedia(journal, owner, job.Item) is { NeedsStorageCheck: true } row
-                        && (row.IsStorageConfirmationCandidate || row.Attempts > 0)
-                        && ReconcileObservedTarget(job.Item, owner, row, job.Identity, producerAdmission, cancellation.Token)) return;
+                        && (row.IsStorageConfirmationCandidate || row.Attempts > 0))
+                    {
+                        returned = row;
+                        returnedRoot = owner.OutputRoot;
+                    }
                 }
+            }
+            if (returned != null)
+            {
+                var thread = job.Item.Thread as BaseThread;
+                var root = job.Item.ConfirmedChanRoot ?? thread?.ConfirmedChanRoot;
+                string path = thread?.MediaOutputRoot ?? returnedRoot!;
+                var measured = await MeasureStorageTargetAsync(returned, root, path, cancellation.Token).ConfigureAwait(false);
+                using var transition = await EnterDurableAsync(job.Item, producerAdmission, continuation: true,
+                    cancellationToken: cancellation.Token).ConfigureAwait(false);
+                if (!CanRunDurableLocked(job.Item, producerAdmission, returned)) return;
+                if (measured.Next != returned && CanPublishStorageCheck(measured.Next, path, root)
+                    && PublishObservedTarget(job.Item, returned, measured.Next, job.Identity, producerAdmission)) return;
             }
             // The source may retire or become unavailable after the renewal was scheduled. A migration job binds new
             // evidence once and also runs for a watch that no longer polls.
@@ -2449,7 +2468,7 @@ public partial class DownloadQueue : IAsyncDisposable
                 else _activeDownloadsBySource[source] = remainingForSource;
                 if (job.Verification is { } verification)
                 {
-                    RecordCompletedMediaVerificationLocked(verificationBytes);
+                    RecordCompletedMediaVerificationLocked(verificationBytes, verificationStartedAt);
                     if (PerformanceWorkCounters.IsSharedActive) PerformanceWorkCounters.Shared.AddRecheck(verificationBytes);
                     if ((interrupted || targetBlocked) && !_stopping && job.Replacement == null
                         && !_cancelledThreads.TryGetValue(job.Item.Thread, out _))

@@ -228,6 +228,8 @@
                 <WrapPanel x:Name="StorageConfirmationBar" IsVisible="False">
                     <Button x:Name="ConfirmStorageButton" Classes="localized" Tag="work.adoptStorage" IsVisible="False"
                             Click="OnConfirmStorageClick" />
+                    <Button x:Name="CancelStorageButton" Classes="localized" Tag="action.cancel" IsVisible="False"
+                            Click="OnCancelStorageClick" />
                     <TextBlock x:Name="StorageConfirmationStatus" Classes="workspace-meta" VerticalAlignment="Center"
                                TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" IsVisible="False" />
                 </WrapPanel>
