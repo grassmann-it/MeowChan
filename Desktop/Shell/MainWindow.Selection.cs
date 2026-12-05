@@ -130,7 +130,8 @@ public partial class MainWindow
         // Which watches "Check now" / "Retry missing media" of the archive list (menu entries, F5 and Shift+F5) may act on: the Downloads page's own rules.
         // Without these two the list's check entries were disabled for every thread.
         ArchivePage.CanCheckWatch = id => ArchiveWatchRow(id) is { } row && _session.CanRequestCheck(new DiagnosticTarget(DiagnosticTargetKind.Thread, row.WatchId));
-        ArchivePage.CanRetryWatch = id => ArchiveWatchRow(id)?.CanRetryMedia == true;
+        ArchivePage.CanRetryWatch = id => ArchiveWatchRow(id)?.CanRetryMedia == true
+            || !_sessionRowsApplying && FindCompletedTargetIntervention(ArchivePage.ArchiveUrlFor(id)) != null;
         ArchivePage.CopySelectedUrls = urls => CopyUrlsAsync(urls, ArchivePage.CaptureActionErrorReporter());
         ArchivePage.OpenThirdPartyArchive = target => OpenThirdPartyArchive(target, ArchivePage.CaptureActionErrorReporter());
         ArchivePage.SelectionLeadAction = (id, action) =>
@@ -550,11 +551,18 @@ public partial class MainWindow
             .OfType<long>().Distinct().ToArray();
         return RemoveWatchesWithUndoAsync(watchIds, boards: false, async id => { await _session.RemoveThreadAsync(id); return true; });
     }
-    private Task CheckArchiveWatchesAsync(IReadOnlyList<ResourceId> ids, bool retry)
+    private async Task CheckArchiveWatchesAsync(IReadOnlyList<ResourceId> ids, bool retry)
     {
         DiagnosticTarget[] targets = ids.Select(id => _threadRows.Values.FirstOrDefault(row => row.Snapshot.Id == id)?.WatchId)
             .OfType<long>().Distinct().Select(id => new DiagnosticTarget(DiagnosticTargetKind.Thread, id)).ToArray();
-        return RunCheckTargetsAsync(targets, retry);
+        string[] completed = retry ? ids.Where(id => ArchiveWatchRow(id) == null).Select(ArchivePage.ArchiveUrlFor)
+            .Where(url => FindCompletedTargetIntervention(url) != null).Distinct().ToArray() : [];
+        await RunCheckTargetsAsync(targets, retry);
+        foreach (string url in completed)
+        {
+            if (_isClosing || WorkspaceCommandBusy) return;
+            await RetryCompletedTargetInterventionAsync(url);
+        }
     }
 
     private async Task OpenDownloadReaderAsync(ResourceId id, Control? origin)

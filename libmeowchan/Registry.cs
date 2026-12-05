@@ -820,7 +820,8 @@ public sealed partial class Registry : IAsyncDisposable
         return await RetryCompletedMediaAdmittedAsync(threadUrl, mediaIdentifier, admission).ConfigureAwait(false);
     }
 
-    internal async Task<int> RetryCompletedMediaAdmittedAsync(string threadUrl, string? mediaIdentifier, ProfileAdmissionToken? admission)
+    internal async Task<int> RetryCompletedMediaAdmittedAsync(string threadUrl, string? mediaIdentifier, ProfileAdmissionToken? admission,
+        IReadOnlyDictionary<MediaWork, string>? confirmedTargets = null)
     {
         ValidateRegistryAdmission(admission);
         if (_workStore == null) return 0;
@@ -844,7 +845,7 @@ public sealed partial class Registry : IAsyncDisposable
                 // eligibility probe and must not persist a Repairing watch that no accepted attempt owns.
                 await AdmitAsync(resource, state.OutputRoot, persist: false, admission: admission).ConfigureAwait(false);
                 admitted = true;
-                int accepted = _queue.RequestMediaRetryAdmitted(resource.Thread, mediaIdentifier, admission);
+                int accepted = _queue.RequestMediaRetryAdmitted(resource.Thread, mediaIdentifier, admission, confirmedTargets);
                 if (accepted == 0) return 0;
                 WorkResource? repairing = CommitWorkState(state with { Intent = WorkIntent.Repairing }, admission);
                 if (repairing == null) return 0;

@@ -592,8 +592,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
 
     internal static bool HasRetriableMedia(ThreadWorkSnapshot? work, string? mediaIdentifier = null) =>
         work != null && work.Intent != WorkIntent.Suppressed && work.Media.Any(media =>
-            (mediaIdentifier == null || media.MediaIdentifier == mediaIdentifier) && (!media.ManualAttempt || media.RequiresTargetConfirmation)
-            && media.Status is not (MediaWorkStatus.Succeeded or MediaWorkStatus.Excluded));
+            (mediaIdentifier == null || media.MediaIdentifier == mediaIdentifier) && media.CanRequestRetry);
 
     internal Task<int> RetryMissingMediaAsync(long watchId, string? mediaIdentifier = null,
         IReadOnlyDictionary<MediaWork, string>? confirmedTargets = null)
@@ -620,13 +619,16 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         finally { _commands.Release(); }
     }
 
-    internal Task<int> RetryCompletedMediaAsync(string threadUrl, string? mediaIdentifier = null)
-        => RunInteractiveWithAdmissionAsync(nameof(RetryCompletedMediaAsync), threadUrl, admission => RetryCompletedMediaAdmittedCoreAsync(threadUrl, mediaIdentifier, admission));
+    internal Task<int> RetryCompletedMediaAsync(string threadUrl, string? mediaIdentifier = null,
+        IReadOnlyDictionary<MediaWork, string>? confirmedTargets = null)
+        => RunInteractiveWithAdmissionAsync(nameof(RetryCompletedMediaAsync), threadUrl,
+            admission => RetryCompletedMediaAdmittedCoreAsync(threadUrl, mediaIdentifier, admission, confirmedTargets));
 
-    private async Task<int> RetryCompletedMediaAdmittedCoreAsync(string threadUrl, string? mediaIdentifier, ProfileAdmissionToken admission)
+    private async Task<int> RetryCompletedMediaAdmittedCoreAsync(string threadUrl, string? mediaIdentifier, ProfileAdmissionToken admission,
+        IReadOnlyDictionary<MediaWork, string>? confirmedTargets)
     {
         await _commands.WaitAsync().ConfigureAwait(false);
-        try { EnsureReady(); return await _registry.RetryCompletedMediaAdmittedAsync(threadUrl, mediaIdentifier, admission).ConfigureAwait(false); }
+        try { EnsureReady(); return await _registry.RetryCompletedMediaAdmittedAsync(threadUrl, mediaIdentifier, admission, confirmedTargets).ConfigureAwait(false); }
         finally { _commands.Release(); }
     }
 

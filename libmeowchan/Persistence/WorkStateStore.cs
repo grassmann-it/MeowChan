@@ -46,7 +46,7 @@ public sealed record WorkResource
     public string? FinalSnapshotJson { get; init; }
 }
 
-public sealed record MediaWork
+public sealed partial record MediaWork
 {
     public required string ResourceUrl { get; init; }
     public required long Generation { get; init; }
@@ -58,8 +58,6 @@ public sealed record MediaWork
     [System.Text.Json.Serialization.JsonInclude]
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     internal string? TargetVolume { get; init; }
-    internal bool RequiresTargetConfirmation => string.IsNullOrWhiteSpace(TargetVolume)
-        && Status is not (MediaWorkStatus.Succeeded or MediaWorkStatus.Excluded);
     public required string DownloadUrl { get; init; }
     public string? ExpectedMd5 { get; init; }
     public string? ExpectedSha256 { get; init; }
