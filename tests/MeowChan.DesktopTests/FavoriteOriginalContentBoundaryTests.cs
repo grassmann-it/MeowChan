@@ -21,7 +21,9 @@ public sealed class FavoriteOriginalContentBoundaryTests
     [InlineData(true, false, true)]
     [InlineData(true, true, true)]
     [InlineData(false, true, false, true)]
-    public async Task PlainExportRechecksTheLiveContentBoundaryAtPublication(bool changeCatalog, bool duringCopy, bool existingTarget, bool blacklist = false)
+    [InlineData(false, true, false, true, true)]
+    public async Task ExportRechecksTheLiveContentBoundaryAtPublication(bool changeCatalog, bool duringCopy, bool existingTarget,
+        bool blacklist = false, bool withSidecar = false)
     {
         using TempDirectory fixture = new();
         string profile = Directory.CreateDirectory(Path.Combine(fixture.Path, "profile")).FullName;
@@ -47,18 +49,20 @@ public sealed class FavoriteOriginalContentBoundaryTests
         FavoriteExportAsset laterBlocked = MakeOriginal(profile, "42", [4, 5, 6]);
         Assert.True(session.AllowsMediaSidecar(allowed.Key.Thread));
         Assert.True(session.AllowsMediaSidecar(laterBlocked.Key.Thread));
+        OriginalExportSidecarOptions? sidecar = withSidecar ? new() : null;
 
         string? existingPath = null;
         if (existingTarget)
         {
             FavoriteExportResult initialExport = await FavoriteOriginalExporter.ExportAsync([laterBlocked], destination,
-                filenameTemplate: null, sidecar: null, cancellationToken: default, publishWithContentCheck: session.PublishFavoriteOriginal);
+                filenameTemplate: null, sidecar: sidecar, cancellationToken: default, publishWithContentCheck: session.PublishFavoriteOriginal,
+                contentStagingDirectory: profile);
             FavoriteExportItem copied = Assert.Single(initialExport.Items);
             Assert.Equal(FavoriteExportStatus.Copied, copied.Status);
             existingPath = Assert.IsType<string>(copied.Path);
         }
 
-        bool revoked = false, wrappedBlockedOutput = false;
+        bool revoked = false, wrappedBlockedOutput = false, inspectedAbortedDestination = false;
         void Revoke()
         {
             if (changeCatalog) catalog.UpsertPost(Claim("42", BooruPostClaimRating.Explicit), initial.AddMinutes(1));
@@ -79,17 +83,34 @@ public sealed class FavoriteOriginalContentBoundaryTests
                     wrappedBlockedOutput = true;
                     Assert.True(duringCopy, "An original already outside the boundary must never reach staging.");
                     Assert.True(session.AllowsMediaSidecar(asset.Key.Thread));
-                    Assert.Single(Directory.GetFiles(destination, ".favorite-pending-*", SearchOption.AllDirectories));
+                    Assert.True(File.Exists(Assert.IsType<FileStream>(output).Name));
                     Revoke();
                 }
                 return output;
+            },
+            AfterStagingFlushed = (asset, temporary) =>
+            {
+                if (asset.Key != laterBlocked.Key) return;
+                Assert.True(revoked);
+                Assert.Equal(new byte[] { 4, 5, 6 }, File.ReadAllBytes(temporary));
+                // Crash image: inspect the actual destination after durable plaintext staging,
+                // with the writer stopped here, before any recheck, unwind, cleanup or restart.
+                string[] files = Directory.GetFiles(destination, "*", SearchOption.AllDirectories);
+                Assert.DoesNotContain(temporary, files);
+                Assert.DoesNotContain(files.Where(path => path != existingPath),
+                    path => File.ReadAllBytes(path).AsSpan().SequenceEqual(new byte[] { 4, 5, 6 }));
+                Assert.Equal(profile, Path.GetDirectoryName(temporary));
+                inspectedAbortedDestination = true;
             }
         };
         FavoriteExportResult result = await FavoriteOriginalExporter.ExportWithHooksAsync([allowed, laterBlocked],
-            destination, hooks, filenameTemplate: null, publishWithContentCheck: session.PublishFavoriteOriginal);
+            destination, hooks, filenameTemplate: null, sidecar: sidecar, publishWithContentCheck: session.PublishFavoriteOriginal,
+            contentStagingDirectory: profile);
 
         Assert.True(revoked);
         Assert.Equal(duringCopy, wrappedBlockedOutput);
+        Assert.Equal(duringCopy, inspectedAbortedDestination);
+        Assert.Empty(Directory.GetFiles(profile, ".favorite-pending-*"));
         Assert.Collection(result.Items,
             item =>
             {
@@ -106,10 +127,12 @@ public sealed class FavoriteOriginalContentBoundaryTests
             });
         Assert.Equal("keep", await File.ReadAllTextAsync(foreign));
         List<string> expectedFiles = [foreign, result.Items[0].Path!];
+        if (withSidecar) expectedFiles.Add(result.Items[0].Path! + ".json");
         if (existingPath != null)
         {
             Assert.Equal(new byte[] { 4, 5, 6 }, await File.ReadAllBytesAsync(existingPath));
             expectedFiles.Add(existingPath);
+            if (withSidecar) expectedFiles.Add(existingPath + ".json");
         }
         Assert.Equal(expectedFiles.Order(StringComparer.Ordinal),
             Directory.GetFiles(destination, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal));
@@ -120,6 +143,26 @@ public sealed class FavoriteOriginalContentBoundaryTests
             revision,
             settings = new { maximumRating = maximum, globalBlacklist = blacklistRule, sourceBlacklists = Array.Empty<string>() }
         }));
+    }
+
+    [Fact]
+    public async Task GuardedExportCannotStageInsideTheChosenDestination()
+    {
+        using TempDirectory fixture = new();
+        string profile = Directory.CreateDirectory(Path.Combine(fixture.Path, "profile")).FullName;
+        FavoriteExportAsset asset = MakeOriginal(profile, "42", [4, 5, 6]);
+        bool reachedCopy = false;
+        FavoriteOriginalExporter.Hooks hooks = new()
+        {
+            WrapOutput = (_, output) => { reachedCopy = true; return output; }
+        };
+        FavoriteExportResult result = await FavoriteOriginalExporter.ExportWithHooksAsync([asset], fixture.Path,
+            hooks, filenameTemplate: null, publishWithContentCheck: (_, publish) => publish?.Invoke(), contentStagingDirectory: profile);
+
+        Assert.False(reachedCopy);
+        Assert.Equal(FavoriteExportStatus.Failed, Assert.Single(result.Items).Status);
+        Assert.Equal(asset.Manifest.FindById(asset.AssetId)!.Path,
+            Assert.Single(Directory.GetFiles(fixture.Path, "*", SearchOption.AllDirectories)));
     }
 
     [Fact]

@@ -2,14 +2,17 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Archive;
+using MeowChan.Booru;
 using MeowChan.Gallery;
 using MeowChan.Interop;
 using MeowChan.Interop.Sidecars;
+using MeowChan.Persistence;
 using MeowChan.Storage;
 using MeowChan.Tags;
 using MeowChan.Transfer;
@@ -124,38 +127,49 @@ public static class FavoriteOriginalExporter
     internal sealed class Hooks
     {
         internal Func<FavoriteExportAsset, Stream, Stream>? WrapOutput { get; init; }
+        internal Action<FavoriteExportAsset, string>? AfterStagingFlushed { get; init; }
         internal Action<string>? BeforePairCompletion { get; init; }
         internal Action<FavoriteExportItem>? AfterItem { get; init; }
     }
 
     private const int MaxFileNameBytes = 255;
+    private const string PendingFilePrefix = ".favorite-pending-";
+
+    internal static bool IsProfileStagingFile(string name)
+    {
+        if (!name.StartsWith(PendingFilePrefix, StringComparison.OrdinalIgnoreCase)) return false;
+        ReadOnlySpan<char> tail = name.AsSpan(PendingFilePrefix.Length);
+        return (tail.Length == 32 || (tail.Length > 32 && (tail[32..].SequenceEqual(".json") || tail[32..].SequenceEqual(".xmp"))))
+            && Guid.TryParseExact(tail[..32], "N", out _);
+    }
 
     public static Task<FavoriteExportResult> ExportAsync(IReadOnlyList<FavoriteExportAsset> assets,
         string destinationDirectory, CancellationToken cancellationToken = default)
-        => ExportCoreAsync(assets, destinationDirectory, null, null, null, cancellationToken, null);
+        => ExportCoreAsync(assets, destinationDirectory, null, null, null, cancellationToken, null, null);
 
     /// <summary>Copies originals with <paramref name="filenameTemplate"/>. Empty or unusable templates retain the current naming.</summary>
     public static Task<FavoriteExportResult> ExportAsync(IReadOnlyList<FavoriteExportAsset> assets,
         string destinationDirectory, string? filenameTemplate, CancellationToken cancellationToken = default)
-        => ExportCoreAsync(assets, destinationDirectory, null, filenameTemplate, null, cancellationToken, null);
+        => ExportCoreAsync(assets, destinationDirectory, null, filenameTemplate, null, cancellationToken, null, null);
 
     internal static Task<FavoriteExportResult> ExportAsync(IReadOnlyList<FavoriteExportAsset> assets, string destinationDirectory,
         string? filenameTemplate, OriginalExportSidecarOptions? sidecar, CancellationToken cancellationToken,
-        Action<FavoriteExportAsset, Action?>? publishWithContentCheck = null)
-        => ExportCoreAsync(assets, destinationDirectory, null, filenameTemplate, sidecar, cancellationToken, publishWithContentCheck);
+        Action<FavoriteExportAsset, Action?>? publishWithContentCheck = null, string? contentStagingDirectory = null)
+        => ExportCoreAsync(assets, destinationDirectory, null, filenameTemplate, sidecar, cancellationToken, publishWithContentCheck, contentStagingDirectory);
 
     internal static Task<FavoriteExportResult> ExportWithHooksAsync(IReadOnlyList<FavoriteExportAsset> assets,
         string destinationDirectory, Hooks hooks, CancellationToken cancellationToken = default)
-        => ExportCoreAsync(assets, destinationDirectory, hooks, null, null, cancellationToken, null);
+        => ExportCoreAsync(assets, destinationDirectory, hooks, null, null, cancellationToken, null, null);
 
     internal static Task<FavoriteExportResult> ExportWithHooksAsync(IReadOnlyList<FavoriteExportAsset> assets,
         string destinationDirectory, Hooks hooks, string? filenameTemplate, OriginalExportSidecarOptions? sidecar = null,
-        CancellationToken cancellationToken = default, Action<FavoriteExportAsset, Action?>? publishWithContentCheck = null)
-        => ExportCoreAsync(assets, destinationDirectory, hooks, filenameTemplate, sidecar, cancellationToken, publishWithContentCheck);
+        CancellationToken cancellationToken = default, Action<FavoriteExportAsset, Action?>? publishWithContentCheck = null,
+        string? contentStagingDirectory = null)
+        => ExportCoreAsync(assets, destinationDirectory, hooks, filenameTemplate, sidecar, cancellationToken, publishWithContentCheck, contentStagingDirectory);
 
     private static async Task<FavoriteExportResult> ExportCoreAsync(IReadOnlyList<FavoriteExportAsset> assets,
         string destinationDirectory, Hooks? hooks, string? filenameTemplate, OriginalExportSidecarOptions? sidecar,
-        CancellationToken cancellationToken, Action<FavoriteExportAsset, Action?>? publishWithContentCheck)
+        CancellationToken cancellationToken, Action<FavoriteExportAsset, Action?>? publishWithContentCheck, string? contentStagingDirectory)
     {
         ArgumentNullException.ThrowIfNull(assets);
         ArgumentException.ThrowIfNullOrWhiteSpace(destinationDirectory);
@@ -175,7 +189,8 @@ public static class FavoriteOriginalExporter
             {
                 publishWithContentCheck?.Invoke(item, null);
                 SidecarExportResult? sidecarData = PrepareSidecar(item, sidecar, results.Count);
-                results.Add(await CopyOneAsync(item, root, hooks, filenameTemplate, sidecarData, sidecar, cancellationToken, publishWithContentCheck).ConfigureAwait(false));
+                results.Add(await CopyOneAsync(item, root, hooks, filenameTemplate, sidecarData, sidecar,
+                    cancellationToken, publishWithContentCheck, contentStagingDirectory).ConfigureAwait(false));
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             { results.Add(new FavoriteExportItem(item.Key, FavoriteExportStatus.Cancelled, null, null)); }
@@ -217,14 +232,18 @@ public static class FavoriteOriginalExporter
 
     private static async Task<FavoriteExportItem> CopyOneAsync(FavoriteExportAsset item, string root, Hooks? hooks, string? filenameTemplate,
         SidecarExportResult? sidecar, OriginalExportSidecarOptions? options, CancellationToken token,
-        Action<FavoriteExportAsset, Action?>? publishWithContentCheck)
+        Action<FavoriteExportAsset, Action?>? publishWithContentCheck, string? contentStagingDirectory)
     {
         string directory = EnsureSafeDirectory(root, item.Key.Thread.Source, item.Key.Thread.Board,
             item.Key.Thread.Thread!);
         string name = TemplatedFileName(item, filenameTemplate) ?? SafeFileName(item.OriginalFileName);
         if (sidecar != null && !FitsSidecar(ExportFilenameTemplate.WithContentSuffix(name, item.Key.Sha256), options!.Extension))
             name = SafeFileName(item.OriginalFileName);
-        string temporary = Path.Combine(directory, ".favorite-pending-" + Guid.NewGuid().ToString("N"));
+        bool contentGuarded = publishWithContentCheck != null && BooruMediaIdentity.IsBooruThread(item.Key.Thread);
+        // A killed process cannot run finally. Do not write plaintext into the export tree until
+        // the live authorization can publish a verified file in a single rename.
+        string staging = contentGuarded ? RequireExternalStaging(root, contentStagingDirectory) : directory;
+        string temporary = Path.Combine(staging, PendingFilePrefix + Guid.NewGuid().ToString("N"));
         try
         {
             await using (Stream source = await item.Manifest.OpenVerifiedReadAsync(item.AssetId, token).ConfigureAwait(false))
@@ -236,6 +255,7 @@ public static class FavoriteOriginalExporter
                 await output.FlushAsync(token).ConfigureAwait(false);
                 file.Flush(flushToDisk: true);
             }
+            hooks?.AfterStagingFlushed?.Invoke(item, temporary);
             await using (FileStream check = new(temporary, FileMode.Open, FileAccess.Read, FileShare.Read,
                 81920, FileOptions.Asynchronous | FileOptions.SequentialScan))
             {
@@ -258,7 +278,8 @@ public static class FavoriteOriginalExporter
                     if (!FitsSidecar(candidate, options!.Extension)) break;
                     if (options?.AllowsExport?.Invoke(item) == false)
                         throw new InvalidDataException("This medium is outside the current content boundary.");
-                    FavoriteExportItem? pair = await TryPublishPairAsync(item, temporary, candidate, sidecar, options!.Extension, hooks, token, Publish).ConfigureAwait(false);
+                    FavoriteExportItem? pair = await TryPublishPairAsync(item, temporary, candidate, sidecar, options!.Extension,
+                        hooks, token, Publish, Move).ConfigureAwait(false);
                     if (pair != null) return pair;
                     if (extraLength == 64) break;
                     continue;
@@ -275,7 +296,7 @@ public static class FavoriteOriginalExporter
                 }
                 try
                 {
-                    Publish(() => File.Move(temporary, candidate));
+                    Publish(() => Move(temporary, candidate));
                     return new(item.Key, FavoriteExportStatus.Copied, candidate, null);
                 }
                 catch (IOException) when (File.Exists(candidate))
@@ -292,6 +313,12 @@ public static class FavoriteOriginalExporter
         }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
 
+        void Move(string from, string to)
+        {
+            if (contentGuarded) MoveWithoutCopy(from, to);
+            else File.Move(from, to);
+        }
+
         void Publish(Action? moveFiles)
         {
             token.ThrowIfCancellationRequested();
@@ -305,11 +332,46 @@ public static class FavoriteOriginalExporter
         }
     }
 
+    private static string RequireExternalStaging(string exportRoot, string? stagingDirectory)
+    {
+        if (stagingDirectory == null) throw new IOException();
+        string staging = EnsureSafeDirectory(Path.GetFullPath(stagingDirectory));
+        // Compare actual directory identities as well as avoiding symlink/junction traversal:
+        // a different spelling (e.g. a Windows short name) must not put staging under the target.
+        var exportIdentity = ProfileDirectoryIdentity.Capture(exportRoot);
+        for (DirectoryInfo? ancestor = new(staging); ancestor != null; ancestor = ancestor.Parent)
+        {
+            var identity = ProfileDirectoryIdentity.Capture(ancestor.FullName);
+            if (exportIdentity.SameDirectory(identity)) throw new IOException();
+        }
+        return staging;
+    }
+
+    private static void MoveWithoutCopy(string from, string to)
+    {
+        // File.Move can fall back to a cross-volume copy, leaving a partially published file
+        // on interruption. Fail closed if the two directories cannot do a native rename.
+        if (OperatingSystem.IsWindows())
+        {
+            if (MoveFileEx(RegularProfileFile.WindowsReadPath(from), RegularProfileFile.WindowsReadPath(to), 0)) return;
+            throw new IOException(new System.ComponentModel.Win32Exception(Marshal.GetLastPInvokeError()).Message);
+        }
+        using var source = ProfileDirectoryIdentity.OpenDirectory(Path.GetDirectoryName(from)!);
+        using var target = ProfileDirectoryIdentity.OpenDirectory(Path.GetDirectoryName(to)!);
+        int error = PosixExclusiveRename.Move(source, Path.GetFileName(from), target, Path.GetFileName(to));
+        if (error != 0) throw new IOException(new System.ComponentModel.Win32Exception(error).Message);
+    }
+
+    [DllImport("kernel32.dll", EntryPoint = "MoveFileExW", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool MoveFileEx(string from, string to, uint flags);
+
     private static bool FitsSidecar(string original, string extension) =>
         Encoding.UTF8.GetByteCount(Path.GetFileName(original)) <= MaxFileNameBytes - extension.Length;
 
     private static async Task<FavoriteExportItem?> TryPublishPairAsync(FavoriteExportAsset item, string temporary, string original,
-        SidecarExportResult data, string extension, Hooks? hooks, CancellationToken token, Action<Action?> publish)
+        SidecarExportResult data, string extension, Hooks? hooks, CancellationToken token, Action<Action?> publish,
+        Action<string, string> move)
     {
         string sidecar = original + extension;
         bool originalExists = Path.Exists(original);
@@ -338,11 +400,11 @@ public static class FavoriteOriginalExporter
             }
             publish(() =>
             {
-                File.Move(staged, sidecar);
+                move(staged, sidecar);
                 published = true;
                 // Finish this pair even if cancellation arrives. The published sidecar path can already belong to another writer.
                 hooks?.BeforePairCompletion?.Invoke(original);
-                if (!originalExists) File.Move(temporary, original);
+                if (!originalExists) move(temporary, original);
             });
             return new(item.Key, originalExists ? FavoriteExportStatus.AlreadyExists : FavoriteExportStatus.Copied, original, null);
         }

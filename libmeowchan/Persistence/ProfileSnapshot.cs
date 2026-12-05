@@ -11,6 +11,7 @@ using System.Text.Json.Serialization;
 using System.Threading;
 using MeowChan.Archive;
 using MeowChan.Booru;
+using MeowChan.Favorites;
 using MeowChan.Lifecycle;
 using MeowChan.Secrets;
 using MeowChan.Storage;
@@ -525,6 +526,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
 
     private static bool IsLocalProfileResidue(string name) =>
         BooruTabSnapshot.IsLocalResidue(name) || BooruSearchMemoryStore.IsLocalSnapshotResidue(name)
+        || FavoriteOriginalExporter.IsProfileStagingFile(name)
         || name.Equals(".video-hardware-active", StringComparison.OrdinalIgnoreCase)
         || BooruPendingContentStore.IsLocalMarkerResidue(name)
         || name.Equals(BooruWatcherCheckReportStore.TemporaryFileName, StringComparison.OrdinalIgnoreCase)
