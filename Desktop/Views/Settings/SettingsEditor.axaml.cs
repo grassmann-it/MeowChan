@@ -73,14 +73,17 @@ namespace MeowChan
         }
 
         // A success message describes the saved draft only; a later real edit must not keep promising it.
+        // "settings.reset.done" is such a message too: it names the defaults that the draft held at that moment.
         private void RetireSavedStatus()
         {
-            if (_statusMessageState?.Key is "settings.saved" or "settings.userThemes.saved" or "settings.userThemes.exported")
+            if (_statusMessageState?.Key is "settings.saved" or "settings.userThemes.saved" or "settings.userThemes.exported" or "settings.reset.done")
                 SetStatusMessage("settings.unsaved");
         }
 
         private void SetStatusMessage(string? key, params object?[] arguments)
         {
+            // Every other status supersedes the reset confirmation, so its own header line goes with it.
+            if (key != "settings.reset.done") HideDraftResetStatus();
             _statusMessageState = key == null ? null : new LocalizedMessage(key, arguments);
             StatusMessage = _statusMessageState?.Render();
         }

@@ -86,6 +86,33 @@ public sealed class SettingsResetCoverageTests : IDisposable
     }
 
     [Fact]
+    public void TheResetStatusIsRetiredByTheNextEditAndByDiscard()
+    {
+        // "Defaults loaded into the draft. Save to apply them." is only true right after the reset. An edit or a discard
+        // replaces those defaults, so the header line must not keep claiming them (it used to stay for the page's lifetime).
+        WithEditors((editor, _) =>
+        {
+            editor.IsAvailable = true;
+            TextBlock status = editor.FindControl<TextBlock>("SettingsResetStatus")!;
+            editor.ResetDraft(SettingsEditor.SettingsResetScope.Downloads);
+            Assert.True(status.IsVisible);
+            Assert.Equal(Texts.T("settings.reset.done"), status.Text);
+
+            editor.RecheckTimer = 90;
+            Assert.False(status.IsVisible);
+            Assert.Equal(string.Empty, status.Text);
+            Assert.Equal(Texts.T("settings.unsaved"), editor.StatusMessage);
+
+            editor.ResetDraft(SettingsEditor.SettingsResetScope.Downloads);
+            Assert.True(status.IsVisible);
+            editor.CancelChanges();
+            Assert.False(status.IsVisible);
+            Assert.Equal(string.Empty, status.Text);
+            Assert.Null(editor.StatusMessage);
+        });
+    }
+
+    [Fact]
     public void MediaVerificationInputsValidateSaveDiscardAndResetTheDownloadDraft()
     {
         using TempDirectory profile = new();
