@@ -53,13 +53,17 @@ internal static class HiddenMemoryTrim
         }, null);
     }
 
-    internal static void Run()
+    internal static void Run() => Run(SkiaMemoryPolicy.PurgeAllCaches, TrimNativeHeap);
+
+    internal static void Run(Action purgeSkiaCaches, Action trimNativeHeap)
     {
         GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
         GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
         // Previews whose owners were dropped without an explicit dispose free their native pixels here.
         GC.WaitForPendingFinalizers();
-        TrimNativeHeap();
+        // Drop Skia's CPU resource, mipmap, filter and glyph caches before trimming native malloc arenas.
+        purgeSkiaCaches();
+        trimNativeHeap();
         Interlocked.Increment(ref _runs);
     }
 

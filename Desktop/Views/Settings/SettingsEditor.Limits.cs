@@ -47,6 +47,12 @@ public partial class SettingsEditor
         AddCatalogLimitRow(nameof(Config.DownloadTrimAfterJobs), "budgets.downloadTrimAfterJobs",
             Config.DownloadTrimAfterJobsDefault, Config.DownloadTrimAfterJobsMinimum, Config.DownloadTrimAfterJobsMaximum,
             config => config.DownloadTrimAfterJobs, (config, value) => config.DownloadTrimAfterJobs = value);
+        AddCatalogLimitRow(nameof(Config.SkiaResourceCacheMiB), "budgets.skiaResourceCacheMiB",
+            Config.SkiaResourceCacheMiBDefault, Config.SkiaResourceCacheMiBMinimum, Config.SkiaResourceCacheMiBMaximum,
+            config => config.SkiaResourceCacheMiB, (config, value) => config.SkiaResourceCacheMiB = value, "settings.unitMiB");
+        AddCatalogLimitRow(nameof(Config.SkiaFontCacheMiB), "budgets.skiaFontCacheMiB",
+            Config.SkiaFontCacheMiBDefault, Config.SkiaFontCacheMiBMinimum, Config.SkiaFontCacheMiBMaximum,
+            config => config.SkiaFontCacheMiB, (config, value) => config.SkiaFontCacheMiB = value, "settings.unitMiB");
         AddCatalogLimitRow(nameof(Config.DirtyResourceBudget), "budgets.dirtyResourceBudget",
             Config.DirtyResourceBudgetDefault, Config.DirtyResourceBudgetMinimum, Config.DirtyResourceBudgetMaximum,
             config => config.DirtyResourceBudget, (config, value) => config.DirtyResourceBudget = value);
