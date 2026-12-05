@@ -1206,6 +1206,7 @@
     "detail.tileCount": "Número máximo de miniaturas",
     "detail.tileSize": "Tamanho das miniaturas (px)",
     "detail.read": "Ler",
+    "detail.check": "Verificar",
     "detail.folder": "Pasta",
     "detail.browser": "Navegador",
     "detail.title": "Detalhes",

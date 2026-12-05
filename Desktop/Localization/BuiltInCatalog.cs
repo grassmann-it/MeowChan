@@ -278,6 +278,8 @@ internal static class BuiltInCatalog
         ("detail.tileCount", "Maximum tiles", "Maximale Kachelzahl"),
         ("detail.tileSize", "Tile size (px)", "Kachelgröße (px)"),
         ("detail.read", "Read", "Lesen"),
+        // Short form of check.action / check.boardAction for the details row only; the full label stays in tooltip and accessible name.
+        ("detail.check", "Check", "Prüfen"),
         ("detail.folder", "Folder", "Ordner"),
         ("detail.browser", "Browser", "Browser"),
         ("detail.title", "Details", "Details"),

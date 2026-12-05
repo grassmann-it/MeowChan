@@ -1016,4 +1016,20 @@ public sealed class ConfigTests
         Assert.False(current.CompactDensity);
         Assert.Equal("Normal", current.ReadingFontSize);
     }
+
+    [Fact]
+    public void TheInspectorDockWidthClampsBetweenTheSplitterBounds()
+    {
+        // Tom 05.12.2026 (ux-fable-details-actions): 600 instead of 520, so the German details row fits every label;
+        // the splitter's column bounds (MainWindow.Presentation) and the saved width clamp to the same three numbers.
+        Assert.Equal((288.0, 320.0, 600.0), (Config.DownloadsInspectorDockWidthMinimum, Config.DownloadsInspectorDockWidthDefault,
+            Config.DownloadsInspectorDockWidthMaximum));
+        Config config = new();
+        config.DownloadsInspectorDockWidth = 9_999;
+        Assert.Equal(600, config.DownloadsInspectorDockWidth);
+        config.DownloadsInspectorDockWidth = 0;
+        Assert.Equal(288, config.DownloadsInspectorDockWidth);
+        Assert.Equal(320, new Config { DownloadsInspectorDockWidth = double.NaN }.DownloadsInspectorDockWidth);
+        Assert.Equal(320, new Config { DownloadsInspectorDockWidth = double.PositiveInfinity }.DownloadsInspectorDockWidth);
+    }
 }

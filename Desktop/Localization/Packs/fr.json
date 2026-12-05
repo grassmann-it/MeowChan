@@ -1442,6 +1442,7 @@
     "detail.tileCount": "Nombre maximal de vignettes",
     "detail.tileSize": "Taille des vignettes (px)",
     "detail.read": "Lire",
+    "detail.check": "Vérifier",
     "detail.folder": "Dossier",
     "detail.browser": "Navigateur",
     "detail.title": "Détails",

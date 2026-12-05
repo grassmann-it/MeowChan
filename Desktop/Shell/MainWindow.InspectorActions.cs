@@ -54,8 +54,10 @@ public partial class MainWindow
 
     private void LocalizeInspectorCheck()
     {
+        // The full label names the action in the accessible name and the tooltip (it also says why a board checks differently);
+        // the row itself shows the short form, which buys a label in the languages whose full label does not fit.
         string label = Texts.T(_inspectorCheckIsThread ? "check.action" : "check.boardAction");
-        PresentInspectorAction(InspectorCheckButton, "watch.check", label, name: label,
+        PresentInspectorAction(InspectorCheckButton, "watch.check", Texts.T("detail.check"), name: label,
             tip: CommandBindings.Tooltip("watch.check", visibleLabel: label));
     }
 
