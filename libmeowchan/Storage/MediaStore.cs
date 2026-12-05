@@ -1015,28 +1015,53 @@ public sealed partial class MediaStore
         finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
     }
 
-    private Task<FileDigest?> TryHashFileAsync(string path, CancellationToken cancellationToken,
-        long? expectedLength = null, SourceCounters? counters = null, bool captureIdentity = false,
-        AdditionalDigests additional = AdditionalDigests.All) => Task.Run<FileDigest?>(() =>
+    private static async Task<FileDigest> HashFileAsync(FileStream stream, CancellationToken token, SourceCounters? counters,
+        AdditionalDigests additional, long? maximumBytes = null)
     {
+        counters ??= TransferMeter.For(TransferMeter.LocalKey);
+        using MediaFileHasher hasher = new(additional);
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(MediaBufferSize);
+        try
+        {
+            int read;
+            while ((read = await stream.ReadAsync(buffer.AsMemory(0, MediaBufferSize), token).ConfigureAwait(false)) != 0)
+            {
+                if (maximumBytes is long maximum && checked(hasher.Length + read) > maximum)
+                    throw new InvalidDataException("Actual media bytes exceed the effective rule limit.");
+                Interlocked.Add(ref counters.DiskRead, read);
+                hasher.Append(buffer.AsSpan(0, read));
+            }
+
+            token.ThrowIfCancellationRequested();
+            return hasher.Complete();
+        }
+        finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
+    }
+
+    private async Task<FileDigest?> TryHashFileAsync(string path, CancellationToken cancellationToken,
+        long? expectedLength = null, SourceCounters? counters = null, bool captureIdentity = false,
+        AdditionalDigests additional = AdditionalDigests.All)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
         if (Directory.Exists(path)) return null;
 
         try
         {
-            using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.SequentialScan);
+            await using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1,
+                FileOptions.Asynchronous | FileOptions.SequentialScan);
             if (expectedLength.HasValue && stream.Length != expectedLength.Value) return null;
 
             RegularProfileFileIdentity? before = captureIdentity ? RegularProfileFile.TryGetIdentity(stream) : null;
             RegularProfileFileIdentity? proof = captureIdentity ? MediaReceiptFile.Capture(stream) : null;
             ObserveFileHash(path, additional);
-            FileDigest digest = HashFile(stream, cancellationToken, counters, additional);
+            FileDigest digest = await HashFileAsync(stream, cancellationToken, counters, additional).ConfigureAwait(false);
             return before is { } stamp && stamp.Size == digest.Length
                 && RegularProfileFile.TryGetIdentity(stream) == stamp && RegularProfileFile.TryGetIdentity(path) == stamp
                 ? digest with { Identity = stamp, ReceiptIdentity = MediaReceiptFile.StillNames(path, stream, proof) ? proof : null } : digest;
         }
         catch (FileNotFoundException) { return null; }
         catch (DirectoryNotFoundException) { return null; }
-    }, cancellationToken);
+    }
 
     private void ObserveFileHash(string path, AdditionalDigests additional)
     {
