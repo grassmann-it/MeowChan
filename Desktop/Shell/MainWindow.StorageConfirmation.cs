@@ -111,11 +111,11 @@ public partial class MainWindow
         AutomationProperties.SetHelpText(_confirmStorageItem, hint);
     }
 
-    private async void OnConfirmStorageMenuClick(object? sender, RoutedEventArgs e)
+    private void OnConfirmStorageMenuClick(object? sender, RoutedEventArgs e)
     {
         if (_storageCheck != null || StorageProgress != null)
         {
-            await CancelStorageCheckAsync();
+            OpenActions.Start(CancelStorageCheckAsync, "downloads.cancelStorageCheck");
             return;
         }
         // Let the menu close and return focus to its owner before the dialog opens.

@@ -758,8 +758,9 @@ public partial class DownloadQueue : IAsyncDisposable
                     if (string.IsNullOrWhiteSpace(confirmedVolume) || observedVolume != confirmedVolume) continue;
                     item = item.WithTargetVolume(confirmedVolume);
                 }
+                DateTimeOffset? dueAt = current.LastAttemptAt is { } last && last > now ? null : now;
                 MediaWork manual = current with { TargetVolume = item.ExpectedTargetVolume,
-                    ManualAttempt = true, DueAt = now, Status = MediaWorkStatus.Ready };
+                    ManualAttempt = true, DueAt = dueAt, Status = MediaWorkStatus.Ready };
                 if (current.RequiresTargetConfirmation)
                     manual = manual with { VerificationReceipt = null, LocalOriginal = null, ResumeReceipt = null, LegacyTarget = null };
                 ready.Add((current, manual, item, prepared));
@@ -843,8 +844,10 @@ public partial class DownloadQueue : IAsyncDisposable
             if (string.IsNullOrWhiteSpace(confirmedVolume) || _targets.ReadVolume(TargetPath(item)) != confirmedVolume) return false;
             item = item.WithTargetVolume(confirmedVolume);
         }
+        DateTimeOffset now = _timeProvider.GetUtcNow();
+        DateTimeOffset? dueAt = current.LastAttemptAt is { } last && last > now ? null : now;
         MediaWork manual = current with { TargetVolume = item.ExpectedTargetVolume,
-            ManualAttempt = true, DueAt = _timeProvider.GetUtcNow(), Status = MediaWorkStatus.Ready };
+            ManualAttempt = true, DueAt = dueAt, Status = MediaWorkStatus.Ready };
         if (current.RequiresTargetConfirmation)
             manual = manual with { VerificationReceipt = null, LocalOriginal = null, ResumeReceipt = null, LegacyTarget = null };
         if (!WorkStateAccess.For(store).TryCommitMedia(manual, current, admission)) return false;
