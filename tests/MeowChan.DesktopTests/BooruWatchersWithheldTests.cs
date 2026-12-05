@@ -40,6 +40,14 @@ public sealed class BooruWatchersWithheldTests
         BooruWatcherCommandResult created = await model.CreateAsync("dog");
         Assert.Equal(BooruWatcherCommandStatus.Rejected, created.Status);
         Assert.Equal("source-withheld", created.Code);
+        var notice = new BooruNotice(BooruNoticeKind.Error, "booru.ui.watcher.createFailed", [created.Code]);
+        var previousCodeText = BooruText.CodeText;
+        try
+        {
+            BooruText.CodeText = BooruCodeTexts.Localized;
+            Assert.Equal(Texts.T(notice.Key, Texts.T("booru.ui.watcher.createWithheld")), BooruText.Notice(notice));
+        }
+        finally { BooruText.CodeText = previousCodeText; }
         Assert.Equal(new[] { "list" }, harness.Watchers.Calls);
         Assert.Equal(2, harness.Watchers.Snapshot.Count);
     }

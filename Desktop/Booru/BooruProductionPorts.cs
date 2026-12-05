@@ -736,7 +736,7 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
     }
 
     private static BooruWatcherCommandResult Withheld() =>
-        new(BooruWatcherCommandStatus.Rejected, "source-withheld");
+        new(BooruWatcherCommandStatus.Rejected, BooruCodes.SourceWithheld);
 
     private static BooruWatcherCommandResult Unavailable() =>
         new(BooruWatcherCommandStatus.Failed, BooruCodes.SourceUnavailable);

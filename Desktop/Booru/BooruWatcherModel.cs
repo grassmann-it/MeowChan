@@ -244,7 +244,7 @@ internal sealed class BooruWatcherListModel : IDisposable
 
     internal async Task<BooruWatcherCommandResult> CreateAsync(string canonicalQuery)
     {
-        if (SourceWithheld) return new BooruWatcherCommandResult(BooruWatcherCommandStatus.Rejected, "source-withheld");
+        if (SourceWithheld) return new BooruWatcherCommandResult(BooruWatcherCommandStatus.Rejected, BooruCodes.SourceWithheld);
         CancellationToken token;
         lock (_gate)
         {
