@@ -92,7 +92,7 @@ public partial class MainWindow
             int selectionCount = frozen.WatchIds.Length;
             string Label() => selectionCount == 1 ? CommandCatalog.Label(id)
                 : Texts.T("selection.actionSubset", CommandCatalog.Label(id), targets.Length, selectionCount);
-            bool CanExecute() => ready && targets.Length > 0 && !RowCommandBusy && !_selectionCommandRunning;
+            bool CanExecute() => ready && targets.Length > 0 && !RowCommandBusy && !_selectionCommandRunning && !_massRetryConfirming;
             string? Reason() => CanExecute() ? null : Unavailable(id);
             // The original eligible subset bounds the command. Recheck each member after the
             // projection settles, since an earlier request can change the later targets.

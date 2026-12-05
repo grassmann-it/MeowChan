@@ -19,6 +19,14 @@ public partial class MainWindow
     private readonly HashSet<long> _mediaRetryCommands = new();
     private readonly Dictionary<string, RetryTargetProbeCursor> _retryTargetProbePositions = new(StringComparer.Ordinal);
     private long? _inspectorRetryWatch;
+    private bool _massRetryConfirming;
+    internal Func<MassRetryPlan, Task<bool>>? ConfirmMassRetryForTests { get; set; }
+
+    private Task<bool> ConfirmMassRetryAsync(MassRetryPlan plan) =>
+        ConfirmMassRetryForTests != null
+            ? ConfirmMassRetryForTests(plan)
+            : DialogPrompt.ConfirmAsync(this, plan.Title(), plan.Message(), plan.ConfirmLabel(),
+                Texts.T("action.cancel"), danger: false, automationId: "MassRetryConfirm");
 
     private async void OnRetryMissingMediaClick(object? sender, RoutedEventArgs e)
     {

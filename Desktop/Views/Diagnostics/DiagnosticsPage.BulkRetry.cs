@@ -24,6 +24,9 @@ public partial class DiagnosticsPage
     private bool _diagnosticFiltersReady;
     internal Func<DiagnosticTarget, Task<int>>? RetryMediaAsync { get; set; }
     internal Func<DiagnosticTarget, bool>? CanRetryMedia { get; set; }
+    internal Func<MassRetryPlan, Task<bool>>? ConfirmBulkRetryAsync { get; set; }
+    internal Func<int>? BulkRetryConfirmThreshold { get; set; }
+    internal Func<bool>? IsSessionPaused { get; set; }
 
     private DiagnosticEntry[] SelectedDiagnostics()
     {
@@ -254,6 +257,25 @@ public partial class DiagnosticsPage
         try
         {
             RefreshSelection();
+            DiagnosticRetryTarget[] submittable = scope.Where(item =>
+                item.Check && CanSubmitFrozen(item, media: false) || item.Media && CanSubmitFrozen(item, media: true)).ToArray();
+            if (_ended) return;
+            if (submittable.Length > 0 && ConfirmBulkRetryAsync != null)
+            {
+                int threshold = BulkRetryConfirmThreshold?.Invoke() ?? Config.BulkRetryConfirmTargetsDefault;
+                MassRetryPlan plan = MassRetryPlan.ForDiagnostics(submittable, IsSessionPaused?.Invoke() == true, threshold);
+                if (plan.RequiresConfirmation)
+                {
+                    bool confirmed = await ConfirmBulkRetryAsync(plan);
+                    if (_ended) return;
+                    if (!confirmed)
+                    {
+                        ShowDiagnosticActionFeedback(generation, new(ActionContextKind.Global),
+                            Texts.T("work.massRetry.canceled"), failed: false, messageKey: "work.massRetry.canceled");
+                        return;
+                    }
+                }
+            }
             DiagnosticRetryResult result = await DiagnosticRetryScope.ExecuteAsync(scope,
                 CanSubmitFrozen, _retry, RetryMediaAsync);
             if (!_ended) ShowDiagnosticActionFeedback(generation, new(ActionContextKind.Global),
