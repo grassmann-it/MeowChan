@@ -64,10 +64,13 @@ public sealed class StorageRelocationServiceTests
         Assert.Equal("keep", File.ReadAllText(foreign));
     }
 
-    [Fact]
-    public async Task VerifiedRelocationRebindsLegacyDigestWithoutAnAssetIdButDoesNotTrustADifferentDigest()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task VerifiedRelocationRebindsLegacyDigestWithoutAnAssetIdButDoesNotTrustADifferentDigest(bool sameVolume)
     {
-        const string oldVolume = "fixture:old-volume", newVolume = "fixture:new-volume";
+        const string oldVolume = "fixture:old-volume";
+        string newVolume = sameVolume ? oldVolume : "fixture:new-volume";
         using TempDirectory temp = new();
         string destinationDisk = Path.Combine(temp.Path, "B");
         await using Fixture f = await Fixture.OpenAsync(temp.Path, readTargetVolume: path =>
@@ -100,6 +103,7 @@ public sealed class StorageRelocationServiceTests
         var matched = Assert.Single(rows, item => item.MediaIdentifier == "41");
         Assert.Equal(Path.Combine(moved, Path.GetFileName(original)), matched.DestinationPath);
         Assert.Equal(newVolume, matched.TargetVolume);
+        Assert.False(matched.RequiresTargetConfirmation);
         Assert.Null(matched.CommittedAssetId);
         Assert.Equal(new LegacyCompletionTarget(null, saved.Sha256, null), matched.LegacyTarget);
         Assert.Equal(Bytes, File.ReadAllBytes(matched.DestinationPath));
@@ -109,6 +113,11 @@ public sealed class StorageRelocationServiceTests
         Assert.Null(unmatched.TargetVolume);
         Assert.True(unmatched.RequiresTargetConfirmation);
         Assert.Equal(new LegacyCompletionTarget(null, differentSha, null), unmatched.LegacyTarget);
+
+        ThreadWorkSnapshot snapshot = new(Url(First), WorkIntent.Completed, ThreadSourceStateValue.Active, null, false, rows);
+        Assert.Equal(1, snapshot.SavedMedia);
+        Assert.Equal(1, snapshot.UnconfirmedTargets);
+        Assert.True(snapshot.HasStorageCandidates);
     }
 
     [Fact]
