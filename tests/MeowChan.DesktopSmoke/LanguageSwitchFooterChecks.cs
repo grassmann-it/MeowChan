@@ -164,15 +164,18 @@ internal static class LanguageSwitchFooterChecks
         Exception? failureBeforeCleanup = null;
         try
         {
+            int checkedVisible = 0;
             foreach (MenuItem item in menu.Items.OfType<MenuItem>())
             {
-                if (item.Tag is not string tag || !tag.StartsWith("nav.", StringComparison.Ordinal)) continue;
+                if (!item.IsVisible || item.Tag is not string tag || !tag.StartsWith("nav.", StringComparison.Ordinal)) continue;
                 string suffix = tag["nav.".Length..];
                 string expected = CommandLabel("navigation." + suffix, "command.navigation." + suffix);
                 Require(item.IsEffectivelyVisible && item.Header as string == expected
                     && AutomationProperties.GetName(item) == expected,
                     $"Tools item {tag} kept a stale command label for {Texts.Language}.");
+                checkedVisible++;
             }
+            Require(checkedVisible > 0, $"Tools flyout had no visible navigation entries for {Texts.Language}.");
         }
         catch (Exception thrown) { failureBeforeCleanup = thrown; throw; }
         finally

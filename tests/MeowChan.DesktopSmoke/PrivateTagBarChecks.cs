@@ -288,8 +288,8 @@ internal static partial class PrivateTagBarChecks
         }
         var escape = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape };
         input.RaiseEvent(escape);
-        // Toggle audit, Reader Tags: after suggestions and bar close, the post regains focus.
-        Require(escape.Handled && !bar.IsVisible && !open.Focusable && f.Posts.IsKeyboardFocusWithin, "Escape did not close the bar and return focus: list open before " + listBefore + ", text '" + input.Text + "', dialog " + f.Page.IsReaderDialogOpen + ", capturing " + MeowChan.Desktop.Commands.ShortcutService.IsCapturing + ", handled " + escape.Handled
+        // Toggle audit, Reader Tags: the toggle stays keyboard-focusable, and after suggestions and bar close, the post regains focus.
+        Require(escape.Handled && !bar.IsVisible && open.Focusable && f.Posts.IsKeyboardFocusWithin, "Escape did not close the bar and return focus: list open before " + listBefore + ", text '" + input.Text + "', dialog " + f.Page.IsReaderDialogOpen + ", capturing " + MeowChan.Desktop.Commands.ShortcutService.IsCapturing + ", handled " + escape.Handled
             + ", bar visible " + bar.IsVisible + ", list open " + input.IsDropDownOpen + ", open visible " + open.IsEffectivelyVisible
             + ", focused " + ((owner.FocusManager?.GetFocusedElement() as Control)?.Name ?? "none"));
         Console.WriteLine("SMOKE private-tags journey [en]: suggestions, click-to-tag, typed Enter, case variant, invalid name, remove, list rows, thread switch, Escape checked.");

@@ -60,6 +60,8 @@ public sealed class PluralCountTextTests : IDisposable
         ["booru.media.tile.inPosts"] = "shown only for two or more provider posts (guarded by ProviderPostCount > 1)",
         ["booru.ui.result.showInMediaFor"] = "the number is a post id (\"#{0}\") and \"Media\" is the name of a page",
         ["booru.ui.tags.searchFull"] = "the Danbooru tag-search limit is a fixed provider constant above 1",
+        ["downloadStorage.verificationHoursHint"] = "range text of a bounded setting (hours; fixed default 72, range 1–720)",
+        ["downloadStorage.verificationsPerMinuteHint"] = "range text of a bounded setting (files/min; fixed default 60, range 1–600)",
         ["feedback.repeated"] = "shown only when the same notice repeated (Count > 1)",
         ["limit.favoriteEntries"] = "reached through Texts.Count (StoreLimitText); a store limit has a minimum far above 1",
         ["limit.hiddenPosts"] = "reached through Texts.Count (StoreLimitText); a store limit has a minimum far above 1",
@@ -171,7 +173,7 @@ public sealed class PluralCountTextTests : IDisposable
     // Values whose number is a range or constant, a measured unit abbreviation, a "{0} of {1}" form or not followed by a noun at all.
     private static readonly HashSet<string> SlavicNumberBeforeNounAllowed = new(StringComparer.Ordinal)
     {
-        "booru.media.tags.search.tooMany", "feedback.repeated", "limit.warn.favoriteEntries",
+        "booru.media.tags.search.tooMany", "downloadStorage.verificationsPerMinuteHint", "feedback.repeated", "limit.warn.favoriteEntries",
         "media.tile.duplicatesHint", "progress.mediaOf", "reader.date.unit.d", "stats.settings.maxSourcesHint",
         "stats.settings.persistIntervalHint", "stats.settings.retentionDaysHint", "store.backupBlocked.newer", "tags.filter.error.tooMany",
         "transfer.import.resultSet"

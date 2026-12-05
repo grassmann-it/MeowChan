@@ -99,9 +99,13 @@ internal static class Cx02GalleryExportClosureChecks
             && open.Contains("if (readerRequest?.Invoke() == false) return;", StringComparison.Ordinal)
             && open.Contains("stillRequested: readerRequest", StringComparison.Ordinal),
             "Archive activation/fallback guard must still survive the async shell handoff.");
+        string startGuard = Section(shell, "private async Task<GalleryViewer?> StartClaimedGalleryAsync", "await _galleryCleanupTask;");
+        Require(startGuard.Contains("bool Current() =>", StringComparison.Ordinal)
+            && startGuard.Contains("stillRequested?.Invoke() != false", StringComparison.Ordinal),
+            "StartClaimedGalleryAsync lost the stillRequested check in Current().");
         string start = Section(shell, "await _galleryCleanupTask;", "_galleryOrigin = origin;");
         Require(start.Contains("request != _galleryRequest", StringComparison.Ordinal)
-            && start.Contains("stillRequested?.Invoke() == false", StringComparison.Ordinal),
+            && start.Contains("!Current()", StringComparison.Ordinal),
             "Native cleanup must not revive a revoked Archive request.");
         string available = Section("Desktop/Views/Archive/ArchivePage.axaml.cs", "internal bool IsAvailable", "// Catalog reads may begin");
         Require(available.IndexOf("UpdateExportActions();", StringComparison.Ordinal)
@@ -181,7 +185,7 @@ internal static class Cx02GalleryExportClosureChecks
         var post = thread.GetPosts(0, 1).Single(); var attachment = post.Attachments!.Single();
         var assets = Read<IReadOnlyList<ArchiveAssetRow>>(page, "_assets");
         var inline = (ArchiveAttachmentRow)Call(page, "CreateAttachmentRow", thread.Summary.Id, attachment, post.PostId,
-            Task.FromResult(assets))!;
+            Read<object>(page, "_mediaRead"), 0)!;
         inline.OpenPreview!();
         await (Task)Call(page, "OpenThreadGalleryAsync", thread.Summary.Id, null, page)!;
         await (Task)Call(page, "OpenAssetGalleryAsync", assets[0], page)!;
@@ -202,7 +206,7 @@ internal static class Cx02GalleryExportClosureChecks
         await Until(() => C<Button>(window, "AddUrlButton").IsEnabled && !page.IsBusy);
         await page.LoadThreadAsync(ApphostWorkflowGalleryFixture.Id); await page.MediaLoadTask.WaitAsync(Deadline);
         inline = (ArchiveAttachmentRow)Call(page, "CreateAttachmentRow", page.CurrentThread!.Summary.Id, attachment, post.PostId,
-            Task.FromResult(Read<IReadOnlyList<ArchiveAssetRow>>(page, "_assets")))!;
+            Read<object>(page, "_mediaRead"), 0)!;
         inline.OpenPreview!();
         await Until(() => Read<GalleryViewer?>(window, "_gallery") != null);
         Call(window, "CloseGallery", true); await window.GalleryCleanupTask.WaitAsync(Deadline);
@@ -329,7 +333,7 @@ internal static class Cx02GalleryExportClosureChecks
         Require(Read<bool>(window, "_gallerySuspended") && Read<bool>(window, "_largeReaderOpen"), "Reader return did not suspend gallery.");
         var post = page.CurrentThread!.GetPosts(0, 1).Single();
         var inline = (ArchiveAttachmentRow)Call(page, "CreateAttachmentRow", page.CurrentThread.Summary.Id,
-            post.Attachments!.Single(), post.PostId, Task.FromResult(Read<IReadOnlyList<ArchiveAssetRow>>(page, "_assets")))!;
+            post.Attachments!.Single(), post.PostId, Read<object>(page, "_mediaRead"), 0)!;
         inline.OpenPreview!();
         await Until(() => !Read<bool>(window, "_gallerySuspended"));
         Require(ReferenceEquals(viewer, Read<GalleryViewer>(window, "_gallery")), "Inline reader media rebuilt an existing suspended viewer.");

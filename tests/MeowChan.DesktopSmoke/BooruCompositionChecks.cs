@@ -68,7 +68,7 @@ internal static class BooruCompositionChecks
                 General: "cat_ears solo", Restricted: index == 3, Color: colors[index]));
         stub.Publish("cat_ears", 8004, 8003, 8002, 8001);
         stub.HoldOriginals(); // the explicit load stays visibly queued until the end
-        using DanbooruTestBinding binding = new(stub, enabled: false);
+        using DanbooruTestBinding binding = new(stub, enabled: false, pluginId: "meowchan.official.danbooru");
         DesktopSessionHost? host = null;
         MainWindow? shell = null;
         BooruPage? page = null;

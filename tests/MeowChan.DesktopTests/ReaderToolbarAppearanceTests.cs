@@ -223,7 +223,7 @@ public sealed class ReaderToolbarAppearanceTests
 
         if (!action.IsEffectivelyEnabled) return;
         string? id = AutomationProperties.GetAutomationId(action);
-        if (id is "ReaderThreadOpen" or "ReaderSettingsOpen" or "ArchiveThreadColumnsButton" or "ArchiveMediaColumnsButton")
+        if (id is "ArchiveThreadColumnsButton" or "ArchiveMediaColumnsButton")
         {
             Assert.False(action.Focusable);
             Assert.False(action.Focus(NavigationMethod.Tab), id);

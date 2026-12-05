@@ -176,8 +176,8 @@ internal static class ReaderQuickSettingsChecks
         }
         fail = null;
 
-        // Tom's toggle rule: the opener stays out of keyboard focus, and Escape returns focus to the reader's work target.
-        Require(!view.Focusable, "The settings opener takes keyboard focus.");
+        // The settings opener stays keyboard-focusable, and Escape returns focus to the reader's work target.
+        Require(view.Focusable, "The settings opener lost keyboard focus reachability.");
         surface.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
         await Program.WaitUntilAsync(() => !page.IsQuickSettingsOpen, () => "Escape did not close the popover");
         Require(page.IsReaderDialogOpen == false, "Escape closed more than the popover.");

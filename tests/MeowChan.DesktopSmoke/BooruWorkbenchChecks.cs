@@ -460,7 +460,7 @@ internal static partial class BooruWorkbenchChecks
 
             // removal: inline confirmation, notice about local media, nothing deleted
             Click(Find<Button>(page, BooruWorkbenchView.RemovePrefix + "w-error"));
-            await Program.WaitUntilAsync(() => Text(page).Contains("Downloaded files, source tags and your own tags are not deleted."),
+            await Program.WaitUntilAsync(() => Text(page).Contains(Texts.T("booru.ui.watchers.removeNote")),
                 () => "removal confirmation missing");
             Require(!h.Watchers.Calls.Contains("remove:w-error"), "Opening the confirmation removed the watcher.");
             Click(Find<Button>(page, BooruWorkbenchView.RemoveCancelPrefix + "w-error"));

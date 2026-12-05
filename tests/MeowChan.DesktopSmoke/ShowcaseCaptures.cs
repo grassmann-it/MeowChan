@@ -209,9 +209,10 @@ internal static class ShowcaseCaptures
                 throw new InvalidOperationException("The first showcase media 404 must retain its real fifteen-minute retry interval.");
             if (retryWork.SavedMedia != 17 || retryWork.MissingMedia != 1
                 || retryWork.NextDueAt == null || retryWork.Deadline != null
-                || !waiting.Progress.Contains("1 waiting (404)", StringComparison.Ordinal)
-                || !waiting.ErrorDetails.Contains("Earliest retry:", StringComparison.Ordinal))
+                || !waiting.Progress.Contains(Texts.Count("work.waitingCount", 1, 1, "404"), StringComparison.Ordinal)
+                || !waiting.ErrorDetails.Contains(Texts.T("work.nextDue", TimestampText.Detail(retryWork.NextDueAt.Value)), StringComparison.Ordinal))
                 throw new InvalidOperationException("The showcase media-404 work projection lost saved counts, retry schedule or active-source semantics.");
+            string expectedRetry = Texts.T("work.nextDue", TimestampText.Detail(retryWork.NextDueAt.Value));
             // Simple's grid shows compact state/counts; full media retry progress is available
             // through its real Details inspector (and the grid tooltip), not a grid TextBlock.
             grid.SelectedItem = waiting;
@@ -230,9 +231,9 @@ internal static class ShowcaseCaptures
                         Math.Max(0, waiting.SelectedMedia - waiting.CompletedMedia), waiting.Queued, waiting.Active)
                     && error.IsEffectivelyVisible && error.Text == waiting.IssueDetails
                     && error.Text!.Contains("404", StringComparison.Ordinal)
-                    && !error.Text.Contains("Earliest retry:", StringComparison.Ordinal)
+                    && !error.Text.Contains(expectedRetry, StringComparison.Ordinal)
                     && context.IsEffectivelyVisible && context.Text == waiting.ContextDetails
-                    && context.Text!.Contains("Earliest retry:", StringComparison.Ordinal);
+                    && context.Text!.Contains(expectedRetry, StringComparison.Ordinal);
             });
             await CaptureAsync(window, "v0.9.0-downloads.png");
         }

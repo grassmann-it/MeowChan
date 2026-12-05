@@ -29,14 +29,15 @@ internal static class GalleryTransitionReviewChecks
             await using (GalleryViewer viewer = new() { Width = 640, Height = 400 })
             {
                 GalleryVideoPlayer? video = null;
-                SemaphoreSlim? operations = null;
+                VideoOperationGate? operations = null;
                 bool held = false;
                 Task? showing = null;
                 try
                 {
                     video = new GalleryVideoPlayer();
                     GalleryVideoPlayer activeVideo = video;
-                    operations = Field<SemaphoreSlim>(activeVideo, "_operations");
+                    operations = Field<VideoOperationGate>(activeVideo, "_operations");
+                    VideoPlaybackLifetime lifetime = Field<VideoPlaybackLifetime>(activeVideo, "_lifetime");
                     GalleryEntry oldEntry = await FixtureAsync(directory, "old", 1800, 1000, SKColors.DarkRed);
                     GalleryEntry nextEntry = await FixtureAsync(directory, "next", 1600, 1200, SKColors.DarkBlue);
                     window.Content = viewer;
@@ -55,12 +56,17 @@ internal static class GalleryTransitionReviewChecks
                     };
                     await viewer.ShowAsync(oldEntry, CancellationToken.None);
                     // Model a real previously used video host retained across image navigation.
-                    // Holding its existing operation lock makes StopAsync await a finite explicit barrier.
+                    // Seeding a finished show marks the lifetime dirty so StopAsync enters the full cleanup path
+                    // instead of the idle no-op fast path, and holding _operations makes StopAsync await a finite barrier.
+                    VideoPlaybackLifetime.ShowRequest prior = lifetime.AcceptShow(CancellationToken.None)
+                        ?? throw new InvalidOperationException("Failed to seed prior video playback state.");
+                    lifetime.FinishShow(prior);
+                    long beforeGeneration = lifetime.Generation;
                     typeof(GalleryViewer).GetField("_video", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(viewer, activeVideo);
                     await operations!.WaitAsync(); held = true;
                     int before = calls.Count;
                     showing = viewer.ShowAsync(nextEntry, CancellationToken.None);
-                    await Program.WaitUntilAsync(() => Field<long>(activeVideo, "_generation") > 0);
+                    await Program.WaitUntilAsync(() => lifetime.Generation > beforeGeneration);
                     bool oldInfoDuringStop = Field<GalleryImageInfo?>(viewer, "_info") != null;
                     bool enabledDuringStop = viewer.GetGalleryVisualDescendants().OfType<Button>()
                         .Single(button => button.Name == "GalleryActual").IsEffectivelyEnabled;

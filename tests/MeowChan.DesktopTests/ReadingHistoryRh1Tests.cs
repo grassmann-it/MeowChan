@@ -347,14 +347,15 @@ public sealed class ReadingHistoryRh1Tests : IDisposable
         Assert.Contains("\"navigation.continue-reading\"", File.ReadAllText(Root("Desktop/Commands/MacMenuModel.cs")));
         Assert.Contains("shell.header.continue-reading", File.ReadAllText(Root("Desktop/WorkViews/WorkViewPolicy.Shell.cs")));
 
-        // Continue-reading links take their icon from the catalog. Search in thread deliberately uses the same mask.
+        // Continue-reading links take their icon from the catalog. Search in thread and Media Albums deliberately use the same mask.
         string[] spellings = Directory.EnumerateFiles(Root("Desktop"), "*.cs", SearchOption.AllDirectories)
             .Where(file => !file.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar))
             .Select(file => (Name: Path.GetFileName(file), Source: File.ReadAllText(file)))
             .Where(file => file.Source.Contains(ReadingHistoryMenu.ContinueIcon, StringComparison.Ordinal)
                 && CSharpSource.Parse(file.Source).DescendantNodes().OfType<LiteralExpressionSyntax>()
                     .Any(icon => icon.Token.ValueText.Contains(ReadingHistoryMenu.ContinueIcon, StringComparison.Ordinal)
-                        && !IsThreadSearchIcon(icon)))
+                        && !IsThreadSearchIcon(icon)
+                        && !IsMediaAlbumsIcon(icon)))
             .Select(file => file.Name).OrderBy(name => name).ToArray();
         Assert.Equal(new[] { "CommandCatalog.cs", "ReadingHistoryMenu.cs" }, spellings);
         // And none of those files names an icon file for a control that links the command.
@@ -370,6 +371,25 @@ public sealed class ReadingHistoryRh1Tests : IDisposable
             }
             && action.Type is IdentifierNameSyntax { Identifier.ValueText: "SearchCarryAction" }
             && action.ArgumentList?.Arguments.FirstOrDefault()?.Expression is LiteralExpressionSyntax { Token.ValueText: "ArchiveSearchInThread" };
+
+        static bool IsMediaAlbumsIcon(LiteralExpressionSyntax icon) =>
+            icon.Token.ValueText == ReadingHistoryMenu.ContinueIcon
+            && icon.Parent is ArgumentSyntax
+            {
+                Parent: ArgumentListSyntax
+                {
+                    Arguments.Count: 2,
+                    Parent: InvocationExpressionSyntax
+                    {
+                        Expression: MemberAccessExpressionSyntax
+                        {
+                            Expression: IdentifierNameSyntax { Identifier.ValueText: "IconButtons" },
+                            Name: IdentifierNameSyntax { Identifier.ValueText: "Record" }
+                        }
+                    }
+                } arguments
+            }
+            && arguments.Arguments[0].Expression is IdentifierNameSyntax { Identifier.ValueText: "_albums" };
     }
 
     // ---- settings: the menu length is a setting with default, minimum and maximum ----

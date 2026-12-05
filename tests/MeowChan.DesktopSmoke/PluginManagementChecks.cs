@@ -216,7 +216,7 @@ internal static partial class PluginManagementChecks
                 list.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Home });
                 Require(page.FindControl<Grid>("PluginListPane")!.IsVisible, "Directional selection unexpectedly opened narrow details.");
                 if (!page.FindControl<Button>("PluginRollback")!.IsEnabled)
-                    Require(page.FindControl<SelectableTextBlock>("PluginActivationReasons")!.IsVisible &&
+                    Require(page.FindControl<SelectableTextBlock>("PluginRecoveryReasons")!.IsVisible &&
                         !string.IsNullOrEmpty(AutomationProperties.GetHelpText(page.FindControl<Button>("PluginRollback")!)),
                         "The disabled rollback reason is not reachable without hovering.");
                 list.SelectId("plugin:" + page.Selected!.PluginId);

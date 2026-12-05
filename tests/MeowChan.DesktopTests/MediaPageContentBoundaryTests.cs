@@ -415,13 +415,22 @@ public sealed class MediaPageContentBoundaryTests
                 return await GalleryImageCache.DecodeAsync(entry, fit, CancellationToken.None);
             };
         };
+        BooruContentProfileStore profile = new(session.ProfileLeaseForTests);
+        if (firstChoice)
+        {
+            // Without a confirmed content choice, local Booru gallery handoffs fail closed before opening or decoding.
+            await window.ArchivePage.OpenFavoritesGallery!(entries, entries[1].EntryKey, () => { });
+            Assert.False(host.IsEffectivelyVisible);
+            Assert.False(decoding.Task.IsCompleted);
+            BooruWorkspaceContent content = BooruWorkspaceContent.ForProfile(session.ProfileLeaseForTests);
+            content.Publish(SetCeiling(profile, session.ProfileLeaseForTests, BooruPostClaimRating.Explicit));
+        }
         Task opening = window.ArchivePage.OpenFavoritesGallery!(entries, entries[1].EntryKey, () => { });
         try
         {
             await BooruTestSupport.WaitAsync(() => decoding.Task.IsCompleted, "the first gallery decode to start");
             CancellationToken decodingToken = await decoding.Task;
             Assert.True(host.IsEffectivelyVisible);
-            BooruContentProfileStore profile = new(session.ProfileLeaseForTests);
             if (firstChoice)
             {
                 BooruWorkspaceContent content = BooruWorkspaceContent.ForProfile(session.ProfileLeaseForTests);
@@ -591,7 +600,9 @@ public sealed class MediaPageContentBoundaryTests
         await window.StartupTimingRestoreTask;
         window.PlatformImpl!.Activated?.Invoke();
 
-        Assert.Equal(3, window.ArchivePage.GetFavorites!().Count);
+        // Before a content ceiling is confirmed, local Booru favorites fail closed while the stored records remain intact.
+        Assert.Empty(window.ArchivePage.GetFavorites!());
+        Assert.Equal(3, session.GetFavorites().Count);
         ProfileLease sessionLease = session.ProfileLeaseForTests;
         SetCeiling(new BooruContentProfileStore(sessionLease), sessionLease, BooruPostClaimRating.Sensitive);
         Assert.Equal(new[] { first.Key.Thread, last.Key.Thread }, window.ArchivePage.GetFavorites!().Select(entry => entry.Key.Thread));

@@ -445,8 +445,8 @@ internal static class PluginUxChecks
             menuToRoot = menu.TransformToVisual(root)?.ToString(), menuTransform = menu.RenderTransform?.Value.ToString(),
             popupTransform = root.Transform?.Value.ToString(),
             rows = rows.Select(row => new { id = row.Item.Tag?.ToString(), bounds = row.Bounds.ToString(), row.Item.IsEffectivelyVisible }).ToArray() }));
-        Require(rows.Length == 5 && rows.All(row => row.Item.IsEffectivelyVisible && Fits(row.Bounds))
-            && Fits(InRoot(menu)), "Popup viewport does not contain all five actual menu rows.");
+        Require(rows.Length == 4 && rows.All(row => row.Item.IsEffectivelyVisible && Fits(row.Bounds))
+            && Fits(InRoot(menu)), "Popup viewport does not contain all four actual menu rows.");
         for (int index = 1; index < rows.Length; index++)
             Require(rows[index].Bounds.Top >= rows[index - 1].Bounds.Bottom - 1,
                 "Actual popup menu rows overlap or are out of order.");
