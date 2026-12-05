@@ -130,7 +130,8 @@ public sealed class CompletedEvidenceUpgradeTests
             MediaWork saved = new()
             {
                 ResourceUrl = Url, Generation = 1, MediaIdentifier = "m1", DestinationPath = path, DownloadUrl = Download,
-                TargetVolume = "fixture-volume", ExpectedSize = 3, Status = MediaWorkStatus.Succeeded, CommittedAssetId = "asset"
+                TargetVolume = DownloadVolumeIdentity.Read(directory.Path), ExpectedSize = 3,
+                Status = MediaWorkStatus.Succeeded, CommittedAssetId = new string('a', 64)
             };
             Assert.True(store.CommitMedia(saved));
             DownloadItem observed = new(new Uri(Download), path, board, thread, "m1", expectedSize: 3)

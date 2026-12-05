@@ -80,7 +80,7 @@ public sealed class CompletedMediaVerificationBacklogTests
             ResourceUrl = owner.Url, Generation = owner.Generation, MediaIdentifier = id, DestinationPath = path,
             DownloadUrl = download, Status = MediaWorkStatus.Succeeded, Attempts = attempts
         };
-        object prepared = typeof(DownloadQueue).GetMethod("Prepare", Hidden)!.Invoke(null, [item])!;
+        object prepared = typeof(DownloadQueue).GetMethod("Prepare", Hidden, [typeof(DownloadItem)])!.Invoke(null, [item])!;
         object job = prepared.GetType().GetProperty("Job")!.GetValue(prepared)!;
         typeof(DownloadQueue).GetMethod("ScheduleCompletedMediaVerification", Hidden)!.Invoke(queue, [item, owner, row, job]);
     }

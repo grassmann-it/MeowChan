@@ -60,12 +60,19 @@ public sealed partial class LibraryIndexDeltaAndQueryPlanTests
         int count = 2 * ArchiveReader.MediaIndexPageSize + 5;
         await MediaLibraryIndexTests.SeedMetadataThreadsAsync(temp.Path, count);
         string tail = count.ToString("D5"), head = 1.ToString("D5");
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(temp.Path, lease);
 
         // After the first page, the last thread (not read yet) and the first (already read) are captured again: both move to the front.
         List<(ArchiveThreadSummary Summary, IReadOnlyList<string>? Directories)> threads = await ThreadListAsync(temp.Path, async page =>
         {
             if (page != 1) return;
-            await SqlAsync(temp.Path, $"UPDATE archive_threads SET last_captured_at='2026-12-01T00:00:00.0000000+00:00',revision=revision+1 WHERE thread IN ('{tail}','{head}')");
+            await catalog.WriteAsync((connection, transaction) =>
+            {
+                using SqliteCommand command = ArchiveSql.Command(connection, transaction,
+                    $"UPDATE archive_threads SET last_captured_at='2026-12-01T00:00:00.0000000+00:00',revision=revision+1 WHERE thread IN ('{tail}','{head}')");
+                return command.ExecuteNonQuery();
+            });
         });
 
         Assert.Equal(count, threads.Count);

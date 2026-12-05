@@ -670,7 +670,9 @@ public sealed class NativeMediaImportTests
     internal static string Md5(byte[] bytes) => Convert.ToBase64String(MD5.HashData(bytes));
     internal static string Sha1(byte[] bytes) => Convert.ToBase64String(SHA1.HashData(bytes));
     internal static Dictionary<string, string> Files(string directory) => Directory.GetFiles(directory, "*", SearchOption.AllDirectories)
-        .Where(p => !Path.GetFileName(p).EndsWith(".lock", StringComparison.Ordinal))
+        // SQLite's shared-memory read marks can change under a read. The database and WAL stay byte-checked.
+        .Where(p => !Path.GetFileName(p).EndsWith(".lock", StringComparison.Ordinal)
+            && Path.GetFileName(p) != "archive.db-shm")
         .OrderBy(p => p, StringComparer.Ordinal).ToDictionary(p => Path.GetRelativePath(directory, p), p => Hash(File.ReadAllBytes(p)), StringComparer.Ordinal);
     internal sealed class Workspace : IDisposable
     {

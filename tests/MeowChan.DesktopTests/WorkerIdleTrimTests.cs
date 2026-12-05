@@ -20,12 +20,14 @@ public sealed class WorkerIdleTrimTests
         SettingsSnapshot empty = new("1", []);
         PluginConfiguration configuration = new("cfg-trim", empty, new Dictionary<string, SettingsSnapshot> { ["4chan"] = empty });
 
-        using AnonymousPipeServerStream hostToWorkerWrite = new(PipeDirection.Out);
-        using AnonymousPipeClientStream workerInput = new(PipeDirection.In, hostToWorkerWrite.GetClientHandleAsString());
-        hostToWorkerWrite.DisposeLocalCopyOfClientHandle();
-        using AnonymousPipeServerStream workerOutput = new(PipeDirection.Out);
-        using AnonymousPipeClientStream hostFromWorkerRead = new(PipeDirection.In, workerOutput.GetClientHandleAsString());
-        workerOutput.DisposeLocalCopyOfClientHandle();
+        string requestPipe = $"mc-trim-req-{Guid.NewGuid():N}";
+        string responsePipe = $"mc-trim-res-{Guid.NewGuid():N}";
+        using NamedPipeServerStream hostToWorkerWrite = new(requestPipe, PipeDirection.Out, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        using NamedPipeClientStream workerInput = new(".", requestPipe, PipeDirection.In, PipeOptions.Asynchronous);
+        using NamedPipeServerStream workerOutput = new(responsePipe, PipeDirection.Out, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        using NamedPipeClientStream hostFromWorkerRead = new(".", responsePipe, PipeDirection.In, PipeOptions.Asynchronous);
+        await Task.WhenAll(hostToWorkerWrite.WaitForConnectionAsync(timeout.Token), workerInput.ConnectAsync(timeout.Token),
+            workerOutput.WaitForConnectionAsync(timeout.Token), hostFromWorkerRead.ConnectAsync(timeout.Token));
 
         using WorkerServer server = new(workerInput, workerOutput, idleTrimDelay: TimeSpan.FromMilliseconds(40));
         using FrameCodec host = new(hostFromWorkerRead, hostToWorkerWrite);

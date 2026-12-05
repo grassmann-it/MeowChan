@@ -10,6 +10,7 @@ using MeowChan.PluginSdk;
 namespace MeowChan.DesktopTests;
 
 /// <summary>Installed → Enabled → Active, and the one next action, for the states a plugin file goes through.</summary>
+[Collection("Booru exact navigation")]
 public sealed class PluginLifecycleStepsTests
 {
     private const string PluginId = "fixture.lifecycle";
@@ -104,7 +105,7 @@ public sealed class PluginLifecycleStepsTests
     }
 
     [Fact]
-    public void AFailingWorkerOfTheActiveBuildIsAProblemAtTheLastStep()
+    public void AFailingWorkerOfTheActiveBuildIsAProblemAtTheLastStep() => BooruComponentDispatcher.Run(() =>
     {
         PluginCatalogEntry entry = Entry(Release("build"), Candidate("build"));
         PluginWorkerSnapshot failing = new(new("instance", "build", "active-config"), "intervention-required", 100, null, "Worker failed.", []);
@@ -119,7 +120,7 @@ public sealed class PluginLifecycleStepsTests
         Border problem = Assert.IsType<Border>(page.FindControl<WrapPanel>("PluginStepChips")!.Children[2]);
         Assert.Equal(ChipTone.Attention, WorkspaceChips.ToneOf(problem));
         Assert.DoesNotContain(WorkspaceChips.ToneWarning, problem.Classes);
-    }
+    });
 
     [Fact]
     public void ACandidateWithABuildProblemIsBlockedAtInstalled()
@@ -155,7 +156,7 @@ public sealed class PluginLifecycleStepsTests
     }
 
     [Fact]
-    public void AFileJustAddedShowsItsNextStepAsInformationNotAsAnUnclassedWarning()
+    public void AFileJustAddedShowsItsNextStepAsInformationNotAsAnUnclassedWarning() => BooruComponentDispatcher.Run(() =>
     {
         using PluginsPage page = new();
         PluginCatalogEntry entry = new("new-file", null, "new-file", "/plugins/new.cs", null, null, null, []);
@@ -169,7 +170,7 @@ public sealed class PluginLifecycleStepsTests
         Assert.DoesNotContain(WorkspaceBanner.WarningClass, card.Classes);
         Assert.Equal(MeowChan.Desktop.Localization.Texts.T("plugins.status.restartNeeded"), title.Text);
         Assert.DoesNotContain("workspace-status-warning", title.Classes);
-    }
+    });
 
     private static PluginDescription Description() =>
         new(PluginId, "Lifecycle fixture", "1.0.0", SdkContract.Version, "Reads a supported source.", [], [], new("1", []), []);

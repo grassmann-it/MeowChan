@@ -139,7 +139,7 @@ public sealed class CompletedMediaVerificationReadBudgetTests
     {
         MethodInfo hash = typeof(MediaStore).GetMethod("HashFile", Hidden)!;
         using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-        hash.Invoke(null, [stream, CancellationToken.None, null, Enum.ToObject(hash.GetParameters()[3].ParameterType, 0), null, releaseCache]);
+        hash.Invoke(null, [stream, CancellationToken.None, null, Enum.ToObject(hash.GetParameters()[3].ParameterType, 0), null, releaseCache, null]);
     }
 
     private static void Record(DownloadQueue queue, BudgetTime clock, long bytes)

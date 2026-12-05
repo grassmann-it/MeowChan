@@ -588,8 +588,10 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
             DanbooruWatcherActivity.Error => BooruWatcherStatus.Error,
             _ => BooruWatcherStatus.Active
         };
-        DateTimeOffset? cooldown = status.CooldownUntilUtc
-            ?? (mapped == BooruWatcherStatus.Cooldown ? providerCooldown : null);
+        DateTimeOffset? cooldown = status.CooldownUntilUtc;
+        if (mapped == BooruWatcherStatus.Cooldown && providerCooldown is { } shared
+            && (cooldown == null || shared > cooldown.Value))
+            cooldown = shared;
         string? error = status.ErrorCode;
         return new BooruWatcherView(status.WatcherId, status.Query, mapped, status.CreatedAtUtc, status.LastCheckedAtUtc,
             mapped is BooruWatcherStatus.Active or BooruWatcherStatus.Cooldown ? status.NextCheckAtUtc : null, cooldown, error,

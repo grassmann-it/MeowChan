@@ -52,7 +52,7 @@ public sealed class BooruPreviewCatalogUpgradeTests
         try
         {
             catalog.UpsertPost(Claim(BooruPostClaimRating.Explicit, "e"), DateTimeOffset.UnixEpoch.AddSeconds(3));
-            Assert.True(onWire.IsCancellationRequested);
+            await BooruTestSupport.WaitAsync(() => onWire.IsCancellationRequested, "the running preview transport to be cancelled");
         }
         finally { transport.Release.TrySetResult(); }
         Assert.Null(await running.WaitAsync(TimeSpan.FromSeconds(5)));

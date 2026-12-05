@@ -47,7 +47,7 @@ internal static partial class PluginManagementChecks
                 string state = State();
                 if (state != lastState) { Console.WriteLine("PLUGIN MATRIX GEOMETRY " + state); lastState = state; }
                 bool actualMinimum = window.WindowState == WindowState.Normal
-                    && Math.Abs(window.MinWidth - width) <= 1 && Math.Abs(window.MinHeight - height) <= 1
+                    && Math.Abs(window.MinWidth - 340) <= 1 && Math.Abs(window.MinHeight - height) <= 1
                     && PresentationChecks.MatchesRequestedSize(window, width, height);
                 return actualMinimum && (!requireDetails || page.Bounds.Width < 850 && back.IsEffectivelyVisible);
             });

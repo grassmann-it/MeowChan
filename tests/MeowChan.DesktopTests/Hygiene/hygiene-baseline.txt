@@ -120,14 +120,12 @@ discarded-task	Desktop/Controls/GalleryThreadTagSection.cs	1
 discarded-task	Desktop/Controls/QuickSettingsPopover.cs	1
 discarded-task	Desktop/Controls/TagFilterPicker.cs	1
 discarded-task	Desktop/DesktopSessionHost.FolderSources.cs	3
-discarded-task	Desktop/DesktopSessionHost.PrivateTags.cs	1
-discarded-task	Desktop/DesktopSessionHost.Projection.cs	1
 discarded-task	Desktop/DesktopSessionHost.ViewPreferences.cs	1
 discarded-task	Desktop/GalleryFavoriteCommandQueue.cs	1
 discarded-task	Desktop/GalleryVideoPlayer.Scrub.cs	1
 discarded-task	Desktop/GalleryVideoPlayer.Transport.cs	2
 discarded-task	Desktop/GalleryVideoPlayer.ViewTransform.cs	2
-discarded-task	Desktop/GalleryVideoPlayer.cs	14
+discarded-task	Desktop/GalleryVideoPlayer.cs	12
 discarded-task	Desktop/GalleryViewer.Cards.cs	2
 discarded-task	Desktop/GalleryViewer.Gif.cs	1
 discarded-task	Desktop/GalleryViewer.Playback.cs	2

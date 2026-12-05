@@ -9,6 +9,7 @@ using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -278,11 +279,13 @@ public sealed class PluginSelectionList : ListBox
         private readonly Button _repair = new() { Classes = { "bar-flat", "plugin-row-review" }, Focusable = false };
         private readonly CheckBox _mark = new() { VerticalAlignment = VerticalAlignment.Center, MinWidth = 0, IsTabStop = false };
         private readonly ToggleSwitch _toggle = new() { OnContent = null, OffContent = null, Width = 40, VerticalAlignment = VerticalAlignment.Center, IsTabStop = false };
-        private readonly TrimTipTextBlock _groupName = new() { FontSize = 12, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
-        private readonly TextBlock _groupCount = new() { FontSize = 12, Classes = { "muted", "tnum" }, VerticalAlignment = VerticalAlignment.Center };
+        private readonly TrimTipTextBlock _groupName = new() { FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+        private readonly TextBlock _groupCount = new() { Classes = { "muted", "tnum" }, VerticalAlignment = VerticalAlignment.Center };
 
         internal RowView(PluginSelectionList list)
         {
+            _groupName[!TextBlock.FontSizeProperty] = new DynamicResourceExtension("Workspace.Text.Meta");
+            _groupCount[!TextBlock.FontSizeProperty] = new DynamicResourceExtension("Workspace.Text.Meta");
             _repair.Content = _repairStatus;
             var statusSlot = new Panel
             {
@@ -291,11 +294,11 @@ public sealed class PluginSelectionList : ListBox
             };
             var identity = new Grid { ColumnDefinitions = new("Auto,*"), Children = { _mark, _name } };
             Grid.SetColumn(_name, 1);
-            var rowGrid = new Grid { ColumnDefinitions = new("*,Auto,40"), ColumnSpacing = 10, Children = { identity, statusSlot, _toggle } };
+            var rowGrid = new Grid { ColumnDefinitions = new("*,Auto,40"), ColumnSpacing = 8, Children = { identity, statusSlot, _toggle } };
             Grid.SetColumn(statusSlot, 1);
             Grid.SetColumn(_toggle, 2);
-            var rowBody = new Border { Child = rowGrid, MinHeight = 40, Padding = new Thickness(12, 3), Classes = { "plugin-list-row" } };
-            var groupGrid = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 10, Children = { _groupName, _groupCount } };
+            var rowBody = new Border { Child = rowGrid, MinHeight = 40, Padding = new Thickness(12, 4), Classes = { "plugin-list-row" } };
+            var groupGrid = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 8, Children = { _groupName, _groupCount } };
             Grid.SetColumn(_groupCount, 1);
             var groupBody = new Border { Child = groupGrid, MinHeight = 32, Padding = new Thickness(12, 0) };
             Children.AddRange([rowBody, groupBody]);
@@ -358,12 +361,13 @@ public sealed class PluginSelectionList : ListBox
     {
         private readonly TextBlock _label = new()
         {
-            FontSize = 12, MaxWidth = 132, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center
+            MaxWidth = 132, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center
         };
         private readonly Avalonia.Controls.Shapes.Path _icon = WorkspaceIcons.Create(WorkspaceIcons.SeverityError, inheritForeground: false);
 
         internal StatusLabel()
         {
+            _label[!TextBlock.FontSizeProperty] = new DynamicResourceExtension("Workspace.Text.Meta");
             Orientation = Orientation.Horizontal;
             Spacing = 4;
             VerticalAlignment = VerticalAlignment.Center;

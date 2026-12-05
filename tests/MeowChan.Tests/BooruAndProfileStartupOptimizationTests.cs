@@ -118,6 +118,7 @@ public sealed class BooruAndProfileStartupOptimizationTests
         BooruWatcherCheckReport firstReport = new(Now, DanbooruWatcherCheckKind.Completed,
             [new BooruWatcherCheckPost("100", DanbooruWatcherAdmissionResult.Queued)]);
         BooruWatcherCheckReportStore.Record(catalog, "danbooru", "w1", firstReport, admission: null);
+        BooruWatcherCheckReportStore.ReleaseCache(lease); // Verify a cold read after write-through seeding.
 
         string reportPath = Path.Combine(temp.Path, BooruWatcherCheckReportStore.FileName);
         bool hasFileIdentity = RegularProfileFile.TryGetIdentity(reportPath) is not null;

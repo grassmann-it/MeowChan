@@ -330,7 +330,7 @@ public sealed class BooruContentBoundaryTests
         {
             CancellationToken onWire = await transport.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
             content.Publish(Rules(2, BooruPostClaimRating.General));
-            Assert.True(onWire.IsCancellationRequested);
+            await BooruTestSupport.WaitAsync(() => onWire.IsCancellationRequested, "the tightened content filter to cancel the running transport");
         }
         finally { transport.Release.TrySetResult(); }
 

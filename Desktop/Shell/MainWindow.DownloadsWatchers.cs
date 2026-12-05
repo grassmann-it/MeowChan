@@ -10,6 +10,7 @@ using Avalonia.Controls.Notifications;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -940,8 +941,10 @@ public partial class MainWindow
 
     private Grid CreateDownloadsWatcherFindingRow(DownloadsWatcherFinding finding)
     {
-        TextBlock mark = new() { Text = "●", Classes = { "workspace-meta" },
+        Avalonia.Controls.Shapes.Ellipse mark = new() { Width = 8, Height = 8,
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
             Opacity = _downloadsWatcherFindingsVisit?.IsNew(finding) == true ? 1 : 0 };
+        mark[!Avalonia.Controls.Shapes.Shape.FillProperty] = new DynamicResourceExtension("Workspace.Muted");
         AutomationProperties.SetAccessibilityView(mark, AccessibilityView.Raw);
         var icon = WorkspaceIcons.Create(finding.State switch
         {
