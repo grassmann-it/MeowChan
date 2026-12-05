@@ -124,7 +124,11 @@
             <TabItem x:Name="LicensesTab">
                 <Grid RowDefinitions="Auto,Auto,*" Margin="8" RowSpacing="{StaticResource Workspace.Space.8}">
                     <controls:SearchBox x:Name="LicenseSearchBox" Grid.Row="0" TextChanged="OnLicenseSearchChanged"/>
-                    <TextBlock x:Name="LicenseHintText" Grid.Row="1" Classes="workspace-help" AutomationProperties.LiveSetting="Polite"/>
+                    <StackPanel Grid.Row="1" Spacing="{StaticResource Workspace.Space.8}">
+                        <TextBlock x:Name="LicenseHintText" Classes="workspace-help" AutomationProperties.LiveSetting="Polite"/>
+                        <Button x:Name="LicenseRetryButton" AutomationProperties.AutomationId="about.license-retry"
+                                HorizontalAlignment="Left" IsVisible="False" Click="OnRetryLicensesClick"/>
+                    </StackPanel>
                     <Grid x:Name="LicenseLayout" Grid.Row="2" ColumnDefinitions="*,2*" ColumnSpacing="{StaticResource Workspace.Space.8}"
                           RowSpacing="{StaticResource Workspace.Space.8}">
                         <ListBox x:Name="LicenseList" SelectionChanged="OnLicenseSelectionChanged"/>

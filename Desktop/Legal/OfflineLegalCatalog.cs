@@ -63,7 +63,10 @@ public sealed class OfflineLegalCatalog
                 line.StartsWith("| .NET runtime (", StringComparison.Ordinal));
             if (runtimeRow != null)
             {
-                string[] cells = runtimeRow.Split('|');
+                string[] cells = runtimeRow.TrimEnd('\r').Split('|');
+                if (cells.Length < 5 || string.IsNullOrWhiteSpace(cells[1]) || string.IsNullOrWhiteSpace(cells[2])
+                    || string.IsNullOrWhiteSpace(cells[3]) || string.IsNullOrWhiteSpace(cells[4]))
+                    throw new InvalidOperationException("Incomplete .NET runtime row in THIRD-PARTY-NOTICES.md.");
                 entries.Add(new Entry(cells[1].Trim(), cells[2].Trim(), cells[3].Trim(), cells[4].Trim(),
                     "THIRD-PARTY-NOTICES.md · Microsoft.NETCore.App.Runtime",
                     Section(notices, ".NET runtime — MIT") + "\n\n" + Section(notices, ".NET runtime — upstream third-party notices")));
