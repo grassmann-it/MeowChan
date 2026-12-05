@@ -1,0 +1,393 @@
+using System.Text;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Platform.Storage;
+using Avalonia.Styling;
+using Avalonia.Threading;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Performance;
+using MeowChan.Diagnostics;
+using MeowChan.Downloader;
+using MeowChan.PluginHost.Runtime;
+
+namespace MeowChan.DesktopTests;
+
+[Collection("Localization")]
+public sealed class PerformancePageTests
+{
+    private static readonly DateTimeOffset BaseUtc = new(2026, 12, 5, 15, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public void AppliesLiveMetricsVerificationProgressSparklinesAndIcons() => Run(() =>
+    {
+        using PerformancePage page = new();
+        using PageHostWindow window = new(page);
+
+        PerformanceMonitorSnapshot snapshot = BuildSnapshot(deferredInTray: false, paused: false, readBudgetMiB: 64);
+        page.Apply(snapshot);
+        Settle(window);
+
+        Assert.Contains("24.5 %", page.FindControl<TextBlock>("CpuValue")!.Text);
+        Assert.Contains("420 MiB", page.FindControl<TextBlock>("MemoryRssValue")!.Text);
+        Assert.Contains("180 MiB", page.FindControl<TextBlock>("MemoryHeapValue")!.Text);
+        Assert.Contains("64 MiB/min", page.FindControl<TextBlock>("DiskReadValue")!.Text);
+        Assert.Contains("16 MiB/min", page.FindControl<TextBlock>("DiskWriteValue")!.Text);
+        Assert.Contains("32 MiB/min", page.FindControl<TextBlock>("RecheckRateValue")!.Text);
+        Assert.Equal("16", page.FindControl<TextBlock>("RecheckPendingValue")!.Text);
+        Assert.Contains("25 / 40", page.FindControl<TextBlock>("RecheckRoundValue")!.Text);
+        Assert.Equal(62.5, page.FindControl<ProgressBar>("RecheckRoundProgress")!.Value, precision: 1);
+        Assert.Contains("64 MiB/min", page.FindControl<TextBlock>("RecheckBudgetValue")!.Text);
+        Assert.Equal(50.0, page.FindControl<ProgressBar>("RecheckBudgetProgress")!.Value, precision: 1);
+        Assert.Equal("2", page.FindControl<TextBlock>("WorkersCountValue")!.Text);
+        Assert.Contains("96 MiB", page.FindControl<TextBlock>("WorkersRamValue")!.Text);
+        Assert.Equal("4", page.FindControl<TextBlock>("DownloadsActiveValue")!.Text);
+        Assert.Equal("38", page.FindControl<TextBlock>("ThreadsProcessValue")!.Text);
+        Assert.Contains("queue.worker:12.5ms", page.FindControl<TextBlock>("PhasesSummaryText")!.Text);
+
+        Assert.True(page.CpuSparkline.HasActivity);
+        Assert.True(page.MemorySparkline.HasActivity);
+        Assert.True(page.DiskSparkline.HasActivity);
+        Assert.True(page.RecheckSparkline.HasActivity);
+        Assert.True(page.WorkersSparkline.HasActivity);
+        Assert.True(page.DownloadsSparkline.HasActivity);
+        Assert.True(page.ThreadsSparkline.HasActivity);
+
+        Assert.Equal("save", IconButtons.KeyOf(page.ExportButton));
+        Assert.Equal("rotate-ccw", IconButtons.KeyOf(page.ClearButton));
+        Assert.NotNull(page.FindControl<ContentControl>("CpuCardIcon")!.Content);
+        Assert.NotNull(page.FindControl<ContentControl>("MemoryCardIcon")!.Content);
+        Assert.NotNull(page.FindControl<ContentControl>("DiskCardIcon")!.Content);
+        Assert.NotNull(page.FindControl<ContentControl>("VerificationCardIcon")!.Content);
+        Assert.NotNull(page.FindControl<ContentControl>("WorkersCardIcon")!.Content);
+        Assert.NotNull(page.FindControl<ContentControl>("DownloadsCardIcon")!.Content);
+        Assert.NotNull(page.FindControl<ContentControl>("ThreadsCardIcon")!.Content);
+
+        // Deferred-in-tray & paused verification badges update cleanly
+        page.Apply(BuildSnapshot(deferredInTray: true, paused: false, readBudgetMiB: 0));
+        Assert.Equal(Texts.T("perf.recheck.state.deferredTray"), page.FindControl<TextBlock>("VerificationStateText")!.Text);
+        Assert.Equal(Texts.T("perf.recheck.budgetUnlimited"), page.FindControl<TextBlock>("RecheckBudgetValue")!.Text);
+    });
+
+    [Fact]
+    public void ThemeSwitchBetweenLightAndDarkUpdatesSparklinePensAndKeepsDynamicBrushes() => Run(() =>
+    {
+        using PerformancePage page = new();
+        using PageHostWindow window = new(page);
+        page.Apply(BuildSnapshot(deferredInTray: false, paused: false, readBudgetMiB: 64));
+
+        window.RequestedThemeVariant = ThemeVariant.Light;
+        Settle(window);
+        Assert.Equal(ThemeVariant.Light, page.CpuSparkline.ActualThemeVariant);
+        var lightCpuPens = page.CpuSparkline.RenderPens;
+        var lightMemPens = page.MemorySparkline.RenderPens;
+        Assert.NotNull(page.CpuSparkline.Stroke);
+        Assert.NotNull(page.MemorySparkline.Stroke);
+        Assert.NotNull(page.MemorySparkline.SecondaryStroke);
+
+        window.RequestedThemeVariant = ThemeVariant.Dark;
+        Settle(window);
+        Assert.Equal(ThemeVariant.Dark, page.CpuSparkline.ActualThemeVariant);
+        var darkCpuPens = page.CpuSparkline.RenderPens;
+        var darkMemPens = page.MemorySparkline.RenderPens;
+        Assert.NotSame(lightCpuPens.Primary, darkCpuPens.Primary);
+        Assert.NotSame(lightMemPens.Primary, darkMemPens.Primary);
+        Assert.NotSame(lightMemPens.Secondary, darkMemPens.Secondary);
+        Assert.NotNull(page.CpuSparkline.Stroke);
+        Assert.NotNull(page.MemorySparkline.Stroke);
+    });
+
+    [Fact]
+    public void ExportTsvAndClearHistoryActionsWorkThroughPageBoundary() => Run(() =>
+    {
+        IoManualClock clock = new(BaseUtc);
+        StaticProbe probe = new(BaseUtc);
+        using PerformanceMonitorHub hub = new(
+            probe,
+            clock,
+            new PerformanceMonitorOptions { SampleIntervalMs = 2000, HistorySamples = 60, ExportMinutes = 10 },
+            activateGlobalCounters: false);
+        using PerformanceMonitorSubscription sub = hub.Subscribe(PerformanceMonitorMode.Visible);
+
+        for (int i = 0; i < 32; i++)
+        {
+            probe.Advance(TimeSpan.FromSeconds(2));
+            clock.Advance(TimeSpan.FromSeconds(2));
+        }
+
+        using PerformancePage page = new();
+        page.Attach(hub);
+        using PageHostWindow window = new(page);
+        page.Apply(hub.Snapshot());
+        Settle(window);
+        Assert.True(page.ExportButton.IsEnabled);
+
+        using MemoryFile file = new();
+        FakeProvider provider = new() { Result = Task.FromResult<IStorageFile?>(file) };
+        bool saved = BooruComponentDispatcher.Wait(page.ExportTsvAsync(provider));
+        Settle(window);
+
+        Assert.True(saved);
+        Assert.True(page.StatusOverlay.IsVisible);
+        string exported = Encoding.UTF8.GetString(file.Stream.ToArray());
+        string[] lines = exported.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(PerformanceMinuteFormatter.TsvHeader, lines[0]);
+        Assert.Equal(3, lines.Length); // header + 1 completed minute + 1 final partial row
+
+        page.ClearHistory();
+        Settle(window);
+        Assert.Equal(0, hub.Snapshot().SampleCount);
+        Assert.True(page.CpuSparkline.IsIdle);
+        Assert.Equal(Texts.T("perf.clear.done"), page.StatusMessage.Text);
+    });
+
+    [Fact]
+    public void StatusPageHostsPerformanceSegmentHandlesUnavailableTooltipAndShellKeyContext() => Run(() =>
+    {
+        StatusPage status = new();
+        using PerformancePage performance = new();
+        status.AttachPerformance(performance);
+        using PageHostWindow window = new(status);
+        try
+        {
+            status.ShowSegment(StatusSegment.Performance);
+            Settle(window);
+            Assert.Equal(StatusSegment.Performance, status.Segment);
+            Assert.True(status.PerformanceHost.IsVisible);
+            Assert.False(status.StatisticsHost.IsVisible);
+            Assert.False(status.DiagnosticsHost.IsVisible);
+            Assert.False(performance.FindControl<StackPanel>("PerformanceHeader")!.IsVisible);
+
+            status.SetPerformanceAvailable(false);
+            Assert.False(status.PerformanceTab.IsEnabled);
+            Assert.Equal(Texts.T("status.performanceUnavailable"), ToolTip.GetTip(status.PerformanceTab));
+            Assert.Equal(Texts.T("status.performanceUnavailable"), AutomationProperties.GetHelpText(status.PerformanceTab));
+
+            status.SetPerformanceAvailable(true);
+            Assert.True(status.PerformanceTab.IsEnabled);
+            Assert.Null(ToolTip.GetTip(status.PerformanceTab));
+
+            Assert.Equal("performance", MainWindow.ShellKeyContext(null, MainWindow.WorkspacePage.Status, false, false, StatusSegment.Performance));
+        }
+        finally
+        {
+            status.EndLifetime();
+        }
+    });
+
+    [Fact]
+    public void PerformanceTextsAreTranslatedInAllTwelveLanguagesWithValidPlaceholders()
+    {
+        Texts.Initialize();
+        try
+        {
+            Assert.Equal(12, Texts.Languages.Count);
+            foreach (LanguageInfo language in Texts.Languages)
+            {
+                Texts.SetLanguage(language.Code);
+                foreach ((string key, _, _) in PerformanceCatalog.Entries)
+                {
+                    string formatted = Texts.T(key, "10", "20", "30", "40", "50", "60");
+                    Assert.NotEqual(key, formatted);
+                    Assert.False(string.IsNullOrWhiteSpace(formatted), $"{language.Code}:{key}");
+                    for (int i = 0; i < 6; i++)
+                        Assert.DoesNotContain("{" + i + "}", formatted);
+                }
+            }
+        }
+        finally
+        {
+            Texts.SetLanguage("en");
+        }
+    }
+
+    private static PerformanceMonitorSnapshot BuildSnapshot(bool deferredInTray, bool paused, int readBudgetMiB)
+    {
+        VerificationDiagnosticsSnapshot verification = new(
+            PendingScheduledVerifications: 12,
+            PendingProvisionalRenewals: 3,
+            PendingLegacyTargets: 1,
+            LeftToNextCheck: 4,
+            RoundDone: 25,
+            RoundTotal: 40,
+            CompletedSessionVerifications: 18,
+            CompletedSessionBytes: 128L << 20,
+            ReadBudgetMiBPerMinute: readBudgetMiB,
+            FilesPerMinuteLimit: 60,
+            NextDelay: TimeSpan.Zero,
+            DeferredInTray: deferredInTray,
+            Paused: paused,
+            SessionVerifiedOriginals: 30);
+
+        PerformancePhaseSummary phases = new(
+            TotalEvents: 42,
+            OverflowEvents: 0,
+            ProjectionCount: 4,
+            ProjectionMs: 5.0,
+            WorkCacheCount: 2,
+            WorkCacheMs: 2.0,
+            WorkSqlCount: 10,
+            WorkSqlMs: 3.0,
+            QueueWorkerCount: 8,
+            QueueWorkerMs: 12.5,
+            FileHashes: 6,
+            ManifestOps: 2,
+            TopPhases: "queue.worker:12.5ms,host.projection.capture:5.0ms");
+
+        PerformanceLiveSample latest = new(
+            TimestampUtc: BaseUtc.AddMinutes(2),
+            UptimeSeconds: 120,
+            ElapsedSeconds: 2.0,
+            CpuPct: 24.5,
+            RssBytes: 420L << 20,
+            PeakRssBytes: 460L << 20,
+            ManagedHeapBytes: 180L << 20,
+            ManagedLiveBytes: 120L << 20,
+            ManagedCommittedBytes: 240L << 20,
+            ManagedLohBytes: 16L << 20,
+            GcGen0: 20,
+            GcGen1: 5,
+            GcGen2: 1,
+            DiskReadBytesPerMinute: 64L << 20,
+            DiskWriteBytesPerMinute: 16L << 20,
+            RecheckBytesPerMinute: 32L << 20,
+            RawDiskReadBytes: 2L << 20,
+            RawDiskWriteBytes: 512L << 10,
+            RawRecheckBytes: 1L << 20,
+            ActiveDownloads: 4,
+            PendingDownloads: 9,
+            WaitingAdmissionDownloads: 2,
+            ProcessThreads: 38,
+            ThreadPoolThreads: 12,
+            ThreadPoolQueue: 1,
+            WorkerProcesses: 2,
+            WorkerSlots: 3,
+            WorkerRssBytes: 96L << 20,
+            WorkerTempBytes: 4L << 20,
+            Verification: verification,
+            Phases: phases);
+
+        PerformanceSeries series = new(
+            capacity: 30,
+            count: 3,
+            cpuPct: [10f, 18f, 24.5f],
+            rssMiB: [400f, 410f, 420f],
+            managedHeapMiB: [160f, 170f, 180f],
+            diskReadMiBPerMin: [30f, 50f, 64f],
+            diskWriteMiBPerMin: [8f, 12f, 16f],
+            recheckMiBPerMin: [16f, 24f, 32f],
+            workerRssMiB: [80f, 88f, 96f],
+            activeDownloads: [2f, 3f, 4f],
+            processThreads: [34f, 36f, 38f]);
+
+        return new PerformanceMonitorSnapshot
+        {
+            HasBaseline = true,
+            HasRates = true,
+            Mode = PerformanceMonitorMode.Visible,
+            SampleIntervalMs = 2000,
+            HistoryCapacity = 30,
+            SampleCount = 3,
+            CompletedMinutesCount = 1,
+            CanExport = true,
+            RecordingStartedUtc = BaseUtc,
+            Latest = latest,
+            Series = series,
+            PeakCpuPct = 24.5,
+            PeakRssBytes = 460L << 20,
+            PeakDiskReadBytesPerMinute = 64L << 20,
+            PeakRecheckBytesPerMinute = 32L << 20
+        };
+    }
+
+    private static void Run(Action test) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Texts.Initialize();
+        Texts.SetLanguage("en");
+        try { test(); }
+        finally { Texts.SetLanguage("en"); }
+    });
+
+    private static void Settle(Window window)
+    {
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+    }
+
+    private sealed class PageHostWindow : Window, IDisposable
+    {
+        internal PageHostWindow(Control page)
+        {
+            Width = 1280;
+            Height = 900;
+            Content = page;
+            Show();
+            Settle(this);
+        }
+
+        public void Dispose() => Close();
+    }
+
+    private sealed class StaticProbe(DateTimeOffset startUtc) : IPerformanceProbe
+    {
+        private TimeSpan _uptime = TimeSpan.FromSeconds(5);
+        private long _cpuMs = 500;
+        private long _diskRead = 4L << 20;
+
+        internal void Advance(TimeSpan delta)
+        {
+            _uptime += delta;
+            _cpuMs += 150;
+            _diskRead += 1L << 20;
+        }
+
+        public PerformanceProbeReading Capture()
+        {
+            PerformanceMinuteReading minute = new(
+                TimestampUtc: startUtc + _uptime,
+                Uptime: _uptime,
+                Work: new PerformanceWorkTotals(2, 4L << 20, 0, 0, 5, 2, 1L << 20, 512L << 10, 4, 4, 0, 0, 8L << 20, 10, 0, 0),
+                Transfer: new TransferMeterTotals(8L << 20, 64L << 10, 2L << 20, _diskRead, 10, 0),
+                Queue: new QueueOccupancyReading(2, 1, 0, 8L << 20, 4),
+                Runtime: new GcAndProcessReading(120L << 20, 160L << 20, 90L << 20, 200L << 20, 4L << 20, 8L << 20, 10, 2, 1, 5, 0, 0, 300L << 20, _cpuMs, 28, 8, 0),
+                Workers: new PluginWorkerResourceSample(1, 1, 48L << 20, 500, 1L << 20));
+            return new PerformanceProbeReading(minute, 320L << 20, default);
+        }
+    }
+
+    private sealed class FakeProvider : IStorageProvider
+    {
+        public bool CanOpen => false;
+        public bool CanSave => true;
+        public bool CanPickFolder => false;
+        public Task<IStorageFile?> Result { get; init; } = Task.FromResult<IStorageFile?>(null);
+        public Task<IStorageFile?> SaveFilePickerAsync(FilePickerSaveOptions options) => Result;
+        public Task<IReadOnlyList<IStorageFile>> OpenFilePickerAsync(FilePickerOpenOptions options) => throw new NotSupportedException();
+        public Task<OpenFilePickerResult> OpenFilePickerWithResultAsync(FilePickerOpenOptions options) => throw new NotSupportedException();
+        public Task<SaveFilePickerResult> SaveFilePickerWithResultAsync(FilePickerSaveOptions options) => throw new NotSupportedException();
+        public Task<IReadOnlyList<IStorageFolder>> OpenFolderPickerAsync(FolderPickerOpenOptions options) => throw new NotSupportedException();
+        public Task<IStorageBookmarkFile?> OpenFileBookmarkAsync(string bookmark) => throw new NotSupportedException();
+        public Task<IStorageBookmarkFolder?> OpenFolderBookmarkAsync(string bookmark) => throw new NotSupportedException();
+        public Task<IStorageFile?> TryGetFileFromPathAsync(Uri filePath) => throw new NotSupportedException();
+        public Task<IStorageFolder?> TryGetFolderFromPathAsync(Uri folderPath) => throw new NotSupportedException();
+        public Task<IStorageFolder?> TryGetWellKnownFolderAsync(WellKnownFolder wellKnownFolder) => throw new NotSupportedException();
+    }
+
+    private sealed class MemoryFile : IStorageFile
+    {
+        internal MemoryStream Stream { get; } = new();
+        public string Name => "perf.tsv";
+        public Uri Path => throw new NotSupportedException();
+        public bool CanBookmark => false;
+        public Task<Stream> OpenReadAsync() => throw new NotSupportedException();
+        public Task<Stream> OpenWriteAsync() => Task.FromResult<Stream>(Stream);
+        public Task<StorageItemProperties> GetBasicPropertiesAsync() => throw new NotSupportedException();
+        public Task<string?> SaveBookmarkAsync() => throw new NotSupportedException();
+        public Task<IStorageFolder?> GetParentAsync() => throw new NotSupportedException();
+        public Task DeleteAsync() => throw new NotSupportedException();
+        public Task<IStorageItem?> MoveAsync(IStorageFolder destination) => throw new NotSupportedException();
+        public void Dispose() => Stream.Dispose();
+    }
+}

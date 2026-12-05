@@ -394,6 +394,8 @@ public partial class DownloadQueue
         lock (_stateLock)
         {
             if (_stopping || _legacyChecksCanceled) return;
+            if (_provisionalRenewals.Count == 0 && _legacyTargetInFlight?.Target.Mode != StorageCheckMode.Renew)
+                _provisionalRenewalRoundDone = 0;
             _provisionalRenewals.Enqueue((thread, row), due);
             if (!_deferLegacyTargetChecks) _legacyTargetLane ??= Task.Run(RunLegacyTargetLaneAsync);
             _wakeStorageLane.TrySetResult();
@@ -403,6 +405,7 @@ public partial class DownloadQueue
     private readonly object _legacyPublication = new();
     private long _legacyEpoch;
     private int _legacyTotal;
+    private int _provisionalRenewalRoundDone;
     private bool _legacyChecksCanceled;
 
     internal (int Done, int Total)? AutomaticStorageProgress
@@ -422,7 +425,11 @@ public partial class DownloadQueue
         lock (_stateLock)
         {
             running = _legacyTargetInFlight;
-            if (cancel) _provisionalRenewals.Clear();
+            if (cancel)
+            {
+                _provisionalRenewals.Clear();
+                _provisionalRenewalRoundDone = 0;
+            }
             else if (running?.Target is { Mode: StorageCheckMode.Renew, Row.VerificationReceipt.ProvisionalUntil: not null } renewal
                 && renewal.Epoch == _legacyEpoch)
             {
@@ -683,7 +690,16 @@ public partial class DownloadQueue
                         {
                             var key = MediaWorkKey.Of(next.Row);
                             if (retry && !_stopping && !_explicitStorageKeys.Contains(key)) _deferredLegacyTargets.AddFirst(next);
-                            else _deferredLegacyTargetKeys.Remove(key);
+                            else
+                            {
+                                _deferredLegacyTargetKeys.Remove(key);
+                                if (next.Mode == StorageCheckMode.Renew)
+                                {
+                                    _provisionalRenewalRoundDone++;
+                                    if (_provisionalRenewals.Count == 0)
+                                        _lastVerificationRoundTotal = Math.Max(_lastVerificationRoundTotal, _provisionalRenewalRoundDone);
+                                }
+                            }
                         }
                         if (_scheduleTask != null) SignalScheduleLocked();
                     }

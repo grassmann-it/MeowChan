@@ -53,6 +53,11 @@ public partial class DownloadQueue
 
     private int _completedMediaVerificationReadMiBPerMinute = CompletedMediaVerificationReadDefaultMiBPerMinute;
     private long _lastCompletedMediaVerificationBytes;
+    private long _completedMediaVerificationCountTotal;
+    private long _completedMediaVerificationBytesTotal;
+    private int _scheduledVerificationRoundDone;
+    private int _lastVerificationRoundTotal;
+    private bool _scheduledVerificationRoundActive;
     private readonly BandwidthLimiter _verificationReadLimit;
     private static long VerificationBytesPerSecond(int miBPerMinute) => ((long)miBPerMinute << 20) / 60;
 
@@ -168,6 +173,11 @@ public partial class DownloadQueue
                 _completedMediaVerificationsLeftToNextCheck++;
                 return;
             }
+            if (!_scheduledVerificationRoundActive)
+            {
+                _scheduledVerificationRoundDone = 0;
+                _scheduledVerificationRoundActive = true;
+            }
             _scheduled[key] = new ScheduledWork(item, row, VerifyCompleted: true, Migration: migration);
             SignalScheduleLocked();
         }
@@ -224,8 +234,81 @@ public partial class DownloadQueue
     private void RecordCompletedMediaVerificationLocked(long bytesRead, long startedAt)
     {
         // Time already spent throttling this file counts towards its slot.
+        long positiveBytes = Math.Max(0L, bytesRead);
         _lastCompletedMediaVerification = startedAt;
-        _lastCompletedMediaVerificationBytes = Math.Max(0L, bytesRead);
+        _lastCompletedMediaVerificationBytes = positiveBytes;
+        _completedMediaVerificationCountTotal++;
+        _completedMediaVerificationBytesTotal += positiveBytes;
+        if (_scheduledVerificationRoundActive) _scheduledVerificationRoundDone++;
+    }
+
+    /// <summary>
+    /// Point-in-time snapshot of background verification/recheck queues, receipt round progress and byte budget.
+    /// Read only on demand by the Performance tab (never on hot download paths).
+    /// </summary>
+    internal VerificationDiagnosticsSnapshot GetVerificationDiagnostics()
+    {
+        int sessionVerified = SessionVerifiedOriginalCount;
+        long leftToNextCheck = Interlocked.Read(ref _completedMediaVerificationsLeftToNextCheck);
+        lock (_stateLock)
+        {
+            int pendingScheduled = 0;
+            foreach (ScheduledWork work in _scheduled.Values)
+                if (work.VerifyCompleted) pendingScheduled++;
+
+            int pendingProvisional = _provisionalRenewals.Count;
+            int pendingLegacy = _deferredLegacyTargetKeys.Count;
+
+            if (pendingScheduled == 0 && _scheduledVerificationRoundActive)
+            {
+                _lastVerificationRoundTotal = Math.Max(_lastVerificationRoundTotal, _scheduledVerificationRoundDone);
+                _scheduledVerificationRoundActive = false;
+            }
+
+            int roundDone;
+            int roundTotal;
+            if (pendingLegacy > 0)
+            {
+                roundDone = Math.Max(0, _legacyTotal - pendingLegacy);
+                roundTotal = Math.Max(_legacyTotal, roundDone);
+                _lastVerificationRoundTotal = Math.Max(_lastVerificationRoundTotal, roundTotal);
+            }
+            else if (pendingProvisional > 0)
+            {
+                roundDone = _provisionalRenewalRoundDone;
+                roundTotal = roundDone + pendingProvisional;
+                _lastVerificationRoundTotal = Math.Max(_lastVerificationRoundTotal, roundTotal);
+            }
+            else if (pendingScheduled > 0)
+            {
+                roundDone = _scheduledVerificationRoundDone;
+                roundTotal = roundDone + pendingScheduled;
+                _lastVerificationRoundTotal = Math.Max(_lastVerificationRoundTotal, roundTotal);
+            }
+            else
+            {
+                roundDone = _lastVerificationRoundTotal;
+                roundTotal = _lastVerificationRoundTotal;
+            }
+
+            TimeSpan rawDelay = CompletedMediaVerificationDelayLocked();
+            TimeSpan nextDelay = rawDelay > TimeSpan.Zero ? rawDelay : TimeSpan.Zero;
+            return new VerificationDiagnosticsSnapshot(
+                PendingScheduledVerifications: pendingScheduled,
+                PendingProvisionalRenewals: pendingProvisional,
+                PendingLegacyTargets: pendingLegacy,
+                LeftToNextCheck: leftToNextCheck,
+                RoundDone: roundDone,
+                RoundTotal: roundTotal,
+                CompletedSessionVerifications: _completedMediaVerificationCountTotal,
+                CompletedSessionBytes: _completedMediaVerificationBytesTotal,
+                ReadBudgetMiBPerMinute: _completedMediaVerificationReadMiBPerMinute,
+                FilesPerMinuteLimit: _completedMediaVerificationsPerMinute,
+                NextDelay: nextDelay,
+                DeferredInTray: _deferCompletedMediaVerification,
+                Paused: _paused,
+                SessionVerifiedOriginals: sessionVerified);
+        }
     }
 
     private async Task TryStartCompletedMediaVerificationAsync(ScheduledWork scheduled)
@@ -244,4 +327,24 @@ public partial class DownloadQueue
                 admission: transition.Admission, verification: scheduled) && !busy)
             ReleaseScheduledWork(scheduled);
     }
+}
+
+/// <summary>Snapshot of background verification/recheck queues, receipt round progress and byte budget.</summary>
+internal readonly record struct VerificationDiagnosticsSnapshot(
+    int PendingScheduledVerifications,
+    int PendingProvisionalRenewals,
+    int PendingLegacyTargets,
+    long LeftToNextCheck,
+    int RoundDone,
+    int RoundTotal,
+    long CompletedSessionVerifications,
+    long CompletedSessionBytes,
+    int ReadBudgetMiBPerMinute,
+    int FilesPerMinuteLimit,
+    TimeSpan NextDelay,
+    bool DeferredInTray,
+    bool Paused,
+    int SessionVerifiedOriginals)
+{
+    internal int PendingTotal => PendingScheduledVerifications + PendingProvisionalRenewals + PendingLegacyTargets;
 }

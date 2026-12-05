@@ -1,0 +1,87 @@
+namespace MeowChan.Desktop.Localization;
+
+internal static class PerformanceCatalog
+{
+    internal static readonly (string Key, string English, string German)[] Entries =
+    {
+        ("nav.performance", "Performance", "Leistung"),
+        ("status.performanceUnavailable", "Performance monitoring becomes available once the session has finished loading.", "Die Leistungsüberwachung ist verfügbar, sobald die Sitzung vollständig geladen ist."),
+
+        ("perf.settings.sampleInterval", "Performance sample interval (ms)", "Leistungs-Abtastintervall (ms)"),
+        ("perf.settings.sampleInterval.hint", "How often Status › Performance samples process, disk, queue and worker counters while open or in the tray.", "Wie oft Status › Leistung Prozess-, Datenträger-, Warteschlangen- und Worker-Werte erfasst, solange der Reiter geöffnet oder im Tray aktiv ist."),
+        ("perf.settings.sampleInterval.help", "Smaller intervals draw smoother curves with slightly more polling while Performance is open. Sampling stops completely when you switch away from the Performance tab.", "Kürzere Intervalle zeichnen glattere Kurven bei etwas häufigerer Abfrage, solange der Reiter Leistung offen ist. Sobald du den Reiter verlässt, stoppt die Messung vollständig."),
+        ("perf.settings.historySamples", "Performance graph history (samples)", "Leistungs-Verlauf (Messpunkte)"),
+        ("perf.settings.historySamples.hint", "How many live samples the bounded ring buffer keeps for the mini-graphs, including while hidden in the tray.", "Wie viele Live-Messpunkte der Ringpuffer für die Mini-Graphen behält, auch im Tray."),
+        ("perf.settings.historySamples.help", "Multiplied by the sample interval, this sets the visible time span of the mini-graphs. Older samples drop off the ring buffer automatically.", "Zusammen mit dem Abtastintervall ergibt sich daraus die sichtbare Zeitspanne der Mini-Graphen. Ältere Messpunkte fallen automatisch aus dem Ringpuffer."),
+        ("perf.settings.exportMinutes", "Performance TSV export history (minutes)", "Leistungs-TSV-Verlauf (Minuten)"),
+        ("perf.settings.exportMinutes.hint", "How many completed 1-minute rows are retained in memory for TSV export.", "Wie viele abgeschlossene 1-Minuten-Zeilen im Speicher für den TSV-Export vorgehalten werden."),
+        ("perf.settings.exportMinutes.help", "Each completed minute is stored in the same 63-column TSV schema as scripts/perf/meowperf-real.sh. Older minutes drop off once the limit is reached.", "Jede abgeschlossene Minute wird im selben 63-Spalten-TSV-Format wie scripts/perf/meowperf-real.sh gespeichert. Ältere Minuten werden nach Erreichen der Grenze verdrängt."),
+
+        ("perf.subtitle", "Live process, memory, disk, verification, worker and queue metrics while this tab is open.", "Live-Messwerte zu Prozess, Speicher, Datenträger, Nachprüfung, Workern und Warteschlange, solange dieser Reiter offen ist."),
+        ("perf.footnote", "Sampling runs only while Status › Performance is open (including while minimized to the tray, without rendering) and stops completely when you leave this tab. TSV exports match the 63-column format of scripts/perf/meowperf-real.sh.", "Die Messung läuft nur, solange Status › Leistung geöffnet ist (auch im Tray weiter in den Ringpuffer, ohne Zeichnen) und stoppt vollständig, sobald du den Reiter verlässt. TSV-Exporte entsprechen dem 63-Spalten-Format von scripts/perf/meowperf-real.sh."),
+        ("perf.recording.waiting", "Collecting first baseline sample…", "Erster Ausgangswert wird erfasst…"),
+        ("perf.recording.active", "Recording every {0} ms · {1}/{2} samples · {3} min ready for TSV · Uptime {4}", "Aufzeichnung alle {0} ms · {1}/{2} Messpunkte · {3} Min. für TSV bereit · Laufzeit {4}"),
+        ("perf.recording.trayNote", "History continues recording in the tray without rendering.", "Verlauf wird im Tray ohne Zeichnen weiter aufgezeichnet."),
+        ("perf.export", "Export TSV", "TSV exportieren"),
+        ("perf.export.title", "Export performance history", "Leistungsverlauf exportieren"),
+        ("perf.export.fileType", "TSV performance log", "TSV-Leistungsprotokoll"),
+        ("perf.export.done", "Exported {0} rows to TSV.", "{0} Zeilen als TSV exportiert."),
+        ("perf.export.empty", "No performance samples recorded yet.", "Noch keine Leistungsdaten aufgezeichnet."),
+        ("perf.export.failed", "TSV export failed: {0}", "TSV-Export fehlgeschlagen: {0}"),
+        ("perf.export.unavailable", "File save dialog is not available.", "Dateispeicherdialog ist nicht verfügbar."),
+        ("perf.clear", "Clear history", "Verlauf leeren"),
+        ("perf.clear.done", "Performance history cleared.", "Leistungsverlauf geleert."),
+        ("perf.now", "Now", "Jetzt"),
+        ("perf.scale", "Scale {0}", "Skala {0}"),
+        ("perf.graph.name", "{0} history, scale {1}", "Verlauf {0}, Skala {1}"),
+
+        ("perf.cpu.title", "Main process CPU", "CPU des Hauptprozesses"),
+        ("perf.cpu.caption", "CPU usage", "CPU-Auslastung"),
+        ("perf.cpu.peak", "Peak: {0}", "Spitze: {0}"),
+
+        ("perf.memory.title", "Memory (RSS / Managed Heap)", "Speicher (RSS / Managed Heap)"),
+        ("perf.memory.rss", "Resident (RSS)", "Arbeitsspeicher (RSS)"),
+        ("perf.memory.heap", "Managed heap", "Managed Heap"),
+        ("perf.memory.peakRss", "Peak RSS: {0}", "Spitzen-RSS: {0}"),
+        ("perf.memory.details", "Live {0} · Committed {1} · LOH {2} · GC {3}/{4}/{5}", "Live {0} · Reserviert {1} · LOH {2} · GC {3}/{4}/{5}"),
+
+        ("perf.disk.title", "Disk I/O per minute", "Datenträger-I/O pro Minute"),
+        ("perf.disk.read", "Read / min", "Lesen / Min."),
+        ("perf.disk.write", "Write / min", "Schreiben / Min."),
+        ("perf.disk.peak", "Peak read: {0}", "Spitze Lesen: {0}"),
+
+        ("perf.recheck.title", "Background verification", "Nachprüfung"),
+        ("perf.recheck.state.active", "Active", "Aktiv"),
+        ("perf.recheck.state.idle", "Idle", "Leerlauf"),
+        ("perf.recheck.state.deferredTray", "Deferred in tray", "Im Tray zurückgestellt"),
+        ("perf.recheck.state.paused", "Paused", "Pausiert"),
+        ("perf.recheck.state.delayed", "Next in {0}", "Nächste in {0}"),
+        ("perf.recheck.rate", "Throughput", "Durchsatz"),
+        ("perf.recheck.rateDetail", "{0} files · {1} in session", "{0} Dateien · {1} in Sitzung"),
+        ("perf.recheck.pending", "Pending receipts", "Ausstehende Quittungen"),
+        ("perf.recheck.pendingDetail", "Scheduled {0} · Provisional {1} · Legacy {2} · Due soon {3}", "Geplant {0} · Vorläufig {1} · Altbestand {2} · Bald fällig {3}"),
+        ("perf.recheck.round", "Receipt round", "Quittungsrunde"),
+        ("perf.recheck.roundIdle", "No active round", "Keine aktive Runde"),
+        ("perf.recheck.roundDetail", "{0} verified originals in session", "{0} geprüfte Originale in dieser Sitzung"),
+        ("perf.recheck.budget", "Byte budget", "Byte-Budget"),
+        ("perf.recheck.budgetUnlimited", "Unlimited", "Unbegrenzt"),
+        ("perf.recheck.budgetDetail", "{0} of {1} · File limit {2}/min", "{0} von {1} · Dateilimit {2}/Min."),
+        ("perf.recheck.budgetDetailUnlimited", "Limit disabled · File limit {0}/min", "Limit aus · Dateilimit {0}/Min."),
+
+        ("perf.workers.title", "Plugin workers", "Plugin-Worker"),
+        ("perf.workers.count", "Workers", "Worker"),
+        ("perf.workers.ram", "Worker RAM", "Worker-RAM"),
+        ("perf.workers.details", "Active slots: {0} · Temp files: {1}", "Aktive Slots: {0} · Temp-Dateien: {1}"),
+
+        ("perf.downloads.title", "Active downloads", "Aktive Downloads"),
+        ("perf.downloads.active", "Active", "Aktiv"),
+        ("perf.downloads.details", "Queued: {0} · Waiting admission: {1}", "In Warteschlange: {0} · Warten auf Zulassung: {1}"),
+
+        ("perf.threads.title", "Process threads", "Prozess-Threads"),
+        ("perf.threads.process", "OS threads", "OS-Threads"),
+        ("perf.threads.details", "ThreadPool: {0} · Queue: {1}", "ThreadPool: {0} · Warteschlange: {1}"),
+
+        ("perf.phases.none", "Diagnostics phases: no events recorded yet.", "Diagnose-Phasen: noch keine Ereignisse erfasst."),
+        ("perf.phases.summary", "Diagnostics phases: {0} events · Top: {1}", "Diagnose-Phasen: {0} Ereignisse · Top: {1}")
+    };
+}

@@ -3172,6 +3172,42 @@
                             </StackPanel>
                             </Grid>
                         </Border>
+                        <Border Classes="settings-divider">
+                            <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                                <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                    <TextBlock x:Name="PerfSampleIntervalMsFieldLabel" Text="{Binding PerfSampleIntervalMsLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding PerfSampleIntervalMsHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <desktop:SettingsNumberInput x:Name="PerfSampleIntervalMsInput" Value="{Binding PerfSampleIntervalMs, Mode=TwoWay}" Minimum="500" Maximum="60000" Increment="500" AutomationProperties.LabeledBy="{Binding ElementName=PerfSampleIntervalMsFieldLabel}" AutomationProperties.Name="{Binding PerfSampleIntervalMsLabel}" AutomationProperties.HelpText="{Binding PerfSampleIntervalMsHelp}" />
+                                <TextBlock x:Name="PerfSampleIntervalMsInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                            </Grid>
+                        </Border>
+                        <Border Classes="settings-divider">
+                            <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                                <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                    <TextBlock x:Name="PerfHistorySamplesFieldLabel" Text="{Binding PerfHistorySamplesLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding PerfHistorySamplesHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <desktop:SettingsNumberInput x:Name="PerfHistorySamplesInput" Value="{Binding PerfHistorySamples, Mode=TwoWay}" Minimum="30" Maximum="3600" Increment="10" AutomationProperties.LabeledBy="{Binding ElementName=PerfHistorySamplesFieldLabel}" AutomationProperties.Name="{Binding PerfHistorySamplesLabel}" AutomationProperties.HelpText="{Binding PerfHistorySamplesHelp}" />
+                                <TextBlock x:Name="PerfHistorySamplesInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                            </Grid>
+                        </Border>
+                        <Border Classes="settings-divider">
+                            <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                                <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                    <TextBlock x:Name="PerfExportMinutesFieldLabel" Text="{Binding PerfExportMinutesLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding PerfExportMinutesHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <desktop:SettingsNumberInput x:Name="PerfExportMinutesInput" Value="{Binding PerfExportMinutes, Mode=TwoWay}" Minimum="10" Maximum="1440" Increment="10" AutomationProperties.LabeledBy="{Binding ElementName=PerfExportMinutesFieldLabel}" AutomationProperties.Name="{Binding PerfExportMinutesLabel}" AutomationProperties.HelpText="{Binding PerfExportMinutesHelp}" />
+                                <TextBlock x:Name="PerfExportMinutesInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                            </Grid>
+                        </Border>
                     </StackPanel>
                         </StackPanel>
                     </Expander>

@@ -8,21 +8,23 @@ using MeowChan.Desktop.Stats;
 
 namespace MeowChan;
 
-/// <summary>The two segments of the Status page, in the order of its segment bar.</summary>
-internal enum StatusSegment { Statistics, Diagnostics }
+/// <summary>The three segments of the Status page, in the order of its segment bar.</summary>
+internal enum StatusSegment { Statistics, Diagnostics, Performance }
 
 /// <summary>
-/// The Status page: a thin container for the statistics and the diagnostics. It shows the title, the hint, one shared status
-/// line and the segment bar; the segments themselves are the unchanged <see cref="StatisticsPage"/> and
-/// <see cref="DiagnosticsPage"/>, which the window builds, feeds and hands over (<see cref="AttachStatistics"/>,
-/// <see cref="AttachDiagnostics"/>). The page owns no timer and holds no claim: which segment shows is the window's choice
-/// (<see cref="ShowSegment"/>), and a click on the bar only asks for it (<see cref="SegmentRequested"/>).
+/// The Status page: a thin container for the statistics, diagnostics and live performance monitor. It shows the title, the hint,
+/// one shared status line and the segment bar; the segments themselves are <see cref="StatisticsPage"/>,
+/// <see cref="DiagnosticsPage"/> and <see cref="PerformancePage"/>, which the window builds, feeds and hands over
+/// (<see cref="AttachStatistics"/>, <see cref="AttachDiagnostics"/>, <see cref="AttachPerformance"/>).
+/// The page owns no timer and holds no claim: which segment shows is the window's choice (<see cref="ShowSegment"/>),
+/// and a click on the bar only asks for it (<see cref="SegmentRequested"/>).
 /// </summary>
 public partial class StatusPage : UserControl
 {
     private StatusSegment _segment = StatusSegment.Statistics;
     private bool _selecting;
     private bool _statisticsAvailable = true;
+    private bool _performanceAvailable = true;
     private bool _ended;
     private (long Active, long Waiting, int Problems)? _counts;
     private IoRates? _rates;
@@ -56,9 +58,11 @@ public partial class StatusPage : UserControl
     internal TabControl Segments => StatusSegments;
     internal TabItem StatisticsTab => StatisticsSegmentTab;
     internal TabItem DiagnosticsTab => DiagnosticsSegmentTab;
-    /// <summary>The hosts of the two segments. Smokes may swap their content for a test page, as they did with the old page hosts.</summary>
+    internal TabItem PerformanceTab => PerformanceSegmentTab;
+    /// <summary>The hosts of the segments. Smokes may swap their content for a test page, as they did with the old page hosts.</summary>
     internal ContentControl StatisticsHost => StatisticsPageHost;
     internal ContentControl DiagnosticsHost => DiagnosticsPageHost;
+    internal ContentControl PerformanceHost => PerformancePageHost;
     internal string StripText => StatusStrip.Text ?? string.Empty;
 
     internal void AttachStatistics(StatisticsPage page)
@@ -69,6 +73,12 @@ public partial class StatusPage : UserControl
 
     internal void AttachDiagnostics(DiagnosticsPage page) => DiagnosticsPageHost.Content = page;
 
+    internal void AttachPerformance(PerformancePage page)
+    {
+        page.SetHosted(true);
+        PerformancePageHost.Content = page;
+    }
+
     /// <summary>Shows <paramref name="segment"/> without raising <see cref="SegmentRequested"/>.</summary>
     internal void ShowSegment(StatusSegment segment)
     {
@@ -78,6 +88,7 @@ public partial class StatusPage : UserControl
         finally { _selecting = false; }
         StatisticsPageHost.IsVisible = segment == StatusSegment.Statistics;
         DiagnosticsPageHost.IsVisible = segment == StatusSegment.Diagnostics;
+        PerformancePageHost.IsVisible = segment == StatusSegment.Performance;
     }
 
     /// <summary>The statistics segment needs a restored session (the hub); before that, as after a failed recovery, only
@@ -87,6 +98,14 @@ public partial class StatusPage : UserControl
         _statisticsAvailable = available;
         if (StatisticsSegmentTab.IsEnabled != available) StatisticsSegmentTab.IsEnabled = available;
         ApplyStatisticsUnavailableReason();
+    }
+
+    /// <summary>The live performance segment needs a restored session; before that only Diagnostics can be chosen.</summary>
+    internal void SetPerformanceAvailable(bool available)
+    {
+        _performanceAvailable = available;
+        if (PerformanceSegmentTab.IsEnabled != available) PerformanceSegmentTab.IsEnabled = available;
+        ApplyPerformanceUnavailableReason();
     }
 
     /// <summary>The counts of the session projection: active and waiting transfers, current problems (the diagnostics count).</summary>
@@ -156,6 +175,14 @@ public partial class StatusPage : UserControl
         AutomationProperties.SetHelpText(StatisticsSegmentTab, reason);
     }
 
+    private void ApplyPerformanceUnavailableReason()
+    {
+        string? reason = _performanceAvailable ? null : Texts.T("status.performanceUnavailable");
+        ToolTip.SetTip(PerformanceSegmentTab, reason);
+        ToolTip.SetShowOnDisabled(PerformanceSegmentTab, true);
+        AutomationProperties.SetHelpText(PerformanceSegmentTab, reason);
+    }
+
     private void ApplySegmentHeaders()
     {
         StatisticsSegmentTab.Header = Texts.T("nav.statistics");
@@ -165,6 +192,7 @@ public partial class StatusPage : UserControl
         _diagnosticsBadge.IsVisible = problems > 0;
         // The badge alone is not read as a name: the tab's accessible name is the sentence with the count.
         AutomationProperties.SetName(DiagnosticsSegmentTab, DiagnosticsHeader(problems));
+        PerformanceSegmentTab.Header = Texts.T("nav.performance");
     }
 
     private void ApplyLanguage()
@@ -174,6 +202,7 @@ public partial class StatusPage : UserControl
         AutomationProperties.SetName(StatusSegments, Texts.T("status.segments"));
         ApplySegmentHeaders();
         ApplyStatisticsUnavailableReason();
+        ApplyPerformanceUnavailableReason();
         _strip = null;
         RenderStrip();
     }
@@ -189,7 +218,7 @@ public partial class StatusPage : UserControl
     {
         if (_selecting || _ended || !ReferenceEquals(e.Source, StatusSegments)) return;
         int index = StatusSegments.SelectedIndex;
-        if (index is < 0 or > 1) return;
+        if (index is < 0 or > 2) return;
         StatusSegment requested = (StatusSegment)index;
         if (requested == _segment) return;
         // The window may refuse (statistics before a restored session); then the bar returns to the shown segment.

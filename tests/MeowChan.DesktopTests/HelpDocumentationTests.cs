@@ -1828,7 +1828,7 @@ public sealed class HelpDocumentationTests
         Assert.Contains("Kompatibilitätsbefehl", sources, StringComparison.Ordinal);
         Assert.Contains("not permission to activate it", sources, StringComparison.Ordinal);
         string status = Plain(Section(Read(Help), "Status page"));
-        Assert.Equal(new[] { "Statistics", "Diagnostics" }, Enum.GetNames<StatusSegment>());
+        Assert.Equal(new[] { "Statistics", "Diagnostics", "Performance" }, Enum.GetNames<StatusSegment>());
         // The Status digit follows the footer of the work view: 8 in Barebones and Advanced, 6 in Simple, the start view of a new profile.
         Assert.Equal(8, Array.IndexOf(MainPageOrder.DefaultNumbering.ToArray(), "navigation.status") + 1);
         Assert.Equal(6, FooterLayout.Default.NumberingFor(WorkView.Simple).ToList().IndexOf("navigation.status") + 1);

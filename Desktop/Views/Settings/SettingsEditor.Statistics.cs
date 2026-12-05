@@ -16,6 +16,7 @@ namespace MeowChan;
 public partial class SettingsEditor
 {
     private decimal? _statsSampleIntervalMs, _statsHistorySamples, _statsBackgroundIntervalMs, _statsRetentionDays, _statsPersistIntervalMinutes, _statsMaxSources;
+    private decimal? _perfSampleIntervalMs, _perfHistorySamples, _perfExportMinutes;
     private bool _statsTrayTooltip = true, _statsTrayMenu = true, _statsPersist = true;
 
     public string StatisticsTitle => Texts.T("stats.settings.title");
@@ -27,6 +28,9 @@ public partial class SettingsEditor
     public decimal? StatsRetentionDays { get => _statsRetentionDays; set => SetField(ref _statsRetentionDays, value, nameof(StatsRetentionDays)); }
     public decimal? StatsPersistIntervalMinutes { get => _statsPersistIntervalMinutes; set => SetField(ref _statsPersistIntervalMinutes, value, nameof(StatsPersistIntervalMinutes)); }
     public decimal? StatsMaxSources { get => _statsMaxSources; set => SetField(ref _statsMaxSources, value, nameof(StatsMaxSources)); }
+    public decimal? PerfSampleIntervalMs { get => _perfSampleIntervalMs; set => SetField(ref _perfSampleIntervalMs, value, nameof(PerfSampleIntervalMs)); }
+    public decimal? PerfHistorySamples { get => _perfHistorySamples; set => SetField(ref _perfHistorySamples, value, nameof(PerfHistorySamples)); }
+    public decimal? PerfExportMinutes { get => _perfExportMinutes; set => SetField(ref _perfExportMinutes, value, nameof(PerfExportMinutes)); }
 
     public bool StatsTrayTooltip
     {
@@ -62,6 +66,9 @@ public partial class SettingsEditor
     public string StatsRetentionDaysLabel => Texts.T("stats.settings.retentionDays");
     public string StatsPersistIntervalMinutesLabel => Texts.T("stats.settings.persistInterval");
     public string StatsMaxSourcesLabel => Texts.T("stats.settings.maxSources");
+    public string PerfSampleIntervalMsLabel => Texts.T("perf.settings.sampleInterval");
+    public string PerfHistorySamplesLabel => Texts.T("perf.settings.historySamples");
+    public string PerfExportMinutesLabel => Texts.T("perf.settings.exportMinutes");
 
     public string StatsSampleIntervalMsHint => Texts.T("stats.settings.sampleIntervalHint", Config.StatsSampleIntervalMsMinimum, Config.StatsSampleIntervalMsMaximum);
     public string StatsHistorySamplesHint => Texts.T("stats.settings.historySamplesHint", Config.StatsHistorySamplesMinimum, Config.StatsHistorySamplesMaximum);
@@ -72,6 +79,9 @@ public partial class SettingsEditor
     public string StatsRetentionDaysHint => Texts.T("stats.settings.retentionDaysHint", Config.StatsRetentionDaysMinimum, Config.StatsRetentionDaysMaximum);
     public string StatsPersistIntervalMinutesHint => Texts.T("stats.settings.persistIntervalHint", Config.StatsPersistIntervalMinutesMinimum, Config.StatsPersistIntervalMinutesMaximum);
     public string StatsMaxSourcesHint => Texts.T("stats.settings.maxSourcesHint", Config.StatsMaxSourcesMinimum, Config.StatsMaxSourcesMaximum);
+    public string PerfSampleIntervalMsHint => Texts.T("perf.settings.sampleInterval.hint");
+    public string PerfHistorySamplesHint => Texts.T("perf.settings.historySamples.hint");
+    public string PerfExportMinutesHint => Texts.T("perf.settings.exportMinutes.hint");
 
     // Assistive-technology help: the unit, the hint with its range and, while the row is unavailable, the reason.
     private string StatisticsHelp(string field, string unitKey, string hint, string? reason)
@@ -82,11 +92,15 @@ public partial class SettingsEditor
     public string StatsRetentionDaysHelp => StatisticsHelp(nameof(StatsRetentionDaysInput), "stats.settings.unitDays", StatsRetentionDaysHint, StatsRetentionDaysReason);
     public string StatsPersistIntervalMinutesHelp => StatisticsHelp(nameof(StatsPersistIntervalMinutesInput), "settings.unitMinutes", StatsPersistIntervalMinutesHint, StatsPersistIntervalMinutesReason);
     public string StatsMaxSourcesHelp => StatisticsHelp(nameof(StatsMaxSourcesInput), "stats.settings.unitSources", StatsMaxSourcesHint, null);
+    public string PerfSampleIntervalMsHelp => StatisticsHelp(nameof(PerfSampleIntervalMsInput), "stats.settings.unitMs", PerfSampleIntervalMsHint + " " + Texts.T("perf.settings.sampleInterval.help"), null);
+    public string PerfHistorySamplesHelp => StatisticsHelp(nameof(PerfHistorySamplesInput), "stats.settings.unitReadings", PerfHistorySamplesHint + " " + Texts.T("perf.settings.historySamples.help"), null);
+    public string PerfExportMinutesHelp => StatisticsHelp(nameof(PerfExportMinutesInput), "settings.unitMinutes", PerfExportMinutesHint + " " + Texts.T("perf.settings.exportMinutes.help"), null);
 
     private static readonly string[] StatisticsHelpProperties =
     {
         nameof(StatsSampleIntervalMsHelp), nameof(StatsHistorySamplesHelp), nameof(StatsBackgroundIntervalMsHelp),
-        nameof(StatsRetentionDaysHelp), nameof(StatsPersistIntervalMinutesHelp), nameof(StatsMaxSourcesHelp)
+        nameof(StatsRetentionDaysHelp), nameof(StatsPersistIntervalMinutesHelp), nameof(StatsMaxSourcesHelp),
+        nameof(PerfSampleIntervalMsHelp), nameof(PerfHistorySamplesHelp), nameof(PerfExportMinutesHelp)
     };
 
     private static readonly string[] StatisticsTextProperties =
@@ -94,8 +108,10 @@ public partial class SettingsEditor
         nameof(StatisticsTitle), nameof(StatisticsIntro),
         nameof(StatsSampleIntervalMsLabel), nameof(StatsHistorySamplesLabel), nameof(StatsBackgroundIntervalMsLabel), nameof(StatsTrayTooltipLabel),
         nameof(StatsTrayMenuLabel), nameof(StatsPersistLabel), nameof(StatsRetentionDaysLabel), nameof(StatsPersistIntervalMinutesLabel), nameof(StatsMaxSourcesLabel),
+        nameof(PerfSampleIntervalMsLabel), nameof(PerfHistorySamplesLabel), nameof(PerfExportMinutesLabel),
         nameof(StatsSampleIntervalMsHint), nameof(StatsHistorySamplesHint), nameof(StatsBackgroundIntervalMsHint), nameof(StatsTrayTooltipHint),
         nameof(StatsTrayMenuHint), nameof(StatsPersistHint), nameof(StatsRetentionDaysHint), nameof(StatsPersistIntervalMinutesHint), nameof(StatsMaxSourcesHint),
+        nameof(PerfSampleIntervalMsHint), nameof(PerfHistorySamplesHint), nameof(PerfExportMinutesHint),
         nameof(StatsRetentionDaysReason), nameof(StatsPersistIntervalMinutesReason), nameof(StatsBackgroundIntervalMsReason)
     };
 
@@ -130,12 +146,18 @@ public partial class SettingsEditor
         StatsRetentionDays = config.StatsRetentionDays;
         StatsPersistIntervalMinutes = config.StatsPersistIntervalMinutes;
         StatsMaxSources = config.StatsMaxSources;
+        PerfSampleIntervalMs = config.PerfSampleIntervalMs;
+        PerfHistorySamples = config.PerfHistorySamples;
+        PerfExportMinutes = config.PerfExportMinutes;
         ResetNumber(StatsSampleIntervalMsInput, StatsSampleIntervalMs.Value);
         ResetNumber(StatsHistorySamplesInput, StatsHistorySamples.Value);
         ResetNumber(StatsBackgroundIntervalMsInput, StatsBackgroundIntervalMs.Value);
         ResetNumber(StatsRetentionDaysInput, StatsRetentionDays.Value);
         ResetNumber(StatsPersistIntervalMinutesInput, StatsPersistIntervalMinutes.Value);
         ResetNumber(StatsMaxSourcesInput, StatsMaxSources.Value);
+        ResetNumber(PerfSampleIntervalMsInput, PerfSampleIntervalMs.Value);
+        ResetNumber(PerfHistorySamplesInput, PerfHistorySamples.Value);
+        ResetNumber(PerfExportMinutesInput, PerfExportMinutes.Value);
     }
 
     /// <summary>Copies the draft into the candidate. A row that is unavailable keeps its draft when that is valid and the saved value otherwise.</summary>
@@ -151,6 +173,9 @@ public partial class SettingsEditor
         candidate.StatsRetentionDays = StatisticsNumber(StatsRetentionDays, StatsRetentionDaysLabel, Config.StatsRetentionDaysMinimum, Config.StatsRetentionDaysMaximum, StatsRetentionDaysEnabled, saved.StatsRetentionDays);
         candidate.StatsPersistIntervalMinutes = StatisticsNumber(StatsPersistIntervalMinutes, StatsPersistIntervalMinutesLabel, Config.StatsPersistIntervalMinutesMinimum, Config.StatsPersistIntervalMinutesMaximum, StatsPersistIntervalMinutesEnabled, saved.StatsPersistIntervalMinutes);
         candidate.StatsMaxSources = GetInteger(StatsMaxSources, StatsMaxSourcesLabel, Config.StatsMaxSourcesMinimum, Config.StatsMaxSourcesMaximum);
+        candidate.PerfSampleIntervalMs = GetInteger(PerfSampleIntervalMs, PerfSampleIntervalMsLabel, Config.PerfSampleIntervalMsMinimum, Config.PerfSampleIntervalMsMaximum);
+        candidate.PerfHistorySamples = GetInteger(PerfHistorySamples, PerfHistorySamplesLabel, Config.PerfHistorySamplesMinimum, Config.PerfHistorySamplesMaximum);
+        candidate.PerfExportMinutes = GetInteger(PerfExportMinutes, PerfExportMinutesLabel, Config.PerfExportMinutesMinimum, Config.PerfExportMinutesMaximum);
     }
 
     private static int StatisticsNumber(decimal? draft, string label, int minimum, int maximum, bool enabled, int saved)
@@ -177,5 +202,11 @@ public partial class SettingsEditor
             Config.StatsPersistIntervalMinutesMinimum, Config.StatsPersistIntervalMinutesMaximum, true);
         yield return (StatsMaxSourcesInput, StatsMaxSources, StatsMaxSourcesLabel, Texts.T("stats.settings.unitSources"),
             Config.StatsMaxSourcesMinimum, Config.StatsMaxSourcesMaximum, true);
+        yield return (PerfSampleIntervalMsInput, PerfSampleIntervalMs, PerfSampleIntervalMsLabel, Texts.T("stats.settings.unitMs"),
+            Config.PerfSampleIntervalMsMinimum, Config.PerfSampleIntervalMsMaximum, true);
+        yield return (PerfHistorySamplesInput, PerfHistorySamples, PerfHistorySamplesLabel, Texts.T("stats.settings.unitReadings"),
+            Config.PerfHistorySamplesMinimum, Config.PerfHistorySamplesMaximum, true);
+        yield return (PerfExportMinutesInput, PerfExportMinutes, PerfExportMinutesLabel, Texts.T("settings.unitMinutes"),
+            Config.PerfExportMinutesMinimum, Config.PerfExportMinutesMaximum, true);
     }
 }

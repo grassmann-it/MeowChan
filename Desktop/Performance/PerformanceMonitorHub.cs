@@ -1,0 +1,562 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Text;
+using System.Threading;
+using MeowChan.Diagnostics;
+using MeowChan.Downloader;
+
+namespace MeowChan.Desktop.Performance;
+
+/// <summary>
+/// Activity state of the Performance tab monitor.
+/// <list type="bullet">
+/// <item><see cref="None"/>: Performance tab is not open — zero timers, zero counter activation, zero sampling, zero cost.</item>
+/// <item><see cref="Hidden"/>: Performance tab is open while the window is hidden in the tray/minimized — keeps recording into the ring buffers with zero UI notifications or rendering.</item>
+/// <item><see cref="Visible"/>: Performance tab is open and visible — records into the ring buffers and notifies the UI.</item>
+/// </list>
+/// </summary>
+internal enum PerformanceMonitorMode
+{
+    None = 0,
+    Hidden = 1,
+    Visible = 2
+}
+
+/// <summary>Raw point-in-time probe output fed into <see cref="PerformanceMonitorHub"/>.</summary>
+internal readonly record struct PerformanceProbeReading(
+    PerformanceMinuteReading Minute,
+    long PeakRssBytes,
+    VerificationDiagnosticsSnapshot Verification);
+
+/// <summary>Abstraction for sampling host/process/queue/worker metrics (real session host or deterministic test fake).</summary>
+internal interface IPerformanceProbe
+{
+    PerformanceProbeReading Capture();
+}
+
+/// <summary>Immutable UI snapshot copied under one lock by <see cref="PerformanceMonitorHub.Snapshot"/>.</summary>
+internal sealed class PerformanceMonitorSnapshot
+{
+    internal bool HasBaseline { get; init; }
+    internal bool HasRates { get; init; }
+    internal PerformanceMonitorMode Mode { get; init; }
+    internal int SampleIntervalMs { get; init; }
+    internal int HistoryCapacity { get; init; }
+    internal int SampleCount { get; init; }
+    internal int CompletedMinutesCount { get; init; }
+    internal bool CanExport { get; init; }
+    internal DateTimeOffset? RecordingStartedUtc { get; init; }
+    internal PerformanceLiveSample Latest { get; init; }
+    internal PerformanceSeries Series { get; init; } = PerformanceSeries.Empty;
+    internal double PeakCpuPct { get; init; }
+    internal long PeakRssBytes { get; init; }
+    internal double PeakDiskReadBytesPerMinute { get; init; }
+    internal double PeakRecheckBytesPerMinute { get; init; }
+}
+
+/// <summary>Holds a mode claim on <see cref="PerformanceMonitorHub"/>. Timers and counters exist only while at least one claim is active.</summary>
+internal sealed class PerformanceMonitorSubscription : IDisposable
+{
+    private readonly PerformanceMonitorHub _hub;
+
+    internal PerformanceMonitorSubscription(PerformanceMonitorHub hub, PerformanceMonitorMode mode)
+    {
+        _hub = hub;
+        Current = mode;
+    }
+
+    internal PerformanceMonitorMode Current;
+    internal bool Disposed;
+
+    internal PerformanceMonitorMode Mode
+    {
+        get => _hub.ModeOf(this);
+        set => _hub.SetMode(this, value);
+    }
+
+    public void Dispose() => _hub.Unsubscribe(this);
+}
+
+/// <summary>
+/// On-demand performance monitor for Status › Performance.
+/// <para>
+/// Zero-cost contract: until a subscription enters <see cref="PerformanceMonitorMode.Visible"/> or
+/// <see cref="PerformanceMonitorMode.Hidden"/>, no timer runs, no ring buffer arrays are allocated,
+/// <see cref="PerformanceWorkCounters.ActivateShared"/> is not held and <see cref="PerformanceDiagnostics.TryBeginPhaseObservation"/>
+/// is not started. When all subscriptions return to <see cref="PerformanceMonitorMode.None"/>, timers and counter
+/// activations are disposed immediately.
+/// </para>
+/// <para>
+/// Tray recording contract: transitioning between <see cref="PerformanceMonitorMode.Visible"/> and
+/// <see cref="PerformanceMonitorMode.Hidden"/> preserves the sampling timer, live ring buffer and 1-minute TSV
+/// export ring buffer without clearing them, while suppressing <see cref="Sampled"/> UI notifications while hidden.
+/// </para>
+/// </summary>
+internal sealed class PerformanceMonitorHub : IDisposable
+{
+    private static readonly TimeSpan MinuteBucketSpan = TimeSpan.FromSeconds(60);
+
+    private readonly object _gate = new();
+    private readonly IPerformanceProbe _probe;
+    private readonly TimeProvider _time;
+    private readonly bool _activateGlobalCounters;
+    private readonly List<PerformanceMonitorSubscription> _subscriptions = [];
+
+    private PerformanceMonitorOptions _options;
+    private PerformanceRing? _ring;
+    private Queue<PerformanceMinuteDelta>? _minuteHistory;
+    private ITimer? _sampleTimer;
+    private IDisposable? _workCountersActivation;
+    private PerformanceDiagnostics.PhaseObserver? _phaseObserver;
+    private PerformanceMonitorMode _mode = PerformanceMonitorMode.None;
+    private int _sampleIntervalMs;
+    private int _sampleGeneration;
+    private bool _disposed;
+
+    private PerformanceProbeReading? _previousReading;
+    private PerformanceProbeReading? _minuteStartReading;
+    private PerformanceProbeReading? _latestReading;
+    private PerformanceLiveSample _latestSample;
+    private DateTimeOffset? _recordingStartedUtc;
+    private bool _hasBaseline;
+    private bool _hasRates;
+    private double _peakCpuPct;
+    private long _peakRssBytes;
+    private double _peakDiskReadPerMin;
+    private double _peakRecheckPerMin;
+    private int _visibleNotifications;
+    private int _hiddenSamples;
+
+    internal PerformanceMonitorHub(
+        IPerformanceProbe probe,
+        TimeProvider? time = null,
+        PerformanceMonitorOptions? options = null,
+        bool activateGlobalCounters = true)
+    {
+        ArgumentNullException.ThrowIfNull(probe);
+        _probe = probe;
+        _time = time ?? TimeProvider.System;
+        _options = (options ?? PerformanceMonitorOptions.Default).Normalized();
+        _activateGlobalCounters = activateGlobalCounters;
+    }
+
+    /// <summary>Raised on the thread-pool timer thread ONLY while <see cref="CurrentMode"/> is <see cref="PerformanceMonitorMode.Visible"/>, or after <see cref="Clear"/> while visible.</summary>
+    internal event Action? Sampled;
+
+    internal PerformanceMonitorOptions Options { get { lock (_gate) return _options; } }
+    internal int ActiveTimerCount { get { lock (_gate) return _sampleTimer != null ? 1 : 0; } }
+    internal PerformanceMonitorMode CurrentMode { get { lock (_gate) return _mode; } }
+    internal bool HasActiveCounters { get { lock (_gate) return _workCountersActivation != null; } }
+    internal bool HasPhaseObserver { get { lock (_gate) return _phaseObserver != null; } }
+    internal bool HasAllocatedRing { get { lock (_gate) return _ring != null; } }
+    internal int VisibleNotificationCount => Volatile.Read(ref _visibleNotifications);
+    internal int HiddenSampleCount => Volatile.Read(ref _hiddenSamples);
+
+    /// <summary>
+    /// Pure mode resolver for the desktop shell: zero cost when closing or when the Performance segment is not selected;
+    /// live UI updates while visible; silent ring-buffer recording when minimized or hidden to tray while the Performance segment is open.
+    /// </summary>
+    internal static PerformanceMonitorMode ResolveMode(bool closing, bool segmentSelected, bool windowShown, bool shellHidden) =>
+        closing || !segmentSelected ? PerformanceMonitorMode.None
+        : windowShown ? PerformanceMonitorMode.Visible
+        : shellHidden ? PerformanceMonitorMode.Hidden
+        : PerformanceMonitorMode.None;
+
+    internal PerformanceMonitorSubscription Subscribe(PerformanceMonitorMode mode)
+    {
+        PerformanceMonitorSubscription subscription = new(this, mode);
+        bool captureBaseline = false;
+        lock (_gate)
+        {
+            if (_disposed) return subscription;
+            _subscriptions.Add(subscription);
+            captureBaseline = ApplyStateLocked();
+        }
+        if (captureBaseline) CaptureBaselineOutsideLock();
+        return subscription;
+    }
+
+    internal PerformanceMonitorMode ModeOf(PerformanceMonitorSubscription subscription)
+    {
+        lock (_gate) return subscription.Current;
+    }
+
+    internal void SetMode(PerformanceMonitorSubscription subscription, PerformanceMonitorMode mode)
+    {
+        bool captureBaseline = false;
+        lock (_gate)
+        {
+            if (_disposed || subscription.Disposed || subscription.Current == mode) return;
+            subscription.Current = mode;
+            captureBaseline = ApplyStateLocked();
+        }
+        if (captureBaseline) CaptureBaselineOutsideLock();
+    }
+
+    internal void Unsubscribe(PerformanceMonitorSubscription subscription)
+    {
+        lock (_gate)
+        {
+            subscription.Disposed = true;
+            _subscriptions.Remove(subscription);
+            ApplyStateLocked();
+        }
+    }
+
+    /// <summary>Applies updated settings at once: resizes ring buffers (keeping newest entries) and adjusts timer cadence if active.</summary>
+    internal void Configure(PerformanceMonitorOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        options = options.Normalized();
+        lock (_gate)
+        {
+            if (_disposed || options == _options) return;
+            _options = options;
+            _ring?.Resize(options.HistorySamples);
+            if (_minuteHistory != null)
+            {
+                while (_minuteHistory.Count > options.ExportMinutes)
+                    _minuteHistory.Dequeue();
+            }
+            if (_mode != PerformanceMonitorMode.None && _sampleTimer != null && _sampleIntervalMs != options.SampleIntervalMs)
+                RestartTimerLocked(options.SampleIntervalMs);
+        }
+    }
+
+    /// <summary>Clears recorded live and minute history and resets peak markers.</summary>
+    internal void Clear()
+    {
+        bool notifyVisible;
+        bool recaptureBaseline;
+        lock (_gate)
+        {
+            if (_disposed) return;
+            _ring?.Clear();
+            _minuteHistory?.Clear();
+            _phaseObserver?.TakeDelta();
+            _previousReading = null;
+            _minuteStartReading = null;
+            _latestReading = null;
+            _latestSample = default;
+            _recordingStartedUtc = null;
+            _hasBaseline = false;
+            _hasRates = false;
+            _peakCpuPct = 0.0;
+            _peakRssBytes = 0L;
+            _peakDiskReadPerMin = 0.0;
+            _peakRecheckPerMin = 0.0;
+            recaptureBaseline = _mode != PerformanceMonitorMode.None;
+            notifyVisible = _mode == PerformanceMonitorMode.Visible;
+        }
+        if (recaptureBaseline) CaptureBaselineOutsideLock();
+        else if (notifyVisible)
+        {
+            Interlocked.Increment(ref _visibleNotifications);
+            Sampled?.Invoke();
+        }
+    }
+
+    internal PerformanceMonitorSnapshot Snapshot()
+    {
+        lock (_gate)
+        {
+            return new PerformanceMonitorSnapshot
+            {
+                HasBaseline = _hasBaseline,
+                HasRates = _hasRates,
+                Mode = _mode,
+                SampleIntervalMs = _options.SampleIntervalMs,
+                HistoryCapacity = _ring?.Capacity ?? _options.HistorySamples,
+                SampleCount = _ring?.Count ?? 0,
+                CompletedMinutesCount = _minuteHistory?.Count ?? 0,
+                CanExport = CanExportLocked(),
+                RecordingStartedUtc = _recordingStartedUtc,
+                Latest = _latestSample,
+                Series = _ring?.ToSeries() ?? PerformanceSeries.Empty,
+                PeakCpuPct = _peakCpuPct,
+                PeakRssBytes = _peakRssBytes,
+                PeakDiskReadBytesPerMinute = _peakDiskReadPerMin,
+                PeakRecheckBytesPerMinute = _peakRecheckPerMin
+            };
+        }
+    }
+
+    /// <summary>
+    /// Builds a UTF-8 tab-separated document in the exact 63-column unified schema of
+    /// <see cref="PerformanceMinuteFormatter.TsvHeader"/> (consumed directly by <c>scripts/perf/parse-perf-minutes.py</c>
+    /// and <c>scripts/perf/meowperf-real.sh</c>). Includes all completed minute rows plus a final partial row when
+    /// at least 1 second has elapsed in the open minute (or when no full minute has finished yet).
+    /// </summary>
+    internal (string Content, int RowCount) BuildExportTsv()
+    {
+        List<PerformanceMinuteDelta> rows;
+        lock (_gate)
+        {
+            rows = _minuteHistory != null ? new List<PerformanceMinuteDelta>(_minuteHistory.Count + 1) : new List<PerformanceMinuteDelta>(1);
+            if (_minuteHistory != null)
+            {
+                foreach (PerformanceMinuteDelta completed in _minuteHistory)
+                    rows.Add(completed);
+            }
+
+            if (_minuteStartReading is { } start && _latestReading is { } latest)
+            {
+                double elapsed = (latest.Minute.Uptime - start.Minute.Uptime).TotalSeconds;
+                if (elapsed >= 1.0 || (rows.Count == 0 && elapsed > 0.0))
+                {
+                    PerformancePhaseSnapshot phaseSnapshot = _phaseObserver?.PeekDelta()
+                        ?? new PerformancePhaseSnapshot(Stopwatch.Frequency, 0, 0, Array.Empty<PerformancePhaseTotal>());
+                    rows.Add(PerformanceMinuteDelta.Between(start.Minute, latest.Minute, phaseSnapshot, isFinal: true));
+                }
+            }
+        }
+
+        StringBuilder sb = new(PerformanceMinuteFormatter.TsvHeader.Length + rows.Count * 240);
+        sb.Append(PerformanceMinuteFormatter.TsvHeader);
+        sb.Append('\n');
+        for (int i = 0; i < rows.Count; i++)
+        {
+            PerformanceMinuteDelta row = rows[i];
+            sb.Append(PerformanceMinuteFormatter.FormatTsvRow(in row));
+            sb.Append('\n');
+        }
+        return (sb.ToString(), rows.Count);
+    }
+
+    private bool CanExportLocked()
+    {
+        if (_minuteHistory is { Count: > 0 }) return true;
+        if (_minuteStartReading is { } start && _latestReading is { } latest)
+            return (latest.Minute.Uptime - start.Minute.Uptime).TotalSeconds > 0.0;
+        return false;
+    }
+
+    private PerformanceMonitorMode WantedModeLocked()
+    {
+        if (_disposed) return PerformanceMonitorMode.None;
+        PerformanceMonitorMode strongest = PerformanceMonitorMode.None;
+        for (int i = 0; i < _subscriptions.Count; i++)
+        {
+            PerformanceMonitorMode candidate = _subscriptions[i].Current;
+            if (candidate == PerformanceMonitorMode.Visible) return candidate;
+            if (candidate > strongest) strongest = candidate;
+        }
+        return strongest;
+    }
+
+    // Returns true when transitioning from None -> active and an immediate baseline reading should be captured outside the lock.
+    private bool ApplyStateLocked()
+    {
+        PerformanceMonitorMode wanted = WantedModeLocked();
+        if (wanted == PerformanceMonitorMode.None)
+        {
+            StopActiveLocked();
+            _mode = PerformanceMonitorMode.None;
+            return false;
+        }
+
+        bool wasInactive = _mode == PerformanceMonitorMode.None;
+        _mode = wanted;
+        if (wasInactive)
+        {
+            _ring ??= new PerformanceRing(_options.HistorySamples);
+            _minuteHistory ??= new Queue<PerformanceMinuteDelta>(Math.Min(_options.ExportMinutes, 64));
+            if (_activateGlobalCounters)
+            {
+                _workCountersActivation ??= PerformanceWorkCounters.ActivateShared();
+                _phaseObserver ??= PerformanceDiagnostics.TryBeginPhaseObservation();
+            }
+            // Start a fresh delta baseline when reopening after a closed gap so CPU/disk deltas don't span idle closed hours.
+            _previousReading = null;
+            _minuteStartReading = null;
+            RestartTimerLocked(_options.SampleIntervalMs);
+            return true;
+        }
+
+        if (_sampleTimer == null || _sampleIntervalMs != _options.SampleIntervalMs)
+            RestartTimerLocked(_options.SampleIntervalMs);
+        return false;
+    }
+
+    private void RestartTimerLocked(int intervalMs)
+    {
+        _sampleTimer?.Dispose();
+        _sampleIntervalMs = intervalMs;
+        int generation = ++_sampleGeneration;
+        TimeSpan period = TimeSpan.FromMilliseconds(intervalMs);
+        _sampleTimer = _time.CreateTimer(state => OnSampleTick((int)state!), generation, period, period);
+    }
+
+    private void StopActiveLocked()
+    {
+        _sampleTimer?.Dispose();
+        _sampleTimer = null;
+        _sampleGeneration++;
+        _workCountersActivation?.Dispose();
+        _workCountersActivation = null;
+        _phaseObserver?.Dispose();
+        _phaseObserver = null;
+    }
+
+    private void CaptureBaselineOutsideLock()
+    {
+        PerformanceProbeReading reading;
+        try { reading = _probe.Capture(); }
+        catch (Exception) { return; }
+
+        bool notifyVisible;
+        lock (_gate)
+        {
+            if (_disposed || _mode == PerformanceMonitorMode.None) return;
+            if (_previousReading != null) return;
+            _previousReading = reading;
+            _minuteStartReading = reading;
+            _latestReading = reading;
+            _recordingStartedUtc ??= reading.Minute.TimestampUtc;
+            _peakRssBytes = Math.Max(_peakRssBytes, Math.Max(reading.PeakRssBytes, reading.Minute.Runtime.WorkingSetBytes));
+            _latestSample = PerformanceLiveSample.FromBaseline(reading, _peakRssBytes);
+            _hasBaseline = true;
+            notifyVisible = _mode == PerformanceMonitorMode.Visible;
+        }
+
+        if (notifyVisible)
+        {
+            Interlocked.Increment(ref _visibleNotifications);
+            Sampled?.Invoke();
+        }
+    }
+
+    private void OnSampleTick(int generation)
+    {
+        // Probe outside the lock so DownloadQueue / PluginWorkerManager / procfs locks never nest under _gate.
+        lock (_gate)
+        {
+            if (_disposed || generation != _sampleGeneration || _mode == PerformanceMonitorMode.None) return;
+        }
+
+        PerformanceProbeReading current;
+        try { current = _probe.Capture(); }
+        catch (Exception) { return; }
+
+        bool notifyVisible = false;
+        lock (_gate)
+        {
+            if (_disposed || generation != _sampleGeneration || _mode == PerformanceMonitorMode.None) return;
+            _ring ??= new PerformanceRing(_options.HistorySamples);
+            _minuteHistory ??= new Queue<PerformanceMinuteDelta>(Math.Min(_options.ExportMinutes, 64));
+
+            if (_previousReading is not { } previous)
+            {
+                _previousReading = current;
+                _minuteStartReading = current;
+                _latestReading = current;
+                _recordingStartedUtc ??= current.Minute.TimestampUtc;
+                _peakRssBytes = Math.Max(_peakRssBytes, Math.Max(current.PeakRssBytes, current.Minute.Runtime.WorkingSetBytes));
+                _latestSample = PerformanceLiveSample.FromBaseline(current, _peakRssBytes);
+                _hasBaseline = true;
+            }
+            else
+            {
+                double elapsedSeconds = Math.Max(0.0, (current.Minute.Uptime - previous.Minute.Uptime).TotalSeconds);
+                double elapsedMs = elapsedSeconds * 1000.0;
+
+                PerformanceWorkTotals workDelta = current.Minute.Work.Since(previous.Minute.Work);
+                TransferMeterTotals transferDelta = current.Minute.Transfer.Since(previous.Minute.Transfer);
+                long procCpuDeltaMs = Math.Max(0L, current.Minute.Runtime.CpuMs - previous.Minute.Runtime.CpuMs);
+                double procCpuPct = elapsedMs > 0.0 ? procCpuDeltaMs * 100.0 / elapsedMs : 0.0;
+
+                // Use the larger of PerformanceWorkCounters (Recheck+Legacy) and DownloadQueue's own completed verification counter
+                // so recheck bytes/min stays accurate even when another component toggles counters or during legacy migrations.
+                long workRecheckBytes = workDelta.RecheckBytes + workDelta.LegacyTargetBytes;
+                long queueRecheckBytes = Math.Max(0L, current.Verification.CompletedSessionBytes - previous.Verification.CompletedSessionBytes);
+                long rawRecheckBytes = Math.Max(workRecheckBytes, queueRecheckBytes);
+
+                (double diskReadPerMin, double diskWritePerMin, double recheckPerMin) = _ring.ComputeRollingPerMinuteRates(
+                    elapsedSeconds, transferDelta.DiskRead, transferDelta.DiskWritten, rawRecheckBytes);
+
+                PerformancePhaseSnapshot currentPhases = _phaseObserver?.SnapshotTotals()
+                    ?? new PerformancePhaseSnapshot(Stopwatch.Frequency, 0, 0, Array.Empty<PerformancePhaseTotal>());
+                PerformancePhaseSummary phaseSummary = PerformancePhaseSummary.FromSnapshot(currentPhases);
+
+                _peakRssBytes = Math.Max(_peakRssBytes, Math.Max(current.PeakRssBytes, current.Minute.Runtime.WorkingSetBytes));
+                _peakCpuPct = Math.Max(_peakCpuPct, procCpuPct);
+                _peakDiskReadPerMin = Math.Max(_peakDiskReadPerMin, diskReadPerMin);
+                _peakRecheckPerMin = Math.Max(_peakRecheckPerMin, recheckPerMin);
+
+                PerformanceLiveSample sample = new(
+                    TimestampUtc: current.Minute.TimestampUtc,
+                    UptimeSeconds: Math.Max(0L, (long)current.Minute.Uptime.TotalSeconds),
+                    ElapsedSeconds: elapsedSeconds,
+                    CpuPct: procCpuPct,
+                    RssBytes: current.Minute.Runtime.WorkingSetBytes,
+                    PeakRssBytes: _peakRssBytes,
+                    ManagedHeapBytes: current.Minute.Runtime.HeapBytes,
+                    ManagedLiveBytes: current.Minute.Runtime.LiveBytes,
+                    ManagedCommittedBytes: current.Minute.Runtime.CommittedBytes,
+                    ManagedLohBytes: current.Minute.Runtime.LohBytes,
+                    GcGen0: current.Minute.Runtime.Gen0Collections,
+                    GcGen1: current.Minute.Runtime.Gen1Collections,
+                    GcGen2: current.Minute.Runtime.Gen2Collections,
+                    DiskReadBytesPerMinute: diskReadPerMin,
+                    DiskWriteBytesPerMinute: diskWritePerMin,
+                    RecheckBytesPerMinute: recheckPerMin,
+                    RawDiskReadBytes: transferDelta.DiskRead,
+                    RawDiskWriteBytes: transferDelta.DiskWritten,
+                    RawRecheckBytes: rawRecheckBytes,
+                    ActiveDownloads: current.Minute.Queue.Active,
+                    PendingDownloads: current.Minute.Queue.Pending,
+                    WaitingAdmissionDownloads: current.Minute.Queue.WaitingAdmission,
+                    ProcessThreads: current.Minute.Runtime.ProcessThreads,
+                    ThreadPoolThreads: current.Minute.Runtime.ThreadPoolThreads,
+                    ThreadPoolQueue: current.Minute.Runtime.ThreadPoolQueue,
+                    WorkerProcesses: current.Minute.Workers.LiveProcesses,
+                    WorkerSlots: current.Minute.Workers.ActiveSlots,
+                    WorkerRssBytes: current.Minute.Workers.RssBytes,
+                    WorkerTempBytes: current.Minute.Workers.TemporaryBytes,
+                    Verification: current.Verification,
+                    Phases: phaseSummary);
+
+                _ring.Add(in sample);
+                _latestSample = sample;
+                _previousReading = current;
+                _latestReading = current;
+                _hasBaseline = true;
+                _hasRates = true;
+
+                // Roll completed 60-second buckets into the TSV minute ring (identical format to MEOWCHAN_PERF_MINUTES_FILE).
+                if (_minuteStartReading is { } minuteStart && current.Minute.Uptime - minuteStart.Minute.Uptime >= MinuteBucketSpan)
+                {
+                    PerformancePhaseSnapshot minutePhaseDelta = _phaseObserver?.TakeDelta()
+                        ?? new PerformancePhaseSnapshot(Stopwatch.Frequency, 0, 0, Array.Empty<PerformancePhaseTotal>());
+                    PerformanceMinuteDelta minuteDelta = PerformanceMinuteDelta.Between(minuteStart.Minute, current.Minute, minutePhaseDelta, isFinal: false);
+                    _minuteHistory.Enqueue(minuteDelta);
+                    while (_minuteHistory.Count > _options.ExportMinutes)
+                        _minuteHistory.Dequeue();
+                    _minuteStartReading = current;
+                }
+            }
+
+            if (_mode == PerformanceMonitorMode.Visible) notifyVisible = true;
+            else if (_mode == PerformanceMonitorMode.Hidden) Interlocked.Increment(ref _hiddenSamples);
+        }
+
+        if (notifyVisible)
+        {
+            Interlocked.Increment(ref _visibleNotifications);
+            Sampled?.Invoke();
+        }
+    }
+
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            _subscriptions.Clear();
+            StopActiveLocked();
+            _mode = PerformanceMonitorMode.None;
+        }
+    }
+}

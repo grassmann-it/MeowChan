@@ -316,6 +316,7 @@ public partial class MainWindow
         InitializeStatusPage();
         _statusPage!.AttachDiagnostics(_diagnosticsPage);
         _statusPage.SetStatisticsAvailable(StatisticsSegmentAvailable);
+        _statusPage.SetPerformanceAvailable(PerformanceSegmentAvailable);
     }
 
     private void EnsureRulesPage()
@@ -425,6 +426,7 @@ public partial class MainWindow
         // Without a restored session only the diagnostics segment exists (the recovery-failure route).
         if (page == WorkspacePage.Status) _statusSegment = EffectiveStatusSegment(CurrentStatusSegment);
         if (page != WorkspacePage.Status || _statusSegment != StatusSegment.Statistics) _statisticsPage?.Deactivate();
+        if (page != WorkspacePage.Status || _statusSegment != StatusSegment.Performance) _performancePage?.Deactivate();
         if (page != WorkspacePage.Settings)
         {
             EndDownloadRecheckSettingsVisit();
@@ -462,7 +464,7 @@ public partial class MainWindow
         RefreshReadingResumePresentation();
         if (page == WorkspacePage.Sources) RefreshSourcesPage();
         if (page == WorkspacePage.Sources) _ = _sourcesPage?.ActivateAsync();
-        if (page != WorkspacePage.Status) { UpdateSpeedSamplingState(); RefreshStatusRates(); } // a page gives up its claim when left
+        if (page != WorkspacePage.Status) { UpdateSpeedSamplingState(); UpdatePerformanceSamplingState(); RefreshStatusRates(); } // a page gives up its claim when left
         // The segment shown, its claim (statistics only), view, data and focus.
         if (page == WorkspacePage.Status) ActivateStatusSegment();
         if (page == WorkspacePage.Settings)
@@ -875,6 +877,7 @@ public partial class MainWindow
         DisposeMacMenu();
         _pluginsPage?.EndLifetime();
         _statisticsPage?.Dispose();
+        _performancePage?.Dispose();
         _diagnosticsPage?.Dispose();
         DisposeStatusPage();
         if (_sourcesPage != null) { _sourcesPage.BusyChanged -= OnSettingsBusyChanged; _sourcesPage.EndLifetime(); }

@@ -35,6 +35,7 @@ public partial class MainWindow
         ApplyHeaderGraphMode();
         RefreshSpeedLabel();
         UpdateSpeedSamplingState();
+        StartPerformanceSampling();
         StartHeaderTagline();
     }
 
@@ -272,13 +273,18 @@ public partial class MainWindow
         _ioUpdate?.Dispose();
         _ioUpdate = null;
         _ioStats = null;
+        StopPerformanceSampling();
     }
 
     private bool SpeedSamplingWanted => !_isClosing && IsVisible && WindowState != WindowState.Minimized;
 
     private void OnSpeedWindowPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
-        if (e.Property == IsVisibleProperty || e.Property == WindowStateProperty) UpdateSpeedSamplingState();
+        if (e.Property == IsVisibleProperty || e.Property == WindowStateProperty)
+        {
+            UpdateSpeedSamplingState();
+            UpdatePerformanceSamplingState();
+        }
     }
 
     /// <summary>Updates the sampling claim and UI subscription when the window or a rate display changes visibility.</summary>

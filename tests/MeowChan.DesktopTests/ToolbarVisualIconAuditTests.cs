@@ -35,6 +35,7 @@ public sealed class ToolbarVisualIconAuditTests
         ["RuleWizardStepReview"] = "Numbered navigation with a textual attention cue.",
         ["StatisticsSegmentTab"] = "Tab controlling the visible status page.",
         ["DiagnosticsSegmentTab"] = "Tab with a live problem-count badge.",
+        ["PerformanceSegmentTab"] = "Tab controlling the live performance monitor.",
         ["ThreadsTab"] = "Tab controlling the visible download list.",
         ["BoardsTab"] = "Tab controlling the visible download list.",
         ["BooruWatchersTab"] = "Tab controlling the visible download list.",
@@ -314,10 +315,12 @@ public sealed class ToolbarVisualIconAuditTests
         StatusPage status = new();
         using StatisticsPage statistics = new();
         using DiagnosticsPage diagnostics = new();
+        using PerformancePage performance = new();
         diagnostics.FindControl<SearchBox>("DiagnosticTextFilter")!.ShowSearchIcon = false;
         foreach (SearchBox input in settings.GetLogicalDescendants().OfType<SearchBox>()) input.ShowSearchIcon = false;
         status.AttachStatistics(statistics);
         status.AttachDiagnostics(diagnostics);
+        status.AttachPerformance(performance);
         using TestWindow window = new(media);
         try
         {
@@ -335,7 +338,7 @@ public sealed class ToolbarVisualIconAuditTests
             Audit(rules.FindControl<Button>("RuleWizardStepSettings")!, "RuleWizardStepSettings");
             Audit(rules.FindControl<Button>("RuleWizardStepReview")!, "RuleWizardStepReview");
             window.ShowPage(status);
-            Audit(status.Segments, "StatisticsSegmentTab", "DiagnosticsSegmentTab");
+            Audit(status.Segments, "StatisticsSegmentTab", "DiagnosticsSegmentTab", "PerformanceSegmentTab");
             statistics.ApplyWorkView(WorkView.Advanced);
             Settle(window);
             Audit(Bar(statistics, "StatisticsActions"), "ResetStatisticsButton");
@@ -348,6 +351,9 @@ public sealed class ToolbarVisualIconAuditTests
             status.ShowSegment(StatusSegment.Diagnostics);
             Settle(window);
             Audit(Bar(diagnostics, "DiagnosticsActionToolbar"), "CopyDiagnosticButton");
+            status.ShowSegment(StatusSegment.Performance);
+            Settle(window);
+            Audit(Bar(performance, "PerformanceActions"), "ExportTsvButton", "ClearHistoryButton", "PerformanceHelpButton");
             window.ShowPage(settings);
             Audit(Bar(settings, "SettingsFooter"), "SaveSettingsButton", "CancelSettingsButton");
             Audit(Bar(settings, "ThemeColorsButton"), "ThemeColorsButton");

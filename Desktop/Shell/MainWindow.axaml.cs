@@ -329,6 +329,7 @@ public partial class MainWindow : Window
         ToolsNavigationButton.IsEnabled = diagnosticsReady;
         SetMoreMenuItemEnabled("nav.status", diagnosticsReady);
         _statusPage?.SetStatisticsAvailable(StatisticsSegmentAvailable);
+        _statusPage?.SetPerformanceAvailable(PerformanceSegmentAvailable);
         if (_clipboardMenuItem != null)
         {
             _clipboardMenuItem.IsEnabled = navigationReady && !_importing;

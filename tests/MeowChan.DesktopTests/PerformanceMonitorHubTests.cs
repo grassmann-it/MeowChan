@@ -1,0 +1,384 @@
+using System.Globalization;
+using System.Text;
+using Avalonia.Platform.Storage;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Performance;
+using MeowChan.Diagnostics;
+using MeowChan.Downloader;
+using MeowChan.PluginHost.Runtime;
+
+namespace MeowChan.DesktopTests;
+
+[Collection("Localization")]
+public sealed class PerformanceMonitorHubTests
+{
+    private static readonly DateTimeOffset BaseUtc = new(2026, 12, 5, 14, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public void NeverOpenedHubHasZeroTimersCountersObserverAndRingAllocation()
+    {
+        IoManualClock clock = new(BaseUtc);
+        FakePerformanceProbe probe = new(BaseUtc);
+        using PerformanceMonitorHub hub = new(probe, clock, PerformanceMonitorOptions.Default, activateGlobalCounters: true);
+        using PerformanceMonitorSubscription sub = hub.Subscribe(PerformanceMonitorMode.None);
+
+        clock.Advance(TimeSpan.FromMinutes(3));
+
+        Assert.Equal(PerformanceMonitorMode.None, hub.CurrentMode);
+        Assert.Equal(0, hub.ActiveTimerCount);
+        Assert.Equal(0, clock.ActiveTimers);
+        Assert.False(hub.HasActiveCounters);
+        Assert.False(hub.HasPhaseObserver);
+        Assert.False(hub.HasAllocatedRing);
+        Assert.Equal(0, probe.CaptureCount);
+
+        PerformanceMonitorSnapshot snapshot = hub.Snapshot();
+        Assert.False(snapshot.HasBaseline);
+        Assert.False(snapshot.CanExport);
+        Assert.Equal(0, snapshot.SampleCount);
+        Assert.Equal(0, snapshot.CompletedMinutesCount);
+    }
+
+    [Fact]
+    public void OpeningActivatesSamplingAndLeavingReturnsToZeroCostImmediately()
+    {
+        IoManualClock clock = new(BaseUtc);
+        FakePerformanceProbe probe = new(BaseUtc);
+        using PerformanceMonitorHub hub = new(
+            probe,
+            clock,
+            new PerformanceMonitorOptions { SampleIntervalMs = 2000, HistorySamples = 30, ExportMinutes = 10 },
+            activateGlobalCounters: true);
+        using PerformanceMonitorSubscription sub = hub.Subscribe(PerformanceMonitorMode.None);
+
+        sub.Mode = PerformanceMonitorMode.Visible;
+        Assert.Equal(PerformanceMonitorMode.Visible, hub.CurrentMode);
+        Assert.Equal(1, hub.ActiveTimerCount);
+        Assert.True(hub.HasActiveCounters);
+        Assert.True(hub.HasAllocatedRing);
+        Assert.Equal(1, probe.CaptureCount);
+
+        probe.Step(TimeSpan.FromSeconds(2), cpuDeltaMs: 400, diskReadDelta: 2L << 20, diskWriteDelta: 1L << 20, recheckDelta: 1L << 20);
+        clock.Advance(TimeSpan.FromSeconds(2));
+        Assert.Equal(2, probe.CaptureCount);
+
+        sub.Mode = PerformanceMonitorMode.None;
+        Assert.Equal(PerformanceMonitorMode.None, hub.CurrentMode);
+        Assert.Equal(0, hub.ActiveTimerCount);
+        Assert.Equal(0, clock.ActiveTimers);
+        Assert.False(hub.HasActiveCounters);
+        Assert.False(hub.HasPhaseObserver);
+
+        int countAtStop = probe.CaptureCount;
+        clock.Advance(TimeSpan.FromMinutes(2));
+        Assert.Equal(countAtStop, probe.CaptureCount);
+    }
+
+    [Fact]
+    public void TrayHiddenModeContinuesRecordingRingWithoutUiNotificationsAndRestoresContinuousHistory()
+    {
+        IoManualClock clock = new(BaseUtc);
+        FakePerformanceProbe probe = new(BaseUtc);
+        using PerformanceMonitorHub hub = new(
+            probe,
+            clock,
+            new PerformanceMonitorOptions { SampleIntervalMs = 2000, HistorySamples = 60, ExportMinutes = 10 },
+            activateGlobalCounters: false);
+
+        int sampledEvents = 0;
+        hub.Sampled += () => sampledEvents++;
+
+        using PerformanceMonitorSubscription sub = hub.Subscribe(PerformanceMonitorMode.Visible);
+        Assert.Equal(1, sampledEvents);
+
+        // Two visible ticks
+        for (int i = 0; i < 2; i++)
+        {
+            probe.Step(TimeSpan.FromSeconds(2), cpuDeltaMs: 300, diskReadDelta: 2L << 20, diskWriteDelta: 512L << 10, recheckDelta: 1L << 20);
+            clock.Advance(TimeSpan.FromSeconds(2));
+        }
+        int visibleBeforeTray = sampledEvents;
+        Assert.Equal(3, visibleBeforeTray);
+
+        // Hide window to tray while Performance tab remains selected
+        sub.Mode = PerformanceMonitorMode.Hidden;
+        Assert.Equal(PerformanceMonitorMode.Hidden, hub.CurrentMode);
+        Assert.Equal(1, hub.ActiveTimerCount);
+
+        for (int i = 0; i < 5; i++)
+        {
+            probe.Step(TimeSpan.FromSeconds(2), cpuDeltaMs: 500, diskReadDelta: 4L << 20, diskWriteDelta: 1L << 20, recheckDelta: 2L << 20);
+            clock.Advance(TimeSpan.FromSeconds(2));
+        }
+
+        // Zero UI notifications while hidden, but all 5 samples were recorded into the ring buffer!
+        Assert.Equal(visibleBeforeTray, sampledEvents);
+        Assert.Equal(5, hub.HiddenSampleCount);
+
+        // Restore window from tray
+        sub.Mode = PerformanceMonitorMode.Visible;
+        PerformanceMonitorSnapshot restored = hub.Snapshot();
+        Assert.Equal(7, restored.SampleCount);
+        Assert.Equal(7, restored.Series.Count);
+        Assert.True(restored.HasRates);
+        Assert.True(restored.Latest.CpuPct > 20.0);
+        Assert.True(restored.Latest.DiskReadBytesPerMinute > 0.0);
+        Assert.True(restored.Latest.RecheckBytesPerMinute > 0.0);
+    }
+
+    [Theory]
+    [InlineData(true, true, true, false, PerformanceMonitorMode.None)]
+    [InlineData(false, false, true, false, PerformanceMonitorMode.None)]
+    [InlineData(false, false, false, true, PerformanceMonitorMode.None)]
+    [InlineData(false, true, true, false, PerformanceMonitorMode.Visible)]
+    [InlineData(false, true, false, true, PerformanceMonitorMode.Hidden)]
+    [InlineData(false, true, false, false, PerformanceMonitorMode.None)]
+    public void ResolveModeFollowsZeroCostAndTrayRecordingMatrix(
+        bool closing, bool segmentSelected, bool windowShown, bool shellHidden, PerformanceMonitorMode expected)
+    {
+        Assert.Equal(expected, PerformanceMonitorHub.ResolveMode(closing, segmentSelected, windowShown, shellHidden));
+    }
+
+    [Fact]
+    public void RingWrapsDynamicResizeKeepsNewestAndClearResetsHistory()
+    {
+        IoManualClock clock = new(BaseUtc);
+        FakePerformanceProbe probe = new(BaseUtc);
+        using PerformanceMonitorHub hub = new(
+            probe,
+            clock,
+            new PerformanceMonitorOptions { SampleIntervalMs = 2000, HistorySamples = 30, ExportMinutes = 10 },
+            activateGlobalCounters: false);
+        using PerformanceMonitorSubscription sub = hub.Subscribe(PerformanceMonitorMode.Visible);
+
+        for (int i = 1; i <= 35; i++)
+        {
+            probe.ActiveDownloads = i;
+            probe.Step(TimeSpan.FromSeconds(2), cpuDeltaMs: 100, diskReadDelta: 1L << 20, diskWriteDelta: 0, recheckDelta: 0);
+            clock.Advance(TimeSpan.FromSeconds(2));
+        }
+
+        PerformanceMonitorSnapshot wrapped = hub.Snapshot();
+        Assert.Equal(30, wrapped.SampleCount);
+        Assert.Equal(6f, wrapped.Series.ActiveDownloads[0]);
+        Assert.Equal(35f, wrapped.Series.ActiveDownloads[^1]);
+
+        hub.Configure(new PerformanceMonitorOptions { SampleIntervalMs = 2000, HistorySamples = 40, ExportMinutes = 10 });
+        PerformanceMonitorSnapshot grown = hub.Snapshot();
+        Assert.Equal(40, grown.HistoryCapacity);
+        Assert.Equal(30, grown.SampleCount);
+        Assert.Equal(35f, grown.Series.ActiveDownloads[^1]);
+
+        hub.Clear();
+        PerformanceMonitorSnapshot cleared = hub.Snapshot();
+        Assert.Equal(0, cleared.SampleCount);
+        Assert.Equal(0, cleared.CompletedMinutesCount);
+        Assert.True(cleared.HasBaseline);
+        Assert.False(cleared.HasRates);
+    }
+
+    [Fact]
+    public void BuildExportTsvMatchesUnified63ColumnSchemaUnderGermanCultureAndIsNonDestructive()
+    {
+        CultureInfo previous = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
+            IoManualClock clock = new(BaseUtc);
+            FakePerformanceProbe probe = new(BaseUtc);
+            using PerformanceMonitorHub hub = new(
+                probe,
+                clock,
+                new PerformanceMonitorOptions { SampleIntervalMs = 2000, HistorySamples = 60, ExportMinutes = 10 },
+                activateGlobalCounters: true);
+            using PerformanceMonitorSubscription sub = hub.Subscribe(PerformanceMonitorMode.Visible);
+
+            // Advance 70 seconds => 1 completed minute row + 10-second partial final row
+            for (int i = 0; i < 35; i++)
+            {
+                probe.Step(TimeSpan.FromSeconds(2), cpuDeltaMs: 250, diskReadDelta: 2L << 20, diskWriteDelta: 1L << 20, recheckDelta: 1L << 20);
+                clock.Advance(TimeSpan.FromSeconds(2));
+            }
+
+            (string tsv1, int rows1) = hub.BuildExportTsv();
+            (string tsv2, int rows2) = hub.BuildExportTsv();
+
+            Assert.Equal(2, rows1);
+            Assert.Equal(rows1, rows2);
+            Assert.Equal(tsv1, tsv2);
+
+            string[] lines = tsv1.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+            Assert.Equal(3, lines.Length);
+            Assert.Equal(PerformanceMinuteFormatter.TsvHeader, lines[0]);
+
+            int expectedCols = PerformanceMinuteFormatter.TsvHeader.Split('\t').Length;
+            Assert.Equal(63, expectedCols);
+            string[] minuteCols = lines[1].Split('\t');
+            string[] finalCols = lines[2].Split('\t');
+            Assert.Equal(expectedCols, minuteCols.Length);
+            Assert.Equal(expectedCols, finalCols.Length);
+            Assert.Equal("minute", minuteCols[1]);
+            Assert.Equal("final", finalCols[1]);
+            Assert.Equal("60.0", minuteCols[4]);
+            Assert.Equal("10.0", finalCols[4]);
+            Assert.DoesNotContain(",", minuteCols[4]);
+            Assert.DoesNotContain(",", finalCols[4]);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previous;
+        }
+    }
+
+    [Fact]
+    public async Task TsvExportWritesUtf8WithoutBomTruncatesExistingFileAndHandlesCancel()
+    {
+        using MemoryStorageFile file = new();
+        file.Stream.Write(Encoding.UTF8.GetBytes(new string('Z', 4096)));
+        FakeStorageProvider provider = new() { Result = Task.FromResult<IStorageFile?>(file) };
+
+        string content = PerformanceMinuteFormatter.TsvHeader + "\n";
+        bool saved = await PerformanceTsvExport.ExportAsync(content, provider, new DateTime(2026, 12, 5, 16, 30, 5), CancellationToken.None);
+
+        Assert.True(saved);
+        Assert.Equal("meowchan-perf-2026-12-05-163005.tsv", provider.LastOptions!.SuggestedFileName);
+        byte[] bytes = file.Stream.ToArray();
+        Assert.False(bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF);
+        Assert.Equal(content, Encoding.UTF8.GetString(bytes));
+
+        FakeStorageProvider cancelled = new() { Result = Task.FromResult<IStorageFile?>(null) };
+        Assert.False(await PerformanceTsvExport.ExportAsync(content, cancelled, new DateTime(2026, 12, 5, 16, 30, 5), CancellationToken.None));
+    }
+
+    [Fact]
+    public void LinuxProcStatusParserExtractsBinaryRssHwmAndThreads()
+    {
+        const string sample = """
+            Name:	MeowChan
+            State:	S (sleeping)
+            VmPeak:	  900000 kB
+            VmHWM:	  512000 kB
+            VmRSS:	  262144 kB
+            Threads:	42
+            """;
+
+        Assert.True(PerformanceProcessProbe.TryParseLinuxProcStatus(sample, out long rss, out long hwm, out int threads));
+        Assert.Equal(262144L * 1024L, rss);
+        Assert.Equal(512000L * 1024L, hwm);
+        Assert.Equal(42, threads);
+
+        Assert.False(PerformanceProcessProbe.TryParseLinuxProcStatus("Name:\tMeowChan\n", out _, out _, out _));
+    }
+
+    [Fact]
+    public void UnitsFormatBinaryKiBMiBGiBAndPerMinuteRatesAcrossCultures()
+    {
+        CultureInfo en = CultureInfo.GetCultureInfo("en-US");
+        CultureInfo de = CultureInfo.GetCultureInfo("de-DE");
+
+        Assert.Equal("512 KiB/min", PerformanceUnits.RatePerMinute(512L << 10, en));
+        Assert.Equal("64 MiB/min", PerformanceUnits.RatePerMinute(64L << 20, en));
+        Assert.Equal("1.5 GiB/min", PerformanceUnits.RatePerMinute(1.5 * (1L << 30), en));
+        Assert.Equal("1,5 GiB/min", PerformanceUnits.RatePerMinute(1.5 * (1L << 30), de));
+        Assert.Equal("12.5 %", PerformanceUnits.Percent(12.5, en));
+        Assert.Equal("12,5 %", PerformanceUnits.Percent(12.5, de));
+        Assert.Equal("\u22126 min", PerformanceUnits.HistorySpanAxis(180, 2000, en));
+        Assert.Equal("\u221290 s", PerformanceUnits.HistorySpanAxis(45, 2000, en));
+        Assert.Equal("1 h 05 min", PerformanceUnits.Duration(3900, en));
+    }
+
+    private sealed class FakePerformanceProbe(DateTimeOffset startUtc) : IPerformanceProbe
+    {
+        private TimeSpan _uptime = TimeSpan.FromSeconds(10);
+        private long _cpuMs = 1_000;
+        private long _diskRead = 10L << 20;
+        private long _diskWrite = 5L << 20;
+        private long _recheckBytes = 2L << 20;
+        private long _recheckFiles = 2;
+
+        internal int CaptureCount { get; private set; }
+        internal int ActiveDownloads { get; set; } = 3;
+
+        internal void Step(TimeSpan delta, long cpuDeltaMs, long diskReadDelta, long diskWriteDelta, long recheckDelta)
+        {
+            _uptime += delta;
+            _cpuMs += cpuDeltaMs;
+            _diskRead += diskReadDelta;
+            _diskWrite += diskWriteDelta;
+            _recheckBytes += recheckDelta;
+            if (recheckDelta > 0) _recheckFiles++;
+        }
+
+        public PerformanceProbeReading Capture()
+        {
+            CaptureCount++;
+            DateTimeOffset ts = startUtc + _uptime;
+            PerformanceMinuteReading minute = new(
+                TimestampUtc: ts,
+                Uptime: _uptime,
+                Work: new PerformanceWorkTotals(_recheckFiles, _recheckBytes, 0, 0, 10, 5, 1L << 20, 512L << 10,
+                    8, 8, 0, 0, 16L << 20, 20, 0, 1),
+                Transfer: new TransferMeterTotals(16L << 20, 64L << 10, _diskWrite, _diskRead, 30, 0),
+                Queue: new QueueOccupancyReading(ActiveDownloads, 4, 1, 16L << 20, 8),
+                Runtime: new GcAndProcessReading(180L << 20, 240L << 20, 120L << 20, 300L << 20, 8L << 20, 16L << 20,
+                    20, 5, 1, 12, 0, 0, 420L << 20, _cpuMs, 38, 12, 2),
+                Workers: new PluginWorkerResourceSample(2, 3, 96L << 20, 1_500, 4L << 20));
+            VerificationDiagnosticsSnapshot verification = new(
+                PendingScheduledVerifications: 12,
+                PendingProvisionalRenewals: 3,
+                PendingLegacyTargets: 1,
+                LeftToNextCheck: 4,
+                RoundDone: 25,
+                RoundTotal: 40,
+                CompletedSessionVerifications: _recheckFiles,
+                CompletedSessionBytes: _recheckBytes,
+                ReadBudgetMiBPerMinute: 64,
+                FilesPerMinuteLimit: 60,
+                NextDelay: TimeSpan.Zero,
+                DeferredInTray: false,
+                Paused: false,
+                SessionVerifiedOriginals: 30);
+            return new PerformanceProbeReading(minute, 450L << 20, verification);
+        }
+    }
+
+    private sealed class FakeStorageProvider : IStorageProvider
+    {
+        public bool CanOpen => false;
+        public bool CanSave => true;
+        public bool CanPickFolder => false;
+        public FilePickerSaveOptions? LastOptions { get; private set; }
+        public Task<IStorageFile?> Result { get; init; } = Task.FromResult<IStorageFile?>(null);
+
+        public Task<IStorageFile?> SaveFilePickerAsync(FilePickerSaveOptions options)
+        {
+            LastOptions = options;
+            return Result;
+        }
+        public Task<IReadOnlyList<IStorageFile>> OpenFilePickerAsync(FilePickerOpenOptions options) => throw new NotSupportedException();
+        public Task<OpenFilePickerResult> OpenFilePickerWithResultAsync(FilePickerOpenOptions options) => throw new NotSupportedException();
+        public Task<SaveFilePickerResult> SaveFilePickerWithResultAsync(FilePickerSaveOptions options) => throw new NotSupportedException();
+        public Task<IReadOnlyList<IStorageFolder>> OpenFolderPickerAsync(FolderPickerOpenOptions options) => throw new NotSupportedException();
+        public Task<IStorageBookmarkFile?> OpenFileBookmarkAsync(string bookmark) => throw new NotSupportedException();
+        public Task<IStorageBookmarkFolder?> OpenFolderBookmarkAsync(string bookmark) => throw new NotSupportedException();
+        public Task<IStorageFile?> TryGetFileFromPathAsync(Uri filePath) => throw new NotSupportedException();
+        public Task<IStorageFolder?> TryGetFolderFromPathAsync(Uri folderPath) => throw new NotSupportedException();
+        public Task<IStorageFolder?> TryGetWellKnownFolderAsync(WellKnownFolder wellKnownFolder) => throw new NotSupportedException();
+    }
+
+    private sealed class MemoryStorageFile : IStorageFile
+    {
+        internal MemoryStream Stream { get; } = new();
+        public string Name => "perf.tsv";
+        public Uri Path => throw new NotSupportedException();
+        public bool CanBookmark => false;
+        public Task<Stream> OpenReadAsync() => throw new NotSupportedException();
+        public Task<Stream> OpenWriteAsync() => Task.FromResult<Stream>(Stream);
+        public Task<StorageItemProperties> GetBasicPropertiesAsync() => throw new NotSupportedException();
+        public Task<string?> SaveBookmarkAsync() => throw new NotSupportedException();
+        public Task<IStorageFolder?> GetParentAsync() => throw new NotSupportedException();
+        public Task DeleteAsync() => throw new NotSupportedException();
+        public Task<IStorageItem?> MoveAsync(IStorageFolder destination) => throw new NotSupportedException();
+        public void Dispose() => Stream.Dispose();
+    }
+}

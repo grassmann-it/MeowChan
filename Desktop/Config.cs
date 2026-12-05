@@ -762,6 +762,16 @@ namespace MeowChan
         /// <summary>Most sources (rows and keys per day); further sources are summed into one "other" row.</summary>
         public int StatsMaxSources { get; set; } = StatsMaxSourcesDefault;
         internal const int StatsMaxSourcesDefault = 64, StatsMaxSourcesMinimum = 8, StatsMaxSourcesMaximum = 256;
+        // Performance tab (Status > Performance): zero cost while the tab is not open; bounds are settings (default/min/max).
+        /// <summary>Sampling interval of the Performance tab in milliseconds (both visible and while recording in the tray).</summary>
+        public int PerfSampleIntervalMs { get; set; } = PerfSampleIntervalMsDefault;
+        internal const int PerfSampleIntervalMsDefault = 2000, PerfSampleIntervalMsMinimum = 500, PerfSampleIntervalMsMaximum = 60_000;
+        /// <summary>How many live readings the Performance tab keeps in its ring buffer for its mini-graphs.</summary>
+        public int PerfHistorySamples { get; set; } = PerfHistorySamplesDefault;
+        internal const int PerfHistorySamplesDefault = 180, PerfHistorySamplesMinimum = 30, PerfHistorySamplesMaximum = 3600;
+        /// <summary>How many completed 1-minute rows the Performance tab keeps in memory for TSV export.</summary>
+        public int PerfExportMinutes { get; set; } = PerfExportMinutesDefault;
+        internal const int PerfExportMinutesDefault = 180, PerfExportMinutesMinimum = 10, PerfExportMinutesMaximum = 1440;
         /// <summary>What the graph in the header shows: "Auto", "Network", "Disk", "NetworkAndDisk" (both stacked), "SideBySide", "Text" or "Off" (hides the display and its measuring; see IoStatsDisplay.ResolveHeaderLayout). The statistics page always shows both.</summary>
         [JsonConverter(typeof(DesktopPreferenceStringConverter))]
         public string StatsHeaderGraph
@@ -1873,13 +1883,19 @@ namespace MeowChan
         public bool ArchiveThreadListHidden { get; set; }
         internal const string StatusPageSegmentStatistics = "statistics";
         internal const string StatusPageSegmentDiagnostics = "diagnostics";
+        internal const string StatusPageSegmentPerformance = "performance";
         /// <summary>The segment of the Status page that its footer button and menu entry open: the one used last. Not a
         /// setting: no editor shows it. Anything unknown reads as the statistics segment.</summary>
         [JsonConverter(typeof(DesktopPreferenceStringConverter))]
         public string StatusPageSegment
         {
             get => _statusPageSegment;
-            set => _statusPageSegment = value == StatusPageSegmentDiagnostics ? StatusPageSegmentDiagnostics : StatusPageSegmentStatistics;
+            set => _statusPageSegment = value switch
+            {
+                StatusPageSegmentDiagnostics => StatusPageSegmentDiagnostics,
+                StatusPageSegmentPerformance => StatusPageSegmentPerformance,
+                _ => StatusPageSegmentStatistics
+            };
         }
 
         /// <summary>English, path-free description of a failed load for the log; the window shows <see cref="LocalizedLoadWarning"/>.</summary>
@@ -2359,6 +2375,12 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(StatsPersistIntervalMinutes), "StatsPersistIntervalMinutes is outside its supported range (" + StatsPersistIntervalMinutesMinimum + " to " + StatsPersistIntervalMinutesMaximum + ").");
             if (StatsMaxSources is < StatsMaxSourcesMinimum or > StatsMaxSourcesMaximum)
                 throw new ArgumentOutOfRangeException(nameof(StatsMaxSources), "StatsMaxSources is outside its supported range (" + StatsMaxSourcesMinimum + " to " + StatsMaxSourcesMaximum + ").");
+            if (PerfSampleIntervalMs is < PerfSampleIntervalMsMinimum or > PerfSampleIntervalMsMaximum)
+                throw new ArgumentOutOfRangeException(nameof(PerfSampleIntervalMs), "PerfSampleIntervalMs is outside its supported range (" + PerfSampleIntervalMsMinimum + " to " + PerfSampleIntervalMsMaximum + ").");
+            if (PerfHistorySamples is < PerfHistorySamplesMinimum or > PerfHistorySamplesMaximum)
+                throw new ArgumentOutOfRangeException(nameof(PerfHistorySamples), "PerfHistorySamples is outside its supported range (" + PerfHistorySamplesMinimum + " to " + PerfHistorySamplesMaximum + ").");
+            if (PerfExportMinutes is < PerfExportMinutesMinimum or > PerfExportMinutesMaximum)
+                throw new ArgumentOutOfRangeException(nameof(PerfExportMinutes), "PerfExportMinutes is outside its supported range (" + PerfExportMinutesMinimum + " to " + PerfExportMinutesMaximum + ").");
             if (GalleryImageCacheMiB is < GalleryImageCacheMiBMinimum or > GalleryImageCacheMiBMaximum)
                 throw new ArgumentOutOfRangeException(nameof(GalleryImageCacheMiB), "GalleryImageCacheMiB is outside its supported range (" + GalleryImageCacheMiBMinimum + " to " + GalleryImageCacheMiBMaximum + ").");
             if (GalleryPreloadAhead is < GalleryPreloadAheadMinimum or > GalleryPreloadAheadMaximum)
@@ -2688,6 +2710,9 @@ namespace MeowChan
                 StatsRetentionDays = StatsRetentionDays,
                 StatsPersistIntervalMinutes = StatsPersistIntervalMinutes,
                 StatsMaxSources = StatsMaxSources,
+                PerfSampleIntervalMs = PerfSampleIntervalMs,
+                PerfHistorySamples = PerfHistorySamples,
+                PerfExportMinutes = PerfExportMinutes,
                 StatsHeaderGraph = StatsHeaderGraph,
                 StatsHeaderIcons = StatsHeaderIcons,
                 HeaderTagline = HeaderTagline,
@@ -3062,6 +3087,9 @@ namespace MeowChan
             StatsRetentionDays = source.StatsRetentionDays;
             StatsPersistIntervalMinutes = source.StatsPersistIntervalMinutes;
             StatsMaxSources = source.StatsMaxSources;
+            PerfSampleIntervalMs = source.PerfSampleIntervalMs;
+            PerfHistorySamples = source.PerfHistorySamples;
+            PerfExportMinutes = source.PerfExportMinutes;
             StatsHeaderGraph = source.StatsHeaderGraph;
             StatsHeaderIcons = source.StatsHeaderIcons;
             HeaderTagline = source.HeaderTagline;
@@ -3406,6 +3434,9 @@ namespace MeowChan
             StatsRetentionDays = source.StatsRetentionDays;
             StatsPersistIntervalMinutes = source.StatsPersistIntervalMinutes;
             StatsMaxSources = source.StatsMaxSources;
+            PerfSampleIntervalMs = source.PerfSampleIntervalMs;
+            PerfHistorySamples = source.PerfHistorySamples;
+            PerfExportMinutes = source.PerfExportMinutes;
             StatsHeaderGraph = source.StatsHeaderGraph;
             StatsHeaderIcons = source.StatsHeaderIcons;
             HeaderTagline = source.HeaderTagline;
