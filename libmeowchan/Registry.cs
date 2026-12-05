@@ -102,6 +102,7 @@ public sealed partial class Registry : IAsyncDisposable
     // Deterministic completion/admission interleaving seam; invoked before taking Registry locks.
     internal Func<Task>? BeforeCompletionScan { get; set; }
     internal Func<CancellationToken, Task>? BeforeChanMediaAdmission { get; set; }
+    internal Action? BeforeLiveMediaRetry { get; set; }
 
     /// <summary>Asynchronous coalesced invalidation. Subscribe first, then read GetSnapshot; intermediate transitions may coalesce.</summary>
     public event Action? StateChanged
@@ -967,7 +968,8 @@ public sealed partial class Registry : IAsyncDisposable
             if (_stopping || !_watches.TryGetValue(Key(thread), out Watch? watch) || !ReferenceEquals(watch.Thread, thread)
                 || watch.Stopping || !watch.Ready) return 0;
         }
-        return _queue.RequestMediaRetryAdmitted(thread, mediaIdentifier, admission, confirmedTargets);
+        BeforeLiveMediaRetry?.Invoke();
+        return _queue.RequestMediaRetryAdmitted(thread, mediaIdentifier, admission, confirmedTargets, liveOnly: true);
     }
 
     /// <summary>Repairs a completed thread from saved retrieval metadata without polling its endpoint.</summary>
@@ -1463,12 +1465,18 @@ public sealed partial class Registry : IAsyncDisposable
         finally
         {
             _gate.Release();
-            // Publish the refreshed projection without scheduling another completion scan.
-            // Event-only consumers must receive an invalidation after durable media results become visible.
-            if (refreshed) _stateChanges.Signal();
+            try
+            {
+                // Invalidate event-only consumers without scheduling another completion scan.
+                if (refreshed) _stateChanges.Signal();
+            }
+            finally
+            {
+                // Even if a later commit in this scan failed, retire every watch already marked.
+                if (completed.Count > 0)
+                    await Task.WhenAll(completed.Select(item => FinishWatchRemovalAsync(item.Key, item.Watch))).ConfigureAwait(false);
+            }
         }
-        if (completed.Count > 0)
-            await Task.WhenAll(completed.Select(item => FinishWatchRemovalAsync(item.Key, item.Watch))).ConfigureAwait(false);
     }
 
     private bool TryCommitCompletion(WorkStateAccess work, ResourceKey key, WorkResource state, IThread thread, ProfileAdmissionToken? admission)

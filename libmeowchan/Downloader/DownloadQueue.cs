@@ -687,7 +687,7 @@ public partial class DownloadQueue : IAsyncDisposable
         => RequestMediaRetryAdmitted(thread, mediaIdentifier, null);
 
     internal int RequestMediaRetryAdmitted(IThread thread, string? mediaIdentifier, ProfileAdmissionToken? admission,
-        IReadOnlyDictionary<MediaWork, string>? confirmedTargets = null)
+        IReadOnlyDictionary<MediaWork, string>? confirmedTargets = null, bool liveOnly = false)
     {
         ArgumentNullException.ThrowIfNull(thread);
         IWorkStateStore? store = _workStore;
@@ -719,19 +719,20 @@ public partial class DownloadQueue : IAsyncDisposable
         }
         if (candidates.Count == 0) return 0;
         int count = store is WorkStateStore
-            ? RequestMediaRetryBatch(thread, owner, store, candidates, admission)
-            : RequestMediaRetryFallback(thread, owner, store, candidates, admission);
+            ? RequestMediaRetryBatch(thread, owner, store, candidates, admission, liveOnly)
+            : RequestMediaRetryFallback(thread, owner, store, candidates, admission, liveOnly);
         if (count > 0) _changes.Signal();
         return count;
     }
 
     private int RequestMediaRetryBatch(IThread thread, WorkResource owner, IWorkStateStore store,
-        List<(MediaWork Media, string? ConfirmedVolume)> candidates, ProfileAdmissionToken? admission)
+        List<(MediaWork Media, string? ConfirmedVolume)> candidates, ProfileAdmissionToken? admission, bool liveOnly)
     {
         List<Transition> itemTransitions = new(candidates.Count);
         try
         {
             using IDisposable resourceFence = WorkStateAccess.For(store).Enter(owner.Url);
+            if (liveOnly && !HasLiveRetryOwner(store, owner)) return 0;
             Dictionary<MediaWorkKey, MediaWork> currentRows = new(candidates.Count);
             foreach (MediaWork row in store.LoadMedia(owner.Url, owner.Generation))
                 currentRows[MediaWorkKey.Of(row)] = row;
@@ -809,11 +810,11 @@ public partial class DownloadQueue : IAsyncDisposable
     }
 
     private int RequestMediaRetryFallback(IThread thread, WorkResource owner, IWorkStateStore store,
-        List<(MediaWork Media, string? ConfirmedVolume)> candidates, ProfileAdmissionToken? admission)
+        List<(MediaWork Media, string? ConfirmedVolume)> candidates, ProfileAdmissionToken? admission, bool liveOnly)
     {
         int count = 0;
         foreach (var (media, confirmedVolume) in candidates)
-            if (RequestMediaRetryItem(thread, owner, store, media, admission, confirmedVolume, signalSchedule: false)) count++;
+            if (RequestMediaRetryItem(thread, owner, store, media, admission, confirmedVolume, liveOnly)) count++;
         if (count > 0)
         {
             lock (_stateLock) SignalScheduleLocked();
@@ -822,9 +823,10 @@ public partial class DownloadQueue : IAsyncDisposable
     }
 
     private bool RequestMediaRetryItem(IThread thread, WorkResource owner, IWorkStateStore store, MediaWork media,
-        ProfileAdmissionToken? admission, string? confirmedVolume, bool signalSchedule = true)
+        ProfileAdmissionToken? admission, string? confirmedVolume, bool liveOnly)
     {
         using IDisposable resourceFence = WorkStateAccess.For(store).Enter(owner.Url);
+        if (liveOnly && !HasLiveRetryOwner(store, owner)) return false;
         MediaWork? current = WorkStateAccess.For(store).FindMedia(MediaWorkKey.Of(media));
         if (current == null || !WorkStateComparison.Equal(current, media) || !current.CanRequestRetry) return false;
         DownloadItem item = RestoreItem(thread, current, explicitRetry: true);
@@ -856,10 +858,15 @@ public partial class DownloadQueue : IAsyncDisposable
             if (!ItemOwnerCurrentLocked(item, owner)) return false;
             _quarantined.Remove(prepared.Job);
             _scheduled[prepared.Job] = new ScheduledWork(item, manual);
-            if (signalSchedule) SignalScheduleLocked();
         }
         return true;
     }
+
+    // Checked under the same resource fence as completion and retry publication. The registry's
+    // in-memory Stopping check alone cannot distinguish a completion committed in the meantime.
+    private static bool HasLiveRetryOwner(IWorkStateStore store, WorkResource owner) =>
+        WorkStateAccess.For(store).FindOwnerSummary(owner.Url) is { } current
+        && current.Generation == owner.Generation && current.Intent is WorkIntent.Watching or WorkIntent.Repairing;
 
     private DownloadItem RestoreItem(IThread thread, MediaWork media, bool explicitRetry = false)
     {

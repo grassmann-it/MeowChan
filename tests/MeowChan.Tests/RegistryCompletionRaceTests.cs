@@ -1,6 +1,7 @@
 using MeowChan.Downloader;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
+using Microsoft.Data.Sqlite;
 
 namespace MeowChan.Tests;
 
@@ -25,11 +26,16 @@ public sealed class RegistryCompletionRaceTests
         }
     }
 
-    private sealed class SignalOnDone(TaskCompletionSource done) : IProgress<(int Done, int Total)>
+    private sealed class CompletionSessionStore(TaskCompletionSource saving, TaskCompletionSource release) : ISessionStore
     {
-        public void Report((int Done, int Total) value)
+        public Task<SessionLoadResult> LoadAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult(new SessionLoadResult(new SessionSnapshot(), null, false));
+
+        public Task SaveAsync(SessionSnapshot snapshot, CancellationToken cancellationToken = default)
         {
-            if (value.Total > 0 && value.Done >= value.Total) done.TrySetResult();
+            if (snapshot.ThreadUrls.Length != 0) return Task.CompletedTask;
+            saving.TrySetResult();
+            return release.Task.WaitAsync(cancellationToken);
         }
     }
 
@@ -58,6 +64,11 @@ public sealed class RegistryCompletionRaceTests
 
         TaskCompletionSource stopStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource releaseStop = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource scan = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource saving = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource releaseSave = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource liveAdmitted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim releaseLive = new();
         int blocked = 0;
         IThread? stoppingThread = null;
         using StubImageBoard board = new();
@@ -68,10 +79,29 @@ public sealed class RegistryCompletionRaceTests
         await using DownloadQueue queue = new(1, 1L << 30);
         queue.TargetGate.ProbeOverride = (_, _, _, _) => Task.FromResult<string?>(null);
         await using Registry registry = new([board], queue, root.Path, TimeSpan.FromHours(1), 60,
-            persistSession: false, workStore: work) { ConfirmedDownloadRoot = root };
+            new CompletionSessionStore(saving, releaseSave), workStore: work) { ConfirmedDownloadRoot = root };
+        registry.BeforeCompletionScan = () => scan.Task;
+        registry.BeforeLiveMediaRetry = () =>
+        {
+            liveAdmitted.TrySetResult();
+            if (!releaseLive.Wait(TestWait.Timeout)) throw new TimeoutException("The live retry was not released.");
+        };
         try
         {
             await registry.StartAsync(lease).WaitAsync(TestWait.Timeout);
+            IThread live = Assert.Single(registry.Threads);
+            Task<int> liveRetry = Task.Run(() => registry.RetryMissingMedia(live));
+            await liveAdmitted.Task.WaitAsync(TestWait.Timeout);
+            scan.TrySetResult();
+            await saving.Task.WaitAsync(TestWait.Timeout);
+            Assert.Equal(WorkIntent.Completed, Assert.Single(work.LoadResources()).Intent);
+            Assert.False(stopStarted.Task.IsCompleted); // Queue still owns the original watch.
+
+            releaseLive.Set();
+            Assert.Equal(0, await liveRetry.WaitAsync(TestWait.Timeout));
+            Assert.Equal(MediaWorkStatus.Expired, Assert.Single(work.LoadMedia(Url, 1)).Status);
+
+            releaseSave.TrySetResult();
             await stopStarted.Task.WaitAsync(TestWait.Timeout);
 
             Assert.Equal(WorkIntent.Completed, Assert.Single(work.LoadResources()).Intent);
@@ -89,6 +119,9 @@ public sealed class RegistryCompletionRaceTests
         }
         finally
         {
+            scan.TrySetResult();
+            releaseLive.Set();
+            releaseSave.TrySetResult();
             releaseStop.TrySetResult();
         }
     }
@@ -134,11 +167,14 @@ public sealed class RegistryCompletionRaceTests
             await stopStarted.Task.WaitAsync(TestWait.Timeout);
 
             Assert.Equal(WorkIntent.Completed, Assert.Single(work.LoadResources()).Intent);
-            TaskCompletionSource measured = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource waiting = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            registry.BeforeStorageTeardownWait = () => waiting.TrySetResult();
             Task<StorageConfirmationResult> confirm = registry.ConfirmStorageAsync(root,
-                new Dictionary<string, long> { [Url] = 1 }, new SignalOnDone(measured), CancellationToken.None);
-            await measured.Task.WaitAsync(TestWait.Timeout);
+                new Dictionary<string, long> { [Url] = 1 }, progress: null, CancellationToken.None);
+            await waiting.Task.WaitAsync(TestWait.Timeout);
             Assert.False(confirm.IsCompleted);
+            Assert.Equal(WorkIntent.Completed, Assert.Single(work.LoadResources()).Intent);
+            Assert.Equal(MediaWorkStatus.NeedsIntervention, Assert.Single(work.LoadMedia(Url, 1)).Status);
 
             releaseStop.TrySetResult();
             StorageConfirmationResult result = await confirm.WaitAsync(TestWait.Timeout);
@@ -155,5 +191,58 @@ public sealed class RegistryCompletionRaceTests
         {
             releaseStop.TrySetResult();
         }
+    }
+
+    [Fact]
+    public async Task CompletionFailureOnSecondWatchStillTearsDownFirstWatch()
+    {
+        using TempDirectory profile = new();
+        using TempDirectory downloads = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        WorkStateStore work = new(profile.Path, lease);
+        foreach (string url in new[] { Url, "https://stub.test/g/thread/124" })
+            work.CommitIntent(new()
+            {
+                Url = url, OutputRoot = downloads.Path, Generation = 1, IsThread = true,
+                Intent = WorkIntent.Watching, Source = ThreadSourceStateValue.NotFound
+            });
+
+        using (SqliteConnection db = new(new SqliteConnectionStringBuilder
+        { DataSource = Path.Combine(profile.Path, "work-state.sqlite"), Pooling = false }.ToString()))
+        {
+            db.Open();
+            using SqliteCommand trigger = db.CreateCommand();
+            trigger.CommandText = $"""
+                CREATE TRIGGER reject_second_completion BEFORE UPDATE ON work_resources
+                WHEN json_extract(NEW.payload,'$.intent')={(int)WorkIntent.Completed}
+                AND EXISTS (SELECT 1 FROM work_resources WHERE url<>NEW.url AND json_extract(payload,'$.intent')={(int)WorkIntent.Completed})
+                BEGIN SELECT RAISE(ABORT, 'fixture: second completion failed'); END;
+                """;
+            trigger.ExecuteNonQuery();
+        }
+
+        TaskCompletionSource scan = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource releaseStop = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        releaseStop.SetResult();
+        using StubImageBoard board = new();
+        board.ThreadFactory = uri => new SlowStopThread(board.Board, uri, () => true, _ => { }, stopped, releaseStop);
+        await using DownloadQueue queue = new(1, 1L << 30);
+        await using Registry registry = new([board], queue, downloads.Path, TimeSpan.FromHours(1), 60, workStore: work);
+        registry.BeforeCompletionScan = () => scan.Task;
+        try
+        {
+            await registry.StartAsync(lease).WaitAsync(TestWait.Timeout);
+            Assert.Equal(2, registry.Threads.Count);
+            scan.TrySetResult();
+            await stopped.Task.WaitAsync(TestWait.Timeout);
+            using CancellationTokenSource timeout = new(TestWait.Timeout);
+            await registry.DrainBackgroundTasksAsync(timeout.Token);
+            Assert.Contains(registry.GetSnapshot().Warnings, warning => warning.Contains("fixture: second completion failed", StringComparison.Ordinal));
+            var completed = Assert.Single(work.LoadResources(), resource => resource.Intent == WorkIntent.Completed);
+            // A stale stopping watch would wait indefinitely instead of probing the empty repair selection.
+            Assert.Equal(0, await registry.RetryCompletedMediaAsync(completed.Url).WaitAsync(TestWait.Timeout));
+        }
+        finally { scan.TrySetResult(); }
     }
 }

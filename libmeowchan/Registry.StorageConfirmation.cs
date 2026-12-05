@@ -12,6 +12,8 @@ using MeowChan.Persistence;
 
 public sealed partial class Registry
 {
+    internal Action? BeforeStorageTeardownWait { get; set; }
+
     private IThread? LiveStorageThread(Resource? resource)
     {
         lock (_state)
@@ -167,6 +169,7 @@ public sealed partial class Registry
                     return;
                 }
             }
+            BeforeStorageTeardownWait?.Invoke();
             await oldLifetime!.WaitAsync(token).ConfigureAwait(false);
         }
     }
