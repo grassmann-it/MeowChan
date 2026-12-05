@@ -53,6 +53,18 @@ public sealed partial class MediaPage
         UpdateAudioNote();
     }
 
+    private void RestartAudioProbeForBoundary()
+    {
+        lock (_audioScanLock)
+        {
+            _activeAudioScan?.Cancel();
+            _audioScan = null;
+        }
+        _audioProgress = null;
+        UpdateAudioNote();
+        if (_snapshot is { } current) StartAudioProbe(current);
+    }
+
     /// <summary>Starts (or restarts, for a newer index) the low-priority sound check of the videos in the index.</summary>
     private void StartAudioProbe(MediaLibrarySnapshot snapshot)
     {
@@ -107,6 +119,7 @@ public sealed partial class MediaPage
             MediaAudioMap result = await MediaLibraryAudioScanner.ScanAsync(snapshot, current, async (entry, token) =>
             {
                 if (!waited) { waited = true; await WaitForFirstThumbnailWaveAsync(token).ConfigureAwait(false); }
+                if (BooruMediaIdentity.IsBooruThread(entry.Thread) && !AllowsBooruAudioProbe(entry)) return null;
                 return await OpenForAudioProbeAsync(manifests, entry, token).ConfigureAwait(false);
             },
                 (map, progress) => Post(map, progress), cachePath, scan.Token, AudioCacheLimits?.Invoke()).ConfigureAwait(false);
@@ -134,6 +147,9 @@ public sealed partial class MediaPage
         while (waited.Elapsed < AudioScanMaximumWait && MediaLibraryTileView.PendingThumbnailLoads > 0)
             await Task.Delay(100, token).ConfigureAwait(false);
     }
+
+    private bool AllowsBooruAudioProbe(MediaLibraryEntry entry) =>
+        new MediaContentBoundary(ReadContentProfile?.Invoke()?.Filter, ReadBooruCatalog).Allows(entry);
 
     private static async Task<Stream?> OpenForAudioProbeAsync(RecentManifestViews manifests, MediaLibraryEntry entry, CancellationToken token)
     {

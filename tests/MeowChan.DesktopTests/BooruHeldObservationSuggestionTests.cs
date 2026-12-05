@@ -56,6 +56,58 @@ public sealed class BooruHeldObservationSuggestionTests
         finally { source.End(); }
     });
 
+    [Fact]
+    public async Task LocalAutocompleteStaysSelectableDuringAndAfterHeldObservationUntilNewObservationEnters()
+    {
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        BooruCatalogStore store = new(profile.Path, lease);
+        store.UpsertPost(Claim(BooruPostClaimRating.General, "g"), DateTimeOffset.UnixEpoch);
+        store.UpsertPost(new("danbooru", "42", BooruPostClaimPresence.Rating | BooruPostClaimPresence.Tags,
+            Rating: BooruPostClaimRating.General, RawRating: "g",
+            Tags: [new("sky", BooruPostClaimTagCategory.General)]), DateTimeOffset.UnixEpoch);
+        BooruLocalTagSuggestions suggestions = new();
+
+        using (store.HoldObservedPage([Claim(BooruPostClaimRating.Explicit, "e")]))
+        {
+            Assert.Equal("sky", Assert.Single(await suggestions.FindAsync(store.Read, Danbooru, "sk", 12)).Name);
+            Assert.False(suggestions.HasCachedIndexes);
+            // Selecting an already-filtered allowed suggestion while the same observation is held must succeed.
+            Assert.True(suggestions.IsCurrent(store.Read()));
+
+            // Entering another held observation must invalidate the open popup.
+            using (store.HoldObservedPage([new("danbooru", "42", BooruPostClaimPresence.Rating,
+                Rating: BooruPostClaimRating.Explicit, RawRating: "e")]))
+                Assert.False(suggestions.IsCurrent(store.Read()));
+        }
+
+        // First selection right after a held observation ends without committing must also succeed.
+        using (store.HoldObservedPage([Claim(BooruPostClaimRating.Explicit, "e")]))
+            Assert.Equal("sky", Assert.Single(await suggestions.FindAsync(store.Read, Danbooru, "sk", 12)).Name);
+        Assert.True(suggestions.IsCurrent(store.Read()));
+    }
+
+    [Fact]
+    public void MediaSourceTagIndexCacheBypassesCachedIndexWhileStricterObservationIsHeld()
+    {
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        BooruCatalogStore store = new(profile.Path, lease);
+        store.UpsertPost(Claim(BooruPostClaimRating.General, "g"), DateTimeOffset.UnixEpoch);
+
+        BooruCatalogSnapshot baseline = store.Read() with { PresentationFilter = Danbooru.Filter };
+        MediaSourceTagIndexCache cache = new();
+        Assert.Equal(1, cache.For(baseline).PostCount);
+
+        using (store.HoldObservedPage([Claim(BooruPostClaimRating.Explicit, "e")]))
+        {
+            Assert.Equal(0, cache.For(baseline).PostCount);
+            Assert.False(cache.HasCachedIndex);
+        }
+
+        Assert.Equal(1, cache.For(baseline).PostCount);
+    }
+
     private static BooruPostClaim Claim(BooruPostClaimRating rating, string raw) => new("danbooru", "41",
         BooruPostClaimPresence.Rating | BooruPostClaimPresence.Tags, Rating: rating, RawRating: raw,
         Tags: [new("cloud", BooruPostClaimTagCategory.General)]);

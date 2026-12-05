@@ -104,8 +104,12 @@ internal sealed partial class DesktopSessionHost
         {
             // The add and the content decision share one profile exclusion: a post held or withdrawn at the write
             // never lands in tag-queue.json and is never reported as added.
-            if (frozen.Any(item => !AllowsLocalMediaThread(item.Thread)))
-                throw new InvalidOperationException("The medium is outside the current content boundary.");
+            if (frozen.Any(item => item.BooruPost != null || BooruMediaIdentity.IsBooruThread(item.Thread)))
+            {
+                MediaContentBoundary boundary = ReadLocalMediaBoundary();
+                if (frozen.Any(item => !boundary.Allows(item.ToLibraryEntry())))
+                    throw new InvalidOperationException("The medium is outside the current content boundary.");
+            }
             return store.Add(frozen, token);
         }), token, result => result.Snapshot, result => result.Changed);
     }

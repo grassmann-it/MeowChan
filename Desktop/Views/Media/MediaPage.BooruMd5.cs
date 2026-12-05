@@ -56,7 +56,7 @@ public sealed partial class MediaPage
         }
 
         if (selection.Any(IsOriginal)) Add("booru.md5.batch.selected", () => selection);
-        if (_snapshot?.Entries.Any(IsOriginal) == true)
-            Add("booru.md5.batch.all", () => _snapshot?.Entries ?? []);
+        if (_snapshot is { } snapshot && BoundaryVisibleEntries(snapshot.Entries).Any(IsOriginal))
+            Add("booru.md5.batch.all", () => _snapshot is { } current ? BoundaryVisibleEntries(current.Entries) : []);
     }
 }

@@ -210,6 +210,11 @@ internal sealed class MediaSourceTagIndexCache
     internal MediaSourceTagIndex For(BooruCatalogSnapshot? catalog)
     {
         if (catalog == null) return MediaSourceTagIndex.Empty;
+        if (catalog.SourceStore is { HasObservationsInProgress: true })
+        {
+            lock (_sync) _last = null;
+            return MediaSourceTagIndex.From(catalog);
+        }
         lock (_sync)
         {
             if (_last != null && _last.IsFor(catalog)) return _last;

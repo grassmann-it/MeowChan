@@ -60,7 +60,9 @@ namespace MeowChan
             _optionsFor = null;
             if (_providerEntries > 0)
             {
+                _sourceTagCache.Clear();
                 InvalidateSizeOverview();
+                RestartAudioProbeForBoundary();
                 Present(keepView: true, boundaryChanged: true);
             }
         }

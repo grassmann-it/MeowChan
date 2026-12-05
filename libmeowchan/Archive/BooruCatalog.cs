@@ -570,12 +570,15 @@ internal sealed class BooruCatalogStore
     {
         internal BooruPendingContentStore PendingContent { get; } = new(lease);
         private long _localRatingRevision;
+        private long _observationsInProgressRevision;
         internal ConcurrentDictionary<BooruPostKey, ImmutableList<BooruPostClaim>> ObservingPage { get; } = new();
         internal ConcurrentDictionary<BooruPostKey, byte> FailedContentWrites { get; } = new();
         internal event Action? LocalRatingChanged;
         internal event Action<BooruPostKey>? WatcherFindingsChanged;
 
         internal long LocalRatingRevision => Volatile.Read(ref _localRatingRevision);
+        internal long ObservationsInProgressRevision => Volatile.Read(ref _observationsInProgressRevision);
+        internal void AdvanceObservationsInProgressRevision() => Interlocked.Increment(ref _observationsInProgressRevision);
         internal void PublishLocalRating()
         {
             Interlocked.Increment(ref _localRatingRevision);
@@ -637,6 +640,7 @@ internal sealed class BooruCatalogStore
             _changes = changes;
             _posts = posts;
             foreach (var post in posts) changes.ObservingPage.AddOrUpdate(post.Identity, ImmutableList.Create(post), (_, prior) => prior.Add(post));
+            if (posts.Count > 0) changes.AdvanceObservationsInProgressRevision();
         }
 
         public void Dispose()
@@ -651,6 +655,7 @@ internal sealed class BooruCatalogStore
     }
 
     internal bool HasObservationsInProgress => !_changes.ObservingPage.IsEmpty;
+    internal long ObservationsInProgressRevision => _changes.ObservationsInProgressRevision;
 
     internal ImmutableList<BooruPostClaim> ObservationsInProgress(BooruPostKey key) =>
         _changes.ObservingPage.GetValueOrDefault(key) ?? ImmutableList<BooruPostClaim>.Empty;
