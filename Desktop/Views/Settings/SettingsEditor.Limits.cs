@@ -71,6 +71,8 @@ public partial class SettingsEditor
             if (_isClosed || change.Property != ToggleButton.IsCheckedProperty) return;
             _draftRevision++;
             RetireSavedStatus();
+            // The same signal the numeric rows send: the "(1 changed)" counter and the R6 group sweep follow a toggle too.
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(name));
         };
         TextBlock label = new() { Classes = { "workspace-field-label" }, TextWrapping = TextWrapping.Wrap };
         TextBlock hint = new() { Classes = { "workspace-help" }, TextWrapping = TextWrapping.Wrap };
