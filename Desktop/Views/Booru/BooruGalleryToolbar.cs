@@ -160,7 +160,9 @@ internal sealed class BooruGalleryToolbar : Border
         if (_openPostContent is { } postContent) postContent.Text = _openPostLabel;
         else _openPost.Content = _openPostLabel;
         AutomationProperties.SetName(_openPost, Texts.T("booru.ui.post.openFor", row.Post.PostId));
-        if (_openPost.IsVisible) ToolTip.SetTip(_openPost, Texts.T("booru.ui.post.openTip", url, BooruText.ProviderName(row.Post.SourceId)));
+        string? openPostTip = _openPost.IsVisible ? Texts.T("booru.ui.post.openTip", url, BooruText.ProviderName(row.Post.SourceId)) : null;
+        ToolTip.SetTip(_openPost, openPostTip);
+        AutomationProperties.SetHelpText(_openPost, openPostTip ?? string.Empty);
         _openWindowLabel = Texts.T("booru.gallery.openWindow");
         IconButtons.Record(_openWindow, "monitor");
         if (_openWindowContent is { } windowContent) windowContent.Text = _openWindowLabel;
@@ -175,7 +177,9 @@ internal sealed class BooruGalleryToolbar : Border
         string? shortcut = CommandCatalog.ShortcutTooltipDisplay(id, "gallery");
         if (id == "gallery.close")
             shortcut = shortcut is null ? Texts.T("key.escape") : Texts.T("key.escape") + " / " + shortcut;
-        ToolTip.SetTip(button, shortcut is null ? CommandCatalog.Label(id) : CommandCatalog.Label(id) + " · " + shortcut);
+        string tip = shortcut is null ? CommandCatalog.Label(id) : CommandCatalog.Label(id) + " · " + shortcut;
+        ToolTip.SetTip(button, tip);
+        AutomationProperties.SetHelpText(button, shortcut is null ? string.Empty : tip);
         AutomationProperties.SetAcceleratorKey(button, shortcut ?? string.Empty);
     }
 

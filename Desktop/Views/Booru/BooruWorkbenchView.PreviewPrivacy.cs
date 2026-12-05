@@ -57,7 +57,9 @@ internal sealed partial class BooruWorkbenchView
         string label = Texts.T("booru.previewPrivacy.toggle");
         _previewPrivacyButton.Content = label;
         AutomationProperties.SetName(_previewPrivacyButton, label);
-        ToolTip.SetTip(_previewPrivacyButton, CommandBindings.Tooltip(PreviewPrivacyCommand, visibleLabel: label, keyContext: "booru"));
+        string tip = CommandBindings.Tooltip(PreviewPrivacyCommand, visibleLabel: label, keyContext: "booru");
+        ToolTip.SetTip(_previewPrivacyButton, tip);
+        AutomationProperties.SetHelpText(_previewPrivacyButton, tip);
     }
 
     private void OnPreviewPrivacyChanged()

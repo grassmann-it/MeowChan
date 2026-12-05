@@ -284,7 +284,9 @@ internal sealed partial class BooruWorkbenchView
         _alternateSubmit.IsEnabled = model.CanSubmit;
         AutomationProperties.SetName(_alternateSubmit, alternateLabel);
         string? alternateKey = CommandCatalog.ShortcutTooltipDisplay(AlternateSubmitCommand, "booru");
-        ToolTip.SetTip(_alternateSubmit, alternateKey == null ? alternateLabel : alternateLabel + " · " + alternateKey);
+        string alternateTip = alternateKey == null ? alternateLabel : alternateLabel + " · " + alternateKey;
+        ToolTip.SetTip(_alternateSubmit, alternateTip);
+        AutomationProperties.SetHelpText(_alternateSubmit, alternateTip);
         ToolTip.SetTip(_submit, tip);
         ToolTip.SetShowOnDisabled(_submit, true);
         AutomationProperties.SetHelpText(_submit, tip ?? string.Empty);

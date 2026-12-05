@@ -1,0 +1,143 @@
+using System.Runtime.CompilerServices;
+using System.Xml.Linq;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.LogicalTree;
+using MeowChan.Booru;
+using MeowChan.Desktop.Booru;
+using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Theming;
+using MeowChan.Tests.Shared;
+
+namespace MeowChan.DesktopTests;
+
+[Collection("Localization")]
+public sealed class BooruGalleryAccessibilityTests : IDisposable
+{
+    private static readonly XNamespace A = "https://github.com/avaloniaui";
+
+    public BooruGalleryAccessibilityTests()
+    {
+        Texts.Initialize();
+        Texts.SetLanguage("en");
+    }
+
+    public void Dispose()
+    {
+        Texts.Initialize();
+        Texts.SetLanguage("en");
+    }
+
+    [Fact]
+    public void PreviewPresentationUsesHighContrastPillFocusClassAndRefreshesOnLanguageChange() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruPreviewPresentation preview = new(new Border());
+        Assert.Contains("booru-preview-blur", preview.Classes);
+        Assert.IsType<Border>(preview.Children[0]);
+        Border pill = Assert.IsType<Border>(preview.Children[1]);
+        Assert.Contains("booru-preview-notice", pill.Classes);
+        TextBlock notice = Assert.IsType<TextBlock>(pill.Child);
+
+        preview.SetTreatment(BooruPreviewTreatment.Blur);
+        Assert.True(preview.Focusable);
+        Assert.True(preview.IsTabStop);
+        Assert.True(pill.IsVisible);
+        Assert.Equal(AccessibilityView.Raw, AutomationProperties.GetAccessibilityView(pill));
+        Assert.Equal(Texts.T("booru.previewPrivacy.reveal"), notice.Text);
+        Assert.Equal(Texts.T("booru.previewPrivacy.reveal"), AutomationProperties.GetName(preview));
+
+        Texts.SetLanguage("de");
+        preview.SetTreatment(BooruPreviewTreatment.Blur);
+        Assert.Equal(Texts.T("booru.previewPrivacy.reveal"), notice.Text);
+        Assert.Equal(Texts.T("booru.previewPrivacy.reveal"), AutomationProperties.GetName(preview));
+
+        preview.SetTreatment(BooruPreviewTreatment.Hide);
+        Assert.False(preview.Focusable);
+        Assert.True(pill.IsVisible);
+        Assert.Equal(AccessibilityView.Content, AutomationProperties.GetAccessibilityView(pill));
+        Assert.Equal(Texts.T("booru.previewPrivacy.hidden"), notice.Text);
+    });
+
+    [Fact]
+    public void GalleryToolbarSetsHelpTextOnOpenPostAndShortcutButtons() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruResultRowView row = new(BooruUiFixtures.Post("102"), Preview: BooruPreviewState.Ready);
+        BooruGalleryToolbar toolbar = new("BooruGallery");
+        toolbar.Present(row, index: 1, count: 3, selected: false);
+
+        Button openPost = Assert.Single(toolbar.GetLogicalDescendants().OfType<Button>(), b => b.Name == "BooruGalleryOpenPost");
+        Button close = Assert.Single(toolbar.GetLogicalDescendants().OfType<Button>(), b => b.Name == "BooruGalleryClose");
+
+        string openTip = Assert.IsType<string>(ToolTip.GetTip(openPost));
+        Assert.Equal(openTip, AutomationProperties.GetHelpText(openPost));
+        Assert.Contains("/posts/102", openTip, StringComparison.Ordinal);
+
+        string closeHelp = AutomationProperties.GetHelpText(close) ?? string.Empty;
+        Assert.Contains(Texts.T("key.escape"), closeHelp, StringComparison.Ordinal);
+    });
+
+    [Fact]
+    public void GalleryPanelStageHasDoubleRingFocusIndicatorAndExposesStatusHelpText() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using BooruGalleryPanel panel = new();
+        Border focusOuter = Assert.Single(panel.GetLogicalDescendants().OfType<Border>(), b => b.Classes.Contains("booru-stage-focus"));
+        Border focusInner = Assert.IsType<Border>(focusOuter.Child);
+        Assert.Contains("booru-stage-focus-inner", focusInner.Classes);
+        Assert.Equal(AccessibilityView.Raw, AutomationProperties.GetAccessibilityView(focusOuter));
+        Assert.Equal(AccessibilityView.Raw, AutomationProperties.GetAccessibilityView(focusInner));
+
+        string source = File.ReadAllText(Root("Desktop/Views/Booru/BooruGalleryPanel.cs"));
+        Assert.Contains("AutomationProperties.SetHelpText(_stage, _status.Text);", source);
+    });
+
+    [Fact]
+    public void BooruContrastStylesMeetWcagAcrossDarkLightAndSepia()
+    {
+        XElement styles = XDocument.Load(Root("Desktop/WorkspaceStyles.axaml")).Root!;
+        Assert.Single(styles.Elements(A + "Style"), s => (string?)s.Attribute("Selector") == ":is(Panel).booru-preview-blur");
+        Assert.Single(styles.Elements(A + "Style"), s => (string?)s.Attribute("Selector") == "Border.booru-preview-notice");
+        Assert.Single(styles.Elements(A + "Style"), s => (string?)s.Attribute("Selector") == "Border.booru-stage-focus-inner");
+
+        string toolbarSource = File.ReadAllText(Root("Desktop/Views/Booru/BooruWorkbenchView.SearchToolbar.cs"));
+        Assert.Contains("Opacity = 0.75", toolbarSource);
+        Assert.DoesNotContain("Opacity = 0.65", toolbarSource);
+
+        foreach (ThemeTokenTheme theme in Enum.GetValues<ThemeTokenTheme>())
+        {
+            ThemePaletteBase basis = ThemePaletteTests.Base(theme);
+            CheckPalette(ThemePalette.Build(basis).ToContrastPalette().Values, theme.ToString());
+            if (theme == ThemeTokenTheme.Light)
+                CheckPalette(WorkspaceThemePresets.BuildSepia(basis).ToContrastPalette().Values, "Sepia");
+        }
+
+        static void CheckPalette(IReadOnlyDictionary<string, string> colors, string themeName)
+        {
+            // Preview notice pill (Text on Overlay) must clear 4.5:1 regardless of blurred image behind it.
+            double pillRatio = ContrastRules.Contrast(colors["Workspace.Text"], colors["Workspace.Overlay"]);
+            Assert.True(pillRatio >= 4.5, $"{themeName} preview notice pill: {pillRatio:F2}:1");
+
+            // Double stage focus ring (Accent outer + Background inner) guarantees >= 3:1 on both pure black and pure white images.
+            foreach (string edge in new[] { "#000000", "#FFFFFF" })
+            {
+                double ringRatio = Math.Max(
+                    ContrastRules.Contrast(colors["Workspace.Accent"], edge),
+                    ContrastRules.Contrast(colors["Workspace.Background"], edge));
+                Assert.True(ringRatio >= 3.0, $"{themeName} double stage focus ring on {edge}: {ringRatio:F2}:1");
+            }
+
+            // Disabled Booru source picker item (Opacity = 0.75) clears 4.5:1 on every dropdown surface.
+            foreach (string surface in new[] { "Workspace.Overlay", "Workspace.Hover", "Workspace.AccentSurface", "Workspace.Raised" })
+            {
+                string blended = ContrastRules.Blend(colors["Workspace.Text"], colors[surface], 0.75);
+                double ratio = ContrastRules.Contrast(blended, colors[surface]);
+                Assert.True(ratio >= 4.5, $"{themeName} disabled source on {surface}: {ratio:F2}:1");
+            }
+        }
+    }
+
+    private static string Root(string relative, [CallerFilePath] string sourcePath = "") =>
+        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(sourcePath)!, "../..", relative));
+}
