@@ -151,6 +151,65 @@ public sealed class DanbooruWatcherPageCommitTests
         Assert.Empty(cdn.Requests);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OneShotDoesNotJoinAPrivateWatcherRequest(bool failCommit)
+    {
+        using TempDirectory directory = new();
+        using SchedulerCdn cdn = new();
+        await using SchedulerProfile profile = new(directory.Path, withQueue: true, cdn);
+        DownloadQueue queue = profile.Queue!;
+        BooruOriginalQueue originals = profile.Originals!;
+        await queue.SetPausedAsync(true);
+        SchedulerClock clock = new(T0);
+        FakeDanbooruSearch search = new(clock) { ClaimFactory = cdn.Claim };
+        search.Publish("cat", 100);
+        HoldStagedAdmission admission = new(new DanbooruWatcherQueueAdmission(originals, profile.Catalog));
+        await using DanbooruWatcherScheduler scheduler = new(profile.Catalog, search, admission, clock,
+            new DanbooruWatcherSchedulerOptions { Interval = Interval, CheckStartSpacing = TimeSpan.Zero });
+        scheduler.Load();
+        scheduler.AddWatcher("cat");
+        Assert.Equal(DanbooruWatcherCheckKind.BaselineEstablished, (await scheduler.RunNextAsync())!.Kind);
+
+        search.Publish("cat", 101, 100);
+        clock.Advance(Interval);
+        admission.Hold = true;
+        Task<DanbooruWatcherCheckSummary?> running = scheduler.RunNextAsync();
+        Task<BooruOriginalAdmission> oneShot;
+        try
+        {
+            await admission.Staged.Task.WaitAsync(TestWait.Timeout);
+            Assert.Empty(profile.Catalog.Read().Posts);
+            Assert.Equal((0, 0, 0), queue.GetCapacitySnapshot());
+            oneShot = originals.AdmitAsync(cdn.Claim(101), BooruFindingKind.OneShot);
+            Assert.False(oneShot.IsCompleted);
+            Assert.Empty(originals.Snapshot());
+            if (failCommit)
+            {
+                profile.Catalog.BeforeAdmittedMutationForTests = _ =>
+                {
+                    profile.Catalog.BeforeAdmittedMutationForTests = null;
+                    throw new IOException("Fixture page commit failed");
+                };
+            }
+        }
+        finally { admission.Continue.TrySetResult(); }
+
+        DanbooruWatcherCheckSummary check = (await running.WaitAsync(TestWait.Timeout))!;
+        Assert.Equal(failCommit ? DanbooruWatcherCheckKind.Failed : DanbooruWatcherCheckKind.Completed, check.Kind);
+        if (failCommit) Assert.Equal("persist_failed", check.Code);
+        Assert.Equal(failCommit ? BooruOriginalAdmissionStatus.Queued : BooruOriginalAdmissionStatus.AlreadyQueued,
+            (await oneShot.WaitAsync(TestWait.Timeout)).Status);
+        BooruPostRecord post = Assert.Single(profile.Catalog.Read().Posts);
+        Assert.Equal(BooruOriginalIntent.Requested, post.OriginalIntent);
+        Assert.Contains(post.Findings, finding => finding.Kind == BooruFindingKind.OneShot);
+        if (failCommit) Assert.DoesNotContain(post.Findings, finding => finding.Kind == BooruFindingKind.Watcher);
+        else Assert.Contains(post.Findings, finding => finding.Kind == BooruFindingKind.Watcher);
+        Assert.Equal((0, 1, 0), queue.GetCapacitySnapshot());
+        Assert.Empty(cdn.Requests);
+    }
+
     private sealed class HoldStagedAdmission(DanbooruWatcherQueueAdmission inner) : IDanbooruWatcherAdmissionPort
     {
         internal bool Hold { get; set; }

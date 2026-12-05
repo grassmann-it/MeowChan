@@ -81,7 +81,7 @@ public sealed partial class WorkStateStore
             return hit;
         }
 
-        T value = Read<T>(payload);
+        T value = Read<T>(payload, _mediaDerivations);
         Interlocked.Increment(ref _payloadParses);
         ValidateKey(value);
         if (identity != null && payload.Length <= SharedPayloadTextLimit)

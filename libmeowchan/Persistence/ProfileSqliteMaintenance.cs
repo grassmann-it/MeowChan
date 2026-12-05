@@ -17,42 +17,79 @@ internal static class ProfileSqliteMaintenance
     /// Prepare a copy under the caller's database drain (or source locks for an offline copy).
     /// A live session has already been checkpointed and closed by the drain.
     /// </summary>
-    internal static void PrepareProfileCopy(string profile, bool recover)
+    internal static void PrepareProfileCopy(string profile, bool recover, bool preserveRollbackJournal = false)
     {
-        if (recover) RecoverAfterCrashIfNeeded(profile, requireRollback: true);
+        if (recover) RecoverAfterCrashIfNeeded(profile);
         foreach (string name in WalDatabases)
         {
             string path = Path.Combine(profile, name);
-            if (HasEntry(path + "-wal") || HasEntry(path + "-shm") || HasEntry(path + "-journal"))
+            // An upgrade keeps the legacy rollback journal verbatim and replays it only on the working copy.
+            if (HasEntry(path + "-wal") || HasEntry(path + "-shm") ||
+                !preserveRollbackJournal && HasEntry(path + "-journal"))
                 throw new InvalidDataException($"Open the profile to recover '{name}' before copying it.");
+            if (preserveRollbackJournal) ProfileSnapshot.CheckProfileEntry(path + "-journal");
         }
     }
 
     /// <summary>
-    /// Folds a log left by a crash into its database and returns it to the rollback journal. Explicit maintenance
-    /// also converts an existing WAL-mode database whose sidecar was removed on last close. Links are refused.
+    /// Checkpoints an inherited WAL or lets SQLite replay a hot rollback journal before inspection. A WAL-mode
+    /// header alone also needs recovery: the first read-only open might otherwise need to create a WAL index.
+    /// The caller owns the profile and holds its database drain, or is operating on an unpublished private copy.
     /// </summary>
-    internal static void RecoverAfterCrashIfNeeded(string profile, bool requireRollback = false)
+    internal static void RecoverAfterCrashIfNeeded(string profile)
     {
         foreach (string name in WalDatabases)
         {
             string path = Path.Combine(profile, name);
+            ProfileSnapshot.CheckProfileEntry(path);
             bool hasLog = HasEntry(path + "-wal");
-            if (!hasLog && !requireRollback) continue;
+            bool hotRollback = !hasLog && HasRollbackHeader(path + "-journal");
+            var (sqlite, walHeader) = ReadHeader(path);
+            if (!sqlite && (hasLog || hotRollback))
+                throw new InvalidDataException($"'{name}' has a recovery journal but is not a SQLite database.");
+            if (hasLog) RequireWalHeader(path, walHeader);
+            if (!hasLog && !hotRollback && !walHeader) continue;
+            foreach (string suffix in new[] { "-journal", "-wal", "-shm" })
+                ProfileSnapshot.CheckProfileEntry(path + suffix);
+            ProfileSqliteJournalPolicy.RecoverToRollback(() => OpenRecoveryConnection(path));
+            // Do not delete sidecars ourselves. A remaining WAL is ambiguous, but a left-behind index
+            // alone is not used by SQLite after verified DELETE mode. Copy still refuses any sidecar.
+            if (HasEntry(path + "-wal") || hotRollback && HasRollbackHeader(path + "-journal"))
+                throw new IOException($"A recovery journal of '{name}' is still present.");
+        }
+    }
+
+    // Before bootstrap opens an owned file, reject a sidecar SQLite cannot safely associate with it.
+    internal static void CheckInheritedWal(string path)
+    {
+        if (HasEntry(path + "-wal"))
+        {
             foreach (string suffix in new[] { "", "-journal", "-wal", "-shm" })
                 ProfileSnapshot.CheckProfileEntry(path + suffix);
-            var (sqlite, walHeader) = ReadHeader(path);
-            if (!sqlite && hasLog)
-                throw new InvalidDataException($"'{name}' has a write-ahead log but is not a SQLite database.");
-            if (!hasLog && !walHeader) continue;
-            using (SqliteConnection db = new(new SqliteConnectionStringBuilder
-                   { DataSource = path, Mode = SqliteOpenMode.ReadWrite, Pooling = false, DefaultTimeout = 5 }.ToString()))
-            {
-                db.Open();
-                RequireRollbackJournal(db);
-            }
-            if (HasEntry(path + "-wal") || HasEntry(path + "-shm"))
-                throw new IOException($"The write-ahead log or shared memory of '{name}' is still present.");
+            RequireWalHeader(path, ReadHeader(path).Wal);
+        }
+    }
+
+    private static void RequireWalHeader(string path, bool walHeader)
+    {
+        // SQLite may discard a WAL beside a rollback-mode header during open. Do not give it an unproven pair.
+        if (!walHeader)
+            throw new InvalidDataException($"'{Path.GetFileName(path)}' has a write-ahead log but no WAL-mode header.");
+    }
+
+    private static SqliteConnection OpenRecoveryConnection(string path)
+    {
+        SqliteConnection db = new(new SqliteConnectionStringBuilder
+            { DataSource = path, Mode = SqliteOpenMode.ReadWrite, Pooling = false, DefaultTimeout = 5 }.ToString());
+        try
+        {
+            db.Open();
+            return db;
+        }
+        catch
+        {
+            db.Dispose();
+            throw;
         }
     }
 
@@ -80,6 +117,17 @@ internal static class ProfileSqliteMaintenance
         {
             throw new IOException($"'{name}' is still in use and could not enter the DELETE journal mode.", error);
         }
+    }
+
+    private static bool HasRollbackHeader(string journal)
+    {
+        if (!HasEntry(journal)) return false;
+        ProfileSnapshot.CheckProfileEntry(journal);
+        using FileStream stream = RegularProfileFile.OpenRead(journal);
+        ReadOnlySpan<byte> magic = [0xd9, 0xd5, 0x05, 0xf9, 0x20, 0xa1, 0x63, 0xd7];
+        Span<byte> header = stackalloc byte[8];
+        return stream.Length > 512 && stream.ReadAtLeast(header, header.Length, throwOnEndOfStream: false) == header.Length
+            && header.SequenceEqual(magic);
     }
 
     private static bool HasEntry(string path)

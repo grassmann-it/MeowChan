@@ -6,16 +6,16 @@ namespace MeowChan;
 public sealed partial class MediaPage
 {
     /// <summary>
-    /// Drops the derived media index and every presentation cache while the window is hidden in the tray or minimized.
+    /// Drops the derived media index and presentation caches while the window is hidden in the tray or minimized.
     /// The entries are derived data: the cache file and the archive remain authoritative, so the page reads the cache
     /// again on the next show and rebuilds only what changed. This matters for a large library, where the index, the
     /// per-sort orders and the shown rows are the largest holder after the archived threads themselves.
     /// </summary>
-    internal void ReleaseHiddenState()
+    internal void ReleaseHiddenState(bool deferAudioProbe)
     {
         if (_lifetime.IsCancellationRequested) return;
-        // Stop the three background producers before their references are dropped; their continuations check the
-        // field identity and therefore cannot publish a late result into the released page.
+        // Stop index and presentation work before dropping their references. Audio results do not retain the
+        // presentation graph; without the opt-in, let the already-started file check finish and save its results.
         _building?.Cancel();
         _building = null;
         _presenting?.Cancel();
@@ -25,13 +25,7 @@ public sealed partial class MediaPage
         _progress = null;
         _mediaCountRequest?.Cancel();
         _mediaCountRequest = null;
-        lock (_audioScanLock)
-        {
-            _activeAudioScan?.Cancel();
-            _audioScan = null;
-        }
-        _audioProgress = null;
-        _audio = MediaAudioMap.Empty;
+        if (deferAudioProbe) DeferAudioProbe();
         _audioUnknown = 0;
 
         // A cache load is a cheap file read compared with the in-memory graph it replaces; try it again when shown.

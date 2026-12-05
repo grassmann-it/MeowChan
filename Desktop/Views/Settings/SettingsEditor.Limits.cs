@@ -35,9 +35,19 @@ public partial class SettingsEditor
         AddCatalogLimitRow(nameof(Config.TrayHostProbeMinutes), "budgets.trayHostProbeMinutes",
             Config.TrayHostProbeMinutesDefault, Config.TrayHostProbeMinutesMinimum, Config.TrayHostProbeMinutesMaximum,
             config => config.TrayHostProbeMinutes, (config, value) => config.TrayHostProbeMinutes = value, "settings.unitMinutes");
+        AddCatalogLimitRow(nameof(Config.CompletionScanVisibleMilliseconds), "budgets.completionScanVisibleMilliseconds",
+            Registry.CompletionScanVisibleMillisecondsDefault, Registry.CompletionScanVisibleMillisecondsMinimum, Registry.CompletionScanVisibleMillisecondsMaximum,
+            config => config.CompletionScanVisibleMilliseconds, (config, value) => config.CompletionScanVisibleMilliseconds = value, "settings.unitMilliseconds");
+        AddCatalogLimitRow(nameof(Config.CompletionScanTrayMilliseconds), "budgets.completionScanTrayMilliseconds",
+            Registry.CompletionScanTrayMillisecondsDefault, Registry.CompletionScanTrayMillisecondsMinimum, Registry.CompletionScanTrayMillisecondsMaximum,
+            config => config.CompletionScanTrayMilliseconds, (config, value) => config.CompletionScanTrayMilliseconds = value, "settings.unitMilliseconds");
         AddCatalogLimitRow(nameof(Config.DirtyResourceBudget), "budgets.dirtyResourceBudget",
             Config.DirtyResourceBudgetDefault, Config.DirtyResourceBudgetMinimum, Config.DirtyResourceBudgetMaximum,
             config => config.DirtyResourceBudget, (config, value) => config.DirtyResourceBudget = value);
+        AddCatalogLimitRow(nameof(Config.CompletedMediaVerificationBacklog), "budgets.verificationBacklog",
+            Config.CompletedMediaVerificationBacklogDefault, Config.CompletedMediaVerificationBacklogMinimum,
+            Config.CompletedMediaVerificationBacklogMaximum,
+            config => config.CompletedMediaVerificationBacklog, (config, value) => config.CompletedMediaVerificationBacklog = value);
         AddCatalogLimitRow(nameof(Config.HostRecoverySeconds), "budgets.hostRecoverySeconds",
             Config.HostRecoverySecondsDefault, Config.HostRecoverySecondsMinimum, Config.HostRecoverySecondsMaximum,
             config => config.HostRecoverySeconds, (config, value) => config.HostRecoverySeconds = value, "settings.unitSeconds");

@@ -178,7 +178,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
         ManagedMediaDatabase.PrepareProfileCopy(root, recover: false);
         LegacyTrashStore.PrepareProfileCopy(root);
         // The upgrade source is never changed: a write-ahead log left in it is refused, not folded in.
-        ProfileSqliteMaintenance.PrepareProfileCopy(root, recover: false);
+        ProfileSqliteMaintenance.PrepareProfileCopy(root, recover: false, preserveRollbackJournal: true);
         // A current owner with a missing manifest is not a legacy source.
         // Copying its references without revocation could leave them releasable.
         if (StorageRelocationOwnership.ReadOwnerEpoch(root) is not null)
@@ -340,6 +340,8 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
     internal void RestoreData(string snapshotDirectory, string target, ProfileCopyOperation operation, bool rebindPaths = false,
         string? privateStagingParent = null, bool forLegacy113 = false)
     {
+        if (forLegacy113 && Files.Any(file => BooruPendingContentStore.IsPublishedFence(file.Name)))
+            throw new InvalidDataException("This snapshot contains unconfirmed Booru observations. Restore it with the current version; version 1.1.3 cannot enforce the pending fence.");
         if (Directory.Exists(target) || File.Exists(target))
             throw new IOException("The profile restore requires a fresh directory.");
         string staging = target + ".pending-" + Guid.NewGuid().ToString("N");

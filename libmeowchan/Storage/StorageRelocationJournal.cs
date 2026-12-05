@@ -43,7 +43,10 @@ internal sealed class StorageRelocationJournal(ProfileLease lease, Action<string
     private readonly string _path = Path.Combine(lease.ProfileDirectory, FileName);
 
     internal static bool IsLocalMetadata(string name, FileStream stream) =>
-        IsCheckpointName(name, FileName) || IsCheckpointName(name, LegacyFileName) && HasLegacyEnvelope(stream);
+        IsCheckpointName(name, FileName)
+        || name.StartsWith(FileName + ".pre-volume-", StringComparison.OrdinalIgnoreCase)
+            && Guid.TryParseExact(name.AsSpan(FileName.Length + ".pre-volume-".Length), "N", out _)
+        || IsCheckpointName(name, LegacyFileName) && HasLegacyEnvelope(stream);
 
     private static bool IsCheckpointName(string name, string fileName) =>
         name.Equals(fileName, StringComparison.OrdinalIgnoreCase)
@@ -104,7 +107,7 @@ internal sealed class StorageRelocationJournal(ProfileLease lease, Action<string
             && data[(id + idField.Length)..].IndexOf(request) == GuidTextLength;
     }
 
-    internal void Write(RelocationJournal journal, ProfileAdmissionToken admission)
+    internal void Write(RelocationJournal journal, ProfileAdmissionToken admission, bool preservePrevious = false)
     {
         lease.RunStoreWrite(admission, () =>
         {
@@ -132,7 +135,13 @@ internal sealed class StorageRelocationJournal(ProfileLease lease, Action<string
                 if (replace && RegularProfileFile.TryGetIdentity(_path) != existing) throw Invalid();
                 using var parent = OperatingSystem.IsWindows() ? null :
                     ProfileDirectoryIdentity.Capture(lease.ProfileDirectory).OpenMatchingDirectory(lease.ProfileDirectory);
-                File.Move(temporary, _path, overwrite: replace);
+                if (preservePrevious && replace)
+                {
+                    string backup = _path + ".pre-volume-" + Guid.NewGuid().ToString("N");
+                    if (!OperatingSystem.IsWindows() || !WindowsProfileCopyAccess.TryReplaceWithEquivalentAcl(temporary, _path, backup))
+                        File.Replace(temporary, _path, backup);
+                }
+                else File.Move(temporary, _path, overwrite: replace);
                 if (parent != null)
                 {
                     lease.EnsureDirectoryIdentity(parent);
@@ -145,6 +154,40 @@ internal sealed class StorageRelocationJournal(ProfileLease lease, Action<string
         });
     }
 
+    // A checkpoint predating durable volume IDs can acquire them only while the original
+    // directories still match their full recorded tokens, including the old device number.
+    internal RelocationJournal ConfirmLegacyVolumes(RelocationJournal journal)
+    {
+        if (journal.ProfileVolume != null && journal.TargetVolume != null || !IsOwner(journal)) return journal;
+        string? profileVolume = journal.ProfileVolume ?? VolumeForExactDirectory(lease.ProfileDirectory, journal.ProfileIdentity);
+        string? targetVolume = journal.TargetVolume;
+        if (targetVolume == null)
+        {
+            string root = journal.Request.DestinationRoot;
+            targetVolume = VolumeForExactDirectory(root, journal.TargetIdentity);
+            if (targetVolume == null || !Array.TrueForAll(journal.Completed, PublishedOnVolume)) return journal;
+            if (journal.Current is { } current && !PublishedOnVolume(current)
+                && (current.Copied || current.Switching || VolumeForExactDirectory(current.Part(root), current.TargetIdentity) != targetVolume))
+                return journal;
+
+            bool PublishedOnVolume(RelocationStage stage) =>
+                VolumeForExactDirectory(stage.Target(root), stage.TargetIdentity) == targetVolume;
+        }
+        return journal with { ProfileVolume = profileVolume, TargetVolume = targetVolume };
+    }
+
+    private static string? VolumeForExactDirectory(string path, string recorded)
+    {
+        try
+        {
+            if (ProfileSnapshot.FindLinkedEntry(path) != null || ProfileDirectoryIdentity.TryCapture(path)?.RelocationToken != recorded)
+                return null;
+            string? volume = DownloadVolumeIdentity.Read(path, requireExistingDirectory: true);
+            return ProfileDirectoryIdentity.TryCapture(path)?.RelocationToken == recorded ? volume : null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
+    }
+
     internal void EnsureOwner(RelocationJournal journal)
     {
         lease.EnsureDirectoryIdentity();
@@ -153,8 +196,13 @@ internal sealed class StorageRelocationJournal(ProfileLease lease, Action<string
 
     private void ValidateProfile(RelocationJournal journal)
     {
-        if (!IsOwner(journal))
-            throw new InvalidDataException("The relocation journal belongs to another physical profile directory.");
+        if (IsOwner(journal)) return;
+        if (OperatingSystem.IsLinux() && journal.ProfileVolume == null && journal.Current is { Switching: true })
+            throw new InvalidDataException("The interrupted storage transfer cannot verify the original profile directory. "
+                + "This older journal has no profile volume ID; a Linux remount can change the recorded device number. "
+                + "Keep the journal and both media copies. Retry on the original mount only if it still has the recorded identity; "
+                + "otherwise recover from a verified pre-transfer backup in a separate location or seek assistance.");
+        throw new InvalidDataException("The relocation journal belongs to another physical profile directory.");
     }
 
     internal bool IsOwner(RelocationJournal journal) =>

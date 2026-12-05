@@ -305,7 +305,9 @@ public sealed partial class MediaStore
             return Corrupt();
         }
 
-        return new ManifestRead(manifest, false, false, generation, version) { Identity = identity, ReceiptIdentity = receipt };
+        // The released indented writer emitted raw line breaks. The compact writer escapes all string newlines.
+        return new ManifestRead(manifest, false, false, generation, version)
+            { Identity = identity, ReceiptIdentity = receipt, Indented = bytes.AsSpan().Contains((byte)'\n') };
     }
 
     private static ManifestRead ClassifyUnreadableManifest(byte[] bytes, CancellationToken token)
@@ -621,6 +623,7 @@ public sealed partial class MediaStore
         internal RegularProfileFileIdentity? Identity { get; init; }
         internal RegularProfileFileIdentity? ReceiptIdentity { get; init; }
         internal bool Canonical { get; init; }
+        internal bool Indented { get; init; }
         internal bool HasRepresentationFields { get; init; }
         internal bool HasStructuredCorruption { get; init; }
     }

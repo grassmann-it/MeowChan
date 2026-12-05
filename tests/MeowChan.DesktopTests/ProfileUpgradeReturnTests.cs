@@ -28,6 +28,7 @@ using MeowChan.Storage;
 using MeowChan.Tags;
 using MeowChan.Tests.Shared;
 using Xunit.Abstractions;
+using ArchiveCatalog = MeowChan.Archive.ArchiveCatalog;
 
 namespace MeowChan.DesktopTests;
 
@@ -1316,6 +1317,33 @@ public sealed class ProfileUpgradeReturnTests
         Assert.False(Directory.Exists(source + ".1.2.0"));
         Assert.Empty(Directory.EnumerateDirectories(root.Path, "*.pending-*"));
         Assert.Equal(hash, FileHash(large));
+    }
+
+    [Legacy113WriterFact]
+    public async Task ReleasedArchiveSurvivesAnInterruptedUpgradeAndWritesThroughTheNewSession()
+    {
+        using TempDirectory root = new();
+        string source = Path.Combine(root.Path, "legacy");
+        string media = Directory.CreateDirectory(Path.Combine(root.Path, "downloads")).FullName;
+        using (Legacy113ProfileWriter released = new()) await released.WriteArchiveThreadAsync(source, media);
+        string digest = FileHash(Path.Combine(source, "archive.db"));
+        Assert.Throws<IOException>(() => ProfileUpgrade.Open(source, media, beforePublish: () => throw new IOException("interrupted")));
+        Assert.False(ProfileUpgrade.HasPublishedGeneration(source));
+        var resource = new ResourceId("4chan", "g", "123");
+        for (int start = 0; start < 2; start++)
+        {
+            using ProfileLease working = ProfileUpgrade.Open(source, media);
+            string backup = Assert.IsType<string>(ProfileUpgrade.SnapshotFor(working.ProfileDirectory));
+            Assert.Equal(digest, FileHash(Path.Combine(backup, ProfileSnapshot.DataName, "archive.db")));
+            await using (ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(working.ProfileDirectory, working))
+            {
+                await using (ArchiveReader reader = await ArchiveReader.OpenAsync(working.ProfileDirectory))
+                    Assert.Equal(start == 0 ? "Released archive" : "Updated title", Assert.Single((await reader.ListThreadsAsync()).Items).Title);
+                await catalog.UpdateObservedTitleAsync(resource, "Updated title");
+            }
+            ProfileUpgrade.Complete(working, [media]);
+        }
+        Assert.Equal(digest, FileHash(Path.Combine(source, "archive.db")));
     }
 
     [Legacy113WriterFact]

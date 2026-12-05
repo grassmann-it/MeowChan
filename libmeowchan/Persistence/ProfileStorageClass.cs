@@ -8,8 +8,7 @@ using System.Text;
 namespace MeowChan.Persistence;
 
 /// <summary>
-/// Where a profile's SQLite files live. Local classifications are diagnostic. The journal policy requests WAL for
-/// them and uses DELETE for <see cref="ProfileStorageKind.Network"/>.
+/// Where a profile's SQLite files live. A local filesystem can be identified without knowing its storage bus.
 /// </summary>
 internal enum ProfileStorageKind
 {
@@ -19,8 +18,10 @@ internal enum ProfileStorageKind
     Removable,
     /// <summary>Remote storage: DELETE with FULL, because SQLite's WAL shared memory is not reliable there.</summary>
     Network,
-    /// <summary>No remote filesystem was identified: try WAL with FULL.</summary>
-    Unknown
+    /// <summary>Locality could not be established.</summary>
+    Unknown,
+    /// <summary>Local filesystem, with no evidence about the storage bus.</summary>
+    Local
 }
 
 /// <summary>
@@ -139,8 +140,7 @@ internal static class ProfileStorageClass
             _ => throw new PlatformNotSupportedException()
         };
         if (result != 0) return ProfileStorageKind.Unknown;
-        return IsRemoteFileSystem(Decode(status.Type)) || Decode(status.Source).StartsWith("sshfs#", StringComparison.Ordinal)
-            ? ProfileStorageKind.Network : ProfileStorageKind.Unknown;
+        return ClassifyDarwinMount(status.Flags, Decode(status.Type), Decode(status.Source));
 
         static string Decode(ReadOnlySpan<byte> buffer)
         {
@@ -149,10 +149,20 @@ internal static class ProfileStorageClass
         }
     }
 
+    internal static ProfileStorageKind ClassifyDarwinMount(uint flags, string type, string source)
+    {
+        const uint mountLocal = 0x00001000; // Darwin MNT_LOCAL
+        // Known remote formats still win if a driver advertises local semantics (e.g. a FUSE mount option).
+        if ((flags & mountLocal) == 0 || IsRemoteFileSystem(type) || source.StartsWith("sshfs#", StringComparison.Ordinal))
+            return ProfileStorageKind.Network;
+        return ProfileStorageKind.Local;
+    }
+
     // Darwin's 64-bit statfs ABI. The mounted-from name also identifies SSHFS mounts with a generic macFUSE type.
     [StructLayout(LayoutKind.Explicit, Size = 2168)]
     private struct DarwinMount
     {
+        [FieldOffset(64)] internal uint Flags;
         [FieldOffset(72)] internal FileSystemName Type;
         [FieldOffset(1112)] internal MountSource Source;
     }

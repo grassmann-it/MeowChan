@@ -85,8 +85,9 @@ public sealed class ProfileLease : IDisposable
     }
 
     // Lock order: lease monitor -> database admission -> individual session. No DB pin may acquire the lease monitor.
-    // Explicit maintenance holds this scope until after its last copy, inspection or switch connection closes.
-    internal IDisposable DrainDatabaseSessions()
+    // Hold this scope until after the last maintenance connection closes. Copy/switch require single files;
+    // startup only requires SQLite to confirm recovery (an unused SHM index may remain in DELETE mode).
+    internal IDisposable DrainDatabaseSessions(bool forCopy = true)
     {
         if (!Monitor.IsEntered(_sync)) throw new InvalidOperationException("Database maintenance requires the lease monitor.");
         ObjectDisposedException.ThrowIf(!IsHeld, this);
@@ -94,7 +95,8 @@ public sealed class ProfileLease : IDisposable
         try
         {
             foreach (ProfileSqliteSession session in DatabaseSessions()) session.Quiesce(strict: true);
-            ProfileSqliteMaintenance.PrepareProfileCopy(ProfileDirectory, recover: true);
+            if (forCopy) ProfileSqliteMaintenance.PrepareProfileCopy(ProfileDirectory, recover: true);
+            else ProfileSqliteMaintenance.RecoverAfterCrashIfNeeded(ProfileDirectory);
             return drain;
         }
         catch

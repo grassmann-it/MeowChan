@@ -46,7 +46,7 @@ internal sealed class MediaInventorySweep(string profile, Action<string, string>
             {
                 var (asset, _) = await ResolveAsync(original, token).ConfigureAwait(false);
                 path = asset?.Path;
-                if (path == null) return false;
+                if (path == null || !allowed()) return false;
             }
             if (LegacyTrashMediaAccess.IsReserved(profile, path) || !TrySample(path, out var observed)) return false;
 
@@ -70,9 +70,10 @@ internal sealed class MediaInventorySweep(string profile, Action<string, string>
             }
             if (!verificationSlot || !allowed()) return false;
 
+            bool CanVerify() => (changed || periodicAllowed()) && allowed();
             attempted = true;
             var (resolved, directory) = await ResolveAsync(original, token).ConfigureAwait(false);
-            if (!allowed() || !changed && !periodicAllowed()) return true;
+            if (!CanVerify()) return true;
             if (resolved == null || !SamePath(resolved.Path, path))
             {
                 // A saved identity without a corresponding manifest asset is not proof about any file's bytes.
@@ -86,12 +87,11 @@ internal sealed class MediaInventorySweep(string profile, Action<string, string>
             if (observed.File == null) failure = "recorded original missing";
             else
             {
-                failure = await CheckBytesAsync(resolved, directory, () => allowed() && (changed || periodicAllowed()), token)
-                    .ConfigureAwait(false);
-                if (failure == Deferred || !TrySample(path, out current) || current != observed) return true;
+                failure = await CheckBytesAsync(resolved, directory, CanVerify, token).ConfigureAwait(false);
+                if (failure == Deferred || !CanVerify() || !TrySample(path, out current) || current != observed) return true;
             }
             token.ThrowIfCancellationRequested();
-            if (allowed() && (changed || periodicAllowed()) && !LegacyTrashMediaAccess.IsReserved(profile, path))
+            if (!LegacyTrashMediaAccess.IsReserved(profile, path) && CanVerify())
             {
                 if (failure != null && (changed || previous?.Failure != failure)) warn(path, failure);
                 Remember(key, new(path, observed, now, receipt, now, failure));
@@ -165,6 +165,7 @@ internal sealed class MediaInventorySweep(string profile, Action<string, string>
         Func<bool> allowed, CancellationToken token)
     {
         using var root = directory.OpenMatchingDirectory(Path.GetDirectoryName(asset.Path)!);
+        if (!allowed()) return Deferred;
         await using var file = RegularProfileFile.OpenReadRelative(root, Path.GetFileName(asset.Path), allowRecall: false);
         var before = RegularProfileFile.TryGetIdentity(file);
         if (before == null) return Deferred;

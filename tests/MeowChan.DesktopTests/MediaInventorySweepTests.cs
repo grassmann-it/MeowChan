@@ -89,6 +89,57 @@ public sealed class MediaInventorySweepTests
     }
 
     [Theory]
+    [InlineData("ceiling")]
+    [InlineData("blacklist")]
+    [InlineData("pending")]
+    [InlineData("none")]
+    public async Task ChangedBooruOriginalRequiresCurrentContentPermissionEvenWithoutPeriodicPermission(string restriction)
+    {
+        using TempDirectory temp = new();
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        lease.Admission.CompleteStartup();
+        BooruCatalogStore catalog = new(temp.Path, lease);
+        BooruContentProfileStore rules = new(lease);
+        const string source = "danbooru", id = "123";
+        var ct = CancellationToken.None;
+        var original = await SeedAsync(temp.Path, BooruMediaKey.Original(BooruPostKey.FromLegacy(source, id)).StorageId);
+        catalog.UpsertPost(new(source, id, BooruPostClaimPresence.Rating | BooruPostClaimPresence.Tags,
+            Rating: BooruPostClaimRating.Explicit, RawRating: "e", Tags: [new("blocked_tag", BooruPostClaimTagCategory.General)]), Now, ct);
+        var post = catalog.LinkLocalAsset(source, id, original.AssetId, original.Path, ct);
+        SetRules(BooruPostClaimRating.Explicit);
+        List<string> warningPaths = new();
+        var sweep = new MediaInventorySweep(temp.Path, (path, _) => warningPaths.Add(path));
+        File.SetLastWriteTimeUtc(original.Path!, (Now - Period).UtcDateTime);
+        Assert.False(await ObserveAsync(Now)); // Establish the sample while the post is visible.
+
+        if (restriction == "pending") catalog.MarkContentUnconfirmed(post.Identity, BooruPostClaimPresence.Rating);
+        if (restriction == "ceiling") SetRules(BooruPostClaimRating.General);
+        if (restriction == "blacklist") SetRules(BooruPostClaimRating.Explicit, "blocked_tag");
+        byte[] changed = [4, 3, 2, 1];
+        await File.WriteAllBytesAsync(original.Path!, changed, ct);
+        File.SetLastWriteTimeUtc(original.Path!, Now.UtcDateTime);
+        if (restriction == "none")
+        {
+            Assert.True(await ObserveAsync(Now + Period));
+            Assert.Equal(original.Path, Assert.Single(warningPaths));
+        }
+        else
+        {
+            Assert.False(await ObserveAsync(Now + Period));
+            Assert.Empty(warningPaths);
+        }
+
+        Task<bool> ObserveAsync(DateTimeOffset now) => DesktopSessionHost.ObserveBooruInventoryOriginalAsync(
+            sweep, lease, catalog, post, () => true, () => false, true, Period, now, ct);
+
+        void SetRules(BooruPostClaimRating ceiling, string blacklist = "")
+        {
+            using var writer = lease.Admission.EnterOrdinaryWriter(ct);
+            rules.SaveAdmitted(new(ceiling, blacklist, []), rules.Load().Revision, writer, ct);
+        }
+    }
+
+    [Theory]
     [InlineData("Active", "Completed", 1, 1, true)]
     [InlineData("Checking", "PartialBudgetLimited", 1, 2, true)]
     [InlineData("Paused", "Completed", 1, 1, false)]
@@ -119,12 +170,11 @@ public sealed class MediaInventorySweepTests
         Assert.False(DesktopSessionHost.HasReachableOriginalWatcher(post with { InstanceId = "other" }, Reachable));
     }
 
-    private static async Task<MediaInventorySweep.Original> SeedAsync(string directory)
+    private static async Task<MediaInventorySweep.Original> SeedAsync(string directory, string mediaId = "123")
     {
         var ct = CancellationToken.None;
         byte[] bytes = [1, 2, 3, 4];
         const string name = "original.png";
-        const string mediaId = "123";
         string path = Path.Combine(directory, name);
         await File.WriteAllBytesAsync(path, bytes, ct);
         await File.WriteAllTextAsync(Path.Combine(directory, MediaStore.ManifestFileName), JsonSerializer.Serialize(new

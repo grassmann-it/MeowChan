@@ -383,10 +383,19 @@ namespace MeowChan
         internal const int DirtyResourceBudgetMinimum = WorkStateAccess.DirtyResourceBudgetMinimum;
         internal const int DirtyResourceBudgetMaximum = WorkStateAccess.DirtyResourceBudgetMaximum;
         [JsonInclude]
+        internal int CompletedMediaVerificationBacklog { get; set; } = CompletedMediaVerificationBacklogDefault;
+        internal const int CompletedMediaVerificationBacklogDefault = Downloader.DownloadQueue.CompletedMediaVerificationBacklogDefault;
+        internal const int CompletedMediaVerificationBacklogMinimum = Downloader.DownloadQueue.CompletedMediaVerificationBacklogMinimum;
+        internal const int CompletedMediaVerificationBacklogMaximum = Downloader.DownloadQueue.CompletedMediaVerificationBacklogMaximum;
+        [JsonInclude]
         internal int TrayHostProbeMinutes { get; set; } = TrayHostProbeMinutesDefault;
         internal const int TrayHostProbeMinutesDefault = Desktop.LinuxTrayHostMonitor.ProbeMinutesDefault;
         internal const int TrayHostProbeMinutesMinimum = Desktop.LinuxTrayHostMonitor.ProbeMinutesMinimum;
         internal const int TrayHostProbeMinutesMaximum = Desktop.LinuxTrayHostMonitor.ProbeMinutesMaximum;
+        [JsonInclude]
+        internal int CompletionScanVisibleMilliseconds { get; set; } = Registry.CompletionScanVisibleMillisecondsDefault;
+        [JsonInclude]
+        internal int CompletionScanTrayMilliseconds { get; set; } = Registry.CompletionScanTrayMillisecondsDefault;
         /// <summary>Most slash-marker suggestions offered, without changing the text/token scan ceilings.</summary>
         public int SlashTagSuggestionCount { get; set; } = SlashTagSuggestionCountDefault;
         internal const int SlashTagSuggestionCountDefault = Tags.SlashTagSuggestions.DefaultSuggestionCount;
@@ -1326,7 +1335,13 @@ namespace MeowChan
             FollowUpJitterSeconds = Math.Clamp(FollowUpJitterSeconds, FollowUpJitterSecondsMinimum, FollowUpJitterSecondsMaximum);
             HostRecoverySeconds = Math.Clamp(HostRecoverySeconds, HostRecoverySecondsMinimum, HostRecoverySecondsMaximum);
             DirtyResourceBudget = Math.Clamp(DirtyResourceBudget, DirtyResourceBudgetMinimum, DirtyResourceBudgetMaximum);
+            CompletedMediaVerificationBacklog = Math.Clamp(CompletedMediaVerificationBacklog,
+                CompletedMediaVerificationBacklogMinimum, CompletedMediaVerificationBacklogMaximum);
             TrayHostProbeMinutes = Math.Clamp(TrayHostProbeMinutes, TrayHostProbeMinutesMinimum, TrayHostProbeMinutesMaximum);
+            CompletionScanVisibleMilliseconds = Math.Clamp(CompletionScanVisibleMilliseconds,
+                Registry.CompletionScanVisibleMillisecondsMinimum, Registry.CompletionScanVisibleMillisecondsMaximum);
+            CompletionScanTrayMilliseconds = Math.Clamp(CompletionScanTrayMilliseconds,
+                Registry.CompletionScanTrayMillisecondsMinimum, Registry.CompletionScanTrayMillisecondsMaximum);
             BooruLocalTagSuggestionCount = Math.Clamp(BooruLocalTagSuggestionCount, BooruLocalTagSuggestionMinimum, BooruLocalTagSuggestionMaximum);
             SlashTagSuggestionCount = Math.Clamp(SlashTagSuggestionCount, SlashTagSuggestionCountMinimum, SlashTagSuggestionCountMaximum);
             GalleryVideoSeekStepSeconds = Math.Clamp(GalleryVideoSeekStepSeconds, GalleryVideoSeekStepSecondsMinimum, GalleryVideoSeekStepSecondsMaximum);
@@ -2068,8 +2083,14 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(HostRecoverySeconds), $"The host recovery time must be between {HostRecoverySecondsMinimum} and {HostRecoverySecondsMaximum} seconds.");
             if (DirtyResourceBudget is < DirtyResourceBudgetMinimum or > DirtyResourceBudgetMaximum)
                 throw new ArgumentOutOfRangeException(nameof(DirtyResourceBudget), $"The dirty resource budget must be between {DirtyResourceBudgetMinimum} and {DirtyResourceBudgetMaximum} resources.");
+            if (CompletedMediaVerificationBacklog is < CompletedMediaVerificationBacklogMinimum or > CompletedMediaVerificationBacklogMaximum)
+                throw new ArgumentOutOfRangeException(nameof(CompletedMediaVerificationBacklog), $"The waiting background rechecks must be between {CompletedMediaVerificationBacklogMinimum} and {CompletedMediaVerificationBacklogMaximum} files.");
             if (TrayHostProbeMinutes is < TrayHostProbeMinutesMinimum or > TrayHostProbeMinutesMaximum)
                 throw new ArgumentOutOfRangeException(nameof(TrayHostProbeMinutes), $"The tray host control probe must be between {TrayHostProbeMinutesMinimum} and {TrayHostProbeMinutesMaximum} minutes.");
+            if (CompletionScanVisibleMilliseconds is < Registry.CompletionScanVisibleMillisecondsMinimum or > Registry.CompletionScanVisibleMillisecondsMaximum)
+                throw new ArgumentOutOfRangeException(nameof(CompletionScanVisibleMilliseconds), $"Visible completion scan spacing must be between {Registry.CompletionScanVisibleMillisecondsMinimum} and {Registry.CompletionScanVisibleMillisecondsMaximum} milliseconds.");
+            if (CompletionScanTrayMilliseconds is < Registry.CompletionScanTrayMillisecondsMinimum or > Registry.CompletionScanTrayMillisecondsMaximum)
+                throw new ArgumentOutOfRangeException(nameof(CompletionScanTrayMilliseconds), $"Hidden completion scan spacing must be between {Registry.CompletionScanTrayMillisecondsMinimum} and {Registry.CompletionScanTrayMillisecondsMaximum} milliseconds.");
             if (SlashTagSuggestionCount is < SlashTagSuggestionCountMinimum or > SlashTagSuggestionCountMaximum)
                 throw new ArgumentOutOfRangeException(nameof(SlashTagSuggestionCount), "SlashTagSuggestionCount is outside its supported range (" + SlashTagSuggestionCountMinimum + " to " + SlashTagSuggestionCountMaximum + ").");
             if (PrivateTagLimit is < PrivateTagMinimumLimit or > PrivateTagMaximumLimit)
@@ -2417,7 +2438,10 @@ namespace MeowChan
                 FollowUpJitterSeconds = FollowUpJitterSeconds,
                 HostRecoverySeconds = HostRecoverySeconds,
                 DirtyResourceBudget = DirtyResourceBudget,
+                CompletedMediaVerificationBacklog = CompletedMediaVerificationBacklog,
                 TrayHostProbeMinutes = TrayHostProbeMinutes,
+                CompletionScanVisibleMilliseconds = CompletionScanVisibleMilliseconds,
+                CompletionScanTrayMilliseconds = CompletionScanTrayMilliseconds,
                 SlashTagSuggestionCount = SlashTagSuggestionCount,
                 ShrinkWindowForBarebones = ShrinkWindowForBarebones,
                 PrivateTagLimit = PrivateTagLimit,
@@ -2772,7 +2796,10 @@ namespace MeowChan
             FollowUpJitterSeconds = source.FollowUpJitterSeconds;
             HostRecoverySeconds = source.HostRecoverySeconds;
             DirtyResourceBudget = source.DirtyResourceBudget;
+            CompletedMediaVerificationBacklog = source.CompletedMediaVerificationBacklog;
             TrayHostProbeMinutes = source.TrayHostProbeMinutes;
+            CompletionScanVisibleMilliseconds = source.CompletionScanVisibleMilliseconds;
+            CompletionScanTrayMilliseconds = source.CompletionScanTrayMilliseconds;
             SlashTagSuggestionCount = source.SlashTagSuggestionCount;
             ShrinkWindowForBarebones = source.ShrinkWindowForBarebones;
             PrivateTagLimit = source.PrivateTagLimit;
@@ -3073,7 +3100,10 @@ namespace MeowChan
             FollowUpJitterSeconds = source.FollowUpJitterSeconds;
             HostRecoverySeconds = source.HostRecoverySeconds;
             DirtyResourceBudget = source.DirtyResourceBudget;
+            CompletedMediaVerificationBacklog = source.CompletedMediaVerificationBacklog;
             TrayHostProbeMinutes = source.TrayHostProbeMinutes;
+            CompletionScanVisibleMilliseconds = source.CompletionScanVisibleMilliseconds;
+            CompletionScanTrayMilliseconds = source.CompletionScanTrayMilliseconds;
             SlashTagSuggestionCount = source.SlashTagSuggestionCount;
             ShrinkWindowForBarebones = source.ShrinkWindowForBarebones;
             PrivateTagLimit = source.PrivateTagLimit;
@@ -3553,6 +3583,10 @@ namespace MeowChan
                     Downloader.DownloadQueue.CompletedMediaVerificationMinHours, Downloader.DownloadQueue.CompletedMediaVerificationMaxHours);
                 config.CompletedMediaVerificationsPerMinute = Math.Clamp(config.CompletedMediaVerificationsPerMinute,
                     DownloadQueue.CompletedMediaVerificationsMinPerMinute, DownloadQueue.CompletedMediaVerificationsMaxPerMinute);
+                config.MediaVerificationHistoryLimit = Math.Clamp(config.MediaVerificationHistoryLimit,
+                    Storage.VerifiedManifestStamp.HistoryMinimum, Storage.VerifiedManifestStamp.HistoryMaximum);
+                config.WriterManifestCacheMiB = Math.Clamp(config.WriterManifestCacheMiB,
+                    Storage.MediaStore.WriterManifestCacheMinMiB, Storage.MediaStore.WriterManifestCacheMaxMiB);
                 config.ShutdownTimeLimitSeconds = Math.Clamp(config.ShutdownTimeLimitSeconds,
                     ShutdownTimeLimitSecondsMinimum, ShutdownTimeLimitSecondsMaximum);
 

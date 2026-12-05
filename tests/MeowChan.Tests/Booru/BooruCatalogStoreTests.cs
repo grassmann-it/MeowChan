@@ -16,6 +16,82 @@ public sealed partial class BooruCatalogStoreTests
 {
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(15);
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReleasedCatalogKeepsItsPostAfterAnInterruptedScopedIdentityUpgrade(bool staged)
+    {
+        using TempDirectory directory = new();
+        string path = Path.Combine(directory.Path, BooruCatalogStore.FileName);
+        // BooruCatalogSnapshot and BooruPostClaim as serialized by v1.1.3, before scoped identities.
+        const string released = """
+            {"schemaVersion":1,"posts":[{"sourceId":"danbooru","postId":"42","post":{
+              "sourceId":"danbooru","postId":"42","fields":"Rating","postUrl":null,"createdAtUtc":null,
+              "rating":"General","rawRating":"g","score":null,"favoriteCount":null,"tags":[],"media":[],
+              "sourceClaim":null,"isDeleted":false,"isBanned":false},
+              "firstSeenAtUtc":"2026-01-01T00:00:00Z","lastSeenAtUtc":"2026-01-01T00:00:00Z",
+              "localAssetId":null,"localPath":null,"findings":[],"originalIntent":"Cancelled"}],"watchers":[]}
+            """;
+        File.WriteAllText(path, released);
+        BooruPostClaim scoped = new("e621", "42", BooruPostClaimPresence.None);
+        using (ProfileLease first = ProfileLease.Acquire(directory.Path))
+        {
+            BooruCatalogStore store = new(directory.Path, first);
+            Assert.False(store.NeedsContentConfirmation(BooruPostKey.FromLegacy("danbooru", "42")));
+            store.BeforeAdmittedMutationForTests = _ => throw new IOException("interrupted catalog publication");
+            Assert.Throws<IOException>(() => store.UpsertPost(scoped, DateTimeOffset.UnixEpoch));
+            Assert.Equal(released, File.ReadAllText(path));
+        }
+        using (ProfileLease retry = ProfileLease.Acquire(directory.Path))
+        {
+            BooruCatalogStore store = new(directory.Path, retry);
+            if (staged)
+            {
+                var page = store.BeginPageBatch();
+                store.RecordObservation(scoped, DateTimeOffset.UnixEpoch, BooruFindingKind.Search, null, null, null, default, page);
+                Assert.Equal(released, File.ReadAllText(path));
+                Assert.True(store.CommitPageBatch(page, admission: null));
+            }
+            else store.UpsertPost(scoped, DateTimeOffset.UnixEpoch);
+        }
+        byte[] published = File.ReadAllBytes(path);
+        using ProfileLease reopened = ProfileLease.Acquire(directory.Path);
+        var snapshot = new BooruCatalogStore(directory.Path, reopened).Read();
+        Assert.Equal(2, snapshot.SchemaVersion);
+        Assert.Equal(2, snapshot.Posts.Count);
+        var old = Assert.IsType<BooruPostRecord>(snapshot.TryGetPost("danbooru", "42"));
+        Assert.Equal(BooruOriginalIntent.Cancelled, old.OriginalIntent);
+        Assert.Equal(BooruPostClaimRating.General, old.Post.Rating);
+        Assert.NotNull(snapshot.TryGetPost(scoped.Identity));
+        Assert.Equal(published, File.ReadAllBytes(path));
+        string backup = Assert.Single(Directory.GetFiles(directory.Path, BooruCatalogStore.FileName + ".pre-scoped-*"));
+        Assert.Equal(released, File.ReadAllText(backup));
+    }
+
+    [Fact]
+    public void EarlyPendingJournalRetainsItsOriginalRecheckAcrossPartialConfirmationAndRestart()
+    {
+        using TempDirectory directory = new();
+        var key = BooruPostKey.FromLegacy("danbooru", "42");
+        string path = Path.Combine(directory.Path, "booru-content-pending.json");
+        // a2e4c7958 wrote UnknownMedia (bit 29) plus the observed fields, with PascalCase keys.
+        const string json = """[{"Post":{"SourceId":"danbooru","InstanceId":"default","PostId":"42"},"Fields":536870914}]""";
+        File.WriteAllText(path, json);
+        using (ProfileLease lease = ProfileLease.Acquire(directory.Path))
+        {
+            BooruPendingContentStore pending = new(lease);
+            Assert.Equal(BooruPendingContentStore.RecheckOriginal | BooruPostClaimPresence.Rating, pending.For(key));
+            Assert.Equal(json, File.ReadAllText(path));
+            pending.Set(key, BooruPendingContentStore.RecheckOriginal);
+        }
+        using ProfileLease reopened = ProfileLease.Acquire(directory.Path);
+        var remaining = new BooruPendingContentStore(reopened);
+        Assert.Equal(BooruPendingContentStore.RecheckOriginal, remaining.For(key));
+        remaining.Set(key, 0);
+        Assert.False(File.Exists(path));
+        Assert.Equal(BooruPostClaimPresence.None, new BooruPendingContentStore(reopened).For(key));
+    }
+
     [Fact]
     public void ClaimsFindingsWatchersAndAssetLinksSurviveAProfileRestart()
     {
@@ -940,6 +1016,50 @@ public sealed partial class BooruCatalogStoreTests
             store.UpsertPost(post.Post, post.LastSeenAtUtc);
             Assert.Equal(first, File.ReadAllBytes(store.FilePath));
         }
+    }
+
+    [Fact]
+    public void LastPendingFenceStaysClosedWhenTheCatalogDirectoryFlushFails()
+    {
+        // The injected directory-fsync failure covers the POSIX publication path.
+        if (OperatingSystem.IsWindows()) return;
+        using TempDirectory directory = new();
+        var key = BooruPostKey.FromLegacy("danbooru", "42");
+        string pendingPath = Path.Combine(directory.Path, BooruPendingContentStore.FileName);
+        const string seeded = """[{"Post":{"SourceId":"danbooru","InstanceId":"default","PostId":"42"},"Fields":2}]""";
+        File.WriteAllText(pendingPath, seeded);
+        var observed = new BooruPostClaim("danbooru", "42", BooruPostClaimPresence.Rating,
+            Rating: BooruPostClaimRating.Explicit);
+
+        using (ProfileLease lease = ProfileLease.Acquire(directory.Path))
+        {
+            BooruCatalogStore store = new(directory.Path, lease);
+            store.UpsertPost(observed with { Rating = BooruPostClaimRating.General }, DateTimeOffset.UnixEpoch);
+            byte[] priorGeneration = File.ReadAllBytes(store.FilePath);
+            store.BeforeCatalogFenceReleaseFlushForTests = () =>
+            {
+                Assert.False(priorGeneration.AsSpan().SequenceEqual(File.ReadAllBytes(store.FilePath)));
+                Assert.Equal(seeded, File.ReadAllText(pendingPath));
+                throw new IOException("simulated crash before the fence release");
+            };
+            Assert.Throws<IOException>(() =>
+            {
+                store.SaveObservedContent(key, DateTimeOffset.UnixEpoch.AddSeconds(1),
+                    default, observed, withdraw: false, confirmed: BooruPostClaimPresence.Rating);
+            });
+            // The catalog may have been replaced, but the last fence must not disappear.
+            Assert.Equal(seeded, File.ReadAllText(pendingPath));
+        }
+
+        using ProfileLease reopened = ProfileLease.Acquire(directory.Path);
+        Assert.True(new BooruCatalogStore(directory.Path, reopened).NeedsContentConfirmation(key));
+
+        // The same release succeeds once the directory entry is durable, and leaves no fence behind.
+        BooruCatalogStore retried = new(directory.Path, reopened);
+        retried.SaveObservedContent(key, DateTimeOffset.UnixEpoch, default, null, withdraw: false,
+            confirmed: BooruPostClaimPresence.Rating);
+        Assert.False(File.Exists(pendingPath));
+        Assert.False(retried.NeedsContentConfirmation(key));
     }
 
     [Fact]

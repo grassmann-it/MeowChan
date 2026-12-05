@@ -10,6 +10,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
+using System.Threading.Tasks;
 using MeowChan.Booru;
 using MeowChan.Persistence;
 
@@ -364,6 +365,10 @@ internal sealed class BooruCatalogPageBatch(BooruCatalogStore store)
     internal List<Func<bool>> OwnerChecks { get; } = new();
     internal bool IsClosed { get; private set; }
 
+    private readonly TaskCompletionSource _publication = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    internal Task Publication => _publication.Task;
+    internal void ConfirmPublication() => _publication.SetResult();
+
     internal void Close()
     {
         IsClosed = true;
@@ -592,11 +597,14 @@ internal sealed class BooruCatalogStore
     // accepted store-writer token is pinned, immediately around the actual replacement.
     internal Action<ProfileAdmissionToken>? BeforeAdmittedMutationForTests { get; set; }
     internal Action<ProfileAdmissionToken>? AfterAdmittedMutationForTests { get; set; }
+    internal Action? BeforeCatalogFenceReleaseFlushForTests { get; set; }
 
     /// <summary>Passively reads the current catalog under the live profile lease. The snapshot is immutable.</summary>
-    internal BooruCatalogSnapshot Read() => _lease.RunExclusive(() =>
+    internal BooruCatalogSnapshot Read() => Read(sweepTemporaries: true);
+
+    internal BooruCatalogSnapshot Read(bool sweepTemporaries) => _lease.RunExclusive(() =>
     {
-        lock (_sync) return LoadLocked().ForPresentation(this);
+        lock (_sync) return LoadLocked(sweepTemporaries).ForPresentation(this);
     });
 
     internal BooruCatalogSnapshot ReadStorageRelocationSnapshot() => _lease.RunExclusive(() =>
@@ -886,6 +894,9 @@ internal sealed class BooruCatalogStore
                     changed = true;
                 }
                 var remaining = required & ~confirmed;
+                // Make the catalog rename durable *before* replacing or deleting the pending
+                // evidence. Flushing after both namespace changes would leave a crash window.
+                if (remaining != required) MakeCatalogPublicationDurableLocked();
                 pending.Set(identity, remaining);
                 pending.ConfirmDurability(identity);
                 pending.ReleaseIdleMarker(identity.SourceId, identity.InstanceId);
@@ -895,6 +906,21 @@ internal sealed class BooruCatalogStore
                 return changed || before != 0;
             }
         });
+    }
+
+    /// <summary>A rename is only crash-durable once its directory entry has been flushed.</summary>
+    private void MakeCatalogPublicationDurableLocked()
+    {
+        // Match the platform boundary of AtomicJsonFile's directory flush: POSIX needs
+        // an explicit fsync of the parent. Windows keeps its native replacement path.
+        if (OperatingSystem.IsWindows()) return;
+        BeforeCatalogFenceReleaseFlushForTests?.Invoke();
+        string directory = Path.GetDirectoryName(_path)!;
+        ProfileDirectoryIdentity identity = ProfileDirectoryIdentity.Capture(directory);
+        using var handle = identity.OpenMatchingDirectory(directory);
+        _lease.EnsureDirectoryIdentity(handle);
+        ProfileDirectoryIdentity.FlushPosixDirectory(handle);
+        _lease.EnsureDirectoryIdentity();
     }
 
     private bool WriteWithdrawalLocked(Cache cache, int index, BooruPostKey identity, DateTimeOffset observedAtUtc,
@@ -1368,6 +1394,7 @@ internal sealed class BooruCatalogStore
                     published = batch.Posts.Values.ToArray();
                     WriteLocked(cache, cache.Snapshot with { SchemaVersion = schema, Posts = Array.AsReadOnly(posts) },
                         null, null, writer, cancellationToken, rebuildIndexes: added > 0, checkPublication: CheckPublication);
+                    batch.ConfirmPublication();
                     return true;
                 }
                 finally { batch.Close(); }
@@ -1485,7 +1512,13 @@ internal sealed class BooruCatalogStore
             BeforeAdmittedMutationForTests?.Invoke(admission);
             checkPublication?.Invoke();
             cancellationToken.ThrowIfCancellationRequested();
-            File.Move(temporary, _path, overwrite: true);
+            if (previous.DocumentBytes != 0 && previous.Snapshot.SchemaVersion < snapshot.SchemaVersion)
+            {
+                string backup = _path + ".pre-scoped-" + Guid.NewGuid().ToString("N");
+                if (!OperatingSystem.IsWindows() || !WindowsProfileCopyAccess.TryReplaceWithEquivalentAcl(temporary, _path, backup))
+                    File.Replace(temporary, _path, backup);
+            }
+            else File.Move(temporary, _path, overwrite: true);
             Interlocked.Increment(ref _writes);
             if (timedPauses is null && previous.TimedPauses is not null) BooruWatcherPauseFile.Remove(_path);
             AfterAdmittedMutationForTests?.Invoke(admission);

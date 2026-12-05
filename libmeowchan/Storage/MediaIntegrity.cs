@@ -307,6 +307,24 @@ internal sealed class MediaAttachmentReferences : IReadOnlyList<AttachmentRevisi
                 throw new InvalidDataException("An attachment reference set contains duplicate revision keys.");
         return new(copy);
     }
+    /// <summary>
+    /// The same set with value-equal resource identities taken from <paramref name="share"/>; this set when nothing
+    /// changes. Order, keys and equality are untouched: every reference of a thread can name one identity instance.
+    /// </summary>
+    internal MediaAttachmentReferences WithSharedResources(Func<ResourceId, ResourceId> share)
+    {
+        AttachmentRevisionReference[]? copy = null;
+        for (int index = 0; index < _values.Length; index++)
+        {
+            AttachmentRevisionReference reference = _values[index];
+            if (reference.Resource == null) continue;
+            ResourceId shared = share(reference.Resource);
+            if (ReferenceEquals(shared, reference.Resource)) continue;
+            copy ??= (AttachmentRevisionReference[])_values.Clone();
+            copy[index] = reference with { Resource = shared };
+        }
+        return copy == null ? this : new MediaAttachmentReferences(copy);
+    }
     public int Count => _values.Length;
     public AttachmentRevisionReference this[int index] => _values[index];
     public IEnumerator<AttachmentRevisionReference> GetEnumerator() => ((IEnumerable<AttachmentRevisionReference>)_values).GetEnumerator();

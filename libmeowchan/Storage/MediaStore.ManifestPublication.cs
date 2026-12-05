@@ -70,6 +70,8 @@ public sealed partial class MediaStore
             if (hasClaim)
             {
                 if (expected.Corrupt) MoveManifestWithoutReplacement(claimed, primary + ".corrupt-" + Guid.NewGuid().ToString("N"));
+                else if (expected.Indented)
+                    MoveManifestWithoutReplacement(claimed, primary + ".pre-compact-" + Guid.NewGuid().ToString("N"));
                 else File.Delete(claimed);
                 hasClaim = false;
             }

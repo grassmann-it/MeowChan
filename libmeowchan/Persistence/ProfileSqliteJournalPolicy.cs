@@ -15,12 +15,8 @@ internal static class ProfileSqliteJournalPolicy
         Action<SqliteConnection>? validateInherited = null)
     {
         try { return OpenConfigured(exclusiveRecovery: false, out mode); }
-        catch (SqliteException error) when (error.SqliteErrorCode is 8 or 14 // SQLITE_READONLY / SQLITE_CANTOPEN
-            || error.SqliteExtendedErrorCode is 4618 or 4874 or 5130 or 5386) // SQLITE_IOERR_SHM*
+        catch (SqliteException error) when (CanRetryWithPrivateWalIndex(error))
         {
-            // SQLite can persist the WAL mode before it tries to open the WAL index. A fresh connection can
-            // recover and checkpoint using a private index once it has the exclusive database file lock.
-            // If that fails, propagate the error and keep any uncheckpointed WAL intact.
             return OpenConfigured(exclusiveRecovery: true, out mode);
         }
 
@@ -30,13 +26,7 @@ internal static class ProfileSqliteJournalPolicy
             try
             {
                 using SqliteCommand command = writer.CreateCommand();
-                if (exclusiveRecovery)
-                {
-                    command.CommandText = "PRAGMA locking_mode=EXCLUSIVE";
-                    command.ExecuteNonQuery();
-                }
-                command.CommandText = "PRAGMA synchronous=FULL";
-                command.ExecuteNonQuery();
+                ConfigureRecovery(command, exclusiveRecovery);
 
                 command.CommandText = "PRAGMA journal_mode";
                 string? currentMode = command.ExecuteScalar() as string;
@@ -75,6 +65,45 @@ internal static class ProfileSqliteJournalPolicy
                 throw;
             }
         }
+    }
+
+    // Unlike a runtime writer this connection must never enable WAL or escape to the caller.
+    internal static void RecoverToRollback(Func<SqliteConnection> open)
+    {
+        try { Recover(exclusiveRecovery: false); }
+        catch (SqliteException error) when (CanRetryWithPrivateWalIndex(error))
+        {
+            Recover(exclusiveRecovery: true);
+        }
+
+        void Recover(bool exclusiveRecovery)
+        {
+            using SqliteConnection db = open();
+            using SqliteCommand command = db.CreateCommand();
+            ConfigureRecovery(command, exclusiveRecovery);
+            // Read inherited WAL frames or replay a hot rollback journal before checking the checkpoint and mode.
+            command.CommandText = "PRAGMA schema_version";
+            _ = command.ExecuteScalar();
+            ProfileSqliteMaintenance.RequireRollbackJournal(db);
+        }
+    }
+
+    // Retry before the first database access on a fresh connection. EXCLUSIVE uses a private WAL index
+    // only after obtaining SQLite's exclusive file lock; no sidecar is removed by application code.
+    private static bool CanRetryWithPrivateWalIndex(SqliteException error) =>
+        error.SqliteErrorCode is 8 or 14 // SQLITE_READONLY / SQLITE_CANTOPEN
+        || error.SqliteExtendedErrorCode is 4618 or 4874 or 5130 or 5386; // SQLITE_IOERR_SHM*
+
+    private static void ConfigureRecovery(SqliteCommand command, bool exclusiveRecovery)
+    {
+        if (exclusiveRecovery)
+        {
+            command.CommandText = "PRAGMA locking_mode=EXCLUSIVE";
+            if (!string.Equals(command.ExecuteScalar() as string, "exclusive", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("SQLite did not enter EXCLUSIVE locking mode for recovery.");
+        }
+        command.CommandText = "PRAGMA synchronous=FULL";
+        command.ExecuteNonQuery();
     }
 
     private static bool RequestWal(SqliteCommand command)

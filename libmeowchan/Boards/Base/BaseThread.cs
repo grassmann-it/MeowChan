@@ -121,11 +121,8 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
         {
             CapturedThreadSnapshot snapshot = JsonSerializer.Deserialize<CapturedThreadSnapshot>(resource.FinalSnapshotJson)
                 ?? throw new InvalidDataException("The durable final snapshot contains null.");
-            // A settled terminal capture is already archived; reply HTML is only needed until that commit. Keeping
-            // it in every restored watch was the largest per-thread object graph after a restart. An unfinished
-            // one-time archive keeps the full observation for its retry.
-            if (!resource.CapturePending && resource.Source != ThreadSourceStateValue.Active)
-                snapshot = ThreadContentContext.CompactCommitted(snapshot);
+            // The work barrier can settle with capture disabled. Only a confirmed archive commit
+            // for this observation makes it safe to drop reply HTML.
             RememberFinalSnapshot(snapshot);
         }
         if (resource.Source != ThreadSourceStateValue.Active)
@@ -891,6 +888,7 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
         using IDisposable? routing = await EnterChanMediaAdmissionAsync(cancellationToken).ConfigureAwait(false);
         await content.SetCaptureEnabledAdmittedAsync(admission, enabled, cancellationToken,
             CaptureRoute(routing == null ? null : MediaOutputRoot)).ConfigureAwait(false);
+        if (enabled) CompactFinalSnapshotAfterCommit(content);
         OnPropertyChanged();
     }
 
@@ -972,16 +970,18 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
         }
         if (content != null) await content.CaptureAdmittedAsync(admission!, observed, cancellationToken,
             restoredObservation: restoredObservation, route: route).ConfigureAwait(false);
-        // P-028: once the archive commit holding the final snapshot is confirmed, keep only its compact form
-        // in memory. Destinations were recorded when it was remembered; the durable work-state copy is unchanged.
-        if (content != null && _restoredFinalSnapshot is { } final && content.IsCommitted(final))
-        {
-            CapturedThreadSnapshot compact = ThreadContentContext.CompactCommitted(final);
-            content.RememberCommitted(compact);
-            _restoredFinalSnapshot = compact;
-        }
+        if (content != null) CompactFinalSnapshotAfterCommit(content);
         if (!restoredObservation && observed != null) ObserveAdaptivePosts(observed.Posts, monitorToken);
         OnPropertyChanged();
+    }
+
+    private void CompactFinalSnapshotAfterCommit(ThreadContentContext content)
+    {
+        // P-028: destinations were recorded when the snapshot was remembered; the durable copy is unchanged.
+        if (_restoredFinalSnapshot is not { } final || !content.IsCommitted(final)) return;
+        CapturedThreadSnapshot compact = ThreadContentContext.CompactCommitted(final);
+        content.RememberCommitted(compact);
+        Interlocked.CompareExchange(ref _restoredFinalSnapshot, compact, final);
     }
 
     protected Task CaptureSourceStateAsync(ThreadSourceState state, CancellationToken cancellationToken)

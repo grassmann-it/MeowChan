@@ -43,7 +43,11 @@ internal static class ProfileUpgrade
         ProfileSnapshot.CheckProfileEntry(manifestPath);
         bool existingWithoutManifest = !temporary && Directory.Exists(directory) && !File.Exists(manifestPath);
         if (existingWithoutManifest)
+        {
+            // Even a read-only SQLite connection may create -shm beside an orphaned WAL.
+            ProfileSqliteMaintenance.PrepareProfileCopy(directory, recover: false, preserveRollbackJournal: true);
             ProfileSnapshot.CheckProfileTree(directory, ProfileLease.NormalizeDirectory(legacyDownloads), token);
+        }
         // Never acquire a writable lease for a legacy source, even if its lock
         // and protocol files are missing. Only the working copy is adopted.
         if (existingWithoutManifest && !HasOnlyLeaseMetadata(directory))
@@ -80,6 +84,8 @@ internal static class ProfileUpgrade
 
             if (temporary || !Directory.Exists(generation) && (source.WasEmptyAtAcquisition || HasOnlyLeaseMetadata(directory)))
             {
+                // A temporary profile can be reopened without a manifest after an interrupted start.
+                if (temporary) RunWithRecoveredDatabases(source, token, () => true);
                 ProfileLease current = source;
                 source = null;
                 return current;
@@ -130,8 +136,8 @@ internal static class ProfileUpgrade
         {
             ProfileManifest? existing = ProfileManifest.Read(lease.ProfileDirectory);
             ProfileInstanceIdentity identity = ProfileInstanceIdentity.ReadOrCreate(lease);
-            // The inspection opens the databases read-only and exclusively shared; close the open sessions first.
-            using IDisposable databases = lease.DrainDatabaseSessions();
+            // Hold database admission through inspection and publication, not just recovery.
+            using IDisposable databases = lease.DrainDatabaseSessions(forCopy: false);
             var parts = ProfileManifest.Inspect(lease.ProfileDirectory);
             ProfileManifest complete = existing is null
                 ? ProfileManifest.New(identity.Id, ProfileManifest.Ready, parts, externalRoots)
@@ -172,14 +178,15 @@ internal static class ProfileUpgrade
             ProfileSnapshot snapshot = ProfileSnapshot.CaptureUpgrade(source, () => identity.EnsureMatches(source),
                 snapshotPath, initial, defaultDownloads, availableBytes, operation);
             snapshot.RestoreData(snapshotPath, prepared, operation, privateStagingParent: stagingParent);
-            var parts = ProfileManifest.Inspect(prepared, operation.Token);
-            string[] roots = ProfileMediaRelocation.CurrentRoots(prepared, null, [],
-                sourceDirectory: source, legacyDownloads: defaultDownloads);
-            var active = initial with { Parts = parts, ExternalMediaRoots = roots };
-            snapshot = snapshot with { Profile = active };
-            snapshot.Write(snapshotPath);
             using (ProfileLease lease = ProfileLease.Acquire(prepared))
             {
+                var parts = RunWithRecoveredDatabases(lease, operation.Token,
+                    () => ProfileManifest.Inspect(prepared, operation.Token));
+                string[] roots = ProfileMediaRelocation.CurrentRoots(prepared, null, [],
+                    sourceDirectory: source, legacyDownloads: defaultDownloads);
+                var active = initial with { Parts = parts, ExternalMediaRoots = roots };
+                snapshot = snapshot with { Profile = active };
+                snapshot.Write(snapshotPath);
                 ProfileInstanceIdentity.ReadOrCreate(lease, id);
                 active.Write(prepared);
             }
@@ -211,9 +218,6 @@ internal static class ProfileUpgrade
         {
             ProfileManifest manifest = ProfileManifest.Read(work)
                 ?? throw new InvalidDataException("The working profile has no upgrade manifest.");
-            // After a hard crash a database can still have committed transactions in its write-ahead log. Fold them in
-            // under the new lease before the read-only inspection and the scheduled backup look at the files.
-            ProfileSqliteMaintenance.RecoverAfterCrashIfNeeded(work);
             legacySourceChanged = InspectWorking(lease, manifest, backup, source, operation, mediaLinksSkipped);
             ProfileSnapshotRequest.Process(lease, manifest, legacyDownloads, availableBytes, beforePublish, operation, backupFailed);
             return lease;
@@ -230,7 +234,9 @@ internal static class ProfileUpgrade
     {
         operation.Token.ThrowIfCancellationRequested();
         RequireIdentity(lease, manifest);
-        ProfileManifest.Inspect(lease.ProfileDirectory, operation.Token);
+        // A published generation and a directly opened profile use the same lease + drain scope.
+        RunWithRecoveredDatabases(lease, operation.Token,
+            () => ProfileManifest.Inspect(lease.ProfileDirectory, operation.Token));
         operation.Token.ThrowIfCancellationRequested();
         if (backup is not null)
         {
@@ -246,6 +252,15 @@ internal static class ProfileUpgrade
             throw new InvalidDataException("The preparing profile has no pre-upgrade snapshot.");
         return false;
     }
+
+    private static T RunWithRecoveredDatabases<T>(ProfileLease lease, CancellationToken token, Func<T> operation) =>
+        lease.RunExclusive(() =>
+        {
+            token.ThrowIfCancellationRequested();
+            using IDisposable databases = lease.DrainDatabaseSessions(forCopy: false);
+            token.ThrowIfCancellationRequested();
+            return operation();
+        });
 
     private static bool LegacySourceChanged(ProfileSnapshot snapshot, string source, ProfileCopyOperation operation)
     {

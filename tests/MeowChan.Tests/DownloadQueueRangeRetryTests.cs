@@ -533,6 +533,10 @@ public sealed class DownloadQueueRangeRetryTests
         {
             ResumeReceipt = row.ResumeReceipt! with { ProfileIdentity = null, ProfileVolume = null }
         })));
+        LogEvent warning = Assert.Single(rig.LegacyResumeLogs);
+        Assert.Equal(LogEventLevel.Warning, warning.Level);
+        Assert.Equal(new ScalarValue(1), warning.Properties["LegacyResumeCount"]);
+        Assert.DoesNotContain(prefix, warning.RenderMessage(), StringComparison.Ordinal);
         Assert.True(File.Exists(prefix));
 
         await rig.AdvanceToRetryAsync(TimeSpan.FromMinutes(1));
@@ -649,6 +653,7 @@ public sealed class DownloadQueueRangeRetryTests
         internal DownloadQueue Queue { get; private set; } = null!;
         internal MediaWork Row => _journal.LoadMedia(Item.Thread.Url, 1).Single();
         internal IEnumerable<LogEvent> TransferLogs => _logs.Where(log => log.Exception is HttpIOException);
+        internal IEnumerable<LogEvent> LegacyResumeLogs => _logs.Where(log => log.Properties.ContainsKey("LegacyResumeCount"));
 
         internal Rig(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send, long? expectedSize = null,
             bool persistent = false, MediaStore? mediaStore = null, string? profileDirectory = null, string? mediaDirectory = null,

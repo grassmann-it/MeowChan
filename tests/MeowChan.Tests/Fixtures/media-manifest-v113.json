@@ -1,0 +1,35 @@
+{
+  "Version": 4,
+  "Entries": {
+    "m0.bin": {
+      "MediaIdentifier": "m0",
+      "Variant": "original",
+      "SourceUrl": "https://stub.test/media/m0.bin",
+      "FileName": "m0.bin",
+      "Length": 600000,
+      "Sha256": "64229b5b58c6098adeb568bdd6c7b881d94098e29349c55b325c2346831e91ce",
+      "Md5": "NBMZP1vd4am56ZQe/cH9ig==",
+      "Sha1": "\u002BnCtO5IsVpvv8l0Qpjpv45cT7Bs=",
+      "ExpectedMd5": "NBMZP1vd4am56ZQe/cH9ig==",
+      "OriginalFileName": null
+    }
+  },
+  "Assets": {
+    "a125fec596f8f4945093f44d581936ac3ac2ced9999ea5d362738945e8278979": {
+      "RequestedFileName": "m0.bin",
+      "Entry": {
+        "MediaIdentifier": "m0",
+        "Variant": "original",
+        "SourceUrl": "https://stub.test/media/m0.bin",
+        "FileName": "m0.bin",
+        "Length": 600000,
+        "Sha256": "64229b5b58c6098adeb568bdd6c7b881d94098e29349c55b325c2346831e91ce",
+        "Md5": "NBMZP1vd4am56ZQe/cH9ig==",
+        "Sha1": "\u002BnCtO5IsVpvv8l0Qpjpv45cT7Bs=",
+        "ExpectedMd5": "NBMZP1vd4am56ZQe/cH9ig==",
+        "OriginalFileName": null
+      }
+    }
+  },
+  "AttachmentBindings": {}
+}

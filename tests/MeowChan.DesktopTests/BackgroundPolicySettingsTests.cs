@@ -30,19 +30,45 @@ public sealed class BackgroundPolicySettingsTests
         monitor.StartWatching(FiveMinutes, () => Interlocked.Increment(ref lost));
         await Eventually(() => monitor.HasSubscription, "the owner-change subscription");
 
-        // 60 s of a stable tray at the default control interval: not a single new handshake or property read.
+        // Confirm once after subscribing, then 60 s without any further handshake or property read.
+        Assert.Equal(2, bus.Queries);
         for (int second = 0; second < 60; second++) clock.Advance(TimeSpan.FromSeconds(1));
         Assert.Equal(1, bus.Connects);
-        Assert.Equal(1, bus.Queries);
+        Assert.Equal(2, bus.Queries);
         Assert.Equal(0, monitor.Counts.ControlProbes);
 
         // The rare control probe reuses the held connection.
         clock.Advance(FiveMinutes - TimeSpan.FromSeconds(60));
-        await Eventually(() => bus.Queries == 2, "the control probe");
+        await Eventually(() => bus.Queries == 3, "the control probe");
         Assert.Equal(1, bus.Connects);
         Assert.Equal(1, monitor.Counts.ControlProbes);
         Assert.Equal(0, lost);
         Assert.Equal(1, bus.Connections.Single().ActiveSubscriptions);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SilentLossBeforeSubscriptionIsDetectedByImmediateConfirmation(bool loseHost)
+    {
+        FakeBus bus = new();
+        using LinuxTrayHostMonitor monitor = new(bus, new FakeTimeProvider(), processId: 123);
+        TaskCompletionSource shown = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Assert.True(await monitor.IsAvailableAsync());
+        Assert.False(monitor.HasSubscription);
+
+        // Simulate the last host or our application icon disappearing before the match is installed, without a signal.
+        bus.BeforeSubscription = () =>
+        {
+            if (loseHost) bus.Hosted = false; else bus.IconRegistered = false;
+        };
+        monitor.StartWatching(FiveMinutes, () => shown.TrySetResult());
+        await shown.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(2, bus.Queries);
+        Assert.Equal(0, monitor.Counts.Signals);
+        Assert.Equal(0, monitor.Counts.ControlProbes);
+        Assert.False(monitor.IsWatching);
+        Assert.Equal(0, bus.Connections.Single().ActiveSubscriptions);
     }
 
     [Fact]
@@ -267,8 +293,15 @@ public sealed class BackgroundPolicySettingsTests
     {
         [nameof(Config.TrayHostProbeMinutes)] = new(config => config.TrayHostProbeMinutes, (config, value) => config.TrayHostProbeMinutes = value,
             Config.TrayHostProbeMinutesDefault, Config.TrayHostProbeMinutesMinimum, Config.TrayHostProbeMinutesMaximum),
+        [nameof(Config.CompletionScanVisibleMilliseconds)] = new(config => config.CompletionScanVisibleMilliseconds, (config, value) => config.CompletionScanVisibleMilliseconds = value,
+            Registry.CompletionScanVisibleMillisecondsDefault, Registry.CompletionScanVisibleMillisecondsMinimum, Registry.CompletionScanVisibleMillisecondsMaximum),
+        [nameof(Config.CompletionScanTrayMilliseconds)] = new(config => config.CompletionScanTrayMilliseconds, (config, value) => config.CompletionScanTrayMilliseconds = value,
+            Registry.CompletionScanTrayMillisecondsDefault, Registry.CompletionScanTrayMillisecondsMinimum, Registry.CompletionScanTrayMillisecondsMaximum),
         [nameof(Config.DirtyResourceBudget)] = new(config => config.DirtyResourceBudget, (config, value) => config.DirtyResourceBudget = value,
             Config.DirtyResourceBudgetDefault, Config.DirtyResourceBudgetMinimum, Config.DirtyResourceBudgetMaximum),
+        [nameof(Config.CompletedMediaVerificationBacklog)] = new(config => config.CompletedMediaVerificationBacklog,
+            (config, value) => config.CompletedMediaVerificationBacklog = value, Config.CompletedMediaVerificationBacklogDefault,
+            Config.CompletedMediaVerificationBacklogMinimum, Config.CompletedMediaVerificationBacklogMaximum),
         [nameof(Config.HostRecoverySeconds)] = new(config => config.HostRecoverySeconds, (config, value) => config.HostRecoverySeconds = value,
             Config.HostRecoverySecondsDefault, Config.HostRecoverySecondsMinimum, Config.HostRecoverySecondsMaximum),
         [nameof(Config.FollowUpJitterSeconds)] = new(config => config.FollowUpJitterSeconds, (config, value) => config.FollowUpJitterSeconds = value,
@@ -278,7 +311,10 @@ public sealed class BackgroundPolicySettingsTests
     public static TheoryData<string, int, int, int> PlannedRanges => new()
     {
         { nameof(Config.TrayHostProbeMinutes), 5, 1, 60 },
+        { nameof(Config.CompletionScanVisibleMilliseconds), 200, 50, 2_000 },
+        { nameof(Config.CompletionScanTrayMilliseconds), 5_000, 100, 10_000 },
         { nameof(Config.DirtyResourceBudget), 256, 32, 4_096 },
+        { nameof(Config.CompletedMediaVerificationBacklog), 4_096, 64, 1_000_000 },
         { nameof(Config.HostRecoverySeconds), 60, 5, 900 },
         { nameof(Config.FollowUpJitterSeconds), 0, 0, 60 },
     };
@@ -375,8 +411,15 @@ public sealed class BackgroundPolicySettingsTests
     [Theory]
     [InlineData("budgets.trayHostProbeMinutes")]
     [InlineData("budgets.trayHostProbeMinutesHint")]
+    [InlineData("budgets.completionScanVisibleMilliseconds")]
+    [InlineData("budgets.completionScanVisibleMillisecondsHint")]
+    [InlineData("budgets.completionScanTrayMilliseconds")]
+    [InlineData("budgets.completionScanTrayMillisecondsHint")]
+    [InlineData("settings.unitMilliseconds")]
     [InlineData("budgets.dirtyResourceBudget")]
     [InlineData("budgets.dirtyResourceBudgetHint")]
+    [InlineData("budgets.verificationBacklog")]
+    [InlineData("budgets.verificationBacklogHint")]
     [InlineData("budgets.hostRecoverySeconds")]
     [InlineData("budgets.hostRecoverySecondsHint")]
     [InlineData("budgets.followUpJitterSeconds")]
@@ -404,6 +447,7 @@ public sealed class BackgroundPolicySettingsTests
     {
         private int _connects, _queries;
         internal volatile bool Hosted = true, IconRegistered = true, FailConnect, HangQueries;
+        internal Action? BeforeSubscription { get; set; }
         internal List<FakeConnection> Connections { get; } = new();
         internal int Connects => Volatile.Read(ref _connects);
         internal int Queries => Volatile.Read(ref _queries);
@@ -437,6 +481,7 @@ public sealed class BackgroundPolicySettingsTests
 
         public Task<IDisposable> WatchAsync(Action changed)
         {
+            bus.BeforeSubscription?.Invoke();
             lock (_watchers) _watchers.Add(changed);
             return Task.FromResult<IDisposable>(new Subscription(this, changed));
         }

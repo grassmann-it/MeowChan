@@ -126,6 +126,44 @@ public sealed class InspectorMediaRetryTests
         Assert.Equal(8, confirmed!.Count);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LegacyTargetConfirmationReachesLaterFoldersWhenTheFirstPageIsUnavailableOrDeclined(bool firstPageAvailable)
+    {
+        using TempDirectory folder = new();
+        MediaWork[] journal = Enumerable.Range(0, 12).Select(index => new MediaWork
+        {
+            ResourceUrl = "https://downloads.invalid/thread/1", Generation = 1,
+            MediaIdentifier = "media-" + index, DestinationPath = Path.Combine(folder.Path, $"root-{index:D2}", "media.bin"),
+            DownloadUrl = "https://downloads.invalid/media-" + index, Status = MediaWorkStatus.NeedsIntervention
+        }).ToArray();
+        string[] directories = journal.Select(media => Path.GetDirectoryName(media.DestinationPath)!).ToArray();
+        var cursor = new MainWindow.RetryTargetProbeCursor();
+        List<string> probed = new();
+        List<string> prompted = new();
+
+        Task<Dictionary<MediaWork, string>?> ConfirmPageAsync() => MainWindow.ConfirmRetryTargetsAsync(journal,
+            path => { probed.Add(path); return Task.FromResult<string?>(firstPageAvailable || path == directories[8] ? "volume" : null); },
+            path => { prompted.Add(path); return Task.FromResult(path == directories[8]); },
+            () => false, () => journal, journal, cursor);
+
+        Assert.Empty((await ConfirmPageAsync())!);
+        Assert.Equal(directories[..8], probed);
+        Assert.Equal(firstPageAvailable ? directories[..8] : Array.Empty<string>(), prompted);
+        probed.Clear();
+        prompted.Clear();
+
+        var confirmed = Assert.Single((await ConfirmPageAsync())!);
+        Assert.Equal(journal[8], confirmed.Key);
+        Assert.Equal("volume", confirmed.Value);
+        Assert.Equal(directories[8..], probed);
+        probed.Clear();
+
+        Assert.Empty((await ConfirmPageAsync())!);
+        Assert.Equal(directories[..8], probed);
+    }
+
     [Fact]
     public async Task LegacyTargetConfirmationRejectsAChangedJournalRevision()
     {

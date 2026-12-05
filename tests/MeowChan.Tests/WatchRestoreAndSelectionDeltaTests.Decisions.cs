@@ -81,8 +81,8 @@ public sealed partial class WatchRestoreAndSelectionDeltaTests
     private sealed class DecisionFixture : IAsyncDisposable
     {
         private readonly TempDirectory _directory = new();
-        private readonly StubImageBoard _source = new(new DelegateHandler((_, _) =>
-            throw new InvalidOperationException("Decision fixture must never send network requests.")));
+        private readonly StubImageBoard _source = new((_, _) =>
+            throw new InvalidOperationException("Decision fixture must never send network requests."));
         internal ProfileLease Lease { get; }
         internal ThreadContentRuntime Runtime { get; }
         internal DecisionThread Thread { get; }
