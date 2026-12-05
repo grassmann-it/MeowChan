@@ -152,39 +152,6 @@ internal static partial class ArchiveSql
     internal static void WriteQuotes(SqliteConnection connection, SqliteTransaction transaction, ResourceId id, string url,
         CapturedPost post, ProfileSqliteSession.SessionConnection? session = null)
     {
-        using SqliteCommand clear = Command(connection, transaction,
-            "DELETE FROM archive_quotes WHERE source=$source AND board=$board AND thread=$thread AND post=$post");
-        AddId(clear, id);
-        clear.Parameters.AddWithValue("$post", post.PostId);
-        clear.ExecuteNonQuery();
-        InsertPostQuotes(connection, transaction, id, url, post);
-    }
-
-    private static void InsertPostQuotes(SqliteConnection connection, SqliteTransaction transaction, ResourceId id, string url, CapturedPost post)
-    {
-        int position = 0;
-        foreach (ArchiveQuote quote in ArchiveQuoteParser.Parse(id, url, post))
-            WriteQuote(connection, transaction, (quote, position++));
-    }
-
-    private static void WriteQuote(SqliteConnection connection, SqliteTransaction transaction, (ArchiveQuote Quote, int Position) entry)
-    {
-        (ArchiveQuote quote, int position) = entry;
-        using SqliteCommand insert = Command(connection, transaction, """
-            INSERT INTO archive_quotes(source,board,thread,post,position,target_source,target_board,target_thread,target_post,label,url,is_external)
-            VALUES($source,$board,$thread,$post,$position,$ts,$tb,$tt,$tp,$label,$url,$external)
-            """);
-        AddId(insert, quote.Origin.Thread);
-        insert.Parameters.AddWithValue("$post", quote.Origin.PostId);
-        insert.Parameters.AddWithValue("$position", position);
-        insert.Parameters.AddWithValue("$ts", (object?)quote.Target?.Thread.Source ?? DBNull.Value);
-        insert.Parameters.AddWithValue("$tb", (object?)quote.Target?.Thread.Board ?? DBNull.Value);
-        insert.Parameters.AddWithValue("$tt", (object?)quote.Target?.Thread.Thread ?? DBNull.Value);
-        insert.Parameters.AddWithValue("$tp", (object?)quote.Target?.PostId ?? DBNull.Value);
-        insert.Parameters.AddWithValue("$label", quote.Label);
-        insert.Parameters.AddWithValue("$url", (object?)quote.Url ?? DBNull.Value);
-        insert.Parameters.AddWithValue("$external", quote.IsExternal ? 1 : 0);
-        insert.ExecuteNonQuery();
         using (ProfileSqliteSession.PreparedCommandLease clearLease = ProfileSqliteSession.RentCommand(
             connection, session, DeletePostQuotesSql, transaction, static command =>
             {
@@ -195,7 +162,7 @@ internal static partial class ArchiveSql
             try
             {
                 SqliteCommand clear = clearLease.Command;
-                BindIdParameters(clear, thread.Id);
+                BindIdParameters(clear, id);
                 clear.Parameters[3].Value = post.PostId;
                 clear.ExecuteNonQuery();
             }
@@ -205,7 +172,13 @@ internal static partial class ArchiveSql
                 throw;
             }
         }
-        IReadOnlyList<ArchiveQuote> parsed = ArchiveQuoteParser.Parse(thread.Id, thread.Url, post);
+        InsertPostQuotes(connection, transaction, id, url, post, session);
+    }
+
+    private static void InsertPostQuotes(SqliteConnection connection, SqliteTransaction transaction, ResourceId id, string url,
+        CapturedPost post, ProfileSqliteSession.SessionConnection? session = null)
+    {
+        IReadOnlyList<ArchiveQuote> parsed = ArchiveQuoteParser.Parse(id, url, post);
         if (parsed.Count == 0) return;
         using ProfileSqliteSession.PreparedCommandLease insertLease = ProfileSqliteSession.RentCommand(
             connection, session, InsertQuoteSql, transaction, ConfigureInsertQuoteParameters);

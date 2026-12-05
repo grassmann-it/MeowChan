@@ -553,13 +553,20 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
     internal Task<T> WriteTransferAdmittedAsync<T>(ProfileAdmissionToken admission,
         Func<SqliteConnection, SqliteTransaction, T> operation, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(operation);
+        return WriteTransferSessionAdmittedAsync(admission, (session, transaction) => operation(session.Connection, transaction), cancellationToken);
+    }
+
+    private Task<T> WriteTransferSessionAdmittedAsync<T>(ProfileAdmissionToken admission,
+        Func<ProfileSqliteSession.SessionConnection, SqliteTransaction, T> operation, CancellationToken cancellationToken = default)
+    {
         ArgumentNullException.ThrowIfNull(admission);
         ArgumentNullException.ThrowIfNull(operation);
         if (admission.Kind != ProfileAdmissionKind.Exclusive)
             throw new InvalidOperationException("Catalog transfer writes require exclusive profile admission.");
         BeforeWriteDispatchForTests?.Invoke(admission);
         return Task.Run(() => _lease.RunPrivateStoreCommit(admission,
-            () => WriteSessionTransaction(admission, (session, transaction) => operation(session.Connection, transaction), cancellationToken)), cancellationToken);
+            () => WriteSessionTransaction(admission, operation, cancellationToken)), cancellationToken);
     }
 
     // Entire synchronous SQL lifetime, including rollback/disposal on faults and

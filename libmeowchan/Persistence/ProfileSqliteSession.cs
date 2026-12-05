@@ -228,7 +228,7 @@ internal sealed class ProfileSqliteSession
         {
             if (cache.TryGetValue(sql, out PreparedEntry? existing))
             {
-                if (!existing.InUse && !existing.Disposed && existing.Command.DataReader == null)
+                if (!existing.InUse && !existing.Disposed)
                 {
                     existing.InUse = true;
                     existing.Command.Transaction = transaction;
@@ -516,14 +516,7 @@ internal sealed class ProfileSqliteSession
                 return;
             }
             if (_entry.Invalidated || _entry.Disposed) return;
-            if (_entry.Command.DataReader != null)
-            {
-                if (_cache != null && _key != null && _owner != null)
-                    _owner.EvictPrepared(_cache, _key, _entry);
-                else
-                    _entry.Dispose();
-                return;
-            }
+            // Callers dispose their reader before returning the leased command.
             _entry.Command.Transaction = null;
             _entry.InUse = false;
         }

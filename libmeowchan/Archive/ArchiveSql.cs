@@ -22,13 +22,14 @@ internal static partial class ArchiveSql
         ProfileSqliteConnectionRole role = ProfileSqliteConnectionRole.TransientQuery,
         ProfileSqliteTuning? tuning = null, bool applyTuning = true)
     {
-        SqliteConnection connection = new SqliteConnection(new SqliteConnectionStringBuilder
-        {
-            DataSource = path, Mode = mode, Cache = SqliteCacheMode.Private, Pooling = false,
-            DefaultTimeout = 5, ForeignKeys = true
-        }.ToString());
+        SqliteConnection? connection = null;
         try
         {
+            connection = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = path, Mode = mode, Cache = SqliteCacheMode.Private, Pooling = false,
+                DefaultTimeout = 5, ForeignKeys = true
+            }.ToString());
             connection.Open();
             RegisterSearchFunctions(connection);
             // Session and bootstrap writers set FULL inside the journal policy, after selecting exclusive locking
@@ -41,9 +42,11 @@ internal static partial class ArchiveSql
             if (applyTuning && (mode == SqliteOpenMode.ReadOnly || setFullSync))
                 ProfileSqliteTuning.ApplyConnectionPragmas(connection, ProfileSqliteTuning.InferDatabaseKind(path),
                     role, ProfileStorageKind.Unknown, tuning);
-            return connection;
+            SqliteConnection opened = connection;
+            connection = null;
+            return opened;
         }
-        catch { connection.Dispose(); throw; }
+        finally { connection?.Dispose(); }
     }
 
     internal static int GetPragma(SqliteConnection connection, string name, SqliteTransaction? transaction = null)

@@ -993,12 +993,13 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
 
     private static SqliteConnection OpenStandalone(string path, SqliteOpenMode mode)
     {
-        SqliteConnection db = new(new SqliteConnectionStringBuilder
-        {
-            DataSource = path, Mode = mode, Cache = SqliteCacheMode.Private, Pooling = false, DefaultTimeout = 5
-        }.ToString());
+        SqliteConnection? db = null;
         try
         {
+            db = new(new SqliteConnectionStringBuilder
+            {
+                DataSource = path, Mode = mode, Cache = SqliteCacheMode.Private, Pooling = false, DefaultTimeout = 5
+            }.ToString());
             db.Open();
             using SqliteCommand options = db.CreateCommand();
             options.CommandText = mode == SqliteOpenMode.ReadOnly
@@ -1007,9 +1008,11 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
             options.ExecuteNonQuery();
             ProfileSqliteTuning.ApplyConnectionPragmas(db, ProfileSqliteDatabaseKind.WorkState,
                 ProfileSqliteConnectionRole.TransientMaintenance, ProfileStorageKind.Unknown, tuning: null);
-            return db;
+            SqliteConnection opened = db;
+            db = null;
+            return opened;
         }
-        catch { db.Dispose(); throw; }
+        finally { db?.Dispose(); }
     }
 
     private static bool HasWorkMediaTable(SqliteConnection db)

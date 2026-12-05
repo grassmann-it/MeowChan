@@ -837,7 +837,7 @@ internal sealed class BooruCatalogStore
     internal IReadOnlyList<BooruPostRecord> ReadPendingOriginals(Func<BooruPostKey, bool> predicate)
     {
         ArgumentNullException.ThrowIfNull(predicate);
-        return _lease.RunExclusive(() =>
+        return _lease.RunExclusive<IReadOnlyList<BooruPostRecord>>(() =>
         {
             lock (_sync)
             {

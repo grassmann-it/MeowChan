@@ -455,11 +455,7 @@ internal sealed class BooruPendingContentStore(ProfileLease lease)
             Entry[]? entries = JsonSerializer.Deserialize<Entry[]>(RegularProfileFile.Utf8JsonMemory(bytes).Span);
             if (entries is null)
                 throw new InvalidDataException("Invalid pending Booru content observations.");
-            if (entries.Length == 0)
-            {
-                Volatile.Write(ref _pending, EmptyPending);
-                return EmptyPending;
-            }
+            if (entries.Length == 0) return EmptyPending;
             HashSet<string> interned = new(StringComparer.Ordinal) { BooruPostKey.DefaultInstance };
             Dictionary<BooruPostKey, BooruPostClaimPresence> result = new(entries.Length);
             for (int i = 0; i < entries.Length; i++)

@@ -7,6 +7,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Boards.Base;
+using MeowChan.Diagnostics;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using MeowChan.Storage;
@@ -210,67 +211,72 @@ public partial class DownloadQueue
     {
         while (true)
         {
-            LegacyTargetCheck? check = null;
-            TimeSpan delay;
-            lock (_stateLock)
+            CancellationTokenSource? cancellation = null;
+            try
             {
-                if (_stopping || _deferredLegacyTargets.First is not { } first)
-                {
-                    if (_stopping) _deferredLegacyTargetKeys.Clear();
-                    _legacyTargetLane = null;
-                    return;
-                }
-                // A migration: the opt-in tray profile does not hold it (it only holds receipt renewals).
-                delay = _producerSuspended || !CanStartBackgroundLaneLocked(migration: true)
-                    ? LegacyTargetLanePoll : CompletedMediaVerificationDelayLocked();
-                if (delay <= TimeSpan.Zero)
-                {
-                    _deferredLegacyTargets.RemoveFirst();
-                    _legacyTargetCheckActive = true;
-                    // The key stays reserved until the row is decided, so an observation does not hash it meanwhile.
-                    check = _legacyTargetInFlight = new LegacyTargetCheck(first.Value,
-                        CancellationTokenSource.CreateLinkedTokenSource(StoppingToken), CreateCompletionSource());
-                }
-            }
-            if (check == null)
-            {
-                // A bounded timer, no wait on the schedule signals: each wait on them that timed out would leave its
-                // continuations on signals that may not fire for hours (idle queue, pause, tray). Changes that matter
-                // (release, rate, budget, idle downloads) are seen at the next poll.
-                try { await Task.Delay(delay < LegacyTargetLanePoll ? delay : LegacyTargetLanePoll, _timeProvider, StoppingToken).ConfigureAwait(false); }
-                catch (OperationCanceledException) when (StoppingToken.IsCancellationRequested) { }
-                continue;
-            }
-
-            DeferredLegacyTarget next = check.Target;
-            long measured = 0;
-            bool retry = false;
-            try { measured = CheckDeferredLegacyTarget(next, check.Cancel.Token); }
-            catch (ProducerSuspendedException) { retry = true; }
-            // Stop, or an explicit confirmation took the row over (WithdrawDeferredLegacyTargets).
-            catch (OperationCanceledException) when (check.Cancel.IsCancellationRequested) { }
-            catch (Exception error)
-            {
-                _logger.Warning(error, "Could not confirm the saved target of {MediaId}", next.Row.MediaIdentifier);
-            }
-            finally
-            {
+                LegacyTargetCheck? check = null;
+                TimeSpan delay;
                 lock (_stateLock)
                 {
-                    _legacyTargetCheckActive = false;
-                    _legacyTargetInFlight = null;
-                    if (retry && !_stopping && !check.Cancel.IsCancellationRequested) _deferredLegacyTargets.AddFirst(next);
-                    else _deferredLegacyTargetKeys.Remove(MediaWorkKey.Of(next.Row));
-                    // Only a measured file takes a slot of the shared rate and budget.
-                    if (measured > 0)
+                    if (_stopping || _deferredLegacyTargets.First is not { } first)
                     {
-                        RecordCompletedMediaVerificationLocked(measured);
+                        if (_stopping) _deferredLegacyTargetKeys.Clear();
+                        _legacyTargetLane = null;
+                        return;
                     }
-                    if (_scheduleTask != null) SignalScheduleLocked();
+                    // A migration: the opt-in tray profile does not hold it (it only holds receipt renewals).
+                    delay = _producerSuspended || !CanStartBackgroundLaneLocked(migration: true)
+                        ? LegacyTargetLanePoll : CompletedMediaVerificationDelayLocked();
+                    if (delay <= TimeSpan.Zero)
+                    {
+                        _deferredLegacyTargets.RemoveFirst();
+                        _legacyTargetCheckActive = true;
+                        // The key stays reserved until the row is decided, so an observation does not hash it meanwhile.
+                        cancellation = CancellationTokenSource.CreateLinkedTokenSource(StoppingToken);
+                        check = _legacyTargetInFlight = new LegacyTargetCheck(first.Value,
+                            cancellation, CreateCompletionSource());
+                    }
                 }
-                check.Done.TrySetResult();
-                check.Cancel.Dispose();
+                if (check == null)
+                {
+                    // A bounded timer, no wait on the schedule signals: each wait on them that timed out would leave its
+                    // continuations on signals that may not fire for hours (idle queue, pause, tray). Changes that matter
+                    // (release, rate, budget, idle downloads) are seen at the next poll.
+                    try { await Task.Delay(delay < LegacyTargetLanePoll ? delay : LegacyTargetLanePoll, _timeProvider, StoppingToken).ConfigureAwait(false); }
+                    catch (OperationCanceledException) when (StoppingToken.IsCancellationRequested) { }
+                    continue;
+                }
+
+                DeferredLegacyTarget next = check.Target;
+                long measured = 0;
+                bool retry = false;
+                try { measured = CheckDeferredLegacyTarget(next, check.Cancel.Token); }
+                catch (ProducerSuspendedException) { retry = true; }
+                // Stop, or an explicit confirmation took the row over (WithdrawDeferredLegacyTargets).
+                catch (OperationCanceledException) when (check.Cancel.IsCancellationRequested) { }
+                catch (Exception error)
+                {
+                    _logger.Warning(error, "Could not confirm the saved target of {MediaId}", next.Row.MediaIdentifier);
+                }
+                finally
+                {
+                    lock (_stateLock)
+                    {
+                        _legacyTargetCheckActive = false;
+                        _legacyTargetInFlight = null;
+                        if (retry && !_stopping && !check.Cancel.IsCancellationRequested) _deferredLegacyTargets.AddFirst(next);
+                        else _deferredLegacyTargetKeys.Remove(MediaWorkKey.Of(next.Row));
+                        // Only a measured file takes a slot of the shared rate and budget.
+                        if (measured > 0)
+                        {
+                            RecordCompletedMediaVerificationLocked(measured);
+                        }
+                        if (_scheduleTask != null) SignalScheduleLocked();
+                    }
+                    check.Done.TrySetResult();
+                }
             }
+            finally { cancellation?.Dispose(); }
         }
     }
 

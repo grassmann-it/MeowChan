@@ -126,8 +126,9 @@ public sealed partial class ArchiveCatalog
 
     private Task<NativeTextImportCommitResult> CommitNativeTextImportTransactionAsync(ProfileAdmissionToken admission,
         NativeTextImportPlan plan, CancellationToken cancellationToken)
-        => WriteTransferAdmittedAsync(admission, (connection, transaction) =>
+        => WriteTransferSessionAdmittedAsync(admission, (session, transaction) =>
         {
+            SqliteConnection connection = session.Connection;
             NativeTextImportCommitResult? replay = ReadNativeTextImportReceipt(connection, transaction, plan.OperationId, plan.RequestSha256);
             if (replay != null) return replay;
             (string instance, long generation) = ArchiveSql.ReadImportFence(connection, transaction);
@@ -151,19 +152,19 @@ public sealed partial class ArchiveCatalog
                     string directory = Path.Combine(Path.GetDirectoryName(DatabasePath)!, "import-media",
                         Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(
                             incoming.Id.Source + "\0" + incoming.Id.Board + "\0" + incoming.Id.Thread))).ToLowerInvariant());
-                    Register(connection, transaction, new(incoming.Id, incoming.PageUrl!, incoming.Title,
+                    Register(session, transaction, new(incoming.Id, incoming.PageUrl!, incoming.Title,
                         directory, false, incoming.SourceState == MeowChan.Interfaces.ThreadSourceState.NotFound
                             ? MeowChan.Interfaces.ThreadSourceState.NotFound : MeowChan.Interfaces.ThreadSourceState.Archived),
                         importedAt, preloaded: null, cancellationToken);
-                    ArchiveSql.WritePostOrder(connection, transaction, incoming.Id, incoming.DecimalPostOrder);
+                    ArchiveSql.WritePostOrder(connection, transaction, incoming.Id, incoming.DecimalPostOrder, session);
                     newThreads++;
                 }
                 ArchiveThreadSummary summary = ArchiveSql.ReadSummary(connection, transaction, incoming.Id)!;
                 foreach (CapturedPost added in delta.Added)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    WritePost(connection, transaction, incoming.Id, added);
-                    ArchiveSql.WriteQuotes(connection, transaction, summary, added); newPosts++;
+                    WritePost(session, transaction, incoming.Id, added);
+                    ArchiveSql.WriteQuotes(connection, transaction, summary, added, session); newPosts++;
                 }
                 foreach (CapturedPost updated in delta.Updated)
                 {
@@ -171,7 +172,7 @@ public sealed partial class ArchiveCatalog
                     // Do not delete/reinsert existing attachments just to update text; their rows,
                     // keys, bindings, decisions and original/preview provenance remain untouched.
                     WriteNativeTextPost(connection, transaction, incoming.Id, updated);
-                    ArchiveSql.WriteQuotes(connection, transaction, summary, updated); updatedPosts++;
+                    ArchiveSql.WriteQuotes(connection, transaction, summary, updated, session); updatedPosts++;
                 }
                 if (delta.Added.Length != 0 || delta.Updated.Length != 0)
                 {
