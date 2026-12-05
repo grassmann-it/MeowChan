@@ -91,7 +91,12 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
         NoteInput.TextChanged += (_, _) =>
         {
             if (_closed) return;
-            if (!_switching && _key != null && !ValidNote) SetStatus("bookmarks.invalidNote");
+            if (!_switching && _key != null)
+            {
+                if (!ValidNote) SetStatus("bookmarks.invalidNote");
+                else if (_statusKey == "bookmarks.invalidNote")
+                    SetStatus(_conflicted ? "bookmarks.conflict" : _orphanDraft ? "bookmarks.removedDraft" : null);
+            }
             Refresh();
         };
         Bind("Save", "post-bookmarks.save", SaveAsync, () => CanSave);
