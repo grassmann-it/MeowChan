@@ -24,6 +24,8 @@ internal sealed partial class DesktopSessionHost
     // Observation only: the accepted command still owns admission after physical deletion.
     internal Action<ProfileAdmissionToken>? AfterArchiveDeletionFilesForTests { get; set; }
 
+    internal Action? BeforeGalleryMetadataCleanupForTests { get; set; }
+
     internal Task<ArchivePermanentDeletionPlan> PrepareArchiveDeletionAsync(
         IReadOnlyCollection<ResourceId> ids, CancellationToken token = default)
     {
@@ -282,24 +284,14 @@ internal sealed partial class DesktopSessionHost
 
     private Task<int> CleanupDeletedGalleryMetadataAsync(
         IReadOnlyCollection<ResourceId> ids, ProfileAdmissionToken admission, CancellationToken token) =>
-        _content.Catalog.ReadAsync(connection =>
+        Task.Run(() => _profileLease.RunStoreWrite(admission, () =>
         {
-            // The catalog read and metadata write share the profile monitor. A reimport cannot
-            // commit between the presence check and the synchronous metadata update.
-            using var transaction = connection.BeginTransaction(deferred: true);
-            List<ResourceId> absent = new();
-            foreach (ResourceId id in ids)
-            {
-                token.ThrowIfCancellationRequested();
-                if (ArchiveSql.ReadSummary(connection, transaction, id) == null) absent.Add(id);
-            }
-            transaction.Commit();
+            var absent = _content.Catalog.ReadAbsentThreads(ids, token);
+            BeforeGalleryMetadataCleanupForTests?.Invoke();
             token.ThrowIfCancellationRequested();
-            // ReadAsync checks its own token after this write. A completed cleanup must
-            // still report how many threads had been reimported if cancellation arrives then.
             GalleryFileMetadata.RemoveDeletedThreadsAdmitted(absent, admission);
             return ids.Count - absent.Count;
-        }, CancellationToken.None);
+        }), token);
 
     private async Task<ArchiveDeletionStorage> ReadArchiveDeletionStorageAsync(ArchiveDeletionPlan catalog, CancellationToken token)
     {

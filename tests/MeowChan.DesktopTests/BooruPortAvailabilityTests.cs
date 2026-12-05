@@ -543,6 +543,28 @@ public sealed class BooruPortAvailabilityTests
         Assert.Equal(1, f.Http.Originals);
     }
 
+    [Fact]
+    public async Task StopDrainsAnAbandonedPreviewEvenAfterItsLastCallerLeft()
+    {
+        await using Fixture f = new();
+        await f.StartAsync();
+        f.Http.HoldPreviews = true;
+        using CancellationTokenSource caller = new();
+        Task<byte[]?> preview = f.Composition.Services.Previews.LoadPreviewAsync(Post("10"), caller.Token);
+        Task shutdown;
+        try
+        {
+            await WaitAsync(() => f.Http.Previews == 1);
+            caller.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => preview.WaitAsync(Deadline));
+            shutdown = f.Composition.StopAsync();
+            Assert.False(shutdown.IsCompleted);
+            Assert.False(f.Composition.IsAvailable);
+        }
+        finally { f.Http.ReleasePreviews.TrySetResult(); }
+        await shutdown.WaitAsync(Deadline);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

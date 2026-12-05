@@ -21,11 +21,6 @@ internal static class GalleryPlaybackCatalog
     // Data-only entries integrated into the normal global EN/DE catalog and language packs.
     internal static readonly (string Key, string English, string German)[] Entries =
     {
-        ("settings.videoDecoding.label", "Hardware video decoding", "Hardware-Videodekodierung"),
-        ("settings.videoDecoding.automatic", "Automatic", "Automatisch"),
-        ("settings.videoDecoding.off", "Off", "Aus"),
-        ("settings.videoDecoding.hint", "Automatic lets VLC use the GPU when possible and retries playback on the CPU if needed. Off always uses the CPU. Changes apply when the next video opens.", "Im Modus Automatisch nutzt VLC nach Möglichkeit die GPU. Bei Bedarf startet die Wiedergabe auf der CPU neu. Aus verwendet immer die CPU. Die Änderung gilt ab dem nächsten geöffneten Video."),
-        ("video.decoding.recovered", "The last session ended during video playback with automatic hardware decoding enabled. This session uses CPU decoding.", "Die letzte Sitzung endete während der Wiedergabe mit automatischer Hardware-Videodekodierung. In dieser Sitzung dekodiert die CPU."),
         ("viewer.playback.status.ready", "Ready — start slideshow explicitly", "Bereit — Diashow bewusst starten"),
         ("viewer.playback.status.running", "Slideshow running", "Diashow läuft"),
         ("viewer.playback.status.loading", "Waiting for the medium to load", "Wartet auf das Laden des Mediums"),

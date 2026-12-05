@@ -34,22 +34,23 @@ public partial class DownloadQueue
             return _hostBackoffs.TryGetValue(host.Trim(), out HostRateLimitState? state) ? state.BackoffUntil : null;
     }
 
-    private DateTimeOffset RecordHostRateLimit(string? host, DateTimeOffset now, TimeSpan? retryAfter)
+    private HostRateLimitState NextHostRateLimitLocked(string host, DateTimeOffset now, TimeSpan? retryAfter)
     {
-        if (string.IsNullOrWhiteSpace(host)) return now;
-        string key = host.Trim().ToLowerInvariant();
+        int consecutive = _hostBackoffs.TryGetValue(host, out HostRateLimitState? existing)
+            ? existing.ConsecutiveRateLimits + 1 : 1;
+        TimeSpan delay = retryAfter is TimeSpan explicitDelay && explicitDelay > TimeSpan.Zero
+            ? explicitDelay : TimeSpan.FromSeconds(Math.Min(300, 15 * (1 << Math.Min(4, consecutive - 1))));
+        DateTimeOffset until = now + delay;
+        return new(existing != null && existing.BackoffUntil > until ? existing.BackoffUntil : until, consecutive);
+    }
+
+    private void RecordHostRateLimit(string host, DateTimeOffset now, TimeSpan? retryAfter)
+    {
+        if (string.IsNullOrWhiteSpace(host)) return;
         lock (_stateLock)
         {
-            int consecutive = _hostBackoffs.TryGetValue(key, out HostRateLimitState? existing)
-                ? existing.ConsecutiveRateLimits + 1 : 1;
-            TimeSpan exponential = TimeSpan.FromSeconds(Math.Min(300, 15 * (1 << Math.Min(4, consecutive - 1))));
-            TimeSpan delay = retryAfter is TimeSpan explicitDelay && explicitDelay > TimeSpan.Zero
-                ? explicitDelay : exponential;
-            DateTimeOffset until = now + delay;
-            if (existing != null && existing.BackoffUntil > until) until = existing.BackoffUntil;
-            _hostBackoffs[key] = new HostRateLimitState(until, consecutive);
+            _hostBackoffs[host] = NextHostRateLimitLocked(host, now, retryAfter);
             SignalScheduleLocked();
-            return until;
         }
     }
 

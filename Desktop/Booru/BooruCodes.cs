@@ -36,6 +36,7 @@ namespace MeowChan.Desktop.Booru
         internal const string ForeignPost = "foreign_post";
         internal const string PageRejected = "page_rejected";
         internal const string ProviderDeferred = "provider_deferred";
+        internal const string SourceWithheld = "source-withheld";
         internal const string SourceUnavailable = "source_unavailable";
         // The running plugin build does not bind to this SDK (worker code sdk-mismatch): unusable until a repair is confirmed and MeowChan restarted.
         internal const string PluginSdkMismatch = "plugin_sdk_mismatch";

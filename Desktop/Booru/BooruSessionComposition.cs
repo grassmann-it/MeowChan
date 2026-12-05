@@ -331,7 +331,7 @@ internal sealed class BooruSessionComposition : IAsyncDisposable
         // Revocation is synchronous even if Start/Stop currently owns the lifecycle lane. Disposing the old
         // preview cache prevents an uncooperative old HTTP completion from populating the next generation.
         _availability.Close();
-        _previewHttp.Dispose();
+        _previewHttp.RevokeTransfers();
         _ = RefreshAvailabilityAsync();
         AvailabilityChanged?.Invoke();
     }
@@ -350,6 +350,7 @@ internal sealed class BooruSessionComposition : IAsyncDisposable
                 _watcherStopped = true;
             }
             await _availability.DrainAsync().ConfigureAwait(false);
+            await _previewHttp.DrainTransfersAsync().ConfigureAwait(false);
             if (Volatile.Read(ref _stopped) != 0 || _availability.IsStopped || !_binding.IsSourceEnabled) return;
             // StopAsync is terminal in B5. Recreate only its lifecycle owner, after a real drain, over the SAME
             // OriginalQueue/catalog/search services. Never reuse pending manual requests from the disabled run.
@@ -370,7 +371,7 @@ internal sealed class BooruSessionComposition : IAsyncDisposable
         catch (Exception exception)
         {
             _availability.Close();
-            _previewHttp.Dispose();
+            _previewHttp.RevokeTransfers();
             Log.Warning(exception, "Danbooru availability transition failed; ports remain unavailable");
         }
         finally
@@ -387,7 +388,7 @@ internal sealed class BooruSessionComposition : IAsyncDisposable
     internal void ClosePortIngress()
     {
         _availability.Close(terminal: true);
-        _previewHttp.Dispose();
+        _previewHttp.RevokeTransfers();
     }
 
     /// <summary>Revokes escaped ports synchronously, then drains the watcher generation. Idempotent.</summary>
@@ -411,6 +412,7 @@ internal sealed class BooruSessionComposition : IAsyncDisposable
                 await WatcherHost.StopAsync().ConfigureAwait(false);
                 await oldSearch.DrainWorkerCallsAsync().ConfigureAwait(false);
                 await _availability.DrainAsync().ConfigureAwait(false);
+                await _previewHttp.DrainTransfersAsync().ConfigureAwait(false);
             }
             finally
             {

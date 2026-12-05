@@ -49,7 +49,7 @@ public sealed class PluginsSourcesAccessibilityTests : IDisposable
 
             ToggleButton disclosure = sources.FindControl<ToggleButton>("SourceOverviewDisclosure")!;
             TextBlock summary = sources.FindControl<TextBlock>("SourceOverviewSummary")!;
-            string expected = Texts.T("sources.overview.allGood", 1, 1);
+            const string expected = "All good. Active sources: 1 of 1.";
 
             Assert.Equal(expected, AutomationProperties.GetName(disclosure));
             Assert.Contains(expected, summary.Text, StringComparison.Ordinal);

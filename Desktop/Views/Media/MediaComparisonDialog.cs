@@ -251,7 +251,7 @@ internal sealed class MediaComparisonDialog : Window, IDisposable
         CancellationTokenSource detail = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         pane.Detail = detail;
         pane.DetailTarget = needed;
-        _ = LoadSharperAsync(pane, entry, needed, detail);
+        OpenActions.Start(() => LoadSharperAsync(pane, entry, needed, detail), "media.comparison.sharpen");
     }
 
     private async Task LoadSharperAsync(Pane pane, GalleryEntry entry, Size needed, CancellationTokenSource detail)

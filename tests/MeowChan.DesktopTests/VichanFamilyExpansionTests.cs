@@ -138,6 +138,7 @@ public sealed class VichanFamilyExpansionTests
 
     [Theory]
     [InlineData("added-route")]
+    [InlineData("wizchan-archive-route")]
     [InlineData("retained-origin")]
     [InlineData("retained-capability")]
     [InlineData("retained-host-purpose")]
@@ -163,6 +164,11 @@ public sealed class VichanFamilyExpansionTests
                     {
                         Routes = source.Routes.Select(route => route.Kind == SourceResourceKind.Thread
                             ? route with { NormalizeDecimalThreadId = false } : route).ToArray()
+                    },
+                    ("wizchan-archive-route", "wizchan") => source with
+                    {
+                        Routes = source.Routes.Select(route => route == source.Routes[^1]
+                            ? route with { AllowTrailingSlash = true } : route).ToArray()
                     },
                     ("retained-origin", "lainchan") => source with { BaseUri = new Uri("https://lainchan.org/other/") },
                     ("retained-capability", "lainchan") => source with { Capabilities = source.Capabilities | SourceCapabilities.Previews },

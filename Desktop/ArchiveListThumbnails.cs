@@ -15,7 +15,7 @@ internal static class ArchiveListThumbnails
     internal const int MaximumWidth = 160, MaximumHeight = 120;
 
     internal static SavedMediaKind Kind(ArchiveAssetRow row) =>
-        SavedMediaTypes.Classify(row.Asset.OriginalFileName ?? row.Asset.Path);
+        SavedMediaTypes.Classify(row.Asset.PreviewFileName);
 
     internal static string? CacheKey(ArchiveAssetRow row) => Kind(row) switch
     {

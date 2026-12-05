@@ -21,6 +21,9 @@ public sealed class WorkStatusPresentationTests
             var watched = Work(WorkIntent.Watching, MediaWorkStatus.Succeeded);
             Assert.Null(WorkStatusFormatter.StorageConfirmationSummary([watched]));
             var legacy = watched with { Media = watched.Media.Select(row => row with { TargetVolume = null }).ToArray() };
+            var single = legacy with { Media = [legacy.Media[0]] };
+            Assert.Equal(language == "de" ? "Bestätige den Download-Ordner, um die lokalen Dateien zu prüfen (1)."
+                : "Confirm the download folder to check local files (1).", WorkStatusFormatter.StorageConfirmationSummary([single]));
             var completed = legacy with { Intent = WorkIntent.Completed };
             Assert.Equal(Texts.T("work.confirmLocationSummary", 4), WorkStatusFormatter.StorageConfirmationSummary(
                 [legacy, completed, legacy with { Intent = WorkIntent.Suppressed }]));

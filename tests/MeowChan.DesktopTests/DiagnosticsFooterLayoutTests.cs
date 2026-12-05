@@ -64,6 +64,25 @@ public sealed class DiagnosticsFooterLayoutTests
         });
 
     [Fact]
+    public void CancellingAStorageCheckFromItsButtonConsumesTheOperationCancellation() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable scope = AvaloniaLocator.EnterScope();
+        AvaloniaLocator.CurrentMutable.Bind<ICursorFactory>().ToConstant(new DeadAffordanceGuard.RecordingCursorFactory());
+        TokenApplication.Bind();
+        using DiagnosticsPage page = new();
+        int calls = 0;
+        page.CancelStorageCheckAsync = () =>
+        {
+            calls++;
+            return Task.FromCanceled(new CancellationToken(canceled: true));
+        };
+        page.ShowStorageConfirmation(true, true, null, cancelable: true);
+        page.FindControl<Button>("CancelStorageButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Assert.Equal(1, calls);
+    });
+
+    [Fact]
     public void ContentRemainsBeforeTheDockedFooterInKeyboardOrder() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable scope = AvaloniaLocator.EnterScope();

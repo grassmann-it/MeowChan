@@ -9,9 +9,9 @@ internal static partial class CompilerWire
     {
         cancellationToken.ThrowIfCancellationRequested();
         using SafeFileHandle handle = OpenRead(path);
-        FileStamp before = FileStamp.Of(handle, path);
+        FileStamp before = FileStamp.OfExclusive(handle, path);
         byte[] bytes = await ReadBoundedAsync(handle, path, maximum, cancellationToken).ConfigureAwait(false);
-        FileStamp after = FileStamp.Of(handle, path);
+        FileStamp after = FileStamp.OfExclusive(handle, path);
         return (bytes, before.Native && before == after && before.Length == bytes.Length ? before : default);
     }
 
@@ -20,9 +20,9 @@ internal static partial class CompilerWire
     {
         cancellationToken.ThrowIfCancellationRequested();
         using SafeFileHandle handle = OpenRead(path);
-        FileStamp before = FileStamp.Of(handle, path);
+        FileStamp before = FileStamp.OfExclusive(handle, path);
         (long length, string sha256) = await HashBoundedAsync(handle, path, maximum, cancellationToken).ConfigureAwait(false);
-        FileStamp after = FileStamp.Of(handle, path);
+        FileStamp after = FileStamp.OfExclusive(handle, path);
         return (length, sha256, before.Native && before == after && before.Length == length ? before : default);
     }
 }

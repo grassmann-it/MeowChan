@@ -93,7 +93,7 @@ internal readonly record struct VideoScrubFrameKey(string Sha256, long Length, i
     /// <summary>Only a recorded video of this manifest with a well-formed checksum and a supported length has scrub previews.</summary>
     internal static bool IsEligible(MediaAssetSnapshot manifest, MediaAssetReference asset) =>
         manifest.FindById(asset.AssetId) == asset
-        && SavedMediaTypes.Classify(asset.OriginalFileName ?? asset.Path) == SavedMediaKind.Video
+        && SavedMediaTypes.Classify(asset.PreviewFileName) == SavedMediaKind.Video
         && asset.Length > 0 && asset.Length <= VideoPosterCache.MaximumVideoBytes
         && asset.Sha256.Length == 64 && asset.Sha256.All(char.IsAsciiHexDigit);
 

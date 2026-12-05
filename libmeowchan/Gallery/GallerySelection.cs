@@ -16,7 +16,7 @@ public sealed record GalleryEntry(GalleryAssetKey Key, MediaAssetSnapshot Manife
     MediaAssetReference Asset, CapturedPost? Post, CapturedAttachment? Attachment,
     bool Historical, bool Unassigned)
 {
-    public SavedMediaKind Kind => SavedMediaTypes.Classify(Asset.PreviewOnly ? Asset.Path : (Asset.OriginalFileName ?? Asset.Path));
+    public SavedMediaKind Kind => SavedMediaTypes.Classify(Asset.PreviewFileName);
     public GalleryEntryKey EntryKey => new(Key, Post?.PostId, Attachment?.Position);
     public string ThreadUrl { get; init; } = string.Empty;
     public ResolvedMediaAttachment? AttachmentResolution { get; init; }
@@ -151,7 +151,7 @@ public static class GallerySelection
     {
         // Content sniffing is performed by the bounded decoder after verification. A recognized
         // image suffix avoids presenting known videos/audio as failed images in navigation.
-        string extension = Path.GetExtension(asset.PreviewOnly ? asset.Path : (asset.OriginalFileName ?? asset.Path));
+        string extension = Path.GetExtension(asset.PreviewFileName);
         return ImageExtensions.Contains(extension) || !NonImageExtensions.Contains(extension);
     }
 }

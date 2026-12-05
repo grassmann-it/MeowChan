@@ -36,6 +36,14 @@ public sealed class GalleryPlaybackLanguageRefreshTests : IDisposable
             string code = language.Code;
             Texts.SetLanguage(code);
             using JsonDocument? pack = code is "en" or "de" ? null : ReadBundledPack(code);
+            foreach (string key in new[] { "settings.videoDecoding.label", "settings.videoDecoding.automatic",
+                "settings.videoDecoding.off", "settings.videoDecoding.hint", "video.decoding.recovered" })
+            {
+                string expected = pack?.RootElement.GetProperty("strings").GetProperty(key).GetString()
+                    ?? (code == "de" ? BuiltInCatalog.German[key] : BuiltInCatalog.English[key]);
+                Assert.Equal(expected, Texts.T(key));
+                Assert.NotEqual(key, expected);
+            }
             foreach (var entry in GalleryPlaybackCatalog.Entries)
             {
                 Assert.StartsWith("viewer.playback.", entry.Key);

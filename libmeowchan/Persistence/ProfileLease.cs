@@ -83,21 +83,21 @@ public sealed class ProfileLease : IDisposable
     internal bool TryReadOpenDatabaseUserVersion(string path, out int userVersion)
     {
         userVersion = 0;
+        return FindDatabaseSession(path)?.TryReadUserVersionDuringMaintenance(out userVersion) == true;
+    }
+
+    internal void QuiesceDatabaseForBootstrap(string path)
+    {
+        if (!Monitor.IsEntered(_sync) || !DatabaseGate.IsDrainingOnCurrentThread)
+            throw new InvalidOperationException("Database bootstrap requires exclusive maintenance admission.");
+        FindDatabaseSession(path)?.Quiesce(strict: true);
+    }
+
+    private ProfileSqliteSession? FindDatabaseSession(string path)
+    {
         string full = Path.GetFullPath(path);
-        ProfileSqliteSession? session = null;
         lock (_databaseSessions)
-        {
-            if (!IsHeld) return false;
-            foreach (ProfileSqliteSession existing in _databaseSessions)
-            {
-                if (ProfileSnapshot.PathComparer.Equals(existing.Path, full))
-                {
-                    session = existing;
-                    break;
-                }
-            }
-        }
-        return session != null && session.TryReadUserVersionDuringMaintenance(out userVersion);
+            return IsHeld ? _databaseSessions.Find(session => ProfileSnapshot.PathComparer.Equals(session.Path, full)) : null;
     }
 
     /// <summary>The connection session of <paramref name="path"/>, shared by every store of this lease on that file.</summary>

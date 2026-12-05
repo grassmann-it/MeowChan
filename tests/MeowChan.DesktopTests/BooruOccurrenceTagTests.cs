@@ -28,7 +28,7 @@ public sealed class BooruOccurrenceTagTests
     private static readonly DateTimeOffset Captured = DateTimeOffset.UnixEpoch;
 
     [Fact]
-    public void OfflineSourceTagsAndCopyKeepThePostInstanceAndCategory() => WithOccurrences(async (window, session, _) =>
+    public void OfflineSourceTagsAndCopyKeepThePostInstanceAndCategory() => WithOccurrences(async (window, session, _, _) =>
     {
         (TextBlock north, Button copyNorth) = SourceRow(window, North);
         (TextBlock south, Button copySouth) = SourceRow(window, South);
@@ -46,16 +46,21 @@ public sealed class BooruOccurrenceTagTests
         Assert.Null(missing.Text);
         Assert.False(copyMissing.IsEnabled);
 
+        var catalog = Assert.IsType<BooruCatalogStore>(session.ReadBooruCatalog()?.SourceStore);
+        bool hasStableIdentity = RegularProfileFile.TryGetIdentity(Path.Combine(session.ProfileDirectory, BooruCatalogStore.FileName)) != null;
+        long fullReads = catalog.Counters.FullReads;
         int reads = session.BooruCatalogReads;
         await Task.Delay(TimeSpan.FromMilliseconds(1300));
         Assert.Equal(reads, session.BooruCatalogReads);
         await CopyAsync(window, copyNorth, "northern_artist north_tag", count: 2);
         await CopyAsync(window, copySouth, "south_tag", count: 1);
-        Assert.Equal(reads + 2, session.BooruCatalogReads);
+        // Each click checks the catalog for the verified tags and again at clipboard delivery.
+        Assert.Equal(reads + 4, session.BooruCatalogReads);
+        if (hasStableIdentity) Assert.Equal(fullReads, catalog.Counters.FullReads);
     });
 
     [Fact]
-    public void ChangedRulesAndMissingBytesRevokeTagsWhileTheWindowStaysOpen() => WithOccurrences(async (window, session, path) =>
+    public void ChangedRulesAndMissingBytesRevokeTagsWhileTheWindowStaysOpen() => WithOccurrences(async (window, session, path, _) =>
     {
         ProfileLease lease = session.ProfileLeaseForTests;
         (TextBlock north, Button copyNorth) = SourceRow(window, North);
@@ -104,7 +109,28 @@ public sealed class BooruOccurrenceTagTests
         Assert.True(window.IsVisible);
     });
 
-    private static void WithOccurrences(Func<Window, DesktopSessionHost, string, Task> check) => BooruComponentDispatcher.Run(async () =>
+    [Fact]
+    public void RevocationAfterFileVerificationStillPreventsClipboardDelivery() => WithOccurrences(async (window, session, _, page) =>
+    {
+        (TextBlock south, Button copySouth) = SourceRow(window, South);
+        await BooruTestSupport.WaitAsync(() => south.IsEffectivelyVisible, "source tags to be ready");
+        var clipboard = window.Clipboard!;
+        await clipboard.SetTextAsync("previous");
+        int revoke = 1;
+        page.ReadContentProfile = () =>
+        {
+            var profile = session.ReadLocalMediaContentProfile();
+            if (!Avalonia.Threading.Dispatcher.UIThread.CheckAccess() && Interlocked.Exchange(ref revoke, 0) == 1)
+                SaveRules(session.ProfileLeaseForTests, BooruPostClaimRating.Sensitive);
+            return profile;
+        };
+        copySouth.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await BooruTestSupport.WaitAsync(() => CopyStatus(window).Text == Texts.T("booru.media.tags.copyFailed"), "clipboard refusal");
+        Assert.Equal(0, Volatile.Read(ref revoke));
+        Assert.Equal("previous", await clipboard.TryGetTextAsync());
+    });
+
+    private static void WithOccurrences(Func<Window, DesktopSessionHost, string, MediaPage, Task> check) => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using TempDirectory temp = new();
@@ -169,7 +195,7 @@ public sealed class BooruOccurrenceTagTests
             page.ShowOccurrences(tile);
             Window window = Assert.IsType<MediaOccurrencesWindow>(page.OccurrencesWindow);
             window.UpdateLayout();
-            await check(window, session, northAsset.Path);
+            await check(window, session, northAsset.Path, page);
             Assert.Empty(transport.Requests);
             Assert.Equal(0, privateWrites);
             Assert.Equal(privateBefore, await File.ReadAllBytesAsync(privateTagFile));

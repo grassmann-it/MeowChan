@@ -13,6 +13,24 @@ namespace MeowChan.Archive;
 
 public sealed partial class ArchiveCatalog
 {
+    // Called inside the profile write monitor so the caller can update related metadata
+    // after returning the reader and its database pin, before any reimport commits.
+    internal IReadOnlyList<ResourceId> ReadAbsentThreads(IReadOnlyCollection<ResourceId> ids, CancellationToken token)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var session = Session.Read();
+        ValidateOnce(session, null, ref _validatedReader);
+        using var transaction = session.Connection.BeginTransaction(deferred: true);
+        List<ResourceId> absent = new();
+        foreach (ResourceId id in ids)
+        {
+            token.ThrowIfCancellationRequested();
+            if (ArchiveSql.ReadSummary(session.Connection, transaction, id, session) == null) absent.Add(id);
+        }
+        transaction.Commit();
+        return absent;
+    }
+
     /// <summary>Previews existing selections and directories without changing catalog or media files.</summary>
     public Task<ArchiveDeletionPlan> PrepareDeletionAsync(IReadOnlyCollection<ResourceId> ids,
         CancellationToken cancellationToken = default)

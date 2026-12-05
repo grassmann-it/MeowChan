@@ -429,11 +429,21 @@ public sealed class CompilerIntegrationTests : IDisposable
         byte[] damaged = (byte[])original.Clone();
         damaged[^1] ^= 1;
 
+        string changedSdk = Path.Combine(copy, "changed-sdk.tmp");
+        await File.WriteAllBytesAsync(changedSdk, damaged);
         // Changed right after the batch began hashing (in the background, outside the build gate): whether the hash saw
         // the old or the new bytes, the import must not accept the toolchain.
         using (IPluginBundleImportBatch pass = installer.BeginImportBatch())
         {
-            await File.WriteAllBytesAsync(reference, damaged);
+            // Publish complete bytes so the verifier sees either version. Windows may
+            // keep the old name pinned until its hashing handle closes.
+            for (int attempt = 0; ; attempt++)
+            {
+                try { File.Move(changedSdk, reference, overwrite: true); break; }
+                catch (Exception error) when (OperatingSystem.IsWindows() && error is IOException or UnauthorizedAccessException
+                    && (error.HResult & 0xffff) is 5 or 32 && attempt < 100)
+                { await Task.Delay(10); }
+            }
             AssertToolchainRejected(await pass.ImportBundleAsync(bundle.ManifestPath));
         }
         await File.WriteAllBytesAsync(reference, original);
@@ -445,7 +455,8 @@ public sealed class CompilerIntegrationTests : IDisposable
             DateTime written = File.GetLastWriteTimeUtc(reference);
             await File.WriteAllBytesAsync(reference, damaged);
             File.SetLastWriteTimeUtc(reference, written);
-            if (OperatingSystem.IsLinux()) AssertToolchainRejected(await pass.ImportBundleAsync(bundle.ManifestPath));
+            if (OperatingSystem.IsLinux() || OperatingSystem.IsWindows())
+                AssertToolchainRejected(await pass.ImportBundleAsync(bundle.ManifestPath));
             await File.WriteAllBytesAsync(reference, original);
             Assert.True((await pass.ImportBundleAsync(bundle.ManifestPath)).CacheHit);
         }
@@ -522,7 +533,8 @@ public sealed class CompilerIntegrationTests : IDisposable
         Assert.Equal(PluginBuildStatus.Cancelled, (await pass.ImportBundleAsync(bundle.ManifestPath)).Status);
         pass.Dispose();
         // A service that is stopping starts no verification for a new pass.
-        Assert.Equal(PluginBuildStatus.Cancelled, (await installer.BeginImportBatch().ImportBundleAsync(bundle.ManifestPath)).Status);
+        using IPluginBundleImportBatch stopped = installer.BeginImportBatch();
+        Assert.Equal(PluginBuildStatus.Cancelled, (await stopped.ImportBundleAsync(bundle.ManifestPath)).Status);
     }
 
     private static void AssertToolchainRejected(PluginBuildResult result)

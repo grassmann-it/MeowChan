@@ -95,9 +95,15 @@ public sealed class ArchiveTagFilterUiTests : IDisposable
         (ArchiveTagFilter? filter, string? refusal) = ArchivePage.ToggledTagFilter(tags, A);
 
         Assert.Null(filter);
-        Assert.Equal(Texts.T("tags.filter.error.tooMany", ArchiveTagFilter.MaximumTagsPerList), refusal);
+        Assert.Equal(Texts.T("coreLimits.tags.tooMany", ArchiveTagFilter.DefaultTagsPerList), refusal);
         // The draft refusal for adding to a full list says the same sentence.
         Assert.Equal(refusal, ArchivePage.DraftTagRefusal(full, [], A));
+        // Increasing the preference permits expansion beyond the default. Lowering it later
+        // still permits moving out of the oversized destination without truncating prior tags.
+        ArchiveTagFilter larger = Assert.IsType<ArchiveTagFilter>(ArchivePage.ToggledTagFilter(tags, A, 48).Filter);
+        Assert.Equal(33, larger.Exclude.Count);
+        ArchiveTagFilter reduced = Assert.IsType<ArchiveTagFilter>(ArchivePage.ToggledTagFilter(larger, A, 8).Filter);
+        Assert.Equal(tags, reduced);
         // The other direction has room and works.
         Assert.NotNull(ArchivePage.ToggledTagFilter(tags, full[0]).Filter);
     }

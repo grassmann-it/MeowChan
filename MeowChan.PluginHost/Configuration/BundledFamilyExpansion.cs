@@ -158,7 +158,16 @@ internal static class BundledFamilyExpansion
         {
             SourceDescription? before = previous.Sources.FirstOrDefault(source => source.SourceId == id);
             SourceDescription? retained = target.Sources.FirstOrDefault(source => source.SourceId == id);
-            if (before is null || retained is null || !Same(before, retained)) return null;
+            if (before is null || retained is null) return null;
+            // Wizchan now also accepts its shipped same-host archive thread URL.
+            if (id == "wizchan" && retained.Routes.Count == before.Routes.Count + 1)
+            {
+                UrlRoute archive = new(SourceResourceKind.Thread, "wizchan.org", "/{board}/archive/res/{thread}.html",
+                    AllowTrailingSlash: false) { ThreadIdentifierKind = RouteIdentifierKind.Decimal };
+                if (!Same(retained.Routes[^1], archive)) return null;
+                retained = retained with { Routes = retained.Routes.SkipLast(1).ToArray() };
+            }
+            if (!Same(before, retained)) return null;
         }
 
         SourceDescription? added = target.Sources.FirstOrDefault(source => source.SourceId == Dobrochan);

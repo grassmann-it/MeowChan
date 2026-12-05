@@ -50,6 +50,9 @@ public sealed partial class BooruPreviewHttp : IDisposable
     private readonly Dictionary<string, LinkedListNode<CachedMedia>> _cache = new(StringComparer.Ordinal);
     private readonly LinkedList<CachedMedia> _order = new();
     private readonly Dictionary<string, Inflight> _inflight = new(StringComparer.Ordinal);
+    // Retired transfers can outlive every waiter and their entry in _inflight.
+    private int _runningTransfers;
+    private TaskCompletionSource? _drained;
     private long _cachedBytes;
     private long _previewBudget = DefaultPreviewCacheBytes;
     private long _accessRevision;
@@ -210,6 +213,7 @@ public sealed partial class BooruPreviewHttp : IDisposable
             {
                 flight = new Inflight();
                 _inflight.Add(key, flight);
+                _runningTransfers++;
                 leader = true;
             }
             flight.Waiters++;
@@ -238,8 +242,34 @@ public sealed partial class BooruPreviewHttp : IDisposable
                 // Completion and removal are one operation relative to access invalidation.
                 flight.Publish(registered && IsCurrentAccess(revision) ? result : null);
             }
-            await flight.FinishAsync().ConfigureAwait(false);
+            try { await flight.FinishAsync().ConfigureAwait(false); }
+            finally
+            {
+                lock (_cacheSync)
+                {
+                    if (--_runningTransfers == 0)
+                    {
+                        _drained?.TrySetResult();
+                        _drained = null;
+                    }
+                }
+            }
         }
+    }
+
+    // Session teardown revokes shared transfers as well as closing ingress. The standalone
+    // synchronous Dispose contract lets already admitted requests finish on the borrowed client.
+    internal void RevokeTransfers()
+    {
+        Dispose();
+        InvalidateAccess();
+    }
+
+    internal Task DrainTransfersAsync()
+    {
+        lock (_cacheSync)
+            return _runningTransfers == 0 ? Task.CompletedTask :
+                (_drained ??= new(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
     }
 
     private void Leave(string key, Inflight flight)

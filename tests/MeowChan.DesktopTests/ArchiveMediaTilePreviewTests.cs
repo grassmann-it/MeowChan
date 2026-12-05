@@ -6,6 +6,7 @@ namespace MeowChan.DesktopTests;
 
 // Saved-media tiles route videos to the reader's local poster and everything
 // else to the image decoder; the original name wins over the stored path.
+[Collection("Avalonia global state")]
 public sealed class ArchiveMediaTilePreviewTests
 {
     private static ArchiveAssetRow Row(string? original, string storedFile)
@@ -26,6 +27,37 @@ public sealed class ArchiveMediaTilePreviewTests
     [InlineData(null, "creep_209717.webm", true)]
     public void VideosUseThePosterAndOtherFilesTheImageDecoder(string? original, string stored, bool poster) =>
         Assert.Equal(poster, ArchiveMediaTileView.UsesVideoPoster(Row(original, stored)));
+
+    [Fact]
+    public void StoredThumbnailForAVideoDecodesAsAnImageInBothArchiveViews() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory temp = new();
+        string name = "clip~preview.png";
+        byte[] png = MeowChan.Tests.Shared.BooruUiFixtures.Png(1);
+        await File.WriteAllBytesAsync(Path.Combine(temp.Path, name), png);
+        var document = new { Version = 1, Entries = new Dictionary<string, object> { [name] = new
+        {
+            MediaIdentifier = "clip", SourceUrl = "https://offline.invalid/preview.png", FileName = name,
+            OriginalFileName = "clip.webm", Variant = ArchivePreviewMedia.Variant, PreviewOnly = true,
+            Length = png.Length, Sha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(png)),
+            Md5 = Convert.ToBase64String(System.Security.Cryptography.MD5.HashData(png))
+        } } };
+        await File.WriteAllTextAsync(Path.Combine(temp.Path, ".meowchan-manifest.json"),
+            System.Text.Json.JsonSerializer.Serialize(document));
+        MediaAssetSnapshot manifest = (await MediaAssetReader.OpenAsync(temp.Path)).ForProfile(temp.Path);
+        ArchiveAssetRow preview = new(manifest, Assert.Single(manifest.GetPage()));
+        Assert.True(preview.Asset.PreviewOnly);
+        Assert.Equal("archive.tilePreviewUnavailable", ArchiveMediaTileView.UnavailableKey(preview));
+        Assert.Equal(string.Empty, ArchiveMediaTileView.KindLabel(preview));
+        Assert.EndsWith("@160x120", ArchiveListThumbnails.CacheKey(preview));
+        using var tile = await ArchiveMediaTileView.DecodeAsync(preview, CancellationToken.None, temp.Path);
+        Assert.NotNull(tile);
+        var list = await ArchiveListThumbnails.LoadAsync(preview, temp.Path, CancellationToken.None);
+        Assert.NotNull(list);
+        try { Assert.Equal(tile.PixelSize, list.PixelSize); }
+        finally { MediaTileThumbnails.Release(list); }
+    });
 
     // The tile has no path line, so its fallback must not point at one (UX103 tile text).
     [Theory]

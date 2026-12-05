@@ -26,19 +26,20 @@ public partial class ArchivePage
 
     /// <summary>
     /// The tag filter with this tag moved to the other list (the match mode is kept), or the localized reason it cannot move: a
-    /// list holds at most <see cref="ArchiveTagFilter.MaximumTagsPerList"/> tags, the same limit the draft chips obey. A tag the
+    /// growing list uses the configured limit, like the draft chips. A tag the
     /// filter does not hold changes nothing.
     /// </summary>
-    internal static (ArchiveTagFilter? Filter, string? Refusal) ToggledTagFilter(ArchiveTagFilter tags, Guid id)
+    internal static (ArchiveTagFilter? Filter, string? Refusal) ToggledTagFilter(ArchiveTagFilter tags, Guid id,
+        int tagsPerList = ArchiveTagFilter.DefaultTagsPerList)
     {
         bool included = tags.Include.Contains(id);
         if (!included && !tags.Exclude.Contains(id)) return (tags, null);
-        if ((included ? tags.Exclude : tags.Include).Count >= ArchiveTagFilter.MaximumTagsPerList)
-            return (null, Texts.T("tags.filter.error.tooMany", ArchiveTagFilter.MaximumTagsPerList));
+        if (DraftTagRefusal(included ? tags.Exclude : tags.Include, Array.Empty<Guid>(), id, tagsPerList) is string refusal)
+            return (null, refusal);
         try
         {
             return (ArchiveTagFilter.OrNull(included ? tags.Include.Where(tag => tag != id) : tags.Include.Append(id),
-                included ? tags.Exclude.Append(id) : tags.Exclude.Where(tag => tag != id), tags.Match), null);
+                included ? tags.Exclude.Append(id) : tags.Exclude.Where(tag => tag != id), tags.Match, ArchiveTagFilter.MaximumConfigurableTagsPerList), null);
         }
         catch (ArgumentException exception) { return (null, exception.Message); }
     }
@@ -50,7 +51,7 @@ public partial class ArchivePage
     internal async Task<string?> ToggleAppliedTag(Guid id)
     {
         if (_busy || _ended || !CanRead || _appliedSearch?.Spec is not { Tags: { } tags } applied) return "unavailable";
-        (ArchiveTagFilter? filter, string? refusal) = ToggledTagFilter(tags, id);
+        (ArchiveTagFilter? filter, string? refusal) = ToggledTagFilter(tags, id, ArchiveTagFilterTagsPerListPreference);
         if (filter == null) { ShowTagFilterError(refusal ?? "unavailable"); return refusal; }
         if (filter.Equals(tags)) return null;
         bool focused = ArchiveAppliedFilters.GetVisualDescendants().OfType<Control>().Any(control => control.IsKeyboardFocusWithin && control.IsFocused);

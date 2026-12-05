@@ -999,7 +999,7 @@ public partial class ArchivePage : UserControl
             if (candidate.IsDeleted) continue;
             ResolvedMediaAttachment? resolved = MediaAttachmentResolver.ResolveOrPreview(manifests, resource, postId, candidate);
             if (resolved == null) continue;
-            string classifyPath = resolved.Asset.PreviewOnly ? resolved.Asset.Path : (resolved.Asset.OriginalFileName ?? resolved.Asset.Path);
+            string classifyPath = resolved.Asset.PreviewFileName;
             if (SavedMediaTypes.Classify(classifyPath) is SavedMediaKind.Image or SavedMediaKind.Video)
                 return (candidate, resolved);
             firstSaved ??= (candidate, resolved);

@@ -167,6 +167,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
             // checking and migrating the schema, without converting the journal of an unrecognized store.
             using (_lease.DatabaseGate.Drain())
             {
+                _lease.QuiesceDatabaseForBootstrap(_databasePath);
                 ProfileSqliteMaintenance.CheckInheritedWal(_databasePath);
                 using SqliteConnection db = OpenTransient(SqliteOpenMode.ReadWriteCreate);
                 Initialize(db);

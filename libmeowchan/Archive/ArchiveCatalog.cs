@@ -142,6 +142,7 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
             SqliteConnection OpenBootstrapConnection()
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                lease.QuiesceDatabaseForBootstrap(path);
                 ProfileSqliteMaintenance.CheckInheritedWal(path);
                 return ArchiveSql.OpenConnection(path, SqliteOpenMode.ReadWriteCreate, setFullSync: false, applyTuning: false);
             }

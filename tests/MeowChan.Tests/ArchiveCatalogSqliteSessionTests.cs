@@ -38,6 +38,35 @@ public sealed class ArchiveCatalogSqliteSessionTests
     }
 
     [Fact]
+    public async Task SecondStoresOnTheSameLeaseSeeCommittedDataAndKeepFirstStoresUsable()
+    {
+        using TempDirectory temp = new();
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        await using ArchiveCatalog first = await ArchiveCatalog.OpenAsync(temp.Path, lease);
+        await first.RegisterThreadAsync(new(Thread, "https://boards.4chan.org/g/thread/123",
+            "Title", Path.Combine(temp.Path, "media"), true));
+        WorkStateStore work = new(temp.Path, lease);
+        var intent = work.CommitIntent(new WorkResource
+        {
+            Url = "https://boards.4chan.org/g/thread/123", OutputRoot = temp.Path, Generation = 1,
+            Intent = WorkIntent.Watching, IsThread = true
+        });
+        long archiveQuiesces = first.DatabaseSession.Counters.Quiesces;
+        long workQuiesces = work.DatabaseSession.Counters.Quiesces;
+        await using ArchiveCatalog second = await ArchiveCatalog.OpenAsync(temp.Path, lease);
+        Assert.Equal(archiveQuiesces + 1, first.DatabaseSession.Counters.Quiesces);
+        Assert.Equal(workQuiesces, work.DatabaseSession.Counters.Quiesces);
+        WorkStateStore reopened = new(temp.Path, lease);
+        Assert.Equal(archiveQuiesces + 1, first.DatabaseSession.Counters.Quiesces);
+        Assert.Equal(workQuiesces + 1, work.DatabaseSession.Counters.Quiesces);
+        Assert.True(await second.GetCaptureEnabledAsync(Thread));
+        await second.SetCaptureEnabledAsync(Thread, false);
+        Assert.False(await first.GetCaptureEnabledAsync(Thread));
+        Assert.Equal(intent, Assert.Single(reopened.LoadResources()));
+        Assert.Equal(intent, Assert.Single(work.LoadResources()));
+    }
+
+    [Fact]
     public async Task ReopeningAnExistingArchiveOnUnknownLocalStorageEnablesWalWithFullSync()
     {
         using TempDirectory temp = new();

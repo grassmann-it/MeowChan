@@ -21,6 +21,7 @@ internal static class BooruMessages
         ["invalid_limit"] = "booru.failure.invalid_limit",
         ["capability"] = "booru.failure.capability",
         ["booru-source"] = "booru.failure.booru-source",
+        [Booru.BooruCodes.SourceWithheld] = "booru.ui.watcher.createWithheld",
         [Booru.BooruCodes.SourceUnavailable] = "booru.failure.source_unavailable",
         ["account_required"] = "booru.failure.account_required",
         ["booru-job"] = "booru.failure.booru-job",
