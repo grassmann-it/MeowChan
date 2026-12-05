@@ -1,13 +1,17 @@
+using System.Reflection;
 using MeowChan.Boards.Base;
 using MeowChan.Downloader;
 using MeowChan.Persistence;
+using MeowChan.Storage;
 
 namespace MeowChan.SourceAdapter.Tests;
 
 public sealed partial class PluginSourceContentAdmissionTests
 {
-    [Fact]
-    public async Task ExpiredReceiptRenewsFromLocalBytesOnTheFirstWatchPassBeforeMetadataReturns()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StartupVerifiesLocalBytesBeforeMetadataReturnsWhenReceiptIsMissingOrExpired(bool removeReceipt)
     {
         ReadGate initial = new("same"), afterRestart = new("same") { NotModified = true };
         await using Fixture fixture = await Fixture.OpenAsync(true, initial, afterRestart);
@@ -27,9 +31,19 @@ public sealed partial class PluginSourceContentAdmissionTests
         await Assert.Single(fixture.Queues).WaitForIdleAsync().WaitAsync(Deadline);
         long generation = Assert.Single(store.LoadResources()).Generation;
         MediaWork before = Assert.Single(store.LoadMedia(Url, generation));
+        Assert.Equal(MediaWorkStatus.Succeeded, before.Status);
+        Assert.NotNull(before.CommittedAssetId);
+        string path = before.DestinationPath;
+        bool hasNativeProof = HasNativeFileVersions(path);
         object? oldReceipt = Property(before, "VerificationReceipt");
-        Assert.NotNull(oldReceipt);
+        Assert.Equal(hasNativeProof, oldReceipt != null);
         await original.StopAsync().WaitAsync(Deadline);
+        if (removeReceipt)
+        {
+            typeof(MediaWork).GetProperty("VerificationReceipt", Hidden)!.SetValue(before, null);
+            Assert.True(store.CommitMedia(before));
+            Assert.Null(Property(Assert.Single(store.LoadMedia(Url, generation)), "VerificationReceipt"));
+        }
 
         clock.Advance(TimeSpan.FromHours(72));
         WorkStateStore reopened = new(fixture.Lease.ProfileDirectory, fixture.Lease);
@@ -38,17 +52,36 @@ public sealed partial class PluginSourceContentAdmissionTests
         DownloadQueue queue = fixture.Queues[1];
         await restored.RestoreAsync().WaitAsync(Deadline);
         await afterRestart.Entered.Task.WaitAsync(Deadline);
-        var renewed = await WaitForMediaAsync(queue, reopened, generation, rows =>
-            Property(Assert.Single(rows), "VerificationReceipt") is { } receipt && !Equals(receipt, oldReceipt));
-        await queue.WaitForIdleAsync().WaitAsync(Deadline);
+        // A successful byte verification with no durable proof may leave the row unchanged.
+        await WaitForHashesAsync(queue, run, 1);
 
-        MediaWork after = Assert.Single(renewed);
+        MediaWork after = Assert.Single(reopened.LoadMedia(Url, generation));
         Assert.Equal(MediaWorkStatus.Succeeded, after.Status);
         Assert.Equal(before.CommittedAssetId, after.CommittedAssetId);
-        Assert.Equal(clock.GetUtcNow(), Assert.IsType<DateTimeOffset>(Property(Property(after, "VerificationReceipt")!, "VerifiedAt")));
+        Assert.Equal(new byte[] { 1, 2, 3 }, await File.ReadAllBytesAsync(path));
+        object? receipt = Property(after, "VerificationReceipt");
+        if (hasNativeProof)
+        {
+            Assert.NotNull(receipt);
+            Assert.NotEqual(oldReceipt, receipt);
+            Assert.Equal(clock.GetUtcNow(), Assert.IsType<DateTimeOffset>(Property(receipt, "VerifiedAt")));
+        }
+        else Assert.Null(receipt);
         Assert.Equal(1, fixture.HttpRequests);
         Assert.False(afterRestart.Release.Task.IsCompleted);
         Assert.Single(DiagnosticEvents(run).Where(item => Equals(Property(item, "Phase"), "media.file.hash")));
         afterRestart.Release.TrySetResult(); // Unblock the held metadata read before disposal.
+    }
+
+    private static bool HasNativeFileVersions(string original)
+    {
+        // Probe support independently of the receipt created by the queue. Windows alone does not imply USN support.
+        MethodInfo read = typeof(MediaStore).Assembly.GetType("MeowChan.Storage.MediaReceiptFile", throwOnError: true)!
+            .GetMethod("Read", BindingFlags.Static | BindingFlags.NonPublic)!;
+        object? file = read.Invoke(null, [original]);
+        object? manifest = read.Invoke(null, [Path.Combine(Path.GetDirectoryName(original)!, ".meowchan-manifest.json")]);
+        return file != null && manifest != null
+            && Equals(Property(file, "ChangeJournal"), Property(manifest, "ChangeJournal"))
+            && Equals(Property(file, "Device"), Property(manifest, "Device"));
     }
 }
