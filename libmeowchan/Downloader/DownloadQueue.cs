@@ -48,7 +48,7 @@ public partial class DownloadQueue : IAsyncDisposable
     private readonly SemaphoreSlim _pauseTransitions = new(1, 1);
     private CancellationTokenSource _transferEpoch = new();
     private TaskCompletionSource _workersDrained = CreateCompletedSource();
-    // Interrupted and target-blocked reservations retain admission ownership outside bounded pending capacity.
+    // Interrupted, target-blocked and worker-budget reservations stay outside bounded pending capacity.
     private readonly LinkedList<QueuedDownload> _interruptedDownloads = new();
     private readonly LinkedList<QueuedDownload> _pendingDownloads = new LinkedList<QueuedDownload>();
     private readonly ConditionalWeakTable<IThread, PriorityState> _priorities = new ConditionalWeakTable<IThread, PriorityState>();
@@ -1001,8 +1001,7 @@ public partial class DownloadQueue : IAsyncDisposable
     /// </summary>
     public (int Active, int Pending, int WaitingAdmission) GetCapacitySnapshot()
     {
-        lock (_stateLock) return (_activeDownloads, _pendingDownloads.Count + _reservedSuccessors + _reservedExternalAdmissions,
-            _admissionWaiters.Count);
+        lock (_stateLock) return (_activeDownloads, PendingReservationsLocked, _admissionWaiters.Count);
     }
 
     internal (int Active, long Finished) GetMemoryTrimProgress()
@@ -1100,7 +1099,7 @@ public partial class DownloadQueue : IAsyncDisposable
                             cleanup = CleanupWaitLocked(item);
                             if (cleanup == null)
                             {
-                                created = new AdmissionWaiter(item, parkBlocked);
+                                created = new AdmissionWaiter(item, prepared.Job, parkBlocked);
                                 createdNode = _admissionWaiters.AddLast(created);
                                 PulseCapacityLocked();
                                 admitted = true;
@@ -1427,14 +1426,15 @@ public partial class DownloadQueue : IAsyncDisposable
                     bool needsSuccessor = existing.Item.QueueProfileFailure != null || !SameRetrieval(existing.Item, item);
                     if (needsSuccessor && existing.Replacement == null)
                     {
-                        if (_pendingDownloads.Count + _reservedSuccessors + _reservedExternalAdmissions >= _maxPendingDownloads)
+                        if (!HasPendingSlotLocked(threadIdentity.Source))
                         { full = true; return false; }
                         _reservedSuccessors++;
                         if (expectedWaiter != null) RecordUserAdmissionLocked(expectedWaiter.Thread);
                     }
-                    else if (!needsSuccessor && existing.Replacement != null)
-                    { _reservedSuccessors--; PulseCapacityLocked(); }
+                    bool releasedSuccessor = !needsSuccessor && existing.Replacement != null;
+                    if (releasedSuccessor) _reservedSuccessors--;
                     existing.Replacement = needsSuccessor ? item : null;
+                    if (releasedSuccessor) PulseCapacityLocked();
                 }
                 else
                 {
@@ -1448,12 +1448,10 @@ public partial class DownloadQueue : IAsyncDisposable
             }
             else
             {
-
-                int parked = _interruptedDownloads.Count(job => IsTargetBlocked(job.Item, job.FullTransferDemand));
-                if (IsTargetBlocked(item) || (!fromWaiter && (_admissionWaiters.Count > 0))
-                    || _jobs.Count - parked + _reservedSuccessors + _reservedExternalAdmissions >= (long)_maxPendingDownloads + EffectiveParallelDownloadsLocked
-                    || ((_paused || _activeDownloads >= EffectiveParallelDownloadsLocked)
-                        && _pendingDownloads.Count + _reservedSuccessors + _reservedExternalAdmissions >= _maxPendingDownloads))
+                bool workerSlot = !HasPendingSlotLocked(threadIdentity.Source);
+                if (IsTargetBlocked(item) || (!fromWaiter && NextWaiterLocked() != null)
+                    || !HasTotalAdmissionSpaceLocked()
+                    || workerSlot && !HasWorkerAdmissionSlotLocked(item, threadIdentity.Source))
                 { full = true; return false; }
 
                 if (_threads.TryGetValue(threadIdentity, out ThreadState? threadState))
@@ -1480,7 +1478,7 @@ public partial class DownloadQueue : IAsyncDisposable
                 if (verification != null) _scheduled.Remove(jobIdentity);
                 _jobs.Add(jobIdentity, job);
                 AttachFilter(job);
-                _pendingDownloads.AddLast(job);
+                (workerSlot ? _interruptedDownloads : _pendingDownloads).AddLast(job);
                 if (expectedWaiter != null) RecordUserAdmissionLocked(expectedWaiter.Thread);
                 threadState.OutstandingJobs++;
                 ready = ReserveWorkersLocked();
@@ -1503,23 +1501,25 @@ public partial class DownloadQueue : IAsyncDisposable
         JobIdentity jobIdentity = prepared.Job;
         string url = item.DownloadUri.ToString();
         bool addedTransit = false;
+        bool workerSlot;
         lock (_stateLock)
         {
             if (expectedWaiter != null && !ReferenceEquals(NextWaiterLocked(), expectedWaiter)) { full = true; return false; }
             if (CleanupWaitLocked(item) != null) { full = true; return false; }
             if (_stopping || _cancelledThreads.TryGetValue(item.Thread, out _)) return false;
             if (_jobs.ContainsKey(jobIdentity)) return false;
-            int parked = _interruptedDownloads.Count(job => IsTargetBlocked(job.Item, job.FullTransferDemand));
-            if (IsTargetBlocked(item) || (!fromWaiter && (_admissionWaiters.Count > 0))
-                || _jobs.Count - parked + _reservedSuccessors + _reservedExternalAdmissions >= (long)_maxPendingDownloads + EffectiveParallelDownloadsLocked
-                || ((_paused || _activeDownloads >= EffectiveParallelDownloadsLocked)
-                    && _pendingDownloads.Count + _reservedSuccessors + _reservedExternalAdmissions >= _maxPendingDownloads))
+            workerSlot = !HasPendingSlotLocked(threadIdentity.Source);
+            if (IsTargetBlocked(item) || (!fromWaiter && NextWaiterLocked() != null)
+                || !HasTotalAdmissionSpaceLocked()
+                || workerSlot && !HasWorkerAdmissionSlotLocked(item, threadIdentity.Source))
             { full = true; return false; }
             if (_threads.TryGetValue(threadIdentity, out ThreadState? existingThread)
                 && !ReferenceEquals(existingThread.Thread, item.Thread))
                 return false;
-            _reservedExternalAdmissions++;
+            ReserveExternalAdmissionLocked(threadIdentity.Source, workerSlot);
             addedTransit = _cleanupTransits.Add(item);
+            if (expectedWaiter != null) expectedWaiter.TargetReady = false;
+            PulseCapacityLocked();
         }
 
         bool committed;
@@ -1532,7 +1532,7 @@ public partial class DownloadQueue : IAsyncDisposable
         {
             lock (_stateLock)
             {
-                _reservedExternalAdmissions--;
+                ReleaseExternalAdmissionLocked(threadIdentity.Source, workerSlot);
                 if (addedTransit) _cleanupTransits.Remove(item);
                 PulseCapacityLocked();
             }
@@ -1543,7 +1543,7 @@ public partial class DownloadQueue : IAsyncDisposable
         bool stoppedAfterCommit = false;
         lock (_stateLock)
         {
-            _reservedExternalAdmissions--;
+            ReleaseExternalAdmissionLocked(threadIdentity.Source, workerSlot);
             if (addedTransit) _cleanupTransits.Remove(item);
             if (!committed || _cancelledThreads.TryGetValue(item.Thread, out _))
             {
@@ -1573,7 +1573,9 @@ public partial class DownloadQueue : IAsyncDisposable
                 QueuedDownload job = new QueuedDownload(jobIdentity, url, item, threadState);
                 _jobs.Add(jobIdentity, job);
                 AttachFilter(job);
-                _pendingDownloads.AddLast(job);
+                // A worker-budget reservation keeps its admission if pause, target or limits
+                // change during the durable commit, just like work interrupted after dispatch.
+                (workerSlot ? _interruptedDownloads : _pendingDownloads).AddLast(job);
                 if (expectedWaiter != null) RecordUserAdmissionLocked(expectedWaiter.Thread);
                 threadState.OutstandingJobs++;
                 ready = ReserveWorkersLocked();
@@ -1779,26 +1781,61 @@ public partial class DownloadQueue : IAsyncDisposable
 
     private AdmissionWaiter? NextWaiterLocked()
     {
+        if (_admissionWaiters.Count == 0) return null;
         DownloadPriority preferred = _preferManualAdmission ? DownloadPriority.Manual : DownloadPriority.BoardDiscovery;
-        // Runs on every capacity pulse; walk the waiters in place instead of materializing them.
-        bool high = false, normal = false;
+        bool hasSpace = HasTotalAdmissionSpaceLocked();
+        bool sourceLimitBinds = SourceLimitBindsLocked;
+        bool preferWorker = false;
+        Dictionary<string, bool>? pendingBySource = null;
+        AdmissionWaiter? high = null, normal = null;
         foreach (AdmissionWaiter waiter in _admissionWaiters)
         {
-            if (!waiter.TargetReady || IsTargetBlocked(waiter.Item)) continue;
-            if (GetUserPriorityLocked(waiter.Thread) == UserDownloadPriority.High) high = true;
-            else normal = true;
-            if (high && normal) break;
+            if (!waiter.TargetReady || CleanupWaitLocked(waiter.Item) != null || IsTargetBlocked(waiter.Item)) continue;
+            bool worker = false;
+            string source = waiter.Identity.Thread.Source;
+            if (_jobs.TryGetValue(waiter.Identity, out QueuedDownload? job))
+            {
+                // Duplicates and revisions that coalesce in place can leave even a full queue.
+                if (ReferenceEquals(job.Item.Thread, waiter.Thread) && waiter.Thread is not IExternalMediaWorkOwner
+                    && waiter.Item.QueueProfileFailure == null && (job.IsActive || job.Item.QueueProfileFailure != null)
+                    && job.Replacement == null && !CanReservePending(source)
+                    && (job.Item.QueueProfileFailure != null || !SameRetrieval(job.Item, waiter.Item)))
+                    continue;
+            }
+            else
+            {
+                if (!hasSpace) continue;
+                worker = HasWorkerAdmissionSlotLocked(waiter.Item, source);
+                if (!worker && !CanReservePending(source)) continue;
+            }
+
+            if (sourceLimitBinds && worker && !preferWorker)
+            {
+                high = normal = null;
+                preferWorker = true;
+            }
+            if (preferWorker && !worker) continue;
+            if (GetUserPriorityLocked(waiter.Thread) == UserDownloadPriority.High)
+            {
+                if (high == null || GetPriorityLocked(high.Thread) != preferred && GetPriorityLocked(waiter.Thread) == preferred)
+                    high = waiter;
+            }
+            else if (normal == null || GetPriorityLocked(normal.Thread) != preferred && GetPriorityLocked(waiter.Thread) == preferred)
+                normal = waiter;
+            if ((!sourceLimitBinds || preferWorker) && high != null && normal != null
+                && GetPriorityLocked(high.Thread) == preferred && GetPriorityLocked(normal.Thread) == preferred)
+                break;
         }
-        UserDownloadPriority? group = PreferredUserGroupLocked(high, normal, admission: true);
-        if (group == null) return null;
-        AdmissionWaiter? fallback = null;
-        foreach (AdmissionWaiter waiter in _admissionWaiters)
+        return PreferredUserGroupLocked(high != null, normal != null, admission: true) == UserDownloadPriority.High ? high : normal;
+
+        bool CanReservePending(string source)
         {
-            if (!waiter.TargetReady || IsTargetBlocked(waiter.Item) || GetUserPriorityLocked(waiter.Thread) != group) continue;
-            fallback ??= waiter;
-            if (GetPriorityLocked(waiter.Thread) == preferred) return waiter;
+            if (PendingReservationsLocked >= _maxPendingDownloads) return false;
+            if (!sourceLimitBinds) return true;
+            pendingBySource ??= new(StringComparer.Ordinal);
+            if (pendingBySource.TryGetValue(source, out bool available)) return available;
+            return pendingBySource[source] = HasPendingSlotLocked(source);
         }
-        return fallback;
     }
 
     /// <summary>
@@ -1848,7 +1885,7 @@ public partial class DownloadQueue : IAsyncDisposable
             // Ties keep the first candidate in list order (interrupted before pending), as before.
             LinkedListNode<QueuedDownload>? bestHigh = null, bestNormal = null;
             LinkedListNode<QueuedDownload>? verification = null;
-            int filterLimit = Math.Max(1, Math.Min(2, EffectiveParallelDownloadsLocked - 1));
+            int filterLimit = FilterWorkerLimitLocked;
             for (int list = 0; list < 2; list++)
             for (LinkedListNode<QueuedDownload>? node = (list == 0 ? _interruptedDownloads : _pendingDownloads).First;
                 node != null; node = node.Next)
@@ -1910,6 +1947,12 @@ public partial class DownloadQueue : IAsyncDisposable
         // High watches share their boosted group by least-recent dispatch.
         bool explicitHigh = GetUserPriorityLocked(node.Value.Item.Thread) == UserDownloadPriority.High;
         bool chosenExplicitHigh = GetUserPriorityLocked(chosen.Value.Item.Thread) == UserDownloadPriority.High;
+        if (SourceLimitBindsLocked && explicitHigh == chosenExplicitHigh && matches == chosenMatches)
+        {
+            int active = _activeDownloadsBySource.GetValueOrDefault(node.Value.Identity.Thread.Source);
+            int chosenActive = _activeDownloadsBySource.GetValueOrDefault(chosen.Value.Identity.Thread.Source);
+            if (active != chosenActive) return active < chosenActive;
+        }
         return explicitHigh != chosenExplicitHigh ? explicitHigh
             : group == UserDownloadPriority.High
                 ? UserPriorityPolicy.Better(node.Value.ThreadState.LastDispatch, matches,
@@ -2765,10 +2808,11 @@ public partial class DownloadQueue : IAsyncDisposable
 
     private sealed class PriorityState { public DownloadPriority Priority { get; set; } }
     private sealed record ScheduledWork(DownloadItem Item, MediaWork Work, bool VerifyCompleted = false);
-    private sealed class AdmissionWaiter(DownloadItem item, bool parkBlocked)
+    private sealed class AdmissionWaiter(DownloadItem item, JobIdentity identity, bool parkBlocked)
     {
         private TaskCompletionSource _woken = CreateCompletionSource();
         public DownloadItem Item { get; set; } = item;
+        public JobIdentity Identity { get; } = identity;
         public IThread Thread => Item.Thread;
         public bool TargetReady { get; set; }
         public bool ParkBlocked { get; } = parkBlocked;

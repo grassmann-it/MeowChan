@@ -257,7 +257,7 @@ namespace MeowChan
         internal const int MaxParallelDownloadsMinimum = 1;
         internal const int MaxParallelDownloadsMaximum = Downloader.DownloadQueue.MaximumParallelDownloadsSafetyLimit;
         public int ParallelDownloadsSafetyLimit { get; set; } = Downloader.DownloadQueue.ProtectiveParallelDownloadsCeiling;
-        internal const int ParallelDownloadsPerSourceDefault = 8;
+        internal const int ParallelDownloadsPerSourceDefault = Downloader.DownloadQueue.MaximumParallelDownloadsSafetyLimit;
         public int ParallelDownloadsPerSource { get; set; } = ParallelDownloadsPerSourceDefault;
         [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
         public bool AutomaticUpdateChecks { get; set; } = true;
