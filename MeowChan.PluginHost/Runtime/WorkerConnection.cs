@@ -97,6 +97,17 @@ internal sealed class WorkerConnection : IAsyncDisposable
         _temporaryMonitor = MonitorTemporaryAsync();
     }
 
+    /// <summary>
+    /// The managed heap settings a worker process starts with; runtime values are hexadecimal. The hard limit ends a
+    /// runaway plugin. The generation 0 budget bounds what a worker allocates between two collections of short-lived
+    /// objects: left to the runtime it follows the processor cache size, and every worker keeps that much committed.
+    /// </summary>
+    internal static void ApplyHeapEnvironment(IDictionary<string, string?> environment, PluginWorkerOptions options)
+    {
+        environment["DOTNET_GCHeapHardLimit"] = options.HeapLimitBytes.ToString("X");
+        if (options.Gen0BudgetBytes > 0) environment["DOTNET_GCGen0MaxBudget"] = options.Gen0BudgetBytes.ToString("X");
+    }
+
     public static async Task<WorkerConnection> StartAsync(PluginWorkerLaunch launch, PluginArtifact artifact,
         PluginConfiguration configuration, IPluginHostServices services, PluginWorkerOptions options,
         IDisposable processLease, CancellationToken token, bool describeOnly = false, Func<long>? temporaryBytes = null,
@@ -138,7 +149,7 @@ internal sealed class WorkerConnection : IAsyncDisposable
                 start.Environment["TMP"] = workingDirectory;
             }
             else start.Environment["TMPDIR"] = workingDirectory;
-            start.Environment["DOTNET_GCHeapHardLimit"] = options.HeapLimitBytes.ToString("X");
+            ApplyHeapEnvironment(start.Environment, options);
             start.Environment["DOTNET_GCConserveMemory"] = "7";
             start.Environment["DOTNET_GCRetainVM"] = "0";
             start.Environment["DOTNET_EnableDiagnostics"] = "0";

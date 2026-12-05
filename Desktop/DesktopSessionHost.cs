@@ -180,6 +180,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             queue.CompletedMediaVerificationHours = Config.CompletedMediaVerificationHours;
             queue.CompletedMediaVerificationsPerMinute = Config.CompletedMediaVerificationsPerMinute;
             queue.CompletedMediaVerificationBacklog = Config.CompletedMediaVerificationBacklog;
+            queue.SessionVerifiedOriginalHours = Config.SessionVerifiedMediaHours;
             queue.UpdateConcurrencyLimits(Config.MaxParallelDownloads, Config.ParallelDownloadsSafetyLimit, Config.ParallelDownloadsPerSource);
             _downloadQueue = queue;
             queue.UpdateMinimumFreeSpaceBytes((long)Config.MinimumFreeSpaceGiB * 1024 * 1024 * 1024);
@@ -215,7 +216,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                 ConfirmedDownloadRoot = Config.ConfirmedDownloadRoot,
                 JournalStartupCacheMiB = Config.JournalStartupCacheMiB,
                 // Restored watches start staggered on the real clock; a supplied test clock keeps the immediate start.
-                RestoreStartWindow = downloadClock == null ? Registry.DefaultRestoreStartWindow : TimeSpan.Zero
+                RestoreStartWindow = downloadClock == null ? TimeSpan.FromSeconds(Config.RestoreStartWindowSeconds) : TimeSpan.Zero
             };
             _registry.SetCompletionScanSpacing(Config.CompletionScanVisibleMilliseconds, Config.CompletionScanTrayMilliseconds);
             _registry.PrepareProfileProducers(_profileLease);
@@ -784,6 +785,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             _downloadQueue.CompletedMediaVerificationHours = candidate.CompletedMediaVerificationHours;
             _downloadQueue.CompletedMediaVerificationsPerMinute = candidate.CompletedMediaVerificationsPerMinute;
             _downloadQueue.CompletedMediaVerificationBacklog = candidate.CompletedMediaVerificationBacklog;
+            _downloadQueue.SessionVerifiedOriginalHours = candidate.SessionVerifiedMediaHours;
             if (!candidate.RememberReadingPosition) InvalidateReadingPositionWrites();
             readingFilesCleanedUp = candidate.TryCleanUpReadingPositionAfterOptOut();
             Commands.ShortcutService.Publish(Config.ShortcutBindings);

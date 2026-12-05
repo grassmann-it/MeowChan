@@ -91,12 +91,15 @@ public partial class App : Application
             MeowChan.Desktop.Controls.PopupEscape.Install();
             WindowChrome.LogStartup();
             // macOS Dock icon click while hidden in the tray (plattform-review-neon M4): restore the main window on Reopen.
-            IDisposable? reopenSubscription = AttachReopenActivation(TryGetFeature(typeof(IActivatableLifetime)) as IActivatableLifetime, desktop);
+            IDisposable? reopenSubscription = null;
             desktop.Exit += (_, _) =>
             {
                 reopenSubscription?.Dispose();
                 Texts.Changed -= OnLanguageChanged;
             };
+#pragma warning disable CA2000 // The registered desktop exit handler owns the subscription.
+            reopenSubscription = AttachReopenActivation(TryGetFeature(typeof(IActivatableLifetime)) as IActivatableLifetime, desktop);
+#pragma warning restore CA2000
             LinuxVideoPreflightResult? video = null;
             try
             {

@@ -191,26 +191,34 @@ public sealed class PluginWorkerManager : IAsyncDisposable
                     return new WorkerSlotLease(existing, slotIdentity, description, (conn, id) => ReleaseSharedSlotAsync(entry, conn, id));
                 }
 
-                WorkerConnection started = await StartConnectionAsync(owner, launch, artifact, configuration, services, options, testWorker: false, onProcessStartAttempt, token).ConfigureAwait(false);
+                WorkerConnection? started = null;
                 try
                 {
+#pragma warning disable CA2000 // The returned slot lease takes ownership; finally disposes connections that never reach a lease.
+                    started = await StartConnectionAsync(owner, launch, artifact, configuration, services, options, testWorker: false, onProcessStartAttempt, token).ConfigureAwait(false);
+#pragma warning restore CA2000
                     if (!started.SupportsMultiplexing)
                     {
                         lock (_sync) { entry.Retired = true; _sharedHosts.Remove(entry); }
-                        return new WorkerSlotLease(started, started.Identity, started.Description, static (conn, _) => conn.DisposeAsync().AsTask());
+                        WorkerSlotLease dedicated = new(started, started.Identity, started.Description,
+                            static (conn, _) => conn.DisposeAsync().AsTask());
+                        started = null;
+                        return dedicated;
                     }
                     lock (_sync)
                     {
+                        WorkerSlotLease shared = new(started, started.Identity, started.Description,
+                            (conn, id) => ReleaseSharedSlotAsync(entry, conn, id));
                         entry.Connection = started;
                         entry.ActiveSlots = 1;
+                        started = null;
+                        attached = true;
+                        return shared;
                     }
-                    attached = true;
-                    return new WorkerSlotLease(started, started.Identity, started.Description, (conn, id) => ReleaseSharedSlotAsync(entry, conn, id));
                 }
-                catch
+                finally
                 {
-                    await started.DisposeAsync().ConfigureAwait(false);
-                    throw;
+                    if (started is not null) await started.DisposeAsync().ConfigureAwait(false);
                 }
             }
             finally
@@ -237,9 +245,21 @@ public sealed class PluginWorkerManager : IAsyncDisposable
         PluginArtifact artifact, PluginConfiguration configuration, IPluginHostServices services,
         PluginWorkerOptions options, bool testWorker, Action? onProcessStartAttempt, CancellationToken token)
     {
-        WorkerConnection connection = await StartConnectionAsync(owner, launch, artifact, configuration, services, options, testWorker, onProcessStartAttempt, token).ConfigureAwait(false);
-        try { return new WorkerSlotLease(connection, connection.Identity, connection.Description, static (conn, _) => conn.DisposeAsync().AsTask()); }
-        catch { await connection.DisposeAsync().ConfigureAwait(false); throw; }
+        WorkerConnection? connection = null;
+        try
+        {
+#pragma warning disable CA2000 // The returned slot lease disposes the connection; finally handles failed transfers.
+            connection = await StartConnectionAsync(owner, launch, artifact, configuration, services, options, testWorker, onProcessStartAttempt, token).ConfigureAwait(false);
+#pragma warning restore CA2000
+            WorkerSlotLease slot = new(connection, connection.Identity, connection.Description,
+                static (conn, _) => conn.DisposeAsync().AsTask());
+            connection = null;
+            return slot;
+        }
+        finally
+        {
+            if (connection is not null) await connection.DisposeAsync().ConfigureAwait(false);
+        }
     }
 
     private SharedHostEntry CreateSharedHostEntry(SharedHostKey key)
@@ -356,6 +376,8 @@ public sealed class PluginWorkerManager : IAsyncDisposable
             || options.HeapLimitBytes < 64L * 1024 * 1024 || options.HeapLimitBytes > 2L * 1024 * 1024 * 1024
             || options.SourceHeapLimitBytes < 128L * 1024 * 1024 || options.SourceHeapLimitBytes > 1024L * 1024 * 1024
             || options.FilterHeapLimitBytes < 256L * 1024 * 1024 || options.FilterHeapLimitBytes > 2048L * 1024 * 1024
+            || options.Gen0BudgetBytes < PluginWorkerOptions.Gen0BudgetMiBMinimum * 1024L * 1024
+            || options.Gen0BudgetBytes > PluginWorkerOptions.Gen0BudgetMiBMaximum * 1024L * 1024
             || options.WorkspaceByteQuota is < 1 or > 2L * 1024 * 1024 * 1024
             || options.MaximumTemporaryBytes < 1 || options.MaximumTemporaryBytes > 2L * 1024 * 1024 * 1024
             || options.MaximumAutomaticRestarts is < PluginWorkerOptions.AutomaticRestartsMinimum or > PluginWorkerOptions.AutomaticRestartsMaximum

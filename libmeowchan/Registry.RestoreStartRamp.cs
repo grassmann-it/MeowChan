@@ -8,12 +8,18 @@ public sealed partial class Registry
 {
     /// <summary>
     /// Spreads the first automatic checks of restored thread watches over this window instead of starting them all in
-    /// the same second. Zero (the library default) starts them at once; the desktop host uses
+    /// the same second. Zero (the library default) starts them at once; the desktop host uses its setting, by default
     /// <see cref="DefaultRestoreStartWindow"/>. New watches and explicit check requests always start at once.
     /// </summary>
     internal TimeSpan RestoreStartWindow { get; set; }
 
-    internal static readonly TimeSpan DefaultRestoreStartWindow = TimeSpan.FromSeconds(20);
+    // A setting of the desktop host. The ramp spaces watches half a second apart and never wider than the window:
+    // 20 seconds squeezed the first checks of a few hundred watches (each a full read and compare of its thread)
+    // into one burst; two minutes keep the half second for up to 241 watches.
+    internal const int RestoreStartWindowSecondsDefault = 120;
+    internal const int RestoreStartWindowSecondsMinimum = 0;
+    internal const int RestoreStartWindowSecondsMaximum = 900;
+    internal static readonly TimeSpan DefaultRestoreStartWindow = TimeSpan.FromSeconds(RestoreStartWindowSecondsDefault);
 
     // Written under _gate by restore, read under _gate when producers start.
     private RestoreStartRamp<ResourceKey>? _restoreRamp;

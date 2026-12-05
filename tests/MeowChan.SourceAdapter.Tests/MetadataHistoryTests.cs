@@ -172,6 +172,7 @@ public sealed class MetadataHistoryTests
 
     private sealed class Harness : IDisposable
     {
+        private readonly Transport _handler;
         private readonly HttpClient _transport;
         private readonly PluginHostHttp _http;
         private int _sends;
@@ -183,12 +184,22 @@ public sealed class MetadataHistoryTests
                 HttpHosts = new[] { new HttpHostDeclaration("a.4cdn.org", HttpHostPurpose.Metadata),
                     new HttpHostDeclaration("8kun.top", HttpHostPurpose.Metadata) }
             };
-            _transport = new HttpClient(new Transport(() => Interlocked.Increment(ref _sends), redirectHost));
-            _http = new PluginHostHttp(_transport, new RequestPolicyState(), new[] { source });
+            _handler = new Transport(() => Interlocked.Increment(ref _sends), redirectHost);
+            try
+            {
+                _transport = new HttpClient(_handler, disposeHandler: false);
+                _http = new PluginHostHttp(_transport, new RequestPolicyState(), new[] { source });
+            }
+            catch
+            {
+                _transport?.Dispose();
+                _handler.Dispose();
+                throw;
+            }
         }
         internal Task<HostHttpResult> Get(string host, string path, CancellationToken token = default) =>
             _http.SendAsync(new HostHttpRequest("4chan", HostHttpMethod.Get, new Uri($"https://{host}{path}")), token);
-        public void Dispose() { _http.Dispose(); _transport.Dispose(); }
+        public void Dispose() { _http.Dispose(); _transport.Dispose(); _handler.Dispose(); }
     }
 
     private sealed class Transport(Action sent, string? redirectHost) : HttpMessageHandler

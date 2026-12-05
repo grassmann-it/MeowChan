@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Data;
 using System.Threading;
 using Microsoft.Data.Sqlite;
@@ -18,11 +19,15 @@ internal sealed class ProfileSqliteSession
     private readonly ProfileLease _lease;
     private readonly Func<string, SqliteOpenMode, SqliteConnection>? _open;
     private readonly SqliteOpenMode _writerMode;
-    private SqliteConnection? _writer;
+    private volatile SqliteConnection? _writer;
     private SqliteConnection? _reader;
     private long _writerOpens, _readerOpens, _transientOpens, _quiesces;
     // Numbers every native connection the session opens, so users can remember "validated" without keeping it alive.
     private long _connectionGeneration, _writerGeneration, _readerGeneration;
+    // Compiled statements of the session reader by SQL text. A use holds _readerGate from Enter to Release, and the
+    // reader is discarded under it too, so a kept command never serves two uses at once.
+    private Dictionary<string, SqliteCommand>? _readerCommands;
+    private long _readerCommandReuses;
 
     /// <param name="open">Opens one configured connection (busy timeout, foreign keys, functions); default: a plain one.</param>
     /// <param name="writerMode">ReadWrite for a database its owner created already; ReadWriteCreate by default.</param>
@@ -47,6 +52,9 @@ internal sealed class ProfileSqliteSession
         (Interlocked.Read(ref _writerOpens), Interlocked.Read(ref _readerOpens), Interlocked.Read(ref _transientOpens),
             Interlocked.Read(ref _quiesces));
 
+    /// <summary>Point reads that ran a statement the session reader had already compiled (tests, diagnostics).</summary>
+    internal long ReaderCommandReuses => Interlocked.Read(ref _readerCommandReuses);
+
     /// <summary>The read-only connection; dispose the result to release it (it closes only when short-lived).</summary>
     internal SessionConnection Read() => Enter(write: false);
 
@@ -63,7 +71,7 @@ internal sealed class ProfileSqliteSession
         object? heldGate = null;
         try
         {
-            if (!write && preferExistingWriter && Volatile.Read(ref _writer) != null)
+            if (!write && preferExistingWriter && _writer != null)
             {
                 bool writerEntered = false;
                 Monitor.Enter(_writerGate, ref writerEntered);
@@ -88,7 +96,7 @@ internal sealed class ProfileSqliteSession
             {
                 if (_writer == null)
                 {
-                    Volatile.Write(ref _writer, OpenWriter());
+                    _writer = OpenWriter();
                     _writerGeneration = Interlocked.Increment(ref _connectionGeneration);
                 }
                 return new SessionConnection(this, pin, _writer!, transient: false, _writerGeneration, _writerGate);
@@ -120,9 +128,68 @@ internal sealed class ProfileSqliteSession
 
     private void Discard(SqliteConnection connection)
     {
-        if (ReferenceEquals(connection, _writer)) { Volatile.Write(ref _writer, null); JournalMode = null; Synchronous = null; }
-        if (ReferenceEquals(connection, _reader)) _reader = null;
+        if (ReferenceEquals(connection, _writer)) { _writer = null; JournalMode = null; Synchronous = null; }
+        if (ReferenceEquals(connection, _reader)) { _reader = null; DisposeReaderCommands(); }
         connection.Dispose();
+    }
+
+    // Caller holds _readerGate.
+    private void DisposeReaderCommands()
+    {
+        if (_readerCommands is not { } commands) return;
+        _readerCommands = null;
+        foreach (SqliteCommand command in commands.Values) command.Dispose();
+    }
+
+    // The SessionConnection holds its gate. Only the session reader keeps commands.
+    private object? ReadScalar<TState>(SqliteConnection connection, string sql, TState state,
+        Action<SqliteParameterCollection, TState> bind)
+    {
+        if (!ReferenceEquals(connection, _reader))
+        {
+            // The writer and short-lived connections prepare per call, as before.
+            using SqliteCommand once = connection.CreateCommand();
+            once.CommandText = sql;
+            bind(once.Parameters, state);
+            return once.ExecuteScalar();
+        }
+        _readerCommands ??= new Dictionary<string, SqliteCommand>(StringComparer.Ordinal);
+        if (_readerCommands.TryGetValue(sql, out SqliteCommand? command)) Interlocked.Increment(ref _readerCommandReuses);
+        else
+        {
+#pragma warning disable CA2000 // The session keeps the command: DisposeReaderCommands or the failure path below releases it.
+            command = NewCommand(connection, sql);
+#pragma warning restore CA2000
+            _readerCommands.Add(sql, command);
+        }
+        try
+        {
+            command.Parameters.Clear();
+            bind(command.Parameters, state);
+            return command.ExecuteScalar();
+        }
+        catch
+        {
+            // A statement that failed is not kept; its next read compiles it again.
+            _readerCommands?.Remove(sql);
+            command.Dispose();
+            throw;
+        }
+    }
+
+    private static SqliteCommand NewCommand(SqliteConnection connection, string sql)
+    {
+        SqliteCommand command = connection.CreateCommand();
+        try
+        {
+            command.CommandText = sql;
+            return command;
+        }
+        catch
+        {
+            command.Dispose();
+            throw;
+        }
     }
 
     // Called under exclusive database admission, after all uses (including passive readers) drain.
@@ -134,9 +201,10 @@ internal sealed class ProfileSqliteSession
             Interlocked.Increment(ref _quiesces);
             SqliteConnection? reader = _reader, writer = _writer;
             _reader = null;
-            Volatile.Write(ref _writer, null);
+            _writer = null;
             try
             {
+                DisposeReaderCommands();
                 reader?.Dispose();
                 if (writer != null && JournalMode == "wal") ProfileSqliteMaintenance.RequireRollbackJournal(writer);
             }
@@ -234,6 +302,15 @@ internal sealed class ProfileSqliteSession
         internal SqliteTransaction BeginTransaction() => Connection.BeginTransaction();
 
         internal SqliteTransaction BeginTransaction(bool deferred) => Connection.BeginTransaction(deferred);
+
+        /// <summary>
+        /// The first value of a single-statement read that repeats with other key values (a point read). On the
+        /// session reader the compiled statement is kept and only bound again: compiling the same text for every
+        /// call cost more than the read itself. <paramref name="bind"/> receives an empty parameter collection each
+        /// time. One statement is its own read transaction, so the caller opens none around it.
+        /// </summary>
+        internal object? ReadScalar<TState>(string sql, TState state, Action<SqliteParameterCollection, TState> bind)
+            => _owner.ReadScalar(Connection, sql, state, bind);
 
         public static implicit operator SqliteConnection(SessionConnection session) => session.Connection;
 

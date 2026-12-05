@@ -133,6 +133,7 @@ internal sealed partial class PluginSession : IAsyncDisposable
             IdleTimeout = TimeSpan.FromMinutes(config.PluginWorkerIdleMinutes),
             SourceHeapLimitBytes = (long)config.PluginSourceHeapMiB * 1024 * 1024,
             FilterHeapLimitBytes = (long)config.PluginFilterHeapMiB * 1024 * 1024,
+            Gen0BudgetBytes = (long)config.PluginWorkerGen0BudgetMiB * 1024 * 1024,
             ExternalTemporaryBytes = () => _filterStages?.Snapshot.StagedBytes ?? 0
         }) { PrepareArtifactForStartAsync = Marketplace.PrepareArtifactForStartAsync };
         _filterStages = new FilterStageCoordinator(profileDirectory, profileLease,
