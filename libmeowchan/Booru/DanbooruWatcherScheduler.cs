@@ -336,7 +336,7 @@ internal sealed partial class DanbooruWatcherScheduler : IAsyncDisposable
     /// Clears provider-created durable cooldown fences without changing a user's pause or any traversal data.
     /// The caller separately clears the host transport fence; this core operation itself never sends HTTP.
     /// </summary>
-    internal DanbooruWatcherCommandResult ResetProviderCooldown()
+    internal DanbooruWatcherCommandResult ResetProviderCooldown(bool notifySibling = true)
     {
         DanbooruWatcherCommandResult result;
         lock (_sync)
@@ -372,9 +372,11 @@ internal sealed partial class DanbooruWatcherScheduler : IAsyncDisposable
             result = new(true, null, null);
         }
         RaiseChanged();
-        _catalog.NotifyProviderCooldownReset(_sourceId);
+        if (notifySibling) NotifyProviderCooldownResetCommitted();
         return result;
     }
+
+    internal void NotifyProviderCooldownResetCommitted() => _catalog.NotifyProviderCooldownReset(_sourceId);
 
     private void OnSiblingProviderCooldownReset(string resetSourceId)
     {

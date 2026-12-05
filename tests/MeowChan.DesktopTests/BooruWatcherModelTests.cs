@@ -315,7 +315,10 @@ public sealed class BooruWatcherModelTests : IDisposable
         await model.RefreshAsync();
         Assert.Equal(siblingUntil, Assert.Single(model.View.Rows).Watcher.CooldownUntil);
 
+        List<string> resets = new();
+        catalog.ProviderCooldownReset += resets.Add;
         BooruWatcherCommandResult result = await model.ResetProviderCooldownAsync();
+        Assert.Equal(sourceId, Assert.Single(resets));
         Assert.Equal(BooruWatcherCommandStatus.Cooldown, result.Status);
         Assert.Equal(BooruCodes.ProviderCooldown, result.Code);
         Assert.Equal(siblingUntil, result.RetryAt);
@@ -338,6 +341,7 @@ public sealed class BooruWatcherModelTests : IDisposable
         // Once the sibling cooldown expires, resetting reports clean success.
         clock.Advance(TimeSpan.FromMinutes(11));
         BooruWatcherCommandResult afterExpiry = await model.ResetProviderCooldownAsync();
+        Assert.Equal(new[] { sourceId, sourceId }, resets);
         Assert.Equal(BooruWatcherCommandStatus.Done, afterExpiry.Status);
         Assert.Null(afterExpiry.RemainingCooldownSource);
         BooruNotice cleared = Assert.IsType<BooruNotice>(model.View.Notice);

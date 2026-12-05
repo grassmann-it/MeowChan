@@ -717,7 +717,7 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
 
                     if (!operation.TryStart(() =>
                         {
-                            DanbooruWatcherCommandResult scheduler = _scheduler.ResetProviderCooldown();
+                            DanbooruWatcherCommandResult scheduler = _scheduler.ResetProviderCooldown(notifySibling: false);
                             if (!scheduler.Accepted) return Command(scheduler);
                             // The host barrier is released only after every durable scheduler reset above
                             // has succeeded. A late 429 from a request admitted before the barrier remains
@@ -735,7 +735,7 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
                 finally
                 {
                     if (!committed) transportReset?.Dispose();
-                    else _catalog?.NotifyProviderCooldownReset(_sourceId);
+                    else _scheduler.NotifyProviderCooldownResetCommitted();
                 }
             }, operation.Token).ConfigureAwait(false);
             return operation.IsCurrent ? result : Unavailable();
