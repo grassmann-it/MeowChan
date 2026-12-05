@@ -7117,7 +7117,7 @@
     "budgets.group.archiveIndex": "Archiwum, indeks mediów i historia eksportu",
     "budgets.group.backgroundPolicy": "Zaawansowane: praca w tle, zasobnik i taktowanie",
     "budgets.group.backgroundPolicyIntro": "Dostraja pracę w tle w zasobniku, sprawdzanie ukończenia, kolejki weryfikacji oraz powrót po błędach serwera. Pozostaw wartości domyślne, chyba że optymalizujesz obciążenie CPU, RAM lub dysku.",
-    "budgets.workersHint": "Maksymalna liczba procesów roboczych wtyczek działających równolegle (działa po ponownym uruchomieniu). Zwiększ przy intensywnej pracy wielu różnych wtyczek naraz; zmniejsz, aby oszczędzić RAM (1–8, domyślnie 3).",
+    "budgets.workersHint": "Maksymalna liczba procesów roboczych wtyczek działających równolegle (działa po ponownym uruchomieniu). Zwiększ przy intensywnej pracy wielu różnych wtyczek naraz; zmniejsz, aby oszczędzić RAM (1–8, domyślnie 4).",
     "budgets.idleHint": "Zatrzymuje nieużywane procesy robocze wtyczek po tylu minutach bezczynności, zwalniając RAM (działa po ponownym uruchomieniu). Zmniejsz, by szybciej odzyskiwać pamięć; zwiększ, jeśli wtyczki uruchamiają się ponownie zbyt często (1–30 min, domyślnie 5 min).",
     "budgets.sourceHeapHint": "Pułap pamięci zarządzanej na proces roboczy źródła przed recyklingiem w spoczynku (działa po ponownym uruchomieniu). Zwiększ tylko, gdy ogromne katalogi osiągają limit pamięci; zmniejsz przy małej ilości RAM (128–1024 MiB, domyślnie 256 MiB).",
     "budgets.filterHeapHint": "Pułap pamięci zarządzanej na proces roboczy filtra lub taggera (działa po ponownym uruchomieniu). Zwiększ dla wymagających filtrów lub modeli; zmniejsz, gdy brakuje pamięci RAM (256–2048 MiB, domyślnie 512 MiB).",

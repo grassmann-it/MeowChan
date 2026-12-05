@@ -7055,7 +7055,7 @@
     "budgets.group.archiveIndex": "Archivio, indice multimediale e cronologia esportazioni",
     "budgets.group.backgroundPolicy": "Avanzate: secondo piano, area di notifica e cadenza",
     "budgets.group.backgroundPolicyIntro": "Regola il lavoro in secondo piano nell’area di notifica, i controlli di completamento, le code di verifica e il recupero dopo errori del server. Mantieni i valori predefiniti salvo ottimizzazioni mirate di CPU, RAM o disco.",
-    "budgets.workersHint": "Numero massimo di processi worker dei plugin in esecuzione in parallelo (si applica dopo il riavvio). Aumenta se molti tipi di plugin lavorano intensamente insieme; riduci per risparmiare RAM (1–8, predefinito 3).",
+    "budgets.workersHint": "Numero massimo di processi worker dei plugin in esecuzione in parallelo (si applica dopo il riavvio). Aumenta se molti tipi di plugin lavorano intensamente insieme; riduci per risparmiare RAM (1–8, predefinito 4).",
     "budgets.idleHint": "Arresta i processi worker dei plugin inutilizzati dopo questi minuti di inattività per liberare RAM (si applica dopo il riavvio). Riduci per recuperare memoria prima; aumenta se i plugin si riavviano troppo spesso (1–30 min, predefinito 5 min).",
     "budgets.sourceHeapHint": "Tetto di memoria gestita per processo worker delle fonti prima del riciclo a riposo (si applica dopo il riavvio). Aumenta solo se cataloghi enormi raggiungono i limiti di memoria; riduci su computer con poca RAM (128–1024 MiB, predefinito 256 MiB).",
     "budgets.filterHeapHint": "Tetto di memoria gestita per processo worker di filtri o tagger (si applica dopo il riavvio). Aumenta per filtri o modelli pesanti; riduci se la RAM di sistema è limitata (256–2048 MiB, predefinito 512 MiB).",

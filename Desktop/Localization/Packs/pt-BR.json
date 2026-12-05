@@ -7055,7 +7055,7 @@
     "budgets.group.archiveIndex": "Arquivo, índice de mídia e histórico de exportação",
     "budgets.group.backgroundPolicy": "Avançado: segundo plano, bandeja e cadência",
     "budgets.group.backgroundPolicyIntro": "Ajusta o trabalho em segundo plano na bandeja, verificações de conclusão, filas de conferência e recuperação após erros do servidor. Deixe nos padrões, salvo para otimizar CPU, RAM ou disco.",
-    "budgets.workersHint": "Número máximo de processos worker de plugins executando em paralelo (aplica-se após reiniciar). Aumente se muitos tipos de plugins rodarem intensamente juntos; reduza para economizar RAM (1–8, padrão 3).",
+    "budgets.workersHint": "Número máximo de processos worker de plugins executando em paralelo (aplica-se após reiniciar). Aumente se muitos tipos de plugins rodarem intensamente juntos; reduza para economizar RAM (1–8, padrão 4).",
     "budgets.idleHint": "Encerra processos worker de plugins ociosos após este número de minutos sem uso para liberar RAM (aplica-se após reiniciar). Reduza para recuperar memória mais cedo; aumente se os plugins reiniciarem com muita frequência (1–30 min, padrão 5 min).",
     "budgets.sourceHeapHint": "Teto de memória gerenciada por processo worker de fonte antes de reciclar em repouso (aplica-se após reiniciar). Aumente apenas se catálogos enormes atingirem limites de memória; reduza em máquinas com pouca RAM (128–1024 MiB, padrão 256 MiB).",
     "budgets.filterHeapHint": "Teto de memória gerenciada por processo worker de filtro ou tagger (aplica-se após reiniciar). Aumente para filtros ou modelos pesados; reduza se a RAM do sistema estiver curta (256–2048 MiB, padrão 512 MiB).",

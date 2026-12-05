@@ -265,6 +265,7 @@ public sealed class BackgroundPolicySettingsTests
         SettingsEditor editor = new(config, candidate => { saved = candidate; return Task.CompletedTask; }) { IsAvailable = true };
         try
         {
+            Assert.Contains(new Config().PluginMaximumProductionWorkers.ToString(Texts.Culture), editor.ProductionWorkersHint);
             ToggleSwitch input = Assert.Single(editor.GetLogicalDescendants().OfType<ToggleSwitch>(),
                 control => AutomationProperties.GetAutomationId(control) == "BackgroundProfileEnabledInput");
             Assert.True(input.IsChecked);
