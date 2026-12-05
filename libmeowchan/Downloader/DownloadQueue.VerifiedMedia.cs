@@ -109,8 +109,8 @@ public partial class DownloadQueue
             || saved.CommittedAssetId != stamp.AssetId || saved.TargetVolume == null || receipt.Volume != saved.TargetVolume)
         {
             // Absence of the nominal file, or a size no restore accepts, is enough to prioritize a repair, never to
-            // attest the file. Without a receipt (network, FUSE and whole-second filesystems, Windows without a USN
-            // journal) a truncated or extended original would otherwise wait for the throttled background lane.
+            // attest the file. Without a receipt (macOS, network, FUSE and whole-second filesystems, Windows without a
+            // USN journal) a truncated or extended original would otherwise wait for the throttled background lane.
             repairNeeded = RegularProfileFile.TryGetIdentity(item.DestinationPath) is not { } file
                 || saved.ExpectedSize is long size && file.Size != size;
             return false;
@@ -201,9 +201,9 @@ public partial class DownloadQueue
     /// <summary>
     /// The pause after one recheck before the next may start: the slot of the file rate, or the time the read budget needs
     /// for the bytes the last recheck read (at most <see cref="CompletedMediaVerificationMaxReadPause"/>), whichever is
-    /// longer. Without a file version for the receipt (network, FUSE and whole-second filesystems, Windows volumes without
-    /// a USN journal) no receipt is kept, so the lane rereads those saved files around the clock; the file rate alone then
-    /// let a few large videos read hundreds of MiB per minute.
+    /// longer. Without a file version for the receipt (macOS, network, FUSE and whole-second filesystems, files held open
+    /// by a writer, Windows volumes without a USN journal) no receipt is kept, so the lane rereads those saved files around
+    /// the clock; the file rate alone then let a few large videos read hundreds of MiB per minute.
     /// </summary>
     internal static TimeSpan CompletedMediaVerificationSpacing(int filesPerMinute, int readMiBPerMinute, long lastBytes)
     {

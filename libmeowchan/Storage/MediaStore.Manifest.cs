@@ -74,8 +74,9 @@ public sealed partial class MediaStore
         ManifestRead? cached = FindWriterManifest(directory, identity);
         if (cached != null && (!durable || (cached.ReceiptIdentity is { } expected
                 ? MediaReceiptFile.Read(path) == expected
-                // A Unix filesystem without receipt versions (network, FUSE, whole-second times) would not
-                // yield one on a reread either; only a version that could now be captured is worth the reread.
+                // A Unix file that yields no receipt version now (macOS, network, FUSE, an open writer, a change
+                // within the timestamp granularity) gains no proof from a reread either; the cache identity stays the
+                // guard, as before. Only a version that could now be captured is worth the reread.
                 : !OperatingSystem.IsWindows() && MediaReceiptFile.Read(path) == null)))
             return cached;
 
@@ -520,7 +521,7 @@ public sealed partial class MediaStore
             }
             if (proof is { } published)
             {
-                stamp = published with { ChangeJournal = null, ChangeSequence = null };
+                stamp = published.WithoutReceiptVersion;
                 if (canAdvanceVerification && published.ChangeJournal == manifestRead.ReceiptIdentity?.ChangeJournal
                     && published.Device == manifestRead.ReceiptIdentity?.Device)
                     verifiedManifest!.Advance(published, changedAssetId, Volatile.Read(ref _verificationHistoryLimit));

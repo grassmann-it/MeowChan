@@ -17,9 +17,10 @@ internal static class MediaReceiptFile
 
     // On Windows the caller MUST have opened without write sharing. A weak path stamp (including
     // receipts written by previous releases without USN) can never compare equal to this version.
-    // On Linux and macOS the version is the statx identity with its nanosecond status-change time on a local
-    // filesystem (see RegularProfileFile.TryGetUnixReceiptIdentity): a strong change detector, not a proof of
-    // the bytes. Bit rot without a metadata change is found by the periodic renewal of the receipt.
+    // On Linux the version is the statx identity with its status-change time on a local filesystem, issued only when
+    // the last change is older than the timestamp granularity and no writer holds the file open (see
+    // RegularProfileFile.TryGetUnixReceiptIdentity): a strong change detector, not a proof of the bytes. Bit rot
+    // without a metadata change is found by the periodic renewal of the receipt. macOS has no writer check and hashes.
     internal static RegularProfileFileIdentity? Capture(FileStream file)
     {
         if (!OperatingSystem.IsWindows()) return RegularProfileFile.TryGetUnixReceiptIdentity(file);
@@ -42,6 +43,6 @@ internal static class MediaReceiptFile
     }
 
     internal static bool StillNames(string path, FileStream file, RegularProfileFileIdentity? expected) =>
-        expected is { } proof && RegularProfileFile.TryGetIdentity(path) == (proof with { ChangeSequence = null, ChangeJournal = null })
-        && Capture(file) == proof;
+        expected is { } proof && RegularProfileFile.TryGetIdentity(path) == proof.WithoutReceiptVersion
+        && Capture(file) == proof && RegularProfileFile.UnixReceiptNameOnHandleMount(path, file);
 }

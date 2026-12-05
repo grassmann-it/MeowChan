@@ -1,3 +1,4 @@
+using System.IO.MemoryMappedFiles;
 using System.Text.Json;
 using MeowChan.Persistence;
 using MeowChan.Storage;
@@ -87,15 +88,88 @@ public sealed class UnixMediaReceiptFileTests
     public void OnlyLocalLinuxFilesystemsWithNanosecondTimesIssueReceipts(uint type, bool expected)
         => Assert.Equal(expected, RegularProfileFile.IsLinuxReceiptFileSystem(type));
 
+    [Fact]
+    public void MacOSHashesBecauseNoWriterCheckIsAvailable()
+    {
+        if (!OperatingSystem.IsMacOS()) return; // Linux is covered by the writer tests below, Windows by the USN tests
+        using TempDirectory directory = new();
+        (string original, _) = Files(directory.Path);
+        Thread.Sleep(50);
+        Assert.Null(MediaReceiptFile.Read(original));
+    }
+
     [Theory]
-    [InlineData("apfs", 0x1000u, true)]
-    [InlineData("apfs", 0u, false)]
-    [InlineData("hfs", 0x1000u, false)]
-    [InlineData("smbfs", 0u, false)]
-    [InlineData("nfs", 0u, false)]
-    [InlineData("macfuse", 0x1000u, false)]
-    public void OnlyLocalApfsIssuesReceiptsOnMacOS(string name, uint flags, bool expected)
-        => Assert.Equal(expected, RegularProfileFile.IsMacReceiptFileSystem(name, flags));
+    [InlineData(0x9123683Eu, 0L, false, 1L)]                    // Btrfs keeps nanoseconds, even at a whole second
+    [InlineData(0x58465342u, 4_000_000L, false, 1L)]            // XFS
+    [InlineData(0x01021994u, 0L, false, 1L)]                    // tmpfs
+    [InlineData(0xEF53u, 0L, true, 1L)]                         // ext4 inode with room for a birth time
+    [InlineData(0xEF53u, 0L, false, 1_000_000_000L)]            // ext2/ext3-sized inode: whole seconds
+    [InlineData(0xEF53u, 120_000_000L, false, 10_000_000L)]
+    [InlineData(0xCA451A4Eu, 123_456_789L, false, 1L)]          // bcachefs: inferred from the recorded time
+    [InlineData(0xCA451A4Eu, 123_456_000L, false, 1_000L)]
+    public void TheTimestampGranularityIsNeverFinerThanTheRecordedTimeCanShow(uint fileSystem, long changedNanoseconds,
+        bool birthTime, long expected)
+        => Assert.Equal(expected, RegularProfileFile.ReceiptTimestampGranularity(fileSystem, changedNanoseconds, birthTime));
+
+    [Theory]
+    [InlineData(10_004_000_000L, 10_000_000_000L, 1L, 4_000_000L, 0L)]           // one coarse tick (HZ=250) old: issue
+    [InlineData(10_000_000_000L, 10_000_000_000L, 1L, 4_000_000L, 8_000_000L)]   // same tick: wait it out plus clock lag
+    [InlineData(10_003_000_000L, 10_000_000_000L, 1L, 4_000_000L, 5_000_000L)]
+    [InlineData(10_000_000_000L, 10_002_000_000L, 1L, 4_000_000L, 10_000_000L)]  // multigrain: fine stamp ahead of coarse clock
+    [InlineData(11_000_000_000L, 10_000_000_000L, 1_000_000_000L, 4_000_000L, 0L)]
+    [InlineData(10_500_000_000L, 10_000_000_000L, 1_000_000_000L, 4_000_000L, 504_000_000L)]
+    [InlineData(10_000_000_000L, 20_000_000_000L, 1L, 4_000_000L, long.MaxValue)] // clock stepped back
+    public void AReceiptWaitsUntilTheLastChangeLeftTheTimestampGranularity(long now, long changed, long granularity,
+        long tick, long expected)
+        => Assert.Equal(expected, RegularProfileFile.ReceiptSettleDelay(now, changed, granularity, tick));
+
+    [Fact]
+    public void AFreshWholeSecondChangeIsHashedInsteadOfWaitedFor()
+    {
+        Assert.True(RegularProfileFile.ReceiptSettleDelay(10_500_000_000L, 10_000_000_000L, 1_000_000_000L, 4_000_000L)
+            > RegularProfileFile.ReceiptSettleLimitNanoseconds);
+        Assert.True(RegularProfileFile.ReceiptSettleDelay(10_000_000_000L, 10_000_000_000L, 1L, 10_000_000L) // HZ=100
+            <= RegularProfileFile.ReceiptSettleLimitNanoseconds);
+    }
+
+    [UnixMediaReceiptFact]
+    public void AnOpenWriterOrSharedWritableMappingWithholdsTheUnixReceipt()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using TempDirectory directory = new();
+        (string original, _) = Files(directory.Path);
+        using (FileStream writer = new(original, FileMode.Open, FileAccess.Write, FileShare.ReadWrite))
+            Assert.Null(MediaReceiptFile.Read(original));
+        Assert.NotNull(MediaReceiptFile.Read(original));
+
+        using (MemoryMappedFile mapping = MemoryMappedFile.CreateFromFile(original, FileMode.Open, null, 0, MemoryMappedFileAccess.ReadWrite))
+        using (MemoryMappedViewAccessor view = mapping.CreateViewAccessor(0, 3, MemoryMappedFileAccess.ReadWrite))
+            Assert.Null(MediaReceiptFile.Read(original));
+        Assert.NotNull(MediaReceiptFile.Read(original));
+    }
+
+    [UnixMediaReceiptFact]
+    public void AChangeInTheInstantAfterTheCaptureStillChangesTheUnixReceipt()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using TempDirectory directory = new();
+        (string original, string manifest) = Files(directory.Path);
+        var stamp = new VerifiedOriginalStamp(original, MediaReceiptFile.Read(original)!.Value, MediaReceiptFile.Read(manifest)!.Value, "asset");
+        // No pause: the capture waited until the last change left the timestamp granularity (the coarse tick before
+        // Linux 6.13), so a chmod right afterwards cannot share the status-change time of the receipt.
+        File.SetUnixFileMode(original, File.GetUnixFileMode(original) ^ UnixFileMode.OtherRead);
+        Assert.False(stamp.Matches(null, out bool changed));
+        Assert.True(changed);
+        RegularProfileFileIdentity before = Assert.IsType<RegularProfileFileIdentity>(MediaReceiptFile.Read(original));
+        Assert.NotEqual(stamp.File.ChangeSequence, before.ChangeSequence);
+        Assert.NotEqual(stamp.File.ReceiptMetadata, before.ReceiptMetadata); // the mode is part of the statx digest
+
+        DateTime modified = File.GetLastWriteTimeUtc(original);
+        File.WriteAllBytes(original, [9, 9, 9]);
+        File.SetLastWriteTimeUtc(original, modified);
+        RegularProfileFileIdentity after = Assert.IsType<RegularProfileFileIdentity>(MediaReceiptFile.Read(original));
+        Assert.NotEqual(before.ChangeSequence, after.ChangeSequence);
+    }
 
     [UnixMediaReceiptFact]
     public void AUnixReceiptSurvivesARestartAndARewriteWithRestoredSizeAndTimeBreaksIt()
@@ -105,7 +179,8 @@ public sealed class UnixMediaReceiptFileTests
         RegularProfileFileIdentity originalProof = Assert.IsType<RegularProfileFileIdentity>(MediaReceiptFile.Read(original));
         RegularProfileFileIdentity manifestProof = Assert.IsType<RegularProfileFileIdentity>(MediaReceiptFile.Read(manifest));
         // The version is the statx identity tagged with the filesystem; the plain stamp stays the cache identity.
-        Assert.Equal(RegularProfileFile.TryGetIdentity(original), originalProof with { ChangeJournal = null, ChangeSequence = null });
+        Assert.Equal(RegularProfileFile.TryGetIdentity(original), originalProof with { ChangeJournal = null, ChangeSequence = null, ReceiptMetadata = null });
+        Assert.NotNull(originalProof.ReceiptMetadata); // statx mode, owner, group, link count, inode flags and birth time
         Assert.Equal(originalProof.ChangeJournal, manifestProof.ChangeJournal);
         Assert.Equal(originalProof.ChangedSeconds * 1_000_000_000 + originalProof.ChangedNanoseconds, originalProof.ChangeSequence);
         var stamp = new VerifiedOriginalStamp(original, originalProof, manifestProof, "asset");
@@ -167,7 +242,7 @@ public sealed class UnixMediaReceiptFactAttribute : FactAttribute
         string probe = Path.Combine(directory.Path, "probe.bin");
         File.WriteAllBytes(probe, [1]);
         if (MediaReceiptFile.Read(probe) == null)
-            Skip = "The test workspace is on a filesystem without receipt versions (network, FUSE or whole-second times).";
+            Skip = "The test workspace issues no receipt versions (macOS, network, FUSE or whole-second times).";
     }
 }
 

@@ -10,8 +10,8 @@ internal sealed record VerifiedMediaReceipt(VerifiedOriginalStamp Stamp, string 
 
 /// <summary>
 /// Evidence for the exact original and manifest file verified by the media writer. The file versions come from
-/// <see cref="MediaReceiptFile.Capture"/>: the USN on Windows, the statx identity with nanosecond status-change time on
-/// local Linux and macOS filesystems. Either is a strong change detector; bit rot without a metadata change is found
+/// <see cref="MediaReceiptFile.Capture"/>: the USN on Windows, the statx identity with status-change time and metadata
+/// digest on local Linux filesystems. Either is a strong change detector; bit rot without a metadata change is found
 /// when the receipt expires and the file is hashed again. The persisted part names the
 /// manifest revision that was current at verification. While the writing watch is live, its publication record
 /// additionally vouches for later manifest revisions this writer published without changing the verified asset.
