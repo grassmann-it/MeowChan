@@ -237,6 +237,7 @@ internal sealed class MediaInventorySweep(string profile, Action<string, string>
         if (matches)
         {
             using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            var readLimit = IntegrityReadMeter.ReadLimit;
             byte[] buffer = ArrayPool<byte>.Shared.Rent(128 * 1024);
             try
             {
@@ -251,9 +252,14 @@ internal sealed class MediaInventorySweep(string profile, Action<string, string>
                     }
                     int read = await file.ReadAsync(buffer.AsMemory(0, 128 * 1024), token).ConfigureAwait(false);
                     if (read == 0) break;
-                    if (IntegrityReadMeter.ReadLimit is { } limit) await limit.ThrottleAsync(read, token).ConfigureAwait(false);
                     hash.AppendData(buffer, 0, read);
                     untilPolicyCheck -= read;
+                    if (readLimit != null)
+                    {
+                        await readLimit.ThrottleAsync(read, token).ConfigureAwait(false);
+                        // Rules may have changed while waiting for budget. Recheck before the next read.
+                        untilPolicyCheck = 0;
+                    }
                 }
                 matches = string.Equals(Convert.ToHexString(hash.GetHashAndReset()), asset.Sha256, StringComparison.OrdinalIgnoreCase);
             }
