@@ -584,6 +584,7 @@ public partial class DownloadQueue : IAsyncDisposable
         using IDisposable transition = BeginTransition(executing: false);
         IReadOnlyList<MediaWork> saved;
         bool restoreVerification;
+        int legacyRestarts = 0;
         using (IDisposable fence = WorkStateAccess.For(store).Enter(resource.Url))
         {
             lock (_stateLock)
@@ -609,6 +610,7 @@ public partial class DownloadQueue : IAsyncDisposable
                         continue;
                 }
                 if (_mediaStore.RestoreDownloadPartial(item, receipt, mayRetry) is { } partial) partials.Add(partial);
+                else if (mayRetry && item.ContentProfileLease != null && receipt.ProfileIdentity == null) legacyRestarts++;
             }
             lock (_stateLock)
             {
@@ -628,6 +630,10 @@ public partial class DownloadQueue : IAsyncDisposable
                     _downloadPartials[Prepare(partial.Item).Job] = partial;
             }
         }
+        if (legacyRestarts > 0)
+            _logger.Warning("Restored {LegacyResumeCount} media jobs without resuming older partial downloads: "
+                + "their receipts lack a profile identity. Existing partial files are left untouched; retries may download from the beginning.",
+                legacyRestarts);
         // Provider notifications run outside the resource fence and queue lock.
         if (thread is BaseThread baseThread) baseThread.RestoreDurableMedia(saved, restoreVerification);
         lock (_stateLock) if (OwnerStillCurrentLocked(thread, resource)) SignalScheduleLocked();
