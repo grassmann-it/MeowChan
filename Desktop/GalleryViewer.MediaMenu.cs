@@ -106,7 +106,10 @@ internal sealed partial class GalleryViewer
         if (!shown)
             model = model with { Items = model.Items.Where(item => item.Action != MediaMenuAction.Favorite).Select(item => item.Action != MediaMenuAction.RateAndTag ? item
                 : item with { Available = RateAndTagTileRequested != null, Reason = RateAndTagTileRequested != null ? null : MediaMenuReasons.Unavailable }).ToArray() };
+        // The content boundary is part of the menu's lifetime: a post held, withdrawn or re-filtered while the menu
+        // is open (including a filmstrip context menu) refuses every action, like navigation away does.
         MediaMenuSession session = new(model.Surface, model.Target, () => !_terminalRetirement && navigation == _navigationId
+            && AllowsMedia?.Invoke(entry) != false
             && (!shown || _entry is { } current && MediaMenuTarget.Of(current) == model.Target));
         Control owner = anchor ?? (!shown ? _filmstrip : _nativeOverlayActive ? _nativeVideoOverlay : _viewport);
         string? fileName = MediaFileActions.FileName(entry.Asset.OriginalFileName, entry.Asset.Path);
