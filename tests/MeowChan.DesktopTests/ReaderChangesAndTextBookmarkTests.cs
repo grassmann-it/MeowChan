@@ -1,10 +1,18 @@
+using System.Reflection;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Threading;
 using MeowChan.Archive;
+using ArchiveCatalog = MeowChan.Archive.ArchiveCatalog;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Localization;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
+using Semi.Avalonia.DataGrid;
 
 namespace MeowChan.DesktopTests;
 
+[Collection("Avalonia global state")]
 public sealed class ReaderChangesAndTextBookmarkTests
 {
     [Fact]
@@ -71,4 +79,70 @@ public sealed class ReaderChangesAndTextBookmarkTests
         Assert.Null(ReaderBookmarkText.SourceRange(hidden, 5, 18));
         Assert.Empty(ReaderBookmarkText.DisplayRanges(hidden, 5, 8));
     }
+
+    [Fact]
+    public void TryDismissOverlayClosesReaderChangesDialogWithoutRunningExportClose() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Application.Current!.Styles.Insert(1, new DataGridSemiTheme());
+        Texts.Initialize();
+        Texts.SetLanguage("en");
+        using TempDirectory profile = new();
+        ResourceId threadId = new("fixture", "g", "100");
+        CapturedPost[] posts =
+        [
+            new("100", 0, PostFieldPresence.All, Html: "<p>before</p>"),
+            new("101", 1, PostFieldPresence.All, Html: "<p>reply</p>")
+        ];
+        using (ProfileLease lease = ProfileLease.Acquire(profile.Path))
+        await using (ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile.Path, lease))
+            await catalog.CaptureAsync(new(threadId, "https://offline.invalid/g/thread/100", "Changes",
+                ThreadSourceState.Active, DateTimeOffset.UnixEpoch, profile.Path, posts));
+
+        ArchivePage page = new(token => ArchiveReader.OpenAsync(profile.Path, token), (_, _) => Task.CompletedTask, _ => { })
+        {
+            IsAvailable = true
+        };
+        Window owner = new() { Width = 1440, Height = 840, Content = page };
+        Task? reviewTask = null;
+        try
+        {
+            owner.Show();
+            owner.PlatformImpl!.Activated?.Invoke();
+            await page.LoadThreadAsync(threadId);
+            Dispatcher.UIThread.RunJobs();
+            owner.UpdateLayout();
+
+            FieldInfo exportRequestField = typeof(ArchivePage).GetField("_exportRequest", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            FieldInfo exportClosedField = typeof(ArchivePage).GetField("_exportClosed", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            FieldInfo dialogField = typeof(ArchivePage).GetField("_readerChangesDialog", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            MethodInfo reviewMethod = typeof(ArchivePage).GetMethod("ReviewReaderChangesAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+            int exportClosedCalls = 0;
+            exportClosedField.SetValue(page, new Action(() => exportClosedCalls++));
+            int exportRequestBefore = (int)exportRequestField.GetValue(page)!;
+
+            reviewTask = (Task)reviewMethod.Invoke(page, null)!;
+            await BooruTestSupport.WaitAsync(() => dialogField.GetValue(page) is Window { IsVisible: true },
+                "the reader changes dialog to open");
+            Window dialog = Assert.IsType<Window>(dialogField.GetValue(page));
+            Assert.True(page.IsReaderDialogOpen);
+
+            Assert.True(page.TryDismissOverlay());
+            Assert.Equal(exportRequestBefore, (int)exportRequestField.GetValue(page)!);
+            Assert.Equal(0, exportClosedCalls);
+
+            await reviewTask.WaitAsync(BooruComponentDispatcher.Cancellation);
+            reviewTask = null;
+            Assert.False(dialog.IsVisible);
+            Assert.Null(dialogField.GetValue(page));
+            Assert.False(page.IsReaderDialogOpen);
+        }
+        finally
+        {
+            page.EndLifetime();
+            if (reviewTask != null) await reviewTask.WaitAsync(BooruComponentDispatcher.Cancellation);
+            owner.Close();
+        }
+    });
 }

@@ -41,7 +41,8 @@ public partial class ArchivePage
             return true;
         }
         if (_cleanupDialog != null) { _cleanupDialog.RequestClose(); return true; }
-        if (IsReaderDialogOpen)
+        if (_readerChangesDialog != null) { _readerChangesDialog.Close(); return true; }
+        if (ArchiveExportDialog.IsVisible)
         {
             OnExportClose(this, new RoutedEventArgs());
             return true;
