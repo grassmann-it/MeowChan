@@ -74,10 +74,18 @@ public partial class DownloadQueue
 
     private void ScheduleCompletedMediaVerification(DownloadItem item, WorkResource owner, MediaWork row, JobIdentity key)
     {
+        // A watch that still polls proposes its unverified files again at its next check. Only such a proposal may
+        // be left out while the schedule is full; a finished or one-time watch would not come back with it.
+        bool proposesAgain = owner.Source == ThreadSourceStateValue.Active && !owner.ArchiveOnce;
         lock (_stateLock)
         {
             if (!ItemOwnerCurrentLocked(item, owner) || _jobs.ContainsKey(key)) return;
             if (_scheduled.TryGetValue(key, out ScheduledWork? scheduled) && scheduled.Work == row) return;
+            if (scheduled == null && proposesAgain && CompletedMediaVerificationBacklogFullLocked)
+            {
+                _completedMediaVerificationsLeftToNextCheck++;
+                return;
+            }
             _scheduled[key] = new ScheduledWork(item, row, VerifyCompleted: true);
             SignalScheduleLocked();
         }

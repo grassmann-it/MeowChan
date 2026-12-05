@@ -269,6 +269,9 @@ public sealed class BackgroundPolicySettingsTests
             Config.TrayHostProbeMinutesDefault, Config.TrayHostProbeMinutesMinimum, Config.TrayHostProbeMinutesMaximum),
         [nameof(Config.DirtyResourceBudget)] = new(config => config.DirtyResourceBudget, (config, value) => config.DirtyResourceBudget = value,
             Config.DirtyResourceBudgetDefault, Config.DirtyResourceBudgetMinimum, Config.DirtyResourceBudgetMaximum),
+        [nameof(Config.CompletedMediaVerificationBacklog)] = new(config => config.CompletedMediaVerificationBacklog,
+            (config, value) => config.CompletedMediaVerificationBacklog = value, Config.CompletedMediaVerificationBacklogDefault,
+            Config.CompletedMediaVerificationBacklogMinimum, Config.CompletedMediaVerificationBacklogMaximum),
         [nameof(Config.HostRecoverySeconds)] = new(config => config.HostRecoverySeconds, (config, value) => config.HostRecoverySeconds = value,
             Config.HostRecoverySecondsDefault, Config.HostRecoverySecondsMinimum, Config.HostRecoverySecondsMaximum),
         [nameof(Config.FollowUpJitterSeconds)] = new(config => config.FollowUpJitterSeconds, (config, value) => config.FollowUpJitterSeconds = value,
@@ -279,6 +282,7 @@ public sealed class BackgroundPolicySettingsTests
     {
         { nameof(Config.TrayHostProbeMinutes), 5, 1, 60 },
         { nameof(Config.DirtyResourceBudget), 256, 32, 4_096 },
+        { nameof(Config.CompletedMediaVerificationBacklog), 4_096, 64, 1_000_000 },
         { nameof(Config.HostRecoverySeconds), 60, 5, 900 },
         { nameof(Config.FollowUpJitterSeconds), 0, 0, 60 },
     };
@@ -377,6 +381,8 @@ public sealed class BackgroundPolicySettingsTests
     [InlineData("budgets.trayHostProbeMinutesHint")]
     [InlineData("budgets.dirtyResourceBudget")]
     [InlineData("budgets.dirtyResourceBudgetHint")]
+    [InlineData("budgets.verificationBacklog")]
+    [InlineData("budgets.verificationBacklogHint")]
     [InlineData("budgets.hostRecoverySeconds")]
     [InlineData("budgets.hostRecoverySecondsHint")]
     [InlineData("budgets.followUpJitterSeconds")]

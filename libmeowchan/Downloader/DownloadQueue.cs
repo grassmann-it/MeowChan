@@ -758,9 +758,14 @@ public partial class DownloadQueue : IAsyncDisposable
                     DateTimeOffset now = _timeProvider.GetUtcNow();
                     bool? canStartVerification = null;
                     TimeSpan? verificationWait = null;
+                    // True once one current recheck entry has decided this pass for all of them: none can start, they
+                    // wait for the rate slot, or this one starts. The others repeat that outcome, so they are passed
+                    // without their owner, cancellation and quarantine lookups.
+                    bool verificationSettled = false;
                     foreach (KeyValuePair<JobIdentity, ScheduledWork> entry in _scheduled)
                     {
                         ScheduledWork candidate = entry.Value;
+                        if (verificationSettled && candidate.VerifyCompleted) continue;
                         if (_quarantined.Contains(entry.Key)) continue;
                         if (_cancelledThreads.TryGetValue(candidate.Item.Thread, out _) || !_workOwners.TryGetValue(candidate.Item.Thread, out WorkResource? owner)
                             || owner.Generation != candidate.Work.Generation) continue;
@@ -771,6 +776,7 @@ public partial class DownloadQueue : IAsyncDisposable
                             if (!canStartVerification.Value)
                             {
                                 capacityChanged = _capacityChanged.Task;
+                                verificationSettled = true;
                                 continue;
                             }
                             verificationWait ??= CompletedMediaVerificationDelayLocked();
@@ -778,8 +784,13 @@ public partial class DownloadQueue : IAsyncDisposable
                             if (wait > TimeSpan.Zero)
                             {
                                 if (delay == null || wait < delay) delay = wait;
+                                verificationSettled = true;
                             }
-                            else if (!IsTargetBlocked(candidate.Item)) verificationDue = entry;
+                            else if (!IsTargetBlocked(candidate.Item))
+                            {
+                                verificationDue = entry;
+                                verificationSettled = true;
+                            }
                             continue;
                         }
                         DateTimeOffset at = candidate.Work.DueAt ?? now;
