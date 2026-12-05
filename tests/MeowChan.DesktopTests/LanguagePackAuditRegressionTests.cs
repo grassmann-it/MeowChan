@@ -103,6 +103,7 @@ public sealed class LanguagePackAuditRegressionTests : IDisposable
     [Fact]
     public void GermanAndEnglish120TerminologyStaysConsistent()
     {
+        Texts.SetLanguage("en");
         foreach (KeyValuePair<string, string> entry in BuiltInCatalog.German)
         {
             if (entry.Key.StartsWith("shell.tagline.", StringComparison.Ordinal))
@@ -118,6 +119,8 @@ public sealed class LanguagePackAuditRegressionTests : IDisposable
 
         Assert.Equal("The check was cancelled.", BuiltInCatalog.English["archive.localCheck.canceled"]);
         Assert.DoesNotContain("verifiziert", BuiltInCatalog.German["localTagger.invalid"], StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Marktplatz-Pakete", BuiltInCatalog.German["budgets.pluginSourcesPerWorkerHint"], StringComparison.Ordinal);
+        Assert.Contains("“Check local files”", Texts.T("downloadStorage.verificationHoursHint", 12, 1, 24), StringComparison.Ordinal);
         Assert.DoesNotContain("‘", BuiltInCatalog.English["downloadStorage.verificationHoursHint"], StringComparison.Ordinal);
         Assert.DoesNotContain("‘", BuiltInCatalog.English["budgets.verificationBacklogHint"], StringComparison.Ordinal);
         Assert.DoesNotContain("‘", BuiltInCatalog.English["media.collections.threadSet"], StringComparison.Ordinal);

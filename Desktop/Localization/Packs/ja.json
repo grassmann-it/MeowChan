@@ -344,7 +344,7 @@
     "budgets.boardArchiveCacheLimit": "板アーカイブのキャッシュ件数",
     "budgets.boardArchiveCacheLimitHint": "ソースごとにメモリに保持する板アーカイブの最大件数です。既定値は {0}、範囲は {1}～{2} です。",
     "budgets.pluginSourcesPerWorker": "ワーカープロセスあたりの同梱ソースプラグイン数",
-    "budgets.pluginSourcesPerWorkerHint": "個別の権限とコンテキストを保ったままRAMを節約するため、1つのワーカープロセスを共有できる同梱ソースプラグインの数です（独自ビルド、Marketplaceパッケージ、フィルター、タガーは常に専用プロセスで動作し、再起動後に適用）。厳密に分離するには1にし、低RAM環境で多くの同梱ソースを使う場合は上げてください。既定: {0}。範囲: {1}〜{2}。",
+    "budgets.pluginSourcesPerWorkerHint": "個別の権限とコンテキストを保ったままRAMを節約するため、1つのワーカープロセスを共有できる同梱ソースプラグインの数です（独自ビルド、マーケットプレイスのパッケージ、フィルター、タガーは常に専用プロセスで動作し、再起動後に適用）。厳密に分離するには1にし、低RAM環境で多くの同梱ソースを使う場合は上げてください。既定: {0}。範囲: {1}〜{2}。",
     "budgets.trayHostProbeMinutes": "Linuxトレイサービスのフォールバック確認（分）",
     "budgets.trayHostProbeMinutesHint": "Linux専用: トレイ収納中、D-Bus通知を出さないデスクトップパネルがまだ応答するか確認する予備間隔です（通常のパネル再起動は即座に検知されます）。トレイアイコンが黙って消える特殊なLinuxバーでのみ小さくしてください。既定: {0} 分。範囲: {1}〜{2} 分。",
     "budgets.dirtyResourceBudget": "一覧全体を再読み込みするまでの変更監視スレッド数",

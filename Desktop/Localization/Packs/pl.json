@@ -355,7 +355,7 @@
     "budgets.boardArchiveCacheLimit": "Archiwa tablic w pamięci podręcznej",
     "budgets.boardArchiveCacheLimitHint": "Maksymalna liczba archiwów tablic przechowywanych w pamięci dla każdego źródła. Wartość domyślna: {0}. Zakres: {1}–{2}.",
     "budgets.pluginSourcesPerWorker": "Dołączone wtyczki źródłowe na proces roboczy",
-    "budgets.pluginSourcesPerWorkerHint": "Ile wbudowanych wtyczek źródłowych może współdzielić jeden proces roboczy dla oszczędności RAM przy zachowaniu osobnych uprawnień i kontekstów (własne kompilacje, pakiety Marketplace, filtry i taggery działają zawsze w osobnym procesie; działa po ponownym uruchomieniu). Ustaw 1 dla ścisłej izolacji; zwiększ przy wielu źródłach i małej ilości RAM. Domyślnie: {0}. Zakres: {1}–{2}.",
+    "budgets.pluginSourcesPerWorkerHint": "Ile wbudowanych wtyczek źródłowych może współdzielić jeden proces roboczy dla oszczędności RAM przy zachowaniu osobnych uprawnień i kontekstów (własne kompilacje, pakiety ze sklepu z dodatkami, filtry i taggery działają zawsze w osobnym procesie; działa po ponownym uruchomieniu). Ustaw 1 dla ścisłej izolacji; zwiększ przy wielu źródłach i małej ilości RAM. Domyślnie: {0}. Zakres: {1}–{2}.",
     "budgets.trayHostProbeMinutes": "Awaryjna kontrola usługi zasobnika w systemie Linux (minuty)",
     "budgets.trayHostProbeMinutesHint": "Tylko Linux: awaryjny odstęp podczas ukrycia w zasobniku sprawdzający dostępność panelu pulpitu, gdy nie wysyła on sygnałów D-Bus (zwykłe restarty panelu są wykrywane od razu). Zmniejsz tylko na niestandardowych paskach Linuksa, z których ikony cicho znikają. Domyślnie: {0} min. Zakres: {1}–{2} min.",
     "budgets.dirtyResourceBudget": "Zmienione obserwowane wątki przed przeładowaniem listy",
