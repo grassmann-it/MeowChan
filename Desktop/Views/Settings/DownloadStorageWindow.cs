@@ -205,7 +205,7 @@ internal sealed class DownloadStorageWindow : Window, IDisposable
             _statusKnown = false;
             RenderStatus();
             InvalidatePreview();
-            _ = RefreshStatusAsync();
+            OpenActions.Start(RefreshStatusAsync, "storage.refreshStatus");
         }, DispatcherPriority.Send);
     }
 

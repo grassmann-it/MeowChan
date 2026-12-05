@@ -251,7 +251,7 @@ internal sealed class LinuxTrayHostMonitor : IDisposable
             _checkRunning = true;
             generation = _watchGeneration;
         }
-        _ = RunChecksAsync(generation);
+        OpenActions.Start(() => RunChecksAsync(generation), "tray.checkHost");
     }
 
     private async Task RunChecksAsync(long generation)

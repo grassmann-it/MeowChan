@@ -39,9 +39,9 @@ public partial class DiagnosticsPage
     }
 
     internal Func<Task>? CancelStorageCheckAsync { get; set; }
-    private async void OnCancelStorageClick(object? sender, RoutedEventArgs e)
+    private void OnCancelStorageClick(object? sender, RoutedEventArgs e)
     {
-        if (CancelStorageCheckAsync != null) await CancelStorageCheckAsync();
+        if (CancelStorageCheckAsync is { } cancel) OpenActions.Start(cancel, "diagnostics.cancelStorageCheck");
     }
 
     internal void ShowStorageConfirmation(bool visible, bool enabled, string? message, bool cancelable)
