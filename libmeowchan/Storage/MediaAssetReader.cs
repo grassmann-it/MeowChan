@@ -268,8 +268,9 @@ public static class MediaAssetReader
 
     // The exclusive export fallback is evidence about physical files, never a virtual provider.
     internal static Task<MediaAssetSnapshot> OpenInDirectoryAsync(string threadDirectory, SafeFileHandle directory,
-        CancellationToken token, bool allowRecall = true, bool includeLegacy = true) =>
-        MediaStore.ReadAssetSnapshotAsync(Path.GetFullPath(threadDirectory), token, directory, allowRecall, includeLegacy);
+        CancellationToken token, bool allowRecall = true, bool includeLegacy = true,
+        Action<RegularProfileFileIdentity>? onCurrentManifestRead = null) =>
+        MediaStore.ReadAssetSnapshotAsync(Path.GetFullPath(threadDirectory), token, directory, allowRecall, includeLegacy, onCurrentManifestRead);
 
     /// <summary>
     /// <see cref="OpenAsync(string, CancellationToken)"/> for a preview (media tiles, the sound check): a folder source file whose bytes were not read yet is
@@ -307,9 +308,12 @@ public sealed partial class MediaStore
     }
 
     internal static async Task<MediaAssetSnapshot> ReadAssetSnapshotAsync(string directory, CancellationToken cancellationToken,
-        SafeFileHandle? root = null, bool allowRecall = true, bool includeLegacy = true)
+        SafeFileHandle? root = null, bool allowRecall = true, bool includeLegacy = true,
+        Action<RegularProfileFileIdentity>? onCurrentManifestRead = null)
     {
         ManifestRead read = await ReadManifestAsync(directory, ManifestFileName, cancellationToken, root, allowRecall).ConfigureAwait(false);
+        // Only the current name can be probed later for a metadata lookup.
+        var currentIdentity = read.Identity;
         if (read.Missing && includeLegacy)
             read = await ReadManifestAsync(directory, LegacyManifestFileName, cancellationToken, root, allowRecall).ConfigureAwait(false);
         if (read.Missing)
@@ -355,6 +359,7 @@ public sealed partial class MediaStore
         }
         catch (Exception error) when (error is InvalidDataException or ArgumentException or FormatException or NullReferenceException)
         { return CorruptAssetSnapshot(directory); }
+        if (currentIdentity is { } identity) onCurrentManifestRead?.Invoke(identity);
         return snapshot;
     }
 

@@ -261,7 +261,7 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
 
     internal Task CaptureAdmittedAsync(ProfileAdmissionToken admission, CapturedThreadSnapshot snapshot,
         CancellationToken cancellationToken = default)
-        => CapturePreservingRevisionsAdmittedAsync(admission, StampObservedAttachments(snapshot), cancellationToken);
+        => CaptureFrozenAsync(admission, StampObservedAttachments(snapshot), cancellationToken);
 
     // Runtime restores/replays are not new observations. Their explicit legacy null keys
     // and previously frozen revisions must survive persistence without reclassification.
@@ -273,8 +273,10 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
 
     internal Task CapturePreservingRevisionsAdmittedAsync(ProfileAdmissionToken admission, CapturedThreadSnapshot snapshot,
         CancellationToken cancellationToken = default)
+        => CaptureFrozenAsync(admission, ArchiveValidation.CopySnapshot(snapshot), cancellationToken);
+
+    private Task CaptureFrozenAsync(ProfileAdmissionToken admission, CapturedThreadSnapshot captured, CancellationToken cancellationToken)
     {
-        CapturedThreadSnapshot captured = ArchiveValidation.CopySnapshot(snapshot);
         BeforeWriteDispatchForTests?.Invoke(admission);
         return CaptureCoreAsync();
 
@@ -440,6 +442,18 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
             cancellationToken.ThrowIfCancellationRequested();
             return result;
         }, cancellationToken);
+
+    private Task<T> ReadSnapshotAsync<T>(Func<SqliteConnection, SqliteTransaction, T> read, CancellationToken token) =>
+        ReadAsync(connection =>
+        {
+            using SqliteTransaction transaction = connection.BeginTransaction(deferred: true);
+            T result;
+            try { result = read(connection, transaction); }
+            catch (Exception) when (token.IsCancellationRequested) { throw new OperationCanceledException(token); }
+            token.ThrowIfCancellationRequested();
+            transaction.Commit();
+            return result;
+        }, token);
 
     public ValueTask DisposeAsync()
         => new ValueTask(Task.Run(() => _lease.RunExclusive(() =>

@@ -18,6 +18,34 @@ internal sealed class MediaInventorySweep(string profile, Action<string, string>
     internal sealed record Original(string Directory, string? Name, string AssetId, string? Path,
         string? MediaId, string Variant, VerifiedOriginalStamp? Receipt = null, LocalOriginalReceipt? LocalReceipt = null);
 
+    // A work slice may need the actual conflict filenames of several receiptless rows.
+    // Share only the immutable path lookup. Byte verification always resolves a fresh pinned manifest.
+    internal sealed class ManifestPaths
+    {
+        private MediaAssetSnapshot? _last;
+        private RegularProfileFileIdentity? _identity;
+
+        internal async Task<MediaAssetSnapshot> ReadAsync(string directory, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            var rootIdentity = ProfileDirectoryIdentity.Capture(directory);
+            using var root = rootIdentity.OpenMatchingDirectory(directory);
+            if (_last is { } cached && cached.Directory == directory && _identity is { } identity
+                && (identity.Inode != 0 || identity.InodeHigh != 0))
+            {
+                try
+                {
+                    using var file = RegularProfileFile.OpenReadRelative(root, MediaStore.ManifestFileName, allowRecall: false);
+                    if (RegularProfileFile.TryGetIdentity(file) == identity) return cached;
+                }
+                catch (FileNotFoundException) { } // The legacy name may now be current.
+            }
+            _identity = null;
+            return _last = await MediaAssetReader.OpenInDirectoryAsync(directory, root, token, allowRecall: false,
+                onCurrentManifestRead: value => _identity = value).ConfigureAwait(false);
+        }
+    }
+
     private readonly record struct Key(string Directory, string AssetId);
     private readonly record struct Metadata(RegularProfileFileIdentity? File, RegularProfileFileIdentity? Manifest);
     private sealed record Observation(string Path, Metadata Metadata, DateTimeOffset CheckedAt,
@@ -30,7 +58,7 @@ internal sealed class MediaInventorySweep(string profile, Action<string, string>
     // Returns true if this item spent the pass's one full-verification slot. A missing file is
     // diagnosed through the same lane; a vanished/offline volume is filtered by the caller.
     internal async Task<bool> ObserveAsync(Original original, Func<bool> allowed, Func<bool> periodicAllowed,
-        bool verificationSlot, TimeSpan period, DateTimeOffset now, CancellationToken token)
+        bool verificationSlot, TimeSpan period, DateTimeOffset now, CancellationToken token, ManifestPaths? paths = null)
     {
         token.ThrowIfCancellationRequested();
         if (!allowed()) return false;
@@ -44,8 +72,8 @@ internal sealed class MediaInventorySweep(string profile, Action<string, string>
         {
             if (path == null)
             {
-                var (asset, _) = await ResolveAsync(original, token).ConfigureAwait(false);
-                path = asset?.Path;
+                path = paths == null ? (await ResolveAsync(original, token).ConfigureAwait(false)).Asset?.Path
+                    : FindOriginal(original, await paths.ReadAsync(original.Directory, token).ConfigureAwait(false))?.Path;
                 if (path == null || !allowed()) return false;
             }
             if (LegacyTrashMediaAccess.IsReserved(profile, path) || !TrySample(path, out var observed)) return false;
@@ -153,10 +181,15 @@ internal sealed class MediaInventorySweep(string profile, Action<string, string>
         var identity = ProfileDirectoryIdentity.Capture(original.Directory);
         using var root = identity.OpenMatchingDirectory(original.Directory);
         var manifest = await MediaAssetReader.OpenInDirectoryAsync(original.Directory, root, token, allowRecall: false).ConfigureAwait(false);
+        return (FindOriginal(original, manifest), identity);
+    }
+
+    private static MediaAssetReference? FindOriginal(Original original, MediaAssetSnapshot manifest)
+    {
         var asset = manifest.FindById(original.AssetId);
-        return (asset != null && asset.Variant == original.Variant
+        return asset != null && asset.Variant == original.Variant
             && (original.Name == null || asset.RequestedFileName == original.Name)
-            && (original.MediaId == null || asset.MediaIdentifier == original.MediaId) ? asset : null, identity);
+            && (original.MediaId == null || asset.MediaIdentifier == original.MediaId) ? asset : null;
     }
 
     private const string Deferred = "deferred";
