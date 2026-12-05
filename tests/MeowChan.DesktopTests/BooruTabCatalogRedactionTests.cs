@@ -191,6 +191,42 @@ public sealed class BooruTabCatalogRedactionTests
                 tags: blockedTag ? ["excluded_tag"] : [], rawRating: unknown ? "u" : "g").Post;
     }
 
+    [Fact]
+    public async Task ReopenedTabRetainsCacheOnlyTagsUntilLaterBlacklistChange()
+    {
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        lease.Admission.CompleteStartup();
+        BooruCatalogStore catalog = new(profile.Path, lease);
+        foreach (string id in new[] { "43", "45" })
+            catalog.UpsertPost(Claim("danbooru", id, BooruPostClaimRating.General, "g") with
+                { Fields = BooruPostClaimPresence.Rating | BooruPostClaimPresence.Tags }, DateTimeOffset.UnixEpoch);
+
+        BooruContentSettings rules = new(BooruPostClaimRating.General, "", []);
+        BooruWorkspaceContent content = new(new(BooruContentProfileState.Ready, rules, new(1, rules)));
+        await using DownloadQueue downloads = new(1, 1L << 30);
+        BooruOriginalQueue originals = new(downloads, catalog, profile.Path, allowsContent: content.Allows);
+        using BooruOriginalQueuePort port = new(originals, catalog, "danbooru");
+        BooruUiHarness offline = new();
+        using BooruSearchModel search = new([new(offline.Search, port, offline.Previews, Source, content)], offline.Clock);
+        BooruSearchTabs tabs = new(search);
+        tabs.RestoreTargets(new(0, [new("danbooru", BooruPostKey.DefaultInstance, null, "cat", Rows:
+        [
+            new(BooruUiFixtures.Post("43", tags: ["cache_only"], rawRating: "g").Post, [31, 32, 33]),
+            new(BooruUiFixtures.Post("45", tags: [], rawRating: "g").Post, [51, 52, 53])
+        ])]));
+        Assert.Equal(2, search.View.Rows.Length);
+        Assert.NotEmpty(search.View.Rows.Single(row => row.Post.PostId == "43").PreviewBytes!);
+
+        var tightened = rules with { GlobalBlacklist = "cache_only" };
+        content.Publish(new(BooruContentProfileState.Ready, tightened, new(2, tightened)));
+
+        var remaining = Assert.Single(search.View.Rows);
+        Assert.Equal("45", remaining.Post.PostId);
+        Assert.Equal(new byte[] { 51, 52, 53 }, remaining.PreviewBytes);
+        Assert.Equal("43", Assert.Single(search.View.HiddenPosts).PostId);
+    }
+
     private static BooruPostClaim Claim(string source, string id, BooruPostClaimRating rating, string raw) =>
         new(source, id, BooruPostClaimPresence.Rating, Rating: rating, RawRating: raw);
 

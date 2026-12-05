@@ -343,7 +343,10 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
                 || claim.Rating != current.Rating || claim.RawRating != current.RawRating))
                 metadata = metadata with { Fields = metadata.Fields | BooruFieldPresence.Rating,
                     Rating = (BooruRating)current.Rating, RawRating = current.RawRating };
-            if (current.Fields.HasFlag(BooruPostClaimPresence.Tags) && (!claim.Fields.HasFlag(BooruPostClaimPresence.Tags)
+            // Undated cache tags have no replacement in the catalog. Keep them for future
+            // rule changes; ResultContent checks the independent catalog claim on each pass.
+            bool hasCachedTags = post.ObservationStamp == 0 && claim.Fields.HasFlag(BooruPostClaimPresence.Tags);
+            if (!hasCachedTags && current.Fields.HasFlag(BooruPostClaimPresence.Tags) && (!claim.Fields.HasFlag(BooruPostClaimPresence.Tags)
                 || claim.TagsIncomplete != current.TagsIncomplete || !claim.Tags.SequenceEqual(current.Tags)))
                 metadata = metadata with { Fields = metadata.Fields | BooruFieldPresence.Tags,
                     Tags = current.Tags.Select(tag => new BooruTag(tag.Name, (BooruTagCategory)tag.Category)).ToArray(),
