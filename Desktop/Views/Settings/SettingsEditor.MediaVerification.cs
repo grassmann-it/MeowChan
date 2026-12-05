@@ -49,21 +49,26 @@ public partial class SettingsEditor
     public decimal CompletedMediaVerificationsPerMinuteMinimum => DownloadQueue.CompletedMediaVerificationsMinPerMinute;
     public decimal CompletedMediaVerificationsPerMinuteMaximum => DownloadQueue.CompletedMediaVerificationsMaxPerMinute;
 
+    public string DownloadsPerformanceTitle => Texts.T("settings.downloads.performanceTitle");
+    public string DownloadsPerformanceIntro => Texts.T("settings.downloads.performanceIntro");
     public string CompletedMediaVerificationHoursLabel => Texts.T("downloadStorage.verificationHours");
     public string CompletedMediaVerificationHoursHint => Texts.T("downloadStorage.verificationHoursHint",
         DownloadQueue.CompletedMediaVerificationDefaultHours, DownloadQueue.CompletedMediaVerificationMinHours,
         DownloadQueue.CompletedMediaVerificationMaxHours);
-    public string CompletedMediaVerificationHoursHelp => FieldHelp(nameof(CompletedMediaVerificationHoursInput), CompletedMediaVerificationHoursHint);
+    public string CompletedMediaVerificationHoursHelp => FieldHelp(nameof(CompletedMediaVerificationHoursInput),
+        Texts.T("settings.unitHours") + ". " + CompletedMediaVerificationHoursHint);
     public string CompletedMediaVerificationsPerMinuteLabel => Texts.T("downloadStorage.verificationsPerMinute");
     public string CompletedMediaVerificationsPerMinuteHint => Texts.T("downloadStorage.verificationsPerMinuteHint",
         DownloadQueue.CompletedMediaVerificationsDefaultPerMinute, DownloadQueue.CompletedMediaVerificationsMinPerMinute,
         DownloadQueue.CompletedMediaVerificationsMaxPerMinute);
-    public string CompletedMediaVerificationsPerMinuteHelp => FieldHelp(nameof(CompletedMediaVerificationsPerMinuteInput), CompletedMediaVerificationsPerMinuteHint);
+    public string CompletedMediaVerificationsPerMinuteHelp => FieldHelp(nameof(CompletedMediaVerificationsPerMinuteInput),
+        Texts.T("downloadStorage.unitFilesPerMinute") + ". " + CompletedMediaVerificationsPerMinuteHint);
 
     public string MediaVerificationHistoryLimitLabel => Texts.T("downloadStorage.verificationHistory");
     public string MediaVerificationHistoryLimitHint => Texts.T("downloadStorage.verificationHistoryHint",
         VerifiedManifestStamp.HistoryDefault, VerifiedManifestStamp.HistoryMinimum, VerifiedManifestStamp.HistoryMaximum);
-    public string MediaVerificationHistoryLimitHelp => FieldHelp(nameof(MediaVerificationHistoryLimitInput), MediaVerificationHistoryLimitHint);
+    public string MediaVerificationHistoryLimitHelp => FieldHelp(nameof(MediaVerificationHistoryLimitInput),
+        Texts.T("settings.unitCount") + ". " + MediaVerificationHistoryLimitHint);
 
     private void LoadMediaVerificationDraft(Config config)
     {
@@ -104,7 +109,8 @@ public partial class SettingsEditor
     }
 
     private void RaiseMediaVerificationTextsChanged() => Raise(
-        [nameof(CheckInactiveMediaOnlyOnChangeLabel), nameof(CheckInactiveMediaOnlyOnChangeHint),
+        [nameof(DownloadsPerformanceTitle), nameof(DownloadsPerformanceIntro),
+         nameof(CheckInactiveMediaOnlyOnChangeLabel), nameof(CheckInactiveMediaOnlyOnChangeHint),
          nameof(CompletedMediaVerificationHoursLabel), nameof(CompletedMediaVerificationHoursHint), nameof(CompletedMediaVerificationHoursHelp),
          nameof(CompletedMediaVerificationsPerMinuteLabel), nameof(CompletedMediaVerificationsPerMinuteHint), nameof(CompletedMediaVerificationsPerMinuteHelp),
          nameof(MediaVerificationHistoryLimitLabel), nameof(MediaVerificationHistoryLimitHint), nameof(MediaVerificationHistoryLimitHelp)]);

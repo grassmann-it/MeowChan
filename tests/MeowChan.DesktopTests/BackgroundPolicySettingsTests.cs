@@ -279,6 +279,9 @@ public sealed class BackgroundPolicySettingsTests
             Assert.False(editor.HasError, editor.ErrorMessage);
             Assert.True(Assert.IsType<Config>(saved).BackgroundProfileEnabled);
 
+            editor.ResetDraft(SettingsEditor.SettingsResetScope.LimitsBackgroundPolicy);
+            Assert.False(input.IsChecked);
+            input.IsChecked = true;
             editor.ResetDraft(SettingsEditor.SettingsResetScope.WorkerBudgets);
             Assert.False(input.IsChecked);
         }
@@ -293,6 +296,8 @@ public sealed class BackgroundPolicySettingsTests
     {
         [nameof(Config.PluginSourcesPerWorker)] = new(config => config.PluginSourcesPerWorker, (config, value) => config.PluginSourcesPerWorker = value,
             Config.PluginSourcesPerWorkerDefault, Config.PluginSourcesPerWorkerMinimum, Config.PluginSourcesPerWorkerMaximum),
+        [nameof(Config.DownloadTrimAfterJobs)] = new(config => config.DownloadTrimAfterJobs, (config, value) => config.DownloadTrimAfterJobs = value,
+            Config.DownloadTrimAfterJobsDefault, Config.DownloadTrimAfterJobsMinimum, Config.DownloadTrimAfterJobsMaximum),
         [nameof(Config.TrayHostProbeMinutes)] = new(config => config.TrayHostProbeMinutes, (config, value) => config.TrayHostProbeMinutes = value,
             Config.TrayHostProbeMinutesDefault, Config.TrayHostProbeMinutesMinimum, Config.TrayHostProbeMinutesMaximum),
         [nameof(Config.CompletionScanVisibleMilliseconds)] = new(config => config.CompletionScanVisibleMilliseconds, (config, value) => config.CompletionScanVisibleMilliseconds = value,
@@ -329,6 +334,7 @@ public sealed class BackgroundPolicySettingsTests
     public static TheoryData<string, int, int, int> PlannedRanges => new()
     {
         { nameof(Config.PluginSourcesPerWorker), 8, 1, 32 },
+        { nameof(Config.DownloadTrimAfterJobs), 32, 0, 4_096 },
         { nameof(Config.TrayHostProbeMinutes), 5, 1, 60 },
         { nameof(Config.CompletionScanVisibleMilliseconds), 200, 50, 2_000 },
         { nameof(Config.CompletionScanTrayMilliseconds), 5_000, 100, 10_000 },
@@ -434,16 +440,29 @@ public sealed class BackgroundPolicySettingsTests
     }
 
     [Theory]
+    [InlineData("settings.reset.group")]
+    [InlineData("settings.unitMilliseconds")]
+    [InlineData("settings.unitMiBPerMinute")]
+    [InlineData("settings.downloads.performanceTitle")]
+    [InlineData("settings.downloads.performanceIntro")]
+    [InlineData("budgets.group.catalogs")]
+    [InlineData("budgets.group.archiveIndex")]
+    [InlineData("budgets.group.backgroundPolicy")]
+    [InlineData("budgets.group.backgroundPolicyIntro")]
+    [InlineData("budgets.workersHint")]
+    [InlineData("budgets.idleHint")]
+    [InlineData("budgets.sourceHeapHint")]
+    [InlineData("budgets.filterHeapHint")]
     [InlineData("budgets.pluginSourcesPerWorker")]
     [InlineData("budgets.pluginSourcesPerWorkerHint")]
+    [InlineData("budgets.downloadTrimAfterJobs")]
+    [InlineData("budgets.downloadTrimAfterJobsHint")]
     [InlineData("budgets.trayHostProbeMinutes")]
     [InlineData("budgets.trayHostProbeMinutesHint")]
     [InlineData("budgets.completionScanVisibleMilliseconds")]
     [InlineData("budgets.completionScanVisibleMillisecondsHint")]
     [InlineData("budgets.completionScanTrayMilliseconds")]
     [InlineData("budgets.completionScanTrayMillisecondsHint")]
-    [InlineData("budgets.downloadTrimAfterJobs")]
-    [InlineData("budgets.downloadTrimAfterJobsHint")]
     [InlineData("settings.unitMilliseconds")]
     [InlineData("budgets.dirtyResourceBudget")]
     [InlineData("budgets.dirtyResourceBudgetHint")]

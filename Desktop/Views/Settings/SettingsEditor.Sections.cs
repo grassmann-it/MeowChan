@@ -222,16 +222,15 @@ public partial class SettingsEditor
             SettingsCategoryLinks.Children.OfType<Button>().FirstOrDefault(button => Equals(button.Tag, focused))?.Focus();
     }
 
-    // Scroll to the complete section header, not the title TextBlock. This keeps
-    // adjacent actions (especially Reset) visible after a category jump.
+    // Scroll to the complete section or group header, not the title TextBlock. This keeps
+    // adjacent actions (especially Reset) visible after a category or search jump.
     private static Control SectionHeaderTarget(Control target)
     {
-        Grid? visualHeader = target.GetVisualAncestors().OfType<Grid>()
-            .FirstOrDefault(grid => grid.Classes.Contains("settings-section-header"));
+        static bool IsHeaderGrid(Grid grid) => grid.Classes.Contains("settings-section-header") || grid.Classes.Contains("settings-group-header");
+        Grid? visualHeader = target.GetVisualAncestors().OfType<Grid>().FirstOrDefault(IsHeaderGrid);
         if (visualHeader != null) return visualHeader;
 
-        Grid? logicalHeader = target.GetLogicalAncestors().OfType<Grid>()
-            .FirstOrDefault(grid => grid.Classes.Contains("settings-section-header"));
+        Grid? logicalHeader = target.GetLogicalAncestors().OfType<Grid>().FirstOrDefault(IsHeaderGrid);
         return logicalHeader ?? target;
     }
 

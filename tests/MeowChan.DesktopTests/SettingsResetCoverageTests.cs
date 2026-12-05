@@ -687,6 +687,77 @@ public sealed class SettingsResetCoverageTests : IDisposable
         });
     }
 
+    private static readonly SettingsEditor.SettingsResetScope[] LimitsGroupScopes =
+    [
+        SettingsEditor.SettingsResetScope.LimitsCatalogs,
+        SettingsEditor.SettingsResetScope.LimitsLists,
+        SettingsEditor.SettingsResetScope.LimitsPreviews,
+        SettingsEditor.SettingsResetScope.LimitsImport,
+        SettingsEditor.SettingsResetScope.LimitsFolderSources,
+        SettingsEditor.SettingsResetScope.LimitsArchiveIndex,
+        SettingsEditor.SettingsResetScope.LimitsLocalTagger,
+        SettingsEditor.SettingsResetScope.LimitsQuickTag,
+        SettingsEditor.SettingsResetScope.LimitsBackgroundPolicy,
+        SettingsEditor.SettingsResetScope.LimitsWorkerBudgets,
+    ];
+
+    [Fact]
+    public void EachGroupResetResetsOnlyItsOwnGroupAndLeavesOtherSettingsAlone() => WithEditors((editor, defaults) =>
+    {
+        editor.IsAvailable = true;
+        AssertBindingsFlow(editor);
+
+        // 1. Downloads -> "Advanced: storage & performance" group reset leaves primary download fields untouched.
+        Control perfContainer = editor.FindControl<Control>("SettingsDownloadsPerformanceGroup")!;
+        Control[] perfInputs = perfContainer.GetLogicalDescendants().OfType<Control>()
+            .Where(control => control.Name is { } n && n.EndsWith("Input", StringComparison.Ordinal)).ToArray();
+        Assert.Equal(7, perfInputs.Length);
+
+        NumericUpDown recheck = editor.FindControl<NumericUpDown>("RecheckTimerInput")!;
+        NumericUpDown parallel = editor.FindControl<NumericUpDown>("ParallelDownloadsInput")!;
+        Assert.True(Perturb(recheck, Twin(defaults, "RecheckTimerInput")));
+        Assert.True(Perturb(parallel, Twin(defaults, "ParallelDownloadsInput")));
+        string recheckMoved = KeyOf(recheck);
+        string parallelMoved = KeyOf(parallel);
+
+        foreach (Control input in perfInputs)
+            Assert.True(Perturb(input, Twin(defaults, input.Name!)), input.Name + " could not be perturbed.");
+
+        editor.ResetDraft(SettingsEditor.SettingsResetScope.DownloadsPerformance);
+        Assert.Equal(recheckMoved, KeyOf(recheck));
+        Assert.Equal(parallelMoved, KeyOf(parallel));
+        foreach (Control input in perfInputs)
+            Assert.Equal(KeyOf(Twin(defaults, input.Name!)), KeyOf(input));
+
+        // 2. Storage & limits: every input inside SettingsLimitsBody is reset by exactly one of the ten group scopes, while ReserveInput stays untouched.
+        NumericUpDown reserve = editor.FindControl<NumericUpDown>("ReserveInput")!;
+        Assert.True(Perturb(reserve, Twin(defaults, "ReserveInput")));
+        string reserveMoved = KeyOf(reserve);
+
+        Control limitsBody = editor.FindControl<Control>("SettingsLimitsBody")!;
+        Control[] limitInputs = limitsBody.GetLogicalDescendants().OfType<Control>()
+            .Where(control => control.Name is { } n && n.EndsWith("Input", StringComparison.Ordinal)).ToArray();
+        Assert.True(limitInputs.Length >= 90, "Expected at least 90 inputs in SettingsLimitsBody, found " + limitInputs.Length);
+
+        List<string> partitionProblems = [];
+        foreach (Control input in limitInputs)
+        {
+            Control twin = Twin(defaults, input.Name!);
+            List<SettingsEditor.SettingsResetScope> matchingScopes = [];
+            foreach (SettingsEditor.SettingsResetScope groupScope in LimitsGroupScopes)
+            {
+                Assert.True(Perturb(input, twin), input.Name + " could not be perturbed.");
+                editor.ResetDraft(groupScope);
+                if (KeyOf(input) == KeyOf(twin))
+                    matchingScopes.Add(groupScope);
+            }
+            if (matchingScopes.Count != 1)
+                partitionProblems.Add(input.Name + ": reset by [" + string.Join(", ", matchingScopes) + "] (expected exactly 1 group scope)");
+        }
+        Assert.True(partitionProblems.Count == 0, string.Join("\n", partitionProblems));
+        Assert.Equal(reserveMoved, KeyOf(reserve));
+    });
+
     private static string Root(string relative, [CallerFilePath] string path = "") =>
         Path.GetFullPath(Path.Combine(Path.GetDirectoryName(path)!, "../..", relative));
 }

@@ -27,6 +27,12 @@ public sealed class SettingsUniformLayoutTests
         "ProfileFolderOpenButton", "CancelDestinationCheckButton", "CancelSettingsButton", "SaveSettingsButton",
         // P9: the export filename template is a wide field (label, hint, input, live preview, inline error).
         "ExportFilenameTemplateInput",
+        // Per-group draft-only reset buttons inside Downloads ("Advanced: storage & performance") and Storage & limits' ten groups.
+        "DownloadsPerformanceGroupResetButton",
+        "LimitsCatalogsGroupResetButton", "LimitsListsGroupResetButton", "LimitsPreviewsGroupResetButton",
+        "LimitsImportGroupResetButton", "LimitsFolderSourcesGroupResetButton", "LimitsArchiveIndexGroupResetButton",
+        "LimitsLocalTaggerGroupResetButton", "LimitsQuickTagGroupResetButton", "LimitsBackgroundPolicyGroupResetButton",
+        "LimitsWorkerBudgetsGroupResetButton",
     ];
 
     private static readonly string[] InputKinds =
@@ -190,6 +196,27 @@ public sealed class SettingsUniformLayoutTests
         // The "Reset" buttons are still the ones the reset code and the search knows by name, and still get their icon in code.
         string code = Source("SettingsEditor.axaml.cs");
         Assert.Contains("InitializeResetIcons", code);
+    }
+
+    [Fact]
+    public void EveryGroupHeaderHasASubheadingAndItsSubtleGroupResetButton()
+    {
+        XElement[] groupHeaders = Markup().Descendants().Where(e => HasClass(e, "settings-group-header")).ToArray();
+        Assert.Equal(8, groupHeaders.Length);
+        foreach (XElement header in groupHeaders)
+        {
+            Assert.Equal("Grid", header.Name.LocalName);
+            Assert.Equal("*,Auto", (string?)header.Attribute("ColumnDefinitions"));
+            XElement[] parts = header.Elements().ToArray();
+            Assert.Equal(2, parts.Length);
+            Assert.Equal("TextBlock", parts[0].Name.LocalName);
+            Assert.True(HasClass(parts[0], "settings-subheading"));
+            XElement reset = parts[1];
+            Assert.Equal("Button", reset.Name.LocalName);
+            Assert.EndsWith("GroupResetButton", Name(reset), StringComparison.Ordinal);
+            Assert.Equal("1", (string?)reset.Attribute("Grid.Column"));
+            Assert.Contains("subtle", ((string?)reset.Attribute("Classes") ?? "").Split(' '));
+        }
     }
 
     [Fact]
