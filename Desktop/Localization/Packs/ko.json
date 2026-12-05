@@ -2178,6 +2178,7 @@
     "export.historyLimit": "내보내기 기록 한도에 도달했습니다. 설정에서 파일 크기와 항목 수 한도를 확인하세요.",
     "export.historyWriteLimit": "내보내기 기록 한도에 도달하여 새 항목을 저장하지 못했습니다. 설정에서 파일 크기와 항목 수 한도를 확인하세요.",
     "export.openFailed": "내보내기 폴더를 열 수 없습니다: {0}",
+    "export.rememberDirectoryFailed": "내보내기 폴더를 마지막 대상으로 저장할 수 없습니다: {0}",
     "export.changed": "선택한 내보내기가 변경되었습니다. 검토하려면 이 대화 상자를 닫았다가 다시 여세요.",
     "export.failed": "내보내기를 완료하지 못했습니다. 아래의 오류와 보존된 폴더 경로를 확인하세요.",
     "export.resultsAction": "결과 {0}개 모두 내보내기",

@@ -1861,6 +1861,7 @@
     "export.historyLimit": "Byl dosažen limit historie exportů. Zkontrolujte v nastavení limity velikosti souboru a počtu záznamů.",
     "export.historyWriteLimit": "Nový záznam se neuložil, protože byl dosažen limit historie exportů. Zkontrolujte v nastavení limity velikosti souboru a počtu záznamů.",
     "export.openFailed": "Složku exportu se nepodařilo otevřít: {0}",
+    "export.rememberDirectoryFailed": "Složku exportu se nepodařilo uložit jako poslední cíl: {0}",
     "export.changed": "Vybraný export se změnil. Zavřete tento dialog a znovu ho otevřete ke kontrole.",
     "export.failed": "Export se nedokončil. Zkontrolujte chybu a případnou cestu k zachované složce níže.",
     "export.resultsAction": "Exportovat všechny výsledky ({0})",

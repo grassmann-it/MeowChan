@@ -1840,6 +1840,7 @@
     "export.historyLimit": "È stato raggiunto un limite della cronologia delle esportazioni. Controlla i limiti di dimensione e di numero di voci nelle impostazioni.",
     "export.historyWriteLimit": "La nuova voce non è stata salvata perché è stato raggiunto un limite della cronologia delle esportazioni. Controlla i limiti di dimensione e di numero di voci nelle impostazioni.",
     "export.openFailed": "Impossibile aprire la cartella di esportazione: {0}",
+    "export.rememberDirectoryFailed": "Impossibile salvare la cartella di esportazione come ultima destinazione: {0}",
     "export.changed": "L’esportazione selezionata è cambiata. Chiudi e riapri questa finestra per controllarla.",
     "export.failed": "L’esportazione non è stata completata. Controlla l’errore ed eventuali percorsi di cartelle conservate qui sotto.",
     "export.resultsAction": "Esporta tutti i {0} risultati",

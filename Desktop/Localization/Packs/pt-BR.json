@@ -1840,6 +1840,7 @@
     "export.historyLimit": "Um limite do histórico de exportação foi atingido. Confira os limites de tamanho do arquivo e de número de entradas nas configurações.",
     "export.historyWriteLimit": "A nova entrada não foi salva porque um limite do histórico de exportação foi atingido. Confira os limites de tamanho do arquivo e de número de entradas nas configurações.",
     "export.openFailed": "Não foi possível abrir a pasta de exportação: {0}",
+    "export.rememberDirectoryFailed": "Não foi possível salvar a pasta de exportação como último destino: {0}",
     "export.changed": "A exportação selecionada mudou. Feche e reabra este diálogo para revisá-la.",
     "export.failed": "A exportação não foi concluída. Revise o erro e o caminho de qualquer pasta preservada abaixo.",
     "export.resultsAction": "Exportar todos os {0} resultados",
