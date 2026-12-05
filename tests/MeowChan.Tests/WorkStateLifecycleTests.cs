@@ -619,6 +619,49 @@ public sealed class WorkStateLifecycleTests
     }
 
     [Fact]
+    public async Task AdmissionQueriesDoNotReportRetainedFailedWatchAsWatching()
+    {
+        using TempDirectory directory = new();
+        using ProfileLease lease = ProfileLease.Acquire(directory.Path);
+        WorkStateStore work = new(directory.Path, lease);
+        using StubImageBoard provider = new();
+        CompletedRetryMonitor failed = new(provider.Board, new Uri(ThreadUrl))
+        {
+            StartFailure = new InvalidOperationException("Monitor start failed."),
+            BeforeStop = attempt => attempt == 1 ? Task.FromException(new IOException("First monitor stop failed.")) : Task.CompletedTask
+        };
+        ProbeThread healthy = new(provider.Board, new Uri("https://stub.test/g/thread/456"));
+        provider.ThreadFactory = uri => uri == failed.ThreadUri ? failed : healthy;
+        provider.Board.OnCheck = () => Task.FromResult<IEnumerable<IThread>>([failed, healthy]);
+        await using DownloadQueue queue = new(1, 1L << 30);
+        Registry registry = new([provider], queue, directory.Path, TimeSpan.FromMinutes(1), 60,
+            new SessionStore(directory.Path, lease), workStore: work);
+        try
+        {
+            await registry.StartAsync(lease);
+            Assert.Equal(AdmissionStatus.Added, (await registry.AddAsync(healthy.ThreadUri.AbsoluteUri).WaitAsync(TestWait.Timeout)).Status);
+            await Assert.ThrowsAsync<AggregateException>(() => registry.AddAsync(ThreadUrl).WaitAsync(TestWait.Timeout));
+            Assert.Equal(1, failed.StopAttempts);
+            Assert.Same(healthy, Assert.Single(registry.Threads));
+
+            var preview = await registry.PreviewBoardAdmissionAsync(provider.Board.BoardUri.AbsoluteUri).WaitAsync(TestWait.Timeout);
+            var failedEntry = Assert.Single(preview.Threads, entry => entry.Url == ThreadUrl);
+            var healthyEntry = Assert.Single(preview.Threads, entry => entry.Url == healthy.ThreadUri.AbsoluteUri);
+            Assert.False(registry.ClassifyAdmission(ThreadUrl)!.AlreadyWatching);
+            Assert.False(failedEntry.AlreadyWatching);
+            Assert.False(failedEntry.ManuallyWatching);
+            Assert.True(registry.ClassifyAdmission(healthy.ThreadUri.AbsoluteUri)!.AlreadyWatching);
+            Assert.True(healthyEntry.AlreadyWatching);
+            Assert.True(healthyEntry.ManuallyWatching);
+        }
+        finally
+        {
+            await registry.StopAsync().WaitAsync(TestWait.Timeout);
+            await registry.DisposeAsync();
+        }
+    }
+
+    [Fact]
     public async Task ParallelCompletedRepairWaitsForRetiringWatchAndRetriesDifferentMedia()
     {
         using TempDirectory directory = new();
