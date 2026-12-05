@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using MeowChan.Testing;
@@ -16,6 +17,7 @@ internal static class StatusDeepLinkChecks
     internal static async Task RunAsync(MainWindow window)
     {
         await SourcesLeadToTheFilteredDiagnosticsAsync(window);
+        MacFindTargetsTheVisibleDiagnostics(window);
         await RecoveryRouteReachesDiagnosticsAsync(window);
         Console.WriteLine("SMOKE status deep links: Sources > Status > Diagnostics with the source filter preset and clearable; recovery route reaches the Diagnostics segment, Statistics falls back to it and the filter deep link works.");
     }
@@ -61,6 +63,33 @@ internal static class StatusDeepLinkChecks
         // The preset is an ordinary filter: the clear button resets it.
         page.FindControl<Button>("DiagnosticClearFilters")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Require(page.SourceFilter == null, "The preset source filter cannot be cleared.");
+    }
+
+    private static void MacFindTargetsTheVisibleDiagnostics(MainWindow window)
+    {
+        ShortcutBindingsSection original = ShortcutService.CurrentSection;
+        ShortcutGesture archiveFind = ShortcutGesture.Parse("Primary+Alt+Shift+R");
+        ShortcutBindingsSection changed = original.Set("input.focus-search", [archiveFind])
+            .Set("input.focus-diagnostics-search", []);
+        MacMenuNode find = MacMenuModel.Build().Single(menu => menu.Id == "edit").Items
+            .Single(node => node.TitleKey == "macmenu.find").Items!.Single(node => node.TitleKey == "macmenu.find.entry");
+        EffectiveShortcutBindings mac = EffectiveShortcutBindings.Build(changed, ShortcutPlatform.MacOS);
+        Require(MacMenuModel.Gesture(mac, find) is { } advertised
+            && EffectiveShortcutBindings.Equivalent(advertised, archiveFind, ShortcutPlatform.MacOS)
+            && mac.For("diagnostics.retry-selection").Any(gesture =>
+                EffectiveShortcutBindings.Equivalent(gesture, archiveFind, ShortcutPlatform.MacOS)),
+            "The Mac Find fixture no longer shares a chord with the Diagnostics retry command.");
+        try
+        {
+            ShortcutService.Publish(changed);
+            Require(window.ShowStatus(StatusSegment.Diagnostics), "Could not open Diagnostics for the Mac Find command.");
+            DiagnosticsPage page = (DiagnosticsPage)window.DiagnosticsPageHost.Content!;
+            Require(page.FindControl<DataGrid>("DiagnosticsGrid")!.Focus(), "The Diagnostics grid could not receive focus.");
+            window.RunMacMenuNode(find);
+            Require(page.FindControl<TextBox>("DiagnosticTextFilter")!.IsKeyboardFocusWithin,
+                "The Mac Find entry did not focus the visible Diagnostics filter independently of its shortcut.");
+        }
+        finally { ShortcutService.Publish(original); }
     }
 
     private static async Task RecoveryRouteReachesDiagnosticsAsync(MainWindow owner)

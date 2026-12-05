@@ -16,8 +16,8 @@ namespace MeowChan;
 
 // The macOS menu bar, generated from MacMenuModel (command catalog + main-page order). Entries never own a key equivalent
 // (NativeMenuItem.Gesture stays null, as for the tray): the window's routing owns every gesture because only it knows
-// the page, the focus and the open dialogs. A menu click therefore presses the entry's gesture on the focused element and
-// lets that routing decide; commands without a gesture run directly. Guarded by OperatingSystem.IsMacOS().
+// the page, the focus and the open dialogs. Some entries delegate to that routing, others execute by identity.
+// Guarded by OperatingSystem.IsMacOS().
 public partial class MainWindow
 {
     private NativeMenu? _macMenu;
@@ -151,9 +151,14 @@ public partial class MainWindow
         return item;
     }
 
-    private void RunMacMenuNode(MacMenuNode node)
+    internal void RunMacMenuNode(MacMenuNode node)
     {
         if (!CanRunMacMenuNode(node)) return;
+        if (node.TitleKey == "macmenu.find.entry")
+        {
+            RunMacFind();
+            return;
+        }
         switch (node.CommandId)
         {
             case "window.close": ActiveMacWindow.Close(); return;
@@ -176,6 +181,31 @@ public partial class MainWindow
         }
         foreach (string id in node.Commands)
             if (PressMenuGesture(id)) return;
+    }
+
+    private void RunMacFind()
+    {
+        // A gesture belonging to another page may be a different action here. Resolve the
+        // search surface first and execute its action, even if its own shortcut is unbound.
+        if (ShortcutService.IsCapturing || HasBlockingPageDecision() || ShellHelpOverlay.IsVisible
+            || _archivePage?.IsReaderDialogOpen == true || (_gallery != null && !_gallerySuspended)) return;
+        object? focused = FocusManager?.GetFocusedElement();
+        if (MeowChan.ArchivePage.ReaderInputIsComposing(focused)) return;
+        if (_largeReaderOpen || (_selectedPage == WorkspacePage.Archive && _archivePage?.IsReaderFindContext(focused) == true))
+        {
+            _archivePage?.ToggleThreadFindFromMenu();
+            return;
+        }
+        switch (_selectedPage)
+        {
+            case WorkspacePage.Archive: _archivePage?.FocusArchiveTextSearch(); break;
+            case WorkspacePage.Downloads when CanExecuteShellPowerCommand(this, Key.None) && CanFocusDownloadSearch && !DownloadSearchIsComposing():
+                ToggleDownloadSearch();
+                break;
+            case WorkspacePage.Media: _mediaPage?.FocusSearch(); break;
+            case WorkspacePage.Settings: _settingsEditor?.FocusSearch(); break;
+            case WorkspacePage.Status when DiagnosticsSegmentShown: _diagnosticsPage?.FocusSearch(); break;
+        }
     }
 
     // Presses the first chord of a command on the focused element, like the keyboard would; false when it has none
