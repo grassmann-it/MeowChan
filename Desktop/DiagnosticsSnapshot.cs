@@ -14,6 +14,7 @@ internal sealed record DiagnosticEntry(string Key, string Category, string Resou
     public ResourceId? ResourceId { get; init; }
     public DiagnosticKind Kind { get; init; }
     public bool CheckAlso { get; init; }
+    public bool NeedsStorageConfirmation { get; init; }
     public bool IsProblem => Kind is DiagnosticKind.Check or DiagnosticKind.Media or DiagnosticKind.Capture
         or DiagnosticKind.Selection or DiagnosticKind.Storage;
 }
@@ -57,21 +58,25 @@ internal sealed record DiagnosticsSnapshot(long Queued, long Active, int Threads
                             ? Texts.T("nav.archive")
                             : Texts.T("diagnostics.media");
                 entries.Add(new DiagnosticEntry($"thread:{thread.WatchId}:work", category, snapshot.Title,
-                    status.Status + " · " + status.Progress, DiagnosticFailurePresentation.WatchUrl(snapshot.Url) + Environment.NewLine + DiagnosticFailurePresentation.FormatWork(work, status.Details), target) { ResourceId = snapshot.Id, Kind = kind, CheckAlso = work.CapturePending });
+                    status.Status + " · " + status.Progress, DiagnosticFailurePresentation.WatchUrl(snapshot.Url) + Environment.NewLine + DiagnosticFailurePresentation.FormatWork(work, status.Details), target)
+                {
+                    ResourceId = snapshot.Id, Kind = kind, CheckAlso = work.CapturePending,
+                    NeedsStorageConfirmation = work.Intent != MeowChan.Persistence.WorkIntent.Suppressed && work.UnconfirmedTargets > 0
+                });
             }
             if (snapshot.Content?.CaptureFailure is FailureInfo capture)
                 entries.Add(new DiagnosticEntry($"thread:{thread.WatchId}:capture", Texts.T("nav.archive"), snapshot.Title,
-                    capture.Message, DiagnosticFailurePresentation.WatchUrl(snapshot.Url) + Environment.NewLine + DiagnosticFailurePresentation.Format(capture, DiagnosticOperation.Capture), target) { ResourceId = snapshot.Id, Kind = DiagnosticKind.Capture });
+                    FailureSummary(capture, DiagnosticOperation.Capture), DiagnosticFailurePresentation.WatchUrl(snapshot.Url) + Environment.NewLine + DiagnosticFailurePresentation.Format(capture, DiagnosticOperation.Capture), target) { ResourceId = snapshot.Id, Kind = DiagnosticKind.Capture });
             if (snapshot.Content?.SelectionFailure is FailureInfo selection)
                 entries.Add(new DiagnosticEntry($"thread:{thread.WatchId}:selection", Texts.T("nav.rules"), snapshot.Title,
-                    selection.Message, DiagnosticFailurePresentation.WatchUrl(snapshot.Url) + Environment.NewLine + DiagnosticFailurePresentation.Format(selection, DiagnosticOperation.Selection), target) { ResourceId = snapshot.Id, Kind = DiagnosticKind.Selection });
+                    FailureSummary(selection, DiagnosticOperation.Selection), DiagnosticFailurePresentation.WatchUrl(snapshot.Url) + Environment.NewLine + DiagnosticFailurePresentation.Format(selection, DiagnosticOperation.Selection), target) { ResourceId = snapshot.Id, Kind = DiagnosticKind.Selection });
             foreach (KeyValuePair<string, FailureInfo> failure in snapshot.MediaFailures.OrderBy(pair => pair.Key, StringComparer.Ordinal))
             {
                 string details = DiagnosticFailurePresentation.WatchUrl(snapshot.Url) + Environment.NewLine
                     + Texts.T("diagnostics.observed.mediaItem") + ": " + failure.Key + Environment.NewLine
                     + DiagnosticFailurePresentation.Format(failure.Value, DiagnosticOperation.Media);
                 entries.Add(new DiagnosticEntry($"thread:{thread.WatchId}:media:{failure.Key}", Texts.T("diagnostics.media"),
-                    snapshot.Title, failure.Value.Message, details, target) { ResourceId = snapshot.Id, Kind = DiagnosticKind.Media });
+                    snapshot.Title, FailureSummary(failure.Value, DiagnosticOperation.Media), details, target) { ResourceId = snapshot.Id, Kind = DiagnosticKind.Media });
             }
         }
         foreach (DesktopBoardEntry board in view.Boards)
@@ -95,6 +100,9 @@ internal sealed record DiagnosticsSnapshot(long Queued, long Active, int Threads
         _ => false
     };
 
+    private static string FailureSummary(FailureInfo failure, DiagnosticOperation operation) =>
+        string.IsNullOrWhiteSpace(failure.Message) ? DiagnosticFailurePresentation.Short(failure, operation) : failure.Message;
+
     private static void AddResource(List<DiagnosticEntry> entries, DiagnosticTarget target, string url,
         string title, Http.RequestPolicyProgress? progress, FailureInfo? failure, ResourceId id)
     {
@@ -102,7 +110,7 @@ internal sealed record DiagnosticsSnapshot(long Queued, long Active, int Threads
         DiagnosticOperation operation = target.Kind == DiagnosticTargetKind.Thread
             ? DiagnosticOperation.Thread : DiagnosticOperation.Board;
         if (failure != null)
-            entries.Add(new DiagnosticEntry(key + ":check", Texts.T("diagnostics.check"), title, failure.Message,
+            entries.Add(new DiagnosticEntry(key + ":check", Texts.T("diagnostics.check"), title, FailureSummary(failure, operation),
                 DiagnosticFailurePresentation.WatchUrl(url) + Environment.NewLine + DiagnosticFailurePresentation.Format(failure, operation, progress), target) { ResourceId = id, Kind = DiagnosticKind.Check });
         if (RequestStatus.Format(progress) is string status)
             entries.Add(new DiagnosticEntry(key + ":request", Texts.T("diagnostics.request"), title, status,
