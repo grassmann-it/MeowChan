@@ -626,6 +626,7 @@ public sealed class MediaFocusFullscreenTests : IDisposable
             Border frame = window.FindControl<Border>("WorkspaceTitleBarFrame")!;
             Border strip = window.FindControl<Border>("MediaFocusHeaderStrip")!;
             Assert.False(frame.IsVisible);
+            window.MouseMove(new Point(300, 250));
             window.MouseMove(strip.TranslatePoint(new Point(strip.Bounds.Width / 2, 3), window)!.Value);
             Layout();
             Assert.True(frame.IsVisible);

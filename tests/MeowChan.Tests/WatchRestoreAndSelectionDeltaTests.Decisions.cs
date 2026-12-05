@@ -64,7 +64,9 @@ public sealed partial class WatchRestoreAndSelectionDeltaTests
         Assert.Equal(1, commits);
         IReadOnlyList<CandidateDecision> after = await f.Runtime.Catalog.GetDecisionsAsync(BindThread);
         Assert.Equal(before.Select(decision => decision.DecidedAtUtc), after.Select(decision => decision.DecidedAtUtc));
-        Assert.Equal(before.Select(decision => decision.Selection), after.Select(decision => decision.Selection));
+        Assert.Equal(before.Count, after.Count);
+        for (int i = 0; i < before.Count; i++)
+            Assert.Equivalent(before[i].Selection, after[i].Selection, strict: true);
         Assert.All(after, decision => Assert.EndsWith("?v=2", decision.Metadata.DownloadUri.AbsoluteUri, StringComparison.Ordinal));
     }
 

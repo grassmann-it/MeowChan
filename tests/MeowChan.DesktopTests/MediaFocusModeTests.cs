@@ -53,7 +53,7 @@ public sealed class MediaFocusModeTests : IDisposable
     public void ThePageAsksTheRuleForItsEscapeKeyAndAlsoEndsTheModeFromAnywhereOnThePage()
     {
         string selection = Source("Desktop/Views/Media/MediaPage.Selection.cs"), focus = Source(Focus);
-        Assert.Contains("MediaFocusMode.Escape(_focusMode, panelFocused: false, _exportAllAsk.IsVisible, _grid.Selection.Count)", selection);
+        Assert.Contains("MediaFocusMode.Escape(_focusMode, panelFocused: false, _exportAllAsk.IsVisible, selectionCount)", selection);
         Assert.Contains("case MediaEscapeStep.ExitFocus: SetFocusMode(false); break;", selection);
         // The page-level handler: Escape on the exit button (or any other control of the page) that nothing handled ends the mode.
         Assert.Contains("AddHandler(KeyDownEvent, OnPageEscape, Avalonia.Interactivity.RoutingStrategies.Bubble);", selection);

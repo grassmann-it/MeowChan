@@ -47,12 +47,13 @@ public sealed class CompletedEvidenceUpgradeTests
         Assert.True((bool)scheduled.GetType().GetProperty("Migration")!.GetValue(scheduled)!);
         Assert.True(WorkStateComparison.Equal(fixture.Saved, Assert.Single(fixture.Store.LoadMedia(Url, 1))));
 
-        fixture.Queue.SetPaused(false);
         fixture.Queue.DeferCompletedMediaVerification = true;
         MethodInfo canStart = typeof(DownloadQueue).GetMethod("CanStartBackgroundLaneLocked", Hidden)!;
         object sync = typeof(DownloadQueue).GetField("_stateLock", Hidden)!.GetValue(fixture.Queue)!;
         lock (sync)
         {
+            // Observe the dispatch decision before the scheduler can claim the waiting migration.
+            fixture.Queue.SetPaused(false);
             Assert.False((bool)canStart.Invoke(fixture.Queue, [false])!);
             Assert.True((bool)canStart.Invoke(fixture.Queue, [true])!);
         }

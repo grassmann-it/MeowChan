@@ -23,6 +23,7 @@ internal static class BooruMessages
         ["booru-source"] = "booru.failure.booru-source",
         [Booru.BooruCodes.SourceWithheld] = "booru.ui.watcher.createWithheld",
         [Booru.BooruCodes.SourceUnavailable] = "booru.failure.source_unavailable",
+        ["source-withheld"] = "booru.ui.watcher.why.SourceWithheld",
         ["account_required"] = "booru.failure.account_required",
         ["booru-job"] = "booru.failure.booru-job",
         ["http-request"] = "booru.failure.http-request",

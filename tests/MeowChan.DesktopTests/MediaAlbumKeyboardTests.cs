@@ -53,7 +53,7 @@ public sealed class MediaAlbumKeyboardTests
                     var row = Assert.IsType<ListBoxItem>(members.ContainerFromIndex(index));
                     Assert.True(row.Focus(NavigationMethod.Tab));
                     dialog.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
-                    dialog.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+                    (dialog.IsVisible ? dialog : owner).KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
                 }
             }
             finally
@@ -116,7 +116,7 @@ public sealed class MediaAlbumKeyboardTests
             void Press(PhysicalKey key)
             {
                 dialog.KeyPressQwerty(key, RawInputModifiers.None);
-                dialog.KeyReleaseQwerty(key, RawInputModifiers.None);
+                (dialog.IsVisible ? dialog : owner).KeyReleaseQwerty(key, RawInputModifiers.None);
             }
         });
 }

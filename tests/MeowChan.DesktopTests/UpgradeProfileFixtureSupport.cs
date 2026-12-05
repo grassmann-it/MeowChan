@@ -131,14 +131,16 @@ internal static class UpgradeProfileFixtureSupport
                 RegularProfileFileIdentity file = Assert.IsType<RegularProfileFileIdentity>(RegularProfileFile.TryGetIdentity(mediaFilePath));
                 RegularProfileFileIdentity manifest = Assert.IsType<RegularProfileFileIdentity>(RegularProfileFile.TryGetIdentity(manifestPath));
                 // fb654829d persisted stamps before AssetId existed on the stamp record.
+                string volume = receiptVolume ?? Assert.IsType<string>(DownloadVolumeIdentity.Read(downloadRoot, requireExistingDirectory: true));
                 string receiptJson = JsonSerializer.Serialize(new
                 {
                     stamp = new { originalPath = Path.GetFullPath(mediaFilePath), file = StampIdentity(file), manifest = StampIdentity(manifest) },
-                    volume = receiptVolume ?? DownloadVolumeIdentity.Read(downloadRoot, requireExistingDirectory: true),
+                    volume,
                     verifiedAt = "2026-01-02T03:04:05Z"
                 }, WebJson);
                 using SqliteCommand update = db.CreateCommand();
-                update.CommandText = "UPDATE work_media SET payload = json_set(payload, '$.verificationReceipt', json($receipt)) WHERE resource_url = $url;";
+                update.CommandText = "UPDATE work_media SET payload = json_set(payload, '$.targetVolume', $volume, '$.verificationReceipt', json($receipt)) WHERE resource_url = $url;";
+                update.Parameters.AddWithValue("$volume", volume);
                 update.Parameters.AddWithValue("$receipt", receiptJson);
                 update.Parameters.AddWithValue("$url", ThreadUrl);
                 update.ExecuteNonQuery();

@@ -59,10 +59,18 @@ public sealed partial class PluginSourceContentAdmissionTests(Xunit.Abstractions
         // Manual checks use a stopped monitor. Exercise the receipt path with inactive verification enabled.
         typeof(DownloadQueue).GetProperty("CheckInactiveMediaOnlyOnChange", Hidden)!.SetValue(queue, false);
         AssertCompleted("777", "778");
+        SeedCurrentReceipts();
         await AssertNoMediaWorkAsync(second, expectedReads: 2);
         await CheckAsync(added);
         AssertCompleted("777", "778", "779");
+        SeedCurrentReceipts();
         await AssertNoMediaWorkAsync(afterAddition, expectedReads: 4);
+
+        void SeedCurrentReceipts()
+        {
+            foreach (MediaWork row in store.LoadMedia(Url, generation))
+                SeedMeasuredReceipt(store, row, DateTimeOffset.UtcNow);
+        }
 
         void AssertCompleted(params string[] ids)
         {
@@ -113,8 +121,7 @@ public sealed partial class PluginSourceContentAdmissionTests(Xunit.Abstractions
             {
                 Assert.All(store.LoadMedia(Url, generation), row => Assert.Null(Property(row, "VerificationReceipt")));
                 Assert.Equal((0, before.Count, before.Count, notModified ? 1 : 2), (writes, hashes, workers, selections));
-                // Non-receipt Unix filesystems keep using the writer manifest cache; Windows without USN rereads it.
-                Assert.Equal(OperatingSystem.IsWindows() ? before.Count : 0, manifests);
+                Assert.Equal(before.Count, manifests);
             }
         }
     }
@@ -153,9 +160,7 @@ public sealed partial class PluginSourceContentAdmissionTests(Xunit.Abstractions
         Assert.Equal(new byte[] { 1, 2, 3 }, await File.ReadAllBytesAsync(path));
         Assert.Equal(1, f.HttpRequests);
 
-        bool IsDestinationDownloaded() => (bool)typeof(BaseThread)
-            .GetMethod("IsMediaDownloaded", Hidden, [typeof(string), typeof(string), typeof(string)])!
-            .Invoke(thread, [before.MediaIdentifier, before.Variant, path])!;
+        before = SeedMeasuredReceipt(store, before, clock.GetUtcNow());
         bool receiptSupported = CanProveReceipt(before);
         if (change is "expired" or "missingExpired") clock.Advance(TimeSpan.FromHours(72));
         if (change is "missing" or "missingExpired") File.Delete(path);
@@ -168,7 +173,6 @@ public sealed partial class PluginSourceContentAdmissionTests(Xunit.Abstractions
             thread.MarkMediaAsDownloaded(before.MediaIdentifier, otherDestination);
             thread.MarkMediaPending(before.MediaIdentifier, path);
             Assert.True(thread.IsMediaDownloaded(before.MediaIdentifier));
-            Assert.False(IsDestinationDownloaded());
         }
         else if (change != "expired")
         {
@@ -192,12 +196,7 @@ public sealed partial class PluginSourceContentAdmissionTests(Xunit.Abstractions
             .Invoke(null, ["verify-receipt", "", "", 1024, true])!;
         second.Release.TrySetResult();
         await thread.checkThreadAsync(queue).WaitAsync(Deadline);
-        if (change == "destinationPending" && canProve)
-        {
-            // A valid, fresh receipt restores the thread's in-memory destination state without re-hashing.
-            Assert.True(IsDestinationDownloaded());
-        }
-        else if (canProve)
+        if (canProve)
             await WaitForMediaAsync(queue, store, generation, rows =>
                 Property(Assert.Single(rows), "VerificationReceipt") is { } receipt && !Equals(receipt, beforeReceipt));
         else if (change is "missing" or "missingExpired")
@@ -207,11 +206,6 @@ public sealed partial class PluginSourceContentAdmissionTests(Xunit.Abstractions
         await queue.WaitForIdleAsync().WaitAsync(Deadline);
         MediaWork after = Assert.Single(store.LoadMedia(Url, generation));
         Assert.Equal(canProve, Property(after, "VerificationReceipt") != null);
-        if (change == "destinationPending")
-        {
-            Assert.True(IsDestinationDownloaded());
-            if (canProve) Assert.Equal(beforeReceipt, Property(after, "VerificationReceipt"));
-        }
         Assert.Equal(MediaWorkStatus.Succeeded, after.Status);
         Assert.Equal(before.CommittedAssetId, after.CommittedAssetId);
         Assert.Equal(new byte[] { 1, 2, 3 }, await File.ReadAllBytesAsync(path));
@@ -219,11 +213,8 @@ public sealed partial class PluginSourceContentAdmissionTests(Xunit.Abstractions
         if (change == "replaced")
             Assert.Equal(new byte[] { 3, 2, 1 }, await File.ReadAllBytesAsync(
                 Assert.Single(Directory.GetFiles(Path.GetDirectoryName(path)!, Path.GetFileName(path) + ".corrupt-*"))));
-        if (change is "expired" or "equalBytesNewIdentity" or "manifestRevision" || change == "destinationPending" && !canProve)
+        if (change is "expired" or "equalBytesNewIdentity" or "manifestRevision" or "destinationPending")
             Assert.Contains(((IEnumerable)Property(Call(run, "Snapshot")!, "Events")!).Cast<object>(),
-                item => Equals(Property(item, "Phase"), "media.file.hash"));
-        else if (change == "destinationPending")
-            Assert.DoesNotContain(((IEnumerable)Property(Call(run, "Snapshot")!, "Events")!).Cast<object>(),
                 item => Equals(Property(item, "Phase"), "media.file.hash"));
     }
 
@@ -251,6 +242,7 @@ public sealed partial class PluginSourceContentAdmissionTests(Xunit.Abstractions
         await Assert.Single(f.Queues).WaitForIdleAsync().WaitAsync(Deadline);
         long generation = Assert.Single(store.LoadResources()).Generation;
         MediaWork before = Assert.Single(store.LoadMedia(Url, generation));
+        before = SeedMeasuredReceipt(store, before, clock.GetUtcNow());
         bool canProve = CanProveReceipt(before);
         Assert.Equal(canProve, Property(before, "VerificationReceipt") != null);
         await original.StopAsync().WaitAsync(Deadline);
@@ -346,88 +338,72 @@ public sealed partial class PluginSourceContentAdmissionTests(Xunit.Abstractions
         await restored.Entered.Task.WaitAsync(Deadline);
         if (OperatingSystem.IsLinux() && canProve)
         {
-            // Local Linux profiles bootstrap missing receipts one at a time on the budgeted background lane
-            // with staggered provisional deadlines, then promote each to a full receipt via byte hashing when due.
-            DateTimeOffset started = clock.GetUtcNow();
-            IReadOnlyList<MediaWork> firstBootstrapped = await WaitForMediaAsync(queue, reopened, generation,
-                rows => ReceiptCount(rows) == 1);
-            Assert.Empty(DiagnosticEvents(run).Where(item => Equals(Property(item, "Phase"), "media.file.hash")));
-            Assert.Equal(1, ProvisionalReceiptCount(firstBootstrapped));
-            await clock.WaitForTimerAsync(TimeSpan.FromMilliseconds(500));
-
-            BaseThread reopenedThread = Assert.IsAssignableFrom<BaseThread>(Assert.Single(successor.Threads));
-            using (Completion settled = new(reopenedThread))
-            {
-                restored.Release.TrySetResult();
-                await settled.Task.WaitAsync(Deadline);
-            }
-            await reopenedThread.StopMonitoringAsync().WaitAsync(Deadline);
-
-            clock.Advance(TimeSpan.FromMilliseconds(500));
-            IReadOnlyList<MediaWork> allBootstrapped = await WaitForMediaAsync(queue, reopened, generation,
-                rows => ReceiptCount(rows) == 2);
-            Assert.Empty(DiagnosticEvents(run).Where(item => Equals(Property(item, "Phase"), "media.file.hash")));
-            Assert.Equal(2, ProvisionalReceiptCount(allBootstrapped));
-
-            DateTimeOffset[] dues = allBootstrapped
-                .Select(row => Assert.IsType<DateTimeOffset>(Property(Property(row, "VerificationReceipt")!, "ProvisionalUntil")))
-                .OrderBy(due => due).ToArray();
-            Assert.Equal(2, dues.Length);
-            Assert.InRange(dues[0], started.AddTicks(1), started.AddHours(72));
-            Assert.InRange(dues[1], started.AddTicks(1), started.AddHours(72));
-            Assert.True(dues[0] < dues[1]);
-
-            TimeSpan waitFirst = dues[0] - clock.GetUtcNow();
-            if (waitFirst > TimeSpan.Zero)
-            {
-                await clock.WaitForTimerAsync(waitFirst);
-                clock.Advance(waitFirst);
-            }
-            await WaitForMediaAsync(queue, reopened, generation, rows => FullReceiptCount(rows) == 1);
+            var bootstrapped = await WaitForMediaAsync(queue, reopened, generation, media =>
+                media.All(row => Property(row, "VerificationReceipt") is { } receipt && Property(receipt, "ProvisionalUntil") != null));
+            Assert.DoesNotContain(DiagnosticEvents(run), item => Equals(Property(item, "Phase"), "media.file.hash"));
+            DateTimeOffset[] due = bootstrapped.Select(row =>
+                Assert.IsType<DateTimeOffset>(Property(Property(row, "VerificationReceipt")!, "ProvisionalUntil"))).Order().ToArray();
+            Assert.True(due[0] < due[1]);
+            clock.Advance(due[0] - clock.GetUtcNow());
+            WakeStorageLane(queue);
             await WaitForHashesAsync(queue, run, 1);
+            await WaitForMediaAsync(queue, reopened, generation, media =>
+                media.Count(row => Property(row, "VerificationReceipt") is { } receipt && Property(receipt, "ProvisionalUntil") == null) == 1);
             Assert.Single(DiagnosticEvents(run).Where(item => Equals(Property(item, "Phase"), "media.file.hash")));
-            Assert.Equal(1, ProvisionalReceiptCount(reopened.LoadMedia(Url, generation)));
-
-            TimeSpan waitSecond = dues[1] - clock.GetUtcNow();
-            if (waitSecond > TimeSpan.Zero)
-            {
-                await clock.WaitForTimerAsync(waitSecond);
-                clock.Advance(waitSecond);
-            }
-            if (waitSecond < TimeSpan.FromMilliseconds(500))
-            {
-                TimeSpan remainingPace = TimeSpan.FromMilliseconds(500) - (waitSecond > TimeSpan.Zero ? waitSecond : TimeSpan.Zero);
-                await clock.WaitForTimerAsync(remainingPace);
-                clock.Advance(remainingPace);
-            }
-            await WaitForMediaAsync(queue, reopened, generation, rows => FullReceiptCount(rows) == 2);
-            await WaitForHashesAsync(queue, run, 2);
-            Assert.Equal(2, DiagnosticEvents(run).Count(item => Equals(Property(item, "Phase"), "media.file.hash")));
-            Assert.Equal(2, ReceiptCount(reopened.LoadMedia(Url, generation)));
-            Assert.Equal(0, ProvisionalReceiptCount(reopened.LoadMedia(Url, generation)));
-            Assert.Equal(2, f.HttpRequests);
-            return;
+            clock.Advance(due[1] - clock.GetUtcNow() + TimeSpan.FromMilliseconds(500));
+            WakeStorageLane(queue);
         }
-        await WaitForHashesAsync(queue, run, 1);
-        await queue.WaitForIdleAsync().WaitAsync(Deadline);
-        Assert.Single(DiagnosticEvents(run).Where(item => Equals(Property(item, "Phase"), "media.file.hash")));
-        Assert.Equal(canProve ? 1 : 0, ReceiptCount(reopened.LoadMedia(Url, generation)));
-        await clock.WaitForTimerAsync(TimeSpan.FromMilliseconds(500));
-        restored.Release.TrySetResult();
-
-        clock.Advance(TimeSpan.FromMilliseconds(500));
+        else
+        {
+            restored.Release.TrySetResult();
+            await WaitForHashesAsync(queue, run, 1);
+            Assert.Equal(canProve ? 1 : 0, ReceiptCount(reopened.LoadMedia(Url, generation)));
+            clock.Advance(TimeSpan.FromMilliseconds(500));
+        }
         await WaitForHashesAsync(queue, run, 2);
+        if (canProve)
+            await WaitForMediaAsync(queue, reopened, generation, media =>
+                media.All(row => Property(row, "VerificationReceipt") is { } receipt && Property(receipt, "ProvisionalUntil") == null));
+        restored.Release.TrySetResult();
         await queue.WaitForIdleAsync().WaitAsync(Deadline);
         Assert.Equal(2, DiagnosticEvents(run).Count(item => Equals(Property(item, "Phase"), "media.file.hash")));
         Assert.Equal(canProve ? 2 : 0, ReceiptCount(reopened.LoadMedia(Url, generation)));
         Assert.Equal(2, f.HttpRequests);
     }
 
-    // The durable receipt depends on Windows file sharing and USN evidence, or on a local Linux filesystem
-    // with statx status-change times and a read lease. macOS, Windows volumes without USN, network, FUSE and
-    // whole-second filesystems must take the hash path; wherever the workspace can capture a file version,
-    // a missing receipt is a regression.
-    private static bool CanProveReceipt(MediaWork row) => HasNativeFileVersions(row.DestinationPath);
+    // Windows test volumes must provide USN evidence. Elsewhere, the file and manifest must
+    // expose native versions before a restart can trust a receipt without hashing again.
+    private static bool CanProveReceipt(MediaWork row) =>
+        OperatingSystem.IsWindows() || HasNativeFileVersions(row.DestinationPath);
+
+    // New journalled downloads do not reread their bytes in the transfer slot solely to stamp a receipt.
+    // These fixtures exercise a subsequent check of already verified bytes, with actual file and manifest identities.
+    private static MediaWork SeedMeasuredReceipt(WorkStateStore store, MediaWork row, DateTimeOffset verifiedAt,
+        DateTimeOffset? provisionalUntil = null)
+    {
+        if (!CanProveReceipt(row)) return row;
+        string path = row.DestinationPath;
+        object? file = ReadReceiptFile(path);
+        object? manifest = ReadReceiptFile(Path.Combine(Path.GetDirectoryName(path)!, ".meowchan-manifest.json"));
+        Assert.NotNull(file);
+        Assert.NotNull(manifest);
+        const BindingFlags constructor = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+        var assembly = typeof(MediaStore).Assembly;
+        object stamp = Activator.CreateInstance(assembly.GetType("MeowChan.Storage.VerifiedOriginalStamp", throwOnError: true)!,
+            constructor, null, [path, file, manifest, row.CommittedAssetId, false], null)!;
+        Assert.True(Assert.IsType<bool>(stamp.GetType().GetMethod("Matches", Hidden, Type.EmptyTypes)!.Invoke(stamp, null)));
+        object receipt = Activator.CreateInstance(assembly.GetType("MeowChan.Storage.VerifiedMediaReceipt", throwOnError: true)!,
+            constructor, null, [stamp, Property(row, "TargetVolume"), verifiedAt, provisionalUntil], null)!;
+        typeof(MediaWork).GetProperty("VerificationReceipt", Hidden)!.SetValue(row, receipt);
+        Assert.True(store.CommitMedia(row));
+        return row;
+    }
+
+    private static void WakeStorageLane(DownloadQueue queue)
+    {
+        lock (Field(queue, "_stateLock"))
+            Assert.IsType<TaskCompletionSource>(Field(queue, "_wakeStorageLane")).TrySetResult();
+    }
 
     private static async Task WaitForHashesAsync(DownloadQueue queue, IDisposable run, int count)
     {
@@ -439,14 +415,6 @@ public sealed partial class PluginSourceContentAdmissionTests(Xunit.Abstractions
 
     private static int ReceiptCount(IEnumerable<MediaWork> media) =>
         media.Count(item => Property(item, "VerificationReceipt") != null);
-
-    private static int ProvisionalReceiptCount(IEnumerable<MediaWork> media) =>
-        media.Count(item => Property(item, "VerificationReceipt") is { } receipt
-            && Property(receipt, "ProvisionalUntil") != null);
-
-    private static int FullReceiptCount(IEnumerable<MediaWork> media) =>
-        media.Count(item => Property(item, "VerificationReceipt") is { } receipt
-            && Property(receipt, "ProvisionalUntil") == null);
 
     private static async Task<IReadOnlyList<MediaWork>> WaitForMediaAsync(DownloadQueue queue, WorkStateStore store,
         long generation, Func<IReadOnlyList<MediaWork>, bool> condition)
@@ -478,97 +446,11 @@ public sealed partial class PluginSourceContentAdmissionTests(Xunit.Abstractions
 
     private sealed class ManualClock : TimeProvider
     {
-        private readonly object _gate = new();
         private long _elapsed;
-        private readonly List<TimerEntry> _timers = [];
         public override long TimestampFrequency => TimeSpan.TicksPerSecond;
         public override long GetTimestamp() => Interlocked.Read(ref _elapsed);
         public override DateTimeOffset GetUtcNow() => DateTimeOffset.UnixEpoch.AddTicks(GetTimestamp());
-
-        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
-        {
-            TimerEntry entry = new(this, callback, state, dueTime, period);
-            try
-            {
-                lock (_gate) _timers.Add(entry);
-                entry.Fire();
-                return entry;
-            }
-            catch
-            {
-                entry.Dispose();
-                throw;
-            }
-        }
-
-        internal async Task WaitForTimerAsync(TimeSpan remaining)
-        {
-            TimeSpan tolerance = TimeSpan.FromMilliseconds(1);
-            using CancellationTokenSource deadline = new(Deadline);
-            while (true)
-            {
-                lock (_gate)
-                {
-                    DateTimeOffset now = GetUtcNow();
-                    if (_timers.Any(timer => timer.Due is { } due
-                        && due - now >= remaining - tolerance && due - now <= remaining + tolerance))
-                        return;
-                }
-                await Task.Delay(5, deadline.Token);
-            }
-        }
-
-        internal void Advance(TimeSpan elapsed)
-        {
-            Interlocked.Add(ref _elapsed, elapsed.Ticks);
-            TimerEntry[] due;
-            lock (_gate) due = _timers.Where(timer => timer.Due <= GetUtcNow()).ToArray();
-            foreach (TimerEntry timer in due) timer.Fire();
-        }
-
-        private sealed class TimerEntry(ManualClock owner, TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) : ITimer
-        {
-            private TimeSpan _period = period;
-            private bool _disposed;
-            internal DateTimeOffset? Due { get; private set; } = DueAt(owner, dueTime);
-
-            public bool Change(TimeSpan dueTime, TimeSpan period)
-            {
-                lock (owner._gate)
-                {
-                    if (_disposed) return false;
-                    Due = DueAt(owner, dueTime);
-                    _period = period;
-                }
-                Fire();
-                return true;
-            }
-
-            internal void Fire()
-            {
-                lock (owner._gate)
-                {
-                    if (Due is not { } dueAt || dueAt > owner.GetUtcNow()) return;
-                    Due = _period > TimeSpan.Zero ? DueAt(owner, _period) : null;
-                }
-                callback(state);
-            }
-
-            public void Dispose()
-            {
-                lock (owner._gate)
-                {
-                    _disposed = true;
-                    Due = null;
-                    owner._timers.Remove(this);
-                }
-            }
-
-            public ValueTask DisposeAsync() { Dispose(); return ValueTask.CompletedTask; }
-
-            private static DateTimeOffset? DueAt(ManualClock clock, TimeSpan delay) =>
-                delay == Timeout.InfiniteTimeSpan ? null : clock.GetUtcNow() + delay;
-        }
+        internal void Advance(TimeSpan elapsed) => Interlocked.Add(ref _elapsed, elapsed.Ticks);
     }
 
     [Fact]

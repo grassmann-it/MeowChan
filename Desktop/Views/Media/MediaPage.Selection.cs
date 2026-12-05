@@ -149,7 +149,11 @@ public sealed partial class MediaPage
         UpdateSelectionBar();
     }
 
-    internal void ClearSelection() => _grid.Selection.Clear();
+    internal void ClearSelection()
+    {
+        _selectAllStamp = -1;
+        _grid.Selection.Clear();
+    }
 
     // Escape (fixed) ends the focus mode, then dismisses the "export all" question, then clears (the panel's level is OnPanelEscape); media.select-all (Ctrl/Cmd+A by default) selects every shown tile; clicks and Shift/Ctrl ranges are the ListBox's own.
     private bool OnSelectionKey(KeyEventArgs e)
@@ -158,7 +162,8 @@ public sealed partial class MediaPage
         if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None)
         {
             // The levels in order (MediaFocusMode.Escape): the focus mode, a pending "export all" question, the selection (the grid has the focus, not the panel).
-            switch (MediaFocusMode.Escape(_focusMode, panelFocused: false, _exportAllAsk.IsVisible, _grid.Selection.Count))
+            int selectionCount = _selectAllStamp == _selectionStamp ? Math.Max(1, _grid.Selection.Count) : _grid.Selection.Count;
+            switch (MediaFocusMode.Escape(_focusMode, panelFocused: false, _exportAllAsk.IsVisible, selectionCount))
             {
                 case MediaEscapeStep.ExitFocus: SetFocusMode(false); break;
                 case MediaEscapeStep.DismissExportAll: DismissExportAllAsk(); break;
@@ -215,13 +220,11 @@ public sealed partial class MediaPage
         return true;
     }
 
-    // While rows are being replaced (a presentation runs in the background), Ctrl+A means every tile of the new rows: the grid
-    // selects the old ones now, and ApplyPresent carries "everything" over, not only the old tiles that remain. Without a running
-    // presentation the grid's own Ctrl+A applies.
+    // Ctrl+A during a presentation selects the next published list. Selecting all stale rows first
+    // leaves a large selection for the grid to reconcile when its source is replaced.
     private void OnSelectAllWhilePresenting(object? sender, KeyEventArgs e)
     {
         if (e.Handled || !_presentPending || _tiles.Count == 0 || !CommandBindings.Matches(e, "media.select-all")) return;
-        _grid.Selection.SelectAll();
         _selectAllStamp = _selectionStamp;
         e.Handled = true;
     }

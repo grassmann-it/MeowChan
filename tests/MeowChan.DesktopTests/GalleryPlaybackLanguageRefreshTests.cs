@@ -25,11 +25,13 @@ public sealed class GalleryPlaybackLanguageRefreshTests : IDisposable
             "viewer.playback.menu.mode", "viewer.playback.menu.seconds", "viewer.playback.menu.videos",
             "viewer.playback.pictureOnly", "viewer.playback.pictureOnlyHelp", "viewer.playback.order",
             "viewer.playback.order.view", "viewer.playback.order.reverse", "viewer.playback.order.shuffle", "viewer.playback.orderHelp"];
-        int expectedCount = 42 + groupKeys.Length;
+        string[] decodingKeys = ["settings.videoDecoding.label", "settings.videoDecoding.automatic",
+            "settings.videoDecoding.off", "settings.videoDecoding.hint", "video.decoding.recovered"];
+        int expectedCount = 42 + groupKeys.Length + decodingKeys.Length;
         string[] keys = GalleryPlaybackCatalog.Entries.Select(entry => entry.Key).ToArray();
         Assert.Equal(expectedCount, keys.Length);
         Assert.Equal(expectedCount, keys.Distinct().Count());
-        Assert.All(groupKeys, key => Assert.Contains(key, keys));
+        Assert.All(groupKeys.Concat(decodingKeys), key => Assert.Contains(key, keys));
         Assert.Equal(12, Texts.Languages.Count);
         foreach (var language in Texts.Languages)
         {
@@ -46,7 +48,7 @@ public sealed class GalleryPlaybackLanguageRefreshTests : IDisposable
             }
             foreach (var entry in GalleryPlaybackCatalog.Entries)
             {
-                Assert.StartsWith("viewer.playback.", entry.Key);
+                Assert.True(entry.Key.StartsWith("viewer.playback.", StringComparison.Ordinal) || decodingKeys.Contains(entry.Key));
                 Assert.False(string.IsNullOrWhiteSpace(entry.English));
                 Assert.False(string.IsNullOrWhiteSpace(entry.German));
                 string expected = code switch
@@ -231,7 +233,9 @@ public sealed class GalleryPlaybackLanguageRefreshTests : IDisposable
             Assert.Equal(language, pack.RootElement.GetProperty("code").GetString());
             var strings = pack.RootElement.GetProperty("strings");
             Assert.Equal(expected, strings.EnumerateObject()
-                .Where(item => item.Name.StartsWith("viewer.playback.", StringComparison.Ordinal))
+                .Where(item => item.Name.StartsWith("viewer.playback.", StringComparison.Ordinal)
+                    || item.Name.StartsWith("settings.videoDecoding.", StringComparison.Ordinal)
+                    || item.Name == "video.decoding.recovered")
                 .Select(item => item.Name).Order(StringComparer.Ordinal).ToArray());
             foreach (var entry in GalleryPlaybackCatalog.Entries)
             {

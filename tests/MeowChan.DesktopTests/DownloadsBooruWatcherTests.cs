@@ -1054,9 +1054,6 @@ public sealed class DownloadsBooruWatcherTests
             if (grantWatcher)
                 Assert.DoesNotContain(page.GetVisualDescendants().OfType<Button>(),
                     button => button.Name == BooruWorkbenchView.WatcherAccountPrefix + watcherId);
-            else
-                Assert.Equal(Texts.T("downloads.watcher.account"),
-                    CardButton(BooruWorkbenchView.WatcherAccountPrefix).Content);
             Button CheckButton() => CardButton(BooruWorkbenchView.CheckPrefix);
             string? CardStatus() => page.GetVisualDescendants().OfType<Border>().Single(card => card.Name == "BooruWatcher:" + watcherId)
                 .GetVisualDescendants().OfType<Border>().Single(badge => badge.Classes.Contains("workspace-status"))
@@ -1095,6 +1092,8 @@ public sealed class DownloadsBooruWatcherTests
                 secretStore.Release();
                 string problem = Texts.T("downloads.watcher.accountRequired");
                 await BooruTestSupport.WaitAsync(() => Equals(ToolTip.GetTip(CheckButton()), problem), "watcher approval tooltip");
+                Assert.Equal(Texts.T("downloads.watcher.account"),
+                    CardButton(BooruWorkbenchView.WatcherAccountPrefix).Content);
                 Assert.False(CheckButton().IsEffectivelyEnabled);
                 Assert.Equal(blocked, CardStatus());
                 TextBlock banner = Assert.Single(page.GetVisualDescendants().OfType<TextBlock>(), text => text.Name == "BooruWatcherSessionPause");

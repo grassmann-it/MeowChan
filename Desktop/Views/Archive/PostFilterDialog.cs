@@ -40,8 +40,8 @@ internal sealed class PostFilterDialog : Window
     private readonly TextBlock _status = Label("PostFilterStatus");
     private readonly TextBlock _error = Label("PostFilterError");
     private readonly TabControl _tabs = new() { Name = "PostFilterTabs" };
-    private readonly TabItem _rulesTab = new() { Name = "PostFilterRulesTab" };
-    private readonly TabItem _postsTab = new() { Name = "PostFilterPostsTab" };
+    private readonly TabItem _rulesTab = new() { Name = "PostFilterRulesTab", Focusable = true, IsTabStop = true };
+    private readonly TabItem _postsTab = new() { Name = "PostFilterPostsTab", Focusable = true, IsTabStop = true };
     private readonly TextBlock _fieldLabel = Label("PostFilterFieldLabel");
     private readonly ComboBox _field = new() { Name = "PostFilterField", MinWidth = WorkspaceMetrics.FormFieldMinWidth };
     private readonly TextBlock _matchLabel = Label("PostFilterMatchLabel");

@@ -117,11 +117,11 @@ public sealed class InspectorCheckLabelTests
     });
 
     [Fact]
-    public void ClearingSelectionClearsOptionalDetailsActions() => Run(fixture =>
+    public void ClearingSelectionClearsOptionalDetailsActions() => Run(async fixture =>
     {
         fixture.ShowThreads([
-            Thread(1, status: MediaWorkStatus.NeedsIntervention),
-            Thread(2, status: MediaWorkStatus.NeedsIntervention)
+            Thread(1, status: MediaWorkStatus.NeedsIntervention, targetVolume: "fixture-volume"),
+            Thread(2, status: MediaWorkStatus.NeedsIntervention, targetVolume: "fixture-volume")
         ], 1, 2);
         fixture.CallWindow("OpenWorkspaceDetails");
 
@@ -129,17 +129,16 @@ public sealed class InspectorCheckLabelTests
         Button retryAction = fixture.Find<Button>("InspectorRetryAction");
 
         fixture.Select(1);
-        Assert.True(ActionLabelRow.GetOffered(exportAction));
+        await BooruTestSupport.WaitAsync(() => ActionLabelRow.GetOffered(exportAction), "the export action for one thread");
         fixture.Select();
         Assert.False(ActionLabelRow.GetOffered(exportAction));
         Assert.False(ActionLabelRow.OnRow(exportAction));
 
         fixture.Select(1, 2);
-        Assert.True(ActionLabelRow.GetOffered(retryAction));
+        await BooruTestSupport.WaitAsync(() => ActionLabelRow.GetOffered(retryAction), "the retry action for two threads");
         fixture.Select();
         Assert.False(ActionLabelRow.GetOffered(retryAction));
         Assert.False(ActionLabelRow.OnRow(retryAction));
-        return Task.CompletedTask;
     });
 
     [Fact]

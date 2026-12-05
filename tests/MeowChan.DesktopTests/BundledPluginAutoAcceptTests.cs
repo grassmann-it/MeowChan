@@ -401,6 +401,14 @@ public sealed class BundledPluginAutoAcceptTests
         pinState = await pinStore.SelectRollbackAsync(RepairPlugin, pinState.Revision);
         Assert.Equal(pinnedRevision, Plugin(pinState, RepairPlugin).Pinned!.ExecutionRevision);
 
+        // Complete the rollback in a profile left stale by an older startup without live permission authority.
+        // A current startup may carry a same-release rebuild forward without clearing a healthy pin.
+        PluginProfileStore staleStartup = new(pinProfile, static _ => true, () => Array.Empty<string>());
+        pinState = await staleStartup.ApplyBundledStartupAsync([buildB.Observation], [proofB], [], pinState.Revision);
+        Assert.Equal(pinnedRevision, Plugin(pinState, RepairPlugin).Active!.ExecutionRevision);
+        var reselection = Assert.Single((await pinStore.PreviewBundledReselectionsAsync()).Rows, row => row.PluginId == RepairPlugin);
+        Assert.True(reselection.CanConfirm, reselection.BlockedReason);
+
         CapturingSink pinSink = new();
         using Logger pinLogger = new LoggerConfiguration().MinimumLevel.Verbose().WriteTo.Sink(pinSink).CreateLogger();
         using ProfileLease lease = ProfileLease.Acquire(pinProfile);

@@ -22,8 +22,7 @@ public static partial class WorkViewPolicy
             "table.choose-columns", OverflowOrder: 10),
         new("downloads.toolbar.copy-urls", WorkViewPage.Downloads, WorkViewKind.Action, Direct, Direct, Direct,
             "watch.copy-all-links", OverflowOrder: 20),
-        new("downloads.toolbar.details", WorkViewPage.Downloads, WorkViewKind.Action, Direct, Direct, Direct,
-            "thread.details", OverflowOrder: 10),
+        Same("downloads.toolbar.details", WorkViewPage.Downloads, WorkViewKind.Action, Required, "thread.details"),
         // A standing inline warning exposes rejections in every view. Its flyout carries the repair text and full report.
         Same("downloads.results.panel", WorkViewPage.Downloads, WorkViewKind.Section, Collapsed),
         Same("downloads.results.repair", WorkViewPage.Downloads, WorkViewKind.Element, Required, safety: true),

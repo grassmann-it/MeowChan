@@ -44,10 +44,10 @@ public sealed class PostFilterDialogFocusTests
     }
 
     private static List<Button> Buttons(PostFilterDialog dialog, string key) =>
-        dialog.GetVisualDescendants().OfType<Button>().Where(button => AutomationProperties.GetName(button).StartsWith(Texts.T(key) + ": ", StringComparison.Ordinal)).ToList();
+        dialog.GetVisualDescendants().OfType<Button>().Where(button => AutomationProperties.GetName(button)?.StartsWith(Texts.T(key) + ": ", StringComparison.Ordinal) == true).ToList();
 
     private static List<CheckBox> Checks(PostFilterDialog dialog) =>
-        dialog.GetVisualDescendants().OfType<CheckBox>().Where(box => AutomationProperties.GetName(box).StartsWith(Texts.T("postFilter.enabled") + ": ", StringComparison.Ordinal)).ToList();
+        dialog.GetVisualDescendants().OfType<CheckBox>().Where(box => AutomationProperties.GetName(box)?.StartsWith(Texts.T("postFilter.enabled") + ": ", StringComparison.Ordinal) == true).ToList();
 
     private static async Task<PostFilterDialogModel> Open(TempDirectory directory, ProfileLease lease, string[] rules, string[] posts)
     {

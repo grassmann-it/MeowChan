@@ -1,6 +1,6 @@
 using System.Collections.Immutable;
 using System.Text.Json;
-using System.Text.Json.Nodes;
+using System.Reflection;
 using MeowChan.Archive;
 using MeowChan.Persistence;
 using MeowChan.Storage;
@@ -210,11 +210,12 @@ public sealed class NativeV4LegacyCandidateBoundaryTests
             File.Copy(path, Path.Combine(sibling, Path.GetFileName(path)));
         await File.WriteAllBytesAsync(Path.Combine(sibling, previewMeasured.Sha256 + ".derived.bin"), preview);
         string manifestPath = Path.Combine(sibling, ".meowchan-manifest.json");
-        JsonObject manifest = JsonNode.Parse(await File.ReadAllTextAsync(manifestPath))!.AsObject();
-        manifest["Version"] = 6;
-        manifest["OriginalEvidence"] = JsonSerializer.SerializeToNode(inventory.OriginalEvidence.ToArray());
-        manifest["DerivedRepresentations"] = JsonSerializer.SerializeToNode(inventory.DerivedRepresentations.ToArray());
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(manifest);
+        const BindingFlags hidden = BindingFlags.Static | BindingFlags.NonPublic;
+        object manifest = typeof(MediaStore).GetMethod("CreateRepresentationCandidateManifest", hidden)!
+            .Invoke(null, [inventory, CancellationToken.None])!;
+        var options = Assert.IsType<JsonSerializerOptions>(
+            typeof(MediaStore).GetField("RepresentationJsonOptions", hidden)!.GetValue(null));
+        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(manifest, manifest.GetType(), options);
         await File.WriteAllBytesAsync(manifestPath, bytes);
         var journal = new
         {

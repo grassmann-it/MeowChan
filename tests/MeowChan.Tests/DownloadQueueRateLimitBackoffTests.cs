@@ -53,7 +53,8 @@ public sealed class DownloadQueueRateLimitBackoffTests
         ProbeThread thread = new(board.Board, new Uri(ThreadUrl));
         await using DownloadQueue queue = new(2, UnthrottledBandwidth, timeProvider: clock);
         queue.UpdateMinimumFreeSpaceBytes(0);
-        queue.TargetGate.VolumeOverride = _ => "test-volume";
+        string volume = Assert.IsType<DownloadRootBinding>(DownloadRootBinding.Capture(directory.Path)).Volume;
+        queue.TargetGate.VolumeOverride = _ => volume;
         queue.TargetGate.MeasureOverride = (_, _) => Task.FromResult<long?>(long.MaxValue);
         TaskCompletionSource<DateTimeOffset?> cooldownAtCommit = new(TaskCreationOptions.RunContinuationsAsynchronously);
         queue.ConfigureWorkState(new ObservedStore(store, () =>

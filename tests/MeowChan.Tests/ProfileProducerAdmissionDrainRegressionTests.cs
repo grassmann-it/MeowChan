@@ -187,8 +187,9 @@ public sealed class ProfileProducerAdmissionDrainRegressionTests
             // Queue stop publishes an asynchronous state change. First join its
             // Registry delivery, then the work it registered, before installing
             // the seam intended only for the owner's direct final pass.
+            object subscription = ReadQueueRegistrySubscription(queue, registry);
             await AwaitStartedAsync(queue.StopAllAsync(), started);
-            await AwaitStartedAsync(AwaitQueueRegistryDeliveryIdleAsync(queue, registry), started);
+            await AwaitStartedAsync(AwaitQueueRegistryDeliveryIdleAsync(subscription), started);
             await AwaitStartedAsync(registry.DrainBackgroundTasksAsync(), started);
             registry.BeforeCompletionScan = async () =>
             {
@@ -427,19 +428,16 @@ public sealed class ProfileProducerAdmissionDrainRegressionTests
         ObservationField(target.GetType(), name).GetValue(target)
         ?? throw new InvalidOperationException($"Required observation field {target.GetType().Name}.{name} is null.");
 
-    private static async Task AwaitQueueRegistryDeliveryIdleAsync(DownloadQueue queue, Registry registry)
+    private static object ReadQueueRegistrySubscription(DownloadQueue queue, Registry registry)
     {
-        // StopAllAsync does not join CoalescedEvent delivery. With this empty,
-        // stopped queue no further signals are produced: observe the actual
-        // Registry subscription becoming idle, not a timer or a different subscriber.
+        // Queue stop retires and removes registrations. Retain the actual subscription to observe its final delivery.
         object changes = ReadObservationField(queue, "_changes");
         object subscriptions = ReadObservationField(changes, "_subscriptions");
-        object subscription;
         lock (ReadObservationField(subscriptions, "_gate"))
         {
             var entries = Assert.IsAssignableFrom<System.Collections.IEnumerable>(
                 ReadObservationField(subscriptions, "_subscriptions"));
-            subscription = Assert.Single(entries.Cast<object>().Where(candidate =>
+            return Assert.Single(entries.Cast<object>().Where(candidate =>
             {
                 PropertyInfo handlerProperty = candidate.GetType().GetProperty("Handler")
                     ?? throw new InvalidOperationException("The delivery subscription handler is missing.");
@@ -447,13 +445,17 @@ public sealed class ProfileProducerAdmissionDrainRegressionTests
                 return ReferenceEquals(handler.Target, registry) && handler.Method.Name == "SignalChanged";
             }));
         }
+    }
+
+    private static async Task AwaitQueueRegistryDeliveryIdleAsync(object subscription)
+    {
         object gate = ReadObservationField(subscription, "_gate");
         using CancellationTokenSource timeout = new(Deadline);
         while (true)
         {
             lock (gate)
             {
-                Assert.False((bool)ReadObservationField(subscription, "_retired"));
+                Assert.True((bool)ReadObservationField(subscription, "_retired"));
                 if (!(bool)ReadObservationField(subscription, "_running")
                     && !(bool)ReadObservationField(subscription, "_pending")) return;
             }

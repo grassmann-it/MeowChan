@@ -80,6 +80,7 @@ public partial class SettingsEditor
             .Select(entry => new SettingsChoice(entry.Id, entry.Text)).ToArray();
         if (HeaderTaglineFixedIdInput is { } picker)
         {
+            if (_refreshingLanguageLabels && picker.IsDropDownOpen) TransientPopupPolicy.PreserveDuringLayout(picker);
             if (!_headerTaglinePickerScrollBound)
             {
                 _headerTaglinePickerScrollBound = true;
