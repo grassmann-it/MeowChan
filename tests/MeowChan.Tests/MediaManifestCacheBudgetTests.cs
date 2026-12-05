@@ -66,6 +66,108 @@ public sealed class MediaManifestCacheBudgetTests
         Assert.Equal(16L * 1024 * 1024, MediaManifestBudget.FromMebibytes(16).MaximumBytes);
     }
 
+    [Fact]
+    public async Task FailedAndCancelledReadsAreNotCachedAndLaterCallsRetry()
+    {
+        Dictionary<string, int> attempts = new(StringComparer.Ordinal);
+        MediaManifestCache cache = new((directory, _) =>
+        {
+            int count;
+            lock (attempts) count = attempts[directory] = attempts.GetValueOrDefault(directory) + 1;
+            if (directory == "a" && count == 1) return Task.FromException<MediaAssetSnapshot>(new IOException("Transient failure"));
+            if (directory == "a" && count == 2) return Task.FromException<MediaAssetSnapshot>(new OperationCanceledException("Transient cancel"));
+            if (directory == "b" && count == 1) return Task.FromException<MediaAssetSnapshot>(new IOException("Index retry failure"));
+            return Task.FromResult(Snapshot(directory));
+        });
+
+        await Assert.ThrowsAsync<IOException>(() => cache.OpenAsync("a"));
+        Assert.Equal((0, 0L, 0L), cache.KeptForTests);
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() => cache.OpenAsync("a"));
+        Assert.Equal((0, 0L, 0L), cache.KeptForTests);
+
+        await Assert.ThrowsAsync<IOException>(() => cache.OpenAsync("b"));
+        Assert.Equal((0, 0L, 0L), cache.KeptForTests);
+        MediaManifestRead indexRead = await cache.ReadAsync("b");
+        Assert.Equal("generation-b", indexRead.Snapshot.Generation);
+        Assert.Equal((0, 0L, 0L), cache.KeptForTests);
+        Assert.Equal(2, attempts["b"]);
+
+        MediaAssetSnapshot loaded = await cache.OpenAsync("a");
+        Assert.Equal("generation-a", loaded.Generation);
+        Assert.Equal((1, loaded.EstimatedBytes, 0L), cache.KeptForTests);
+        Assert.Equal(3, attempts["a"]);
+
+        MediaAssetSnapshot cached = await cache.OpenAsync("a");
+        Assert.Same(loaded, cached);
+        Assert.Equal(3, attempts["a"]);
+    }
+
+    [Fact]
+    public async Task ConcurrentCallersObserveInFlightFailureAndSubsequentCallRetries()
+    {
+        TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<MediaAssetSnapshot> firstRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int attempts = 0;
+        MediaManifestCache cache = new((directory, _) =>
+        {
+            if (Interlocked.Increment(ref attempts) == 1)
+            {
+                started.TrySetResult();
+                return firstRead.Task;
+            }
+            return Task.FromResult(Snapshot(directory));
+        });
+
+        Task<MediaAssetSnapshot> first = cache.OpenAsync("a");
+        Task<MediaAssetSnapshot> second = cache.OpenAsync("a");
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(1, Volatile.Read(ref attempts));
+
+        firstRead.SetException(new IOException("Transient failure"));
+        await Assert.ThrowsAsync<IOException>(() => first);
+        await Assert.ThrowsAsync<IOException>(() => second);
+        Assert.Equal((0, 0L, 0L), cache.KeptForTests);
+
+        MediaAssetSnapshot recovered = await cache.OpenAsync("a");
+        Assert.Equal("generation-a", recovered.Generation);
+        Assert.Equal(2, Volatile.Read(ref attempts));
+        Assert.Equal((1, recovered.EstimatedBytes, 0L), cache.KeptForTests);
+    }
+
+    [Fact]
+    public async Task LateFailureOfClearedReadDoesNotEvictReplacementSlot()
+    {
+        TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<MediaAssetSnapshot> firstRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int attempts = 0;
+        MediaManifestCache cache = new((directory, _) =>
+        {
+            if (Interlocked.Increment(ref attempts) == 1)
+            {
+                started.TrySetResult();
+                return firstRead.Task;
+            }
+            return Task.FromResult(Snapshot(directory));
+        });
+
+        Task<MediaAssetSnapshot> first = cache.OpenAsync("a");
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        cache.Clear();
+
+        MediaAssetSnapshot replacement = await cache.OpenAsync("a");
+        Assert.Equal("generation-a", replacement.Generation);
+        Assert.Equal((1, replacement.EstimatedBytes, 0L), cache.KeptForTests);
+
+        firstRead.SetException(new IOException("Stale failure"));
+        await Assert.ThrowsAsync<IOException>(() => first);
+
+        Assert.Equal((1, replacement.EstimatedBytes, 0L), cache.KeptForTests);
+        MediaAssetSnapshot reused = await cache.OpenAsync("a");
+        Assert.Same(replacement, reused);
+        Assert.Equal(2, Volatile.Read(ref attempts));
+    }
+
     private static Func<string, CancellationToken, Task<MediaAssetSnapshot>> Opener(Dictionary<string, int> opens) => (directory, _) =>
     {
         lock (opens) opens[directory] = opens.GetValueOrDefault(directory) + 1;
