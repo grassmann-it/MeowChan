@@ -339,14 +339,18 @@ public partial class PluginsPage : UserControl, IDisposable
             string.Join(" · ", presentation.Filters.Select(filter => filter.Name)) }.Where(value => !string.IsNullOrEmpty(value)));
         C<TextBlock>("PluginCapabilities").Text = functions;
         C<TextBlock>("PluginCapabilities").IsVisible = functions.Length > 0;
-        C<TextBlock>("PluginStatus").Text = PluginContentPresentation.DescribeStatus(presentation);
+        TextBlock statusLine = C<TextBlock>("PluginStatus");
+        statusLine.Text = PluginContentPresentation.DescribeStatus(presentation);
+        // The status card carries the primary state; show the secondary badge line only for extra states it does not name.
+        statusLine.IsVisible = presentation.IsRollbackPinned || presentation.HasExplicitlyReviewedSdkTransition
+            || (presentation.PendingKind != PluginPendingKind.None && !presentation.IsPendingCandidateBuild);
         RenderLifecycle(entry, presentation);
         RenderFileChoices(entry);
         C<Desktop.Controls.StatFooterRow>("PluginStats").Update(PluginCardStats.Items(presentation, GroupMembers(entry).Count(Included),
             PluginActivityTracker.IsBusy(presentation)));
         RenderPluginAccounts(entry, presentation);
         RefreshPluginAttention(entry, presentation);
-        string hint = PluginContentPresentation.DescribeStatusHint(presentation);
+        string hint = FilterStatusHint(presentation, C<TextBlock>("PluginAttention").Text, C<TextBlock>("PluginLifecycleNext").Text);
         C<TextBlock>("PluginStatusHint").Text = hint;
         C<TextBlock>("PluginStatusHint").IsVisible = hint.Length > 0;
         C<StackPanel>("PluginSourceExpander").IsVisible = entry.SourcePath != null;

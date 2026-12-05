@@ -88,7 +88,7 @@
                        update is information, not an error surface. The lifecycle step projection stays in the tree for its
                        spoken step names; the card states the same state on one line. -->
                   <Border x:Name="PluginStatusCard" Classes="workspace-status plugin-status-card">
-                    <Grid RowDefinitions="Auto,Auto" RowSpacing="{StaticResource Workspace.Space.8}">
+                    <Grid RowDefinitions="Auto,Auto">
                       <StackPanel Spacing="{StaticResource Workspace.Space.4}">
                         <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource Workspace.Space.8}">
                           <StackPanel x:Name="PluginStatusIconHost" Orientation="Horizontal" VerticalAlignment="Center" />

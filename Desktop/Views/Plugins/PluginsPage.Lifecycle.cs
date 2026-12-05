@@ -66,6 +66,9 @@ public partial class PluginsPage
         bool review = next is PluginNextAction.ReviewRepair or PluginNextAction.ApproveSdkTransition;
         bool update = next is PluginNextAction.SelectBuild or PluginNextAction.RestartToUse or PluginNextAction.RestartToRegister
             or PluginNextAction.SavedChangesApplyAtRestart;
+        bool needsAttention = problem || review || presentation.NeedsRepairReview;
+        bool pendingChange = !needsAttention && (update || presentation.IsConfirmedForNextStart);
+        bool calmActive = !needsAttention && !pendingChange && lifecycle.ActiveNow;
 
         string title;
         if (presentation.HasSdkMismatch) title = Texts.T("plugins.state.sdkMismatch");
@@ -75,13 +78,15 @@ public partial class PluginsPage
         else if (review || presentation.NeedsRepairReview) title = Texts.T("plugins.status.reviewNeeded");
         else if (problem) title = Texts.T("plugins.problem");
         else if (next == PluginNextAction.SelectBuild) title = Texts.T("plugins.list.chooseBuild");
+        else if (next == PluginNextAction.SavedChangesApplyAtRestart && presentation.PendingKind == PluginPendingKind.Configuration)
+            title = PluginContentPresentation.DescribePending(PluginPendingKind.Configuration);
         else if (update) title = presentation.Active != null ? Texts.T("plugins.status.updateReady") : Texts.T("plugins.status.restartNeeded");
         else title = PluginContentPresentation.DescribeAvailability(presentation.Availability);
 
         TextBlock titleBlock = C<TextBlock>("PluginStatusTitle");
         titleBlock.Text = title;
-        titleBlock.Classes.Set("workspace-error", problem || review || presentation.NeedsRepairReview);
-        titleBlock.Classes.Set("workspace-status-success", !problem && !review && lifecycle.ActiveNow);
+        titleBlock.Classes.Set("workspace-error", needsAttention);
+        titleBlock.Classes.Set("workspace-status-success", calmActive);
         TextBlock attention = C<TextBlock>("PluginAttention");
         attention.Text = reason ?? string.Empty;
         attention.IsVisible = !string.IsNullOrEmpty(attention.Text);
@@ -94,16 +99,16 @@ public partial class PluginsPage
         AutomationProperties.SetName(nextLine, nextLine.Text);
 
         Border card = C<Border>("PluginStatusCard");
-        card.Classes.Set("plugin-status-error", problem || review || presentation.NeedsRepairReview);
+        card.Classes.Set("plugin-status-error", needsAttention);
 
         StackPanel iconHost = C<StackPanel>("PluginStatusIconHost");
         iconHost.Children.Clear();
-        Control icon = problem || review || presentation.NeedsRepairReview
+        Control icon = needsAttention
             ? WorkspaceIcons.Create(WorkspaceIcons.SeverityError, inheritForeground: false)
-            : lifecycle.ActiveNow ? CommandBindings.NamedIcon("check")
-            : update ? CommandBindings.NamedIcon("download")
+            : pendingChange ? CommandBindings.NamedIcon("download")
+            : calmActive ? CommandBindings.NamedIcon("check")
             : CommandBindings.NamedIcon("info");
-        icon.Classes.Set("plugin-row-error", problem || review || presentation.NeedsRepairReview);
+        icon.Classes.Set("plugin-row-error", needsAttention);
         icon.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
         iconHost.Children.Add(icon);
 
@@ -111,25 +116,33 @@ public partial class PluginsPage
         AutomationProperties.SetName(card, title + " · " + C<TextBlock>("PluginStatusBuild").Text + (nextText is null ? string.Empty : " · " + nextText));
     }
 
-    private string BuildFactsText(PluginCatalogEntry entry, PluginEntryPresentation presentation)
+    internal string BuildFactsText(PluginCatalogEntry entry, PluginEntryPresentation presentation)
     {
-        PluginReleaseSnapshot? release = presentation.Active ?? presentation.Pending;
-        string? artifactPath = release?.Artifact.AssemblyPath ?? entry.Candidate?.Artifact?.AssemblyPath;
+        bool showActive = presentation.IsActiveCandidate && presentation.Active is not null;
+        PluginReleaseSnapshot? release = showActive ? presentation.Active
+            : entry.Candidate?.Artifact is not null ? null
+            : presentation.Active ?? presentation.Pending;
+        MeowChan.PluginHost.Contracts.PluginArtifact? artifact = release?.Artifact
+            ?? entry.Candidate?.Artifact
+            ?? entry.EditableRelease?.Artifact;
         string? candidateId = release?.CandidateId ?? entry.CandidateId;
-        string? version = release?.Description.PluginVersion ?? entry.Candidate?.Description?.PluginVersion;
-        string? execution = release?.ExecutionRevision ?? entry.Candidate?.Artifact?.ExecutionRevision;
+        string? version = release?.Description.PluginVersion
+            ?? entry.Candidate?.Description?.PluginVersion
+            ?? entry.EditableRelease?.Description.PluginVersion;
+        string? execution = release?.ExecutionRevision ?? artifact?.ExecutionRevision;
         if (execution == null) return Texts.T("plugins.build.none");
-        string? path = BuildEntryPath(entry, candidateId, artifactPath);
+        PluginCatalogEntry? member = BuildEntryMember(entry, candidateId);
+        string? path = member?.LoaderPath ?? artifact?.AssemblyPath;
         string date = BuildDateText(path);
-        return Texts.T("plugins.build.currentFacts", ShortBuild(execution), version ?? Texts.T("plugins.detail.unavailable"), date, BuildOriginText(path));
+        string origin = BuildOriginText(path, artifact, member?.SourcePath);
+        string key = showActive || (release is not null && ReferenceEquals(release, presentation.Active))
+            ? "plugins.build.currentFacts" : "plugins.build.facts";
+        return Texts.T(key, ShortBuild(execution), version ?? Texts.T("plugins.detail.unavailable"), date, origin);
     }
 
-    private string? BuildEntryPath(PluginCatalogEntry entry, string? candidateId, string? artifactPath)
-    {
-        PluginCatalogEntry? member = GroupMembers(entry).FirstOrDefault(item => candidateId != null && item.CandidateId == candidateId)
-            ?? (entry.CandidateId == candidateId ? entry : null);
-        return member?.LoaderPath ?? artifactPath;
-    }
+    private PluginCatalogEntry? BuildEntryMember(PluginCatalogEntry entry, string? candidateId) =>
+        GroupMembers(entry).FirstOrDefault(item => candidateId != null && item.CandidateId == candidateId)
+        ?? (entry.CandidateId == candidateId ? entry : null);
 
     private static string ShortBuild(string execution) => execution[..Math.Min(10, execution.Length)];
 
@@ -144,8 +157,10 @@ public partial class PluginsPage
         return Texts.T("plugins.build.dateUnknown");
     }
 
-    private string BuildOriginText(string? path)
+    private string BuildOriginText(string? path, MeowChan.PluginHost.Contracts.PluginArtifact? artifact = null, string? sourcePath = null)
     {
+        if (!string.IsNullOrEmpty(artifact?.MarketplacePackageId)) return Texts.T("marketplace.title");
+        if (!string.IsNullOrEmpty(sourcePath)) return Texts.T("plugins.build.origin.local");
         string? directory = _services?.PluginDirectory;
         if (path == null || directory == null) return Texts.T("plugins.build.origin.bundled");
         try
@@ -159,6 +174,21 @@ public partial class PluginsPage
         {
             return Texts.T("plugins.build.origin.bundled");
         }
+    }
+
+    internal static string FilterStatusHint(PluginEntryPresentation presentation, string? attentionText, string? nextText)
+    {
+        string raw = PluginContentPresentation.DescribeStatusHint(presentation);
+        if (raw.Length == 0) return string.Empty;
+        var repeated = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
+        if (!string.IsNullOrWhiteSpace(attentionText))
+        {
+            repeated.Add(attentionText);
+            foreach (string line in attentionText.Split('\n', StringSplitOptions.RemoveEmptyEntries)) repeated.Add(line);
+            repeated.Add(Texts.T("plugins.problemHint"));
+        }
+        if (!string.IsNullOrWhiteSpace(nextText)) repeated.Add(nextText);
+        return string.Join("\n", raw.Split('\n', StringSplitOptions.RemoveEmptyEntries).Where(line => !repeated.Contains(line)));
     }
 
     private static string? PluginAttentionReason(PluginEntryPresentation presentation)
