@@ -191,8 +191,9 @@ internal static class BooruTabSnapshot
                 ContentUnconfirmed = BooruPendingContentStore.ReadForSnapshot(root)
             };
         }
-        catch (Exception error) when (error is InvalidDataException or ProfileDocumentTooLargeException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException && error is not ProfileLinkedEntryException)
         {
+            // Includes damage (InvalidDataException) and oversize. The copy itself still decides about linked entries.
             return null;
         }
     }

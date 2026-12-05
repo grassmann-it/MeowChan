@@ -412,7 +412,11 @@ internal sealed class BooruPendingContentStore(ProfileLease lease)
             if (legacy || pending.ContainsKey(key)) return true;
             var scope = (key.SourceId, key.InstanceId);
             if (!markers.TryGetValue(scope, out MarkerScope? marker))
-                markers[scope] = marker = ReadMarker(MarkerPath(profile, key.SourceId, key.InstanceId));
+            {
+                try { marker = ReadMarker(MarkerPath(profile, key.SourceId, key.InstanceId)); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException) { marker = MarkerScope.All; }
+                markers[scope] = marker;
+            }
             return marker.Covers(key.PostId);
         };
     }
