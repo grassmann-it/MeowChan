@@ -390,6 +390,116 @@ public sealed class WorkStateLifecycleTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task ShutdownRetriesFailedCompletedRepairMonitorStop(bool shutdownOverlapsFirstStop)
+    {
+        using TempDirectory directory = new();
+        using ProfileLease lease = ProfileLease.Acquire(directory.Path);
+        WorkStateStore work = new(directory.Path, lease);
+        SeedCompletedMissing(work, directory.Path);
+        using StubImageBoard provider = new();
+        TaskCompletionSource stopping = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource failFirstStop = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        CompletedRetryMonitor monitor = new(provider.Board, new Uri(ThreadUrl))
+        {
+            BeforeStop = async attempt =>
+            {
+                if (attempt != 1) return;
+                stopping.SetResult();
+                await failFirstStop.Task.WaitAsync(TestWait.Timeout);
+                throw new IOException("First monitor stop failed.");
+            }
+        };
+        provider.ThreadFactory = _ => monitor;
+        await using DownloadQueue queue = new(1, 1L << 30);
+        // DisposeAsync also awaits StopAsync without a timeout. Don't hang the test runner on regression.
+        Registry registry = new([provider], queue, directory.Path, TimeSpan.FromMinutes(1), 60,
+            new SessionStore(directory.Path, lease), workStore: work);
+        Task? shutdown = null;
+        try
+        {
+            await registry.StartAsync(lease);
+            Task<int> rejected = registry.RetryCompletedMediaAsync(ThreadUrl, "not-present");
+            await stopping.Task.WaitAsync(TestWait.Timeout);
+            if (shutdownOverlapsFirstStop) shutdown = registry.StopAsync();
+            Assert.Equal(1, monitor.StopAttempts);
+            Assert.False(monitor.Drained);
+            failFirstStop.SetResult();
+
+            var failure = await Assert.ThrowsAsync<IOException>(() => rejected.WaitAsync(TestWait.Timeout));
+            Assert.Equal("First monitor stop failed.", failure.Message);
+            Assert.Equal(WorkIntent.Completed, Assert.Single(work.LoadResources()).Intent);
+        }
+        finally
+        {
+            failFirstStop.TrySetResult();
+            await (shutdown ?? registry.StopAsync()).WaitAsync(TestWait.Timeout);
+            await registry.DisposeAsync();
+        }
+        Assert.Equal(2, monitor.StopAttempts);
+        Assert.True(monitor.Drained);
+        Assert.Empty(registry.Threads);
+    }
+
+    [Fact]
+    public async Task ParallelCompletedRepairWaitsForRetiringWatchAndRetriesDifferentMedia()
+    {
+        using TempDirectory directory = new();
+        using ProfileLease lease = ProfileLease.Acquire(directory.Path);
+        WorkStateStore work = new(directory.Path, lease);
+        SeedCompletedMissing(work, directory.Path);
+        MediaWork firstMedia = Assert.Single(work.LoadMedia(ThreadUrl, 1)) with { ManualAttempt = true };
+        Assert.True(work.CommitMedia(firstMedia));
+        MediaWork secondMedia = firstMedia with
+        {
+            MediaIdentifier = "other", ManualAttempt = false,
+            DestinationPath = Path.Combine(directory.Path, "other.bin"), DownloadUrl = "https://stub.test/other.bin"
+        };
+        Assert.True(work.CommitMedia(secondMedia));
+        TaskCompletionSource<Uri> requested = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using StubImageBoard provider = StubImageBoardFactory.Create((request, _) =>
+        {
+            requested.TrySetResult(request.RequestUri!);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden));
+        });
+        TaskCompletionSource stopping = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        CompletedRetryMonitor firstMonitor = new(provider.Board, new Uri(ThreadUrl))
+        {
+            BeforeStop = _ =>
+            {
+                stopping.SetResult();
+                return release.Task.WaitAsync(TestWait.Timeout);
+            }
+        };
+        provider.ThreadFactory = uri => firstMonitor.StopAttempts == 0 ? firstMonitor : new CompletedRetryMonitor(provider.Board, uri);
+        await using DownloadQueue queue = new(1, 1L << 30);
+        await using Registry registry = new([provider], queue, directory.Path, TimeSpan.FromMinutes(1), 60,
+            new SessionStore(directory.Path, lease), workStore: work);
+        await registry.StartAsync(lease);
+
+        Task<int> first = registry.RetryCompletedMediaAsync(ThreadUrl, firstMedia.MediaIdentifier);
+        Task<int> second;
+        try
+        {
+            await stopping.Task.WaitAsync(TestWait.Timeout);
+            second = registry.RetryCompletedMediaAsync(ThreadUrl, secondMedia.MediaIdentifier);
+            // The waiting retry must not hold the Registry gate while the first watch drains.
+            Assert.Equal(AdmissionStatus.Invalid, (await registry.AddAsync("not a URL").WaitAsync(TestWait.Timeout)).Status);
+            Assert.False(second.IsCompleted);
+            Assert.False(requested.Task.IsCompleted);
+        }
+        finally { release.TrySetResult(); }
+
+        Assert.Equal(0, await first.WaitAsync(TestWait.Timeout));
+        Assert.Equal(1, await second.WaitAsync(TestWait.Timeout));
+        Assert.Equal(new Uri(secondMedia.DownloadUrl), await requested.Task.WaitAsync(TestWait.Timeout));
+        Assert.True(firstMonitor.Drained);
+        Assert.Equal(firstMedia, work.LoadMedia(ThreadUrl, 1).Single(media => media.MediaIdentifier == firstMedia.MediaIdentifier));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task PausedCompletedRepairResumesAfterRestartWithoutEndpoint(bool interruptedIntent)
     {
         using TempDirectory directory = new();
@@ -985,6 +1095,9 @@ public sealed class WorkStateLifecycleTests
     private sealed class CompletedRetryMonitor(IBoard board, Uri uri) : ProbeThread(board, uri), IThread
     {
         private Task? _settling;
+        private int _stopAttempts;
+        internal int StopAttempts => Volatile.Read(ref _stopAttempts);
+        internal Func<int, Task>? BeforeStop { get; init; }
         internal bool Drained { get; private set; }
 
         // Deterministically enter the real terminal callback before the retry is rejected.
@@ -994,7 +1107,9 @@ public sealed class WorkStateLifecycleTests
 
         async Task IThread.StopMonitoringAsync()
         {
+            int attempt = Interlocked.Increment(ref _stopAttempts);
             await (_settling ?? throw new InvalidOperationException("The terminal monitor was not started.")).WaitAsync(TestWait.Timeout);
+            if (BeforeStop is { } beforeStop) await beforeStop(attempt);
             Drained = true;
         }
     }
