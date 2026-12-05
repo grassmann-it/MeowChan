@@ -9,10 +9,11 @@ internal static class ProfileSqliteJournalPolicy
     // Schema bootstrap and maintenance retain the existing journal when possible. Check an inherited WAL's schema
     // before switching its mode. The session can enable WAL after bootstrap has accepted the store's schema.
     internal static SqliteConnection OpenTransientWriter(Func<SqliteConnection> open, ProfileStorageKind storage,
-        Action<SqliteConnection> validateExisting) => OpenWriter(open, storage, out _, validateExisting);
+        Action<SqliteConnection> validateExisting, ProfileSqliteTuning? tuning = null) =>
+        OpenWriter(open, storage, out _, validateExisting, tuning);
 
     internal static SqliteConnection OpenWriter(Func<SqliteConnection> open, ProfileStorageKind storage, out string mode,
-        Action<SqliteConnection>? validateInherited = null)
+        Action<SqliteConnection>? validateInherited = null, ProfileSqliteTuning? tuning = null)
     {
         try { return OpenConfigured(exclusiveRecovery: false, out mode); }
         catch (SqliteException error) when (CanRetryWithPrivateWalIndex(error))
@@ -41,8 +42,7 @@ internal static class ProfileSqliteJournalPolicy
                         // A returned "wal" confirms the switch. Starting a write transaction also exercises WAL
                         // opening and the shared-memory write lock before the connection is handed to the caller.
                         using (SqliteTransaction probe = writer.BeginTransaction(deferred: false)) probe.Rollback();
-                        command.CommandText = "PRAGMA wal_autocheckpoint=1000; PRAGMA journal_size_limit=67108864";
-                        command.ExecuteNonQuery();
+                        ProfileSqliteTuning.ApplyWalCheckpointing(command, tuning);
                         confirmedMode = "wal";
                         return writer;
                     }

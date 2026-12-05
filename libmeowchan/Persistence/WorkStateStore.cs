@@ -884,7 +884,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
     {
         SqliteConnection db = new(new SqliteConnectionStringBuilder
         {
-            DataSource = path, Mode = mode, Pooling = false, DefaultTimeout = 5
+            DataSource = path, Mode = mode, Cache = SqliteCacheMode.Private, Pooling = false, DefaultTimeout = 5
         }.ToString());
         try
         {
@@ -894,6 +894,8 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
                 ? "PRAGMA trusted_schema=OFF; PRAGMA query_only=ON;"
                 : "PRAGMA trusted_schema=OFF; PRAGMA synchronous=FULL;";
             options.ExecuteNonQuery();
+            ProfileSqliteTuning.ApplyConnectionPragmas(db, ProfileSqliteDatabaseKind.WorkState,
+                ProfileSqliteConnectionRole.TransientMaintenance, ProfileStorageKind.Unknown, tuning: null);
             return db;
         }
         catch { db.Dispose(); throw; }
@@ -930,21 +932,33 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
     {
         // Initialization and rare maintenance own short-lived native connections. Pooling would retain database
         // handles beyond the profile lease and prevent moving/deleting a closed profile on Windows.
-        return mode == SqliteOpenMode.ReadOnly ? OpenConnection()
-            : ProfileSqliteJournalPolicy.OpenTransientWriter(OpenConnection, _lease.StorageKind(), ValidateInheritedWalSchema);
+        SqliteConnection db = mode == SqliteOpenMode.ReadOnly ? OpenConnection()
+            : ProfileSqliteJournalPolicy.OpenTransientWriter(OpenConnection, _lease.StorageKind(),
+                ValidateInheritedWalSchema, _lease.SqliteTuning);
+        try
+        {
+            ProfileSqliteTuning.ApplyConnectionPragmas(db, ProfileSqliteDatabaseKind.WorkState,
+                ProfileSqliteConnectionRole.TransientMaintenance, _lease.StorageKind(), _lease.SqliteTuning);
+            return db;
+        }
+        catch
+        {
+            db.Dispose();
+            throw;
+        }
 
         SqliteConnection OpenConnection()
         {
-            SqliteConnection db = new(new SqliteConnectionStringBuilder
-            { DataSource = _databasePath, Mode = mode, Pooling = false }.ToString());
+            SqliteConnection connection = new(new SqliteConnectionStringBuilder
+            { DataSource = _databasePath, Mode = mode, Cache = SqliteCacheMode.Private, Pooling = false }.ToString());
             try
             {
-                db.Open();
-                return db;
+                connection.Open();
+                return connection;
             }
             catch
             {
-                db.Dispose();
+                connection.Dispose();
                 throw;
             }
         }
@@ -973,6 +987,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
 
     private static void Initialize(SqliteConnection db)
     {
+        ProfileSqliteTuning.ApplyNewDatabasePageSizeIfEmpty(db, ProfileSqliteDatabaseKind.WorkState);
         using SqliteTransaction transaction = db.BeginTransaction();
         using SqliteCommand command = db.CreateCommand();
         command.Transaction = transaction;

@@ -42,6 +42,9 @@ public sealed class ProfileLease : IDisposable
     /// <summary>Write limits of the profile's private lists (user settings); the defaults are the former fixed values.</summary>
     internal ProfileStoreLimits StoreLimits { get; } = new();
 
+    /// <summary>SQLite memory and WAL-checkpoint tuning shared by every session of this lease (user settings).</summary>
+    internal ProfileSqliteTuning SqliteTuning { get; } = new();
+
     private ProfileLease(string profileDirectory, FileStream lockStream, bool wasEmpty, ProfileDirectoryIdentity? identity)
     {
         ProfileDirectory = profileDirectory;
@@ -119,6 +122,16 @@ public sealed class ProfileLease : IDisposable
     private ProfileSqliteSession[] DatabaseSessions()
     {
         lock (_databaseSessions) return _databaseSessions.ToArray();
+    }
+
+    /// <summary>
+    /// Best-effort release of idle SQLite page-cache memory (and opt-in reader mmap windows) across open sessions
+    /// of this lease. Non-blocking per session gate; safe to invoke from background memory trimmers.
+    /// </summary>
+    internal void TryTrimDatabaseMemory()
+    {
+        if (!IsHeld) return;
+        foreach (ProfileSqliteSession session in DatabaseSessions()) session.TryShrinkMemory();
     }
 
     /// <summary>

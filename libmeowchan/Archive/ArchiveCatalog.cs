@@ -48,9 +48,12 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
             using (lease.DatabaseGate.Drain())
             using (SqliteConnection connection = ProfileSqliteJournalPolicy.OpenTransientWriter(
                 OpenBootstrapConnection, lease.StorageKind(),
-                db => ArchiveSql.ValidateSchema(db)))
-            using (SqliteTransaction transaction = connection.BeginTransaction(deferred: false))
+                db => ArchiveSql.ValidateSchema(db), lease.SqliteTuning))
             {
+                ProfileSqliteTuning.ApplyConnectionPragmas(connection, ProfileSqliteDatabaseKind.Archive,
+                    ProfileSqliteConnectionRole.TransientMaintenance, lease.StorageKind(), lease.SqliteTuning);
+                ProfileSqliteTuning.ApplyNewDatabasePageSizeIfEmpty(connection, ProfileSqliteDatabaseKind.Archive);
+                using SqliteTransaction transaction = connection.BeginTransaction(deferred: false);
                 int version = ArchiveSql.GetPragma(connection, "user_version", transaction);
                 int application = ArchiveSql.GetPragma(connection, "application_id", transaction);
                 bool fresh = version == 0 && application == 0;
@@ -139,7 +142,7 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 ProfileSqliteMaintenance.CheckInheritedWal(path);
-                return ArchiveSql.OpenConnection(path, SqliteOpenMode.ReadWriteCreate, setFullSync: false);
+                return ArchiveSql.OpenConnection(path, SqliteOpenMode.ReadWriteCreate, setFullSync: false, applyTuning: false);
             }
         }), cancellationToken);
     }
@@ -398,7 +401,7 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
     private long _validatedWriter, _validatedReader;
     private long _schemaValidations;
     private ProfileSqliteSession Session => _session ??= _lease.GetDatabaseSession(DatabasePath,
-        static (path, mode) => ArchiveSql.OpenConnection(path, mode, setFullSync: false), SqliteOpenMode.ReadWrite);
+        static (path, mode) => ArchiveSql.OpenConnection(path, mode, setFullSync: false, applyTuning: false), SqliteOpenMode.ReadWrite);
 
     /// <summary>The catalog's connection session (diagnostics and tests).</summary>
     internal ProfileSqliteSession DatabaseSession => Session;

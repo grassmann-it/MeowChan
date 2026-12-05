@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading;
 using Microsoft.Data.Sqlite;
 using MeowChan.Interfaces;
+using MeowChan.Persistence;
 
 namespace MeowChan.Archive;
 
@@ -17,7 +18,9 @@ internal static partial class ArchiveSql
     internal const int SchemaVersion = 13;
     internal const int ApplicationId = 0x4F43484E;
 
-    internal static SqliteConnection OpenConnection(string path, SqliteOpenMode mode, bool setFullSync = true)
+    internal static SqliteConnection OpenConnection(string path, SqliteOpenMode mode, bool setFullSync = true,
+        ProfileSqliteConnectionRole role = ProfileSqliteConnectionRole.TransientQuery,
+        ProfileSqliteTuning? tuning = null, bool applyTuning = true)
     {
         SqliteConnection connection = new SqliteConnection(new SqliteConnectionStringBuilder
         {
@@ -30,10 +33,14 @@ internal static partial class ArchiveSql
             RegisterSearchFunctions(connection);
             // Session and bootstrap writers set FULL inside the journal policy, after selecting exclusive locking
             // when needed to recover an inherited WAL. Standalone maintenance writers set FULL here.
+            // Likewise, PRAGMA cache_size initializes the pager and must not run before journal-policy recovery.
             using SqliteCommand pragma = connection.CreateCommand();
             pragma.CommandText = setFullSync && mode != SqliteOpenMode.ReadOnly
                 ? "PRAGMA busy_timeout=5000; PRAGMA synchronous=FULL;" : "PRAGMA busy_timeout=5000;";
             pragma.ExecuteNonQuery();
+            if (applyTuning && (mode == SqliteOpenMode.ReadOnly || setFullSync))
+                ProfileSqliteTuning.ApplyConnectionPragmas(connection, ProfileSqliteTuning.InferDatabaseKind(path),
+                    role, ProfileStorageKind.Unknown, tuning);
             return connection;
         }
         catch { connection.Dispose(); throw; }
