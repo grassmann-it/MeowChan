@@ -83,7 +83,7 @@ internal static class PluginSettingsPostUrsaChecks
 
         async Task LongHelpAsync()
         {
-            ContentControl host = window.FindControl<ContentControl>("SourcesPageHost")!;
+            ContentControl host = MergedSourcesSmoke.EnsureSourcesHost(window);
             object? retained = host.Content;
             try
             {

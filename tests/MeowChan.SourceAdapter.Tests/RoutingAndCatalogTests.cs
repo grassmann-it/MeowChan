@@ -135,4 +135,46 @@ public sealed class RoutingAndCatalogTests
         PluginWorkerException failure = await Assert.ThrowsAsync<PluginWorkerException>(() => adapter.GetBoard(new Uri("https://boards.4chan.org/g/")).GetThreadsAsync());
         Assert.Equal("catalog_pagination_loop", failure.Code);
     }
+
+    [Theory]
+    [InlineData("https://2ch.life/media/arch/2022-09-23/res/471209.html", true)]
+    [InlineData("https://2ch.su/media/arch/2022-09-23/res/471209.html", true)]
+    [InlineData("https://2ch.hk/media/arch/2022-09-23/res/471209.html", true)]
+    [InlineData("https://2ch.org/media/arch/2022-09-23/res/471209.html", true)]
+    [InlineData("https://2ch.life/media/arch/res/471209.html", true)]
+    [InlineData("https://2ch.life/media/arch/2022-02-30/res/471209.html", false)]
+    [InlineData("https://2ch.life/media/arch/2022-9-23/res/471209.html", false)]
+    [InlineData("https://2ch.life/media/arch/not-a-date/res/471209.html", false)]
+    [InlineData("https://2ch.life/media/arch/2022-09-23/res/471209.html/", false)]
+    public void DatedArchiveThreadRoutesValidateIsoDatesAndCanonicalizeToLiveThreadIdentity(string input, bool accepted)
+    {
+        SourceDescription source = new FourChanPlugin().Describe().Sources[0] with
+        {
+            SourceId = "2ch", Name = "2ch / Двач", BaseUri = new Uri("https://2ch.su/"),
+            Routes =
+            [
+                new UrlRoute(SourceResourceKind.Thread, "2ch.su", "/{board}/res/{thread}.html", IsCanonical: true, AllowTrailingSlash: false)
+                    { ThreadIdentifierKind = RouteIdentifierKind.Decimal },
+                new UrlRoute(SourceResourceKind.Thread, "2ch.su", "/{board}/arch/{date}/res/{thread}.html", AllowTrailingSlash: false)
+                    { ThreadIdentifierKind = RouteIdentifierKind.Decimal },
+                new UrlRoute(SourceResourceKind.Thread, "2ch.hk", "/{board}/arch/{date}/res/{thread}.html", AllowTrailingSlash: false)
+                    { ThreadIdentifierKind = RouteIdentifierKind.Decimal },
+                new UrlRoute(SourceResourceKind.Thread, "2ch.life", "/{board}/arch/{date}/res/{thread}.html", AllowTrailingSlash: false)
+                    { ThreadIdentifierKind = RouteIdentifierKind.Decimal },
+                new UrlRoute(SourceResourceKind.Thread, "2ch.life", "/{board}/arch/res/{thread}.html", AllowTrailingSlash: false)
+                    { ThreadIdentifierKind = RouteIdentifierKind.Decimal },
+                new UrlRoute(SourceResourceKind.Thread, "2ch.org", "/{board}/arch/{date}/res/{thread}.html", AllowTrailingSlash: false)
+                    { ThreadIdentifierKind = RouteIdentifierKind.Decimal }
+            ]
+        };
+        PluginSourceRouter router = new(source);
+        Assert.Equal(accepted, router.TryResolve(new Uri(input), out SourceResourceKind kind, out string board, out string? thread, out Uri? canonical));
+        if (accepted)
+        {
+            Assert.Equal(SourceResourceKind.Thread, kind);
+            Assert.Equal("media", board);
+            Assert.Equal("471209", thread);
+            Assert.Equal("https://2ch.su/media/res/471209.html", canonical!.AbsoluteUri);
+        }
+    }
 }

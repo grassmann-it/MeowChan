@@ -10,7 +10,7 @@ internal static class TagQueueCatalog
     {
         ("tagging.checklist.edit", "Tag checklist · {0}", "Tag-Checkliste · {0}"),
         ("tagging.checklist.input", "Use one own tag per line (up to {0}). At least one should be present when finishing in the gallery. Leave empty to turn off.", "Ein eigener Tag pro Zeile (bis zu {0}). Beim Fertigstellen in der Galerie sollte mindestens einer vorhanden sein. Zum Ausschalten leer lassen."),
-        ("tagging.checklist.invalid", "Enter valid, distinct tag names within the limit.", "Gültige, unterschiedliche Tag-Namen innerhalb des Limits eingeben."),
+        ("tagging.checklist.invalid", "Enter valid, distinct tag names within the limit.", "Gib gültige, unterschiedliche Tag-Namen innerhalb des Limits ein."),
         ("tagging.checklist.save", "Save checklist", "Checkliste speichern"),
         ("tagging.checklist.saved", "Tag checklist saved.", "Tag-Checkliste gespeichert."),
         ("tagging.checklist.delete", "The group's checklist will also be removed.", "Die Checkliste der Gruppe wird ebenfalls entfernt."),

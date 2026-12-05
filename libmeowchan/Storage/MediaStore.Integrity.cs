@@ -37,9 +37,9 @@ public sealed partial class MediaStore
                 entry.Length, entry.Sha256, entry.Md5, entry.Sha1, entry.SourceUrl)).ToArray();
         // History can retain an earlier path that was subsequently damaged and repaired elsewhere.
         // Count actual verified copies, not stale manifest claims; never select latest/current.
-        bool conflictingClaims = candidates.GroupBy(entry => entry.FileName,
-                OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal)
-            .Any(group => group.Select(entry => (entry.Length, Sha: entry.Sha256.ToLowerInvariant(), entry.Md5)).Distinct().Skip(1).Any());
+        bool conflictingClaims = HasConflictingFileClaims(
+            candidates.Select(entry => (entry.FileName, entry.Length, entry.Sha256, entry.Md5)),
+            caseInsensitiveFileNames: OperatingSystem.IsWindows() || OperatingSystem.IsMacOS());
         MediaCommitResult? result = null;
         int verified = 0;
         foreach (MediaManifestEntry entry in candidates)
@@ -52,11 +52,18 @@ public sealed partial class MediaStore
             verified++;
             MediaCommitResult verifiedResult = ToResult(item, path!, digest, true);
             result = verifiedResult with
-            { Verification = VerifiedOriginalStamp.Create(path!, digest.Identity, manifestStamp, verifiedResult.AssetId!) };
+            { Verification = VerifiedOriginalStamp.Create(path!, digest.ReceiptIdentity, manifestStamp, verifiedResult.AssetId!) };
         }
         if (conflictingClaims || verified > 1) return (null, true);
         return (result, false);
     }
+
+    internal static bool HasConflictingFileClaims(IEnumerable<(string FileName, long Length, string Sha256, string? Md5)> claims,
+        bool caseInsensitiveFileNames) =>
+        claims.GroupBy(claim => claim.FileName,
+                caseInsensitiveFileNames ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal)
+            .Any(group => group.Select(claim => (claim.Length, Sha: claim.Sha256.ToLowerInvariant(), claim.Md5))
+                .Distinct().Skip(1).Any());
 
     internal static bool MatchesLegacyRestore(DownloadItem item, MediaAssetReference asset) =>
         asset.MediaIdentifier == item.MediaIdentifier && asset.Variant == item.Variant
@@ -131,7 +138,7 @@ public sealed partial class MediaStore
     }
 
     private static bool AddBindings(MediaManifest manifest, DownloadItem item, string assetId, FileDigest digest,
-        SourceMediaIntegrityPolicySnapshot? policy)
+        SourceMediaIntegrityPolicySnapshot? policy, string? publishedFileName = null)
     {
         MediaActualIntegrity actual = Actual(digest);
         ValidateBindingCollisions(manifest, item, assetId, actual);
@@ -162,6 +169,18 @@ public sealed partial class MediaStore
             MediaAttachmentBinding binding = new(reference, MediaIntegrityValidation.Acquisition(item), assetId, provider, actual, acceptance);
             MediaIntegrityValidation.ValidateBinding(reference.RevisionKey, binding);
             manifest.AttachmentBindings.Add(reference.RevisionKey, binding);
+            if (manifest.BoundOriginalsByFileNameCache is { } boundByFileName)
+            {
+                string? fileName = publishedFileName
+                    ?? (manifest.Assets.TryGetValue(assetId, out MediaManifestAsset? boundAsset) ? boundAsset.Entry.FileName : null);
+                if (fileName == null) manifest.BoundOriginalsByFileNameCache = null;
+                else
+                {
+                    if (!boundByFileName.TryGetValue(fileName, out List<MediaAttachmentBinding>? list))
+                        boundByFileName[fileName] = list = new List<MediaAttachmentBinding>(1);
+                    list.Add(binding);
+                }
+            }
             changed = true;
         }
         return changed;
@@ -170,9 +189,21 @@ public sealed partial class MediaStore
     private static string? FindBoundAssetId(MediaManifest manifest, DownloadItem item) => item.AttachmentReferences
         .Select(reference => manifest.AttachmentBindings.GetValueOrDefault(reference.RevisionKey)?.AssetId).FirstOrDefault(id => id != null);
 
-    private static ILookup<string, MediaAttachmentBinding> BoundOriginalsByFileName(MediaManifest manifest) => manifest.AttachmentBindings.Values
-        .ToLookup(binding => manifest.Assets[binding.AssetId].Entry.FileName,
+    private static Dictionary<string, List<MediaAttachmentBinding>> BoundOriginalsByFileName(MediaManifest manifest)
+    {
+        if (manifest.BoundOriginalsByFileNameCache is { } cached) return cached;
+        Dictionary<string, List<MediaAttachmentBinding>> index = new(
             OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        foreach (MediaAttachmentBinding binding in manifest.AttachmentBindings.Values)
+        {
+            string fileName = manifest.Assets[binding.AssetId].Entry.FileName;
+            if (!index.TryGetValue(fileName, out List<MediaAttachmentBinding>? list))
+                index[fileName] = list = new List<MediaAttachmentBinding>(1);
+            list.Add(binding);
+        }
+        manifest.BoundOriginalsByFileNameCache = index;
+        return index;
+    }
 
     private static string? BoundPathForCommit(MediaManifest manifest, DownloadItem item, FileDigest digest, string directory)
     {
@@ -219,7 +250,7 @@ public sealed partial class MediaStore
         // still need a measurement to corroborate SHA-1 in other binding evidence.
         FileDigest? digest = await TryHashFileAsync(path!, token, first.Actual.Length, CountersFor(item),
             captureIdentity: item.WorkResourceUrl != null,
-            additional: hasHistoricalReference ? AdditionalDigests.Sha1 : AdditionalDigests.None).ConfigureAwait(false);
+            additional: hasHistoricalReference ? AdditionalDigests.Sha1 : AdditionalDigests.None, releaseCache: true).ConfigureAwait(false);
         if (digest == null || digest.Length != first.Actual.Length
             || !string.Equals(digest.Sha256, first.Actual.Sha256, StringComparison.OrdinalIgnoreCase)
             || hasHistoricalReference && first.Actual.Sha1 is { } sha1 && !SameBase64Digest(sha1, Convert.ToBase64String(digest.Sha1)))
@@ -232,8 +263,8 @@ public sealed partial class MediaStore
         MediaActualIntegrity actual = hasHistoricalReference ? first.Actual with { Sha1 = Convert.ToBase64String(digest.Sha1) } : first.Actual;
         ValidateBindingCollisions(manifest, item, first.AssetId, actual);
         return new MediaCommitResult(path!, digest.Length, digest.Sha256, true) {
-            AssetId = first.AssetId, AcquisitionRevisionKey = item.AcquisitionRevisionKey,
-            Verification = VerifiedOriginalStamp.Create(path!, digest.Identity, manifestStamp, first.AssetId),
+            AssetId = first.AssetId, MeasuredFile = digest.Identity, AcquisitionRevisionKey = item.AcquisitionRevisionKey,
+            Verification = VerifiedOriginalStamp.Create(path!, digest.ReceiptIdentity, manifestStamp, first.AssetId),
             AttachmentRevisionKeys = Array.AsReadOnly(item.AttachmentReferences.Select(reference => reference.RevisionKey).ToArray()) };
     }
 }

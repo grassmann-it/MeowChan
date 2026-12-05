@@ -212,11 +212,11 @@ public sealed class MakabaUboachanWaveIntegrationTests
     }
 
     [Fact]
-    public async Task MakabaMetadataCannotFollowRedirectToAnOriginalOnlyHost()
+    public async Task MakabaMetadataCannotFollowRedirectToARouteOnlyHost()
     {
         using TempDirectory profile = new();
         Configure(profile.Path);
-        using MakabaUboachanWaveFixtures fixture = new() { RedirectMetadataToOriginalOnlyHost = true };
+        using MakabaUboachanWaveFixtures fixture = new() { RedirectMetadataToRouteOnlyHost = true };
         await using (FixtureSession session = new(profile.Path, fixture))
         {
             DesktopSessionHost host = session.Host;

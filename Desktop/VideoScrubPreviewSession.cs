@@ -50,6 +50,8 @@ internal sealed class VideoScrubPreviewSession : IAsyncDisposable
     private readonly TaskCompletionSource _disposed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private bool _unavailable, _disposing;
     private int _decodes;
+    // P-086: engine and private file copy shared by this session's native decodes; released after the last one returned.
+    private readonly VideoDecodeContext? _decodeContext;
 
     private sealed class Work(int slot, CancellationTokenSource cancel)
     {
@@ -63,6 +65,7 @@ internal sealed class VideoScrubPreviewSession : IAsyncDisposable
     internal VideoScrubPreviewSession(VideoScrubPreviewCache cache, MediaAssetSnapshot manifest, MediaAssetReference asset, VerifiedFileMemo verifiedFiles)
     {
         _cache = cache; _manifest = manifest; Asset = asset; _verifiedFiles = verifiedFiles;
+        _decodeContext = cache.Decoder.CreateContext();
     }
 
     internal MediaAssetReference Asset { get; }
@@ -121,10 +124,18 @@ internal sealed class VideoScrubPreviewSession : IAsyncDisposable
 
     private Work Start(int slot, TimeSpan duration)
     {
-        Work work = new(slot, CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token));
-        _live.Add(work);
-        work.Task = Task.Run(() => LoadAsync(work, duration), CancellationToken.None);
-        return work;
+        CancellationTokenSource? cancel = null;
+        try
+        {
+            cancel = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+            Work work = new(slot, cancel);
+            _live.Add(work);
+            try { work.Task = Task.Run(() => LoadAsync(work, duration), CancellationToken.None); }
+            catch { _live.Remove(work); throw; }
+            cancel = null;
+            return work;
+        }
+        finally { cancel?.Dispose(); }
     }
 
     private void Leave(Work work)
@@ -209,7 +220,8 @@ internal sealed class VideoScrubPreviewSession : IAsyncDisposable
                 try
                 {
                     decoding = _cache.Decoder.DecodeAsync(video, VideoScrubSlots.Start(work.Slot, duration),
-                        VideoScrubPreviewOptions.ThumbnailMaximumWidth, VideoScrubPreviewOptions.ThumbnailMaximumHeight, bounded.Token);
+                        VideoScrubPreviewOptions.ThumbnailMaximumWidth, VideoScrubPreviewOptions.ThumbnailMaximumHeight, bounded.Token,
+                        _decodeContext);
                 }
                 catch
                 {
@@ -396,6 +408,8 @@ internal sealed class VideoScrubPreviewSession : IAsyncDisposable
         _verifyGate.Dispose();
         _commitGate.Dispose();
         _lifetime.Dispose();
+        // A native decode that outlived its timeout still holds the context; its resources go when it returns, not here.
+        if (_decodeContext != null) _ = _decodeContext.DisposeAsync().AsTask();
         _disposed.TrySetResult();
     }
 }

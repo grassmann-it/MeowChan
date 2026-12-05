@@ -174,7 +174,7 @@ internal static class BooruMediaProjection
     internal static BooruMediaDetails? Find(BooruCatalogSnapshot catalog, BooruPostKey identity, bool localFilePresent = true)
     {
         ArgumentNullException.ThrowIfNull(catalog);
-        BooruPostRecord? record = catalog.TryGetPost(identity);
+        BooruPostRecord? record = catalog.VisiblePost(identity);
         return record == null ? null : Describe(record, catalog.Watchers, localFilePresent);
     }
 
@@ -295,13 +295,13 @@ internal static class BooruMediaGallery
         ArgumentNullException.ThrowIfNull(openManifest);
         if (entry.BooruIdentity is not { } identity || catalog == null || entry.Presence != MediaLibraryPresence.Present
             || entry.Directory == null || entry.AssetId == null) return null;
-        BooruPostRecord? record = catalog.TryGetPost(identity);
-        if (catalog.ContentUnconfirmed?.Invoke(identity) == true || record == null || record.LocalAssetId != entry.AssetId
+        BooruPostRecord? record = catalog.VisiblePost(identity);
+        if (record == null || record.LocalAssetId != entry.AssetId
             || !string.Equals(BooruMediaProjection.DirectoryOf(record), entry.Directory, StringComparison.Ordinal)) return null;
         MediaAssetSnapshot manifest;
         try { manifest = await openManifest(entry.Directory, cancellationToken).ConfigureAwait(false); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException) { return null; }
-        if (catalog.ContentUnconfirmed?.Invoke(identity) == true
+        if (!catalog.CheckContent(record.Post).IsAllowed
             || manifest.Status != MediaManifestStatus.Available || manifest.FindById(entry.AssetId) is not { } asset
             || !BooruMediaProjection.IsTheOriginalOf(asset, identity)
             || !string.Equals(asset.Sha256, entry.Sha256, StringComparison.OrdinalIgnoreCase) || asset.Length != entry.Length

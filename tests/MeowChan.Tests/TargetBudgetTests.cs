@@ -16,7 +16,7 @@ public sealed class TargetBudgetTests
         int requests = 0;
         using StubProvider provider = new(() => Interlocked.Increment(ref requests), payload);
         StubImageBoard board = provider.Board;
-        DownloadQueue queue = new(1, 1L << 30, 1);
+        await using DownloadQueue queue = new(1, 1L << 30, 1);
         bool full = true;
         queue.TargetGate.ProbeOverride = (path, reserve, size, token) => Task.FromResult<string?>(path.EndsWith("full") && full ? "free-space-reserve" : null);
         DownloadItem blocked = Item(board, directory, "full", 1);
@@ -50,7 +50,7 @@ public sealed class TargetBudgetTests
         BudgetTime clock = new();
         using StubProvider provider = new(() => { }, [1]);
         StubImageBoard board = provider.Board;
-        DownloadQueue queue = new(1, 1L << 30, timeProvider: clock);
+        await using DownloadQueue queue = new(1, 1L << 30, timeProvider: clock);
         int probes = 0;
         bool offline = true;
         queue.TargetGate.ProbeOverride = (_, _, _, _) =>
@@ -92,7 +92,7 @@ public sealed class TargetBudgetTests
         using TempDirectory directory = new();
         using StubProvider provider = new(() => { }, [1, 2, 3]);
         StubImageBoard board = provider.Board;
-        DownloadQueue queue = new(1, 1L << 30, 1);
+        await using DownloadQueue queue = new(1, 1L << 30, 1);
         bool full = true;
         queue.TargetGate.ProbeOverride = (path, _, _, _) => Task.FromResult<string?>(path.EndsWith("full") && full ? "disk-full" : null);
         DownloadItem blocked = Item(board, directory, "full", 1);
@@ -136,7 +136,7 @@ public sealed class TargetBudgetTests
             }
             File.Move(source, destination, overwrite);
         });
-        DownloadQueue queue = new(1, 1L << 30, 1, mediaStore: mediaStore);
+        await using DownloadQueue queue = new(1, 1L << 30, 1, mediaStore: mediaStore);
         queue.TargetGate.ProbeOverride = (_, _, _, _) => Task.FromResult<string?>(null);
         try
         {
@@ -176,7 +176,7 @@ public sealed class TargetBudgetTests
         using TempDirectory directory = new();
         using StubProvider provider = new(() => { }, [1]);
         StubImageBoard board = provider.Board;
-        DownloadQueue queue = new(1, 1L << 30, 2);
+        await using DownloadQueue queue = new(1, 1L << 30, 2);
         CapacityFilter filter = new();
         DownloadItem filtered = Item(board, directory, "filtered", 1);
         filtered.Filter = filter;
@@ -209,7 +209,7 @@ public sealed class TargetBudgetTests
     {
         using TempDirectory directory = new();
         using CancellationTokenSource caller = new();
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         int probes = 0;
@@ -305,7 +305,7 @@ public sealed class TargetBudgetTests
             LastAttemptAt = due.AddMinutes(-30), DueAt = due };
         Assert.True(store.CommitMedia(previous));
         MediaStore failingStore = new((_, _, _) => throw new IOException("Controlled disk full at publication", unchecked((int)0x80070070)));
-        DownloadQueue firstQueue = new(1, 1L << 30, mediaStore: failingStore);
+        await using DownloadQueue firstQueue = new(1, 1L << 30, mediaStore: failingStore);
         firstQueue.TargetGate.ProbeOverride = (_, _, _, _) => Task.FromResult<string?>(null);
         // Core-IVT queue fixture: synchronous seeding is complete; producers require Ready.
         lease.Admission.CompleteStartup();
@@ -318,7 +318,7 @@ public sealed class TargetBudgetTests
         await firstQueue.StopAllAsync().WaitAsync(TestWait.Timeout);
 
         DownloadItem restored = Item(board, destination, "full", 1);
-        DownloadQueue secondQueue = new(1, 1L << 30);
+        await using DownloadQueue secondQueue = new(1, 1L << 30);
         secondQueue.ConfigureWorkState(store);
         try
         {
@@ -352,7 +352,7 @@ public sealed class TargetBudgetTests
             Status = MediaWorkStatus.Waiting, Attempts = 3, ConsecutiveNotFound = 3, HttpStatus = 404,
             LastAttemptAt = clock.GetUtcNow().AddMinutes(-60), DueAt = clock.GetUtcNow().AddSeconds(-1) };
         store.CommitMedia(previous);
-        DownloadQueue queue = new(1, 1L << 30, timeProvider: clock);
+        await using DownloadQueue queue = new(1, 1L << 30, timeProvider: clock);
         queue.TargetGate.ProbeOverride = (_, _, _, _) => Task.FromResult<string?>("target-unavailable");
         // Core-IVT queue fixture: synchronous seeding is complete; producers require Ready.
         lease.Admission.CompleteStartup();
@@ -388,7 +388,7 @@ public sealed class TargetBudgetTests
         item.Filter = new OmitFilter(noMatch);
         WorkResource owner = store.CommitIntent(new WorkResource { Url = item.Thread.Url, OutputRoot = directory.Path,
             Generation = 1, Intent = WorkIntent.Watching, IsThread = true });
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         // Core-IVT queue fixture: synchronous seeding is complete; producers require Ready.
         lease.Admission.CompleteStartup();
         queue.ConfigureWorkState(store); queue.BindWork(item.Thread, owner);
@@ -414,18 +414,16 @@ public sealed class TargetBudgetTests
 
     private sealed class StubProvider : IDisposable
     {
-        private readonly DelegateHandler _handler;
         internal StubImageBoard Board { get; }
         internal StubProvider(Action requested, byte[] payload)
         {
-            _handler = new((_, _) =>
+            Board = StubImageBoardFactory.Create((_, _) =>
             {
                 requested();
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(payload) });
             });
-            Board = new(_handler);
         }
-        public void Dispose() { Board.Dispose(); _handler.Dispose(); }
+        public void Dispose() => Board.Dispose();
     }
     private static DownloadItem Item(StubImageBoard board, TempDirectory directory, string target, int id)
     {

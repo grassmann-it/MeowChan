@@ -17,6 +17,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Plugins;
+using MeowChan.Desktop.WorkViews;
 using MeowChan.PluginHost.Activation;
 using MeowChan.PluginHost.Configuration;
 using MeowChan.PluginSdk;
@@ -37,7 +38,8 @@ public partial class PluginsPage : UserControl, IDisposable
     private string? _renderedKey;
     internal const double NarrowPaneWidth = 900;
     internal const double ListPaneWidth = 360;
-    internal const double DetailPaneMaxWidth = 820;
+    // The detail takes the width the window offers; only the reading measure inside a card decides line length, not the pane.
+    internal const double DetailPaneMaxWidth = double.PositiveInfinity;
     private bool _narrow;
     private bool _showDetails;
     private bool _ended;
@@ -94,6 +96,10 @@ public partial class PluginsPage : UserControl, IDisposable
         _headerStackBelowWidth = C<PageHeader>("PluginsPageHeader").StackBelowWidth;
         InitializePluginDetails();
         InitializePluginActions();
+        PluginHeaderActions headerActions = C<PluginHeaderActions>("PluginsHeaderActions");
+        headerActions.ApplyFit = ApplyHeaderFit;
+        headerActions.MoreAlwaysNeeded = () => _workView == WorkView.Barebones
+            && (!C<ComboBox>("PluginListFilter").IsVisible || !_bulkMode);
         CommandBindings.EnsureIconBeforeText(C<Button>("PluginsMarketplace"), CommandCatalog.Get("navigation.sources").Icon);
         CommandBindings.EnsureIconBeforeText(C<Button>("PluginsLocalTagger"), CommandCatalog.Get("navigation.tagging").Icon);
         C<Grid>("PluginDetailLayout").LayoutUpdated += FitPluginDraftFooter;
@@ -121,9 +127,13 @@ public partial class PluginsPage : UserControl, IDisposable
             || !string.Equals(_services?.PluginDirectory, services.PluginDirectory, StringComparison.Ordinal);
         if (catalogChanged) ResetCatalog();
         _services = services;
-        StartCatalogWatchers();
+        // P-090: file watchers belong to a shown page; an inactive page parks them and reads afresh on return.
+        if (_statusTimer.IsEnabled) StartCatalogWatchers();
+        else { StopCatalogWatchers(); _catalogWatchersParked = true; }
         if (catalogChanged) InvalidateCatalog();
-        ToolTip.SetTip(C<Button>("PluginsFolder"), services.PluginDirectory);
+        Button folder = C<Button>("PluginsFolder");
+        ToolTip.SetTip(folder, services.PluginDirectory);
+        AutomationProperties.SetHelpText(folder, services.PluginDirectory);
         C<Button>("PluginsMarketplace").IsVisible = services.Marketplace != null;
         C<Button>("PluginsLocalTagger").IsVisible = services.LocalTaggerModels != null;
     }
@@ -132,6 +142,13 @@ public partial class PluginsPage : UserControl, IDisposable
         if (_ended) return;
         _renderedGrantsKey = null;
         _statusTimer.Start();
+        if (_catalogWatchersParked && _services != null)
+        {
+            // Changes while the watchers were parked went unobserved: resume watching first, then read a fresh catalog.
+            _catalogWatchersParked = false;
+            StartCatalogWatchers();
+            Interlocked.Increment(ref _catalogInvalidation);
+        }
         if (_catalog == null || CatalogInvalidated) await EnsureCatalogAsync();
         else UpdateLiveStatus();
         if (_ended) return;
@@ -190,6 +207,7 @@ public partial class PluginsPage : UserControl, IDisposable
             ClosePluginActionMenu();
             _listPresentations.Clear();
             _pluginRows = null;
+            _pluginOverviewWorkersSignature = null;
             Localize(); RenderError(); RenderList(); RenderDetails(); RenderPluginProbeResult();
             RowStatusChanged?.Invoke(this, EventArgs.Empty);
         });
@@ -199,6 +217,7 @@ public partial class PluginsPage : UserControl, IDisposable
         foreach ((string name, string key) in new[]
         {
             ("PluginsTitle","nav.sources"),("PluginsSubtitle","sources.subtitle"),("PluginsEmpty","plugins.empty"),
+            ("PluginOverviewWorkersTitle","plugins.workerHost.title"),("PluginOverviewHint","plugins.choosePlugin"),
             ("PluginTestHint","plugins.testHint"),("PluginEditorHint","plugins.editorHint"),
             ("PluginSourceToolsHeading","plugins.sourceTools")
         }) C<TextBlock>(name).Text = name == "PluginEditorHint" ? Texts.T(key, string.Empty) : Texts.T(key);
@@ -225,9 +244,10 @@ public partial class PluginsPage : UserControl, IDisposable
         CommandBindings.EnsureIconBeforeText(C<Button>("PluginSelectCandidate"), CommandCatalog.Get("plugins.select-candidate").Icon);
         CommandBindings.EnsureIconBeforeText(C<Button>("PluginRollback"), CommandCatalog.Get("plugins.rollback").Icon);
         Button add = C<Button>("PluginsAdd");
-        add.Content = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8, Children = { CommandBindings.NamedIcon("plus"), new TextBlock { Text = Texts.T("plugins.add") } } }; AutomationProperties.SetName(add, Texts.T("plugins.add")); ToolTip.SetTip(add, Texts.T("plugins.add.help"));
+        string addHelp = Texts.T("plugins.add.help");
+        add.Content = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8, Children = { CommandBindings.NamedIcon("plus"), new TextBlock { Text = Texts.T("plugins.add") } } }; AutomationProperties.SetName(add, Texts.T("plugins.add")); ToolTip.SetTip(add, addHelp); AutomationProperties.SetHelpText(add, addHelp);
         Button emptyAdd = C<Button>("PluginsEmptyAdd");
-        emptyAdd.Content = IconAndLabel("plus", Texts.T("plugins.add")); AutomationProperties.SetName(emptyAdd, Texts.T("plugins.add")); ToolTip.SetTip(emptyAdd, Texts.T("plugins.add.help"));
+        emptyAdd.Content = IconAndLabel("plus", Texts.T("plugins.add")); AutomationProperties.SetName(emptyAdd, Texts.T("plugins.add")); ToolTip.SetTip(emptyAdd, addHelp); AutomationProperties.SetHelpText(emptyAdd, addHelp);
         C<Button>("PluginsReviewRepairs").Content = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8, Children = { CommandBindings.NamedIcon("check"), new TextBlock { Text = Texts.T("plugins.repair.review") } } };
         C<TextBlock>("PluginInventoryHeader").Text = Texts.T("plugins.inventoryProblems");
         AutomationProperties.SetName(PluginList, Texts.T("nav.plugins"));
@@ -237,8 +257,14 @@ public partial class PluginsPage : UserControl, IDisposable
         C<Expander>("PluginEditorExpander").Header = Texts.T("plugins.editorConfiguration");
         C<TextBox>("PluginProbeUrl").PlaceholderText = Texts.T("plugins.probeUrl");
         AutomationProperties.SetName(C<TextBox>("PluginProbeUrl"), Texts.T("plugins.probeUrl"));
-        AutomationProperties.SetName(C<TextBox>("PluginEditorExecutable"), Texts.T("plugins.editorExecutable"));
-        AutomationProperties.SetName(C<TextBox>("PluginEditorArguments"), Texts.T("plugins.editorArguments"));
+        AutomationProperties.SetName(C<TextBox>("PluginProbeResult"), Texts.T("plugins.probeResult"));
+        string editorHint = C<TextBlock>("PluginEditorHint").Text ?? string.Empty;
+        TextBox editorExecutable = C<TextBox>("PluginEditorExecutable");
+        TextBox editorArguments = C<TextBox>("PluginEditorArguments");
+        AutomationProperties.SetName(editorExecutable, Texts.T("plugins.editorExecutable"));
+        AutomationProperties.SetHelpText(editorExecutable, editorHint);
+        AutomationProperties.SetName(editorArguments, Texts.T("plugins.editorArguments"));
+        AutomationProperties.SetHelpText(editorArguments, editorHint);
         SetTestStatus(_testStatusKey, _testStatusArguments);
         LocalizeListTools();
         LocalizeOpenSections();
@@ -248,7 +274,12 @@ public partial class PluginsPage : UserControl, IDisposable
         C<ComboBox>("PluginCategory").SelectedIndex = selected < 0 ? 2 : selected;
         AutomationProperties.SetName(C<ComboBox>("PluginCategory"), Texts.T("sources.show"));
         C<TextBlock>("SourcesShowLabel").Text = Texts.T("sources.show");
-        if (_services != null) ToolTip.SetTip(C<Button>("PluginsFolder"), CommandBindings.Tooltip("plugins.folder") + "\n" + _services.PluginDirectory);
+        if (_services != null)
+        {
+            Button folderButton = C<Button>("PluginsFolder");
+            ToolTip.SetTip(folderButton, CommandBindings.Tooltip("plugins.folder") + "\n" + _services.PluginDirectory);
+            AutomationProperties.SetHelpText(folderButton, _services.PluginDirectory);
+        }
         _refreshing = false;
     }
     private bool Included(PluginCatalogEntry entry) => SourcesPluginsFilterPolicy.Includes(entry, Filter);
@@ -324,14 +355,18 @@ public partial class PluginsPage : UserControl, IDisposable
             string.Join(" · ", presentation.Filters.Select(filter => filter.Name)) }.Where(value => !string.IsNullOrEmpty(value)));
         C<TextBlock>("PluginCapabilities").Text = functions;
         C<TextBlock>("PluginCapabilities").IsVisible = functions.Length > 0;
-        C<TextBlock>("PluginStatus").Text = PluginContentPresentation.DescribeStatus(presentation);
+        TextBlock statusLine = C<TextBlock>("PluginStatus");
+        statusLine.Text = PluginContentPresentation.DescribeStatus(presentation);
+        // The status card carries the primary state; show the secondary badge line only for extra states it does not name.
+        statusLine.IsVisible = presentation.IsRollbackPinned || presentation.HasExplicitlyReviewedSdkTransition
+            || (presentation.PendingKind != PluginPendingKind.None && !presentation.IsPendingCandidateBuild);
         RenderLifecycle(entry, presentation);
         RenderFileChoices(entry);
         C<Desktop.Controls.StatFooterRow>("PluginStats").Update(PluginCardStats.Items(presentation, GroupMembers(entry).Count(Included),
             PluginActivityTracker.IsBusy(presentation)));
         RenderPluginAccounts(entry, presentation);
         RefreshPluginAttention(entry, presentation);
-        string hint = PluginContentPresentation.DescribeStatusHint(presentation);
+        string hint = FilterStatusHint(presentation, C<TextBlock>("PluginAttention").Text, C<TextBlock>("PluginLifecycleNext").Text);
         C<TextBlock>("PluginStatusHint").Text = hint;
         C<TextBlock>("PluginStatusHint").IsVisible = hint.Length > 0;
         C<StackPanel>("PluginSourceExpander").IsVisible = entry.SourcePath != null;
@@ -350,11 +385,16 @@ public partial class PluginsPage : UserControl, IDisposable
         C<TextBlock>("PluginDraftStatus").Text = Texts.T(stale ? "plugins.stale" : draft?.Dirty == true ? "plugins.draft"
             : savedBuildDraft ? "plugins.draftBuildLocked" : _savedNoticeKey != null ? "plugins.savedNextStart" : "plugins.settingsHint");
         C<TextBlock>("PluginDraftStatus").Classes.Set("workspace-error", stale);
+        // The footer is an action surface for a real draft. Without one (or with an unchanged draft) it showed two disabled
+        // buttons and "No changed draft is available." (Tom, 04.12.); it now stays out of the card entirely.
+        bool hasDraft = draft?.HasDiscardableChanges == true || stale || savedBuildDraft || _savedNoticeKey == _selectedKey;
+        C<Border>("PluginDraftFooter").IsVisible = hasDraft;
         TextBlock draftSummary = C<TextBlock>("PluginDraftSummary");
         draftSummary.Text = C<TextBlock>("PluginDraftStatus").Text;
-        draftSummary.IsVisible = stale || draft?.Dirty == true || savedBuildDraft;
+        draftSummary.IsVisible = hasDraft;
         draftSummary.Classes.Set("workspace-error", stale);
         SetAction("PluginSave", stale ? "plugins.stale" : "plugins.reason.unchanged", draft?.Dirty == true && !stale);
+        C<Button>("PluginSave").Classes.Set("primary", draft?.Dirty == true && !stale);
         SetAction("PluginDiscard", "plugins.reason.noDraft", draft != null);
         ShowReasons("PluginDraftReasons", "PluginSave", "PluginDiscard");
         RefreshPluginActions();
@@ -400,8 +440,8 @@ public partial class PluginsPage : UserControl, IDisposable
     private void FitPluginDraftFooter(object? sender, EventArgs e)
     {
         Grid layout = C<Grid>("PluginDetailLayout");
-        if (_ended || !layout.IsEffectivelyVisible || layout.Bounds.Height <= 0) return;
         Border footer = C<Border>("PluginDraftFooter");
+        if (_ended || !footer.IsVisible || !layout.IsEffectivelyVisible || layout.Bounds.Height <= 0) return;
         SelectableTextBlock reasons = C<SelectableTextBlock>("PluginDraftReasons");
         double actionsHeight = C<WrapPanel>("PluginPrimaryActions").DesiredSize.Height;
         double rest = footer.DesiredSize.Height - reasons.DesiredSize.Height;
@@ -424,6 +464,7 @@ public partial class PluginsPage : UserControl, IDisposable
         C<ContentControl>("SourceContentHost").IsVisible = sources && (!_narrow || !showingSourcePlugin);
         Border detail = C<Border>("PluginDetailCard");
         detail.IsVisible = hasSelection && _showDetails;
+        UpdateListEmptySpan();
         FitHeaderActions();
         C<Button>("PluginBack").IsVisible = detail.IsVisible && !list.IsVisible;
         if (showingSourcePlugin) CommandBindings.ApplyLabeled(C<Button>("PluginBack"), "sources.back", Texts.T("sources.backToSource"));
@@ -472,6 +513,7 @@ public partial class PluginsPage : UserControl, IDisposable
         if (!C<Button>("PluginBack").IsEffectivelyVisible || IsDiscardConfirmationOpen) return false;
         if (ShowingSourcePluginDetails) return ReturnToSourceOverview();
         _showDetails = false;
+        _olderBuildsGroup = null;
         ApplyPaneVisibility();
         PluginList.SelectId(CardKey(Selected?.Key), reveal: true);
         FocusListOrFilter();
@@ -480,7 +522,7 @@ public partial class PluginsPage : UserControl, IDisposable
     private void OnCategoryChanged(object? sender, SelectionChangedEventArgs e)
     {
         if (_refreshing) return;
-        ClosePluginActionMenu(); CancelDiscardConfirmation(); _showDetails = false;
+        ClosePluginActionMenu(); CancelDiscardConfirmation(); _showDetails = false; _olderBuildsGroup = null;
         _bulkMarks.Clear();
         _pluginRows = null;
         RenderList();
@@ -575,9 +617,15 @@ public partial class PluginsPage : UserControl, IDisposable
         C<Ursa.Controls.LoadingIcon>("PluginOperationLoading").IsVisible = false;
         ScheduleCatalogRefresh();
     }
+    private bool _catalogWatchersParked;
+    /// <summary>Plugin inventory/profile watchers currently installed (diagnostics and tests).</summary>
+    internal int CatalogWatcherCount => _catalogWatchers.Count;
+
     internal void Deactivate()
     {
         _statusTimer.Stop(); _catalogRefreshTimer.Stop();
+        StopCatalogWatchers(); // P-090
+        _catalogWatchersParked = _services != null;
         CloseBundledRepairPreview(); ClosePluginActionMenu(); CancelDiscardConfirmation();
         CancelOperation();
         if (!_ended) RenderDetails();

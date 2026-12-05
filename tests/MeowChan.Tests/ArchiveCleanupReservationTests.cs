@@ -16,7 +16,8 @@ public sealed class ArchiveCleanupReservationTests
         using StubImageBoard provider = new();
         MemoryWorkStateStore work = new();
         WorkResource original = work.CommitIntent(Completed(temp.Path));
-        await using Registry registry = new([provider], new DownloadQueue(1, 1L << 30), temp.Path,
+        await using DownloadQueue queue = new(1, 1L << 30);
+        await using Registry registry = new([provider], queue, temp.Path,
             TimeSpan.FromMinutes(1), 60, workStore: work);
         IAsyncDisposable reservation = Assert.IsAssignableFrom<IAsyncDisposable>(
             await registry.TryReserveArchiveCleanupAsync([Target(temp.Path)]));
@@ -41,7 +42,8 @@ public sealed class ArchiveCleanupReservationTests
     {
         using TempDirectory temp = new();
         using StubImageBoard provider = new();
-        await using Registry registry = new([provider], new DownloadQueue(1, 1L << 30), temp.Path,
+        await using DownloadQueue queue = new(1, 1L << 30);
+        await using Registry registry = new([provider], queue, temp.Path,
             TimeSpan.FromMinutes(1), 60);
         ArchiveCleanupResource target = Target(temp.Path) with { Id = new("offline-source", "b", "456"), Url = "https://offline.invalid/456" };
         await using IAsyncDisposable? reservation = await registry.TryReserveArchiveCleanupAsync([target]);
@@ -68,7 +70,8 @@ public sealed class ArchiveCleanupReservationTests
             DestinationPath = legacy ? Path.Combine(temp.Path, "current.bin") : historical,
             LegacyPath = legacy ? historical : null, DownloadUrl = "https://offline.invalid/one", Status = MediaWorkStatus.Expired };
         Assert.True(work.CommitMedia(media));
-        await using Registry registry = new([provider], new DownloadQueue(1, 1L << 30), temp.Path,
+        await using DownloadQueue queue = new(1, 1L << 30);
+        await using Registry registry = new([provider], queue, temp.Path,
             TimeSpan.FromMinutes(1), 60, workStore: work);
         ArchiveCleanupResource target = new(new ResourceId("offline", "b", "456"), "https://offline.invalid/456", new[] { reservedDirectory });
         await using IAsyncDisposable? reservation = await registry.TryReserveArchiveCleanupAsync([target]);
@@ -98,7 +101,8 @@ public sealed class ArchiveCleanupReservationTests
         MediaWork media = new() { ResourceUrl = Url, Generation = 1, MediaIdentifier = "one",
             DestinationPath = Path.Combine(temp.Path, "one.bin"), DownloadUrl = "https://offline.invalid/one", Status = status };
         Assert.True(work.CommitMedia(media));
-        await using Registry registry = new([], new DownloadQueue(1, 1L << 30), temp.Path,
+        await using DownloadQueue queue = new(1, 1L << 30);
+        await using Registry registry = new([], queue, temp.Path,
             TimeSpan.FromMinutes(1), 60, workStore: work);
         Assert.Null(await registry.TryReserveArchiveCleanupAsync([Target(temp.Path)]));
         Assert.Equal(resource, Assert.Single(work.LoadResources()));
@@ -123,7 +127,8 @@ public sealed class ArchiveCleanupReservationTests
             original = Assert.IsType<WorkResource>(work.CommitState(original with { Intent = intent }));
             Assert.False(work.CommitMedia(media with { Failure = "late write after suppression" }));
         }
-        await using Registry registry = new([], new DownloadQueue(1, 1L << 30), temp.Path,
+        await using DownloadQueue queue = new(1, 1L << 30);
+        await using Registry registry = new([], queue, temp.Path,
             TimeSpan.FromMinutes(1), 60, workStore: work);
         await using IAsyncDisposable? reservation = await registry.TryReserveArchiveCleanupAsync([Target(temp.Path)]);
         Assert.NotNull(reservation);
@@ -136,7 +141,8 @@ public sealed class ArchiveCleanupReservationTests
     {
         using TempDirectory temp = new();
         using StubImageBoard provider = new();
-        await using Registry registry = new([provider], new DownloadQueue(1, 1L << 30), temp.Path, TimeSpan.FromMinutes(1), 60);
+        await using DownloadQueue queue = new(1, 1L << 30);
+        await using Registry registry = new([provider], queue, temp.Path, TimeSpan.FromMinutes(1), 60);
         await registry.SetPausedAsync(true);
         await registry.AddAsync(Url);
         Assert.Null(await registry.TryReserveArchiveCleanupAsync([Target(temp.Path)]));
@@ -149,7 +155,8 @@ public sealed class ArchiveCleanupReservationTests
     {
         using TempDirectory temp = new();
         MemoryWorkStateStore work = new();
-        await using Registry registry = new([], new DownloadQueue(1, 1L << 30), temp.Path,
+        await using DownloadQueue queue = new(1, 1L << 30);
+        await using Registry registry = new([], queue, temp.Path,
             TimeSpan.FromMinutes(1), 60, workStore: work);
         await using IAsyncDisposable? reservation = await registry.TryReserveArchiveCleanupAsync([Target(temp.Path)]);
         Assert.NotNull(reservation);
@@ -165,7 +172,7 @@ public sealed class ArchiveCleanupReservationTests
     {
         using TempDirectory temp = new();
         using StubImageBoard provider = new();
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         await queue.SetPausedAsync(true);
         try
         {
@@ -186,7 +193,7 @@ public sealed class ArchiveCleanupReservationTests
     {
         using TempDirectory temp = new();
         using StubImageBoard provider = new();
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         await queue.SetPausedAsync(true);
         try
         {
@@ -214,7 +221,7 @@ public sealed class ArchiveCleanupReservationTests
     {
         using TempDirectory temp = new();
         using StubImageBoard provider = new();
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         try
         {
             using IDisposable reservation = Assert.IsAssignableFrom<IDisposable>(queue.TryReserveArchiveCleanup([Target(temp.Path)]));
@@ -244,7 +251,7 @@ public sealed class ArchiveCleanupReservationTests
             DestinationPath = Path.Combine(Target(temp.Path).MediaDirectories[0], "waiting.bin"),
             TargetVolume = volume,
             DownloadUrl = "https://offline.invalid/waiting", Status = MediaWorkStatus.Waiting, DueAt = DateTimeOffset.UtcNow.AddSeconds(-1) }));
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         queue.TargetGate.VolumeOverride = _ => volume;
         queue.ConfigureWorkState(work);
         await queue.SetPausedAsync(true);
@@ -276,7 +283,8 @@ public sealed class ArchiveCleanupReservationTests
     {
         using TempDirectory temp = new();
         FailingReadStore work = new();
-        await using Registry registry = new([], new DownloadQueue(1, 1L << 30), temp.Path,
+        await using DownloadQueue queue = new(1, 1L << 30);
+        await using Registry registry = new([], queue, temp.Path,
             TimeSpan.FromMinutes(1), 60, workStore: work);
         await Assert.ThrowsAsync<IOException>(() => registry.TryReserveArchiveCleanupAsync([Target(temp.Path)]));
         work.Fail = false;

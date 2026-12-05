@@ -40,7 +40,7 @@ public sealed partial class ArchiveCatalog
         try
         {
             decision = privateConsent ?? NativePrivateConsentDecision.Issue(this, package,
-                NativePrivateConsentProvenance.FromPackage(package));
+                NativePrivateConsentProvenance.FromPackage(package), cancellationToken: cancellationToken);
             if (!decision.IsIssuedBy(this) || !decision.MatchesPackage(package))
                 return new(null, NativeMediaImportError.PrivateConsentNotIssued);
         }
@@ -417,9 +417,13 @@ public sealed partial class ArchiveCatalog
         => ReadMediaImportIndependentAsync(connection => ArchiveSql.ReadMediaImportOperationsPage(connection, afterOperationId), cancellationToken);
 
     private Task<T> ReadMediaImportIndependentAsync<T>(Func<SqliteConnection, T> read, CancellationToken token)
-        => Task.Run(() =>
+    {
+        ProfileDatabaseGate gate = _lease.DatabaseGate;
+        long epoch = gate.Epoch;
+        return Task.Run(() =>
         {
             token.ThrowIfCancellationRequested();
+            using IDisposable pin = gate.Pin(epoch);
             using SqliteConnection connection = ArchiveSql.OpenConnection(DatabasePath, SqliteOpenMode.ReadOnly);
             ArchiveSql.ValidateSchema(connection);
             if (ArchiveSql.GetPragma(connection, "user_version") < 7) throw new InvalidDataException("Media import operations require schema 7.");
@@ -427,6 +431,7 @@ public sealed partial class ArchiveCatalog
             token.ThrowIfCancellationRequested();
             return result;
         }, token);
+    }
 
     private string MediaImportOperationsParent(Guid operation)
         => Path.Combine(Path.GetDirectoryName(DatabasePath)!, "import-media-operations", operation.ToString("N"));

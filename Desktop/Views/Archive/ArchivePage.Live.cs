@@ -1,6 +1,7 @@
 using MeowChan.Desktop.WorkViews;
 using System;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
@@ -16,17 +17,31 @@ namespace MeowChan;
 public partial class ArchivePage
 {
     private DispatcherTimer? _readerUpdateTimer;
+    private bool _readerUpdateTimerParked;
     private bool _checkingReaderUpdate;
     private bool _readerUpdateCatchUp;
     private long _readerCoverageRevision;
+    // P-043 counters. ReaderSummaryChecks counts poll rounds that touched the catalog; since the poll is a
+    // revision probe it equals ReaderRevisionProbes. ReaderThreadReads counts the full reads (summary with its
+    // post COUNT plus all posts) that only a changed revision starts. ReaderHiddenSkips counts polls refused
+    // because the reader's window was minimised, hidden in the tray or the pane was not shown.
     internal long ReaderSummaryChecks { get; private set; }
+    internal long ReaderRevisionProbes { get; private set; }
+    internal long ReaderThreadReads { get; private set; }
+    internal long ReaderHiddenSkips { get; private set; }
     internal long ReaderSummaryCoveredSkips { get; private set; }
     internal long ReaderSummaryStaleResults { get; private set; }
+    private Window? _readerVisibilityWindow;
+    private bool _readerWindowShown;
+    /// <summary>The catch-up poll started when the reader's window became visible again (tests await it).</summary>
+    internal Task ReaderVisibilityCatchUpTask { get; private set; } = Task.CompletedTask;
+    internal bool HasPendingReaderUpdate => _pendingReaderUpdate != null;
     private bool _followReader;
     private ResourceId? _liveReaderId;
     private ArchivedThreadView? _readerChangesBaseline;
     private ArchivedThreadView? _preparedReaderUpdate;
-    private long _inspectedReaderRevision;
+    // The catalog revision the reader last inspected (shown or fully read); null once the thread left the catalog.
+    private long? _inspectedReaderRevision;
     private ArchiveThreadSummary? _pendingReaderUpdate;
     private ArchiveThreadSummary? _latestReaderSummary;
     internal Func<ResourceId, bool>? CanFollowLive { get; set; }
@@ -41,6 +56,9 @@ public partial class ArchivePage
         // which the shell routes to ToggleFollowLiveByShortcut); the shortcut must not also toggle through the menu's key handler.
         RegisterViewOption("watch.follow-live", () => _followReader, () => _ = SetFollowLiveAsync(!_followReader),
             isEnabled: () => CanChangeFollowLive, note: FollowLiveNote, shortcutViaRouter: true);
+        ArchiveReaderPane.AttachedToVisualTree += (_, _) => WatchReaderVisibilityWindow(TopLevel.GetTopLevel(ArchiveReaderPane) as Window);
+        ArchiveReaderPane.DetachedFromVisualTree += (_, _) => WatchReaderVisibilityWindow(null);
+        WatchReaderVisibilityWindow(TopLevel.GetTopLevel(ArchiveReaderPane) as Window);
         LocalizeReaderUpdates();
     }
 
@@ -68,7 +86,7 @@ public partial class ArchivePage
             _readerChangesBaseline = _thread;
         _pendingReaderUpdate = null;
         _preparedReaderUpdate = null;
-        _inspectedReaderRevision = _thread?.Summary.Revision ?? 0;
+        _inspectedReaderRevision = _thread?.Summary.Revision;
         _latestReaderSummary = _thread?.Summary;
         UpdateReaderUpdateControls();
     }
@@ -145,10 +163,62 @@ public partial class ArchivePage
         if (!_obscuredByGallery && !_checkingReaderUpdate) _ = CheckReaderUpdatesAsync();
     }
 
-    private bool CanCheckReaderUpdate => !_ended && !IsFilenameSearchOpen && _available && !_busy && !_obscuredByGallery
-        && _thread != null && _openReader != null && (_largeReader || IsEffectivelyVisible) && _showReader;
+    // P-043: only a reader that can be seen polls. The pane moves between the archive page and the large reader,
+    // so the window is the pane's current top level; minimised or hidden (tray) means no poll at all.
+    private bool ReaderWindowShown => TopLevel.GetTopLevel(ArchiveReaderPane) is Window { IsVisible: true } window
+        && window.WindowState != WindowState.Minimized;
+    private bool ReaderPaneShown => ArchiveReaderPane.IsEffectivelyVisible && ReaderWindowShown;
 
-    // One summary query at a time. Ordinary timer ticks do not pile up follow-up queries.
+    private void WatchReaderVisibilityWindow(Window? window)
+    {
+        if (!ReferenceEquals(window, _readerVisibilityWindow))
+        {
+            if (_readerVisibilityWindow != null) _readerVisibilityWindow.PropertyChanged -= OnReaderVisibilityWindowPropertyChanged;
+            _readerVisibilityWindow = window;
+            if (window != null) window.PropertyChanged += OnReaderVisibilityWindowPropertyChanged;
+        }
+        ReaderVisibilityChanged();
+    }
+
+    private void OnReaderVisibilityWindowPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property == Visual.IsVisibleProperty || e.Property == Window.WindowStateProperty) ReaderVisibilityChanged();
+    }
+
+    // Hiding rejects a probe that is still running (same epoch as gallery coverage) and parks the 2 s timer itself;
+    // showing starts it again and catches up once.
+    private void ReaderVisibilityChanged()
+    {
+        bool shown = ReaderWindowShown;
+        if (shown == _readerWindowShown) return;
+        _readerWindowShown = shown;
+        // Only a timer this visibility rule parked is restarted: a caller that stopped it deliberately keeps it stopped.
+        if (_readerUpdateTimer != null)
+        {
+            if (shown)
+            {
+                if (_readerUpdateTimerParked)
+                {
+                    _readerUpdateTimerParked = false;
+                    _readerUpdateTimer.Start();
+                }
+            }
+            else if (_readerUpdateTimer.IsEnabled)
+            {
+                _readerUpdateTimerParked = true;
+                _readerUpdateTimer.Stop();
+            }
+        }
+        ++_readerCoverageRevision;
+        _readerUpdateCatchUp = true;
+        if (shown && !_ended && !_obscuredByGallery && !_checkingReaderUpdate) ReaderVisibilityCatchUpTask = CheckReaderUpdatesAsync();
+    }
+
+    private bool CanCheckReaderUpdate => !_ended && !IsFilenameSearchOpen && _available && !_busy && !_obscuredByGallery
+        && _thread != null && _openReader != null && ReaderPaneShown && _showReader;
+
+    // One poll at a time. Ordinary timer ticks do not pile up follow-up queries. A poll reads only the thread's
+    // revision by primary key; posts are read (and compared with the shown snapshot) only when it changed.
     internal async Task CheckReaderUpdatesAsync()
     {
         if (_obscuredByGallery)
@@ -156,6 +226,11 @@ public partial class ArchivePage
             _readerUpdateCatchUp = true;
             ReaderSummaryCoveredSkips++;
             PerformanceDiagnostics.Record("archive.reader.summary", "covered-skip", revision: _readerCoverageRevision);
+        }
+        else if (!_ended && _thread != null && !ReaderPaneShown)
+        {
+            _readerUpdateCatchUp = true;
+            ReaderHiddenSkips++;
         }
         if (_checkingReaderUpdate || !CanCheckReaderUpdate) return;
         _checkingReaderUpdate = true;
@@ -169,6 +244,7 @@ public partial class ArchivePage
                 int request = _contentRequest;
                 int interaction = _readerInteractionRevision;
                 long coverage = _readerCoverageRevision;
+                long? inspected = _inspectedReaderRevision;
                 long diagnostic = PerformanceDiagnostics.NextId();
                 bool Current() => !_ended && !IsFilenameSearchOpen && !_obscuredByGallery && coverage == _readerCoverageRevision
                     && request == _contentRequest && ReferenceEquals(_thread, displayed) && _showReader;
@@ -177,13 +253,17 @@ public partial class ArchivePage
                 try
                 {
                     ReaderSummaryChecks++;
+                    ReaderRevisionProbes++;
                     await using ArchiveReader reader = await _openReader!(_lifetime.Token);
-                    ArchiveThreadSummary? summary = await reader.ReadThreadSummaryAsync(id, _lifetime.Token);
+                    long? revision = await reader.ReadThreadRevisionAsync(id, _lifetime.Token);
                     ArchivedThreadView? prepared = null;
-                    bool scanned = Current() && summary is { } saved && saved.Revision > _inspectedReaderRevision;
+                    // A different revision (also a thread that reappeared) starts one full read. Without a
+                    // per-post revision in the catalog an edit or deletion is only visible in the posts themselves.
+                    bool scanned = revision != null && revision != inspected && Current();
                     bool hasChanges = false;
                     if (scanned)
                     {
+                        ReaderThreadReads++;
                         prepared = await reader.ReadThreadAsync(id, _lifetime.Token);
                         if (Current() && prepared is { } candidate)
                             hasChanges = await Task.Run(() => MeowChan.Desktop.ReaderThreadChanges.Compare(displayed, candidate,
@@ -196,20 +276,25 @@ public partial class ArchivePage
                     }
                     else
                     {
-                        _latestReaderSummary = summary;
-                        if (summary == null)
+                        if (revision == null || (scanned && prepared == null))
                         {
+                            // The thread left the catalog: nothing to offer or follow until it returns.
+                            _latestReaderSummary = null;
+                            _inspectedReaderRevision = null;
                             _pendingReaderUpdate = null;
                             _preparedReaderUpdate = null;
                             _followReader = false;
                         }
                         else if (scanned)
                         {
-                            if (prepared != null) _inspectedReaderRevision = prepared.Summary.Revision;
+                            _latestReaderSummary = prepared!.Summary;
+                            _inspectedReaderRevision = prepared.Summary.Revision;
                             _preparedReaderUpdate = hasChanges ? prepared : null;
                             _pendingReaderUpdate = _preparedReaderUpdate?.Summary;
                         }
-                        if (!MayFollow(summary)) _followReader = false;
+                        // A stable revision keeps the inspected summary: capture switch and source state bump the
+                        // revision too. Whether the thread is still watched is asked live through CanFollowLive.
+                        if (!MayFollow(_latestReaderSummary)) _followReader = false;
                         UpdateReaderUpdateControls();
                         if (_followReader && _pendingReaderUpdate != null && interaction == _readerInteractionRevision && MayRefreshReaderNow)
                             await ShowReaderUpdatesAsync(deliberate: false);

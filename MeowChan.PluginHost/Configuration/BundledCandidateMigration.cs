@@ -86,6 +86,8 @@ internal sealed record BundledProfileDocument(PluginProfileSnapshot Profile,
 {
     // Bind the actual first pre-selection envelope, without pretending it was v1.
     public string? ReselectionBackupSha256 { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? InventoryBackupSha256 { get; init; }
     public IReadOnlyList<AcceptedSdkUpgrade> AcceptedSdkUpgrades { get; init; } = [];
 }
 
@@ -638,6 +640,8 @@ internal static class BundledCandidateMigration
 
     internal static void Validate(BundledProfileDocument document)
     {
+        if (document.InventoryBackupSha256 is { } inventoryHash && !CompilerWire.IsHash(inventoryHash))
+            throw new ArgumentException("Invalid inventory backup binding.");
         if (document.ReselectionBackupSha256 is { } backupHash && !CompilerWire.IsHash(backupHash))
             throw new ArgumentException("Invalid new-selection backup binding.");
         if (document.Provenance is null || document.Bindings is null || document.RestrictedSourceIds is null ||

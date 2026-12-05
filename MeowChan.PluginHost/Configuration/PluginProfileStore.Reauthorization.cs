@@ -52,7 +52,7 @@ public sealed partial class PluginProfileStore
                     {
                         Pending = new(candidate.CandidateId, candidate.Artifact!, candidate.Description!, basis.Configuration),
                         AutomaticSdkTransition = null,
-                        Problem = "Bundled permissions explicitly reconfirmed for this exact build at next start; original state retained."
+                        Problem = PluginActivationProblems.PermissionsReconfirmed
                     }),
                     Bindings = document.Bindings.Where(b => b.PluginId != plugin.PluginId).Append(binding).ToArray()
                 };

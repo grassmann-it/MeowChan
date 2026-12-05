@@ -73,6 +73,7 @@ public partial class PluginsPage
     {
         if (_ended || _busy || IsDiscardConfirmationOpen) return;
         _showDetails = false;
+        _olderBuildsGroup = null;
         C<ComboBox>("PluginCategory").SelectedIndex = (int)filter;
         RenderList(); RenderDetails();
     }
@@ -101,6 +102,7 @@ public partial class PluginsPage
     {
         if (_busy || IsDiscardConfirmationOpen) return false;
         _showDetails = false;
+        _olderBuildsGroup = null;
         ApplyPaneVisibility();
         SourceOverviewRequested?.Invoke(this, EventArgs.Empty);
         return true;

@@ -433,9 +433,18 @@ public static partial class SdkValidation
     }
 
     private static bool MatchesSegment(RouteSegment template, string literal)
-        => literal.Length > template.Prefix.Length + template.Suffix.Length && literal.StartsWith(template.Prefix, StringComparison.Ordinal)
-            && literal.EndsWith(template.Suffix, StringComparison.Ordinal)
-            && MatchesIdentifier(Uri.UnescapeDataString(literal[template.Prefix.Length..(literal.Length - template.Suffix.Length)]), template.IdentifierKind);
+        => template.IsDate ? IsIsoDateSegment(literal)
+            : literal.Length > template.Prefix.Length + template.Suffix.Length && literal.StartsWith(template.Prefix, StringComparison.Ordinal)
+                && literal.EndsWith(template.Suffix, StringComparison.Ordinal)
+                && MatchesIdentifier(Uri.UnescapeDataString(literal[template.Prefix.Length..(literal.Length - template.Suffix.Length)]), template.IdentifierKind);
+
+    private static bool IsIsoDateSegment(string value)
+        => value.Length == 10 && value[4] == '-' && value[7] == '-'
+            && value[0] is >= '0' and <= '9' && value[1] is >= '0' and <= '9'
+            && value[2] is >= '0' and <= '9' && value[3] is >= '0' and <= '9'
+            && value[5] is >= '0' and <= '9' && value[6] is >= '0' and <= '9'
+            && value[8] is >= '0' and <= '9' && value[9] is >= '0' and <= '9'
+            && DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
 
     private static bool MatchesIdentifier(string value, RouteIdentifierKind kind)
         => value.Length > 0 && (kind == RouteIdentifierKind.PortableSegment || value.Length <= SdkLimits.MaximumIdentifierLength)
@@ -452,6 +461,8 @@ public static partial class SdkValidation
 
     private static bool VariableSegmentsOverlap(RouteSegment first, RouteSegment second)
     {
+        if (first.IsDate || second.IsDate)
+            return first.IsDate && second.IsDate || DateSegmentOverlaps(first.IsDate ? second : first);
         if (first.IdentifierKind == RouteIdentifierKind.PortableSegment && second.IdentifierKind == RouteIdentifierKind.PortableSegment) return true;
         string prefix = first.Prefix.Length >= second.Prefix.Length ? first.Prefix : second.Prefix;
         string suffix = first.Suffix.Length >= second.Suffix.Length ? first.Suffix : second.Suffix;
@@ -479,6 +490,33 @@ public static partial class SdkValidation
                 && AllowsFixedCharacters(second, secondPrefix, secondSuffix, length, prefix.Length, suffix.Length)) return true;
         }
         return false;
+    }
+
+    private static bool DateSegmentOverlaps(RouteSegment other)
+    {
+        if (other.Prefix.Length + other.Suffix.Length >= 10) return false;
+        if (other.IdentifierKind != RouteIdentifierKind.PortableSegment
+            && 10 - other.Prefix.Length - other.Suffix.Length > SdkLimits.MaximumIdentifierLength) return false;
+        int suffixStart = 10 - other.Suffix.Length;
+        for (int index = 0; index < 10; index++)
+        {
+            bool hyphen = index is 4 or 7;
+            if (index < other.Prefix.Length)
+            {
+                char fixedChar = other.Prefix[index];
+                if (hyphen ? fixedChar != '-' : fixedChar is < '0' or > '9') return false;
+            }
+            else if (index >= suffixStart)
+            {
+                char fixedChar = other.Suffix[index - suffixStart];
+                if (hyphen ? fixedChar != '-' : fixedChar is < '0' or > '9') return false;
+            }
+            else if (!AllowsIdentifierCharacter(hyphen ? '-' : '1', other.IdentifierKind))
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static bool AllowsFixedCharacters(RouteSegment segment, int[] prefixCounts, int[] suffixCounts,
@@ -540,7 +578,7 @@ public static partial class SdkValidation
     }
 
     private sealed record RouteSegment(bool Variable, string Literal, string Prefix, string Suffix,
-        RouteIdentifierKind IdentifierKind = RouteIdentifierKind.PortableSegment)
+        RouteIdentifierKind IdentifierKind = RouteIdentifierKind.PortableSegment, bool IsDate = false)
     {
         internal static readonly RouteSegment Empty = new RouteSegment(false, "", "", "");
         internal static readonly RouteSegment Title = new RouteSegment(true, "{title}", "", "");
@@ -550,12 +588,14 @@ public static partial class SdkValidation
             int start = value.IndexOf('{');
             int end = value.IndexOf('}');
             if (start < 0 || end <= start) return new RouteSegment(false, NormalizeLiteral(value), "", "");
+            string token = value[start..(end + 1)];
+            if (token == "{date}") return new RouteSegment(true, "{date}", "", "", RouteIdentifierKind.PortableSegment, IsDate: true);
             string prefix = NormalizeLiteral(value[..start]);
             string suffix = NormalizeLiteral(value[(end + 1)..]);
-            RouteIdentifierKind kind = value[start..(end + 1)] == "{board}"
+            RouteIdentifierKind kind = token == "{board}"
                 ? route?.BoardIdentifierKind ?? RouteIdentifierKind.PortableSegment
                 : route?.ThreadIdentifierKind ?? RouteIdentifierKind.PortableSegment;
-            return new RouteSegment(true, prefix + value[start..(end + 1)] + suffix, prefix, suffix, kind);
+            return new RouteSegment(true, prefix + token + suffix, prefix, suffix, kind);
         }
 
         // Sentinels keep a literal dot/space at either edge inside its segment while
@@ -912,12 +952,21 @@ public static partial class SdkValidation
             { Add(path + ".pathTemplate", "invalid_template", "Use a bounded absolute path template without query, fragment, wildcard or backslash."); return; }
             int boardCount = Count(template, "{board}");
             int threadCount = Count(template, "{thread}");
-            string remainder = template.Replace("{board}", "", StringComparison.Ordinal).Replace("{thread}", "", StringComparison.Ordinal);
+            int dateCount = Count(template, "{date}");
+            string remainder = template.Replace("{board}", "", StringComparison.Ordinal)
+                .Replace("{thread}", "", StringComparison.Ordinal)
+                .Replace("{date}", "", StringComparison.Ordinal);
             if (boardCount != 1 || threadCount != (route.Kind == SourceResourceKind.Thread ? 1 : 0)
+                || dateCount > (route.Kind == SourceResourceKind.Thread && !route.IsCanonical ? 1 : 0)
                 || remainder.Contains('{') || remainder.Contains('}') || template.Contains("//", StringComparison.Ordinal))
-                Add(path + ".pathTemplate", "invalid_template", "Use exactly one board placeholder and, for threads, exactly one thread placeholder.");
+                Add(path + ".pathTemplate", "invalid_template", "Use exactly one board placeholder, for threads exactly one thread placeholder, and at most one {date} placeholder on a non-canonical thread route.");
             foreach (string segment in template.Split('/'))
-                if (Count(segment, "{") > 1 || IsDotSegment(segment)) Add(path + ".pathTemplate", "invalid_template", "One placeholder per segment; dot segments are forbidden.");
+            {
+                if (Count(segment, "{") > 1 || IsDotSegment(segment))
+                    Add(path + ".pathTemplate", "invalid_template", "One placeholder per segment; dot segments are forbidden.");
+                else if (segment.Contains("{date}", StringComparison.Ordinal) && segment != "{date}")
+                    Add(path + ".pathTemplate", "invalid_template", "A {date} placeholder must occupy an entire path segment.");
+            }
             if (route.AllowTitleSegment && route.Kind != SourceResourceKind.Thread) Add(path + ".allowTitleSegment", "invalid_template", "Only thread aliases may have an inert title segment.");
         }
 

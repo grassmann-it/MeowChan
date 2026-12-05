@@ -42,6 +42,9 @@ public sealed class ProfileLease : IDisposable
     /// <summary>Write limits of the profile's private lists (user settings); the defaults are the former fixed values.</summary>
     internal ProfileStoreLimits StoreLimits { get; } = new();
 
+    /// <summary>SQLite memory and WAL-checkpoint tuning shared by every session of this lease (user settings).</summary>
+    internal ProfileSqliteTuning SqliteTuning { get; } = new();
+
     private ProfileLease(string profileDirectory, FileStream lockStream, bool wasEmpty, ProfileDirectoryIdentity? identity)
     {
         ProfileDirectory = profileDirectory;
@@ -49,6 +52,126 @@ public sealed class ProfileLease : IDisposable
         WasEmptyAtAcquisition = wasEmpty;
         _directoryIdentity = identity;
         _admission = new ProfileAdmission();
+        DatabaseGate = ProfileDatabaseGate.ForDirectory(profileDirectory);
+        _admission.ShutdownCompleted = StopKeepingDatabaseConnections;
+    }
+
+    internal ProfileDatabaseGate DatabaseGate { get; }
+    private readonly System.Collections.Generic.List<ProfileSqliteSession> _databaseSessions = new();
+    private ProfileStorageKind? _storageKind;
+    private ProfileInspectionSnapshot? _startupInspection;
+    private long _booruCatalogInspections;
+
+    internal long BooruCatalogInspections => Interlocked.Read(ref _booruCatalogInspections);
+    internal void NoteBooruCatalogInspection() => Interlocked.Increment(ref _booruCatalogInspections);
+
+    internal void RecordStartupInspection(ProfileInspectionSnapshot snapshot)
+    {
+        lock (_sync) _startupInspection = snapshot;
+    }
+
+    internal ProfileInspectionSnapshot? TakeStartupInspection()
+    {
+        lock (_sync)
+        {
+            ProfileInspectionSnapshot? snapshot = _startupInspection;
+            _startupInspection = null;
+            return snapshot;
+        }
+    }
+
+    internal bool TryReadOpenDatabaseUserVersion(string path, out int userVersion)
+    {
+        userVersion = 0;
+        string full = Path.GetFullPath(path);
+        ProfileSqliteSession? session = null;
+        lock (_databaseSessions)
+        {
+            if (!IsHeld) return false;
+            foreach (ProfileSqliteSession existing in _databaseSessions)
+            {
+                if (ProfileSnapshot.PathComparer.Equals(existing.Path, full))
+                {
+                    session = existing;
+                    break;
+                }
+            }
+        }
+        return session != null && session.TryReadUserVersionDuringMaintenance(out userVersion);
+    }
+
+    /// <summary>The connection session of <paramref name="path"/>, shared by every store of this lease on that file.</summary>
+    internal ProfileSqliteSession GetDatabaseSession(string path,
+        Func<string, Microsoft.Data.Sqlite.SqliteOpenMode, Microsoft.Data.Sqlite.SqliteConnection>? open = null,
+        Microsoft.Data.Sqlite.SqliteOpenMode writerMode = Microsoft.Data.Sqlite.SqliteOpenMode.ReadWriteCreate)
+    {
+        string full = Path.GetFullPath(path);
+        lock (_databaseSessions)
+        {
+            ObjectDisposedException.ThrowIf(!IsHeld, this);
+            foreach (ProfileSqliteSession existing in _databaseSessions)
+                if (ProfileSnapshot.PathComparer.Equals(existing.Path, full)) return existing;
+            ProfileSqliteSession session = new(full, this, open, writerMode);
+            _databaseSessions.Add(session);
+            return session;
+        }
+    }
+
+    internal ProfileStorageKind StorageKind() => _storageKind ??= ProfileStorageClass.Classify(ProfileDirectory);
+
+    internal IDisposable PinDatabase()
+    {
+        IDisposable pin = DatabaseGate.Pin();
+        if (IsHeld) return pin;
+        pin.Dispose();
+        throw new ObjectDisposedException(nameof(ProfileLease));
+    }
+
+    // Lock order: lease monitor -> database admission -> individual session. No DB pin may acquire the lease monitor.
+    // Hold this scope until after the last maintenance connection closes. Copy/switch require single files;
+    // startup only requires SQLite to confirm recovery (an unused SHM index may remain in DELETE mode).
+    internal IDisposable DrainDatabaseSessions(bool forCopy = true)
+    {
+        if (!Monitor.IsEntered(_sync)) throw new InvalidOperationException("Database maintenance requires the lease monitor.");
+        ObjectDisposedException.ThrowIf(!IsHeld, this);
+        IDisposable drain = DatabaseGate.Drain();
+        try
+        {
+            foreach (ProfileSqliteSession session in DatabaseSessions()) session.Quiesce(strict: true);
+            if (forCopy) ProfileSqliteMaintenance.PrepareProfileCopy(ProfileDirectory, recover: true);
+            else ProfileSqliteMaintenance.RecoverAfterCrashIfNeeded(ProfileDirectory);
+            return drain;
+        }
+        catch
+        {
+            drain.Dispose();
+            throw;
+        }
+    }
+
+    private void StopKeepingDatabaseConnections()
+    {
+        lock (_sync)
+        {
+            if (!IsHeld) return;
+            using IDisposable drain = DatabaseGate.Drain();
+            foreach (ProfileSqliteSession session in DatabaseSessions()) session.Quiesce(strict: false);
+        }
+    }
+
+    private ProfileSqliteSession[] DatabaseSessions()
+    {
+        lock (_databaseSessions) return _databaseSessions.ToArray();
+    }
+
+    /// <summary>
+    /// Best-effort release of idle SQLite page-cache memory (and opt-in reader mmap windows) across open sessions
+    /// of this lease. Non-blocking per session gate; safe to invoke from background memory trimmers.
+    /// </summary>
+    internal void TryTrimDatabaseMemory()
+    {
+        if (!IsHeld) return;
+        foreach (ProfileSqliteSession session in DatabaseSessions()) session.TryShrinkMemory();
     }
 
     /// <summary>
@@ -380,6 +503,8 @@ public sealed class ProfileLease : IDisposable
         return Path.TrimEndingDirectorySeparator(Path.GetFullPath(profileDirectory));
     }
 
+    internal event Action? Closing;
+
     public void Dispose()
     {
         // Seal new cooperative entries before releasing the OS lock. Existing
@@ -389,8 +514,27 @@ public sealed class ProfileLease : IDisposable
 
         lock (_sync)
         {
-            _lockStream?.Dispose();
-            _lockStream = null;
+            if (_lockStream == null) return;
+            try { Closing?.Invoke(); }
+            finally
+            {
+                Closing = null;
+                using IDisposable drain = DatabaseGate.Drain();
+                try
+                {
+                    foreach (ProfileSqliteSession session in DatabaseSessions()) session.Quiesce(strict: false);
+                }
+                finally
+                {
+                    // Invalidate queued passive readers before allowing another owner to reuse this path.
+                    DatabaseGate.InvalidateReaders();
+                    lock (_databaseSessions)
+                    {
+                        _lockStream.Dispose();
+                        Volatile.Write(ref _lockStream, null);
+                    }
+                }
+            }
         }
 
         // Keep the lock file: deleting it can let another process lock a different inode.

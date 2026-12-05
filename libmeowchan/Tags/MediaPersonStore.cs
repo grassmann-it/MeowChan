@@ -31,7 +31,16 @@ internal sealed partial class MediaPersonStore
 
     private MediaPersonSnapshot Read()
     {
-        try { return ParseDocumentBytes(PrivateTagStore.ReadDocumentBytes(_path)); }
+        // P-062: an unchanged primary (same identity) shares the snapshot validated by any earlier instance.
+        var documents = ValidatedProfileDocuments.ForLease(_lease);
+        RegularProfileFileIdentity? before = ValidatedProfileDocuments.Capture(_path);
+        if (documents.TryGetSnapshot(_path, before, out MediaPersonSnapshot cached)) return cached;
+        try
+        {
+            var snapshot = ParseDocumentBytes(PrivateTagStore.ReadDocumentBytes(_path));
+            documents.RememberSnapshot(_path, before, snapshot);
+            return snapshot;
+        }
         catch (FileNotFoundException)
         {
             try { PrivateTagStore.ReadDocumentBytes(_path + ".bak"); }
@@ -197,14 +206,29 @@ internal sealed partial class MediaPersonStore
         IEnumerable<MediaPersonAssignment> assignments, LocalMediaRegistry registry)
     {
         if (prior.Revision == long.MaxValue) throw new PrivateTagStoreException(PrivateTagStoreError.RevisionOverflow);
-        try { ParseDocumentBytes(PrivateTagStore.ReadDocumentBytes(_path + ".bak")); }
-        catch (FileNotFoundException) { }
+        // The backup is validated on its own: a known-valid backup identity skips the full parse (P-062).
+        string backup = _path + ".bak";
+        var documents = ValidatedProfileDocuments.ForLease(_lease);
+        if (!documents.IsBackupValidated(backup, out RegularProfileFileIdentity? backupBefore))
+        {
+            try
+            {
+                ParseDocumentBytes(PrivateTagStore.ReadDocumentBytes(backup));
+                documents.RememberBackupValidated(backup, backupBefore);
+            }
+            catch (FileNotFoundException) { }
+        }
         byte[] bytes = Serialize(prior.Revision + 1, persons, assignments, registry);
         if (bytes.Length > MaximumBytes) throw new PrivateTagStoreException(PrivateTagStoreError.DocumentLimitReached);
         var next = ParseDocumentBytes(bytes);
         return token =>
         {
-            AtomicJsonFile.WriteAllText(_path, Encoding.UTF8.GetString(bytes), backupCurrentFile: true, token, allowEquivalentWindowsAcl: true);
+            // The primary about to become the backup counts as validated only if its current identity was parsed in full.
+            RegularProfileFileIdentity? primary = ValidatedProfileDocuments.Capture(_path);
+            bool primaryValidated = documents.HasSnapshot(_path, primary);
+            AtomicJsonFile.WriteAllUtf8(_path, bytes, backupCurrentFile: true, token, allowEquivalentWindowsAcl: true);
+            if (primaryValidated) documents.RememberRotatedBackup(backup, primary!.Value.Size);
+            else documents.ForgetBackup(backup);
             return next;
         };
     }

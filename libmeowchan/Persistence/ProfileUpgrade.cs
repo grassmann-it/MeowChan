@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -43,7 +44,11 @@ internal static class ProfileUpgrade
         ProfileSnapshot.CheckProfileEntry(manifestPath);
         bool existingWithoutManifest = !temporary && Directory.Exists(directory) && !File.Exists(manifestPath);
         if (existingWithoutManifest)
+        {
+            // Even a read-only SQLite connection may create -shm beside an orphaned WAL.
+            ProfileSqliteMaintenance.PrepareProfileCopy(directory, recover: false, preserveRollbackJournal: true);
             ProfileSnapshot.CheckProfileTree(directory, ProfileLease.NormalizeDirectory(legacyDownloads), token);
+        }
         // Never acquire a writable lease for a legacy source, even if its lock
         // and protocol files are missing. Only the working copy is adopted.
         if (existingWithoutManifest && !HasOnlyLeaseMetadata(directory))
@@ -80,6 +85,8 @@ internal static class ProfileUpgrade
 
             if (temporary || !Directory.Exists(generation) && (source.WasEmptyAtAcquisition || HasOnlyLeaseMetadata(directory)))
             {
+                // A temporary profile can be reopened without a manifest after an interrupted start.
+                if (temporary) RunWithRecoveredDatabases(source, token, () => true);
                 ProfileLease current = source;
                 source = null;
                 return current;
@@ -130,13 +137,29 @@ internal static class ProfileUpgrade
         {
             ProfileManifest? existing = ProfileManifest.Read(lease.ProfileDirectory);
             ProfileInstanceIdentity identity = ProfileInstanceIdentity.ReadOrCreate(lease);
-            var parts = ProfileManifest.Inspect(lease.ProfileDirectory);
+            using IDisposable databaseAdmission = lease.DatabaseGate.Drain();
+            ProfileInspectionSnapshot? prior = lease.TakeStartupInspection();
+            Dictionary<string, ProfilePartFormat> parts = ProfileManifest.InspectForCompletion(lease, prior);
+            if (existing is not null
+                && existing.State == ProfileManifest.Ready
+                && existing.ProfileId == identity.Id
+                && PartsEqual(existing.Parts, parts)
+                && existing.ExternalMediaRoots.SequenceEqual(externalRoots, ProfileSnapshot.PathComparer))
+                return true;
             ProfileManifest complete = existing is null
                 ? ProfileManifest.New(identity.Id, ProfileManifest.Ready, parts, externalRoots)
                 : existing with { State = ProfileManifest.Ready, Parts = parts, ExternalMediaRoots = externalRoots };
             complete.Write(lease.ProfileDirectory);
             return true;
         });
+    }
+
+    private static bool PartsEqual(Dictionary<string, ProfilePartFormat> first, Dictionary<string, ProfilePartFormat> second)
+    {
+        if (first.Count != second.Count) return false;
+        foreach (var (name, format) in first)
+            if (!second.TryGetValue(name, out ProfilePartFormat? other) || format != other) return false;
+        return true;
     }
 
     internal static string? SnapshotFor(string profile)
@@ -170,14 +193,15 @@ internal static class ProfileUpgrade
             ProfileSnapshot snapshot = ProfileSnapshot.CaptureUpgrade(source, () => identity.EnsureMatches(source),
                 snapshotPath, initial, defaultDownloads, availableBytes, operation);
             snapshot.RestoreData(snapshotPath, prepared, operation, privateStagingParent: stagingParent);
-            var parts = ProfileManifest.Inspect(prepared, operation.Token);
-            string[] roots = ProfileMediaRelocation.CurrentRoots(prepared, null, [],
-                sourceDirectory: source, legacyDownloads: defaultDownloads);
-            var active = initial with { Parts = parts, ExternalMediaRoots = roots };
-            snapshot = snapshot with { Profile = active };
-            snapshot.Write(snapshotPath);
             using (ProfileLease lease = ProfileLease.Acquire(prepared))
             {
+                var parts = RunWithRecoveredDatabases(lease, operation.Token,
+                    () => ProfileManifest.Inspect(lease, operation.Token));
+                string[] roots = ProfileMediaRelocation.CurrentRoots(prepared, null, [],
+                    sourceDirectory: source, legacyDownloads: defaultDownloads);
+                var active = initial with { Parts = parts, ExternalMediaRoots = roots };
+                snapshot = snapshot with { Profile = active };
+                snapshot.Write(snapshotPath);
                 ProfileInstanceIdentity.ReadOrCreate(lease, id);
                 active.Write(prepared);
             }
@@ -225,7 +249,10 @@ internal static class ProfileUpgrade
     {
         operation.Token.ThrowIfCancellationRequested();
         RequireIdentity(lease, manifest);
-        ProfileManifest.Inspect(lease.ProfileDirectory, operation.Token);
+        // A published generation and a directly opened profile use the same lease + drain scope.
+        ProfileInspectionSnapshot inspected = RunWithRecoveredDatabases(lease, operation.Token,
+            () => ProfileManifest.InspectWithIdentities(lease, operation.Token));
+        lease.RecordStartupInspection(inspected);
         operation.Token.ThrowIfCancellationRequested();
         if (backup is not null)
         {
@@ -241,6 +268,15 @@ internal static class ProfileUpgrade
             throw new InvalidDataException("The preparing profile has no pre-upgrade snapshot.");
         return false;
     }
+
+    private static T RunWithRecoveredDatabases<T>(ProfileLease lease, CancellationToken token, Func<T> operation) =>
+        lease.RunExclusive(() =>
+        {
+            token.ThrowIfCancellationRequested();
+            using IDisposable databases = lease.DrainDatabaseSessions(forCopy: false);
+            token.ThrowIfCancellationRequested();
+            return operation();
+        });
 
     private static bool LegacySourceChanged(ProfileSnapshot snapshot, string source, ProfileCopyOperation operation)
     {

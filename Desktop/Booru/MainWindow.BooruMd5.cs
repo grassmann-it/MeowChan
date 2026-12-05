@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
+using Avalonia.Threading;
 using MeowChan.Booru;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Controls;
@@ -44,11 +45,26 @@ public partial class MainWindow
         if (entries.Count == 0 || FindMd5BatchSource() is not { } source) return Task.CompletedTask;
         BooruContentFilter? ReadFilter() => _session.ReadBooruMd5ContentProfile() is { State: BooruContentProfileState.Ready } profile
             ? profile.Filter : null;
-        BooruMd5Batch batch = new(entries, readMd5, source.Search,
+        var visible = _session.ReadLocalMediaBoundary().Apply(entries).Entries.DistinctBy(entry => (entry.Directory, entry.AssetId)).ToArray();
+        if (visible.Length == 0) return Task.CompletedTask;
+        bool AllowsSource(MediaLibraryEntry entry) => entry.BooruPostId == null && !BooruMediaIdentity.IsBooruThread(entry.Thread)
+            || _session.ReadLocalMediaBoundary().Allows(entry);
+        BooruMd5Batch batch = new(visible, readMd5, source.Search,
             () => _session.Config.BooruMd5BatchEnabled && CanOpenBooru && _session.ActiveBooruServices.Contains(source),
-            ReadFilter, source.Clock, _session.Config.BooruSearchPostsPerPage);
+            ReadFilter, source.Clock, _session.Config.BooruSearchPostsPerPage, source.Queue, AllowsSource);
         BooruMd5BatchWindow dialog = new(batch, ReadFilter() is not null, _session.Config.BooruMd5BatchEnabled,
             enabled => _session.SaveViewPreferencesAsync(config => config.BooruMd5BatchEnabled = enabled), token);
+        void Refresh() => Dispatcher.UIThread.Post(dialog.RefreshContentBoundary, DispatcherPriority.Send);
+        var catalog = _session.LocalMediaCatalog;
+        _session.LocalMediaContent.Changed += Refresh;
+        if (catalog != null) catalog.LocalRatingChanged += Refresh;
+        source.Queue.LocalStatesChanged += Refresh;
+        dialog.Closed += (_, _) =>
+        {
+            _session.LocalMediaContent.Changed -= Refresh;
+            if (catalog != null) catalog.LocalRatingChanged -= Refresh;
+            source.Queue.LocalStatesChanged -= Refresh;
+        };
         return dialog.ShowDialog(this);
     }
 }

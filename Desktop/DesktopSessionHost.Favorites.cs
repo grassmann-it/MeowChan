@@ -51,7 +51,7 @@ internal sealed partial class DesktopSessionHost
     {
         Interlocked.Increment(ref _booruCatalogReads);
         if (_disposed || _registry.BooruCatalog is not { } store) return null;
-        try { return store.Read(); }
+        try { return store.Read() with { PresentationFilter = ReadLocalMediaContentProfile().Filter }; }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ObjectDisposedException)
         { return null; }
     }
@@ -69,6 +69,9 @@ internal sealed partial class DesktopSessionHost
     /// </summary>
     private void ApplyStoreLimits()
     {
+        _downloadQueue.SetWriterManifestCacheMiB(Config.WriterManifestCacheMiB);
+        _downloadQueue.SetVerificationHistoryLimit(Config.MediaVerificationHistoryLimit);
+        ManualImportMedia.SetWriterManifestCacheMiB(Config.WriterManifestCacheMiB);
         ProfileStoreLimits limits = _profileLease.StoreLimits;
         limits.FavoriteEntries = Config.FavoriteEntryLimit;
         limits.FavoriteFileBytes = (long)Config.FavoriteFileLimitMiB * 1024 * 1024;
@@ -86,6 +89,10 @@ internal sealed partial class DesktopSessionHost
         MediaTileThumbnails.Configure(Config.ThumbnailCacheTiles);
         Controls.MediaBadgeLimits.Configure(Config); // MB1: the thumbnail sizes at which the badges collapse or hide, and the corner capacity
         GalleryImageCache.Configure(Config.GalleryImageCacheMiB, Config.GalleryPreloadAhead, Config.GalleryPreloadBehind);
+        ImageTileDiskCache.Configure(Config.ImageTileDiskCacheMiB); // P-042: 0 turns the persisted image tiles off
+        SkiaMemoryPolicy.Apply(Config.SkiaResourceCacheMiB, Config.SkiaFontCacheMiB);
+        PixelBufferRelease.Shared.Configure(Config.PixelBufferReleaseSeconds, Config.DownloadTrimAfterJobs);
+        EnsureDownloadWaveMemory().Configure(Config.DownloadWaveTrimThresholdMiB, Config.DownloadWaveTrimDelaySeconds, Config.DownloadTrimAfterJobs);
     }
 
     /// <summary>The write limits the profile's private lists currently enforce (tests, diagnostics).</summary>
@@ -182,6 +189,15 @@ internal sealed partial class DesktopSessionHost
             lock (_favoritesSync)
             {
                 LoadFavoritesIfNeeded();
+                // A star or menu write must not admit a medium the current content boundary withholds.
+                if (BooruMediaIdentity.IsBooruThread(candidate.Key.Thread))
+                    _profileLease.RunExclusive(() =>
+                    {
+                        token.ThrowIfCancellationRequested();
+                        if (!AllowsLocalMediaThread(candidate.Key.Thread))
+                            throw new InvalidOperationException("The medium is outside the current content boundary.");
+                        return true;
+                    });
                 changed = _favoritesStore!.SetFavoriteAdmitted(candidate, favorite, admission, token);
                 if (changed)
                 {
@@ -246,9 +262,12 @@ internal sealed partial class DesktopSessionHost
                 if (BooruMediaIdentity.TryGetPostKey(group.Key, out var booruPost))
                 {
                     if (!booruCatalogRead) { booruCatalog = ReadBooruCatalog(); booruCatalogRead = true; }
-                    if (booruCatalog?.TryGetPost(booruPost) is { } booruRecord
+                    if (booruCatalog?.VisiblePost(booruPost) is { } booruRecord
                         && BooruMediaProjection.DirectoryOf(booruRecord) is { } booruDirectory)
                         directories.Add(booruDirectory);
+                    // Never fall through to the archive/folder or legacy thread layout for a provider post: a refused or
+                    // unlinked post has no verified original, and the old danbooru/posts path is not its current geometry.
+                    continue;
                 }
                 // A folder source file has no folder of its own: each favorite names its virtual item folder (answered by the shadow catalog).
                 if (FolderSources.FolderSourceIdentity.TryGetRootId(group.Key, out Guid folderRoot))

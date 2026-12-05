@@ -17,6 +17,37 @@ public sealed class BooruOccurrenceSourceTests
     private const string PostId = "42";
     private static readonly DateTimeOffset Captured = new(2026, 11, 1, 0, 0, 0, TimeSpan.Zero);
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RevocationClosesOpenDetailsAndInvalidatesAlreadyCapturedActions(bool refreshBeforeClick) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        bool allowed = true;
+        int handoffs = 0;
+        Task Handoff() { handoffs++; return Task.CompletedTask; }
+        BooruMediaDetails details = new(PostId, new Uri("https://danbooru.donmai.us/posts/42"), null, true,
+            BooruPostClaimRating.General, "g", null, null, null, false, false, null, [new("cat", BooruPostClaimTagCategory.General)],
+            [new(BooruPostClaimMediaRole.Original, BooruMediaVariantState.Stored, "png", null, null, null)], [], Captured, Captured);
+        BooruMediaDetailsDialog dialog = new(PostId, ["saved.png"], details, _ => Handoff(), _ => Handoff(),
+            _ => Handoff(), null, allowsContent: () => allowed);
+        dialog.Show();
+        ContextGestures.Settle(dialog);
+        Button[] actions = dialog.GetVisualDescendants().OfType<Button>().Where(b =>
+            b.Name is "BooruOpenPost" or "BooruCopyPost" or "BooruCopyAllTags").ToArray();
+        Assert.Equal(3, actions.Length);
+        foreach (Button button in actions) button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal(3, handoffs);
+        allowed = false;
+        if (refreshBeforeClick) Assert.False(dialog.RefreshContentBoundary());
+        foreach (Button button in actions) button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.False(dialog.IsVisible);
+        Assert.Null(dialog.Content);
+        allowed = true;
+        foreach (Button button in actions) button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal(3, handoffs);
+    });
+
     [Fact]
     public void SourceTagSearchWaitsForTheChoiceAndLeavesDetailsOpenAtTheTabLimit() => BooruComponentDispatcher.Run(async () =>
     {

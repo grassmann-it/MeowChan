@@ -16,13 +16,18 @@ public sealed class MediaAudioProbeTests
 
     private static MediaAudio ProbeFile(string path, out long bytesRead)
     {
-        using CountingStream stream = new(File.OpenRead(path));
+        using FileStream file = File.OpenRead(path);
+        using CountingStream stream = new(file);
         MediaAudio result = MediaAudioProbe.Probe(stream);
         bytesRead = stream.BytesRead;
         return result;
     }
 
-    private static MediaAudio Probe(byte[] bytes) => MediaAudioProbe.Probe(new MemoryStream(bytes));
+    private static MediaAudio Probe(byte[] bytes)
+    {
+        using MemoryStream stream = new(bytes);
+        return MediaAudioProbe.Probe(stream);
+    }
 
     // Counts what the probe actually reads; seeking over payload must not show up here.
     private sealed class CountingStream(Stream inner) : Stream
@@ -39,7 +44,6 @@ public sealed class MediaAudioProbeTests
         public override long Seek(long offset, SeekOrigin origin) => inner.Seek(offset, origin);
         public override void SetLength(long value) => throw new NotSupportedException();
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-        protected override void Dispose(bool disposing) { if (disposing) inner.Dispose(); base.Dispose(disposing); }
     }
 
     // ---- real files -------------------------------------------------------------------------------------

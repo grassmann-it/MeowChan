@@ -255,8 +255,13 @@ public partial class MainWindow
 
     private MediaTagSession NewPopoverTagSession(MediaTagSubject target, Func<bool> current, CancellationToken sidebarToken)
     {
+        // The popover writes through the same admitted services as the dialogs: the content boundary is checked
+        // under the profile lease immediately before the tag write, so an open popover cannot outlive a tightening.
+        MediaSelectionTagServices services = _session.SelectionTagServices(_session.AllowsLocalMediaSubjects);
         if (!sidebarToken.CanBeCanceled)
-            return new(target, _session.GetPublishedPrivateTagSnapshot, _session.DefineAndSetMediaSubjectTagAsync, _session.SetMediaSubjectTagAsync);
+            return new(target, services.Load,
+                (name, subject, token) => services.DefineAndSetMany(name, [subject], null, token),
+                (tag, subject, assigned, token) => services.SetMany(tag, [subject], assigned, null, token));
 
         async Task<PrivateTagCommit> WriteAsync(CancellationToken token, Func<CancellationToken, Task<PrivateTagCommit>> write)
         {
@@ -264,9 +269,18 @@ public partial class MainWindow
             using CancellationTokenSource writeLifetime = CancellationTokenSource.CreateLinkedTokenSource(token, sidebarToken);
             return await write(writeLifetime.Token);
         }
-        return new(target, _session.GetPublishedPrivateTagSnapshot,
-            (name, subject, token) => WriteAsync(token, ct => _session.DefineAndSetMediaSubjectTagAsync(name, subject, ct)),
-            (tag, subject, assigned, token) => WriteAsync(token, ct => _session.SetMediaSubjectTagAsync(tag, subject, assigned, ct)));
+        return new(target, services.Load,
+            (name, subject, token) => WriteAsync(token, ct => services.DefineAndSetMany(name, [subject], null, ct)),
+            (tag, subject, assigned, token) => WriteAsync(token, ct => services.SetMany(tag, [subject], assigned, null, ct)));
+    }
+
+    /// <summary>Closes tag surfaces that were opened for a medium whose content boundary may have changed.</summary>
+    private void CloseMediaTagSurfaces()
+    {
+        MediaPageTagPopover?.Close(QuickTagPopoverCloseReason.Stale);
+        ArchiveTagPopover?.Close(QuickTagPopoverCloseReason.Stale);
+        MediaPageTagWindow?.CloseForLifetime();
+        GalleryMediaTagWindow?.CloseForLifetime();
     }
 
     // The popover of a filmstrip tile's "Rate and tag…" in the gallery: the same popover as the archive's, on the filmstrip, for that tile's medium.
@@ -404,7 +418,7 @@ public partial class MainWindow
             if (window._isClosing || !window._ratingChanges.Add(key)) return;
             try
             {
-                await window._session.SetMediaRatingAsync(key, value, token);
+                await window._session.SetMediaRatingAsync(key, value, token, checkLocalContent: true);
                 Changed = true;
             }
             catch (Exception error) when (error is not OperationCanceledException and not OutOfMemoryException)

@@ -18,7 +18,8 @@ public sealed class PublicStandaloneStartupLifecycleTests
         using TempDirectory profile = new();
         using ProfileLease lease = ProfileLease.Acquire(profile.Path);
         using StubImageBoard provider = new();
-        await using Registry registry = new([provider], new DownloadQueue(1, 1024 * 1024),
+        await using DownloadQueue queue = new(1, 1024 * 1024);
+        await using Registry registry = new([provider], queue,
             profile.Path, TimeSpan.FromHours(1), 3600, persistSession: false);
 
         await registry.StartAsync(lease).WaitAsync(Deadline);
@@ -38,7 +39,8 @@ public sealed class PublicStandaloneStartupLifecycleTests
         File.WriteAllText(Path.Combine(profile.Path, BooruCatalogStore.FileName), contents);
         using ProfileLease lease = ProfileLease.Acquire(profile.Path);
         using StubImageBoard provider = new();
-        await using Registry registry = new([provider], new DownloadQueue(1, 1024 * 1024),
+        await using DownloadQueue queue = new(1, 1024 * 1024);
+        await using Registry registry = new([provider], queue,
             profile.Path, TimeSpan.FromHours(1), 3600, persistSession: false);
 
         await Assert.ThrowsAsync<InvalidDataException>(() => registry.StartAsync(lease).WaitAsync(Deadline));
@@ -57,7 +59,7 @@ public sealed class PublicStandaloneStartupLifecycleTests
         using StubImageBoard provider = new();
         LifecycleThread thread = new(provider.Board, new Uri(Url("123")));
         provider.ThreadFactory = _ => thread;
-        DownloadQueue queue = new(1, 1048576);
+        await using DownloadQueue queue = new(1, 1048576);
         await using Registry registry = new([provider], queue, profile.Path, TimeSpan.FromHours(1), 3600, workStore: work);
         AsyncGate gap = new();
         int hookCalls = 0;
@@ -78,6 +80,7 @@ public sealed class PublicStandaloneStartupLifecycleTests
             await gap.Entered.Task.WaitAsync(Deadline);
             Assert.Equal(activationGap ? ProfileAdmissionPhase.Ready : ProfileAdmissionPhase.Starting, lease.Admission.Phase);
             Assert.Same(thread, Assert.Single(registry.Threads)); // Restore really ran, still suspended.
+            Assert.True(work.SharedPayloadBytes > 0);
             Assert.Equal(0, thread.Starts);
             Assert.Equal(0, thread.Checks);
             Assert.False(start.IsCompleted);
@@ -107,6 +110,7 @@ public sealed class PublicStandaloneStartupLifecycleTests
         await stop!.WaitAsync(Deadline);
         if (kernelDrain != null) await kernelDrain.WaitAsync(Deadline);
         Assert.Equal(sealedPhase, lease.Admission.Phase);
+        Assert.Equal(0, work.SharedPayloadBytes);
         Assert.Equal(1, Volatile.Read(ref hookCalls));
         Assert.Equal(0, thread.Starts);
         Assert.Equal(0, thread.Checks);
@@ -149,7 +153,7 @@ public sealed class PublicStandaloneStartupLifecycleTests
             }
         };
         provider.ThreadFactory = uri => uri.AbsoluteUri == Url("123") ? first : second;
-        DownloadQueue queue = new(1, 1048576);
+        await using DownloadQueue queue = new(1, 1048576);
         await using Registry registry = new([provider], queue, profile.Path, TimeSpan.FromHours(1), 3600, workStore: work);
         TaskCompletionSource rollbackEntered = NewSignal();
         registry.BeforeProfileProducerFailureDrain = () =>
@@ -234,7 +238,7 @@ public sealed class PublicStandaloneStartupLifecycleTests
             }
         };
         provider.ThreadFactory = uri => uri.AbsoluteUri == Url("123") ? first : second;
-        DownloadQueue queue = new(1, 1048576);
+        await using DownloadQueue queue = new(1, 1048576);
         await using Registry registry = new([provider], queue, profile.Path, TimeSpan.FromHours(1), 3600, workStore: work);
         Task start = registry.StartAsync(lease);
         try
@@ -285,7 +289,8 @@ public sealed class PublicStandaloneStartupLifecycleTests
         using StubImageBoard provider = new();
         InvalidOperationException loadFailure = new("Synthetic terminal session load failure.");
         TerminalSessionStore session = new(canceled, cancellation, loadFailure);
-        await using Registry registry = new([provider], new DownloadQueue(1, 1048576), profile.Path,
+        await using DownloadQueue queue = new(1, 1048576);
+        await using Registry registry = new([provider], queue, profile.Path,
             TimeSpan.FromHours(1), 3600, sessionStore: session);
         Task start = registry.StartAsync(lease, cancellation.Token);
         if (canceled)

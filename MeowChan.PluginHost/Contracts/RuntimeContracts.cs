@@ -43,16 +43,28 @@ internal sealed record BooruCallBinding(object Request, CancellationToken Lifeti
 public sealed record PluginWorkerIdentity(string InstanceId, string ExecutionRevision, string ConfigurationRevision);
 public sealed record PluginWorkerLaunch(string ExecutablePath, IReadOnlyList<string> Arguments, string WorkingDirectory);
 public sealed record PluginWorkerSnapshot(PluginWorkerIdentity Identity, string State, int? ProcessId,
-    string? FailureCode, string? FailureMessage, IReadOnlyList<string> Logs);
+    string? FailureCode, string? FailureMessage, IReadOnlyList<string> Logs)
+{
+    /// <summary>Multiplexed sharing group when this slot runs in a shared worker host; null for a dedicated process.</summary>
+    public string? SharingGroup { get; init; }
+    /// <summary>Maximum plugins that may share this worker process (1 for a dedicated process).</summary>
+    public int SlotCapacity { get; init; } = 1;
+}
 
 public sealed record PluginWorkerOptions
 {
+    public const int SharedPluginsPerWorkerDefault = 8;
+    public const int SharedPluginsPerWorkerMinimum = 1;
+    public const int SharedPluginsPerWorkerMaximum = 32;
     internal const int AutomaticRestartsDefault = 3;
     internal const int AutomaticRestartsMinimum = 0;
     internal const int AutomaticRestartsMaximum = 10;
     internal const int RestartWindowMinutesDefault = 10;
     internal const int RestartWindowMinutesMinimum = 1;
     internal const int RestartWindowMinutesMaximum = 60;
+    internal const int Gen0BudgetMiBDefault = 4;
+    internal const int Gen0BudgetMiBMinimum = 0;
+    internal const int Gen0BudgetMiBMaximum = 64;
 
     /// <summary>Automatic process start attempts after failure. Zero requires explicit retry after each failure.</summary>
     public int MaximumAutomaticRestarts { get; init; } = AutomaticRestartsDefault;
@@ -63,6 +75,8 @@ public sealed record PluginWorkerOptions
     public TimeSpan CancellationGrace { get; init; } = TimeSpan.FromSeconds(2);
     public TimeSpan IdleTimeout { get; init; } = TimeSpan.FromMinutes(5);
     public int MaximumProductionWorkers { get; init; } = 4;
+    /// <summary>Maximum compatible plugins sharing one multiplexed worker host when a sharing group is supplied; 1 uses dedicated processes.</summary>
+    public int MaximumSharedPluginsPerWorker { get; init; } = SharedPluginsPerWorkerDefault;
     public int MaximumTestWorkers { get; init; } = 1;
     public int MaximumConcurrentStarts { get; init; } = 2;
     public int MaximumConcurrentCalls { get; init; } = 4;
@@ -71,6 +85,12 @@ public sealed record PluginWorkerOptions
     public long HeapLimitBytes { get; init; } = 256L * 1024 * 1024;
     public long SourceHeapLimitBytes { get; init; } = 256L * 1024 * 1024;
     public long FilterHeapLimitBytes { get; init; } = 512L * 1024 * 1024;
+    /// <summary>
+    /// Upper bound, in bytes, of what a worker allocates between two collections of short-lived objects (the
+    /// runtime's generation 0 budget); 0 leaves the runtime's own size. The runtime sizes that budget after the
+    /// processor cache (often 8 to 48 MiB), and each worker keeps about that much memory committed for it.
+    /// </summary>
+    public long Gen0BudgetBytes { get; init; } = Gen0BudgetMiBDefault * 1024L * 1024;
     public long MaximumTemporaryBytes { get; init; } = 512L * 1024 * 1024;
     // Accepted before process creation and held until confirmed process/workspace cleanup.
     // Null partitions the shared limit across configured workers, capped at 64 MiB each.

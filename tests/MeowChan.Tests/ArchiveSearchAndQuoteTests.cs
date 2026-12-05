@@ -121,6 +121,51 @@ public sealed class ArchiveSearchAndQuoteTests
     }
 
     [Fact]
+    public async Task ExistingIndexedCatalogGetsTextBacklinksWithoutRecapture()
+    {
+        using TempDirectory directory = new();
+        using ProfileLease lease = ProfileLease.Acquire(directory.Path);
+        ResourceId id = new("endchan", "demo", "373269");
+        CapturedThreadSnapshot snapshot = new(id, "https://endchan.net/demo/res/373269.html", "fixture",
+            ThreadSourceState.Archived, DateTimeOffset.UnixEpoch, directory.Path,
+            [Post("373269", 0, "opening"), Post("373270", 1, "&gt;&gt;373269<br>&gt;&gt;372942"),
+             Post("373374", 2, """<a class="quoteLink" href="/demo/res/373269.html#373269">&gt;&gt;373269</a>""")]);
+        string path;
+        await using (ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(directory.Path, lease))
+        {
+            await catalog.CaptureAsync(snapshot);
+            path = catalog.DatabasePath;
+        }
+        using (SqliteConnection connection = Open(path))
+        using (SqliteCommand legacy = connection.CreateCommand())
+        {
+            legacy.CommandText = "DROP TABLE archive_quote_index_version; DELETE FROM archive_quotes WHERE url IS NULL";
+            legacy.ExecuteNonQuery();
+        }
+
+        ArchivePostId opening = new(id, "373269");
+        byte[] before = await File.ReadAllBytesAsync(path);
+        await using (ArchiveReader legacy = await ArchiveReader.OpenAsync(directory.Path))
+        {
+            Assert.False(legacy.HasIndexedBacklinks);
+            Assert.Equal(2, (await legacy.GetBacklinksAsync(opening)).TotalCount);
+            Assert.Equal(2, (await legacy.GetBacklinkCountsAsync(id, [opening.PostId]))[opening.PostId]);
+        }
+        Assert.Equal(before, await File.ReadAllBytesAsync(path));
+
+        await using ArchiveCatalog upgradedCatalog = await ArchiveCatalog.OpenAsync(directory.Path, lease);
+        await using ArchiveReader upgraded = await ArchiveReader.OpenAsync(directory.Path);
+        Assert.True(upgraded.HasIndexedBacklinks);
+        ArchiveQuotePage backlinks = await upgraded.GetBacklinksAsync(opening, limit: 1);
+        Assert.Equal(2, backlinks.TotalCount);
+        Assert.Equal("373270", Assert.Single(backlinks.Items).Origin.PostId);
+        Assert.Equal(2, (await upgraded.GetBacklinkCountsAsync(id, [opening.PostId]))[opening.PostId]);
+        ArchiveQuotePage outgoing = await upgraded.GetQuotesAsync(new ArchivePostId(id, "373270"));
+        Assert.Equal(ArchiveQuoteState.Captured, (await upgraded.ResolveQuoteAsync(outgoing.Items[0])).State);
+        Assert.Equal(ArchiveQuoteState.MissingPost, (await upgraded.ResolveQuoteAsync(outgoing.Items[1])).State);
+    }
+
+    [Fact]
     public async Task FailedMigrationRollsBackDdlAndPreservesTheLegacyCatalogByteForByte()
     {
         using TempDirectory directory = new TempDirectory();
@@ -154,6 +199,25 @@ public sealed class ArchiveSearchAndQuoteTests
         Assert.Equal(new ArchivePostId(Id, "123"), quotes[0].Target);
         Assert.Null(quotes[1].Target);
         Assert.False(quotes[1].IsExternal);
+    }
+
+    [Fact]
+    public void TextFallbackUsesVisibleTokensAndKeepsExplicitCrossBoardTargets()
+    {
+        ResourceId thread = new("magrathea", "demo", "123");
+        CapturedPost post = Post("124", 0, """
+            <script>&gt;&gt;1</script><!-- &gt;&gt;2 -->
+            <a class="quoteLink" href="/other/thread/456.html#789">&gt;&gt;&gt;/other/789</a>
+            <span class="quote">&#62;&#62;<b>123</b></span> &gt;&gt;&gt;/demo/123
+            &gt;&gt;12x &gt;&gt;&gt;13 &gt;&gt;&gt;/other/ <a class="quoteLink" href="#">&gt;&gt;125</a>
+            """);
+        IReadOnlyList<ArchiveQuote> quotes = ArchiveQuoteParser.Parse(thread, "https://magrathea.endchan.net/demo/thread/123.html", post);
+        Assert.Collection(quotes,
+            quote => Assert.Equal(new ArchivePostId(new ResourceId("magrathea", "other", "456"), "789"), quote.Target),
+            quote => Assert.Equal(new ArchivePostId(thread, "123"), quote.Target),
+            quote => Assert.Equal(new ArchivePostId(thread, "123"), quote.Target),
+            quote => Assert.Equal(new ArchivePostId(thread, "125"), quote.Target));
+        Assert.Equal(new[] { ">>>/other/789", ">>123", ">>>/demo/123", ">>125" }, quotes.Select(quote => quote.Label));
     }
 
     private static SqliteConnection Open(string path)
@@ -272,6 +336,14 @@ public sealed class ArchiveSearchAndQuoteTests
     [Theory]
     [InlineData("8kun", "https://8kun.top/test/res/123.html", "456.html#789", "test", "456", "789")]
     [InlineData("4chan", "https://boards.4chan.org/g/thread/123", "https://boards.4channel.org/x/thread/456#p789", "x", "456", "789")]
+    [InlineData("endchan", "https://endchan.net/g/res/123.html", "https://endchan.org/x/res/456.html#789", "x", "456", "789")]
+    [InlineData("magrathea", "https://magrathea.endchan.net/g/thread/123.html", "/x/thread/456.html#789", "x", "456", "789")]
+    [InlineData("zzzchan", "https://zzzchan.xyz/g/thread/123.html", "/x/thread/456.html#789", "x", "456", "789")]
+    [InlineData("dobrochan", "https://rf.dobrochan.net/vichan/g/res/123.html", "/vichan/x/res/456.html#789", "x", "456", "789")]
+    [InlineData("2ch", "https://2ch.su/media/res/471209.html", "/media/arch/2022-09-23/res/471209.html#471210", "media", "471209", "471210")]
+    [InlineData("2ch", "https://2ch.su/media/res/471209.html", "https://2ch.life/media/arch/2022-09-23/res/471209.html#471210", "media", "471209", "471210")]
+    [InlineData("2ch", "https://2ch.su/media/res/471209.html", "https://2ch.org/media/arch/res/471209.html#471210", "media", "471209", "471210")]
+    [InlineData("wizchan", "https://wizchan.org/wiz/res/229249.html", "/wiz/archive/res/229249.html#229250", "wiz", "229249", "229250")]
     [InlineData("custom", "https://custom.test/opaque", "#opaque-post", "g", "123", "opaque-post")]
     public void QuoteParserUnderstandsSupportedAliasesRelativePathsAndOpaqueSameThreadFragments(string source, string url, string href,
         string board, string thread, string post)

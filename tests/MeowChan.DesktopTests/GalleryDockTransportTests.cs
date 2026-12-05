@@ -147,7 +147,8 @@ public sealed class GalleryDockTransportTests
         Thickness padding = Thickness.Parse(inset.Value.Trim());
         Assert.Equal(new Thickness(8, 6), padding);
         Assert.Equal(44d, 32 + padding.Top + padding.Bottom);
-        Assert.Contains("Padding = new Thickness(8, 2), HorizontalAlignment = HorizontalAlignment.Stretch }; // GL5b", viewer);
+        Assert.Contains("Padding = new Thickness(8, 2), HorizontalAlignment = HorizontalAlignment.Stretch,", viewer);
+        Assert.Contains("BorderThickness = new Thickness(0), Background = Brushes.Transparent }; // GL5b", viewer);
         Assert.Contains("Name = \"GalleryVideoPlayPause\", Classes = { \"media-control\", \"media-play\" }, Width = 32, Height = 32, CornerRadius = new CornerRadius(16)", player);
         Assert.Contains("StackPanel dock = new() { Spacing = 4 };", Source("Desktop/GalleryViewer.Chrome.cs")); // the 4 dip between the rows
     }

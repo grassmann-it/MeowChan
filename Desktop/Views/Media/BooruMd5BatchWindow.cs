@@ -32,6 +32,7 @@ internal sealed class BooruMd5BatchWindow : Window
     private readonly TextBlock _progress = new() { TextWrapping = TextWrapping.Wrap, Classes = { "workspace-meta" } };
     private CancellationTokenSource? _run;
     private bool _saving;
+    private bool _revoked;
     private bool _started;
     private bool _closed;
     private bool _enabled;
@@ -63,7 +64,7 @@ internal sealed class BooruMd5BatchWindow : Window
         AutomationProperties.SetAutomationId(_stopButton, Key + "stop");
         _stopButton.Click += (_, _) => _run?.Cancel();
         _close.Click += (_, _) => Close();
-        Closing += (_, e) => e.Cancel = _saving;
+        Closing += (_, e) => e.Cancel = _saving && !_revoked;
         DialogEscape.Attach(this, tryCancelLocal: () =>
         {
             if (_run is not { IsCancellationRequested: false } run) return false;
@@ -76,8 +77,8 @@ internal sealed class BooruMd5BatchWindow : Window
         TextBox details = new() { IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap };
         AutomationProperties.SetAutomationId(details, Key + "details");
         _results.SelectionChanged += (_, _) => details.Text = _results.SelectedItem is BooruMd5Match match
-            && BooruPostLinks.TryCanonical(match.Post, out string url)
-                ? url + Environment.NewLine + MediaSourceMenu.TagText(match.Post.Tags.Select(tag => tag.Name)) : string.Empty;
+            && _batch.Current(match.Post) is { } current && BooruPostLinks.TryCanonical(current, out string url)
+                ? url + Environment.NewLine + MediaSourceMenu.TagText(current.Tags.Select(tag => tag.Name)) : string.Empty;
         Grid body = new() { RowDefinitions = new RowDefinitions("*,Auto,*"), RowSpacing = 8 };
         body.Children.Add(_results);
         TextBlock tagsLabel = new() { Classes = { "section-title" } };
@@ -122,6 +123,26 @@ internal sealed class BooruMd5BatchWindow : Window
             AutomationProperties.SetName(details, tagsLabel.Text);
             Render();
         }
+    }
+
+    internal void RefreshContentBoundary()
+    {
+        if (_closed) return;
+        if (!_batch.SourcesAllowed)
+        {
+            _revoked = true;
+            _matches.Clear();
+            Close();
+            return;
+        }
+        for (int i = _matches.Count - 1; i >= 0; i--)
+        {
+            var match = _matches[i];
+            var current = _batch.Current(match.Post);
+            if (current is null) _matches.RemoveAt(i);
+            else if (!ReferenceEquals(current, match.Post)) _matches[i] = match with { Post = current };
+        }
+        Render();
     }
 
     private async Task SaveOptInAsync(bool enabled)

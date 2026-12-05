@@ -59,6 +59,30 @@ public sealed class MediaAssetReaderTests
     }
 
     [Fact]
+    public async Task LegacyInventoryKeepsExactCurrentRevisionAndRejectsAnAliasWithTheWrongAssetId()
+    {
+        using TempDirectory directory = new();
+        using StubImageBoard board = new();
+        MediaCommitResult old = await CommitAsync(new MediaStore(), Item(board, directory.Path, FirstBytes), FirstBytes);
+        MediaCommitResult current = await CommitAsync(new MediaStore(), Item(board, directory.Path, SecondBytes), SecondBytes);
+        string folder = Path.GetDirectoryName(current.Path)!;
+        string path = Path.Combine(folder, ".meowchan-manifest.json");
+        JsonObject wire = JsonNode.Parse(await File.ReadAllTextAsync(path))!.AsObject();
+        wire["Version"] = 2;
+        wire.Remove("AttachmentBindings");
+        await File.WriteAllTextAsync(path, wire.ToJsonString());
+
+        MediaAssetSnapshot view = await MediaAssetReader.OpenAsync(folder);
+        Assert.False(view.FindById(old.AssetId!)!.IsCurrent);
+        Assert.True(view.FindById(current.AssetId!)!.IsCurrent);
+        JsonObject assets = wire["Assets"]!.AsObject();
+        assets[new string('0', 64)] = assets[current.AssetId!]!.DeepClone();
+        await File.WriteAllTextAsync(path, wire.ToJsonString());
+        Assert.Equal(MediaManifestStatus.Corrupt, (await MediaAssetReader.OpenAsync(folder)).Status);
+        Assert.True(view.FindById(current.AssetId!)!.IsCurrent);
+    }
+
+    [Fact]
     public async Task RecommittingEarlierBytesSelectsExistingAssetWithoutDuplicatingHistory()
     {
         using TempDirectory directory = new TempDirectory();

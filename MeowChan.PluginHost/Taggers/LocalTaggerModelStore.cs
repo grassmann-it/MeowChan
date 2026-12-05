@@ -17,6 +17,9 @@ internal sealed class LocalTaggerModelException(LocalTaggerModelIssue issue) : I
 internal sealed record LocalTaggerModelPackage(string ManifestPath, LocalTaggerModelManifest Manifest, string ManifestSha256, int ManifestBytes)
 {
     internal string DirectoryPath => Path.GetDirectoryName(ManifestPath)!;
+
+    /// <summary>Set only by a full weights verification of the installed slot, for the worker start under the same gate.</summary>
+    internal VerifiedFileReceipt? VerifiedWeights { get; init; }
     internal long RequiredBytes => ManifestBytes + Manifest.SizeBytes;
 }
 
@@ -157,10 +160,18 @@ internal sealed class LocalTaggerModelStore
         if (package.ManifestSha256 != active.Hash) throw new LocalTaggerModelException(LocalTaggerModelIssue.Integrity);
         using FileStream weights = directory.OpenRead(LocalTaggerModelManifest.WeightsFileName)
             ?? throw new LocalTaggerModelException(LocalTaggerModelIssue.Integrity);
-        if (verifyWeights) await VerifyWeightsAsync(weights, package.Manifest, null, token).ConfigureAwait(false);
+        VerifiedFileReceipt? receipt = null;
+        if (verifyWeights)
+        {
+            // Stamped from this handle before its first byte is read, so any later write or replacement moves the stamp.
+            string weightsPath = Path.GetFullPath(Path.Combine(package.DirectoryPath, LocalTaggerModelManifest.WeightsFileName));
+            FileStamp stamp = FileStamp.Of(weights.SafeFileHandle, weightsPath);
+            await VerifyWeightsAsync(weights, package.Manifest, null, token).ConfigureAwait(false);
+            if (stamp.Native) receipt = new(weightsPath, package.Manifest.Sha256, stamp);
+        }
         else if (weights.Length != package.Manifest.SizeBytes) throw new LocalTaggerModelException(LocalTaggerModelIssue.Integrity);
         EnsureAttached(profile, root, active.Slot, directory);
-        return package;
+        return receipt is null ? package : package with { VerifiedWeights = receipt };
     }
 
     private void EnsureAttached(LocalTaggerDirectory profile, LocalTaggerDirectory root, string slot, LocalTaggerDirectory directory)

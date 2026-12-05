@@ -19,6 +19,8 @@ public sealed class DownloadSafetyLimitSettingsTests
         Assert.Null(loaded.LoadWarning);
         Assert.Equal(90, loaded.MaxParallelDownloads);
         Assert.Equal(32, loaded.ParallelDownloadsSafetyLimit);
+        Assert.Equal(256, loaded.ParallelDownloadsPerSource);
+        Assert.True(loaded.ParallelDownloadsPerSource >= Math.Min(loaded.MaxParallelDownloads, loaded.ParallelDownloadsSafetyLimit));
         Assert.Equal(91, loaded.RecheckTimer);
         Assert.Equal(legacy, File.ReadAllText(path));
     }
@@ -63,6 +65,27 @@ public sealed class DownloadSafetyLimitSettingsTests
         Assert.Throws<ArgumentOutOfRangeException>(() => invalid.Validate());
         Assert.Throws<ArgumentOutOfRangeException>(() => live.CopySettingsFieldsFrom(invalid));
         Assert.Equal(64, live.ParallelDownloadsSafetyLimit);
+    }
+
+    [Fact]
+    public void SourceLimitSurvivesSettingsCopiesAndPortableExport()
+    {
+        using TempDirectory directory = new();
+        Config source = new() { ParallelDownloadsPerSource = 12 };
+        Config live = new();
+        live.CopySettingsFieldsFrom(source.Clone());
+        Config copy = new();
+        copy.CopyFrom(live);
+        copy.SaveConfig(directory.Path);
+
+        Config restored = Config.LoadConfig(directory.Path);
+        Assert.Equal(12, restored.ParallelDownloadsPerSource);
+        Assert.Equal(12, SettingsTransfer.Export(restored)[nameof(Config.ParallelDownloadsPerSource)]!.GetValue<int>());
+
+        restored.ParallelDownloadsPerSource = 0;
+        Assert.Throws<ArgumentOutOfRangeException>(restored.Validate);
+        restored.ParallelDownloadsPerSource = 257;
+        Assert.Throws<ArgumentOutOfRangeException>(restored.Validate);
     }
 
     [Fact]

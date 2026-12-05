@@ -377,11 +377,10 @@ public static class Texts
     private static Catalog ReadPack(string path, IReadOnlyDictionary<string, string> english)
     {
         using FileStream stream = File.OpenRead(path);
-        return ReadPack(stream, english);
+        return ReadPack(stream, english, allowHistoricalFormats: true);
     }
 
-    // Both embedded and user packs use exactly the same schema, size and formatting checks.
-    private static Catalog ReadPack(Stream stream, IReadOnlyDictionary<string, string> english)
+    private static Catalog ReadPack(Stream stream, IReadOnlyDictionary<string, string> english, bool allowHistoricalFormats = false)
     {
         if (stream.Length > MaximumPackBytes)
             throw new InvalidDataException("Language pack exceeds 2 MiB.");
@@ -412,6 +411,7 @@ public static class Texts
 
         HashSet<string> keys = new HashSet<string>(StringComparer.Ordinal);
         Dictionary<string, string> accepted = new Dictionary<string, string>(StringComparer.Ordinal);
+        bool hasHistoricalTranslation = false;
         foreach (JsonProperty entry in strings.EnumerateObject())
         {
             if (!keys.Add(entry.Name))
@@ -423,17 +423,99 @@ public static class Texts
             string translation = entry.Value.GetString()!;
             if (string.IsNullOrWhiteSpace(translation) || translation.Length > 10_000)
                 throw new InvalidDataException("Empty or excessively long translation: " + entry.Name);
-            if (!english.TryGetValue(entry.Name, out string? fallback)
-                && !(PluralRules.BaseKey(entry.Name) is { } baseKey && english.TryGetValue(baseKey, out fallback)))
-                continue; // A newer catalog may contain keys that this version does not use.
-            if (!Placeholders(fallback).SetEquals(Placeholders(translation)))
+            string contractKey = entry.Name;
+            if (!english.TryGetValue(contractKey, out string? fallback) && PluralRules.BaseKey(contractKey) is { } baseKey)
+            {
+                contractKey = baseKey;
+                english.TryGetValue(contractKey, out fallback);
+            }
+            if (fallback is null)
+            {
+                if (allowHistoricalFormats && IsRetiredKey(contractKey))
+                {
+                    _ = Placeholders(translation);
+                    hasHistoricalTranslation = true;
+                }
+                continue;
+            }
+            HashSet<string> placeholders = Placeholders(translation);
+            if (!placeholders.SetEquals(Placeholders(fallback)))
+            {
+                if (allowHistoricalFormats && HasHistoricalPlaceholderContract(contractKey, placeholders))
+                {
+                    hasHistoricalTranslation = true;
+                    continue;
+                }
                 throw new InvalidDataException("Different placeholders or formats: " + entry.Name);
+            }
             accepted.Add(entry.Name, translation);
         }
-        if (accepted.Count == 0)
+        if (accepted.Count == 0 && !hasHistoricalTranslation)
             throw new InvalidDataException("Language pack has no known translations.");
         return new Catalog(new LanguageInfo(code, nativeName.Trim()), new ReadOnlyDictionary<string, string>(accepted));
     }
+
+    // Exact retired keys from the 1.1.x catalogs and the early 1.2 Booru search view.
+    private static bool IsRetiredKey(string key) => key is
+        "admission.summary" or "archive.page" or "booru.ui.loadFilter.count" or "booru.ui.loadFilter.empty"
+        or "booru.ui.post.rating" or "booru.ui.query.hint" or "detail.board" or "detail.error"
+        or "detail.noError" or "detail.progress" or "detail.queue" or "detail.source" or "detail.thread"
+        or "downloads.copySessionUrls" or "downloads.copySessionUrlsHint" or "downloads.searchClose"
+        or "downloads.searchCloseTip" or "downloads.watcher.counts" or "downloads.watcher.findingRow"
+        or "gallery.tiles" or "reader.sidebar.noMedia"
+        or "reader.sidebar.threadNoMedia" or "readerFind.close" or "settings.reader.pageSize"
+        or "settings.reader.pageSize.hint" or "tagging.page.progress.done" or "tagging.page.subtitle"
+        or "tags.close"
+        || key.StartsWith("shell.tagline.quip.", StringComparison.Ordinal) && key["shell.tagline.quip.".Length..] is (
+        "accidentalclosetab" or "acmeanvils" or "acmeerror" or "adalovelace" or "allfourpaws" or "almwifi"
+        or "alucardpreview" or "alucardtrash" or "archivecomplete" or "archivesit" or "archivetreasure"
+        or "atfield" or "blazingfast" or "boardlostthread" or "breadroses" or "brisbanearchive" or "bugshide"
+        or "bulmaradar" or "burncosmo" or "cannotclosetab" or "catcaughtthread" or "catdaysearch"
+        or "catkeptcopy" or "catnipresearch" or "chevronseven" or "closeddoors" or "cloudpain" or "coldprofile"
+        or "crescenttag" or "daltonsize" or "dangerousdownload" or "digivolves" or "diskspaaace"
+        or "dragonballstorage" or "driveshot" or "duckseason" or "dutchengine" or "elevatordownload"
+        or "eternitydownload" or "evenspacing" or "everynight" or "familybusiness" or "fastershadow"
+        or "fewerclicks" or "finaldownload" or "flapsatnight" or "forgottowel" or "fourstarball" or "gatekeeper"
+        or "ghostarchive" or "gibsonfile" or "grandpadeck" or "greenhill" or "hackthethreads" or "hangingthread"
+        or "heartedstarred" or "hellmouth" or "hoardingmock" or "ifitfits" or "imaginationarchive"
+        or "impalatrunk" or "inspaaace" or "jacktheripper" or "jeicefolder" or "joegallery" or "jpegeyebrows"
+        or "justsaiyan" or "keyboardcat" or "keyboardfirst" or "kingarchivists" or "knocksoff" or "kogorotyping"
+        or "lagoondelivers" or "lightdark" or "linaqueue" or "linuxbirthday" or "lostthread" or "luckydime"
+        or "lunawand" or "macmenu" or "macugly" or "matchpoint" or "mayoinstrument" or "mediaforall"
+        or "milaspike" or "moneybinjpeg" or "moonprism" or "muldermetadata" or "mulderposter" or "nameofthemoon"
+        or "narutoqueue" or "ninelives" or "ninjaway" or "noai" or "notnative" or "notthethreads" or "onepiece"
+        or "onetruth" or "patternblue" or "pawprint" or "pegasusmeteor" or "penpenfolder" or "pirateparrot"
+        or "pixelsbyhand" or "plunderboards" or "policegirl" or "polishrelease" or "pondertags"
+        or "powerscombined" or "pueblacover" or "pullthread" or "puppetprofile" or "queueempty" or "queuetail"
+        or "radarfilter" or "ranmacat" or "revyminimum" or "revyslots" or "ribbon" or "riptag" or "roanapurrules"
+        or "rocktie" or "roseswilt" or "roughhearts" or "runawaybacklog" or "ryogafolder" or "saltcircle"
+        or "scoobysnacks" or "scroogemedia" or "seiyatabs" or "seventhreads" or "shadowclone" or "sitboy"
+        or "sixmonitors" or "sixtyseconds" or "smurfarchive" or "snakegrowth" or "sofathread" or "sortnothoard"
+        or "stanleyzip" or "sunnydalefines" or "sunsetqueue" or "supereffective" or "tagquickfix" or "tamagotchi"
+        or "thisispatrick" or "threadbare" or "threadevolved" or "threadslayer" or "threadsoutthere"
+        or "threadswitch" or "threeepisodes" or "tidytoolbars" or "toolbar14" or "toolbarperfect"
+        or "toolbarversion" or "tooltipflicker" or "transformribbons" or "trapcard" or "tray" or "traypurr"
+        or "treasuretab" or "treatbag" or "treefell" or "tsubasabar" or "underbed" or "units" or "unmaskerror"
+        or "unplugged" or "vacuumindependence" or "vastqueue" or "vibetested" or "waywardthread" or "whatbooru"
+        or "whatsupthread" or "wildthread" or "yourarchive" or "zerolimit");
+
+    // These keys changed format before the upgrade audit. An exact older format falls back per key so the rest
+    // of the user pack still loads. Shipped packs and all other mismatches must pass the current contract.
+    private static bool HasHistoricalPlaceholderContract(string key, HashSet<string> placeholders) => key switch
+    {
+        "booru.ui.repair.releasesPin" or "booru.ui.repair.confirmed" or "booru.ui.repair.nothing" or "booru.ui.repair.openPlugin"
+            or "booru.ui.original.NotOffered" or "booru.ui.original.Restricted" or "booru.ui.original.Withdrawn"
+            or "booru.ui.load.NoOriginal" or "booru.ui.load.Restricted" or "booru.ui.watchers.intro"
+            or "booru.ui.watchers.resetCooldown" or "booru.ui.watchers.resetCooldownHint"
+            or "viewer.playback.numberHelp" or "gallery.wheelBrowse.help" or "import.done.cancelled"
+            or "settings.galleryWheel.hint" or "settings.galleryWheel.browse" or "settings.galleryWheel.zoom" => placeholders.Count == 0,
+        "work.retryFailed" or "booru.ui.status.rateLimited" or "booru.ui.status.cooldown" or "booru.ui.status.pluginMismatch"
+            or "booru.ui.repair.blocked" or "booru.ui.post.score" or "booru.ui.post.favorites" or "booru.ui.post.favorites.one"
+            or "booru.ui.post.openTip" or "booru.media.detail.title" or "plugins.filesHint" => placeholders.SetEquals(["{0}"]),
+        "booru.ui.add.post" or "tagging.page.continue" or "tags.quick.fieldHint" => placeholders.SetEquals(["{0}", "{1}"]),
+        "booru.ui.watchers.catalogSize" => placeholders.SetEquals(["{0}", "{1}", "{2}", "{3}", "{4}", "{5}"]),
+        _ => false
+    };
 
     private static string ReadString(IReadOnlyDictionary<string, JsonElement> metadata, string key)
     {

@@ -123,6 +123,10 @@ internal static class BuiltInCatalog
         ("diagnostics.groupActivity", "Activity", "Aktivität"),
         ("diagnostics.groupEntries", "{0} entries", "{0} Einträge"),
         ("diagnostics.overview", "Overview of the current entries", "Überblick über die aktuellen Einträge"),
+        ("diagnostics.overviewCount", "× {0}", "× {0}"),
+        ("diagnostics.overviewThreads", "{0} threads", "{0} Threads"),
+        ("diagnostics.overviewThreads.one", "{0} thread", "{0} Thread"),
+        ("diagnostics.overviewNoMessage", "No message provided", "Keine Meldung vorhanden"),
         ("diagnostics.retryScopeCount", "Number of retry targets shown in the table: {0}. The count on the Status tab covers every current entry, including waiting ones and entries without a retry action, so it can be higher.", "Anzahl der Wiederholungsziele in der Tabelle: {0}. Die Zahl auf dem Status-Tab zählt alle aktuellen Einträge, auch wartende und solche ohne Wiederholungsaktion, und kann daher höher sein."),
         ("diagnostics.noMatch", "No entries match the filters.", "Keine Einträge entsprechen den Filtern."),
         ("diagnostics.retryScope", "Retries problems for the frozen threads/boards in this scope, not the entire session. Media retries cover missing files in those threads. Limits and pause still apply. Messages without a retry action are skipped.", "Wiederholt Probleme der beim Start erfassten Threads/Boards, nicht der gesamten Sitzung. Medienversuche gelten für fehlende Dateien dieser Threads. Limits und Pause gelten weiterhin. Meldungen ohne Wiederholungsaktion werden übersprungen."),
@@ -134,6 +138,7 @@ internal static class BuiltInCatalog
         ("diagnostics.platform", "Platform", "Plattform"),
         ("diagnostics.check", "Check error", "Abruffehler"),
         ("diagnostics.media", "Media error", "Medienfehler"),
+        ("diagnostics.mediaWaiting", "Media waiting", "Medien wartend"),
         ("diagnostics.request", "Request", "Anfrage"),
         ("diagnostics.attempt", "Attempt {0}", "Versuch {0}"),
         ("diagnostics.category", "Category", "Kategorie"),
@@ -278,7 +283,12 @@ internal static class BuiltInCatalog
         ("detail.tileCount", "Maximum tiles", "Maximale Kachelzahl"),
         ("detail.tileSize", "Tile size (px)", "Kachelgröße (px)"),
         ("detail.read", "Read", "Lesen"),
+        // Short form of check.action / check.boardAction for the details row only; the full label stays in tooltip and accessible name.
+        ("detail.check", "Check", "Prüfen"),
+        ("detail.folder", "Folder", "Ordner"),
+        ("detail.browser", "Browser", "Browser"),
         ("detail.title", "Details", "Details"),
+        ("detail.panel.resize", "Drag to change the width of the details panel, or use the arrow keys when this edge has focus", "Ziehe, um die Breite der Details-Leiste zu ändern, oder nutze die Pfeiltasten, wenn dieser Rand den Fokus hat"),
         ("detail.empty", "Select a thread or board to see its details.", "Einen Thread oder ein Board für Details auswählen."),
         ("detail.url", "URL", "URL"),
         ("detail.directory", "Download folder", "Downloadordner"),
@@ -317,6 +327,9 @@ internal static class BuiltInCatalog
         ("settings.pathHint", "Path changes apply to newly added threads and boards.", "Pfadänderungen gelten für neu hinzugefügte Threads und Boards."),
         ("settings.browse", "Browse…", "Durchsuchen…"),
         ("settings.recheckSeconds", "Recheck timer (seconds)", "Prüfintervall (Sekunden)"),
+        ("settings.recheckFallbackHint", "Used only while adaptive rechecking is off.", "Gilt nur, solange die adaptive Prüfung aus ist."),
+        ("thread.nextCheckSeconds", "Next check in {0} s", "Nächste Prüfung in {0} s"),
+        ("thread.nextCheckMinutes", "Next check in {0} min", "Nächste Prüfung in {0} Min."),
         ("settings.adaptiveRecheckEnabled", "Adaptive thread checks", "Adaptive Thread-Prüfung"),
         ("settings.adaptiveRecheckHint", "Checks threads sooner after new posts and waits longer during inactivity or after errors.", "Prüft Threads nach neuen Beiträgen früher und wartet bei Inaktivität oder Fehlern länger."),
         ("settings.adaptiveRecheckStart", "Starting thread interval (seconds)", "Startintervall für Threads (Sekunden)"),
@@ -329,8 +342,10 @@ internal static class BuiltInCatalog
         ("settings.parallelLabel", "Parallel downloads", "Parallele Downloads"),
         ("settings.parallelHint", "How many media files are transferred at the same time. The resource limit below caps it; the smaller value applies. Allowed: 1 to 256.", "Wie viele Mediendateien gleichzeitig übertragen werden. Die Ressourcenobergrenze darunter deckelt den Wert; der kleinere gilt. Erlaubt: 1 bis 256."),
         ("settings.bandwidthHint", "Top speed of all downloads together. Allowed: more than 0 up to 100000 MiB/s.", "Höchstgeschwindigkeit aller Downloads zusammen. Erlaubt: mehr als 0 bis 100000 MiB/s."),
-        ("settings.parallelSafetyLimit", "Media transfer resource limit", "Ressourcenobergrenze für Mediendownloads"),
-        ("settings.parallelSafetyHint", "Upper limit for open media transfers and their memory use (1–256, default 32). Watched threads and queued files are not limited by it.", "Obergrenze für offene Mediendateitransfers und deren Speicherbedarf (1–256, Standard 32). Beobachtete Threads und wartende Dateien begrenzt sie nicht."),
+        ("settings.parallelSafetyLimit", "Open media transfers limit", "Obergrenze gleichzeitig offener Mediendownloads"),
+        ("settings.parallelDownloadsPerSource", "Parallel downloads per source", "Parallele Downloads je Quelle"),
+        ("settings.parallelDownloadsPerSourceHint", "Each source can use up to this many slots within the total limit. The default of 256 leaves the total limit in effect.", "Jede Quelle kann bis zu dieser Zahl an Plätzen innerhalb der Gesamtgrenze nutzen. Mit dem Standardwert 256 gilt allein die Gesamtgrenze."),
+        ("settings.parallelSafetyHint", "Caps how many media transfers may stay open at once so memory and network buffers stay bounded; watched threads and queued files are not limited. Lower on low-RAM systems; raise above 32 only on fast connections with plenty of RAM (1–256, default 32).", "Deckelt die Zahl gleichzeitig offener Mediendateitransfers, damit Arbeitsspeicher und Netzwerkpuffer begrenzt bleiben; beobachtete Threads und wartende Dateien werden nicht begrenzt. Bei knappem RAM senken; nur bei schneller Leitung und viel RAM über 32 erhöhen (1–256, Standard 32)."),
         ("settings.monitorClipboard", "Scan clipboard for URLs", "Zwischenablage nach URLs durchsuchen"),
         ("settings.monitorClipboardHint", "Off by default. When enabled and saved, scans the clipboard only while the app is running. URLs are added and downloads can start only after you confirm. The app does not force itself to the foreground. How many URLs of one text are checked and how large a text is searched are the two “Clipboard” limits under Settings → Storage and limits (default 32 URLs, 64 KiB).", "Standardmäßig aus. Nach Aktivieren und Speichern wird die Zwischenablage nur bei laufender App geprüft. Erst nach deiner Bestätigung werden URLs hinzugefügt und können Downloads starten. Die App drängt sich nicht in den Vordergrund. Wie viele URLs eines Textes geprüft werden und wie groß ein durchsuchter Text sein darf, legen die beiden „Zwischenablage“-Grenzen unter Einstellungen → Speicher und Grenzen fest (Standard 32 URLs, 64 KiB)."),
         ("clipboard.monitor.found", "URLs found in clipboard: {0}", "URLs in der Zwischenablage gefunden: {0}"),
@@ -344,6 +359,9 @@ internal static class BuiltInCatalog
         ("settings.shutdownTimeLimit", "Shutdown time limit (seconds)", "Zeitlimit beim Beenden (Sekunden)"),
         ("settings.shutdownTimeLimitHint", "How long closing the app may take: stopping downloads and watching, saving the last settings, releasing video players. If a step is still running after this time, the app ends itself and names the step in the log; saved data is already complete. Default 30; allowed 5–600.",
             "Wie lange das Beenden dauern darf: Downloads und Beobachtung anhalten, die letzten Einstellungen speichern, Videoplayer freigeben. Läuft danach noch ein Schritt, beendet sich die App selbst und nennt den Schritt im Protokoll; gespeicherte Daten sind bereits vollständig. Standard 30; erlaubt 5–600."),
+        ("settings.bulkRetryConfirmTargets", "Ask before mass retry (threads/targets)", "Vor Massen-Wiederholung nachfragen (Threads/Ziele)"),
+        ("settings.bulkRetryConfirmTargetsHint", "Ask for confirmation when retrying at least this many threads or diagnostic targets at once, showing what will be retried and what stays untouched. Default: {0}. Range: {1}–{2}.",
+            "Fragt vor dem erneuten Versuch nach, wenn mindestens so viele Threads oder Diagnoseziele gleichzeitig angestoßen werden, und zeigt Umfang sowie unberührte Dateien. Standard: {0}. Bereich: {1}–{2}."),
         ("settings.save", "Save", "Speichern"),
         ("settings.saved", "Settings saved.", "Einstellungen gespeichert."),
         ("settings.languagePacksTitle", "Language packs", "Sprachpakete"),
@@ -446,6 +464,7 @@ internal static class BuiltInCatalog
             .Concat(DownloadsLinkCollectionCatalog.Entries)
             .Concat(DownloadStorageCatalog.Entries)
             .Concat(LegacyTrashCatalog.Entries)
+            .Concat(BackgroundPolicyCatalog.Entries)
             .Concat(MarketplaceTextCatalog.Entries).Concat(SourcesPluginsCatalog.Entries).Concat(SourceOnboardingCatalog.Entries).ToDictionary(entry => entry.Key, entry => entry.English, StringComparer.Ordinal));
     public static IReadOnlyDictionary<string, string> German { get; } = new ReadOnlyDictionary<string, string>(
         Entries.Concat(RulesCatalog.Entries).Concat(ArchiveCatalog.Entries).Concat(ExportCatalog.Entries).Concat(MediaSidecarCatalog.Entries).Concat(CollectionExportCatalog.Entries).Concat(SelectionCatalog.Entries).Concat(BoardAdmissionCatalog.Entries).Concat(WorkCatalog.Entries).Concat(SourcesCatalog.Entries).Concat(PluginCatalog.Entries).Concat(PluginChangeReviewCatalog.Entries).Concat(UpdateCatalog.Entries).Concat(R08dAboutCatalog.Entries).Concat(R08dSettingsCatalog.Entries).Concat(R08dViewerCatalog.Entries).Concat(R08dArchiveCommandsCatalog.Entries).Concat(ReaderLiveCatalog.Entries).Concat(GalleryPlaybackCatalog.Entries).Concat(ReaderGroupsCatalog.Entries).Concat(PostBookmarkCatalog.Entries).Concat(MediaRatingCatalog.Entries).Concat(ArchiveColumnsCatalog.Entries).Concat(WorkspaceHelpCatalog.Entries).Concat(UnifiedArchiveCatalog.Entries).Concat(UnifiedRulesSourcesCatalog.Entries).Concat(CommandLabelCatalog.Entries).Concat(CommandLabelCatalog.ScopeEntries).Concat(CommandLabelCatalog.PresentationEntries).Concat(NativeTransferPreviewCatalog.Entries).Concat(NativeTransferImportCatalog.Entries).Concat(NativeTransferExportCatalog.Entries).Concat(FirstRunLimitCatalog.Entries).Concat(ShortcutIssueCatalog.Entries).Concat(UrlTextExportCatalog.Entries).Concat(ReaderFindCatalog.Entries).Concat(ReaderThreadInfoCatalog.Entries).Concat(FilenameSearchCatalog.Entries).Concat(MediaHashSearchCatalog.Entries).Concat(TagBarCatalog.Entries).Concat(TagMergeCatalog.Entries).Concat(FilterSurfaceCatalog.Entries).Concat(MediaLibraryCatalog.Entries).Concat(InlineTextCatalog.Entries).Concat(BooruUiCatalog.Entries).Concat(BooruStatusCatalog.Entries).Concat(BooruAccountsCatalog.Entries).Concat(BooruCodeCatalog.Entries).Concat(BooruMediaCatalog.Entries).Concat(MediaMenuCatalog.Entries).Concat(DropCatalog.Entries).Concat(TagSuggestionCatalog.Entries).Concat(SearchBoxCatalog.Entries).Concat(ReaderCardsCatalog.Entries).Concat(CountCatalog.Entries).Concat(TagDialogCatalog.Entries).Concat(ManualImportCatalog.Entries).Concat(ManagedMediaCatalog.Entries).Concat(GalleryActionsCatalog.Entries).Concat(StorageLimitsCatalog.Entries).Concat(IoStatsCatalog.Entries).Concat(ReaderQuoteMarksCatalog.Entries).Concat(ReaderViewCatalog.Entries).Concat(ReaderConversationCatalog.Entries).Concat(ReaderDateCatalog.Entries).Concat(ReaderSettingsCatalog.Entries).Concat(PostFilterCatalog.Entries).Concat(UnifiedSearchCatalog.Entries).Concat(WorkViewCatalog.Entries).Concat(QuickTagCatalog.Entries).Concat(QuickTagSettingsCatalog.Entries).Concat(GalleryTagPanelCatalog.Entries).Concat(SettingsResetCatalog.Entries).Concat(StatusCatalog.Entries).Concat(WorkViewOverviewCatalog.Entries).Concat(WorkViewSwitchCatalog.Entries).Concat(SettingsLimitsCatalog.Entries).Concat(SettingsTransferUiCatalog.Entries).Concat(CoreLimitUsageCatalog.Entries).Concat(HelpPopoverCatalog.Entries).Concat(QuickSettingsCatalog.Entries).Concat(TaglineTexts.Entries).Concat(GalleryMarkCatalog.Entries).Concat(GalleryFilmstripCatalog.Entries).Concat(GalleryWheelCatalog.Entries).Concat(TagQueueCatalog.Entries).Concat(ProfileCatalog.Entries).Concat(ProfileUpgradeCatalog.Entries).Concat(GalleryDecisionCatalog.Entries).Concat(FolderSourceTexts.Entries).Concat(ContextMenuTexts.Entries).Concat(TaggingModeCatalog.Entries).Concat(BooruCrossLinksCatalog.Entries).Concat(BooruPageCatalog.Entries).Concat(TaggingPageCatalog.Entries).Concat(TaggingCardsCatalog.Entries).Concat(TaggingSettingsCatalog.Entries).Concat(GalleryLayoutCatalog.Entries).Concat(ThemeColorsCatalog.Entries).Concat(FooterSettingsCatalog.Entries).Concat(MediaBadgeCatalog.Entries).Concat(ShellReachabilityCatalog.Entries).Concat(MediaPanelCatalog.Entries).Concat(ArchiveRelevanceCatalog.Entries).Concat(BooruSearchTabsCatalog.Entries).Concat(BooruGalleryCatalog.Entries).Concat(LocalTaggerCatalog.Entries).Concat(BooruListCatalog.Entries)
@@ -457,5 +476,6 @@ internal static class BuiltInCatalog
             .Concat(DownloadsLinkCollectionCatalog.Entries)
             .Concat(DownloadStorageCatalog.Entries)
             .Concat(LegacyTrashCatalog.Entries)
+            .Concat(BackgroundPolicyCatalog.Entries)
             .Concat(MarketplaceTextCatalog.Entries).Concat(SourcesPluginsCatalog.Entries).Concat(SourceOnboardingCatalog.Entries).ToDictionary(entry => entry.Key, entry => entry.German, StringComparer.Ordinal));
 }

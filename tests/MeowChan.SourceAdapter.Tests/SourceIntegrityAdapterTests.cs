@@ -36,7 +36,7 @@ public sealed class SourceIntegrityAdapterTests
         PluginDescription description = new FourChanPlugin().Describe();
         description = description with { Sources = [description.Sources[0] with { Maturity = SourceMaturity.Experimental }] };
         Uri mediaUrl = new("https://i.4cdn.org/g/456.png");
-        SourceAdapterTests.TestWorker worker = new((request, _, _) => Task.FromResult<ThreadReadResult>(
+        await using SourceAdapterTests.TestWorker worker = new((request, _, _) => Task.FromResult<ThreadReadResult>(
             new PluginSdk.ThreadSnapshot(new SourceThreadSnapshot(request.Thread,
                 new Uri("https://boards.4chan.org/g/thread/123"), "Integrity fixture", SourceThreadState.Active,
                 [Post("123", 0, 0), Post("124", 1, 2)]))), description);
@@ -45,11 +45,12 @@ public sealed class SourceIntegrityAdapterTests
                 Extension: ".png", ExpectedSize: expectedSize, ExpectedMd5: expectedMd5, ExpectedSha256: expectedSha)
                 { ExpectedSha1 = expectedSha1, ProviderSizeHint = sdkHint }]);
         FixturePolicy? policy = hostGrant ? new(description.PluginId) : null;
-        using HttpClient media = new(new Images(bytes));
+        using Images mediaHandler = new(bytes);
+        using HttpClient media = new(mediaHandler, disposeHandler: false);
         using PluginSourceImageBoard source = new(description, "4chan", _ => Task.FromResult<IPluginWorkerClient>(worker), media)
         { MediaIntegrityPolicy = policy };
         Assert.Same(policy, ((ISourceMediaIntegrityPolicyProvider)source).MediaIntegrityPolicy);
-        DownloadQueue queue = new(1, 1048576);
+        await using DownloadQueue queue = new(1, 1048576);
         await using Registry registry = new(new[] { source }, queue, Path.Combine(profile.Path, "media"),
             TimeSpan.FromHours(1), 3600, contentRuntime: content, workStore: new WorkStateStore(profile.Path, lease));
         await registry.StartAsync(lease);
@@ -117,7 +118,9 @@ public sealed class SourceIntegrityAdapterTests
             cancellationToken.ThrowIfCancellationRequested();
             Assert.Equal(_snapshot.Revision, expectedRevision);
             Interlocked.Increment(ref Leases);
+#pragma warning disable CA2000 // The returned ValueTask carries the lease to its caller, which disposes it.
             return ValueTask.FromResult<MediaAcceptanceLease>(new FixtureLease(_snapshot));
+#pragma warning restore CA2000
         }
     }
 

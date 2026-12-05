@@ -105,7 +105,23 @@ internal sealed class BooruPage : UserControl, IDisposable
         if (!_disposed) _view.FocusSearchInput();
     }
 
+    internal void ReleaseHiddenBitmaps()
+    {
+        if (!_disposed) _view.ReleaseHiddenBitmaps();
+    }
+
+    internal void RestoreVisibleBitmaps()
+    {
+        if (!_disposed) _view.RestoreVisibleBitmaps();
+    }
+
     internal bool TryClearQuery() => !_disposed && _view.TryClearQuery();
+
+    /// <summary>Drops derived local tag suggestion and hover caches while hidden in the tray.</summary>
+    internal void ReleaseHiddenState()
+    {
+        if (!_disposed) _view.ReleaseHiddenState();
+    }
 
     private static Control BuildPageLayout(Control header, Control body, Control footer)
     {

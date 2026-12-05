@@ -4,11 +4,78 @@ using MeowChan.Boards.FourChan;
 using MeowChan.Downloader;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
+using MeowChan.Storage;
 
 namespace MeowChan.Tests;
 
 public sealed partial class DownloadRoutingTests
 {
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task LegacyCompletedMediaRecoversOnlyOnItsConfirmedVolume(bool matchingVolume, bool originalPresent)
+    {
+        using TempDirectory profile = new();
+        using TempDirectory downloads = new();
+        DownloadRootBinding confirmed = Assert.IsType<DownloadRootBinding>(DownloadRootBinding.Capture(downloads.Path));
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        WorkStateStore work = new(profile.Path, lease);
+        using RoutingTransport transport = new([777], (_, _) => Task.FromResult(HttpStatusCode.OK));
+        using HttpClient client = new(transport, disposeHandler: false);
+        int hashes = 0;
+        MediaStore media = new(File.Move, onFileHashStarting: _ => Interlocked.Increment(ref hashes));
+        await using DownloadQueue queue = new(1, 1L << 30, media);
+        // Exercise legacy target recovery with explicit observations of a stopped watch.
+        queue.CheckInactiveMediaOnlyOnChange = false;
+        queue.TargetGate.ProbeOverride = (_, _, _, _) => Task.FromResult<string?>(null);
+        await using Registry registry = new([new FourChanImageBoard(client)], queue, downloads.Path, TimeSpan.FromHours(1), 60,
+            persistSession: false, workStore: work) { ConfirmedDownloadRoot = confirmed };
+        await registry.StartAsync(lease);
+        IThread thread = Assert.IsAssignableFrom<IThread>((await registry.AddAsync(Url)).Thread);
+        await TestWait.UntilAsync(() => work.LoadMedia(Url, 1).Any(row => row.Status == MediaWorkStatus.Succeeded));
+        await thread.StopMonitoringAsync().WaitAsync(TestWait.Timeout);
+        await queue.WaitForIdleAsync().WaitAsync(TestWait.Timeout);
+
+        MediaWork downloaded = Assert.Single(work.LoadMedia(Url, 1));
+        MediaWork legacy = downloaded with { TargetVolume = null, VerificationReceipt = null };
+        Assert.True(work.CommitMedia(legacy));
+        if (!matchingVolume)
+            queue.TargetGate.VolumeOverride = path => path == ThreadDirectory(downloads.Path)
+                ? "fixture:replacement-volume" : DownloadVolumeIdentity.Read(path);
+        if (!originalPresent) File.Delete(downloaded.DestinationPath);
+        transport.NotModified = true;
+        int initialHashes = Volatile.Read(ref hashes);
+
+        await thread.checkThreadAsync(queue).WaitAsync(TestWait.Timeout);
+        if (matchingVolume && originalPresent)
+            await TestWait.UntilAsync(() => Volatile.Read(ref hashes) > initialHashes);
+        await queue.WaitForIdleAsync().WaitAsync(TestWait.Timeout);
+        await TestWait.UntilAsync(() => queue.AutomaticStorageProgress == null);
+        MediaWork afterFirstCheck = Assert.Single(work.LoadMedia(Url, 1));
+        if (matchingVolume && originalPresent)
+        {
+            Assert.Equal(confirmed.Volume, afterFirstCheck.TargetVolume);
+            Assert.Equal(MediaWorkStatus.Succeeded, afterFirstCheck.Status);
+            Assert.False(afterFirstCheck.RequiresTargetConfirmation);
+            Assert.Equal(downloaded.CommittedAssetId, afterFirstCheck.CommittedAssetId);
+            Assert.Equal(initialHashes + 1, Volatile.Read(ref hashes));
+        }
+        else
+        {
+            Assert.Equal(legacy with { Status = MediaWorkStatus.NeedsIntervention, LegacyTarget = new(null, null, null) }, afterFirstCheck);
+            Assert.True(afterFirstCheck.RequiresTargetConfirmation);
+            Assert.Equal(initialHashes, Volatile.Read(ref hashes));
+        }
+
+        int hashesAfterFirstCheck = Volatile.Read(ref hashes);
+        await thread.checkThreadAsync(queue).WaitAsync(TestWait.Timeout);
+        await queue.WaitForIdleAsync().WaitAsync(TestWait.Timeout);
+        Assert.Equal(afterFirstCheck, Assert.Single(work.LoadMedia(Url, 1)));
+        Assert.Equal(hashesAfterFirstCheck, Volatile.Read(ref hashes));
+        Assert.Equal(1, transport.Requests["777"]);
+    }
+
     [Theory]
     [InlineData(true, true, false)]
     [InlineData(true, false, false)]
@@ -28,7 +95,7 @@ public sealed partial class DownloadRoutingTests
         await using ThreadContentRuntime? runtime = capture ? new(profile.Path, lease) : null;
         using RoutingTransport transport = new(newWatch ? [777] : [776], (_, _) => Task.FromResult(HttpStatusCode.OK));
         using HttpClient client = new(transport, disposeHandler: false);
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         int replaced = 1;
         queue.TargetGate.VolumeOverride = path =>
             Volatile.Read(ref replaced) != 0 && (path == ThreadDirectory(b) || path == b && !separateChildMount)

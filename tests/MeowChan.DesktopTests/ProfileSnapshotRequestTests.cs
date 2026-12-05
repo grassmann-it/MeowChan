@@ -1,7 +1,10 @@
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text.Json;
+using MeowChan.Archive;
+using MeowChan.Booru;
 using MeowChan.Desktop;
+using MeowChan.Downloader;
 using MeowChan.Lifecycle;
 using MeowChan.Persistence;
 using MeowChan.Storage;
@@ -881,6 +884,109 @@ public sealed class ProfileSnapshotRequestTests
         released.CheckAndEditNonTabData(restored, downloads, name, edit: false);
         Assert.Equal(original, await File.ReadAllBytesAsync(Path.Combine(downloads, name)));
         Assert.Equal(1L << 30, new FileInfo(large).Length);
+    }
+
+    [Theory]
+    [InlineData("scoped")]
+    [InlineData("global")]
+    [InlineData("pending")]
+    public void BooruFenceSurvivesSnapshotAndRestoreWithoutOtherEvidence(string fence)
+    {
+        using TempDirectory root = new();
+        string profile = CreateProfile(root.Path, legacy: false);
+        BooruPostKey pendingKey = BooruPostKey.FromLegacy("e621", "42");
+        BooruPostKey otherKey = BooruPostKey.FromLegacy("e621", "99");
+        string scopedName = Path.GetFileName(BooruPendingContentStore.MarkerPath(profile, pendingKey.SourceId, pendingKey.InstanceId));
+        string fenceName = fence switch
+        {
+            "scoped" => scopedName,
+            "global" => BooruPendingContentStore.ProcessingFile,
+            _ => BooruPendingContentStore.FileName
+        };
+        string evidence = fence switch
+        {
+            "scoped" => "{\"Posts\":[\"42\"]}",
+            "global" => "1",
+            _ => JsonSerializer.Serialize(new[] { new { Post = pendingKey, Fields = BooruPostClaimPresence.Rating } })
+        };
+        File.WriteAllText(Path.Combine(profile, fenceName), evidence);
+        string[] stagingNames = ["." + scopedName + ".tmp", "." + BooruPendingContentStore.ProcessingFile + ".tmp",
+            BooruPendingContentStore.TemporaryFileName];
+        foreach (string name in stagingNames) File.WriteAllText(Path.Combine(profile, name), "unpublished");
+
+        string backup = Path.Combine(root.Path, "backup");
+        ProfileSnapshot snapshot;
+        using (ProfileLease lease = ProfileLease.Acquire(profile))
+        {
+            ProfileManifest manifest = Assert.IsType<ProfileManifest>(ProfileManifest.Read(profile));
+            snapshot = ProfileSnapshot.CaptureManual(lease, backup, manifest, root.Path, _ => long.MaxValue, default);
+        }
+        Assert.Equal(fenceName, Assert.Single(snapshot.Files.Where(file => BooruPendingContentStore.IsPublishedFence(file.Name))).Name);
+        foreach (string name in stagingNames) Assert.DoesNotContain(snapshot.Files, file => file.Name == name);
+
+        // Older inventories can list staging files. Verify the checksums but do not restore them.
+        byte[] residue = "unpublished"u8.ToArray();
+        foreach (string name in stagingNames) File.WriteAllBytes(Path.Combine(backup, ProfileSnapshot.DataName, name), residue);
+        ProfileSnapshot older = snapshot with
+        {
+            Files = snapshot.Files.Concat(stagingNames.Select(name =>
+                new ProfileSnapshotFile(name, residue.LongLength, Convert.ToHexString(SHA256.HashData(residue)))))
+                .OrderBy(file => file.Name, StringComparer.Ordinal).ToArray()
+        };
+        string restored = Path.Combine(root.Path, "restored");
+        older.RestoreData(backup, restored, default);
+        Assert.Equal(evidence, File.ReadAllText(Path.Combine(restored, fenceName)));
+        foreach (string name in stagingNames) Assert.False(File.Exists(Path.Combine(restored, name)));
+        using ProfileLease restoredLease = ProfileLease.Acquire(restored);
+        BooruCatalogStore catalog = new(restored, restoredLease);
+        Assert.True(catalog.NeedsContentConfirmation(pendingKey));
+        Assert.Equal(fence == "global", catalog.NeedsContentConfirmation(otherKey));
+
+        string legacy = Path.Combine(root.Path, "legacy");
+        Assert.Throws<InvalidDataException>(() => older.RestoreData(backup, legacy, default, forLegacy113: true));
+        Assert.False(Directory.Exists(legacy));
+    }
+
+    [Fact]
+    public void ProfileSnapshotRestoreStripsForeignDownloadResumeReceiptsWhileKeepingSourceIntact()
+    {
+        using TempDirectory root = new();
+        string profile = CreateProfile(root.Path, legacy: false);
+        string media = Directory.CreateDirectory(Path.Combine(root.Path, "shared-media")).FullName;
+        string destination = Path.Combine(media, "video.mp4");
+        string resourceUrl = "https://stub.test/g/thread/123";
+        MediaDownloadResumeReceipt receipt = new(".meowchan-media-" + Guid.NewGuid().ToString("N") + ".part",
+            "rev-1", DownloadVolumeIdentity.Read(media, true) ?? "vol-1", "https://stub.test/media/video.mp4", 2048,
+            "\"etag\"", null, new RegularProfileFileIdentity(1, 2, 1024, 10, 0, 10, 0),
+            new string('a', 64), ProfileDirectoryIdentity.Capture(profile).RelocationToken,
+            DownloadVolumeIdentity.Read(profile, true));
+
+        string backup = Path.Combine(root.Path, "backup");
+        ProfileSnapshot snapshot;
+        using (ProfileLease lease = ProfileLease.Acquire(profile))
+        {
+            WorkStateStore store = new(profile, lease);
+            lease.Admission.CompleteStartup();
+            store.CommitIntent(new() { Url = resourceUrl, Generation = 1, OutputRoot = media, Intent = WorkIntent.Watching, IsThread = true });
+            Assert.True(store.CommitMedia(new()
+            {
+                ResourceUrl = resourceUrl, Generation = 1, MediaIdentifier = "video", Variant = "original",
+                DestinationPath = destination, TargetVolume = receipt.TargetVolume, DownloadUrl = receipt.ResponseUri,
+                Status = MediaWorkStatus.Waiting, ResumeReceipt = receipt
+            }));
+            ProfileManifest manifest = Assert.IsType<ProfileManifest>(ProfileManifest.Read(profile));
+            snapshot = ProfileSnapshot.CaptureManual(lease, backup, manifest, root.Path, _ => long.MaxValue, default);
+            Assert.Equal(receipt, Assert.Single(store.LoadMedia(resourceUrl, 1)).ResumeReceipt);
+        }
+
+        string restored = Path.Combine(root.Path, "restored");
+        snapshot.RestoreData(backup, restored, default);
+        using ProfileLease restoredLease = ProfileLease.Acquire(restored);
+        WorkStateStore restoredStore = new(restored, restoredLease);
+        MediaWork restoredRow = Assert.Single(restoredStore.LoadMedia(resourceUrl, 1));
+        Assert.Null(restoredRow.ResumeReceipt);
+        Assert.Equal(destination, restoredRow.DestinationPath);
+        Assert.Equal(MediaWorkStatus.Waiting, restoredRow.Status);
     }
 
     private static byte[] CompressibleBmp()

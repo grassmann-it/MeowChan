@@ -13,6 +13,40 @@ public sealed partial class Registry
     private TaskCompletionSource? _standaloneStartupSettled;
     private CancellationTokenSource? _standaloneStartupCancellation;
     private bool _standaloneStartupSucceeded;
+    private (string Url, long Generation)[]? _startupPruneGenerations;
+    private Task? _startupJournalPrune;
+
+    internal Task ScheduleStartupJournalPrune()
+    {
+        lock (_state)
+        {
+            if (_startupJournalPrune != null) return _startupJournalPrune;
+            if (_workStore is not WorkStateStore journal || _startupPruneGenerations is not { Length: > 0 } generations)
+                return Task.CompletedTask;
+            TaskCompletionSource completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (!Track(admission =>
+            {
+                if (journal.PruneSupersededMedia(admission, generations).Warning is { } warning)
+                    Warn(warning, scheduleCompletion: false);
+                return Task.CompletedTask;
+            }, completion: completion)) return Task.CompletedTask;
+            _startupPruneGenerations = null;
+            return _startupJournalPrune = completion.Task;
+        }
+    }
+
+    /// <summary>Shared journal payload budget in MiB. Set before restoring or starting the registry.</summary>
+    internal int JournalStartupCacheMiB
+    {
+        get => _journalStartupCacheMiB;
+        init
+        {
+            if (value is < WorkStateStore.JournalStartupCacheMinMiB or > WorkStateStore.JournalStartupCacheMaxMiB)
+                throw new ArgumentOutOfRangeException(nameof(JournalStartupCacheMiB));
+            _journalStartupCacheMiB = value;
+        }
+    }
+    private int _journalStartupCacheMiB = WorkStateStore.JournalStartupCacheDefaultMiB;
 
     // Observe real work outside monitors; these hooks cannot supply authority.
     internal Func<Task>? BeforeStandaloneStartupReadyForTests { get; set; }
@@ -68,12 +102,13 @@ public sealed partial class Registry
             try
             {
                 PrepareProfileProducers(lease);
-                startup = lease.Admission.EnterStartupWriter();
+                startup = lease.Admission.EnterStartupWriter(CancellationToken.None);
             }
             catch (Exception error) { preparationError = error; }
         }
         // Registration/async work never runs under the Registry state monitor.
-        _ = Task.Run(() => StartStandaloneCoreAsync(lease, startup, cancellation, preparationError, completion));
+        // The core must settle the claimed startup even when its linked token is already cancelled.
+        _ = Task.Run(() => StartStandaloneCoreAsync(lease, startup, cancellation, preparationError, completion), CancellationToken.None);
         return completion.Task;
     }
 
@@ -93,9 +128,13 @@ public sealed partial class Registry
     {
         Exception? failure = null;
         using CancellationTokenRegistration registration = cancellation.Token.Register(SealStandaloneStartup);
+        // P-029: restore, the first work-cache build and activation read the same journal rows; share validated
+        // records for identical payloads until activation has returned. Nothing is retained afterwards.
+        IDisposable? sharedJournal = null;
         try
         {
             if (preparationError != null) throw preparationError;
+            sharedJournal = (_workStore as WorkStateStore)?.ShareValidatedPayloads(JournalStartupCacheMiB);
             CancellationToken token = cancellation.Token;
             token.ThrowIfCancellationRequested();
             if (_contentRuntime != null)
@@ -112,7 +151,7 @@ public sealed partial class Registry
                 await catalog.EnsureNativeMediaRecoveryClearAsync(token).ConfigureAwait(false);
             }
             token.ThrowIfCancellationRequested();
-            await RestoreAdmittedAsync(startup).ConfigureAwait(false);
+            await RestoreAdmittedAsync(startup, token).ConfigureAwait(false);
             if (BeforeStandaloneStartupReadyForTests is { } beforeReady)
                 await beforeReady().ConfigureAwait(false);
             lock (_state)
@@ -127,11 +166,13 @@ public sealed partial class Registry
                 await beforeActivation().ConfigureAwait(false);
             lock (_state) ThrowIfStandaloneStartupStopped(token);
             await ActivatePreparedProfileProducersAsync(SealStandaloneStartup).ConfigureAwait(false);
+            sharedJournal?.Dispose();
             lock (_state)
             {
                 ThrowIfStandaloneStartupStopped(token);
                 _standaloneStartupSucceeded = true;
                 completion.TrySetResult();
+                _ = ScheduleStartupJournalPrune();
             }
         }
         catch (Exception error)
@@ -144,6 +185,7 @@ public sealed partial class Registry
             // Actual initialization/restore/activation has returned; only now may
             // Stop take its watch snapshot and release producer ownership.
             startup?.Dispose();
+            sharedJournal?.Dispose();
             _standaloneStartupSettled!.TrySetResult();
         }
         if (failure != null)

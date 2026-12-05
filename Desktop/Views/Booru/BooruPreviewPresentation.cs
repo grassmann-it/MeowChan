@@ -20,21 +20,32 @@ internal sealed class BooruPreviewPresentation : Panel
     {
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
         TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, IsHitTestVisible = false,
-        Classes = { "workspace-meta" }, Margin = new Thickness(4)
+        Classes = { "workspace-meta" }
     };
+    private readonly Border _noticePill;
     private readonly Func<bool>? _canReveal;
     private bool _keyboard, _hover;
     private Point? _lastPointer;
     private Window? _window;
+    private string? _language;
 
     internal BooruPreviewPresentation(Control preview, Func<bool>? canReveal = null)
     {
         _canReveal = canReveal;
+        Classes.Add("booru-preview-blur");
         ClipToBounds = true;
         Background = Brushes.Transparent;
         _picture = new() { Child = preview };
+        _noticePill = new()
+        {
+            Classes = { "booru-preview-notice" },
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false,
+            Child = _notice
+        };
         Children.Add(_picture);
-        Children.Add(_notice);
+        Children.Add(_noticePill);
         Apply();
     }
 
@@ -42,10 +53,14 @@ internal sealed class BooruPreviewPresentation : Panel
 
     internal void SetTreatment(BooruPreviewTreatment treatment, bool resetReveal = false)
     {
-        if (Treatment == treatment && !resetReveal) return;
-        _keyboard = _hover = false;
-        _lastPointer = null;
-        Treatment = treatment;
+        bool unchanged = Treatment == treatment && !resetReveal;
+        if (unchanged && string.Equals(_language, Texts.Language, StringComparison.Ordinal)) return;
+        if (!unchanged)
+        {
+            _keyboard = _hover = false;
+            _lastPointer = null;
+            Treatment = treatment;
+        }
         Apply();
     }
 
@@ -128,7 +143,9 @@ internal sealed class BooruPreviewPresentation : Panel
         _picture.Opacity = hidden ? 0 : blurred ? .72 : 1;
         Focusable = Treatment == BooruPreviewTreatment.Blur;
         IsTabStop = Focusable;
-        _notice.IsVisible = hidden || blurred;
+        _language = Texts.Language;
+        _noticePill.IsVisible = hidden || blurred;
+        AutomationProperties.SetAccessibilityView(_noticePill, Focusable ? AccessibilityView.Raw : AccessibilityView.Content);
         string? hint = hidden ? Texts.T("booru.previewPrivacy.hidden")
             : Treatment == BooruPreviewTreatment.Blur ? Texts.T("booru.previewPrivacy.reveal") : null;
         _notice.Text = hint;

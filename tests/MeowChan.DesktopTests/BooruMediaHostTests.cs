@@ -30,6 +30,10 @@ public sealed class BooruMediaHostTests : IDisposable
     public BooruMediaHostTests() { Texts.Initialize(); Texts.SetLanguage("en"); }
     public void Dispose() { Texts.Initialize(); Texts.SetLanguage(_previous); }
 
+    private static void WriteContentChoice(string profile) => File.WriteAllText(
+        Path.Combine(profile, BooruContentProfileStore.FileName),
+        """{"schemaVersion":1,"revision":1,"settings":{"maximumRating":"explicit","globalBlacklist":"","sourceBlacklists":[]}}""");
+
     private static BooruPostClaim Claim(string id) => new("danbooru", id, BooruPostClaimPresence.All,
         $"https://danbooru.donmai.us/posts/{id}", CreatedAtUtc: Observed.AddHours(-2), Rating: BooruPostClaimRating.General, Score: 11, FavoriteCount: 4,
         Tags: [new BooruPostClaimTag("secret_provider_tag", BooruPostClaimTagCategory.General),
@@ -77,6 +81,7 @@ public sealed class BooruMediaHostTests : IDisposable
     {
         using TempDirectory temp = new();
         new Config().SaveConfig(temp.Path);
+        WriteContentChoice(temp.Path);
         string assetId = await SeedAsync(temp.Path);
         FavoriteAssetKey? favorite = null;
 
@@ -142,6 +147,7 @@ public sealed class BooruMediaHostTests : IDisposable
     {
         using TempDirectory temp = new();
         new Config().SaveConfig(temp.Path);
+        WriteContentChoice(temp.Path);
         string assetId = await SeedAsync(temp.Path);
         await using DesktopSessionHost host = OwnedUiDispatcher.CreateHost(() => new(temp.Path, Array.Empty<IImageBoard>()));
         await host.StartAsync();

@@ -189,7 +189,7 @@ public sealed class PublicStandaloneStartupRecoveryTests
                 if (initializeRuntime) await content!.InitializeAsync().WaitAsync(Deadline);
                 ObservedStore store = new(new SessionStore(profile, lease));
                 EffectSentinel provider = new();
-                DownloadQueue queue = new(1, 1048576); // Unpaused: recovery, not user pause, is the barrier.
+                await using DownloadQueue queue = new(1, 1048576); // Unpaused: recovery, not user pause, is the barrier.
                 WorkStateStore work = new(profile, lease);
                 WorkResource[] workBefore = work.LoadResources().ToArray();
                 await using (Registry registry = new(new[] { provider }, queue, Path.Combine(profile, "media"),
@@ -261,7 +261,7 @@ public sealed class PublicStandaloneStartupRecoveryTests
         await using ThreadContentRuntime? content = runtime ? new(profile, lease) : null;
         ObservedStore store = new(new SessionStore(profile, lease));
         EffectSentinel provider = new();
-        DownloadQueue queue = new(1, 1048576);
+        await using DownloadQueue queue = new(1, 1048576);
         await using Registry registry = new(new[] { provider }, queue, Path.Combine(profile, "media"),
             TimeSpan.FromHours(1), 3600, sessionStore: store, contentRuntime: content,
             workStore: new WorkStateStore(profile, lease));

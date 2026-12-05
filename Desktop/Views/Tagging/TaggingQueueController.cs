@@ -22,6 +22,16 @@ internal sealed class TaggingQueueController
 
     internal TaggingQueueController(DesktopSessionHost host) => _host = host ?? throw new ArgumentNullException(nameof(host));
 
+    private TagQueueSnapshot _stored = TagQueueSnapshot.Empty;
+
+    private void Present(TagQueueSnapshot stored)
+    {
+        _stored = stored;
+        Queue = _host.VisibleTagQueue(stored);
+    }
+
+    internal void RefreshContent() => Present(_stored);
+
     internal TagQueueSnapshot Queue { get; private set; } = TagQueueSnapshot.Empty;
 
     /// <summary>
@@ -94,7 +104,7 @@ internal sealed class TaggingQueueController
         {
             TagQueueSnapshot loaded = await _host.LoadTagQueueAsync();
             if (Ended) return;
-            Queue = loaded;
+            Present(loaded);
             LoadError = null;
         }
         catch (Exception error) when (IsQueueError(error))
@@ -120,12 +130,12 @@ internal sealed class TaggingQueueController
         catch (Exception error) when (IsQueueError(error))
         {
             if (LoadError != null) return false;
-            Queue = TagQueueSnapshot.Empty;
+            Present(TagQueueSnapshot.Empty);
             LoadError = error;
             return true;
         }
-        if (current == null || ReferenceEquals(current, Queue)) return false;
-        Queue = current;
+        if (current == null || ReferenceEquals(current, _stored)) return false;
+        Present(current);
         LoadError = null;
         return true;
     }
@@ -148,14 +158,14 @@ internal sealed class TaggingQueueController
     internal Task<bool> MoveAsync(TagQueueKey key, TaggingQueueFilter filter, int direction, Func<TagQueueItem, bool>? scope = null)
     {
         if (TaggingQueueView.MoveTarget(Queue, filter, key, direction, scope) is not { } target) return Task.FromResult(false);
-        return RunAsync(() => _host.MoveInTagQueueAsync(key, target), queue => Texts.T("tagging.page.moved", queue.IndexOf(key) + 1));
+        return RunAsync(() => _host.MoveInTagQueueAsync(key, Queue.Items[target].Key), queue => Texts.T("tagging.page.moved", queue.IndexOf(key) + 1));
     }
 
     /// <summary>Moves one entry to the start or to the end of the whole queue (absolute positions, whatever the filter hides).</summary>
     internal Task<bool> MoveToEdgeAsync(TagQueueKey key, bool toEnd)
     {
         if (TaggingQueueView.EdgeTarget(Queue, key, toEnd) is not { } target) return Task.FromResult(false);
-        return RunAsync(() => _host.MoveInTagQueueAsync(key, target), queue => Texts.T("tagging.page.moved", queue.IndexOf(key) + 1));
+        return RunAsync(() => _host.MoveInTagQueueAsync(key, Queue.Items[target].Key), queue => Texts.T("tagging.page.moved", queue.IndexOf(key) + 1));
     }
 
     internal Task<bool> RemoveAsync(IReadOnlyCollection<TagQueueKey> keys)
@@ -169,17 +179,18 @@ internal sealed class TaggingQueueController
     {
         int done = Queue.Done;
         if (done == 0) return Task.FromResult(false);
-        return RunAsync(() => _host.ClearTagQueueAsync(finishedOnly: true), _ => Texts.T("tagging.page.clearedDone", done));
+        return RunAsync(() => _host.RemoveFromTagQueueAsync(Queue.Items.Where(item => item.State == TagQueueState.Done).Select(item => item.Key).ToArray()), _ => Texts.T("tagging.page.clearedDone", done));
     }
 
     /// <summary>Empties the queue or, after reset confirmation, resets it if it is still unreadable.</summary>
     internal Task<bool> ClearAllAsync(bool resetDamaged) =>
-        RunAsync(() => _host.ClearTagQueueAsync(resetDamaged: resetDamaged),
+        RunAsync(() => resetDamaged ? _host.ClearTagQueueAsync(resetDamaged: true)
+                : _host.RemoveFromTagQueueAsync(Queue.Items.Select(item => item.Key).ToArray()),
             queue => queue.CanWrite && queue.Count == 0 ? Texts.T("tagging.page.cleared") : null, allowDamaged: resetDamaged);
 
     /// <summary>Puts the walk's cursor on an entry ("continue here"); no sentence, the gallery opens next.</summary>
     internal Task<bool> SetCursorAsync(int index) => index == Queue.Cursor ? Task.FromResult(true)
-        : RunAsync(() => _host.SetTagQueueCursorAsync(index), _ => null);
+        : RunAsync(() => _host.SetTagQueueCursorAsync(index == Queue.Count ? _stored.Count : _stored.IndexOf(Queue.Items[index].Key)), _ => null);
 
     internal Task<bool> SetOpenCursorAsync(TagQueueKey key, Func<TagQueueItem, bool> includes) =>
         RunAsync(() => _host.SetTagQueueOpenCursorAsync(key, includes), _ => null);
@@ -295,9 +306,9 @@ internal sealed class TaggingQueueController
         {
             TagQueueSnapshot result = await command();
             if (Ended) return false;
-            Queue = result;
+            Present(result);
             LoadError = null;
-            if (sentence(result) is { } text) Status = text;
+            if (sentence(Queue) is { } text) Status = text;
             return true;
         }
         catch (Exception error) when (IsQueueError(error))

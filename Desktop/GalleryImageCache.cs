@@ -283,6 +283,41 @@ internal sealed class GalleryImageCache<T> where T : class, IDisposable
         if (dispose) bitmap.Dispose();
     }
 
+    /// <summary>
+    /// P-065: drops every kept image that no view leases right now and returns how many were dropped. Leased ones stay kept and
+    /// valid until they are given back. Called by <see cref="PixelBufferRelease"/> once the set or the window was unused for the
+    /// configured time.
+    /// </summary>
+    internal int ReleaseUnused()
+    {
+        List<T> dropped = new();
+        lock (_gate)
+        {
+            for (LinkedListNode<Slot>? node = _recent.Last; node != null;)
+            {
+                LinkedListNode<Slot>? previous = node.Previous;
+                if (node.Value.Leases == 0 && Evict(node.Value) is { } bitmap) dropped.Add(bitmap);
+                node = previous;
+            }
+        }
+        foreach (T bitmap in dropped) bitmap.Dispose();
+        return dropped.Count;
+    }
+
+    /// <summary>Open leases over all kept and pushed-out images (P-065: a set without any lease is unused).</summary>
+    internal int OpenLeases
+    {
+        get
+        {
+            lock (_gate)
+            {
+                int leases = 0;
+                foreach (Slot slot in _byBitmap.Values) leases += slot.Leases;
+                return leases;
+            }
+        }
+    }
+
     private static bool Covers(Slot slot, GalleryDecodeRequest.Fit fit) =>
         GalleryFitTarget.Covers(slot.Size, GalleryFitTarget.Calculate(slot.Info, fit));
 

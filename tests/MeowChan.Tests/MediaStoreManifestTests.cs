@@ -40,6 +40,36 @@ public sealed class MediaStoreManifestTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public async Task ReleasingOrDisablingTheWriterCacheReopensTheSameVerifiedManifest()
+    {
+        using TempDirectory directory = new();
+        using StubImageBoard board = new();
+        DownloadItem item = Item(board, directory.Path, 0, bound: false);
+        MediaStore store = new();
+        MediaCommitResult saved = await Commit(store, item);
+        using var run = PerformanceDiagnostics.BeginRun("writer-cache-release", board.Name, directory.Path, countEveryEvent: true);
+
+        async Task Restore(int expectedParses)
+        {
+            MediaCommitResult? actual = await store.TryRestoreAsync(item, default);
+            Assert.Equal(saved.AssetId, Assert.IsType<MediaCommitResult>(actual).AssetId);
+            Assert.Equal(expectedParses, run.Snapshot().Events.Count(e => e.Phase == "media.manifest.parse"));
+        }
+
+        await Restore(0);
+        store.ReleaseWriterManifests();
+        await Restore(1);
+        await Restore(1);
+        store.SetWriterManifestCacheMiB(0);
+        await Restore(2);
+        await Restore(3);
+        store.SetWriterManifestCacheMiB(MediaStore.WriterManifestCacheMaxMiB);
+        await Restore(4);
+        await Restore(4);
+        Assert.DoesNotContain(run.Snapshot().Events, e => e.Phase == "media.manifest.write");
+    }
+
+    [Fact]
     public async Task AnAtomicReplacementWithTheSameLengthAndMtimeInvalidatesTheManifest()
     {
         using TempDirectory directory = new();
@@ -65,6 +95,62 @@ public sealed class MediaStoreManifestTests(ITestOutputHelper output)
         Assert.Single(run.Snapshot().Events.Where(e => e.Phase == "media.manifest.parse"));
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task DownloadReappliesItsBindingToTheGenerationInstalledDuringPublication(int replacementAt)
+    {
+        using TempDirectory live = new(), sync = new();
+        using StubImageBoard board = new();
+        var store = new MediaStore();
+        await Commit(store, Item(board, live.Path, 0, true));
+        await Commit(store, Item(board, sync.Path, 0, true));
+        var external = await Commit(store, Item(board, sync.Path, 1, true));
+        File.Copy(external.Path, Path.Combine(live.Path, Path.GetFileName(external.Path)));
+        string manifest = Path.Combine(live.Path, MediaStore.ManifestFileName);
+        string replacement = manifest + ".sync";
+        File.Copy(Path.Combine(sync.Path, MediaStore.ManifestFileName), replacement);
+        var writer = new MediaStore((from, to, overwrite) =>
+        {
+            if (File.Exists(replacement) && replacementAt == (to == manifest ? 1 : 0))
+                File.Move(replacement, manifest, overwrite: true);
+            File.Move(from, to, overwrite);
+            if (File.Exists(replacement) && replacementAt == 2 && to == manifest)
+                File.Move(replacement, manifest, overwrite: true);
+        });
+        DownloadItem local = Item(board, live.Path, 2, true);
+        await Commit(writer, local);
+        var snapshot = await MediaAssetReader.OpenAsync(live.Path);
+        Assert.Equal(3, snapshot.Count);
+        Assert.Equal(3, snapshot.AttachmentBindings.Count);
+        for (int index = 0; index < 3; index++)
+            Assert.NotNull(await new MediaStore().TryRestoreAsync(Item(board, live.Path, index, true), default));
+    }
+
+    [Fact]
+    public async Task RehashingABoundOriginalKeepsItsDurableReceipt()
+    {
+        using TempDirectory directory = new();
+        using StubImageBoard board = new();
+        DownloadItem item = Item(board, directory.Path, 0, bound: true);
+        item = item.WithWorkAuthority(item.Thread.Url, 1);
+        MediaCommitResult saved = await Commit(new MediaStore(), item);
+        string manifest = Path.Combine(directory.Path, MediaStore.ManifestFileName);
+        bool supportsReceipts = MediaReceiptFile.Read(saved.Path) != null && MediaReceiptFile.Read(manifest) != null;
+
+        int hashes = 0;
+        MediaStore reader = new(File.Move, onFileHashStarting: _ => Interlocked.Increment(ref hashes));
+        MediaCommitResult restored = Assert.IsType<MediaCommitResult>(await reader.TryRestoreAsync(item, default));
+        Assert.Equal(1, hashes);
+        Assert.True(restored.Reused);
+        Assert.Equal(saved.AssetId, restored.AssetId);
+        if (supportsReceipts)
+            Assert.True(Assert.IsType<VerifiedOriginalStamp>(restored.Verification).Matches());
+        else
+            Assert.Null(restored.Verification);
+    }
+
     [Fact]
     public async Task AnOwnedManifestCommitDoesNotReviveProofFromBeforeAnExternalEdit()
     {
@@ -80,11 +166,25 @@ public sealed class MediaStoreManifestTests(ITestOutputHelper output)
         third = third.WithWorkAuthority(thread.Url, 1);
         MediaStore store = new();
 
-        VerifiedOriginalStamp previous = Assert.IsType<VerifiedOriginalStamp>((await Commit(store, first)).Verification);
-        VerifiedOriginalStamp secondProof = Assert.IsType<VerifiedOriginalStamp>((await Commit(store, second)).Verification);
+        var firstCommit = await Commit(store, first);
+        string path = Path.Combine(directory.Path, MediaStore.ManifestFileName);
+        // Windows (USN) and local Linux/macOS filesystems with nanosecond times provide the file version;
+        // network, FUSE and whole-second filesystems must verify bytes.
+        bool canProve = OperatingSystem.IsWindows()
+            || MediaReceiptFile.Read(first.DestinationPath) != null && MediaReceiptFile.Read(path) != null;
+        var secondCommit = await Commit(store, second);
+        if (!canProve)
+        {
+            Assert.Null(firstCommit.Verification);
+            Assert.Null(secondCommit.Verification);
+            Assert.True((await store.TryRestoreAsync(first, default))!.Reused);
+            Assert.Null((await store.TryRestoreAsync(first, default))!.Verification);
+            return;
+        }
+        VerifiedOriginalStamp previous = Assert.IsType<VerifiedOriginalStamp>(firstCommit.Verification);
+        VerifiedOriginalStamp secondProof = Assert.IsType<VerifiedOriginalStamp>(secondCommit.Verification);
         Assert.True(previous.Matches());
         Assert.True(secondProof.Matches());
-        string path = Path.Combine(directory.Path, MediaStore.ManifestFileName);
         await File.AppendAllTextAsync(path, "\n");
         Assert.False(previous.Matches());
 
@@ -134,6 +234,35 @@ public sealed class MediaStoreManifestTests(ITestOutputHelper output)
             Assert.Equal(before, await File.ReadAllBytesAsync(path));
         }
         Assert.Equal(0, publications);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReleasedManifestAndInterruptedPublicationPreserveTheOriginalAsset(bool interrupted)
+    {
+        using TempDirectory directory = new();
+        using StubImageBoard board = new();
+        DownloadItem item = Item(board, directory.Path, 0, bound: false);
+        await File.WriteAllBytesAsync(item.DestinationPath, Payload);
+        string primary = Path.Combine(directory.Path, MediaStore.ManifestFileName);
+        string previous = interrupted ? Path.Combine(directory.Path, ".meowchan-manifest-publishing.json") : primary;
+        using (var fixture = typeof(MediaStoreManifestTests).Assembly.GetManifestResourceStream("media-manifest-v113.json")!)
+        await using (var file = File.Create(previous)) await fixture.CopyToAsync(file);
+        byte[] old = await File.ReadAllBytesAsync(previous);
+        var writer = new MediaStore();
+        Assert.True((await Commit(writer, item)).Reused);
+        byte[] compact = await File.ReadAllBytesAsync(primary);
+        string backup = Assert.Single(Directory.GetFiles(directory.Path, MediaStore.ManifestFileName + ".pre-compact-*"));
+        Assert.Equal(old, await File.ReadAllBytesAsync(backup));
+        Assert.True(compact.Length < old.Length);
+        Assert.DoesNotContain((byte)'\n', compact);
+        var snapshot = await MediaAssetReader.OpenAsync(directory.Path);
+        Assert.Equal("a125fec596f8f4945093f44d581936ac3ac2ced9999ea5d362738945e8278979", Assert.Single(snapshot.GetPage()).AssetId);
+        Assert.True((await Commit(new MediaStore(), item)).Reused);
+        Assert.Equal(compact, await File.ReadAllBytesAsync(primary));
+        Assert.Equal(backup, Assert.Single(Directory.GetFiles(directory.Path, MediaStore.ManifestFileName + ".pre-compact-*")));
+        Assert.Equal(Payload, await File.ReadAllBytesAsync(item.DestinationPath));
     }
 
     [Fact]
@@ -215,6 +344,51 @@ public sealed class MediaStoreManifestTests(ITestOutputHelper output)
         Assert.Equal(4, snapshot.ManifestVersion);
         Assert.Equal(Sha1, Assert.Single(snapshot.GetPage()).Sha1);
         Assert.Null(snapshot.FindAttachmentBinding(key)!.Actual.Sha1);
+    }
+
+    [Fact]
+    public void StrictRestoreConflictCheckTreatsCaseVariantNamesAsConflictingOnWindowsAndMacOS()
+    {
+        (string FileName, long Length, string Sha256, string? Md5)[] claims =
+        [
+            ("Image.jpg", 10, new string('a', 64), "md5a"),
+            ("image.jpg", 10, new string('b', 64), "md5b")
+        ];
+        Assert.True(MediaStore.HasConflictingFileClaims(claims, caseInsensitiveFileNames: true));
+        Assert.False(MediaStore.HasConflictingFileClaims(claims, caseInsensitiveFileNames: false));
+
+        (string FileName, long Length, string Sha256, string? Md5)[] matching =
+        [
+            ("Image.jpg", 10, new string('a', 64), "md5a"),
+            ("image.jpg", 10, new string('A', 64), "md5a")
+        ];
+        Assert.False(MediaStore.HasConflictingFileClaims(matching, caseInsensitiveFileNames: true));
+    }
+
+    [Fact]
+    public async Task ConsecutiveManifestPublicationsSucceedWhilePassiveReaderHoldsEarlierGeneration()
+    {
+        using TempDirectory directory = new();
+        using StubImageBoard board = new();
+        MediaStore store = new();
+        await Commit(store, Item(board, directory.Path, 0, bound: true));
+        string manifestPath = Path.Combine(directory.Path, MediaStore.ManifestFileName);
+        byte[] firstGeneration = await File.ReadAllBytesAsync(manifestPath);
+
+        using (FileStream passiveReader = new(manifestPath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
+        {
+            // Two consecutive publications reuse the fixed claimed manifest name while the passive reader keeps generation 1 open.
+            await Commit(store, Item(board, directory.Path, 1, bound: true));
+            await Commit(store, Item(board, directory.Path, 2, bound: true));
+
+            byte[] readFromHeld = new byte[firstGeneration.Length];
+            await passiveReader.ReadExactlyAsync(readFromHeld);
+            Assert.Equal(-1, passiveReader.ReadByte());
+            Assert.Equal(firstGeneration, readFromHeld);
+        }
+
+        MediaAssetSnapshot snapshot = await MediaAssetReader.OpenAsync(directory.Path);
+        Assert.Equal(3, snapshot.Count);
     }
 
     private static DownloadItem Item(StubImageBoard board, string directory, int ordinal, bool bound)

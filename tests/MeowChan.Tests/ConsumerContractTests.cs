@@ -15,7 +15,7 @@ public sealed class ConsumerContractTests
     {
         using TempDirectory directory = new TempDirectory();
         using StubImageBoard provider = new StubImageBoard();
-        DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth);
+        await using DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth);
         await using Registry registry = CreateRegistry(provider, queue, directory.Path);
         using ManualResetEventSlim release = new ManualResetEventSlim();
         TaskCompletionSource entered = NewCompletion();
@@ -68,7 +68,7 @@ public sealed class ConsumerContractTests
     {
         using TempDirectory directory = new TempDirectory();
         using StubImageBoard provider = new StubImageBoard();
-        DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth);
+        await using DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth);
         await using Registry registry = CreateRegistry(provider, queue, directory.Path);
         TaskCompletionSource failedConsumerCalled = NewCompletion();
         TaskCompletionSource<ThreadSnapshot> completed = new TaskCompletionSource<ThreadSnapshot>(
@@ -105,7 +105,8 @@ public sealed class ConsumerContractTests
     {
         using TempDirectory directory = new TempDirectory();
         using StubImageBoard provider = new StubImageBoard();
-        await using Registry registry = CreateRegistry(provider, new DownloadQueue(1, UnthrottledBandwidth), directory.Path);
+        await using DownloadQueue queue = new(1, UnthrottledBandwidth);
+        await using Registry registry = CreateRegistry(provider, queue, directory.Path);
         await registry.AddAsync("https://stub.test/g/").WaitAsync(TestWait.Timeout);
         AdmissionResult admitted = await registry.AddAsync("https://stub.test/g/thread/123/title#post")
             .WaitAsync(TestWait.Timeout);
@@ -166,7 +167,8 @@ public sealed class ConsumerContractTests
         string[] urls = Enumerable.Range(0, 40)
             .Select(index => $"https://missing.test/g/thread/{index}").ToArray();
         ReadOnlySessionStore store = new ReadOnlySessionStore(new SessionSnapshot { ThreadUrls = urls });
-        await using Registry registry = new Registry([provider], new DownloadQueue(1, UnthrottledBandwidth),
+        await using DownloadQueue queue = new(1, UnthrottledBandwidth);
+        await using Registry registry = new Registry([provider], queue,
             directory.Path, TimeSpan.FromMinutes(1), 60, store, persistSession: true);
         DownloadSessionSnapshot before = registry.GetSnapshot();
 
@@ -187,9 +189,9 @@ public sealed class ConsumerContractTests
     public async Task RegistryCountsAndNotificationsFollowTheCurrentWatchInstanceAcrossReplacement()
     {
         using TempDirectory directory = new TempDirectory();
-        HeldMediaHandler handler = new HeldMediaHandler();
+        using HeldMediaHandler handler = new HeldMediaHandler();
         using StubImageBoard provider = new StubImageBoard(handler);
-        DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth);
+        await using DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth);
         await using Registry registry = CreateRegistry(provider, queue, directory.Path);
         AdmissionResult first = await registry.AddAsync("https://stub.test/g/thread/1").WaitAsync(TestWait.Timeout);
         AdmissionResult second = await registry.AddAsync("https://stub.test/g/thread/2").WaitAsync(TestWait.Timeout);
@@ -267,7 +269,8 @@ public sealed class ConsumerContractTests
             : new HttpRequestException(HttpRequestError.ConnectionError, "Synthetic network failure");
         thread.OnCheck = () => Task.FromException(failure);
         provider.ThreadFactory = _ => thread;
-        await using Registry registry = CreateRegistry(provider, new DownloadQueue(1, UnthrottledBandwidth), directory.Path);
+        await using DownloadQueue queue = new(1, UnthrottledBandwidth);
+        await using Registry registry = CreateRegistry(provider, queue, directory.Path);
         await registry.AddAsync(thread.Url).WaitAsync(TestWait.Timeout);
         await TestWait.UntilAsync(() => thread.Clock.Waits == 1);
 
@@ -303,7 +306,8 @@ public sealed class ConsumerContractTests
             ? new InvalidDataException("Synthetic malformed catalog")
             : new HttpRequestException(HttpRequestError.ConnectionError, "Synthetic catalog network failure");
         provider.Board.OnCheck = () => Task.FromException<IEnumerable<IThread>>(failure);
-        await using Registry registry = CreateRegistry(provider, new DownloadQueue(1, UnthrottledBandwidth), directory.Path);
+        await using DownloadQueue queue = new(1, UnthrottledBandwidth);
+        await using Registry registry = CreateRegistry(provider, queue, directory.Path);
         await registry.AddAsync(provider.Board.BoardUri.AbsoluteUri).WaitAsync(TestWait.Timeout);
         await TestWait.UntilAsync(() => provider.Board.Clock.Waits == 1);
 
@@ -332,8 +336,10 @@ public sealed class ConsumerContractTests
         using StubImageBoard provider = new StubImageBoard();
         ProbeThread sharedThread = new ProbeThread(provider.Board, new Uri("https://stub.test/g/thread/1"));
         provider.ThreadFactory = _ => sharedThread;
-        await using Registry first = CreateRegistry(provider, new DownloadQueue(1, UnthrottledBandwidth), Path.Combine(directory.Path, "first"));
-        await using Registry second = CreateRegistry(provider, new DownloadQueue(1, UnthrottledBandwidth), Path.Combine(directory.Path, "second"));
+        await using DownloadQueue firstQueue = new(1, UnthrottledBandwidth);
+        await using Registry first = CreateRegistry(provider, firstQueue, Path.Combine(directory.Path, "first"));
+        await using DownloadQueue secondQueue = new(1, UnthrottledBandwidth);
+        await using Registry second = CreateRegistry(provider, secondQueue, Path.Combine(directory.Path, "second"));
         string url = boardWatch ? provider.Board.BoardUri.AbsoluteUri : sharedThread.Url;
         AsyncStepGate clock = boardWatch ? provider.Board.Clock : sharedThread.Clock;
 
@@ -374,7 +380,8 @@ public sealed class ConsumerContractTests
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
                 cancellationObserved.TrySetResult();
-                await releaseCleanup.Task.WaitAsync(TestWait.Timeout);
+                // Cleanup must remain blocked after the check token has been cancelled.
+                await releaseCleanup.Task.WaitAsync(TestWait.Timeout, CancellationToken.None);
                 throw;
             }
         }
@@ -384,7 +391,8 @@ public sealed class ConsumerContractTests
             await HoldFirstCheckAsync(cancellationToken);
             return [];
         };
-        await using Registry first = CreateRegistry(provider, new DownloadQueue(1, UnthrottledBandwidth), Path.Combine(directory.Path, "first"));
+        await using DownloadQueue firstQueue = new(1, UnthrottledBandwidth);
+        await using Registry first = CreateRegistry(provider, firstQueue, Path.Combine(directory.Path, "first"));
         string url = boardWatch ? provider.Board.BoardUri.AbsoluteUri : sharedThread.Url;
         string secondRoot = Path.Combine(directory.Path, "second");
         using ProfileLease lease = ProfileLease.Acquire(Path.Combine(directory.Path, "profile"));
@@ -393,7 +401,7 @@ public sealed class ConsumerContractTests
         {
             Url = url, OutputRoot = secondRoot, Generation = 7, Intent = WorkIntent.Suppressed, IsThread = !boardWatch
         });
-        DownloadQueue secondQueue = new DownloadQueue(1, UnthrottledBandwidth);
+        await using DownloadQueue secondQueue = new DownloadQueue(1, UnthrottledBandwidth);
         await using Registry second = new Registry([provider], secondQueue, secondRoot, TimeSpan.FromMinutes(1), 60,
             workStore: secondStore);
         if (!memory) await second.StartAsync(lease).WaitAsync(TestWait.Timeout);
@@ -455,7 +463,7 @@ public sealed class ConsumerContractTests
         using StubImageBoard provider = new StubImageBoard();
         ProbeThread thread = new ProbeThread(provider.Board, new Uri("https://stub.test/g/thread/1"));
         provider.ThreadFactory = _ => thread;
-        DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth);
+        await using DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth);
         await using Registry registry = new Registry([provider], queue, directory.Path, TimeSpan.FromMinutes(1), 60,
             sessionStore: new FailOnceSessionStore());
         await registry.RestoreAsync().WaitAsync(TestWait.Timeout);

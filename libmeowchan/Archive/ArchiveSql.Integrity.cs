@@ -34,19 +34,28 @@ internal static partial class ArchiveSql
     }
 
     internal static string AttachmentDimensionsColumns(SqliteConnection connection, SqliteTransaction? transaction)
-        => GetPragma(connection, "user_version", transaction) >= 13 ? ",width,height" : ",NULL,NULL";
+        => AttachmentDimensionsColumns(GetPragma(connection, "user_version", transaction));
+
+    internal static string AttachmentDimensionsColumns(int version)
+        => version >= 13 ? ",width,height" : ",NULL,NULL";
 
     internal static string AttachmentIntegrityColumns(SqliteConnection connection, SqliteTransaction? transaction)
-        => (GetPragma(connection, "user_version", transaction) >= 4 ? ",expected_sha256,attachment_revision_key" : ",NULL,NULL")
-            + ExtensionIntegrityColumns(connection, transaction);
+        => AttachmentIntegrityColumns(GetPragma(connection, "user_version", transaction));
+
+    internal static string AttachmentIntegrityColumns(int version)
+        => (version >= 4 ? ",expected_sha256,attachment_revision_key" : ",NULL,NULL")
+            + ExtensionIntegrityColumns(version);
 
     internal static string CandidateIntegrityColumns(SqliteConnection connection, SqliteTransaction? transaction)
-        => (GetPragma(connection, "user_version", transaction) >= 4
-            ? ",expected_sha256,acquisition_revision_key,attachment_references_json" : ",NULL,NULL,NULL")
-            + ExtensionIntegrityColumns(connection, transaction);
+        => CandidateIntegrityColumns(GetPragma(connection, "user_version", transaction));
 
-    private static string ExtensionIntegrityColumns(SqliteConnection connection, SqliteTransaction? transaction)
-        => GetPragma(connection, "user_version", transaction) >= 5 ? ",expected_sha1,provider_size_hint_json" : ",NULL,NULL";
+    internal static string CandidateIntegrityColumns(int version)
+        => (version >= 4
+            ? ",expected_sha256,acquisition_revision_key,attachment_references_json" : ",NULL,NULL,NULL")
+            + ExtensionIntegrityColumns(version);
+
+    private static string ExtensionIntegrityColumns(int version)
+        => version >= 5 ? ",expected_sha1,provider_size_hint_json" : ",NULL,NULL";
 
     internal static string? WriteSizeHint(MediaProviderSizeHint? hint)
     {

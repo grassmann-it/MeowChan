@@ -258,12 +258,14 @@ public sealed class RuntimeProcessTests
     public async Task TemporaryWorkspaceLimitKillsWorkerAndShutdownRemovesItsFiles()
     {
         using Workspace workspace = new(); await using PluginWorkerManager manager = new(new() { MaximumTemporaryBytes = 1024 * 1024 });
-        IPluginWorkerClient worker = await manager.StartAsync(Launch(workspace.Path), Artifact(), Configuration, new Services());
-        PluginWorkerException exception = await Assert.ThrowsAsync<PluginWorkerException>(() => worker.ReadThreadAsync(Thread("temp"), Operation));
-        Assert.Equal("temporary-limit", exception.Code);
-        Assert.Equal(0, manager.GetTemporaryBytes());
+        await using (IPluginWorkerClient worker = await manager.StartAsync(Launch(workspace.Path), Artifact(), Configuration, new Services()))
+        {
+            PluginWorkerException exception = await Assert.ThrowsAsync<PluginWorkerException>(() => worker.ReadThreadAsync(Thread("temp"), Operation));
+            Assert.Equal("temporary-limit", exception.Code);
+            Assert.Equal(0, manager.GetTemporaryBytes());
+            Assert.Empty(Directory.GetDirectories(workspace.Path));
+        }
         Assert.Empty(Directory.GetDirectories(workspace.Path));
-        await worker.DisposeAsync(); Assert.Empty(Directory.GetDirectories(workspace.Path));
     }
     [Fact]
     public async Task ShortCallsAccountForLeftoverFilesAndEnforceWorkspaceQuota()
@@ -409,10 +411,12 @@ public sealed class RuntimeProcessTests
     public async Task OwnChildTreeIsCleanedEvenWhenWorkerParentCrashes(bool crash)
     {
         using Workspace workspace = new(); await using PluginWorkerManager manager = new();
-        IPluginWorkerClient worker = await manager.StartAsync(Launch(workspace.Path), ArtifactWithChild(), Configuration, new Services());
-        int child = int.Parse(Assert.IsType<SdkThreadSnapshot>(await worker.ReadThreadAsync(Thread("spawn"), Operation)).Snapshot.Posts.Single().Text!);
-        if (crash) await Assert.ThrowsAsync<PluginWorkerException>(() => worker.ReadThreadAsync(Thread("crash"), Operation));
-        await worker.DisposeAsync();
+        int child;
+        await using (IPluginWorkerClient worker = await manager.StartAsync(Launch(workspace.Path), ArtifactWithChild(), Configuration, new Services()))
+        {
+            child = int.Parse(Assert.IsType<SdkThreadSnapshot>(await worker.ReadThreadAsync(Thread("spawn"), Operation)).Snapshot.Posts.Single().Text!);
+            if (crash) await Assert.ThrowsAsync<PluginWorkerException>(() => worker.ReadThreadAsync(Thread("crash"), Operation));
+        }
         Assert.Empty(Directory.GetDirectories(workspace.Path));
         await WaitExited(child);
     }
@@ -575,12 +579,13 @@ public sealed class RuntimeProcessTests
         await using PluginWorkerManager manager = new();
         DrainingHttp http = new();
         IPluginWorkerClient worker = await manager.StartAsync(Launch(workspace.Path), Artifact(), Configuration, new Services(http));
-        Task<ThreadReadResult> call = worker.ReadThreadAsync(Thread("http"), Operation);
-        await http.Started.Task.WaitAsync(HangGuard);
-        Task first = worker.DisposeAsync().AsTask();
-        await http.Cancelled.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        Task<ThreadReadResult> call;
         try
         {
+            call = worker.ReadThreadAsync(Thread("http"), Operation);
+            await http.Started.Task.WaitAsync(HangGuard);
+            Task first = worker.DisposeAsync().AsTask();
+            await http.Cancelled.Task.WaitAsync(TimeSpan.FromSeconds(30));
             Task second = worker.DisposeAsync().AsTask();
             Assert.Same(first, second);
             Assert.False(second.IsCompleted);

@@ -42,7 +42,7 @@ internal static class DownloadsInspectorChecks
             var workspace = window.FindControl<Grid>("WorkspaceContentGrid")!;
             var splitter = window.FindControl<GridSplitter>("WorkspaceInspectorSplitter")!;
             Require(splitter.IsEffectivelyVisible && splitter.ResizeBehavior == GridResizeBehavior.PreviousAndNext
-                && workspace.ColumnDefinitions[2].MinWidth == 288 && workspace.ColumnDefinitions[2].MaxWidth == 520,
+                && workspace.ColumnDefinitions[2].MinWidth == 288 && workspace.ColumnDefinitions[2].MaxWidth == 600,
                 "The docked inspector splitter did not constrain the details column.");
             Require(window.FindControl<TextBlock>("InspectorPostSubject")!.Text == "Alpine light",
                 "The opening post subject was not shown.");
@@ -235,7 +235,7 @@ internal static class DownloadsInspectorChecks
                 splitter.KeyboardIncrement = 500;
                 Press(splitter, Key.Left);
                 window.UpdateLayout();
-                Require(Math.Abs(detailsColumn.ActualWidth - 520) < 1, "Left arrow did not widen details to the dock maximum.");
+                Require(Math.Abs(detailsColumn.ActualWidth - 600) < 1, "Left arrow did not widen details to the dock maximum.");
                 Press(splitter, Key.Right);
                 window.UpdateLayout();
                 Require(Math.Abs(detailsColumn.ActualWidth - 288) < 1, "Right arrow did not narrow details to the dock minimum.");

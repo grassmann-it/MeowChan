@@ -30,7 +30,7 @@ families `meowchan.source.vichan` and `meowchan.source.jschan`, writes the six s
 switches, and retires the old records. `check_writes.py` checks that the records
 are absent from the active profile and that the pre-retirement backup preserves
 their switches. Across all seven starts (three observation cycles, two write modes,
-two readbacks), it checks the real family site switches and owners and all 17
+two readbacks), it checks the real family site switches and owners and all 18
 unique chan sources. Dobrochan stays off in the upgraded profile and its prefixed
 thread URL requires explicit opt-in without a media-integrity exception.
 This extension still does not claim GUI, package, Windows/macOS, or release

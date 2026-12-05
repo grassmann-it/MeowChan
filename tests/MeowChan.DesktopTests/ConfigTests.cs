@@ -797,13 +797,13 @@ public sealed class ConfigTests
     public void ARevisionOneFileKeepsA270ListWidthThroughLoadCloneCopyAndSaveWhileAnOldFileMovesOnceAndIsStampedOnSave()
     {
         // Astra W112-69 B §4: a newly selected 12 must survive restart, so Booru adds a second one-shot migration.
-        Assert.Equal(2, new Config().PreferenceDefaultsRevision);
+        Assert.Equal(Config.CurrentPreferenceDefaultsRevision, new Config().PreferenceDefaultsRevision);
         const string old = "{\"LayoutProfiles\":{\"Barebones\":{\"ArchiveSplitWidth\":270},\"Advanced\":{\"ArchiveSplitWidth\":270}}}";
         using (TempDirectory directory = new())
         {
             File.WriteAllText(SettingsPath(directory), old);
             Config loaded = Config.LoadConfig(directory.Path);
-            Assert.Equal(2, loaded.PreferenceDefaultsRevision);
+            Assert.Equal(Config.CurrentPreferenceDefaultsRevision, loaded.PreferenceDefaultsRevision);
             Assert.Equal(330d, loaded.GetLayoutProfile("Barebones").ArchiveSplitWidth);
             Assert.Equal(330d, loaded.GetLayoutProfile("Advanced").ArchiveSplitWidth);
             // The person drags it back to 270 (keyboard steps of 10): neither a clone nor a save nor the next load may move it again.
@@ -814,7 +814,7 @@ public sealed class ConfigTests
             Assert.Equal(270d, copy.GetLayoutProfile("Barebones").ArchiveSplitWidth);
             loaded.SaveConfig();
             using (JsonDocument saved = JsonDocument.Parse(File.ReadAllText(SettingsPath(directory))))
-                Assert.Equal(2, saved.RootElement.GetProperty("PreferenceDefaultsRevision").GetInt32());
+                Assert.Equal(Config.CurrentPreferenceDefaultsRevision, saved.RootElement.GetProperty("PreferenceDefaultsRevision").GetInt32());
             Config again = Config.LoadConfig(directory.Path);
             Assert.Equal(270d, again.GetLayoutProfile("Barebones").ArchiveSplitWidth);
             Assert.Equal(330d, again.GetLayoutProfile("Advanced").ArchiveSplitWidth);
@@ -1015,5 +1015,21 @@ public sealed class ConfigTests
         current.WorkspaceMode = "Barebones";
         Assert.False(current.CompactDensity);
         Assert.Equal("Normal", current.ReadingFontSize);
+    }
+
+    [Fact]
+    public void TheInspectorDockWidthClampsBetweenTheSplitterBounds()
+    {
+        // Tom 05.12.2026 (ux-fable-details-actions): 600 instead of 520, so the German details row fits every label;
+        // the splitter's column bounds (MainWindow.Presentation) and the saved width clamp to the same three numbers.
+        Assert.Equal((288.0, 320.0, 600.0), (Config.DownloadsInspectorDockWidthMinimum, Config.DownloadsInspectorDockWidthDefault,
+            Config.DownloadsInspectorDockWidthMaximum));
+        Config config = new();
+        config.DownloadsInspectorDockWidth = 9_999;
+        Assert.Equal(600, config.DownloadsInspectorDockWidth);
+        config.DownloadsInspectorDockWidth = 0;
+        Assert.Equal(288, config.DownloadsInspectorDockWidth);
+        Assert.Equal(320, new Config { DownloadsInspectorDockWidth = double.NaN }.DownloadsInspectorDockWidth);
+        Assert.Equal(320, new Config { DownloadsInspectorDockWidth = double.PositiveInfinity }.DownloadsInspectorDockWidth);
     }
 }

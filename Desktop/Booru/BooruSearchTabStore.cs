@@ -9,6 +9,7 @@ using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Persistence;
 using MeowChan.PluginHost.Http;
@@ -65,14 +66,17 @@ internal sealed record BooruSearchTabTarget(string? SourceId, string? InstanceId
         Query is not null && !Empty && LastResultPage is int last
             && last >= Page && last <= maximumPage && (!IsEnd || last == Page) ? last : null;
 
-    internal BooruSearchTabTarget RedactCachedRows(BooruContentFilter filter)
+    internal BooruSearchTabTarget RedactCachedRows(BooruContentFilter filter) =>
+        RedactCachedRows((post, instance) => BooruWorkspaceContent.Allows(filter, post, instance));
+
+    internal BooruSearchTabTarget RedactCachedRows(Func<BooruPost, string, bool> allows)
     {
         if (Rows is not { Length: > 0 } rows) return this;
         BooruSearchTabRow[]? redacted = null;
         for (int index = 0; index < rows.Length; index++)
         {
             BooruSearchTabRow row = rows[index];
-            if (row.IsKeyOnly || BooruWorkspaceContent.Allows(filter, row.Post, Instance)) continue;
+            if (row.IsKeyOnly || allows(row.Post, Instance)) continue;
             redacted ??= (BooruSearchTabRow[])rows.Clone();
             redacted[index] = BooruSearchTabRow.ForKey(row.Post.Id);
         }
@@ -106,9 +110,12 @@ internal sealed record BooruSearchTabState(int ActiveIndex, BooruSearchTabTarget
         SameTarget(StartDraft, other.StartDraft, ignoreHiddenRowOrder) && Tabs.Length == other.Tabs.Length
         && Tabs.Zip(other.Tabs).All(pair => SameTarget(pair.First, pair.Second, ignoreHiddenRowOrder));
 
-    internal BooruSearchTabState RedactCachedRows(BooruContentFilter filter)
+    internal BooruSearchTabState RedactCachedRows(BooruContentFilter filter) =>
+        RedactCachedRows((post, instance) => BooruWorkspaceContent.Allows(filter, post, instance));
+
+    internal BooruSearchTabState RedactCachedRows(Func<BooruPost, string, bool> allows)
     {
-        BooruSearchTabTarget?[] tabs = Array.ConvertAll(Tabs, tab => tab?.RedactCachedRows(filter));
+        BooruSearchTabTarget?[] tabs = Array.ConvertAll(Tabs, tab => tab?.RedactCachedRows(allows));
         return Tabs.SequenceEqual(tabs) ? this : this with { Tabs = tabs };
     }
 
@@ -157,6 +164,15 @@ internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = 
     private readonly string _titlesPath = Path.Combine(lease.ProfileDirectory, TitlesFileName);
     private readonly ILogger _logger = logger ?? Log.Logger;
     private readonly BooruContentProfileStore _contentStore = new(lease);
+    // Change notices are shared by every catalog store of this lease.
+    private readonly BooruCatalogStore _catalog = new(lease.ProfileDirectory, lease);
+
+    /// <summary>Raised when stored Booru claims or their confirmation change (rating upgrades, pending fence).</summary>
+    internal event Action? CatalogContentChanged
+    {
+        add => _catalog.LocalRatingChanged += value;
+        remove => _catalog.LocalRatingChanged -= value;
+    }
     private readonly object _saveGate = new();
     private QueuedSave? _queuedSave;
     private Task<bool> _pendingSave = Task.FromResult(true);
@@ -287,9 +303,11 @@ internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = 
             if (inspectExisting && !_examinedExisting) _ = ReadExisting(migrateLegacy: false);
             // A newer snapshot can arrive during preparation or while waiting for the profile.
             if (coalesce && (HasQueuedSave || _preserveExisting || (!_examinedExisting && HasExistingEntry()))) return false;
-            // A queued page save may predate a committed change to the profile's content rules.
-            BooruSearchTabState permitted = _contentStore.Load() is { State: BooruContentProfileState.Ready } content
-                ? state.RedactCachedRows(content.Filter) : state;
+            // A queued page save may predate a committed change to the profile's content rules. Unreadable or newer
+            // rules fail closed (their filter allows nothing); only a profile that never had a choice keeps its rows.
+            BooruContentProfileSnapshot content = _contentStore.Load();
+            BooruSearchTabState permitted = BooruTabDocument.RedactsCachedRows(content.State)
+                ? state.RedactCachedRows(CachedRowsAllowed(content.Filter)) : state;
             Replace(permitted with
             {
                 Tabs = Array.ConvertAll(permitted.Tabs, tab => tab is null ? null : tab with { Rows = FitRows(tab.Rows) })
@@ -298,6 +316,21 @@ internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = 
             _preserveExisting = false;
             return true;
         });
+    }
+
+    // Every saved tab, also inactive, deferred or of a disabled source, is checked against the stored catalog claims and
+    // the pending fence: a later rating upgrade or an unconfirmed observation must not stay on disk with the old claim.
+    // An unreadable catalog fails closed. Caller holds the profile lease.
+    private Func<BooruPost, string, bool> CachedRowsAllowed(BooruContentFilter filter)
+    {
+        BooruCatalogSnapshot? catalog;
+        try { catalog = _catalog.Read(sweepTemporaries: false); }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            _logger.Warning("Saved Booru tab rows are redacted while the local catalog is unreadable");
+            catalog = null;
+        }
+        return (post, instance) => catalog is not null && BooruWorkspaceContent.Allows(filter, post, instance, catalog);
     }
 
     private bool HasExistingEntry()

@@ -109,6 +109,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     private readonly bool _ownsModel;
     private readonly Dictionary<(BooruPostKey Post, int DecodeWidth), CachedBitmap> _bitmaps = new();
     private readonly Dictionary<BooruPostKey, ResultPreview> _resultPreviews = new();
+    private bool _bitmapsHidden;
     private readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly IDisposable _keyContextHost;
 
@@ -132,6 +133,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     private LocalTagDraft? _localTagDraft;
     private bool _localTagRefreshQueued;
     private bool _localTagLoading;
+    private BooruCatalogStore? _localTagStore;
     private int _localTagSelection = -1;
     private readonly Button _submit = new() { Name = SubmitName };
     private readonly Button _cancel = new() { Name = CancelName };
@@ -292,7 +294,11 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         base.OnAttachedToVisualTree(e);
         _attached = true;
         if (_closed) return;
+        _localTagStore = LocalTagSession?.LocalMediaCatalog;
+        if (_localTagStore != null) _localTagStore.LocalRatingChanged += OnSuggestionEvidenceChanged;
+        foreach (var source in _model.Sources) source.Queue.LocalStatesChanged += OnSuggestionEvidenceChanged;
         LayoutUpdated += OnListLayoutUpdated;
+        LayoutUpdated += OnClockLayoutUpdated;
         // Keep subscriptions through transient detaches: late results remain in the model and are
         // rendered here too, even if their queued notification ran while no host was attached.
         Render(force: true);
@@ -302,8 +308,11 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         _attached = false;
+        DetachSuggestionEvents();
         DismissLocalTags();
         _clock.Stop();
+        _clockParked = false;
+        LayoutUpdated -= OnClockLayoutUpdated;
         DismissResultViewer();
         LayoutUpdated -= OnListLayoutUpdated;
         base.OnDetachedFromVisualTree(e);
@@ -573,6 +582,18 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             new(view.ProviderId, view.InstanceId, source.Source?.BooruProfile, source.Content?.Snapshot.Filter));
     }
 
+    private void OnSuggestionEvidenceChanged() => Dispatcher.UIThread.Post(() =>
+    {
+        if (!_closed && _attached && _localTagDraft != null) QueueLocalTags();
+    }, DispatcherPriority.Send);
+
+    private void DetachSuggestionEvents()
+    {
+        if (_localTagStore != null) _localTagStore.LocalRatingChanged -= OnSuggestionEvidenceChanged;
+        _localTagStore = null;
+        foreach (var source in _model.Sources) source.Queue.LocalStatesChanged -= OnSuggestionEvidenceChanged;
+    }
+
     private void QueueLocalTags()
     {
         DismissLocalTags();
@@ -677,6 +698,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     private void CompleteLocalTag(LocalTagDraft draft, string tag)
     {
         if (!ReferenceEquals(draft, _localTagDraft) || draft != ReadLocalTagDraft(_model.Search.View)) return;
+        var latest = _readLocalTagCatalog != null ? _readLocalTagCatalog() : LocalTagSession?.ReadBooruCatalog();
+        if (!_localTags.IsCurrent(latest)) { QueueLocalTags(); return; }
         DismissLocalTags();
         string text = draft.Text[..draft.PrefixStart] + tag;
         _input.SetTextSilently(text);
@@ -728,9 +751,9 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         _watcherNoticeHost.Child = _watcherNoticeText;
         AutomationProperties.SetLiveSetting(_watcherNoticeText, AutomationLiveSetting.Polite);
         CommandBindings.EnsureIconBeforeText(_watchersReload, CardMenuIcons.Retry);
-        CommandBindings.EnsureIconBeforeText(_resetCooldown, "skip-forward");
+        CommandBindings.EnsureIconBeforeText(_resetCooldown, "skip-forward", wrapLabel: true);
         _resetCooldown.Classes.Add("subtle");
-        _resetCooldown.HorizontalAlignment = HorizontalAlignment.Left;
+        _resetCooldown.HorizontalAlignment = HorizontalAlignment.Right;
         _resetCooldown.MetaText();
         ToolTip.SetShowOnDisabled(_resetCooldown, true);
         ViewportToolTip.OpenAbove(_resetCooldown);
@@ -788,9 +811,37 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     });
 
     /// <summary>A pause or cooldown that ran out only re-renders the controls; it never sends anything.</summary>
+    // P-090: the clock only renders cooldown and pause changes someone can see. A hidden page (another workspace page,
+    // the tray or a minimized window) parks it at the next tick instead of waking every second; the first layout pass
+    // after the page is shown again restarts it and catches up once.
+    private bool _clockParked;
+
+    /// <summary>Clock ticks that compared watcher state (diagnostics and tests). Parked ticks do not count.</summary>
+    internal int ClockWorkTicks { get; private set; }
+
+    internal bool ClockRunning => _clock.IsEnabled;
+
+    private bool ClockSurfaceShown => IsEffectivelyVisible
+        && TopLevel.GetTopLevel(this) is { IsVisible: true } top && top is not Window { WindowState: WindowState.Minimized };
+
+    private void OnClockLayoutUpdated(object? sender, EventArgs e)
+    {
+        if (!_clockParked || _closed || !_attached || !_activated || !ClockSurfaceShown) return;
+        _clockParked = false;
+        _clock.Start();
+        OnClockTick(null, EventArgs.Empty);
+    }
+
     private void OnClockTick(object? sender, EventArgs e)
     {
         if (_closed) return;
+        if (!ClockSurfaceShown)
+        {
+            _clock.Stop();
+            _clockParked = true;
+            return;
+        }
+        ClockWorkTicks++;
         BooruWatcherListModel watchers = DisplayedWatchers;
         bool paused = _model.Search.IsPaused;
         string cooling = string.Join('|', watchers.View.Rows.Where(row => watchers.ActiveCooldown(row.Watcher) is not null).Select(row => row.WatcherId));
@@ -1081,6 +1132,9 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             _ => string.Empty
         };
         _watchersState.Classes.Set("workspace-error", view.Status == BooruWatcherListStatus.Failed);
+        AutomationProperties.SetLiveSetting(_watchersState, view.Status == BooruWatcherListStatus.Failed
+            ? AutomationLiveSetting.Assertive : AutomationLiveSetting.Polite);
+        AutomationProperties.SetName(_watchers, Texts.T("booru.ui.watchers.tab"));
         string resetLabel = Texts.T("booru.ui.watchers.resetCooldown", provider);
         _resetCooldown.Content = resetLabel;
         _resetCooldown.IsEnabled = !view.Resetting && (view.Status is BooruWatcherListStatus.Ready or BooruWatcherListStatus.Empty);
@@ -1404,6 +1458,13 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         preview.Presentation.SetTreatment(treatment, resetReveal: postChanged);
         if (previous is not null && previous.Preview == row.Preview && ReferenceEquals(previous.PreviewBytes, row.PreviewBytes)) return;
         var key = (Post: row.Post.Identity, preview.DecodeWidth);
+        if (_bitmapsHidden)
+        {
+            preview.Row = null;
+            ShowPreview(preview, null, row.Preview);
+            if (_bitmaps.Remove(key, out CachedBitmap? hiddenCached)) hiddenCached.Dispose();
+            return;
+        }
         if (row.Preview != BooruPreviewState.Ready || !_model.Search.IsMediaAllowed(row.Post)
             || row.PreviewBytes is not { Length: > 0 } bytes || bytes.Length > limits.Bytes)
         {
@@ -1426,7 +1487,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             () => DecodeThumbnail(bytes, key.DecodeWidth, limits.MaximumPixels),
             bitmap =>
             {
-                if (_closed || _model.Search.View.ResultRevision != _renderedResultRevision
+                if (_closed || _bitmapsHidden || _model.Search.View.ResultRevision != _renderedResultRevision
                     || !_bitmaps.TryGetValue(key, out CachedBitmap? current) || current != pending
                     || !_resultPreviews.TryGetValue(key.Post, out ResultPreview? live) || live.DecodeWidth != key.DecodeWidth
                     || live.Row is not { } latest || !ReferenceEquals(latest.PreviewBytes, bytes)
@@ -1513,6 +1574,53 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             _bitmaps[key].Dispose();
             _bitmaps.Remove(key);
         }
+    }
+
+    internal int DecodedBitmapCountForTests => _bitmaps.Count;
+    internal bool BitmapsHiddenForTests => _bitmapsHidden;
+    internal BooruMediaSidebar MediaSidebarForTests => _mediaSidebar;
+
+    /// <summary>
+    /// Releases all decoded result thumbnails, inline gallery bitmaps and sidebar preview bitmaps while
+    /// the Booru page or main window is hidden. Keeps search rows and their encoded preview bytes so
+    /// returning re-decodes locally without any provider/network requests or selection/scroll loss.
+    /// </summary>
+    internal void ReleaseHiddenBitmaps()
+    {
+        if (_closed || _bitmapsHidden) return;
+        _bitmapsHidden = true;
+        _tileHoverPreview.Clear();
+        foreach (ResultPreview preview in _resultPreviews.Values)
+        {
+            preview.Image.Source = null;
+            preview.Row = null;
+            preview.Frame.Child = preview.Placeholder;
+            preview.Frame.Classes.Set("workspace-thumb-placeholder", true);
+        }
+        foreach (CachedBitmap cached in _bitmaps.Values) cached.Dispose();
+        _bitmaps.Clear();
+        _gallery.ReleaseHiddenPictures();
+        _mediaSidebar.ReleaseHiddenPicture();
+        _sidebarContent = null;
+    }
+
+    /// <summary>Re-decodes result, gallery and sidebar previews from in-memory bytes when shown again.</summary>
+    internal void RestoreVisibleBitmaps()
+    {
+        if (_closed || !_bitmapsHidden) return;
+        _bitmapsHidden = false;
+        BooruSearchView view = _model.Search.View;
+        ImmutableArray<BooruResultRowView> shown = view.VisibleRows;
+        BooruGallerySampleLimits limits = ReadGallerySampleSettings();
+        foreach (BooruResultRowView row in shown)
+            if (_resultPreviews.TryGetValue(row.Post.Identity, out ResultPreview? preview))
+                UpdatePreview(row, preview, limits);
+        if (_resultView == BooruResultView.Gallery && !shown.IsEmpty)
+        {
+            RebuildGallery(view);
+            _gallery.RestoreHiddenPictures();
+        }
+        RenderMediaSidebar(view);
     }
 
     // ---- watcher cards ------------------------------------------------------------------------------------
@@ -1734,15 +1842,21 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             });
             WrapPanel confirmActions = new() { Classes = { "workspace-toolbar" } };
             // Safe answer first; it also gets the focus when the question opens (RenderWatchers).
+            string removeHelp = Texts.T("booru.ui.watcher.removeAsk", watcher.Query) + " " + Texts.T("booru.ui.watchers.removeNote");
             Button no = new() { Name = RemoveCancelPrefix + watcher.WatcherId, Content = Texts.T("booru.ui.cancel") };
             CommandBindings.EnsureIconBeforeText(no, "x");
+            AutomationProperties.SetHelpText(no, removeHelp);
             no.Click += (_, _) => model.CancelRemoval(watcher.WatcherId);
             Button yes = new() { Name = RemoveConfirmPrefix + watcher.WatcherId, Content = Texts.T("booru.ui.watcher.removeConfirm") };
             CommandBindings.EnsureIconBeforeText(yes, removeIcon);
             yes.Classes.Add("danger");
             AutomationProperties.SetName(yes, Texts.T("booru.ui.watcher.removeFor", watcher.Query));
-            yes.IsEnabled = !row.Busy;
-            yes.Click += async (_, _) => await model.ConfirmRemovalAsync(watcher.WatcherId);
+            AutomationProperties.SetHelpText(yes, removeHelp);
+            yes.IsEnabled = model.RemoveBlock(row) == BooruWatcherBlock.None;
+            yes.Click += async (_, _) =>
+            {
+                if (Current()) await model.ConfirmRemovalAsync(watcher.WatcherId);
+            };
             confirmActions.Children.Add(no);
             confirmActions.Children.Add(yes);
             confirmPanel.Children.Add(confirmActions);
@@ -1810,10 +1924,21 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
 
     // ---- lifetime ----------------------------------------------------------------------------------------------
 
+    /// <summary>Drops derived local-tag indexes, popups and unshown decoded bitmaps while hidden in the tray.</summary>
+    internal void ReleaseHiddenState()
+    {
+        if (_closed) return;
+        DismissLocalTags();
+        _localTags.Clear();
+        _tileHoverPreview.Clear();
+        PruneBitmaps();
+    }
+
     public void Dispose()
     {
         if (_closed) return;
         _closed = true;
+        DetachSuggestionEvents();
         DisposePreviewPrivacy();
         CloseSearchMemory();
         DismissLocalTags();
@@ -1823,6 +1948,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         Interlocked.Increment(ref _linkActionRevision);
         _clock.Stop();
         _clock.Tick -= OnClockTick;
+        LayoutUpdated -= OnClockLayoutUpdated;
         _keyContextHost.Dispose();
         DisposeResultTagMenus();
         foreach (SearchTabControl tab in _searchItems.Values) tab.Dispose();

@@ -142,13 +142,26 @@ internal static class DesktopLog
 
     private sealed class AddressRedactingFormatter(string template) : ITextFormatter
     {
+        private const int MaxRetainedBuilderCapacity = 4096;
+        [ThreadStatic] private static StringBuilder? t_builder;
         private readonly MessageTemplateTextFormatter _inner = new(template, null);
 
         public void Format(LogEvent logEvent, TextWriter output)
         {
-            using StringWriter rendered = new(output.FormatProvider);
-            _inner.Format(logEvent, rendered);
-            output.Write(RedactText(rendered.ToString()));
+            StringBuilder? builder = t_builder;
+            t_builder = null;
+            builder ??= new StringBuilder(256);
+            try
+            {
+                using StringWriter rendered = new(builder, output.FormatProvider);
+                _inner.Format(logEvent, rendered);
+                output.Write(RedactText(builder.ToString()));
+            }
+            finally
+            {
+                builder.Clear();
+                if (builder.Capacity <= MaxRetainedBuilderCapacity) t_builder = builder;
+            }
         }
     }
 
@@ -156,14 +169,35 @@ internal static class DesktopLog
     internal static string? Directory { get; private set; }
 
     internal static LoggerConfiguration Configure(LoggerConfiguration configuration, string? directory,
-        long fileSizeLimitBytes = FileSizeLimitBytes)
+        long fileSizeLimitBytes = FileSizeLimitBytes, Func<string, Stream>? openFile = null, TimeSpan? flushDelay = null)
     {
         Directory = directory;
         if (directory == null) return configuration;
-        // Shared: a second instance during single-instance handover must not fail on the same file.
-        return configuration.WriteTo.File(FileFormatter, Path.Combine(directory, FileName), rollingInterval: RollingInterval.Day,
-            fileSizeLimitBytes: fileSizeLimitBytes, rollOnFileSizeLimit: true, retainedFileCountLimit: RetainedFileCount,
-            retainedFileTimeLimit: RetainedFileAge, shared: true);
+        BufferedLogSink? sink = null;
+        try
+        {
+            sink = CreateFileSink(directory, fileSizeLimitBytes, openFile, flushDelay);
+            LoggerConfiguration configured = configuration.WriteTo.Sink(sink);
+            sink = null; // Serilog disposes the registered sink with the logger.
+            return configured;
+        }
+        finally { sink?.Dispose(); }
+    }
+
+    private static BufferedLogSink CreateFileSink(string directory, long fileSizeLimitBytes,
+        Func<string, Stream>? openFile, TimeSpan? flushDelay)
+    {
+        RollingBatchLogFile? file = null;
+        try
+        {
+#pragma warning disable CA2000 // If construction of the buffer throws, finally disposes the file sink; otherwise the buffer owns it.
+            file = new RollingBatchLogFile(directory, FileFormatter, fileSizeLimitBytes, openFile);
+#pragma warning restore CA2000
+            BufferedLogSink sink = new(file, flushDelay);
+            file = null; // The buffer now owns the file sink.
+            return sink;
+        }
+        finally { file?.Dispose(); }
     }
 
     /// <summary>

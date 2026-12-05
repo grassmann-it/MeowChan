@@ -1539,6 +1539,40 @@ plugin's on/off switch, so **Activate and allow differences** for Magrathea
 can also turn on Endchan. The size/MD5 exception applies only to the source
 whose URL you submitted.
 
+For **2ch / Двач**, MeowChan accepts live and archive thread links from `2ch.su`,
+`2ch.hk`, `2ch.life` and `2ch.org`, including dated archive pages such as
+`https://2ch.life/media/arch/2022-09-23/res/471209.html` and dateless
+`/<board>/arch/res/<id>.html`. **Wizchan** also accepts archived thread pages
+under `https://wizchan.org/<board>/archive/res/<id>.html` (HTML archive with
+originals under `/<board>/archive/src/`). Adding an archive thread URL captures
+the finished thread once (**Archive thread once** behavior) without continuous
+polling or a 404 false alarm. If the same thread already exists in your profile,
+MeowChan maps it to the same `(source, board, thread)` identity and skips
+re-downloading media files that are already saved on disk. Old 2ch archived
+threads may no longer serve purged originals while posts, stickers and reply
+links remain readable. Updating an older 2ch bundle can require approval for the
+added `2ch.su` metadata host grant. On Kohlchan, BBW-Chan and CapybaraChan,
+archived threads keep their regular `/<board>/res/<id>.html` URL and stop
+polling once `"archived": true` is reported; on 4chan and 8kun, archived threads
+likewise use their regular thread URLs.
+
+**Deutsch (Archivseiten):** Für **2ch / Двач** akzeptiert MeowChan Live- und
+Archiv-Threadlinks auf `2ch.su`, `2ch.hk`, `2ch.life` und `2ch.org`, darunter
+datierte Archivseiten wie `https://2ch.life/media/arch/2022-09-23/res/471209.html`
+und `/<board>/arch/res/<id>.html`. **Wizchan** unterstützt zudem Archivseiten
+unter `https://wizchan.org/<board>/archive/res/<id>.html` (HTML-Archiv mit
+Originalen unter `/<board>/archive/src/`). Eine Archiv-Thread-URL wird einmalig
+erfasst (**Thread einmal archivieren**), ohne Dauer-Watch und ohne
+404-Fehlalarm. Ist derselbe Thread bereits im Profil vorhanden, ordnet MeowChan
+ihn derselben `(Quelle, Board, Thread)`-Identität zu und lädt bereits lokal
+gespeicherte Medien nicht doppelt herunter. Bei älteren 2ch-Archivthreads können
+bereinigte Originaldateien auf dem Server fehlen, während Beiträge, Sticker und
+Antwortverweise lesbar bleiben. Beim Aktualisieren eines älteren 2ch-Bundles
+kann eine Bestätigung für die ergänzte Metadaten-Hostfreigabe von `2ch.su` nötig
+sein. Kohlchan, BBW-Chan, CapybaraChan, 4chan und 8kun nutzen für archivierte
+Threads ihre reguläre Thread-URL (Kohlchan, BBW-Chan, CapybaraChan und 4chan
+beenden die Beobachtung bei gemeldetem Archivstatus automatisch).
+
 Adding a matching URL for a disabled experimental source offers activation.
 For Kohlchan, Wizchan, Endchan, Magrathea, Leftypol, 7chan, BBW-Chan, CapybaraChan, 8chan.moe and Fchan,
 **Activate and allow differences** also explicitly permits provider size/MD5
@@ -2137,12 +2171,15 @@ minimum confidence and the suggestion store limit.
 | Gallery image cache (MiB) | 256 | 0 to 4096 |
 | Gallery images decoded ahead | 3 | 0 to 20 |
 | Gallery images decoded behind | 2 | 0 to 20 |
+| Image tile disk cache (MiB) | 128 | 0 to 2048 |
+| Unused image memory released after (seconds) | 30 | 0 to 600 |
 | Sound check cache: size (MiB) | 64 | 16 to 128 |
 | Sound check cache: videos | 400000 | 50000 to 1000000 |
 | Media previews kept in memory | 384 | 32 to 8192 |
 | Media index cache limit (MiB) | 256 | 16 to 1024 |
 | Media index cache: entries | 1000000 | 100000 to 5000000 |
 | Media index cache: threads | 200000 | 20000 to 1000000 |
+| Work journal startup cache (MiB) | 32 | 1 to 256 |
 | Clipboard: URLs checked per read | 32 | 1 to 500 |
 | Clipboard: text searched (KiB) | 64 | 4 to 4096 |
 | Import: files per batch | 2000 | 1 to 20000 |
@@ -2235,6 +2272,19 @@ in-memory thumbnail cache drops least-recently-used previews. If a media index i
 too large to save, Media rebuilds it after a restart. The **Export all matches**
 thresholds ask before a large copy; confirming does not silently truncate its
 selection, but missing files, errors or cancellation can still prevent copies.
+
+The **Work journal startup cache (MiB)** reuses validated journal records while
+restoring and starting the session. The budget estimates the memory used by
+retained records; it does not cap the app’s total RAM usage. A smaller cache may
+mean more repeated parsing, but it does not limit the journal file or discard
+saved work. Changes apply at the next startup.
+
+Der **Startcache des Arbeitsjournals (MiB)** hält geprüfte Journaleinträge zur
+Wiederverwendung beim Start bereit. Das Budget beruht auf dem geschätzten
+Speicherbedarf dieser Einträge und begrenzt nicht den gesamten RAM-Verbrauch.
+Bei einem kleineren Cache müssen Einträge unter Umständen öfter eingelesen
+werden. Die Journaldatei und gespeicherte Aufträge bleiben unverändert.
+Änderungen gelten ab dem nächsten Start.
 
 The sound-check cache remembers whether a video has sound for the Media filter.
 Both its byte and entry limits apply. When it cannot keep every derived answer,
@@ -2818,6 +2868,11 @@ The gallery keeps decoded images in memory and prepares the next three and previ
 moving either direction can show them immediately. The cache is 256 MiB by default; set it to 0 to keep nothing.
 **Gallery image cache**, **Gallery images decoded ahead** and **Gallery images decoded behind** are under Settings →
 **Storage and limits**; their allowed ranges are 0–4096 MiB, 0–20 and 0–20.
+**Image tile disk cache** (default 128 MiB, 0–2048 MiB) is the disk space for image tiles already decoded for previews,
+so a view opened again does not decode the images once more; 0 turns it off. **Unused image memory released after**
+(default 30 seconds, 0–600) is how long decoded images of the gallery, the tiles and the booru preview stay in memory
+once nothing uses them; 0 releases them at once. Images on screen and images still in use are always kept. Both are
+under Settings → **Storage and limits** as well.
 The optional filmstrip shows neighbouring media. Click a thumbnail to jump to
 it or press **Shift+L** to show or hide the strip. It sits above the video bar
 and tools by default. If docked at the top, it sits below **Back to …**, the

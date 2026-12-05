@@ -21,6 +21,9 @@ public partial class SourcesPage
     private IReadOnlyList<PluginListRow> _sourceListRows = Array.Empty<PluginListRow>();
     private SourceOverviewAction[] _overviewActive = [];
     private SourceOverviewAction[] _overviewInactive = [];
+    private bool _overviewActiveNarrow;
+    private bool _overviewInactiveNarrow;
+    private string? _overviewWorkersSignature;
 
     private void RenderSourceOverview()
     {
@@ -63,8 +66,9 @@ public partial class SourcesPage
         attention.Text = active.Length + inactive.Length == 0 ? allGood : active.Length == 0 ? inactiveText : activeText;
         attention.IsVisible = !_narrow;
         attention.Classes.Set("workspace-status-warning", active.Length > 0);
-        string summary = string.Join(" · ", new[] { active.Length > 0 ? activeText : null,
-            inactive.Length > 0 ? inactiveText : null }.Where(part => part != null));
+        string summary = active.Length + inactive.Length == 0 ? allGood
+            : string.Join(" · ", new[] { active.Length > 0 ? activeText : null,
+                inactive.Length > 0 ? inactiveText : null }.Where(part => part != null));
         this.FindControl<TextBlock>("SourceOverviewSummary")!.Text = (_narrow && disclosure.IsChecked == true ? "▾  " : "▸  ") + summary;
         AutomationProperties.SetName(disclosure, summary);
 
@@ -76,8 +80,9 @@ public partial class SourcesPage
         }
         inactiveGroup.IsVisible = inactive.Length > 0;
 
-        RenderOverviewActions(this.FindControl<StackPanel>("SourceOverviewActions")!, active, ref _overviewActive);
-        RenderOverviewActions(this.FindControl<StackPanel>("SourceOverviewInactiveActions")!, inactive, ref _overviewInactive);
+        RenderOverviewActions(this.FindControl<StackPanel>("SourceOverviewActions")!, active, ref _overviewActive, ref _overviewActiveNarrow);
+        RenderOverviewActions(this.FindControl<StackPanel>("SourceOverviewInactiveActions")!, inactive, ref _overviewInactive, ref _overviewInactiveNarrow);
+        RenderSourceOverviewWorkers();
         if (overviewHadFocus && focused?.IsEffectivelyVisible == false)
         {
             if (_narrow) FocusSourceControlAfterLayout(disclosure);
@@ -86,6 +91,22 @@ public partial class SourcesPage
     }
 
     private void OnOverviewDisclosureChanged(object? sender, RoutedEventArgs e) => RenderSourceOverview();
+
+    private void RenderSourceOverviewWorkers()
+    {
+        Border workersPanel = this.FindControl<Border>("SourceOverviewWorkersPanel")!;
+        bool show = SourcePluginManagement.HasPluginInventory;
+        workersPanel.IsVisible = show;
+        if (!show) return;
+        this.FindControl<TextBlock>("SourceOverviewWorkersTitle")!.Text = Texts.T("plugins.workerHost.title");
+        IReadOnlyList<PluginWorkerHostGroup> groups = SourcePluginManagement.CurrentWorkerHostGroups();
+        int limit = SourcePluginManagement.EffectiveSharedPluginsPerWorker;
+        string signature = Texts.Language + "|" + limit + "|" + string.Join("|",
+            groups.Select(group => group.ProcessId + ":" + group.EffectiveCapacity + ":" + group.IsSharedHost + ":" + string.Join(",", group.MemberLabels)));
+        if (signature == _overviewWorkersSignature) return;
+        _overviewWorkersSignature = signature;
+        PluginsPage.RenderWorkerHostRows(this.FindControl<StackPanel>("SourceOverviewWorkers")!, groups, limit);
+    }
 
     private SourceOverviewAction DescribeAttention(SourceListRow row)
     {
@@ -101,11 +122,12 @@ public partial class SourcesPage
         return new(row.Id, row.Name, reason, next, label);
     }
 
-    private void RenderOverviewActions(StackPanel panel, SourceOverviewAction[] actions, ref SourceOverviewAction[] previous)
+    private void RenderOverviewActions(StackPanel panel, SourceOverviewAction[] actions, ref SourceOverviewAction[] previous, ref bool previousNarrow)
     {
         panel.IsEnabled = !IsBusy && !SourcePluginManagement.IsDiscardConfirmationOpen;
-        if (previous.SequenceEqual(actions)) return;
+        if (previous.SequenceEqual(actions) && previousNarrow == _narrow) return;
         previous = actions;
+        previousNarrow = _narrow;
         bool hadFocus = panel.IsKeyboardFocusWithin;
         string? focusedId = (TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Button)?.Tag as string;
         panel.Children.Clear();
@@ -114,31 +136,51 @@ public partial class SourcesPage
         {
             var name = new TextBlock { Text = action.Name, TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold };
             var reason = new TextBlock { Text = action.Reason, TextWrapping = TextWrapping.Wrap };
-            var content = new Grid { ColumnDefinitions = new("*,2*,Auto"), ColumnSpacing = 12,
-                Children = { name, reason } };
-            content.ColumnDefinitions[0].MaxWidth = 150;
-            name.VerticalAlignment = reason.VerticalAlignment = VerticalAlignment.Center;
-            Grid.SetColumn(reason, 1);
+            Button? button = null;
             if (action.Label is { } label)
             {
-                var button = new Button
+                button = new Button
                 {
                     Content = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap },
-                    HorizontalAlignment = HorizontalAlignment.Right,
                     VerticalAlignment = VerticalAlignment.Center,
-                    MaxWidth = 160,
+                    MaxWidth = 180,
                     Tag = action.Id
                 };
                 AutomationProperties.SetName(button, action.Name + " · " + label);
                 AutomationProperties.SetHelpText(button, action.Reason);
                 button.Click += (_, _) => OpenOverviewAction(action);
-                Grid.SetColumn(button, 2);
-                content.Children.Add(button);
                 if (action.Id == focusedId) restoreFocus = button;
+            }
+            Control rowContent;
+            if (_narrow)
+            {
+                var stacked = new StackPanel { Spacing = 4, Children = { name, reason } };
+                if (button != null)
+                {
+                    button.HorizontalAlignment = HorizontalAlignment.Left;
+                    button.Margin = new Thickness(0, 2, 0, 0);
+                    stacked.Children.Add(button);
+                }
+                rowContent = stacked;
+            }
+            else
+            {
+                // Keep wide rows aligned in a readable measure (150 dip name + up to 680 dip reason + action button).
+                var grid = new Grid { ColumnDefinitions = new("150,*,Auto"), ColumnSpacing = 12, Children = { name, reason } };
+                grid.ColumnDefinitions[1].MaxWidth = 680;
+                name.VerticalAlignment = reason.VerticalAlignment = VerticalAlignment.Center;
+                Grid.SetColumn(reason, 1);
+                if (button != null)
+                {
+                    button.HorizontalAlignment = HorizontalAlignment.Right;
+                    Grid.SetColumn(button, 2);
+                    grid.Children.Add(button);
+                }
+                rowContent = grid;
             }
             panel.Children.Add(new Border
             {
-                Child = content, MinHeight = 44, Padding = new Thickness(0, 8),
+                Child = rowContent, MinHeight = 44, Padding = new Thickness(0, 8),
                 Classes = { "source-overview-row" }
             });
         }
@@ -154,6 +196,7 @@ public partial class SourcesPage
         if (IsBusy || SourcePluginManagement.IsDiscardConfirmationOpen || !_rows.Any(row => row.Id == action.Id)) return;
         SelectSource(action.Id);
         if (Selected?.Plugin is not { } entry || Selected.Id != action.Id) return;
+        entry = SourcePluginManagement.RepresentativeOrSelf(entry);
         switch (action.Next)
         {
             case PluginNextAction.ReviewRepair:

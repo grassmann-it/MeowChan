@@ -87,11 +87,30 @@ internal sealed record ArchiveCleanupJournal(int Version, string Binding, string
                 && file.Sha256.Equals(asset.Sha256, StringComparison.OrdinalIgnoreCase)))
             || journal.Files.Take(journal.Files.Length - 1).Any(file => !journal.Assets.Any(asset => asset.Path == file.Path)))
             throw new InvalidDataException("The cleanup journal does not match the archived thread and files.");
+        // Rebase kernel device numbers only after proving both the filesystem and
+        // directory. Downstream inventory, hash verification and private staging can
+        // then use their normal exact comparisons (including inode and timestamps).
+        if (ProfileDirectoryIdentity.UsesBootLocalDeviceNumber && journal.VolumeIdentity != null
+            && ProfileDirectoryIdentity.TryCapture(directory) is { } current
+            && current.RelocationToken != journal.DirectoryIdentity
+            && journal.MatchesDirectory(current, DownloadVolumeIdentity.Read(directory, requireExistingDirectory: true)))
+        {
+            long previousDevice = unchecked((long)Convert.ToUInt64(journal.DirectoryIdentity[..16], 16));
+            if (journal.Files.Any(file => file.Identity!.Value.Device != previousDevice))
+                throw new InvalidDataException("A cleanup file belongs to another device.");
+            journal = journal with {
+                DirectoryIdentity = current.RelocationToken,
+                Files = journal.Files.Select(file => file with {
+                    Identity = file.Identity!.Value with { Device = unchecked((long)current.Key.Device) }
+                }).ToArray()
+            };
+        }
         return journal;
     }
 
     internal bool MatchesDirectory(ProfileDirectoryIdentity current, string? currentVolume) =>
-        current.MatchesRelocationToken(DirectoryIdentity,
+        (currentVolume == null || VolumeIdentity == null || currentVolume == VolumeIdentity)
+        && current.MatchesRelocationToken(DirectoryIdentity,
             currentVolume != null && currentVolume == VolumeIdentity);
 
     internal HashSet<string> CheckProgress(string directory, IReadOnlySet<string> entries, bool staged)

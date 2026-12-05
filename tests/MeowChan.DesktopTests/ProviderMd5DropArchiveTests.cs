@@ -359,18 +359,38 @@ public sealed class ProviderMd5DropArchiveTests(ITestOutputHelper output)
             await content.InitializeAsync();
             PluginDescription description = Description();
             Worker worker = new(description, md5);
-            HttpClient media = new(new Images(counter));
+            HttpClient media = CreateMediaClient(counter);
             PluginSourceImageBoard source = new(description, "2ch", _ => Task.FromResult<IPluginWorkerClient>(worker), media);
-            DownloadQueue queue = new(2, 1048576);
-            Registry registry = new(new[] { source }, queue, Path.Combine(profile, "media"), TimeSpan.FromHours(1), 3600,
-                new SessionStore(profile, lease), true, contentRuntime: content, workStore: new WorkStateStore(profile, lease));
-            await registry.StartAsync(lease);
-            return new Env { Lease = lease, Content = content, Registry = registry, Queue = queue, Source = source, Media = media, Worker = worker };
+            DownloadQueue? queue = null;
+            try
+            {
+                queue = new(2, 1048576);
+                Registry registry = new(new[] { source }, queue, Path.Combine(profile, "media"), TimeSpan.FromHours(1), 3600,
+                    new SessionStore(profile, lease), true, contentRuntime: content, workStore: new WorkStateStore(profile, lease));
+                await registry.StartAsync(lease);
+                Env environment = new() { Lease = lease, Content = content, Registry = registry, Queue = queue, Source = source, Media = media, Worker = worker };
+                queue = null;
+                return environment;
+            }
+            finally { if (queue != null) await queue.DisposeAsync(); }
+        }
+
+        private static HttpClient CreateMediaClient(MediaCounter counter)
+        {
+            Images? handler = new(counter);
+            try
+            {
+                HttpClient client = new(handler);
+                handler = null;
+                return client;
+            }
+            finally { handler?.Dispose(); }
         }
 
         public async ValueTask DisposeAsync()
         {
-            await Registry.DisposeAsync();
+            try { await Registry.DisposeAsync(); }
+            finally { await Queue.DisposeAsync(); }
             await Content.DisposeAsync();
             Source.Dispose();
             Media.Dispose();

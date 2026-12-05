@@ -10,6 +10,7 @@ using Avalonia.Threading;
 using MeowChan.Boards.Base;
 using MeowChan.Boards.FourChan;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Localization;
 using MeowChan.Downloader;
 using MeowChan.Interfaces;
 
@@ -38,7 +39,7 @@ public sealed class AdaptiveWatchRecheckTests
         File.WriteAllText(settingsPath, legacySettings.ToJsonString());
         var clock = new CheckClock();
         using var transport = new ThreadTransport(check => Posts(hasReply: check > 1));
-        using var client = new HttpClient(transport);
+        using var client = new HttpClient(transport, disposeHandler: false);
         await using var host = new DesktopSessionHost(profile.Path, [new ClockedBoard(client, clock)], downloadClock: clock);
         await host.StartAsync().WaitAsync(Deadline);
         Assert.True(host.Config.AdaptiveRecheckEnabled);
@@ -74,10 +75,10 @@ public sealed class AdaptiveWatchRecheckTests
                 initialNoSend: false, new HttpRequestException("The source requested a longer cooldown.")),
             _ => new HttpResponseMessage(HttpStatusCode.NotModified)
         });
-        using var client = new HttpClient(transport);
+        using var client = new HttpClient(transport, disposeHandler: false);
         var board = new ClockedBoard(client, clock);
         var thread = new ClockedThread(board.GetBoard(new Uri("https://boards.4chan.org/g/")), new Uri(ThreadUrl), clock);
-        var queue = new DownloadQueue(1, 1024 * 1024, timeProvider: clock) { AdaptiveRecheck = new(10, 60, 900) };
+        await using var queue = new DownloadQueue(1, 1024 * 1024, timeProvider: clock) { AdaptiveRecheck = new(10, 60, 900) };
         int[] expectedSeconds = [60, 10, 20, 40, 80, 160, 320, 640, 900, 900, 1800, 20, 40];
         try
         {
@@ -101,7 +102,7 @@ public sealed class AdaptiveWatchRecheckTests
     [InlineData("""{"AdaptiveRecheckMinimumSeconds":9}""")]
     [InlineData("""{"AdaptiveRecheckMinimumSeconds":61}""")]
     [InlineData("""{"AdaptiveRecheckMaximumSeconds":59}""")]
-    [InlineData("""{"AdaptiveRecheckMaximumSeconds":901}""")]
+    [InlineData("""{"AdaptiveRecheckMaximumSeconds":3601}""")]
     public void ProfileValidationRejectsUnorderedOrOutOfRangeIntervals(string json) =>
         Assert.Throws<ArgumentOutOfRangeException>(ReadConfig(json).Validate);
 
@@ -185,12 +186,18 @@ public sealed class AdaptiveWatchRecheckTests
                 Assert.Equal(1, Grid.GetRow(row.Children[1]));
                 Assert.True(Assert.IsType<Border>(row.Parent).IsVisible);
             });
+            // The fixed interval says that it is only the fallback while the adaptive schedule decides.
+            TextBlock fallback = editor.FindControl<TextBlock>("RecheckFallbackNote")!;
+            Assert.True(fallback.IsVisible);
+            Assert.Equal(Texts.T("settings.recheckFallbackHint"), fallback.Text);
             enabled.IsChecked = false;
             Dispatcher.UIThread.RunJobs();
             Assert.All(rows, row => Assert.False(Assert.IsType<Border>(row.Parent).IsVisible));
+            Assert.False(fallback.IsVisible);
             enabled.IsChecked = true;
             Dispatcher.UIThread.RunJobs();
             Assert.All(rows, row => Assert.True(Assert.IsType<Border>(row.Parent).IsVisible));
+            Assert.True(fallback.IsVisible);
         }
         finally { window.Close(); }
     });

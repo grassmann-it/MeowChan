@@ -132,9 +132,9 @@ internal static class SourceWording
                 string.Empty, false, false),
             new SourceBadge(SourceBadgeKind.Maintenance, maintenanceValue,
                 unverified ? Texts.T("sources.maintenance.unverified") : maintenanceValue, unverified, false),
-            // Stable and Unclassified are the quiet cases; only Experimental is a deviation worth a chip, in the warning tone.
+            // Stable and Unclassified are the quiet cases; Experimental is a neutral property, not a warning.
             new SourceBadge(SourceBadgeKind.Maturity, Texts.T(MaturityKey(maturity)), Texts.T(MaturityKey(maturity)),
-                maturity == SourceWordingMaturity.Experimental, maturity == SourceWordingMaturity.Experimental),
+                maturity == SourceWordingMaturity.Experimental, false),
             new SourceBadge(SourceBadgeKind.Status, Texts.T(isActive ? "sources.badge.status.active" : "sources.badge.status.inactive"),
                 Texts.T("sources.badge.status.inactive"), !isActive, false)
         });

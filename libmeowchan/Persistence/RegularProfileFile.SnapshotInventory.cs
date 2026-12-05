@@ -14,20 +14,42 @@ internal static partial class RegularProfileFile
     internal static IEnumerable<string> EnumerateEntryPaths(string directory) =>
         OperatingSystem.IsWindows() ? Directory.EnumerateFileSystemEntries(directory) : EnumerateUnixEntryPaths(directory);
 
-    internal static FileAttributes GetEntryAttributes(string path)
+    internal static FileAttributes GetEntryAttributes(string path) =>
+        TryGetEntryAttributes(path, out FileAttributes attributes) ? attributes
+            : throw new FileNotFoundException("The snapshot entry is missing.", path);
+
+    /// <summary>
+    /// Like <see cref="GetEntryAttributes"/>, but reports a missing final entry (ENOENT / ERROR_FILE_NOT_FOUND)
+    /// as <see langword="false"/> without raising and catching an exception (P53-PERF-V8 / P-020). Every other
+    /// failure, including a parent which is not a directory, still throws exactly as before.
+    /// </summary>
+    internal static bool TryGetEntryAttributes(string path, out FileAttributes attributes)
     {
-        if (OperatingSystem.IsWindows()) return File.GetAttributes(path);
+        if (OperatingSystem.IsWindows())
+        {
+            // FileSystemInfo reports a missing entry as -1 instead of throwing; refresh errors
+            // (access, invalid parent) are rethrown by the getter like File.GetAttributes.
+            attributes = new FileInfo(path).Attributes;
+            if ((int)attributes != -1) return true;
+            if (Directory.Exists(Path.GetDirectoryName(Path.GetFullPath(path)))) { attributes = default; return false; }
+            attributes = File.GetAttributes(path);
+            return true;
+        }
         if (UnixLStat(path, out FileStatus status) == 0)
-            return (status.Mode & UnixSpecialFileMask) switch
+        {
+            attributes = (status.Mode & UnixSpecialFileMask) switch
             {
                 0x4000 => FileAttributes.Directory,
                 0xA000 => FileAttributes.ReparsePoint,
                 _ => FileAttributes.Normal,
             };
+            return true;
+        }
         int error = Marshal.GetLastPInvokeError();
+        attributes = default;
+        if (error == ErrorNoSuchFile) return false;
         throw error switch
         {
-            ErrorNoSuchFile => new FileNotFoundException("The snapshot entry is missing.", path),
             20 /* ENOTDIR */ => new DirectoryNotFoundException($"A parent of '{path}' is not a directory."),
             ErrorPermissionDenied or ErrorAccessDenied => new UnauthorizedAccessException($"Cannot inspect snapshot entry '{path}'."),
             _ => new IOException($"Cannot inspect snapshot entry '{path}' (errno {error})."),
@@ -36,10 +58,12 @@ internal static partial class RegularProfileFile
 
     internal static bool HasSqliteApplicationId(string path, int applicationId)
     {
+        // The common "journal was never created" case is answered by one lstat, without an exception.
+        if (!TryGetEntryAttributes(path, out FileAttributes attributes)
+            || (attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+            return false;
         try
         {
-            if ((GetEntryAttributes(path) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
-                return false;
             using FileStream file = OpenRead(path);
             return HasSqliteApplicationId(file, applicationId);
         }

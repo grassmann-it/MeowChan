@@ -30,7 +30,7 @@ internal static class ApphostAcceptanceAssertions
         "meowchan.source.kohlchan", "meowchan.source.endchan", "meowchan.source.2ch", "meowchan.source.sevenchan",
         "meowchan.source.bbwchan", "meowchan.source.eightchanmoe", "meowchan.source.fchan", "meowchan.source.capybarachan",
     };
-    internal static readonly string[] ApphostChanSourceIds = { "2ch", "4chan", "8kun", "bbwchan", "capybarachan", "dobrochan", "eightchanmoe", "endchan", "fchan", "kohlchan", "lainchan", "leftypol", "sevenchan", "sushichan", "uboachan", "wizchan", "zzzchan" };
+    internal static readonly string[] ApphostChanSourceIds = { "2ch", "4chan", "8kun", "bbwchan", "capybarachan", "dobrochan", "eightchanmoe", "endchan", "fchan", "kohlchan", "lainchan", "leftypol", "magrathea", "sevenchan", "sushichan", "uboachan", "wizchan", "zzzchan" };
 
     private static readonly IReadOnlyDictionary<string, string[]> ApphostBooruSources = new Dictionary<string, string[]>
     {
@@ -47,6 +47,7 @@ internal static class ApphostAcceptanceAssertions
 
     /// <summary>The plugin that serves a delivered chan source: its family for a family site, else its own plugin.</summary>
     internal static string ApphostSourceOwner(string sourceId) => sourceId == "dobrochan" ? ChanSourceFamilies.Vichan
+        : sourceId == "magrathea" ? "meowchan.source.endchan"
         : ChanSourceFamilies.Replaced.FirstOrDefault(pair => pair.Value.SourceId == sourceId).Value.Family ?? "meowchan.source." + sourceId;
 
     internal static void RequireApphostBundledInventory(PluginSession plugins, PluginProfileSnapshot installed,
@@ -83,7 +84,7 @@ internal static class ApphostAcceptanceAssertions
                 RequireWorkflow(description.Sources.Count == 0 && description.Filters.Count == 1, "Delivered filter declaration differs.");
             else
                 RequireWorkflow((ChanSourceFamilies.IsFamily(plugin.PluginId) ? description.Sources.Count > 1 || plugin.PluginId == ChanSourceFamilies.Jschan
-                        : description.Sources.Count == 1) && description.Sources.Count > 0
+                        : plugin.PluginId == "meowchan.source.endchan" ? description.Sources.Count == 2 : description.Sources.Count == 1) && description.Sources.Count > 0
                     && description.Sources.All(source => !source.Capabilities.HasFlag(SourceCapabilities.PostSearch))
                     && description.Filters.Count == 0, "Delivered chan declaration differs.");
         }

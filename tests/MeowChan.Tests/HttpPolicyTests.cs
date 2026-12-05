@@ -424,20 +424,21 @@ public sealed class HttpPolicyTests
         await TestWait.UntilAsync(() => handler.Count == 2);
         await clock.WaitForTimerAtAsync(TimeSpan.FromSeconds(3));
         clock.Advance(TimeSpan.FromSeconds(2));
-        HttpResponseMessage result = await pending.WaitAsync(TestWait.Timeout);
-        Assert.Equal(status, result.StatusCode);
-        Assert.Equal(3, handler.Count);
-        Assert.Equal(3, handler.Requests.Distinct(ReferenceEqualityComparer.Instance).Count());
-        Assert.All(handler.Requests, clone =>
+        using (HttpResponseMessage result = await pending.WaitAsync(TestWait.Timeout))
         {
-            Assert.Equal(request.Headers.IfModifiedSince, clone.Headers.IfModifiedSince);
-            Assert.True(clone.Options.TryGetValue(new HttpRequestOptionsKey<string>("synthetic"), out string? option));
-            Assert.Equal("retained", option);
-        });
-        Assert.True(contents[0].Disposed);
-        Assert.True(contents[1].Disposed);
-        Assert.False(contents[2].Disposed);
-        result.Dispose();
+            Assert.Equal(status, result.StatusCode);
+            Assert.Equal(3, handler.Count);
+            Assert.Equal(3, handler.Requests.Distinct(ReferenceEqualityComparer.Instance).Count());
+            Assert.All(handler.Requests, clone =>
+            {
+                Assert.Equal(request.Headers.IfModifiedSince, clone.Headers.IfModifiedSince);
+                Assert.True(clone.Options.TryGetValue(new HttpRequestOptionsKey<string>("synthetic"), out string? option));
+                Assert.Equal("retained", option);
+            });
+            Assert.True(contents[0].Disposed);
+            Assert.True(contents[1].Disposed);
+            Assert.False(contents[2].Disposed);
+        }
         Assert.True(contents[2].Disposed);
     }
 

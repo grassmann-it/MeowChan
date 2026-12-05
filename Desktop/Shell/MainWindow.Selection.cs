@@ -130,7 +130,8 @@ public partial class MainWindow
         // Which watches "Check now" / "Retry missing media" of the archive list (menu entries, F5 and Shift+F5) may act on: the Downloads page's own rules.
         // Without these two the list's check entries were disabled for every thread.
         ArchivePage.CanCheckWatch = id => ArchiveWatchRow(id) is { } row && _session.CanRequestCheck(new DiagnosticTarget(DiagnosticTargetKind.Thread, row.WatchId));
-        ArchivePage.CanRetryWatch = id => ArchiveWatchRow(id)?.CanRetryMedia == true;
+        ArchivePage.CanRetryWatch = id => ArchiveWatchRow(id)?.CanRetryMedia == true
+            || !_sessionRowsApplying && FindCompletedTargetIntervention(ArchivePage.ArchiveUrlFor(id)) != null;
         ArchivePage.CopySelectedUrls = urls => CopyUrlsAsync(urls, ArchivePage.CaptureActionErrorReporter());
         ArchivePage.OpenThirdPartyArchive = target => OpenThirdPartyArchive(target, ArchivePage.CaptureActionErrorReporter());
         ArchivePage.SelectionLeadAction = (id, action) =>
@@ -389,7 +390,7 @@ public partial class MainWindow
     private async Task RunSelectionCommandAsync<T>(IReadOnlyList<T> frozen, Func<T, Task> command,
         Func<Exception, string>? describeFailure = null)
     {
-        if (_selectionCommandRunning || !_restoreCompleted || RowCommandBusy || frozen.Count == 0) return;
+        if (_selectionCommandRunning || _massRetryConfirming || !_restoreCompleted || RowCommandBusy || frozen.Count == 0) return;
         _selectionCommandRunning = true;
         var failures = new List<string>();
         try
@@ -505,8 +506,39 @@ public partial class MainWindow
         return RunCheckTargetsAsync(targets, retry, IsCurrentDownloadTarget);
     }
 
-    private async Task RunCheckTargetsAsync(DiagnosticTarget[] frozen, bool retry, Func<DiagnosticTarget, bool>? isCurrent = null)
+    private Task RunCheckTargetsAsync(DiagnosticTarget[] frozen, bool retry, Func<DiagnosticTarget, bool>? isCurrent = null) =>
+        RunCheckTargetsCoreAsync(frozen, retry, isCurrent);
+
+    private async Task<bool> RunCheckTargetsCoreAsync(DiagnosticTarget[] frozen, bool retry, Func<DiagnosticTarget, bool>? isCurrent = null)
     {
+        if (_selectionCommandRunning || _massRetryConfirming || !_restoreCompleted || RowCommandBusy || frozen.Length == 0)
+            return false;
+        if (retry)
+        {
+            DiagnosticTarget[] eligible = frozen
+                .Where(target => target.Kind == DiagnosticTargetKind.Thread && (isCurrent == null || isCurrent(target)))
+                .ToArray();
+            MassRetryPlan plan = MassRetryPlan.ForDownloads(
+                eligible.Select(target => _threadRows.TryGetValue(target.WatchId, out ThreadRow? row) ? row.Snapshot.Work : null),
+                _session.Projection.IsPaused, _config.BulkRetryConfirmTargets);
+            if (plan.RequiresConfirmation)
+            {
+                _massRetryConfirming = true;
+                bool confirmed;
+                try { confirmed = await ConfirmMassRetryAsync(plan); }
+                finally { _massRetryConfirming = false; }
+                if (_isClosing) return false;
+                if (!confirmed)
+                {
+                    ShowNotification(Texts.T("notification.session"), Texts.T("work.massRetry.canceled"),
+                        NotificationType.Information, context: string.Join(",", eligible.Select(target => target.WatchId)),
+                        operation: "selection.media-retry");
+                    return false;
+                }
+                while (_sessionRowsApplying && !_isClosing) await AwaitSessionRowsAsync();
+                if (_isClosing || _selectionCommandRunning || !_restoreCompleted || RowCommandBusy) return false;
+            }
+        }
         var responses = new List<(DiagnosticTarget Target, Interfaces.CheckRequestStatus Status)>();
         int acceptedMedia = 0;
         bool retried = false;
@@ -536,6 +568,7 @@ public partial class MainWindow
             ? Texts.T(RetryNoneKey(frozen.Where(target => target.Kind == DiagnosticTargetKind.Thread).Select(target => target.WatchId)))
             : Texts.Count(_session.Projection.IsPaused ? "work.retryPaused" : "work.retryAccepted", acceptedMedia) + (frozen.Length > 1 ? " " + scope.Describe() : string.Empty),
             NotificationType.Information, context: string.Join(",", frozen.Select(target => target.WatchId)), operation: "selection.media-retry");
+        return true;
     }
 
     // The reason is read from the current row after the host declined, so the toast names what is true now.
@@ -550,11 +583,18 @@ public partial class MainWindow
             .OfType<long>().Distinct().ToArray();
         return RemoveWatchesWithUndoAsync(watchIds, boards: false, async id => { await _session.RemoveThreadAsync(id); return true; });
     }
-    private Task CheckArchiveWatchesAsync(IReadOnlyList<ResourceId> ids, bool retry)
+    private async Task CheckArchiveWatchesAsync(IReadOnlyList<ResourceId> ids, bool retry)
     {
         DiagnosticTarget[] targets = ids.Select(id => _threadRows.Values.FirstOrDefault(row => row.Snapshot.Id == id)?.WatchId)
             .OfType<long>().Distinct().Select(id => new DiagnosticTarget(DiagnosticTargetKind.Thread, id)).ToArray();
-        return RunCheckTargetsAsync(targets, retry);
+        string[] completed = retry ? ids.Where(id => ArchiveWatchRow(id) == null).Select(ArchivePage.ArchiveUrlFor)
+            .Where(url => FindCompletedTargetIntervention(url) != null).Distinct().ToArray() : [];
+        if (targets.Length > 0 && !await RunCheckTargetsCoreAsync(targets, retry)) return;
+        foreach (string url in completed)
+        {
+            if (_isClosing || WorkspaceCommandBusy) return;
+            await RetryCompletedTargetInterventionAsync(url);
+        }
     }
 
     private async Task OpenDownloadReaderAsync(ResourceId id, Control? origin)

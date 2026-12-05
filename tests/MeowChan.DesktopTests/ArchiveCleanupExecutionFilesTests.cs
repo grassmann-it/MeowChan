@@ -3,6 +3,7 @@ using System.Text.Json;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Interfaces;
+using MeowChan.Persistence;
 using MeowChan.Storage;
 
 namespace MeowChan.DesktopTests;
@@ -87,6 +88,49 @@ public sealed class ArchiveCleanupExecutionFilesTests
         Assert.True(File.Exists(fixture.Manifest));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InterruptedDeletionAfterLinuxRemountRequiresTheRecordedFile(bool replaceRemaining)
+    {
+        if (!ProfileDirectoryIdentity.UsesBootLocalDeviceNumber) return;
+        using Fixture fixture = new();
+        var row = await fixture.CreateAsync();
+        const string binding = "remount-fixture";
+        var first = await ArchiveCleanupMediaInventory.ReadDirectoryAsync(fixture.Media, fixture.Profile, journalBinding: binding);
+        row = row with { Media = row.Media with { Directories = [first] } };
+        var files = await ArchiveCleanupExecutionFiles.PrepareAsync(row, fixture.Profile, default);
+        await Assert.ThrowsAsync<IOException>(() => ArchiveCleanupExecutionFiles.DeleteAsync(files, fixture.Profile,
+            () => Task.CompletedTask, _ => { }, null, binding, () => { }, default,
+            afterUnlinkForTests: () => throw new IOException("Interrupted after unlink")));
+        Assert.False(File.Exists(fixture.Asset));
+        var journal = Assert.IsType<ArchiveCleanupJournal>(ArchiveCleanupJournal.Read(fixture.Profile, fixture.Media, binding));
+        journal = journal with {
+            DirectoryIdentity = "ffffffffffffffff" + journal.DirectoryIdentity[16..],
+            Files = journal.Files.Select(file => file with { Identity = file.Identity!.Value with { Device = -1 } }).ToArray()
+        };
+        journal.Write(fixture.Profile, fixture.Media, () => { }, default, null);
+        if (replaceRemaining)
+        {
+            File.Move(fixture.Manifest, fixture.Manifest + ".saved");
+            File.Copy(fixture.Manifest + ".saved", fixture.Manifest);
+            File.Delete(fixture.Manifest + ".saved");
+        }
+        var reopened = await ArchiveCleanupMediaInventory.ReadDirectoryAsync(fixture.Media, fixture.Profile, journalBinding: binding);
+        if (replaceRemaining)
+        {
+            Assert.NotNull(reopened.Error);
+            Assert.True(File.Exists(fixture.Manifest));
+            return;
+        }
+        Assert.Null(reopened.Error);
+        row = row with { Media = row.Media with { Directories = [reopened] } };
+        var resumed = await ArchiveCleanupExecutionFiles.PrepareAsync(row, fixture.Profile, default);
+        await ArchiveCleanupExecutionFiles.DeleteAsync(resumed, fixture.Profile, () => Task.CompletedTask,
+            _ => { }, null, binding, () => { }, default);
+        Assert.False(File.Exists(fixture.Manifest));
+    }
+
     [Fact]
     public async Task BusyStoreLeaseRefusesWithoutWaitingOutOrStoppingWriter()
     {
@@ -145,6 +189,52 @@ public sealed class ArchiveCleanupExecutionFilesTests
         await Assert.ThrowsAsync<InvalidDataException>(() => ArchiveCleanupExecutionFiles.PrepareAsync(row, fixture.Profile, default));
         Assert.False(Directory.Exists(missing));
         Assert.True(File.Exists(fixture.Asset));
+    }
+
+    [Fact]
+    public void CleanupDirectoryGuardRejectsCaseVariantProfileAndAncestorsOnCaseInsensitivePlatforms()
+    {
+        Assert.True(ArchiveCleanupExecutionFiles.IsUnsafeCleanupDirectoryPath(
+            "/Users/Tom/Profile", "", "/Users/tom/profile", '/', caseInsensitive: true));
+        Assert.True(ArchiveCleanupExecutionFiles.IsUnsafeCleanupDirectoryPath(
+            "/Users/Tom", "", "/Users/tom/profile", '/', caseInsensitive: true));
+        Assert.False(ArchiveCleanupExecutionFiles.IsUnsafeCleanupDirectoryPath(
+            "/Users/Tom/Media", "", "/Users/tom/profile", '/', caseInsensitive: true));
+        Assert.False(ArchiveCleanupExecutionFiles.IsUnsafeCleanupDirectoryPath(
+            "/Users/Tom/Profile", "", "/Users/tom/profile", '/', caseInsensitive: false));
+    }
+
+    [Fact]
+    public void LegacyDispositionFallbackMatchesOnlyUnsupportedFilesystemErrors()
+    {
+        Assert.True(ArchiveCleanupExecutionFiles.ShouldFallbackToLegacyDisposition(1));  // ERROR_INVALID_FUNCTION
+        Assert.True(ArchiveCleanupExecutionFiles.ShouldFallbackToLegacyDisposition(50)); // ERROR_NOT_SUPPORTED
+        Assert.True(ArchiveCleanupExecutionFiles.ShouldFallbackToLegacyDisposition(87)); // ERROR_INVALID_PARAMETER
+        Assert.False(ArchiveCleanupExecutionFiles.ShouldFallbackToLegacyDisposition(0));
+        Assert.False(ArchiveCleanupExecutionFiles.ShouldFallbackToLegacyDisposition(5));  // ERROR_ACCESS_DENIED
+        Assert.False(ArchiveCleanupExecutionFiles.ShouldFallbackToLegacyDisposition(32)); // ERROR_SHARING_VIOLATION
+    }
+
+    [Fact]
+    public async Task DeleteSucceedsWhileExternalReaderHoldsReadDeleteHandle()
+    {
+        using Fixture fixture = new();
+        ArchiveCleanupPreviewRow row = await fixture.CreateAsync();
+        IReadOnlyList<ArchiveCleanupDirectoryFiles> files = await ArchiveCleanupExecutionFiles.PrepareAsync(row, fixture.Profile, default);
+        await using IAsyncDisposable leases = await ArchiveCleanupExecutionFiles.AcquireAsync(row.Media.Directories, fixture.Profile, default);
+
+        int count = 0;
+        using (FileStream externalReader = new(fixture.Asset, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+        {
+            await ArchiveCleanupExecutionFiles.DeleteAsync(files, fixture.Profile, () => Task.CompletedTask, _ => count++, default);
+            byte[] held = new byte[3];
+            await externalReader.ReadExactlyAsync(held);
+            Assert.Equal(new byte[] { 1, 2, 3 }, held);
+        }
+
+        Assert.Equal(2, count);
+        Assert.False(File.Exists(fixture.Asset));
+        Assert.False(File.Exists(fixture.Manifest));
     }
 
     private sealed class Fixture : IDisposable

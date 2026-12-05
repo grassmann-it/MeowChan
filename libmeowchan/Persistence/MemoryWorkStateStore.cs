@@ -120,7 +120,10 @@ public sealed class MemoryWorkStateStore : IWorkStateStore, IConditionalWorkStat
                 || previous.Intent == WorkIntent.Suppressed && resource.Intent != WorkIntent.Suppressed) return null;
             if (previous.EndObservedAt != null && resource.EndObservedAt != previous.EndObservedAt)
                 throw new InvalidOperationException("The first observed source end is immutable within a generation.");
-            _resources[resource.Url] = resource;
+            // A runtime copy without the final snapshot text must not erase the durable one.
+            WorkResource stored = resource.FinalSnapshotJson == null && previous.FinalSnapshotJson != null
+                ? resource with { FinalSnapshotJson = previous.FinalSnapshotJson } : resource;
+            _resources[resource.Url] = stored;
             return resource;
         }
     }

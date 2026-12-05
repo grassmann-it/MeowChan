@@ -165,7 +165,7 @@ public partial class MainWindow
         _archivePage.ReaderPostWidthPreference = _config.ReaderPostWidth;
         ReaderSettingsPreferences.Apply(_archivePage, _config);
         _archivePage.QuickSettingsHost = CreateQuickSettingsHost(reader: true);
-        _archivePage.GetFavorites = _session.GetFavorites;
+        _archivePage.GetFavorites = ReadVisibleLocalFavorites;
         _archivePage.GetMediaRating = _session.GetMediaRating;
         _archivePage.ReadSidecarExportRatings = _session.ReadSidecarExportRatings;
         _archivePage.AllowsSidecarExport = asset => _session.AllowsMediaSidecar(asset.Key.Thread);
@@ -226,16 +226,28 @@ public partial class MainWindow
         _archivePage.OpenMediaGallery = (entries, start, origin) => OpenMediaGalleryAsync(entries, start, origin,
             threadMedia: _archivePage.ThreadMediaForGallery(entries));
         _archivePage.OpenResultsGallery = (query, workFilter, origin) => OpenSearchGalleryAsync(query, workFilter, origin);
-        // The shell hides the host, not the page, when another page is shown (as for the media page host): inline and sidebar reader videos pause then.
+        // The shell hides the host, not the page, when another page is shown (as for the media page host):
+        // release decoded sidebar/preview bitmaps and pause inline videos unless the detached large reader is open.
         ArchivePageHost.PropertyChanged += (_, e) =>
         {
-            if (e.Property != Avalonia.Visual.IsVisibleProperty || e.NewValue is not false) return;
-            _archivePage?.MediaSidebar?.InvalidateTagEditor();
-            _ = _archivePage?.PauseInlineVideos();
+            if (e.Property != Avalonia.Visual.IsVisibleProperty) return;
+            if (e.NewValue is false)
+            {
+                if (_largeReaderOpen)
+                {
+                    _archivePage?.MediaSidebar?.InvalidateTagEditor();
+                    _ = _archivePage?.PauseInlineVideos();
+                }
+                else _archivePage?.ReleaseHiddenMedia();
+            }
+            else if (e.NewValue is true && !_largeReaderOpen)
+            {
+                _archivePage?.ResumeMediaSidebar();
+            }
         };
         ArchivePageHost.Content = _archivePage;
         MeowChan.Diagnostics.PerformanceDiagnostics.Record("startup.pages", "archive-done");
-        InitializeMediaPage();
+        InitializeMediaHostAutomation();
         MeowChan.Diagnostics.PerformanceDiagnostics.Record("startup.pages", "media-done");
         InitializeReadingResume();
         InitializePostBookmarks();
@@ -292,6 +304,12 @@ public partial class MainWindow
             ? RetryMissingMediaWithTargetConfirmationAsync(target.WatchId) : System.Threading.Tasks.Task.FromResult(0);
         _diagnosticsPage.CanRetryMedia = target => !_isClosing && target.Kind == DiagnosticTargetKind.Thread
             && _session.CanRetryMissingMedia(target.WatchId);
+        _diagnosticsPage.BulkRetryConfirmThreshold = () => _config.BulkRetryConfirmTargets;
+        _diagnosticsPage.IsSessionPaused = () => _session.Projection.IsPaused;
+        _diagnosticsPage.ConfirmBulkRetryAsync = ConfirmMassRetryAsync;
+        _diagnosticsPage.CancelStorageCheckAsync = CancelStorageCheckAsync;
+        _diagnosticsPage.ConfirmStorageAsync = ids => ConfirmStorageAsync(_session.Projection.View.Threads
+            .Where(entry => ids.Contains(entry.WatchId)).Select(entry => entry.Snapshot.Url));
         _diagnosticsPage.AttachFeedback(_feedback);
         _diagnosticsPage.GetTargetWaitStates = _session.GetTargetWaitStates;
         _diagnosticsPage.CheckTargetsAsync = () => _session.CheckTargetsAsync();
@@ -375,6 +393,7 @@ public partial class MainWindow
             case WorkspacePage.Settings: EnsureSettingsPage(); break;
             case WorkspacePage.Status: EnsureStatusPage(); break;
             case WorkspacePage.Rules: EnsureRulesPage(); break;
+            case WorkspacePage.Media: EnsureMediaPage(); break;
             case WorkspacePage.Sources: EnsureSourcesPage(); break;
         }
         if (page == WorkspacePage.Booru && !EnsureBooruPage(openDisabledBooru)) return false;
@@ -414,6 +433,7 @@ public partial class MainWindow
         if (_selectedPage == WorkspacePage.Rules && page != WorkspacePage.Rules) _rulesPage?.DeactivateRuleDecisions();
         _selectedPage = page;
         _mediaWorkspaceSelected = page == WorkspacePage.Media;
+        UpdateNextCheckTimer();
         RefreshWatcherVisits();
         UpdateMediaFocusChrome(); // the media focus mode hides the shell's chrome on the Media page only
         WorkspaceBody.IsVisible = page == WorkspacePage.Downloads;
@@ -760,7 +780,11 @@ public partial class MainWindow
         if (_galleryCoversWorkspace || _sessionRowsApplying) { _sessionDirtyWhileCovered = true; return; }
         DesktopSessionView current = view ?? _session.Projection.View;
         DiagnosticsSnapshot? snapshot = RefreshStatusCounts(current);
-        if (DiagnosticsSegmentShown) _diagnosticsPage?.Refresh(current, !WorkspaceCommandBusy, snapshot);
+        if (DiagnosticsSegmentShown)
+        {
+            _diagnosticsPage?.Refresh(current, !WorkspaceCommandBusy, snapshot);
+            RefreshStorageConfirmation();
+        }
     }
 
     private System.Collections.Generic.IEnumerable<MeowChan.Archive.ArchiveBoardIdentity> GetRuleSuggestionContexts()

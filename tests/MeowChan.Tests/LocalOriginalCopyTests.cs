@@ -422,6 +422,58 @@ public sealed class LocalOriginalCopyTests
     }
 
     [Fact]
+    public async Task ABoundRestoreOfTheSameAssetKeepsItsReceiptAndLocator()
+    {
+        await using Fixture fixture = new();
+        var source = fixture.Item(1001, Bytes, strong: true);
+        fixture.Bind(source);
+        await fixture.DownloadAsync(source);
+        MediaWork succeeded = Assert.Single(fixture.Work.LoadMedia(source.Thread.Url, 1));
+        LocalOriginalReceipt receipt = Assert.IsType<LocalOriginalReceipt>(succeeded.LocalOriginal);
+
+        // A pending recheck of saved bytes retires the locator; the bound restore must reinstate the same receipt.
+        using (ProfileAdmissionToken ordinary = fixture.Lease.Admission.EnterOrdinaryWriter())
+            Assert.True(fixture.Work.TryCommitMediaAdmitted(succeeded with { Status = MediaWorkStatus.Ready }, succeeded, ordinary));
+        Assert.Empty(fixture.Work.FindLocalOriginals(source.ExpectedSha256!, "https://boards.4chan.org/g/thread/1002", default));
+        await fixture.DownloadAsync(source);
+
+        Assert.Equal(1, fixture.Requests);
+        MediaWork restored = Assert.Single(fixture.Work.LoadMedia(source.Thread.Url, 1));
+        Assert.Equal(succeeded.CommittedAssetId, restored.CommittedAssetId);
+        Assert.Equal(receipt, restored.LocalOriginal);
+        Assert.Single(fixture.Work.FindLocalOriginals(source.ExpectedSha256!, "https://boards.4chan.org/g/thread/1002", default));
+
+        var target = fixture.Item(1002, Bytes, strong: true);
+        fixture.Bind(target);
+        await fixture.DownloadAsync(target);
+        Assert.Equal(1, fixture.Requests);
+    }
+
+    [Fact]
+    public async Task ABoundRestoreDropsAReceiptThatNoLongerNamesTheVerifiedFile()
+    {
+        await using Fixture fixture = new();
+        var source = fixture.Item(1001, Bytes, strong: true);
+        fixture.Bind(source);
+        await fixture.DownloadAsync(source);
+        MediaWork succeeded = Assert.Single(fixture.Work.LoadMedia(source.Thread.Url, 1));
+        LocalOriginalReceipt receipt = Assert.IsType<LocalOriginalReceipt>(succeeded.LocalOriginal);
+        MediaWork stale = succeeded with { Status = MediaWorkStatus.Ready,
+            LocalOriginal = receipt with { FileIdentity = receipt.FileIdentity with { Inode = receipt.FileIdentity.Inode + 1 } } };
+        using (ProfileAdmissionToken ordinary = fixture.Lease.Admission.EnterOrdinaryWriter())
+            Assert.True(fixture.Work.TryCommitMediaAdmitted(stale, succeeded, ordinary));
+
+        Assert.True(await fixture.Queue.EnqueueAsync(source).WaitAsync(TestWait.Timeout));
+        await fixture.Queue.WaitForIdleAsync().WaitAsync(TestWait.Timeout);
+
+        MediaWork restored = Assert.Single(fixture.Work.LoadMedia(source.Thread.Url, 1));
+        Assert.Equal(MediaWorkStatus.Succeeded, restored.Status);
+        Assert.Equal(1, fixture.Requests);
+        Assert.Null(restored.LocalOriginal);
+        Assert.Empty(fixture.Work.FindLocalOriginals(source.ExpectedSha256!, "https://boards.4chan.org/g/thread/1002", default));
+    }
+
+    [Fact]
     public async Task SuppressingAResourceRetiresItsLocatorWithoutRemovingItsOriginal()
     {
         await using Fixture fixture = new();
@@ -601,7 +653,7 @@ public sealed class LocalOriginalCopyTests
 
         public async ValueTask DisposeAsync()
         {
-            try { await Queue.StopAllAsync().WaitAsync(TestWait.Timeout); }
+            try { await Queue.DisposeAsync().AsTask().WaitAsync(TestWait.Timeout); }
             finally
             {
                 _client.Dispose();

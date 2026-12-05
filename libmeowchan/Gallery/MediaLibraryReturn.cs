@@ -76,12 +76,23 @@ internal static class MediaLibraryReturn
         MediaLibraryTileKey key = MediaLibraryTileKey.Of(before[pivot]);
         // Usually nothing moved: the same position holds the same tile, and no map of the new rows is needed.
         if (pivot < now.Count && MediaLibraryTileKey.Of(now[pivot]) == key) return pivot;
-        Dictionary<MediaLibraryTileKey, int> positions = new(now.Count);
-        for (int index = 0; index < now.Count; index++) positions.TryAdd(MediaLibraryTileKey.Of(now[index]), index);
-        if (positions.TryGetValue(key, out int found)) return found;
-        for (int distance = 1; distance <= reach; distance++)
-            foreach (int neighbour in new[] { pivot + distance, pivot - distance })
-                if (neighbour >= 0 && neighbour < before.Count && positions.TryGetValue(MediaLibraryTileKey.Of(before[neighbour]), out int kept)) return kept;
-        return -1;
+        // Index the old candidates, not the entire new grid. Earlier candidates win; for a duplicate key
+        // in the new grid, keep its first position just as the full position map did.
+        Dictionary<MediaLibraryTileKey, int> priority = new() { [key] = 0 };
+        int maxDistance = Math.Min(reach, Math.Max(pivot, before.Count - 1 - pivot));
+        for (int distance = 1; distance <= maxDistance; distance++)
+        {
+            if (distance < before.Count - pivot) priority.TryAdd(MediaLibraryTileKey.Of(before[pivot + distance]), priority.Count);
+            if (distance <= pivot) priority.TryAdd(MediaLibraryTileKey.Of(before[pivot - distance]), priority.Count);
+        }
+        int best = int.MaxValue, kept = -1;
+        for (int index = 0; index < now.Count; index++)
+        {
+            if (!priority.TryGetValue(MediaLibraryTileKey.Of(now[index]), out int candidate) || candidate >= best) continue;
+            if (candidate == 0) return index;
+            best = candidate;
+            kept = index;
+        }
+        return kept;
     }
 }

@@ -28,7 +28,8 @@ public abstract class BaseBoard : IBoard, INotifyPropertyChanged, ICheckRequestS
     internal void PublishCatalogPages(ObservedCatalogPages? pages) => CatalogPagesChanged?.Invoke(pages);
 
     // Inside the classic adapter's catalog gate. Only its accepted response can update the page proof.
-    internal void PublishDirectCatalogPages(Uri? requested, Uri? actual, string? acceptedBody, bool conditionalNotModified,
+    // acceptedRoot is the root of the catalog document the board just accepted; the caller keeps it alive.
+    internal void PublishDirectCatalogPages(Uri? requested, Uri? actual, System.Text.Json.JsonElement? acceptedRoot, bool conditionalNotModified,
         CancellationToken token)
     {
         if (!ObservesCatalogPages || CatalogEndgameSource.CatalogEndpoint(ImageBoard.Name, BoardCode, BoardUri) is not { } endpoint
@@ -39,11 +40,22 @@ public abstract class BaseBoard : IBoard, INotifyPropertyChanged, ICheckRequestS
         else
         {
             DateTimeOffset now = SessionQueue!.UtcNow;
-            _directCatalogPages = acceptedBody != null ? NumberedCatalogPages.Read(acceptedBody, now, token)
+            _directCatalogPages = acceptedRoot is { } root ? NumberedCatalogPages.Read(root, now, token)
                 : conditionalNotModified && _directCatalogPages != null ? _directCatalogPages with { ObservedAtUtc = now } : null;
         }
         PublishCatalogPages(_directCatalogPages);
     }
+    /// <summary>
+    /// P-067: the sink owner's admission revision (rules, suppression, ended watches, transient refusals). An
+    /// unchanged catalog snapshot that already reached the same sink at the same revision is not reported again.
+    /// Null keeps the previous behavior: every check reports every listed thread.
+    /// </summary>
+    internal Func<long>? DiscoveryRevision { get; set; }
+    private IEnumerable<IThread>? _deliveredCatalog;
+    private object? _deliveredSink;
+    private long _deliveredRevision;
+    private long _skippedDiscoveryRounds;
+    internal long SkippedDiscoveryRounds => Interlocked.Read(ref _skippedDiscoveryRounds);
     private CancellationTokenSource? _monitoringCancellation;
     private Task? _monitoringTask;
     private DownloadQueue? _sessionQueue;
@@ -250,11 +262,28 @@ public abstract class BaseBoard : IBoard, INotifyPropertyChanged, ICheckRequestS
     {
         cancellationToken.ThrowIfCancellationRequested();
         IEnumerable<IThread> threads = await GetThreadsAsync(cancellationToken).ConfigureAwait(false);
+        // Read the revision before reporting: a change while this round runs makes the next round report again.
+        Func<IThread, CancellationToken, ValueTask>? owner = _discovery.Current;
+        long? revision = owner == null ? null : DiscoveryRevision?.Invoke();
+        if (revision is long current && ReferenceEquals(threads, _deliveredCatalog) && ReferenceEquals(owner, _deliveredSink)
+            && current == _deliveredRevision)
+        {
+            Interlocked.Increment(ref _skippedDiscoveryRounds);
+            return;
+        }
+        _deliveredCatalog = null;
         foreach (IThread thread in threads)
         {
             if (cancellationToken.IsCancellationRequested) return;
             Func<IThread, CancellationToken, ValueTask>? sink = _discovery.Current;
             if (sink != null) await sink(thread, cancellationToken).ConfigureAwait(false);
+        }
+        // Only a complete round to the same sink counts as delivered; a failed sink call threw above.
+        if (revision is long delivered && !cancellationToken.IsCancellationRequested && ReferenceEquals(owner, _discovery.Current))
+        {
+            _deliveredCatalog = threads;
+            _deliveredSink = owner;
+            _deliveredRevision = delivered;
         }
     }
 

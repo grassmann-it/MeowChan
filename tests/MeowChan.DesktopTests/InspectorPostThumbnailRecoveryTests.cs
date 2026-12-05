@@ -10,6 +10,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Updates;
+using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using Semi.Avalonia.DataGrid;
 
@@ -52,7 +53,8 @@ public sealed class InspectorPostThumbnailRecoveryTests
         Directory.Move(reply.Directory, offline);
         try
         {
-            using HttpClient client = new(new OfflineTransport());
+            using OfflineTransport transport = new();
+            using HttpClient client = new(transport, disposeHandler: false);
             await using DesktopSessionHost host = new(profile.Path, [new FourChanImageBoard(client)],
                 updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"));
             await using MainWindow window = new(host) { Classes = { MotionPolicy.OffClass } };

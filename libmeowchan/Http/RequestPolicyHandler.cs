@@ -37,6 +37,34 @@ public sealed class RequestPolicyState
     private readonly Dictionary<Scope, HostState> _hosts = new Dictionary<Scope, HostState>();
     private readonly Func<double> _jitter;
     private readonly long _origin;
+    /// <summary>Error-free time after which a host leaves its reduced recovery pace even under a full queue (P-075).</summary>
+    internal const int RecoveryQuietSecondsDefault = 60, RecoveryQuietSecondsMinimum = 5, RecoveryQuietSecondsMaximum = 900;
+    private static long _defaultRecoveryQuietTicks = TimeSpan.FromSeconds(RecoveryQuietSecondsDefault).Ticks;
+    private long _recoveryQuietTicks = -1;
+
+    /// <summary>Process-wide quiet period for every policy without its own value (a setting of the active profile).</summary>
+    internal static TimeSpan DefaultRecoveryQuietPeriod
+    {
+        get => TimeSpan.FromTicks(Volatile.Read(ref _defaultRecoveryQuietTicks));
+        set => Volatile.Write(ref _defaultRecoveryQuietTicks, ClampQuietPeriod(value).Ticks);
+    }
+
+    /// <summary>
+    /// The quiet period of this policy: a host stays at the one-request-per-second recovery pace until this long after its
+    /// last failure, and never before the provider's own cooldown (Retry-After) ends. A new failure restarts it.
+    /// </summary>
+    internal TimeSpan RecoveryQuietPeriod
+    {
+        get
+        {
+            long own = Volatile.Read(ref _recoveryQuietTicks);
+            return own >= 0 ? TimeSpan.FromTicks(own) : DefaultRecoveryQuietPeriod;
+        }
+        set => Volatile.Write(ref _recoveryQuietTicks, ClampQuietPeriod(value).Ticks);
+    }
+
+    private static TimeSpan ClampQuietPeriod(TimeSpan value) => TimeSpan.FromTicks(Math.Clamp(value.Ticks,
+        TimeSpan.FromSeconds(RecoveryQuietSecondsMinimum).Ticks, TimeSpan.FromSeconds(RecoveryQuietSecondsMaximum).Ticks));
 
     public TimeProvider TimeProvider { get; }
 
@@ -163,6 +191,7 @@ public sealed class RequestPolicyState
                 if (AddTicks(ticket.Value, DeferredTicketRetention.Ticks) > now) continue;
                 host.DeferredAdmissions.Remove(ticket.Key);
                 host.Recovering = true;
+                host.RecoveredAt = Math.Max(host.RecoveredAt, AddTicks(now, RecoveryQuietPeriod.Ticks));
             }
             host.NextTicketCleanup = AddTicks(now, spacing);
         }
@@ -206,6 +235,12 @@ public sealed class RequestPolicyState
         finally
         {
             long started = NowTicks;
+            if (host.Recovering && started >= host.RecoveredAt)
+            {
+                // Error-free for the quiet period and past the provider cooldown: normal pace even with a full queue.
+                host.Recovering = false;
+                MeowChan.Diagnostics.PerformanceDiagnostics.Record("http.host", "recovered", value: host.Pending.Count);
+            }
             long spacing = host.IsApi || host.Recovering || host.DeferredAdmissions.Count > 0 || host.NextDeferredAdmission > started
                 ? AdmissionInterval.Ticks : 0;
             host.NextAdmission = AddTicks(started, spacing);
@@ -245,8 +280,11 @@ public sealed class RequestPolicyState
         TaskCompletionSource changed;
         lock (host.DispatchLock)
         {
-            host.CooldownUntil = Math.Max(host.CooldownUntil, AddTicks(NowTicks, delay.Ticks));
+            long now = NowTicks;
+            host.CooldownUntil = Math.Max(host.CooldownUntil, AddTicks(now, delay.Ticks));
             host.Recovering = true;
+            // A new failure restarts the quiet period; recovery never comes before the provider's cooldown.
+            host.RecoveredAt = Math.Max(host.CooldownUntil, AddTicks(now, RecoveryQuietPeriod.Ticks));
             changed = host.Changed;
             host.Changed = CreateSignal();
         }
@@ -296,6 +334,8 @@ public sealed class RequestPolicyState
         public long NextTicketCleanup { get; set; }
         public long CooldownUntil { get; set; }
         public bool Recovering { get; set; }
+        /// <summary>Earliest elapsed time at which a send ends <see cref="Recovering"/> although waiters remain.</summary>
+        public long RecoveredAt { get; set; }
 
         public HostState(bool isApi) => IsApi = isApi;
     }

@@ -351,6 +351,7 @@ public partial class MainWindow
     private void ReleaseShellForShutdown()
     {
         _session.ProjectionPublished -= OnSessionChanged;
+        DisposeHiddenShell();
         _session.StartupPreviewChanged -= OnStartupPreviewChanged;
         _session.CatalogReadableChanged -= OnCatalogReadableChanged;
         Texts.Changed -= OnLanguageChanged;

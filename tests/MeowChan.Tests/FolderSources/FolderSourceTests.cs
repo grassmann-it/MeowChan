@@ -439,6 +439,44 @@ public sealed class FolderSourceTests
     }
 
     [Fact]
+    public async Task BackgroundReadBudgetPacesBlocksAndLetsViewsUseTheSlot()
+    {
+        using Fixture fixture = new();
+        byte[] oneBlock = new byte[256 * 1024];
+        Png.CopyTo(oneBlock, 0);
+        byte[] twoBlocks = new byte[2 * oneBlock.Length];
+        Jpg.CopyTo(twoBlocks, 0);
+        fixture.Write("first.png", oneBlock);
+        fixture.Write("second.jpg", twoBlocks);
+        fixture.Write("view.webm", Webm);
+        fixture.Scan(fixture.AddRoot());
+        var items = fixture.Catalog.Read().Items.ToDictionary(item => item.RelativePath, StringComparer.Ordinal);
+        BudgetTime clock = new();
+        await using FolderSourceHasher hasher = new(fixture.Catalog, readClock: clock)
+        {
+            Parallelism = 1, BackgroundReadMiBPerMinute = 1
+        };
+        FolderSourceHashResult first = await hasher.HashAsync(items["first.png"].Id, FolderSourceHashPriority.Background)
+            .WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(Sha(oneBlock), first.Item!.Sha256);
+
+        Task<FolderSourceHashResult> background = hasher.HashAsync(items["second.jpg"].Id, FolderSourceHashPriority.Background);
+        await clock.WaitForTimerAtAsync(TimeSpan.FromSeconds(15));
+        Assert.False(background.IsCompleted);
+        FolderSourceHashResult other = await hasher.HashAsync(items["view.webm"].Id, FolderSourceHashPriority.View)
+            .WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(Sha(Webm), other.Item!.Sha256);
+
+        clock.Advance(TimeSpan.FromSeconds(15));
+        await clock.WaitForTimerAtAsync(TimeSpan.FromSeconds(30));
+        Assert.False(background.IsCompleted);
+        FolderSourceHashResult promoted = await hasher.HashAsync(items["second.jpg"].Id, FolderSourceHashPriority.View)
+            .WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(Sha(twoBlocks), promoted.Item!.Sha256);
+        Assert.Equal(promoted, await background);
+    }
+
+    [Fact]
     public async Task TheBackgroundPassHashesEverythingOnlyWhileIdleAndNotPaused()
     {
         using Fixture fixture = new();

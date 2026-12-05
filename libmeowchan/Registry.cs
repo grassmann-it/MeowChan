@@ -4,7 +4,6 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -40,6 +39,8 @@ public sealed partial class Registry : IAsyncDisposable
         public PropertyChangedEventHandler? StateHandler { get; set; }
         public int RemovalRequested;
         public ProfileProducerEpoch.Use? ProducerLifetime;
+        /// <summary>Last <see cref="BaseThread.StateVersion"/> that scheduled a completion scan.</summary>
+        public long SeenStateVersion = -1;
     }
 
     private IImageBoard[] _providers;
@@ -82,6 +83,16 @@ public sealed partial class Registry : IAsyncDisposable
     private readonly HashSet<Task> _backgroundTasks = new HashSet<Task>();
     private readonly object _shutdownLock = new object();
     private bool _stopping;
+    internal const int CompletionScanVisibleMillisecondsDefault = 200;
+    internal const int CompletionScanVisibleMillisecondsMinimum = 50;
+    internal const int CompletionScanVisibleMillisecondsMaximum = 2_000;
+    internal const int CompletionScanTrayMillisecondsDefault = 5_000;
+    internal const int CompletionScanTrayMillisecondsMinimum = 100;
+    internal const int CompletionScanTrayMillisecondsMaximum = 10_000;
+    // Keep debounce time independent of the queue's retry and expiry clock.
+    internal TimeProvider CompletionScanClock { get; init; } = TimeProvider.System;
+    private volatile int _completionScanVisibleMilliseconds = CompletionScanVisibleMillisecondsDefault;
+    private volatile int _completionScanTrayMilliseconds = CompletionScanTrayMillisecondsDefault;
     private int _completionScanQueued;
     private int _completionScanVersion;
     private long? _lastCompletionScanEnd;
@@ -282,10 +293,11 @@ public sealed partial class Registry : IAsyncDisposable
             {
                 ObjectDisposedException.ThrowIf(_stopping, this);
                 EnsureRestoredForPersistence();
-                AdmissionStatus status = Resolve(url, out Resource? resource);
+                AdmissionStatus status = Resolve(url, out Resource? resource, out bool isArchiveThread);
                 if (resource == null) return new AdmissionResult(status);
                 if (archiveOnce && !SupportsArchiveOnce(resource))
                     return new AdmissionResult(AdmissionStatus.Unsupported);
+                bool effectiveArchiveOnce = archiveOnce || (isArchiveThread && SupportsArchiveOnce(resource));
                 Watch? current;
                 lock (_state) { _watches.TryGetValue(resource.Key, out current); }
                 if (_archiveCleanupReservations.TryGetValue(resource.Key, out TaskCompletionSource? cleanup))
@@ -293,11 +305,11 @@ public sealed partial class Registry : IAsyncDisposable
                 else if (current != null)
                 {
                     if (current.Stopping) oldLifetime = current.Stopped.Task;
-                    else if (!archiveOnce && current.Thread is BaseThread { ArchivesOnce: true })
+                    else if (!effectiveArchiveOnce && current.Thread is BaseThread { ArchivesOnce: true })
                         return new AdmissionResult(AdmissionStatus.ArchiveOncePending, current.Thread);
                     else
                     {
-                        if (current.Thread != null && !archiveOnce)
+                        if (current.Thread != null && !effectiveArchiveOnce)
                         {
                             SessionSnapshot next = CopySnapshot(_session);
                             next.DiscoveredThreadUrls = next.DiscoveredThreadUrls.Where(value => value != resource.Url).ToArray();
@@ -316,9 +328,10 @@ public sealed partial class Registry : IAsyncDisposable
                     WorkResource? previous = _workResources.GetValueOrDefault(resource.Key)
                         ?? (_workStore == null ? null : WorkStateAccess.For(_workStore).FindResource(resource.Url));
                     bool unfinishedArchive = HasUnfinishedArchive(previous);
-                    if (!archiveOnce && unfinishedArchive)
+                    if (!effectiveArchiveOnce && unfinishedArchive)
                         return new AdmissionResult(AdmissionStatus.ArchiveOncePending);
-                    if (archiveOnce && previous is { ArchiveOnce: true, Intent: WorkIntent.Completed })
+                    if (effectiveArchiveOnce && previous is { Intent: WorkIntent.Completed }
+                        && (previous.ArchiveOnce || previous.Source == ThreadSourceStateValue.Archived))
                         return new AdmissionResult(AdmissionStatus.AlreadyPresent);
                     string root = previous?.OutputRoot ?? _outputDirectory;
                     oldLifetime = ArchiveCleanupWait(resource, root);
@@ -326,7 +339,7 @@ public sealed partial class Registry : IAsyncDisposable
                     {
                         if (unfinishedArchive) _workResources[resource.Key] = previous!;
                         result = await AdmitAsync(resource, root, persist: !unfinishedArchive, admission: admission,
-                            archiveOnce: archiveOnce).ConfigureAwait(false);
+                            archiveOnce: effectiveArchiveOnce).ConfigureAwait(false);
                     }
                 }
             }
@@ -350,41 +363,42 @@ public sealed partial class Registry : IAsyncDisposable
     {
         using ProfileAdmissionToken? admission = EnterRegistryWriter();
         await RestoreAdmittedAsync(admission).ConfigureAwait(false);
+        await ScheduleStartupJournalPrune().ConfigureAwait(false);
     }
 
-    internal async Task RestoreAdmittedAsync(ProfileAdmissionToken? admission)
+    internal async Task RestoreAdmittedAsync(ProfileAdmissionToken? admission, CancellationToken token = default)
     {
         ValidateRegistryAdmission(admission);
+        // Restore and BindWork reuse identical payloads that fit the startup budget.
+        using IDisposable? sharedJournal = (_workStore as WorkStateStore)?.ShareValidatedPayloads(JournalStartupCacheMiB);
         List<AdmissionResult> added = new List<AdmissionResult>();
         List<string> warnings = new List<string>();
-        await _gate.WaitAsync().ConfigureAwait(false);
+        await _gate.WaitAsync(token).ConfigureAwait(false);
         try
         {
             ObjectDisposedException.ThrowIf(_stopping, this);
             if (_restored) return;
             if (_hasMutations) throw new InvalidOperationException("Restore the session before adding or removing watches.");
-            // Validate the additive Booru catalog at the same admitted restore
-            // boundary used by both public standalone startup and the desktop host.
+            // Validate the additive Booru catalog fail-closed at the same admitted restore
+            // boundary used by both public standalone startup and the desktop host, without
+            // pinning the full post/tag graph in memory until Booru or Media actually reads it.
             // An absent file remains the normal offline migration; malformed or
             // future data must fail closed before any watch is restored.
-            _booruCatalog?.Read();
+            _booruCatalog?.ValidateOnStartup();
             SessionLoadResult loaded = _sessionStore == null || !_persistSession
                 ? new SessionLoadResult(new SessionSnapshot(), null, false)
-                : await _sessionStore.LoadAsync().ConfigureAwait(false);
+                : await _sessionStore.LoadAsync(token).ConfigureAwait(false);
             if (loaded.Warning != null) warnings.Add(loaded.Warning);
             Dictionary<ResourceKey, Resource> resources = new Dictionary<ResourceKey, Resource>();
             Dictionary<string, string> canonicalUrls = new Dictionary<string, string>(StringComparer.Ordinal);
             HashSet<string> threads = NormalizeRestoredUrls(loaded.Snapshot.ThreadUrls, true, resources, canonicalUrls, warnings);
             HashSet<string> boards = NormalizeRestoredUrls(loaded.Snapshot.BoardUrls, false, resources, canonicalUrls, warnings);
-            // Once per session, before any watch is bound or a generation changes (the gate is held).
-            // Off the caller's thread: an effective run copies the whole journal first.
-            if (_workStore is WorkStateStore journalStore
-                && (await Task.Run(() => journalStore.PruneSupersededMedia(admission)).ConfigureAwait(false)).Warning is { } pruneWarning)
-                warnings.Add(pruneWarning);
             WorkResourceLoad journal = _workStore == null ? new WorkResourceLoad(Array.Empty<WorkResource>(), Array.Empty<UnreadableWorkRow>())
                 : WorkStateAccess.For(_workStore).LoadReadableResources();
-            IReadOnlyList<WorkResource> durable = journal.Resources;
             HashSet<string> unreadable = journal.Unreadable.Select(row => row.Url).ToHashSet(StringComparer.Ordinal);
+            RefreshWorkCache(warnings, unreadable, publish: false);
+            IReadOnlyList<WorkResource> durable = journal.Resources.Select(saved =>
+                RecoverInterruptedRepair(saved, admission)).ToArray();
             foreach (UnreadableWorkRow row in journal.Unreadable)
                 warnings.Add($"Could not read durable watch '{row.Url}' ({row.Reason}); it was not restored and its journal entry was retained.");
             Dictionary<string, WorkResource> byUrl = durable.ToDictionary(item => item.Url, StringComparer.Ordinal);
@@ -392,13 +406,15 @@ public sealed partial class Registry : IAsyncDisposable
             {
                 if (Resolve(saved.Url, out Resource? resolved) == AdmissionStatus.Added && resolved != null)
                     _workResources[resolved.Key] = saved;
+                RestoreLegacyTargets(saved, resolved?.Thread, admission, token);
             }
             if (_workStore != null)
             {
                 // The journal is authoritative; the JSON document is an idempotent projection.
                 foreach (WorkResource saved in durable)
                 {
-                    if (saved.Intent is not (WorkIntent.Watching or WorkIntent.Repairing) || !(_persistSession || saved.ArchiveOnce)) continue;
+                    if (saved.Intent != WorkIntent.Repairing
+                        && (saved.Intent != WorkIntent.Watching || !(_persistSession || saved.ArchiveOnce))) continue;
                     AdmissionStatus status = Resolve(saved.Url, out Resource? resource);
                     if (resource == null) { warnings.Add($"Could not restore durable watch '{saved.Url}' ({status})."); continue; }
                     resources[resource.Key] = resource;
@@ -421,6 +437,7 @@ public sealed partial class Registry : IAsyncDisposable
             }
             HashSet<string> suppressedUrls = new HashSet<string>(StringComparer.Ordinal);
             _suppressed.Clear();
+            InvalidateDiscovery();
             foreach (string url in loaded.Snapshot.SuppressedThreadUrls)
             {
                 if (_workStore != null && byUrl.TryGetValue(url, out WorkResource? intent) && intent.Intent != WorkIntent.Suppressed)
@@ -496,19 +513,104 @@ public sealed partial class Registry : IAsyncDisposable
                 { warnings.Add($"Session projection could not be saved: {exception.Message}"); }
             }
             _session = normalized;
-            RefreshWorkCache(warnings);
+            RefreshWorkCache(warnings, publish: false);
+            PublishWorkCache();
+            (long Connection, long Version, long CommittedWrites)? restoreJournalVersion =
+                _workStore is WorkStateStore sqliteStore && !WorkStateAccess.For(_workStore).HasDirtyChanges
+                    ? sqliteStore.ReadJournalVersion() : null;
             _restored = true;
             _restoreRequired = false;
+            _restoreRamp = RestoreStartRamp<ResourceKey>.Create(RestoreStartWindow, resources.Values
+                .Where(resource => resource.Thread != null && !_suppressed.Contains(resource.Key)).Select(resource => resource.Key));
+            IReadOnlyDictionary<ResourceId, ArchiveWatchRegistrationResult>? preboundArchive = null;
+            if (_contentRuntime != null && admission != null)
+            {
+                List<(BaseThread Thread, string OutputRoot)> batchThreads = new();
+                foreach (Resource resource in resources.Values)
+                {
+                    if (resource.Thread is not BaseThread { SupportsContent: true } contentThread) continue;
+                    if (_suppressed.Contains(resource.Key)) continue;
+                    string root = roots[resource.Url];
+                    if (ArchiveCleanupWait(resource, root) != null) continue;
+                    if (_workStore != null && _workResources.TryGetValue(resource.Key, out WorkResource? preDurable)
+                        && preDurable.ArchiveOnce && !SupportsArchiveOnce(resource)) continue;
+                    batchThreads.Add((contentThread, root));
+                }
+                if (batchThreads.Count > 1)
+                {
+                    try
+                    {
+                        preboundArchive = await _contentRuntime.PrepareRestoredBatchAdmittedAsync(admission, batchThreads, token)
+                            .ConfigureAwait(false);
+                    }
+                    catch (Exception exception) when (exception is not OperationCanceledException and not ObjectDisposedException)
+                    {
+                        // Keep per-watch failure isolation: fall back to individual binding so only the bad watch warns.
+                        preboundArchive = null;
+                    }
+                }
+            }
+            bool allRestoredAdmitted = true;
             foreach (Resource resource in resources.Values)
             {
                 if (resource.Thread != null && _suppressed.Contains(resource.Key)) continue;
-                try { added.Add(await AdmitAsync(resource, roots[resource.Url], persist: false, discovered: discovered.Contains(resource.Url), admission: admission).ConfigureAwait(false)); }
-                catch (Exception exception) { warnings.Add($"Could not start restored watch '{resource.Url}': {exception.Message}. Its saved entry was retained."); }
+                try
+                {
+                    added.Add(await AdmitAsync(resource, roots[resource.Url], persist: false, discovered: discovered.Contains(resource.Url),
+                        admission: admission, restoreJournalVersion: restoreJournalVersion, preboundArchive: preboundArchive).ConfigureAwait(false));
+                }
+                catch (Exception exception)
+                {
+                    allRestoredAdmitted = false;
+                    warnings.Add($"Could not start restored watch '{resource.Url}': {exception.Message}. Its saved entry was retained.");
+                }
             }
+            // No settled final snapshot text may survive restore in the long-lived resource map, even when a watch
+            // could not be re-admitted. Unfinished one-time archives keep it for their retry.
+            foreach (ResourceKey key in _workResources.Keys.ToArray())
+                _workResources[key] = _workResources[key].RuntimeCopy();
+            if (_workStore is WorkStateStore)
+                lock (_state)
+                    _startupPruneGenerations = journal.Resources.Where(resource => resource.Generation > 1)
+                        .Select(resource => (resource.Url, resource.Generation)).ToArray();
+            _restoredCleanJournalVersion = allRestoredAdmitted && restoreJournalVersion is { } clean
+                && _workStore is WorkStateStore finalSqlite
+                && !WorkStateAccess.For(_workStore).HasDirtyChanges
+                && finalSqlite.ReadJournalVersion() == clean ? clean : null;
         }
         finally { _gate.Release(); }
         foreach (string warning in warnings) Warn(warning);
         if (added.Count > 0 || warnings.Count > 0) SignalChanged();
+    }
+
+    private void RestoreLegacyTargets(WorkResource owner, IThread? thread, ProfileAdmissionToken? admission, CancellationToken token)
+    {
+        // Completed resources may never have a live watch or another provider observation.
+        if (owner.IsThread && owner.Intent != WorkIntent.Suppressed
+            && _workCacheEntries.TryGetValue(owner.Url, out var cached) && cached.Generation == owner.Generation
+            && (OperatingSystem.IsLinux() || cached.Snapshot.NeedsStorageCheck))
+            _queue.RestoreLegacyTargets(thread, cached.Snapshot.Media, ConfirmedDownloadRoot, _outputDirectory, admission, token);
+    }
+
+    private WorkResource RecoverInterruptedRepair(WorkResource saved, ProfileAdmissionToken? admission)
+    {
+        if (saved.Intent != WorkIntent.Completed || !saved.IsThread || _workStore == null
+            || !_workCacheEntries.TryGetValue(saved.Url, out var cached) || cached.Generation != saved.Generation
+            || !cached.Snapshot.Media.Any(IsPendingRepair)) return saved;
+
+        // A crash can separate the accepted media row from the thread intent commit.
+        // Recheck this generation under its normal writer fence before binding the queue.
+        var access = WorkStateAccess.For(_workStore);
+        using var fence = access.Enter(saved.Url);
+        if (access.FindResource(saved.Url) != saved) return saved;
+        bool pending = _workStore is WorkStateStore journal
+            ? journal.ScanMedia(saved.Url, saved.Generation, IsPendingRepair)
+            : _workStore.LoadMedia(saved.Url, saved.Generation).Any(IsPendingRepair);
+        if (!pending) return saved;
+        return access.CommitStateUnderFence(saved with { Intent = WorkIntent.Repairing }, admission) ?? saved;
+
+        static bool IsPendingRepair(MediaWork row) => row.ManualAttempt && !row.RequiresTargetConfirmation
+            && row.Status is MediaWorkStatus.Ready or MediaWorkStatus.Waiting;
     }
 
     public async Task ApplyOptionsAsync(SessionOptions options, bool persistSession, Action? commitSettings = null)
@@ -517,7 +619,7 @@ public sealed partial class Registry : IAsyncDisposable
         await ApplyOptionsAdmittedAsync(options, persistSession, commitSettings, admission).ConfigureAwait(false);
     }
 
-    internal async Task ApplyOptionsAdmittedAsync(SessionOptions options, bool persistSession, Action? commitSettings, ProfileAdmissionToken? admission)
+    internal async Task ApplyOptionsAdmittedAsync(SessionOptions options, bool persistSession, Action? commitSettings, ProfileAdmissionToken? admission, bool reconfirmedRoot = false)
     {
         ValidateRegistryAdmission(admission);
         ArgumentNullException.ThrowIfNull(options);
@@ -551,9 +653,13 @@ public sealed partial class Registry : IAsyncDisposable
                 }
                 throw;
             }
+            if (reconfirmedRoot || _confirmedDownloadRoot != options.ConfirmedDownloadRoot
+                || !ProfileSnapshot.PathComparer.Equals(_outputDirectory, nextRoot))
+                _queue.ResetAutomaticStorageChecks(cancel: false);
             Volatile.Write(ref _outputDirectory, nextRoot);
+            bool checkTargets = options.ConfirmedDownloadRoot != null && (reconfirmedRoot || _confirmedDownloadRoot != options.ConfirmedDownloadRoot);
             _confirmedDownloadRoot = options.ConfirmedDownloadRoot;
-            _queue.UpdateConcurrencyLimits(options.MaxParallelDownloads, options.ParallelDownloadsSafetyLimit);
+            _queue.UpdateConcurrencyLimits(options.MaxParallelDownloads, options.ParallelDownloadsSafetyLimit, options.ParallelDownloadsPerSource);
             _queue.UpdateMaxBandwidth(options.BandwidthBytesPerSecond);
             Watch[] active;
             lock (_state) { active = _watches.Values.Where(w => !w.Stopping).ToArray(); }
@@ -567,20 +673,48 @@ public sealed partial class Registry : IAsyncDisposable
             _boardInterval = options.RecheckInterval;
             _persistSession = persistSession;
             if (!persistSession) _restoreRequired = false;
+            if (checkTargets && options.ConfirmedDownloadRoot is { } confirmed)
+            {
+                long epoch = _queue.StorageCheckEpoch;
+                Track(_ => QueueReconfirmedTargetsAsync(confirmed, epoch));
+            }
         }
         finally { _gate.Release(); }
     }
 
+    private async Task QueueReconfirmedTargetsAsync(DownloadRootBinding root, long epoch)
+    {
+        // Snapshot immutable media rows and resolve watch handles. Neither this worker's enumeration
+        // nor the lane's file checks occupy the settings command.
+        List<(IThread? Thread, IReadOnlyList<MediaWork> Rows)> selected = [];
+        using (await _gate.EnterAsync(_queue.StoppingToken).ConfigureAwait(false))
+        {
+            if (_stopping || _confirmedDownloadRoot != root || epoch != _queue.StorageCheckEpoch) return;
+            RefreshWorkCache();
+            foreach (var cached in _workCacheEntries.Values)
+            {
+                var snapshot = cached.Snapshot;
+                if (snapshot.Intent == WorkIntent.Suppressed || !snapshot.NeedsStorageCheck) continue;
+                Resolve(snapshot.Url, out Resource? resource);
+                if (resource != null && _archiveCleanupReservations.ContainsKey(resource.Key)) continue;
+                selected.Add((LiveStorageThread(resource) ?? resource?.Thread, snapshot.Media));
+            }
+        }
+        foreach (var (thread, rows) in selected) _queue.QueueLegacyTargets(thread, rows, root, epoch);
+    }
+
     // Caller holds the gate. Reserve the exclusive owner before changing durable or watch state.
     private async Task<AdmissionResult> AdmitAsync(Resource resource, string outputRoot, bool persist, bool discovered = false,
-        ProfileAdmissionToken? admission = null, bool archiveOnce = false)
+        ProfileAdmissionToken? admission = null, bool archiveOnce = false,
+        (long Connection, long Version, long CommittedWrites)? restoreJournalVersion = null,
+        IReadOnlyDictionary<ResourceId, ArchiveWatchRegistrationResult>? preboundArchive = null)
     {
         if (ArchiveCleanupWait(resource, outputRoot) != null)
             throw new InvalidOperationException("The archived resource is reserved for cleanup.");
         Watch watch = new Watch { Thread = resource.Thread, Board = resource.Board, OutputRoot = outputRoot };
         IDisposable ownerRegistration = RegisterWatchOwner(resource, watch, _producerEpoch);
         watch.OwnerRegistration = ownerRegistration;
-        try { return await AdmitOwnedAsync(resource, watch, persist, discovered, admission, archiveOnce).ConfigureAwait(false); }
+        try { return await AdmitOwnedAsync(resource, watch, persist, discovered, admission, archiveOnce, restoreJournalVersion, preboundArchive).ConfigureAwait(false); }
         catch
         {
             // A pre-activation commit failure releases the reservation without cancelling the resource.
@@ -591,7 +725,9 @@ public sealed partial class Registry : IAsyncDisposable
 
     // Ownership is reserved; durable intent still precedes activation and public success.
     private async Task<AdmissionResult> AdmitOwnedAsync(Resource resource, Watch watch, bool persist, bool discovered,
-        ProfileAdmissionToken? admission, bool archiveOnce)
+        ProfileAdmissionToken? admission, bool archiveOnce,
+        (long Connection, long Version, long CommittedWrites)? restoreJournalVersion = null,
+        IReadOnlyDictionary<ResourceId, ArchiveWatchRegistrationResult>? preboundArchive = null)
     {
         string outputRoot = watch.OutputRoot;
         SessionSnapshot previous = _session;
@@ -635,23 +771,57 @@ public sealed partial class Registry : IAsyncDisposable
                         throw new NotSupportedException("The saved one-time request requires thread archive services.");
                     if (resource.Thread is BaseThread durableThread)
                     {
+                        string url = resource.Url;
+                        durableThread.ReadJournalWork = () => Volatile.Read(ref _workCacheByUrl).GetValueOrDefault(url);
                         durableThread.SetTimeProvider(_queue.Clock);
-                        durableThread.RestoreDurableState(durable);
+                        // A settled row keeps only a runtime copy in the map. Re-admission (retry, un-suppress) reads
+                        // the one row back so the watch still gets its final snapshot; the map itself stays trimmed.
+                        WorkResource restore = durable;
+                        if (restore.FinalSnapshotJson == null && restore.Source != ThreadSourceStateValue.Active
+                            && _workStore != null)
+                            restore = WorkStateAccess.For(_workStore).FindResource(resource.Url) ?? restore;
+                        durableThread.RestoreDurableState(restore);
                     }
                 }
                 if (_contentRuntime != null && resource.Thread is BaseThread { SupportsContent: true } contentThread)
-                    await _contentRuntime.BindAdmittedAsync(admission
-                        ?? throw new InvalidOperationException("Profile content requires its accepted command admission."),
-                        contentThread, outputRoot, restored: !persist).ConfigureAwait(false);
+                {
+                    ProfileAdmissionToken requiredAdmission = admission
+                        ?? throw new InvalidOperationException("Profile content requires its accepted command admission.");
+                    ResourceId contentId = new ResourceId(contentThread.Board.ImageBoard.Name, contentThread.Board.BoardCode, contentThread.ThreadId);
+                    if (!persist && preboundArchive != null && preboundArchive.TryGetValue(contentId, out ArchiveWatchRegistrationResult? prebound))
+                        _contentRuntime.AttachPreboundAdmitted(requiredAdmission, contentThread, prebound);
+                    else
+                        await _contentRuntime.BindAdmittedAsync(requiredAdmission, contentThread, outputRoot, restored: !persist)
+                            .ConfigureAwait(false);
+                }
                 // Bind captured decisions before restoring media work; resumed transfers use the same rule path.
-                if (durable != null) _queue.BindWork(resource.Thread, durable);
+                if (durable != null)
+                {
+                    IReadOnlyList<MediaWork>? preloadedMedia = !persist
+                        && restoreJournalVersion is { } expectedVersion
+                        && _workStore is WorkStateStore sqlite
+                        && _workCacheEntries.TryGetValue(resource.Url, out WorkCacheEntry? cached)
+                        && cached.Generation == durable.Generation
+                        && sqlite.ReadJournalVersion() == expectedVersion
+                        ? cached.Snapshot.Media : null;
+                    _queue.BindWork(resource.Thread, durable, preloadedMedia);
+                }
+                // The watch owns the parsed final snapshot now. Keeping the durable text here as well multiplied it
+                // by every thread. An unfinished one-time archive keeps it until its capture is settled.
+                if (durable != null) _workResources[resource.Key] = durable.RuntimeCopy();
                 if (resource.Thread is BaseThread thread)
                     SeedThreadEndgame(thread);
-                watch.StateHandler = (_, args) =>
-                {
-                    if (args.PropertyName == nameof(BaseThread.RequestProgress)) _stateChanges.Signal();
-                    else SignalChanged();
-                };
+                // Thread notifications are coalesced and carry no property name. Request progress and routine
+                // recheck flips only refresh the projection; a completion scan follows actual state changes (and
+                // every queue change, which reports a drained watch).
+                watch.StateHandler = resource.Thread is BaseThread observed
+                    ? (_, _) =>
+                    {
+                        long version = observed.StateVersion;
+                        if (Interlocked.Exchange(ref watch.SeenStateVersion, version) != version) SignalChanged();
+                        else _stateChanges.Signal();
+                    }
+                    : (_, _) => SignalChanged();
                 resource.Thread.PropertyChanged += watch.StateHandler;
                 _queue.SetThreadPriority(resource.Thread, discovered ? DownloadPriority.BoardDiscovery : DownloadPriority.Manual);
                 if (ProducersMayRun) StartWatchProducer(resource.Key, watch);
@@ -666,6 +836,7 @@ public sealed partial class Registry : IAsyncDisposable
                     if (CatalogEndgameSource.Supports(baseBoard.ImageBoard.Name))
                         baseBoard.CatalogPagesChanged = pages => PublishBoardEndgame(watch, pages);
                     baseBoard.WatchGeneration = (durable ?? _workResources.GetValueOrDefault(resource.Key))?.Generation ?? 0;
+                    baseBoard.DiscoveryRevision = () => DiscoveryRevision;
                 }
                 if (ProducersMayRun) StartWatchProducer(resource.Key, watch);
                 resource.Board.UpdateMonitoringInterval(ResolveBoardMonitoringInterval(resource.Board, _boardInterval));
@@ -685,6 +856,7 @@ public sealed partial class Registry : IAsyncDisposable
             finally
             {
                 lock (_state) { _watches.Remove(resource.Key); }
+                InvalidateDiscovery();
                 watch.Stopped.TrySetResult();
             }
             if (persist && !_durableWork)
@@ -718,7 +890,8 @@ public sealed partial class Registry : IAsyncDisposable
             }
             Resource resource = new Resource(threadKey, thread.ThreadUri.AbsoluteUri, thread, null);
             string outputRoot = _outputDirectory;
-            if (ArchiveCleanupWait(resource, outputRoot) != null) return;
+            // A cleanup reservation ends later; report this thread again on the next unchanged catalog.
+            if (ArchiveCleanupWait(resource, outputRoot) != null) { InvalidateDiscovery(); return; }
             if (!AllowsBoardDiscovery(parent.Board!, thread)) return;
             if (_suppressed.Contains(threadKey)) return;
             if (_workResources.TryGetValue(threadKey, out WorkResource? prior)
@@ -727,6 +900,7 @@ public sealed partial class Registry : IAsyncDisposable
         }
         catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
+            InvalidateDiscovery();
             Warn($"Session change failed: {exception.Message}");
             throw;
         }
@@ -748,7 +922,7 @@ public sealed partial class Registry : IAsyncDisposable
                 state == ThreadSourceState.Archived ? ThreadSourceStateValue.Archived : ThreadSourceStateValue.NotFound,
                 observed, finalSnapshot == null ? null : JsonSerializer.Serialize(finalSnapshot), admission);
             if (committed == null) return;
-            _workResources[key] = committed;
+            _workResources[key] = committed.RuntimeCopy();
             _queue.UpdateWorkOwner(thread, committed);
         }
         finally { _gate.Release(); }
@@ -764,7 +938,7 @@ public sealed partial class Registry : IAsyncDisposable
             if (!_watches.TryGetValue(key, out Watch? watch) || !ReferenceEquals(watch.Thread, thread) || watch.Stopping
                 || !_workResources.TryGetValue(key, out WorkResource? current) || !current.CapturePending) return;
             WorkResource? committed = CommitWorkState(current with { CapturePending = false }, admission);
-            if (committed != null) { _workResources[key] = committed; _queue.UpdateWorkOwner(thread, committed); }
+            if (committed != null) { _workResources[key] = committed.RuntimeCopy(); _queue.UpdateWorkOwner(thread, committed); }
         }
         finally { _gate.Release(); }
         SignalChanged();
@@ -803,7 +977,8 @@ public sealed partial class Registry : IAsyncDisposable
         return await RetryCompletedMediaAdmittedAsync(threadUrl, mediaIdentifier, admission).ConfigureAwait(false);
     }
 
-    internal async Task<int> RetryCompletedMediaAdmittedAsync(string threadUrl, string? mediaIdentifier, ProfileAdmissionToken? admission)
+    internal async Task<int> RetryCompletedMediaAdmittedAsync(string threadUrl, string? mediaIdentifier, ProfileAdmissionToken? admission,
+        IReadOnlyDictionary<MediaWork, string>? confirmedTargets = null)
     {
         ValidateRegistryAdmission(admission);
         if (_workStore == null) return 0;
@@ -817,6 +992,7 @@ public sealed partial class Registry : IAsyncDisposable
             {
                 state = WorkStateAccess.For(_workStore).FindResource(resource.Url);
                 if (state == null) return 0;
+                state = state.RuntimeCopy();
                 _workResources[resource.Key] = state;
             }
             if (state.Intent != WorkIntent.Completed || ArchiveCleanupWait(resource, state.OutputRoot) != null) return 0;
@@ -827,7 +1003,7 @@ public sealed partial class Registry : IAsyncDisposable
                 // eligibility probe and must not persist a Repairing watch that no accepted attempt owns.
                 await AdmitAsync(resource, state.OutputRoot, persist: false, admission: admission).ConfigureAwait(false);
                 admitted = true;
-                int accepted = _queue.RequestMediaRetryAdmitted(resource.Thread, mediaIdentifier, admission);
+                int accepted = _queue.RequestMediaRetryAdmitted(resource.Thread, mediaIdentifier, admission, confirmedTargets);
                 if (accepted == 0) return 0;
                 WorkResource? repairing = CommitWorkState(state with { Intent = WorkIntent.Repairing }, admission);
                 if (repairing == null) return 0;
@@ -968,6 +1144,7 @@ public sealed partial class Registry : IAsyncDisposable
             try
             {
                 lock (_state) { _watches.Remove(key); }
+                InvalidateDiscovery();
                 watch!.Stopped.TrySetResult();
             }
             finally { _gate.Release(); }
@@ -1057,9 +1234,12 @@ public sealed partial class Registry : IAsyncDisposable
         return normalized;
     }
 
-    private AdmissionStatus Resolve(string url, out Resource? resource)
+    private AdmissionStatus Resolve(string url, out Resource? resource) => Resolve(url, out resource, out _);
+
+    private AdmissionStatus Resolve(string url, out Resource? resource, out bool isArchiveThread)
     {
         resource = null;
+        isArchiveThread = false;
         if (!Uri.TryCreate(url?.Trim(), UriKind.Absolute, out Uri? uri) ||
             (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp) || !string.IsNullOrEmpty(uri.UserInfo))
             return AdmissionStatus.Invalid;
@@ -1067,6 +1247,7 @@ public sealed partial class Registry : IAsyncDisposable
         if (provider == null) return AdmissionStatus.Unsupported;
         if (provider.IsThreadUri(uri))
         {
+            isArchiveThread = provider is BaseImageBoard imageBoard && imageBoard.IsArchiveThreadUri(uri);
             IThread thread = provider.GetThread(uri);
             resource = new Resource(Key(thread), thread.ThreadUri.AbsoluteUri, thread, null);
         }
@@ -1117,12 +1298,13 @@ public sealed partial class Registry : IAsyncDisposable
         await ReleaseStoppedEpochAsync().ConfigureAwait(false);
     }
 
-    private bool Track(Func<ProfileAdmissionToken?, Task> operation, ProfileProducerEpoch? expectedEpoch = null)
+    private bool Track(Func<ProfileAdmissionToken?, Task> operation, ProfileProducerEpoch? expectedEpoch = null,
+        TaskCompletionSource? completion = null)
     {
         lock (_state)
         {
             if (!_producerIngress || _stopping || BoundProfileLease != null && _producerEpoch == null || expectedEpoch != null && !ReferenceEquals(expectedEpoch, _producerEpoch)) return false;
-            TaskCompletionSource completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            completion ??= new(TaskCreationOptions.RunContinuationsAsynchronously);
             _backgroundTasks.Add(completion.Task); // Registration precedes dispatch and close.
             _ = RunTrackedAsync(_producerEpoch, operation, completion);
             return true;
@@ -1152,6 +1334,16 @@ public sealed partial class Registry : IAsyncDisposable
 
     internal void SetCompletionWindowVisible(bool visible) => _completionWindowVisible = visible;
 
+    internal void SetCompletionScanSpacing(int visibleMilliseconds, int trayMilliseconds)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(visibleMilliseconds, CompletionScanVisibleMillisecondsMinimum);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(visibleMilliseconds, CompletionScanVisibleMillisecondsMaximum);
+        ArgumentOutOfRangeException.ThrowIfLessThan(trayMilliseconds, CompletionScanTrayMillisecondsMinimum);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(trayMilliseconds, CompletionScanTrayMillisecondsMaximum);
+        _completionScanVisibleMilliseconds = visibleMilliseconds;
+        _completionScanTrayMilliseconds = trayMilliseconds;
+    }
+
     private void SignalChanged()
     {
         if (_workStore == null || _stopping)
@@ -1170,14 +1362,17 @@ public sealed partial class Registry : IAsyncDisposable
                     {
                         if (_lastCompletionScanEnd is long last)
                         {
-                            TimeSpan spacing = _completionWindowVisible ? TimeSpan.FromMilliseconds(200) : TimeSpan.FromSeconds(1);
-                            TimeSpan remaining = spacing - Stopwatch.GetElapsedTime(last);
+                            // Sample the current policy for this wait. Changes do not cancel or postpone an
+                            // already scheduled wakeup, and signals during the wait coalesce into that scan.
+                            int spacing = _completionWindowVisible ? _completionScanVisibleMilliseconds : _completionScanTrayMilliseconds;
+                            TimeSpan remaining = TimeSpan.FromMilliseconds(spacing) - CompletionScanClock.GetElapsedTime(last);
                             if (remaining > TimeSpan.Zero)
-                                await Task.Delay(remaining, _queue.StoppingToken).ConfigureAwait(false);
+                                await Task.Delay(TimeSpan.FromMilliseconds(Math.Ceiling(remaining.TotalMilliseconds)),
+                                    CompletionScanClock, _queue.StoppingToken).ConfigureAwait(false);
                         }
                         scanned = Volatile.Read(ref _completionScanVersion);
                         await TryCompleteAsync(admission).ConfigureAwait(false);
-                        _lastCompletionScanEnd = Stopwatch.GetTimestamp();
+                        _lastCompletionScanEnd = CompletionScanClock.GetTimestamp();
                     } while (!_stopping && scanned != Volatile.Read(ref _completionScanVersion));
                 }
                 catch (OperationCanceledException) when (_queue.StoppingToken.IsCancellationRequested)
@@ -1256,25 +1451,21 @@ public sealed partial class Registry : IAsyncDisposable
         // Recheck this watch under the same resource fence used for queue admission.
         if (_queue.HasOutstandingDownloads(thread) || work.IsDirty(state.Url)
             || !_workCacheEntries.TryGetValue(state.Url, out WorkCacheEntry? cached)
-            || cached.Resource.Generation != state.Generation) return false;
-        IReadOnlyList<MediaWork> media = cached.Snapshot.Media;
-        DateTimeOffset now = _queue.UtcNow;
-        if (state.Intent == WorkIntent.Repairing)
+            || cached.Generation != state.Generation) return false;
+        if (!cached.Counts.CanComplete(state.Intent, state.EndObservedAt, _queue.UtcNow)) return false;
+        WorkResource? committed = work.CommitStateUnderFence(state with { Intent = WorkIntent.Completed }, admission,
+            expected: state, projectionVersion: _workProjectionVersion);
+        if (committed == null)
         {
-            if (media.Any(item => item.ManualAttempt && !item.RequiresTargetConfirmation)) return false;
+            if (_workStore is WorkStateStore sqlite && sqlite.ReadProjectionVersion() != _workProjectionVersion)
+            {
+                work.InvalidateAll();
+                SignalChanged();
+            }
+            return false;
         }
-        else
-        {
-            if (media.Any(item => item.Status == MediaWorkStatus.NeedsIntervention ||
-                item.Status is not (MediaWorkStatus.Succeeded or MediaWorkStatus.Excluded) && item.HttpStatus != 404)) return false;
-            if (media.Any(item => item.Status is not (MediaWorkStatus.Succeeded or MediaWorkStatus.Excluded or MediaWorkStatus.Expired))) return false;
-            if (media.Any(item => item.Status is not (MediaWorkStatus.Succeeded or MediaWorkStatus.Excluded) &&
-                (state.EndObservedAt == null || now < state.EndObservedAt.Value.AddHours(12)))) return false;
-        }
-        WorkResource? committed = work.CommitStateUnderFence(state with { Intent = WorkIntent.Completed }, admission);
-        if (committed == null) return false;
-        _workResources[key] = committed;
-        _workCacheEntries[state.Url] = CreateWorkCacheEntry(committed, media);
+        _workResources[key] = committed.RuntimeCopy();
+        _workCacheEntries[state.Url] = CreateWorkCacheEntry(committed, cached.Snapshot.Media, cached.Counts);
         work.ClearDirty(state.Url);
         return true;
     }

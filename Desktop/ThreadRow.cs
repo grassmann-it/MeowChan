@@ -33,7 +33,10 @@ public sealed class ThreadRow : INotifyPropertyChanged, IDisposable
         row.Status = row.CompactStatus = Texts.T("shell.lastKnownStatus");
         row.Progress = Texts.T("progress.mediaOf", cached.CompletedMedia, cached.KnownMedia);
         row.Completion = cached.KnownMedia == 0 ? 0 : 100d * cached.CompletedMedia / cached.KnownMedia;
-        row.ErrorDetails = row.IssueDetails = row.ContextDetails = row.ExceptionHint = string.Empty;
+        row.ErrorDetails = row.IssueDetails = row.ContextDetails = row.ExceptionHint = row.ActionGuidance = string.Empty;
+        row.WorkSeverity = WorkStatusSeverity.Normal;
+        row.NeedsLocationConfirmation = false;
+        row.HasBlockingError = false;
         return row;
     }
     public ThreadSnapshot Snapshot { get; private set; }
@@ -44,8 +47,7 @@ public sealed class ThreadRow : INotifyPropertyChanged, IDisposable
     public int SelectedMedia => Snapshot.Work?.Media.Count ?? Snapshot.SelectedMedia;
     public int ExcludedMedia => Snapshot.Content?.ExcludedMedia ?? 0;
     public int MissingMedia => Snapshot.Work?.MissingMedia ?? Math.Max(0, SelectedMedia - CompletedMedia);
-    public int MediaErrorCount => Snapshot.Work?.Media.Count(item => item.Status is MeowChan.Persistence.MediaWorkStatus.NeedsIntervention or MeowChan.Persistence.MediaWorkStatus.Expired)
-        ?? Snapshot.MediaFailures.Count;
+    public int MediaErrorCount => Snapshot.Work?.ErrorMedia ?? Snapshot.MediaFailures.Count; // P-055: shared snapshot count
     public string MissingMediaText => Texts.Count("work.missingAndErrors", MediaErrorCount, MissingMedia, MediaErrorCount);
     public DateTimeOffset? EarliestRetry => Snapshot.Work?.NextDueAt;
     public string EarliestRetryText => TimestampText.Detail(EarliestRetry) ?? "—";
@@ -77,8 +79,18 @@ public sealed class ThreadRow : INotifyPropertyChanged, IDisposable
         }
     }
     public bool ShowCompactStatus => !(_statusColumnVisible && CompactStatus == Status);
-    /// <summary>The next step for this row is the retry command (the generic "needs a retry" state).</summary>
+    /// <summary>The inspector offers a manual retry or location confirmation for this row.</summary>
     public bool NeedsIntervention { get; private set; }
+    /// <summary>Files in this thread still need their storage drive confirmed.</summary>
+    public bool NeedsLocationConfirmation { get; private set; }
+    /// <summary>Severity of the durable work state so harmless waiting states are never styled as errors.</summary>
+    public WorkStatusSeverity WorkSeverity { get; private set; }
+    /// <summary>Plain-language guidance explaining what happened and what (if anything) to do next.</summary>
+    public string ActionGuidance { get; private set; } = string.Empty;
+    /// <summary>Whether the thread has an active check, capture, selection or legacy failure.</summary>
+    public bool HasBlockingError { get; private set; }
+    /// <summary>True while the thread only waits for scheduled automatic retries without errors or required user action.</summary>
+    public bool IsWaitingOnly => WorkSeverity == WorkStatusSeverity.Waiting && !HasBlockingError && !NeedsIntervention;
     public bool IsHighPriority { get; private set; }
     public string PriorityDescription => IsHighPriority
         ? Texts.T("priority.rowDescription") : string.Empty;
@@ -141,7 +153,11 @@ public sealed class ThreadRow : INotifyPropertyChanged, IDisposable
             && SameSnapshot(Snapshot, snapshot);
         // Keep the latest immutable capture even when its presentation is unchanged.
         Snapshot = snapshot;
-        if (unchanged) return;
+        if (unchanged)
+        {
+            RefreshNextCheck(DateTimeOffset.UtcNow);
+            return;
+        }
         _presentationLanguage = Texts.Language;
         _presentationLanguages = Texts.Languages;
         _presentedPaused = _isPaused;
@@ -206,12 +222,22 @@ public sealed class ThreadRow : INotifyPropertyChanged, IDisposable
 
         IssueDetails = ErrorDetails;
         ContextDetails = string.Empty;
+        ActionGuidance = string.Empty;
         NeedsIntervention = false;
+        NeedsLocationConfirmation = false;
+        WorkSeverity = WorkStatusSeverity.Normal;
+        HasBlockingError = snapshot.LastCheckFailure != null
+            || snapshot.Content?.CaptureFailure != null
+            || snapshot.Content?.SelectionFailure != null
+            || (snapshot.Work == null && (snapshot.MediaFailures.Count > 0 || snapshot.Activity == ThreadActivity.Error));
         CanRetryMedia = false;
         if (snapshot.Work is ThreadWorkSnapshot work)
         {
             WorkStatusPresentation presentation = WorkStatusFormatter.Format(work, _isPaused);
             NeedsIntervention = presentation.NeedsIntervention;
+            NeedsLocationConfirmation = presentation.NeedsLocationConfirmation;
+            WorkSeverity = presentation.Severity;
+            ActionGuidance = presentation.ActionGuidance;
             CanRetryMedia = presentation.CanRetry;
             Status = presentation.Status;
             IssueDetails = string.Join(Environment.NewLine, new[] { presentation.IssueDetails, ErrorDetails }.Where(value => !string.IsNullOrEmpty(value)));
@@ -226,7 +252,7 @@ public sealed class ThreadRow : INotifyPropertyChanged, IDisposable
         // Only the generic intervention label is redundant with a quantified hint.
         // Other lifecycle states (and pause) must survive even alongside exceptions.
         bool genericIntervention = Snapshot.Work is { Intent: MeowChan.Persistence.WorkIntent.Watching } currentWork
-            && (!currentWork.ArchiveOnce && currentWork.CapturePending || currentWork.Media.Any(item => item.Status == MeowChan.Persistence.MediaWorkStatus.NeedsIntervention));
+            && currentWork.UnconfirmedTargets == 0 && NeedsIntervention;
         CompactStatus = HasExceptionHint
             ? genericIntervention
                 ? ExceptionHint + (_isPaused ? " · " + Texts.T("work.paused") : string.Empty)
@@ -246,7 +272,41 @@ public sealed class ThreadRow : INotifyPropertyChanged, IDisposable
             CompactStatus = label + " · " + CompactStatus;
             ContextDetails = ContextDetails.Length == 0 ? endgameDetails : ContextDetails + Environment.NewLine + endgameDetails;
         }
+        NextCheckText = FormatNextCheck(Snapshot, _isPaused, DateTimeOffset.UtcNow);
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
+    }
+
+    /// <summary>"Next check in …" while the watch waits for its next automatic check; empty otherwise.</summary>
+    public string NextCheckText { get; private set; } = string.Empty;
+
+    /// <summary>The status cell's tooltip: the status details and, while waiting, the time to the next automatic check.</summary>
+    public string StatusTip => NextCheckText.Length == 0 ? StatusDetails : StatusDetails + Environment.NewLine + NextCheckText;
+
+    /// <summary>
+    /// Recomputes <see cref="NextCheckText"/> for <paramref name="now"/>. The shell calls this from one timer that runs
+    /// only while the downloads list is on screen; it raises a change only when the shown text changes.
+    /// </summary>
+    internal bool RefreshNextCheck(DateTimeOffset now)
+    {
+        if (_disposed || IsHistorical) return false;
+        string text = FormatNextCheck(Snapshot, _isPaused, now);
+        if (text == NextCheckText) return false;
+        NextCheckText = text;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(NextCheckText)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(StatusTip)));
+        return true;
+    }
+
+    internal static string FormatNextCheck(ThreadSnapshot snapshot, bool paused, DateTimeOffset now)
+    {
+        if (paused || snapshot.NextCheckAtUtc is not { } next || snapshot.SourceState != ThreadSourceState.Active
+            || snapshot.Activity is ThreadActivity.Checking or ThreadActivity.Stopped or ThreadActivity.SourceUnavailable)
+            return string.Empty;
+        TimeSpan remaining = next - now;
+        if (remaining < TimeSpan.Zero) remaining = TimeSpan.Zero;
+        return remaining < TimeSpan.FromMinutes(1)
+            ? Texts.T("thread.nextCheckSeconds", (int)Math.Ceiling(remaining.TotalSeconds))
+            : Texts.T("thread.nextCheckMinutes", (int)Math.Ceiling(remaining.TotalMinutes));
     }
 
     private static bool SameSnapshot(ThreadSnapshot previous, ThreadSnapshot current) =>
@@ -257,6 +317,7 @@ public sealed class ThreadRow : INotifyPropertyChanged, IDisposable
         && previous.KnownMedia == current.KnownMedia && previous.CompletedMedia == current.CompletedMedia
         && previous.LastCheckFailure == current.LastCheckFailure && previous.Downloads == current.Downloads
         && previous.Content == current.Content && previous.Endgame == current.Endgame
+        && previous.NextCheckAtUtc == current.NextCheckAtUtc
         && (ReferenceEquals(previous.MediaFailures, current.MediaFailures)
             || previous.MediaFailures.SequenceEqual(current.MediaFailures))
         && SameWork(previous.Work, current.Work);

@@ -190,12 +190,15 @@ public partial class MainWindow
 
     private async Task<GalleryEntry?> ResolveTaggingEntryAsync(TagQueueItem item)
     {
-        GalleryEntry? entry = await MediaMenuIdentity.ResolveAsync(item.ToLibraryEntry(), _session.OpenArchiveReaderAsync,
-            _session.OpenMediaManifestAsync, TaggingEntryCurrent, CancellationToken.None, _session.ReadBooruCatalog, _session.ReadManualImportCatalog,
+        MediaLibraryEntry indexed = item.ToLibraryEntry();
+        bool Current() => TaggingEntryCurrent() && _session.ReadLocalMediaBoundary().Allows(indexed);
+        if (!Current()) return null;
+        GalleryEntry? entry = await MediaMenuIdentity.ResolveAsync(indexed, _session.OpenArchiveReaderAsync,
+            _session.OpenMediaManifestAsync, Current, CancellationToken.None, _session.ReadBooruCatalog, _session.ReadManualImportCatalog,
             fromTagQueue: true);
         if (entry == null && TaggingEntryCurrent())
             ShowNotification(Texts.T("notification.error"), Texts.T("media.galleryFailed"), NotificationType.Warning, operation: "tagging.menu");
-        return entry;
+        return Current() ? entry : null;
     }
 
     /// <summary>"Open in gallery": the gallery over the given entries (the page picks the selection or the shown list), beginning at <paramref name="start"/>.</summary>
@@ -254,7 +257,7 @@ public partial class MainWindow
 
     private async Task ShowTaggingEntryInFolderAsync(TagQueueItem item)
     {
-        if (await ResolveTaggingEntryAsync(item) is { } entry && Path.GetDirectoryName(entry.Asset.Path) is string directory) OpenDirectory(directory);
+        if (await ResolveTaggingEntryAsync(item) is { } entry) ShowMediaFolder(entry);
     }
 
     private async Task OpenTaggingEntryExternallyAsync(TagQueueItem item)

@@ -158,7 +158,7 @@ public sealed class MetadataAdmissionTests(ITestOutputHelper output)
     [Fact]
     public async Task PauseKeepsAlreadyWaitingMetadataOutOfFreedSlotsUntilResume()
     {
-        DownloadQueue queue = new(1, 1024);
+        await using DownloadQueue queue = new(1, 1024);
         using IDisposable held = await queue.AcquireMetadataAsync("one", DownloadPriority.Manual);
         Task<IDisposable> pending = queue.AcquireMetadataAsync("one", DownloadPriority.BoardDiscovery);
         await queue.SetPausedAsync(true);
@@ -173,7 +173,7 @@ public sealed class MetadataAdmissionTests(ITestOutputHelper output)
     [Fact]
     public async Task StopClosesPendingAndFutureMetadataCalls()
     {
-        DownloadQueue queue = new(1, 1024);
+        await using DownloadQueue queue = new(1, 1024);
         using IDisposable held = await queue.AcquireMetadataAsync("one", DownloadPriority.Manual);
         Task<IDisposable> pending = queue.AcquireMetadataAsync("one", DownloadPriority.BoardDiscovery);
         await queue.StopAllAsync();

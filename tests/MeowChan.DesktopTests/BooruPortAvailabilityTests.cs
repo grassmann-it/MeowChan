@@ -1006,7 +1006,7 @@ public sealed class BooruPortAvailabilityTests
                 Producers.BeginStop();
                 await Composition.StopAsync().WaitAsync(Deadline);
                 await Producers.StopAsync().WaitAsync(Deadline);
-                await Queue.StopAllAsync().WaitAsync(Deadline);
+                await Queue.DisposeAsync().AsTask().WaitAsync(Deadline);
             }
             finally
             {

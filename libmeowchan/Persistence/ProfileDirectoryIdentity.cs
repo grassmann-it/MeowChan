@@ -29,13 +29,19 @@ internal sealed class ProfileDirectoryIdentity
     internal string RelocationToken => FormattableString.Invariant(
         $"{_volume:x16}-{_file:x16}-{_birthTime:x16}-{_birthFraction:x16}");
 
-    // A caller can ignore the boot-local Linux device number only after
-    // matching independent, durable filesystem evidence.
-    internal bool MatchesRelocationToken(string recorded, bool confirmedVolume)
+    internal static bool UsesBootLocalDeviceNumber => OperatingSystem.IsLinux() || OperatingSystem.IsMacOS();
+
+    // A caller can ignore the boot-local POSIX device number (Linux or macOS st_dev)
+    // only after matching independent, durable filesystem evidence.
+    internal bool MatchesRelocationToken(string recorded, bool confirmedVolume) =>
+        MatchesRelocationToken(RelocationToken, recorded, confirmedVolume, UsesBootLocalDeviceNumber);
+
+    internal static bool MatchesRelocationToken(string actual, string recorded, bool confirmedVolume,
+        bool allowsDeviceReassignment)
     {
-        string actual = RelocationToken;
         const int devicePrefixLength = 17;
-        return actual == recorded || confirmedVolume && OperatingSystem.IsLinux() && actual.Length == recorded.Length
+        return actual == recorded || confirmedVolume && allowsDeviceReassignment && actual.Length == recorded.Length
+            && actual.Length > devicePrefixLength
             && actual.AsSpan(devicePrefixLength).SequenceEqual(recorded.AsSpan(devicePrefixLength));
     }
 
@@ -121,7 +127,7 @@ internal sealed class ProfileDirectoryIdentity
     {
         if (OperatingSystem.IsWindows())
         {
-            return CreateFile(path, 0xA0 /* FILE_READ_ATTRIBUTES | FILE_TRAVERSE */,
+            return CreateFile(RegularProfileFile.WindowsReadPath(path), 0xA0 /* FILE_READ_ATTRIBUTES | FILE_TRAVERSE */,
                 7 /* SHARE_READ | SHARE_WRITE | SHARE_DELETE */, IntPtr.Zero, 3 /* OPEN_EXISTING */,
                 0x02000000 /* BACKUP_SEMANTICS */, IntPtr.Zero);
         }
@@ -192,7 +198,7 @@ internal sealed class ProfileDirectoryIdentity
     {
         if (OperatingSystem.IsWindows())
         {
-            using SafeFileHandle handle = CreateFile(path, 0x80 /* FILE_READ_ATTRIBUTES */,
+            using SafeFileHandle handle = CreateFile(RegularProfileFile.WindowsReadPath(path), 0x80 /* FILE_READ_ATTRIBUTES */,
                 7 /* SHARE_READ | SHARE_WRITE | SHARE_DELETE */, IntPtr.Zero, 3 /* OPEN_EXISTING */,
                 0x02000000 /* BACKUP_SEMANTICS */, IntPtr.Zero);
             ProfileDirectoryIdentity identity = Capture(handle);
@@ -235,7 +241,7 @@ internal sealed class ProfileDirectoryIdentity
 
     private static ProfileDirectoryIdentity CaptureWindows(string path, bool allowLinks)
     {
-        using SafeFileHandle handle = CreateFile(path, 0x80 /* FILE_READ_ATTRIBUTES */,
+        using SafeFileHandle handle = CreateFile(RegularProfileFile.WindowsReadPath(path), 0x80 /* FILE_READ_ATTRIBUTES */,
             7 /* SHARE_READ | SHARE_WRITE | SHARE_DELETE */, IntPtr.Zero, 3 /* OPEN_EXISTING */,
             0x02200000 /* BACKUP_SEMANTICS | OPEN_REPARSE_POINT */, IntPtr.Zero);
         return CaptureWindows(handle, allowLinks);

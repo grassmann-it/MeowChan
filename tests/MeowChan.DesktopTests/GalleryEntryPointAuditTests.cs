@@ -243,6 +243,32 @@ public sealed class GalleryEntryPointAuditTests
         }
     });
 
+    [Fact]
+    public void SavingAFrameNeverWritesAfterTheContentBoundaryWithdraws() => DownloadWindowFixture.Run(async fixture =>
+    {
+        using TempDirectory destination = new();
+        await using var video = new GalleryVideoPlayer();
+        await using var viewer = new GalleryViewer();
+        Set(viewer, "_video", video);
+        GalleryEntry entry = LooseVideo("video-a", destination.Path);
+        int request = viewer.MediaRequestGeneration + 1;
+        Set(viewer, "_entry", entry);
+        Set(viewer, "_request", request);
+        Set(viewer, "_videoReadyRequest", request);
+        typeof(GalleryViewer).GetMethod("RefreshFrameCommands", Fields)!.Invoke(viewer, null);
+        bool allowed = true;
+        viewer.CaptureVideoFrameForTests = (_, path) =>
+        {
+            // The boundary tightens while the frame is being encoded.
+            allowed = false;
+            return GalleryFramePng.WriteAsync(new(1, 1, [0, 0, 255, 255]), path);
+        };
+
+        Assert.Null(await viewer.SaveVideoFrameAsync(entry, request, destination.Path, () => allowed));
+        Assert.Empty(Directory.EnumerateFiles(destination.Path));
+        Set(viewer, "_video", null);
+    });
+
     private static GalleryEntry LooseVideo(string id, string directory)
     {
         string name = id + ".mp4";

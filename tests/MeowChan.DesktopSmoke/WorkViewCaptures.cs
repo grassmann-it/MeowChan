@@ -555,7 +555,9 @@ internal static class WorkViewCaptures
     // No orphaned rows: every control-backed row of the policy is registered by a control of this window.
     private static void CheckRegistrations(MainWindow window)
     {
-        _ = window.RulesPage; // builds every deferred page (Rules, Sources, Plugins), so their ids are registered before the check
+        _ = window.RulesPage;
+        _ = window.SettingsEditor;
+        _ = MergedSourcesSmoke.EnsureSourcesHost(window);
         Control[] mine = WorkViewElement.All().Where(control => BelongsToWindow(control, window)).ToArray();
         HashSet<string> registered = mine.Select(control => WorkViewElement.GetId(control)!).ToHashSet(StringComparer.Ordinal);
         string[] orphaned = WorkViewPolicy.Entries
@@ -791,15 +793,16 @@ internal static class WorkViewCaptures
                         throw new InvalidOperationException($"rules/{viewName}: {id} is a required element but is not shown.");
                 break;
             case "plugins":
-                if (!Find(window, WorkViewPage.Sources, "plugins.header.refresh").IsEffectivelyVisible)
-                    throw new InvalidOperationException($"plugins/{viewName}: Refresh is not shown.");
-                Control more = Find(window, WorkViewPage.Sources, "plugins.header.add").FindLogicalAncestorOfType<PluginsPage>()!
-                    .FindControl<Button>("PluginsMoreButton")!;
-                bool moved = new[] { "plugins.header.add", "plugins.header.folder" }
-                    .Any(id => WorkViewPolicy.Resolve(id, view) == Presence.Overflow
-                        && WorkViewElement.GetStateVisible(Find(window, WorkViewPage.Sources, id)));
-                if (more.IsVisible != moved)
-                    throw new InvalidOperationException($"plugins/{viewName}: the More button is {(more.IsVisible ? "shown" : "hidden")} but the view {(moved ? "moved" : "moved no")} header action(s) under it.");
+                Control refresh = Find(window, WorkViewPage.Sources, "plugins.header.refresh");
+                Control folder = Find(window, WorkViewPage.Sources, "plugins.header.folder");
+                PluginsPage plugins = refresh.FindLogicalAncestorOfType<PluginsPage>()!;
+                Control more = plugins.FindControl<Button>("PluginsMoreButton")!;
+                if (refresh.IsEffectivelyVisible != folder.IsEffectivelyVisible)
+                    throw new InvalidOperationException($"plugins/{viewName}: Refresh and Folder did not move together.");
+                bool needsMore = !refresh.IsEffectivelyVisible || view == WorkView.Barebones &&
+                    (!plugins.FindControl<ComboBox>("PluginListFilter")!.IsVisible || !plugins.FindControl<Button>("PluginListSelect")!.IsVisible);
+                if (more.IsVisible != needsMore)
+                    throw new InvalidOperationException($"plugins/{viewName}: More did not match the available actions.");
                 break;
         }
     }

@@ -16,6 +16,8 @@ public partial class MainWindow
     private readonly ClipboardUrlMonitor _clipboardUrlMonitor = new();
     private DispatcherTimer? _clipboardUrlTimer;
     private bool _clipboardMonitorInitialized;
+    /// <summary>Clipboard refreshes that left the hidden suggestion panel untouched (diagnostics and tests).</summary>
+    internal int ClipboardHiddenRefreshes { get; private set; }
 
     private bool CanScanClipboard => _hasOpened && _restoreCompleted && !_isClosing && !_importing
         && !WorkspaceCommandBusy && IsEnabled && _session.State == DesktopSessionState.Ready
@@ -47,6 +49,14 @@ public partial class MainWindow
         // What a read had to leave out is shown too, with the setting that changes it; without URLs only Dismiss remains.
         string? notice = _clipboardUrlMonitor.NoticeText();
         panel.IsVisible = enabled && (count > 0 || notice != null) && CanShowClipboardSuggestion;
+        if (!panel.IsVisible)
+        {
+            // P-090: a poll every two seconds (also in the tray, where the opt-in keeps monitoring) must not rebuild
+            // texts nobody sees; the next refresh that shows the panel writes them, in the current language.
+            ClipboardSuggestionAccept.IsEnabled = false;
+            ClipboardHiddenRefreshes++;
+            return;
+        }
         ClipboardSuggestionTitle.Text = count > 0 ? Texts.T("clipboard.monitor.found", count) : notice ?? string.Empty;
         ClipboardSuggestionNotice.Text = count > 0 ? notice : null;
         ClipboardSuggestionNotice.IsVisible = count > 0 && notice != null;

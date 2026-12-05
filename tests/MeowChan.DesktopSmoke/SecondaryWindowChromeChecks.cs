@@ -69,14 +69,13 @@ internal static class SecondaryWindowChromeChecks
             "Main window kept its own caption buttons or lost its header in the system fallback.");
         Require(Win32Properties.GetWindowCornerPreference(owner) == WindowChrome.CornerPreference(OperatingSystem.IsWindows()),
             "Main window has the wrong corner request for this platform in the system fallback.");
-        var key = new MeowChan.Favorites.FavoriteAssetKey(new ResourceId("4chan", "g", "123"), "chrome", "original", new string('a', 64));
-        foreach ((string name, Func<Window> create) in new (string, Func<Window>)[]
+        await CheckFallbackAsync(new AboutWindow(), "about");
+        using var manager = new MediaRatingsManagerDialog(owner.SessionHost);
+        await CheckFallbackAsync(manager, "ratings-manager");
+        owner.Activate();
+
+        async Task CheckFallbackAsync(Window window, string name)
         {
-            ("about", () => new AboutWindow()),
-            ("ratings-manager", () => new MediaRatingsManagerDialog(owner.SessionHost))
-        })
-        {
-            Window window = create();
             bool closed = false;
             window.Closed += (_, _) => closed = true;
             try
@@ -102,7 +101,6 @@ internal static class SecondaryWindowChromeChecks
             }
             finally { if (!closed) window.Close(); }
         }
-        owner.Activate();
     }
 
     private static async Task WaitForFallbackMappingAsync(Window window)
@@ -118,7 +116,7 @@ internal static class SecondaryWindowChromeChecks
     // Modal list dialog on the dialog factory (modals plan MD2): Dialog variant, no minimize; Escape keeps closing it.
     private static async Task CheckRatingsManagerAsync(MainWindow owner)
     {
-        var dialog = new MediaRatingsManagerDialog(owner.SessionHost);
+        using var dialog = new MediaRatingsManagerDialog(owner.SessionHost);
         bool closed = false;
         dialog.Closed += (_, _) => closed = true;
         try

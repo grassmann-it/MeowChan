@@ -30,9 +30,9 @@ internal sealed class FrameCodec : IDisposable
         int length = BinaryPrimitives.ReadInt32LittleEndian(_prefix);
         if (length <= 0 || length > ProtocolVersion.MaximumFrameBytes)
             throw new FrameLimitException("The protocol frame length is outside the allowed range.");
-        // The body is parsed into an envelope whose payload owns a copy of its JSON, so the
-        // pooled buffer can be returned as soon as parsing ends.
-        byte[] bytes = ArrayPool<byte>.Shared.Rent(length);
+        // The payload owns its parsed JSON. Keep large, short-lived pipe bodies out of the
+        // process-wide pool, where a burst on different worker threads can retain each size class.
+        byte[] bytes = FrameBuffer.Allocate(length);
         WireEnvelope envelope;
         try
         {
@@ -40,7 +40,7 @@ internal sealed class FrameCodec : IDisposable
             envelope = JsonSerializer.Deserialize<WireEnvelope>(bytes.AsSpan(0, length), WireJson.Options)
                 ?? throw new JsonException("Empty protocol envelope.");
         }
-        finally { ArrayPool<byte>.Shared.Return(bytes); }
+        finally { FrameBuffer.Release(bytes); }
         if (envelope.Version != ProtocolVersion.Major || string.IsNullOrWhiteSpace(envelope.RequestId)
             || envelope.RequestId.Length > 128 || string.IsNullOrWhiteSpace(envelope.Operation))
             throw new InvalidDataException("Invalid protocol version or envelope identity.");
@@ -50,52 +50,54 @@ internal sealed class FrameCodec : IDisposable
     public Task WriteAsync(WireEnvelope envelope, CancellationToken cancellationToken) =>
         TryWriteAsync(envelope, null, cancellationToken);
 
+    public Task WritePayloadAsync<TPayload>(WireEnvelope<TPayload> envelope, CancellationToken cancellationToken, int payloadBytesHint = 0) =>
+        TryWritePayloadAsync(envelope, null, cancellationToken, payloadBytesHint);
+
     /// <summary>Runs admission with the writer held. The admission callback must start the write synchronously if accepted.</summary>
-    internal async Task<bool> TryWriteAsync(WireEnvelope envelope, Func<Action, bool>? tryStart,
+    internal Task<bool> TryWriteAsync(WireEnvelope envelope, Func<Action, bool>? tryStart,
+        CancellationToken cancellationToken) =>
+        TryWriteCoreAsync(() => FrameBuffer.Serialize(envelope), tryStart, cancellationToken);
+
+    /// <summary>Streams a typed payload directly into the length-prefixed frame without an intermediate JsonElement DOM.</summary>
+    internal Task<bool> TryWritePayloadAsync<TPayload>(WireEnvelope<TPayload> envelope, Func<Action, bool>? tryStart,
+        CancellationToken cancellationToken, int payloadBytesHint = 0) =>
+        TryWriteCoreAsync(() => FrameBuffer.SerializePayload(envelope, payloadBytesHint), tryStart, cancellationToken);
+
+    private async Task<bool> TryWriteCoreAsync(Func<FrameBuffer> serialize, Func<Action, bool>? tryStart,
         CancellationToken cancellationToken)
     {
-        // The frame is serialized once into a pooled buffer behind its length prefix. The
-        // limit applies while serializing, so an oversized payload stops near 16 MiB.
-        FrameBuffer? pendingFrame = null;
+        await _writer.WaitAsync(cancellationToken).ConfigureAwait(false);
+        Task? write = null;
+        FrameBuffer? frame = null;
         try
         {
-            pendingFrame = FrameBuffer.Serialize(envelope);
-            await _writer.WaitAsync(cancellationToken).ConfigureAwait(false);
-            // Once started, a frame is always finished: a partial frame would desynchronize the peer.
-            // A cancelled caller stops waiting; the lock stays held until the write ends or the
-            // owner kills the worker on its cancellation grace, which breaks a hung pipe.
-            Task? write = null;
-            try
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                if (tryStart is null) StartWrite();
-                else if (!tryStart(StartWrite)) return false;
-            }
-            finally
-            {
-                if (write is null) _writer.Release();
-            }
-
-            try { await write!.WaitAsync(cancellationToken).ConfigureAwait(false); }
-            catch (OperationCanceledException)
-            {
-                _ = write!.ContinueWith(static task => _ = task.Exception, CancellationToken.None,
-                    TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-                throw;
-            }
-            return true;
-
-            void StartWrite()
-            {
-                write = WriteFrameAsync(pendingFrame!);
-                pendingFrame = null;
-            }
+            cancellationToken.ThrowIfCancellationRequested();
+            frame = serialize();
+            cancellationToken.ThrowIfCancellationRequested();
+            if (tryStart is null) StartWrite();
+            else if (!tryStart(StartWrite)) return false;
         }
         finally
         {
-            // A started write owns the buffer until the stream has actually consumed it.
-            pendingFrame?.Dispose();
+            if (write is null)
+            {
+                frame?.Dispose();
+                _writer.Release();
+            }
         }
+
+        // After publication starts the stream owns the frame and the semaphore through Flush,
+        // even if the caller stops waiting or a worker exits.
+        try { await write!.WaitAsync(cancellationToken).ConfigureAwait(false); }
+        catch (OperationCanceledException)
+        {
+            _ = write!.ContinueWith(static task => _ = task.Exception, CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            throw;
+        }
+        return true;
+
+        void StartWrite() => write = WriteFrameAsync(frame!);
     }
 
     private async Task WriteFrameAsync(FrameBuffer frame)
@@ -127,8 +129,8 @@ internal sealed class FrameCodec : IDisposable
 internal sealed class FrameLimitException(string message) : IOException(message);
 
 /// <summary>
-/// A pooled, length-prefixed frame. Serialization fails as soon as the written JSON
-/// exceeds the frame limit. The buffer returns to the pool exactly once, on Dispose.
+/// A length-prefixed frame. Serialization fails as soon as the written JSON
+/// exceeds the frame limit. Only the initial scratch size is pooled.
 /// </summary>
 internal sealed class FrameBuffer : IBufferWriter<byte>, IDisposable
 {
@@ -136,20 +138,46 @@ internal sealed class FrameBuffer : IBufferWriter<byte>, IDisposable
     private const int InitialBytes = 16 * 1024;
     private const int LimitBytes = PrefixBytes + ProtocolVersion.MaximumFrameBytes;
     private const long MaximumBufferRequestBytes = LimitBytes * 6L;
-    private byte[]? _buffer = ArrayPool<byte>.Shared.Rent(InitialBytes);
+    private byte[]? _buffer;
     private int _written = PrefixBytes;
 
-    /// <summary>Frames currently holding a pooled buffer, for lifetime tests.</summary>
+    /// <summary>Frames currently holding a buffer, for lifetime tests.</summary>
     internal static int Outstanding => Volatile.Read(ref s_outstanding);
     private static int s_outstanding;
 
-    private FrameBuffer() => Interlocked.Increment(ref s_outstanding);
+    private FrameBuffer(int initialCapacity = InitialBytes)
+    {
+        int size = (int)Math.Clamp((long)initialCapacity, InitialBytes, LimitBytes);
+        _buffer = Allocate(size);
+        Interlocked.Increment(ref s_outstanding);
+    }
+
+    // A large frame or a pessimistic JSON escape hint needs contiguous storage for this write
+    // only. Rent up to the existing scratch size and allocate larger requests at their exact size.
+    internal static byte[] Allocate(int size) => size <= InitialBytes
+        ? ArrayPool<byte>.Shared.Rent(size) : GC.AllocateUninitializedArray<byte>(size);
+
+    internal static void Release(byte[] buffer)
+    {
+        if (buffer.Length <= InitialBytes) ArrayPool<byte>.Shared.Return(buffer);
+    }
 
     internal ReadOnlyMemory<byte> Memory => (_buffer ?? throw new ObjectDisposedException(nameof(FrameBuffer))).AsMemory(0, _written);
+    internal int BufferCapacity => _buffer?.Length ?? 0;
 
-    internal static FrameBuffer Serialize(WireEnvelope envelope)
+    internal static FrameBuffer Serialize(WireEnvelope envelope) => SerializeCore(envelope, InitialBytes);
+
+    internal static FrameBuffer SerializePayload<TPayload>(WireEnvelope<TPayload> envelope, int payloadBytesHint = 0)
     {
-        FrameBuffer frame = new();
+        int initialBytes = payloadBytesHint <= 0
+            ? InitialBytes
+            : (int)Math.Clamp((long)PrefixBytes + 256 + payloadBytesHint, InitialBytes, LimitBytes);
+        return SerializeCore(envelope, initialBytes);
+    }
+
+    private static FrameBuffer SerializeCore<TEnvelope>(TEnvelope envelope, int initialBytes)
+    {
+        FrameBuffer frame = new(initialBytes);
         try
         {
             using (Utf8JsonWriter writer = new(frame, new JsonWriterOptions { Encoder = WireJson.Options.Encoder, SkipValidation = true }))
@@ -194,17 +222,17 @@ internal sealed class FrameBuffer : IBufferWriter<byte>, IDisposable
         if (buffer.Length - _written >= required) return;
         long doubled = Math.Min((long)buffer.Length * 2, LimitBytes);
         long size = Math.Max(minimumSize, doubled);
-        byte[] next = ArrayPool<byte>.Shared.Rent((int)size);
+        byte[] next = Allocate((int)size);
         buffer.AsSpan(0, _written).CopyTo(next);
         _buffer = next;
-        ArrayPool<byte>.Shared.Return(buffer);
+        Release(buffer);
     }
 
     public void Dispose()
     {
         byte[]? buffer = Interlocked.Exchange(ref _buffer, null);
         if (buffer is null) return;
-        ArrayPool<byte>.Shared.Return(buffer);
+        Release(buffer);
         Interlocked.Decrement(ref s_outstanding);
     }
 }

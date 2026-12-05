@@ -150,7 +150,9 @@ public sealed class ToolbarVisualIconAuditTests
     {
         using TempDirectory profile = new();
         new Config { CloseToTray = false, MonitorClipboardUrls = false, FirstRunSetupVersion = 1, WorkspaceMode = WorkView.Advanced.ToSetting() }.SaveConfig(profile.Path);
-        MainWindow window = new(new DesktopSessionHost(profile.Path, [])) { Width = 1600, Height = 900 };
+        MainWindow window = MainWindow.CreateWithSessionFactory(() => new DesktopSessionHost(profile.Path, []));
+        window.Width = 1600;
+        window.Height = 900;
         TaskCompletionSource closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
         window.Closed += (_, _) => closed.TrySetResult();
         try
@@ -321,7 +323,8 @@ public sealed class ToolbarVisualIconAuditTests
         {
             Audit(media.ToolbarRow, "MediaRefresh");
             window.ShowPage(plugins);
-            Audit(Bar(plugins, "PluginsHeaderActions"), "PluginsAdd", "PluginsMoreButton", "PluginCategory");
+            Audit(Bar(plugins, "PluginsHeaderActions"), "PluginsAdd", "PluginsRefresh", "PluginsFolder");
+            Assert.Contains(Bar(plugins, "PluginListTools").GetVisualDescendants().OfType<Control>(), control => control.Name == "PluginCategory");
             window.ShowPage(rules);
             Audit(Bar(rules, "RulesHeaderRow"), "RulesHelpButton");
             Audit(Bar(rules, "RulesOverviewEmptyActions"), "CreateFirstRuleButton");

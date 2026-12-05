@@ -19,6 +19,7 @@ using MeowChan.PluginHost.Installation;
 using MeowChan.PluginHost.Secrets;
 using MeowChan.PluginSdk;
 using MeowChan.Secrets;
+using MeowChan.Tests.Shared;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
@@ -410,7 +411,7 @@ public sealed partial class BooruPluginRuntimeCompositionTests
             string directory = sessionProfile ?? profile;
             using ProfileLease lease = ProfileLease.Acquire(directory);
             using SemaphoreSlim permissionGate = new(1, 1);
-            DownloadQueue queue = new(config.MaxParallelDownloads, config.BandwidthLimiter);
+            await using DownloadQueue queue = new(config.MaxParallelDownloads, config.BandwidthLimiter);
             try
             {
                 // A real production session, but with no real network or vault.

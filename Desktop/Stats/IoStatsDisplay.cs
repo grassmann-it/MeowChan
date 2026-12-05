@@ -196,11 +196,8 @@ internal static class IoStatsDisplay
             : Math.Round(perSecond, MidpointRounding.AwayFromZero).ToString("0", format);
     }
 
-    /// <summary>
-    /// Whether the window holds a <see cref="IoStatsVisibility.Window"/> claim: only while the window can be seen and
-    /// something that shows the rates (the header graph or the statistics page) is visible too. A hidden, minimized or
-    /// closing window, and a narrow window with another page open, claim nothing, so no timer runs for nobody.
-    /// </summary>
-    internal static IoStatsVisibility Claim(bool windowShown, bool graphVisible, bool pageVisible) =>
-        windowShown && (graphVisible || pageVisible) ? IoStatsVisibility.Window : IoStatsVisibility.None;
+    /// <summary>Visible rate displays request live updates; an open but hidden window only keeps the history warm.</summary>
+    internal static IoStatsVisibility Claim(bool windowShown, bool graphVisible, bool pageVisible, bool keepHiddenHistory = false) =>
+        windowShown ? (graphVisible || pageVisible ? IoStatsVisibility.Window : IoStatsVisibility.None)
+            : (keepHiddenHistory ? IoStatsVisibility.HiddenWindow : IoStatsVisibility.None);
 }

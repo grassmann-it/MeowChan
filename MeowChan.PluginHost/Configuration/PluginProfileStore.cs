@@ -84,15 +84,15 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
     {
         candidate = Clone(candidate);
         ValidateObservation(candidate);
-        return MutateAsync(expectedRevision, state =>
+        return MutateDocumentAsync(expectedRevision, document =>
         {
-            state = ReleaseProvisionalOwners(state, [candidate]);
+            PluginProfileSnapshot state = ReleaseProvisionalOwners(document.Profile, [candidate]);
             PluginActivationSnapshot plugin = FindOrCreate(state, candidate.PluginId);
             List<PluginCandidateSnapshot> candidates = plugin.Candidates.Where(item => item.CandidateId != candidate.CandidateId).ToList();
-            if (state.Plugins.Any(item => item.PluginId != candidate.PluginId && item.Candidates.Any(existing => existing.CandidateId == candidate.CandidateId)))
+            if (CandidateOwners(state, document.Provenance).TryGetValue(candidate.CandidateId, out string? owner) && owner != candidate.PluginId)
                 throw new ArgumentException("A candidate identity cannot move to another plugin implicitly.");
             candidates.Add(ToSnapshot(candidate));
-            return Replace(state, plugin with { Candidates = candidates });
+            return Task.FromResult(document with { Profile = Replace(state, plugin with { Candidates = candidates }) });
         }, cancellationToken);
     }
 
@@ -120,6 +120,8 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
         {
             // The binding in the envelope that this startup update is replacing.
             string? boundReselectionBackup = document.ReselectionBackupSha256;
+            var priorProvenance = document.Provenance;
+            bool prunedInventory = false;
             Task<string?>? reselectionBackupCheck = null;
             if (proofs is not null)
             {
@@ -134,6 +136,11 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                     if (known is null) evidence.Add(proof);
                 }
                 document = document with { Provenance = evidence, RestrictedSourceIds = restricted ?? [] };
+                if (evidence.Count > BundledCandidateMigration.MaximumEvidence)
+                {
+                    document = document with { Provenance = RetainProvenance(document, observations) };
+                    prunedInventory = document.Provenance.Count < evidence.Count;
+                }
                 BundledCandidateMigration.Validate(document);
             }
             // Capture the live authority itself, not only its union with persisted/startup
@@ -147,14 +154,17 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
             state = ReleaseProvisionalOwners(state, observations);
             // A source file changing its declared plugin identity is an unavailable update of
             // that existing candidate, not permission to transfer its configuration or rights.
-            Dictionary<string, string> candidateOwners = state.Plugins.SelectMany(plugin => plugin.Candidates
-                .Select(candidate => (candidate.CandidateId, plugin.PluginId)))
-                .ToDictionary(item => item.CandidateId, item => item.PluginId, StringComparer.Ordinal);
+            var candidateOwners = CandidateOwners(state, priorProvenance);
+            var history = document.Provenance.ToLookup(proof => proof.CandidateId, StringComparer.Ordinal);
             PluginCandidateObservation[] startup = observations.Select(candidate =>
-                candidateOwners.TryGetValue(candidate.CandidateId, out string? owner) && owner != candidate.PluginId
-                    ? new PluginCandidateObservation(candidate.CandidateId, owner, null, null,
-                        $"Candidate plugin identity changed from '{owner}' to '{candidate.PluginId}'. Install it as a separate candidate to select the new identity explicitly.", candidate.CandidatePath)
-                    : candidate).ToArray();
+            {
+                if (!candidateOwners.TryGetValue(candidate.CandidateId, out string? owner) || owner == candidate.PluginId) return candidate;
+                // A failed probe at a retired path did not declare a new identity. Keep its failure under the known owner.
+                if (candidate.Description is null && candidate.Problem is not null && candidate.PluginId == "unavailable-" + candidate.CandidateId)
+                    return candidate with { PluginId = owner };
+                return new PluginCandidateObservation(candidate.CandidateId, owner, null, null,
+                    $"Candidate plugin identity changed from '{owner}' to '{candidate.PluginId}'. Install it as a separate candidate to select the new identity explicitly.", candidate.CandidatePath);
+            }).ToArray();
             // A bundled identity replaced by its delivered successor keeps its record but no longer claims sources.
             HashSet<string> superseded = Configuration.SupersededBundledPlugins.AtStartup(state, startup, proofs, SupersededBundledPlugins);
             // Preserve the old ownership of active source IDs before any new candidates are considered.
@@ -287,7 +297,7 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                         // candidate, ambiguous inventory or newly discovered right cannot use it.
                         // An older consent also cannot bypass the current delivery contract.
                         var currentSlot = proofs?.Where(p => p.SlotId == binding.SlotId).ToArray();
-                        bindingMatches = old.BundledSourceOptIn == added && present.Length == 1 &&
+                        bindingMatches = old.BundledSourceOptIn == BundledFamilyExpansion.RequiredSiteOptIn(pluginId, added) && present.Length == 1 &&
                             currentSlot is { Length: 1 } && BundledCandidateMigration.Matches(currentSlot[0], candidate!) &&
                             binding.OriginalRelease is { } original && candidate!.Description is { } targetDescription &&
                             BundledFamilyExpansion.AddedSource(binding.SlotId, original.Description, targetDescription) == added;
@@ -533,9 +543,23 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                 // blocked or failed start never keeps presenting a stale active build. When the attempt
                 // ends exactly where it began, nothing changed: keep the persisted entry (and its fence)
                 // so a clean start on an unchanged profile writes nothing.
+                int candidatesBeforeCleanup = next.Candidates.Count;
+                next = RetireMissingCandidates(next, document.Bindings.FirstOrDefault(b => b.PluginId == pluginId), history, proofs);
+                prunedInventory |= candidatesBeforeCleanup != next.Candidates.Count;
                 plugins.Add(SameExceptRevision(old, next) ? old : next);
             }
-            return document with { Profile = state with { Plugins = plugins } };
+            document = document with { Profile = state with { Plugins = plugins } };
+            if (proofs is null) return document;
+            var retainedProofs = RetainProvenance(document, observations);
+            prunedInventory |= retainedProofs.Count < document.Provenance.Count;
+            if (prunedInventory && document.InventoryBackupSha256 is null && startupOriginal is not null)
+            {
+                string hash = Convert.ToHexStringLower(SHA256.HashData(startupOriginal));
+                await PreserveExactFileAsync(Path.Combine(directory, $"state.pre-inventory-{hash}.json"),
+                    startupOriginal, MaximumStoreBytes, cancellationToken, "Plugin inventory backup").ConfigureAwait(false);
+                document = document with { InventoryBackupSha256 = hash };
+            }
+            return document with { Provenance = retainedProofs };
         }, cancellationToken));
     }
 
@@ -613,7 +637,7 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
             return document with
             {
                 Profile = Replace(document.Profile, plugin with { Pending = pending, AutomaticSdkTransition = null,
-                    Problem = "Confirmed bundled repair saved for next start; original selection and rollback retained." }),
+                    Problem = PluginActivationProblems.RepairConfirmed }),
                 Bindings = document.Bindings.Where(b => b.PluginId != plugin.PluginId).Append(binding).ToArray()
             };
         }, cancellationToken);
@@ -857,7 +881,7 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
         // A v1 document is never skipped: every startup still carries it through the writer
         // (pre-v2 backup policy and migration), exactly as before.
         if (skipWriteWhenUnchanged && original is not null && originalVersion != FormatVersion && !preserveReselectionBackup &&
-            SdkJson.Serialize(document).AsSpan().SequenceEqual(SdkJson.Serialize(updated))) return Clone(state);
+            SdkJson.Serialize(document).AsSpan().SequenceEqual(SdkJson.Serialize(updated))) return WithRepairTargets(Clone(state), document.Bindings);
         if (preserveReselectionBackup && original is not null)
             updated = updated with { ReselectionBackupSha256 = document.ReselectionBackupSha256
                 ?? Convert.ToHexStringLower(SHA256.HashData(original)) };
@@ -932,7 +956,7 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
         }
         finally { if (!preserveTemporary && File.Exists(temporary)) File.Delete(temporary); }
         MeowChan.Diagnostics.PerformanceDiagnostics.Record("plugin.profile.write", "replaced");
-        return Clone(next);
+        return WithRepairTargets(Clone(next), updated.Bindings);
     }
 
     private static async Task<byte[]> ReadBoundedStateBytesAsync(string file, CancellationToken token, int limit = MaximumStoreBytes)
@@ -1007,8 +1031,20 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
     }
 
-    private async Task<PluginProfileSnapshot> ReadCoreAsync(CancellationToken cancellationToken) =>
-        (await ReadDocumentCoreAsync(cancellationToken).ConfigureAwait(false)).Profile;
+    private async Task<PluginProfileSnapshot> ReadCoreAsync(CancellationToken cancellationToken)
+    {
+        var document = await ReadDocumentCoreAsync(cancellationToken).ConfigureAwait(false);
+        return WithRepairTargets(document.Profile, document.Bindings);
+    }
+
+    private static PluginProfileSnapshot WithRepairTargets(PluginProfileSnapshot profile, IReadOnlyList<BundledRepairBinding> bindings)
+    {
+        if (bindings.Count == 0) return profile;
+        var targets = bindings.ToDictionary(binding => (binding.PluginId, binding.SelectedCandidateId), binding => binding.TargetCandidateId);
+        return profile with { Plugins = profile.Plugins.Select(plugin => plugin.SelectedCandidateId is { } anchor &&
+            targets.TryGetValue((plugin.PluginId, anchor), out string? target)
+            ? plugin with { RepairTargetCandidateId = target } : plugin).ToArray() };
+    }
 
     private async Task<BundledProfileDocument> ReadDocumentCoreAsync(CancellationToken cancellationToken,
         Action<byte[], int>? validatedEnvelope = null)

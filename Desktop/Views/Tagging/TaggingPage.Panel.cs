@@ -63,7 +63,10 @@ public sealed partial class TaggingPage
     internal QuickSettingsHost? SidebarVideoSettings { get; init; }
     internal Func<string, MediaLibraryEntry, Func<bool>, Task>? ExecutePanelDecisionAsync { get; set; }
     internal ToggleButton PanelToggle => _panelToggle;
+    internal ReaderMediaSidebar? PanelForTests => _taggingPanel;
     internal bool IsPanelShown => !_queueWork.Ended && _taggingPanel is { IsEffectivelyVisible: true };
+    /// <summary>The sidebar's header as read aloud and shown (tests); empty without a sidebar.</summary>
+    internal string PanelHeaderLine => _taggingPanel?.HeaderLine ?? string.Empty;
 
     internal void ConfigurePanelInfo(ReaderMediaPreferences preferences)
     {
@@ -410,6 +413,21 @@ public sealed partial class TaggingPage
         _taggingPanel?.ShowEmpty();
         _taggingPanel?.SetBooruPictureTreatment(BooruPreviewTreatment.Show, resetReveal: true);
         _ = ReleasePanelVideos();
+    }
+
+    /// <summary>Releases the panel's picture lease and cached manifest views while the main window is hidden.</summary>
+    internal void ReleaseHiddenState()
+    {
+        if (_queueWork.Ended) return;
+        StopPanel();
+        _thumbnails.Clear();
+    }
+
+    /// <summary>Restores the panel's preview when returning from the tray or minimize if nothing is shown yet.</summary>
+    internal void ResumeVisiblePanel()
+    {
+        if (_queueWork.Ended || !IsPanelShown || _taggingPanel is { Load.HasPicture: true } or { Load.Awaiting: true }) return;
+        RebindPanel();
     }
 
     private void CancelPanelLoad()

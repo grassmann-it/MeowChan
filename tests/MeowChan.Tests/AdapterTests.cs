@@ -112,7 +112,7 @@ public sealed class AdapterTests
         _ = provider.GetBoard(new Uri(boardUrl));
         Assert.Equal(0, handler.TotalRequests);
         Assert.Same(client, provider.GetHttpClient());
-        DownloadQueue queue = new DownloadQueue(1, 1024 * 1024);
+        await using DownloadQueue queue = new DownloadQueue(1, 1024 * 1024);
         await using Registry registry = new Registry([provider], queue, directory.Path, TimeSpan.FromHours(1), 3600);
 
         AdmissionResult firstThread = await registry.AddAsync(threadUrl);
@@ -145,7 +145,7 @@ public sealed class AdapterTests
         using HttpClient client = new HttpClient(handler);
         IImageBoard four = Provider(false, client);
         IImageBoard eight = Provider(true, client);
-        DownloadQueue queue = new DownloadQueue(1, 1024 * 1024);
+        await using DownloadQueue queue = new DownloadQueue(1, 1024 * 1024);
         await using Registry registry = new Registry([four, eight], queue, directory.Path, TimeSpan.FromHours(1), 3600);
         try
         {
@@ -179,7 +179,8 @@ public sealed class AdapterTests
         using AdapterHandler handler = new AdapterHandler { FailFirstThreadRequest = true };
         using HttpClient client = new HttpClient(handler);
         IImageBoard provider = Provider(eightKun, client);
-        await using Registry registry = new Registry([provider], new DownloadQueue(1, 1024 * 1024), directory.Path, TimeSpan.FromHours(1), 3600);
+        await using DownloadQueue queue = new(1, 1024 * 1024);
+        await using Registry registry = new Registry([provider], queue, directory.Path, TimeSpan.FromHours(1), 3600);
         AdmissionResult result = await registry.AddAsync(ThreadUrl(eightKun));
         AsyncStepGate clock = Assert.IsAssignableFrom<IManualThread>(result.Thread).Clock;
         await TestWait.UntilAsync(() => clock.Waits == 1);
@@ -201,7 +202,8 @@ public sealed class AdapterTests
         using AdapterHandler handler = new AdapterHandler();
         using HttpClient client = new HttpClient(handler);
         IImageBoard provider = Provider(eightKun, client);
-        await using Registry registry = new Registry([provider], new DownloadQueue(1, 1024 * 1024), directory.Path, TimeSpan.FromHours(1), 3600);
+        await using DownloadQueue queue = new(1, 1024 * 1024);
+        await using Registry registry = new Registry([provider], queue, directory.Path, TimeSpan.FromHours(1), 3600);
         IBoard first = (await registry.AddAsync(BoardUrl(eightKun))).Board!;
         await TestWait.UntilAsync(() => Assert.IsAssignableFrom<IManualBoard>(first).Clock.Waits == 1 && registry.Threads.Count == 1);
         IThread discovered = Assert.Single(registry.Threads);
@@ -227,7 +229,8 @@ public sealed class AdapterTests
         using AdapterHandler handler = new() { MetadataFailure = failure };
         using HttpClient client = new(handler);
         IImageBoard provider = Provider(eightKun, client);
-        await using Registry registry = new([provider], new DownloadQueue(1, 1024 * 1024), directory.Path, TimeSpan.FromHours(1), 3600);
+        await using DownloadQueue queue = new(1, 1024 * 1024);
+        await using Registry registry = new([provider], queue, directory.Path, TimeSpan.FromHours(1), 3600);
         AdmissionResult threadResult = await registry.AddAsync(ThreadUrl(eightKun));
         AdmissionResult boardResult = await registry.AddAsync(BoardUrl(eightKun));
         AsyncStepGate threadClock = Assert.IsAssignableFrom<IManualThread>(threadResult.Thread).Clock;
@@ -254,7 +257,7 @@ public sealed class AdapterTests
         using AdapterHandler handler = new() { IncludeMedia = true, UseSharedOriginalFilename = true };
         using HttpClient client = new(handler);
         IImageBoard provider = Provider(eightKun, client);
-        DownloadQueue queue = new(1, 1024 * 1024);
+        await using DownloadQueue queue = new(1, 1024 * 1024);
         await using Registry registry = new([provider], queue, directory.Path, TimeSpan.FromHours(1), 3600);
         AdmissionResult result = await registry.AddAsync(ThreadUrl(eightKun));
         AsyncStepGate clock = Assert.IsAssignableFrom<IManualThread>(result.Thread).Clock;

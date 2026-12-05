@@ -806,7 +806,7 @@ public sealed class DownloadsBooruWatcherTests
         {
             PluginId = "meowchan.official.danbooru"
         };
-        var queue = new MeowChan.Downloader.DownloadQueue(1, 1L << 30);
+        await using var queue = new MeowChan.Downloader.DownloadQueue(1, 1L << 30);
         BooruProducerLifecycle producers = new(lease.Admission);
         producers.Open();
         await using BooruSessionComposition composition = BooruSessionComposition.Create(

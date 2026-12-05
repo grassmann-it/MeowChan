@@ -16,7 +16,7 @@ public sealed class WorkStatePruneTests
     private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
 
     [Fact]
-    public async Task StartupRemovesOnlySupersededMediaAndKeepsABackup()
+    public async Task AfterStartupReadyPruneRemovesOnlySupersededMediaAndKeepsABackup()
     {
         using TempDirectory directory = new();
         using ProfileLease lease = ProfileLease.Acquire(directory.Path);
@@ -26,7 +26,16 @@ public sealed class WorkStatePruneTests
         Assert.Equal(12, before.Length);
         string[] resources = ResourceRows(Journal(directory.Path));
 
-        await using (Registry registry = await StartAsync(directory.Path, lease, work)) { }
+        string backup = Path.Combine(directory.Path, WorkStateStore.PruneBackupFileName);
+        bool prunedWhileReady = false;
+        work.PruneDeleteObserver = _ => prunedWhileReady = lease.Admission.Phase == ProfileAdmissionPhase.Ready;
+        await WithStartedRegistryAsync(directory.Path, lease, work, beforeReady: () =>
+        {
+            Assert.False(File.Exists(backup));
+            Assert.Equal(before, MediaKeys(Journal(directory.Path)));
+            return Task.CompletedTask;
+        });
+        Assert.True(prunedWhileReady);
 
         Assert.Equal(new[]
         {
@@ -35,7 +44,6 @@ public sealed class WorkStatePruneTests
         }.Order(StringComparer.Ordinal), MediaKeys(Journal(directory.Path)));
         Assert.Equal(resources, ResourceRows(Journal(directory.Path)));
         // The backup is a complete pre-deletion database that opens as a work journal.
-        string backup = Path.Combine(directory.Path, WorkStateStore.PruneBackupFileName);
         Assert.Equal(before, MediaKeys(backup));
         Assert.Equal(resources, ResourceRows(backup));
         Assert.Equal("ok", QuickCheck(backup));
@@ -60,8 +68,7 @@ public sealed class WorkStatePruneTests
         using (ProfileLease lease = ProfileLease.Acquire(directory.Path))
         {
             WorkStateStore work = new(directory.Path, lease);
-            await using (Registry registry = await StartAsync(directory.Path, lease, work))
-                unprunedRegistry = RegistryView(registry);
+            unprunedRegistry = await ReadRegistryViewAsync(directory.Path, lease, work);
             unpruned = StoreView(work);
         }
         Assert.Equal(12, MediaKeys(Journal(directory.Path)).Length);
@@ -71,8 +78,7 @@ public sealed class WorkStatePruneTests
         using (ProfileLease lease = ProfileLease.Acquire(directory.Path))
         {
             WorkStateStore work = new(directory.Path, lease);
-            await using (Registry registry = await StartAsync(directory.Path, lease, work))
-                prunedRegistry = RegistryView(registry);
+            prunedRegistry = await ReadRegistryViewAsync(directory.Path, lease, work);
             pruned = StoreView(work);
         }
 
@@ -80,6 +86,32 @@ public sealed class WorkStatePruneTests
         Assert.Contains(Watching, unprunedRegistry);
         Assert.Equal(unprunedRegistry, prunedRegistry);
         Assert.Equal(unpruned, pruned);
+    }
+
+    [Fact]
+    public void PrunePreservesLocationsOfAllSupersededCompletedReceipts()
+    {
+        using TempDirectory directory = new();
+        using ProfileLease lease = ProfileLease.Acquire(directory.Path);
+        WorkStateStore work = new(directory.Path, lease);
+        WorkResource owner = work.CommitIntent(new WorkResource { Url = Watching, Generation = 1,
+            OutputRoot = directory.Path, Intent = WorkIntent.Watching, IsThread = true });
+        string first = Path.Combine(directory.Path, "first"), second = Path.Combine(directory.Path, "second");
+        foreach (string location in new[] { first, second })
+            Assert.True(work.CommitMedia(new MediaWork
+            {
+                ResourceUrl = Watching, Generation = owner.Generation, MediaIdentifier = Path.GetFileName(location),
+                DownloadUrl = "https://stub.test/media.png", DestinationPath = Path.Combine(location, "media.png"),
+                Status = MediaWorkStatus.Succeeded, CommittedAssetId = new string('a', 64), TargetVolume = "volume"
+            }));
+        WorkResource replacement = work.CommitIntent(owner with { Generation = owner.Generation + 1 });
+        Assert.Equal(2, replacement.Generation);
+
+        Assert.Equal(new WorkJournalPrune(2, null), work.PruneSupersededMedia(null));
+        Assert.Empty(work.LoadMedia(Watching, owner.Generation));
+        Assert.Equal(new[] { new ArchivedMediaStorage(first, "volume"), new ArchivedMediaStorage(second, "volume") },
+            work.ReadArchivedMediaStorage(Watching, new ResourceId("stub", "g", "201"), default)
+                .OrderBy(item => item.Directory, StringComparer.Ordinal));
     }
 
     [Fact]
@@ -134,12 +166,13 @@ public sealed class WorkStatePruneTests
         // A directory at the backup (or its partial copy's) name makes the copy fail on every platform.
         Directory.CreateDirectory(Path.Combine(directory.Path, WorkStateStore.PruneBackupFileName + blocked));
 
-        await using (Registry registry = await StartAsync(directory.Path, lease, work))
+        await WithStartedRegistryAsync(directory.Path, lease, work, registry =>
         {
             Assert.Contains(registry.GetSnapshot().Warnings, warning =>
                 warning.Contains(WorkStateStore.PruneBackupFileName, StringComparison.Ordinal) && warning.Contains("4 superseded", StringComparison.Ordinal));
             Assert.Contains(Watching, registry.Threads.Select(thread => thread.ThreadUri.AbsoluteUri));
-        }
+            return Task.CompletedTask;
+        });
 
         Assert.Equal(before, AllRows(Journal(directory.Path)));
         Assert.False(File.Exists(Path.Combine(directory.Path, WorkStateStore.PruneBackupFileName)));
@@ -208,8 +241,11 @@ public sealed class WorkStatePruneTests
             !row.StartsWith("m|" + Watching + "|1|", StringComparison.Ordinal) && !row.StartsWith("m|" + Watching + "|2|", StringComparison.Ordinal)
             && !row.StartsWith("m|" + Suppressed + "|3|", StringComparison.Ordinal)).ToArray();
 
-        await using (Registry registry = await StartAsync(directory.Path, lease, work))
+        await WithStartedRegistryAsync(directory.Path, lease, work, registry =>
+        {
             Assert.Contains(Watching, registry.Threads.Select(thread => thread.ThreadUri.AbsoluteUri));
+            return Task.CompletedTask;
+        });
 
         Assert.Equal(keptRows, AllRows(Journal(directory.Path)));
         Assert.Contains(Completed + "|1|a", MediaKeys(Journal(directory.Path)));
@@ -228,11 +264,13 @@ public sealed class WorkStatePruneTests
         {
             WorkStateStore work = new(directory.Path, lease);
             Seed(work, directory.Path);
-            await using Registry registry = await StartAsync(directory.Path, lease, work);
-            Assert.Contains(Watching, registry.Threads.Select(thread => thread.ThreadUri.AbsoluteUri));
-            // A completed thread was never admitted; its explicit re-add continues from generation 2.
-            await registry.AddAsync(Completed);
-            Assert.Equal(3, WorkStateAccess.For(work).FindResource(Completed)!.Generation);
+            await WithStartedRegistryAsync(directory.Path, lease, work, async registry =>
+            {
+                Assert.Contains(Watching, registry.Threads.Select(thread => thread.ThreadUri.AbsoluteUri));
+                // A completed thread was never admitted; its explicit re-add continues from generation 2.
+                await registry.AddAsync(Completed);
+                Assert.Equal(3, WorkStateAccess.For(work).FindResource(Completed)!.Generation);
+            });
         }
         // The re-add superseded generation 2; it stays until the next session starts.
         Assert.Contains(Completed + "|2|a", MediaKeys(Journal(directory.Path)));
@@ -240,11 +278,14 @@ public sealed class WorkStatePruneTests
         using (ProfileLease lease = ProfileLease.Acquire(directory.Path))
         {
             WorkStateStore work = new(directory.Path, lease);
-            await using Registry registry = await StartAsync(directory.Path, lease, work);
-            Assert.Contains(Completed, registry.Threads.Select(thread => thread.ThreadUri.AbsoluteUri));
-            Assert.Equal(WorkIntent.Watching, WorkStateAccess.For(work).FindResource(Completed)!.Intent);
-            Assert.Contains(Watching, registry.Threads.Select(thread => thread.ThreadUri.AbsoluteUri));
-            Assert.Equal(["a", "b"], work.LoadMedia(Watching, 3).Select(media => media.MediaIdentifier).ToArray());
+            await WithStartedRegistryAsync(directory.Path, lease, work, registry =>
+            {
+                Assert.Contains(Completed, registry.Threads.Select(thread => thread.ThreadUri.AbsoluteUri));
+                Assert.Equal(WorkIntent.Watching, WorkStateAccess.For(work).FindResource(Completed)!.Intent);
+                Assert.Contains(Watching, registry.Threads.Select(thread => thread.ThreadUri.AbsoluteUri));
+                Assert.Equal(["a", "b"], work.LoadMedia(Watching, 3).Select(media => media.MediaIdentifier).ToArray());
+                return Task.CompletedTask;
+            });
         }
         Assert.DoesNotContain(MediaKeys(Journal(directory.Path)), key => key.StartsWith(Completed, StringComparison.Ordinal));
     }
@@ -259,6 +300,28 @@ public sealed class WorkStatePruneTests
 
         Assert.Equal(new WorkJournalPrune(0, null), work.PruneSupersededMedia(null));
         Assert.Empty(Directory.EnumerateFiles(directory.Path, "work-state.before-prune*"));
+    }
+
+    [Fact]
+    public void DeferredPruneUsesStartupGenerationsAndKeepsAnOwnerThatChangedOrBecameUnreadable()
+    {
+        using TempDirectory directory = new();
+        using ProfileLease lease = ProfileLease.Acquire(directory.Path);
+        WorkStateStore work = new(directory.Path, lease);
+        Seed(work, directory.Path);
+        Commit(work, directory.Path, "https://stub.test/g/thread/206", 3, WorkIntent.Completed, "a");
+        var generations = work.LoadReadableResources().Resources.Select(resource => (resource.Url, resource.Generation)).ToArray();
+        Commit(work, directory.Path, Watching, 4, WorkIntent.Watching, "c");
+        Execute(directory.Path, "UPDATE work_resources SET payload='null' WHERE url=$url", ("$url", Suppressed));
+        long parses = work.PayloadParses;
+
+        Assert.Equal(new WorkJournalPrune(1, null), work.PruneSupersededMedia(null, generations));
+
+        Assert.Equal(parses + 2, work.PayloadParses);
+        string[] retained = MediaKeys(Journal(directory.Path));
+        Assert.Contains(Watching + "|1|a", retained);
+        Assert.Contains(Suppressed + "|3|a", retained);
+        Assert.DoesNotContain(Completed + "|1|a", retained);
     }
 
     // Journals written by earlier builds: version 1 (current layout) and version 0 (before the variant column).
@@ -299,15 +362,29 @@ public sealed class WorkStatePruneTests
 
     private sealed class SimulatedInterruption : Exception;
 
-    private static async Task<Registry> StartAsync(string directory, ProfileLease lease, WorkStateStore work)
+    private static async Task<string> ReadRegistryViewAsync(string directory, ProfileLease lease, WorkStateStore work)
+    {
+        string view = "";
+        await WithStartedRegistryAsync(directory, lease, work, registry =>
+        {
+            view = RegistryView(registry);
+            return Task.CompletedTask;
+        });
+        return view;
+    }
+
+    private static async Task WithStartedRegistryAsync(string directory, ProfileLease lease, WorkStateStore work,
+        Func<Registry, Task>? exercise = null, Func<Task>? beforeReady = null)
     {
         using StubImageBoard provider = new();
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         queue.SetPaused(true);
-        Registry registry = new([provider], queue, directory, TimeSpan.FromMinutes(1), 60,
+        await using Registry registry = new([provider], queue, directory, TimeSpan.FromMinutes(1), 60,
             new SessionStore(directory, lease), workStore: work);
+        registry.BeforeStandaloneStartupReadyForTests = beforeReady;
         await registry.StartAsync(lease);
-        return registry;
+        await registry.ScheduleStartupJournalPrune();
+        if (exercise != null) await exercise(registry);
     }
 
     // What restore reads from the journal: every readable owner, the unreadable keys and each
@@ -366,7 +443,7 @@ public sealed class WorkStatePruneTests
         foreach (string id in media)
             Assert.True(work.CommitMedia(new MediaWork { ResourceUrl = url, Generation = generation, MediaIdentifier = id,
                 DestinationPath = Path.Combine(root, url[^3..], id + ".bin"), DownloadUrl = "https://stub.test/" + id + ".bin",
-                Status = MediaWorkStatus.Succeeded }));
+                Status = MediaWorkStatus.Succeeded, TargetVolume = "volume" }));
         if (intent != WorkIntent.Watching)
             Assert.NotNull(work.CommitState(resource with { Intent = intent,
                 Source = intent == WorkIntent.Completed ? ThreadSourceStateValue.NotFound : ThreadSourceStateValue.Active,

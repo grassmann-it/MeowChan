@@ -254,7 +254,8 @@ public sealed class DownloadsSelectionMenuTests
             }.SaveConfig(profile.Path);
             string[] urls = Enumerable.Range(1000, 5).Select(WatchUrl).ToArray();
             string[] files = await SeedArchiveAsync(profile.Path, urls);
-            using HttpClient client = new(new OfflineTransport());
+            using OfflineTransport transport = new();
+            using HttpClient client = new(transport, disposeHandler: false);
             await using DesktopSessionHost host = new(profile.Path, [new FourChanImageBoard(client)],
                 updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"));
             await using MainWindow window = new(host) { Classes = { MotionPolicy.OffClass } };

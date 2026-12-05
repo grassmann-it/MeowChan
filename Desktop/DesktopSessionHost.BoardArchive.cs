@@ -54,7 +54,7 @@ internal sealed partial class DesktopSessionHost
             EnsureBoardArchiveReady();
             PluginSourceImageBoard source = ArchiveSource(new Uri(thread.Url));
             BoardArchiveThreadDetails? details = await ReadArchiveWhenAdmittedAsync(
-                cancellation => source.ReadBoardArchiveThreadAsync(thread.Url, cancellation), token).ConfigureAwait(false);
+                cancellation => source.ReadBoardArchiveThreadAsync(thread.Url, cancellation, BoardArchiveCacheLimit), token).ConfigureAwait(false);
             return details == null ? null : details with { AlreadyWatching = _registry.ClassifyAdmission(thread.Url)?.AlreadyWatching == true };
         }, token);
 

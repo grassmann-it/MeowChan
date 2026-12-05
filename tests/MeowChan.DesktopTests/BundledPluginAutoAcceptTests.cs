@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Plugins;
 using MeowChan.Desktop.Updates;
 using MeowChan.Downloader;
 using MeowChan.Persistence;
@@ -174,6 +175,156 @@ public sealed class BundledPluginAutoAcceptTests
         Assert.Contains("beim nächsten Start weiter", germanParagraph, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("1.1.0", false, true)]
+    [InlineData("1.2.0", false, true)]
+    [InlineData("1.2.0", true, false)]
+    public async Task EndchanUpgradeFromAnAlreadyRepairedInstallationUsesTheDeliveredSplitOnLaterStarts(
+        string previousSdk, bool hadAliases, bool enabled)
+    {
+        const string pluginId = "meowchan.source.endchan";
+        const string manifest = "MeowChan.Plugin.Endchan.plugin.json";
+        using TempDirectory root = new();
+        string profile = Directory.CreateDirectory(Path.Combine(root.Path, "profile")).FullName;
+        var permission = new SourceMediaIntegrityPermission(pluginId, "endchan", true, 2);
+        var settings = Configure(profile);
+        settings.SourceMediaIntegrityPermissions[SourceMediaIntegrityPermission.CreateKey(pluginId, "endchan")] = permission;
+        settings.SaveConfig(profile);
+        string reference = Directory.CreateDirectory(Path.Combine(root.Path, "reference")).FullName;
+        Configure(reference);
+        using DesktopPluginFixtures offline = new() { RejectAll = true };
+        PluginProfileStore store = new(profile);
+        string anchor, previous;
+        await using (DesktopSessionHost host = CreateHost(reference, offline, false))
+        {
+            await host.StartAsync().WaitAsync(Deadline);
+            Assert.True(host.State == DesktopSessionState.Ready, host.StartupError);
+            PluginSession plugins = Assert.IsType<PluginSession>(host.Plugins);
+            var shipped = Plugin(await plugins.ProfileStore.ReadAsync(), pluginId);
+            var target = shipped.Active!.Description;
+            var retained = target.Sources.Single(source => source.SourceId == "endchan");
+            var added = target.Sources.Single(source => source.SourceId == "magrathea");
+            if (hadAliases)
+                retained = retained with { Routes = [.. retained.Routes, .. added.Routes.Select(route => route with { IsCanonical = false })] };
+            PluginDescription predecessor = previousSdk == "1.1.0" ? Endchan113.Describe() : target with { PluginVersion = hadAliases ? "1.0.1" : "1.0.0",
+                SdkVersion = previousSdk, Sources = [retained] };
+            string slot = BundledCandidateMigration.Slot(manifest);
+            Assert.Null(BundledFamilyExpansion.AddedSource(BundledCandidateMigration.Slot("Foreign.plugin.json"), predecessor, target));
+            Assert.Null(BundledFamilyExpansion.AddedSource(slot, predecessor, target with {
+                Sources = [target.Sources[0], added with { HttpHosts = [new("extra.example", HttpHostPurpose.Metadata)] }]
+            }));
+
+            string manifestPath = shipped.Candidates.Single().CandidatePath!;
+            var first = await StageBundleAsync(plugins, Path.Combine(root.Path, "first", "plugins"), manifestPath, predecessor, true);
+            var second = await StageBundleAsync(plugins, Path.Combine(root.Path, "second", "plugins"), manifestPath, predecessor, true);
+            anchor = first.Proof.CandidateId;
+            previous = second.Proof.CandidateId;
+            var state = await store.ApplyBundledStartupAsync([first.Candidate], [first.Proof], ["endchan"], 0);
+            state = await store.SetEnabledAsync(pluginId, enabled, state.Revision);
+            state = await store.ApplyBundledStartupAsync([second.Candidate], [second.Proof], ["endchan"], state.Revision);
+            var row = Assert.Single((await store.PreviewBundledRepairsAsync()).Rows);
+            state = await store.ConfirmBundledRepairAsync(row, state.Revision);
+            state = await store.ApplyBundledStartupAsync([second.Candidate], [second.Proof], ["endchan"], state.Revision);
+            Assert.Equal(anchor, Plugin(state, pluginId).SelectedCandidateId);
+            Assert.Equal(previous, Plugin(state, pluginId).Active!.CandidateId);
+        }
+
+        foreach (bool accept in new[] { true, false })
+        {
+            await using DesktopSessionHost host = CreateHost(profile, offline, accept);
+            await host.StartAsync().WaitAsync(Deadline);
+            Assert.True(host.State == DesktopSessionState.Ready, host.StartupError);
+            var session = Assert.IsType<PluginSession>(host.Plugins);
+            var plugin = Plugin(await store.ReadAsync(), pluginId);
+            Assert.Equal(anchor, plugin.SelectedCandidateId);
+            Assert.Equal(previous, plugin.LastGood!.CandidateId);
+            Assert.Equal(plugin.Active!.CandidateId, plugin.StartupCandidateId);
+            Assert.NotEqual(previous, plugin.StartupCandidateId);
+            Assert.Null(plugin.Problem);
+            Assert.Equal(enabled, plugin.Enabled);
+            Assert.Contains("magrathea", plugin.Active.Configuration.SourceSettings.Keys);
+            foreach (var (sourceId, url) in new[] { ("endchan", "https://endchan.org/demo/res/123.html"),
+                ("magrathea", "https://magrathea.endchan.net/demo/thread/123.html") })
+            {
+                var adapter = Assert.Single(session.Sources, source => source.CanHandle(new Uri(url)));
+                Assert.Equal(sourceId, adapter.Name);
+                Assert.Equal(enabled, adapter.Enabled);
+            }
+            Assert.Equal(permission, Assert.Single(Config.LoadConfig(profile).SourceMediaIntegrityPermissions).Value);
+            Assert.DoesNotContain((await store.PreviewBundledRepairsAsync()).Rows, row => row.PluginId == pluginId);
+
+            PluginManagementServices management = new(session.ProfileStore, session.CompilationService, session.Inventory,
+                session.PluginDirectory, session.DescribeTestAsync, session.StartTestWorkerAsync, PluginProbe.ReadAsync);
+            var catalog = await management.ReadCatalogAsync(default);
+            var file = Assert.Single(catalog.Entries, entry => entry.PluginId == pluginId);
+            var view = PluginEntryPresentation.Create(file);
+            Assert.True(view.IsSelectedCandidate && view.IsActiveCandidate);
+            Assert.False(view.CandidateChoiceRequired);
+            Assert.Equal(enabled ? PluginNextAction.None : PluginNextAction.Enable, PluginLifecycleSteps.Create(file, view).Next);
+        }
+        Assert.Empty(offline.Requests);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task V1EndchanProfileCanChooseTheVerifiedSplitWithoutTransferringUnprovenRights(bool samePath, bool hasExistingRight)
+    {
+        const string pluginId = "meowchan.source.endchan";
+        using TempDirectory root = new();
+        string reference = Directory.CreateDirectory(Path.Combine(root.Path, "reference")).FullName;
+        Configure(reference);
+        using DesktopPluginFixtures offline = new() { RejectAll = true };
+        await using DesktopSessionHost host = CreateHost(reference, offline, false);
+        await host.StartAsync().WaitAsync(Deadline);
+        Assert.True(host.State == DesktopSessionState.Ready, host.StartupError);
+        PluginSession plugins = Assert.IsType<PluginSession>(host.Plugins);
+        var shipped = Plugin(await plugins.ProfileStore.ReadAsync(), pluginId);
+        string manifest = shipped.Candidates.Single().CandidatePath!;
+        var target = shipped.Active!.Description;
+        var old = target with { SdkVersion = "1.0.0", PluginVersion = "1.0.0",
+            Sources = [target.Sources.Single(source => source.SourceId == "endchan")] };
+        string install = Path.Combine(root.Path, "before", "plugins");
+        var first = await StageBundleAsync(plugins, install, manifest, old, true);
+        PluginProfileStore store = new(Path.Combine(root.Path, "v1-profile"));
+        var state = await store.ApplyStartupAsync([first.Candidate], 0);
+        byte[] original = File.ReadAllBytes(store.StorePath);
+        var current = await StageBundleAsync(plugins, samePath ? install : Path.Combine(root.Path, "after", "plugins"), manifest, target, false);
+        string[] rights = hasExistingRight ? ["endchan"] : [];
+        state = await store.ApplyBundledStartupAsync([current.Candidate], [current.Proof], rights, state.Revision);
+        Assert.Null(Assert.Single(state.Plugins).Active);
+        Assert.Equal(original, File.ReadAllBytes(store.PreV2BackupPath));
+        var row = Assert.Single((await store.PreviewBundledReselectionsAsync()).Rows);
+        if (hasExistingRight)
+        {
+            Assert.Equal("inherited-grants", row.BlockedReason);
+            Assert.False(row.CanConfirm);
+            return;
+        }
+        Assert.True(row.CanConfirm, row.BlockedReason);
+        state = await store.ConfirmBundledReselectionAsync(row, state.Revision);
+        for (int i = 0; i < 2; i++)
+        {
+            state = await store.ApplyBundledStartupAsync([current.Candidate], [current.Proof], rights, state.Revision);
+            var release = Assert.Single(state.Plugins).Active!;
+            Assert.Equal(current.Proof.ExecutionRevision, release.ExecutionRevision);
+            Assert.Equal(new[] { "endchan", "magrathea" }, release.Configuration.SourceSettings.Keys.Order(StringComparer.Ordinal));
+        }
+    }
+
+    private static async Task<(PluginCandidateObservation Candidate, DeliveredCandidateProvenance Proof)> StageBundleAsync(
+        PluginSession plugins, string folder, string manifest, PluginDescription description, bool changedBuild)
+    {
+        CopyBundle(manifest, folder, changedBuild);
+        var candidate = Assert.Single((await plugins.Inventory.ScanAsync(folder)).Candidates,
+            item => item.Kind == PluginCandidateKind.PrebuiltManifest);
+        var imported = await ((IPluginBundleInstaller)plugins.CompilationService).ImportBundleAsync(candidate.Path);
+        var artifact = Assert.IsType<PluginArtifact>(imported.Artifact);
+        return (new(candidate.CandidateId, description.PluginId, artifact, description, CandidatePath: candidate.Path),
+            await PluginInstallationInventory.RecordDeliveredAsync(folder, candidate, artifact, description));
+    }
+
     [Fact]
     public async Task StartupAutoAcceptLogsPinClearingAndReauthorizedPermissionKindsPerPlugin()
     {
@@ -207,8 +358,8 @@ public sealed class BundledPluginAutoAcceptTests
         PluginProfileStore store = new(profile);
         PluginProfileSnapshot prior = await store.ApplyBundledStartupAsync(
             [repairSource.Observation, repairFilter.Observation, orphan.Observation], [sourceProof, filterProof], ["kohlchan"], 0);
-        string filterKey = Assert.Single(repairFilter.Observation.Description!.Filters).FilterKey;
-        prior = await store.SetFilterGrantAsync(filterPlugin, filterKey, new FilterGrantScope("4chan", null, null),
+        string filterKey = Assert.Single(repairFilter.Observation.Description!.Filters).Key;
+        prior = await store.SetGrantAsync(filterPlugin, filterKey, new PluginGrantScope("4chan"),
             FilterDataAccess.CandidateMetadata, prior.Revision);
         Assert.Contains(prior.Grants, grant => grant.PluginId == filterPlugin && grant.Access == FilterDataAccess.CandidateMetadata);
 
@@ -254,7 +405,7 @@ public sealed class BundledPluginAutoAcceptTests
         using Logger pinLogger = new LoggerConfiguration().MinimumLevel.Verbose().WriteTo.Sink(pinSink).CreateLogger();
         using ProfileLease lease = ProfileLease.Acquire(pinProfile);
         using SemaphoreSlim permissionGate = new(1, 1);
-        DownloadQueue queue = new(settings.MaxParallelDownloads, settings.BandwidthLimiter);
+        await using DownloadQueue queue = new(settings.MaxParallelDownloads, settings.BandwidthLimiter);
         try
         {
             await using PluginSession session = new(pinProfile, lease, settings, queue, pinLogger,

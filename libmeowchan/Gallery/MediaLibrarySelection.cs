@@ -14,7 +14,7 @@ namespace MeowChan.Gallery;
 /// Identity of a tile across rebuilds: the bytes (hash and length) for saved files (the shown occurrence may change
 /// with the filter, the bytes do not), the entry itself for a captured but never saved attachment.
 /// </summary>
-internal readonly record struct MediaLibraryTileKey(string? Bytes, MediaLibraryEntry? Entry)
+internal readonly record struct MediaLibraryTileKey(MediaLibraryByteIdentity? Bytes, MediaLibraryEntry? Entry)
 {
     internal static MediaLibraryTileKey Of(MediaLibraryTile tile)
     {
@@ -26,7 +26,7 @@ internal readonly record struct MediaLibraryTileKey(string? Bytes, MediaLibraryE
     internal static MediaLibraryTileKey Of(MediaLibraryEntry entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
-        return MediaLibraryGrouping.ByteKey(entry) is { } key ? new(key, null) : new(null, entry);
+        return MediaLibraryByteIdentity.Of(entry) is { } key ? new(key, null) : new(null, entry);
     }
 }
 

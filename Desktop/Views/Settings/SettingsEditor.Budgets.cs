@@ -28,6 +28,7 @@ public partial class SettingsEditor
         PrivateTagLimit = config.PrivateTagLimit;
         PrivateTagFileMiB = config.PrivateTagFileLimitMiB;
         MediaIndexCacheMiB = config.MediaIndexCacheLimitMiB;
+        JournalStartupCacheMiB = config.JournalStartupCacheMiB;
         FavoriteEntryLimit = config.FavoriteEntryLimit;
         FavoriteFileLimitMiB = config.FavoriteFileLimitMiB;
         PostBookmarkLimit = config.PostBookmarkLimit;
@@ -47,6 +48,8 @@ public partial class SettingsEditor
         GalleryImageCacheMiB = config.GalleryImageCacheMiB;
         GalleryPreloadAhead = config.GalleryPreloadAhead;
         GalleryPreloadBehind = config.GalleryPreloadBehind;
+        ImageTileDiskCacheMiB = config.ImageTileDiskCacheMiB;
+        PixelBufferReleaseSeconds = config.PixelBufferReleaseSeconds;
         ImportMaxFilesPerBatch = config.ImportMaxFilesPerBatch;
         ImportMaxBatchGiB = config.ImportMaxBatchGiB;
         ImportMaxFileMiB = config.ImportMaxFileMiB;
@@ -78,6 +81,7 @@ public partial class SettingsEditor
         ResetNumber(PrivateTagLimitInput, config.PrivateTagLimit);
         ResetNumber(PrivateTagFileMiBInput, config.PrivateTagFileLimitMiB);
         ResetNumber(MediaIndexCacheMiBInput, config.MediaIndexCacheLimitMiB);
+        ResetNumber(JournalStartupCacheMiBInput, config.JournalStartupCacheMiB);
         ResetNumber(FavoriteEntryLimitInput, config.FavoriteEntryLimit);
         ResetNumber(FavoriteFileLimitMiBInput, config.FavoriteFileLimitMiB);
         ResetNumber(PostBookmarkLimitInput, config.PostBookmarkLimit);
@@ -97,6 +101,8 @@ public partial class SettingsEditor
         ResetNumber(GalleryImageCacheMiBInput, config.GalleryImageCacheMiB);
         ResetNumber(GalleryPreloadAheadInput, config.GalleryPreloadAhead);
         ResetNumber(GalleryPreloadBehindInput, config.GalleryPreloadBehind);
+        ResetNumber(ImageTileDiskCacheMiBInput, config.ImageTileDiskCacheMiB);
+        ResetNumber(PixelBufferReleaseSecondsInput, config.PixelBufferReleaseSeconds);
         ResetNumber(ImportMaxFilesPerBatchInput, config.ImportMaxFilesPerBatch);
         ResetNumber(ImportMaxBatchGiBInput, config.ImportMaxBatchGiB);
         ResetNumber(ImportMaxFileMiBInput, config.ImportMaxFileMiB);

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO.Compression;
 using System.Text.Json;
 using MeowChan.Desktop.Localization;
 
@@ -199,6 +200,121 @@ public sealed class LocalizationTests : IDisposable
         Assert.Equal("En este archivo multimedia: 2 · etiquetas propias: 5", Texts.T("tags.dialog.summary", 2, 5));
         Assert.Equal("En todas las apariciones marcadas: 2, en algunas: 3 · etiquetas propias: 5",
             Texts.T("tags.dialog.summaryMany", 2, 3, 5));
+    }
+
+    [Fact]
+    public void CompleteRussianPackFromTheReleasedTagLoadsAsAUserPack()
+    {
+        using TempDirectory directory = new();
+        string path = Path.Combine(directory.Path, "ru.json");
+        using (var resource = typeof(LocalizationTests).Assembly.GetManifestResourceStream("ru-v113.json.gz")!)
+        using (GZipStream gzip = new(resource, CompressionMode.Decompress))
+        using (FileStream file = File.Create(path)) gzip.CopyTo(file);
+        byte[] before = File.ReadAllBytes(path);
+        for (int start = 0; start < 2; start++)
+        {
+            Texts.Initialize(directory.Path);
+            Texts.SetLanguage("ru");
+            Assert.Empty(Texts.Warnings);
+            Assert.Equal("ru", Texts.Language);
+            Assert.Equal("Настройки", Texts.Own("settings.title"));
+            Assert.Null(Texts.Own("booru.ui.repair.openPlugin"));
+            Assert.Null(Texts.Own("plugins.filesHint"));
+            Assert.Equal(before, File.ReadAllBytes(path));
+        }
+    }
+
+    [Theory]
+    [InlineData("viewer.playback.numberHelp", "Ayuda")]
+    [InlineData("shell.tagline.quip.acmeanvils", "ACME")]
+    [InlineData("downloads.copySessionUrls", "Copiar URL de la sesión ({0})")]
+    [InlineData("booru.ui.post.favorites.few", "{0} favoritos en Danbooru")]
+    [InlineData("plugins.filesHint", "Elige un archivo con «{0}».")]
+    [InlineData("downloads.watcher.counts", "{0} de {1}")]
+    [InlineData("downloads.watcher.findingRow", "{0}: {1}")]
+    public void PartialReleasedUserPackWithOnlyHistoricalKeysSurvivesTwoStarts(string key, string translation)
+    {
+        using TempDirectory directory = new();
+        WritePack(directory, "es-MX", new() { [key] = translation });
+        string path = Path.Combine(directory.Path, "es-MX.json");
+        byte[] before = File.ReadAllBytes(path);
+        for (int start = 0; start < 2; start++)
+        {
+            Texts.Initialize(directory.Path);
+            Texts.SetLanguage("es-MX");
+            Assert.Equal("es-MX", Texts.Language);
+            Assert.Empty(Texts.Warnings);
+            Assert.Equal("Settings", Texts.T("settings.title"));
+            Assert.Equal(before, File.ReadAllBytes(path));
+        }
+    }
+
+    [Theory]
+    [InlineData("v1.1.3", true)]
+    [InlineData("v1.1.3", false)]
+    [InlineData("P53 base", true)]
+    [InlineData("P52.4", true)]
+    public void UserPackWithHistoricalBooruFormatsRemainsSelectable(string version, bool includeSettings)
+    {
+        using TempDirectory directory = new();
+        Dictionary<string, string> strings = version switch
+        {
+            "v1.1.3" => new()
+            {
+                ["booru.ui.query.hint"] = "Hasta dos etiquetas y un término rating: opcional, enviados exactamente como se escriben (los separadores pasan a ser espacios simples). MeowChan no añade nada.",
+                ["booru.ui.post.rating"] = "Clasificación de Danbooru: {0}",
+                ["work.retryFailed"] = "No se pudo programar el reintento de medios: {0}",
+                ["booru.ui.status.cooldown"] = "Las solicitudes a Danbooru están en pausa hasta las {0}; hasta entonces no se envía nada.",
+                ["booru.ui.repair.openPlugin"] = "Abrir el complemento de Danbooru",
+                ["booru.ui.original.Restricted"] = "Original restringido por Danbooru",
+                ["booru.ui.post.favorites.one"] = "{0} favorito en Danbooru",
+                ["booru.ui.add.post"] = "Publicación #{0} de Danbooru: {1}",
+                ["booru.ui.watchers.catalogSize"] = "El catálogo local de Danbooru ocupa {0} de su límite de {1} ({2} %, publicaciones: {3}). Cuando esté lleno, los vigilantes y las descargas de originales ya no podrán guardar publicaciones nuevas. Puede aumentar el límite en Configuración → {4} → «{5}»."
+            },
+            "P53 base" => new()
+            {
+                ["booru.ui.loadFilter.count"] = "Resultados mostrados en esta página: {0} de {1}.",
+                ["booru.ui.loadFilter.empty"] = "Ningún resultado de esta página coincide con el filtro de descarga.",
+                ["work.retryFailed"] = "No se pudo programar el reintento de medios: {0}"
+            },
+            _ => new()
+            {
+                ["booru.ui.loadFilter.count"] = "Filtro «{2}» · Resultados visibles: {0} de {1}.",
+                ["booru.ui.loadFilter.empty"] = "Ningún resultado de esta página coincide con el filtro «{0}»."
+            }
+        };
+        if (includeSettings) strings.Add("settings.title", "Mis preferencias");
+        WritePack(directory, "es", strings);
+        string path = Path.Combine(directory.Path, "es.json");
+        byte[] before = File.ReadAllBytes(path);
+
+        Texts.Initialize(directory.Path);
+        Texts.SetLanguage("es");
+
+        Assert.Equal("es", Texts.Language);
+        Assert.Empty(Texts.Warnings);
+        Assert.Equal(includeSettings ? "Mis preferencias" : "Settings", Texts.T("settings.title"));
+        Assert.Equal("3 of 5 results shown · “Saved” hides 2.", Texts.T("booru.ui.loadFilter.summary", 3, 5, "Saved", 2));
+        Assert.Equal("Danbooru rating: General", Texts.T("booru.ui.post.providerRating", "General", "Danbooru"));
+        Assert.Equal("The media retry could not be scheduled.", Texts.T("work.retryFailed"));
+        Assert.Null(Texts.Own("booru.ui.repair.openPlugin"));
+        Assert.Equal(before, File.ReadAllBytes(path));
+    }
+
+    [Fact]
+    public void ArbitraryPlaceholderChangesStillRejectAUserPackWithAHistoricalKey()
+    {
+        using TempDirectory directory = new();
+        WritePack(directory, "es-MX", new Dictionary<string, string>
+        {
+            ["booru.ui.status.cooldown"] = "Pausa hasta las {0:0.00}",
+            ["settings.title"] = "Mis preferencias"
+        });
+
+        Texts.Initialize(directory.Path);
+
+        Assert.DoesNotContain(Texts.Languages, language => language.Code == "es-MX");
+        Assert.Single(Texts.Warnings);
     }
 
     [Fact]

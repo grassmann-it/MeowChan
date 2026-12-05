@@ -140,7 +140,7 @@ public partial class MainWindow
         RememberNormalGeometry();
         QueueWindowPreferences();
         UpdateWorkspaceLayout();
-        UpdateDownloadsHeaderLayout();
+        UpdateDownloadsHeaderLayout(geometryChanged: true);
         // A compact intake/results panel can change the grid viewport without changing
         // the selected item. Keep that item reachable after a resize or an expanded
         // admission report instead of leaving selection below the clipped viewport.
@@ -341,8 +341,6 @@ public partial class MainWindow
         CommandBindings.Apply(BoardsEmptyImportButton, "watch.import-clipboard", iconWithLabel: true);
         CommandBindings.Apply(DownloadSearchButton, "input.focus-download-search", iconOnly: true);
         RefreshCopyListUrlsButton();
-        CommandBindings.Apply(InspectorOpenFolderButton, "location.open-folder", iconOnly: true);
-        CommandBindings.Apply(InspectorOpenBrowserButton, "location.open-source", iconOnly: true);
         CommandBindings.ApplyLabeled(InspectorMediaRetryButton, "watch.retry-media", Texts.T("work.retry"));
         // Offers and notices of the shell that carried a word only: the same catalog icons as the rest of the page.
         CommandBindings.EnsureIconBeforeText(ClipboardSuggestionAccept, "plus");
@@ -355,12 +353,18 @@ public partial class MainWindow
         RefreshSpeedLabel();
         ShowStoreLimitWarning();
         LocalizeHeaderTagline();
-        ToolTip.SetTip(InspectorCloseButton, Texts.T("action.hideDetails") + " · Esc");
-        AutomationProperties.SetName(InspectorCloseButton, Texts.T("action.hideDetails"));
+        string closeDetails = Texts.T("action.hideDetails");
+        string closeDetailsTip = closeDetails + " · Esc";
+        ToolTip.SetTip(InspectorCloseButton, closeDetailsTip);
+        AutomationProperties.SetName(InspectorCloseButton, closeDetails);
+        AutomationProperties.SetHelpText(InspectorCloseButton, closeDetailsTip);
+        string inspectorResize = Texts.T("detail.panel.resize");
+        AutomationProperties.SetName(WorkspaceInspectorSplitter, inspectorResize);
+        ToolTip.SetTip(WorkspaceInspectorSplitter, inspectorResize);
         AutomationProperties.SetName(WorkspaceMenuItem, CommandCatalog.Label("navigation.app-menu")); // A24: the application menu, not "Settings"
         UpdateWindowControls();
         RefreshSourcesPage();
-        UpdateDownloadsHeaderLayout();
+        UpdateDownloadsHeaderLayout(geometryChanged: true);
     }
 
     private static void LocalizeWorkspaceControl(Control control)
@@ -397,6 +401,7 @@ public partial class MainWindow
         }
         RefreshDownloadSearchPresentation();
         RefreshMediaRetryControls();
+        RefreshStorageConfirmation();
         DesktopSessionProjection priorityFrame = _appliedSessionProjection ?? _session.Projection;
         foreach (ThreadRow row in UrlList) row.ApplyUserPriority(priorityFrame.HighPriorityWatches.Contains(row.WatchId));
         string summary, fullSummary;
@@ -432,7 +437,9 @@ public partial class MainWindow
             DesktopSessionState.Stopping or DesktopSessionState.Stopped => "shell.stopping",
             _ => "shell.starting"
         };
-        WorkspaceStatus.Text = Texts.T(stateKey);
+        // A running storage check is background work of a ready session: it takes the state text until it ends.
+        WorkspaceStatus.Text = (stateKey is "shell.ready" or "shell.paused") && StorageCheckStatus is { } checking
+            ? checking : Texts.T(stateKey);
         ToolTip.SetTip(WorkspaceStatus, _session.StartupError);
         RefreshStoreLimitWarning();
     }
@@ -484,6 +491,7 @@ public partial class MainWindow
             InspectorPreviewHeader.IsVisible = InspectorMediaBody.IsVisible = InspectorPostBody.IsVisible = false;
             ClearInspectorPreviews();
             BindInspectorCopyValues(null, null, null);
+            RefreshInspectorOptions([], false);
             RenderDownloadsWatcherInspector();
             return;
         }
@@ -512,6 +520,7 @@ public partial class MainWindow
         if (selected == null)
         {
             BindInspectorCopyValues(null, null, null);
+            RefreshInspectorOptions([], false);
             return;
         }
 
@@ -552,7 +561,7 @@ public partial class MainWindow
         ToolTip.SetTip(InspectorSource, source);
         InspectorStatus.Text = status;
         ToolTip.SetTip(InspectorStatusChip, string.IsNullOrWhiteSpace(context) ? status : status + Environment.NewLine + context);
-        SetInspectorStatusTone(error.Length > 0, selected as ThreadRow);
+        SetInspectorStatusTone(error.Length > 0, single ? selected as ThreadRow : null);
         BindInspectorCopyValues(single ? selected : null, single ? url : null, single ? directory : null);
 
         InspectorContext.Text = context;
@@ -561,11 +570,20 @@ public partial class MainWindow
         InspectorError.IsVisible = !string.IsNullOrWhiteSpace(error);
         bool showRetry = single && selected is ThreadRow { CanRetryMedia: true } retryThread
             && (retryThread.NeedsIntervention || retryThread.HasExceptionHint);
-        InspectorErrorSection.IsVisible = InspectorError.IsVisible || showRetry;
+        string guidance = single && selected is ThreadRow guidanceThread ? guidanceThread.ActionGuidance : string.Empty;
+        bool hasGuidance = !string.IsNullOrWhiteSpace(guidance);
+        bool waitingOnly = single && selected is ThreadRow { IsWaitingOnly: true };
+        InspectorErrorSection.Classes.Set("workspace-status-active", waitingOnly);
+        InspectorErrorSection.Classes.Set("workspace-status-warning", !waitingOnly);
+        InspectorErrorSection.IsVisible = InspectorError.IsVisible || showRetry || hasGuidance;
         InspectorMediaRetryButton.IsVisible = showRetry;
-        InspectorNextStep.IsVisible = showRetry;
-        InspectorNextStep.Text = showRetry ? WorkNextStep.Text(CommandCatalog.Label("watch.retry-media"),
-            CommandCatalog.ShortcutDisplay("watch.retry-media")) : string.Empty;
+        RefreshInspectorOptions(threads, showRetry);
+        InspectorNextStep.IsVisible = showRetry || hasGuidance;
+        bool confirmLocation = selected is ThreadRow { Snapshot.Work.UnconfirmedTargets: > 0 };
+        string retryLabel = Texts.T(confirmLocation ? "work.confirmLocation" : "work.retry");
+        if (showRetry && AutomationProperties.GetName(InspectorMediaRetryButton) != retryLabel)
+            CommandBindings.ApplyLabeled(InspectorMediaRetryButton, "watch.retry-media", retryLabel);
+        InspectorNextStep.Text = FormatInspectorNextStep(guidance, showRetry, confirmLocation, retryLabel);
 
         InspectorRemoveHint.Text = Texts.T(isThread ? "detail.removeHint" : "detail.boardRemoveHint");
         ToolTip.SetTip(InspectorRemoveHint, InspectorRemoveHint.Text);
@@ -598,14 +616,44 @@ public partial class MainWindow
         ToolTip.SetTip(InspectorProgress, stats + Environment.NewLine + availability);
     }
 
+    internal enum InspectorStatusTone { Neutral, Accent, Success, Warning, Error }
+
+    internal static InspectorStatusTone ResolveInspectorStatusTone(bool paused, bool hasError, ThreadRow? thread)
+    {
+        if (paused) return InspectorStatusTone.Neutral;
+        if (thread == null) return hasError ? InspectorStatusTone.Error : InspectorStatusTone.Neutral;
+        if (thread.HasBlockingError) return InspectorStatusTone.Error;
+        if (thread.WorkSeverity is WorkStatusSeverity.Error or WorkStatusSeverity.Attention
+            || thread.NeedsIntervention || thread.Activity == ThreadActivity.SourceUnavailable)
+            return InspectorStatusTone.Warning;
+        if (thread.IsWaitingOnly) return InspectorStatusTone.Accent;
+        if (thread.Snapshot.Work?.Intent == MeowChan.Persistence.WorkIntent.Completed
+            || thread.Activity == ThreadActivity.Finished)
+            return InspectorStatusTone.Success;
+        if (thread.Activity != ThreadActivity.Stopped
+            && thread.Snapshot.Work?.Intent != MeowChan.Persistence.WorkIntent.Suppressed)
+            return InspectorStatusTone.Accent;
+        return InspectorStatusTone.Neutral;
+    }
+
+    internal static string FormatInspectorNextStep(string guidance, bool showRetry, bool confirmLocation, string retryLabel)
+    {
+        string retryCommand = showRetry
+            ? WorkNextStep.Text(confirmLocation ? retryLabel : CommandCatalog.Label("watch.retry-media"),
+                CommandCatalog.ShortcutDisplay("watch.retry-media"))
+            : string.Empty;
+        if (!string.IsNullOrWhiteSpace(guidance) && !string.IsNullOrEmpty(retryCommand))
+            return guidance + Environment.NewLine + retryCommand;
+        return !string.IsNullOrWhiteSpace(guidance) ? guidance : retryCommand;
+    }
+
     private void SetInspectorStatusTone(bool error, ThreadRow? thread)
     {
-        bool paused = _session.Projection.IsPaused || _isClosing;
-        InspectorStatusChip.Classes.Set("workspace-status-error", !paused && error);
-        InspectorStatusChip.Classes.Set("workspace-status-warning", !paused && !error
-            && thread is { NeedsIntervention: true } or { Activity: ThreadActivity.SourceUnavailable });
-        InspectorStatusChip.Classes.Set("workspace-status-success", !paused && !error && thread is { Activity: ThreadActivity.Finished });
-        InspectorStatusChip.Classes.Set("workspace-status-accent", !paused && !error && thread is { NeedsIntervention: false, Activity: not (ThreadActivity.Finished or ThreadActivity.SourceUnavailable or ThreadActivity.Stopped) });
+        InspectorStatusTone tone = ResolveInspectorStatusTone(_session.Projection.IsPaused || _isClosing, error, thread);
+        InspectorStatusChip.Classes.Set("workspace-status-error", tone == InspectorStatusTone.Error);
+        InspectorStatusChip.Classes.Set("workspace-status-warning", tone == InspectorStatusTone.Warning);
+        InspectorStatusChip.Classes.Set("workspace-status-success", tone == InspectorStatusTone.Success);
+        InspectorStatusChip.Classes.Set("workspace-status-accent", tone == InspectorStatusTone.Accent);
     }
 
     // Same value as the Workspace.Inset.Page token (12): every work view has the same page margin.

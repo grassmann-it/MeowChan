@@ -86,7 +86,7 @@ public sealed class WorkStateLifecycleTests
         ProbeThread firstThread = new(provider.Board, new Uri(ThreadUrl));
         DownloadItem firstItem = new(new Uri("https://stub.test/media.bin"), Path.Combine(directory.Path, "media.bin"),
             provider, firstThread, "media");
-        DownloadQueue firstQueue = new(1, 1L << 30);
+        await using DownloadQueue firstQueue = new(1, 1L << 30);
         // Core-IVT queue fixture: synchronous seeding is complete; producers require Ready.
         lease.Admission.CompleteStartup();
         firstQueue.ConfigureWorkState(store);
@@ -106,7 +106,7 @@ public sealed class WorkStateLifecycleTests
 
         ProbeThread restoredThread = new(provider.Board, new Uri(ThreadUrl));
         DownloadItem restoredItem = new(firstItem.DownloadUri, firstItem.DestinationPath, provider, restoredThread, "media");
-        DownloadQueue restoredQueue = new(1, 1L << 30);
+        await using DownloadQueue restoredQueue = new(1, 1L << 30);
         restoredQueue.ConfigureWorkState(store);
         restoredQueue.BindWork(restoredThread, resource);
         try
@@ -141,7 +141,7 @@ public sealed class WorkStateLifecycleTests
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) };
         });
         ProbeThread thread = new(provider.Board, new Uri(ThreadUrl));
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         // Core-IVT queue fixture: synchronous seeding is complete; producers require Ready.
         lease.Admission.CompleteStartup();
         queue.ConfigureWorkState(store);
@@ -175,7 +175,7 @@ public sealed class WorkStateLifecycleTests
         using StubImageBoard provider = new();
         TerminalProbeThread? observed = null;
         provider.ThreadFactory = uri => observed = new TerminalProbeThread(provider.Board, uri);
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         await using Registry registry = new([provider], queue, directory.Path, TimeSpan.FromMinutes(1), 60,
             workStore: store);
         await registry.StartAsync(lease);
@@ -218,7 +218,7 @@ public sealed class WorkStateLifecycleTests
         string target = Path.Combine(directory.Path, "revision.bin");
         DownloadItem old = new(new Uri("https://stub.test/old.bin"), target, provider, firstThread, "media", expectedSize: 3);
         DownloadItem latest = new(new Uri("https://stub.test/new.bin"), target, provider, firstThread, "media", expectedSize: 4);
-        DownloadQueue firstQueue = new(1, 1L << 30);
+        await using DownloadQueue firstQueue = new(1, 1L << 30);
         // Core-IVT queue fixture: synchronous seeding is complete; producers require Ready.
         lease.Admission.CompleteStartup();
         firstQueue.ConfigureWorkState(store);
@@ -240,7 +240,7 @@ public sealed class WorkStateLifecycleTests
         finally { releaseOld.TrySetResult(); await firstQueue.StopAllAsync(); }
 
         ProbeThread restoredThread = new(provider.Board, new Uri(ThreadUrl));
-        DownloadQueue restoredQueue = new(1, 1L << 30);
+        await using DownloadQueue restoredQueue = new(1, 1L << 30);
         restoredQueue.ConfigureWorkState(store);
         restoredQueue.BindWork(restoredThread, resource);
         try
@@ -291,7 +291,7 @@ public sealed class WorkStateLifecycleTests
         });
         using HttpClient client = new(handler, disposeHandler: false);
         FourChanImageBoard provider = new(client);
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         await using Registry registry = new([provider], queue, directory.Path, TimeSpan.FromMinutes(1), 60,
             sessions, workStore: work);
         await registry.StartAsync(lease);
@@ -312,7 +312,8 @@ public sealed class WorkStateLifecycleTests
         int created = 0;
         provider.ThreadFactory = uri => { Interlocked.Increment(ref created); return new TerminalProbeThread(provider.Board, uri); };
         provider.Board.OnCheck = () => Task.FromResult<IEnumerable<IThread>>([provider.GetThread(new Uri(ThreadUrl))]);
-        await using Registry registry = new([provider], new DownloadQueue(1, 1L << 30),
+        await using DownloadQueue queue = new(1, 1L << 30);
+        await using Registry registry = new([provider], queue,
             directory.Path, TimeSpan.FromMinutes(1), 60, workStore: work);
         await registry.AddAsync("https://stub.test/g/catalog");
         await TestWait.UntilAsync(() => work.LoadResources().Any(item => item.Url == ThreadUrl && item.Intent == WorkIntent.Completed));
@@ -340,7 +341,8 @@ public sealed class WorkStateLifecycleTests
             Interlocked.Increment(ref requests);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden));
         });
-        await using Registry registry = new([provider], new DownloadQueue(1, 1L << 30),
+        await using DownloadQueue queue = new(1, 1L << 30);
+        await using Registry registry = new([provider], queue,
             directory.Path, TimeSpan.FromMinutes(1), 60, sessions, workStore: work);
         await registry.StartAsync(lease);
         Assert.Equal(1, await registry.RetryCompletedMediaAsync(ThreadUrl));
@@ -369,7 +371,8 @@ public sealed class WorkStateLifecycleTests
             Interlocked.Increment(ref requests);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
         });
-        await using Registry registry = new([provider], new DownloadQueue(1, 1L << 30),
+        await using DownloadQueue queue = new(1, 1L << 30);
+        await using Registry registry = new([provider], queue,
             directory.Path, TimeSpan.FromMinutes(1), 60, sessions, workStore: work);
         await registry.StartAsync(lease);
 
@@ -381,8 +384,10 @@ public sealed class WorkStateLifecycleTests
         Assert.Equal(0, Volatile.Read(ref requests));
     }
 
-    [Fact]
-    public async Task PausedCompletedRepairResumesAfterRestartWithoutEndpoint()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PausedCompletedRepairResumesAfterRestartWithoutEndpoint(bool interruptedIntent)
     {
         using TempDirectory directory = new();
         using ProfileLease lease = ProfileLease.Acquire(directory.Path);
@@ -396,7 +401,7 @@ public sealed class WorkStateLifecycleTests
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
                 { Content = new ByteArrayContent([1, 2, 3]) });
         });
-        DownloadQueue pausedQueue = new(1, 1L << 30);
+        await using DownloadQueue pausedQueue = new(1, 1L << 30);
         pausedQueue.SetPaused(true);
         await using (Registry first = new([provider], pausedQueue, directory.Path,
             TimeSpan.FromMinutes(1), 60, sessions, workStore: work))
@@ -406,7 +411,18 @@ public sealed class WorkStateLifecycleTests
             Assert.Equal(0, Volatile.Read(ref requests));
             Assert.Equal(WorkIntent.Repairing, work.LoadResources().Single().Intent);
         }
-        await using (Registry second = new([provider], new DownloadQueue(1, 1L << 30),
+        if (interruptedIntent)
+        {
+            // Recreate the two durable records at the crash boundary: the accepted
+            // queue row has reached disk, while the thread still has its prior intent.
+            var accepted = Assert.Single(work.LoadMedia(ThreadUrl, 1));
+            Assert.True(accepted.ManualAttempt);
+            Assert.Equal(MediaWorkStatus.Ready, accepted.Status);
+            var repairing = Assert.Single(work.LoadResources());
+            Assert.NotNull(work.CommitState(repairing with { Intent = WorkIntent.Completed }));
+        }
+        await using (DownloadQueue secondQueue = new(1, 1L << 30))
+        await using (Registry second = new([provider], secondQueue,
             directory.Path, TimeSpan.FromMinutes(1), 60, sessions, workStore: work))
         {
             // The successful first Registry leaves this caller-owned lease Ready.
@@ -443,7 +459,8 @@ public sealed class WorkStateLifecycleTests
             Interlocked.Increment(ref requests);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
         });
-        await using Registry registry = new([provider], new DownloadQueue(1, 1L << 30),
+        await using DownloadQueue queue = new(1, 1L << 30);
+        await using Registry registry = new([provider], queue,
             directory.Path, TimeSpan.FromMinutes(1), 60, sessions, workStore: work);
         await registry.StartAsync(lease);
         await TestWait.UntilAsync(() => work.LoadResources().Single().Intent == WorkIntent.Completed);
@@ -471,7 +488,7 @@ public sealed class WorkStateLifecycleTests
         });
         ProbeThread thread = new(provider.Board, new Uri(ThreadUrl));
         DownloadItem item = new(new Uri("https://stub.test/media.bin"), Path.Combine(directory.Path, "missing.bin"), provider, thread, "missing");
-        DownloadQueue queue = new(1, 1L << 30, timeProvider: clock);
+        await using DownloadQueue queue = new(1, 1L << 30, timeProvider: clock);
         // Core-IVT queue fixture: synchronous seeding is complete; producers require Ready.
         if (durable) lease.Admission.CompleteStartup();
         queue.ConfigureWorkState(store);
@@ -519,7 +536,7 @@ public sealed class WorkStateLifecycleTests
         });
         ProbeThread thread = new(provider.Board, new Uri(ThreadUrl));
         DownloadItem item = new(new Uri("https://stub.test/media.bin"), Path.Combine(directory.Path, "missing.bin"), provider, thread, "missing");
-        DownloadQueue queue = new(1, 1L << 30, timeProvider: clock);
+        await using DownloadQueue queue = new(1, 1L << 30, timeProvider: clock);
         queue.ConfigureWorkState(store);
         queue.BindWork(thread, owner);
         try
@@ -565,7 +582,8 @@ public sealed class WorkStateLifecycleTests
         work.CommitIntent(new WorkResource { Url = ThreadUrl, OutputRoot = previousRoot, Generation = 7,
             Intent = WorkIntent.Completed, IsThread = true, Source = ThreadSourceStateValue.NotFound });
         using StubImageBoard provider = new();
-        await using Registry registry = new([provider], new DownloadQueue(1, 1L << 30),
+        await using DownloadQueue queue = new(1, 1L << 30);
+        await using Registry registry = new([provider], queue,
             Path.Combine(directory.Path, "new-default"), TimeSpan.FromMinutes(1), 60, persistSession: false, workStore: work);
         await registry.AddAsync(ThreadUrl);
         WorkResource admitted = Assert.Single(work.LoadResources());
@@ -595,7 +613,7 @@ public sealed class WorkStateLifecycleTests
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
         });
         ProbeThread thread = new(provider.Board, new Uri(ThreadUrl));
-        DownloadQueue queue = new(1, 1L << 30, timeProvider: clock);
+        await using DownloadQueue queue = new(1, 1L << 30, timeProvider: clock);
         queue.ConfigureWorkState(store);
         queue.BindWork(thread, owner);
         try
@@ -616,7 +634,8 @@ public sealed class WorkStateLifecycleTests
         using TempDirectory directory = new();
         FailingIntentStore store = new();
         using StubImageBoard provider = new();
-        await using Registry registry = new([provider], new DownloadQueue(1, 1L << 30), directory.Path,
+        await using DownloadQueue queue = new(1, 1L << 30);
+        await using Registry registry = new([provider], queue, directory.Path,
             TimeSpan.FromMinutes(1), 60, workStore: store);
         store.Fail = true;
         await Assert.ThrowsAsync<IOException>(() => registry.AddAsync(ThreadUrl));
@@ -641,7 +660,8 @@ public sealed class WorkStateLifecycleTests
         FailingIntentStore store = new() { FailCompletion = true };
         using StubImageBoard provider = new();
         provider.ThreadFactory = uri => new TerminalProbeThread(provider.Board, uri);
-        await using Registry registry = new([provider], new DownloadQueue(1, 1L << 30), directory.Path,
+        await using DownloadQueue queue = new(1, 1L << 30);
+        await using Registry registry = new([provider], queue, directory.Path,
             TimeSpan.FromMinutes(1), 60, workStore: store);
         await registry.AddAsync(ThreadUrl);
         await TestWait.UntilAsync(() => registry.GetSnapshot().Warnings.Any(warning => warning.Contains("Completion could not be committed")));
@@ -688,7 +708,8 @@ public sealed class WorkStateLifecycleTests
         MemoryWorkStateStore store = new();
         using StubImageBoard provider = new();
         provider.ThreadFactory = uri => new EndCallbackProbe(provider.Board, uri);
-        await using Registry registry = new([provider], new DownloadQueue(1, 1L << 30), directory.Path,
+        await using DownloadQueue queue = new(1, 1L << 30);
+        await using Registry registry = new([provider], queue, directory.Path,
             TimeSpan.FromMinutes(1), 60, workStore: store);
         EndCallbackProbe old = Assert.IsType<EndCallbackProbe>((await registry.AddAsync(ThreadUrl)).Thread);
         await registry.RemoveThreadAsync(old);
@@ -724,7 +745,8 @@ public sealed class WorkStateLifecycleTests
             Interlocked.Increment(ref requests);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) });
         });
-        await using Registry registry = new([provider], new DownloadQueue(1, 1L << 30), directory.Path,
+        await using DownloadQueue queue = new(1, 1L << 30);
+        await using Registry registry = new([provider], queue, directory.Path,
             TimeSpan.FromMinutes(1), 60, workStore: work);
         await registry.RestoreAsync();
         await registry.RestoreAsync();
@@ -826,7 +848,7 @@ public sealed class WorkStateLifecycleTests
         store.CommitMedia(new MediaWork { ResourceUrl = ThreadUrl, Generation = 1, MediaIdentifier = "verified",
             DestinationPath = target, TargetVolume = DownloadVolumeIdentity.Read(directory.Path),
             DownloadUrl = item.DownloadUri.AbsoluteUri, ExpectedSize = 3, Status = MediaWorkStatus.Ready });
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         queue.SetPaused(true);
         await using Registry registry = new([provider], queue, directory.Path, TimeSpan.FromHours(1), 3600, workStore: store);
         await registry.RestoreAsync();
@@ -866,7 +888,7 @@ public sealed class WorkStateLifecycleTests
             DestinationPath = Path.Combine(directory.Path, "missing.bin"), DownloadUrl = "https://stub.test/media.bin",
             TargetVolume = DownloadVolumeIdentity.Read(directory.Path),
             Status = MediaWorkStatus.Ready });
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         queue.SetPaused(true);
         await using Registry registry = new([provider], queue, directory.Path, TimeSpan.FromHours(1), 3600, workStore: store);
         await registry.RestoreAsync();

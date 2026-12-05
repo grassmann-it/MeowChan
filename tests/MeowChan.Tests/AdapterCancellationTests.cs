@@ -31,7 +31,7 @@ public sealed class AdapterCancellationTests
         using CancellationHandler handler = new CancellationHandler(blockedPath, responseBody, gate);
         using HttpClient client = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
         IImageBoard provider = Provider(eightKun, client);
-        DownloadQueue queue = new DownloadQueue(2, 1024 * 1024);
+        await using DownloadQueue queue = new DownloadQueue(2, 1024 * 1024);
         await using Registry registry = NewRegistry(provider, queue, directory.Path);
 
         try
@@ -92,7 +92,7 @@ public sealed class AdapterCancellationTests
         using CancellationHandler handler = new CancellationHandler(ThreadPath(eightKun, 123), responseBody, gate);
         using HttpClient client = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
         IImageBoard provider = Provider(eightKun, client);
-        DownloadQueue queue = new DownloadQueue(2, 1024 * 1024);
+        await using DownloadQueue queue = new DownloadQueue(2, 1024 * 1024);
         await using Registry registry = NewRegistry(provider, queue, directory.Path);
 
         try
@@ -136,7 +136,7 @@ public sealed class AdapterCancellationTests
         using CancellationHandler handler = new CancellationHandler(ThreadPath(eightKun, 123), false, gate, blockOnlyFirst: true);
         using HttpClient client = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
         IImageBoard provider = Provider(eightKun, client);
-        DownloadQueue queue = new DownloadQueue(2, 1024 * 1024);
+        await using DownloadQueue queue = new DownloadQueue(2, 1024 * 1024);
         await using Registry registry = NewRegistry(provider, queue, directory.Path);
         string url = ThreadUrl(eightKun, 123);
 
@@ -191,7 +191,8 @@ public sealed class AdapterCancellationTests
         using CancellationHandler handler = new CancellationHandler("/boards.json", false, gate);
         using HttpClient client = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
         IImageBoard provider = eightKun ? new ObservedEightKunProvider(client) : new ObservedFourChanProvider(client);
-        await using Registry registry = NewRegistry(provider, new DownloadQueue(2, 1024 * 1024), directory.Path);
+        await using DownloadQueue queue = new(2, 1024 * 1024);
+        await using Registry registry = NewRegistry(provider, queue, directory.Path);
 
         try
         {
@@ -308,10 +309,10 @@ public sealed class AdapterCancellationTests
             _entered.TrySetResult();
             try
             {
-                Task wakeup = await Task.WhenAny(_cancelled.Task, _abort.Task).WaitAsync(TestWait.Timeout);
+                Task wakeup = await Task.WhenAny(_cancelled.Task, _abort.Task).WaitAsync(TestWait.Timeout, CancellationToken.None);
                 if (ReferenceEquals(wakeup, _abort.Task))
                     throw new OperationCanceledException("Synthetic gate cleanup.", new CancellationToken(true));
-                await _complete.Task.WaitAsync(TestWait.Timeout);
+                await _complete.Task.WaitAsync(TestWait.Timeout, CancellationToken.None);
                 cancellationToken.ThrowIfCancellationRequested();
                 throw new InvalidOperationException("Cancellation signal did not carry a cancelled token.");
             }

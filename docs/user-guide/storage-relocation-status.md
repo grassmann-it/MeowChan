@@ -48,6 +48,28 @@ not a measurement of free space on the volume. Shared files, pending work,
 changed/unavailable disks, failed checksums and unresolved references can
 prevent release.
 
+## Recovering after an interruption or upgrade
+
+If an older storage transfer was interrupted while switching references, its
+journal might not have a durable profile volume ID. On Linux, a remount can
+change the device number; reconnecting the drive at the same path is not enough
+if the journal can no longer verify the original directory. Keep the journal
+and both sets of media files. Retry startup on the original mount only if its
+recorded identity is still available. Otherwise, recover from a verified
+pre-transfer backup in a separate location, or seek assistance before editing
+the journal or deleting any files.
+
+Even if you never moved your download folder, a pending download from an older
+profile may restart from the beginning after an upgrade. If the saved resume
+receipt cannot prove that the profile owns the `.part` file, MeowChan will not
+reuse or delete it. Restarting can use extra bandwidth and disk space. Do not
+remove leftover partial files unless you have independently confirmed their
+ownership and that no profile is still using them.
+
+If an old download journal needs confirmation for more than eight historical
+destination folders, use **Retry missing media** again to reach the next group
+of folders, even if earlier folders are unavailable or you decline them.
+
 ## Ownership and restart contract
 
 Relocation keeps its existing journal and switch replay. The private option

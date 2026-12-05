@@ -166,6 +166,61 @@ public sealed class StartupMediaFolderSessionTests
         Assert.False(Directory.Exists(temporary));
     }
 
+    [Fact]
+    public async Task QuarantineDrainsDatabaseHandlesAndDoesNotAdmitReadersBeforeTheRename()
+    {
+        using TempDirectory root = new();
+        string path = Directory.CreateDirectory(Path.Combine(root.Path, TemporaryProfileDiscard.Prefix + "drain")).FullName;
+        ProfileDirectoryIdentity identity = ProfileDirectoryIdentity.Capture(path);
+        using (ProfileLease lease = ProfileLease.Acquire(path))
+            _ = new WorkStateStore(path, lease);
+        ProfileDatabaseGate gate = ProfileDatabaseGate.ForDirectory(path);
+        long epoch = gate.Epoch;
+        TimeSpan timeout = TimeSpan.FromSeconds(10);
+        using ManualResetEventSlim releaseRead = new(), releaseMove = new();
+        TaskCompletionSource readerHeld = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource maintenance = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task active = Task.Run(() =>
+        {
+            using IDisposable read = gate.Pin(epoch);
+            using var db = new Microsoft.Data.Sqlite.SqliteConnection(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
+            {
+                DataSource = Path.Combine(path, "work-state.sqlite"), Mode = Microsoft.Data.Sqlite.SqliteOpenMode.ReadOnly, Pooling = false
+            }.ToString());
+            db.Open();
+            readerHeld.SetResult();
+            Assert.True(releaseRead.Wait(timeout));
+        });
+        Task<string>? move = null;
+        Task? late = null;
+        try
+        {
+            await readerHeld.Task.WaitAsync(timeout);
+            move = Task.Run(() => TemporaryProfileDiscard.Quarantine(path, identity, () =>
+            {
+                maintenance.SetResult();
+                Assert.True(releaseMove.Wait(timeout));
+            }));
+            Assert.True(SpinWait.SpinUntil(() => gate.WaitingDrains > 0, timeout));
+            Assert.False(maintenance.Task.IsCompleted);
+            releaseRead.Set();
+            await maintenance.Task.WaitAsync(timeout);
+            late = Task.Run(() => { using IDisposable read = gate.Pin(epoch); });
+            Assert.True(SpinWait.SpinUntil(() => gate.WaitingReaders > 0, timeout));
+            Assert.True(Directory.Exists(path));
+        }
+        finally
+        {
+            releaseRead.Set();
+            releaseMove.Set();
+            await active.WaitAsync(timeout);
+        }
+        string destination = await move!.WaitAsync(timeout);
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => late!.WaitAsync(timeout));
+        Assert.False(Directory.Exists(path));
+        identity.EnsureMatches(destination);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

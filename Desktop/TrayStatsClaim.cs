@@ -4,8 +4,8 @@ using MeowChan.Desktop.Stats;
 namespace MeowChan.Desktop;
 
 /// <summary>
-/// The tray's claim on the statistics hub: held only while the window is hidden and the tooltip setting is on, so the hub's slow
-/// timer (which itself runs only while downloads are active) exists exactly then. The claim also carries the hub's
+/// The tray's claim on the statistics hub: held only while the window is hidden and the tooltip setting is on. When no
+/// window claim supplies samples, the tray uses its own slower cadence while downloads are active. The claim also carries the hub's
 /// <see cref="IoStatsHub.Sampled"/> notification, which is raised on a pool thread and must be handed to the UI thread by
 /// <c>onSampled</c>. Call <see cref="Update"/> from the UI thread; it does nothing when the answer has not changed.
 /// </summary>

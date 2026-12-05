@@ -23,9 +23,9 @@ internal sealed class WorkerConnection : IAsyncDisposable
     private readonly long _workspaceQuota;
     private readonly FrameCodec _codec;
     private readonly PluginWorkerOptions _options;
-    private readonly IPluginHostServices _services;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly CancellationToken _lifetimeToken;
+    private readonly ConcurrentDictionary<string, SlotBinding> _slots = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, Pending> _pending = new();
     private readonly ConcurrentDictionary<string, Task> _serviceTasks = new();
     private readonly Task _reader;
@@ -46,6 +46,7 @@ internal sealed class WorkerConnection : IAsyncDisposable
     private readonly BoundedLog _log;
     private readonly IDisposable _processLease;
     private bool _supportsTagger;
+    private bool _supportsVerifiedAssemblyLoad;
     private Exception? _failure;
     private Task _failureCancellation = Task.CompletedTask;
     private int _disposed;
@@ -53,6 +54,7 @@ internal sealed class WorkerConnection : IAsyncDisposable
     private Task? _disposeTask;
     public PluginWorkerIdentity Identity { get; }
     public PluginDescription Description { get; private set; } = null!;
+    internal bool SupportsMultiplexing { get; private set; }
     public bool IsAlive
     {
         get
@@ -61,8 +63,12 @@ internal sealed class WorkerConnection : IAsyncDisposable
             try { return !_process.HasExited; } catch (InvalidOperationException) { return false; }
         }
     }
-    public PluginWorkerSnapshot Snapshot => new(Identity, IsAlive ? "ready" : "unavailable", _processId,
-        (_failure as PluginWorkerException)?.Code ?? (_failure != null ? "worker-exit" : null), _failure?.Message, _log.Snapshot());
+    internal bool IsSlotAlive(string instanceId) => IsAlive && _slots.ContainsKey(instanceId);
+    internal int ActiveSlotCount => _slots.Count;
+    public PluginWorkerSnapshot Snapshot => GetSlotSnapshot(Identity);
+    internal PluginWorkerSnapshot GetSlotSnapshot(PluginWorkerIdentity slotIdentity) =>
+        new(slotIdentity, IsSlotAlive(slotIdentity.InstanceId) ? "ready" : "unavailable", _processId,
+            (_failure as PluginWorkerException)?.Code ?? (_failure != null ? "worker-exit" : null), _failure?.Message, _log.Snapshot());
 
     internal (long RssBytes, long CpuMs) SampleResources()
     {
@@ -76,12 +82,37 @@ internal sealed class WorkerConnection : IAsyncDisposable
         return default;
     }
 
+    internal static void ConfigureProcessEnvironment(IDictionary<string, string?> environment, PluginWorkerOptions options,
+        long workspaceQuota, string workingDirectory, bool describeOnly)
+    {
+        environment.Clear();
+        // Framework-dependent apphosts may need the installed runtime location.
+        string dotnetRoot = "DOTNET_ROOT_" + System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString().ToUpperInvariant();
+        foreach (string name in OperatingSystem.IsWindows() ? new[] { "SystemRoot", "DOTNET_ROOT", dotnetRoot } : ["DOTNET_ROOT", dotnetRoot])
+            if (Environment.GetEnvironmentVariable(name) is { } value) environment[name] = value;
+        if (OperatingSystem.IsWindows())
+        {
+            environment["TEMP"] = workingDirectory;
+            environment["TMP"] = workingDirectory;
+        }
+        else environment["TMPDIR"] = workingDirectory;
+        ApplyHeapEnvironment(environment, options);
+        environment["DOTNET_GCConserveMemory"] = "7";
+        environment["DOTNET_GCRetainVM"] = "0";
+        environment["DOTNET_EnableDiagnostics"] = "0";
+        // One-shot describe workers exit right after returning PluginDescription, so Dynamic PGO
+        // instrumentation and Tier1 recompilation only burn cold-start CPU without amortizing.
+        if (describeOnly) environment["DOTNET_TieredPGO"] = "0";
+        environment["MEOWCHAN_WORKSPACE_BYTE_QUOTA"] = workspaceQuota.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
+
     private WorkerConnection(Process process, PluginWorkerIdentity identity, PluginWorkerOptions options,
         IPluginHostServices services, IDisposable processLease, string workingDirectory, Func<long>? temporaryBytes, FilterTemporaryBudget? sharedBudget, long workspaceQuota)
     {
         _workingDirectory = workingDirectory; _temporaryBytes = temporaryBytes; _sharedBudget = sharedBudget; _workspaceQuota = workspaceQuota;
         _processTree = new OwnedProcessTree(process);
-        _process = process; _processId = process.Id; Identity = identity; _options = options; _services = services; _processLease = processLease;
+        _process = process; _processId = process.Id; Identity = identity; _options = options; _processLease = processLease;
+        _slots[identity.InstanceId] = new SlotBinding(identity, services);
         _codec = new(process.StandardOutput.BaseStream, process.StandardInput.BaseStream);
         _log = new(options.MaximumLogBytes);
         _lifetimeToken = _lifetime.Token;
@@ -89,6 +120,17 @@ internal sealed class WorkerConnection : IAsyncDisposable
         _reader = ReadLoopAsync();
         _workspaceWatcher = TryStartWorkspaceWatcher(_workingDirectory);
         _temporaryMonitor = MonitorTemporaryAsync();
+    }
+
+    /// <summary>
+    /// The managed heap settings a worker process starts with; runtime values are hexadecimal. The hard limit ends a
+    /// runaway plugin. The generation 0 budget bounds what a worker allocates between two collections of short-lived
+    /// objects: left to the runtime it follows the processor cache size, and every worker keeps that much committed.
+    /// </summary>
+    internal static void ApplyHeapEnvironment(IDictionary<string, string?> environment, PluginWorkerOptions options)
+    {
+        environment["DOTNET_GCHeapHardLimit"] = options.HeapLimitBytes.ToString("X");
+        if (options.Gen0BudgetBytes > 0) environment["DOTNET_GCGen0MaxBudget"] = options.Gen0BudgetBytes.ToString("X");
     }
 
     public static async Task<WorkerConnection> StartAsync(PluginWorkerLaunch launch, PluginArtifact artifact,
@@ -121,25 +163,13 @@ internal sealed class WorkerConnection : IAsyncDisposable
                 WorkingDirectory = workingDirectory
             };
             foreach (string argument in launch.Arguments) start.ArgumentList.Add(argument);
-            start.Environment.Clear();
-            // Framework-dependent apphosts may need the installed runtime location.
-            string dotnetRoot = "DOTNET_ROOT_" + System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString().ToUpperInvariant();
-            foreach (string name in OperatingSystem.IsWindows() ? new[] { "SystemRoot", "DOTNET_ROOT", dotnetRoot } : ["DOTNET_ROOT", dotnetRoot])
-                if (Environment.GetEnvironmentVariable(name) is { } value) start.Environment[name] = value;
-            if (OperatingSystem.IsWindows())
-            {
-                start.Environment["TEMP"] = workingDirectory;
-                start.Environment["TMP"] = workingDirectory;
-            }
-            else start.Environment["TMPDIR"] = workingDirectory;
-            start.Environment["DOTNET_GCHeapHardLimit"] = options.HeapLimitBytes.ToString("X");
-            start.Environment["DOTNET_EnableDiagnostics"] = "0";
-            start.Environment["MEOWCHAN_WORKSPACE_BYTE_QUOTA"] = workspaceQuota.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            ConfigureProcessEnvironment(start.Environment, options, workspaceQuota, workingDirectory, describeOnly);
             token.ThrowIfCancellationRequested();
             span = PerformanceDiagnostics.Measure("plugin.worker.spawn", asset: artifact.ExecutionRevision);
             onProcessStartAttempt?.Invoke();
             process = Process.Start(start) ?? throw new PluginWorkerException("start", "Worker process could not be started.");
             span.Dispose();
+            if (PerformanceWorkCounters.IsSharedActive) PerformanceWorkCounters.Shared.AddPluginWorkerStart();
             try { process.PriorityClass = ProcessPriorityClass.BelowNormal; } catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or InvalidOperationException or PlatformNotSupportedException) { }
             connection = new WorkerConnection(process, new(Guid.NewGuid().ToString("N"), artifact.ExecutionRevision, configuration.Revision), options, services, processLease, workingDirectory, temporaryBytes, sharedBudget, workspaceQuota);
             span = PerformanceDiagnostics.Measure("plugin.worker.hello", asset: artifact.ExecutionRevision);
@@ -150,7 +180,11 @@ internal sealed class WorkerConnection : IAsyncDisposable
                 throw new PluginWorkerException("protocol", "Worker does not implement the required operations.");
             if (artifact.VerifyAssemblyOnLoad && !hello.Operations.Contains(ProtocolVersion.VerifiedAssemblyLoad))
                 throw new PluginWorkerException("protocol", "Worker cannot load a hash-pinned adapter.");
+            connection._supportsVerifiedAssemblyLoad = hello.Operations.Contains(ProtocolVersion.VerifiedAssemblyLoad);
             connection._supportsTagger = hello.Operations.Contains(ProtocolVersion.TaggerBatch);
+            connection.SupportsMultiplexing = !describeOnly
+                && hello.Operations.Contains(ProtocolVersion.MultiplexedSlots)
+                && hello.Operations.Contains(ProtocolVersion.UnloadOperation);
             span = PerformanceDiagnostics.Measure("plugin.worker.describe", asset: artifact.ExecutionRevision);
             PluginDescription description = await connection.InvokeAsync<InitializeRequest, PluginDescription>("describe",
                 new(Path.GetFullPath(artifact.AssemblyPath), resources, configuration, !describeOnly,
@@ -159,6 +193,7 @@ internal sealed class WorkerConnection : IAsyncDisposable
             SdkValidation.ThrowIfInvalid(SdkValidation.ValidateDescription(description));
             if (!describeOnly) SdkValidation.ThrowIfInvalid(SdkValidation.ValidateConfiguration(description, configuration));
             connection.Description = description;
+            connection._slots[connection.Identity.InstanceId].Description = description;
             return connection;
         }
         catch
@@ -188,20 +223,71 @@ internal sealed class WorkerConnection : IAsyncDisposable
         }
     }
 
-    public async Task<TResponse> InvokeAsync<TRequest, TResponse>(string operation, TRequest request,
-        PluginOperationContext? context, TimeSpan timeout, CancellationToken cancellationToken)
+    internal async Task<PluginDescription> AttachSlotAsync(PluginWorkerIdentity slotIdentity, PluginArtifact artifact,
+        Dictionary<string, string> resources, PluginConfiguration configuration, IPluginHostServices services, CancellationToken token)
+    {
+        if (!IsAlive || !SupportsMultiplexing)
+            throw new PluginWorkerException("worker-exit", "Plugin worker is unavailable.", _failure);
+        if (artifact.VerifyAssemblyOnLoad && !_supportsVerifiedAssemblyLoad)
+            throw new PluginWorkerException("protocol", "Worker cannot load a hash-pinned adapter.");
+        SlotBinding slot = new(slotIdentity, services);
+        if (!_slots.TryAdd(slotIdentity.InstanceId, slot))
+            throw new InvalidOperationException("Duplicate worker slot identity.");
+        try
+        {
+            PluginDescription description;
+            using (PerformanceDiagnostics.Measure("plugin.worker.describe", asset: artifact.ExecutionRevision))
+                description = await InvokeSlotAsync<InitializeRequest, PluginDescription>(slotIdentity, "describe",
+                    new(Path.GetFullPath(artifact.AssemblyPath), resources, configuration, true,
+                        artifact.VerifyAssemblyOnLoad ? artifact.AssemblySha256 : null), null, _options.HandshakeTimeout, token).ConfigureAwait(false);
+            SdkValidation.ThrowIfInvalid(SdkValidation.ValidateDescription(description));
+            SdkValidation.ThrowIfInvalid(SdkValidation.ValidateConfiguration(description, configuration));
+            slot.Description = description;
+            return description;
+        }
+        catch
+        {
+            _slots.TryRemove(slotIdentity.InstanceId, out _);
+            throw;
+        }
+    }
+
+    internal async Task DetachSlotAsync(PluginWorkerIdentity slotIdentity)
+    {
+        if (!_slots.ContainsKey(slotIdentity.InstanceId)) return;
+        try
+        {
+            if (IsAlive && SupportsMultiplexing)
+            {
+                using CancellationTokenSource grace = new(_options.CancellationGrace);
+                _ = await InvokeSlotAsync<UnloadSlotRequest, UnloadSlotResponse>(slotIdentity, ProtocolVersion.UnloadOperation,
+                    new(), null, _options.CancellationGrace, grace.Token).ConfigureAwait(false);
+            }
+        }
+        catch (Exception) { }
+        finally { _slots.TryRemove(slotIdentity.InstanceId, out _); }
+    }
+
+    public Task<TResponse> InvokeAsync<TRequest, TResponse>(string operation, TRequest request,
+        PluginOperationContext? context, TimeSpan timeout, CancellationToken cancellationToken) =>
+        InvokeSlotAsync<TRequest, TResponse>(Identity, operation, request, context, timeout, cancellationToken);
+
+    internal async Task<TResponse> InvokeSlotAsync<TRequest, TResponse>(PluginWorkerIdentity slotIdentity, string operation,
+        TRequest request, PluginOperationContext? context, TimeSpan timeout, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (_failure != null) throw new PluginWorkerException("worker-exit", "Plugin worker is unavailable.", _failure);
+        if (_failure != null || !_slots.TryGetValue(slotIdentity.InstanceId, out SlotBinding? slot))
+            throw new PluginWorkerException("worker-exit", "Plugin worker is unavailable.", _failure);
         if (operation == ProtocolVersion.TaggerBatch && !_supportsTagger)
             throw new PluginWorkerException("capability", "The worker does not support local tagging.");
         string id = Guid.NewGuid().ToString("N");
-        WireEnvelope envelope = new(ProtocolVersion.Major, "request", operation, id, Identity.InstanceId,
-            Identity.ExecutionRevision, Identity.ConfigurationRevision, context?.ResourceId, context?.Generation,
-            context?.RuleRevision, context?.GrantRevision, null, WireJson.Element(request));
+        WireEnvelope correlation = new(ProtocolVersion.Major, "request", operation, id, slot.Identity.InstanceId,
+            slot.Identity.ExecutionRevision, slot.Identity.ConfigurationRevision, context?.ResourceId, context?.Generation,
+            context?.RuleRevision, context?.GrantRevision, null, WireJson.NullElement);
+        WireEnvelope<TRequest> outbound = correlation.WithPayload("request", request);
         using CancellationTokenSource deadline = new(timeout);
         using CancellationTokenSource lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token, _lifetime.Token);
-        Pending pending = new(envelope, context, lifetime.Token, request);
+        Pending pending = new(slot, correlation, context, lifetime.Token, request);
         // A typed booru operation owns exactly one booru job for all of its host HTTP
         // service calls. It lives no longer than this call and is linked to its lifetime
         // (caller cancellation, operation deadline, worker failure).
@@ -210,9 +296,10 @@ internal sealed class WorkerConnection : IAsyncDisposable
         if (!_pending.TryAdd(id, pending)) { booruOperation?.Dispose(); throw new InvalidOperationException(); }
         _temporaryActivity.Writer.TryWrite(0);
         TResponse result;
+        bool callSucceeded = false;
         try
         {
-            await _codec.WriteAsync(envelope, lifetime.Token).ConfigureAwait(false);
+            await _codec.WritePayloadAsync(outbound, lifetime.Token, WireJson.PayloadSizeHint(request)).ConfigureAwait(false);
             WireEnvelope response = await pending.Completion.Task.WaitAsync(lifetime.Token).ConfigureAwait(false);
             lifetime.Token.ThrowIfCancellationRequested();
             if (response.Direction == "error")
@@ -223,6 +310,7 @@ internal sealed class WorkerConnection : IAsyncDisposable
                 throw new PluginWorkerException(error.Code, error.Message);
             }
             result = WireJson.Read<TResponse>(response.Payload);
+            callSucceeded = true;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested || deadline.IsCancellationRequested)
         {
@@ -231,7 +319,7 @@ internal sealed class WorkerConnection : IAsyncDisposable
             try
             {
                 using CancellationTokenSource grace = new(_options.CancellationGrace);
-                await _codec.WriteAsync(envelope with { Direction = "cancel" }, grace.Token).ConfigureAwait(false);
+                await _codec.WriteAsync(correlation with { Direction = "cancel" }, grace.Token).ConfigureAwait(false);
                 await pending.Completion.Task.WaitAsync(grace.Token).ConfigureAwait(false);
             }
             catch (Exception) { Fail(new PluginWorkerException("unresponsive", "Worker did not cooperate with cancellation.")); _processTree.Kill(); }
@@ -249,6 +337,8 @@ internal sealed class WorkerConnection : IAsyncDisposable
         }
         finally
         {
+            if (PerformanceWorkCounters.IsSharedActive)
+                PerformanceWorkCounters.Shared.AddPluginCall(failed: !callSucceeded || Volatile.Read(ref _failure) != null);
             _pending.TryRemove(id, out _);
             // Close the job first: in-flight booru waits and transport calls of this
             // operation abort, and no later service call can reserve another send.
@@ -270,24 +360,37 @@ internal sealed class WorkerConnection : IAsyncDisposable
         {
             while (await _codec.ReadAsync(_lifetime.Token).ConfigureAwait(false) is WireEnvelope envelope)
             {
-                if (envelope.WorkerInstance != Identity.InstanceId || envelope.BuildRevision != Identity.ExecutionRevision
-                    || envelope.ConfigurationRevision != Identity.ConfigurationRevision)
+                if (!_slots.TryGetValue(envelope.WorkerInstance, out SlotBinding? slot)
+                    || envelope.BuildRevision != slot.Identity.ExecutionRevision
+                    || envelope.ConfigurationRevision != slot.Identity.ConfigurationRevision)
                     throw new InvalidDataException("Stale worker or configuration revision.");
                 if (envelope.Direction == "service")
                 {
                     if (envelope.ParentRequestId == null || !_pending.TryGetValue(envelope.ParentRequestId, out Pending? parent)
                         || parent.Token.IsCancellationRequested) continue;
+                    if (parent.Slot.Identity.InstanceId != envelope.WorkerInstance)
+                        throw new InvalidDataException("Cross-slot host service request violation.");
                     CheckCorrelation(envelope, parent.Envelope, true);
-                    if (_serviceTasks.Count >= 8 || _serviceTasks.ContainsKey(envelope.RequestId))
+                    int activeServices = Interlocked.Increment(ref slot.ActiveServices);
+                    if (activeServices > 8 || _serviceTasks.ContainsKey(envelope.RequestId))
+                    {
+                        Interlocked.Decrement(ref slot.ActiveServices);
                         throw new InvalidDataException("Host service request capacity or identity violation.");
+                    }
+                    SlotBinding serviceSlot = slot;
                     Task task = HandleServiceAsync(envelope, parent);
                     _serviceTasks[envelope.RequestId] = task;
-                    _ = task.ContinueWith(_ => _serviceTasks.TryRemove(envelope.RequestId, out Task? ignored), CancellationToken.None,
-                        TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                    _ = task.ContinueWith(_ =>
+                    {
+                        _serviceTasks.TryRemove(envelope.RequestId, out Task? ignored);
+                        Interlocked.Decrement(ref serviceSlot.ActiveServices);
+                    }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
                     continue;
                 }
                 if (envelope.Direction is not ("response" or "error")) throw new InvalidDataException("Invalid worker response direction.");
                 if (!_pending.TryGetValue(envelope.RequestId, out Pending? pending)) continue;
+                if (pending.Slot.Identity.InstanceId != envelope.WorkerInstance)
+                    throw new InvalidDataException("Cross-slot worker response violation.");
                 CheckCorrelation(envelope, pending.Envelope, false);
                 pending.Completion.TrySetResult(envelope);
             }
@@ -332,8 +435,10 @@ internal sealed class WorkerConnection : IAsyncDisposable
                 case "http":
                     if (parent.Envelope.Operation == ProtocolVersion.TaggerBatch)
                         throw new InvalidDataException("Local tagger batches do not have host HTTP access.");
+                    PluginDescription slotDescription = parent.Slot.Description
+                        ?? throw new InvalidDataException("Host services are unavailable during Describe and settings validation.");
                     HostHttpRequest http = WireJson.Read<HostHttpRequest>(request.Payload);
-                    SourceDescription source = Description.Sources.SingleOrDefault(item => item.SourceId == http.SourceId)
+                    SourceDescription source = slotDescription.Sources.SingleOrDefault(item => item.SourceId == http.SourceId)
                         ?? throw new InvalidDataException("The worker requested HTTP for an undeclared source.");
                     SdkValidation.ThrowIfInvalid(SdkValidation.ValidateHttpRequest(http, source));
                     if (IsBooruOperation(parent.Envelope.Operation))
@@ -355,7 +460,7 @@ internal sealed class WorkerConnection : IAsyncDisposable
                     // Restore only the host-owned correlated operation, never worker-supplied identity.
                     HostHttpResult result;
                     using (Http.PluginHostHttp.MetadataHistory.Resume(parent.Context))
-                        result = await _services.SendHttpAsync(http, parent.Context, parent.Token).ConfigureAwait(false);
+                        result = await parent.Slot.Services.SendHttpAsync(http, parent.Context, parent.Token).ConfigureAwait(false);
                     SdkValidation.ThrowIfInvalid(SdkValidation.ValidateHttpResult(http, result, source));
                     await WriteHttpServiceReplyAsync(_codec, request, result, parent.Context.BooruCall?.Account, parent.Token)
                         .ConfigureAwait(false);
@@ -373,7 +478,7 @@ internal sealed class WorkerConnection : IAsyncDisposable
                     SdkValidation.ThrowIfInvalid(SdkValidation.ValidateImageRead(image.AssetToken, image.Offset, image.Count, length));
                     ImageAssetChunk chunk = parent.Context.TaggerImages is { } reader
                         ? await reader.ReadImageAsync(image.AssetToken, image.Offset, image.Count, parent.Token).ConfigureAwait(false)
-                        : await _services.ReadImageAsync(image.AssetToken, image.Offset, image.Count, parent.Context, parent.Token).ConfigureAwait(false);
+                        : await parent.Slot.Services.ReadImageAsync(image.AssetToken, image.Offset, image.Count, parent.Context, parent.Token).ConfigureAwait(false);
                     if (chunk.Offset != image.Offset || chunk.Bytes.Length > image.Count || chunk.Offset + chunk.Bytes.Length > length
                         || chunk.IsEnd != (chunk.Offset + chunk.Bytes.Length == length))
                         throw new InvalidDataException("Invalid image service chunk.");
@@ -388,7 +493,7 @@ internal sealed class WorkerConnection : IAsyncDisposable
             _log.Add(parent.Context?.BooruCall?.Account is null
                 ? exception.ToString()
                 : "Account-bound Booru host service failed.");
-            try { await _codec.WriteAsync(request with { Direction = "error", Payload = WireJson.Element(new WireFailure("host-service", "The host rejected the service request.")) }, _lifetime.Token).ConfigureAwait(false); }
+            try { await _codec.WritePayloadAsync(request.WithPayload("error", new WireFailure("host-service", "The host rejected the service request.")), _lifetime.Token).ConfigureAwait(false); }
             catch (Exception) when (_lifetime.IsCancellationRequested) { }
         }
     }
@@ -396,15 +501,15 @@ internal sealed class WorkerConnection : IAsyncDisposable
     internal static async Task WriteHttpServiceReplyAsync(FrameCodec codec, WireEnvelope request, HostHttpResult response,
         BooruAccountBinding.Operation? account, CancellationToken token)
     {
-        WireEnvelope reply = request with { Direction = "serviceResult", Payload = WireJson.Element(response) };
-        if (await codec.TryWriteAsync(reply, account is null ? null : account.TryPublish, token).ConfigureAwait(false)) return;
+        WireEnvelope<HostHttpResult> reply = request.WithPayload("serviceResult", response);
+        if (await codec.TryWritePayloadAsync(reply, account is null ? null : account.TryPublish, token, WireJson.PayloadSizeHint(response)).ConfigureAwait(false)) return;
 
-        reply = reply with { Payload = WireJson.Element<HostHttpResult>(Http.BooruHostHttp.StaleSource()) };
-        await codec.WriteAsync(reply, token).ConfigureAwait(false);
+        reply = reply with { Payload = Http.BooruHostHttp.StaleSource() };
+        await codec.WritePayloadAsync(reply, token).ConfigureAwait(false);
     }
 
     private Task ServiceReplyAsync<T>(WireEnvelope request, T response, CancellationToken token) =>
-        _codec.WriteAsync(request with { Direction = "serviceResult", Payload = WireJson.Element(response) }, token);
+        _codec.WritePayloadAsync(request.WithPayload("serviceResult", response), token, WireJson.PayloadSizeHint(response));
 
     private async Task ReadLogsAsync()
     {
@@ -767,8 +872,49 @@ internal sealed class WorkerConnection : IAsyncDisposable
             _sharedBudget?.CompleteWorker(_workingDirectory, remaining, stopped && WorkspaceIsAbsent(_workingDirectory));
         }
     }
-    private sealed record Pending(WireEnvelope Envelope, PluginOperationContext? Context, CancellationToken Token, object? Request)
+    private sealed class SlotBinding(PluginWorkerIdentity identity, IPluginHostServices services)
+    {
+        public PluginWorkerIdentity Identity { get; } = identity;
+        public IPluginHostServices Services { get; } = services;
+        public PluginDescription? Description { get; set; }
+        public int ActiveServices;
+    }
+
+    private sealed record Pending(SlotBinding Slot, WireEnvelope Envelope, PluginOperationContext? Context, CancellationToken Token, object? Request)
     {
         public TaskCompletionSource<WireEnvelope> Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+}
+
+internal sealed class WorkerSlotLease(WorkerConnection connection, PluginWorkerIdentity identity,
+    PluginDescription description, Func<WorkerConnection, PluginWorkerIdentity, Task> releaseAsync,
+    string? sharingGroup = null, int slotCapacity = 1) : IAsyncDisposable
+{
+    private int _disposed;
+    private Task? _disposeTask;
+    private readonly object _gate = new();
+    public WorkerConnection Connection { get; } = connection;
+    public PluginWorkerIdentity Identity { get; } = identity;
+    public PluginDescription Description { get; } = description;
+    public bool IsAlive => Volatile.Read(ref _disposed) == 0 && Connection.IsSlotAlive(Identity.InstanceId);
+    public PluginWorkerSnapshot Snapshot => Connection.GetSlotSnapshot(Identity) with
+    {
+        SharingGroup = sharingGroup,
+        SlotCapacity = slotCapacity
+    };
+    public long GetTemporaryBytes() => Connection.GetTemporaryBytes();
+    public Task<TResponse> InvokeAsync<TRequest, TResponse>(string operation, TRequest request,
+        PluginOperationContext? context, TimeSpan timeout, CancellationToken cancellationToken) =>
+        Connection.InvokeSlotAsync<TRequest, TResponse>(Identity, operation, request, context, timeout, cancellationToken);
+
+    public ValueTask DisposeAsync()
+    {
+        lock (_gate) return new(_disposeTask ??= DisposeCoreAsync());
+    }
+
+    private Task DisposeCoreAsync()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return Task.CompletedTask;
+        return releaseAsync(Connection, Identity);
     }
 }

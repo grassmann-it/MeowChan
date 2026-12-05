@@ -41,7 +41,9 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
     private readonly HashSet<(string MediaId, string Variant)> _downloadedVariants = new();
     private int CompletedCountLocked => _downloadedMedia.Count + _downloadedVariants.Count;
     private static readonly StringComparer DestinationComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
-    private readonly Dictionary<(string MediaId, string Variant), HashSet<string>> _verifiedDestinations = new();
+    // P-089: a single verified destination is held directly as its string; only media verified at several
+    // destinations allocate a set. Values are string or HashSet<string> (DestinationComparer).
+    private readonly Dictionary<(string MediaId, string Variant), object> _verifiedDestinations = new();
     private readonly Dictionary<string, Dictionary<string, FailureInfo>> _destinationFailures = new Dictionary<string, Dictionary<string, FailureInfo>>(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _mediaFailures = new Dictionary<string, string>(StringComparer.Ordinal);
     private readonly Dictionary<(string MediaId, string Variant), string> _rejectedMedia = new();
@@ -116,8 +118,13 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
         OutputDirectory = resource.OutputRoot;
         _firstEndObservation = resource.EndObservedAt;
         if (resource.FinalSnapshotJson != null)
-            RememberFinalSnapshot(JsonSerializer.Deserialize<CapturedThreadSnapshot>(resource.FinalSnapshotJson)
-                ?? throw new InvalidDataException("The durable final snapshot contains null."));
+        {
+            CapturedThreadSnapshot snapshot = JsonSerializer.Deserialize<CapturedThreadSnapshot>(resource.FinalSnapshotJson)
+                ?? throw new InvalidDataException("The durable final snapshot contains null.");
+            // The work barrier can settle with capture disabled. Only a confirmed archive commit
+            // for this observation makes it safe to drop reply HTML.
+            RememberFinalSnapshot(snapshot);
+        }
         if (resource.Source != ThreadSourceStateValue.Active)
             MarkPollingTerminal(resource.Source == ThreadSourceStateValue.Archived ? ThreadSourceState.Archived : ThreadSourceState.NotFound);
     }
@@ -139,7 +146,7 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
         OnPropertyChanged();
     }
 
-    internal void RestoreDurableMedia(IReadOnlyList<MediaWork> media)
+    internal void RestoreDurableMedia(IReadOnlyList<MediaWork> media, bool restoreVerification)
     {
         lock (_stateLock)
         {
@@ -147,7 +154,12 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
             foreach (MediaWork item in media)
             {
                 _journalDestinations.TryAdd((item.MediaIdentifier, item.Variant), (item.DestinationPath, item.LegacyPath));
-                if (item.Status == MediaWorkStatus.Succeeded) AddCompletedLocked(item.MediaIdentifier, item.Variant);
+                if (item.Status == MediaWorkStatus.Succeeded)
+                {
+                    AddCompletedLocked(item.MediaIdentifier, item.Variant);
+                    if (restoreVerification && item.VerificationReceipt != null)
+                        AddVerifiedDestinationLocked((item.MediaIdentifier, item.Variant), GetDestinationKey(item.DestinationPath));
+                }
                 else if (item.Status != MediaWorkStatus.Excluded && item.HasFailure)
                 {
                     if (!_destinationFailures.TryGetValue(item.MediaIdentifier, out Dictionary<string, FailureInfo>? failures))
@@ -177,6 +189,7 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
                 new ReadOnlyDictionary<string, FailureInfo>(failures), _lastCheckFailure, downloads)
             {
                 Content = _content?.Snapshot,
+                NextCheckAtUtc = _nextCheckAtUtc,
                 Endgame = _sourceState == ThreadSourceState.Active && _activity is not (ThreadActivity.SourceUnavailable or ThreadActivity.Stopped)
                     && Volatile.Read(ref _monitoringQueue)?.AdaptiveRecheck != null ? Volatile.Read(ref _endgame) : null
             };
@@ -216,12 +229,22 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
     }
 
     internal string MediaOutputRoot => _mediaOutputRoot?.Invoke() ?? OutputDirectory;
+    internal Func<ThreadWorkSnapshot?>? ReadJournalWork { get; set; }
     internal bool HasChanMediaRouting => _enterChanMediaAdmission != null;
     internal async ValueTask<IDisposable?> EnterChanMediaAdmissionAsync(CancellationToken token) =>
         _enterChanMediaAdmission == null ? null : await _enterChanMediaAdmission(token).ConfigureAwait(false);
 
     internal Task LoadSavedMediaDestinationsAsync(CancellationToken cancellationToken) =>
         _content?.LoadSavedDestinationsAsync(cancellationToken) ?? Task.CompletedTask;
+
+    internal CandidateMetadata? FindSavedMediaMetadata(string mediaId, string variant)
+    {
+        CandidateMetadata? metadata = _content?.FindDecision(mediaId, variant)?.Metadata;
+        if (metadata == null) return null;
+        string? savedPath = _content?.FindPreviouslySavedDestination(mediaId, variant);
+        if (savedPath != null && File.Exists(savedPath)) return metadata;
+        return IsMediaDownloaded(mediaId, variant) && File.Exists(metadata.DestinationPath) ? metadata : null;
+    }
 
     internal void RememberJournalDestination(DownloadItem item)
     {
@@ -406,14 +429,22 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
                 previous = _activity;
                 _activity = value;
             }
+            if (!IsRoutineActivity(previous) || !IsRoutineActivity(value)) Interlocked.Increment(ref _stateVersion);
             OnPropertyChanged();
             // A switched-off source moves every watched thread of it at once; the source itself reports that single
-            // transition, so entering or leaving the state is only a debug detail per thread.
-            Logger.Write(value == ThreadActivity.SourceUnavailable || previous == ThreadActivity.SourceUnavailable
-                ? Serilog.Events.LogEventLevel.Debug : Serilog.Events.LogEventLevel.Information,
-                "Thread {ThreadId} activity changed to: {Activity}", ThreadId, value);
+            // transition, so entering or leaving the state is only a debug detail per thread. Every recheck flips
+            // between the routine states, so only entering or leaving an error, gone or stopped state is information.
+            Logger.Write(ActivityLogLevel(previous, value), "Thread {ThreadId} activity changed to: {Activity}", ThreadId, value);
         }
     }
+
+    internal static Serilog.Events.LogEventLevel ActivityLogLevel(ThreadActivity previous, ThreadActivity value) =>
+        value == ThreadActivity.SourceUnavailable || previous == ThreadActivity.SourceUnavailable
+            || IsRoutineActivity(previous) && IsRoutineActivity(value)
+            ? Serilog.Events.LogEventLevel.Debug : Serilog.Events.LogEventLevel.Information;
+
+    internal static bool IsRoutineActivity(ThreadActivity activity) => activity is ThreadActivity.Pending
+        or ThreadActivity.Checking or ThreadActivity.Downloading or ThreadActivity.Finished or ThreadActivity.NoMedia;
 
     public int TotalMediaCount
     {
@@ -468,8 +499,9 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
                 _verifiedDestinations.Clear();
                 _downloadedVariants.Clear();
                 foreach (string mediaIdentifier in snapshot)
-                    _verifiedDestinations[(mediaIdentifier, "original")] = new HashSet<string>(DestinationComparer) { string.Empty };
+                    _verifiedDestinations[(mediaIdentifier, "original")] = string.Empty;
             }
+            Interlocked.Increment(ref _localMediaEvidence);
             OnPropertyChanged(nameof(DownloadedMedia));
             OnPropertyChanged(nameof(DownloadedMediaCount));
             OnPropertyChanged(nameof(Progress));
@@ -511,6 +543,16 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
             _monitoringTask = Task.Run(() => ArchivesOnce
                 ? ArchiveOnceAsync(queue, token)
                 : MonitorAsync(queue, token));
+        }
+    }
+
+    internal bool HasRunningMonitor
+    {
+        get
+        {
+            lock (_monitoringLock)
+                return _monitoringTask is { IsCompleted: false }
+                    && _monitoringCancellation is { IsCancellationRequested: false };
         }
     }
 
@@ -556,6 +598,7 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
                 cancellation?.Dispose();
             }
         }
+        SetNextCheck(null);
     }
 
     private ProfileAdmissionToken? ContentAdmissionFor(CancellationToken cancellationToken)
@@ -641,9 +684,28 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
     {
         try
         {
+            TimeSpan firstDelay;
+            lock (_monitoringLock)
+            {
+                firstDelay = _firstCheckDelay;
+                _firstCheckDelay = TimeSpan.Zero;
+            }
+            if (firstDelay > TimeSpan.Zero)
+            {
+                SetNextCheck(queue.UtcNow + firstDelay);
+                await _checkTrigger.WaitOrDelayAsync(token => Task.Delay(firstDelay, queue.Clock, token), cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            bool firstCheck = true;
             while (!cancellationToken.IsCancellationRequested)
             {
                 _checkTrigger.Consume();
+                if (firstCheck)
+                {
+                    firstCheck = false;
+                    if (MeowChan.Diagnostics.PerformanceWorkCounters.IsSharedActive)
+                        MeowChan.Diagnostics.PerformanceWorkCounters.Shared.AddFirstCheck();
+                }
                 SourceCheckDeferredException? deferredCheck = null;
                 bool sourceUnavailable = false;
                 bool succeeded = false;
@@ -693,6 +755,7 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
                 {
                     // No polling while the source is off: wait for its availability signal (an explicit check request
                     // only re-tests it) instead of re-checking every cycle.
+                    SetNextCheck(null);
                     await _checkTrigger.WaitOrDelayAsync(WaitForSourceAvailableAsync, cancellationToken).ConfigureAwait(false);
                     continue;
                 }
@@ -700,6 +763,7 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
                 if (SourceState != ThreadSourceState.Active && !(_content?.NeedsRetry ?? false))
                 {
                     // Keep the owned lifetime available for explicit retry of known terminal media.
+                    SetNextCheck(null);
                     await _checkTrigger.WaitForRequestAsync(cancellationToken).ConfigureAwait(false);
                     continue;
                 }
@@ -717,6 +781,17 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
                     TimeSpan due = deferredCheck.Remaining(queue.UtcNow);
                     interval = deferredCheck.InitialNoSend ? due : (due > interval ? due : interval);
                 }
+                else if (succeeded && currentAdaptive is { FollowUpJitter.Ticks: > 0 })
+                {
+                    // P-096: spread synchronized watches. Only an automatic follow-up after success; failures and provider
+                    // deadlines keep their exact delay, a manual check still wakes the wait at once.
+                    TimeSpan planned = interval;
+                    interval = currentAdaptive.WithFollowUpJitter(interval);
+                    MeowChan.Diagnostics.PerformanceDiagnostics.Record("watch.jitter", "follow-up", watch: Url,
+                        value: (long)(interval - planned).TotalMilliseconds);
+                }
+                // Once per check end; the shell counts down from the final scheduled time.
+                SetNextCheck(queue.UtcNow + interval);
                 bool requested = await _checkTrigger.WaitOrDelayAsync(
                     token => succeeded && deferredCheck == null && currentAdaptive != null
                         && CatalogEndgameSource.Supports(Board.ImageBoard.Name)
@@ -830,6 +905,7 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
         using IDisposable? routing = await EnterChanMediaAdmissionAsync(cancellationToken).ConfigureAwait(false);
         await content.SetCaptureEnabledAdmittedAsync(admission, enabled, cancellationToken,
             CaptureRoute(routing == null ? null : MediaOutputRoot)).ConfigureAwait(false);
+        if (enabled) CompactFinalSnapshotAfterCommit(content);
         OnPropertyChanged();
     }
 
@@ -842,37 +918,7 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
     private async Task RestoreContentCandidatesCoreAsync(Dictionary<string, DownloadItem> media, CancellationToken cancellationToken, bool tupleKeys)
     {
         string Key(string id, string variant) => tupleKeys || variant != "original" ? MediaKey(id, variant) : id;
-        if (_restoredFinalSnapshot != null)
-            foreach (CapturedPost post in _restoredFinalSnapshot.Posts)
-                foreach (CapturedAttachment attachment in post.Attachments ?? Array.Empty<CapturedAttachment>())
-                {
-                    if (attachment.MediaId == null || attachment.Url == null || ArchivesOnce && attachment.IsDeleted) continue;
-                    if (attachment.PlannedPath == null)
-                    {
-                        if (ArchivesOnce) ReportRejectedMedia(attachment.MediaId, attachment.Variant, null,
-                            "The frozen attachment does not have a usable destination.");
-                        continue;
-                    }
-                    DownloadItem candidate = new DownloadItem(new Uri(attachment.Url), attachment.PlannedPath,
-                        Board.ImageBoard, this, attachment.MediaId, attachment.ExpectedSize, attachment.ExpectedMd5,
-                        attachment.OriginalFileName, null, attachment.Variant)
-                    {
-                        ContentProfileLease = _content?.ProfileLease,
-                        ExpectedSha256 = attachment.ExpectedSha256, ExpectedSha1 = attachment.ExpectedSha1, ProviderSizeHint = attachment.ProviderSizeHint,
-                        AcquisitionRevisionKey = MediaRevisionKeys.CreateAcquisitionKey(_restoredFinalSnapshot.Id, new MediaProviderMetadata(
-                            attachment.MediaId, attachment.Variant, attachment.Url, attachment.OriginalFileName, attachment.ExpectedSize, attachment.ExpectedMd5, attachment.ExpectedSha256) { ExpectedSha1 = attachment.ExpectedSha1, ProviderSizeHint = attachment.ProviderSizeHint }),
-                        AttachmentReferences = _restoredFinalSnapshot.Posts.SelectMany(savedPost =>
-                            (savedPost.Attachments ?? Array.Empty<CapturedAttachment>()).Where(saved => saved.MediaId == attachment.MediaId
-                                && saved.Variant == attachment.Variant && saved.Url == attachment.Url && saved.ExpectedSize == attachment.ExpectedSize
-                                && saved.ExpectedMd5 == attachment.ExpectedMd5 && saved.ExpectedSha256 == attachment.ExpectedSha256
-                                && saved.ExpectedSha1 == attachment.ExpectedSha1 && saved.ProviderSizeHint == attachment.ProviderSizeHint
-                                && saved.OriginalFileName == attachment.OriginalFileName && saved.AttachmentRevisionKey != null)
-                            .Select(saved => new AttachmentRevisionReference(_restoredFinalSnapshot.Id, savedPost.PostId, saved.Position, saved.AttachmentRevisionKey!))).ToArray()
-                    };
-                    string key = Key(attachment.MediaId, attachment.Variant);
-                    if (ArchivesOnce && LatestMediaObservationWins) media[key] = candidate;
-                    else media.TryAdd(key, candidate);
-                }
+        if (_restoredFinalSnapshot is { } final) RestoreFinalMedia(final, media, tupleKeys, cancellationToken);
         if (ArchivesOnce || _content == null || _contentCandidatesRestored) return;
         IReadOnlyList<DownloadItem> restored = await _content.RestoreCandidatesAsync(this, cancellationToken).ConfigureAwait(false);
         foreach (DownloadItem item in restored) media.TryAdd(Key(item.MediaIdentifier, item.Variant), item);
@@ -941,8 +987,18 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
         }
         if (content != null) await content.CaptureAdmittedAsync(admission!, observed, cancellationToken,
             restoredObservation: restoredObservation, route: route).ConfigureAwait(false);
+        if (content != null) CompactFinalSnapshotAfterCommit(content);
         if (!restoredObservation && observed != null) ObserveAdaptivePosts(observed.Posts, monitorToken);
         OnPropertyChanged();
+    }
+
+    private void CompactFinalSnapshotAfterCommit(ThreadContentContext content)
+    {
+        // P-028: destinations were recorded when the snapshot was remembered; the durable copy is unchanged.
+        if (_restoredFinalSnapshot is not { } final || !content.IsCommitted(final)) return;
+        CapturedThreadSnapshot compact = ThreadContentContext.CompactCommitted(final);
+        content.RememberCommitted(compact);
+        Interlocked.CompareExchange(ref _restoredFinalSnapshot, compact, final);
     }
 
     protected Task CaptureSourceStateAsync(ThreadSourceState state, CancellationToken cancellationToken)
@@ -1034,6 +1090,10 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
         CancellationToken cancellationToken)
     {
         if (selected == null) return;
+        // A provider can drop a post between observations. Its saved destination remains
+        // locally recoverable even though this snapshot no longer proposes that descriptor.
+        if (ReadJournalWork?.Invoke() is { NeedsStorageCheck: true } journal)
+            await queue.ReconcileUnobservedTargetsAsync(this, journal, selected, cancellationToken).ConfigureAwait(false);
         foreach (DownloadItem item in selected)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -1059,12 +1119,7 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
         bool statusChanged;
         lock (_stateLock)
         {
-            if (!_verifiedDestinations.TryGetValue((mediaIdentifier, variant), out HashSet<string>? destinations))
-            {
-                destinations = new HashSet<string>(DestinationComparer);
-                _verifiedDestinations.Add((mediaIdentifier, variant), destinations);
-            }
-            destinations.Add(destinationKey);
+            AddVerifiedDestinationLocked((mediaIdentifier, variant), destinationKey);
             mediaChanged = AddCompletedLocked(mediaIdentifier, variant);
             failuresChanged = _destinationFailures.TryGetValue(mediaIdentifier, out Dictionary<string, FailureInfo>? failures)
                 && failures.Remove(destinationKey);
@@ -1150,6 +1205,7 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
         lock (_stateLock)
         {
             if (!_rejectedMedia.Remove((mediaIdentifier, variant), out string? destinationKey)) return;
+            Interlocked.Increment(ref _localMediaEvidence);
             if (_destinationFailures.TryGetValue(mediaIdentifier, out Dictionary<string, FailureInfo>? failures) && failures.Remove(destinationKey))
                 RefreshMediaFailureLocked(mediaIdentifier);
         }
@@ -1165,15 +1221,34 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
 
     private bool InvalidateDestinationLocked(string mediaIdentifier, string destinationKey, bool allDestinations, string variant)
     {
-        if (!allDestinations && _verifiedDestinations.TryGetValue((mediaIdentifier, variant), out HashSet<string>? destinations))
-        {
-            destinations.Remove(destinationKey);
-            // An unspecified old marker cannot prove that a different destination is intact.
-            destinations.Remove(string.Empty);
-            if (destinations.Count > 0) return false;
-        }
+        // An unspecified old marker cannot prove that a different destination is intact.
+        if (!allDestinations && RetainsOtherVerifiedDestinationLocked((mediaIdentifier, variant), destinationKey)) return false;
         _verifiedDestinations.Remove((mediaIdentifier, variant));
         return variant == "original" ? _downloadedMedia.Remove(mediaIdentifier) : _downloadedVariants.Remove((mediaIdentifier, variant));
+    }
+
+    private void AddVerifiedDestinationLocked((string MediaId, string Variant) key, string destination)
+    {
+        if (!_verifiedDestinations.TryGetValue(key, out object? existing)) _verifiedDestinations.Add(key, destination);
+        else if (existing is HashSet<string> many) many.Add(destination);
+        else if (!DestinationComparer.Equals((string)existing, destination))
+            _verifiedDestinations[key] = new HashSet<string>(DestinationComparer) { (string)existing, destination };
+    }
+
+    // Removes the destination and the unspecified legacy marker; true when another verified destination remains.
+    private bool RetainsOtherVerifiedDestinationLocked((string MediaId, string Variant) key, string destination)
+    {
+        if (!_verifiedDestinations.TryGetValue(key, out object? existing)) return false;
+        if (existing is not HashSet<string> many)
+        {
+            string single = (string)existing;
+            if (DestinationComparer.Equals(single, destination) || single.Length == 0) return false;
+            return true;
+        }
+        many.Remove(destination);
+        many.Remove(string.Empty);
+        if (many.Count == 1) _verifiedDestinations[key] = many.First();
+        return many.Count > 0;
     }
 
     private bool AddCompletedLocked(string id, string variant) => variant == "original" ? _downloadedMedia.Add(id) : _downloadedVariants.Add((id, variant));
@@ -1184,8 +1259,8 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
     internal bool IsMediaDownloaded(string id, string variant, string destinationPath)
     {
         string destination = GetDestinationKey(destinationPath);
-        lock (_stateLock) return _verifiedDestinations.TryGetValue((id, variant), out HashSet<string>? paths)
-            && paths.Contains(destination);
+        lock (_stateLock) return _verifiedDestinations.TryGetValue((id, variant), out object? paths)
+            && (paths is HashSet<string> many ? many.Contains(destination) : DestinationComparer.Equals((string)paths, destination));
     }
 
     private void RefreshMediaFailureLocked(string mediaIdentifier)
@@ -1200,8 +1275,20 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
         _mediaFailures[mediaIdentifier] = string.Join("; ", failures.Values.Select(failure => failure.Message));
     }
 
+    // P-038: bumped whenever completed, failed or rejected media change, including file loss detected by the queue.
+    private long _localMediaEvidence;
+
+    /// <summary>
+    /// P-038: inputs of the local media pre-round besides the candidate set: rule revision, storage relocation
+    /// (target), output root, watch generation and local media evidence. Equal values mean an identical selection.
+    /// </summary>
+    internal LocalSelectionFingerprint CaptureLocalSelectionFingerprint(long candidateVersion) => new(candidateVersion,
+        _content?.RuleRevision, _content?.RelocationRevision ?? 0, MediaOutputRoot, WatchGeneration,
+        Interlocked.Read(ref _localMediaEvidence));
+
     private void NotifyMediaStateChanged(bool mediaChanged, bool failuresChanged, bool statusChanged)
     {
+        if (mediaChanged || failuresChanged) Interlocked.Increment(ref _localMediaEvidence);
         if (mediaChanged)
         {
             OnPropertyChanged(nameof(DownloadedMedia));
@@ -1212,7 +1299,51 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
         if (statusChanged) OnPropertyChanged(nameof(Status));
     }
 
-    protected void OnPropertyChanged([CallerMemberName] string? propertyName = null) => _propertyChanges.Signal();
+    protected void OnPropertyChanged([CallerMemberName] string? propertyName = null)
+    {
+        // Request progress, the next automatic check time and routine activity flips are projection-only;
+        // the Activity setter counts the others.
+        if (propertyName is not (nameof(RequestProgress) or nameof(Activity) or nameof(NextCheckAtUtc)))
+            Interlocked.Increment(ref _stateVersion);
+        _propertyChanges.Signal();
+    }
+
+    private DateTimeOffset? _nextCheckAtUtc;
+    private TimeSpan _firstCheckDelay;
+
+    /// <summary>
+    /// When the monitor checks automatically next; null while it waits for a request, a source signal or is not running.
+    /// Written once when a check ends (or the staggered first check is scheduled), never per second.
+    /// </summary>
+    internal DateTimeOffset? NextCheckAtUtc { get { lock (_stateLock) return _nextCheckAtUtc; } }
+
+    private void SetNextCheck(DateTimeOffset? next)
+    {
+        lock (_stateLock)
+        {
+            if (_nextCheckAtUtc == next) return;
+            _nextCheckAtUtc = next;
+        }
+        OnPropertyChanged(nameof(NextCheckAtUtc));
+    }
+
+    /// <summary>
+    /// Delays the first automatic check of the next monitor start (restored watches start staggered). An explicit
+    /// check request still starts it at once.
+    /// </summary>
+    internal void DelayFirstCheck(TimeSpan delay)
+    {
+        lock (_monitoringLock) _firstCheckDelay = delay > TimeSpan.Zero ? delay : TimeSpan.Zero;
+    }
+
+    private long _stateVersion;
+
+    /// <summary>
+    /// Advances with every observable change except request progress and a flip between routine activities
+    /// (checking, downloading, finished, ...). Observers compare it to tell state from progress, because the
+    /// coalesced <see cref="PropertyChanged"/> notification carries no property name.
+    /// </summary>
+    internal long StateVersion => Interlocked.Read(ref _stateVersion);
 
     public void NotifyThreadRemoval(bool abort)
     {
@@ -1231,3 +1362,7 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
         }
     }
 }
+
+/// <summary>P-038: value identity of everything the local media pre-round depends on.</summary>
+internal readonly record struct LocalSelectionFingerprint(long CandidateVersion, string? RuleRevision, long RelocationRevision,
+    string OutputRoot, long Generation, long LocalEvidence);

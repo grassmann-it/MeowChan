@@ -4,6 +4,7 @@ using System.Text.Json;
 using MeowChan.Diagnostics;
 using MeowChan.PluginHost.Contracts;
 using MeowChan.PluginHost.Installation;
+using MeowChan.PluginHost.Runtime;
 using MeowChan.PluginProtocol;
 
 namespace MeowChan.PluginHost.Compilation;
@@ -12,7 +13,7 @@ public sealed partial class PluginCompilationService : IPluginBundleInstaller
 {
     public async Task<PluginBuildResult> ImportBundleAsync(string manifestPath, CancellationToken cancellationToken = default)
     {
-        // A single import is a pass of its own: it always verifies the toolchain, and ending it ends that verification.
+        // A single import is a pass of its own: it always verifies the toolchain manifest and SDK, and ending it ends that verification.
         using ImportBatch single = new(this, eager: false);
         return await single.ImportBundleAsync(manifestPath, cancellationToken).ConfigureAwait(false);
     }
@@ -20,10 +21,11 @@ public sealed partial class PluginCompilationService : IPluginBundleInstaller
     /// <summary>Starts verifying the delivered toolchain at once, off the build gate, while the caller still prepares the pass.</summary>
     public IPluginBundleImportBatch BeginImportBatch() => new ImportBatch(this, eager: true);
 
-    /// <summary>Carries the one full toolchain verification of a pass. It lives and dies with the batch: a later pass,
-    /// restart or service always verifies the toolchain again, and a failed verification is never kept. The hashing runs
-    /// outside the build gate; every import re-checks inside the gate, right before it uses the result, that no verified
-    /// file changed since it was hashed, and verifies everything again (fail closed) if anything did.</summary>
+    /// <summary>Carries the one toolchain verification of a pass. An import never starts the compiler, so the pass hashes
+    /// toolchain.json and the SDK file only (P-078); the compiler and reference files are hashed before the first compile.
+    /// It lives and dies with the batch: a later pass, restart or service always verifies again, and a failed verification
+    /// is never kept. The hashing runs outside the build gate; every import re-checks inside the gate, right before it uses
+    /// the result, that no verified file changed since it was hashed, and verifies again (fail closed) if anything did.</summary>
     private sealed class ImportBatch : IPluginBundleImportBatch
     {
         private readonly PluginCompilationService _owner;
@@ -102,7 +104,7 @@ public sealed partial class PluginCompilationService : IPluginBundleInstaller
             {
                 using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(pass, _lifetime.Token);
                 using (PerformanceDiagnostics.Measure("plugin.import.toolchain"))
-                    return await ToolchainVerification.VerifyAsync(_options.ToolchainDirectory, linked.Token).ConfigureAwait(false);
+                    return await ToolchainVerification.VerifyAsync(_options.ToolchainDirectory, linked.Token, scope: ToolchainScope.Sdk).ConfigureAwait(false);
             }
         }
     }
@@ -124,7 +126,7 @@ public sealed partial class PluginCompilationService : IPluginBundleInstaller
             span.Dispose();
             if (bundle.SchemaVersion != 1 || !CompilerWire.IsHash(bundle.AssemblySha256) || !CompilerWire.IsHash(bundle.SdkFingerprint) ||
                 !CompilerWire.IsHash(bundle.CompilerFingerprint) || bundle.Resources is null || bundle.Resources.Count > 128 ||
-                bundle.Resources.Any(r => r is null || !CompilerWire.IsHash(r.Sha256)))
+                bundle.Resources.Any(r => r is null || !CompilerWire.IsHash(r.Sha256) || string.IsNullOrWhiteSpace(r.Name) || string.IsNullOrWhiteSpace(r.RelativePath)))
                 throw new InvalidDataException("Unsupported or incomplete plugin bundle manifest.");
             (Task<ToolchainVerification> source, ToolchainVerification toolchain) verified;
             using (PerformanceDiagnostics.Measure("plugin.import.toolchain-wait", asset: trace))
@@ -140,11 +142,45 @@ public sealed partial class PluginCompilationService : IPluginBundleInstaller
                 {
                     PerformanceDiagnostics.Record("plugin.import.toolchain-changed", asset: trace);
                     batch.Forget(verified.source);
-                    toolchain = await ToolchainVerification.VerifyAsync(_options.ToolchainDirectory, cancellationToken).ConfigureAwait(false);
+                    toolchain = await ToolchainVerification.VerifyAsync(_options.ToolchainDirectory, cancellationToken, scope: ToolchainScope.Sdk).ConfigureAwait(false);
                     batch.Offer(toolchain);
                 }
+            string fingerprint = CompilerWire.HashParts("prebuilt-v1", bundle.AssemblySha256, bundle.SdkFingerprint, bundle.CompilerFingerprint);
+            string revision = ExecutionRevision(fingerprint, bundle.Resources);
+            Directory.CreateDirectory(_cache);
+            string artifactRoot = CompilerWire.ResolvePath(_cache, "artifacts");
+            string stagingRoot = CompilerWire.ResolvePath(_cache, "staging");
+            Directory.CreateDirectory(artifactRoot);
+            Directory.CreateDirectory(stagingRoot);
+            string destination = CompilerWire.ResolvePath(artifactRoot, revision);
+            string assemblySourcePath = CompilerWire.ResolvePath(root, bundle.AssemblyRelativePath);
+
+            // Warm cache hit with matching SDK fingerprint: stream-hash delivered files in place without buffering
+            // whole DLL/resource byte arrays and seed verified FileStamps so RecordDeliveredAsync does not re-hash them.
+            if (Directory.Exists(destination) && bundle.SdkFingerprint == toolchain.Manifest.SdkFingerprint)
+            {
+                span = PerformanceDiagnostics.Measure("plugin.import.delivered", asset: trace);
+                (_, string deliveredSha256, FileStamp deliveredStamp) = await CompilerWire.HashBoundedWithStampAsync(
+                    assemblySourcePath, 32 * 1024 * 1024, cancellationToken).ConfigureAwait(false);
+                if (deliveredSha256 != bundle.AssemblySha256)
+                    throw new InvalidDataException("The prebuilt assembly hash does not match its manifest.");
+                List<(string Path, string Sha256, FileStamp Stamp)> verifiedResources = await VerifyBundleResourcesStreamingAsync(
+                    root, bundle.Resources, cancellationToken).ConfigureAwait(false);
+                ArtifactVerifier.RecordVerifiedStamp(assemblySourcePath, deliveredSha256, deliveredStamp);
+                foreach (var verifiedResource in verifiedResources)
+                    ArtifactVerifier.RecordVerifiedStamp(verifiedResource.Path, verifiedResource.Sha256, verifiedResource.Stamp);
+                span.Dispose();
+                PluginArtifact? cached;
+                using (PerformanceDiagnostics.Measure("plugin.import.cache-validate", asset: trace))
+                    cached = await FindArtifactAsync(revision, cancellationToken).ConfigureAwait(false);
+                PerformanceDiagnostics.Record("plugin.import.result", cached is null ? "cache-rejected" : "cache-hit", asset: trace);
+                return cached is null ? Failure(PluginBuildStatus.IntegrityError, "MCCACHE", "The cached prebuilt artifact failed verification.", fullPath) :
+                    new(PluginBuildStatus.Success, cached, true, bundle.AssemblySha256, fingerprint, []);
+            }
+
             span = PerformanceDiagnostics.Measure("plugin.import.delivered", asset: trace);
-            byte[] assembly = await CompilerWire.ReadBoundedAsync(CompilerWire.ResolvePath(root, bundle.AssemblyRelativePath), 32 * 1024 * 1024, cancellationToken).ConfigureAwait(false);
+            (byte[] assembly, FileStamp assemblyStamp) = await CompilerWire.ReadBoundedWithStampAsync(
+                assemblySourcePath, 32 * 1024 * 1024, cancellationToken).ConfigureAwait(false);
             if (CompilerWire.Hash(assembly) != bundle.AssemblySha256) throw new InvalidDataException("The prebuilt assembly hash does not match its manifest.");
             if (bundle.SdkFingerprint != toolchain.Manifest.SdkFingerprint && !MatchesLegacySdk(bundle.SdkFingerprint, assembly))
                 throw new InvalidDataException("The prebuilt bundle does not match the delivered or a supported legacy SDK fingerprint.");
@@ -155,16 +191,11 @@ public sealed partial class PluginCompilationService : IPluginBundleInstaller
                 PluginArtifactResource expected = bundle.Resources.Single(r => r.Name == snapshot.Resource.Name && r.Rid == snapshot.Resource.Rid);
                 if (expected.Sha256 != snapshot.Resource.Sha256) throw new InvalidDataException($"The prebuilt resource hash does not match: {expected.RelativePath}");
             }
+            ArtifactVerifier.RecordVerifiedStamp(assemblySourcePath, bundle.AssemblySha256, assemblyStamp);
+            foreach (ResourceSnapshot snapshot in snapshots)
+                ArtifactVerifier.RecordVerifiedStamp(snapshot.SourcePath, snapshot.Resource.Sha256, snapshot.SourceStamp);
             span.Dispose();
             PluginArtifactResource[] resources = snapshots.Select(s => s.Resource).ToArray();
-            string fingerprint = CompilerWire.HashParts("prebuilt-v1", bundle.AssemblySha256, bundle.SdkFingerprint, bundle.CompilerFingerprint);
-            string revision = ExecutionRevision(fingerprint, resources);
-            Directory.CreateDirectory(_cache);
-            string artifactRoot = CompilerWire.ResolvePath(_cache, "artifacts");
-            string stagingRoot = CompilerWire.ResolvePath(_cache, "staging");
-            Directory.CreateDirectory(artifactRoot);
-            Directory.CreateDirectory(stagingRoot);
-            string destination = CompilerWire.ResolvePath(artifactRoot, revision);
             if (Directory.Exists(destination))
             {
                 PluginArtifact? cached;
@@ -211,6 +242,35 @@ public sealed partial class PluginCompilationService : IPluginBundleInstaller
             if (stage is not null) TryDelete(stage);
             if (acquired) BuildGate.Release();
         }
+    }
+
+    private async Task<List<(string Path, string Sha256, FileStamp Stamp)>> VerifyBundleResourcesStreamingAsync(
+        string root, IReadOnlyList<PluginArtifactResource> resources, CancellationToken cancellationToken)
+    {
+        List<(string Path, string Sha256, FileStamp Stamp)> verified = new(resources.Count);
+        if (resources.Count == 0) return verified;
+        if (resources.Count > 128 || resources.Any(r => r is null))
+            throw new InvalidDataException("A bundle may contain at most 128 resources.");
+        HashSet<string> identities = new(StringComparer.Ordinal);
+        HashSet<string> paths = new(StringComparer.OrdinalIgnoreCase) { "plugin.dll", "artifact.json" };
+        long total = 0;
+        foreach (PluginArtifactResource resource in resources.OrderBy(r => r.Name, StringComparer.Ordinal).ThenBy(r => r.Rid, StringComparer.Ordinal))
+        {
+            if (string.IsNullOrWhiteSpace(resource.Name) || resource.Name.Length > 128 || (resource.Rid?.Length ?? 0) > 64 ||
+                !identities.Add(resource.Name + "\n" + resource.Rid) || !paths.Add(resource.RelativePath))
+                throw new InvalidDataException("Resource names/RIDs and paths must be unique and bounded.");
+            _ = CompilerWire.ResolvePath(_cache, resource.RelativePath);
+            string sourcePath = CompilerWire.ResolvePath(root, resource.RelativePath);
+            (long length, string actualSha256, FileStamp stamp) = await CompilerWire.HashBoundedWithStampAsync(
+                sourcePath, _options.MaximumResourceBytes, cancellationToken).ConfigureAwait(false);
+            total += length;
+            if (total > _options.MaximumTotalResourceBytes)
+                throw new InvalidDataException("The bundle exceeds the total resource size limit.");
+            if (resource.Sha256 != actualSha256)
+                throw new InvalidDataException($"The prebuilt resource hash does not match: {resource.RelativePath}");
+            verified.Add((sourcePath, actualSha256, stamp));
+        }
+        return verified;
     }
 
     // A legacy fingerprint identifies the SDK independently of the adapter, compiler and resources.

@@ -23,9 +23,26 @@ public partial class DownloadQueue
             if (store != null)
             {
                 string url = ResourceUrl(item);
-                using (PerformanceDiagnostics.Measure("queue.resource.wait", request: item.WorkOperationId, watch: item.Thread.ThreadUri.AbsoluteUri,
-                    asset: item.AcquisitionRevisionKey ?? item.MediaIdentifier + ":" + item.Variant, epoch: item.WorkGeneration ?? 0))
+                using (MeasureTransition("queue.resource.wait", item))
                     transition.Fence = WorkStateAccess.For(store).Enter(url);
+            }
+            return transition;
+        }
+        catch { transition.Dispose(); throw; }
+    }
+
+    private async ValueTask<Transition> EnterDurableAsync(DownloadItem item, ProfileAdmissionToken? admission = null,
+        bool continuation = false, CancellationToken cancellationToken = default)
+    {
+        Transition transition = BeginTransition(item, admission, executing: !continuation);
+        try
+        {
+            IWorkStateStore? store = JournalFor(item);
+            if (store != null)
+            {
+                string url = ResourceUrl(item);
+                using (MeasureTransition("queue.resource.wait", item))
+                    transition.Fence = await WorkStateAccess.For(store).EnterAsync(url, cancellationToken).ConfigureAwait(false);
             }
             return transition;
         }
@@ -130,11 +147,7 @@ public partial class DownloadQueue
     internal void RetireWorkOwner(IThread thread)
     {
         // Admission closes immediately, without waiting on I/O or cancelling callbacks under a lock.
-        lock (_stateLock)
-        {
-            _retiringThreads.GetValue(thread, static _ => new object());
-            _verifiedMediaReceipts.Remove(thread);
-        }
+        lock (_stateLock) _retiringThreads.GetValue(thread, static _ => new object());
     }
 
     internal bool IsWorkOwnerRetiring(IThread thread)
@@ -154,8 +167,7 @@ public partial class DownloadQueue
         {
             if (JournalFor(item) is IWorkStateStore journal)
             {
-                using (PerformanceDiagnostics.Measure("queue.publication.wait", request: item.WorkOperationId, watch: item.Thread.ThreadUri.AbsoluteUri,
-                    asset: item.AcquisitionRevisionKey ?? item.MediaIdentifier + ":" + item.Variant, epoch: item.WorkGeneration ?? 0))
+                using (MeasureTransition("queue.publication.wait", item))
                     transition.Fence = await WorkStateAccess.For(journal).EnterAsync(
                         item.WorkResourceUrl ?? item.Thread.ThreadUri.AbsoluteUri, token).ConfigureAwait(false);
             }
@@ -167,15 +179,22 @@ public partial class DownloadQueue
             if (!current || !CanRunDurableLocked(item, transition.Admission))
                 throw new StaleMediaWorkException();
             token.ThrowIfCancellationRequested();
-            transition.Measurement = PerformanceDiagnostics.Measure("queue.publication", request: item.WorkOperationId,
-                watch: item.Thread.ThreadUri.AbsoluteUri, asset: item.AcquisitionRevisionKey ?? item.MediaIdentifier + ":" + item.Variant,
-                epoch: item.WorkGeneration ?? 0);
-            PerformanceDiagnostics.Record("queue.publication.authority", "authorized", request: item.WorkOperationId, watch: item.Thread.ThreadUri.AbsoluteUri,
-                asset: item.AcquisitionRevisionKey ?? item.MediaIdentifier + ":" + item.Variant, epoch: item.WorkGeneration ?? 0);
+            transition.Measurement = MeasureTransition("queue.publication", item);
+            if (PerformanceDiagnostics.Enabled)
+                PerformanceDiagnostics.Record("queue.publication.authority", "authorized", request: item.WorkOperationId, watch: item.Thread.ThreadUri.AbsoluteUri,
+                    asset: item.AcquisitionRevisionKey ?? item.MediaIdentifier + ":" + item.Variant, epoch: item.WorkGeneration ?? 0);
+            else if (PerformanceDiagnostics.HasPhaseObserver)
+                PerformanceDiagnostics.Record("queue.publication.authority");
             return transition;
         }
         catch { transition.Dispose(); throw; }
     }
+
+    private static PerformanceDiagnostics.Measurement MeasureTransition(string phase, DownloadItem item) =>
+        PerformanceDiagnostics.Enabled
+            ? PerformanceDiagnostics.Measure(phase, request: item.WorkOperationId, watch: item.Thread.ThreadUri.AbsoluteUri,
+                asset: item.AcquisitionRevisionKey ?? item.MediaIdentifier + ":" + item.Variant, epoch: item.WorkGeneration ?? 0)
+            : PerformanceDiagnostics.Measure(phase);
 }
 
 // Superseded work is not a failed current attempt and must not increment retries or quarantine its successor.

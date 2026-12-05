@@ -41,7 +41,7 @@ public sealed class PluginSourceUnavailableMonitorTests
         ListSink sink = new();
         using Logger logger = new LoggerConfiguration().MinimumLevel.Verbose().WriteTo.Sink(sink).CreateLogger();
         int reads = 0;
-        SourceAdapterTests.TestWorker worker = new((request, _, _) =>
+        await using SourceAdapterTests.TestWorker worker = new((request, _, _) =>
         {
             Interlocked.Increment(ref reads);
             return Task.FromResult<ThreadReadResult>(new ThreadNotFound(request.Thread, 404));
@@ -49,7 +49,7 @@ public sealed class PluginSourceUnavailableMonitorTests
         using PluginSourceImageBoard source = new(worker.Description, "4chan",
             _ => Task.FromResult<IPluginWorkerClient>(worker), null, logger);
         source.SetEnabled(false);
-        DownloadQueue queue = new(1, 1048576);
+        await using DownloadQueue queue = new(1, 1048576);
         IThread thread = source.GetThread(new Uri(ThreadUrl));
         ConcurrentQueue<ThreadActivity> activities = new();
         void Changed(object? sender, PropertyChangedEventArgs args) => activities.Enqueue(thread.Activity);
@@ -99,7 +99,7 @@ public sealed class PluginSourceUnavailableMonitorTests
         using Logger logger = new LoggerConfiguration().MinimumLevel.Verbose().WriteTo.Sink(sink).CreateLogger();
         int reads = 0;
         TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        SourceAdapterTests.TestWorker worker = new(async (request, _, token) =>
+        await using SourceAdapterTests.TestWorker worker = new(async (request, _, token) =>
         {
             if (Interlocked.Increment(ref reads) == 1)
             {
@@ -110,7 +110,7 @@ public sealed class PluginSourceUnavailableMonitorTests
         });
         using PluginSourceImageBoard source = new(worker.Description, "4chan",
             _ => Task.FromResult<IPluginWorkerClient>(worker), null, logger);
-        DownloadQueue queue = new(1, 1048576);
+        await using DownloadQueue queue = new(1, 1048576);
         IThread thread = source.GetThread(new Uri(ThreadUrl));
         try
         {

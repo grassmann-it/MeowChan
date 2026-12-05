@@ -40,23 +40,28 @@ internal sealed class MediaLibraryPresentIndex
         int[] byThread = _byThread = Sorted(ByThread());
         _group = new int[entries.Count];
         Array.Fill(_group, -1);
-        Dictionary<string, int> ids = new(StringComparer.Ordinal);
-        List<List<MediaLibraryEntry>> lists = new();
+        // Value keys (digest and length), no "hash:length" string per entry; group sizes are counted first so every group, and above
+        // all the many singletons of a large library, is one exact array without a growing list behind it.
+        Dictionary<MediaLibraryByteIdentity, int> ids = new();
+        List<int> sizes = new();
         foreach (int position in byThread)
         {
             MediaLibraryEntry entry = entries[position];
-            if (MediaLibraryGrouping.ByteKey(entry) is not { } key)
+            if (MediaLibraryByteIdentity.Of(entry) is not { } key)
             {
                 _hashless++;
                 if (entry.Presence == MediaLibraryPresence.Present) _hashlessPresent++;
                 continue;
             }
-            if (!ids.TryGetValue(key, out int id)) { ids[key] = id = lists.Count; lists.Add(new List<MediaLibraryEntry>()); }
-            lists[id].Add(entry);
+            if (!ids.TryGetValue(key, out int id)) { ids[key] = id = sizes.Count; sizes.Add(0); }
+            sizes[id]++;
             _group[position] = id;
         }
-        _groups = new MediaLibraryEntry[lists.Count][];
-        for (int i = 0; i < lists.Count; i++) _groups[i] = lists[i].ToArray();
+        _groups = new MediaLibraryEntry[sizes.Count][];
+        int[] filled = new int[sizes.Count];
+        for (int i = 0; i < sizes.Count; i++) _groups[i] = new MediaLibraryEntry[sizes[i]];
+        foreach (int position in byThread)
+            if (_group[position] is var id and >= 0) _groups[id][filled[id]++] = entries[position];
     }
 
     internal IReadOnlyList<MediaLibraryEntry> Entries => _entries;
@@ -109,7 +114,8 @@ internal sealed class MediaLibraryPresentIndex
             int group = _group[position];
             if (group < 0)
             {
-                tiles.Add(new MediaLibraryTile(entry, new[] { entry }, MediaLibraryGrouping.FavoriteOf(new[] { entry }, isFavorite, ref favoritesReadable)));
+                MediaLibraryEntry[] single = [entry];
+                tiles.Add(new MediaLibraryTile(entry, single, MediaLibraryGrouping.FavoriteOf(single, isFavorite, ref favoritesReadable)));
                 continue;
             }
             if (seen[group]) continue;

@@ -16,8 +16,10 @@
     <Compile Include="../../libmeowchan/Http/OriginalMediaUri.cs" Link="OriginalMediaUri.cs" />
     <Compile Include="../../libmeowchan/Http/RequestPolicyHandler.cs" Link="RequestPolicyHandler.cs" />
     <Compile Include="../../libmeowchan/Http/ProviderHttpClientFactory.cs" Link="ProviderHttpClientFactory.cs" />
+    <Compile Include="../../libmeowchan/Http/ConnectionTelemetry.cs" Link="ConnectionTelemetry.cs" />
     <Compile Include="../../libmeowchan/Http/MeteringHandler.cs" Link="MeteringHandler.cs" />
     <Compile Include="../../libmeowchan/Http/TransferMeter.cs" Link="TransferMeter.cs" />
+    <Compile Include="../../Shared/PerformanceDiagnostics.cs" Link="PerformanceDiagnostics.cs" />
     <Using Include="Xunit" />
   </ItemGroup>
 </Project>

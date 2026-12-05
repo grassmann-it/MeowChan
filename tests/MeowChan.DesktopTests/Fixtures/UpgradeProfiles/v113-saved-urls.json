@@ -1,0 +1,12 @@
+{
+  "SchemaVersion": 1,
+  "ThreadUrls": [
+    "https://boards.4chan.org/g/thread/123"
+  ],
+  "DiscoveredThreadUrls": [],
+  "BoardUrls": [],
+  "SuppressedThreadUrls": [],
+  "DownloadDirectories": {
+    "https://boards.4chan.org/g/thread/123": "__DOWNLOAD_PATH__"
+  }
+}

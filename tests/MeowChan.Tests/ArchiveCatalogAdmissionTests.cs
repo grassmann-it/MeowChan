@@ -1,5 +1,4 @@
 using System.Reflection;
-using System.Security.Cryptography;
 using Microsoft.Data.Sqlite;
 using MeowChan.Archive;
 using MeowChan.Interfaces;
@@ -432,7 +431,7 @@ public sealed class ArchiveCatalogAdmissionTests
             "write" => Catalog.WriteAsync((c, t) => WriteTitle(c, t, "written"), ct),
             _ => throw new ArgumentOutOfRangeException(nameof(op))
         };
-        internal byte[] Digest() => SHA256.HashData(File.ReadAllBytes(Catalog.DatabasePath));
+        internal byte[] Digest() => SqliteFileDigest.Of(Catalog.DatabasePath);
         internal string ReadTitle()
         {
             using SqliteConnection connection = ArchiveSql.OpenConnection(Catalog.DatabasePath, SqliteOpenMode.ReadOnly);

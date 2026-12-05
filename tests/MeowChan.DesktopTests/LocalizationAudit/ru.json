@@ -1,4 +1,5 @@
 {
+  "diagnostics.overviewCount": {"text": "× {0}", "reason": "Multiplication sign and a count placeholder."},
   "booru.media.badge": {"text": "Danbooru", "reason": "Provider name."},
   "booru.media.source": {"text": "Danbooru", "reason": "Provider name."},
   "booru.ui.title": {"text": "Danbooru", "reason": "Provider name."},

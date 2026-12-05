@@ -4,6 +4,7 @@ using MeowChan.Desktop.Localization;
 using MeowChan.Downloader;
 using MeowChan.Http;
 using MeowChan.Interfaces;
+using MeowChan.Persistence;
 
 namespace MeowChan.DesktopTests;
 
@@ -83,6 +84,41 @@ public sealed class DiagnosticsTests
         DiagnosticEntry entry = Assert.Single(failed.Entries);
         Assert.Null(entry.Target);
         Assert.Equal("Backup is corrupt", entry.Details);
+    }
+
+    [Fact]
+    public void SnapshotIdentifiesStorageConfirmationAndUsesEvidenceForEmptyFailureMessages()
+    {
+        DesktopThreadEntry thread = Thread(42);
+        ThreadSnapshot snapshot = thread.Snapshot;
+        MediaWork unconfirmed = new()
+        {
+            ResourceUrl = snapshot.Url, Generation = 1, MediaIdentifier = "image1", DestinationPath = "/fixture/image1",
+            DownloadUrl = "https://example.test/image1", Status = MediaWorkStatus.Succeeded
+        };
+        ThreadWorkSnapshot work = new(snapshot.Url, WorkIntent.Completed, ThreadSourceStateValue.Active, null, false, [unconfirmed]);
+        thread = thread with
+        {
+            Snapshot = snapshot with
+            {
+                Work = work,
+                MediaFailures = new Dictionary<string, FailureInfo>
+                {
+                    ["image2"] = new(FailureKind.Network, "") { DiagnosticCode = FailureDiagnostics.ResponseEndedCode },
+                    ["image3"] = new(FailureKind.Network, "  "),
+                    ["image4"] = new(FailureKind.Http, "Original message", HttpStatusCode.NotFound)
+                }
+            }
+        };
+        IReadOnlyList<DiagnosticEntry> entries = DiagnosticsSnapshot.From(View([thread])).Entries;
+        DiagnosticEntry confirmation = Assert.Single(entries, row => row.NeedsStorageConfirmation);
+        Assert.Equal(Texts.T("work.confirmLocation") + " · " + Texts.T("work.saved", 0, 1), confirmation.Summary);
+        Assert.Equal(Texts.T("work.responseEnded"), Assert.Single(entries, row => row.Key.EndsWith(":image2")).Summary);
+        Assert.Equal(Texts.T("failure.short.unknown"), Assert.Single(entries, row => row.Key.EndsWith(":image3")).Summary);
+        Assert.Equal("Original message", Assert.Single(entries, row => row.Key.EndsWith(":image4")).Summary);
+
+        DesktopThreadEntry suppressed = thread with { Snapshot = thread.Snapshot with { Work = work with { Intent = WorkIntent.Suppressed } } };
+        Assert.DoesNotContain(DiagnosticsSnapshot.From(View([suppressed])).Entries, row => row.NeedsStorageConfirmation);
     }
 
     [Fact]

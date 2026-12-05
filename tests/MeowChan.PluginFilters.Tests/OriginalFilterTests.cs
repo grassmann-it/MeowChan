@@ -199,10 +199,11 @@ public sealed class OriginalFilterTests(ITestOutputHelper output)
     {
         private readonly SourceMediaIntegrityPolicySnapshot snapshot = new(profile, "fixture.source.stub", "stub", true, 1);
         public SourceMediaIntegrityPolicySnapshot GetSnapshot() => snapshot;
-        public ValueTask<MediaAcceptanceLease> AcquireAcceptanceLeaseAsync(long expectedRevision, CancellationToken token)
+        public async ValueTask<MediaAcceptanceLease> AcquireAcceptanceLeaseAsync(long expectedRevision, CancellationToken token)
         {
             token.ThrowIfCancellationRequested(); Assert.Equal(snapshot.Revision, expectedRevision);
-            return ValueTask.FromResult<MediaAcceptanceLease>(new StageAcceptanceLease(snapshot));
+            await Task.CompletedTask;
+            return new StageAcceptanceLease(snapshot);
         }
         private sealed class StageAcceptanceLease(SourceMediaIntegrityPolicySnapshot value) : MediaAcceptanceLease(value)
         { public override ValueTask DisposeAsync() => ValueTask.CompletedTask; }
@@ -609,7 +610,11 @@ public sealed class OriginalFilterTests(ITestOutputHelper output)
         try
         {
             await sourceHeld.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            firstRun = Task.Run(() => first.CommitAsync(item, new MemoryStream(bytes), store, (_, _) => Task.CompletedTask, CancellationToken.None));
+            firstRun = Task.Run(async () =>
+            {
+                using MemoryStream firstSource = new(bytes);
+                return await first.CommitAsync(item, firstSource, store, (_, _) => Task.CompletedTask, CancellationToken.None);
+            });
             await copyHeld.Task.WaitAsync(TimeSpan.FromSeconds(5));
             long charge = h.Manager.TemporaryBudget.Total;
             long files = Directory.GetFiles(Path.Combine(h.Root.Path, "filter-stages")).Sum(path => new FileInfo(path).Length);
@@ -781,8 +786,11 @@ public sealed class OriginalFilterTests(ITestOutputHelper output)
         Assert.NotEqual(firstPath, secondPath); Assert.Equal(StorageLayout.GetMediaPath(root.Path, "stub", "g", "123", "x--preview", ".png"), firstPath);
         DownloadItem first = new(new("https://stub.test/a"), firstPath, board, thread, "x--preview", null, null, null, null, "original");
         DownloadItem second = new(new("https://stub.test/b"), secondPath, board, thread, "x", null, null, null, null, "preview");
-        MediaStore store = new(); await store.CommitAsync(first, new MemoryStream(new byte[] {1,2}), CancellationToken.None);
-        await store.CommitAsync(second, new MemoryStream(new byte[] {3,4}), CancellationToken.None);
+        MediaStore store = new();
+        using (MemoryStream firstSource = new(new byte[] {1,2}))
+            await store.CommitAsync(first, firstSource, CancellationToken.None);
+        using (MemoryStream secondSource = new(new byte[] {3,4}))
+            await store.CommitAsync(second, secondSource, CancellationToken.None);
         MediaAssetSnapshot snapshot = await MediaAssetReader.OpenAsync(Path.GetDirectoryName(firstPath)!);
         Assert.Contains(snapshot.GetPage(0, 10), asset => asset.MediaIdentifier == "x--preview" && asset.Variant == "original");
         Assert.Contains(snapshot.GetPage(0, 10), asset => asset.MediaIdentifier == "x" && asset.Variant == "preview");
@@ -801,7 +809,7 @@ public sealed class OriginalFilterTests(ITestOutputHelper output)
         DownloadItem item = await h.ItemAsync(new() { ["orientation"] = "portrait" });
         await h.Content.BindAsync(h.Thread, h.Root.Path, restored: false);
         WorkStateStore work = new(h.Root.Path, h.Profile);
-        DownloadQueue queue = new(2, long.MaxValue); queue.ConfigureWorkState(work);
+        await using DownloadQueue queue = new(2, long.MaxValue); queue.ConfigureWorkState(work);
         await using Registry registry = new(Array.Empty<IImageBoard>(), queue, h.Root.Path, TimeSpan.FromMinutes(1), 60,
             persistSession: false, contentRuntime: h.Content, workStore: work);
         // Start the actual queue/runtime composition before any profile-bound producer work.
@@ -822,7 +830,7 @@ public sealed class OriginalFilterTests(ITestOutputHelper output)
         finally { await queue.StopAllAsync(); await registry.StopAsync(); }
         ContentThread restored = new(h.Thread.Board, h.Thread.ThreadUri);
         await h.Content.BindAsync(restored, h.Root.Path, restored: true);
-        DownloadQueue restarted = new(2, long.MaxValue); restarted.ConfigureWorkState(new WorkStateStore(h.Root.Path, h.Profile)); restarted.BindWork(restored, resource);
+        await using DownloadQueue restarted = new(2, long.MaxValue); restarted.ConfigureWorkState(new WorkStateStore(h.Root.Path, h.Profile)); restarted.BindWork(restored, resource);
         try { Assert.Empty(restored.MediaFailures); Assert.Equal(0, restarted.RequestMediaRetry(restored)); await restarted.WaitForIdleAsync(); Assert.Equal(1, h.Transfers); }
         finally { await restarted.StopAllAsync(); }
     }
@@ -834,7 +842,7 @@ public sealed class OriginalFilterTests(ITestOutputHelper output)
         DownloadItem item = await h.ItemAsync(new());
         await h.Content.BindAsync(h.Thread, h.Root.Path, restored: false);
         WorkStateStore work = new(h.Root.Path, h.Profile); DateTimeOffset end = DateTimeOffset.UtcNow.AddHours(-2);
-        DownloadQueue queue = new(2, long.MaxValue); queue.ConfigureWorkState(work);
+        await using DownloadQueue queue = new(2, long.MaxValue); queue.ConfigureWorkState(work);
         await using Registry registry = new(Array.Empty<IImageBoard>(), queue, h.Root.Path, TimeSpan.FromMinutes(1), 60,
             persistSession: false, contentRuntime: h.Content, workStore: work);
         // Finish real startup before installing the archived repair intent; do not activate a Registry watch.
@@ -1007,6 +1015,7 @@ public sealed class OriginalFilterTests(ITestOutputHelper output)
         public string? LastToken;
         public PluginOperationContext? Operation;
         public ResourceId Resource { get; } = new("stub", "g", "123");
+        private readonly DelegateHandler _transport;
         private readonly StubImageBoard _board;
         private readonly ContentThread _thread;
         public ContentThread Thread => _thread;
@@ -1015,7 +1024,8 @@ public sealed class OriginalFilterTests(ITestOutputHelper output)
             Bytes = bytes; _resourceFilter = resourceFilter; Profile = ProfileLease.Acquire(Root.Path); Content = new(Root.Path, Profile);
             Manager = new((workerOptions ?? new()) with { ExternalTemporaryBytes = () => Stage?.Snapshot.StagedBytes ?? 0 });
             Stage = new(Root.Path, Profile, (options ?? new()) with { WorkerTemporaryBytes = Manager.GetTemporaryBytes });
-            _board = new(new DelegateHandler((_, _) => { Transfers++; return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = ContentFactory?.Invoke(Bytes) ?? new ByteArrayContent(Bytes) }); }));
+            _transport = new((_, _) => { Transfers++; return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = ContentFactory?.Invoke(Bytes) ?? new ByteArrayContent(Bytes) }); });
+            _board = new(_transport);
             _thread = new(_board.Board, new Uri("https://stub.test/g/thread/123"));
         }
         public static async Task<Harness> StartAsync(byte[] bytes, FilterStageOptions? options = null, bool resourceFilter = false, PluginWorkerOptions? workerOptions = null, string? filterAssembly = null)
@@ -1094,6 +1104,6 @@ public sealed class OriginalFilterTests(ITestOutputHelper output)
             ImageAssetChunk chunk = await Stage.ReadImageAsync(Worker.Description.PluginId, token, offset, count, operation, cancellationToken);
             OnRead?.Invoke(); return chunk;
         }
-        public async ValueTask DisposeAsync() { await Manager.DisposeAsync(); await Stage.DisposeAsync(); await Content.DisposeAsync(); _board.Dispose(); Profile.Dispose(); Root.Dispose(); }
+        public async ValueTask DisposeAsync() { await Manager.DisposeAsync(); await Stage.DisposeAsync(); await Content.DisposeAsync(); _board.Dispose(); _transport.Dispose(); Profile.Dispose(); Root.Dispose(); }
     }
 }

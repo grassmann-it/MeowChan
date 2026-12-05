@@ -376,7 +376,8 @@ public sealed class BooruB9AcceptanceTests
         using B9World world = new();
         B9Post running = world.Post(8101);
         B9Post waiting = world.Post(8102);
-        world.Cdn.Gate = new SemaphoreSlim(0);
+        using SemaphoreSlim gate = new(0);
+        world.Cdn.Gate = gate;
         BooruOriginalDownloadOutcome interrupted;
         await using (B9Session first = new(world))
         {
@@ -416,7 +417,8 @@ public sealed class BooruB9AcceptanceTests
         B9Post post = world.Post(8201);
         world.Post(8200);
         world.Provider.Publish("cat_ears", 8200);
-        world.Cdn.Gate = new SemaphoreSlim(0);
+        using SemaphoreSlim gate = new(0);
+        world.Cdn.Gate = gate;
         string watcher;
         await using (B9Session first = new(world))
         {
@@ -780,7 +782,21 @@ public sealed class BooruB9AcceptanceTests
             .Where(path => !Path.GetFileName(path).StartsWith(".meowchan-profile", StringComparison.Ordinal)
                 && !Path.GetFileName(path).EndsWith(".lock", StringComparison.Ordinal))
             .ToDictionary(path => Path.GetRelativePath(root, path),
-                path => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))), StringComparer.Ordinal);
+                InventoryHash, StringComparer.Ordinal);
+
+    private static string InventoryHash(string path)
+    {
+        byte[] bytes = File.ReadAllBytes(path);
+        if (Path.GetFileName(path) == "work-state.sqlite")
+        {
+            // Opening local SQLite in WAL and closing in DELETE updates two header counters.
+            // Keep the entire schema, every row and all other header fields in the hash.
+            Assert.True(bytes.Length >= 100 && bytes.AsSpan().StartsWith("SQLite format 3\0"u8));
+            bytes.AsSpan(24, 4).Clear(); // File change counter.
+            bytes.AsSpan(92, 4).Clear(); // Version-valid-for counter.
+        }
+        return Convert.ToHexString(SHA256.HashData(bytes));
+    }
 
     private static void AssertUnchanged(Dictionary<string, string> before, Dictionary<string, string> after,
         string[] allowedNew, string? allowedNewPrefix = null)

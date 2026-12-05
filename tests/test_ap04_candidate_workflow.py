@@ -5,7 +5,11 @@ import re
 import subprocess
 import unittest
 
-from workflow_shell import workflow_bash
+try:
+    from tests import workflow_shell
+except ModuleNotFoundError:
+    import workflow_shell
+workflow_bash = workflow_shell.workflow_bash
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = (ROOT/'.github/workflows/dotnet-desktop.yml').read_text()
@@ -25,7 +29,7 @@ def blocks(job):
 
 
 def check_shell_syntax(script):
-    shell = workflow_bash()
+    shell = workflow_shell.workflow_bash()
     # subprocess text-mode stdin becomes CRLF on Windows. Bash must parse the
     # actual LF workflow script, not a host-newline-translated variant.
     result = subprocess.run([shell, "--noprofile", "--norc", "-n"],

@@ -49,6 +49,8 @@ public sealed record ThreadSnapshot(ResourceId Id, string Url, string Title, str
     public Archive.ThreadContentStatus? Content { get; init; }
     public ThreadWorkSnapshot? Work { get; init; }
     internal Boards.Base.ThreadEndgame? Endgame { get; init; }
+    /// <summary>The monitor's next automatic check, set once per check end; null when it is not scheduled.</summary>
+    internal DateTimeOffset? NextCheckAtUtc { get; init; }
     public int SelectedMedia => Math.Max(0, KnownMedia - (Content?.ExcludedMedia ?? 0));
 }
 
@@ -58,10 +60,41 @@ public sealed record ThreadWorkSnapshot(string Url, WorkIntent Intent, ThreadSou
 {
     public bool ArchiveOnce { get; init; }
     public DateTimeOffset? Deadline => EndObservedAt?.AddHours(12);
-    public int SavedMedia => Media.Count(item => item.Status == MediaWorkStatus.Succeeded);
-    public int MissingMedia => Media.Count(item => item.Status != MediaWorkStatus.Succeeded);
-    public DateTimeOffset? NextDueAt => Media.Where(item => item.Status == MediaWorkStatus.Waiting)
-        .Select(item => item.DueAt).Where(value => value != null).Min();
+    public int SavedMedia => Counts.Saved;
+    public int MissingMedia => Media.Count - Counts.Saved;
+    /// <summary>Media that need the user (intervention or expired).</summary>
+    public int ErrorMedia => Counts.Errors;
+    internal int UnconfirmedTargets => Counts.Unconfirmed;
+    internal bool NeedsStorageCheck => Counts.NeedsStorageCheck;
+    internal bool HasStorageCandidates => Counts.HasStorageCandidates || Intent == WorkIntent.Repairing && Counts.NeedsStorageCheck;
+    public DateTimeOffset? NextDueAt => Counts.NextDue;
+
+    // P-055: rows, sorting, tooltips and the header read these counts many times per frame. They are computed once per
+    // immutable media list. The cache is keyed by the list instance (not a field), so record equality and `with`
+    // copies stay exactly as before: a copy with another media list gets its own counts.
+    private sealed record MediaCounts(int Saved, int Errors, int Unconfirmed, DateTimeOffset? NextDue, bool HasStorageCandidates, bool NeedsStorageCheck);
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IReadOnlyList<MediaWork>, MediaCounts> CountCache = new();
+    private MediaCounts Counts => CountCache.GetValue(Media, static media =>
+    {
+        int saved = 0, errors = 0, unconfirmed = 0;
+        bool hasStorageCandidates = false, needsStorageCheck = false;
+        DateTimeOffset? next = null;
+        foreach (MediaWork item in media)
+        {
+            needsStorageCheck |= item.NeedsStorageCheck;
+            hasStorageCandidates |= item.IsStorageConfirmationCandidate;
+            if (item.RequiresTargetConfirmation)
+            {
+                unconfirmed++;
+                errors++;
+                continue;
+            }
+            if (item.Status == MediaWorkStatus.Succeeded) saved++;
+            else if (item.Status is MediaWorkStatus.NeedsIntervention or MediaWorkStatus.Expired) errors++;
+            if (item.Status == MediaWorkStatus.Waiting && item.DueAt is { } due && (next == null || due < next)) next = due;
+        }
+        return new MediaCounts(saved, errors, unconfirmed, next, hasStorageCandidates, needsStorageCheck);
+    });
 }
 
 public sealed record BoardSnapshot(ResourceId Id, string Url, string Name, string DownloadDirectory,

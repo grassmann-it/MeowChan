@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Favorites;
@@ -18,28 +19,24 @@ internal sealed class MediaContentBoundary(BooruContentFilter? filter, Func<Boor
 {
     private readonly Lazy<BooruCatalogSnapshot?>? _catalog = readCatalog is null ? null : new(readCatalog);
 
-    internal static bool SameCeiling(BooruContentProfileSnapshot? first, BooruContentProfileSnapshot? second) =>
-        first?.State == second?.State && first?.Settings.MaximumRating == second?.Settings.MaximumRating;
-
-    internal static BooruContentFilter? RatingFilter(BooruContentProfileSnapshot? profile)
-    {
-        if (profile == null || profile.State == BooruContentProfileState.Missing) return null;
-        return profile.State == BooruContentProfileState.Ready
-            ? new BooruContentFilter(profile.Revision, new BooruContentSettings(profile.Settings.MaximumRating, string.Empty, []))
-            : profile.Filter;
-    }
+    internal static bool SameRules(BooruContentProfileSnapshot? first, BooruContentProfileSnapshot? second) =>
+        first?.Revision == second?.Revision && first?.State == second?.State
+        && first?.Settings.MaximumRating == second?.Settings.MaximumRating
+        && first?.Settings.GlobalBlacklist == second?.Settings.GlobalBlacklist
+        && (first is null || second is null || first.Settings.SourceBlacklists.SequenceEqual(second.Settings.SourceBlacklists));
 
     internal BooruContentReason ReasonFor(BooruPostKey identity)
     {
         if (!identity.IsValid) return BooruContentReason.InvalidPostIdentity;
         BooruCatalogSnapshot? catalog = _catalog?.Value;
-        if (catalog?.ContentUnconfirmed?.Invoke(identity) == true) return BooruContentReason.InsufficientMetadata;
-        if (filter is null)
-            return catalog is null && _catalog is not null ? BooruContentReason.ProfileUnavailable : BooruContentReason.Allowed;
+        if (catalog is null && _catalog is not null) return BooruContentReason.ProfileUnavailable;
         BooruPostClaim claim = catalog?.TryGetPost(identity)?.Post
             ?? new BooruPostClaim(identity.SourceId, identity.PostId, BooruPostClaimPresence.None, InstanceId: identity.InstanceId);
-        return filter.Evaluate(claim).Reason;
+        return (catalog?.CheckContent(claim, filter) ?? BooruContentFilter.Check(claim, filter)).Reason;
     }
+
+    internal bool Allows(MediaLibraryEntry entry) => entry.BooruPostId is null ? Allows(entry.Thread)
+        : entry.BooruIdentity is { } identity && ReasonFor(identity) == BooruContentReason.Allowed;
 
     internal bool Allows(ResourceId thread) =>
         !BooruMediaIdentity.TryGetPostKey(thread, out BooruPostKey identity) || ReasonFor(identity) == BooruContentReason.Allowed;
@@ -50,7 +47,7 @@ internal sealed class MediaContentBoundary(BooruContentFilter? filter, Func<Boor
         for (int i = 0; i < entries.Count; i++)
         {
             MediaLibraryEntry entry = entries[i];
-            if (entry.BooruPostId != null && ReasonFor(entry.BooruIdentity.GetValueOrDefault()) != BooruContentReason.Allowed)
+            if (!Allows(entry))
             {
                 if (visible == null)
                 {
@@ -502,27 +499,37 @@ internal readonly record struct MediaTextTally(MediaLibraryEntry Entry, MediaTex
 internal sealed record MediaLibraryFilterResult(IReadOnlyList<MediaLibraryEntry> Passing, int UnknownSoundVideos, IReadOnlyList<MediaTextTally>? TextTally = null);
 
 /// <summary>Pure filter step of the media page; runs before sorting. No IO.</summary>
-internal static class MediaLibraryFilterEngine
+internal static partial class MediaLibraryFilterEngine
 {
     /// <summary>
     /// Entries that pass every part of the filter, in input order. Throws when a part cannot be
     /// evaluated (store unavailable, tag deleted): dropping that part would silently show more.
     /// </summary>
     internal static IReadOnlyList<MediaLibraryEntry> Apply(IEnumerable<MediaLibraryEntry> entries, MediaLibraryFilter filter,
-        MediaLibraryUserData data, MediaAudioMap? audio = null) => Evaluate(entries, filter, data, audio).Passing;
+        MediaLibraryUserData data, MediaAudioMap? audio = null, CancellationToken cancellationToken = default) =>
+        Evaluate(entries, filter, data, audio, cancellationToken).Passing;
+
+    /// <summary>
+    /// How many entries the filter loop judges between two looks at its cancellation token (a power of two minus one as mask). A scan the
+    /// page no longer needs (a newer filter revision replaced it) stops after at most this many further entries. Not a limit of any kind.
+    /// </summary>
+    internal const int CancellationCheckMask = 0x3FF;
 
     /// <summary>
     /// Like <see cref="Apply"/>, and counts the videos (distinct bytes) that pass every other part of the filter but
     /// whose sound is unknown, so the page can say how many it could not judge instead of counting them as silent.
     /// A video that is not saved has no file to look at and is neither shown nor counted for a sound filter.
     /// With a text it also tallies, in the same pass, where the words were found (<see cref="MediaLibraryFilterResult.TextTally"/>).
+    /// <paramref name="cancellationToken"/> is looked at before the scan and every <see cref="CancellationCheckMask"/> + 1 entries inside it:
+    /// an obsolete scan ends with <see cref="OperationCanceledException"/> instead of running to the end.
     /// </summary>
     internal static MediaLibraryFilterResult Evaluate(IEnumerable<MediaLibraryEntry> entries, MediaLibraryFilter filter,
-        MediaLibraryUserData data, MediaAudioMap? audio = null)
+        MediaLibraryUserData data, MediaAudioMap? audio = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entries);
         ArgumentNullException.ThrowIfNull(filter);
         ArgumentNullException.ThrowIfNull(data);
+        cancellationToken.ThrowIfCancellationRequested();
         if (filter.IsEmpty) return new(entries as IReadOnlyList<MediaLibraryEntry> ?? entries.ToArray(), 0);
         Validate(filter, data);
         ArchiveTagFilter.Resolved? tags = filter.Tags is { } wanted && data.TagSnapshot is { } snapshot ? wanted.Resolve(snapshot) : null;
@@ -530,12 +537,17 @@ internal static class MediaLibraryFilterEngine
         HashSet<string> unknown = new(StringComparer.Ordinal);
         TextMatch? text = filter.TextWords.Count > 0 ? new TextMatch(filter.TextWords, filter.TextFields, data) : null;
         List<MediaTextTally>? tally = text == null ? null : new();
+        int judged = 0;
         foreach (MediaLibraryEntry entry in entries)
+        {
+            if ((++judged & CancellationCheckMask) == 0) cancellationToken.ThrowIfCancellationRequested();
             switch (Verdict(entry, filter, data, audio, text, tags, tally))
             {
                 case Judgement.Pass: passing.Add(entry); break;
                 case Judgement.SoundUnknown: unknown.Add(MediaAudioMap.KeyOf(entry)!); break;
             }
+        }
+        cancellationToken.ThrowIfCancellationRequested();
         return new(passing, unknown.Count, tally);
     }
 

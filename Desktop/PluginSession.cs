@@ -59,6 +59,7 @@ internal sealed partial class PluginSession : IAsyncDisposable
     private readonly CancellationTokenSource _lifetime = new CancellationTokenSource();
     private readonly Dictionary<PluginSourceImageBoard, string> _sourceOwners = new();
     private readonly HashSet<string> _bundledPluginIds = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _bundledCandidateIds = new(StringComparer.Ordinal);
     private string[] _warnings = Array.Empty<string>();
     private StartupRepairNotice? _startupRepairWarning;
     private bool _disposed;
@@ -70,6 +71,8 @@ internal sealed partial class PluginSession : IAsyncDisposable
     internal IPluginCompilationService CompilationService { get; }
     internal IPluginInstallationInventory Inventory { get; }
     internal PluginWorkerManager Runtime { get; }
+    /// <summary>Effective per-worker slot sharing limit applied when this session's runtime started.</summary>
+    internal int SharedPluginsPerWorkerLimit { get; }
     internal LocalTaggerModelStore LocalTaggerModels { get; }
     internal MarketplaceSession Marketplace { get; }
     internal string PluginDirectory { get; }
@@ -123,14 +126,18 @@ internal sealed partial class PluginSession : IAsyncDisposable
             CheckArtifactAsync = (artifact, id, path, token) => Marketplace!.CheckArtifactAsync(artifact, id, path, token)
         };
         Marketplace = new(profileLease, ProfileStore, (IPluginBundleInstaller)CompilationService, LocalTaggerModels, DescribeTestAsync);
+        SharedPluginsPerWorkerLimit = Math.Clamp(config.PluginSourcesPerWorker,
+            Config.PluginSourcesPerWorkerMinimum, Config.PluginSourcesPerWorkerMaximum);
         Runtime = new PluginWorkerManager(new PluginWorkerOptions
         {
             MaximumProductionWorkers = config.PluginMaximumProductionWorkers,
+            MaximumSharedPluginsPerWorker = SharedPluginsPerWorkerLimit,
             // Startup describes use the test-worker admission; the runtime contract allows two.
             MaximumTestWorkers = StartupProbeLanes,
             IdleTimeout = TimeSpan.FromMinutes(config.PluginWorkerIdleMinutes),
             SourceHeapLimitBytes = (long)config.PluginSourceHeapMiB * 1024 * 1024,
             FilterHeapLimitBytes = (long)config.PluginFilterHeapMiB * 1024 * 1024,
+            Gen0BudgetBytes = (long)config.PluginWorkerGen0BudgetMiB * 1024 * 1024,
             ExternalTemporaryBytes = () => _filterStages?.Snapshot.StagedBytes ?? 0
         }) { PrepareArtifactForStartAsync = Marketplace.PrepareArtifactForStartAsync };
         _filterStages = new FilterStageCoordinator(profileDirectory, profileLease,
@@ -251,7 +258,11 @@ internal sealed partial class PluginSession : IAsyncDisposable
                         MeowChan.Diagnostics.PerformanceDiagnostics.Enabled ? Path.GetFileName(candidate.Path) : null);
                     delivered.Add(await PluginInstallationInventory.RecordDeliveredAsync(_shippedDirectory, candidate,
                         observation.Artifact, observation.Description, token).ConfigureAwait(false));
-                    lock (_state) _bundledPluginIds.Add(observation.Description.PluginId);
+                    lock (_state)
+                    {
+                        _bundledPluginIds.Add(observation.Description.PluginId);
+                        _bundledCandidateIds.Add(candidate.CandidateId);
+                    }
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
                 catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or System.Text.Json.JsonException)
@@ -278,7 +289,7 @@ internal sealed partial class PluginSession : IAsyncDisposable
             PluginStartupDiagnostics.LogActivationProblem(_logger, activation);
         IReadOnlySet<string> repairIds = await ReadStartupRepairIdsAsync(activated.Revision, token).ConfigureAwait(false);
         var repairWarnings = activated.Plugins.Where(plugin => repairIds.Contains(plugin.PluginId))
-            .Select(plugin => (Name: BundledRepairPresentation.DisplayName(plugin.PluginId, activated, plugin.SelectedCandidateId),
+            .Select(plugin => (Name: BundledRepairPresentation.DisplayName(plugin.PluginId, activated, plugin.StartupCandidateId),
                 plugin.Problem)).ToArray();
         StartupRepairNotice? repairNotice = repairWarnings.Length == 0 ? null : new(
             string.Join("\n", repairWarnings.Select(warning => Texts.T("plugins.repair.startup", warning.Name))),
@@ -558,16 +569,24 @@ internal sealed partial class PluginSession : IAsyncDisposable
         try
         {
             PluginActivationSnapshot activation;
+            bool shareBundledHost;
             lock (_state)
             {
                 activation = _active[pluginId];
                 if (_disposed || !activation.Enabled || activation.Active == null)
                     throw new PluginWorkerException("source_unavailable", activation.Problem ?? "Plugin is disabled.");
                 if (_clients.TryGetValue(pluginId, out IPluginWorkerClient? current)) return current;
+                PluginReleaseSnapshot activeRelease = activation.Active;
+                shareBundledHost = _bundledCandidateIds.Contains(activeRelease.CandidateId)
+                    && activeRelease.Description.Filters.Count == 0
+                    && activeRelease.Description.TaggersOrEmpty().Count == 0
+                    && activeRelease.Artifact.MarketplacePackageId is null;
             }
             PluginReleaseSnapshot release = activation.Active;
             IPluginWorkerClient client = await Runtime.StartAsync(_launch, release.Artifact, release.Configuration,
-                CreateServices(release.Description), cancellationToken: cancellationToken, filterWorker: release.Description.Filters.Count > 0).ConfigureAwait(false);
+                CreateServices(release.Description), cancellationToken: cancellationToken,
+                filterWorker: release.Description.Filters.Count > 0,
+                sharingGroup: shareBundledHost ? "bundled-sources" : null).ConfigureAwait(false);
             bool stale;
             lock (_state)
             {

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Media;
@@ -144,7 +145,7 @@ public sealed partial class BooruOriginalWithdrawalTests
         Assert.False(search.IsMediaAllowed(older));
         Assert.Equal(BooruCodes.ContentBlocked, (await target.Port.LoadOriginalAsync(older, BooruLoadOrigin.Search,
             default).WaitAsync(Deadline)).Code);
-        Assert.Null(session.Catalog.TryGetPost(target.Key));
+        Assert.Empty(session.Catalog.TryGetPost(target.Key)!.Findings);
         Assert.Empty(cdn.Requests);
     }
 
@@ -171,9 +172,13 @@ public sealed partial class BooruOriginalWithdrawalTests
             if (catalogChangedAfterSave)
             {
                 first.Tabs.Write(tabs.CaptureTargets());
-                // An older on-disk tab can predate the catalog's latest observation.
-                first.Catalog.UpsertPost(new(key.SourceId, key.PostId, BooruPostClaimPresence.Rating,
-                    Rating: BooruPostClaimRating.Explicit, RawRating: "e"), DateTimeOffset.UtcNow);
+                // The old tab is the only durable copy. Simulate a later session receiving a stricter
+                // answer and stopping before its tabs are saved again.
+                using Source later = new(first, key, cdn, new(initial));
+                using BooruSearchModel fresh = later.Workbench();
+                later.Answer = general with { Rating = BooruRating.Explicit, RawRating = "e" };
+                await BooruTestSupport.SearchAsync(fresh, "cat").WaitAsync(Deadline);
+                Assert.Equal(BooruPostClaimRating.Explicit, first.Catalog.TryGetPost(key)!.Post.Rating);
             }
             else
             {
@@ -182,7 +187,7 @@ public sealed partial class BooruOriginalWithdrawalTests
                 await BooruTestSupport.SearchAsync(search, "cat").WaitAsync(Deadline);
                 Assert.True(tabs.Close(newer));
                 Assert.True(await first.Tabs.Save(tabs.CaptureTargets()));
-                Assert.Null(first.Catalog.TryGetPost(key));
+                Assert.Empty(first.Catalog.TryGetPost(key)!.Findings);
             }
         }
 
@@ -321,9 +326,11 @@ public sealed partial class BooruOriginalWithdrawalTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task FailedObservationFencesGalleryAndRecoveryWithoutRetryBeforeRestart(bool linked)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task FailedObservationFencesGalleryAndRecoveryWithoutRetryBeforeRestart(bool linked, bool firstFenceFails)
     {
         using TempDirectory root = new();
         using Cdn cdn = new();
@@ -345,7 +352,9 @@ public sealed partial class BooruOriginalWithdrawalTests
                 entry = Assert.Single((await BooruMediaProjection.EntriesAsync(catalog, MediaAssetReader.OpenAsync)).Entries);
                 Assert.NotNull(await BooruMediaGallery.ResolveAsync(entry, catalog, MediaAssetReader.OpenAsync));
             }
-            first.Catalog.BeforeAdmittedMutationForTests = _ => throw new IOException("Observation interrupted");
+            string stage = Path.Combine(first.Catalog.ProfileLease.ProfileDirectory, BooruPendingContentStore.TemporaryFileName);
+            if (firstFenceFails) Directory.CreateDirectory(stage);
+            else first.Catalog.BeforeAdmittedMutationForTests = _ => throw new IOException("Observation interrupted");
             try
             {
                 target.Answer = linked ? initial with { Rating = BooruRating.Explicit, RawRating = "e" }
@@ -354,12 +363,28 @@ public sealed partial class BooruOriginalWithdrawalTests
                 Assert.Equal(BooruSearchStatus.Failed, search.View.Status);
                 if (entry is not null) await AssertGalleryBlocked(first, entry);
             }
-            finally { first.Catalog.BeforeAdmittedMutationForTests = null; }
+            finally
+            {
+                first.Catalog.BeforeAdmittedMutationForTests = null;
+                if (firstFenceFails) Directory.Delete(stage);
+            }
         }
 
         await using Session reopened = new(root.Path);
+        if (entry != null) await AssertGalleryBlocked(reopened, entry);
         using Source restarted = new(reopened, key, cdn, content);
-        if (entry is not null) await AssertGalleryBlocked(reopened, entry);
+        if (entry is not null)
+        {
+            await AssertGalleryBlocked(reopened, entry);
+            if (firstFenceFails)
+            {
+                using var search = restarted.Workbench();
+                restarted.Answer = initial with { Fields = initial.Fields | BooruFieldPresence.Score, Score = 2 };
+                await BooruTestSupport.SearchAsync(search, "cat").WaitAsync(Deadline);
+                Assert.False(reopened.Catalog.NeedsContentConfirmation(key));
+                Assert.NotNull(await BooruMediaGallery.ResolveAsync(entry, reopened.Catalog.Read(), MediaAssetReader.OpenAsync));
+            }
+        }
         else
         {
             using BooruSearchModel search = restarted.Workbench();
@@ -380,7 +405,7 @@ public sealed partial class BooruOriginalWithdrawalTests
         async Task AssertGalleryBlocked(Session session, MediaLibraryEntry saved)
         {
             var catalog = session.Catalog.Read();
-            var boundary = new MediaContentBoundary(MediaContentBoundary.RatingFilter(content.Snapshot)!, () => catalog);
+            var boundary = new MediaContentBoundary(content.Snapshot.Filter, () => catalog);
             Assert.Empty(boundary.Apply([saved]).Entries);
             Assert.Null(await BooruMediaGallery.ResolveAsync(saved, catalog, MediaAssetReader.OpenAsync));
             Assert.Equal(BooruPreviewTreatment.Hide, new LocalBooruPreviewPolicy(content, session.Catalog.Read, session.Catalog).For(key));
@@ -462,9 +487,187 @@ public sealed partial class BooruOriginalWithdrawalTests
         Assert.Equal(target.Url, Assert.Single(cdn.Requests));
     }
 
-    private static BooruPost GeneralPost(Source source) => source.Answer with
+    [Fact]
+    public async Task IdleQueueStartupAndCleanCompletionLeaveNoFenceMarkersAcrossRestart()
     {
-        Fields = source.Answer.Fields | BooruFieldPresence.Rating | BooruFieldPresence.Tags,
+        using TempDirectory root = new();
+        using Cdn cdn = new();
+        BooruWorkspaceContent content = GeneralOnly();
+        BooruPostKey key = BooruPostKey.FromLegacy("e621", "42");
+        string profileDir;
+        await using (Session first = new(root.Path))
+        {
+            profileDir = first.Catalog.ProfileLease.ProfileDirectory;
+            using Source target = new(first, key, cdn, content);
+            // Constructing a source queue without contacting the provider must never arm a marker.
+            Assert.Empty(Directory.GetFiles(profileDir, BooruPendingContentStore.ObservationMarkerPrefix + "*"));
+            Assert.False(File.Exists(Path.Combine(profileDir, BooruPendingContentStore.ProcessingFile)));
+
+            target.Answer = GeneralPost(target);
+            Assert.Equal(AdmissionStatus.Added, (await target.AddAsync()).Status);
+            await first.Queue.WaitForIdleAsync().WaitAsync(Deadline);
+            Assert.Empty(Directory.GetFiles(profileDir, BooruPendingContentStore.ObservationMarkerPrefix + "*"));
+            Assert.False(File.Exists(Path.Combine(profileDir, BooruPendingContentStore.ProcessingFile)));
+        }
+
+        await using (Session idle = new(root.Path))
+        {
+            using Source constructed = new(idle, key, cdn, content);
+            // Even before lease disposal (simulating an abrupt crash while idle), no marker sits on disk.
+            Assert.Empty(Directory.GetFiles(profileDir, BooruPendingContentStore.ObservationMarkerPrefix + "*"));
+            Assert.False(File.Exists(Path.Combine(profileDir, BooruPendingContentStore.ProcessingFile)));
+            Assert.False(idle.Catalog.NeedsContentConfirmation(key));
+        }
+
+        await using Session reopened = new(root.Path);
+        Assert.False(reopened.Catalog.NeedsContentConfirmation(key));
+        var catalog = reopened.Catalog.Read();
+        var entry = Assert.Single((await BooruMediaProjection.EntriesAsync(catalog, MediaAssetReader.OpenAsync)).Entries);
+        Assert.NotNull(await BooruMediaGallery.ResolveAsync(entry, catalog, MediaAssetReader.OpenAsync));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task InterruptedProviderRequestFencesOnlyItsOwnScopeOrSinglePost(bool singlePost)
+    {
+        using TempDirectory root = new();
+        using Cdn cdn = new();
+        BooruWorkspaceContent content = GeneralOnly();
+        BooruPostKey primary = BooruPostKey.FromLegacy("e621", "42");
+        BooruPostKey sibling = BooruPostKey.FromLegacy("e621", "99");
+        BooruPostKey foreign = new("e621", "second-instance", "77");
+        BooruPost primaryGeneral;
+        BooruPost siblingGeneral;
+        string profileDir;
+        await using (Session first = new(root.Path))
+        {
+            profileDir = first.Catalog.ProfileLease.ProfileDirectory;
+            using Source main = new(first, primary, cdn, content);
+            using Source other = new(first, foreign, cdn, content);
+            primaryGeneral = GeneralPost(main);
+            siblingGeneral = GeneralPostFor(main, sibling.PostId);
+            main.Answer = primaryGeneral;
+            other.Answer = GeneralPost(other);
+            main.Search.OnPost = (id, _) => Task.FromResult(BooruCallResult<BooruPostView>.Ok(
+                BooruPostView.From(id == primary.PostId ? main.Answer : siblingGeneral, primary.InstanceId)));
+            Assert.Equal(AdmissionStatus.Added, (await main.AddAsync(primary.PostId)).Status);
+            Assert.Equal(AdmissionStatus.Added, (await main.AddAsync(sibling.PostId)).Status);
+            Assert.Equal(AdmissionStatus.Added, (await other.AddAsync(foreign.PostId)).Status);
+            await first.Queue.WaitForIdleAsync().WaitAsync(Deadline);
+
+            string stage = Path.Combine(profileDir, BooruPendingContentStore.TemporaryFileName);
+            Directory.CreateDirectory(stage);
+            try
+            {
+                using BooruSearchModel search = main.Workbench();
+                main.Answer = primaryGeneral with { Rating = BooruRating.Explicit, RawRating = "e" };
+                if (singlePost)
+                    await BooruTestSupport.SearchAsync(search, primary.PostId, BooruInputMode.Post).WaitAsync(Deadline);
+                else
+                    await BooruTestSupport.SearchAsync(search, "cat").WaitAsync(Deadline);
+                Assert.Equal(BooruSearchStatus.Failed, search.View.Status);
+            }
+            finally { Directory.Delete(stage); }
+            Assert.True(File.Exists(BooruPendingContentStore.MarkerPath(profileDir, primary.SourceId, primary.InstanceId)));
+            Assert.False(File.Exists(Path.Combine(profileDir, BooruPendingContentStore.ProcessingFile)));
+        }
+
+        await using (Session reopened = new(root.Path))
+        {
+            // Passive readers honor the marker before any provider queue is constructed.
+            Assert.True(reopened.Catalog.NeedsContentConfirmation(primary));
+            Assert.Equal(!singlePost, reopened.Catalog.NeedsContentConfirmation(sibling));
+            Assert.False(reopened.Catalog.NeedsContentConfirmation(foreign));
+
+            var catalog = reopened.Catalog.Read();
+            var entries = (await BooruMediaProjection.EntriesAsync(catalog, MediaAssetReader.OpenAsync)).Entries
+                .ToDictionary(item => item.BooruIdentity!.Value);
+            Assert.Null(await BooruMediaGallery.ResolveAsync(entries[primary], catalog, MediaAssetReader.OpenAsync));
+            if (singlePost) Assert.NotNull(await BooruMediaGallery.ResolveAsync(entries[sibling], catalog, MediaAssetReader.OpenAsync));
+            else Assert.Null(await BooruMediaGallery.ResolveAsync(entries[sibling], catalog, MediaAssetReader.OpenAsync));
+            Assert.NotNull(await BooruMediaGallery.ResolveAsync(entries[foreign], catalog, MediaAssetReader.OpenAsync));
+
+            using Source restarted = new(reopened, primary, cdn, content);
+            using BooruSearchModel search = restarted.Workbench();
+            restarted.Answer = primaryGeneral;
+            await BooruTestSupport.SearchAsync(search, primary.PostId, BooruInputMode.Post).WaitAsync(Deadline);
+            Assert.False(reopened.Catalog.NeedsContentConfirmation(primary));
+            Assert.Equal(!singlePost, reopened.Catalog.NeedsContentConfirmation(sibling));
+            Assert.False(File.Exists(BooruPendingContentStore.MarkerPath(profileDir, primary.SourceId, primary.InstanceId)));
+        }
+
+        await using Session third = new(root.Path);
+        Assert.False(third.Catalog.NeedsContentConfirmation(primary));
+        Assert.Equal(!singlePost, third.Catalog.NeedsContentConfirmation(sibling));
+        Assert.False(third.Catalog.NeedsContentConfirmation(foreign));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LegacyPendingBitsAndLegacyMarkersUpgradeCleanlyAcrossRestart(bool legacyMarkers)
+    {
+        using TempDirectory root = new();
+        using Cdn cdn = new();
+        BooruWorkspaceContent content = GeneralOnly();
+        BooruPostKey firstKey = BooruPostKey.FromLegacy("e621", "42");
+        BooruPostKey secondKey = BooruPostKey.FromLegacy("e621", "99");
+        BooruPost firstGeneral;
+        BooruPost secondGeneral;
+        string profileDir;
+        await using (Session first = new(root.Path))
+        {
+            profileDir = first.Catalog.ProfileLease.ProfileDirectory;
+            using Source main = new(first, firstKey, cdn, content);
+            firstGeneral = GeneralPost(main);
+            secondGeneral = GeneralPostFor(main, secondKey.PostId);
+            main.Answer = firstGeneral;
+            main.Search.OnPost = (id, _) => Task.FromResult(BooruCallResult<BooruPostView>.Ok(
+                BooruPostView.From(id == firstKey.PostId ? firstGeneral : secondGeneral, firstKey.InstanceId)));
+            Assert.Equal(AdmissionStatus.Added, (await main.AddAsync(firstKey.PostId)).Status);
+            Assert.Equal(AdmissionStatus.Added, (await main.AddAsync(secondKey.PostId)).Status);
+            await first.Queue.WaitForIdleAsync().WaitAsync(Deadline);
+        }
+
+        if (legacyMarkers)
+        {
+            await File.WriteAllTextAsync(Path.Combine(profileDir, BooruPendingContentStore.ProcessingFile), "1");
+            await File.WriteAllTextAsync(BooruPendingContentStore.MarkerPath(profileDir, firstKey.SourceId, firstKey.InstanceId), "open");
+        }
+        else
+        {
+            string pendingPath = Path.Combine(profileDir, BooruPendingContentStore.FileName);
+            await File.WriteAllTextAsync(pendingPath, JsonSerializer.Serialize(new[]
+            {
+                new { Post = firstKey, Fields = BooruPostClaimPresence.Rating | BooruPendingContentStore.LegacyUnknownMedia },
+                new { Post = secondKey, Fields = BooruPostClaimPresence.Rating | BooruPendingContentStore.RecheckOriginal }
+            }));
+        }
+
+        await using Session reopened = new(root.Path);
+        Assert.True(reopened.Catalog.NeedsContentConfirmation(firstKey));
+        Assert.True(reopened.Catalog.NeedsContentConfirmation(secondKey));
+        using Source restarted = new(reopened, firstKey, cdn, content);
+        using BooruSearchModel search = restarted.Workbench();
+        // A rating-only response cannot release RecheckOriginal / LegacyUnknownMedia.
+        restarted.Answer = new(firstGeneral.Id, BooruFieldPresence.Rating, Rating: BooruRating.General, RawRating: "s");
+        await BooruTestSupport.SearchAsync(search, firstKey.PostId, BooruInputMode.Post).WaitAsync(Deadline);
+        Assert.True(reopened.Catalog.NeedsContentConfirmation(firstKey));
+        Assert.True(reopened.Catalog.NeedsContentConfirmation(secondKey));
+        Assert.False(File.Exists(Path.Combine(profileDir, BooruPendingContentStore.ProcessingFile)));
+
+        restarted.Answer = firstGeneral;
+        await BooruTestSupport.SearchAsync(search, firstKey.PostId, BooruInputMode.Post).WaitAsync(Deadline);
+        Assert.False(reopened.Catalog.NeedsContentConfirmation(firstKey));
+        Assert.True(reopened.Catalog.NeedsContentConfirmation(secondKey));
+    }
+
+    private static BooruPost GeneralPost(Source source) => GeneralPostFor(source, source.Key.PostId);
+
+    private static BooruPost GeneralPostFor(Source source, string postId) => source.Available(postId) with
+    {
+        Fields = BooruFieldPresence.Media | BooruFieldPresence.Rating | BooruFieldPresence.Tags,
         Rating = BooruRating.General,
         RawRating = "s",
         Tags = [new("cat", BooruTagCategory.General)]

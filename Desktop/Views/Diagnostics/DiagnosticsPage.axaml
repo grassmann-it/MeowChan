@@ -3,6 +3,7 @@
              xmlns:desktop="clr-namespace:MeowChan.Desktop"
              xmlns:controls="clr-namespace:MeowChan.Desktop.Controls"
              xmlns:feedback="clr-namespace:MeowChan.Desktop.Feedback"
+             xmlns:local="clr-namespace:MeowChan"
              xmlns:wv="using:MeowChan.Desktop.WorkViews"
              xmlns:collections="clr-namespace:Avalonia.Collections;assembly=Avalonia.Controls.DataGrid"
              x:Class="MeowChan.DiagnosticsPage" SizeChanged="OnDiagnosticPageSizeChanged">
@@ -40,12 +41,18 @@
          Local tab groups keep the content before the footer in keyboard order despite the docking order. -->
     <DockPanel x:Name="DiagnosticsLayout" Margin="{StaticResource Workspace.Inset.Page}" LastChildFill="True" VerticalSpacing="{StaticResource Workspace.Space.8}">
         <StackPanel x:Name="DiagnosticsActions" DockPanel.Dock="Bottom" KeyboardNavigation.TabNavigation="Local" TabIndex="1" Spacing="{StaticResource Workspace.Space.8}">
+            <TextBlock x:Name="StorageConfirmationStatus" Classes="workspace-meta" TextWrapping="Wrap"
+                       IsVisible="False" AutomationProperties.LiveSetting="Polite" />
             <ScrollViewer x:Name="DiagnosticsActionErrorScroll" MaxHeight="64" HorizontalScrollBarVisibility="Disabled">
                 <TextBlock x:Name="DiagnosticsActionError" wv:WorkViewElement.Id="diagnostics.error" TextWrapping="Wrap" VerticalAlignment="Center" />
             </ScrollViewer>
             <!-- Work views: the three error-path actions never move; "retry filtered" and "copy details" sit under More where the view says so.
                  The row keeps wrapping like before (no width-driven overflow); More lists exactly what the view moved. -->
             <WrapPanel x:Name="DiagnosticsActionToolbar" Classes="workspace-toolbar">
+                <Button x:Name="ConfirmStorageButton" Classes="localized" Tag="work.adoptStorage" IsVisible="False"
+                        Click="OnConfirmStorageClick" />
+                <Button x:Name="CancelStorageButton" Classes="localized" Tag="action.cancel" IsVisible="False"
+                        Click="OnCancelStorageClick" />
                 <Button x:Name="RetryDiagnosticButton" wv:WorkViewElement.Id="diagnostics.toolbar.check-now" Tag="check.action" Classes="localized primary" Click="OnRetryClick" ToolTip.ShowOnDisabled="True" />
                 <Button x:Name="RetryDiagnosticSelectionButton" wv:WorkViewElement.Id="diagnostics.toolbar.retry-selection" Click="OnRetryDiagnosticSelection" />
                 <Button x:Name="RetryDiagnosticFilteredButton" wv:WorkViewElement.Id="diagnostics.toolbar.retry-filtered" Click="OnRetryDiagnosticFiltered" />
@@ -78,7 +85,8 @@
                 <TextBlock x:Name="DiagnosticFilterSummary" wv:WorkViewElement.Id="diagnostics.filter-summary" Grid.Row="1" Classes="workspace-help" TextWrapping="Wrap"
                            IsVisible="False" AutomationProperties.LiveSetting="Polite" />
                 <Grid x:Name="DiagnosticSplit" Grid.Row="2" ColumnDefinitions="*,0" RowDefinitions="Auto,Auto" RowSpacing="{StaticResource Workspace.Space.12}">
-                    <Border x:Name="DiagnosticListPane" wv:WorkViewElement.Id="diagnostics.table" Classes="workspace-section-flush">
+                    <Border x:Name="DiagnosticListPane" wv:WorkViewElement.Id="diagnostics.table" Classes="workspace-section-flush"
+                            VerticalAlignment="Top" ClipToBounds="True">
                         <!-- The platform facts live in their own group below, so this table holds requests and problems only and
                              its "nothing to show" text can sit over the empty grid. -->
                         <Grid>
@@ -96,7 +104,8 @@
                                        TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
                         </Grid>
                     </Border>
-                    <Border x:Name="DiagnosticDetailPane" wv:WorkViewElement.Id="diagnostics.details" Grid.Row="1" Classes="workspace-section">
+                    <Border x:Name="DiagnosticDetailPane" wv:WorkViewElement.Id="diagnostics.details" Grid.Row="1" Classes="workspace-section"
+                            VerticalAlignment="Top" ClipToBounds="True">
                         <StackPanel Classes="workspace-section-header">
                             <TextBlock x:Name="DiagnosticSelectionHint" Classes="workspace-help" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
                             <Expander x:Name="DiagnosticOverviewSection" IsExpanded="True"
@@ -104,7 +113,21 @@
                                 <Expander.Header>
                                     <TextBlock Tag="diagnostics.overview" Classes="localized section-title" TextWrapping="Wrap" />
                                 </Expander.Header>
-                                <TextBlock x:Name="DiagnosticOverview" Classes="workspace-meta" TextWrapping="Wrap" />
+                                <ScrollViewer MaxHeight="280" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                                    <ItemsControl x:Name="DiagnosticOverview">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="local:DiagnosticOverviewRow">
+                                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}"
+                                                      Margin="0,2" Background="Transparent" ToolTip.Tip="{Binding FullText}">
+                                                    <TextBlock Classes="workspace-meta" Text="{Binding Label}" TextWrapping="Wrap"
+                                                               MaxLines="2" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Grid.Column="1" Classes="workspace-meta" Text="{Binding CountLabel}"
+                                                               TextWrapping="NoWrap" />
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
                             </Expander>
                             <TextBlock x:Name="DiagnosticSelectionTitle" Classes="section-title" TextWrapping="Wrap" IsVisible="False" />
                             <TextBlock x:Name="DiagnosticSelectionContext" Classes="workspace-meta" TextWrapping="Wrap" IsVisible="False" />

@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
+using MeowChan.Archive;
 using MeowChan.Booru;
 
 namespace MeowChan.Persistence;
@@ -158,8 +159,8 @@ internal static class BooruTabSnapshot
             catch (JsonException) { throw new InvalidDataException("The Booru tab document could not be converted for the snapshot."); }
             bool changed = BooruTabDocument.Normalize(document);
             BooruContentProfileSnapshot content = BooruContentProfileStore.ReadForSnapshot(root);
-            if (content.State == BooruContentProfileState.Ready)
-                changed |= BooruTabDocument.RedactCachedRows(document, content.Filter);
+            if (BooruTabDocument.RedactsCachedRows(content.State))
+                changed |= BooruTabDocument.RedactCachedRows(document, content.Filter, ReadCatalogForSnapshot(root));
             if (!changed) continue;
             SnapshotReplacement clean = tabs.Replace(document, BooruTabDocument.MaximumFileBytes);
             replacements.Add(name, clean);
@@ -177,6 +178,24 @@ internal static class BooruTabSnapshot
             if (changed) replacements.Add(name, titles.Replace(metadata, BooruTabDocument.MaximumTitlesBytes));
         }
         return replacements;
+    }
+
+    // Saved rows may predate a rating upgrade or an unconfirmed observation of the profile's catalog. A damaged
+    // catalog or fence cannot vouch for any row: the copy then keeps only the row identities.
+    private static BooruCatalogSnapshot? ReadCatalogForSnapshot(string root)
+    {
+        try
+        {
+            return BooruCatalogStore.ReadForSnapshot(root) with
+            {
+                ContentUnconfirmed = BooruPendingContentStore.ReadForSnapshot(root)
+            };
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException && error is not ProfileLinkedEntryException)
+        {
+            // Includes damage (InvalidDataException) and oversize. The copy itself still decides about linked entries.
+            return null;
+        }
     }
 
     private static JsonObject? ReadTitles(string text)

@@ -40,10 +40,10 @@ public partial class MainWindow : Window
     private IDisposable? _trayLogo;
     private TrayIcons? _applicationTrayIcons;
     private NativeMenuItem? _clipboardMenuItem;
-    private DispatcherTimer? _trayHostMonitor;
+    // P-083: one held session-bus connection with owner-change signals and a rare control probe while hidden.
+    private LinuxTrayHostMonitor? _trayHost;
     private CancellationTokenSource? _trayHostLifetime = new();
     private int _trayMinimizeRequest;
-    private bool _trayHostCheckRunning;
     private bool _hasOpened;
     private ThemeOverridesApplyResult? _startupThemeColors;
     private bool _restoreCompleted;
@@ -160,6 +160,7 @@ public partial class MainWindow : Window
             finally { RecordStartupTiming(StartupTimingPoint.TrayEnd); }
             InitializeClipboardMonitor();
             InitializeUrlDrop();
+            InitializeHiddenShell();
             Opened += OnMainWindowOpened;
             UpdateInteractionState();
             _restoreTask = RestoreSessionAsync();
@@ -172,6 +173,7 @@ public partial class MainWindow : Window
                 DetachStartupTiming();
                 Texts.Changed -= OnLanguageChanged;
                 _session.ProjectionPublished -= OnSessionChanged;
+                DisposeHiddenShell();
                 _session.StartupPreviewChanged -= OnStartupPreviewChanged;
                 _session.CatalogReadableChanged -= OnCatalogReadableChanged;
                 DisposeWorkspace();
@@ -210,6 +212,8 @@ public partial class MainWindow : Window
         RecordStartupTiming(StartupTimingPoint.Opened);
         Opened -= OnMainWindowOpened;
         _hasOpened = true;
+        UpdateShellHidden();
+        UpdateSpeedSamplingState();
         _mainWindowOpened.TrySetResult();
         PlatformSummary.LogOnce(this);
         RefreshClipboardMonitor();
@@ -364,6 +368,8 @@ public partial class MainWindow : Window
         _booruPage?.View.SetWatcherSessionPaused(projection.IsPaused);
         RefreshTray();
         NotifyNewWarnings(projection.View);
+        // P-008: hidden in the tray or minimized only the tray and urgent notices stay current; restore applies once.
+        if (DeferSessionWhileHidden()) return;
         RefreshWorkspaceStatusText();
         if (_galleryCoversWorkspace)
         {
@@ -387,6 +393,7 @@ public partial class MainWindow : Window
             return;
         }
         _pendingSessionProjection = null;
+        SessionRowFramesBegun++;
         try { BeginSessionRows(projection); }
         catch (Exception error)
         {
@@ -543,6 +550,11 @@ public partial class MainWindow : Window
             {
                 ShowNotification(Texts.T("restore.title"),
                     Texts.T("restore.failure", _session.StartupError ?? string.Empty), NotificationType.Error, operation: "session.restore");
+            }
+            else if (WorkStatusFormatter.StorageConfirmationSummary(_session.GetThreadWorkSnapshots()) is { } locations)
+            {
+                ShowActionNotification(Texts.T("work.confirmLocation"), locations, NotificationType.Warning,
+                    [new(Texts.T("work.adoptStorage"), () => ConfirmStorageAsync(Array.Empty<string>()))], operation: "downloads.confirmLocation");
             }
             if (_session.BoardAdmissionRecovered)
                 ShowNotification(Texts.T("notification.session"), Texts.T("boardAdmission.recoveredBackup"),
@@ -823,6 +835,32 @@ public partial class MainWindow : Window
         }
     }
 
+    // P-065: a hidden or minimized window lets PixelBufferRelease drop unleased decoded previews after the configured delay.
+    private void OnPixelBufferVisibilityChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property != IsVisibleProperty && e.Property != WindowStateProperty) return;
+        bool hidden = !IsVisible || WindowState == WindowState.Minimized;
+        PixelBufferRelease.Shared.SetWindowHidden(hidden, hidden ? _session.GetDownloadMemoryTrimProgress : null);
+        // P53-RAM: the media index is derived data. In the tray it is the largest page-owned graph; show it again
+        // from the cache file instead of keeping it resident while nobody looks at it.
+        if (hidden)
+        {
+            _mediaPage?.ReleaseHiddenState(deferAudioProbe: _config.BackgroundProfileEnabled);
+            _archivePage?.ReleaseHiddenState();
+            _taggingPage?.ReleaseHiddenState();
+            _booruPage?.ReleaseHiddenBitmaps();
+            _booruPage?.ReleaseHiddenState();
+            if (!_downloadsWatcherDetailsOpen) _downloadsWatcherDetails = null;
+        }
+        else
+        {
+            if (_mediaWorkspaceSelected) _ = _mediaPage?.ActivateAsync();
+            if (_selectedPage == WorkspacePage.Archive || _largeReaderOpen) _archivePage?.ResumeAfterHidden();
+            if (_selectedPage == WorkspacePage.Tagging) _taggingPage?.ResumeVisiblePanel();
+            if (_selectedPage == WorkspacePage.Booru) _booruPage?.RestoreVisibleBitmaps();
+        }
+    }
+
     private void SetupTrayIcon()
     {
         PropertyChanged += OnTrayWindowPropertyChanged;
@@ -909,7 +947,7 @@ public partial class MainWindow : Window
         // The window hides when the shutdown starts; the tray must not bring back a window whose controls have stopped answering.
         if (_shutdownRunning) return;
         _trayMinimizeRequest++;
-        _trayHostMonitor?.Stop();
+        _trayHost?.StopWatching();
         ShowInTaskbar = true;
         Show();
         if (WindowState == WindowState.Minimized)
@@ -922,6 +960,7 @@ public partial class MainWindow : Window
 
     private async void MinimizeWindow(bool toTray = true)
     {
+        if (!IsVisible) return; // A redundant request must not replace the watch of an already hidden window.
         int request = ++_trayMinimizeRequest;
         // Keep a taskbar route while the asynchronous Linux host check runs.
         ShowInTaskbar = true;
@@ -932,7 +971,10 @@ public partial class MainWindow : Window
             Log.Information("Tray minimization requested, but no native tray icon is available; keeping taskbar access.");
             return;
         }
-        bool available = !OperatingSystem.IsLinux() || await LinuxTrayHost.IsAvailableAsync(_trayHostLifetime?.Token ?? new CancellationToken(true));
+        bool linux = OperatingSystem.IsLinux();
+        LinuxTrayHostMonitor? monitor = linux ? TrayHostMonitor() : null;
+        bool available = !linux || (monitor != null
+            && await monitor.IsAvailableAsync(_trayHostLifetime?.Token ?? new CancellationToken(true)));
         if (request != _trayMinimizeRequest || _isClosing || _trayIcon?.IsVisible != true) return;
         if (!available)
         {
@@ -941,30 +983,31 @@ public partial class MainWindow : Window
         }
         Hide();
         ShowInTaskbar = false;
-        if (OperatingSystem.IsLinux())
-        {
-            _trayHostMonitor ??= new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background,
-                OnTrayHostMonitorTick);
-            _trayHostMonitor.Start();
-        }
+        // Reconfirm immediately after subscribing; a host lost during the transition may not have signalled us.
+        monitor?.StartWatching(LinuxTrayHostMonitor.ProbeInterval(_session.Config.TrayHostProbeMinutes), () => OnTrayHostLost(request));
     }
 
-    private async void OnTrayHostMonitorTick(object? sender, EventArgs e)
+    private LinuxTrayHostMonitor? TrayHostMonitor()
     {
-        if (_trayHostCheckRunning || IsVisible || _isClosing) return;
-        _trayHostCheckRunning = true;
-        try
-        {
-            bool available = await LinuxTrayHost.IsAvailableAsync(_trayHostLifetime?.Token ?? new CancellationToken(true));
-            if (!available && !IsVisible && !_isClosing) RestoreWindow();
-        }
-        finally { _trayHostCheckRunning = false; }
+        if (_trayHostLifetime == null || _isClosing) return null;
+        return _trayHost ??= LinuxTrayHostMonitor.CreateForSessionBus();
     }
+
+    // Runs on a bus or timer thread: a vanished panel, a restarted bus without a host or a missing icon brings the window back.
+    private void OnTrayHostLost(int request) => Dispatcher.UIThread.Post(() =>
+    {
+        if (request != _trayMinimizeRequest || IsVisible || _isClosing || _trayHostLifetime == null) return;
+        Log.Information("The Linux StatusNotifier host or the registered application icon disappeared; showing the window again.");
+        RestoreWindow();
+    });
 
     private void OnTrayWindowPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
         // Hidden or minimized claims the statistics for the tooltip; shown releases it again (the window samples for itself).
         if ((e.Property == IsVisibleProperty || e.Property == WindowStateProperty) && _trayIcon != null) RefreshTray();
+        // Any way back to a visible window ends the tray watch: no timer, no subscriptions while shown.
+        if (e.Property == IsVisibleProperty && IsVisible) _trayHost?.StopWatching();
+        // Hidden forms (tray and minimize) publish their state through MainWindow.HiddenShell.UpdateShellHidden.
         // A user can restore from the taskbar while the host check is pending.
         if (e.Property == WindowStateProperty && !Equals(e.OldValue, e.NewValue)
             && WindowState != WindowState.Minimized && IsVisible)
@@ -992,8 +1035,9 @@ public partial class MainWindow : Window
         _trayUpdateKey = string.Empty;
         _trayPauseIconPaused = null;
         _trayMinimizeRequest++;
-        _trayHostMonitor?.Stop();
-        _trayHostMonitor = null;
+        // Releases the timer, both signal subscriptions and the held bus connection.
+        _trayHost?.Dispose();
+        _trayHost = null;
         _trayHostLifetime?.Cancel();
         _trayHostLifetime?.Dispose();
         _trayHostLifetime = null;
@@ -1156,7 +1200,7 @@ public partial class MainWindow : Window
     }
 
     private void OpenDirectory(string directory) => OpenDirectory(directory, null);
-    private async void OpenDirectory(string directory, Action<string>? localError)
+    private async void OpenDirectory(string directory, Action<string>? localError, Func<bool>? allowed = null)
     {
         // The folder may sit on a network share that does not answer: probe off the UI thread. If the probe times
         // out the folder is opened anyway, because the file manager runs out of process and reports its own failure.
@@ -1167,7 +1211,7 @@ public partial class MainWindow : Window
             Log.Warning(exception, "Could not check {Directory} before opening it", directory);
             probe = DirectoryProbeResult.Unknown;
         }
-        if (_isClosing) return;
+        if (_isClosing || allowed?.Invoke() == false) return;
         if (probe != DirectoryProbeResult.Missing) OpenTarget(directory, localError);
         else
         {
@@ -1257,6 +1301,7 @@ public partial class MainWindow : Window
             int mediaTagListWidthBefore = ConfiguredMediaTagListWidth();
             string readerColorSchemeBefore = _config.ReaderColorScheme;
             bool readingFilesCleanedUp = await _session.ApplySettingsAsync(candidate);
+            if (_session.BackgroundWork.DeferBackgroundWork) _mediaPage?.DeferAudioProbe();
             _booruPage?.View.RefreshTabTitles();
             ApplyMediaTagListWidthAfterSettings(mediaTagListWidthBefore);
             ForgetDesiredGalleryLayout(); // N3: the applied settings hold the layout now (a failed earlier write must not mask a reset)

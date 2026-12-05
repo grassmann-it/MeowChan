@@ -178,9 +178,6 @@ internal sealed partial class LegacyTrashStore(ProfileLease lease)
         return result;
     }
 
-    private static SqliteConnection? OpenReservations(string profileDirectory) =>
-        Open(Path.Combine(ProfileLease.NormalizeDirectory(profileDirectory), FileName), migrate: false, readOnly: true, out _);
-
     internal static void PrepareProfileCopy(string profile)
     {
         string path = Path.Combine(profile, FileName);
@@ -246,14 +243,19 @@ internal sealed partial class LegacyTrashStore(ProfileLease lease)
     private void Edit(string sql, params (string Name, object Value)[] parameters)
     {
         lease.EnsureDirectoryIdentity();
-        if (!RegularProfileFile.HasSqliteApplicationId(DatabasePath, ApplicationId)) Create();
-        using SqliteConnection db = Open(DatabasePath, migrate: true, readOnly: false, out _)
-            ?? throw new InvalidDataException("The legacy trash journal is no longer available.");
-        using SqliteCommand command = db.CreateCommand();
-        command.CommandText = sql;
-        command.Parameters.AddWithValue("$profile", ProfileOwner(lease.ProfileDirectory));
-        foreach (var (name, value) in parameters) command.Parameters.AddWithValue(name, value);
-        if (command.ExecuteNonQuery() != 1) throw new InvalidDataException("The legacy trash entry changed.");
+        AdvanceMutationEpoch(DatabasePath);
+        try
+        {
+            if (!RegularProfileFile.HasSqliteApplicationId(DatabasePath, ApplicationId)) Create();
+            using SqliteConnection db = Open(DatabasePath, migrate: true, readOnly: false, out _)
+                ?? throw new InvalidDataException("The legacy trash journal is no longer available.");
+            using SqliteCommand command = db.CreateCommand();
+            command.CommandText = sql;
+            command.Parameters.AddWithValue("$profile", ProfileOwner(lease.ProfileDirectory));
+            foreach (var (name, value) in parameters) command.Parameters.AddWithValue(name, value);
+            if (command.ExecuteNonQuery() != 1) throw new InvalidDataException("The legacy trash entry changed.");
+        }
+        finally { AdvanceMutationEpoch(DatabasePath); }
     }
 
     private void Create()
@@ -307,11 +309,8 @@ internal sealed partial class LegacyTrashStore(ProfileLease lease)
     private static void RequireVacantDatabase(string path)
     {
         foreach (string suffix in new[] { "", "-journal", "-wal", "-shm" })
-        {
-            try { _ = RegularProfileFile.GetEntryAttributes(path + suffix); }
-            catch (FileNotFoundException) { continue; }
-            throw new InvalidDataException("The legacy trash journal name is already in use.");
-        }
+            if (RegularProfileFile.TryGetEntryAttributes(path + suffix, out _))
+                throw new InvalidDataException("The legacy trash journal name is already in use.");
     }
 
     private static SqliteConnection? Open(string path, bool migrate, bool readOnly, out bool bound)
@@ -381,6 +380,8 @@ internal sealed partial class LegacyTrashStore(ProfileLease lease)
     private static bool SidecarExists(string path)
     {
         ProfileSnapshot.CheckProfileEntry(path);
+        // Absent sidecars are the normal state of a closed rollback journal: one lstat, no exception.
+        if (!RegularProfileFile.TryGetEntryAttributes(path, out _)) return false;
         try
         {
             using FileStream file = RegularProfileFile.OpenRead(path);

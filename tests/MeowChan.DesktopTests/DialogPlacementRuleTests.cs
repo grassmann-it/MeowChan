@@ -95,7 +95,7 @@ public sealed class DialogPlacementRuleTests
             {
                 window.Show();
                 window.UpdateLayout();
-                topLevel.IsSubmenuOpen = true;
+                topLevel.IsSubMenuOpen = true;
                 window.UpdateLayout();
                 Assert.Equal(PlacementMode.Right, ToolTip.GetPlacement(entry));
                 Assert.True(ToolTip.GetHorizontalOffset(entry) > 0);

@@ -217,15 +217,16 @@ public sealed partial class TaggingPage
     private ContextMenuBuilder? ComposeRowMenu()
     {
         TaggingCommandContext context = CommandContext();
-        if (context.Lead is not { } leadRow) return null;
+        if (context.Lead is not { } leadRow || !RowsAllowed(context.Selected)) return null;
         string names = SelectionFileNames(context.Selected);
         TagQueueKey[] keys = context.Selected.Select(row => row.Key).ToArray();
         TagQueueKey lead = leadRow.Key;
         int scopeRevision = FocusWalkScopeRevision;
-        bool Current() => !_queueWork.Ended && Lead?.Key == lead && keys.SequenceEqual(Selected.Select(row => row.Key));
+        bool Current() => !_queueWork.Ended && Lead?.Key == lead && keys.SequenceEqual(Selected.Select(row => row.Key))
+            && RowsAllowed(context.Selected);
         return TaggingQueueMenu.Compose(context, id => () => OpenActions.Start(() =>
         {
-            if (_queueWork.Ended) return Task.CompletedTask;
+            if (_queueWork.Ended || !RowsAllowed(context.Selected)) return Task.CompletedTask;
             if (id == TaggingCommands.CopyFileName) return MenuClipboard.CopyAsync(this, names, ShowStatus);
             if (id == TaggingCommands.Remove)
                 return CanChange && keys.All(Queue.Contains)
@@ -247,6 +248,13 @@ public sealed partial class TaggingPage
                 blocked: several ? MediaMenuReasons.SeveralSelected : null, lookup: MainWindow.Md5LookupFor(this),
                 readMd5: async () => MediaSourceMenu.Md5(await MediaSourceMenu.ReadAssetAsync(entry, OpenPanelManifestAsync, _lifetime.Token)));
         });
+    }
+
+    private bool RowsAllowed(IReadOnlyList<TaggingQueueRow> rows)
+    {
+        if (!rows.Any(row => row.Item.BooruPost != null || BooruMediaIdentity.IsBooruThread(row.Item.Thread))) return true;
+        var boundary = _host.ReadLocalMediaBoundary();
+        return rows.All(row => boundary.Allows(row.Item.ToLibraryEntry()));
     }
 
     private static string SelectionFileNames(IReadOnlyList<TaggingQueueRow> selected) =>
@@ -331,6 +339,7 @@ public sealed partial class TaggingPage
     /// </summary>
     internal Task ExecuteRowCommandAsync(string id, bool explain = false)
     {
+        if (!RowsAllowed(Selected)) return Task.CompletedTask;
         // T1: a double-click or Enter on a finished or skipped row says why nothing starts (only open entries can be continued from).
         if (id == TaggingCommands.ContinueHere && StartTagging != null && CanChange && Lead is { Item.State: not TagQueueState.Open })
         {

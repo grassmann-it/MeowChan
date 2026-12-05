@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Security.Cryptography;
 using MeowChan.PluginHost.Contracts;
 using MeowChan.PluginHost.Runtime;
@@ -59,6 +60,47 @@ public sealed class WorkerConnectionTests
         Assert.Equal("temporary-limit", failure.Code);
         Assert.True(Volatile.Read(ref checks) > beforeIdle);
         Assert.Equal((0L, 0L), manager.SampleResources());
+    }
+
+    [Fact]
+    public async Task OwnedProcessTreeKillAndDisposeAreIdempotentAndTolerateExitedProcesses()
+    {
+        string app = AppContext.BaseDirectory;
+        string suffix = OperatingSystem.IsWindows() ? ".exe" : "";
+        string workerExecutable = Path.Combine(app, "plugin-worker", "MeowChan.PluginWorker" + suffix);
+
+        ProcessStartInfo StartInfo() => new(workerExecutable)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+
+        using (Process live = Process.Start(StartInfo())!)
+        using (OwnedProcessTree tree = new(live))
+        {
+            tree.Kill();
+            using CancellationTokenSource waitTimeout = new(TimeSpan.FromSeconds(10));
+            await tree.WaitForExitAsync(waitTimeout.Token);
+            Assert.True(live.HasExited);
+            tree.Dispose();
+            tree.Kill();
+            tree.Dispose();
+        }
+
+        using (Process exited = Process.Start(StartInfo())!)
+        {
+            exited.StandardInput.Close();
+            using CancellationTokenSource exitTimeout = new(TimeSpan.FromSeconds(10));
+            await exited.WaitForExitAsync(exitTimeout.Token);
+            Assert.True(exited.HasExited);
+            using OwnedProcessTree tree = new(exited);
+            tree.Kill();
+            tree.Dispose();
+            tree.Kill();
+        }
     }
 
     private static async Task<IPluginWorkerClient> StartAsync(PluginWorkerManager manager, string workspace,

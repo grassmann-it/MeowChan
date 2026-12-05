@@ -33,10 +33,12 @@ internal sealed class MakabaUboachanHarness
         internal byte[] Body { get; set; } = body;
         internal Uri? FinalUri { get; set; }
         internal HostHttpResult? Result { get; set; }
+        internal Func<HostHttpRequest, HostHttpResult>? Handler { get; set; }
         internal Action? OnSend { get; set; }
         public Task<HostHttpResult> SendAsync(HostHttpRequest request, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested(); Requests.Add(request); OnSend?.Invoke();
+            if (Handler is not null) return Task.FromResult(Handler(request));
             return Task.FromResult(Result ?? new HostHttpResponse(status, FinalUri ?? request.Url, new Dictionary<string, string>(), Body, validators));
         }
     }

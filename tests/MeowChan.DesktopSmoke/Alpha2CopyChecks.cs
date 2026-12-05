@@ -45,8 +45,8 @@ internal static class Alpha2CopyChecks
         ThemeVariant? originalTheme = Application.Current!.RequestedThemeVariant;
         WindowState originalState = window.WindowState;
         double originalWidth = window.Width, originalHeight = window.Height;
-        ContentControl sourcesHost = C<ContentControl>(window, "SourcesPageHost");
-        ContentControl rulesHost = C<ContentControl>(window, "RulesPageHost");
+        ContentControl sourcesHost = MergedSourcesSmoke.EnsureSourcesHost(window);
+        ContentControl rulesHost = MergedSourcesSmoke.EnsureRulesHost(window);
         object? retainedSources = sourcesHost.Content, retainedRules = rulesHost.Content;
         SourceMediaIntegrityPolicyService first = session.GetOrCreateSourceMediaIntegrityPolicy(Owner, First);
         SourceMediaIntegrityPolicyService second = session.GetOrCreateSourceMediaIntegrityPolicy(Owner, Second);

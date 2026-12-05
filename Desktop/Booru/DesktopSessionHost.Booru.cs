@@ -34,6 +34,7 @@ internal sealed partial class DesktopSessionHost
     private readonly List<BooruSessionComposition> _booruTransportOwners = new();
     private BooruProviderBinding[] _booruBindings = [];
     private BooruWorkbenchServices? _booruServicesOverride;
+    private IDisposable? _booruHiddenRelease;
     private bool _booruClosed;
 
     // One family for the whole profile session; F4 plugin disable stops a host, never this reversible family.
@@ -57,6 +58,22 @@ internal sealed partial class DesktopSessionHost
         // A composition may already recover/start before it is published as _booru. Include those owners too;
         // each one reads the current queue state itself so an old snapshot cannot overwrite a later pause.
         foreach (BooruSessionComposition owner in owners) owner.SyncSessionPause();
+    }
+
+    /// <summary>
+    /// Drops resident Booru catalog, pending-content, watcher check-report and HTTP preview/sample byte caches
+    /// while the main window is hidden in the tray, keeping the lightweight catalog summary and all content
+    /// boundaries intact. Re-materializes lazily on demand.
+    /// </summary>
+    internal void ReleaseHiddenBooruCaches()
+    {
+        if (_disposed) return;
+        _registry.BooruCatalog?.ReleaseCachedSnapshot();
+        BooruWatcherCheckReportStore.ReleaseCache(_profileLease);
+        BooruSessionComposition[] compositions;
+        lock (_booruSync) compositions = _booruCompositions.Values.ToArray();
+        foreach (BooruSessionComposition composition in compositions)
+            composition.ReleaseCachedPreviewBytes();
     }
 
     /// <summary>

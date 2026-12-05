@@ -98,7 +98,7 @@ public sealed class WorkViewSettingsTests
 
     [Theory]
     [InlineData("settings.group.interface-more", "SettingsInterfaceMoreGroup", new[] { "AnimationsInput", "CompactDensityInput" })]
-    [InlineData("settings.group.downloads-more", "SettingsDownloadsMoreGroup", new[] { "RecheckTimerInput", "ParallelDownloadsSafetyInput" })]
+    [InlineData("settings.group.downloads-more", "SettingsDownloadsMoreGroup", new[] { "RecheckTimerInput", "ParallelDownloadsSafetyInput", "ParallelDownloadsPerSourceInput", "CheckInactiveMediaOnlyOnChangeInput", "CompletedMediaVerificationHoursInput", "CompletedMediaVerificationsPerMinuteInput" })]
     [InlineData("settings.group.reading-media", "SettingsReadingMediaGroup", new[] { "ReadingFontSizeInput", "GalleryPlaybackModeInput", "VideoVolumeInput", "ShowShortcutHelpInput" })]
     [InlineData("settings.group.behavior", "SettingsBehaviorGroup", new[] { "MonitorClipboardUrlsInput", "CloseToTrayInput", "StatsSampleIntervalMsInput", "StatsMaxSourcesInput" })]
     [InlineData("settings.group.limits", "SettingsLimitsGroup", new[] { "BooruCatalogMiBInput", "ClipboardTextLimitKiBInput", "ProductionWorkersInput", "ImportCatalogLimitMiBInput" })]

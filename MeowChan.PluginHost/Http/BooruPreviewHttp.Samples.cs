@@ -8,20 +8,20 @@ internal readonly record struct BooruSampleResult(byte[]? Bytes, bool TimedOut =
 /// host, GET, no redirects, identity encoding, image signature, the same request gate of <see cref="MaximumConcurrentRequests"/>), with two
 /// differences the caller sets: the largest body it accepts and how many bytes of samples are kept in memory. Both come from settings, so the
 /// 1 MiB thumbnail limit stays what it was. A user action asks for exactly one sample at a time; nothing here fetches a page ahead.
+/// A sample takes the next free request slot ahead of queued thumbnails, and concurrent requests for the same sample share one GET.
 /// </summary>
 public sealed partial class BooruPreviewHttp
 {
     /// <summary>The response deadline of a sample (it is larger than a thumbnail).</summary>
     public static readonly TimeSpan SampleResponseTimeout = TimeSpan.FromSeconds(60);
 
-    private readonly object _sampleSync = new();
     private readonly Dictionary<string, LinkedListNode<CachedMedia>> _samples = new(StringComparer.Ordinal);
     private readonly LinkedList<CachedMedia> _sampleOrder = new();
     private long _sampleBytes;
     private long _sampleBudget;
 
     /// <summary>Total bytes of the samples kept in memory right now (diagnostics and tests).</summary>
-    public long CachedSampleBytes { get { lock (_sampleSync) return _sampleBytes; } }
+    public long CachedSampleBytes { get { lock (_cacheSync) return _sampleBytes; } }
 
     /// <summary>
     /// The sample bytes, or null when the URL is not allowed, the body is larger than <paramref name="maximumBytes"/> or the provider did not
@@ -29,50 +29,81 @@ public sealed partial class BooruPreviewHttp
     /// </summary>
     /// <param name="maximumBytes">The largest body accepted (declared or streamed).</param>
     /// <param name="cacheBytes">How many bytes of samples may be kept; a sample larger than this is shown but not kept.</param>
-    public async Task<byte[]?> LoadSampleAsync(Uri? url, int maximumBytes, long cacheBytes, CancellationToken cancellationToken = default) =>
-        (await LoadSampleAsync(url, maximumBytes, cacheBytes, SampleResponseTimeout, cancellationToken).ConfigureAwait(false)).Bytes;
+    public async Task<byte[]?> LoadSampleAsync(Uri? url, int maximumBytes, long cacheBytes, CancellationToken cancellationToken = default)
+    {
+        long revision = AccessRevision;
+        BooruSampleResult result = await LoadSampleAsync(url, maximumBytes, cacheBytes, SampleResponseTimeout, revision,
+            cancellationToken).ConfigureAwait(false);
+        lock (_cacheSync)
+            return IsCurrentAccess(revision) ? result.Bytes : null;
+    }
 
     /// <summary>Loads a gallery sample with the caller's response deadline.</summary>
     internal async Task<BooruSampleResult> LoadSampleAsync(Uri? url, int maximumBytes, long cacheBytes, TimeSpan responseTimeout,
         CancellationToken cancellationToken)
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        string? key = _disposed || maximumBytes <= 0 || !IsAllowed(url) || HasForbiddenTransportDefaults() ? null : url!.AbsoluteUri;
-        if (TryGetSample(key, maximumBytes, cacheBytes, out byte[]? kept)) return new(kept);
-        if (key is null) return default;
-
-        if (!await WaitForRequestAsync(cancellationToken).ConfigureAwait(false)) return default;
-        try
-        {
-            if (_disposed) return default;
-            if (TryGetSample(key, maximumBytes, cacheBytes: null, out kept)) return new(kept);
-            using CancellationTokenSource deadline = new(responseTimeout, _clock);
-            using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
-            try
-            {
-                (byte[]? bytes, DateTimeOffset freshUntil) = await FetchAsync(url!, maximumBytes, linked.Token).ConfigureAwait(false);
-                linked.Token.ThrowIfCancellationRequested();
-                if (bytes != null) RememberSample(key, bytes, freshUntil);
-                return new(bytes);
-            }
-            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-            {
-                return new(null, TimedOut: deadline.IsCancellationRequested);
-            }
-        }
-        catch (Exception exception) when (exception is HttpRequestException or IOException or InvalidOperationException
-            or ObjectDisposedException) { return default; }
-        finally { FinishRequest(); }
+        long revision = AccessRevision;
+        BooruSampleResult result = await LoadSampleAsync(url, maximumBytes, cacheBytes, responseTimeout, revision,
+            cancellationToken).ConfigureAwait(false);
+        lock (_cacheSync)
+            return IsCurrentAccess(revision) ? result : default;
     }
 
-    private bool TryGetSample(string? key, int maximumBytes, long? cacheBytes, out byte[]? bytes)
+    private Task<BooruSampleResult> LoadSampleAsync(Uri? url, int maximumBytes, long cacheBytes, TimeSpan responseTimeout,
+        long revision, CancellationToken cancellationToken)
     {
-        lock (_sampleSync)
+        cancellationToken.ThrowIfCancellationRequested();
+        string? key = _disposed || maximumBytes <= 0 || !IsAllowed(url) || HasForbiddenTransportDefaults() ? null : url!.AbsoluteUri;
+        if (TryGetSample(key, maximumBytes, cacheBytes, revision, out byte[]? kept)) return Task.FromResult(new BooruSampleResult(kept));
+        if (key is null) return Task.FromResult(default(BooruSampleResult));
+
+        return JoinSampleAsync(url!, key, maximumBytes, responseTimeout, revision, cancellationToken);
+    }
+
+    private async Task<BooruSampleResult> JoinSampleAsync(Uri url, string key, int maximumBytes, TimeSpan responseTimeout,
+        long revision, CancellationToken cancellationToken)
+    {
+        object? result = await JoinAsync("s\0" + revision + "\0" + maximumBytes + "\0" + key, revision, cancellationToken,
+            token => FetchSampleAsync(url, key, maximumBytes, responseTimeout, revision, token)).ConfigureAwait(false);
+        return result is BooruSampleResult sample ? sample : default;
+    }
+
+    private async Task<object?> FetchSampleAsync(Uri url, string key, int maximumBytes, TimeSpan responseTimeout, long revision,
+        CancellationToken token)
+    {
+        if (!await _gate.WaitAsync(highPriority: true, token).ConfigureAwait(false)) return null;
+        try
         {
+            if (_disposed || revision != AccessRevision) return null;
+            if (TryGetSample(key, maximumBytes, cacheBytes: null, revision, out byte[]? kept)) return new BooruSampleResult(kept);
+            using CancellationTokenSource deadline = new(responseTimeout, _clock);
+            using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(token, deadline.Token);
+            try
+            {
+                (byte[]? bytes, DateTimeOffset freshUntil) = await FetchAsync(url, maximumBytes, linked.Token).ConfigureAwait(false);
+                linked.Token.ThrowIfCancellationRequested();
+                if (bytes != null) RememberSample(key, bytes, freshUntil, revision);
+                return new BooruSampleResult(bytes);
+            }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested)
+            {
+                return new BooruSampleResult(null, TimedOut: deadline.IsCancellationRequested);
+            }
+        }
+        catch (Exception exception) when (exception is OperationCanceledException or HttpRequestException or IOException
+            or InvalidOperationException or ObjectDisposedException) { return null; }
+        finally { _gate.Release(); }
+    }
+
+    private bool TryGetSample(string? key, int maximumBytes, long? cacheBytes, long revision, out byte[]? bytes)
+    {
+        lock (_cacheSync)
+        {
+            bytes = null;
+            if (!IsCurrentAccess(revision)) return false;
             if (cacheBytes is { } budget) _sampleBudget = Math.Max(0, budget);
             bool found = false;
-            bytes = null;
-            if (!_disposed && key != null && _samples.TryGetValue(key, out var node))
+            if (key != null && _samples.TryGetValue(key, out var node))
             {
                 found = node.Value.FreshUntil > _clock.GetUtcNow();
                 if (!found)
@@ -93,11 +124,11 @@ public sealed partial class BooruPreviewHttp
         }
     }
 
-    private void RememberSample(string key, byte[] bytes, DateTimeOffset freshUntil)
+    private void RememberSample(string key, byte[] bytes, DateTimeOffset freshUntil, long revision)
     {
-        lock (_sampleSync)
+        lock (_cacheSync)
         {
-            if (_disposed || _samples.ContainsKey(key) || bytes.Length > _sampleBudget || freshUntil <= _clock.GetUtcNow()) return;
+            if (_disposed || revision != AccessRevision || _samples.ContainsKey(key) || bytes.Length > _sampleBudget || freshUntil <= _clock.GetUtcNow()) return;
             _samples[key] = _sampleOrder.AddFirst(new CachedMedia(key, bytes, freshUntil));
             _sampleBytes += bytes.Length;
             TrimSamples();
@@ -114,13 +145,11 @@ public sealed partial class BooruPreviewHttp
         }
     }
 
+    // Both callers already hold _cacheSync so the two caches retire with the same revision.
     private void ClearSamples()
     {
-        lock (_sampleSync)
-        {
-            _samples.Clear();
-            _sampleOrder.Clear();
-            _sampleBytes = 0;
-        }
+        _samples.Clear();
+        _sampleOrder.Clear();
+        _sampleBytes = 0;
     }
 }

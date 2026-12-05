@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using Avalonia.Input;
+using Avalonia.Threading;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
@@ -11,8 +13,8 @@ using MeowChan.Desktop.WorkViews;
 namespace MeowChan;
 
 // Work views (plan AP5, WV6, §1.10). Approval and activation flows (enable, candidate choice, SDK transition, the draft
-// footer with its reasons, recovery) and every problem or error stay in all views. Refresh and the plugin folder stay
-// under More; adding a plugin stays direct on the list. Developer details remain reachable through the plugin's More actions.
+// footer with its reasons, recovery) and every problem or error stay in all views. Refresh and the plugin folder
+// move to More only if their localized labels do not fit. Developer details remain reachable through the plugin's More actions.
 public partial class PluginsPage
 {
     private const double CompactDetailPageHeight = 400;
@@ -45,12 +47,32 @@ public partial class PluginsPage
 
     private Button[] HeaderMovableActions() => [C<Button>("PluginsRefresh"), C<Button>("PluginsFolder")];
 
+    private bool _headerActionsOverflow;
+
+    private void ApplyHeaderFit(bool overflow)
+    {
+        if (_headerActionsOverflow == overflow) return;
+        Button more = C<Button>("PluginsMoreButton");
+        Control? focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;
+        bool moveFocus = overflow ? HeaderMovableActions().Any(button => button.IsKeyboardFocusWithin)
+            : more.IsKeyboardFocusWithin;
+        _headerActionsOverflow = overflow;
+        C<Border>("PluginsRefreshSlot").IsVisible = !overflow;
+        C<Border>("PluginsFolderSlot").IsVisible = !overflow;
+        PopupToggle.Close(more);
+        WorkViewMoreSurface.Configure(more, HeaderMoreEntries().Count());
+        if (moveFocus) Dispatcher.UIThread.Post(() =>
+        {
+            object? current = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
+            if (current == null || ReferenceEquals(current, focused))
+                (C<Border>("PluginsRefreshSlot").IsVisible ? C<Button>("PluginsRefresh") : more).Focus(NavigationMethod.Tab);
+        }, DispatcherPriority.Loaded);
+    }
+
     private void RefreshWorkViewPresentation(bool viewChanged = false)
     {
         if (_ended) return;
         WorkView view = _workView;
-        Button[] header = HeaderMovableActions();
-        foreach (Button button in header) WorkViewGate.Apply(button, view);
         FitHeaderActions();
         RefreshListToolsWorkView();
         // The developer area: a build error, candidate diagnostics, a probe result or any problem of the plugin keeps it on the page (R6).
@@ -64,6 +86,8 @@ public partial class PluginsPage
         bool compactDetail = _workView == WorkView.Barebones && _narrow && Bounds.Height <= CompactDetailPageHeight
             && C<Border>("PluginDetailCard").IsVisible;
         WrapPanel actions = C<WrapPanel>("PluginsHeaderActions");
+        C<Button>("PluginsAdd").IsVisible = !C<WorkspaceEmptyState>("PluginsEmptyState").IsEffectivelyVisible
+            || !C<Button>("PluginsEmptyAdd").IsVisible;
         if (actions.IsVisible == !compactDetail) return;
         bool hadFocus = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is Visual focused
             && actions.IsVisualAncestorOf(focused);
@@ -114,7 +138,8 @@ public partial class PluginsPage
 
     private IEnumerable<WorkViewMoreSurface.Entry> HeaderMoreEntries()
     {
-        foreach (var item in WorkViewMoreSurface.ForButtons(HeaderMovableActions(), _workView)) yield return item;
+        if (_headerActionsOverflow)
+            foreach (var item in WorkViewMoreSurface.ForButtons(HeaderMovableActions(), _workView, _ => _headerActionsOverflow)) yield return item;
         if (_workView == WorkView.Barebones && !C<ComboBox>("PluginListFilter").IsVisible)
             yield return new(25, "plugins.list.filter", () => CommandCatalog.Label("plugins.list.filter"), () =>
             {

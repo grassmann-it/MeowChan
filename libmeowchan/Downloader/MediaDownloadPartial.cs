@@ -5,6 +5,7 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Text.Json.Serialization;
 using MeowChan.Persistence;
 
 internal sealed record MediaRangeValidator(Uri Uri, long Length, EntityTagHeaderValue? ETag, DateTimeOffset? LastModified)
@@ -51,19 +52,23 @@ internal sealed record MediaRangeValidator(Uri Uri, long Length, EntityTagHeader
 }
 
 internal sealed record MediaDownloadPartial(string Path, DownloadItem Item, string Revision,
-    MediaRangeValidator Validator, RegularProfileFileIdentity Identity)
+    MediaRangeValidator Validator, RegularProfileFileIdentity Identity, string? PrefixSha256 = null,
+    string? ProfileIdentity = null, string? ProfileVolume = null)
 {
     internal long Offset => Identity.Size;
     internal long Remaining => Validator.Length - Offset;
 
     internal MediaDownloadResumeReceipt ToReceipt() => new(System.IO.Path.GetFileName(Path), Revision,
         Item.ExpectedTargetVolume!, Validator.Uri.AbsoluteUri, Validator.Length, Validator.ETag?.ToString(),
-        Validator.LastModified, Identity);
+        Validator.LastModified, Identity, PrefixSha256, ProfileIdentity, ProfileVolume);
 }
 
 // Store the private filename relative to the journal destination, never an independent path.
 internal sealed record MediaDownloadResumeReceipt(string FileName, string Revision, string TargetVolume,
-    string ResponseUri, long Length, string? ETag, DateTimeOffset? LastModified, RegularProfileFileIdentity Identity)
+    string ResponseUri, long Length, string? ETag, DateTimeOffset? LastModified, RegularProfileFileIdentity Identity,
+    string? PrefixSha256 = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ProfileIdentity = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ProfileVolume = null)
 {
     internal MediaRangeValidator? ReadValidator()
     {

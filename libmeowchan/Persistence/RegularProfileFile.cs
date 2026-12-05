@@ -35,24 +35,48 @@ internal static partial class RegularProfileFile
     internal static bool IsUnixRegularHandle(SafeFileHandle handle) => UnixFStat(handle, out FileStatus status) == 0
         && (status.Mode & UnixSpecialFileMask) == UnixRegularFileMode;
 
-    internal static string? ReadBoundedText(string path, int maximumBytes)
+    internal static byte[]? ReadBoundedBytes(string path, int maximumBytes)
     {
         try
         {
             using FileStream file = OpenRead(path);
             long length = file.Length;
             if (length > maximumBytes) throw new ProfileDocumentTooLargeException();
-            byte[] bytes = new byte[checked((int)length)];
+            byte[] bytes = GC.AllocateUninitializedArray<byte>(checked((int)length));
             file.ReadExactly(bytes);
             if (file.ReadByte() != -1 || file.Length != length)
                 throw new InvalidDataException("The profile document changed while it was being read.");
-            // Retain the BOM handling of File.ReadAllText for existing documents.
-            using MemoryStream input = new(bytes, writable: false);
-            using StreamReader reader = new(input, Encoding.UTF8);
-            return reader.ReadToEnd();
+            return bytes;
         }
         catch (FileNotFoundException) { return null; }
         catch (DirectoryNotFoundException) { return null; }
+    }
+
+    /// <summary>
+    /// Returns UTF-8 JSON bytes without a leading BOM, avoiding UTF-16 string copies on the LOH for normal UTF-8 files
+    /// while still supporting legacy UTF-16 BOM-encoded files like <see cref="ReadBoundedText"/>.
+    /// </summary>
+    internal static ReadOnlyMemory<byte> Utf8JsonMemory(byte[] bytes)
+    {
+        if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
+            return bytes.AsMemory(3);
+        if (bytes.Length >= 2 && ((bytes[0] == 0xFF && bytes[1] == 0xFE) || (bytes[0] == 0xFE && bytes[1] == 0xFF)))
+        {
+            using MemoryStream input = new(bytes, writable: false);
+            using StreamReader reader = new(input, Encoding.UTF8);
+            return Encoding.UTF8.GetBytes(reader.ReadToEnd());
+        }
+        return bytes;
+    }
+
+    internal static string? ReadBoundedText(string path, int maximumBytes)
+    {
+        byte[]? bytes = ReadBoundedBytes(path, maximumBytes);
+        if (bytes is null) return null;
+        // Retain the BOM handling of File.ReadAllText for existing documents.
+        using MemoryStream input = new(bytes, writable: false);
+        using StreamReader reader = new(input, Encoding.UTF8);
+        return reader.ReadToEnd();
     }
 
     /// <summary>
@@ -112,7 +136,7 @@ internal static partial class RegularProfileFile
         }
     }
 
-    private static bool TryGetWindowsHandleIdentity(SafeFileHandle handle, out RegularProfileFileIdentity? identity)
+    internal static bool TryGetWindowsHandleIdentity(SafeFileHandle handle, out RegularProfileFileIdentity? identity)
     {
         identity = null;
         if (handle.IsClosed || handle.IsInvalid) return false;
@@ -215,7 +239,8 @@ internal static partial class RegularProfileFile
         // Managed copy/restore can create paths beyond MAX_PATH even when the host
         // has not opted in to long paths for native Win32 calls. Normalize before
         // adding the prefix, which disables Win32's normal path processing.
-        if (path.Length < 260 || IsWindowsDevicePath(path)) return path;
+        if (IsWindowsDevicePath(path)) return path;
+        if (path.Length < 260 && Path.IsPathFullyQualified(path)) return path;
         string full = Path.GetFullPath(path);
         if (full.Length < 260 || IsWindowsDevicePath(full)) return full;
         return full.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + full[2..] : @"\\?\" + full;
@@ -371,7 +396,20 @@ internal static partial class RegularProfileFile
 
 /// <summary>
 /// Cache-validation identity of a regular profile file (see <see cref="RegularProfileFile.TryGetIdentity(string)"/>).
-/// <see cref="InodeHigh"/> is the high half of a 128-bit Windows file id and zero elsewhere.
+/// <see cref="InodeHigh"/> is the high half of a 128-bit Windows file id and zero elsewhere. Receipt versions
+/// (<see cref="MeowChan.Storage.MediaReceiptFile.Capture"/>) add <see cref="ChangeJournal"/> and <see cref="ChangeSequence"/>,
+/// and on Linux <see cref="ReceiptMetadata"/>, a digest of the statx mode, owner, group, link count, inode flags and
+/// birth time.
 /// </summary>
 internal readonly record struct RegularProfileFileIdentity(long Device, long Inode, long Size,
-    long ModifiedSeconds, long ModifiedNanoseconds, long ChangedSeconds, long ChangedNanoseconds, long InodeHigh = 0);
+    long ModifiedSeconds, long ModifiedNanoseconds, long ChangedSeconds, long ChangedNanoseconds, long InodeHigh = 0,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    long? ChangeSequence = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    ulong? ChangeJournal = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    ulong? ReceiptMetadata = null)
+{
+    /// <summary>The cache identity without the receipt version (change journal, sequence and Linux statx metadata).</summary>
+    internal RegularProfileFileIdentity WithoutReceiptVersion => this with { ChangeSequence = null, ChangeJournal = null, ReceiptMetadata = null };
+}

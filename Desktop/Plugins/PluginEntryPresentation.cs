@@ -76,7 +76,8 @@ internal sealed class PluginEntryPresentation
     /// The activation problem worth showing as a problem. The store's own note after a confirmed new bundled selection is the
     /// confirmation receipt, not a problem: the "confirmed for next start" status line says it in the UI language.
     /// </summary>
-    internal string? VisibleActivationProblem => IsConfirmedForNextStart && ActivationProblem == ReselectionConfirmedNote ||
+    internal string? VisibleActivationProblem => Pending is not null && ActivationProblem is
+        (ReselectionConfirmedNote or PluginActivationProblems.RepairConfirmed or PluginActivationProblems.PermissionsReconfirmed or PluginActivationProblems.ChangeReviewed) ||
         IsPinnedReleaseUpdatedInPlace ? null : ActivationProblem;
     /// <summary>
     /// This start moved the pinned release to its rebuilt bundled build of the same version (#130): a calm one-start notice,
@@ -122,7 +123,7 @@ internal sealed class PluginEntryPresentation
         bool canSelect = pluginId != null && entry.CandidateId != null && candidate is
             { IsPresent: true, Problem: null, Artifact: not null, Description: not null } &&
             candidate.CandidateId == entry.CandidateId && candidate.PluginId == pluginId;
-        bool selected = entry.CandidateId != null && state?.SelectedCandidateId == entry.CandidateId;
+        bool selected = entry.CandidateId != null && state?.StartupCandidateId == entry.CandidateId;
         // Re-selecting the same path is meaningful after rebuilding it, and always releases a pin.
         bool alreadyScheduled = selected && state?.Pinned == null &&
             (state?.Pending is { } pending

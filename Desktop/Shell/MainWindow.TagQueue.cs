@@ -66,7 +66,7 @@ public partial class MainWindow
         try
         {
             TagQueueSnapshot queue;
-            try { queue = await _session.LoadTagQueueAsync(); }
+            try { queue = _session.VisibleTagQueue(await _session.LoadTagQueueAsync()); }
             catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or InvalidOperationException)
             {
                 if (!_isClosing && isCurrent?.Invoke() != false)
@@ -268,7 +268,7 @@ public partial class MainWindow
         if (_isClosing || index < 0 || walk.StateOf(index) != TagQueueState.Open) return;
         int position = walk.Snapshot.IndexOf(walk.Items[index].Key);
         if (position < 0 || position == walk.Snapshot.Cursor) return;
-        _ = PersistTagQueueCursorAsync(position);
+        _ = PersistTagQueueCursorAsync(walk.Items[index].Key);
     }
 
     /// <summary>
@@ -284,9 +284,9 @@ public partial class MainWindow
         else _taggingPage.FocusContent();
     }
 
-    private async Task PersistTagQueueCursorAsync(int position)
+    private async Task PersistTagQueueCursorAsync(TagQueueKey key)
     {
-        try { await _session.SetTagQueueCursorAsync(position); }
+        try { await _session.SetTagQueueOpenCursorAsync(key, item => _session.AllowsLocalMediaThread(item.Thread)); }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or InvalidOperationException)
         {
             // The resume point is a convenience: the next walk then starts at the first open entry after the old one.

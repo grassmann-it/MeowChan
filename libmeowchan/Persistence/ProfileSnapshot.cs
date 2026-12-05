@@ -145,6 +145,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
             // a partially published switch before the host can replay it.
             if (new StorageRelocationJournal(source).Read()?.Current is { Switching: true })
                 throw new InvalidDataException("The scheduled backup must wait for relocation recovery.");
+            using IDisposable databases = source.DrainDatabaseSessions();
             var cleanupMetadata = ArchiveCleanupJournal.CheckManualBackup(source.ProfileDirectory, operation.Token);
             ManagedMediaDatabase.PrepareProfileCopy(source.ProfileDirectory, recover: true);
             LegacyTrashStore.PrepareProfileCopy(source.ProfileDirectory);
@@ -172,9 +173,12 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
     internal static ProfileSnapshot CaptureUpgrade(string root, Action verifySource, string destination, ProfileManifest profile,
         string legacyDownloads, Func<string, long>? availableBytes, ProfileCopyOperation operation)
     {
+        using IDisposable drain = ProfileDatabaseGate.ForDirectory(root).Drain();
         verifySource();
         ManagedMediaDatabase.PrepareProfileCopy(root, recover: false);
         LegacyTrashStore.PrepareProfileCopy(root);
+        // The upgrade source is never changed: a write-ahead log left in it is refused, not folded in.
+        ProfileSqliteMaintenance.PrepareProfileCopy(root, recover: false, preserveRollbackJournal: true);
         // A current owner with a missing manifest is not a legacy source.
         // Copying its references without revocation could leave them releasable.
         if (StorageRelocationOwnership.ReadOwnerEpoch(root) is not null)
@@ -336,6 +340,8 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
     internal void RestoreData(string snapshotDirectory, string target, ProfileCopyOperation operation, bool rebindPaths = false,
         string? privateStagingParent = null, bool forLegacy113 = false)
     {
+        if (forLegacy113 && Files.Any(file => BooruPendingContentStore.IsPublishedFence(file.Name)))
+            throw new InvalidDataException("This snapshot contains unconfirmed Booru observations. Restore it with the current version; version 1.1.3 cannot enforce the pending fence.");
         if (Directory.Exists(target) || File.Exists(target))
             throw new IOException("The profile restore requires a fresh directory.");
         string staging = target + ".pending-" + Guid.NewGuid().ToString("N");
@@ -359,6 +365,9 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
                     ? BooruWatcherPauseFile.ReadPortable(stagedCatalog) : null;
             ManagedMediaDatabase.PrepareProfileCopy(staging, recover: false);
             LegacyTrashStore.PrepareProfileCopy(staging);
+            // Snapshots hold single files; a log copied from elsewhere is folded in before anything opens the copy.
+            ProfileSqliteMaintenance.PrepareProfileCopy(staging, recover: true);
+            WorkStateStore.PrepareProfileCopy(staging);
             if (rebindPaths) ProfileMediaRelocation.Apply(this, snapshotDirectory, staging, target, operation, restoring: true);
             if (pauses is not null) BooruWatcherPauseFile.BindRestored(stagedCatalog, pauses, operation.Token);
             if (forLegacy113 && OperatingSystem.IsWindows()) WindowsProfileCopyAccess.VerifyLegacyWriterReplacement(staging);
@@ -517,7 +526,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
     private static bool IsLocalProfileResidue(string name) =>
         BooruTabSnapshot.IsLocalResidue(name) || BooruSearchMemoryStore.IsLocalSnapshotResidue(name)
         || name.Equals(".video-hardware-active", StringComparison.OrdinalIgnoreCase)
-        || name.Equals(BooruPendingContentStore.TemporaryFileName, StringComparison.OrdinalIgnoreCase)
+        || BooruPendingContentStore.IsLocalMarkerResidue(name)
         || name.Equals(BooruWatcherCheckReportStore.TemporaryFileName, StringComparison.OrdinalIgnoreCase)
         || name.Equals("." + SavedArchiveSearchStore.MediaCollectionsFileName + ".tmp", StringComparison.OrdinalIgnoreCase)
         || name.Equals("." + BooruWatcherPauseFile.FileName + ".tmp", StringComparison.OrdinalIgnoreCase)
@@ -650,7 +659,9 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
         {
             try
             {
-                if ((RegularProfileFile.GetEntryAttributes(entry) & FileAttributes.ReparsePoint) != 0)
+                // A missing entry ends the walk without an exception (P53-PERF-V8 / P-020: absent sidecars).
+                if (!RegularProfileFile.TryGetEntryAttributes(entry, out FileAttributes attributes)) return null;
+                if ((attributes & FileAttributes.ReparsePoint) != 0)
                     return entry;
             }
             catch (FileNotFoundException) { return null; }

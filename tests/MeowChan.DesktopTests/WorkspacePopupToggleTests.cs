@@ -83,7 +83,10 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             Assert.True(menu.IsOpen);
             if (id == "PluginsMoreButton")
             {
-                string[] expected = ["plugins.refresh", "plugins.folder", "plugins.list.filter", "plugins.list.selection"];
+                Assert.True(plugins.FindControl<Button>("PluginsRefresh")!.IsEffectivelyVisible);
+                Assert.True(plugins.FindControl<Button>("PluginsFolder")!.IsEffectivelyVisible);
+                string[] expected = ["plugins.list.filter", "plugins.list.selection"];
+                Assert.Equal(expected.Length, menu.Items.OfType<MenuItem>().Count());
                 foreach (string command in expected)
                 {
                     MenuItem item = Find<MenuItem>(menu, command);
@@ -1102,14 +1105,15 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             Assert.True(panel.IsEffectivelyVisible && list.IsEffectivelyVisible);
             Assert.False(heading.IsEffectivelyVisible);
             Assert.InRange(list.Bounds.Width, 359, 360);
-            Assert.InRange(panel.Bounds.Width, 819, 821);
+            // f83a77f0e removed the 820 dip cap so the overview/detail pane uses the remaining window width.
+            Assert.True(panel.Bounds.Width > 820, $"Expected overview pane to use window width (> 820 dip), got {panel.Bounds.Width}.");
             Assert.Equal(Texts.Count("sources.overview.attentionActive", 4), attention.Text);
             Assert.Equal(4, activeActions.Children.Count);
             Assert.Equal(2, inactiveActions.Children.Count);
             Assert.False(inactive.IsExpanded);
 
-            string disabledId = Assert.Single(plugins.Entries, entry => entry.Activation?.Enabled == true).PluginId!;
             var profile = await services.ProfileStore.ReadAsync();
+            string disabledId = Assert.Single(profile.Plugins, plugin => plugin.Enabled).PluginId;
             await services.ProfileStore.SetEnabledAsync(disabledId, false, profile.Revision);
             await sources.ActivateAsync();
             Layout(window);
@@ -1117,6 +1121,12 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             Assert.Equal(Texts.Count("sources.overview.attentionOff", 6),
                 sources.FindControl<TextBlock>("SourceOverviewSummary")!.Text![3..]);
             Assert.DoesNotContain(" · ", sources.FindControl<TextBlock>("SourceOverviewSummary")!.Text, StringComparison.Ordinal);
+
+            var disabledProfile = await services.ProfileStore.ReadAsync();
+            await services.ProfileStore.SetEnabledAsync(disabledId, true, disabledProfile.Revision);
+            await sources.ActivateAsync();
+            Layout(window);
+            Assert.Equal(4, activeActions.Children.Count);
 
             Assert.True(search.Focus());
             window.KeyTextInput(firstId);
@@ -1301,10 +1311,8 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             Assert.True(opener.Focusable);
 
             var scroll = Find<ScrollViewer>(window, "PluginDetailsPane");
-            var footer = Find<Border>(window, "PluginDraftFooter");
-            var reasons = Find<SelectableTextBlock>(window, "PluginDraftReasons");
-            // Padding audit §2, rank 11: the standard card footer gives 12 dip after the divider.
-            Assert.Equal(12, footer.Padding.Top);
+            // No draft: the footer stays out of the card (it used to show two disabled buttons and "No changed draft").
+            Assert.False(Find<Border>(window, "PluginDraftFooter").IsEffectivelyVisible);
             try
             {
                 await BooruTestSupport.WaitAsync(() =>
@@ -1319,28 +1327,9 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             catch (TimeoutException error)
             {
                 throw new TimeoutException($"{error.Message}. Button={opener.Bounds.Size} at {opener.TranslatePoint(default, scroll)}, "
-                    + $"viewport={scroll.Viewport}, offset={scroll.Offset}, footer={footer.Bounds.Size}, reasons={reasons.Bounds.Size}.", error);
+                    + $"viewport={scroll.Viewport}, offset={scroll.Offset}.", error);
             }
 
-            var save = Find<Button>(window, "PluginSave");
-            var discard = Find<Button>(window, "PluginDiscard");
-            Assert.False(string.IsNullOrWhiteSpace(reasons.Text));
-            double pinnedY = footer.TranslatePoint(default, window)!.Value.Y;
-            foreach (double offset in new[] { 0d, scroll.ScrollBarMaximum.Y })
-            {
-                scroll.Offset = new Vector(0, offset);
-                Layout(window);
-                Assert.Equal(offset, scroll.Offset.Y, 1);
-                Assert.Equal(pinnedY, footer.TranslatePoint(default, window)!.Value.Y, 1);
-                foreach (Control control in new Control[] { save, discard, reasons })
-                {
-                    Assert.True(control.IsEffectivelyVisible && control.Bounds.Height > 0);
-                    Point top = control.TranslatePoint(default, window)!.Value;
-                    Point bodyEnd = scroll.TranslatePoint(new Point(0, scroll.Bounds.Height), window)!.Value;
-                    Assert.True(top.Y >= bodyEnd.Y - 1 && top.Y + control.Bounds.Height <= window.ClientSize.Height + 1,
-                        $"{control.Name} at {top} with height {control.Bounds.Height}, body ends at {bodyEnd}");
-                }
-            }
             opener.BringIntoView();
             Layout(window);
             Click(window, opener);

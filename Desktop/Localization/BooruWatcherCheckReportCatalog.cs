@@ -7,7 +7,7 @@ internal static class BooruWatcherCheckReportCatalog
         ("booru.ui.watcher.checkReport.title", "Last check report", "Bericht der letzten Prüfung"),
         ("booru.ui.watcher.checkReport.finished", "{0} · {1}", "{0} · {1}"),
         ("booru.ui.watcher.checkReport.empty", "No visible new findings in this check.", "Keine sichtbaren neuen Funde in dieser Prüfung."),
-        ("booru.ui.watcher.checkReport.missing", "No report has been saved for this watcher yet.", "Für diesen Watcher wurde noch kein Bericht gespeichert."),
+        ("booru.ui.watcher.checkReport.missing", "No report has been saved for this watcher yet.", "Für diese Suchbeobachtung wurde noch kein Bericht gespeichert."),
         ("booru.ui.watcher.checkReport.row", "Post {0} · {1}", "Post {0} · {1}"),
         ("booru.ui.watcher.checkReport.kindCompleted", "Completed", "Abgeschlossen"),
         ("booru.ui.watcher.checkReport.kindBaselineEstablished", "Starting point set", "Ausgangspunkt gesetzt"),
@@ -28,6 +28,6 @@ internal static class BooruWatcherCheckReportCatalog
         ("booru.ui.watcher.checkReport.stateKeptCancelled", "Skipped · original was previously cancelled", "Übersprungen · Original-Download zuvor abgebrochen"),
         ("booru.ui.watcher.checkReport.stateCancelledAfterQueue", "Queued and later cancelled", "Eingereiht und später abgebrochen"),
         ("booru.ui.watcher.checkReport.stateTargetUnconfirmed", "Skipped · save destination unconfirmed", "Übersprungen · Speicherziel nicht bestätigt"),
-        ("booru.ui.watcher.checkReport.stateInMediaTrash", "Skipped · original in Media Trash", "Übersprungen · Original im Medienpapierkorb")
+        ("booru.ui.watcher.checkReport.stateInMediaTrash", "Skipped · original in media trash", "Übersprungen · Original im Medienpapierkorb")
     };
 }

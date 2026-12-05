@@ -104,7 +104,15 @@ internal sealed class BooruProviderBinding
                 () => transport.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token), waitForCooldown: true, token));
 
     internal BooruPreviewHttp CreatePreviewHttp(TimeProvider? clock) =>
-        new(Transport, Source, Services.Http, timeProvider: clock);
+        new(Transport, Source, Services.Http, timeProvider: clock) { PreviewCacheBudget = PreviewCacheBytes };
+
+    /// <summary>P-081: the configured byte budget of kept search thumbnails; null keeps the built-in default.</summary>
+    internal Func<long>? PreviewCacheBytes { get; init; }
+
+    /// <summary>Raised (on any thread) when an account selection changed or was revoked; kept previews of the old access expire.</summary>
+    internal event Action? AccessChanged;
+
+    internal void RaiseAccessChanged() => AccessChanged?.Invoke();
 }
 
 /// <summary>
@@ -188,7 +196,7 @@ internal sealed class BooruSessionComposition : IAsyncDisposable
             Originals = new BooruOriginalQueue(queue, catalog, getConfirmedRoot, _mediaClient,
                 allowedMediaHosts: sourceId == DanbooruPostReference.ProviderId && mediaHosts.Length == 0 ? null : mediaHosts,
                 timeProvider: clock, sourceId: sourceId, isEnabled: content is null ? null : () => binding.IsSourceEnabled,
-                allowsContent: content is null ? null : content.Allows);
+                contentFilter: content is null ? null : () => content.Snapshot.Filter);
             SearchPort = new BooruWatcherSearchPort(Search, binding.Services, binding.GetWorkerAsync, sourceId, clock);
             _watcherHost = CreateWatcherHost();
             _previewHttp = binding.CreatePreviewHttp(clock);
@@ -203,7 +211,7 @@ internal sealed class BooruSessionComposition : IAsyncDisposable
                 new BooruHostSearchAdapter(
                     Search, binding.GetWorkerAsync, binding.Source.SourceId, binding.Source.Name, _availability),
                 _queuePort, _watcherPort, new BooruHostPreviewPort(_previewHttp, binding.Source.SourceId, _availability,
-                    () => _previewHttp, content), clock)
+                    () => _previewHttp, content, _queuePort.ResolveContent, catalog), clock)
             {
                 Source = binding.Source,
                 PluginId = binding.PluginId,
@@ -212,6 +220,7 @@ internal sealed class BooruSessionComposition : IAsyncDisposable
                 Content = content
             };
             _binding.AvailabilityChanged += OnAvailabilityChanged;
+            _binding.AccessChanged += OnAccessChanged;
             if (_content is not null) _content.Changed += OnContentChanged;
         }
         catch
@@ -230,6 +239,9 @@ internal sealed class BooruSessionComposition : IAsyncDisposable
     internal DanbooruWatcherHost WatcherHost => Volatile.Read(ref _watcherHost);
     internal BooruWorkbenchServices Services { get; }
     internal BooruPreviewHttp Previews => _previewHttp;
+
+    /// <summary>Drops idle cached preview and sample byte arrays while hidden in the tray without revoking access.</summary>
+    internal long ReleaseCachedPreviewBytes() => Volatile.Read(ref _previewHttp).ReleaseCachedBytes();
 
     /// <summary>Also closed while a disabled generation is draining; old handles use the same gate.</summary>
     internal bool IsAvailable => _availability.IsAvailable;
@@ -302,8 +314,15 @@ internal sealed class BooruSessionComposition : IAsyncDisposable
             }
     }
 
-    private void OnContentChanged() =>
+    // P-081/P-082: logout, revocation or a new account must not serve previews fetched under the old access.
+    private void OnAccessChanged() => Volatile.Read(ref _previewHttp).InvalidateAccess();
+
+    private void OnContentChanged()
+    {
+        // A tightened content profile must also drop preview bytes kept in RAM under the old rules.
+        Volatile.Read(ref _previewHttp).InvalidateAccess();
         OpenActions.Start(() => StartAsync(CancellationToken.None), "booru.content.start");
+    }
 
     private void OnAvailabilityChanged()
     {
@@ -382,6 +401,7 @@ internal sealed class BooruSessionComposition : IAsyncDisposable
         try
         {
             _binding.AvailabilityChanged -= OnAvailabilityChanged;
+            _binding.AccessChanged -= OnAccessChanged;
             if (_content is not null) _content.Changed -= OnContentChanged;
             ClosePortIngress();
             await _lifecycle.WaitAsync().ConfigureAwait(false);

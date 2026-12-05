@@ -1,5 +1,4 @@
 using System;
-using System.Linq;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using MeowChan.Desktop;
@@ -51,9 +50,9 @@ public partial class MainWindow
         _trayStats = null;
     }
 
-    private (bool Paused, int Active) TrayDownloadState()
-    {
-        bool paused = _session.Projection.IsPaused;
-        return (paused, paused ? 0 : UrlList.Sum(row => row.Active));
-    }
+    private (bool Paused, int Active) TrayDownloadState() =>
+        ResolveTrayDownloadState(_session.Projection.IsPaused, _session.ActiveDownloadCount);
+
+    internal static (bool Paused, int Active) ResolveTrayDownloadState(bool paused, int activeDownloads) =>
+        (paused, paused ? 0 : Math.Max(0, activeDownloads));
 }

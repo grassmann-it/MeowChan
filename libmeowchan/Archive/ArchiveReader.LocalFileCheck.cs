@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Threading;
+using MeowChan.Persistence;
 using MeowChan.Storage;
+using Microsoft.Data.Sqlite;
 using System.Threading.Tasks;
 
 namespace MeowChan.Archive;
@@ -41,26 +43,34 @@ public sealed partial class ArchiveReader
     }
 
     internal Task<ArchiveLocalFileCheckThread?> ReadLocalFileCheckThreadAsync(ResourceId thread, CancellationToken token) =>
-        ReadAsync<ArchiveLocalFileCheckThread?>((connection, transaction) =>
-        {
-            ArchiveThreadSummary? summary = ArchiveSql.ReadSummary(connection, transaction, thread);
-            if (summary == null) return null;
-            var directories = ArchiveSql.ReadMediaDirectories(connection, transaction, thread);
-            var registrations = ArchiveSql.HasExportMediaRegistrationSchema(connection, transaction)
-                ? ArchiveSql.ReadExportMediaRegistrations(connection, transaction, thread, token)
-                : new Dictionary<string, ArchiveExportMediaRegistration>();
+        ReadAsync((connection, transaction) => ReadLocalFileCheckThread(connection, transaction, thread, token), token);
 
-            Dictionary<AttachmentRevisionReference, string?> revisions = new();
-            List<CapturedAttachment> legacyAttachments = new();
-            // The archive claim is independent of the manifest. Request only attachment metadata
-            // from this thread, without loading captured text or neighboring resources.
-            using var command = ArchiveSql.Command(connection, transaction, """
-                SELECT post,position,media_id,variant,url,expected_size,expected_md5
-                """ + ArchiveSql.AttachmentIntegrityColumns(connection, transaction) + """
-                 FROM archive_attachments WHERE source=$source AND board=$board AND thread=$thread AND media_id IS NOT NULL
-                """);
-            ArchiveSql.AddId(command, thread);
-            using var rows = command.ExecuteReader();
+    internal static ArchiveLocalFileCheckThread? ReadLocalFileCheckThread(SqliteConnection connection, SqliteTransaction transaction,
+        ResourceId thread, CancellationToken token, ProfileSqliteSession.SessionConnection? session = null, int? schemaVersion = null)
+    {
+        ArchiveThreadSummary? summary = ArchiveSql.ReadSummary(connection, transaction, thread, session);
+        if (summary == null) return null;
+        int version = schemaVersion ?? ArchiveSql.GetPragma(connection, "user_version", transaction);
+        var directories = ArchiveSql.ReadMediaDirectories(connection, transaction, thread, session);
+        var registrations = ArchiveSql.HasExportMediaRegistrationSchema(connection, transaction)
+            ? ArchiveSql.ReadExportMediaRegistrations(connection, transaction, thread, token)
+            : new Dictionary<string, ArchiveExportMediaRegistration>();
+
+        Dictionary<AttachmentRevisionReference, string?> revisions = new();
+        List<CapturedAttachment> legacyAttachments = new();
+        // The archive claim is independent of the manifest. Request only attachment metadata
+        // from this thread, without loading captured text or neighboring resources.
+        string sql = """
+            SELECT post,position,media_id,variant,url,expected_size,expected_md5
+            """ + ArchiveSql.AttachmentIntegrityColumns(version) + """
+             FROM archive_attachments WHERE source=$source AND board=$board AND thread=$thread AND media_id IS NOT NULL
+            """;
+        using ProfileSqliteSession.PreparedCommandLease lease = ProfileSqliteSession.RentCommand(
+            connection, session, sql, transaction, ArchiveSql.AddIdParameters);
+        try
+        {
+            ArchiveSql.BindIdParameters(lease.Command, thread);
+            using var rows = lease.Command.ExecuteReader();
             while (rows.Read())
             {
                 token.ThrowIfCancellationRequested();
@@ -82,6 +92,12 @@ public sealed partial class ArchiveReader
                         ExpectedSha1 = rows.IsDBNull(9) ? null : rows.GetString(9)
                     });
             }
-            return new(summary, directories, registrations, revisions, legacyAttachments);
-        }, token);
+        }
+        catch (SqliteException)
+        {
+            lease.Invalidate();
+            throw;
+        }
+        return new(summary, directories, registrations, revisions, legacyAttachments);
+    }
 }

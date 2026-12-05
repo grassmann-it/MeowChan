@@ -16,7 +16,7 @@ public sealed partial class DownloadQueueTests
         lease.Admission.CompleteStartup();
         using GatedMediaHandler handler = new();
         using StubImageBoard board = new(handler);
-        var queue = new DownloadQueue(1, UnthrottledBandwidth) { AdaptiveRecheck = new(10, 60, 900) };
+        await using var queue = new DownloadQueue(1, UnthrottledBandwidth) { AdaptiveRecheck = new(10, 60, 900) };
         queue.ConfigureWorkState(store);
         try
         {

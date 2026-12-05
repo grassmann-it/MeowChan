@@ -34,32 +34,36 @@ internal sealed class StorageRelocationReferences(ProfileLease lease, ArchiveCat
     internal RelocationReferences Read(CancellationToken token) => lease.RunExclusive(() =>
     {
         token.ThrowIfCancellationRequested();
-        using SqliteConnection connection = OpenArchive(SqliteOpenMode.ReadOnly);
-        using SqliteTransaction transaction = connection.BeginTransaction(deferred: true);
         List<RelocationArchiveOwner> owners = new();
-        using (SqliteCommand command = ArchiveSql.Command(connection, transaction, """
-            SELECT source,board,thread,url,media_directory FROM archive_threads
-            UNION SELECT t.source,t.board,t.thread,t.url,d.directory FROM archive_media_directories d
-                JOIN archive_threads t USING(source,board,thread);
-            """))
-        using (SqliteDataReader rows = command.ExecuteReader())
-            while (rows.Read())
-            {
-                token.ThrowIfCancellationRequested();
-                owners.Add(new(new(rows.GetString(0), rows.GetString(1), rows.GetString(2)),
-                    rows.GetString(3), StorageRelocationPaths.Normalize(rows.GetString(4))));
-            }
+        string[] profileRoots;
+        using (lease.DrainDatabaseSessions())
+        {
+            using SqliteConnection connection = OpenArchive(SqliteOpenMode.ReadOnly);
+            using SqliteTransaction transaction = connection.BeginTransaction(deferred: true);
+            using (SqliteCommand command = ArchiveSql.Command(connection, transaction, """
+                SELECT source,board,thread,url,media_directory FROM archive_threads
+                UNION SELECT t.source,t.board,t.thread,t.url,d.directory FROM archive_media_directories d
+                    JOIN archive_threads t USING(source,board,thread);
+                """))
+            using (SqliteDataReader rows = command.ExecuteReader())
+                while (rows.Read())
+                {
+                    token.ThrowIfCancellationRequested();
+                    owners.Add(new(new(rows.GetString(0), rows.GetString(1), rows.GetString(2)),
+                        rows.GetString(3), StorageRelocationPaths.Normalize(rows.GetString(4))));
+                }
 
-        // Native transfer payloads have operation receipts tied to their profile-local
-        // directory/manifest pairs. Include both published and preparing operation roots.
-        string[] profileRoots = QueryPaths(connection, transaction, """
-            SELECT operations_parent FROM archive_media_import_operations
-            UNION SELECT candidate_directory FROM archive_media_import_operations
-            UNION SELECT operations_parent FROM archive_media_merge_operations
-            UNION SELECT full_directory FROM archive_media_merge_operations
-            UNION SELECT safe_directory FROM archive_media_merge_operations;
-            """, token);
-        transaction.Commit();
+            // Native transfer payloads have operation receipts tied to their profile-local
+            // directory/manifest pairs. Include both published and preparing operation roots.
+            profileRoots = QueryPaths(connection, transaction, """
+                SELECT operations_parent FROM archive_media_import_operations
+                UNION SELECT candidate_directory FROM archive_media_import_operations
+                UNION SELECT operations_parent FROM archive_media_merge_operations
+                UNION SELECT full_directory FROM archive_media_merge_operations
+                UNION SELECT safe_directory FROM archive_media_merge_operations;
+                """, token);
+            transaction.Commit();
+        }
         string folderPath = Path.Combine(lease.ProfileDirectory, FolderSourceCatalog.FileName);
         ProfileSnapshot.CheckProfileEntry(folderPath);
         string[] external = new FolderSourceCatalog(lease.ProfileDirectory, lease).ReadRoots().Select(root => root.Path).ToArray();
@@ -203,6 +207,7 @@ internal sealed class StorageRelocationReferences(ProfileLease lease, ArchiveCat
         foreach (string manifest in new[] { MediaStore.ManifestFileName, ".ochan-manifest.json" })
             if (!stage.Files.Any(file => file.Name == manifest) && StorageRelocationPaths.Exists(Path.Combine(source, manifest)))
                 return "An additional source manifest remains outside the verified copy.";
+        using (lease.DrainDatabaseSessions())
         using (SqliteConnection connection = OpenArchive(SqliteOpenMode.ReadOnly))
         {
             string[] paths = QueryPaths(connection, null, """
@@ -351,6 +356,9 @@ internal sealed class StorageRelocationReferences(ProfileLease lease, ArchiveCat
 
     private SqliteConnection OpenArchive(SqliteOpenMode mode)
     {
+        // The caller owns the exclusive database drain through connection disposal.
+        if (!lease.DatabaseGate.IsDrainingOnCurrentThread)
+            throw new InvalidOperationException("Relocation requires exclusive database admission.");
         foreach (string suffix in new[] { "", "-journal", "-wal", "-shm" })
             ProfileSnapshot.CheckProfileEntry(archive.DatabasePath + suffix);
         using (RegularProfileFile.OpenRead(archive.DatabasePath)) { }

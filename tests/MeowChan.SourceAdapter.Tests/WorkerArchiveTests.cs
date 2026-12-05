@@ -34,12 +34,13 @@ public sealed class WorkerArchiveTests
         {
             await using IPluginWorkerClient worker = await manager.StartAsync(launch, artifact, configuration, services);
             Assert.NotNull(worker.Snapshot.ProcessId);
-            using HttpClient media = new(new MediaHandler(image));
+            using MediaHandler mediaHandler = new(image);
+            using HttpClient media = new(mediaHandler, disposeHandler: false);
             using PluginSourceImageBoard source = new(worker.Description, "4chan", _ => Task.FromResult(worker), media);
             using ProfileLease lease = ProfileLease.Acquire(profile.Path);
             await using ThreadContentRuntime content = new(profile.Path, lease);
             await content.InitializeAsync();
-            DownloadQueue queue = new(1, 1048576);
+            await using DownloadQueue queue = new(1, 1048576);
             await using Registry registry = new(new[] { source }, queue, mediaRoot, TimeSpan.FromMinutes(10), 600,
                 new SessionStore(profile.Path, lease), true, contentRuntime: content, workStore: new WorkStateStore(profile.Path, lease));
             await registry.StartAsync(lease);
@@ -65,7 +66,7 @@ public sealed class WorkerArchiveTests
             await using ThreadContentRuntime content = new(profile.Path, lease);
             await content.InitializeAsync();
             using PluginSourceImageBoard offline = new(new FourChanPlugin().Describe(), "4chan", _ => throw new InvalidOperationException("Terminal restore must not acquire a worker."));
-            DownloadQueue queue = new(1, 1048576);
+            await using DownloadQueue queue = new(1, 1048576);
             WorkStateStore work = new(profile.Path, lease);
             await using Registry registry = new(new[] { offline }, queue, mediaRoot, TimeSpan.FromMinutes(10), 600,
                 new SessionStore(profile.Path, lease), true, contentRuntime: content, workStore: work);

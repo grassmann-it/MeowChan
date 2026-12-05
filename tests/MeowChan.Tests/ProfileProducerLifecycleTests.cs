@@ -29,7 +29,7 @@ public sealed class ProfileProducerLifecycleTests
             }
         };
         provider.ThreadFactory = _ => thread;
-        DownloadQueue queue = new(1, 1024 * 1024);
+        await using DownloadQueue queue = new(1, 1024 * 1024);
         await using Registry registry = new([provider], queue, directory.Path, TimeSpan.FromMinutes(1), 60, session, workStore: work);
         registry.PrepareProfileProducers(lease);
         using (ProfileAdmissionToken startup = lease.Admission.EnterStartupWriter())
@@ -81,7 +81,7 @@ public sealed class ProfileProducerLifecycleTests
         WorkStateStore work = new(directory.Path, lease);
         work.CommitIntent(Resource(directory.Path));
         ProbeThread thread = new(provider.Board, new(Url));
-        DownloadQueue queue = new(1, 1024 * 1024, maxPendingDownloads: 1);
+        await using DownloadQueue queue = new(1, 1024 * 1024, maxPendingDownloads: 1);
         queue.SetPaused(true);
         queue.TargetGate.ProbeOverride = (_, _, _, _) => Task.FromResult<string?>(null);
         await using Registry registry = new([provider], queue, directory.Path, TimeSpan.FromMinutes(1), 60,
@@ -168,7 +168,7 @@ public sealed class ProfileProducerLifecycleTests
         WorkResource resource = Resource(directory.Path);
         work.CommitIntent(resource);
         ProbeThread thread = new(provider.Board, new(Url));
-        DownloadQueue queue = new(1, 1024 * 1024);
+        await using DownloadQueue queue = new(1, 1024 * 1024);
         queue.SetPaused(true);
         int targetChecks = 0;
         queue.TargetGate.ProbeOverride = (_, _, _, _) =>
@@ -274,7 +274,7 @@ public sealed class ProfileProducerLifecycleTests
         await session.SaveAsync(new() { ThreadUrls = [Url], DownloadDirectories = new() { [Url] = directory.Path } });
         ProbeThread thread = new(provider.Board, new(Url));
         provider.ThreadFactory = _ => thread;
-        DownloadQueue queue = new(1, 1024 * 1024);
+        await using DownloadQueue queue = new(1, 1024 * 1024);
         queue.SetPaused(true);
         await using Registry registry = new([provider], queue, directory.Path, TimeSpan.FromMinutes(1), 60, session, workStore: work);
         registry.PrepareProfileProducers(lease);
@@ -325,7 +325,7 @@ public sealed class ProfileProducerLifecycleTests
         using ProfileAdmission admission = new();
         admission.CompleteStartup();
         using ProfileProducerEpoch epoch = new(admission.EnterOrdinaryWriter());
-        DownloadQueue queue = new(1, 1024 * 1024);
+        await using DownloadQueue queue = new(1, 1024 * 1024);
         try
         {
             queue.PrepareProfileProducers();

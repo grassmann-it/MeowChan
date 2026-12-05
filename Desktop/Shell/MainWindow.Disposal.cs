@@ -55,6 +55,8 @@ public partial class MainWindow : IAsyncDisposable
         _downloadsWatcherUpdate?.Dispose();
         _downloadsWatcherVisit?.Dispose();
         _admissionStatusTimeout?.Dispose();
+        _storageProgressDelay?.Dispose();
+        _storageProgressDelay = null;
         _inspectorMediaRead?.Dispose();
         _inspectorPostRead?.Dispose();
         CancelInspectorPostMediaRead();

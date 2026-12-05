@@ -76,9 +76,10 @@
                         <Border x:Name="SetupSourcesSection" AutomationProperties.AutomationId="SetupSourcesSection"
                                 Classes="workspace-card" Padding="12" Margin="0,4,0,0" IsVisible="False">
                             <StackPanel Spacing="{StaticResource Workspace.Space.8}">
-                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
+                                <Grid ColumnDefinitions="*,2*" ColumnSpacing="{StaticResource Workspace.Space.8}">
                                     <TextBlock x:Name="SetupSourcesHeading" Classes="section-title" VerticalAlignment="Center" />
-                                    <WrapPanel Grid.Column="1" ItemSpacing="{StaticResource Workspace.Space.4}" LineSpacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                    <WrapPanel Grid.Column="1" ItemSpacing="{StaticResource Workspace.Space.4}" LineSpacing="{StaticResource Workspace.Space.4}"
+                                               HorizontalAlignment="Right" VerticalAlignment="Center">
                                         <Button x:Name="SetupSourcesAllButton" AutomationProperties.AutomationId="SetupSourcesAllButton" Classes="subtle" Click="OnSetupSourcesAllClick" />
                                         <Button x:Name="SetupSourcesSkipButton" AutomationProperties.AutomationId="SetupSourcesSkipButton" Classes="subtle" Click="OnSetupSourcesSkipClick" />
                                     </WrapPanel>

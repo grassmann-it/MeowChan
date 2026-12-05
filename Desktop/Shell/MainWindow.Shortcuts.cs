@@ -97,20 +97,24 @@ public partial class MainWindow
         _shortcutRouter.RegisterOwned(new CommandRegistration("media.rating.manage", this,
             () => _gallery == null && _selectedPage is WorkspacePage.Media or WorkspacePage.Archive,
             () => !_isClosing && !_ratingManagerOpen, () => _ = ManageMediaRatingsAsync(), Priority: 100));
-        if (_mediaPage is { } media)
-        {
-            _shortcutRouter.RegisterOwned(new CommandRegistration("media.tags.edit", media,
-                () => _selectedPage == WorkspacePage.Media && !_largeReaderOpen && _gallery == null,
-                () => media.SelectedTiles.Count > 0, () => _ = media.EditTagsByShortcutAsync(), Priority: 100));
-            // The focus mode (M4): Shift+F is a typed capital in a text field, so the router leaves it to the field (no AllowInTextInput).
-            _shortcutRouter.RegisterOwned(new CommandRegistration(MediaFocusMode.CommandId, media,
-                () => _selectedPage == WorkspacePage.Media && !_largeReaderOpen && _gallery == null,
-                () => media.CanToggleFocusMode, media.ToggleFocusModeByShortcut, Priority: 100));
-            // The media panel's switch (S-4): Primary+Shift+M, as the reader's media sidebar; the choice is the Layout menu row's (saved).
-            _shortcutRouter.RegisterOwned(new CommandRegistration(MeowChan.Desktop.MediaPanelKeys.ToggleCommandId, media,
-                () => _selectedPage == WorkspacePage.Media && !_largeReaderOpen && _gallery == null,
-                () => media.CanTogglePanel, media.TogglePanelByShortcut, Priority: 100));
-        }
+        RegisterMediaPageCommands();
+    }
+
+    private void RegisterMediaPageCommands()
+    {
+        if (_shortcutRouter == null || _mediaPage is not { } media || _mediaCommandsRegistered) return;
+        _mediaCommandsRegistered = true;
+        _shortcutRouter.RegisterOwned(new CommandRegistration("media.tags.edit", media,
+            () => _selectedPage == WorkspacePage.Media && !_largeReaderOpen && _gallery == null,
+            () => media.SelectedTiles.Count > 0, () => _ = media.EditTagsByShortcutAsync(), Priority: 100));
+        // The focus mode (M4): Shift+F is a typed capital in a text field, so the router leaves it to the field (no AllowInTextInput).
+        _shortcutRouter.RegisterOwned(new CommandRegistration(MediaFocusMode.CommandId, media,
+            () => _selectedPage == WorkspacePage.Media && !_largeReaderOpen && _gallery == null,
+            () => media.CanToggleFocusMode, media.ToggleFocusModeByShortcut, Priority: 100));
+        // The media panel's switch (S-4): Primary+Shift+M, as the reader's media sidebar; the choice is the Layout menu row's (saved).
+        _shortcutRouter.RegisterOwned(new CommandRegistration(MeowChan.Desktop.MediaPanelKeys.ToggleCommandId, media,
+            () => _selectedPage == WorkspacePage.Media && !_largeReaderOpen && _gallery == null,
+            () => media.CanTogglePanel, media.TogglePanelByShortcut, Priority: 100));
     }
 
     private void RegisterRuleTemplateCommands()

@@ -19,10 +19,14 @@ internal sealed record ArchiveCleanupDirectoryFiles(ArchiveCleanupDirectoryEvide
 // Cleanup deliberately does not use the manual deletion helper's missing-directory/temporary-file rules.
 internal static class ArchiveCleanupExecutionFiles
 {
+    // Ownership goes to the caller's using declaration; on Windows the delete handle closes earlier inside the commit fence.
+    private static FileStream OpenHeldFile(SafeFileHandle? staged, SafeFileHandle media, string path) =>
+        staged != null ? RegularProfileFile.OpenReadRelative(staged, ArchiveCleanupJournal.StageEntryName)
+            : RegularProfileFile.OpenReadRelative(media, Path.GetFileName(path), pinName: OperatingSystem.IsWindows(),
+                forDelete: OperatingSystem.IsWindows());
+
     internal static readonly StringComparer PathComparer = OperatingSystem.IsWindows()
         ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
-    private static readonly StringComparison PathComparison = OperatingSystem.IsWindows()
-        ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
     private const string Manifest = ".meowchan-manifest.json";
     private const string LegacyManifest = ".ochan-manifest.json";
     private const string Lease = ".meowchan-store.lock";
@@ -174,9 +178,8 @@ internal static class ArchiveCleanupExecutionFiles
                 using SafeFileHandle? staged = alreadyStaged
                     ? LegacyMediaPosixFile.TryOpenPrivateChild(media, journal!.StageName!)
                         ?? throw new InvalidDataException("The recorded cleanup stage is missing.") : null;
-#pragma warning disable CA2000 // The using declaration always releases the stream. Windows closes it sooner to commit the deletion inside DeleteFile.
-                using FileStream held = staged != null ? RegularProfileFile.OpenReadRelative(staged, ArchiveCleanupJournal.StageEntryName)
-                    : RegularProfileFile.OpenReadRelative(media, Path.GetFileName(file.Path), forDelete: OperatingSystem.IsWindows());
+#pragma warning disable CA2000 // False positive: the using declaration always releases the stream; it is captured by the local delete functions.
+                using FileStream held = OpenHeldFile(staged, media, file.Path);
 #pragma warning restore CA2000
                 string path = alreadyStaged ? StagedPath(directory.Evidence, file)! : file.Path;
                 RegularProfileFileIdentity identity = await VerifyAsync(file, held, path,
@@ -212,10 +215,19 @@ internal static class ArchiveCleanupExecutionFiles
                             checkAuthority?.Invoke();
                             if (RegularProfileFile.TryGetIdentity(file.Path) != identity || RegularProfileFile.TryGetIdentity(held) != identity)
                                 throw new InvalidDataException("Owned media changed at the deletion boundary.");
-                            byte delete = 1;
-                            if (!SetDisposition(held.SafeFileHandle, 4 /* FileDispositionInfo */, ref delete, 1))
-                                throw new IOException($"The owned media could not be deleted (native error {Marshal.GetLastPInvokeError()}).");
-                            held.Dispose(); // The marked entry is removed when its DELETE handle is closed.
+                            SafeFileHandle deleteHandle = held.SafeFileHandle;
+                            uint posixFlags = 0x1 | 0x2 | 0x4; // DELETE | POSIX_SEMANTICS | FORCE_IMAGE_SECTION_CHECK
+                            if (!SetDispositionEx(deleteHandle, 21 /* FileDispositionInfoEx */, ref posixFlags, sizeof(uint)))
+                            {
+                                int posixError = Marshal.GetLastPInvokeError();
+                                if (!ShouldFallbackToLegacyDisposition(posixError))
+                                    throw new IOException($"The owned media could not be deleted (native error {posixError}).");
+                                byte delete = 1;
+                                if (!SetDisposition(deleteHandle, 4 /* FileDispositionInfo */, ref delete, 1))
+                                    throw new IOException($"The owned media could not be deleted (native error {Marshal.GetLastPInvokeError()}).");
+                            }
+                            // Close the marked handle inside the commit fence. The enclosing scope owns the stream.
+                            deleteHandle.Dispose();
                             removed = true;
                         }
                         else
@@ -402,17 +414,34 @@ internal static class ArchiveCleanupExecutionFiles
         return identity;
     }
 
-    [DllImport("kernel32.dll", EntryPoint = "SetFileInformationByHandle", SetLastError = true)]
+    internal static bool ShouldFallbackToLegacyDisposition(int win32Error) =>
+        win32Error is 1 /* ERROR_INVALID_FUNCTION */ or 50 /* ERROR_NOT_SUPPORTED */ or 87 /* ERROR_INVALID_PARAMETER */;
+
+    [DllImport("kernel32.dll", EntryPoint = "SetFileInformationByHandle", ExactSpelling = true, SetLastError = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetDispositionEx(SafeFileHandle file, int informationClass, ref uint flags, uint size);
+
+    [DllImport("kernel32.dll", EntryPoint = "SetFileInformationByHandle", ExactSpelling = true, SetLastError = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetDisposition(SafeFileHandle file, int informationClass, ref byte delete, uint size);
+
+    internal static bool IsUnsafeCleanupDirectoryPath(string full, string root, string profilePath, char separator,
+        bool caseInsensitive)
+    {
+        StringComparison comparison = caseInsensitive ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        return string.Equals(full, root, comparison) || string.Equals(full, profilePath, comparison)
+            || profilePath.StartsWith(full + separator, comparison);
+    }
 
     private static void EnsureSafeDirectory(string directory, string profile)
     {
         string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
         string root = Path.TrimEndingDirectorySeparator(Path.GetPathRoot(full)!);
         string profilePath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(profile));
-        if (string.Equals(full, root, PathComparison) || string.Equals(full, profilePath, PathComparison)
-            || profilePath.StartsWith(full + Path.DirectorySeparatorChar, PathComparison))
+        if (IsUnsafeCleanupDirectoryPath(full, root, profilePath, Path.DirectorySeparatorChar,
+            caseInsensitive: OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()))
             throw new InvalidDataException("A media directory cannot be a root, profile, or profile ancestor.");
         for (string? cursor = full; cursor != null; cursor = Path.GetDirectoryName(cursor))
             if ((Directory.Exists(cursor) || File.Exists(cursor)) && (File.GetAttributes(cursor) & FileAttributes.ReparsePoint) != 0)

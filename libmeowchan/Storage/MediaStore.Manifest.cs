@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -23,6 +24,18 @@ public sealed partial class MediaStore
     private static readonly JsonSerializerOptions RepresentationJsonOptions = new();
     private static readonly JsonSerializerOptions CompactManifestOptions = new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
     private const int MaximumCachedWriterManifests = 256;
+    internal const int WriterManifestCacheDefaultMiB = 8;
+    internal const int WriterManifestCacheMinMiB = 0;
+    internal const int WriterManifestCacheMaxMiB = MaximumManifestBytes / (1024 * 1024);
+    private long _writerManifestBudget = WriterManifestCacheDefaultMiB * 1024L * 1024;
+    private int _verificationHistoryLimit = VerifiedManifestStamp.HistoryDefault;
+
+    internal void SetVerificationHistoryLimit(int limit)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(limit, VerifiedManifestStamp.HistoryMinimum);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(limit, VerifiedManifestStamp.HistoryMaximum);
+        Volatile.Write(ref _verificationHistoryLimit, limit);
+    }
     private readonly OrderedDictionary<string, ManifestRead> _writerManifests = new(
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
     private readonly object _writerManifestSync = new();
@@ -43,18 +56,32 @@ public sealed partial class MediaStore
         }
     }
 
+    /// <summary>The live publication record of a watch's media directory, if this writer still follows it.</summary>
+    internal VerifiedManifestStamp? FindVerifiedManifest(DownloadItem item)
+    {
+        if (item.WorkResourceUrl == null || !_verifiedManifests.TryGetValue(item.Thread, out var manifests)) return null;
+        string directory = Path.GetDirectoryName(Path.GetFullPath(item.DestinationPath))!; // as keyed by the commit path
+        lock (manifests) return manifests.GetValueOrDefault(directory);
+    }
+
     // The directory lease covers these reads and later edits. A caller detaches the
     // object before mutation and returns it to the cache only after a successful save.
-    private async Task<ManifestRead> ReadCachedWriterManifestAsync(string directory, CancellationToken token)
+    private async Task<ManifestRead> ReadCachedWriterManifestAsync(string directory, CancellationToken token, bool durable)
     {
         token.ThrowIfCancellationRequested();
         string path = Path.Combine(directory, ManifestFileName);
         RegularProfileFileIdentity? identity = RegularProfileFile.TryGetIdentity(path);
         ManifestRead? cached = FindWriterManifest(directory, identity);
-        if (cached != null) return cached;
+        if (cached != null && (!durable || (cached.ReceiptIdentity is { } expected
+                ? MediaReceiptFile.Read(path) == expected
+                // A Unix file that yields no receipt version now (macOS, network, FUSE, an open writer, a change
+                // within the timestamp granularity) gains no proof from a reread either; the cache identity stays the
+                // guard, as before. Only a version that could now be captured is worth the reread.
+                : !OperatingSystem.IsWindows() && MediaReceiptFile.Read(path) == null)))
+            return cached;
 
         ManifestRead read = await ReadManifestAsync(directory, ManifestFileName, token,
-            readHandleIdentity: _readWriterManifestHandleIdentity).ConfigureAwait(false);
+            readHandleIdentity: _readWriterManifestHandleIdentity, durable: durable).ConfigureAwait(false);
         if (!read.Corrupt) RememberWriterManifest(directory, read);
         return read;
     }
@@ -83,6 +110,29 @@ public sealed partial class MediaStore
             _cachedManifestBytes -= previous.Identity!.Value.Size;
     }
 
+    internal void SetWriterManifestCacheMiB(int mebibytes)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(mebibytes, WriterManifestCacheMinMiB);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(mebibytes, WriterManifestCacheMaxMiB);
+        lock (_writerManifestSync)
+        {
+            _writerManifestBudget = mebibytes * 1024L * 1024;
+            while (_cachedManifestBytes > _writerManifestBudget)
+                RemoveWriterManifest(_writerManifests.GetAt(0).Key);
+        }
+    }
+
+    internal void ReleaseWriterManifests()
+    {
+        lock (_writerManifestSync)
+        {
+            _writerManifests.Clear();
+            _writerManifests.TrimExcess();
+            _cachedManifestBytes = 0;
+        }
+        PruneExpiredVerifiedFiles();
+    }
+
     private void RememberWriterManifest(string directory, ManifestRead read)
     {
         if (read.Identity is not { } identity || identity.Size > MaximumManifestBytes
@@ -90,7 +140,8 @@ public sealed partial class MediaStore
         lock (_writerManifestSync)
         {
             RemoveWriterManifest(directory);
-            while (_writerManifests.Count >= MaximumCachedWriterManifests || _cachedManifestBytes + identity.Size > MaximumManifestBytes)
+            if (_writerManifestBudget == 0 || identity.Size > _writerManifestBudget) return;
+            while (_writerManifests.Count >= MaximumCachedWriterManifests || _cachedManifestBytes + identity.Size > _writerManifestBudget)
                 RemoveWriterManifest(_writerManifests.GetAt(0).Key);
             _writerManifests.Add(directory, read);
             _cachedManifestBytes += identity.Size;
@@ -103,8 +154,9 @@ public sealed partial class MediaStore
         LocalImportTargetVolume? localImportTarget = null, DownloadItem? item = null, SafeFileHandle? localTargetRoot = null)
     {
         RequireTargetVolume(directory, item, localImportTarget);
+        RecoverClaimedManifest(directory);
         ManifestRead current = localTargetRoot == null
-            ? await ReadCachedWriterManifestAsync(directory, cancellationToken).ConfigureAwait(false)
+            ? await ReadCachedWriterManifestAsync(directory, cancellationToken, item?.WorkResourceUrl != null).ConfigureAwait(false)
             : await ReadLocalWriterManifestAsync(directory, localTargetRoot, cancellationToken).ConfigureAwait(false);
         if (current.Corrupt && (current.SourceVersion >= 3 || current.HasRepresentationFields || current.HasStructuredCorruption))
             throw new InvalidDataException("The media manifest has invalid attachment evidence and cannot be replaced.");
@@ -145,48 +197,80 @@ public sealed partial class MediaStore
                 || asset.Key != GetAssetId(asset.Value.RequestedFileName, asset.Value.Entry))
                 throw new InvalidDataException("The legacy media manifest contains an invalid asset inventory.");
         }
-        RegularProfileFileIdentity? stamp = await SaveManifestAsync(directory, legacy, CancellationToken.None, localImportTarget, item).ConfigureAwait(false);
-        return legacy with { Identity = stamp, Canonical = true };
+        try
+        {
+            await SaveManifestAsync(directory, legacy with { Missing = true }, CancellationToken.None, localImportTarget, item).ConfigureAwait(false);
+        }
+        catch (ManifestChangedException) { /* Another publisher supplied the current name during adoption. */ }
+        ManifestRead adopted = await ReadCachedWriterManifestAsync(directory, cancellationToken, item?.WorkResourceUrl != null).ConfigureAwait(false);
+        if (adopted.Missing || adopted.Corrupt) throw new InvalidDataException("The migrated media manifest changed.");
+        return adopted;
     }
 
     private static async Task<ManifestRead> ReadManifestAsync(string directory, string fileName,
         CancellationToken cancellationToken, SafeFileHandle? root = null, bool allowRecall = true,
-        Func<FileStream, RegularProfileFileIdentity?>? readHandleIdentity = null)
+        Func<FileStream, RegularProfileFileIdentity?>? readHandleIdentity = null, bool durable = false, bool storageCheck = false)
     {
         cancellationToken.ThrowIfCancellationRequested();
         string path = Path.Combine(directory, fileName);
-        byte[] bytes;
+        ManifestWire? wire;
+        string? generation;
         RegularProfileFileIdentity? identity;
+        RegularProfileFileIdentity? receipt;
+        bool indented;
         try
         {
             await using FileStream stream = OpenManifestRead(path, root, allowRecall);
             readHandleIdentity ??= RegularProfileFile.TryGetIdentity;
             RegularProfileFileIdentity? opened = readHandleIdentity(stream);
-            bytes = await ReadManifestBytesAsync(stream, cancellationToken).ConfigureAwait(false);
-            identity = opened is { } before && before.Size == bytes.Length
+            RegularProfileFileIdentity? proof = durable && opened != null ? MediaReceiptFile.Capture(stream) : null;
+            long expectedLength = stream.Length;
+            if (expectedLength > MaximumManifestBytes)
+                throw new InvalidDataException("The media manifest exceeds the supported size limit.");
+
+            // Storage checks bind this parsed metadata to its unchanged handle identity.
+            // Only a writer needs the content generation for manifest publication.
+            using IncrementalHash? hash = storageCheck ? null : IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            using ManifestReadStream reader = new(stream, hash, expectedLength,
+                storageCheck ? IntegrityReadMeter.ReadLimit : null, cancellationToken);
+            JsonException? jsonError = null;
+            wire = null;
+            try
+            {
+                wire = await JsonSerializer.DeserializeAsync<ManifestWire>(reader, ManifestReadOptions, cancellationToken).ConfigureAwait(false);
+            }
+            catch (JsonException error)
+            {
+                jsonError = error;
+            }
+
+            await reader.DrainAndVerifyLengthAsync(cancellationToken).ConfigureAwait(false);
+            generation = hash == null ? null : Convert.ToHexStringLower(hash.GetHashAndReset());
+            indented = reader.HasNewLine;
+            identity = opened is { } before && before.Size == expectedLength
                 && readHandleIdentity(stream) == before && RegularProfileFile.TryGetIdentity(path) == before
                 ? before : null;
+            receipt = identity != null && MediaReceiptFile.StillNames(path, stream, proof) ? proof : null;
+            PerformanceDiagnostics.Record("media.manifest.parse", value: expectedLength);
+
+            if (jsonError != null)
+            {
+                // Recover only the schema and corruption boundary on invalid input.
+                // Storage checks only consume intact manifests. No second diagnostic pass over damaged bytes is needed.
+                ManifestRead unreadable = storageCheck ? NewManifestRead(corrupt: true)
+                    : await ClassifyUnreadableManifestAsync(stream, cancellationToken).ConfigureAwait(false);
+                return unreadable with { Generation = generation, Identity = identity };
+            }
         }
         catch (FileNotFoundException) { return NewManifestRead(corrupt: false, missing: true); }
         catch (DirectoryNotFoundException) { return NewManifestRead(corrupt: false, missing: true); }
 
-        ManifestWire? wire;
-        try
-        {
-            PerformanceDiagnostics.Record("media.manifest.parse", value: bytes.Length);
-            wire = JsonSerializer.Deserialize<ManifestWire>(bytes, ManifestReadOptions);
-        }
-        catch (JsonException)
-        {
-            // Recover only the schema and corruption boundary on invalid input.
-            return ClassifyUnreadableManifest(bytes, cancellationToken);
-        }
-
-        if (wire == null) return NewManifestRead(corrupt: true);
+        if (wire == null) return NewManifestRead(corrupt: true) with { Generation = generation, Identity = identity };
         int version = wire.Version;
         RequireSupportedManifestVersion(version);
         ManifestRead Corrupt() => NewManifestRead(corrupt: true) with
         {
+            Generation = generation, Identity = identity,
             SourceVersion = version,
             HasRepresentationFields = wire.HasRepresentationFields
         };
@@ -247,15 +331,17 @@ public sealed partial class MediaStore
             return Corrupt();
         }
 
-        string generation = Convert.ToHexStringLower(SHA256.HashData(bytes));
-        return new ManifestRead(manifest, false, false, generation, version) { Identity = identity };
+        // The released indented writer emitted raw line breaks. The compact writer escapes all string newlines.
+        return new ManifestRead(manifest, false, false, generation, version)
+            { Identity = identity, ReceiptIdentity = receipt, Indented = indented };
     }
 
-    private static ManifestRead ClassifyUnreadableManifest(byte[] bytes, CancellationToken token)
+    private static async Task<ManifestRead> ClassifyUnreadableManifestAsync(FileStream stream, CancellationToken token)
     {
+        stream.Position = 0;
         try
         {
-            using JsonDocument document = JsonDocument.Parse(bytes);
+            using JsonDocument document = await JsonDocument.ParseAsync(stream, cancellationToken: token).ConfigureAwait(false);
             JsonElement root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object) return NewManifestRead(corrupt: true);
             int? version = root.TryGetProperty("Version", out JsonElement value) && value.ValueKind == JsonValueKind.Number
@@ -269,12 +355,92 @@ public sealed partial class MediaStore
         }
         catch (JsonException)
         {
+            stream.Position = 0;
+            byte[] bytes = await ReadManifestBytesAsync(stream, token).ConfigureAwait(false);
             // Syntactically damaged evidence must never be treated as replaceable legacy garbage.
             return NewManifestRead(corrupt: true) with
             {
                 HasStructuredCorruption = MediaRepresentationWire.HasReadableProperty(bytes, token)
             };
         }
+    }
+
+    // Streams a manifest file directly into System.Text.Json in small SOH chunks so large manifests
+    // (85 KiB – 32 MiB) never allocate temporary LOH byte arrays while still computing the exact SHA-256
+    // generation, newline indentation flag and length-stability checks in one pass.
+    private sealed class ManifestReadStream(FileStream source, IncrementalHash? hash, long expectedLength,
+        BandwidthLimiter? limit, CancellationToken token) : Stream
+    {
+        private long _read;
+        internal bool HasNewLine { get; private set; }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (buffer.Length == 0) return 0;
+            if (limit != null && buffer.Length > MediaBufferSize) buffer = buffer[..MediaBufferSize];
+            int read = await source.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+            if (limit != null)
+            {
+                IntegrityReadMeter.Add(read);
+                await limit.ThrottleAsync(read, cancellationToken).ConfigureAwait(false);
+            }
+            Observe(buffer.Span[..read]);
+            return read;
+        }
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+        public override int Read(Span<byte> buffer)
+        {
+            if (buffer.Length == 0) return 0;
+            if (limit != null && buffer.Length > MediaBufferSize) buffer = buffer[..MediaBufferSize];
+            int read = source.Read(buffer);
+            if (limit != null)
+            {
+                IntegrityReadMeter.Add(read);
+                limit.ThrottleAsync(read, token).GetAwaiter().GetResult();
+            }
+            Observe(buffer[..read]);
+            return read;
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+
+        private void Observe(ReadOnlySpan<byte> slice)
+        {
+            if (slice.IsEmpty) return;
+            if (slice.Length > MaximumManifestBytes - _read)
+                throw new InvalidDataException("The media manifest exceeds the supported size limit.");
+            _read += slice.Length;
+            hash?.AppendData(slice);
+            if (!HasNewLine && slice.Contains((byte)'\n')) HasNewLine = true;
+        }
+
+        internal async Task DrainAndVerifyLengthAsync(CancellationToken cancellationToken)
+        {
+            int chunkSize = _read >= expectedLength ? 4096 : MediaBufferSize;
+            byte[] buffer = ArrayPool<byte>.Shared.Rent(chunkSize);
+            try
+            {
+                while (await ReadAsync(buffer.AsMemory(0, chunkSize), cancellationToken).ConfigureAwait(false) != 0) { }
+            }
+            finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
+
+            if (_read != expectedLength || source.Length != expectedLength)
+                throw new InvalidDataException("The media manifest changed length while it was being read.");
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => _read; set => throw new NotSupportedException(); }
+        public override void Flush() => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
     private static void RequireSupportedManifestVersion(int version)
@@ -286,11 +452,20 @@ public sealed partial class MediaStore
     private static ManifestRead NewManifestRead(bool corrupt, bool missing = false) =>
         new(new MediaManifest(), corrupt, missing, null, null);
 
-    private static FileStream OpenManifestRead(string path, SafeFileHandle? root, bool allowRecall) =>
-        root == null
-            ? new FileStream(path, FileMode.Open, FileAccess.Read,
+    private static FileStream OpenManifestRead(string path, SafeFileHandle? root, bool allowRecall)
+    {
+        try { return Open(path); }
+        catch (FileNotFoundException) when (Path.GetFileName(path) == ManifestFileName)
+        {
+            try { return Open(Path.Combine(Path.GetDirectoryName(path)!, ClaimedManifest)); }
+            catch (FileNotFoundException) { return Open(path); } // Publication completed between the probes.
+        }
+
+        FileStream Open(string name) => root == null
+            ? new FileStream(name, FileMode.Open, FileAccess.Read,
                 FileShare.Read | FileShare.Delete, 1, FileOptions.Asynchronous | FileOptions.SequentialScan)
-            : RegularProfileFile.OpenReadRelative(root, Path.GetFileName(path), allowRecall);
+            : RegularProfileFile.OpenReadRelative(root, Path.GetFileName(name), allowRecall);
+    }
 
     private static async Task<byte[]> ReadManifestBytesAsync(string path, CancellationToken cancellationToken, SafeFileHandle? root = null,
         bool allowRecall = true)
@@ -313,7 +488,63 @@ public sealed partial class MediaStore
         return bytes;
     }
 
-    private async Task<RegularProfileFileIdentity?> SaveManifestAsync(string directory, ManifestRead manifestRead, CancellationToken cancellationToken,
+    private static async Task<string> ReadManifestGenerationAsync(string path, CancellationToken token,
+        SafeFileHandle? root = null, bool allowRecall = true)
+    {
+        await using FileStream stream = OpenManifestRead(path, root, allowRecall);
+        return await HashManifestAsync(stream, token).ConfigureAwait(false);
+    }
+
+    internal static async Task<string> HashManifestAsync(Stream stream, CancellationToken token, ArrayPool<byte>? pool = null)
+    {
+        token.ThrowIfCancellationRequested();
+        long length = stream.Length;
+        if (length > MaximumManifestBytes)
+            throw new InvalidDataException("The media manifest exceeds the supported size limit.");
+        using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        int chunkSize = (int)Math.Min(length, MediaBufferSize);
+        pool ??= ArrayPool<byte>.Shared;
+        byte[]? buffer = chunkSize == 0 ? null : pool.Rent(chunkSize);
+        try
+        {
+            long remaining = length;
+            while (remaining > 0)
+            {
+                int count = (int)Math.Min(remaining, chunkSize);
+                await stream.ReadExactlyAsync(buffer!.AsMemory(0, count), token).ConfigureAwait(false);
+                hash.AppendData(buffer.AsSpan(0, count));
+                remaining -= count;
+            }
+            if (stream.Length != length)
+                throw new InvalidDataException("The media manifest changed length while it was being read.");
+            token.ThrowIfCancellationRequested();
+            return Convert.ToHexStringLower(hash.GetHashAndReset());
+        }
+        finally { if (buffer != null) pool.Return(buffer, clearArray: true); }
+    }
+
+    private async Task SaveManifestEditAsync(string directory, ManifestRead read, Func<MediaManifest, bool> apply,
+        LocalImportTargetVolume? target = null, DownloadItem? item = null)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            DetachWriterManifest(directory);
+            bool changed = apply(read.Manifest);
+            try
+            {
+                await SaveManifestAsync(directory, read, CancellationToken.None, target, item, changed: changed).ConfigureAwait(false);
+                return;
+            }
+            catch (ManifestChangedException) when (attempt < 3)
+            {
+                read = await ReadWriterManifestAsync(directory, CancellationToken.None, target, item).ConfigureAwait(false);
+                if (read.Corrupt) throw new InvalidDataException("The replacement media manifest is damaged.");
+            }
+        }
+    }
+
+    private async Task<(RegularProfileFileIdentity? Identity, RegularProfileFileIdentity? ReceiptIdentity)> SaveManifestAsync(
+        string directory, ManifestRead manifestRead, CancellationToken cancellationToken,
         LocalImportTargetVolume? localImportTarget = null, DownloadItem? item = null, Action? verifyLocalPublication = null,
         bool changed = true, VerifiedManifestStamp? verifiedManifest = null, string? changedAssetId = null)
     {
@@ -321,28 +552,30 @@ public sealed partial class MediaStore
         string destination = Path.Combine(directory, ManifestFileName);
         MediaManifest manifest = manifestRead.Manifest;
         bool canSkipWrite = !changed && !manifestRead.Corrupt && !manifestRead.Missing;
-        byte[]? bytes = null;
         if (!canSkipWrite || !manifestRead.Canonical)
         {
             DetachWriterManifest(directory);
             ValidateManifestRepresentations(manifest, cancellationToken);
             manifest.Version = manifest.OriginalEvidence != null ? RepresentationManifestVersion
                 : manifest.AttachmentBindings.Values.Any(binding => binding.Acceptance.Kind == MediaAcceptanceKind.PassiveImport) ? ManifestVersion : 4;
-            bytes = JsonSerializer.SerializeToUtf8Bytes(manifest,
-                manifest.Version == RepresentationManifestVersion ? RepresentationJsonOptions : CompactManifestOptions);
-            if (bytes.Length > MaximumManifestBytes)
-                throw new InvalidDataException("The media manifest exceeds the supported size limit.");
         }
-        if (canSkipWrite && (bytes == null || Convert.ToHexStringLower(SHA256.HashData(bytes)) == manifestRead.Generation))
+        // A cold no-op still checks the exact canonical spelling, without creating a temporary
+        // or holding the JSON alongside the parsed inventories.
+        if (canSkipWrite && (manifestRead.Canonical ||
+            (await WriteManifestJsonAsync(Stream.Null, manifest, cancellationToken).ConfigureAwait(false)).Generation == manifestRead.Generation))
         {
-            if (verifyLocalPublication != null) item!.ContentProfileLease!.RunExclusive(() =>
+            if (verifyLocalPublication != null && item?.ContentProfileLease is { } owner) owner.RunExclusive(() =>
             {
                 verifyLocalPublication();
                 return true;
             });
+            else verifyLocalPublication?.Invoke();
             RegularProfileFileIdentity? current = await ConfirmUnchangedManifestAsync(destination, manifestRead, cancellationToken).ConfigureAwait(false);
+            RegularProfileFileIdentity? proof = manifestRead.ReceiptIdentity;
+            if (proof != null && MediaReceiptFile.Read(destination) != proof)
+                throw new ManifestChangedException();
             RememberWriterManifest(directory, manifestRead with { Canonical = true });
-            return current;
+            return (current, proof);
         }
 
         Directory.CreateDirectory(directory);
@@ -352,44 +585,63 @@ public sealed partial class MediaStore
         try
         {
             RequireTargetVolume(directory, item, localImportTarget);
+            (string Generation, long Bytes) serialized;
             await using (FileStream stream = OpenPublicationTemporary(temporaryPath, ref ownsTemporary, bufferSize: 1, captureIdentity: true))
             {
                 ownsTemporary = true;
-                await stream.WriteAsync(bytes!, cancellationToken).ConfigureAwait(false);
+                serialized = await WriteManifestJsonAsync(stream, manifest, cancellationToken).ConfigureAwait(false);
                 stream.Flush(flushToDisk: true);
                 stagedStamp = RegularProfileFile.TryGetIdentity(stream);
             }
 
-            if (manifestRead.Corrupt)
-            {
-                // Preserve the unreadable input before replacing it with a reconstructable manifest.
-                RequireTargetVolume(directory, item, localImportTarget);
-                File.Copy(destination, destination + ".corrupt-" + Guid.NewGuid().ToString("N"), false);
-            }
-
             RequireTargetVolume(directory, item, localImportTarget);
             bool canAdvanceVerification = false;
-            if (verifyLocalPublication == null) Publish();
-            else item!.ContentProfileLease!.RunExclusive(() =>
+            if (verifyLocalPublication != null && item?.ContentProfileLease is { } owner) owner.RunExclusive(() =>
             {
                 verifyLocalPublication();
                 Publish();
                 return true;
             });
+            else
+            {
+                verifyLocalPublication?.Invoke();
+                Publish();
+            }
             ownsTemporary = false;
             RegularProfileFileIdentity? stamp = ReadRenamedStamp(destination, stagedStamp);
-            if (canAdvanceVerification && stamp is { } published) verifiedManifest!.Advance(published, changedAssetId);
-            RememberWriterManifest(directory, new ManifestRead(manifestRead.Manifest, false, false, null, manifestRead.Manifest.Version)
+            string generation = serialized.Generation;
+            RegularProfileFileIdentity? proof = item?.WorkResourceUrl != null
+                ? await ReadPublishedManifestProofAsync(destination, generation, serialized.Bytes, cancellationToken).ConfigureAwait(false) : null;
+            if (stamp == null && proof == null)
             {
-                Identity = stamp, Canonical = true
+                try
+                {
+                    using var named = RegularProfileFile.OpenRead(destination);
+                    if (await HashManifestAsync(named, cancellationToken).ConfigureAwait(false) != generation)
+                        throw new ManifestChangedException();
+                }
+                catch (FileNotFoundException) { throw new ManifestChangedException(); }
+                catch (DirectoryNotFoundException) { throw new ManifestChangedException(); }
+            }
+            if (proof is { } published)
+            {
+                stamp = published.WithoutReceiptVersion;
+                if (canAdvanceVerification && published.ChangeJournal == manifestRead.ReceiptIdentity?.ChangeJournal
+                    && published.Device == manifestRead.ReceiptIdentity?.Device)
+                    verifiedManifest!.Advance(published, changedAssetId, Volatile.Read(ref _verificationHistoryLimit));
+            }
+            RememberWriterManifest(directory, new ManifestRead(manifestRead.Manifest, false, false, generation, manifestRead.Manifest.Version)
+            {
+                Identity = stamp, ReceiptIdentity = proof, Canonical = true
             });
-            PerformanceDiagnostics.Record("media.manifest.write", value: bytes!.Length);
-            return stamp;
+            PerformanceDiagnostics.Record("media.manifest.write", value: serialized.Bytes);
+            return (stamp, proof);
 
             void Publish()
             {
-                canAdvanceVerification = verifiedManifest != null && RegularProfileFile.TryGetIdentity(destination) == manifestRead.Identity;
-                _moveFile(temporaryPath, destination, true);
+                canAdvanceVerification = verifiedManifest != null && manifestRead.ReceiptIdentity is { } expected
+                    && MediaReceiptFile.Read(destination) == expected;
+                PublishManifest(temporaryPath, destination, manifestRead);
             }
         }
         finally
@@ -397,6 +649,57 @@ public sealed partial class MediaStore
             if (ownsTemporary && MatchesTargetVolume(directory, item) && localImportTarget?.Matches(directory) != false)
                 DeleteOwnTemporaryFile(temporaryPath);
         }
+    }
+
+    private static async Task<(string Generation, long Bytes)> WriteManifestJsonAsync(Stream destination, MediaManifest manifest,
+        CancellationToken token)
+    {
+        using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        using ManifestWriteStream output = new(destination, hash);
+        await JsonSerializer.SerializeAsync(output, manifest,
+            manifest.Version == RepresentationManifestVersion ? RepresentationJsonOptions : CompactManifestOptions, token).ConfigureAwait(false);
+        return (Convert.ToHexStringLower(hash.GetHashAndReset()), output.Written);
+    }
+
+    // Borrows the hash and the destination. Only successfully finished serializations supply a
+    // generation to the publisher. An oversized or interrupted temporary is discarded by its owner.
+    private sealed class ManifestWriteStream(Stream destination, IncrementalHash hash) : Stream
+    {
+        internal long Written { get; private set; }
+
+        private void Observe(ReadOnlySpan<byte> bytes)
+        {
+            if (bytes.Length > MaximumManifestBytes - Written)
+                throw new InvalidDataException("The media manifest exceeds the supported size limit.");
+            hash.AppendData(bytes);
+            Written += bytes.Length;
+        }
+
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            Observe(buffer);
+            destination.Write(buffer);
+        }
+
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            Observe(buffer.Span);
+            return destination.WriteAsync(buffer, cancellationToken);
+        }
+
+        public override void Write(byte[] buffer, int offset, int count) => Write(buffer.AsSpan(offset, count));
+        public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            WriteAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+        public override void Flush() => destination.Flush();
+        public override Task FlushAsync(CancellationToken cancellationToken) => destination.FlushAsync(cancellationToken);
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => Written; set => throw new NotSupportedException(); }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
     }
 
     private static async Task<RegularProfileFileIdentity?> ConfirmUnchangedManifestAsync(string path, ManifestRead read, CancellationToken token)
@@ -412,8 +715,8 @@ public sealed partial class MediaStore
         // under the writer lease and leave the manifest uncached on this filesystem.
         try
         {
-            byte[] current = await ReadManifestBytesAsync(path, token).ConfigureAwait(false);
-            if (Convert.ToHexStringLower(SHA256.HashData(current)) != read.Generation) throw new InvalidDataException(changed);
+            if (await ReadManifestGenerationAsync(path, token).ConfigureAwait(false) != read.Generation)
+                throw new InvalidDataException(changed);
             return null;
         }
         catch (Exception failure) when (failure is FileNotFoundException or DirectoryNotFoundException)
@@ -425,7 +728,9 @@ public sealed partial class MediaStore
     private sealed record ManifestRead(MediaManifest Manifest, bool Corrupt, bool Missing, string? Generation, int? SourceVersion)
     {
         internal RegularProfileFileIdentity? Identity { get; init; }
+        internal RegularProfileFileIdentity? ReceiptIdentity { get; init; }
         internal bool Canonical { get; init; }
+        internal bool Indented { get; init; }
         internal bool HasRepresentationFields { get; init; }
         internal bool HasStructuredCorruption { get; init; }
     }
@@ -452,6 +757,7 @@ public sealed partial class MediaStore
         public MediaManifest() => AttachmentBindings = new(StringComparer.Ordinal);
         internal ILookup<string, MediaManifestAsset>? AssetsByRequestedName { get; set; }
         internal Dictionary<string, MediaOriginalEvidence>? EvidenceByRevisionKey { get; set; }
+        internal Dictionary<string, List<MediaAttachmentBinding>>? BoundOriginalsByFileNameCache { get; set; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public MediaOriginalEvidence[]? OriginalEvidence { get; set; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

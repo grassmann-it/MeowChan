@@ -54,6 +54,7 @@ internal sealed class PluginManagementServices
     internal LocalTaggerModelStore? LocalTaggerModels { get; init; }
     internal Func<IReadOnlyList<PluginWorkerSnapshot>>? GetWorkerSnapshots { get; init; }
     internal Func<IReadOnlyList<PluginProductionWorkerSnapshot>>? GetProductionWorkerSnapshots { get; init; }
+    internal Func<int>? GetSharedPluginsPerWorker { get; init; }
     internal Func<IReadOnlyList<MeowChan.Rules.MediaRuleScope>>? GetRuleScopes { get; init; }
     /// <summary>Session evidence that the plugin's exact running build (plugin ID, execution revision) failed with sdk-mismatch.</summary>
     internal Func<string, string, bool>? HasSdkMismatch { get; init; }
@@ -101,17 +102,21 @@ internal sealed class PluginManagementServices
         foreach (PluginActivationSnapshot plugin in profile.Plugins.Where(plugin => !superseded.Contains(plugin.PluginId)))
         {
             BundledChangeOffer? review = repairs is null ? null : BundledChangeOffer.Find(repairs, profile.Revision, plugin);
+            int firstEntry = entries.Count;
             foreach (PluginCandidateSnapshot candidate in plugin.Candidates)
             {
                 PluginInstallationCandidate? installed = installedById[candidate.CandidateId].FirstOrDefault();
+                // LastGood and repair anchors can retain files from earlier installations. Show an
+                // absent file only if the running release or the next startup still relies on it.
+                if (!candidate.IsPresent && installed is null && !plugin.UsesCandidateFile(candidate.CandidateId)) continue;
                 entries.Add(new(candidate.CandidateId, plugin.PluginId, candidate.CandidateId,
                     installed?.Kind == PluginCandidateKind.Source ? installed.Path : candidate.CandidatePath is { } candidatePath && Path.GetExtension(candidatePath).Equals(".cs", StringComparison.OrdinalIgnoreCase) ? candidatePath : null,
                     candidate.Description ?? plugin.Active?.Description ?? plugin.LastGood?.Description,
                     plugin, candidate, installed?.Diagnostics ?? Array.Empty<PluginBuildDiagnostic>(), installed?.Path) { ChangeReview = review });
                 seen.Add(candidate.CandidateId);
             }
-            if (plugin.Candidates.Count == 0)
-                entries.Add(new("plugin:" + plugin.PluginId, plugin.PluginId, plugin.SelectedCandidateId, null,
+            if (entries.Count == firstEntry)
+                entries.Add(new("plugin:" + plugin.PluginId, plugin.PluginId, plugin.StartupCandidateId, null,
                     plugin.Active?.Description ?? plugin.LastGood?.Description, plugin, null, Array.Empty<PluginBuildDiagnostic>()) { ChangeReview = review });
         }
         foreach (PluginInstallationCandidate candidate in inventory.Candidates.Where(item => !seen.Contains(item.CandidateId)))

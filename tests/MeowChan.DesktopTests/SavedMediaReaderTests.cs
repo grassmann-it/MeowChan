@@ -1234,7 +1234,7 @@ public sealed class SavedMediaReaderTests
         Button manage = VisibleById<Button>(window, "ArchiveManageRatingsButton");
         Click(window, manage);
         Assert.Equal(1, clicks);
-        window.FocusManager!.ClearFocus();
+        window.FocusManager!.Focus(null);
         pending!.SetResult();
         Layout(window);
         Assert.True(list.IsKeyboardFocusWithin);

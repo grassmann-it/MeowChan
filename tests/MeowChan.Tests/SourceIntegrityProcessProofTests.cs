@@ -32,7 +32,7 @@ public sealed class SourceIntegrityProcessProofTests
         if (phase == "acquire") Assert.False(Directory.Exists(profile));
         else Assert.True(Directory.Exists(profile));
 
-        RejectAll transport = new();
+        using RejectAll transport = new();
         using StubImageBoard board = new(transport);
         TestPolicy policy = new(profile);
         object proof;
@@ -204,13 +204,15 @@ public sealed class SourceIntegrityProcessProofTests
             _snapshot = _snapshot with { AllowProviderSizeMd5Mismatch = allow, Revision = _snapshot.Revision + 1 };
             LeaseAcquisitions = 0;
         }
-        public ValueTask<MediaAcceptanceLease> AcquireAcceptanceLeaseAsync(long expectedRevision, CancellationToken cancellationToken)
+        public async ValueTask<MediaAcceptanceLease> AcquireAcceptanceLeaseAsync(long expectedRevision, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (!_snapshot.AllowProviderSizeMd5Mismatch || _snapshot.Revision != expectedRevision)
                 throw new InvalidOperationException("Test policy denied a fresh exception commit.");
             Interlocked.Increment(ref LeaseAcquisitions);
-            return ValueTask.FromResult<MediaAcceptanceLease>(new TestLease(_snapshot));
+            // Return the lease directly to transfer ownership without scheduling work.
+            await Task.CompletedTask;
+            return new TestLease(_snapshot);
         }
     }
     private sealed class TestLease(SourceMediaIntegrityPolicySnapshot snapshot) : MediaAcceptanceLease(snapshot)

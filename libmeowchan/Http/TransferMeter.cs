@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Threading;
 
 namespace MeowChan.Http;
 
@@ -28,15 +29,34 @@ internal sealed class SourceCounters
 internal sealed class SourceRegistry(int maximumSources)
 {
     private readonly ConcurrentDictionary<string, SourceCounters> _sources = new(StringComparer.Ordinal);
+    private readonly object _registrationGate = new();
+    private readonly KeyValuePair<string, SourceCounters>[] _samplingSources = new KeyValuePair<string, SourceCounters>[maximumSources + 1];
+    private int _samplingSourceCount;
 
     /// <summary>The counters of <paramref name="key"/>, created on first use. A blank key counts as <see cref="TransferMeter.UnknownKey"/>.</summary>
     public SourceCounters For(string? key)
     {
         if (string.IsNullOrWhiteSpace(key)) key = TransferMeter.UnknownKey;
         if (_sources.TryGetValue(key, out SourceCounters? existing)) return existing;
-        if (_sources.Count >= maximumSources) key = TransferMeter.OtherKey;
-        return _sources.GetOrAdd(key, static _ => new SourceCounters());
+        lock (_registrationGate)
+        {
+            if (_sources.TryGetValue(key, out existing)) return existing;
+            int count = _samplingSourceCount;
+            if (count >= maximumSources)
+            {
+                key = TransferMeter.OtherKey;
+                if (_sources.TryGetValue(key, out existing)) return existing;
+            }
+            SourceCounters counters = _sources.GetOrAdd(key, static _ => new SourceCounters());
+            _samplingSources[count] = new(key, counters);
+            Volatile.Write(ref _samplingSourceCount, count + 1);
+            return counters;
+        }
     }
+
+    /// <summary>The published prefix is append-only, so sampling can enumerate it without a lock or allocation.</summary>
+    internal ReadOnlySpan<KeyValuePair<string, SourceCounters>> SamplingSources =>
+        _samplingSources.AsSpan(0, Volatile.Read(ref _samplingSourceCount));
 
     /// <summary>A snapshot-safe view of every key seen so far. Enumerating while other threads count is allowed.</summary>
     public IReadOnlyCollection<KeyValuePair<string, SourceCounters>> All => _sources;

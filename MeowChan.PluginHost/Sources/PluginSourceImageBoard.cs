@@ -102,6 +102,7 @@ public sealed partial class PluginSourceImageBoard : BaseImageBoard, IProviderDe
     public override bool CanHandle(Uri uri) => Router.TryResolve(uri, out _, out _, out _, out _);
     public override bool IsBoardUri(Uri uri) => Router.TryResolve(uri, out SourceResourceKind kind, out _, out _, out _) && kind == SourceResourceKind.Board;
     public override bool IsThreadUri(Uri uri) => Router.TryResolve(uri, out SourceResourceKind kind, out _, out _, out _) && kind == SourceResourceKind.Thread;
+    internal override bool IsArchiveThreadUri(Uri uri) => Router.IsArchiveThread(uri);
     public override IBoard GetBoard(Uri boardUri)
     {
         if (!Router.TryResolve(boardUri, out SourceResourceKind kind, out string board, out _, out Uri? canonical) || kind != SourceResourceKind.Board)

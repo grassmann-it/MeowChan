@@ -370,6 +370,7 @@ internal static partial class NativeTransferArchiveExporter
             try
             {
                 token.ThrowIfCancellationRequested();
+                using IDisposable pin = reader.PinDatabase();
                 ArchiveExportMetadataFile.RejectLinks(reader.DatabasePath);
                 using SqliteConnection connection = ArchiveSql.OpenConnection(reader.DatabasePath, SqliteOpenMode.ReadOnly);
                 using SqliteTransaction transaction = connection.BeginTransaction(deferred: true);

@@ -1,0 +1,35 @@
+{
+  "Version": 4,
+  "Entries": {
+    "1700000000001.png": {
+      "MediaIdentifier": "1700000000001",
+      "Variant": "original",
+      "SourceUrl": "https://i.4cdn.org/g/1700000000001.png",
+      "FileName": "1700000000001.png",
+      "Length": 112,
+      "Sha256": "e603f4f29d057df7239304de774b42f333b66a466649f9d2e6c4f64f9a39c9fa",
+      "Md5": "qe7rAdb0hMIzNSgiNyPR1Q==",
+      "Sha1": "VS16Sj7fWfymPULW3fLmXSuY0IY=",
+      "ExpectedMd5": "qe7rAdb0hMIzNSgiNyPR1Q==",
+      "OriginalFileName": "upgrade-fixture.png"
+    }
+  },
+  "Assets": {
+    "b807d0a94134a709ac23131d668b69bced42802e42f1dd75984e539ef329ba09": {
+      "RequestedFileName": "1700000000001.png",
+      "Entry": {
+        "MediaIdentifier": "1700000000001",
+        "Variant": "original",
+        "SourceUrl": "https://i.4cdn.org/g/1700000000001.png",
+        "FileName": "1700000000001.png",
+        "Length": 112,
+        "Sha256": "e603f4f29d057df7239304de774b42f333b66a466649f9d2e6c4f64f9a39c9fa",
+        "Md5": "qe7rAdb0hMIzNSgiNyPR1Q==",
+        "Sha1": "VS16Sj7fWfymPULW3fLmXSuY0IY=",
+        "ExpectedMd5": "qe7rAdb0hMIzNSgiNyPR1Q==",
+        "OriginalFileName": "upgrade-fixture.png"
+      }
+    }
+  },
+  "AttachmentBindings": {}
+}

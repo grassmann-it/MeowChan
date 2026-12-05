@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using MeowChan.Storage;
 
 namespace MeowChan.Gallery;
@@ -65,6 +66,20 @@ internal static class MediaLibraryAudioScanner
         Action<MediaAudioMap, MediaAudioScanProgress>? report = null, string? cachePath = null, CancellationToken cancellationToken = default,
         MediaAudioCacheLimits? cacheLimits = null)
     {
+        ArgumentNullException.ThrowIfNull(open);
+        // A synchronous opener completes every step synchronously: this never blocks on a pending task.
+        return ScanAsync(snapshot, known, (entry, _) => Task.FromResult(open(entry)), report, cachePath, cancellationToken, cacheLimits)
+            .GetAwaiter().GetResult();
+    }
+
+    /// <summary>
+    /// <see cref="Scan"/> with an asynchronous opener (the media page reads manifests asynchronously), so no thread waits
+    /// while a manifest or file is opened.
+    /// </summary>
+    internal static async Task<MediaAudioMap> ScanAsync(MediaLibrarySnapshot snapshot, MediaAudioMap known,
+        Func<MediaLibraryEntry, CancellationToken, Task<Stream?>> open, Action<MediaAudioMap, MediaAudioScanProgress>? report = null,
+        string? cachePath = null, CancellationToken cancellationToken = default, MediaAudioCacheLimits? cacheLimits = null)
+    {
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(known);
         ArgumentNullException.ThrowIfNull(open);
@@ -83,7 +98,8 @@ internal static class MediaLibraryAudioScanner
             foreach (IReadOnlyList<MediaLibraryEntry> group in pending)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (ProbeGroup(group, open) is { } result) { fresh.Add(new(MediaAudioMap.KeyOf(group[0])!, result)); changed = true; }
+                if (await ProbeGroupAsync(group, open, cancellationToken).ConfigureAwait(false) is { } result)
+                { fresh.Add(new(MediaAudioMap.KeyOf(group[0])!, result)); changed = true; }
                 done++;
                 DateTime now = DateTime.UtcNow;
                 if (now - lastReport >= ReportInterval)
@@ -112,13 +128,14 @@ internal static class MediaLibraryAudioScanner
     }
 
     // The first occurrence whose file can be opened decides for the hash; null when no file is available.
-    private static MediaAudio? ProbeGroup(IReadOnlyList<MediaLibraryEntry> group, Func<MediaLibraryEntry, Stream?> open)
+    private static async Task<MediaAudio?> ProbeGroupAsync(IReadOnlyList<MediaLibraryEntry> group,
+        Func<MediaLibraryEntry, CancellationToken, Task<Stream?>> open, CancellationToken cancellationToken)
     {
         foreach (MediaLibraryEntry entry in group)
         {
             try
             {
-                using Stream? stream = open(entry);
+                using Stream? stream = await open(entry, cancellationToken).ConfigureAwait(false);
                 if (stream == null) continue;
                 return MediaAudioProbe.Probe(stream);
             }

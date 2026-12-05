@@ -98,8 +98,16 @@ public sealed class SourcesPluginsDesktopContractTests
         var pane = Named(markup, paneName, "Grid");
         var list = Named(markup, name, "PluginSelectionList");
         Assert.Same(pane, list.Parent);
-        Assert.Equal("*", ((string?)pane.Attribute("RowDefinitions"))!.Split(',')[1]);
-        Assert.Equal("1", (string?)list.Attribute("Grid.Row"));
+        if (pane.Attribute("RowDefinitions") is { } rows)
+        {
+            Assert.Equal("*", rows.Value.Split(',')[1]);
+            Assert.Equal("1", (string?)list.Attribute("Grid.Row"));
+        }
+        else
+        {
+            Assert.Equal("PluginListPane", paneName);
+            Assert.Null(list.Attribute("Grid.Row"));
+        }
         Assert.DoesNotContain(list.Ancestors(), element => element.Name.LocalName is "ScrollViewer" or "StackPanel");
         var implementation = Read("Desktop/Plugins/PluginSelectionList.cs");
         Assert.Contains("new VirtualizingStackPanel()", implementation);

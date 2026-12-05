@@ -293,8 +293,13 @@ internal sealed record ArchivePostRow(string Id, string Subject, string Body,
 }
 internal sealed record ArchiveQuoteRow(ArchiveQuote Quote, bool Backlink = false, ResourceId? ReaderThread = null)
 {
-    // The quoted post is in the open thread's identity but was never captured (checked once when the page is built).
+    // The target is missing from this capture, or a numeric reference has no local thread identity.
     public bool IsDead { get; init; }
+    internal static bool IsUnavailable(ArchivedThreadView view, ArchiveQuote quote) => quote.Target is { } target
+        ? target.Thread == view.Summary.Id && view.FindPostIndex(target.PostId) < 0
+        : !quote.IsExternal && ArchiveQuoteParser.NumericReferenceLength(quote.Label) != 0;
+
+    public string? UnavailableHint => !IsDead ? null : Texts.T(Quote.Target == null ? "archive.quoteUnresolved" : "archive.quoteMissingPost");
     // A reply of the open thread shown as a nested card: "No. 101 · name · date" and the first lines of its text.
     public string? ReplyHeader { get; init; }
     public string ReplyExcerpt { get; init; } = string.Empty;
@@ -313,7 +318,7 @@ internal sealed record ArchiveQuoteRow(ArchiveQuote Quote, bool Backlink = false
         : TargetsOpeningPost && !Quote.Label.Contains("(OP)", StringComparison.OrdinalIgnoreCase) ? Texts.T(opKey) : string.Empty;
     public string AccessibleLabel => Backlink ? Quote.Origin.Thread.Source + " /" + Quote.Origin.Thread.Board + "/ "
         + Quote.Origin.Thread.Thread + " · #" + Quote.Origin.PostId
-        : MarkerAccessible is { Length: > 0 } accessible ? Quote.Label + ", " + accessible : Quote.Label;
+        : string.Join(", ", new[] { Quote.Label, MarkerAccessible, UnavailableHint }.Where(part => !string.IsNullOrEmpty(part)));
     public string Label => Backlink ? ReaderThread == Quote.Origin.Thread ? "#" + Quote.Origin.PostId : AccessibleLabel
         : Marker is { Length: > 0 } marker ? Quote.Label + " " + marker : Quote.Label;
 }

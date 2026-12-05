@@ -97,6 +97,7 @@ public partial class SourcesPage
         this.FindControl<Border>("SourcePluginBlock")!.IsVisible = plugin != null;
         this.FindControl<Border>("SourcePluginBlock")!.IsEnabled = !IsBusy;
         if (plugin == null) return;
+        plugin = SourcePluginManagement.RepresentativeOrSelf(plugin);
         if (select && SourcePluginManagement.Filter == SourcesPluginsFilter.Sources && SourcePluginManagement.Selected?.Key != plugin.Key)
             SourcePluginManagement.SelectSourcePlugin(plugin.Key);
         if (SourcePluginManagement.Selected?.Key != plugin.Key) return;
@@ -110,11 +111,17 @@ public partial class SourcesPage
             && this.FindControl<Desktop.Controls.WorkspaceBanner>("SourceAttentionBanner")!.IsVisible)
             next.IsVisible = false;
         ApplySiteSwitch(plugin, row);
+        TextBlock workerText = this.FindControl<TextBlock>("SourcePluginWorker")!;
+        string? workerSummary = SourcePluginManagement.WorkerHostSummaryForSource(plugin.PluginId, row!.Id);
+        workerText.Text = workerSummary ?? string.Empty;
+        workerText.IsVisible = !string.IsNullOrEmpty(workerSummary);
+        AutomationProperties.SetName(workerText, workerText.Text);
         Button details = this.FindControl<Button>("SourcePluginButton")!;
         CommandBindings.ApplyLabeled(details, "plugins.details", Texts.T("sources.pluginDetails"));
         details.IsEnabled = !IsBusy;
         Button more = this.FindControl<Button>("SourcePluginMore")!;
         CommandBindings.Apply(more, "plugins.actions", iconOnly: true);
+        AutomationProperties.SetName(more, Texts.T("plugins.actionsFor", plugin.Name));
         more.IsEnabled = !IsBusy;
     }
 

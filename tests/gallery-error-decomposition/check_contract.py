@@ -15,7 +15,7 @@ SOURCE = ROOT / 'tests/MeowChan.DesktopSmoke/GalleryErrorInteractionChecks.cs'
 BOUNDARY = '    private static async Task CheckNativeClipFeedbackAsync(MainWindow owner)'
 # Provenance and intentional-change procedure: see README.md, Pinned reference.
 # UTF-8 text with universal-newline normalization, from BOUNDARY through EOF.
-CHECK_IMPLEMENTATIONS_SHA256 = '30e0249daba7892eb73f24fa429487bc7b5857f7dc00d2bd868bdc1d7a1ada98'
+CHECK_IMPLEMENTATIONS_SHA256 = 'a3f29ce3939ae8f0b81e930858e4e85daf803362c3bc3a75b4a2ea3cb297f21f'
 BUILD_TIMEOUT_SECONDS = 60
 EXECUTION_TIMEOUT_SECONDS = 15
 
@@ -35,10 +35,9 @@ class GalleryErrorDecompositionContracts(unittest.TestCase):
         observer = entry[entry.index('            void OnMoved'):entry.index('            root.AddHandler')]
         self.assertIn('ReferenceEquals(TopLevel.GetTopLevel(source), root)', observer)
         self.assertIn('source.GetSelfAndVisualAncestors().Contains(target)', observer)
-        self.assertIn('target.IsPointerOver', observer)
-        self.assertIn('GalleryNativePointerProbe.IsAt(actual, expected)', observer)
-        self.assertIn('await moved.Task.WaitAsync(TimeSpan.FromSeconds(2))', entry)
-        self.assertIn('await native.MoveAsync(target, point)', entry)
+        self.assertIn('GalleryNativePointerProbe.IsAt(args.GetPosition(root), root.PointToClient(expected))', observer)
+        self.assertIn('if (attempt > 0) await moved.Task.WaitAsync(TimeSpan.FromSeconds(2))', entry)
+        self.assertIn('await native.MoveAsync(resolveTarget,', entry)
         self.assertIn('finally { root.RemoveHandler', entry)
         self.assertNotIn('RaiseEvent', entry)
         self.assertIn('footer.IsPointerOver && pointerRoot.IsPointerOver', source)

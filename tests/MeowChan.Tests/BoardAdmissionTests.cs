@@ -54,15 +54,17 @@ public sealed class BoardAdmissionTests
         using TempDirectory directory = new();
         using ProfileLease lease = ProfileLease.Acquire(directory.Path);
         var requests = new List<string>();
-        using HttpClient client = new(new DelegateHandler((request, _) =>
+        using DelegateHandler handler = new((request, _) =>
         {
             string path = request.RequestUri!.AbsolutePath; requests.Add(path);
             string body = path == "/boards.json" ? eightKun ? "[]" : "{\"boards\":[]}" :
                 "[{\"page\":1,\"threads\":[{\"no\":123,\"sub\":\"Cats &amp; dogs\",\"com\":\"Hello<br>world<script>bad()</script> &amp; friends\"}]}]";
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) });
-        }));
+        });
+        using HttpClient client = new(handler, disposeHandler: false);
         IImageBoard provider = eightKun ? new EightKunImageBoard(client) : new FourChanImageBoard(client);
-        await using Registry registry = new([provider], new DownloadQueue(1, 1024), directory.Path, TimeSpan.FromMinutes(1), 60);
+        await using DownloadQueue queue = new(1, 1024);
+        await using Registry registry = new([provider], queue, directory.Path, TimeSpan.FromMinutes(1), 60);
         registry.ConfigureBoardAdmission(new(directory.Path, lease));
         await registry.StartAsync(lease);
         string url = eightKun ? "https://8kun.top/g/" : "https://boards.4chan.org/g/";
@@ -85,7 +87,8 @@ public sealed class BoardAdmissionTests
         provider.Board.OnCheck = () => Task.FromResult<IEnumerable<IThread>>([
             new ProbeThread(provider.Board, new("https://stub.test/g/thread/1")) { Title = "cat" },
             new ProbeThread(provider.Board, new("https://stub.test/g/thread/2")) { Title = "dog" }]);
-        await using Registry registry = new([provider], new DownloadQueue(1, 1024), directory.Path, TimeSpan.FromMinutes(1), 60, persistSession: false);
+        await using DownloadQueue queue = new(1, 1024);
+        await using Registry registry = new([provider], queue, directory.Path, TimeSpan.FromMinutes(1), 60, persistSession: false);
         registry.ConfigureBoardAdmission(new(directory.Path, lease));
         await registry.StartAsync(lease);
         await registry.AddAsync("https://stub.test/g/thread/2");
@@ -106,7 +109,8 @@ public sealed class BoardAdmissionTests
         using StubImageBoard provider = new();
         const string url = "https://stub.test/g/thread/123";
         provider.Board.OnCheck = () => Task.FromResult<IEnumerable<IThread>>([provider.GetThread(new(url))]);
-        await using Registry registry = new([provider], new DownloadQueue(1, 1024), directory.Path, TimeSpan.FromMinutes(1), 60);
+        await using DownloadQueue queue = new(1, 1024);
+        await using Registry registry = new([provider], queue, directory.Path, TimeSpan.FromMinutes(1), 60);
         registry.ConfigureBoardAdmission(new(directory.Path, lease));
         await registry.StartAsync(lease);
         BoardAdmissionPolicy policy = new([], new Dictionary<string, ThreadAdmissionException> { [url] = ThreadAdmissionException.Include });

@@ -15,7 +15,7 @@ internal sealed partial class BooruSearchModel
     private BooruPostView? AllowedPost(BooruPostView post)
     {
         BooruPostView? current = BindingFor(post.SourceId, post.Identity.InstanceId) is { } binding
-            ? binding.Queue.ResolveContent(post) : post;
+            ? binding.Queue.ResolveContent(post) : null;
         return current is not null && BooruWorkspaceContent.Allows(_content?.Snapshot.Filter, current) ? current : null;
     }
 
@@ -32,7 +32,14 @@ internal sealed partial class BooruSearchModel
         return RedactObservedRows(view);
     }
 
-    internal BooruSearchView RedactObservedRows(BooruSearchView view) => RedactRows(view, AllowedPost);
+    internal BooruSearchView RedactObservedRows(BooruSearchView view)
+    {
+        if (view.Rows.IsEmpty) return view;
+        var resolve = BindingFor(view)?.Queue.ResolveSavedContent();
+        var filter = _content?.Snapshot.Filter;
+        return RedactRows(view, post => resolve?.Invoke(post) is { } current
+            && BooruWorkspaceContent.Allows(filter, current) ? current : null);
+    }
 
     internal static BooruSearchView RedactRows(BooruSearchView view, BooruContentFilter filter) =>
         RedactRows(view, post => BooruWorkspaceContent.Allows(filter, post) ? post : null);

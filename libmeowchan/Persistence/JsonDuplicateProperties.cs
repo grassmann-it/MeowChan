@@ -20,15 +20,29 @@ internal static class JsonDuplicateProperties
         if (utf8Json.StartsWith(Bom)) utf8Json = utf8Json[Bom.Length..];
         Utf8JsonReader reader = new(utf8Json, new JsonReaderOptions { MaxDepth = maxDepth });
         Stack<HashSet<string>?> scopes = new();
+        Stack<HashSet<string>> pool = new();
         try
         {
             while (reader.Read())
             {
                 switch (reader.TokenType)
                 {
-                    case JsonTokenType.StartObject: scopes.Push(new HashSet<string>(StringComparer.Ordinal)); break;
-                    case JsonTokenType.StartArray: scopes.Push(null); break;
-                    case JsonTokenType.EndObject or JsonTokenType.EndArray: scopes.Pop(); break;
+                    case JsonTokenType.StartObject:
+                        scopes.Push(pool.Count > 0 ? pool.Pop() : new HashSet<string>(StringComparer.Ordinal));
+                        break;
+                    case JsonTokenType.StartArray:
+                        scopes.Push(null);
+                        break;
+                    case JsonTokenType.EndObject:
+                        if (scopes.Pop() is { } closed && closed.Count <= 64)
+                        {
+                            closed.Clear();
+                            pool.Push(closed);
+                        }
+                        break;
+                    case JsonTokenType.EndArray:
+                        scopes.Pop();
+                        break;
                     case JsonTokenType.PropertyName:
                         if (!scopes.Peek()!.Add(reader.GetString()!)) return true;
                         break;

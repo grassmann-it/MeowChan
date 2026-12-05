@@ -38,7 +38,7 @@ public sealed class BooruLocalizationTests : IDisposable
         Texts.SetLanguage("en");
         Assert.Equal("Watchers (1)", Texts.Count(key, 1));
         Texts.SetLanguage("de");
-        Assert.Equal("Watcher (1)", Texts.Count(key, 1));
+        Assert.Equal("Suchbeobachtungen (1)", Texts.Count(key, 1));
     }
 
     [BooruSharedFact]
@@ -93,7 +93,7 @@ public sealed class BooruLocalizationTests : IDisposable
             "downloads.watcher.count.Pending", "downloads.watcher.visit.newRow", "downloads.watcher.visit.onlyNew",
             "downloads.watcher.visit.onlyNewHint", "downloads.watcher.openBooru", "booru.ui.watcher.checkReport.title",
             "booru.ui.watcher.checkNow", "booru.ui.watcher.pause", "booru.ui.watcher.resume", "booru.ui.watcher.remove",
-            "booru.ui.loadFilter.count", "detail.title"
+            "booru.ui.loadFilter.summary", "detail.title"
         ];
         Assert.Equal(12, Texts.Languages.Count);
         foreach (LanguageInfo language in Texts.Languages)

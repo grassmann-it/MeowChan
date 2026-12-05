@@ -168,7 +168,8 @@ internal static class BooruCatalogReadMapper
         HashSet<string> wanted = new(postIds, StringComparer.Ordinal);
         Dictionary<string, BooruLocalState> states = new(StringComparer.Ordinal);
         foreach (BooruPostRecord post in snapshot.Posts)
-            if (post.SourceId == sourceId && wanted.Contains(post.PostId) && post.LocalAssetId is not null)
+            if (post.SourceId == sourceId && post.Identity.InstanceId == BooruPostKey.DefaultInstance
+                && wanted.Contains(post.PostId) && post.LocalAssetId is not null && snapshot.CheckContent(post.Post).IsAllowed)
                 states[post.PostId] = BooruLocalState.Loaded;
         return states;
     }

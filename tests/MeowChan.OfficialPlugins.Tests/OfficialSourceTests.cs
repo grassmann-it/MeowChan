@@ -100,7 +100,8 @@ public sealed class OfficialSourceTests
         using HttpClient client = new(transport, disposeHandler: false);
         FourChanImageBoard provider = new(client);
         IThread thread = provider.GetThread(new Uri("https://boards.4chan.org/g/thread/123"));
-        await Assert.ThrowsAsync<InvalidDataException>(() => thread.checkThreadAsync(new DownloadQueue(1, 1024)));
+        await using DownloadQueue queue = new(1, 1024);
+        await Assert.ThrowsAsync<InvalidDataException>(() => thread.checkThreadAsync(queue));
         Assert.Equal(ThreadSourceState.Active, thread.SourceState);
         Assert.Equal(0, thread.TotalMediaCount);
     }
@@ -118,7 +119,8 @@ public sealed class OfficialSourceTests
         using HttpClient client = new(transport, disposeHandler: false);
         IImageBoard provider = eightKun ? new EightKunImageBoard(client) : new FourChanImageBoard(client);
         IThread thread = provider.GetThread(new Uri(eightKun ? "https://8kun.top/g/res/123.html" : "https://boards.4chan.org/g/thread/123"));
-        await Assert.ThrowsAsync<InvalidDataException>(() => thread.checkThreadAsync(new DownloadQueue(1, 1024)));
+        await using DownloadQueue queue = new(1, 1024);
+        await Assert.ThrowsAsync<InvalidDataException>(() => thread.checkThreadAsync(queue));
         Assert.Equal(ThreadSourceState.Active, thread.SourceState);
         Assert.Equal(0, thread.TotalMediaCount);
     }
@@ -208,7 +210,7 @@ public sealed class OfficialSourceTests
             using LibraryTransport transport = new(json, Fixture("catalog.json"));
             using HttpClient client = new(transport, disposeHandler: false);
             IImageBoard provider = eightKun ? new EightKunImageBoard(client) : new FourChanImageBoard(client);
-            DownloadQueue queue = new(1, 1L << 30);
+            await using DownloadQueue queue = new(1, 1L << 30);
             await using Registry registry = new([provider], queue, Path.Combine(profile, "media"), TimeSpan.FromHours(1), 60,
                 persistSession: false, contentRuntime: runtime);
             // The registry owns startup admission: it moves the shared lease to Ready so that
@@ -282,6 +284,39 @@ public sealed class OfficialSourceTests
         CatalogUnchanged catalog = Assert.IsType<CatalogUnchanged>(await plugin.ReadCatalogAsync(catalogRequest, Context(http)));
         Assert.Empty(SdkValidation.ValidateCatalogResult(catalogRequest, catalog, plugin.Describe().Sources.Single()));
         Assert.IsType<CatalogFailure>(await plugin.ReadCatalogAsync(catalogRequest with { HasSnapshot = false }, Context(http)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HeaderlessOrPartial304MergesEachValidatorFieldWithTheSentBaseline(bool eightKun)
+    {
+        ISourcePlugin plugin = Plugin(eightKun);
+        SourceValidators sent = Validators with { Revision = "r1" };
+        ThreadReadRequest request = Request(eightKun) with { HasSnapshot = true, Validators = sent };
+
+        // A host may report an empty validator object for a headerless 304; it must not shadow the request.
+        FixtureHttp headerless = new(Response(304, "") with { Validators = new SourceValidators() });
+        Assert.Equal(sent, Assert.IsType<ThreadUnchanged>(await plugin.ReadThreadAsync(request, Context(headerless))).Validators);
+        Assert.Equal(sent, Assert.Single(headerless.Requests).Validators);
+
+        FixtureHttp partial = new(Response(304, "") with { Validators = new SourceValidators("\"fixture-v2\"") });
+        Assert.Equal(new SourceValidators("\"fixture-v2\"", Validators.LastModified, "r1"),
+            Assert.IsType<ThreadUnchanged>(await plugin.ReadThreadAsync(request, Context(partial))).Validators);
+
+        CatalogReadRequest catalog = new(new SourceBoardId(request.Thread.SourceId, "g"), Validators: sent, HasSnapshot: true);
+        Assert.Equal(sent, Assert.IsType<CatalogUnchanged>(await plugin.ReadCatalogAsync(catalog, Context(headerless))).Validators);
+
+        // Without an HTTP validator in the accepted baseline no 304 can confirm it, and none is sent.
+        FixtureHttp revisionOnly = new(Response(304, ""));
+        Assert.Equal("unexpected_304", Assert.IsType<ThreadFailure>(await plugin.ReadThreadAsync(
+            request with { Validators = new(Revision: "r1") }, Context(revisionOnly))).Failure.Code);
+        Assert.Null(Assert.Single(revisionOnly.Requests).Validators);
+        FixtureHttp noBaseline = new(Response(304, ""));
+        Assert.Equal("unexpected_304", Assert.IsType<ThreadFailure>(await plugin.ReadThreadAsync(
+            request with { HasSnapshot = false }, Context(noBaseline))).Failure.Code);
+        Assert.Null(Assert.Single(noBaseline.Requests).Validators);
+        Assert.IsType<CatalogFailure>(await plugin.ReadCatalogAsync(catalog with { Validators = null }, Context(noBaseline)));
     }
 
     [Theory]

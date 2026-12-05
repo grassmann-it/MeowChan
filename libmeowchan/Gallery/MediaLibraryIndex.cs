@@ -188,15 +188,8 @@ internal static class MediaLibraryIndexBuilder
         try { reader = await openReader(cancellationToken).ConfigureAwait(false); }
         catch (FileNotFoundException error) when (readBooruCatalog != null || readImportCatalog != null || readFolderSources != null) { noArchive = error; }
         await using ArchiveReader? readerGuard = reader;
-        List<(ArchiveThreadSummary Summary, IReadOnlyList<string>? Directories)> threads = new();
-        for (int offset = 0; reader != null; offset += ArchiveReader.MediaIndexPageSize)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var (page, directories) = await reader.ReadMediaIndexPageAsync(offset, cancellationToken).ConfigureAwait(false);
-            for (int index = 0; index < page.Items.Count; index++)
-                threads.Add((page.Items[index], directories?[index]));
-            if (page.Items.Count < ArchiveReader.MediaIndexPageSize || threads.Count >= page.TotalCount) break;
-        }
+        List<(ArchiveThreadSummary Summary, IReadOnlyList<string>? Directories)> threads =
+            reader == null ? new() : await ReadThreadListAsync(reader, cancellationToken).ConfigureAwait(false);
 
         int done = 0, reused = 0;
         progress?.Report(new(0, threads.Count, 0));
@@ -249,7 +242,8 @@ internal static class MediaLibraryIndexBuilder
                 }
                 else
                 {
-                    ArchivedThreadView? view = await reader!.ReadThreadAsync(summary.Id, cancellationToken).ConfigureAwait(false);
+                    // Posts without their text: the projection reads attachments and order only, never a post's HTML.
+                    ArchivedThreadView? view = await reader!.ReadThreadMediaAsync(summary.Id, cancellationToken).ConfigureAwait(false);
                     if (view == null)
                     {
                         // Deleted since the page read.
@@ -342,12 +336,83 @@ internal static class MediaLibraryIndexBuilder
                 entries.AddRange((previous?.Entries ?? Array.Empty<MediaLibraryEntry>()).Where(entry => entry.FolderItemId != null
                     && (reservations == null || reservations.IsEmpty || entry.Name is { } name && !reservations.ContainsName(name))));
                 complete = false;
-                warnings.Add("Folders: the folder source catalog could not be read.");
+                warnings.Add(FolderCatalogWarning);
             }
             else entries.AddRange(FolderSourceProjection.EntriesOf(folders, cancellationToken, manifests.Reservations));
         }
         if (noArchive != null && entries.Count == 0) throw noArchive;
         return new MediaLibrarySnapshot(entries, states, warnings, complete, providerManifests);
+    }
+
+    /// <summary>
+    /// Every thread of the catalog in capture order, by keyset pages (each page its own short read). The order key of the first row is
+    /// the cutoff ("Stichtag"): a thread captured while the pages are read moves above the cursor and would be missed, but its key is
+    /// then later than the cutoff, so one more pass over the threads newer than the cutoff picks it up. Such a thread is listed once,
+    /// with its newest summary, in front (where the capture order puts it); a thread deleted meanwhile is skipped when it is read.
+    /// </summary>
+    internal static Task<List<(ArchiveThreadSummary Summary, IReadOnlyList<string>? Directories)>> ReadThreadListAsync(
+        ArchiveReader reader, CancellationToken cancellationToken) => ReadThreadListAsync(reader.ReadMediaIndexPageAsync, cancellationToken);
+
+    /// <summary>The same over any page source; a test can change the catalog between two pages.</summary>
+    internal static async Task<List<(ArchiveThreadSummary Summary, IReadOnlyList<string>? Directories)>> ReadThreadListAsync(
+        Func<ArchiveThreadCursor?, string?, CancellationToken, Task<MediaIndexPage>> readPage, CancellationToken cancellationToken)
+    {
+        List<(ArchiveThreadSummary Summary, IReadOnlyList<string>? Directories)> threads = new();
+        string? cutoff = null;
+        ArchiveThreadCursor? cursor = null;
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            MediaIndexPage page = await readPage(cursor, null, cancellationToken).ConfigureAwait(false);
+            for (int index = 0; index < page.Items.Count; index++) threads.Add((page.Items[index], page.Directories?[index]));
+            if (page.Items.Count == 0) break;
+            cutoff ??= page.Cursors[0].OrderKey;
+            cursor = page.Cursors[^1];
+            if (page.Items.Count < ArchiveReader.MediaIndexPageSize) break;
+        }
+        if (cutoff == null) return threads;
+        List<(ArchiveThreadSummary Summary, IReadOnlyList<string>? Directories)> newer = new();
+        cursor = null;
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            MediaIndexPage page = await readPage(cursor, cutoff, cancellationToken).ConfigureAwait(false);
+            for (int index = 0; index < page.Items.Count; index++) newer.Add((page.Items[index], page.Directories?[index]));
+            if (page.Items.Count < ArchiveReader.MediaIndexPageSize) break;
+            cursor = page.Cursors[^1];
+        }
+        if (newer.Count == 0) return threads;
+        HashSet<ResourceId> moved = newer.Select(thread => thread.Summary.Id).ToHashSet();
+        newer.AddRange(threads.Where(thread => !moved.Contains(thread.Summary.Id)));
+        return newer;
+    }
+
+    /// <summary>The warning of a build that could not read the folder source catalog (and kept the folder files it showed before).</summary>
+    internal const string FolderCatalogWarning = "Folders: the folder source catalog could not be read.";
+
+    /// <summary>
+    /// <paramref name="previous"/> with its folder source files replaced by <paramref name="folderEntries"/> (P-061): what a full build
+    /// gives when only the shadow catalog changed, because a build appends the folder files after everything else and derives them
+    /// from the catalog alone. Threads, provider manifests, warnings and completeness stay those of <paramref name="previous"/>. The
+    /// same instance when the folder files are the same entries. Null when the previous index kept stale folder files (its catalog
+    /// could not be read): only a full build may replace those.
+    /// </summary>
+    internal static MediaLibrarySnapshot? WithFolderSources(MediaLibrarySnapshot previous, IReadOnlyList<MediaLibraryEntry> folderEntries)
+    {
+        ArgumentNullException.ThrowIfNull(previous);
+        ArgumentNullException.ThrowIfNull(folderEntries);
+        if (previous.Warnings.Contains(FolderCatalogWarning)) return null;
+        int first = previous.Entries.Count;
+        while (first > 0 && previous.Entries[first - 1].FolderItemId != null) first--;
+        // Folder files only ever stand at the end; anything else is not an index this patch understands.
+        for (int index = 0; index < first; index++) if (previous.Entries[index].FolderItemId != null) return null;
+        bool same = previous.Entries.Count - first == folderEntries.Count;
+        for (int index = 0; same && index < folderEntries.Count; index++) same = ReferenceEquals(previous.Entries[first + index], folderEntries[index]);
+        if (same) return previous;
+        List<MediaLibraryEntry> entries = new(first + folderEntries.Count);
+        for (int index = 0; index < first; index++) entries.Add(previous.Entries[index]);
+        entries.AddRange(folderEntries);
+        return new MediaLibrarySnapshot(entries, previous.Threads, previous.Warnings, previous.Complete, previous.ProviderManifests);
     }
 
     // Reuse by generation: the identity is bookkeeping about how the generation was learned, not part of what was read.

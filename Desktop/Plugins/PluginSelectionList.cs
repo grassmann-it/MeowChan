@@ -278,7 +278,7 @@ public sealed class PluginSelectionList : ListBox
         private readonly Button _repair = new() { Classes = { "bar-flat", "plugin-row-review" }, Focusable = false };
         private readonly CheckBox _mark = new() { VerticalAlignment = VerticalAlignment.Center, MinWidth = 0, IsTabStop = false };
         private readonly ToggleSwitch _toggle = new() { OnContent = null, OffContent = null, Width = 40, VerticalAlignment = VerticalAlignment.Center, IsTabStop = false };
-        private readonly TextBlock _groupName = new() { FontSize = 12, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+        private readonly TrimTipTextBlock _groupName = new() { FontSize = 12, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
         private readonly TextBlock _groupCount = new() { FontSize = 12, Classes = { "muted", "tnum" }, VerticalAlignment = VerticalAlignment.Center };
 
         internal RowView(PluginSelectionList list)
@@ -289,10 +289,9 @@ public sealed class PluginSelectionList : ListBox
                 MaxWidth = 150, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center,
                 Children = { _status, _repair }
             };
-            var rowGrid = new Grid { ColumnDefinitions = new("*,Auto,40"), ColumnSpacing = 10, Children = { statusSlot, _toggle } };
             var identity = new Grid { ColumnDefinitions = new("Auto,*"), Children = { _mark, _name } };
             Grid.SetColumn(_name, 1);
-            rowGrid.Children.Add(identity);
+            var rowGrid = new Grid { ColumnDefinitions = new("*,Auto,40"), ColumnSpacing = 10, Children = { identity, statusSlot, _toggle } };
             Grid.SetColumn(statusSlot, 1);
             Grid.SetColumn(_toggle, 2);
             var rowBody = new Border { Child = rowGrid, MinHeight = 40, Padding = new Thickness(12, 3), Classes = { "plugin-list-row" } };
@@ -346,6 +345,7 @@ public sealed class PluginSelectionList : ListBox
                 _toggle.IsEnabled = row.CanToggle && row.Enabled.HasValue;
                 _toggle.IsChecked = row.Enabled ?? row.Active;
                 ToolTip.SetTip(_toggle, row.ToggleHelp);
+                ToolTip.SetShowOnDisabled(_toggle, true);
                 AutomationProperties.SetName(_toggle, row.Name);
                 AutomationProperties.SetHelpText(_toggle, row.ToggleHelp ?? string.Empty);
                 _mark.IsVisible = row.ShowMark;
@@ -360,7 +360,7 @@ public sealed class PluginSelectionList : ListBox
         {
             FontSize = 12, MaxWidth = 132, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center
         };
-        private readonly Avalonia.Controls.Shapes.Path _icon = WorkspaceIcons.Create(WorkspaceIcons.SeverityWarning, inheritForeground: false);
+        private readonly Avalonia.Controls.Shapes.Path _icon = WorkspaceIcons.Create(WorkspaceIcons.SeverityError, inheritForeground: false);
 
         internal StatusLabel()
         {
@@ -375,10 +375,10 @@ public sealed class PluginSelectionList : ListBox
         {
             _label.Text = row.Status;
             bool warning = row.Warning && row.Enabled != false;
-            _label.Classes.Set("workspace-status-warning", warning);
+            _label.Classes.Set("workspace-error", warning);
             _label.Classes.Set("muted", !warning);
             _icon.IsVisible = row.Warning;
-            _icon.Classes.Set("plugin-row-warning", warning);
+            _icon.Classes.Set("plugin-row-error", warning);
             _icon.Classes.Set("plugin-row-muted", !warning);
         }
     }

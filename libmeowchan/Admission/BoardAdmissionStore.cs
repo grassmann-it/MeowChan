@@ -53,6 +53,9 @@ public sealed class BoardAdmissionStore
         return error;
     }
 
+    private long _revision;
+    /// <summary>Increases with every saved policy change; board discovery (P-067) re-evaluates known threads then.</summary>
+    internal long Revision => Interlocked.Read(ref _revision);
     public BoardAdmissionPolicy Get(string url) => Volatile.Read(ref _policies).GetValueOrDefault(url) ?? BoardAdmissionPolicy.All;
     public void Save(string url, BoardAdmissionPolicy policy)
     {
@@ -87,6 +90,7 @@ public sealed class BoardAdmissionStore
                 throw Damaged();
             AtomicJsonFile.WriteAllText(_path, json, backupCurrentFile: loaded.PrimaryValid, allowEquivalentWindowsAcl: true);
             Volatile.Write(ref _policies, next);
+            Interlocked.Increment(ref _revision);
             return true;
         });
     }

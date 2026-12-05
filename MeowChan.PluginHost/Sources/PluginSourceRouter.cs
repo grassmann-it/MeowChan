@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using MeowChan.PluginSdk;
 
@@ -13,8 +14,16 @@ public sealed class PluginSourceRouter(SourceDescription description)
     private static long s_templatePreparations;
 
     public bool TryResolve(Uri uri, out SourceResourceKind kind, out string board, out string? thread, out Uri? canonical)
+        => TryResolve(uri, out kind, out board, out thread, out canonical, out _);
+
+    internal bool IsArchiveThread(Uri uri)
+        => TryResolve(uri, out SourceResourceKind kind, out _, out _, out _, out bool isArchiveThread)
+            && kind == SourceResourceKind.Thread && isArchiveThread;
+
+    internal bool TryResolve(Uri uri, out SourceResourceKind kind, out string board, out string? thread, out Uri? canonical,
+        out bool isArchiveThread)
     {
-        kind = default; board = string.Empty; thread = null; canonical = null;
+        kind = default; board = string.Empty; thread = null; canonical = null; isArchiveThread = false;
         if (!uri.IsAbsoluteUri || uri.Scheme is not ("http" or "https") || uri.UserInfo.Length != 0
             || (description.BaseUri.IsDefaultPort ? !uri.IsDefaultPort : uri.Port != description.BaseUri.Port)) return false;
         // The input is the same for every candidate route: host, path and its segments are taken once.
@@ -36,7 +45,8 @@ public sealed class PluginSourceRouter(SourceDescription description)
             {
                 PreparedSegment segment = prepared.Segment(index);
                 string value = actual[index];
-                if (segment.Literal is { } literal) { if (value != literal) match = false; continue; }
+                if (segment.Literal is { } literal) { if (value != literal) { match = false; break; } continue; }
+                if (segment.IsDate) { if (!IsIsoDateSegment(value)) { match = false; break; } continue; }
                 string prefix = segment.Prefix, suffix = segment.Suffix;
                 if (!value.StartsWith(prefix, StringComparison.Ordinal) || !value.EndsWith(suffix, StringComparison.Ordinal)
                     || value.Length <= prefix.Length + suffix.Length) { match = false; break; }
@@ -53,6 +63,7 @@ public sealed class PluginSourceRouter(SourceDescription description)
             try { canonical = Canonical(kind, board, candidateThread); }
             catch (ArgumentException) { continue; }
             thread = NormalizeThreadId(primary, candidateThread);
+            isArchiveThread = prepared.IsArchiveThreadRoute;
             return true;
         }
         return false;
@@ -99,6 +110,8 @@ public sealed class PluginSourceRouter(SourceDescription description)
         private string? _canonical;
 
         internal int Count => _templates.Length;
+        internal bool IsArchiveThreadRoute { get; } = route.Kind == SourceResourceKind.Thread && !route.IsCanonical
+            && route.PathTemplate.Trim('/').Split('/').Any(segment => segment is "{date}" or "arch" or "archive");
 
         internal PreparedSegment Segment(int index)
         {
@@ -119,7 +132,7 @@ public sealed class PluginSourceRouter(SourceDescription description)
     {
         private readonly string _template;
         private readonly int _start, _end;
-        private readonly bool? _isBoard;
+        private readonly string? _placeholder;
 
         internal PreparedSegment(string template)
         {
@@ -129,17 +142,25 @@ public sealed class PluginSourceRouter(SourceDescription description)
             _end = template.IndexOf('}', _start);
             Prefix = NormalizeLiteral(template[.._start]);
             Suffix = NormalizeLiteral(template[(_end + 1)..]);
-            _isBoard = _end >= 0 ? template[_start..(_end + 1)] == "{board}" : null;
+            _placeholder = _end >= 0 ? template[_start..(_end + 1)] : null;
         }
 
         internal string? Literal { get; }
         internal string Prefix { get; } = string.Empty;
         internal string Suffix { get; } = string.Empty;
+        internal bool IsDate => _placeholder == "{date}";
 
         // A placeholder without its closing brace (possible only in a description that was never validated) keeps
         // failing at the point where its name is read.
-        internal bool IsBoard => _isBoard ?? _template[_start..(_end + 1)] == "{board}";
+        internal bool IsBoard => (_placeholder ?? _template[_start..(_end + 1)]) == "{board}";
     }
+    private static bool IsIsoDateSegment(string value)
+        => value.Length == 10 && value[4] == '-' && value[7] == '-'
+            && value[0] is >= '0' and <= '9' && value[1] is >= '0' and <= '9'
+            && value[2] is >= '0' and <= '9' && value[3] is >= '0' and <= '9'
+            && value[5] is >= '0' and <= '9' && value[6] is >= '0' and <= '9'
+            && value[8] is >= '0' and <= '9' && value[9] is >= '0' and <= '9'
+            && DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
     private static bool ValidIdentity(string value, RouteIdentifierKind kind) => value.Length is > 0 and <= SdkLimits.MaximumIdentifierLength
         && value == value.Trim() && !value.Any(char.IsControl) && kind switch
         {

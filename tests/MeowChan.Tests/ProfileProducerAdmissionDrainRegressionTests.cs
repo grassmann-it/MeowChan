@@ -98,7 +98,7 @@ public sealed class ProfileProducerAdmissionDrainRegressionTests
     {
         using TempDirectory directory = new();
         using ProfileLease lease = ProfileLease.Acquire(directory.Path);
-        DownloadQueue queue = new(1, 1024 * 1024);
+        await using DownloadQueue queue = new(1, 1024 * 1024);
         BooruProducerLifecycle booru = new(lease.Admission);
         FailingPeerDrainParticipant participant = new(booru);
         await using Registry registry = new(Array.Empty<IImageBoard>(), queue, directory.Path, TimeSpan.FromMinutes(1), 60,
@@ -167,7 +167,7 @@ public sealed class ProfileProducerAdmissionDrainRegressionTests
         WorkStateStore work = new(directory.Path, lease);
         WorkResource resource = Resource(directory.Path);
         work.CommitIntent(resource);
-        DownloadQueue queue = new(1, 1024 * 1024);
+        await using DownloadQueue queue = new(1, 1024 * 1024);
         await using Registry registry = new([provider], queue, directory.Path, TimeSpan.FromMinutes(1), 60,
             persistSession: false, workStore: work);
         List<Task> started = [];
@@ -324,7 +324,7 @@ public sealed class ProfileProducerAdmissionDrainRegressionTests
             }
         };
         provider.ThreadFactory = _ => thread;
-        DownloadQueue queue = new(1, 1024 * 1024);
+        await using DownloadQueue queue = new(1, 1024 * 1024);
         await using Registry registry = new([provider], queue, directory.Path, TimeSpan.FromMinutes(1), 60,
             persistSession: true, workStore: work);
         List<Task> started = [];

@@ -66,11 +66,30 @@ internal sealed class BooruContentFilter
     internal BooruContentRuleLocation? FirstInvalidRule =>
         _global.Error ?? _sources.Values.Select(rules => rules.Error).FirstOrDefault(error => error is not null);
 
-    internal BooruContentDecision Evaluate(BooruPostClaim post) => EvaluateCore(post, bypassBlacklist: false);
+    internal BooruContentDecision Evaluate(BooruPostClaim post) => Check(post, this);
+
+    /// <summary>One decision for current evidence, shared by live results, saved media and original requests.</summary>
+    internal static BooruContentDecision Check(BooruPostClaim post, BooruContentFilter? filter, bool unconfirmed = false, long? pageExceptionRevision = null,
+        IReadOnlyList<BooruPostClaim>? inProgress = null)
+    {
+        long revision = filter?.Revision ?? 0;
+        if (!post.Identity.IsValid) return new(revision, BooruContentReason.InvalidPostIdentity);
+        if (unconfirmed) return new(revision, BooruContentReason.InsufficientMetadata);
+        if (filter is null) return new(revision, BooruContentReason.Allowed);
+        bool bypassBlacklist = pageExceptionRevision == revision;
+        var decision = filter.EvaluateCore(post, bypassBlacklist);
+        if (!decision.IsAllowed || inProgress is not { Count: > 0 }) return decision;
+        foreach (var incoming in inProgress)
+        {
+            var next = filter.EvaluateCore(post.WithContent(incoming, incoming.Fields), bypassBlacklist);
+            if (!next.IsAllowed) return next;
+        }
+        return decision;
+    }
 
     /// <summary>The caller binds the exception to its current page and discards it when that page changes.</summary>
     internal BooruContentDecision EvaluateForPage(BooruPostClaim post, long blacklistExceptionRevision) =>
-        EvaluateCore(post, bypassBlacklist: blacklistExceptionRevision == Revision);
+        Check(post, this, pageExceptionRevision: blacklistExceptionRevision);
 
     private BooruContentDecision EvaluateCore(BooruPostClaim post, bool bypassBlacklist)
     {

@@ -220,8 +220,8 @@ internal sealed partial class BooruWorkbenchView
     {
         if (view.LoadFilter == BooruLoadFilter.All || view.Rows.IsEmpty) return null;
         string filter = Texts.T(view.LoadFilter == BooruLoadFilter.ToLoad ? "booru.ui.loadFilter.toLoad" : "booru.ui.loadFilter.saved");
-        string counts = Texts.T("booru.ui.loadFilter.count", visibleCount, view.Rows.Length, filter, view.Rows.Length - visibleCount);
-        return visibleCount == 0 ? Texts.T("booru.ui.loadFilter.empty", filter) + Environment.NewLine + counts : counts;
+        string counts = Texts.T("booru.ui.loadFilter.summary", visibleCount, view.Rows.Length, filter, view.Rows.Length - visibleCount);
+        return visibleCount == 0 ? Texts.T("booru.ui.loadFilter.noMatches", filter) + Environment.NewLine + counts : counts;
     }
 
     /// <summary>The List/Grid switch shows the words next to its icons while there is room; narrow, it is the icons alone (the words stay tooltip and name).</summary>
@@ -284,7 +284,9 @@ internal sealed partial class BooruWorkbenchView
         _alternateSubmit.IsEnabled = model.CanSubmit;
         AutomationProperties.SetName(_alternateSubmit, alternateLabel);
         string? alternateKey = CommandCatalog.ShortcutTooltipDisplay(AlternateSubmitCommand, "booru");
-        ToolTip.SetTip(_alternateSubmit, alternateKey == null ? alternateLabel : alternateLabel + " · " + alternateKey);
+        string alternateTip = alternateKey == null ? alternateLabel : alternateLabel + " · " + alternateKey;
+        ToolTip.SetTip(_alternateSubmit, alternateTip);
+        AutomationProperties.SetHelpText(_alternateSubmit, alternateTip);
         ToolTip.SetTip(_submit, tip);
         ToolTip.SetShowOnDisabled(_submit, true);
         AutomationProperties.SetHelpText(_submit, tip ?? string.Empty);
@@ -767,8 +769,15 @@ internal sealed partial class BooruWorkbenchView
             RenderTabHeader(tab.Item, tab.Header, SearchTabTitle(id), snapshot);
         }
         if (_watcherHeader is { } header)
-            RenderTabHeader(_watchersTab, header, Texts.Count("booru.ui.tab.watchers", DisplayedWatchers.Count));
-        int activeWatchers = watchers.Rows.Count(row => row.Watcher.Status is not (BooruWatcherStatus.Paused or BooruWatcherStatus.Removed));
+        {
+            string title = watchers.Status is BooruWatcherListStatus.Ready or BooruWatcherListStatus.Empty
+                ? Texts.Count("booru.ui.tab.watchers", watchers.Rows.Count(row => row.Watcher.Status != BooruWatcherStatus.Removed))
+                : Texts.T("downloads.watcher.tab");
+            RenderTabHeader(_watchersTab, header, title);
+        }
+        // The header button opens the search's source unless it is closing the visible watcher tab.
+        BooruWatcherListView buttonWatchers = IsWatchersTabSelected ? watchers : _model.WatchersFor(view).List.View;
+        int activeWatchers = buttonWatchers.Rows.Count(row => row.Watcher.Status is not (BooruWatcherStatus.Paused or BooruWatcherStatus.Removed));
         string watchersLabel = Texts.Count("booru.ui.tab.watchers", activeWatchers);
         string watchersTip = Texts.Count("booru.tabs.watchersTip", activeWatchers);
         _openWatchers.IsVisible = _model.Search.SupportsWatchers(view);

@@ -336,13 +336,24 @@ public sealed class DesktopSessionHostTests
         DesktopSessionHost host = new DesktopSessionHost(directory.Path, Array.Empty<IImageBoard>());
         try
         {
-            Assert.Throws<IOException>(() => new DesktopSessionHost(directory.Path, Array.Empty<IImageBoard>()));
+            DesktopSessionHost? duplicate = null;
+            try
+            {
+                Assert.Throws<IOException>(() => { duplicate = new(directory.Path, Array.Empty<IImageBoard>()); });
+            }
+            finally
+            {
+                if (duplicate is not null) await duplicate.DisposeAsync().AsTask().WaitAsync(Timeout);
+            }
 
             await host.StartAsync().WaitAsync(Timeout);
             await host.StopAsync().WaitAsync(Timeout);
 
             Assert.Equal(DesktopSessionState.Stopped, host.State);
-            Assert.Throws<IOException>(() => ProfileLease.Acquire(directory.Path));
+            Assert.Throws<IOException>(() =>
+            {
+                using ProfileLease unexpected = ProfileLease.Acquire(directory.Path);
+            });
         }
         finally { await host.DisposeAsync().AsTask().WaitAsync(Timeout); }
         using ProfileLease lease = ProfileLease.Acquire(directory.Path);
@@ -415,7 +426,10 @@ public sealed class DesktopSessionHostTests
             Assert.Equal(DesktopSessionState.Stopping, host.State);
             Assert.Equal(DesktopSessionState.Stopping, host.GetView().State);
             await Assert.ThrowsAsync<InvalidOperationException>(() => host.AddAsync("https://boards.4chan.org/g/thread/123").WaitAsync(Timeout));
-            Assert.Throws<IOException>(() => ProfileLease.Acquire(directory.Path));
+            Assert.Throws<IOException>(() =>
+            {
+                using ProfileLease unexpected = ProfileLease.Acquire(directory.Path);
+            });
             Assert.Equal(0, store.Saves);
             Assert.DoesNotContain(DesktopSessionState.Ready, states);
             restore.TrySetResult(new SessionLoadResult(new SessionSnapshot(), null, false));
@@ -654,7 +668,7 @@ public sealed class DesktopSessionHostTests
         }
     }
 
-    private sealed class FixtureTransport : HttpMessageHandler
+    internal sealed class FixtureTransport : HttpMessageHandler
     {
         private int _mediaRequests;
         private int _requests;

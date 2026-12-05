@@ -14,8 +14,7 @@ namespace MeowChan;
 
 public partial class MainWindow
 {
-    // The header graph and the statistics page read the process-wide hub. This window holds a claim on it only while
-    // it can be seen and something that shows the rates is visible, so a hidden or minimized window runs no timer.
+    // The header graph and the statistics page share the hub. An open but hidden window collects history only.
     private IoStatsHub? _ioStats;
     private IoStatsSubscription? _ioClaim;
     private CoalescedUiUpdate? _ioUpdate;
@@ -32,7 +31,6 @@ public partial class MainWindow
         _ioStats = _session.IoStats;
         _ioUpdate = new CoalescedUiUpdate(ApplyIoSnapshot);
         _ioClaim = _ioStats.Subscribe(IoStatsVisibility.None);
-        _ioStats.Sampled += OnIoStatsSampled;
         PropertyChanged += OnSpeedWindowPropertyChanged;
         ApplyHeaderGraphMode();
         RefreshSpeedLabel();
@@ -200,7 +198,7 @@ public partial class MainWindow
         if (TransferSpeed.IsVisible == show) return;
         TransferSpeed.IsVisible = show;
         UpdateSpeedSamplingState();
-        if (show) _ioUpdate?.RequestImmediate(); // a graph that just appeared needs its history now
+        if (show && SpeedSamplingWanted) _ioUpdate?.RequestImmediate(); // a graph that just appeared needs its history now
     }
 
     private readonly System.Collections.Generic.Dictionary<(string Text, double Size, string Family, FontWeight Weight), double> _headerTextWidths = new();
@@ -283,17 +281,22 @@ public partial class MainWindow
         if (e.Property == IsVisibleProperty || e.Property == WindowStateProperty) UpdateSpeedSamplingState();
     }
 
-    /// <summary>Sets the claim from what is visible now. Call it whenever the window, the header graph or the page changes.</summary>
+    /// <summary>Updates the sampling claim and UI subscription when the window or a rate display changes visibility.</summary>
     private void UpdateSpeedSamplingState()
     {
         if (_ioClaim == null || _ioStats == null) return;
-        // The Status page claims only while its statistics segment is shown; the diagnostics segment needs no samples.
-        IoStatsVisibility want = IoStatsDisplay.Claim(SpeedSamplingWanted, TransferSpeed.IsVisible || FooterRatesShown, StatisticsSegmentShown);
-        if (_ioClaim.Visibility == want) return;
+        IoStatsVisibility want = IoStatsDisplay.Claim(SpeedSamplingWanted, TransferSpeed.IsVisible || FooterRatesShown, StatisticsSegmentShown,
+            keepHiddenHistory: !_isClosing && ShellHiddenNow);
+        IoStatsVisibility previous = _ioClaim.Visibility;
+        if (previous == want) return;
+        if (previous == IoStatsVisibility.Window) _ioStats.Sampled -= OnIoStatsSampled;
         _ioClaim.Visibility = want;
-        if (want == IoStatsVisibility.None) _statusPage?.ClearRates(); // no fresh rates for the status line without a claim
-        // A fresh window starts from the hub's cleared history: show it now instead of waiting a whole interval.
-        if (want != IoStatsVisibility.None) _ioUpdate?.RequestImmediate();
+        if (want == IoStatsVisibility.Window)
+        {
+            _ioStats.Sampled += OnIoStatsSampled;
+            _ioUpdate?.RequestImmediate(); // show the accumulated history on restore, without waiting for another sample
+        }
+        else if (SpeedSamplingWanted) _statusPage?.ClearRates();
     }
 
     // Pool thread: only post. The hub raises this only while something visible changes.
@@ -304,8 +307,14 @@ public partial class MainWindow
     private void ApplyIoSnapshot(bool force)
     {
         IoStatsHub? hub = _ioStats;
-        if (_isClosing || hub == null || (!force && _ioClaim?.Visibility is null or IoStatsVisibility.None)) return;
-        IoStatsSnapshot snapshot = hub.Snapshot();
+        if (!SpeedSamplingWanted || hub == null || (!force && IoStatsClaim != IoStatsVisibility.Window)) return;
+        // P-093: the header and the status line read live rates only; the history (day buckets, retention sums and
+        // per-source rows) is built only while the statistics segment is shown.
+        bool statistics = StatisticsSegmentShown && _statisticsPage != null;
+        IoStatsSnapshot? full = statistics ? hub.Snapshot() : null;
+        IoStatsLive snapshot = full != null
+            ? new IoStatsLive(full.Rate, full.Activity, full.Series, full.HasFreshSample)
+            : hub.Live(withSeries: _headerLayout.NetGraph || _headerLayout.DiskGraph);
         ApplyFooterRates(snapshot.Rate);
         // Two graph surfaces, each with its own history and scale: network down (solid) and up (dashed), disk read (solid) and write (dashed).
         if (_headerLayout.NetGraph) TransferSpeedGraph.SetSeries(snapshot.Series);
@@ -320,7 +329,7 @@ public partial class MainWindow
             TransferDiskReadLabel.Text = ByteUnits.Rate(snapshot.Rate.DiskRead);
             TransferDiskLabel.Text = ByteUnits.Rate(snapshot.Rate.DiskWrite);
         }
-        if (StatisticsSegmentShown) _statisticsPage?.Apply(snapshot);
+        if (full != null) _statisticsPage!.Apply(full);
         if (_selectedPage == WorkspacePage.Status) _statusPage?.ApplyRates(snapshot.Rate);
         if (_headerLayout.Hidden) return; // nothing of the header is shown: no sentence to keep up to date
         // Set the name and tip only when the sentence changes: no live region, so nothing is read out every second.

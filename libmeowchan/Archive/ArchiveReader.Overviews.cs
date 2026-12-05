@@ -45,6 +45,7 @@ public sealed partial class ArchiveReader
         SqliteConnection connection, SqliteTransaction transaction, IReadOnlyList<ResourceId> ids, CancellationToken cancellationToken)
     {
         Dictionary<ResourceId, ArchiveThreadPreview> previews = new();
+        int version = ArchiveSql.GetPragma(connection, "user_version", transaction);
         using SqliteCommand postCommand = ArchiveSql.Command(connection, transaction, """
             SELECT p.post, substr(p.html,1,8192)
             FROM archive_threads t
@@ -54,22 +55,24 @@ public sealed partial class ArchiveReader
                     ORDER BY first.ordinal,first.post LIMIT 1)
             WHERE t.source=$source AND t.board=$board AND t.thread=$thread
             """);
-        postCommand.Parameters.AddWithValue("$source", "");
-        postCommand.Parameters.AddWithValue("$board", "");
-        postCommand.Parameters.AddWithValue("$thread", "");
+        postCommand.Parameters.Add("$source", SqliteType.Text);
+        postCommand.Parameters.Add("$board", SqliteType.Text);
+        postCommand.Parameters.Add("$thread", SqliteType.Text);
+        postCommand.Prepare();
         using SqliteCommand attachmentCommand = ArchiveSql.Command(connection, transaction, """
             SELECT position,media_id,variant,url,original_name,planned_path,expected_size,expected_md5
-            """ + ArchiveSql.AttachmentDimensionsColumns(connection, transaction) + ",is_deleted"
-            + ArchiveSql.AttachmentIntegrityColumns(connection, transaction) + "\n" + """
+            """ + ArchiveSql.AttachmentDimensionsColumns(version) + ",is_deleted"
+            + ArchiveSql.AttachmentIntegrityColumns(version) + "\n" + """
             FROM archive_attachments
             WHERE source=$source AND board=$board AND thread=$thread AND post=$post
             ORDER BY position LIMIT $limit
             """);
-        attachmentCommand.Parameters.AddWithValue("$source", "");
-        attachmentCommand.Parameters.AddWithValue("$board", "");
-        attachmentCommand.Parameters.AddWithValue("$thread", "");
-        attachmentCommand.Parameters.AddWithValue("$post", "");
+        attachmentCommand.Parameters.Add("$source", SqliteType.Text);
+        attachmentCommand.Parameters.Add("$board", SqliteType.Text);
+        attachmentCommand.Parameters.Add("$thread", SqliteType.Text);
+        attachmentCommand.Parameters.Add("$post", SqliteType.Text);
         attachmentCommand.Parameters.AddWithValue("$limit", MaximumPreviewAttachments);
+        attachmentCommand.Prepare();
         foreach (ResourceId id in ids)
         {
             cancellationToken.ThrowIfCancellationRequested();

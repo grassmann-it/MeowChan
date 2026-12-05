@@ -231,7 +231,7 @@ public sealed class DownloadWorkerProfileAdmissionTests
         using StubImageBoard board = Board();
         using ProfileAdmissionToken admission = lease.Admission.EnterOrdinaryWriter();
         ProfileProducerEpoch epoch = new(admission);
-        DownloadQueue queue = new(1, long.MaxValue);
+        await using DownloadQueue queue = new(1, long.MaxValue);
         queue.BindProfileLease(lease);
         queue.InstallProfileEpoch(epoch);
         ProbeFilter filter = new() { BlockAcquisition = true, BlockDisposal = true };
@@ -282,8 +282,8 @@ public sealed class DownloadWorkerProfileAdmissionTests
         using ProfileLease lease = ProfileLease.Acquire(first.Path);
         using ProfileLease foreign = ProfileLease.Acquire(second.Path);
         WorkStateStore foreignStore = new(second.Path, foreign);
-        DownloadQueue queue = new(1, long.MaxValue);
-        DownloadQueue reverse = new(1, long.MaxValue);
+        await using DownloadQueue queue = new(1, long.MaxValue);
+        await using DownloadQueue reverse = new(1, long.MaxValue);
         try
         {
             queue.BindProfileLease(lease);
@@ -306,8 +306,8 @@ public sealed class DownloadWorkerProfileAdmissionTests
         using StubImageBoard board = Board();
         using ProfileAdmissionToken admission = lease.Admission.EnterOrdinaryWriter();
         ProfileProducerEpoch epoch = new(admission);
-        DownloadQueue installed = new(1, long.MaxValue);
-        DownloadQueue parked = new(1, long.MaxValue);
+        await using DownloadQueue installed = new(1, long.MaxValue);
+        await using DownloadQueue parked = new(1, long.MaxValue);
         try
         {
             installed.InstallProfileEpoch(epoch);
@@ -338,7 +338,7 @@ public sealed class DownloadWorkerProfileAdmissionTests
         using StubImageBoard board = Board(() => requests++);
         ProfileProducerEpoch previous = new(lease.Admission.EnterOrdinaryWriter());
         ProfileProducerEpoch successor = new((foreignItem ? lease : foreign).Admission.EnterOrdinaryWriter());
-        DownloadQueue queue = new(1, long.MaxValue);
+        await using DownloadQueue queue = new(1, long.MaxValue);
         queue.BindProfileLease(lease);
         try
         {
@@ -392,7 +392,7 @@ public sealed class DownloadWorkerProfileAdmissionTests
         });
         ProfileProducerEpoch wrong = new((foreignItem ? lease : foreign).Admission.EnterOrdinaryWriter());
         ProfileProducerEpoch recovered = new(lease.Admission.EnterOrdinaryWriter());
-        DownloadQueue queue = new(1, long.MaxValue, store);
+        await using DownloadQueue queue = new(1, long.MaxValue, store);
         try
         {
             queue.ConfigureWorkState(work);
@@ -442,7 +442,7 @@ public sealed class DownloadWorkerProfileAdmissionTests
         WorkResource owner = BindableOwner(work, valid, root.Path);
         FailureSink failures = new(() => valid.Thread.MediaFailures.GetValueOrDefault(valid.MediaIdentifier));
         using Logger logger = new LoggerConfiguration().WriteTo.Sink(failures).CreateLogger();
-        DownloadQueue queue = new(1, long.MaxValue, maxPendingDownloads: 2, logger: logger);
+        await using DownloadQueue queue = new(1, long.MaxValue, maxPendingDownloads: 2, logger: logger);
         using ProfileProducerEpoch wrong = new((foreignItem ? lease : foreign).Admission.EnterOrdinaryWriter());
         using ProfileProducerEpoch recovered = new(lease.Admission.EnterOrdinaryWriter());
         try
@@ -522,7 +522,7 @@ public sealed class DownloadWorkerProfileAdmissionTests
         WorkResource owner = BindableOwner(work, r1, root.Path);
         using ProfileProducerEpoch epoch = new(lease.Admission.EnterOrdinaryWriter());
         BudgetTime clock = new();
-        DownloadQueue queue = new(1, long.MaxValue, timeProvider: clock);
+        await using DownloadQueue queue = new(1, long.MaxValue, timeProvider: clock);
         long reserve = queue.MinimumFreeSpaceBytes;
         const long freeAboveReserve = 100 * MiB;
         string volume = DownloadVolumeIdentity.Read(root.Path) ?? throw new InvalidOperationException("Test volume unavailable.");
@@ -669,7 +669,7 @@ public sealed class DownloadWorkerProfileAdmissionTests
         BudgetTime clock = new();
         var interval = DownloadTargetGate.RecheckInterval;
         DateTimeOffset start = clock.GetUtcNow();
-        DownloadQueue queue = new(1, long.MaxValue, timeProvider: clock);
+        await using DownloadQueue queue = new(1, long.MaxValue, timeProvider: clock);
         queue.TargetGate.VolumeOverride = target =>
         {
             Assert.Equal(directory, target);
@@ -768,7 +768,7 @@ public sealed class DownloadWorkerProfileAdmissionTests
         WorkResource owner = BindableOwner(work, large, root.Path);
         using ProfileProducerEpoch epoch = new(lease.Admission.EnterOrdinaryWriter());
         BudgetTime clock = new();
-        DownloadQueue queue = new(1, long.MaxValue, maxPendingDownloads: 1, timeProvider: clock);
+        await using DownloadQueue queue = new(1, long.MaxValue, maxPendingDownloads: 1, timeProvider: clock);
         long reserve = queue.MinimumFreeSpaceBytes;
         string volume = DownloadVolumeIdentity.Read(root.Path) ?? throw new InvalidOperationException("Test volume unavailable.");
         ConcurrentQueue<long?> sizes = new();
@@ -854,7 +854,7 @@ public sealed class DownloadWorkerProfileAdmissionTests
         using ProfileProducerEpoch original = new(lease.Admission.EnterOrdinaryWriter());
         using ProfileProducerEpoch wrong = new(foreign.Admission.EnterOrdinaryWriter());
         using ProfileProducerEpoch recovered = new(lease.Admission.EnterOrdinaryWriter());
-        DownloadQueue queue = new(1, long.MaxValue);
+        await using DownloadQueue queue = new(1, long.MaxValue);
         TaskCompletionSource selected = Signal(), release = Signal(), nextPass = Signal();
         int passes = 0;
         queue.BeforeSchedulePass = () => { if (Interlocked.Increment(ref passes) == 2) nextPass.TrySetResult(); };
@@ -926,7 +926,7 @@ public sealed class DownloadWorkerProfileAdmissionTests
         MediaWork row = SavedRow(owner, item, root.Path) with { Status = MediaWorkStatus.NeedsIntervention };
         Assert.True(work.CommitMedia(row));
         using ProfileProducerEpoch wrong = new(foreign.Admission.EnterOrdinaryWriter());
-        DownloadQueue queue = new(1, long.MaxValue);
+        await using DownloadQueue queue = new(1, long.MaxValue);
         try
         {
             queue.ConfigureWorkState(work);
@@ -962,7 +962,7 @@ public sealed class DownloadWorkerProfileAdmissionTests
         using StubImageBoard board = Board(() => requests++);
         using ProfileAdmissionToken admission = lease.Admission.EnterOrdinaryWriter();
         ProfileProducerEpoch epoch = new(admission);
-        DownloadQueue queue = new(1, long.MaxValue);
+        await using DownloadQueue queue = new(1, long.MaxValue);
         queue.InstallProfileEpoch(epoch);
         DownloadItem item = Item(board, root.Path, null);
         try

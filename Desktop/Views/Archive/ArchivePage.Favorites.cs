@@ -24,6 +24,9 @@ namespace MeowChan;
 
 public partial class ArchivePage
 {
+    private event Action? FavoriteContentChanged;
+    internal void RefreshFavoriteContentBoundary() => FavoriteContentChanged?.Invoke();
+
     internal Func<IReadOnlyList<FavoriteEntry>>? GetFavorites { get; set; }
     internal Func<IReadOnlyList<FavoriteEntry>?, CancellationToken, Task<FavoriteResolutionSnapshot>>? ResolveFavoriteAssets { get; set; }
 
@@ -279,6 +282,15 @@ public partial class ArchivePage
             catch (Exception failure) { FailWith(failure); }
             finally { actionRunning = false; RefreshActions(); }
         }
+        void RefreshOverview()
+        {
+            if (loading.IsCancellationRequested) return;
+            scoped = [];
+            visible = [];
+            Render();
+            OpenActions.Start(() => TrackAsync(LoadScopeAsync()), "archive.favorites.refresh");
+        }
+        FavoriteContentChanged += RefreshOverview;
         Render();
         try
         {
@@ -288,6 +300,7 @@ public partial class ArchivePage
         }
         finally
         {
+            FavoriteContentChanged -= RefreshOverview;
             // Closing a window does not await its async event handlers. Drain every consumer before disposing the source.
             loading.Cancel();
             await Task.WhenAll(operations.ToArray());
@@ -325,7 +338,8 @@ public partial class ArchivePage
         Window? owner = TopLevel.GetTopLevel(origin ?? ArchiveReaderPane) as Window
             ?? TopLevel.GetTopLevel(this) as Window;
         if (owner == null) return;
-        FavoriteExportAsset[] assets = frozenAssets.DistinctBy(asset => asset.Key).ToArray();
+        FavoriteExportAsset[] assets = frozenAssets.DistinctBy(asset => asset.Key)
+            .Where(asset => AllowsSidecarExport?.Invoke(asset) != false).ToArray();
         // Modals plan MD3: the form step; the title stands in the title bar only.
         Window dialog = MeowChan.Desktop.Controls.DialogWindow.Create(Texts.T("export.dialog.title"), DialogSize.M, modal: true);
         // The same Export header as the thread dialog: files have one format, so both choices show as text.
@@ -430,7 +444,15 @@ public partial class ArchivePage
             args.Cancel = true;
             run.Cancel();
         };
-        dialog.Closed += (_, _) => run.Cancel();
+        void RevokeExport()
+        {
+            if (AllowsSidecarExport is null || assets.All(AllowsSidecarExport)) return;
+            run.Cancel();
+            dialog.Content = null;
+            if (!running) dialog.Close();
+        }
+        FavoriteContentChanged += RevokeExport;
+        dialog.Closed += (_, _) => { FavoriteContentChanged -= RevokeExport; run.Cancel(); };
         // Escape stops a running copy first (a local cancel), then closes the dialog.
         MeowChan.Desktop.Controls.DialogEscape.Attach(dialog, tryCancelLocal: () =>
         {
@@ -540,6 +562,7 @@ public partial class ArchivePage
             finally
             {
                 running = false;
+                if (dialog.Content is null) dialog.Close();
                 CommandBindings.Apply(cancel, "export.close");
                 sidecarFields.IsEnabled = !exportStarted && !run.IsCancellationRequested;
                 writeSidecar.IsEnabled = sidecarAvailable && sidecarFields.IsEnabled;

@@ -593,6 +593,20 @@ public sealed class ExamplePluginTests
         Assert.Equal("https://bbw-chan.link/bbw/1.json", Assert.Single(h.Http.Requests).Url.AbsoluteUri);
     }
 
+    [Theory]
+    [InlineData("bbwchan", "bbw", "123", "BbwChan", "thread.json")]
+    [InlineData("capybarachan", "site", "101", "CapybaraChan", "media-thread.json")]
+    public async Task LynxChanSourcesHonorExplicitArchivedFlag(string source, string board, string threadId,
+        string fixtureDirectory, string threadFixture)
+    {
+        JsonNode root = JsonNode.Parse(PluginFixture(fixtureDirectory, threadFixture))!;
+        root["archived"] = true;
+        Harness h = new(source, root.ToJsonString(), board: board, thread: threadId);
+        ThreadSnapshot result = Assert.IsType<ThreadSnapshot>(await h.ReadThread());
+        Assert.Empty(SdkValidation.ValidateThreadResult(h.ThreadRequest, result, h.Source));
+        Assert.Equal(SourceThreadState.Archived, result.Snapshot.SourceState);
+    }
+
     [Fact]
     public async Task FchanRemainsHttpOnlyAndParsesCatalogThreadAndGlobalMedia()
     {

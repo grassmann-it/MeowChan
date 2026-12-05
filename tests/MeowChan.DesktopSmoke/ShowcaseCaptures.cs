@@ -179,6 +179,7 @@ internal static class ShowcaseCaptures
                         DestinationPath = Path.Combine(entry.Snapshot.DownloadDirectory, "architecture-" + (number + 1).ToString("00") + ".png"),
                         DownloadUrl = "https://showcase.invalid/art/architecture-" + (number + 1).ToString("00") + ".png",
                         OriginalFileName = "architecture-" + (number + 1).ToString("00") + ".png",
+                        TargetVolume = "fixture:known",
                         Status = number < scene.Saved ? MediaWorkStatus.Succeeded : MediaWorkStatus.Waiting,
                         Attempts = 1, LastAttemptAt = attempted,
                         ConsecutiveNotFound = number < scene.Saved ? 0 : 1,

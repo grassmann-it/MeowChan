@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Threading;
+using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
@@ -37,9 +39,26 @@ public sealed partial class MediaPage
     private string? AudioCachePath => _cacheFile?.Path is not { } cachePath ? null
         : Path.Combine(Path.GetDirectoryName(Path.GetFullPath(cachePath))!, MediaAudioCache.FileName);
 
+    internal Func<bool>? ShouldDeferAudioProbe { get; init; }
+
+    internal void DeferAudioProbe()
+    {
+        lock (_audioScanLock)
+        {
+            _activeAudioScan?.Cancel();
+            _audioScan = null;
+        }
+        _audioProgress = null;
+        _audio = MediaAudioMap.Empty;
+        UpdateAudioNote();
+    }
+
     /// <summary>Starts (or restarts, for a newer index) the low-priority sound check of the videos in the index.</summary>
     private void StartAudioProbe(MediaLibrarySnapshot snapshot)
     {
+        // A save/build that finished after the page gave its index up for the tray must not start a new scan.
+        if (!ReferenceEquals(_snapshot, snapshot) || ShouldDeferAudioProbe?.Invoke() == true) return;
+        snapshot = SoundProbeSnapshot(snapshot);
         CancellationTokenSource scan;
         lock (_audioScanLock)
         {
@@ -50,8 +69,8 @@ public sealed partial class MediaPage
         }
         MediaAudioMap current = _audio;
         string? cachePath = AudioCachePath;
-        Task work = Task.Factory.StartNew(() => RunAudioScan(snapshot, current, cachePath, scan), scan.Token,
-            TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        // Asynchronous throughout: no thread is held while a manifest or a video file is opened.
+        Task work = Task.Run(() => RunAudioScanAsync(snapshot, current, cachePath, scan), scan.Token);
         AudioScanTask = work.ContinueWith(_ =>
         {
             lock (_audioScanLock)
@@ -62,10 +81,21 @@ public sealed partial class MediaPage
         }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
     }
 
-    // Runs on its own thread at below-normal priority; everything it shows goes through the dispatcher.
-    private void RunAudioScan(MediaLibrarySnapshot snapshot, MediaAudioMap current, string? cachePath, CancellationTokenSource scan)
+    /// <summary>The index without provider videos the current content boundary withholds: never open, count or cache those.</summary>
+    private MediaLibrarySnapshot SoundProbeSnapshot(MediaLibrarySnapshot snapshot)
     {
-        Thread.CurrentThread.Priority = ThreadPriority.BelowNormal;
+        if (_providerEntries == 0) return snapshot;
+        MediaContentBoundary boundary = new(ReadContentProfile?.Invoke()?.Filter, ReadBooruCatalog);
+        if (snapshot.Entries.All(entry => !BooruMediaIdentity.IsBooruThread(entry.Thread) || boundary.Allows(entry.Thread)))
+            return snapshot;
+        return new MediaLibrarySnapshot(
+            snapshot.Entries.Where(entry => !BooruMediaIdentity.IsBooruThread(entry.Thread) || boundary.Allows(entry.Thread)),
+            snapshot.Threads, snapshot.Warnings, snapshot.Complete, snapshot.ProviderManifests);
+    }
+
+    // Runs on the thread pool without blocking it; everything it shows goes through the dispatcher.
+    private async Task RunAudioScanAsync(MediaLibrarySnapshot snapshot, MediaAudioMap current, string? cachePath, CancellationTokenSource scan)
+    {
         void Post(MediaAudioMap map, MediaAudioScanProgress? progress) =>
             Dispatcher.UIThread.Post(() => OnAudioUpdate(scan, map, progress));
         try
@@ -73,12 +103,13 @@ public sealed partial class MediaPage
             // The stored results are one small read and are shown at once; only opening the video files waits for the first previews.
             if (current.Count == 0 && cachePath != null && MediaAudioCache.Load(cachePath) is { } stored) { current = stored; Post(stored, null); }
             bool waited = false;
-            MediaAudioMap result = MediaLibraryAudioScanner.Scan(snapshot, current, entry =>
+            RecentManifestViews manifests = new(_manifests);
+            MediaAudioMap result = await MediaLibraryAudioScanner.ScanAsync(snapshot, current, async (entry, token) =>
             {
-                if (!waited) { waited = true; WaitForFirstThumbnailWave(scan.Token); }
-                return OpenForAudioProbe(entry, scan.Token);
+                if (!waited) { waited = true; await WaitForFirstThumbnailWaveAsync(token).ConfigureAwait(false); }
+                return await OpenForAudioProbeAsync(manifests, entry, token).ConfigureAwait(false);
             },
-                (map, progress) => Post(map, progress), cachePath, scan.Token, AudioCacheLimits?.Invoke());
+                (map, progress) => Post(map, progress), cachePath, scan.Token, AudioCacheLimits?.Invoke()).ConfigureAwait(false);
             Post(result, null);
         }
         catch (OperationCanceledException) { }
@@ -96,22 +127,48 @@ public sealed partial class MediaPage
     // disk. It starts after the save (it is started from there) and, here, before its first file is opened, once the first wave of
     // previews is through: a short grace for the visible tiles to begin, then until no preview is waiting or loading, but never for
     // long (scrolling keeps loading). Reading the stored results does not wait: it is cheap and the sound filter needs it at once.
-    private static void WaitForFirstThumbnailWave(CancellationToken token)
+    private static async Task WaitForFirstThumbnailWaveAsync(CancellationToken token)
     {
         System.Diagnostics.Stopwatch waited = System.Diagnostics.Stopwatch.StartNew();
-        if (token.WaitHandle.WaitOne(AudioScanGrace)) return;
+        await Task.Delay(AudioScanGrace, token).ConfigureAwait(false);
         while (waited.Elapsed < AudioScanMaximumWait && MediaLibraryTileView.PendingThumbnailLoads > 0)
-            if (token.WaitHandle.WaitOne(100)) return;
+            await Task.Delay(100, token).ConfigureAwait(false);
     }
 
-    private Stream? OpenForAudioProbe(MediaLibraryEntry entry, CancellationToken token)
+    private static async Task<Stream?> OpenForAudioProbeAsync(RecentManifestViews manifests, MediaLibraryEntry entry, CancellationToken token)
     {
         if (entry.Directory == null || entry.AssetId == null) return null;
         MediaAssetSnapshot manifest;
-        try { manifest = _manifests.OpenAsync(entry.Directory, token).GetAwaiter().GetResult(); }
+        try { manifest = await manifests.ReadAsync(entry.Directory, token).ConfigureAwait(false); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException) { return null; }
         // Only the file the index recorded: same hash in the manifest and the same length on disk.
         return MediaLibraryAudioScanner.OpenForProbe(manifest.FindById(entry.AssetId), entry.Sha256, entry.Length);
+    }
+
+    /// <summary>
+    /// Manifest views of one background pass (sound check, orientation filter). It reads through the page cache without
+    /// keeping its reads there (a tile's kept view is still reused), so a pass over every video or image does not pin all
+    /// thread manifests for the page's lifetime; the last few views are remembered because files of one thread follow
+    /// each other. One pass uses it sequentially.
+    /// </summary>
+    internal sealed class RecentManifestViews(MediaManifestCache cache, int remembered = 8)
+    {
+        private readonly LinkedList<(string Directory, MediaAssetSnapshot Manifest)> _recent = new();
+
+        internal async Task<MediaAssetSnapshot> ReadAsync(string directory, CancellationToken token)
+        {
+            for (LinkedListNode<(string Directory, MediaAssetSnapshot Manifest)>? node = _recent.First; node != null; node = node.Next)
+                if (string.Equals(node.Value.Directory, directory, StringComparison.Ordinal))
+                {
+                    _recent.Remove(node);
+                    _recent.AddFirst(node);
+                    return node.Value.Manifest;
+                }
+            MediaAssetSnapshot manifest = (await cache.ReadAsync(directory, token).ConfigureAwait(false)).Snapshot;
+            _recent.AddFirst((directory, manifest));
+            while (_recent.Count > Math.Max(1, remembered)) _recent.RemoveLast();
+            return manifest;
+        }
     }
 
     private void OnAudioUpdate(CancellationTokenSource scan, MediaAudioMap map, MediaAudioScanProgress? progress)

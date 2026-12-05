@@ -71,6 +71,7 @@ public sealed class IdleTimeoutReadStreamReuseTests(ITestOutputHelper output)
         Action stale = Assert.Single(clock.Elapse(IdleTimeout));
         body.Pending.SetResult(1);
         Assert.Equal(1, await first.WaitAsync(TestWait.Timeout));
+        Assert.True(stream.CanReturnReadBuffer);
         clock.Advance(TimeSpan.FromMinutes(1));
 
         Task<int> next = stream.ReadAsync(buffer).AsTask();
@@ -82,6 +83,7 @@ public sealed class IdleTimeoutReadStreamReuseTests(ITestOutputHelper output)
 
         clock.Advance(TimeSpan.FromMilliseconds(1));
         await Assert.ThrowsAsync<TimeoutException>(() => next.WaitAsync(TestWait.Timeout));
+        Assert.False(stream.CanReturnReadBuffer);
         Assert.True(body.Token.IsCancellationRequested);
         TaskCompletionSource<int> late = body.Pending;
         Assert.False(late.Task.IsCompleted);
@@ -93,6 +95,7 @@ public sealed class IdleTimeoutReadStreamReuseTests(ITestOutputHelper output)
         body.Pending.SetResult(1);
         Assert.Equal(1, await third.WaitAsync(TestWait.Timeout));
         Assert.Equal(1, clock.Live);
+        Assert.False(stream.CanReturnReadBuffer);
     }
 
     [Fact]
@@ -112,6 +115,7 @@ public sealed class IdleTimeoutReadStreamReuseTests(ITestOutputHelper output)
         OperationCanceledException failure = await Assert.ThrowsAnyAsync<OperationCanceledException>(
             () => cancelled.WaitAsync(TestWait.Timeout));
         Assert.Equal(caller.Token, failure.CancellationToken);
+        Assert.True(stream.CanReturnReadBuffer);
 
         Task<int> next = stream.ReadAsync(buffer).AsTask();
         Assert.False(body.Token.IsCancellationRequested);

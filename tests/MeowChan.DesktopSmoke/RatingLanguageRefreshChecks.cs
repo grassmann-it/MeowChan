@@ -49,7 +49,7 @@ internal static class RatingLanguageRefreshChecks
             new(SyntheticKey("manager-2"), 1)
         ];
         DesktopSessionHost host = SyntheticHost(entries);
-        MediaRatingsManagerDialog manager = new(host);
+        using MediaRatingsManagerDialog manager = new(host);
         Task result = manager.ShowDialog(owner);
         try
         {

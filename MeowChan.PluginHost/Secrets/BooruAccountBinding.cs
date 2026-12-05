@@ -59,6 +59,19 @@ internal sealed partial class BooruAccountBinding
     private string? _slot;
     private int _revocations;
 
+    /// <summary>
+    /// Raised on the root binding (outside its locks, on any thread) after an account was saved, granted, replaced or
+    /// revoked, when a revocation begins and when the store is switched. Consumers drop results of the old access.
+    /// </summary>
+    internal event Action? SelectionChanged;
+
+    private void NotifySelectionChanged()
+    {
+        BooruAccountBinding owner = _root ?? this;
+        try { owner.SelectionChanged?.Invoke(); }
+        catch (Exception) { }
+    }
+
     internal void SetEnabled(bool value)
     {
         lock (_gate)
@@ -68,6 +81,7 @@ internal sealed partial class BooruAccountBinding
             AdvanceGenerationUnderLock();
             foreach (BooruAccountBinding binding in _scoped.Values) binding.SetEnabled(value);
         }
+        if (_root is null) NotifySelectionChanged();
     }
 
     /// <summary>Fences pending operations after an owner or source lifecycle change.</summary>
@@ -166,6 +180,7 @@ internal sealed partial class BooruAccountBinding
                     _changing = false;
                     AdvanceGenerationUnderLock();
                 }
+                NotifySelectionChanged();
             }
         }
     }
@@ -175,7 +190,7 @@ internal sealed partial class BooruAccountBinding
         bool detached = false;
         try
         {
-            BooruSecretReference.Change(_lease, previous, null);
+            ChangeLegacyReference(previous, null);
             detached = true;
         }
         catch (Exception error) when (IsProfileFailure(error)) { }
@@ -202,7 +217,7 @@ internal sealed partial class BooruAccountBinding
             {
                 if (!_active || !_enabled || generation != _generation)
                     return new(BooruAccountState.ProfileUnavailable);
-                BooruSecretReference.Change(_lease, previous, next);
+                ChangeLegacyReference(previous, next);
                 _revocationPending = false;
                 committed = true;
             }

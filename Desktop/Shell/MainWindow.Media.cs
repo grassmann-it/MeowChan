@@ -27,11 +27,25 @@ namespace MeowChan;
 public partial class MainWindow
 {
     private MediaPage? _mediaPage;
+    private bool _mediaCommandsRegistered;
+    private bool _mediaSidebarInfoCommandsRegistered;
     private volatile bool _mediaWorkspaceSelected;
     private int _mediaRefreshPending;
+    private int _boundaryRefreshState;
+    private int _boundaryRefreshRuns;
     private volatile MediaPersonSnapshot? _mediaPeopleSeen;
     private volatile object? _mediaQueueSeen;
-    internal MediaPage? MediaPageForTests => _mediaPage;
+    internal bool HasMediaPageForTests => _mediaPage != null;
+    internal MediaPage? MediaPageForTests
+    {
+        get
+        {
+            if (!_isClosing && _mediaPage == null && Dispatcher.UIThread.CheckAccess())
+                EnsureMediaPage();
+            return _mediaPage;
+        }
+    }
+    internal int LocalMediaBoundaryRefreshRunsForTests => Volatile.Read(ref _boundaryRefreshRuns);
 
     private void RegisterMediaSidebarInfoCommands()
     {
@@ -48,10 +62,24 @@ public partial class MainWindow
                     () => _gallery == null && !HasBlockingPageDecision() && (_largeReaderOpen || _selectedPage == WorkspacePage.Archive),
                     () => archive.CanToggleMediaSidebar,
                     () => Report(archive.RunSidebarCommand(id)), Priority: 100));
-            if (_mediaPage is { } media)
-                _shortcutRouter.RegisterOwned(new CommandRegistration(id, media,
-                    () => _selectedPage == WorkspacePage.Media && !_largeReaderOpen && _gallery == null,
-                    () => media.CanTogglePanel, () => Report(media.RunSidebarCommand(id)), Priority: 100));
+        }
+        RegisterMediaPageSidebarInfoCommands();
+    }
+
+    private void RegisterMediaPageSidebarInfoCommands()
+    {
+        if (_shortcutRouter == null || _mediaPage is not { } media || _mediaSidebarInfoCommandsRegistered) return;
+        _mediaSidebarInfoCommandsRegistered = true;
+        foreach (string id in new[] { "media.sidebar.info", "media.sidebar.autohide" })
+        {
+            void Report(string? hint)
+            {
+                if (!string.IsNullOrWhiteSpace(hint))
+                    ShowNotification(CommandCatalog.Label(id), hint, NotificationType.Information);
+            }
+            _shortcutRouter.RegisterOwned(new CommandRegistration(id, media,
+                () => _selectedPage == WorkspacePage.Media && !_largeReaderOpen && _gallery == null,
+                () => media.CanTogglePanel, () => Report(media.RunSidebarCommand(id)), Priority: 100));
         }
     }
 
@@ -83,15 +111,21 @@ public partial class MainWindow
         ConfigureTaggingPanelVideo();
     }
 
-    private void InitializeMediaPage()
+    private void InitializeMediaHostAutomation()
     {
+        AutomationProperties.SetAutomationId(GalleryHost, "GalleryHost");
+        AutomationProperties.SetAutomationId(MediaNavigationButton, "MediaNavigationButton");
+    }
+
+    private void EnsureMediaPage()
+    {
+        if (_isClosing) return;
         if (_mediaPage != null)
         {
             if (!ReferenceEquals(MediaPageHost.Content, _mediaPage)) MediaPageHost.Content = _mediaPage;
             return;
         }
-        AutomationProperties.SetAutomationId(GalleryHost, "GalleryHost");
-        AutomationProperties.SetAutomationId(MediaNavigationButton, "MediaNavigationButton");
+        InitializeMediaHostAutomation();
         _mediaPage = new MediaPage(_session.OpenArchiveReaderAsync, cachePath: Path.Combine(_session.ProfileDirectory, "cache", MediaLibraryIndexCache.FileName), profileDirectory: _session.ProfileDirectory)
         {
             SidebarVideoSettings = CreateQuickSettingsHost(),
@@ -121,6 +155,7 @@ public partial class MainWindow
             CacheLimitBytes = () => (long)_session.Config.MediaIndexCacheLimitMiB * 1024 * 1024,
             CacheCountLimits = () => (_session.Config.MediaIndexMaxEntries, _session.Config.MediaIndexMaxThreads),
             AudioCacheLimits = () => new((long)_session.Config.AudioProbeCacheLimitMiB * 1024 * 1024, _session.Config.AudioProbeCacheEntries),
+            ShouldDeferAudioProbe = () => _config.BackgroundProfileEnabled && ShellHiddenNow,
             ExportAllConfirmSource = () => (_session.Config.ExportConfirmFiles, (long)_session.Config.ExportConfirmGiB * 1024 * 1024 * 1024),
             ReadImportCatalog = _session.ReadManualImportCatalog,
             ReadFolderSources = _session.ReadFolderSources,
@@ -133,9 +168,10 @@ public partial class MainWindow
             AddToTagQueueInGroup = AddMediaToTagQueueInGroupAsync,
             RemoveFromTagQueue = keys => TagQueueActions.RemoveAsync(_session, keys),
             TagQueueConfirmAboveSource = () => _session.Config.TagQueueConfirmAbove,
+            OrientationProbeParallelismSource = () => _session.Config.FolderSourceHashParallelism,
             HasFooterNavigation = true,
             // The queue feeds the tiles, the status line and the queue term.
-            ReadTagQueue = _session.GetTagQueue,
+            ReadTagQueue = () => _session.GetTagQueue() is { } stored ? _session.VisibleTagQueue(stored) : null,
             LoadTagQueue = () => _session.LoadTagQueueAsync(),
             OpenTagQueueWalk = () => OpenTagQueueGalleryAsync(),
             OpenTaggingPage = ShowTaggingPage,
@@ -187,23 +223,32 @@ public partial class MainWindow
         _mediaPage.SaveLayoutAsync = layout => _session.SaveViewPreferencesAsync(config => { config.MediaBooruMode = layout.TagList; config.MediaLayout = layout.Format(); });
         _session.StateChanged += OnMediaSessionChanged;
         Closed += (_, _) => _session.StateChanged -= OnMediaSessionChanged;
-        if (_archivePage is { } archive)
-            archive.GetFavorites = ReadVisibleLocalFavorites;
         _mediaPage.InitializeSharedMediaMenus();
         _mediaPage.FocusModeChanged += on => { _mediaFocusActive = on; UpdateMediaFocusChrome(); };
         // Work views (WV5): the page applies the window's view now and again whenever the window applies another one.
         _mediaPage.ApplyWorkView(ConfiguredWorkView, viewChanged: true);
+        _mediaPage.ArchiveTagFilterTagsPerListPreference = _config.ArchiveTagFilterTagsPerList;
+        _mediaPage.IsAvailable = WorkspaceEditorsAvailable;
         _workViews.Changed += (_, view) => _mediaPage?.ApplyWorkView(view, viewChanged: true);
         // Leaving Media hides its host without ending the page lifetime. Retire windows
         // describing this projection before another workspace can change its sources.
         MediaPageHost.PropertyChanged += (_, e) =>
         {
-            if (e.Property != Avalonia.Visual.IsVisibleProperty || e.NewValue is not false) return;
-            _mediaPage?.CloseSizeOverview();
-            _ = _mediaPage?.PausePanelVideo();
+            if (e.Property != Avalonia.Visual.IsVisibleProperty) return;
+            if (e.NewValue is false)
+            {
+                _mediaPage?.CloseSizeOverview();
+                _mediaPage?.SuspendHiddenPanel();
+            }
+            else if (e.NewValue is true)
+            {
+                _mediaPage?.ResumeVisiblePanel();
+            }
         };
         MediaPageHost.Content = _mediaPage;
         AttachBooruOverflow(_mediaPage);
+        RegisterMediaPageCommands();
+        RegisterMediaPageSidebarInfoCommands();
     }
 
     private void RememberMediaProjection()
@@ -239,11 +284,21 @@ public partial class MainWindow
     private void PostLocalMediaBoundaryRefresh(bool localRatingsChanged)
     {
         Interlocked.Increment(ref _galleryContentGeneration);
+        int flag = localRatingsChanged ? 3 : 1;
+        if ((Interlocked.Or(ref _boundaryRefreshState, flag) & 1) != 0) return;
         Dispatcher.UIThread.Post(() =>
         {
+            int pending = Interlocked.Exchange(ref _boundaryRefreshState, 0);
             if (_isClosing) return;
+            Interlocked.Increment(ref _boundaryRefreshRuns);
+            bool ratingsChanged = (pending & 2) != 0;
+            // An open tag popover or dialog belongs to the old boundary; it must not stay over a now-blocked medium.
+            CloseMediaTagSurfaces();
+            BooruDetailsWindow?.RefreshContentBoundary();
             RefreshInspectorContentBoundary();
-            _mediaPage?.RefreshContentBoundary(localRatingsChanged);
+            _mediaPage?.RefreshContentBoundary(ratingsChanged);
+            _mediaPage?.RefreshTagQueue();
+            _archivePage?.RefreshFavoriteContentBoundary();
             _legacyTrashDialog?.RefreshContentBoundary();
             OpenActions.Start(RefreshLocalGalleryContentBoundaryAsync, "gallery.refresh-content");
         }, DispatcherPriority.Send);
@@ -413,7 +468,7 @@ public partial class MainWindow
         Func<bool>? taggingCurrent, Func<Func<bool>, Task>? openGallery = null)
     {
         Func<bool> hostCurrent = taggingCurrent ?? CaptureMediaPageMenuGuard();
-        bool Current() => hostCurrent() && presentationCurrent();
+        bool Current() => hostCurrent() && presentationCurrent() && _session.AllowsLocalMediaThread(indexed.Thread);
         if (!Current()) return;
         bool labelCommand = id.StartsWith("media.label.", StringComparison.Ordinal);
         Control? origin = FocusManager?.GetFocusedElement() as Control;
@@ -458,7 +513,7 @@ public partial class MainWindow
                         entry.Manifest, entry.Asset) }, _mediaPage, scopeLabel: CommandCatalog.Label(id));
                     break;
                 case "media.show-in-folder":
-                    if (Path.GetDirectoryName(entry.Asset.Path) is string directory) OpenDirectory(directory);
+                    ShowMediaFolder(entry);
                     break;
                 case "media.copy-path": await CopyMediaPathAsync(entry); break;
                 case "media.open-external": await OpenMediaFileExternallyAsync(entry); break;

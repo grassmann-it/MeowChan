@@ -4,6 +4,8 @@ using System.ComponentModel;
 using System.Linq;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Layout;
 using Avalonia.Media;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
@@ -14,23 +16,142 @@ namespace MeowChan;
 /// <summary>SP5 and scrub-cache settings use the existing raw-text validation and draft commit path.</summary>
 public partial class SettingsEditor
 {
-    private sealed record LimitRow(SettingsNumberInput Input, TextBlock Label, TextBlock Hint, TextBlock Error,
-        string Key, int Default, int Minimum, int Maximum, Func<Config, int> Read, Action<Config, int> Write);
+    private sealed record LimitRow(SettingsNumberInput Input, TextBlock Label, TextBlock Hint, TextBlock Tooltip, TextBlock Error,
+        string Key, int Default, int Minimum, int Maximum, Func<Config, int> Read, Action<Config, int> Write, string UnitKey, SettingsResetScope GroupScope);
     private readonly List<LimitRow> _catalogLimitRows = [];
+    private sealed record ToggleRow(ToggleSwitch Input, TextBlock Label, TextBlock Hint, TextBlock Tooltip, string Key, bool Default,
+        Func<Config, bool> Read, Action<Config, bool> Write, SettingsResetScope GroupScope);
+    private readonly List<ToggleRow> _catalogToggleRows = [];
+
+    public string CatalogsGroupLabel => Texts.T("budgets.group.catalogs");
+    public string ArchiveIndexGroupLabel => Texts.T("budgets.group.archiveIndex");
+    public string BackgroundPolicyGroupLabel => Texts.T("budgets.group.backgroundPolicy");
+    public string BackgroundPolicyGroupIntro => Texts.T("budgets.group.backgroundPolicyIntro");
+    public string ProductionWorkersHint => Texts.T("budgets.workersHint");
+    public string WorkerIdleMinutesHint => Texts.T("budgets.idleHint");
+    public string SourceHeapMiBHint => Texts.T("budgets.sourceHeapHint");
+    public string FilterHeapMiBHint => Texts.T("budgets.filterHeapHint");
 
     private void InitializeCatalogLimitRows()
     {
         AddCatalogLimitRow(nameof(Config.BoardArchiveCacheLimit), "budgets.boardArchiveCacheLimit",
             Config.BoardArchiveCacheLimitDefault, Config.BoardArchiveCacheLimitMinimum, Config.BoardArchiveCacheLimitMaximum,
-            config => config.BoardArchiveCacheLimit, (config, value) => config.BoardArchiveCacheLimit = value);
+            config => config.BoardArchiveCacheLimit, (config, value) => config.BoardArchiveCacheLimit = value,
+            host: LimitsArchiveIndexDynamicRows, scope: SettingsResetScope.LimitsArchiveIndex);
         AddCatalogLimitRow(nameof(Config.BooruHiddenTagTooltipLimit), "budgets.booruHiddenTagTooltipLimit",
             Config.BooruHiddenTagTooltipLimitDefault, Config.BooruHiddenTagTooltipLimitMinimum, Config.BooruHiddenTagTooltipLimitMaximum,
-            config => config.BooruHiddenTagTooltipLimit, (config, value) => config.BooruHiddenTagTooltipLimit = value);
+            config => config.BooruHiddenTagTooltipLimit, (config, value) => config.BooruHiddenTagTooltipLimit = value,
+            host: LimitsArchiveIndexDynamicRows, scope: SettingsResetScope.LimitsArchiveIndex);
+        AddCatalogLimitRow(nameof(Config.PluginSourcesPerWorker), "budgets.pluginSourcesPerWorker",
+            Config.PluginSourcesPerWorkerDefault, Config.PluginSourcesPerWorkerMinimum, Config.PluginSourcesPerWorkerMaximum,
+            config => config.PluginSourcesPerWorker, (config, value) => config.PluginSourcesPerWorker = value,
+            host: SettingsWorkerBudgetsDynamicRows, scope: SettingsResetScope.LimitsWorkerBudgets);
+        // P53-PERF-V3 operating limits: grouped under "Advanced: background, tray & pacing", reset/exported with the other limits.
+        AddCatalogToggleRow(nameof(Config.BackgroundProfileEnabled), "settings.backgroundProfile", defaultValue: false,
+            config => config.BackgroundProfileEnabled, (config, value) => config.BackgroundProfileEnabled = value);
+        AddCatalogLimitRow(nameof(Config.DownloadTrimAfterJobs), "budgets.downloadTrimAfterJobs",
+            Config.DownloadTrimAfterJobsDefault, Config.DownloadTrimAfterJobsMinimum, Config.DownloadTrimAfterJobsMaximum,
+            config => config.DownloadTrimAfterJobs, (config, value) => config.DownloadTrimAfterJobs = value);
+        AddCatalogLimitRow(nameof(Config.DownloadWaveTrimThresholdMiB), "budgets.downloadWaveTrimThresholdMiB",
+            Config.DownloadWaveTrimThresholdMiBDefault, Config.DownloadWaveTrimThresholdMiBMinimum, Config.DownloadWaveTrimThresholdMiBMaximum,
+            config => config.DownloadWaveTrimThresholdMiB, (config, value) => config.DownloadWaveTrimThresholdMiB = value, "settings.unitMiB");
+        AddCatalogLimitRow(nameof(Config.DownloadWaveTrimDelaySeconds), "budgets.downloadWaveTrimDelaySeconds",
+            Config.DownloadWaveTrimDelaySecondsDefault, Config.DownloadWaveTrimDelaySecondsMinimum, Config.DownloadWaveTrimDelaySecondsMaximum,
+            config => config.DownloadWaveTrimDelaySeconds, (config, value) => config.DownloadWaveTrimDelaySeconds = value, "settings.unitSeconds");
+        AddCatalogLimitRow(nameof(Config.SkiaResourceCacheMiB), "budgets.skiaResourceCacheMiB",
+            Config.SkiaResourceCacheMiBDefault, Config.SkiaResourceCacheMiBMinimum, Config.SkiaResourceCacheMiBMaximum,
+            config => config.SkiaResourceCacheMiB, (config, value) => config.SkiaResourceCacheMiB = value, "settings.unitMiB");
+        AddCatalogLimitRow(nameof(Config.SkiaFontCacheMiB), "budgets.skiaFontCacheMiB",
+            Config.SkiaFontCacheMiBDefault, Config.SkiaFontCacheMiBMinimum, Config.SkiaFontCacheMiBMaximum,
+            config => config.SkiaFontCacheMiB, (config, value) => config.SkiaFontCacheMiB = value, "settings.unitMiB");
+        AddCatalogLimitRow(nameof(Config.CompletionScanTrayMilliseconds), "budgets.completionScanTrayMilliseconds",
+            Registry.CompletionScanTrayMillisecondsDefault, Registry.CompletionScanTrayMillisecondsMinimum, Registry.CompletionScanTrayMillisecondsMaximum,
+            config => config.CompletionScanTrayMilliseconds, (config, value) => config.CompletionScanTrayMilliseconds = value, "settings.unitMilliseconds");
+        AddCatalogLimitRow(nameof(Config.CompletionScanVisibleMilliseconds), "budgets.completionScanVisibleMilliseconds",
+            Registry.CompletionScanVisibleMillisecondsDefault, Registry.CompletionScanVisibleMillisecondsMinimum, Registry.CompletionScanVisibleMillisecondsMaximum,
+            config => config.CompletionScanVisibleMilliseconds, (config, value) => config.CompletionScanVisibleMilliseconds = value, "settings.unitMilliseconds");
+        AddCatalogLimitRow(nameof(Config.TrayHostProbeMinutes), "budgets.trayHostProbeMinutes",
+            Config.TrayHostProbeMinutesDefault, Config.TrayHostProbeMinutesMinimum, Config.TrayHostProbeMinutesMaximum,
+            config => config.TrayHostProbeMinutes, (config, value) => config.TrayHostProbeMinutes = value, "settings.unitMinutes");
+        AddCatalogLimitRow(nameof(Config.DirtyResourceBudget), "budgets.dirtyResourceBudget",
+            Config.DirtyResourceBudgetDefault, Config.DirtyResourceBudgetMinimum, Config.DirtyResourceBudgetMaximum,
+            config => config.DirtyResourceBudget, (config, value) => config.DirtyResourceBudget = value);
+        AddCatalogLimitRow(nameof(Config.CompletedMediaVerificationBacklog), "budgets.verificationBacklog",
+            Config.CompletedMediaVerificationBacklogDefault, Config.CompletedMediaVerificationBacklogMinimum,
+            Config.CompletedMediaVerificationBacklogMaximum,
+            config => config.CompletedMediaVerificationBacklog, (config, value) => config.CompletedMediaVerificationBacklog = value);
+        AddCatalogLimitRow(nameof(Config.SessionVerifiedMediaHours), "budgets.sessionVerifiedHours",
+            Config.SessionVerifiedMediaHoursDefault, Config.SessionVerifiedMediaHoursMinimum, Config.SessionVerifiedMediaHoursMaximum,
+            config => config.SessionVerifiedMediaHours, (config, value) => config.SessionVerifiedMediaHours = value, "settings.unitHours");
+        AddCatalogLimitRow(nameof(Config.PluginWorkerGen0BudgetMiB), "budgets.pluginWorkerShortLivedMiB",
+            Config.PluginWorkerGen0BudgetMiBDefault, Config.PluginWorkerGen0BudgetMiBMinimum, Config.PluginWorkerGen0BudgetMiBMaximum,
+            config => config.PluginWorkerGen0BudgetMiB, (config, value) => config.PluginWorkerGen0BudgetMiB = value, "settings.unitMiB");
+        AddCatalogLimitRow(nameof(Config.RestoreStartWindowSeconds), "budgets.restoreStartWindowSeconds",
+            Config.RestoreStartWindowSecondsDefault, Config.RestoreStartWindowSecondsMinimum, Config.RestoreStartWindowSecondsMaximum,
+            config => config.RestoreStartWindowSeconds, (config, value) => config.RestoreStartWindowSeconds = value, "settings.unitSeconds");
+        AddCatalogLimitRow(nameof(Config.CompletedMediaVerificationStartDelaySeconds), "budgets.verificationStartDelay",
+            Config.CompletedMediaVerificationStartDelaySecondsDefault, Config.CompletedMediaVerificationStartDelaySecondsMinimum, Config.CompletedMediaVerificationStartDelaySecondsMaximum,
+            config => config.CompletedMediaVerificationStartDelaySeconds, (config, value) => config.CompletedMediaVerificationStartDelaySeconds = value, "settings.unitSeconds");
+        AddCatalogLimitRow(nameof(Config.CompletedMediaVerificationReadMiBPerMinute), "budgets.verificationReadBudget",
+            Config.CompletedMediaVerificationReadMiBPerMinuteDefault, Config.CompletedMediaVerificationReadMiBPerMinuteMinimum,
+            Config.CompletedMediaVerificationReadMiBPerMinuteMaximum,
+            config => config.CompletedMediaVerificationReadMiBPerMinute, (config, value) => config.CompletedMediaVerificationReadMiBPerMinute = value,
+            "settings.unitMiB");
+        AddCatalogLimitRow(nameof(Config.FolderSourceHashReadMiBPerMinute), "budgets.folderSourceReadBudget",
+            Config.FolderSourceHashReadMiBPerMinuteDefault, Config.FolderSourceHashReadMiBPerMinuteMinimum,
+            Config.FolderSourceHashReadMiBPerMinuteMaximum,
+            config => config.FolderSourceHashReadMiBPerMinute, (config, value) => config.FolderSourceHashReadMiBPerMinute = value,
+            "settings.unitMiB", before: FolderSourceBackgroundHashingRow);
+        AddCatalogLimitRow(nameof(Config.HostRecoverySeconds), "budgets.hostRecoverySeconds",
+            Config.HostRecoverySecondsDefault, Config.HostRecoverySecondsMinimum, Config.HostRecoverySecondsMaximum,
+            config => config.HostRecoverySeconds, (config, value) => config.HostRecoverySeconds = value, "settings.unitSeconds");
+        AddCatalogLimitRow(nameof(Config.FollowUpJitterSeconds), "budgets.followUpJitterSeconds",
+            Config.FollowUpJitterSecondsDefault, Config.FollowUpJitterSecondsMinimum, Config.FollowUpJitterSecondsMaximum,
+            config => config.FollowUpJitterSeconds, (config, value) => config.FollowUpJitterSeconds = value, "settings.unitSeconds");
+        AddCatalogLimitRow(nameof(Config.SqliteArchiveCacheMiB), "budgets.sqliteArchiveCacheMiB",
+            Config.SqliteArchiveCacheMiBDefault, Config.SqliteArchiveCacheMiBMinimum, Config.SqliteArchiveCacheMiBMaximum,
+            config => config.SqliteArchiveCacheMiB, (config, value) => config.SqliteArchiveCacheMiB = value, "settings.unitMiB");
+        AddCatalogLimitRow(nameof(Config.SqliteWorkCacheMiB), "budgets.sqliteWorkCacheMiB",
+            Config.SqliteWorkCacheMiBDefault, Config.SqliteWorkCacheMiBMinimum, Config.SqliteWorkCacheMiBMaximum,
+            config => config.SqliteWorkCacheMiB, (config, value) => config.SqliteWorkCacheMiB = value, "settings.unitMiB");
+        AddCatalogLimitRow(nameof(Config.SqliteMmapMiB), "budgets.sqliteMmapMiB",
+            Config.SqliteMmapMiBDefault, Config.SqliteMmapMiBMinimum, Config.SqliteMmapMiBMaximum,
+            config => config.SqliteMmapMiB, (config, value) => config.SqliteMmapMiB = value, "settings.unitMiB");
+        AddCatalogLimitRow(nameof(Config.SqliteWalCheckpointMiB), "budgets.sqliteWalCheckpointMiB",
+            Config.SqliteWalCheckpointMiBDefault, Config.SqliteWalCheckpointMiBMinimum, Config.SqliteWalCheckpointMiBMaximum,
+            config => config.SqliteWalCheckpointMiB, (config, value) => config.SqliteWalCheckpointMiB = value, "settings.unitMiB");
         UpdateCatalogLimitTexts();
     }
 
+    private void AddCatalogToggleRow(string name, string key, bool defaultValue, Func<Config, bool> read, Action<Config, bool> write,
+        Panel? host = null, SettingsResetScope scope = SettingsResetScope.LimitsBackgroundPolicy)
+    {
+        ToggleSwitch input = new()
+        {
+            Name = name + "Input", OnContent = null, OffContent = null,
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center
+        };
+        input.PropertyChanged += (_, change) =>
+        {
+            if (_isClosed || change.Property != ToggleButton.IsCheckedProperty) return;
+            _draftRevision++;
+            RetireSavedStatus();
+            // The same signal the numeric rows send: the "(1 changed)" counter and the R6 group sweep follow a toggle too.
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(name));
+        };
+        TextBlock label = new() { Classes = { "workspace-field-label" }, TextWrapping = TextWrapping.Wrap };
+        TextBlock hint = new() { Classes = { "workspace-help" }, TextWrapping = TextWrapping.Wrap };
+        TextBlock tooltip = new() { MaxWidth = 360, TextWrapping = TextWrapping.Wrap };
+        ToolTip.SetTip(input, tooltip);
+        AutomationProperties.SetAutomationId(input, input.Name);
+        AutomationProperties.SetLabeledBy(input, label);
+        (host ?? SettingsBackgroundPolicyBody).Children.Add(SettingsRowFactory.Create([label, hint], input));
+        _catalogToggleRows.Add(new(input, label, hint, tooltip, key, defaultValue, read, write, scope));
+    }
+
     private void AddCatalogLimitRow(string name, string key, int defaultValue, int minimum, int maximum,
-        Func<Config, int> read, Action<Config, int> write)
+        Func<Config, int> read, Action<Config, int> write, string unitKey = "settings.unitCount",
+        Control? before = null, Panel? host = null, SettingsResetScope? scope = null)
     {
         SettingsNumberInput input = new() { Name = name + "Input", Minimum = minimum, Maximum = maximum };
         input.PropertyChanged += (_, change) =>
@@ -45,17 +166,37 @@ public partial class SettingsEditor
         };
         TextBlock label = new() { Classes = { "workspace-field-label" }, TextWrapping = TextWrapping.Wrap };
         TextBlock hint = new() { Classes = { "workspace-help" }, TextWrapping = TextWrapping.Wrap };
+        TextBlock tooltip = new() { MaxWidth = 360, TextWrapping = TextWrapping.Wrap };
         TextBlock error = new()
         {
             Name = input.Name + "Error", Classes = { "workspace-error" }, TextWrapping = TextWrapping.Wrap, IsVisible = false
         };
+        ToolTip.SetTip(input, tooltip);
         AutomationProperties.SetAutomationId(input, input.Name);
         AutomationProperties.SetLabeledBy(input, label);
         AutomationProperties.SetLiveSetting(error, AutomationLiveSetting.Assertive);
         StackPanel editor = new() { Spacing = 4, Children = { input, error } };
-        Controls rows = SettingsLimitsBody.Children;
-        rows.Insert(rows.IndexOf(LimitsQuickTagHeading), SettingsRowFactory.Create([label, hint], editor));
-        _catalogLimitRows.Add(new(input, label, hint, error, key, defaultValue, minimum, maximum, read, write));
+        Border row = SettingsRowFactory.Create([label, hint], editor);
+        if (before != null)
+        {
+            Controls rows = ((Panel)before.Parent!).Children;
+            rows.Insert(rows.IndexOf(before), row);
+        }
+        else (host ?? SettingsBackgroundPolicyBody).Children.Add(row);
+        SettingsResetScope groupScope = scope ?? (before == FolderSourceBackgroundHashingRow
+            ? SettingsResetScope.LimitsFolderSources : SettingsResetScope.LimitsBackgroundPolicy);
+        _catalogLimitRows.Add(new(input, label, hint, tooltip, error, key, defaultValue, minimum, maximum, read, write, unitKey, groupScope));
+    }
+
+    private void ResetCatalogRows(SettingsResetScope scope, Config config)
+    {
+        foreach (LimitRow row in _catalogLimitRows.Where(row => row.GroupScope == scope))
+        {
+            ResetNumber(row.Input, row.Read(config));
+            ClearResetNumberError(row.Input);
+        }
+        foreach (ToggleRow row in _catalogToggleRows.Where(row => row.GroupScope == scope))
+            row.Input.IsChecked = row.Read(config);
     }
 
     private void UpdateCatalogLimitTexts()
@@ -64,7 +205,16 @@ public partial class SettingsEditor
         {
             row.Label.Text = Texts.T(row.Key);
             row.Hint.Text = Texts.T(row.Key + "Hint", row.Default, row.Minimum, row.Maximum);
+            row.Tooltip.Text = row.Hint.Text;
             AutomationProperties.SetName(row.Input, row.Label.Text);
+        }
+        foreach (ToggleRow row in _catalogToggleRows)
+        {
+            row.Label.Text = Texts.T(row.Key);
+            row.Hint.Text = Texts.T(row.Key + "Hint");
+            row.Tooltip.Text = row.Hint.Text;
+            AutomationProperties.SetName(row.Input, row.Label.Text);
+            AutomationProperties.SetHelpText(row.Input, row.Hint.Text);
         }
         UpdateCatalogLimitHelp();
     }
@@ -72,7 +222,8 @@ public partial class SettingsEditor
     private void UpdateCatalogLimitHelp()
     {
         foreach (LimitRow row in _catalogLimitRows)
-            AutomationProperties.SetHelpText(row.Input, FieldHelp(row.Input.Name!, row.Hint.Text!));
+            AutomationProperties.SetHelpText(row.Input, FieldHelp(row.Input.Name!,
+                row.UnitKey == "settings.unitCount" ? row.Hint.Text! : Texts.T(row.UnitKey) + ". " + row.Hint.Text!));
     }
 
     private TextBlock? CatalogLimitError(string name) => _catalogLimitRows.FirstOrDefault(row => row.Error.Name == name)?.Error;
@@ -80,7 +231,10 @@ public partial class SettingsEditor
     private IEnumerable<DefaultSetting> CatalogLimitDefaults() => _catalogLimitRows.Select(row =>
         new DefaultSetting(row.Input.Name!, _ => row.Input.Value == row.Default
             && decimal.TryParse(row.Input.Text, row.Input.ParsingNumberStyle, row.Input.NumberFormat, out decimal draft)
-            && draft == row.Default, _ => ResetNumber(row.Input, row.Default)));
+            && draft == row.Default && !DataValidationErrors.GetHasErrors(row.Input),
+            _ => { ResetNumber(row.Input, row.Default); ClearResetNumberError(row.Input); }))
+        .Concat(_catalogToggleRows.Select(row => new DefaultSetting(row.Input.Name!,
+            _ => (row.Input.IsChecked == true) == row.Default, _ => row.Input.IsChecked = row.Default)));
 
     private decimal? _archiveTagFilterTagsPerList = Config.ArchiveTagFilterTagsPerListDefault;
     public decimal? ArchiveTagFilterTagsPerList { get => _archiveTagFilterTagsPerList; set => SetField(ref _archiveTagFilterTagsPerList, value, nameof(ArchiveTagFilterTagsPerList)); }
@@ -155,6 +309,7 @@ public partial class SettingsEditor
     {
         if (_catalogLimitRows.Count == 0) InitializeCatalogLimitRows();
         foreach (LimitRow row in _catalogLimitRows) ResetNumber(row.Input, row.Read(config));
+        foreach (ToggleRow row in _catalogToggleRows) row.Input.IsChecked = row.Read(config);
         ArchiveTagFilterTagsPerList = config.ArchiveTagFilterTagsPerList;
         ResetNumber(ArchiveTagFilterTagsPerListInput, config.ArchiveTagFilterTagsPerList);
         UrlTextExportLimitMiB = config.UrlTextExportLimitMiB;
@@ -175,6 +330,8 @@ public partial class SettingsEditor
     {
         foreach (LimitRow row in _catalogLimitRows)
             row.Write(candidate, GetInteger(row.Input.Value, row.Label.Text!, row.Minimum, row.Maximum));
+        foreach (ToggleRow row in _catalogToggleRows)
+            row.Write(candidate, row.Input.IsChecked == true);
         candidate.ArchiveTagFilterTagsPerList = GetInteger(ArchiveTagFilterTagsPerList, ArchiveTagFilterTagsPerListLabel, Config.ArchiveTagFilterTagsPerListMinimum, Config.ArchiveTagFilterTagsPerListMaximum);
         candidate.UrlTextExportLimitMiB = GetInteger(UrlTextExportLimitMiB, UrlTextExportLimitMiBLabel, Config.UrlTextExportLimitMiBMinimum, Config.UrlTextExportLimitMiBMaximum);
         candidate.ExportHistorySizeMiB = GetInteger(ExportHistorySizeMiB, ExportHistorySizeMiBLabel, Config.ExportHistorySizeMiBMinimum, Config.ExportHistorySizeMiBMaximum);
@@ -189,7 +346,7 @@ public partial class SettingsEditor
     private IEnumerable<(NumericUpDown Input, decimal? Value, string Label, string Unit, decimal Min, decimal Max, bool Integer)> LimitsNumericFields()
     {
         foreach (LimitRow row in _catalogLimitRows)
-            yield return (row.Input, row.Input.Value, row.Label.Text!, Texts.T("settings.unitCount"), row.Minimum, row.Maximum, true);
+            yield return (row.Input, row.Input.Value, row.Label.Text!, Texts.T(row.UnitKey), row.Minimum, row.Maximum, true);
         yield return (ArchiveTagFilterTagsPerListInput, ArchiveTagFilterTagsPerList, ArchiveTagFilterTagsPerListLabel, Texts.T("settings.unitCount"), Config.ArchiveTagFilterTagsPerListMinimum, Config.ArchiveTagFilterTagsPerListMaximum, true);
         yield return (UrlTextExportLimitMiBInput, UrlTextExportLimitMiB, UrlTextExportLimitMiBLabel, Texts.T("settings.unitMiB"), Config.UrlTextExportLimitMiBMinimum, Config.UrlTextExportLimitMiBMaximum, true);
         yield return (ExportHistorySizeMiBInput, ExportHistorySizeMiB, ExportHistorySizeMiBLabel, Texts.T("settings.unitMiB"), Config.ExportHistorySizeMiBMinimum, Config.ExportHistorySizeMiBMaximum, true);
@@ -223,6 +380,10 @@ public partial class SettingsEditor
         UpdateCatalogLimitTexts();
         Raise(new[]
         {
+            nameof(CatalogsGroupLabel), nameof(ArchiveIndexGroupLabel),
+            nameof(BackgroundPolicyGroupLabel), nameof(BackgroundPolicyGroupIntro),
+            nameof(ProductionWorkersHint), nameof(WorkerIdleMinutesHint),
+            nameof(SourceHeapMiBHint), nameof(FilterHeapMiBHint),
             nameof(ArchiveTagFilterTagsPerListLabel), nameof(ArchiveTagFilterTagsPerListHint),
             nameof(UrlTextExportLimitMiBLabel), nameof(UrlTextExportLimitMiBHint),
             nameof(ExportHistorySizeMiBLabel), nameof(ExportHistorySizeMiBHint),

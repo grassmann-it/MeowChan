@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Threading;
 using MeowChan.Ratings;
 
 namespace MeowChan.Desktop;
@@ -34,6 +35,7 @@ internal sealed partial class DesktopSessionHost
         // Passive first view for the archive; a damaged index publishes Unavailable, never an empty list.
         GetPrivateTagSnapshot();
         ReadAndPublishMediaPersons(notify: false);
+        Volatile.Write(ref _passiveMetadataInitialized, true);
     }
 
     private static bool MetadataReadError(Exception error)

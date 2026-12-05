@@ -879,7 +879,13 @@ public partial class MainWindow
                 && (InspectorMediaGrid.TryDismissKeyboardPreview(e.Source) || InspectorOpeningMedia.TryDismissKeyboardPreview(e.Source)))
             { e.Handled = true; return; }
             if (DownloadsWatcherTabShowing && WorkspaceInspector.IsVisible)
-            { e.Handled = true; ToggleWorkspaceDetails(); return; }
+            {
+                // An open removal question owns the first Escape; only a plain inspector closes here.
+                e.Handled = true;
+                if (_downloadsWatcherRemovalTarget is not null) CompleteDownloadsWatcherRemoval(confirm: false);
+                else ToggleWorkspaceDetails();
+                return;
+            }
             if (CanFocusDownloadSearch && (WorkspaceInspector.IsVisible || _downloadSearchOpen))
             {
                 e.Handled = true;

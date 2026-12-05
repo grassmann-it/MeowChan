@@ -8,7 +8,7 @@ public sealed class ArchiveCleanupJournalTests
     [Fact]
     public void LinuxDeviceChangeRequiresTheSameDurableVolumeIdentity()
     {
-        if (!OperatingSystem.IsLinux()) return;
+        if (!ProfileDirectoryIdentity.UsesBootLocalDeviceNumber) return;
         using TempDirectory directory = new();
         ProfileDirectoryIdentity current = ProfileDirectoryIdentity.Capture(directory.Path);
         ArchiveCleanupJournal journal = new(2, "binding", "profile", current.RelocationToken, "linux:block:stable",
@@ -21,5 +21,21 @@ public sealed class ArchiveCleanupJournalTests
         Assert.False(remounted.MatchesDirectory(current, "linux:block:other"));
         Assert.False(remounted.MatchesDirectory(current, null));
         Assert.True(journal.MatchesDirectory(current, null));
+    }
+
+    [Fact]
+    public void RelocationTokenAllowsBootLocalDeviceChangeOnlyWithConfirmedVolumeOnLinuxOrMacOS()
+    {
+        Assert.Equal(OperatingSystem.IsLinux() || OperatingSystem.IsMacOS(), ProfileDirectoryIdentity.UsesBootLocalDeviceNumber);
+        const string actual = "0000000001000004-0000000000123456-000000006789abcd-0000000011223344";
+        const string remounted = "0000000001000005-0000000000123456-000000006789abcd-0000000011223344";
+        const string differentInode = "0000000001000005-0000000000123457-000000006789abcd-0000000011223344";
+
+        Assert.True(ProfileDirectoryIdentity.MatchesRelocationToken(actual, actual, confirmedVolume: false, allowsDeviceReassignment: false));
+        Assert.True(ProfileDirectoryIdentity.MatchesRelocationToken(actual, remounted, confirmedVolume: true, allowsDeviceReassignment: true));
+        Assert.False(ProfileDirectoryIdentity.MatchesRelocationToken(actual, remounted, confirmedVolume: false, allowsDeviceReassignment: true));
+        Assert.False(ProfileDirectoryIdentity.MatchesRelocationToken(actual, remounted, confirmedVolume: true, allowsDeviceReassignment: false));
+        Assert.False(ProfileDirectoryIdentity.MatchesRelocationToken(actual, differentInode, confirmedVolume: true, allowsDeviceReassignment: true));
+        Assert.False(ProfileDirectoryIdentity.MatchesRelocationToken("short", "other", confirmedVolume: true, allowsDeviceReassignment: true));
     }
 }

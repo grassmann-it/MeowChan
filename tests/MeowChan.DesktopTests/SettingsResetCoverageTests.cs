@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Xml.Linq;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -82,6 +83,80 @@ public sealed class SettingsResetCoverageTests : IDisposable
             Assert.False(editor.SubmitUrlsOnPaste);
             Assert.False(toggle.IsChecked);
         });
+    }
+
+    [Fact]
+    public void MediaVerificationInputsValidateSaveDiscardAndResetTheDownloadDraft()
+    {
+        using TempDirectory profile = new();
+        new Config
+        {
+            WorkspaceMode = "Advanced", DownloadPath = profile.Path,
+            CompletedMediaVerificationHours = 120, CompletedMediaVerificationsPerMinute = 30
+        }.SaveConfig(profile.Path);
+        Config config = Config.LoadConfig(profile.Path);
+        WithEditors(config, (editor, _) =>
+        {
+            editor.IsAvailable = true;
+            NumericUpDown hours = ById<NumericUpDown>(editor, "CompletedMediaVerificationHoursInput");
+            NumericUpDown rate = ById<NumericUpDown>(editor, "CompletedMediaVerificationsPerMinuteInput");
+            ToggleSwitch onlyOnChange = ById<ToggleSwitch>(editor, "CheckInactiveMediaOnlyOnChangeInput");
+            Button save = editor.FindControl<Button>("SaveSettingsButton")!;
+            Assert.Equal((1m, (decimal?)120m, 720m), (hours.Minimum, hours.Value, hours.Maximum));
+            Assert.Equal((1m, (decimal?)30m, 600m), (rate.Minimum, rate.Value, rate.Maximum));
+            Assert.Equal(editor.CompletedMediaVerificationHoursHint, Assert.IsType<TextBlock>(ToolTip.GetTip(hours)).Text);
+            Assert.Equal(editor.CompletedMediaVerificationsPerMinuteHint, Assert.IsType<TextBlock>(ToolTip.GetTip(rate)).Text);
+            Assert.Equal(editor.CheckInactiveMediaOnlyOnChangeLabel, AutomationProperties.GetName(onlyOnChange));
+            Assert.Equal(editor.CheckInactiveMediaOnlyOnChangeHint, AutomationProperties.GetHelpText(onlyOnChange));
+            Assert.Contains("CheckInactiveMediaOnlyOnChangeInput", editor.ResettableInputNames);
+            Assert.True(onlyOnChange.IsChecked);
+
+            hours.Text = "721";
+            rate.Text = "0";
+            onlyOnChange.IsChecked = false;
+            Save();
+            Assert.True(editor.HasError);
+            Assert.True(editor.FindControl<TextBlock>("CompletedMediaVerificationHoursInputError")!.IsVisible);
+            Assert.True(editor.FindControl<TextBlock>("CompletedMediaVerificationsPerMinuteInputError")!.IsVisible);
+            AssertStored(120, 30, true);
+
+            editor.CancelChanges();
+            Assert.Equal(120m, hours.Value);
+            Assert.Equal(30m, rate.Value);
+            Assert.True(onlyOnChange.IsChecked);
+            hours.Value = 24;
+            rate.Value = 125;
+            onlyOnChange.IsChecked = false;
+            Assert.Equal(24m, editor.CompletedMediaVerificationHours);
+            Assert.Equal(125m, editor.CompletedMediaVerificationsPerMinute);
+            Save();
+            Assert.False(editor.HasError, editor.ErrorMessage);
+            AssertStored(24, 125, false);
+
+            editor.ResetDraft(SettingsEditor.SettingsResetScope.Downloads);
+            editor.DownloadPath = profile.Path;
+            Assert.Equal(72m, hours.Value);
+            Assert.Equal(60m, rate.Value);
+            Assert.True(onlyOnChange.IsChecked);
+            AssertStored(24, 125, false);
+            Save();
+            Assert.False(editor.HasError, editor.ErrorMessage);
+            AssertStored(72, 60, true);
+
+            void Save()
+            {
+                save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                BooruComponentDispatcher.Wait(WaitForSaveAsync(editor));
+            }
+        });
+
+        void AssertStored(int expectedHours, int expectedRate, bool expectedOnlyOnChange)
+        {
+            Config stored = Config.LoadConfig(profile.Path);
+            Assert.Equal(expectedHours, stored.CompletedMediaVerificationHours);
+            Assert.Equal(expectedRate, stored.CompletedMediaVerificationsPerMinute);
+            Assert.Equal(expectedOnlyOnChange, stored.CheckInactiveMediaOnlyOnChange);
+        }
     }
 
     [Theory]
@@ -248,7 +323,7 @@ public sealed class SettingsResetCoverageTests : IDisposable
         });
 
         using ProfileLease lease = ProfileLease.Acquire(profile);
-        DownloadQueue queue = new(1, 1024 * 1024);
+        await using DownloadQueue queue = new(1, 1024 * 1024);
         try
         {
             await using PluginSession restarted = new(profile, lease, Config.LoadConfig(profile), queue, Serilog.Core.Logger.None);
@@ -484,6 +559,7 @@ public sealed class SettingsResetCoverageTests : IDisposable
         ("BooruSearchTabsInput", SettingsEditor.SettingsResetScope.WorkerBudgets),
         ("BooruGallerySampleMiBInput", SettingsEditor.SettingsResetScope.WorkerBudgets),
         ("BooruGalleryCacheMiBInput", SettingsEditor.SettingsResetScope.WorkerBudgets),
+        ("BooruPreviewCacheMiBInput", SettingsEditor.SettingsResetScope.WorkerBudgets),
         ("MediaTagListWidthInput", SettingsEditor.SettingsResetScope.WorkerBudgets),
         ("MediaPanelWidthInput", SettingsEditor.SettingsResetScope.WorkerBudgets),
         ("MediaPanelMinimumPageWidthInput", SettingsEditor.SettingsResetScope.WorkerBudgets),
@@ -610,6 +686,77 @@ public sealed class SettingsResetCoverageTests : IDisposable
             AssertShows(saved);
         });
     }
+
+    private static readonly SettingsEditor.SettingsResetScope[] LimitsGroupScopes =
+    [
+        SettingsEditor.SettingsResetScope.LimitsCatalogs,
+        SettingsEditor.SettingsResetScope.LimitsLists,
+        SettingsEditor.SettingsResetScope.LimitsPreviews,
+        SettingsEditor.SettingsResetScope.LimitsImport,
+        SettingsEditor.SettingsResetScope.LimitsFolderSources,
+        SettingsEditor.SettingsResetScope.LimitsArchiveIndex,
+        SettingsEditor.SettingsResetScope.LimitsLocalTagger,
+        SettingsEditor.SettingsResetScope.LimitsQuickTag,
+        SettingsEditor.SettingsResetScope.LimitsBackgroundPolicy,
+        SettingsEditor.SettingsResetScope.LimitsWorkerBudgets,
+    ];
+
+    [Fact]
+    public void EachGroupResetResetsOnlyItsOwnGroupAndLeavesOtherSettingsAlone() => WithEditors((editor, defaults) =>
+    {
+        editor.IsAvailable = true;
+        AssertBindingsFlow(editor);
+
+        // 1. Downloads -> "Advanced: storage & performance" group reset leaves primary download fields untouched.
+        Control perfContainer = editor.FindControl<Control>("SettingsDownloadsPerformanceGroup")!;
+        Control[] perfInputs = perfContainer.GetLogicalDescendants().OfType<Control>()
+            .Where(control => control.Name is { } n && n.EndsWith("Input", StringComparison.Ordinal)).ToArray();
+        Assert.Equal(7, perfInputs.Length);
+
+        NumericUpDown recheck = editor.FindControl<NumericUpDown>("RecheckTimerInput")!;
+        NumericUpDown parallel = editor.FindControl<NumericUpDown>("ParallelDownloadsInput")!;
+        Assert.True(Perturb(recheck, Twin(defaults, "RecheckTimerInput")));
+        Assert.True(Perturb(parallel, Twin(defaults, "ParallelDownloadsInput")));
+        string recheckMoved = KeyOf(recheck);
+        string parallelMoved = KeyOf(parallel);
+
+        foreach (Control input in perfInputs)
+            Assert.True(Perturb(input, Twin(defaults, input.Name!)), input.Name + " could not be perturbed.");
+
+        editor.ResetDraft(SettingsEditor.SettingsResetScope.DownloadsPerformance);
+        Assert.Equal(recheckMoved, KeyOf(recheck));
+        Assert.Equal(parallelMoved, KeyOf(parallel));
+        foreach (Control input in perfInputs)
+            Assert.Equal(KeyOf(Twin(defaults, input.Name!)), KeyOf(input));
+
+        // 2. Storage & limits: every input inside SettingsLimitsBody is reset by exactly one of the ten group scopes, while ReserveInput stays untouched.
+        NumericUpDown reserve = editor.FindControl<NumericUpDown>("ReserveInput")!;
+        Assert.True(Perturb(reserve, Twin(defaults, "ReserveInput")));
+        string reserveMoved = KeyOf(reserve);
+
+        Control limitsBody = editor.FindControl<Control>("SettingsLimitsBody")!;
+        Control[] limitInputs = limitsBody.GetLogicalDescendants().OfType<Control>()
+            .Where(control => control.Name is { } n && n.EndsWith("Input", StringComparison.Ordinal)).ToArray();
+        Assert.True(limitInputs.Length >= 90, "Expected at least 90 inputs in SettingsLimitsBody, found " + limitInputs.Length);
+
+        List<string> partitionProblems = [];
+        foreach (Control input in limitInputs)
+        {
+            Control twin = Twin(defaults, input.Name!);
+            List<SettingsEditor.SettingsResetScope> matchingScopes = [];
+            foreach (SettingsEditor.SettingsResetScope groupScope in LimitsGroupScopes)
+            {
+                Assert.True(Perturb(input, twin), input.Name + " could not be perturbed.");
+                editor.ResetDraft(groupScope);
+                if (KeyOf(input) == KeyOf(twin))
+                    matchingScopes.Add(groupScope);
+            }
+            if (matchingScopes.Count != 1)
+                partitionProblems.Add(input.Name + ": reset by [" + string.Join(", ", matchingScopes) + "] (expected exactly 1 group scope)");
+        }
+        Assert.True(partitionProblems.Count == 0, string.Join("\n", partitionProblems));
+        Assert.Equal(reserveMoved, KeyOf(reserve));
+    });
 
     private static string Root(string relative, [CallerFilePath] string path = "") =>
         Path.GetFullPath(Path.Combine(Path.GetDirectoryName(path)!, "../..", relative));

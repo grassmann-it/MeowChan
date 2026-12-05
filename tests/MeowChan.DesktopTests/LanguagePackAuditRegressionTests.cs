@@ -99,4 +99,84 @@ public sealed class LanguagePackAuditRegressionTests : IDisposable
         }
         Assert.Empty(Texts.Warnings);
     }
+
+    [Fact]
+    public void GermanAndEnglish120TerminologyStaysConsistent()
+    {
+        foreach (KeyValuePair<string, string> entry in BuiltInCatalog.German)
+        {
+            if (entry.Key.StartsWith("shell.tagline.", StringComparison.Ordinal))
+                continue;
+
+            Assert.DoesNotContain("watcher", entry.Value, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("Plugin-Seite", entry.Value, StringComparison.Ordinal);
+            Assert.DoesNotContain("Quellen-Plugin", entry.Value, StringComparison.Ordinal);
+            Assert.DoesNotContain("Quellenplugins", entry.Value, StringComparison.Ordinal);
+            Assert.DoesNotContain("Marketplace", entry.Value, StringComparison.Ordinal);
+            Assert.DoesNotContain("Speicher und Limits", entry.Value, StringComparison.Ordinal);
+        }
+
+        Assert.Equal("The check was cancelled.", BuiltInCatalog.English["archive.localCheck.canceled"]);
+        Assert.DoesNotContain("verifiziert", BuiltInCatalog.German["localTagger.invalid"], StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("‘", BuiltInCatalog.English["downloadStorage.verificationHoursHint"], StringComparison.Ordinal);
+        Assert.DoesNotContain("‘", BuiltInCatalog.English["budgets.verificationBacklogHint"], StringComparison.Ordinal);
+        Assert.DoesNotContain("‘", BuiltInCatalog.English["media.collections.threadSet"], StringComparison.Ordinal);
+        Assert.Contains(BuiltInCatalog.English["booru.accounts.grantWatcher"], BuiltInCatalog.English["downloads.watcher.accountRequired"], StringComparison.Ordinal);
+        Assert.Contains(BuiltInCatalog.German["booru.accounts.grantWatcher"], BuiltInCatalog.German["downloads.watcher.accountRequired"], StringComparison.Ordinal);
+        Assert.Contains(BuiltInCatalog.English["settings.storageLimits"], BuiltInCatalog.English["media.collections.limit"], StringComparison.Ordinal);
+        Assert.Contains(BuiltInCatalog.German["settings.storageLimits"], BuiltInCatalog.German["media.collections.limit"], StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [MemberData(nameof(BundledLanguagePackCompletenessTests.BundledCodes), MemberType = typeof(BundledLanguagePackCompletenessTests))]
+    public void CrossReferencedUiLabelsAnd120GlossaryTermsStayAligned(string code)
+    {
+        Texts.SetLanguage(code);
+
+        Assert.Contains(Texts.T("booru.accounts.grantWatcher"), Texts.T("downloads.watcher.accountRequired"), StringComparison.Ordinal);
+        Assert.Contains(Texts.T("booru.accounts.title"), Texts.T("booru.disabledSource.accountSeparate"), StringComparison.Ordinal);
+        Assert.Contains(Texts.T("settings.storageLimits"), Texts.T("media.collections.limit", 50), StringComparison.Ordinal);
+        Assert.DoesNotContain("Marketplace", Texts.T("budgets.pluginSourcesPerWorkerHint", 4, 1, 16), StringComparison.Ordinal);
+
+        foreach (string key in new[]
+        {
+            "settings.unitMilliseconds",
+            "budgets.completionScanVisibleMilliseconds",
+            "budgets.completionScanVisibleMillisecondsHint",
+            "budgets.completionScanTrayMilliseconds",
+            "budgets.completionScanTrayMillisecondsHint",
+            "budgets.downloadTrimAfterJobs",
+            "budgets.downloadTrimAfterJobsHint",
+            "settings.parallelDownloadsPerSource",
+            "settings.parallelDownloadsPerSourceHint",
+            "work.confirmLocation",
+            "work.unconfirmedFiles",
+            "work.confirmLocationSummary"
+        })
+        {
+            string value = Texts.T(key);
+            Assert.False(string.IsNullOrWhiteSpace(value));
+            Assert.NotEqual(BuiltInCatalog.English[key], value);
+            Assert.NotEqual(key, value);
+        }
+
+        if (code == "ja")
+        {
+            Assert.DoesNotContain("ウォッチ", Texts.T("downloads.watcher.tab"), StringComparison.Ordinal);
+            Assert.DoesNotContain("ウォッチ", Texts.T("downloads.watcher.accountRequired"), StringComparison.Ordinal);
+            Assert.DoesNotContain("ウォッチ", Texts.T("booru.accounts.grantWatcher"), StringComparison.Ordinal);
+        }
+        else if (code == "fr")
+        {
+            Assert.Contains("justificatifs de vérification", Texts.T("downloadStorage.verificationHistoryHint", 4096, 1, 65536), StringComparison.Ordinal);
+            Assert.DoesNotContain("greffons", Texts.T("budgets.pluginSourcesPerWorker"), StringComparison.OrdinalIgnoreCase);
+        }
+        else if (code == "it")
+        {
+            Assert.DoesNotContain("discussione", Texts.T("readerThreadInfo.failed"), StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("discussioni", Texts.T("media.collections.threadSet"), StringComparison.OrdinalIgnoreCase);
+        }
+
+        Assert.Empty(Texts.Warnings);
+    }
 }

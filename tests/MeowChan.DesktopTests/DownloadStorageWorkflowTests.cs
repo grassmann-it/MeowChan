@@ -1,12 +1,17 @@
+using System.Security.Cryptography;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using MeowChan.Archive;
+using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
+using MeowChan.Gallery;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
+using MeowChan.Storage;
 
 namespace MeowChan.DesktopTests;
 
@@ -96,6 +101,154 @@ public sealed class DownloadStorageWorkflowTests
         }
         finally { management.Close(); }
     });
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public void FullInventoryHidesBooruPathsForPresentAndMissingOriginals(bool present, bool unconfirmed) =>
+        DownloadWindowFixture.Run(async fixture =>
+        {
+            using TempDirectory source = new();
+            using TempDirectory target = new();
+            MainWindow window = fixture.Window;
+            DesktopSessionHost host = window.SessionHost;
+            Directory.CreateDirectory(host.Config.DownloadPath);
+            ProfileLease lease = host.ProfileLeaseForTests;
+            BooruCatalogStore catalog = Assert.IsType<BooruCatalogStore>(host.LocalMediaCatalog);
+            const string hiddenId = "793482125";
+            string hiddenPath = Path.Combine(source.Path, "danbooru", hiddenId);
+            string visiblePath = Path.Combine(source.Path, "danbooru", "109");
+            byte[] bytes = [21, 33, 89, 144];
+            string sha256 = Convert.ToHexString(SHA256.HashData(bytes));
+            await SeedAsync(hiddenPath, hiddenId, BooruPostClaimRating.Explicit, "e");
+            await SeedAsync(visiblePath, "109", BooruPostClaimRating.General, "g");
+            if (!present) Directory.Delete(hiddenPath, recursive: true);
+            SetCeiling(BooruPostClaimRating.Explicit);
+
+            Click(fixture.Find<Button>("SettingsNavigationButton"));
+            SettingsEditor editor = window.SettingsEditor;
+            var categories = editor.FindControl<StackPanel>("SettingsCategoryLinks")!;
+            Click(Assert.Single(categories.Children.OfType<ToggleButton>(), button => Equals(button.Tag, "settings.downloads")));
+            editor.FindControl<TextBox>("DownloadPathInput")!.Text = target.Path;
+            editor.FindControl<NumericUpDown>("ReserveInput")!.Value = 0;
+            fixture.Layout();
+            Click(editor.FindControl<Button>("SaveSettingsButton")!);
+            Window management = await OwnedAsync(window, "DownloadStorageWindow");
+            try
+            {
+                RadioButton all = Find<RadioButton>(management, "DownloadStorageAllManaged");
+                await BooruTestSupport.WaitAsync(() => all.IsEffectivelyEnabled, "the real relocation status");
+                all.IsChecked = true;
+                Find<CheckBox>(management, "DownloadStorageIncludeBooru").IsChecked = true;
+                Button preview = Find<Button>(management, "DownloadStoragePreview");
+                TextBlock summary = Find<TextBlock>(management, "DownloadStoragePreview");
+                Click(preview);
+                await BooruTestSupport.WaitAsync(() => summary.Text?.Contains(hiddenPath, StringComparison.Ordinal) == true,
+                    present ? "the allowed Booru source root" : "the allowed missing directory finding");
+                if (!present) Assert.Contains(Texts.T("downloadStorage.finding.MissingMedia"), summary.Text);
+                Assert.Contains(visiblePath, summary.Text);
+
+                if (unconfirmed) catalog.MarkContentUnconfirmed(BooruPostKey.FromLegacy("danbooru", hiddenId), BooruPostClaimPresence.Rating);
+                else SetCeiling(BooruPostClaimRating.General);
+                await BooruTestSupport.WaitAsync(() => summary.Text == null && preview.IsEffectivelyEnabled, "the stale preview to clear");
+                Click(preview);
+                string hidden = Texts.T("downloadStorage.finding.contentHidden");
+                await BooruTestSupport.WaitAsync(() => summary.Text?.Contains(hidden, StringComparison.Ordinal) == true,
+                    "the redacted preview");
+                Assert.Single(summary.Text!.Split('\n').Where(line => line == hidden));
+                Assert.DoesNotContain(hiddenPath, summary.Text);
+                Assert.DoesNotContain(hiddenId, summary.Text);
+                Assert.Contains(visiblePath, summary.Text);
+                Assert.Equal(present, Directory.Exists(hiddenPath));
+                Assert.Equal(Path.Combine(hiddenPath, "original.png"), catalog.Read().TryGetPost("danbooru", hiddenId)?.LocalPath);
+                Assert.False(File.Exists(Path.Combine(host.ProfileDirectory, StorageRelocationJournal.FileName)));
+            }
+            finally { management.Close(); }
+
+            async Task SeedAsync(string directory, string id, BooruPostClaimRating rating, string rawRating)
+            {
+                using MemoryStream payload = new(bytes);
+                MediaCommitResult result = await new MediaStore().CommitLocalFileAsync(directory, "original.png",
+                    BooruMediaIdentity.MediaIdentifier(id), "original.png", payload, sha256, bytes.Length, BooruComponentDispatcher.Cancellation);
+                catalog.UpsertPost(new("danbooru", id, BooruPostClaimPresence.Rating, Rating: rating, RawRating: rawRating), DateTimeOffset.UtcNow);
+                catalog.LinkLocalAsset("danbooru", id, result.AssetId!, result.Path);
+            }
+
+            void SetCeiling(BooruPostClaimRating maximum)
+            {
+                var store = new BooruContentProfileStore(lease);
+                using ProfileAdmissionToken writer = lease.Admission.EnterOrdinaryWriter();
+                host.LocalMediaContent.Publish(store.SaveAdmitted(new(maximum, string.Empty, []), store.Load().Revision, writer));
+            }
+        });
+
+    [Fact]
+    public void StorageBooruVisibilityCachesUnchangedCatalogAndInvalidatesOnBoundaryOrObservationChanges() =>
+        DownloadWindowFixture.Run(async fixture =>
+        {
+            using TempDirectory source = new();
+            DesktopSessionHost host = fixture.Window.SessionHost;
+            ProfileLease lease = host.ProfileLeaseForTests;
+            BooruCatalogStore catalog = Assert.IsType<BooruCatalogStore>(host.LocalMediaCatalog);
+            string explicitPath = Path.Combine(source.Path, "danbooru", "501");
+            string generalPath = Path.Combine(source.Path, "danbooru", "502");
+            byte[] bytes = [1, 2, 3, 4];
+            string sha256 = Convert.ToHexString(SHA256.HashData(bytes));
+            await SeedAsync(explicitPath, "501", BooruPostClaimRating.Explicit, "e");
+            await SeedAsync(generalPath, "502", BooruPostClaimRating.General, "g");
+            SetCeiling(BooruPostClaimRating.Explicit);
+
+            int scansBefore = host.StorageBooruVisibilityScansForTests;
+            var first = await host.ReadStorageBooruVisibilityAsync([], [], default);
+            var second = await host.ReadStorageBooruVisibilityAsync([], [], default);
+            Assert.NotNull(first);
+            Assert.Empty(first!.Value.HiddenDirectories);
+            Assert.NotNull(second);
+            Assert.Empty(second!.Value.HiddenDirectories);
+            Assert.Equal(scansBefore + 1, host.StorageBooruVisibilityScansForTests);
+
+            // Lowering the ceiling invalidates the cached scan and then caches the stricter result.
+            SetCeiling(BooruPostClaimRating.General);
+            var tightened = await host.ReadStorageBooruVisibilityAsync([], [], default);
+            var tightenedAgain = await host.ReadStorageBooruVisibilityAsync([], [], default);
+            Assert.Contains(explicitPath, tightened!.Value.HiddenDirectories);
+            Assert.DoesNotContain(generalPath, tightened.Value.HiddenDirectories);
+            Assert.Equal(tightened.Value.HiddenDirectories, tightenedAgain!.Value.HiddenDirectories);
+            Assert.Equal(scansBefore + 2, host.StorageBooruVisibilityScansForTests);
+
+            // An active observed page bypasses the cache so transient stricter evidence hides immediately.
+            BooruPostClaim incoming = new("danbooru", "502", BooruPostClaimPresence.Rating,
+                Rating: BooruPostClaimRating.Explicit, RawRating: "e");
+            using (catalog.HoldObservedPage([incoming]))
+            {
+                var duringPage = await host.ReadStorageBooruVisibilityAsync([], [], default);
+                Assert.Contains(generalPath, duringPage!.Value.HiddenDirectories);
+            }
+            var afterPage = await host.ReadStorageBooruVisibilityAsync([], [], default);
+            Assert.DoesNotContain(generalPath, afterPage!.Value.HiddenDirectories);
+
+            // Marking a post unconfirmed bumps LocalRatingRevision and immediately hides its directory.
+            catalog.MarkContentUnconfirmed(BooruPostKey.FromLegacy("danbooru", "502"), BooruPostClaimPresence.Rating);
+            var unconfirmed = await host.ReadStorageBooruVisibilityAsync([], [], default);
+            Assert.Contains(generalPath, unconfirmed!.Value.HiddenDirectories);
+
+            async Task SeedAsync(string directory, string id, BooruPostClaimRating rating, string rawRating)
+            {
+                using MemoryStream payload = new(bytes);
+                MediaCommitResult result = await new MediaStore().CommitLocalFileAsync(directory, "original.png",
+                    BooruMediaIdentity.MediaIdentifier(id), "original.png", payload, sha256, bytes.Length, BooruComponentDispatcher.Cancellation);
+                catalog.UpsertPost(new("danbooru", id, BooruPostClaimPresence.Rating, Rating: rating, RawRating: rawRating), DateTimeOffset.UtcNow);
+                catalog.LinkLocalAsset("danbooru", id, result.AssetId!, result.Path);
+            }
+
+            void SetCeiling(BooruPostClaimRating maximum)
+            {
+                var store = new BooruContentProfileStore(lease);
+                using ProfileAdmissionToken writer = lease.Admission.EnterOrdinaryWriter();
+                host.LocalMediaContent.Publish(store.SaveAdmitted(new(maximum, string.Empty, []), store.Load().Revision, writer));
+            }
+        });
 
     [Fact]
     public void VolumeCheckReportsForeignAndUnavailableDriveWithoutWritingToTheFolder() => BooruComponentDispatcher.Run(async () =>

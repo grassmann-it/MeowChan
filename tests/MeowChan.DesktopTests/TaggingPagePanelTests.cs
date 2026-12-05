@@ -436,7 +436,7 @@ public sealed class TaggingPagePanelTests
         bool changed = false;
         TaskCompletionSource writing = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource finish = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        fixture.Page.DecisionForEntries = (entries, initialFocus) =>
+        fixture.Page.DecisionForEntries = (entries, initialFocus, _) =>
         {
             Assert.Equal(QuickTagInitialFocus.TagInput, initialFocus);
             Assert.Equal(key, MediaLibraryFilterEngine.AssetKey(Assert.Single(entries)));

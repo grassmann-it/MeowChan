@@ -5,6 +5,8 @@ using System.Threading.Tasks;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.Desktop;
@@ -48,6 +50,8 @@ internal partial class FirstRunSetupWindow
             else
                 SetupChanSourcesList.Children.Add(toggle);
         }
+        CommandBindings.ShowIconBeforeText(SetupSourcesAllButton, "check-square", wrapLabel: true);
+        CommandBindings.ShowIconBeforeText(SetupSourcesSettingsLink, "settings", wrapLabel: true);
         SetupChanSourcesGroup.IsVisible = SetupChanSourcesList.Children.Count > 0;
         SetupBooruSourcesGroup.IsVisible = SetupBooruSourcesList.Children.Count > 0;
         SetupSourcesSection.IsVisible = true;
@@ -58,19 +62,19 @@ internal partial class FirstRunSetupWindow
     {
         if (!HasSourceStep) return;
         SetupSourcesHeading.Text = Texts.T("setup.sources.heading");
-        SetupSourcesAllButton.Content = Texts.T("setup.sources.enableAll");
-        SetupSourcesSkipButton.Content = Texts.T(_sourcesSkipped ? "setup.sources.customize" : "setup.sources.skip");
+        SetActionLabel(SetupSourcesAllButton, "setup.sources.enableAll");
+        string sourceActionIcon = _sourcesSkipped ? "list" : "skip-forward";
+        if (IconButtons.KeyOf(SetupSourcesSkipButton) != sourceActionIcon)
+            CommandBindings.ShowIconBeforeText(SetupSourcesSkipButton, sourceActionIcon, wrapLabel: true);
+        SetActionLabel(SetupSourcesSkipButton, _sourcesSkipped ? "setup.sources.customize" : "setup.sources.skip");
         SetupSourcesContentWarning.Text = Texts.T("setup.sources.explicitWarning");
-        SetupSourcesSettingsLink.Content = Texts.T("setup.sources.openContentSettings");
+        SetActionLabel(SetupSourcesSettingsLink, "setup.sources.openContentSettings");
         SetupChanSourcesLabel.Text = Texts.T("setup.sources.chanGroup");
         SetupBooruSourcesLabel.Text = Texts.T("setup.sources.booruGroup");
         SetupSourcesLaterHint.Text = Texts.T("setup.sources.laterHint");
         SetupSourcesGroups.IsVisible = !_sourcesSkipped;
         SetupSourcesAllButton.IsVisible = !_sourcesSkipped;
         AutomationProperties.SetName(SetupSourcesHeading, SetupSourcesHeading.Text);
-        AutomationProperties.SetName(SetupSourcesAllButton, Texts.T("setup.sources.enableAll"));
-        AutomationProperties.SetName(SetupSourcesSkipButton, Texts.T(_sourcesSkipped ? "setup.sources.customize" : "setup.sources.skip"));
-        AutomationProperties.SetName(SetupSourcesSettingsLink, Texts.T("setup.sources.openContentSettings"));
         foreach ((BundledSourceInfo source, CheckBox toggle) in _sourceToggles)
             AutomationProperties.SetHelpText(toggle, Texts.T("setup.sources.toggleHint", source.DisplayName));
     }

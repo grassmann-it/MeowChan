@@ -76,9 +76,23 @@ internal static class BooruTabDocument
         return changed;
     }
 
+    /// <summary>
+    /// Whether written tab caches pass through the profile's content filter. Ready rules filter; unreadable or newer
+    /// rules fail closed through their filter. A profile without a document (older releases, before the first choice)
+    /// keeps its cached rows: they predate any choice and stay hidden until the user confirms one.
+    /// </summary>
+    internal static bool RedactsCachedRows(BooruContentProfileState state) => state != BooruContentProfileState.Missing;
+
     // Called after normalization. The SDK's persisted enums have the same numeric values as the
     // corresponding archive enums. Only the claims used by the content policy are needed here.
-    internal static bool RedactCachedRows(JsonObject document, BooruContentFilter filter)
+    internal static bool RedactCachedRows(JsonObject document, BooruContentFilter filter) =>
+        RedactCachedRows(document, claim => filter.Evaluate(claim).IsAllowed);
+
+    /// <summary>Redacts with the newer evidence of the profile's catalog and pending fence; null catalog: nothing passes.</summary>
+    internal static bool RedactCachedRows(JsonObject document, BooruContentFilter filter, BooruCatalogSnapshot? catalog) =>
+        RedactCachedRows(document, claim => catalog?.AllowsCachedClaim(claim, filter) == true);
+
+    internal static bool RedactCachedRows(JsonObject document, Func<BooruPostClaim, bool> allows)
     {
         bool changed = false;
         foreach (JsonNode? node in ReadTabs((JsonObject)document["state"]!))
@@ -92,7 +106,7 @@ internal static class BooruTabDocument
                     || String(id, "sourceId") != source || String(id, "postId") is not { } postId
                     || !new BooruPostKey(source, instance, postId).IsValid)
                     throw InvalidDocument();
-                if ((id.Count == 2 && IsKeyOnly(row, post)) || AllowsCachedPost(post, source, instance, postId, filter)) continue;
+                if ((id.Count == 2 && IsKeyOnly(row, post)) || AllowsCachedPost(post, source, instance, postId, allows)) continue;
                 rows[index] = new JsonObject
                 {
                     ["post"] = new JsonObject
@@ -108,6 +122,25 @@ internal static class BooruTabDocument
         return changed;
     }
 
+    internal static System.Collections.Generic.IEnumerable<(BooruPostKey, BooruPostClaimPresence)> CachedContent(string directory)
+    {
+        if (RegularProfileFile.ReadBoundedText(Path.Combine(directory, FileName), MaximumFileBytes) is not { } text) yield break;
+        var document = Parse(text);
+        Normalize(document);
+        foreach (var target in ReadTabs((JsonObject)document["state"]!).OfType<JsonObject>())
+        {
+            if (target["rows"] is not JsonArray rows) continue;
+            foreach (var row in rows.OfType<JsonObject>())
+            {
+                if (row["post"] is not JsonObject post || post["id"] is not JsonObject id
+                    || String(id, "sourceId") is not { } source || String(id, "postId") is not { } postId) throw InvalidDocument();
+                var fields = (BooruPostClaimPresence)(Integer(post, "fields") ?? 0);
+                yield return (new(source, String(target, "instanceId") ?? BooruPostKey.DefaultInstance, postId),
+                    fields & (BooruPostClaimPresence.Rating | BooruPostClaimPresence.Tags | BooruPostClaimPresence.Score));
+            }
+        }
+    }
+
     private static bool IsKeyOnly(JsonObject row, JsonObject post) =>
         row.Count == 2 && row.ContainsKey("preview") && row["preview"] is null && Integer(post, "fields") == 0
         && post.All(property => property.Key switch
@@ -121,7 +154,7 @@ internal static class BooruTabDocument
         });
 
     private static bool AllowsCachedPost(JsonObject post, string source, string instance, string postId,
-        BooruContentFilter filter)
+        Func<BooruPostClaim, bool> allows)
     {
         try
         {
@@ -134,8 +167,8 @@ internal static class BooruTabDocument
                 ? items.Select(item => item is JsonObject tag && String(tag, "name") is { } name
                     ? new BooruPostClaimTag(name, BooruPostClaimTagCategory.Unknown) : throw InvalidDocument()).ToArray()
                 : null;
-            return filter.Evaluate(new(source, postId, fields, Rating: (BooruPostClaimRating)(Integer(post, "rating") ?? 0),
-                RawRating: String(post, "rawRating"), Score: score, Tags: tags, InstanceId: instance)).IsAllowed;
+            return allows(new(source, postId, fields, Rating: (BooruPostClaimRating)(Integer(post, "rating") ?? 0),
+                RawRating: String(post, "rawRating"), Score: score, Tags: tags, InstanceId: instance));
         }
         catch (InvalidDataException) { return false; }
     }

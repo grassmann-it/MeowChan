@@ -76,6 +76,8 @@ internal static class MediaLibraryIndexCache
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         MaxDepth = 8,
+        // Streamed in large chunks both ways (the default is 16 KiB): a big index reads and writes with few calls into the streams.
+        DefaultBufferSize = StreamBufferBytes,
         Converters = { new ThreadConverter(reader), new EntryConverter(reader), new ManifestConverter(reader) }
     };
 
@@ -230,6 +232,11 @@ internal static class MediaLibraryIndexCache
         Directory.CreateDirectory(directory);
         try
         {
+            // Choose the format early: when even a lower bound of the plain JSON is above the budget, the plain attempt would only
+            // serialize up to the limit and then be repeated packed. The bound counts characters of values that are always written
+            // and fixed per-entry syntax, so it never exceeds the real size: it only ever skips a write that would have failed.
+            long lowerBound = PlainLowerBoundBytes(snapshot.Entries);
+            if (lowerBound > limit) throw new LimitExceededException(lowerBound, limit);
             return await WriteFileAsync(path, document, limit, token).ConfigureAwait(false);
         }
         catch (LimitExceededException error)
@@ -251,6 +258,26 @@ internal static class MediaLibraryIndexCache
         catch (ValueTooLongException) { return TooLarge(0, limit); }
     }
 
+    /// <summary>Fixed syntax every entry object has at least: braces, the Rev/First/Kind/Missing/Loose/Old members and their commas.</summary>
+    internal const int MinimumEntrySyntaxBytes = 80;
+
+    /// <summary>
+    /// A size the plain JSON of <paramref name="entries"/> is never below (a value's UTF-8 is at least one byte per UTF-16 unit, escapes only add).
+    /// </summary>
+    internal static long PlainLowerBoundBytes(IReadOnlyList<MediaLibraryEntry> entries)
+    {
+        long bytes = 0;
+        foreach (MediaLibraryEntry entry in entries)
+            bytes += MinimumEntrySyntaxBytes + entry.Thread.Source.Length + entry.Thread.Board.Length + (entry.Thread.Thread?.Length ?? 0)
+                + entry.ThreadTitle.Length + entry.Variant.Length + (entry.Directory?.Length ?? 0) + (entry.AssetId?.Length ?? 0)
+                + (entry.Sha256?.Length ?? 0) + (entry.Name?.Length ?? 0) + (entry.MediaId?.Length ?? 0) + (entry.PostId?.Length ?? 0)
+                + (entry.AttachmentRevisionKey?.Length ?? 0);
+        return bytes;
+    }
+
+    /// <summary>Buffer of the cache streams (and of the serializer): few, large reads and writes for a file of up to a gigabyte.</summary>
+    internal const int StreamBufferBytes = 256 * 1024;
+
     private static MediaLibraryIndexCacheWrite TooLarge(long bytes, long limit) =>
         new(MediaLibraryIndexCacheWriteStatus.TooLarge, bytes, limit, null);
 
@@ -262,7 +289,8 @@ internal static class MediaLibraryIndexCache
         try
         {
             long written;
-            await using (FileStream file = new(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.None))
+            // Buffered below the limit counter: the counter sees every byte, the disk sees few large writes.
+            await using (FileStream file = new(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, StreamBufferBytes, FileOptions.None))
             {
                 using LimitedWriteStream disk = new(file, limit);
                 if (packed != null)
@@ -794,6 +822,11 @@ internal sealed class MediaLibraryIndexCacheFile(string path)
     // The last index refused for its size, so an unchanged oversized index is not written up to the limit on every visit.
     private MediaLibraryIndexCacheWrite? _refused;
     private MediaLibrarySnapshot? _refusedSnapshot;
+    /// <summary>
+    /// Set while a hidden page has given up the index graph. An in-flight save still publishes its file but no longer
+    /// stores the snapshot on this object; the next load fills it again.
+    /// </summary>
+    private volatile bool _released;
 
     private static SemaphoreSlim GateFor(string path)
     {
@@ -813,10 +846,23 @@ internal sealed class MediaLibraryIndexCacheFile(string path)
         try
         {
             MediaLibraryIndexCacheRead? read = await MediaLibraryIndexCache.LoadAsync(path, cancellationToken).ConfigureAwait(false);
+            _released = false;
             (_persisted, _identity, _bytes, _files) = (read?.Snapshot, read?.Identity, read?.Bytes ?? 0, read?.Files ?? default);
             return _persisted;
         }
         finally { _gate.Release(); }
+    }
+
+    /// <summary>
+    /// Drops the index graph this file object retained from the last load or save. The page calls this when it is hidden
+    /// in the tray; the on-disk generation stays usable and is read again when the page is shown.
+    /// </summary>
+    internal void ReleaseRetainedIndex()
+    {
+        _released = true;
+        _persisted = null;
+        _refused = null;
+        _refusedSnapshot = null;
     }
 
     internal Task<MediaLibraryIndexCacheWrite> SaveAsync(MediaLibrarySnapshot snapshot, long limitBytes, CancellationToken cancellationToken = default) =>
@@ -833,6 +879,8 @@ internal sealed class MediaLibraryIndexCacheFile(string path)
             long limit = Math.Clamp(limitBytes, 1, MediaLibraryIndexCache.MaximumBytes);
             if (_identity is { } known && MediaLibrarySnapshot.SameContent(_persisted, snapshot) && MediaLibraryCacheFiles.Inspect(path) == _files)
             {
+                // A full rebuild can produce equal entries on a new graph already held by the page.
+                _persisted = snapshot;
                 SkippedWrites++;
                 // The file stays readable even above a lowered limit; the page still says how close it is.
                 return new(MediaLibraryIndexCacheWriteStatus.Unchanged, _bytes, limit, known);
@@ -841,6 +889,7 @@ internal sealed class MediaLibraryIndexCacheFile(string path)
             if (_refused is { } refused && refused.LimitBytes == limit && MediaLibrarySnapshot.SameContent(_refusedSnapshot, snapshot)
                 && (refused.Status != MediaLibraryIndexCacheWriteStatus.TooManyEntries || MediaLibraryIndexCache.ExceedsCountLimits(snapshot, entryLimit, threadLimit)))
             {
+                _refusedSnapshot = snapshot;
                 SkippedWrites++;
                 return refused;
             }
@@ -848,11 +897,13 @@ internal sealed class MediaLibraryIndexCacheFile(string path)
             if (result.Status == MediaLibraryIndexCacheWriteStatus.Written)
             {
                 Writes++;
-                (_persisted, _identity, _bytes, _files) = (snapshot, result.Identity, result.Bytes, result.Files);
+                (_identity, _bytes, _files) = (result.Identity, result.Bytes, result.Files);
+                // A page hidden during the save must not receive the graph back through this object.
+                _persisted = _released ? null : snapshot;
                 (_refused, _refusedSnapshot) = (null, null);
             }
             else if (result.Status is MediaLibraryIndexCacheWriteStatus.TooLarge or MediaLibraryIndexCacheWriteStatus.TooManyEntries)
-                (_refused, _refusedSnapshot) = (result, snapshot);
+                (_refused, _refusedSnapshot) = _released ? (null, null) : (result, snapshot);
             return result;
         }
         finally { _gate.Release(); }

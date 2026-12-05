@@ -21,6 +21,21 @@ public sealed class SettingsResetContractTests
         ("ResetBehaviorButton", "settings.behavior")
     ];
 
+    private static readonly (string Name, string Scope)[] GroupResets =
+    [
+        ("DownloadsPerformanceGroupResetButton", "settings.group-reset.downloads-performance"),
+        ("LimitsCatalogsGroupResetButton", "settings.group-reset.limits-catalogs"),
+        ("LimitsListsGroupResetButton", "settings.group-reset.limits-lists"),
+        ("LimitsPreviewsGroupResetButton", "settings.group-reset.limits-previews"),
+        ("LimitsImportGroupResetButton", "settings.group-reset.limits-import"),
+        ("LimitsFolderSourcesGroupResetButton", "settings.group-reset.limits-folder-sources"),
+        ("LimitsArchiveIndexGroupResetButton", "settings.group-reset.limits-archive-index"),
+        ("LimitsLocalTaggerGroupResetButton", "settings.group-reset.limits-local-tagger"),
+        ("LimitsQuickTagGroupResetButton", "settings.group-reset.limits-quick-tag"),
+        ("LimitsBackgroundPolicyGroupResetButton", "settings.group-reset.limits-background-policy"),
+        ("LimitsWorkerBudgetsGroupResetButton", "settings.group-reset.limits-worker-budgets"),
+    ];
+
     [Fact]
     public void ResetButtonsCoverEveryEditableSectionButNotTheShortcutEditor()
     {
@@ -41,6 +56,18 @@ public sealed class SettingsResetContractTests
             Assert.Equal("OnResetCategoryClick", (string?)button.Attribute("Click"));
             Assert.Equal("{Binding ResetLabel}", (string?)button.Attribute("Content"));
             Assert.Equal("{Binding IsEditable}", (string?)button.Attribute("IsEnabled"));
+        }
+
+        Assert.Equal(SettingsEditor.GroupResetButtonNames, GroupResets.Select(entry => entry.Name));
+        foreach ((string name, string scope) in GroupResets)
+        {
+            XElement button = SingleNamed(markup, x, name);
+            Assert.Equal(scope, (string?)button.Attribute("Tag"));
+            Assert.Equal("OnResetCategoryClick", (string?)button.Attribute("Click"));
+            Assert.Equal("{Binding ResetGroupLabel}", (string?)button.Attribute("Content"));
+            Assert.Equal("{Binding IsEditable}", (string?)button.Attribute("IsEnabled"));
+            Assert.False(string.IsNullOrWhiteSpace((string?)button.Attribute("AutomationProperties.Name")));
+            Assert.False(string.IsNullOrWhiteSpace((string?)button.Attribute("ToolTip.Tip")));
         }
 
         Assert.DoesNotContain(markup.Descendants(), element =>

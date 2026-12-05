@@ -45,7 +45,7 @@ public sealed class ProviderHttpIntegrationTests
         };
         using HttpClient client = new HttpClient(handler);
         IImageBoard provider = Provider(eightKun, client);
-        DownloadQueue queue = new DownloadQueue(1, 1024 * 1024);
+        await using DownloadQueue queue = new DownloadQueue(1, 1024 * 1024);
         await using Registry registry = NewRegistry(provider, queue, directory.Path);
         IThread thread = (await registry.AddAsync(ThreadUrl(eightKun))).Thread!;
         IManualThread observed = Assert.IsAssignableFrom<IManualThread>(thread);
@@ -87,8 +87,9 @@ public sealed class ProviderHttpIntegrationTests
         };
         using HttpClient client = new HttpClient(handler);
         IThread thread = Provider(eightKun, client).GetThread(new Uri(ThreadUrl(eightKun)));
+        await using DownloadQueue queue = new(1, 1024 * 1024);
 
-        await Assert.ThrowsAsync<InvalidDataException>(() => thread.checkThreadAsync(new DownloadQueue(1, 1024 * 1024)));
+        await Assert.ThrowsAsync<InvalidDataException>(() => thread.checkThreadAsync(queue));
 
         Assert.Equal(0, body.ReadAttempts);
         Assert.True(body.Disposed);
@@ -108,7 +109,7 @@ public sealed class ProviderHttpIntegrationTests
         };
         using HttpClient client = new HttpClient(handler);
         IThread thread = Provider(eightKun, client).GetThread(new Uri(ThreadUrl(eightKun)));
-        DownloadQueue queue = new DownloadQueue(1, 1024 * 1024);
+        await using DownloadQueue queue = new DownloadQueue(1, 1024 * 1024);
 
         await Assert.ThrowsAnyAsync<JsonException>(() => thread.checkThreadAsync(queue));
         await thread.checkThreadAsync(queue);
@@ -138,7 +139,7 @@ public sealed class ProviderHttpIntegrationTests
             }
         };
         using HttpClient client = new HttpClient(handler);
-        DownloadQueue queue = new DownloadQueue(1, 1024 * 1024);
+        await using DownloadQueue queue = new DownloadQueue(1, 1024 * 1024);
         await using Registry registry = NewRegistry(Provider(false, client), queue, directory.Path);
         try
         {
@@ -195,7 +196,7 @@ public sealed class ProviderHttpIntegrationTests
             }
         };
         using HttpClient client = new HttpClient(handler);
-        DownloadQueue queue = new DownloadQueue(1, 1024 * 1024);
+        await using DownloadQueue queue = new DownloadQueue(1, 1024 * 1024);
         await using Registry registry = NewRegistry(Provider(eightKun, client), queue, directory.Path);
         try
         {
@@ -238,7 +239,8 @@ public sealed class ProviderHttpIntegrationTests
             ThreadReply = (_, _, _) => Task.FromResult(Json("{\"posts\":[{\"no\":123,\"locked\":1,\"sub\":\"Locked\"}]}"))
         };
         using HttpClient client = new HttpClient(handler);
-        await using Registry registry = NewRegistry(Provider(true, client), new DownloadQueue(1, 1024 * 1024), directory.Path);
+        await using DownloadQueue queue = new(1, 1024 * 1024);
+        await using Registry registry = NewRegistry(Provider(true, client), queue, directory.Path);
         IThread thread = (await registry.AddAsync(ThreadUrl(true))).Thread!;
         IManualThread observed = Assert.IsAssignableFrom<IManualThread>(thread);
         await TestWait.UntilAsync(() => observed.Clock.Waits == 1);
@@ -273,9 +275,10 @@ public sealed class ProviderHttpIntegrationTests
         using CancellationTokenSource cancellation = new CancellationTokenSource();
         IBoard? board = catalog ? provider.GetBoard(new Uri(BoardUrl(eightKun))) : null;
         IThread? thread = catalog ? null : provider.GetThread(new Uri(ThreadUrl(eightKun)));
+        await using DownloadQueue? queue = catalog ? null : new(1, 1024 * 1024);
         Task pending = board != null
             ? board.GetThreadsAsync(cancellation.Token)
-            : thread!.checkThreadAsync(new DownloadQueue(1, 1024 * 1024), cancellation.Token);
+            : thread!.checkThreadAsync(queue!, cancellation.Token);
         await gate.Entered.Task.WaitAsync(TestWait.Timeout);
         RequestPolicyProgress? progress = board != null ? board.RequestProgress : thread!.RequestProgress;
         Assert.Equal(RequestPolicyPhase.Sending, Assert.IsType<RequestPolicyProgress>(progress).Phase);
@@ -381,7 +384,8 @@ public sealed class ProviderHttpIntegrationTests
         using HttpClient transport = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
         using HttpClient client = ProviderHttpClientFactory.CreatePolicyClient(transport, eightKun ? "8kun" : "4chan", new RequestPolicyState(clock, () => 0));
         IThread thread = Provider(eightKun, client).GetThread(new Uri(ThreadUrl(eightKun)));
-        Task pending = thread.checkThreadAsync(new DownloadQueue(1, 1024 * 1024));
+        await using DownloadQueue queue = new(1, 1024 * 1024);
+        Task pending = thread.checkThreadAsync(queue);
         await clock.WaitForTimerAtAsync(TimeSpan.FromSeconds(1));
         clock.Advance(TimeSpan.FromSeconds(1));
         int elapsedSeconds = 1;
@@ -409,7 +413,11 @@ public sealed class ProviderHttpIntegrationTests
     private static async Task CheckAsync(IImageBoard provider, bool eightKun, bool catalog, CancellationToken cancellationToken = default)
     {
         if (catalog) await provider.GetBoard(new Uri(BoardUrl(eightKun))).GetThreadsAsync(cancellationToken);
-        else await provider.GetThread(new Uri(ThreadUrl(eightKun))).checkThreadAsync(new DownloadQueue(1, 1024 * 1024), cancellationToken);
+        else
+        {
+            await using DownloadQueue queue = new(1, 1024 * 1024);
+            await provider.GetThread(new Uri(ThreadUrl(eightKun))).checkThreadAsync(queue, cancellationToken);
+        }
     }
 
     private static IImageBoard Provider(bool eightKun, HttpClient client, JsonResponseReader? reader = null) => eightKun
@@ -517,27 +525,35 @@ public sealed class ProviderHttpIntegrationTests
             {
                 int count = Interlocked.Increment(ref _metadataRequests);
                 HttpResponseMessage? customized = MetadataReply?.Invoke(request, count);
+#pragma warning disable CA2000 // The handler transfers the response through the returned task to the HTTP caller.
                 return Task.FromResult(customized ?? Json(uri.Host == "8kun.top"
                     ? "[{\"uri\":\"g\",\"title\":\"Synthetic board\"}]"
                     : "{\"boards\":[{\"board\":\"g\",\"title\":\"Synthetic board\"}]}"));
+#pragma warning restore CA2000
             }
             if (uri.AbsolutePath.EndsWith("/catalog.json", StringComparison.Ordinal))
             {
                 Interlocked.Increment(ref _catalogRequests);
                 ReportProgress(request);
+#pragma warning disable CA2000 // The handler transfers the response through the returned task to the HTTP caller.
                 return Task.FromResult(CatalogReply?.Invoke() ?? Json("[{\"page\":1,\"threads\":[{\"no\":123}]}]"));
+#pragma warning restore CA2000
             }
             if (uri.AbsolutePath.EndsWith(".json", StringComparison.Ordinal))
             {
                 int count = Interlocked.Increment(ref _threadRequests);
                 Conditions.Enqueue(request.Headers.IfModifiedSince);
                 ReportProgress(request);
+#pragma warning disable CA2000 // The handler transfers the response through the returned task to the HTTP caller.
                 return ThreadReply?.Invoke(count, request, cancellationToken) ?? Task.FromResult(Json(EmptyThread));
+#pragma warning restore CA2000
             }
             if (uri.AbsolutePath.EndsWith(".jpg", StringComparison.Ordinal))
             {
                 int count = Interlocked.Increment(ref _mediaRequests);
+#pragma warning disable CA2000 // The handler transfers the response through the returned task to the HTTP caller.
                 return MediaReply?.Invoke(count, cancellationToken) ?? Task.FromResult(Media());
+#pragma warning restore CA2000
             }
             throw new InvalidOperationException("Unexpected synthetic route: " + uri);
         }

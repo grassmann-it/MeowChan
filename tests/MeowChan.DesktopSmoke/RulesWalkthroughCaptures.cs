@@ -33,7 +33,7 @@ internal static class RulesWalkthroughCaptures
             new RuleTemplate(Guid.Parse("00000000-0000-0000-0000-000000000001"), "Size only", sizeLimit: new(MediaSizeLimitMode.Limited, 1_000_000)),
             new RuleTemplate(Guid.Parse("00000000-0000-0000-0000-000000000002"), "Video", new(MediaTypeSelectionMode.Selected, new[] { "mp4", "webm" })),
         }, templates.Current.Revision);
-        ContentControl host = window.FindControl<ContentControl>("RulesPageHost")!; object? retained = host.Content;
+        ContentControl host = MergedSourcesSmoke.EnsureRulesHost(window); object? retained = host.Content;
         RulesPage page = new(() => rules.Current, (values, revision) => rules.SaveAsync(values, revision));
         page.AttachTemplateServices(() => templates.LoadAsync(), (values, revision) => templates.SaveAsync(values, revision));
         int failures = 0;

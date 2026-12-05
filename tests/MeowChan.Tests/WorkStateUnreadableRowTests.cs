@@ -11,6 +11,25 @@ public sealed class WorkStateUnreadableRowTests
     private const string Broken = "https://stub.test/g/thread/124";
     private const string Last = "https://stub.test/g/thread/125";
 
+    [Fact]
+    public void FullCacheInventoryReadsKeysWithoutParsingPayloadsAndLeavesValidationToTheFencedRead()
+    {
+        using TempDirectory directory = new();
+        using ProfileLease lease = ProfileLease.Acquire(directory.Path);
+        WorkStateStore work = new(directory.Path, lease);
+        foreach (string url in new[] { Last, Broken, First })
+            work.CommitIntent(new WorkResource { Url = url, OutputRoot = directory.Path, Generation = 1,
+                Intent = WorkIntent.Completed, IsThread = true, FinalSnapshotJson = new string('x', 100_000) });
+        SetPayload(directory.Path, "UPDATE work_resources SET payload=$payload WHERE url=$url", Broken, "{");
+
+        long parses = work.PayloadParses;
+        Assert.Equal(new[] { First, Broken, Last }, work.LoadResourceUrls());
+        Assert.Equal(parses, work.PayloadParses);
+        var access = WorkStateAccess.For(work);
+        using var fence = access.Enter(Broken);
+        Assert.Throws<JsonException>(() => access.FindResource(Broken));
+    }
+
     [Theory]
     [InlineData("json")]
     [InlineData("intent")]
@@ -35,7 +54,7 @@ public sealed class WorkStateUnreadableRowTests
         await sessions.SaveAsync(new SessionSnapshot { ThreadUrls = [First, Broken, Last] });
 
         using StubImageBoard provider = new();
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         queue.SetPaused(true);
         await using Registry registry = new([provider], queue, directory.Path,
             TimeSpan.FromMinutes(1), 60, sessions, workStore: work);
@@ -70,7 +89,7 @@ public sealed class WorkStateUnreadableRowTests
         SetPayload(directory.Path, "UPDATE work_media SET payload=$payload WHERE resource_url=$url", Broken, "{\"status\":");
 
         using StubImageBoard provider = new();
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         queue.SetPaused(true);
         await using Registry registry = new([provider], queue, directory.Path,
             TimeSpan.FromMinutes(1), 60, workStore: work);

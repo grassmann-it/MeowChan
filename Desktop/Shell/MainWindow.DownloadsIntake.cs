@@ -60,11 +60,12 @@ public partial class MainWindow
             {
                 _submitOnPasteItem, _monitorClipboardItem, new Separator(),
                 _importClipboardItem, _collectDownloadLinksItem, _archiveThreadOnceItem, _importVideoLinkItem, _lastAdmissionItem,
-                new Separator(), _downloadRecheckSettingsItem, _downloadStorageItem
+                new Separator(), _downloadRecheckSettingsItem, _downloadStorageItem, _confirmStorageItem
             }
         };
         menu.Opening += (_, _) => RefreshIntakeMenu();
         DownloadsIntakeMenuButton.Flyout = menu;
+        InitializeStorageConfirmation();
         _submitOnPasteItem.Click += OnIntakeSettingClick;
         _monitorClipboardItem.Click += OnIntakeSettingClick;
         _importClipboardItem.Click += OnEmptyStateImportClick;
@@ -117,6 +118,7 @@ public partial class MainWindow
         _downloadRecheckSettingsItem.Header = Texts.T("settings.recheckLabel");
         _downloadRecheckSettingsItem.Icon = CommandBindings.Icon("rules.edit-scope");
         AutomationProperties.SetAutomationId(_downloadRecheckSettingsItem, "DownloadsRecheckSettings");
+        RefreshStorageConfirmation();
         LocalizeAdmissionFlyout();
         LocalizeDownloadsDisabledSourceBar();
         RefreshAdmissionStatus();
@@ -176,6 +178,7 @@ public partial class MainWindow
         AutomationProperties.SetHelpText(_lastAdmissionItem, lastResultsHint);
         _downloadStorageItem.IsEnabled = _restoreCompleted && !_isClosing && !WorkspaceCommandBusy;
         _downloadRecheckSettingsItem.IsEnabled = _downloadStorageItem.IsEnabled;
+        RefreshStorageConfirmation();
     }
 
     private void OnDownloadRecheckSettingsClick(object? sender, RoutedEventArgs e) =>

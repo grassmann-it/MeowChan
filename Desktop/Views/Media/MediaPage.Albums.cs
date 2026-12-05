@@ -201,7 +201,7 @@ public sealed partial class MediaPage
         {
             // Fixed membership is independent of the current text, chips and Library sort. The content ceiling still applies.
             if (entries.Any(entry => entry.BooruPostId != null))
-                entries = new MediaContentBoundary(MediaContentBoundary.RatingFilter(readProfile?.Invoke()), readBooru).Apply(entries).Entries;
+                entries = new MediaContentBoundary(readProfile?.Invoke()?.Filter, readBooru).Apply(entries).Entries;
             IReadOnlyList<MediaAlbumResolvedMember> members = MediaAlbumResolver.Resolve(album, entries, token: token);
             return await MediaAlbumAvailability.CheckAsync(members, _openManifest, readFolders, token).ConfigureAwait(false);
         }, token);

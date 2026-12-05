@@ -44,6 +44,7 @@ namespace MeowChan
         private decimal? _recheckTimer;
         private decimal? _maxParallelDownloads;
         private decimal? _parallelDownloadsSafetyLimit;
+        private decimal? _parallelDownloadsPerSource;
         private decimal? _bandwidthLimiterMB;
         private bool _saveUrlsOnExit;
         private bool _showBoardAdmissionWizard;
@@ -144,6 +145,8 @@ namespace MeowChan
         private decimal? _privateTagLimit;
         private decimal? _privateTagFileMiB;
         private decimal? _mediaIndexCacheMiB;
+        private decimal? _writerManifestCacheMiB;
+        private decimal? _journalStartupCacheMiB;
         private decimal? _favoriteEntryLimit;
         private decimal? _favoriteFileLimitMiB;
         private decimal? _postBookmarkLimit;
@@ -163,6 +166,8 @@ namespace MeowChan
         private decimal? _galleryImageCacheMiB;
         private decimal? _galleryPreloadAhead;
         private decimal? _galleryPreloadBehind;
+        private decimal? _imageTileDiskCacheMiB;
+        private decimal? _pixelBufferReleaseSeconds;
         private decimal? _importMaxFilesPerBatch;
         private decimal? _importMaxBatchGiB;
         private decimal? _importMaxFileMiB;
@@ -274,6 +279,7 @@ namespace MeowChan
             RecheckTimer = config.RecheckTimer;
             MaxParallelDownloads = config.MaxParallelDownloads;
             ParallelDownloadsSafetyLimit = config.ParallelDownloadsSafetyLimit;
+            ParallelDownloadsPerSource = config.ParallelDownloadsPerSource;
             SaveUrlsOnExit = config.SaveUrlsOnExit;
             ShowBoardAdmissionWizard = config.ShowBoardAdmissionWizard;
             MinimizeToTray = config.MinimizeToTray;
@@ -309,7 +315,9 @@ namespace MeowChan
             LoadLimitsDraft(config);
             LoadWorkViewSwitchNoticeDraft(config);
             LoadShutdownLimitDraft(config);
+            LoadBulkRetryDraft(config);
             LoadAdaptiveRecheckDraft(config);
+            LoadMediaVerificationDraft(config);
             LoadFooterDraft(config);
             RefreshChoices(config.Theme, config.WorkspaceMode, config.Language);
             DataContext = this;
@@ -320,6 +328,7 @@ namespace MeowChan
             ResetNumber(RecheckTimerInput, RecheckTimer!.Value);
             ResetNumber(ParallelDownloadsInput, MaxParallelDownloads!.Value);
             ResetNumber(ParallelDownloadsSafetyInput, ParallelDownloadsSafetyLimit!.Value);
+            ResetNumber(ParallelDownloadsPerSourceInput, ParallelDownloadsPerSource!.Value);
             ResetNumber(BandwidthInput, BandwidthLimiterMB!.Value);
             ResetNumber(GallerySlideshowSecondsInput, GallerySlideshowSeconds!.Value);
             InitializeWorkViews();
@@ -373,8 +382,14 @@ namespace MeowChan
         public string PrivateTagFileMiBHint => Texts.T("budgets.privateTagFileHint");
         public decimal? PrivateTagFileMiB { get => _privateTagFileMiB; set => SetField(ref _privateTagFileMiB, value, nameof(PrivateTagFileMiB)); }
         public string MediaIndexCacheMiBLabel => Texts.T("budgets.mediaIndexCache");
+        public string WriterManifestCacheMiBLabel => Texts.T("budgets.writerManifestCache");
         public string MediaIndexCacheMiBHint => Texts.T("budgets.mediaIndexCacheHint");
+        public string WriterManifestCacheMiBHint => Texts.T("budgets.writerManifestCacheHint");
         public decimal? MediaIndexCacheMiB { get => _mediaIndexCacheMiB; set => SetField(ref _mediaIndexCacheMiB, value, nameof(MediaIndexCacheMiB)); }
+        public decimal? WriterManifestCacheMiB { get => _writerManifestCacheMiB; set => SetField(ref _writerManifestCacheMiB, value, nameof(WriterManifestCacheMiB)); }
+        public string JournalStartupCacheMiBLabel => Texts.T("budgets.journalStartupCache");
+        public string JournalStartupCacheMiBHint => Texts.T("budgets.journalStartupCacheHint");
+        public decimal? JournalStartupCacheMiB { get => _journalStartupCacheMiB; set => SetField(ref _journalStartupCacheMiB, value, nameof(JournalStartupCacheMiB)); }
         public string FavoriteEntryLimitLabel => Texts.T("budgets.favoriteEntries");
         public string FavoriteEntryLimitHint => Texts.T("budgets.favoriteEntriesHint");
         public decimal? FavoriteEntryLimit { get => _favoriteEntryLimit; set => SetField(ref _favoriteEntryLimit, value, nameof(FavoriteEntryLimit)); }
@@ -420,6 +435,10 @@ namespace MeowChan
         public string GalleryImageCacheMiBHint => Texts.T("budgets.galleryImageCacheMiBHint");
         public string GalleryPreloadAheadHint => Texts.T("budgets.galleryPreloadAheadHint");
         public string GalleryPreloadBehindHint => Texts.T("budgets.galleryPreloadBehindHint");
+        public string ImageTileDiskCacheMiBLabel => Texts.T("budgets.imageTileDiskCacheMiB");
+        public string ImageTileDiskCacheMiBHint => Texts.T("budgets.imageTileDiskCacheMiBHint");
+        public string PixelBufferReleaseSecondsLabel => Texts.T("budgets.pixelBufferReleaseSeconds");
+        public string PixelBufferReleaseSecondsHint => Texts.T("budgets.pixelBufferReleaseSecondsHint");
         public decimal? PosterCacheFileLimit { get => _posterCacheFileLimit; set => SetField(ref _posterCacheFileLimit, value, nameof(PosterCacheFileLimit)); }
         public string AudioProbeCacheLimitMiBLabel => Texts.T("budgets.audioCacheMiB");
         public string AudioProbeCacheLimitMiBHint => Texts.T("budgets.audioCacheMiBHint");
@@ -437,6 +456,8 @@ namespace MeowChan
         public decimal? GalleryImageCacheMiB { get => _galleryImageCacheMiB; set => SetField(ref _galleryImageCacheMiB, value, nameof(GalleryImageCacheMiB)); }
         public decimal? GalleryPreloadAhead { get => _galleryPreloadAhead; set => SetField(ref _galleryPreloadAhead, value, nameof(GalleryPreloadAhead)); }
         public decimal? GalleryPreloadBehind { get => _galleryPreloadBehind; set => SetField(ref _galleryPreloadBehind, value, nameof(GalleryPreloadBehind)); }
+        public decimal? ImageTileDiskCacheMiB { get => _imageTileDiskCacheMiB; set => SetField(ref _imageTileDiskCacheMiB, value, nameof(ImageTileDiskCacheMiB)); }
+        public decimal? PixelBufferReleaseSeconds { get => _pixelBufferReleaseSeconds; set => SetField(ref _pixelBufferReleaseSeconds, value, nameof(PixelBufferReleaseSeconds)); }
         public string ImportMaxFilesPerBatchLabel => Texts.T("budgets.importFiles");
         public string ImportMaxFilesPerBatchHint => Texts.T("budgets.importFilesHint");
         public decimal? ImportMaxFilesPerBatch { get => _importMaxFilesPerBatch; set => SetField(ref _importMaxFilesPerBatch, value, nameof(ImportMaxFilesPerBatch)); }
@@ -515,10 +536,14 @@ namespace MeowChan
         public string BrowseLabel => Texts.T("settings.browse");
         public string PathHint => Texts.T(HasDownloadStorage ? "downloadStorage.pathHint" : "settings.pathHint");
         public string RecheckLabel => Texts.T("settings.recheckSeconds");
+        /// <summary>Shown under the fixed interval while the adaptive schedule decides instead.</summary>
+        public string RecheckFallbackHint => Texts.T("settings.recheckFallbackHint");
         public string BandwidthLabel => Texts.T("settings.bandwidth");
         public string ParallelLabel => Texts.T("settings.parallelDownloads");
         public string ParallelSafetyLabel => Texts.T("settings.parallelSafetyLimit");
         public string ParallelSafetyHint => Texts.T("settings.parallelSafetyHint");
+        public string ParallelDownloadsPerSourceLabel => Texts.T("settings.parallelDownloadsPerSource");
+        public string ParallelDownloadsPerSourceHint => Texts.T("settings.parallelDownloadsPerSourceHint");
         public string ParallelHint => Texts.T("settings.parallelHint");
         public string BandwidthHint => Texts.T("settings.bandwidthHint");
         // Live from the two drafts: the smaller value is what the queue applies. Empty while
@@ -690,6 +715,12 @@ namespace MeowChan
         {
             get => _parallelDownloadsSafetyLimit;
             set { SetField(ref _parallelDownloadsSafetyLimit, value, nameof(ParallelDownloadsSafetyLimit)); RaiseParallelEffectiveChanged(); }
+        }
+
+        public decimal? ParallelDownloadsPerSource
+        {
+            get => _parallelDownloadsPerSource;
+            set => SetField(ref _parallelDownloadsPerSource, value, nameof(ParallelDownloadsPerSource));
         }
 
         public decimal? BandwidthLimiterMB
@@ -869,6 +900,7 @@ namespace MeowChan
             RecheckTimer = _config.RecheckTimer;
             MaxParallelDownloads = _config.MaxParallelDownloads;
             ParallelDownloadsSafetyLimit = _config.ParallelDownloadsSafetyLimit;
+            ParallelDownloadsPerSource = _config.ParallelDownloadsPerSource;
             SaveUrlsOnExit = _config.SaveUrlsOnExit;
             ShowBoardAdmissionWizard = _config.ShowBoardAdmissionWizard;
             MinimizeToTray = _config.MinimizeToTray;
@@ -907,12 +939,15 @@ namespace MeowChan
             LoadLimitsDraft(_config);
             LoadWorkViewSwitchNoticeDraft(_config);
             LoadShutdownLimitDraft(_config);
+            LoadBulkRetryDraft(_config);
             LoadAdaptiveRecheckDraft(_config);
+            LoadMediaVerificationDraft(_config);
             LoadFooterDraft(_config);
             RefreshChoices(_config.Theme, _config.WorkspaceMode, _config.Language);
             ResetNumber(RecheckTimerInput, RecheckTimer!.Value);
             ResetNumber(ParallelDownloadsInput, MaxParallelDownloads!.Value);
             ResetNumber(ParallelDownloadsSafetyInput, ParallelDownloadsSafetyLimit!.Value);
+            ResetNumber(ParallelDownloadsPerSourceInput, ParallelDownloadsPerSource!.Value);
             ResetNumber(BandwidthInput, BandwidthLimiterMB!.Value);
             ResetNumber(GallerySlideshowSecondsInput, GallerySlideshowSeconds!.Value);
             ResetGroupBaselines();
@@ -970,7 +1005,8 @@ namespace MeowChan
                 // A switch stays at the end of its row, also in a narrow page; every other control goes under the label.
                 bool inline = editor is ToggleSwitch;
                 bool below = narrow && !inline;
-                row.ColumnDefinitions[1].Width = below ? new GridLength(0) : inline && narrow ? GridLength.Auto : new GridLength(280);
+                double editorWidth = row.Classes.Contains("theme-actions-row") ? 340 : 280;
+                row.ColumnDefinitions[1].Width = below ? new GridLength(0) : inline && narrow ? GridLength.Auto : new GridLength(editorWidth);
                 row.RowSpacing = below ? 6 : 0;
                 row.ColumnSpacing = below ? 0 : narrow ? 12 : 24;
                 Grid.SetColumn(editor, below ? 0 : 1);
@@ -1026,14 +1062,15 @@ namespace MeowChan
                     nameof(BooruRetryAfterCooldownHoursLabel), nameof(BooruRetryAfterCooldownHoursHint), nameof(BooruRetryAfterCooldownHoursHelp),
                     nameof(PrivateTagLimitLabel), nameof(PrivateTagLimitHint), nameof(PrivateTagLimitHelp),
                     nameof(ProfileRegistryLimitLabel), nameof(ProfileRegistryLimitHint), nameof(ProfileRegistryLimitHelp), nameof(ProfileFolderLabel), nameof(ProfileFolderHint), nameof(ProfileFolderOpenLabel),
-                    nameof(PrivateTagFileMiBLabel), nameof(PrivateTagFileMiBHint), nameof(PrivateTagFileMiBHelp), nameof(MediaIndexCacheMiBLabel), nameof(MediaIndexCacheMiBHint), nameof(MediaIndexCacheMiBHelp), nameof(FavoriteEntryLimitLabel), nameof(FavoriteEntryLimitHint), nameof(FavoriteEntryLimitHelp), nameof(FavoriteFileLimitMiBLabel), nameof(FavoriteFileLimitMiBHint), nameof(FavoriteFileLimitMiBHelp), nameof(PostBookmarkLimitLabel), nameof(PostBookmarkLimitHint), nameof(PostBookmarkLimitHelp), nameof(SavedSearchLimitLabel), nameof(SavedSearchLimitHint), nameof(SavedSearchLimitHelp), nameof(ReaderGroupLimitLabel), nameof(ReaderGroupLimitHint), nameof(ReaderGroupLimitHelp), nameof(SourcesWatchPreviewRowsLabel), nameof(SourcesWatchPreviewRowsHint), nameof(SourcesWatchPreviewRowsHelp), nameof(ExportConfirmFilesLabel), nameof(ExportConfirmFilesHint), nameof(ExportConfirmFilesHelp), nameof(ExportConfirmGiBLabel), nameof(ExportConfirmGiBHint), nameof(ExportConfirmGiBHelp), nameof(PosterCacheLimitMiBLabel), nameof(PosterCacheLimitMiBHint), nameof(PosterCacheLimitMiBHelp), nameof(PosterCacheFileLimitLabel), nameof(PosterCacheFileLimitHint), nameof(PosterCacheFileLimitHelp), nameof(AudioProbeCacheLimitMiBLabel), nameof(AudioProbeCacheLimitMiBHint), nameof(AudioProbeCacheLimitMiBHelp), nameof(AudioProbeCacheEntriesLabel), nameof(AudioProbeCacheEntriesHint), nameof(AudioProbeCacheEntriesHelp), nameof(ThumbnailCacheTilesLabel), nameof(ThumbnailCacheTilesHint), nameof(ThumbnailCacheTilesHelp), nameof(GalleryImageCacheMiBLabel), nameof(GalleryImageCacheMiBHint), nameof(GalleryImageCacheMiBHelp), nameof(GalleryPreloadAheadLabel), nameof(GalleryPreloadAheadHint), nameof(GalleryPreloadAheadHelp), nameof(GalleryPreloadBehindLabel), nameof(GalleryPreloadBehindHint), nameof(GalleryPreloadBehindHelp), nameof(ClipboardUrlLimitLabel), nameof(ClipboardUrlLimitHint), nameof(ClipboardUrlLimitHelp), nameof(ClipboardTextLimitKiBLabel), nameof(ClipboardTextLimitKiBHint), nameof(ClipboardTextLimitKiBHelp), nameof(ImportMaxFilesPerBatchLabel), nameof(ImportMaxFilesPerBatchHint), nameof(ImportMaxFilesPerBatchHelp), nameof(ImportMaxBatchGiBLabel), nameof(ImportMaxBatchGiBHint), nameof(ImportMaxBatchGiBHelp), nameof(ImportMaxFileMiBLabel), nameof(ImportMaxFileMiBHint), nameof(ImportMaxFileMiBHelp), nameof(ImportMaxTotalFilesLabel), nameof(ImportMaxTotalFilesHint), nameof(ImportMaxTotalFilesHelp), nameof(ImportCatalogLimitMiBLabel), nameof(ImportCatalogLimitMiBHint), nameof(ImportCatalogLimitMiBHelp), nameof(ImportMaxTagsPerBatchLabel), nameof(ImportMaxTagsPerBatchHint), nameof(ImportMaxTagsPerBatchHelp), nameof(ImportMaxBatchesLabel), nameof(ImportMaxBatchesHint), nameof(ImportMaxBatchesHelp), nameof(MediaIndexMaxEntriesLabel), nameof(MediaIndexMaxEntriesHint), nameof(MediaIndexMaxEntriesHelp), nameof(MediaIndexMaxThreadsLabel), nameof(MediaIndexMaxThreadsHint), nameof(MediaIndexMaxThreadsHelp), nameof(ListsGroupLabel), nameof(PreviewsGroupLabel), nameof(ImportGroupLabel), nameof(SettingsTitle), nameof(SettingsSubtitle), nameof(DownloadsTitle),
+                    nameof(PrivateTagFileMiBLabel), nameof(PrivateTagFileMiBHint), nameof(PrivateTagFileMiBHelp), nameof(MediaIndexCacheMiBLabel), nameof(MediaIndexCacheMiBHint), nameof(MediaIndexCacheMiBHelp), nameof(WriterManifestCacheMiBLabel), nameof(WriterManifestCacheMiBHint), nameof(WriterManifestCacheMiBHelp), nameof(JournalStartupCacheMiBLabel), nameof(JournalStartupCacheMiBHint), nameof(JournalStartupCacheMiBHelp), nameof(FavoriteEntryLimitLabel), nameof(FavoriteEntryLimitHint), nameof(FavoriteEntryLimitHelp), nameof(FavoriteFileLimitMiBLabel), nameof(FavoriteFileLimitMiBHint), nameof(FavoriteFileLimitMiBHelp), nameof(PostBookmarkLimitLabel), nameof(PostBookmarkLimitHint), nameof(PostBookmarkLimitHelp), nameof(SavedSearchLimitLabel), nameof(SavedSearchLimitHint), nameof(SavedSearchLimitHelp), nameof(ReaderGroupLimitLabel), nameof(ReaderGroupLimitHint), nameof(ReaderGroupLimitHelp), nameof(SourcesWatchPreviewRowsLabel), nameof(SourcesWatchPreviewRowsHint), nameof(SourcesWatchPreviewRowsHelp), nameof(ExportConfirmFilesLabel), nameof(ExportConfirmFilesHint), nameof(ExportConfirmFilesHelp), nameof(ExportConfirmGiBLabel), nameof(ExportConfirmGiBHint), nameof(ExportConfirmGiBHelp), nameof(PosterCacheLimitMiBLabel), nameof(PosterCacheLimitMiBHint), nameof(PosterCacheLimitMiBHelp), nameof(PosterCacheFileLimitLabel), nameof(PosterCacheFileLimitHint), nameof(PosterCacheFileLimitHelp), nameof(AudioProbeCacheLimitMiBLabel), nameof(AudioProbeCacheLimitMiBHint), nameof(AudioProbeCacheLimitMiBHelp), nameof(AudioProbeCacheEntriesLabel), nameof(AudioProbeCacheEntriesHint), nameof(AudioProbeCacheEntriesHelp), nameof(ThumbnailCacheTilesLabel), nameof(ThumbnailCacheTilesHint), nameof(ThumbnailCacheTilesHelp), nameof(GalleryImageCacheMiBLabel), nameof(GalleryImageCacheMiBHint), nameof(GalleryImageCacheMiBHelp), nameof(GalleryPreloadAheadLabel), nameof(GalleryPreloadAheadHint), nameof(GalleryPreloadAheadHelp), nameof(GalleryPreloadBehindLabel), nameof(GalleryPreloadBehindHint), nameof(GalleryPreloadBehindHelp), nameof(ImageTileDiskCacheMiBLabel), nameof(ImageTileDiskCacheMiBHint), nameof(ImageTileDiskCacheMiBHelp), nameof(PixelBufferReleaseSecondsLabel), nameof(PixelBufferReleaseSecondsHint), nameof(PixelBufferReleaseSecondsHelp), nameof(ClipboardUrlLimitLabel), nameof(ClipboardUrlLimitHint), nameof(ClipboardUrlLimitHelp), nameof(ClipboardTextLimitKiBLabel), nameof(ClipboardTextLimitKiBHint), nameof(ClipboardTextLimitKiBHelp), nameof(ImportMaxFilesPerBatchLabel), nameof(ImportMaxFilesPerBatchHint), nameof(ImportMaxFilesPerBatchHelp), nameof(ImportMaxBatchGiBLabel), nameof(ImportMaxBatchGiBHint), nameof(ImportMaxBatchGiBHelp), nameof(ImportMaxFileMiBLabel), nameof(ImportMaxFileMiBHint), nameof(ImportMaxFileMiBHelp), nameof(ImportMaxTotalFilesLabel), nameof(ImportMaxTotalFilesHint), nameof(ImportMaxTotalFilesHelp), nameof(ImportCatalogLimitMiBLabel), nameof(ImportCatalogLimitMiBHint), nameof(ImportCatalogLimitMiBHelp), nameof(ImportMaxTagsPerBatchLabel), nameof(ImportMaxTagsPerBatchHint), nameof(ImportMaxTagsPerBatchHelp), nameof(ImportMaxBatchesLabel), nameof(ImportMaxBatchesHint), nameof(ImportMaxBatchesHelp), nameof(MediaIndexMaxEntriesLabel), nameof(MediaIndexMaxEntriesHint), nameof(MediaIndexMaxEntriesHelp), nameof(MediaIndexMaxThreadsLabel), nameof(MediaIndexMaxThreadsHint), nameof(MediaIndexMaxThreadsHelp), nameof(ListsGroupLabel), nameof(PreviewsGroupLabel), nameof(ImportGroupLabel), nameof(SettingsTitle), nameof(SettingsSubtitle), nameof(DownloadsTitle),
                     nameof(InterfaceTitle), nameof(ReadingMediaTitle), nameof(ReadingFontSizeLabel), nameof(ReaderPostWidthLabel), nameof(ReaderPostWidthHint), nameof(VideoAutoplayLabel),
                     nameof(VideoStartMutedLabel), nameof(VideoVolumeLabel), nameof(VideoDecodingLabel), nameof(VideoDecodingHint), nameof(ShowShortcutHelpLabel), nameof(AboutLabel),
                     nameof(GalleryPlaybackTitle), nameof(GalleryPlaybackModeLabel), nameof(GallerySlideshowSecondsLabel), nameof(GallerySlideshowSecondsHelp),
                     nameof(GalleryPlaybackModeHelp), nameof(GalleryMediaFocusLabel), nameof(GalleryOverlayControlsLabel),
                     nameof(GalleryAutoHideControlsLabel), nameof(GalleryOverlayPostContextLabel), nameof(GalleryOverlayHelp), nameof(GalleryPlaybackProfileHelp),
                     nameof(BehaviorTitle), nameof(DownloadPathLabel), nameof(BrowseLabel), nameof(PathHint),
-                    nameof(RecheckLabel), nameof(BandwidthLabel), nameof(BandwidthHint), nameof(ParallelLabel), nameof(ParallelHint), nameof(ParallelSafetyLabel), nameof(ParallelSafetyHint), nameof(RestoreSessionLabel),
+                    nameof(RecheckLabel), nameof(RecheckFallbackHint), nameof(BandwidthLabel), nameof(BandwidthHint), nameof(ParallelLabel), nameof(ParallelHint), nameof(ParallelSafetyLabel), nameof(ParallelSafetyHint), nameof(RestoreSessionLabel),
+                    nameof(ParallelDownloadsPerSourceLabel), nameof(ParallelDownloadsPerSourceHint), nameof(ParallelDownloadsPerSourceHelp),
                     nameof(MonitorClipboardLabel), nameof(MonitorClipboardHint), nameof(SubmitUrlsOnPasteLabel), nameof(SubmitUrlsOnPasteHint),
                     nameof(BoardAdmissionWizardLabel), nameof(CloseToTrayLabel), nameof(MinimizeToTrayLabel), nameof(ThemeLabel), nameof(AnimationsLabel), nameof(AnimationsHint),
                     nameof(LanguageLabel), nameof(LanguagePacksLabel), nameof(LanguagePacksHint), nameof(WorkspaceModeLabel),
@@ -1063,7 +1100,9 @@ namespace MeowChan
                 RaiseLimitsTextsChanged();
                 RaiseWorkViewNoticeTextsChanged();
                 RaiseShutdownLimitTextsChanged();
+                RaiseBulkRetryTextsChanged();
                 RaiseAdaptiveRecheckTextsChanged();
+                RaiseMediaVerificationTextsChanged();
                 RaiseFooterTextsChanged();
                 RaiseTransferTextsChanged();
                 RaiseThemeEditorTextsChanged();
@@ -1312,8 +1351,11 @@ namespace MeowChan
                 candidate.DownloadPath = normalizedPath!;
                 candidate.RecheckTimer = GetPositiveInteger(RecheckTimer, Texts.T("settings.recheckLabel"));
                 ApplyAdaptiveRecheckDraft(candidate);
+                ApplyMediaVerificationDraft(candidate);
                 candidate.MaxParallelDownloads = GetInteger(MaxParallelDownloads, Texts.T("settings.parallelLabel"), Config.MaxParallelDownloadsMinimum, Config.MaxParallelDownloadsMaximum);
                 candidate.ParallelDownloadsSafetyLimit = GetInteger(ParallelDownloadsSafetyLimit, ParallelSafetyLabel, 1, Downloader.DownloadQueue.MaximumParallelDownloadsSafetyLimit);
+                candidate.ParallelDownloadsPerSource = GetInteger(ParallelDownloadsPerSource, ParallelDownloadsPerSourceLabel,
+                    1, Downloader.DownloadQueue.MaximumParallelDownloadsSafetyLimit);
                 candidate.SaveUrlsOnExit = SaveUrlsOnExit;
                 candidate.ShowBoardAdmissionWizard = ShowBoardAdmissionWizard;
                 candidate.MinimizeToTray = MinimizeToTray;
@@ -1349,6 +1391,7 @@ namespace MeowChan
                 candidate.ShowInformationNotifications = ShowInformationNotifications;
                 ApplyWorkViewSwitchNoticeDraft(candidate);
                 ApplyShutdownLimitDraft(candidate);
+                ApplyBulkRetryDraft(candidate);
                 candidate.ShowWarningNotifications = ShowWarningNotifications;
                 candidate.ShowErrorNotifications = ShowErrorNotifications;
                 candidate.IncludePrereleaseUpdates = IncludePrereleaseUpdates;
@@ -1363,6 +1406,7 @@ namespace MeowChan
                 candidate.PrivateTagLimit = GetInteger(PrivateTagLimit, PrivateTagLimitLabel, Config.PrivateTagMinimumLimit, Config.PrivateTagMaximumLimit);
                 candidate.PrivateTagFileLimitMiB = GetInteger(PrivateTagFileMiB, PrivateTagFileMiBLabel, Config.PrivateTagFileMinimumLimitMiB, Config.PrivateTagFileMaximumLimitMiB);
                 candidate.MediaIndexCacheLimitMiB = GetInteger(MediaIndexCacheMiB, MediaIndexCacheMiBLabel, Config.MediaIndexCacheMinimumLimitMiB, Config.MediaIndexCacheMaximumLimitMiB);
+                candidate.JournalStartupCacheMiB = GetInteger(JournalStartupCacheMiB, JournalStartupCacheMiBLabel, Persistence.WorkStateStore.JournalStartupCacheMinMiB, Persistence.WorkStateStore.JournalStartupCacheMaxMiB);
                 candidate.FavoriteEntryLimit = GetInteger(FavoriteEntryLimit, FavoriteEntryLimitLabel, Config.FavoriteEntryLimitMinimum, Config.FavoriteEntryLimitMaximum);
                 candidate.FavoriteFileLimitMiB = GetInteger(FavoriteFileLimitMiB, FavoriteFileLimitMiBLabel, Config.FavoriteFileLimitMiBMinimum, Config.FavoriteFileLimitMiBMaximum);
                 candidate.PostBookmarkLimit = GetInteger(PostBookmarkLimit, PostBookmarkLimitLabel, Config.PostBookmarkLimitMinimum, Config.PostBookmarkLimitMaximum);
@@ -1382,6 +1426,8 @@ namespace MeowChan
                 candidate.GalleryImageCacheMiB = GetInteger(GalleryImageCacheMiB, GalleryImageCacheMiBLabel, Config.GalleryImageCacheMiBMinimum, Config.GalleryImageCacheMiBMaximum);
                 candidate.GalleryPreloadAhead = GetInteger(GalleryPreloadAhead, GalleryPreloadAheadLabel, Config.GalleryPreloadAheadMinimum, Config.GalleryPreloadAheadMaximum);
                 candidate.GalleryPreloadBehind = GetInteger(GalleryPreloadBehind, GalleryPreloadBehindLabel, Config.GalleryPreloadBehindMinimum, Config.GalleryPreloadBehindMaximum);
+                candidate.ImageTileDiskCacheMiB = GetInteger(ImageTileDiskCacheMiB, ImageTileDiskCacheMiBLabel, Config.ImageTileDiskCacheMiBMinimum, Config.ImageTileDiskCacheMiBMaximum);
+                candidate.PixelBufferReleaseSeconds = GetInteger(PixelBufferReleaseSeconds, PixelBufferReleaseSecondsLabel, Config.PixelBufferReleaseSecondsMinimum, Config.PixelBufferReleaseSecondsMaximum);
                 candidate.ImportMaxFilesPerBatch = GetInteger(ImportMaxFilesPerBatch, ImportMaxFilesPerBatchLabel, Config.ImportMaxFilesPerBatchMinimum, Config.ImportMaxFilesPerBatchMaximum);
                 candidate.ImportMaxBatchGiB = GetInteger(ImportMaxBatchGiB, ImportMaxBatchGiBLabel, Config.ImportMaxBatchGiBMinimum, Config.ImportMaxBatchGiBMaximum);
                 candidate.ImportMaxFileMiB = GetInteger(ImportMaxFileMiB, ImportMaxFileMiBLabel, Config.ImportMaxFileMiBMinimum, Config.ImportMaxFileMiBMaximum);
@@ -1479,6 +1525,7 @@ namespace MeowChan
             RecheckTimer = _config.RecheckTimer;
             MaxParallelDownloads = _config.MaxParallelDownloads;
             ParallelDownloadsSafetyLimit = _config.ParallelDownloadsSafetyLimit;
+            ParallelDownloadsPerSource = _config.ParallelDownloadsPerSource;
             BandwidthLimiterMB = _config.BandwidthLimiter / (1024m * 1024m);
             VideoAutoplay = _config.VideoAutoplay;
             VideoStartMuted = _config.VideoStartMuted;
@@ -1512,12 +1559,15 @@ namespace MeowChan
             LoadLimitsDraft(_config);
             LoadWorkViewSwitchNoticeDraft(_config);
             LoadShutdownLimitDraft(_config);
+            LoadBulkRetryDraft(_config);
             LoadAdaptiveRecheckDraft(_config);
+            LoadMediaVerificationDraft(_config);
             LoadFooterDraft(_config);
             RefreshChoices(_config.Theme, _config.WorkspaceMode, _config.Language);
             ResetNumber(RecheckTimerInput, RecheckTimer!.Value);
             ResetNumber(ParallelDownloadsInput, MaxParallelDownloads!.Value);
             ResetNumber(ParallelDownloadsSafetyInput, ParallelDownloadsSafetyLimit!.Value);
+            ResetNumber(ParallelDownloadsPerSourceInput, ParallelDownloadsPerSource!.Value);
             ResetNumber(BandwidthInput, BandwidthLimiterMB!.Value);
             ResetNumber(GallerySlideshowSecondsInput, GallerySlideshowSeconds!.Value);
             ResetGroupBaselines();

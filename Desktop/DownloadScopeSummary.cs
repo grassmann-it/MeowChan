@@ -21,11 +21,11 @@ internal readonly record struct DownloadScopeSummary(int Threads, int Media, int
             foreach (MediaWork item in work.Media)
             {
                 media++;
-                if (item.Status == MediaWorkStatus.Succeeded) saved++;
+                if (item.Status == MediaWorkStatus.Succeeded && !item.RequiresTargetConfirmation) saved++;
                 else if (item.Status == MediaWorkStatus.Excluded) excluded++;
                 else if (work.Intent == WorkIntent.Suppressed) continue;
-                else if (item.ManualAttempt) queued++;
-                else retriable++;
+                else if (item.CanRequestRetry) retriable++;
+                else queued++;
             }
         }
         return new(threads, media, saved, retriable, queued, excluded);

@@ -3,6 +3,7 @@ using System.IO;
 using System.Security;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Persistence;
 using MeowChan.Storage;
 using Microsoft.Data.Sqlite;
 
@@ -15,11 +16,8 @@ public sealed partial class ArchiveReader
         LocalImportReceiptKey key, CancellationToken ct)
     {
         LocalImportCodec.ValidateReceiptKey(key);
-        return Task.Run(() =>
-        {
-            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
-            return ReadLocalReceiptAtPath(DatabasePath, key, ct);
-        }, ct);
+        return AdmitRead(() => Task.Run(() =>
+            ReadLocalReceiptAtPath(DatabasePath, key, ct, _databaseGate, _databaseEpoch), ct));
     }
 
     /// <summary>
@@ -32,13 +30,16 @@ public sealed partial class ArchiveReader
     {
         LocalImportCodec.ValidateReceiptKey(key);
         ArgumentException.ThrowIfNullOrWhiteSpace(trustedDatabasePath);
-        return Task.Run(() => ReadLocalReceiptAtPath(trustedDatabasePath, key, ct), ct);
+        ProfileDatabaseGate gate = ProfileDatabaseGate.ForDatabase(trustedDatabasePath);
+        long epoch = gate.Epoch;
+        return Task.Run(() => ReadLocalReceiptAtPath(trustedDatabasePath, key, ct, gate, epoch), ct);
     }
 
     private static LocalCollectionImportReceipt? ReadLocalReceiptAtPath(
-        string trustedDatabasePath, LocalImportReceiptKey key, CancellationToken ct)
+        string trustedDatabasePath, LocalImportReceiptKey key, CancellationToken ct, ProfileDatabaseGate gate, long epoch)
     {
         ct.ThrowIfCancellationRequested();
+        using IDisposable pin = gate.Pin(epoch);
         try
         {
             using SqliteConnection connection = ArchiveSql.OpenConnection(trustedDatabasePath, SqliteOpenMode.ReadOnly);
@@ -95,9 +96,9 @@ public sealed partial class ArchiveReader
     }
 
     private Task<T> ReadLocalMetadataAsync<T>(Func<SqliteConnection, SqliteTransaction, T> read, CancellationToken ct)
-        => Task.Run(() =>
+        => AdmitRead(() => Task.Run(() =>
         {
-            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+            using IDisposable pin = PinDatabase();
             ct.ThrowIfCancellationRequested();
             try
             {
@@ -122,5 +123,5 @@ public sealed partial class ArchiveReader
             catch (IOException) { throw new LocalImportReadException(LocalImportError.IoFailure); }
             catch (UnauthorizedAccessException) { throw new LocalImportReadException(LocalImportError.IoFailure); }
             catch (SecurityException) { throw new LocalImportReadException(LocalImportError.IoFailure); }
-        }, ct);
+        }, ct));
 }

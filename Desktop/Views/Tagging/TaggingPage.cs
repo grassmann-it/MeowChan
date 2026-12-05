@@ -800,6 +800,8 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         _selectionMenuHost?.Dispose();
         _groupManageHost?.Dispose();
         _lifetime.Cancel();
+        _boundaryLifetime?.Dispose();
+        _boundaryLifetime = null;
         _lifetime.Dispose();
         Texts.Changed -= OnLanguageChanged;
         _host.StateChanged -= OnHostChanged;

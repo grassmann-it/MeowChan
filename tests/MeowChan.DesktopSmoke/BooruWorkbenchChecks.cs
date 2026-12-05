@@ -153,7 +153,7 @@ internal static partial class BooruWorkbenchChecks
             int sourceLimit = BooruSourceTagSearch.MaximumTagsFor(searchView.ProviderId, page.Model.Search.ProfileFor(searchView));
             Require(!AutomationProperties.GetHelpText(input)!.Contains("Draft:")
                 && AutomationProperties.GetHelpText(input)!.Contains(Texts.T("booru.ui.query.sent", "cat blue_eyes"))
-                && AutomationProperties.GetHelpText(input)!.Contains(Texts.T("booru.ui.query.hint", sourceLimit)),
+                && AutomationProperties.GetHelpText(input)!.Contains(Texts.T("booru.ui.query.hint.tagLimit", sourceLimit)),
                 "The submitted query and syntax guidance must remain in the search field's accessible help.");
             Require(!h.Search.Searches[0].Query.Contains("rating"), "A rating term was added to the query.");
             string text = Text(page);
@@ -1185,7 +1185,7 @@ internal static partial class BooruWorkbenchChecks
 
             fixture.Queue.States["101"] = BooruLocalState.Queued;
             fixture.Queue.RaiseLocalStatesChanged();
-            string filterEmpty = Texts.T("booru.ui.loadFilter.empty", Texts.T("booru.ui.loadFilter.toLoad"));
+            string filterEmpty = Texts.T("booru.ui.loadFilter.noMatches", Texts.T("booru.ui.loadFilter.toLoad"));
             await Program.WaitUntilAsync(() => filter.IsEffectivelyVisible && Cards(page, "BooruResult:").Count == 0
                 && Text(page).Contains(LoadSummary(0)) && Text(page).Contains(filterEmpty, StringComparison.Ordinal));
             Require(page.Model.Search.View.HasNextPage && fixture.Search.Requests == 1,
@@ -1208,7 +1208,7 @@ internal static partial class BooruWorkbenchChecks
             CaptureState("load-empty-page");
 
             bool Selected(string id) => Find<CheckBox>(page, "BooruSelect:" + id).IsChecked == true;
-            static string LoadSummary(int shown) => Texts.T("booru.ui.loadFilter.count",
+            static string LoadSummary(int shown) => Texts.T("booru.ui.loadFilter.summary",
                 shown, 6, Texts.T("booru.ui.loadFilter.toLoad"), 6 - shown);
 
             async Task MarkAsync(string id)

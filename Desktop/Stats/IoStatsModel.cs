@@ -50,7 +50,7 @@ internal sealed class TransferMeterSource : IIoCounterSource
 
     public void Read(List<IoCounterReading> into)
     {
-        foreach (KeyValuePair<string, SourceCounters> pair in _registry.All)
+        foreach (KeyValuePair<string, SourceCounters> pair in _registry.SamplingSources)
         {
             SourceCounters c = pair.Value;
             into.Add(new IoCounterReading(Key: pair.Key, NetDown: System.Threading.Volatile.Read(ref c.NetDown),
@@ -83,6 +83,8 @@ internal enum IoStatsVisibility
     None,
     /// <summary>The window is hidden and the tray tooltip wants current rates: a slow timer, only while downloads are active.</summary>
     Tray,
+    /// <summary>An open window is hidden or minimized: keep the graph cadence, without updating the window.</summary>
+    HiddenWindow,
     /// <summary>The window (header graph or statistics page) is visible: the sampling interval of the settings.</summary>
     Window
 }

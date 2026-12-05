@@ -1,3 +1,4 @@
+using MeowChan.Archive;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Localization;
 using MeowChan.PluginSdk;
@@ -44,6 +45,33 @@ public sealed class BooruAddUrlTests : IDisposable
         _h.Queue.OnLoad = (_, _) => Task.FromResult(new BooruLoadResult(status));
         BooruAddPostOutcome outcome = await BooruAddUrl.LoadPostAsync(_h.Services, "5", CancellationToken.None);
         Assert.Equal(MeowChan.AdmissionStatus.AlreadyPresent, outcome.Status);
+    }
+
+    [BooruSharedFact]
+    public async Task BlockedPostIsReportedAsContentBlockedAndNeverReachesTheQueue()
+    {
+        _h.Search.OnPost = (id, _) => Task.FromResult(BooruCallResult<BooruPostView>.Ok(
+            BooruUiFixtures.Post(id, BooruOriginalAccess.Available, BooruRating.Explicit)));
+        BooruWorkbenchServices services = WithContent(MeowChan.Booru.BooruContentProfileState.Ready,
+            BooruPostClaimRating.General);
+
+        BooruAddPostOutcome outcome = await BooruAddUrl.LoadPostAsync(services, "8", CancellationToken.None);
+
+        Assert.Null(outcome.Status);
+        Assert.Empty(_h.Queue.Loads);
+        Assert.Contains("content", outcome.Text, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [BooruSharedFact]
+    public async Task MissingContentChoiceRefusesThePostBeforeTheQueue()
+    {
+        BooruWorkbenchServices services = WithContent(MeowChan.Booru.BooruContentProfileState.Missing, null);
+
+        BooruAddPostOutcome outcome = await BooruAddUrl.LoadPostAsync(services, "8", CancellationToken.None);
+
+        Assert.Null(outcome.Status);
+        Assert.Empty(_h.Queue.Loads);
+        Assert.Contains("#8", outcome.Text);
     }
 
     [BooruSharedTheory]
@@ -114,5 +142,15 @@ public sealed class BooruAddUrlTests : IDisposable
         Assert.Equal("321", parsed.PostId);
         // A query on a post link stays refused there, as before.
         Assert.Equal(BooruInputKind.Invalid, BooruInput.Parse(BooruInputMode.Post, "https://safebooru.donmai.us/posts/321?q=cat").Kind);
+    }
+
+    private BooruWorkbenchServices WithContent(MeowChan.Booru.BooruContentProfileState state,
+        BooruPostClaimRating? maximumRating)
+    {
+        MeowChan.Booru.BooruContentSettings settings = new(maximumRating, string.Empty, []);
+        BooruWorkspaceContent content = new(new MeowChan.Booru.BooruContentProfileSnapshot(
+            state, settings, new MeowChan.Booru.BooruContentFilter(1, settings)));
+        return new BooruWorkbenchServices(_h.Search, _h.Queue, _h.Watchers, _h.Previews, _h.Clock, _h.Links.Actions)
+        { Content = content };
     }
 }

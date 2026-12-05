@@ -16,8 +16,10 @@ public enum RouteIdentifierKind
 }
 
 /// <summary>
-/// Declarative exact path template. Only {board} and {thread} placeholders are supported.
-/// Placeholders occupy one nonempty escaped path segment (a literal suffix is allowed).
+/// Declarative exact path template. Supported placeholders are {board}, {thread} (on thread
+/// routes) and an optional {date} (YYYY-MM-DD, exact path segment) on non-canonical thread routes.
+/// Placeholders occupy one nonempty escaped path segment (a literal affix is allowed for {board}
+/// and {thread}; {date} occupies its entire segment).
 /// Hosts are exact; no regular expressions, query templates or callbacks are executable here.
 /// A source declares exactly one canonical route per supported resource kind. Aliases are
 /// additional routes; host routing ignores query and fragment and emits the canonical route.

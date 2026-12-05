@@ -35,6 +35,7 @@ internal static class PluginReselectionChecks
         store.ModalReady = () => page.IsBusy && !CommandRouter.IsRoutingContextActive(page, page) &&
             owner.OwnedWindows.Any(modal => modal.IsVisible && ReferenceEquals(modal.Owner, owner) &&
                 CommandRouter.IsRoutingContextActive(modal, modal));
+        await SmokeNavigation.GoToAsync(owner, MainWindow.WorkspacePage.Sources);
         ContentControl host = owner.FindControl<ContentControl>("SourcesPageHost")!;
         object? previous = host.Content;
         string language = Texts.Language;

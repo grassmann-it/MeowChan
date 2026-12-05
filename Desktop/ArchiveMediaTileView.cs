@@ -86,7 +86,7 @@ public sealed class ArchiveMediaTileView : UserControl
         UsesVideoPoster(row)
             ? MediaTileThumbnails.LoadPosterAsync(row.Manifest, row.Asset, posterCacheDirectory, PosterWidth, PosterHeight,
                 MediaTileThumbnails.PosterKey(row.Asset, PosterWidth, PosterHeight), token)
-            : ArchivePage.DecodeThumbnailAsync(row, token);
+            : ArchivePage.DecodeThumbnailAsync(row, token, verifiedFiles: MediaTileThumbnails.Verified, persistTile: true); // P-041/P-042
 
     public ArchiveMediaTileView()
     {
@@ -153,6 +153,7 @@ public sealed class ArchiveMediaTileView : UserControl
 
     private void OnAncestorVisibilityChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
+        if (e.Property == Window.WindowStateProperty) { RefreshVisibility(); return; }
         if (e.Property != IsVisibleProperty) return;
         if (sender is Visual { IsVisible: false }) { _visible = false; Reset(); }
         else Dispatcher.UIThread.Post(RefreshVisibility, DispatcherPriority.Loaded);
@@ -161,6 +162,7 @@ public sealed class ArchiveMediaTileView : UserControl
     private void RefreshVisibility()
     {
         bool visible = _visibilityAncestors.Count > 0 && IsEffectivelyVisible
+            && TopLevel.GetTopLevel(this) is not Window { WindowState: WindowState.Minimized }
             && new Rect(Bounds.Size).Intersects(_viewport);
         if (_visible == visible) return;
         _visible = visible;

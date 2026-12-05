@@ -205,6 +205,7 @@ public partial class ArchivePage : UserControl
         if (_ended || IsFilenameSearchOpen || !CanRead || _openReader == null || _busy) return;
         InvalidateSuggestions();
         ClosePreview();
+        InvalidateArchiveMediaCountCache(); // explicit refresh re-reads every shown row's media (P-084)
         await LoadListAsync();
     }
 
@@ -616,12 +617,10 @@ public partial class ArchivePage : UserControl
                 unreadCarrier = projection[carrier].Post.PostId;
             _unreadFirstNewId = unreadCarrier;
             ArchivedThreadView current = _thread;
-            bool IsDead(ArchiveQuote quote) => quote.Target is { } target && target.Thread == current.Summary.Id
-                && current.FindPostIndex(target.PostId) < 0;
             DateTimeOffset? openingPostAt = openingPost != null && current.FindPostIndex(openingPost) is >= 0 and var openingIndex
                 ? current.Posts[openingIndex].PostedAt : null;
             PostRowContext context = new(current, openingPost, openingPostAt, DateTimeOffset.Now, unreadCarrier, unreadCount,
-                _readerView.HideMedia, projection?.IsOrdered == true, IsDead, _mediaRead, _postInteraction);
+                _readerView.HideMedia, projection?.IsOrdered == true, _mediaRead, _postInteraction);
             ReaderPostRows? posts = projection == null ? null : new(projection, entry => BuildPostRow(entry, context));
 
             int selected = -1;
@@ -662,7 +661,7 @@ public partial class ArchivePage : UserControl
 
     private readonly record struct PostRowContext(ArchivedThreadView Thread, string? OpeningPost,
         DateTimeOffset? OpeningPostAt, DateTimeOffset RenderedAt, string? UnreadCarrier, int UnreadCount,
-        bool HideMedia, bool SuppressReplyToggle, Func<ArchiveQuote, bool> IsDead, MediaRead Media, PostInteraction Interaction);
+        bool HideMedia, bool SuppressReplyToggle, MediaRead Media, PostInteraction Interaction);
 
     // One row in the shown order. A placeholder keeps no attachments, so it never offers or loads media.
     private ArchivePostRow BuildPostRow(ReaderPostEntry entry, PostRowContext context)
@@ -674,6 +673,9 @@ public partial class ArchivePage : UserControl
         bool stub = verdict.Visibility == ReaderPostVisibility.Stub;
         (string text, IReadOnlyList<ArchiveTextMark> marks) = stub ? (string.Empty, Array.Empty<ArchiveTextMark>())
             : ArchiveText.PlainTextWithMarks(post.Html);
+        IReadOnlyList<ArchiveQuoteRow> quotes = stub ? Array.Empty<ArchiveQuoteRow>()
+            : Array.AsReadOnly(ArchiveQuoteParser.Parse(threadId, thread.Summary.Url, post, text)
+                .Select(quote => new ArchiveQuoteRow(quote) { IsDead = ArchiveQuoteRow.IsUnavailable(thread, quote) }).ToArray());
         if (text.Length > ReaderBodyFormatting.DisplayTextLimit) text = text[..ReaderBodyFormatting.DisplayTextLimit] + "\n\n" + Texts.T("archive.displayLimit");
         // A post without text of its own (after trimming) shows its images larger (R6); hidden media and stubs keep the ordinary width.
         int textlessWidth = !stub && !context.HideMedia && post.Attachments is { Count: > 0 } && string.IsNullOrWhiteSpace(text)
@@ -698,8 +700,7 @@ public partial class ArchivePage : UserControl
             Marks = marks,
             StartExpanded = _expandedPosts.Contains((threadId, post.PostId)),
             ExpandedChanged = open => SetPostExpanded(threadId, post.PostId, open),
-            Quotes = stub ? Array.Empty<ArchiveQuoteRow>() : Array.AsReadOnly(ArchiveQuoteParser.Parse(threadId, thread.Summary.Url, post)
-                .Select(quote => new ArchiveQuoteRow(quote) { IsDead = context.IsDead(quote) }).ToArray()),
+            Quotes = quotes,
             ThreadIndex = entry.ThreadIndex,
             Depth = entry.Depth,
             ParentId = entry.ParentIndex >= 0 && entry.ParentIndex < thread.PostCount ? thread.Posts[entry.ParentIndex].PostId : null,
@@ -879,9 +880,10 @@ public partial class ArchivePage : UserControl
                 return await MediaTileThumbnails.LoadPosterAsync(match.Manifest, match.Asset,
                     posterCacheDirectory: null,
                     maximumWidth, maximumHeight, key, loading.Token, _thumbnailGate, useFailureBackoff: false).ConfigureAwait(false);
+            // P-063: views missing the same key share one decode, each with its own lease and cancellation.
             return await MediaTileThumbnails.KeepGatedAsync(_thumbnailGate, priority, key,
-                () => Task.Run(() => DecodeThumbnailAsync(match, loading.Token,
-                    maximumWidth, maximumHeight, MediaTileThumbnails.Verified), loading.Token), loading.Token).ConfigureAwait(false);
+                decodeToken => Task.Run(() => DecodeThumbnailAsync(match, decodeToken,
+                    maximumWidth, maximumHeight, MediaTileThumbnails.Verified, persistTile: key != null), decodeToken), loading.Token).ConfigureAwait(false);
         }
         row = row with
         {
@@ -1008,8 +1010,10 @@ public partial class ArchivePage : UserControl
         return resolved == null ? null : assets.FirstOrDefault(asset => ReferenceEquals(asset.Manifest, resolved.Snapshot) && asset.Asset == resolved.Asset);
     }
 
+    /// <param name="persistTile">P-042: keep the decoded tile on disk (<see cref="ImageTileDiskCache"/>) and use a stored one after the
+    /// original verified. Only for tile-sized decodes that are also kept in memory.</param>
     internal static async Task<Bitmap?> DecodeThumbnailAsync(ArchiveAssetRow row, CancellationToken cancellationToken, int maximumWidth = 240, int maximumHeight = 180,
-        VerifiedFileMemo? verifiedFiles = null)
+        VerifiedFileMemo? verifiedFiles = null, bool persistTile = false)
     {
         string extension = System.IO.Path.GetExtension(row.Asset.Path).ToLowerInvariant();
         if (extension is not (".png" or ".jpg" or ".jpeg" or ".gif" or ".webp" or ".bmp")) return null;
@@ -1020,6 +1024,20 @@ public partial class ArchivePage : UserControl
             verified = await row.Manifest.OpenSessionVerifiedReadAsync(row.Asset.AssetId, verifiedFiles, cancellationToken).ConfigureAwait(false);
         PerformanceDiagnostics.Record("gallery.thumbnail.verified-bytes", request: request, asset: row.Asset.AssetId, value: row.Asset.Length);
         await using Stream stream = verified;
+        // P-042: the original is verified (above, through the session memo) before a stored tile may stand in for its pixels.
+        string? tilePath = null;
+        if (persistTile)
+        {
+            string tileDirectory = ImageTileDiskCache.DirectoryFor(row.Manifest);
+            ImageTileDiskCache.ClearIfDisabled(tileDirectory);
+            tilePath = ImageTileDiskCache.PathFor(tileDirectory, row.Asset, maximumWidth, maximumHeight);
+            if (tilePath != null && await ImageTileDiskCache.TryLoadAsync(tilePath, maximumWidth, maximumHeight, cancellationToken)
+                    .ConfigureAwait(false) is { } stored)
+            {
+                PerformanceDiagnostics.Record("gallery.thumbnail.disk", "hit", request, asset: row.Asset.AssetId);
+                return stored;
+            }
+        }
         using var decode = PerformanceDiagnostics.Measure("gallery.thumbnail.decode", request, asset: row.Asset.AssetId);
         using SKManagedStream managed = new(stream, disposeManagedStream: false);
         using SKCodec? codec = SKCodec.Create(managed);
@@ -1030,11 +1048,24 @@ public partial class ArchivePage : UserControl
         if (shown.Width <= 0 || shown.Height <= 0 || (long)shown.Height > 180L * shown.Width)
             throw new InvalidDataException(Texts.T("archive.tooLarge"));
         int width = Math.Min(shown.Width, Math.Min(maximumWidth, Math.Max(1, (int)((long)maximumHeight * shown.Width / shown.Height))));
-        stream.Position = 0;
         cancellationToken.ThrowIfCancellationRequested();
-        Bitmap bitmap = ImageOrientation.DecodeToWidth(stream, width);
-        if (cancellationToken.IsCancellationRequested) { bitmap.Dispose(); cancellationToken.ThrowIfCancellationRequested(); }
-        return bitmap;
+        // P-063: probe, orientation and pixels use this one codec, and the decode waits until its native buffers fit next to
+        // the other running thumbnail decodes in the configured memory budget.
+        PixelSize target = ImageOrientation.DisplayTargetForWidth(codec, width);
+        using IDisposable admitted = await PixelDecodeAdmission.Shared.AcquireAsync(
+            ImageOrientation.EstimateScaledDecodeBytes(codec, target), cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        Bitmap? bitmap = null;
+        try
+        {
+            bitmap = ImageOrientation.DecodeScaled(codec, target);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (tilePath != null) ImageTileDiskCache.TrySave(tilePath, bitmap);
+            Bitmap result = bitmap;
+            bitmap = null;
+            return result;
+        }
+        finally { bitmap?.Dispose(); }
     }
 
     private async void OnPreviewClick(object? sender, RoutedEventArgs e)
@@ -1303,6 +1334,7 @@ public partial class ArchivePage : UserControl
         CloseQuotePreview();
         CloseQuickSettings();
         _ended = true;
+        _sourceTagSuggestions.End();
         DismissReaderThreadInfo();
         _readerChangesDialog?.Close();
         ClearBookmarkHighlight();

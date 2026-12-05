@@ -228,7 +228,7 @@ public sealed class SourceWordingTests : IDisposable
         SourceBadge experimental = Assert.Single(SourceWording.Badges(
             new("s", "S", SourceWordingMaintenance.ThirdParty, SourceWordingMaturity.Experimental), true, false)
             .Where(badge => badge.Deviates));
-        Assert.Equal(("Experimental", true), (experimental.ChipText, experimental.Warning));
+        Assert.Equal(("Experimental", false), (experimental.ChipText, experimental.Warning));
     }
 
     [Fact]

@@ -13,6 +13,9 @@ public partial class MainWindow
 {
     internal Action<Uri>? ThirdPartyArchiveLauncherForTests { get; set; }
 
+    /// <summary>The thread menu's entry that confirms the storage location for the selection (not a catalog command).</summary>
+    internal const string StorageConfirmationMenuId = "storage.confirm";
+
     private void OpenThirdPartyArchive(Uri target, Action<string>? localError = null)
     {
         if (ThirdPartyArchiveLauncherForTests is { } launcher) launcher(target);
@@ -92,7 +95,7 @@ public partial class MainWindow
             int selectionCount = frozen.WatchIds.Length;
             string Label() => selectionCount == 1 ? CommandCatalog.Label(id)
                 : Texts.T("selection.actionSubset", CommandCatalog.Label(id), targets.Length, selectionCount);
-            bool CanExecute() => ready && targets.Length > 0 && !RowCommandBusy && !_selectionCommandRunning;
+            bool CanExecute() => ready && targets.Length > 0 && !RowCommandBusy && !_selectionCommandRunning && !_massRetryConfirming;
             string? Reason() => CanExecute() ? null : Unavailable(id);
             // The original eligible subset bounds the command. Recheck each member after the
             // projection settles, since an earlier request can change the later targets.
@@ -100,6 +103,28 @@ public partial class MainWindow
                 && (retry ? _session.CanRetryMissingMedia(target.WatchId) : _session.CanRequestCheck(target));
             builder.Command(id, () => OpenActions.Start(() => RunCheckTargetsAsync(targets, retry, IsExecutable), id),
                 CanExecute(), Reason(), availableWhen: CanExecute, reasonWhen: Reason, labelWhen: Label);
+        }
+        // Offered only while threads of the selection still wait for a confirmed download folder (a leftover of a moved or
+        // migrated profile, not an everyday action); the "⋯" menu beside Add holds the entry for all waiting threads.
+        void AddStorageConfirmation()
+        {
+            var waiting = StorageCandidates();
+            int unconfirmed = frozen.Urls.Count(waiting.ContainsKey);
+            if (unconfirmed == 0) return;
+            int selectionCount = frozen.WatchIds.Length;
+            string label = selectionCount == 1 ? Texts.T("work.confirmLocation")
+                : Texts.T("selection.actionSubset", Texts.T("work.confirmLocation"), unconfirmed, selectionCount);
+            bool CanExecute() => ready && !RowCommandBusy && !_selectionCommandRunning && !_confirmingStorage;
+            string? Reason() => CanExecute() ? null : ready ? Texts.T("menu.unavailable.busy") : Unavailable(StorageConfirmationMenuId);
+            builder.Item(StorageConfirmationMenuId, label, () =>
+            {
+                DownloadMenuTarget? current = RevalidateDownloadMenu(frozen);
+                if (current == null) return;
+                frozen = current;
+                string[] urls = current.Urls;
+                OpenActions.Start(() => ConfirmStorageAsync(urls), "downloads.confirmLocation");
+            }, CanExecute(), Reason(), availableWhen: CanExecute, reasonWhen: Reason, icon: ConfirmStorageIcon,
+                tooltip: Texts.T("work.adoptStorage"));
         }
         if (!frozen.Boards)
         {
@@ -128,7 +153,10 @@ public partial class MainWindow
         builder.Section();
         AddCheck("watch.check", frozen.Checkable, retry: false);
         if (!frozen.Boards)
+        {
             AddCheck("watch.retry-media", frozen.Retriable, retry: true);
+            AddStorageConfirmation();
+        }
         if (frozen.WatchIds.Length == 1)
             Add("archive.check-local-files", () => OpenActions.Start(() => OpenArchiveLocalFileCheckAsync(frozen.Lead, grid),
                 "archive.check-local-files"));

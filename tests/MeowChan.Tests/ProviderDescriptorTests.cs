@@ -18,7 +18,8 @@ public sealed class ProviderDescriptorTests
         using HttpClient client = new HttpClient(handler);
         FourChanImageBoard fourChan = new FourChanImageBoard(client);
         EightKunImageBoard eightKun = new EightKunImageBoard(client);
-        await using Registry registry = new Registry([fourChan, eightKun], new DownloadQueue(2, 1024), directory.Path,
+        await using DownloadQueue queue = new(2, 1024);
+        await using Registry registry = new Registry([fourChan, eightKun], queue, directory.Path,
             TimeSpan.FromSeconds(60), 60, persistSession: false);
         for (int iteration = 0; iteration < 2; iteration++)
         {
@@ -43,7 +44,8 @@ public sealed class ProviderDescriptorTests
     {
         using TempDirectory directory = new TempDirectory();
         using StubImageBoard plain = new StubImageBoard();
-        await using (Registry registry = new Registry([plain], new DownloadQueue(1, 1024), directory.Path,
+        await using (DownloadQueue queue = new(1, 1024))
+        await using (Registry registry = new Registry([plain], queue, directory.Path,
             TimeSpan.FromSeconds(60), 60, persistSession: false))
         {
             ProviderDescriptor unknown = Assert.Single(registry.GetProviderDescriptors());
@@ -53,7 +55,8 @@ public sealed class ProviderDescriptorTests
         }
         using StubImageBoard backend = new StubImageBoard();
         ThreadOnlyDescription provider = new ThreadOnlyDescription(backend);
-        await using Registry described = new Registry([provider], new DownloadQueue(1, 1024), directory.Path,
+        await using DownloadQueue describedQueue = new(1, 1024);
+        await using Registry described = new Registry([provider], describedQueue, directory.Path,
             TimeSpan.FromSeconds(60), 60, persistSession: false);
         ProviderDescriptor source = Assert.Single(described.GetProviderDescriptors());
         Assert.Equal(ProviderCapabilities.ThreadWatch, source.Capabilities);
@@ -71,7 +74,8 @@ public sealed class ProviderDescriptorTests
         using RejectNetworkHandler handler = new RejectNetworkHandler();
         using HttpClient client = new HttpClient(handler);
         await using ThreadContentRuntime content = new ThreadContentRuntime(directory.Path, lease);
-        await using Registry registry = new Registry([new FourChanImageBoard(client)], new DownloadQueue(1, 1024), directory.Path,
+        await using DownloadQueue queue = new(1, 1024);
+        await using Registry registry = new Registry([new FourChanImageBoard(client)], queue, directory.Path,
             TimeSpan.FromSeconds(60), 60, persistSession: false, contentRuntime: content);
         Assert.False(Assert.Single(registry.GetProviderDescriptors()).CaptureAvailable);
         await content.InitializeAsync();

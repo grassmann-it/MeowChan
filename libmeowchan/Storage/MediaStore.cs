@@ -1,6 +1,5 @@
 using System;
 using System.Buffers;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -29,7 +28,14 @@ public sealed record MediaCommitResult(string Path, long Length, string Sha256, 
     /// </summary>
     internal IReadOnlyList<MeowChan.Tags.MediaTagKeyHandover> TagHandovers { get; init; } = Array.Empty<MeowChan.Tags.MediaTagKeyHandover>();
     internal LocalOriginalReceipt? LocalOriginal { get; init; }
+    internal RegularProfileFileIdentity? PublishedFile { get; init; }
+    internal void RequirePublishedFile()
+    {
+        if (PublishedFile is { } expected && RegularProfileFile.TryGetIdentity(Path) != expected)
+            throw new InvalidDataException("The committed file changed before its receipt was recorded.");
+    }
     internal VerifiedOriginalStamp? Verification { get; init; }
+    internal RegularProfileFileIdentity? MeasuredFile { get; init; }
 }
 
 /// <summary>
@@ -52,7 +58,7 @@ public sealed partial class MediaStore
     private const int MaximumRecoveryCandidates = 256;
     private const int MaximumVerificationCacheEntries = 4096;
     private static readonly TimeSpan VerificationCacheLifetime = TimeSpan.FromMinutes(10);
-    private readonly ConcurrentDictionary<string, SemaphoreSlim> _directoryLocks = new(
+    private readonly KeyedGate _directoryLocks = new(
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
     private readonly Action<string, string, bool> _moveFile;
     private readonly Func<string, string?> _readTargetVolume;
@@ -118,9 +124,7 @@ public sealed partial class MediaStore
             return null;
         }
 
-        SemaphoreSlim directoryLock = _directoryLocks.GetOrAdd(directory, _ => new SemaphoreSlim(1, 1));
-
-        await directoryLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        IDisposable directoryLock = await _directoryLocks.EnterAsync(directory, cancellationToken).ConfigureAwait(false);
         try
         {
             // Opening the lease never creates the thread directory. A missing destination can
@@ -128,7 +132,7 @@ public sealed partial class MediaStore
             using FileStream directoryLease = await AcquireDirectoryLeaseAsync(directory, item, cancellationToken).ConfigureAwait(false);
             LocalOriginalTargetProof? localTarget = observeBoundTarget == null ? null : ReadLocalOriginalTarget(item, directory);
             ManifestRead manifestRead = await ReadWriterManifestAsync(directory, cancellationToken, item: item).ConfigureAwait(false);
-            VerifiedManifestStamp? manifestStamp = GetVerifiedManifest(item, directory, manifestRead.Identity);
+            VerifiedManifestStamp? manifestStamp = GetVerifiedManifest(item, directory, manifestRead.ReceiptIdentity);
             if (manifestRead.Corrupt && item.AttachmentReferences.Count > 0)
                 throw new InvalidDataException("Cannot bind media from a corrupt manifest.");
             RequireAvailableBindings(manifestRead.Manifest, item, directory);
@@ -164,7 +168,8 @@ public sealed partial class MediaStore
 
             if (item.ExpectedSize.HasValue && expectedMd5 != null)
             {
-                FileDigest? digest = await TryHashFileAsync(destination, cancellationToken, item.ExpectedSize.Value, CountersFor(item)).ConfigureAwait(false);
+                FileDigest? digest = await TryHashFileAsync(destination, cancellationToken, item.ExpectedSize.Value, CountersFor(item),
+                    captureIdentity: item.WorkResourceUrl != null, releaseCache: true).ConfigureAwait(false);
                 if (digest != null && MatchesExpected(item, expectedMd5, digest))
                 {
                     ValidateOriginalPublicationPath(manifestRead.Manifest, destination);
@@ -175,10 +180,7 @@ public sealed partial class MediaStore
                     RequireTargetVolume(directory, item);
                     item.AuthorizePublication?.Invoke();
                     LegacyTrashMediaAccess.RequireAvailable(item.ContentProfileLease?.ProfileDirectory, destination);
-                    DetachWriterManifest(directory);
-                    bool changed = AddManifestEntry(manifestRead.Manifest, item, destination, digest);
-                    await SaveManifestAsync(directory, manifestRead, CancellationToken.None, item: item, changed: changed).ConfigureAwait(false);
-                    return ToResult(item, destination, digest, true);
+                    return await SaveRestoredOriginalAsync(directory, manifestRead, item, destination, digest).ConfigureAwait(false);
                 }
 
                 // A failed manifest commit can leave a complete file at a conflict path. Recover
@@ -188,7 +190,8 @@ public sealed partial class MediaStore
                     cancellationToken.ThrowIfCancellationRequested();
                     if (LegacyTrashMediaAccess.IsReserved(item.ContentProfileLease?.ProfileDirectory, candidatePath)) continue;
                     FileDigest? candidateDigest = await TryHashFileAsync(candidatePath, cancellationToken,
-                        item.ExpectedSize.Value, CountersFor(item)).ConfigureAwait(false);
+                        item.ExpectedSize.Value, CountersFor(item), captureIdentity: item.WorkResourceUrl != null,
+                        releaseCache: true).ConfigureAwait(false);
                     if (candidateDigest == null || candidateDigest.Sha256 != candidateSha256
                         || !MatchesExpected(item, expectedMd5, candidateDigest))
                     {
@@ -203,10 +206,7 @@ public sealed partial class MediaStore
                     RequireTargetVolume(directory, item);
                     item.AuthorizePublication?.Invoke();
                     LegacyTrashMediaAccess.RequireAvailable(item.ContentProfileLease?.ProfileDirectory, candidatePath);
-                    DetachWriterManifest(directory);
-                    bool changed = AddManifestEntry(manifestRead.Manifest, item, candidatePath, candidateDigest);
-                    await SaveManifestAsync(directory, manifestRead, CancellationToken.None, item: item, changed: changed).ConfigureAwait(false);
-                    return ToResult(item, candidatePath, candidateDigest, true);
+                    return await SaveRestoredOriginalAsync(directory, manifestRead, item, candidatePath, candidateDigest).ConfigureAwait(false);
                 }
             }
         }
@@ -217,7 +217,7 @@ public sealed partial class MediaStore
         }
         finally
         {
-            directoryLock.Release();
+            directoryLock.Dispose();
         }
 
         if (item.ExpectedSize.HasValue && expectedMd5 != null && !string.IsNullOrWhiteSpace(item.LegacyPath))
@@ -252,6 +252,33 @@ public sealed partial class MediaStore
         return null;
     }
 
+    private async Task<MediaCommitResult> SaveRestoredOriginalAsync(string directory, ManifestRead read,
+        DownloadItem item, string path, FileDigest digest)
+    {
+        MediaCommitResult restored = ToResult(item, path, digest, true);
+        for (int attempt = 0; ; attempt++)
+        {
+            VerifiedManifestStamp? verifiedManifest = GetVerifiedManifest(item, directory, read.ReceiptIdentity);
+            DetachWriterManifest(directory);
+            bool changed = AddManifestEntry(read.Manifest, item, path, digest);
+            try
+            {
+                var (_, revision) = await SaveManifestAsync(directory, read, CancellationToken.None,
+                    item: item, changed: changed, verifiedManifest: verifiedManifest, changedAssetId: restored.AssetId).ConfigureAwait(false);
+                return restored with
+                {
+                    Verification = VerifiedOriginalStamp.Create(path, digest.ReceiptIdentity,
+                        GetVerifiedManifest(item, directory, revision), restored.AssetId)
+                };
+            }
+            catch (ManifestChangedException) when (attempt < 3)
+            {
+                read = await ReadWriterManifestAsync(directory, CancellationToken.None, item: item).ConfigureAwait(false);
+                if (read.Corrupt) throw new InvalidDataException("The replacement media manifest is damaged.");
+            }
+        }
+    }
+
     /// <summary>
     /// Copies and verifies a complete stream before publication. After publication starts the
     /// manifest commit is deliberately not cancelled, so cancellation cannot split that step.
@@ -276,12 +303,28 @@ public sealed partial class MediaStore
         => PathsEqual(Path.GetFullPath(item.DestinationPath), Path.GetFullPath(partial.Item.DestinationPath))
             && item.ExpectedTargetVolume == partial.Item.ExpectedTargetVolume
             && ReferenceEquals(profile ?? item.ContentProfileLease, partial.Item.ContentProfileLease)
+            && MatchesProfileOwner(profile ?? item.ContentProfileLease, partial.ProfileIdentity, partial.ProfileVolume)
             && ReferenceEquals(item.Thread, partial.Item.Thread)
             && item.WorkGeneration == partial.Item.WorkGeneration
             && MediaIntegrityValidation.Acquisition(item) == partial.Revision
             && (item.MaximumActualBytes == null || partial.Validator.Length <= item.MaximumActualBytes)
             && MatchesTargetVolume(Path.GetDirectoryName(partial.Path)!, item)
-            && RegularProfileFile.TryGetIdentity(partial.Path) == partial.Identity;
+            && MatchesDownloadPrefix(partial, RegularProfileFile.TryGetIdentity(partial.Path));
+
+    private static bool MatchesProfileOwner(ProfileLease? lease, string? profileIdentity, string? profileVolume)
+    {
+        if (lease == null) return profileIdentity == null && profileVolume == null;
+        // Receipts without physical profile binding or copied into another profile directory
+        // must neither resume nor delete another profile's partial file in a shared download folder.
+        if (profileIdentity == null) return false;
+        return (profileVolume == null || DownloadVolumeIdentity.Read(lease.ProfileDirectory, requireExistingDirectory: true) == profileVolume)
+            && ProfileDirectoryIdentity.TryCapture(lease.ProfileDirectory)?.MatchesRelocationToken(profileIdentity,
+                confirmedVolume: profileVolume != null) == true;
+    }
+
+    private static bool MatchesDownloadPrefix(MediaDownloadPartial prefix, RegularProfileFileIdentity? observed) =>
+        observed == prefix.Identity || prefix.PrefixSha256 is { Length: 64 } && observed is { } current
+        && NamesSameLocalFile(current, prefix.Identity) && current.Size >= prefix.Offset && current.Size <= prefix.Validator.Length;
 
     internal MediaDownloadPartial? RestoreDownloadPartial(DownloadItem item, MediaDownloadResumeReceipt receipt, bool mayRetry)
     {
@@ -292,27 +335,34 @@ public sealed partial class MediaStore
             || !file.StartsWith(prefix, StringComparison.Ordinal) || !file.EndsWith(suffix, StringComparison.Ordinal)
             || !Guid.TryParseExact(file.AsSpan(prefix.Length, 32), "N", out _)
             || string.IsNullOrWhiteSpace(receipt.TargetVolume)) return null;
+        if (!MatchesProfileOwner(item.ContentProfileLease, receipt.ProfileIdentity, receipt.ProfileVolume))
+            return null;
         string directory = Path.GetDirectoryName(Path.GetFullPath(item.DestinationPath))!;
         string path = Path.Combine(directory, file);
         if (mayRetry && item.Filter == null && item.ExpectedMimeType == null
             && item.ExpectedTargetVolume == receipt.TargetVolume && receipt.ReadValidator() is { } validator
             && receipt.Revision == MediaIntegrityValidation.Acquisition(item))
         {
-            MediaDownloadPartial partial = new(path, item, receipt.Revision, validator, receipt.Identity);
+            MediaDownloadPartial partial = new(path, item, receipt.Revision, validator, receipt.Identity,
+                receipt.PrefixSha256, receipt.ProfileIdentity, receipt.ProfileVolume);
             // A missing mount is a storage wait. Recheck the file when its volume returns.
             if (!MatchesTargetVolume(directory, item) || CanResumeDownload(item, partial)) return partial;
         }
-        DiscardDownloadPartial(path, item.WithTargetVolume(receipt.TargetVolume), receipt.Identity);
+        DiscardDownloadPartial(path, item.WithTargetVolume(receipt.TargetVolume), receipt.Identity,
+            receipt.ProfileIdentity, receipt.ProfileVolume);
         return null;
     }
 
-    internal void DiscardDownloadPartial(MediaDownloadPartial partial) => DiscardDownloadPartial(partial.Path, partial.Item, partial.Identity);
+    internal void DiscardDownloadPartial(MediaDownloadPartial partial) =>
+        DiscardDownloadPartial(partial.Path, partial.Item, partial.Identity, partial.ProfileIdentity, partial.ProfileVolume);
 
-    private void DiscardDownloadPartial(string path, DownloadItem item, RegularProfileFileIdentity identity)
+    private void DiscardDownloadPartial(string path, DownloadItem item, RegularProfileFileIdentity identity,
+        string? profileIdentity, string? profileVolume)
     {
-        if (item.ContentProfileLease is not { IsHeld: false } && MatchesTargetVolume(Path.GetDirectoryName(path)!, item)
-            && RegularProfileFile.TryGetIdentity(path) == identity)
-            DeleteOwnTemporaryFile(path);
+        if (item.ContentProfileLease is not { IsHeld: false }
+            && MatchesProfileOwner(item.ContentProfileLease, profileIdentity, profileVolume)
+            && MatchesTargetVolume(Path.GetDirectoryName(path)!, item))
+            DeleteTemporaryGeneration(path, identity, BeforePartialDiscardForTests);
     }
 
     internal Task<MediaCommitResult> CommitVerifiedAsync(DownloadItem item, Stream source, string sha256,
@@ -337,6 +387,9 @@ public sealed partial class MediaStore
         string temporaryPath = prefix?.Path ?? Path.Combine(directory, ".meowchan-media-" + Guid.NewGuid().ToString("N") + ".part");
         bool ownsTemporary = false;
         RegularProfileFileIdentity? interruptedFile = null;
+        FileDigest? interruptedDigest = null;
+        bool committedPrefix = false;
+        RegularProfileFileIdentity? stagedStamp = null;
         RegularProfileFileIdentity? localTemporaryIdentity = null;
         RegularProfileFileIdentity? localFlushedIdentity = null;
 
@@ -345,27 +398,27 @@ public sealed partial class MediaStore
             if (recordTemporary != null) await recordTemporary(temporaryPath, cancellationToken).ConfigureAwait(false);
             FileDigest digest;
             SourceMediaIntegrityPolicySnapshot? policy;
-            RegularProfileFileIdentity? stagedStamp = null;
             RegularProfileFileIdentity? localOriginalWritten = null;
             bool recordLocalOriginal = CanRecordLocalOriginal(item);
             RequireTargetVolume(directory, item);
             await using (FileStream temporaryStream = prefix == null
-                ? OpenPublicationTemporary(temporaryPath, ref ownsTemporary, bufferSize: 81920,
-                    captureIdentity: item.WorkResourceUrl != null || recordLocalOriginal || validator != null)
+                ? OpenPublicationTemporary(temporaryPath, ref ownsTemporary, bufferSize: 4096,
+                    captureIdentity: true)
                 : OpenDownloadPrefix(item, prefix))
             {
                 ownsTemporary = true;
-                if (localSource != null)
-                    localTemporaryIdentity = RegularProfileFile.TryGetIdentity(temporaryStream);
+                localTemporaryIdentity = RegularProfileFile.TryGetIdentity(temporaryStream);
                 try
                 {
                     digest = await CopyAndHashAsync(source, temporaryStream, cancellationToken, throttleAsync,
-                        item.MaximumActualBytes, counters, prefix?.Offset ?? 0, validator?.Length).ConfigureAwait(false);
+                        item.MaximumActualBytes, counters, prefix?.Offset ?? 0, validator?.Length, prefix?.PrefixSha256,
+                        validator == null ? null : partial => interruptedDigest = partial).ConfigureAwait(false);
                 }
                 catch (Exception error) when (validator != null && retain != null && !cancellationToken.IsCancellationRequested
                     && error is HttpIOException or HttpRequestException or TimeoutException)
                 {
                     await temporaryStream.FlushAsync(cancellationToken).ConfigureAwait(false);
+                    temporaryStream.Flush(flushToDisk: true);
                     interruptedFile = RegularProfileFile.TryGetIdentity(temporaryStream);
                     throw;
                 }
@@ -379,8 +432,7 @@ public sealed partial class MediaStore
 
                 await temporaryStream.FlushAsync(cancellationToken).ConfigureAwait(false);
                 temporaryStream.Flush(flushToDisk: true);
-                if (item.WorkResourceUrl != null)
-                    stagedStamp = RegularProfileFile.TryGetIdentity(temporaryStream);
+                stagedStamp = RegularProfileFile.TryGetIdentity(temporaryStream);
                 if (policy == null && recordLocalOriginal)
                     localOriginalWritten = stagedStamp;
             }
@@ -392,9 +444,7 @@ public sealed partial class MediaStore
                 localFlushedIdentity = named;
             }
 
-            SemaphoreSlim directoryLock = _directoryLocks.GetOrAdd(directory, _ => new SemaphoreSlim(1, 1));
-            await directoryLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-            try
+            using (await _directoryLocks.EnterAsync(directory, cancellationToken).ConfigureAwait(false))
             {
                 using FileStream directoryLease = await AcquireDirectoryLeaseAsync(directory, item, cancellationToken).ConfigureAwait(false);
                 using SafeFileHandle? localTargetRoot = localSource?.OpenStagingDirectory();
@@ -407,14 +457,20 @@ public sealed partial class MediaStore
                 bool reused = false;
                 RegularProfileFileIdentity? damagedOriginal = null;
                 RegularProfileFileIdentity? publishedStamp = null;
+                RegularProfileFileIdentity? originalProof = null;
                 MediaActualIntegrity actual = Actual(digest);
-                var bindingsByFileName = BoundOriginalsByFileName(manifestRead.Manifest);
+                Dictionary<string, List<MediaAttachmentBinding>> bindingsByFileName = BoundOriginalsByFileName(manifestRead.Manifest);
 
-                bool HasConflictingBinding(string path) => System.Linq.Enumerable.Any(bindingsByFileName[Path.GetFileName(path)],
-                    binding => !MediaIntegrityValidation.MatchesMeasured(binding.Actual, actual));
+                bool HasConflictingBinding(string path)
+                {
+                    if (!bindingsByFileName.TryGetValue(Path.GetFileName(path), out List<MediaAttachmentBinding>? bound)) return false;
+                    foreach (MediaAttachmentBinding binding in bound)
+                        if (!MediaIntegrityValidation.MatchesMeasured(binding.Actual, actual)) return true;
+                    return false;
+                }
 
                 // New revisions may share verified bytes. A missing original still owns its name.
-                bool IsReservedForBoundOriginal(string path) => bindingsByFileName.Contains(Path.GetFileName(path))
+                bool IsReservedForBoundOriginal(string path) => bindingsByFileName.ContainsKey(Path.GetFileName(path))
                     && (!File.Exists(path) || HasConflictingBinding(path));
 
                 bool destinationReserved = IsReservedForBoundOriginal(destination);
@@ -423,8 +479,9 @@ public sealed partial class MediaStore
                     if (localTargetRoot != null)
                         return await HasSameLocalContentAsync(path, localTargetRoot, digest, cancellationToken, counters).ConfigureAwait(false);
                     FileDigest? matching = await FindSameContentAsync(path, digest, cancellationToken, counters,
-                        captureIdentity: item.WorkResourceUrl != null).ConfigureAwait(false);
+                        captureIdentity: true).ConfigureAwait(false);
                     publishedStamp = matching?.Identity;
+                    originalProof = matching?.ReceiptIdentity;
                     return matching != null;
                 }
 
@@ -516,6 +573,29 @@ public sealed partial class MediaStore
                 using LocalOriginalPublication? localPublication = localSource == null ? null
                     : await LocalOriginalPublication.OpenAsync(reused ? publishedPath : temporaryPath, localSource.StagedTargetIdentity,
                         localFlushedIdentity, digest, reused, cancellationToken).ConfigureAwait(false);
+                using var networkDirectory = localSource == null ? ProfileDirectoryIdentity.OpenDirectory(directory) : null;
+                using var stagedFile = networkDirectory == null ? null
+                    : RegularProfileFile.OpenReadRelative(networkDirectory, Path.GetFileName(temporaryPath));
+                if (stagedFile != null)
+                {
+                    if (stagedStamp is not { } flushed || RegularProfileFile.TryGetIdentity(stagedFile) is not { } opened
+                        || !NamesSameLocalFile(flushed, opened) || opened.Size != digest.Length
+                        || RegularProfileFile.TryGetIdentity(temporaryPath) != opened)
+                        throw ChangedDownload();
+                    // Closing a write handle can settle timestamps. Only a changed
+                    // generation needs another measurement before accepting it.
+                    if (flushed != opened && !reused)
+                    {
+                        var measured = HashFile(stagedFile, cancellationToken, counters, AdditionalDigests.None, digest.Length);
+                        if (measured.Sha256 != digest.Sha256 || RegularProfileFile.TryGetIdentity(stagedFile) != opened)
+                            throw ChangedDownload();
+                    }
+                    stagedStamp = opened;
+                }
+                using var reusedFile = !reused || networkDirectory == null ? null
+                    : RegularProfileFile.OpenReadRelative(networkDirectory, Path.GetFileName(publishedPath));
+                if (reusedFile != null && (publishedStamp == null || RegularProfileFile.TryGetIdentity(reusedFile) != publishedStamp))
+                    throw ChangedDownload();
                 // Park authorizes and journals its move under the same profile lease. Keep the final name
                 // check and no-replace publish together, including files with a conflict suffix.
                 LocalOriginalReceipt? localOriginal = null;
@@ -532,6 +612,7 @@ public sealed partial class MediaStore
                         RequireTargetVolume(directory, item);
                         if (HasConflictingBinding(publishedPath))
                             throw new InvalidDataException("Another attachment binding claims different bytes at the original asset path.");
+                        if (stagedFile != null && RegularProfileFile.TryGetIdentity(temporaryPath) != stagedStamp) throw ChangedDownload();
                         if (damagedOriginal is { } damaged)
                         {
                             if (RegularProfileFile.TryGetIdentity(publishedPath) != damaged)
@@ -555,6 +636,20 @@ public sealed partial class MediaStore
                 }
 
                 Action? verifyLocalManifest = null;
+                if (stagedFile != null)
+                {
+                    var verified = reusedFile ?? stagedFile;
+                    RequireTargetVolume(directory, item);
+                    if (publishedStamp == null || RegularProfileFile.TryGetIdentity(verified) != publishedStamp)
+                        throw ChangedDownload();
+                    verifyLocalManifest = () =>
+                    {
+                        if (RegularProfileFile.TryGetIdentity(verified) != publishedStamp
+                            || RegularProfileFile.TryGetIdentity(publishedPath) != publishedStamp)
+                            throw ChangedDownload();
+                    };
+                    verifyLocalManifest();
+                }
                 if (localPublication != null)
                 {
                     await localPublication.VerifyPublicationAsync(digest, reused, CancellationToken.None).ConfigureAwait(false);
@@ -564,49 +659,84 @@ public sealed partial class MediaStore
                         RequireCurrentLocalSource(localSource!);
                         LegacyTrashMediaAccess.RequireAvailable(localOwner.ProfileDirectory, publishedPath);
                         RegularProfileFileIdentity verified = localPublication.EnsureCurrent();
-                        if (reused) publishedStamp = verified;
+                        publishedStamp = verified;
                         if (!reused) localOriginal = CaptureLocalOriginal(localOwner, directory, publishedPath, digest, verified);
                     };
                 }
 
-                AttachmentRevisionReference[] fresh = System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Where(item.AttachmentReferences,
-                    reference => !manifestRead.Manifest.AttachmentBindings.ContainsKey(reference.RevisionKey)));
-                VerifiedManifestStamp? verifiedManifest = GetVerifiedManifest(item, directory, manifestRead.Identity);
-                // Download commits only add bindings. The selected asset's metadata can also change.
-                MediaManifestEntry? previousAsset = verifiedManifest != null && manifestRead.Manifest.Assets.TryGetValue(assetId, out var savedAsset)
-                    ? savedAsset.Entry with { } : null;
-                bool manifestChanged;
-                if (boundAssetId == null)
+                for (int attempt = 0; ; attempt++)
                 {
-                    DetachWriterManifest(directory);
-                    manifestChanged = AddManifestEntry(manifestRead.Manifest, item, publishedPath, digest, acceptanceLease?.Snapshot);
-                }
-                else
-                {
-                    bool needsEvidence = manifestRead.Manifest.Assets[boundAssetId].Entry.Sha1 == null;
-                    manifestChanged = fresh.Length != 0 || needsEvidence;
-                    if (manifestChanged)
+                    AttachmentRevisionReference[] fresh = System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Where(item.AttachmentReferences,
+                        reference => !manifestRead.Manifest.AttachmentBindings.ContainsKey(reference.RevisionKey)));
+                    VerifiedManifestStamp? verifiedManifest = GetVerifiedManifest(item, directory, manifestRead.ReceiptIdentity);
+                    // Download commits only add bindings. The selected asset's metadata can also change.
+                    MediaManifestEntry? previousAsset = verifiedManifest != null && manifestRead.Manifest.Assets.TryGetValue(assetId, out var savedAsset)
+                        ? savedAsset.Entry with { } : null;
+                    bool manifestChanged;
+                    if (boundAssetId == null)
                     {
                         DetachWriterManifest(directory);
-                        AddBindings(manifestRead.Manifest, item, boundAssetId, digest, acceptanceLease?.Snapshot);
+                        manifestChanged = AddManifestEntry(manifestRead.Manifest, item, publishedPath, digest, acceptanceLease?.Snapshot);
                     }
+                    else
+                    {
+                        bool needsEvidence = manifestRead.Manifest.Assets[boundAssetId].Entry.Sha1 == null;
+                        manifestChanged = fresh.Length != 0 || needsEvidence;
+                        if (manifestChanged)
+                        {
+                            DetachWriterManifest(directory);
+                            AddBindings(manifestRead.Manifest, item, boundAssetId, digest, acceptanceLease?.Snapshot);
+                        }
+                    }
+                    // P-044: the index belongs to this parsed manifest and the identity it was last saved under.
+                    MeowChan.Tags.MediaTagHandoverIndex? handoverIndex = fresh.Length == 0 ? null : AcquireHandoverIndex(manifestRead);
+                    IReadOnlyList<MeowChan.Tags.MediaTagKeyHandover> handovers = handoverIndex == null
+                        ? Array.Empty<MeowChan.Tags.MediaTagKeyHandover>()
+                        : handoverIndex.Handovers(manifestRead.Manifest.AttachmentBindings, fresh);
+                    string? changedAssetId = previousAsset != null && previousAsset != manifestRead.Manifest.Assets[assetId].Entry ? assetId : null;
+                    RegularProfileFileIdentity? manifestIdentity;
+                    RegularProfileFileIdentity? manifestProof;
+                    try
+                    {
+                        (manifestIdentity, manifestProof) = await SaveManifestAsync(directory, manifestRead, CancellationToken.None,
+                            item: item, verifyLocalPublication: verifyLocalManifest, changed: manifestChanged,
+                            verifiedManifest: verifiedManifest, changedAssetId: changedAssetId).ConfigureAwait(false);
+                    }
+                    catch (ManifestChangedException) when (attempt < 3)
+                    {
+                        manifestRead = await ReadWriterManifestAsync(directory, CancellationToken.None, item: item,
+                            localTargetRoot: localTargetRoot).ConfigureAwait(false);
+                        if (manifestRead.Corrupt) throw new InvalidDataException("The replacement media manifest is damaged.");
+                        string? latestBound = BoundPathForCommit(manifestRead.Manifest, item, digest, directory);
+                        if (latestBound != null && !PathsEqual(latestBound, publishedPath))
+                            throw new InvalidDataException("The replacement manifest bound the attachment to another file.");
+                        bindingsByFileName = BoundOriginalsByFileName(manifestRead.Manifest);
+                        if (HasConflictingBinding(publishedPath))
+                            throw new InvalidDataException("The replacement manifest records other bytes for this path.");
+                        ValidateOriginalPublicationPath(manifestRead.Manifest, publishedPath);
+                        ValidateBindingCollisions(manifestRead.Manifest, item, assetId, actual);
+                        boundAssetId = FindBoundAssetId(manifestRead.Manifest, item);
+                        continue;
+                    }
+                    if (handoverIndex != null) handoverIndex.Identity = manifestIdentity;
+                    if (stagedFile != null) verifyLocalManifest!();
+                    // A journalled download publishes its measured bytes now. If the rename invalidated
+                    // the original proof, the next completed-media check can issue it under the read budget.
+                    if (manifestProof != null && (item.AcquirePublicationFence == null || item.WorkResourceUrl == null)
+                        && (!reused || localPublication != null))
+                    {
+                        // A local publication handle can own DELETE access on Windows. Release it
+                        // before measuring the final name under the receipt's stronger sharing mode.
+                        localPublication?.Dispose();
+                        originalProof = await ReadPublishedOriginalProofAsync(publishedPath, digest, counters).ConfigureAwait(false);
+                    }
+                    committedPrefix = prefix != null;
+                    return ToResult(item, publishedPath, digest, reused) with
+                    {
+                        AssetId = assetId, TagHandovers = handovers, LocalOriginal = localOriginal, PublishedFile = publishedStamp,
+                        Verification = VerifiedOriginalStamp.Create(publishedPath, originalProof, GetVerifiedManifest(item, directory, manifestProof), assetId)
+                    };
                 }
-                IReadOnlyList<MeowChan.Tags.MediaTagKeyHandover> handovers = fresh.Length == 0 || manifestRead.Manifest.AttachmentBindings.Count < 2
-                    ? Array.Empty<MeowChan.Tags.MediaTagKeyHandover>()
-                    : MeowChan.Tags.MediaTagKeyCarryOver.Handovers(manifestRead.Manifest.AttachmentBindings, fresh);
-                string? changedAssetId = previousAsset != null && previousAsset != manifestRead.Manifest.Assets[assetId].Entry ? assetId : null;
-                RegularProfileFileIdentity? manifestStamp = await SaveManifestAsync(directory, manifestRead, CancellationToken.None,
-                    item: item, verifyLocalPublication: verifyLocalManifest, changed: manifestChanged,
-                    verifiedManifest: verifiedManifest, changedAssetId: changedAssetId).ConfigureAwait(false);
-                return ToResult(item, publishedPath, digest, reused) with
-                {
-                    AssetId = assetId, TagHandovers = handovers, LocalOriginal = localOriginal,
-                    Verification = VerifiedOriginalStamp.Create(publishedPath, publishedStamp, GetVerifiedManifest(item, directory, manifestStamp), assetId)
-                };
-            }
-            finally
-            {
-                directoryLock.Release();
             }
         }
         catch (LocalOriginalUnavailableException error) when (error.PreserveTemporary)
@@ -618,11 +748,18 @@ public sealed partial class MediaStore
         {
             // Some filesystems settle timestamps when the last write handle closes.
             if (validator != null && retain != null && interruptedFile is { } written
+                && interruptedDigest is { } measured && written.Size == measured.Length
                 && written.Size > 0 && written.Size < validator.Length
                 && MatchesTargetVolume(directory, item) && RegularProfileFile.TryGetIdentity(temporaryPath) is { } named
                 && written.Size == named.Size && NamesSameLocalFile(written, named))
             {
-                retain(new MediaDownloadPartial(temporaryPath, item, MediaIntegrityValidation.Acquisition(item), validator, named));
+                ProfileLease? ownerLease = item.ContentProfileLease;
+                string? profileIdentity = ownerLease == null ? null
+                    : ProfileDirectoryIdentity.TryCapture(ownerLease.ProfileDirectory)?.RelocationToken;
+                string? profileVolume = ownerLease == null ? null
+                    : DownloadVolumeIdentity.Read(ownerLease.ProfileDirectory, requireExistingDirectory: true);
+                retain(new MediaDownloadPartial(temporaryPath, item, MediaIntegrityValidation.Acquisition(item),
+                    validator, named, measured.Sha256, profileIdentity, profileVolume));
                 ownsTemporary = false;
             }
             throw;
@@ -631,11 +768,12 @@ public sealed partial class MediaStore
         {
             // A refused local attempt may have found that this spelling now reaches another
             // directory. It only owns the staging name if it still identifies its own file.
-            if (ownsTemporary && MatchesTargetVolume(directory, item)
-                && (localSource == null || localTemporaryIdentity is { } written
-                    && RegularProfileFile.TryGetIdentity(temporaryPath) is { } current && NamesSameLocalFile(written, current)
-                    && (localFlushedIdentity == null || current == localFlushedIdentity)))
-                DeleteOwnTemporaryFile(temporaryPath);
+            if (ownsTemporary && (prefix == null || committedPrefix)
+                && MatchesTargetVolume(directory, item)
+                && localTemporaryIdentity is { } written && RegularProfileFile.TryGetIdentity(temporaryPath) is { } current
+                && NamesSameLocalFile(written, current)
+                && ((localFlushedIdentity ?? stagedStamp) is not { } flushed || current == flushed))
+                DeleteTemporaryGeneration(temporaryPath, current);
         }
     }
 
@@ -656,10 +794,10 @@ public sealed partial class MediaStore
     {
         if (!CanResumeDownload(item, prefix)) throw new ResumeMediaFromStartException();
         FileStream stream;
-        try { stream = new FileStream(prefix.Path, FileMode.Open, FileAccess.ReadWrite, FileShare.None, 81920, FileOptions.Asynchronous); }
+        try { stream = new FileStream(prefix.Path, FileMode.Open, FileAccess.ReadWrite, FileShare.None, 4096, FileOptions.Asynchronous); }
         catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
         { throw new ResumeMediaFromStartException(); }
-        if (RegularProfileFile.TryGetIdentity(stream) == prefix.Identity) return stream;
+        if (MatchesDownloadPrefix(prefix, RegularProfileFile.TryGetIdentity(stream))) return stream;
         stream.Dispose();
         throw new ResumeMediaFromStartException();
     }
@@ -692,7 +830,7 @@ public sealed partial class MediaStore
         string directory = Path.GetDirectoryName(destination)!;
         string manifestPath = Path.Combine(directory, ManifestFileName);
         string legacyManifestPath = Path.Combine(directory, LegacyManifestFileName);
-        if (File.Exists(manifestPath) || Directory.Exists(manifestPath)
+        if (File.Exists(manifestPath) || File.Exists(Path.Combine(directory, ClaimedManifest)) || Directory.Exists(manifestPath)
             || File.Exists(legacyManifestPath) || Directory.Exists(legacyManifestPath))
         {
             return true;
@@ -769,17 +907,27 @@ public sealed partial class MediaStore
     private static SourceCounters CountersFor(DownloadItem item)
         => TransferMeter.For(item.ImageBoard.Name);
 
-    private const int MediaBufferSize = 256 * 1024;
+    // ArrayPool buckets round up to powers of two; 64 KiB avoids renting a LOH array.
+    private const int MediaBufferSize = 64 * 1024;
 
     private static async Task<FileDigest> CopyAndHashAsync(Stream source, Stream destination,
         CancellationToken cancellationToken, Func<int, CancellationToken, Task>? throttleAsync = null, long? maximumBytes = null,
-        SourceCounters? counters = null, long prefixLength = 0, long? downloadLength = null)
+        SourceCounters? counters = null, long prefixLength = 0, long? downloadLength = null, string? prefixSha256 = null,
+        Action<FileDigest>? interrupted = null)
     {
         counters ??= TransferMeter.For(TransferMeter.LocalKey);
         using MediaFileHasher hasher = new(AdditionalDigests.All);
-        // Keep the established chunk size for network throttling.
-        const int bufferSize = 81920;
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(bufferSize);
+        // The timed HTTP wrapper can tell us when one of its reads has detached.
+        // Keep the established read size for replays of a journaled prefix and
+        // use transfer-owned memory for unknown stream implementations.
+        IdleTimeoutReadStream? timedSource = source as IdleTimeoutReadStream;
+        bool poolSourceBuffer = (timedSource != null && prefixLength == 0) || source.GetType() == typeof(FileStream)
+            || source.GetType() == typeof(MemoryStream);
+        const int unpooledChunkSize = 80 * 1024;
+        int bufferSize = poolSourceBuffer ? MediaBufferSize : unpooledChunkSize;
+        byte[] buffer = poolSourceBuffer ? ArrayPool<byte>.Shared.Rent(bufferSize)
+            : GC.AllocateUninitializedArray<byte>(bufferSize);
+        byte[]? previousTail = null;
         try
         {
             while (hasher.Length < prefixLength)
@@ -790,6 +938,12 @@ public sealed partial class MediaStore
                 hasher.Append(buffer.AsSpan(0, count));
             }
 
+            if (prefixSha256 != null && hasher.CurrentSha256 != prefixSha256)
+                throw new ResumeMediaFromStartException();
+            // The previous run may have appended bytes after the last journal receipt.
+            // Compare their retransmission before extending the held object.
+            long unconfirmed = prefixLength == 0 ? 0 : destination.Length - prefixLength;
+            if (unconfirmed > 0) previousTail = ArrayPool<byte>.Shared.Rent((int)Math.Min(unconfirmed, MediaBufferSize));
             int bytesRead;
             while ((bytesRead = await source.ReadAsync(buffer.AsMemory(0, bufferSize), cancellationToken).ConfigureAwait(false)) != 0)
             {
@@ -803,8 +957,22 @@ public sealed partial class MediaStore
                 }
                 if (maximumBytes is long maximum && nextLength > maximum)
                     throw new InvalidDataException("Actual media bytes exceed the effective rule limit.");
-                await destination.WriteAsync(buffer.AsMemory(0, bytesRead), cancellationToken).ConfigureAwait(false);
-                Interlocked.Add(ref counters.DiskWritten, bytesRead);
+                int existing = (int)Math.Min(unconfirmed, bytesRead);
+                if (existing != 0)
+                {
+                    for (int offset = 0; offset < existing;)
+                    {
+                        int count = Math.Min(existing - offset, MediaBufferSize);
+                        await destination.ReadExactlyAsync(previousTail!.AsMemory(0, count), cancellationToken).ConfigureAwait(false);
+                        Interlocked.Add(ref counters.DiskRead, count);
+                        if (!previousTail.AsSpan(0, count).SequenceEqual(buffer.AsSpan(offset, count)))
+                            throw new ResumeMediaFromStartException();
+                        offset += count;
+                    }
+                    unconfirmed -= existing;
+                }
+                await destination.WriteAsync(buffer.AsMemory(existing, bytesRead - existing), cancellationToken).ConfigureAwait(false);
+                Interlocked.Add(ref counters.DiskWritten, bytesRead - existing);
                 hasher.Append(buffer.AsSpan(0, bytesRead));
             }
 
@@ -813,7 +981,17 @@ public sealed partial class MediaStore
                 throw new HttpIOException(HttpRequestError.ResponseEnded, "The media response ended before its advertised length.");
             return hasher.Complete();
         }
-        finally { ArrayPool<byte>.Shared.Return(buffer); }
+        catch (Exception error) when (interrupted != null && error is HttpIOException or HttpRequestException or TimeoutException)
+        {
+            interrupted(hasher.Complete());
+            throw;
+        }
+        finally
+        {
+            if (previousTail != null) ArrayPool<byte>.Shared.Return(previousTail, clearArray: true);
+            if (poolSourceBuffer && (timedSource?.CanReturnReadBuffer ?? true))
+                ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+        }
     }
 
     private static FileStream OpenRead(string path)
@@ -822,12 +1000,15 @@ public sealed partial class MediaStore
             FileOptions.Asynchronous | FileOptions.SequentialScan);
     }
 
+    // releaseCache: an integrity read of a saved original; see PageCacheAdvice.
     private static FileDigest HashFile(FileStream stream, CancellationToken token, SourceCounters? counters, AdditionalDigests additional,
-        long? maximumBytes = null)
+        long? maximumBytes = null, bool releaseCache = false)
     {
         counters ??= TransferMeter.For(TransferMeter.LocalKey);
         using MediaFileHasher hasher = new(additional);
         byte[] buffer = ArrayPool<byte>.Shared.Rent(MediaBufferSize);
+        var readLimit = releaseCache ? IntegrityReadMeter.ReadLimit : null;
+        long total = 0;
         try
         {
             while (true)
@@ -835,21 +1016,31 @@ public sealed partial class MediaStore
                 token.ThrowIfCancellationRequested();
                 int read = stream.Read(buffer.AsSpan(0, MediaBufferSize));
                 if (read == 0) break;
+                Interlocked.Add(ref counters.DiskRead, read);
+                total += read;
+                readLimit?.ThrottleAsync(read, token).GetAwaiter().GetResult();
                 if (maximumBytes is long maximum && checked(hasher.Length + read) > maximum)
                     throw new InvalidDataException("Actual media bytes exceed the effective rule limit.");
-                Interlocked.Add(ref counters.DiskRead, read);
                 hasher.Append(buffer.AsSpan(0, read));
             }
 
             token.ThrowIfCancellationRequested();
             return hasher.Complete();
         }
-        finally { ArrayPool<byte>.Shared.Return(buffer); }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+            if (releaseCache)
+            {
+                PageCacheAdvice.ReleaseRead(stream);
+                IntegrityReadMeter.Add(total);
+            }
+        }
     }
 
     private Task<FileDigest?> TryHashFileAsync(string path, CancellationToken cancellationToken,
         long? expectedLength = null, SourceCounters? counters = null, bool captureIdentity = false,
-        AdditionalDigests additional = AdditionalDigests.All) => Task.Run<FileDigest?>(() =>
+        AdditionalDigests additional = AdditionalDigests.All, bool releaseCache = false) => Task.Run<FileDigest?>(() =>
     {
         if (Directory.Exists(path)) return null;
 
@@ -859,11 +1050,12 @@ public sealed partial class MediaStore
             if (expectedLength.HasValue && stream.Length != expectedLength.Value) return null;
 
             RegularProfileFileIdentity? before = captureIdentity ? RegularProfileFile.TryGetIdentity(stream) : null;
+            RegularProfileFileIdentity? proof = captureIdentity ? MediaReceiptFile.Capture(stream) : null;
             ObserveFileHash(path, additional);
-            FileDigest digest = HashFile(stream, cancellationToken, counters, additional);
+            FileDigest digest = HashFile(stream, cancellationToken, counters, additional, releaseCache: releaseCache);
             return before is { } stamp && stamp.Size == digest.Length
                 && RegularProfileFile.TryGetIdentity(stream) == stamp && RegularProfileFile.TryGetIdentity(path) == stamp
-                ? digest with { Identity = stamp } : digest;
+                ? digest with { Identity = stamp, ReceiptIdentity = MediaReceiptFile.StillNames(path, stream, proof) ? proof : null } : digest;
         }
         catch (FileNotFoundException) { return null; }
         catch (DirectoryNotFoundException) { return null; }
@@ -887,6 +1079,7 @@ public sealed partial class MediaStore
             ? IncrementalHash.CreateHash(HashAlgorithmName.SHA1) : null;
 
         internal long Length { get; private set; }
+        internal string CurrentSha256 => Convert.ToHexStringLower(_sha256.GetCurrentHash());
 
         internal void Append(ReadOnlySpan<byte> bytes)
         {
@@ -914,7 +1107,7 @@ public sealed partial class MediaStore
         SourceCounters? counters = null, bool captureIdentity = false)
     {
         FileDigest? actual = await TryHashFileAsync(path, cancellationToken, expected.Length, counters,
-            captureIdentity: captureIdentity, additional: AdditionalDigests.None).ConfigureAwait(false);
+            captureIdentity: captureIdentity, additional: AdditionalDigests.None, releaseCache: IntegrityReadMeter.ReadLimit != null).ConfigureAwait(false);
         return actual != null && actual.Length == expected.Length && actual.Sha256 == expected.Sha256 ? actual : null;
     }
 
@@ -944,7 +1137,7 @@ public sealed partial class MediaStore
         if (expectedMd5 != null && string.IsNullOrEmpty(entry.Md5)) additional |= AdditionalDigests.Md5;
         if (item.ExpectedSha1 != null && entry.Sha1 == null) additional |= AdditionalDigests.Sha1;
         FileDigest? digest = await TryHashFileAsync(actualPath, cancellationToken, entry.Length, CountersFor(item),
-            captureIdentity, additional).ConfigureAwait(false);
+            captureIdentity, additional, releaseCache: true).ConfigureAwait(false);
         if (digest == null || digest.Length != entry.Length
             || !string.Equals(digest.Sha256, entry.Sha256, StringComparison.OrdinalIgnoreCase)
             || !MatchesExpected(item, expectedMd5, digest, entry.Md5, entry.Sha1))
@@ -1005,22 +1198,66 @@ public sealed partial class MediaStore
         }
     }
 
+    internal int VerifiedFileCacheCount
+    {
+        get
+        {
+            lock (_verificationCacheSync) return _verifiedFiles.Count;
+        }
+    }
+
+    internal void PruneExpiredVerifiedFiles()
+    {
+        lock (_verificationCacheSync)
+        {
+            if (_verifiedFiles.Count == 0)
+            {
+                _verifiedFiles.TrimExcess();
+                return;
+            }
+            PruneExpiredVerifiedFilesLocked();
+            _verifiedFiles.TrimExcess();
+        }
+    }
+
+    private void PruneExpiredVerifiedFilesLocked()
+    {
+        List<string>? expired = null;
+        foreach (KeyValuePair<string, VerifiedFile> entry in _verifiedFiles)
+        {
+            TimeSpan age = _timeProvider.GetElapsedTime(entry.Value.VerifiedAtTimestamp);
+            if (age < TimeSpan.Zero || age >= VerificationCacheLifetime)
+            {
+                expired ??= new List<string>();
+                expired.Add(entry.Key);
+            }
+        }
+        if (expired != null)
+        {
+            foreach (string key in expired) _verifiedFiles.Remove(key);
+        }
+    }
+
     private void RememberVerifiedFile(string key, VerificationFingerprint fingerprint, FileDigest digest)
     {
         lock (_verificationCacheSync)
         {
             if (!_verifiedFiles.ContainsKey(key) && _verifiedFiles.Count >= _verificationCacheCapacity)
             {
-                string? evicted = null;
-                foreach (string existing in _verifiedFiles.Keys)
+                PruneExpiredVerifiedFilesLocked();
+                if (_verifiedFiles.Count >= _verificationCacheCapacity)
                 {
-                    evicted = existing;
-                    break;
-                }
+                    string? evicted = null;
+                    foreach (string existing in _verifiedFiles.Keys)
+                    {
+                        evicted = existing;
+                        break;
+                    }
 
-                if (evicted != null)
-                {
-                    _verifiedFiles.Remove(evicted);
+                    if (evicted != null)
+                    {
+                        _verifiedFiles.Remove(evicted);
+                    }
                 }
             }
 
@@ -1140,6 +1377,7 @@ public sealed partial class MediaStore
         return new MediaCommitResult(path, digest.Length, digest.Sha256, reused)
         {
             AssetId = GetAssetId(Path.GetFileName(item.DestinationPath), identity),
+            MeasuredFile = digest.Identity,
             AcquisitionRevisionKey = item.AcquisitionRevisionKey,
             AttachmentRevisionKeys = Array.AsReadOnly(System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Select(item.AttachmentReferences, reference => reference.RevisionKey)))
         };
@@ -1210,7 +1448,7 @@ public sealed partial class MediaStore
         };
         string id = GetAssetId(requestedName, entry);
         bool hasSameEntry = manifest.Entries.TryGetValue(requestedName, out MediaManifestEntry? current) && current == entry;
-        bool bindingsChanged = AddBindings(manifest, item, id, digest, policy);
+        bool bindingsChanged = AddBindings(manifest, item, id, digest, policy, entry.FileName);
         if (!hasSameEntry)
         {
             manifest.Entries[requestedName] = entry;
@@ -1289,6 +1527,7 @@ public sealed partial class MediaStore
     private sealed record FileDigest(long Length, string Sha256, byte[] Md5, byte[] Sha1)
     {
         internal RegularProfileFileIdentity? Identity { get; init; }
+        internal RegularProfileFileIdentity? ReceiptIdentity { get; init; }
     }
     private sealed record FileStamp(long Length, DateTime LastWriteTimeUtc, DateTime CreationTimeUtc);
     private sealed record ManifestEntryFingerprint(string MediaIdentifier, string Variant, string SourceUrl, string FileName,

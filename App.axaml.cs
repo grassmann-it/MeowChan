@@ -15,6 +15,7 @@ using System;
 using System.Globalization;
 using System.Linq;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace MeowChan;
@@ -89,7 +90,16 @@ public partial class App : Application
             // Esc closes every light-dismiss popup that has no Esc of its own (keyboard-only use, 16.11.2026).
             MeowChan.Desktop.Controls.PopupEscape.Install();
             WindowChrome.LogStartup();
-            desktop.Exit += (_, _) => Texts.Changed -= OnLanguageChanged;
+            // macOS Dock icon click while hidden in the tray (plattform-review-neon M4): restore the main window on Reopen.
+            IDisposable? reopenSubscription = null;
+            desktop.Exit += (_, _) =>
+            {
+                reopenSubscription?.Dispose();
+                Texts.Changed -= OnLanguageChanged;
+            };
+#pragma warning disable CA2000 // The registered desktop exit handler owns the subscription.
+            reopenSubscription = AttachReopenActivation(TryGetFeature(typeof(IActivatableLifetime)) as IActivatableLifetime, desktop);
+#pragma warning restore CA2000
             LinuxVideoPreflightResult? video = null;
             try
             {
@@ -279,6 +289,34 @@ public partial class App : Application
         main.Closed += (_, _) => UnhandledErrors.Presenter = null;
         if (main.SessionHost.PreUpgradeSnapshot is { } snapshot)
             InstallProfileReturn(main, snapshot);
+    }
+
+    internal static IDisposable? AttachReopenActivation(IActivatableLifetime? activatable,
+        IClassicDesktopStyleApplicationLifetime desktop)
+    {
+        if (activatable is null) return null;
+        EventHandler<ActivatedEventArgs> handler = (_, args) =>
+        {
+            if (args.Kind != ActivationKind.Reopen) return;
+            if (Dispatcher.UIThread.CheckAccess()) ReopenMainWindow(desktop);
+            else Dispatcher.UIThread.Post(() => ReopenMainWindow(desktop));
+        };
+        activatable.Activated += handler;
+        return new ReopenActivationSubscription(activatable, handler);
+    }
+
+    internal static bool ReopenMainWindow(IClassicDesktopStyleApplicationLifetime desktop) =>
+        desktop.MainWindow is MainWindow main && main.RestoreFromReopen();
+
+    private sealed class ReopenActivationSubscription(IActivatableLifetime activatable, EventHandler<ActivatedEventArgs> handler) : IDisposable
+    {
+        private IActivatableLifetime? _activatable = activatable;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _activatable, null) is { } lifetime)
+                lifetime.Activated -= handler;
+        }
     }
 
     private static void InstallProfileReturn(MainWindow main, string snapshot)

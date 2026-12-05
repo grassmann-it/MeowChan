@@ -42,9 +42,19 @@
     <EmbeddedResource Include="LocalizationAudit/*.json"
                       WithCulture="false"
                       LogicalName="MeowChan.DesktopTests.LocalizationAudit.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Fixtures/ru-v113.json.gz" WithCulture="false" LogicalName="ru-v113.json.gz" />
     <EmbeddedResource Include="Fixtures/Booru112/*.json"
                       WithCulture="false"
                       LogicalName="MeowChan.DesktopTests.Fixtures.Booru112.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Fixtures/UpgradeProfiles/*.json"
+                      WithCulture="false"
+                      LogicalName="MeowChan.DesktopTests.Fixtures.UpgradeProfiles.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Fixtures/UpgradeProfiles/*.sql"
+                      WithCulture="false"
+                      LogicalName="MeowChan.DesktopTests.Fixtures.UpgradeProfiles.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Fixtures/UpgradeProfiles/*.png"
+                      WithCulture="false"
+                      LogicalName="MeowChan.DesktopTests.Fixtures.UpgradeProfiles.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Fixtures/Gelbooru02.before-gelbooru.cs.txt"
                       WithCulture="false"
                       LogicalName="MeowChan.DesktopTests.Fixtures.Gelbooru02.before-gelbooru.cs.txt" />

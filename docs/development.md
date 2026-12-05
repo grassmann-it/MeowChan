@@ -10,8 +10,10 @@ dotnet run --project MeowChan.csproj -c Release --no-build --no-restore
 ```
 
 - [Repository layout](development/repository-layout.md)
+- [UI terminology and wording guide (1.2.0)](development/terminology.md)
 - [Analyzer policy and baseline maintenance](analyzer-baseline.md)
 - [Desktop smoke harness](../tests/MeowChan.DesktopSmoke/README.md) and [package acceptance boundary](smoke-release-boundary.md)
+- [Rendered UI screenshot matrix](development/ui-render-matrix.md) (`scripts/ui/screenshot-matrix.sh`)
 - [Booru test coverage](development/booru-test-matrix.md)
 - [Plugin development](plugins/README.md)
 - [Platform requirements and dependency updates](platform-support.md)

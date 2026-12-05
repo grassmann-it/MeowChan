@@ -22,8 +22,7 @@ internal static class PluginMenuLanguageSwitchChecks
         string root = Path.Combine(Config.GetConfigDirectory(), "plugin-menu-language");
         PluginUxFixture fixture = await PluginUxFixture.CreateAsync(root);
         SourcesPage sources = MergedSourcesSmoke.Create(fixture.Services, out PluginsPage page);
-        ContentControl host = window.FindControl<ContentControl>("SourcesPageHost")
-            ?? throw new InvalidOperationException("The plugin page host is missing.");
+        ContentControl host = MergedSourcesSmoke.EnsureSourcesHost(window);
         object? retained = host.Content;
         host.Content = sources;
 

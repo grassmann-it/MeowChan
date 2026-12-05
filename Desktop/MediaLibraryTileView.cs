@@ -281,15 +281,47 @@ internal sealed partial class MediaLibraryTileView : UserControl
                 this.FindAncestorOfType<ListBoxItem>()?.Focus(NavigationMethod.Pointer);
         }, RoutingStrategies.Tunnel);
         _tile.PictureSlot.PointerMoved += OnPicturePointerMoved;
-        DataContextChanged += (_, _) => { Reset(); RefreshThumbnailTreatment(); Present(); if (_visible) _ = LoadAsync(); };
-        EffectiveViewportChanged += (_, e) =>
+        DataContextChanged += (_, _) => OnRowChanged();
+        ThumbnailViewport.Track(this, visible =>
         {
-            bool visible = IsEffectivelyVisible && new Rect(Bounds.Size).Intersects(e.EffectiveViewport);
             if (visible == _visible) return;
             _visible = visible;
             if (visible) _ = LoadAsync(); else Reset();
-        };
-        DetachedFromVisualTree += (_, _) => { _visible = false; Reset(); };
+        });
+    }
+
+    // P-058: the row the tile was last bound to. A container that is bound straight from one row to another of the same occurrence (a kept
+    // row after a re-present, or a recycled container that lands on the same medium) keeps its preview and its lease instead of giving the
+    // lease back and leasing the same bitmap again; anything else starts over as before.
+    private MediaLibraryTileRow? _boundRow;
+
+    /// <summary>How often this tile was bound to another row (tests).</summary>
+    internal int RebindCount { get; private set; }
+    /// <summary>How often a rebind kept the shown preview and its lease because the new row shows the same occurrence (tests).</summary>
+    internal int KeptThumbnailRebinds { get; private set; }
+
+    private void OnRowChanged()
+    {
+        MediaLibraryTileRow? before = _boundRow, next = DataContext as MediaLibraryTileRow;
+        _boundRow = next;
+        RebindCount++;
+        if (_bitmap != null && _loading == null && before != null && next != null && ReferenceEquals(before.Entry, next.Entry)
+            && next.Entry.Presence == MediaLibraryPresence.Present && StillAllowed(next))
+        {
+            KeptThumbnailRebinds++;
+            RefreshThumbnailTreatment(resetReveal: false);
+            Present();
+            return;
+        }
+        Reset(); RefreshThumbnailTreatment(); Present(); if (_visible) _ = LoadAsync();
+    }
+
+    // The live permission for a kept preview; "busy" (null) does not keep it, the normal load path asks again.
+    private bool StillAllowed(MediaLibraryTileRow row)
+    {
+        try { return ThumbnailAllowed is not { } allowed || allowed(row.Tile, false) == true; }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ObjectDisposedException)
+        { return false; }
     }
 
     private void OnPicturePointerMoved(object? sender, PointerEventArgs e)

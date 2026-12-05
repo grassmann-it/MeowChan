@@ -218,6 +218,44 @@ public sealed partial class MediaPage
         if (_panelDirty && _panelShown) { _panelDirty = false; RefreshPanel(); }
     }
 
+    /// <summary>
+    /// Leaving the Media page keeps its layout and selection but hands the sidebar's decoded picture lease back
+    /// so the gallery cache can release unused pixel buffers while other workspace pages are active.
+    /// </summary>
+    internal void SuspendHiddenPanel()
+    {
+        if (_lifetime.IsCancellationRequested) return;
+        _tileHoverPreview.Clear();
+        CancelPanelLoad();
+        _panelFollowTimer?.Stop();
+        _panelAnnounceTimer?.Stop();
+        _panel?.InvalidateTagEditor();
+        _panel?.ColorLabelEditor?.InvalidateTarget();
+        _ = PausePanelVideo();
+        if (_panel is { } panel && (panel.Shown != null || panel.Load.HasPicture))
+        {
+            panel.ReleasePicture();
+            _panelDirty = true;
+        }
+        else if (_panelShown && (_panelWanted ?? _panelRow ?? SelectedRow) != null)
+        {
+            _panelDirty = true;
+        }
+    }
+
+    /// <summary>Returning to the Media page re-acquires the sidebar's picture if it was released while hidden.</summary>
+    internal void ResumeVisiblePanel()
+    {
+        if (_lifetime.IsCancellationRequested || !_panelShown || _panelObscured) return;
+        _panel?.ColorLabelEditor?.Refresh();
+        if (_panelDirty || _panel is { Load.HasPicture: false, Load.Awaiting: false })
+        {
+            _panelDirty = false;
+            _panelWanted ??= _panelRow ?? SelectedRow;
+            RefreshPanel();
+        }
+    }
+
     // The body row (MediaPage.Layout.cs) calls this when the panel appears or disappears (the view was made and placed by then).
     private void OnPanelShownChanged(bool shown)
     {

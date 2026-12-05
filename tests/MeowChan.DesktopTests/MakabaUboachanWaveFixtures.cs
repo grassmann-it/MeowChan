@@ -17,7 +17,7 @@ internal sealed class MakabaUboachanWaveFixtures : HttpMessageHandler
     internal ConcurrentQueue<string> Requests { get; } = new();
     internal bool RejectAll { get; init; }
     internal bool CorruptExpectedHash { get; init; }
-    internal bool RedirectMetadataToOriginalOnlyHost { get; init; }
+    internal bool RedirectMetadataToRouteOnlyHost { get; init; }
     internal bool InterruptMakabaOriginal { get; init; }
     internal bool IgnoreMakabaRange { get; init; }
     internal string OriginalRedirectHost { get; init; } = "2ch.su";
@@ -43,8 +43,8 @@ internal sealed class MakabaUboachanWaveFixtures : HttpMessageHandler
         if (!RejectAll && request.Method == HttpMethod.Get)
         {
             if (uri == "https://2ch.hk/demo/catalog.json")
-                return Task.FromResult(RedirectMetadataToOriginalOnlyHost
-                    ? Redirect(request, "https://2ch.su/demo/catalog.json")
+                return Task.FromResult(RedirectMetadataToRouteOnlyHost
+                    ? Redirect(request, "https://2ch.life/demo/catalog.json")
                     : Json(request, """{"threads":[{"num":123,"subject":"Synthetic Makaba","comment":"<p>Catalog</p>","files_count":2}]}"""));
             if (uri == "https://uboachan.net/demo/catalog.json")
                 return Task.FromResult(Json(request, """[{"page":1,"threads":[{"no":123,"sub":"Synthetic Uboachan","com":"<p>Catalog</p>","images":2}]}]"""));
@@ -72,15 +72,18 @@ internal sealed class MakabaUboachanWaveFixtures : HttpMessageHandler
         MakabaOriginalHeaders.Enqueue((request.Headers.Range?.ToString(), request.Headers.IfRange?.ToString()));
         if (Interlocked.Increment(ref _makabaTransfers) == 1)
         {
-            var interrupted = new HttpResponseMessage(HttpStatusCode.OK)
+            var interrupted = new HttpResponseMessage(HttpStatusCode.OK) { RequestMessage = request };
+            try
             {
-                RequestMessage = request,
-                Content = new StreamContent(new InterruptedBody(bytes[..offset]))
-            };
-            interrupted.Content.Headers.ContentLength = bytes.Length;
-            interrupted.Content.Headers.ContentType = new("image/png");
-            interrupted.Headers.ETag = new(tag);
-            return interrupted;
+                interrupted.Headers.ETag = new(tag);
+                interrupted.Content = CreateInterruptedContent(bytes, offset);
+                return interrupted;
+            }
+            catch
+            {
+                interrupted.Dispose();
+                throw;
+            }
         }
         bool partial = !IgnoreMakabaRange && request.Headers.Range?.Ranges.Single().From == offset
             && request.Headers.IfRange?.EntityTag?.Tag == tag;
@@ -92,6 +95,22 @@ internal sealed class MakabaUboachanWaveFixtures : HttpMessageHandler
             response.Content.Headers.ContentRange = new ContentRangeHeaderValue(offset, bytes.Length - 1, bytes.Length);
         }
         return response;
+    }
+
+    private static StreamContent CreateInterruptedContent(byte[] bytes, int offset)
+    {
+        // Set up headers before handing the content (and its stream) to the response.
+        var body = new InterruptedBody(bytes[..offset]);
+        StreamContent content;
+        try { content = new StreamContent(body); }
+        catch { body.Dispose(); throw; }
+        try
+        {
+            content.Headers.ContentLength = bytes.Length;
+            content.Headers.ContentType = new("image/png");
+            return content;
+        }
+        catch { content.Dispose(); throw; }
     }
 
     private sealed class InterruptedBody(byte[] prefix) : MemoryStream(prefix)

@@ -107,6 +107,20 @@ internal sealed class Legacy113ProfileWriter : AssemblyLoadContext, IDisposable
         if (previous is not null) LinkOriginal("456", previous, "fixture-secondary");
     }
 
+    internal async Task WriteArchiveThreadAsync(string profile, string media)
+    {
+        using var lease = (IDisposable)Call(_lease, null, "Acquire", profile)!;
+        Type catalogType = _library.GetType("MeowChan.Archive.ArchiveCatalog", true)!;
+        Task open = (Task)Call(catalogType, null, "OpenAsync", profile, lease, CancellationToken.None)!;
+        await open;
+        await using var catalog = (IAsyncDisposable)Get(open, "Result")!;
+        Type registration = _library.GetType("MeowChan.Archive.ArchiveThreadRegistration", true)!;
+        object resource = New(_library.GetType("MeowChan.ResourceId", true)!, "4chan", "g", "123");
+        object active = Enum.Parse(_library.GetType("MeowChan.Interfaces.ThreadSourceState", true)!, "Active");
+        object row = New(registration, resource, "https://boards.4chan.org/g/thread/123", "Released archive", media, true, active);
+        await (Task)Call(catalogType, catalog, "RegisterThreadAsync", row, CancellationToken.None)!;
+    }
+
     internal async Task DefineFreeTagWithDesktopHostAsync(string profile, string name)
     {
         await using var host = CreateDesktopHost(profile);

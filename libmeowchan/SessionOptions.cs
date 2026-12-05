@@ -11,6 +11,7 @@ public sealed class SessionOptions
     public TimeSpan RecheckInterval { get; init; } = TimeSpan.FromSeconds(60);
     public int MaxParallelDownloads { get; init; } = 5;
     public int ParallelDownloadsSafetyLimit { get; init; } = DownloadQueue.ProtectiveParallelDownloadsCeiling;
+    public int ParallelDownloadsPerSource { get; init; } = DownloadQueue.MaximumParallelDownloadsSafetyLimit;
     public long BandwidthBytesPerSecond { get; init; } = 1024 * 1024;
 
     public void Validate()
@@ -22,6 +23,8 @@ public sealed class SessionOptions
         if (MaxParallelDownloads <= 0) throw new ArgumentOutOfRangeException(nameof(MaxParallelDownloads));
         if (ParallelDownloadsSafetyLimit is < 1 or > DownloadQueue.MaximumParallelDownloadsSafetyLimit)
             throw new ArgumentOutOfRangeException(nameof(ParallelDownloadsSafetyLimit));
+        if (ParallelDownloadsPerSource is < 1 or > DownloadQueue.MaximumParallelDownloadsSafetyLimit)
+            throw new ArgumentOutOfRangeException(nameof(ParallelDownloadsPerSource));
         if (BandwidthBytesPerSecond <= 0) throw new ArgumentOutOfRangeException(nameof(BandwidthBytesPerSecond));
     }
 }

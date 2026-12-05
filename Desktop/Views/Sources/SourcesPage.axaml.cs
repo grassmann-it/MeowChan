@@ -67,6 +67,11 @@ public partial class SourcesPage : UserControl
         // default that a saved binding took away only elsewhere (a partial yield) stays active here (EffectiveShortcutBindings.EnterKeyContext).
         _pageKeyContext = MeowChan.Desktop.Controls.KeyContextHost.Install(this, _ => "sources");
         InitializeComponent(); InitializeContextMenus(); InitializeMergedSources(); InstallWatchEnter();
+        this.FindControl<ListBox>("SourceWatchesList")!.ContainerPrepared += (_, e) =>
+        {
+            if (e.Container.DataContext is SourceWatchRow watch)
+                AutomationProperties.SetName(e.Container, watch.Resource + " · " + watch.Status);
+        };
         WorkViewMoreSurface.PrepareKeyboardToggle(SourcesMoreButton);
         _wideColumnSpacing = this.FindControl<Grid>("SourcesSplit")!.ColumnSpacing;
         AddHandler(GotFocusEvent, (_, _) =>
@@ -122,8 +127,14 @@ public partial class SourcesPage : UserControl
     {
         var entry = row.Plugin;
         bool dirty = false, repair = false;
+        string? details = null;
         string? status = row.Ambiguous ? Texts.T("plugins.problem") : null;
-        if (entry != null) status = SourcePluginManagement.SourcePluginRowStatus(entry, out dirty, out repair) ?? status;
+        bool problem = row.Ambiguous;
+        if (entry != null)
+        {
+            status = SourcePluginManagement.SourcePluginRowStatus(entry, out dirty, out repair, out details, out bool pluginProblem) ?? status;
+            problem |= pluginProblem;
+        }
         var warning = row.Badges.Where(badge => badge.Deviates && badge.Kind != SourceBadgeKind.Status)
             .OrderByDescending(badge => badge.Warning).FirstOrDefault();
         bool? site = entry?.PluginId is { } owner ? GetSourceSiteEnabled?.Invoke(owner, row.Id) : null;
@@ -136,9 +147,9 @@ public partial class SourcesPage : UserControl
         return new(row.Id, row.Id, group, row.Name,
             string.Join(' ', new[] { row.Id, row.Name, row.Address, entry?.Name, entry?.PluginId }.Concat(row.Descriptor.SupportedHosts)),
             status ?? (row.Classification?.Maturity == SourceWordingMaturity.Experimental ? Texts.T("sources.maturity.experimental") : string.Empty),
-            row.IsActive, status != null, row.AccountAccess == BooruAccountAccess.Required, enabled, help,
-            Details: warning != null ? activationText + " · " + warning.ChipText : null,
-            Warning: status != null, Dirty: dirty, CanToggle: entry != null || row.Ambiguous, Repair: repair);
+            row.IsActive, problem, row.AccountAccess == BooruAccountAccess.Required, enabled, help,
+            Details: details ?? (warning != null ? activationText + " · " + warning.ChipText : null),
+            Warning: problem, Dirty: dirty, CanToggle: entry != null || row.Ambiguous, Repair: repair);
     }
 
     private void SetSelectedSource(string? sourceId)
@@ -192,12 +203,15 @@ public partial class SourcesPage : UserControl
         Button addToDownloads = this.FindControl<Button>("SourceAddToDownloadsButton")!;
         CommandBindings.ApplyLabeled(addToDownloads, "input.focus-url", Texts.T("sources.addInDownloads"));
         // The explanation belongs to the hover, not to a sentence on the page; the shortcut stays visible.
-        ToolTip.SetTip(addToDownloads, Texts.T("sources.addInDownloadsHint")
-            + (CommandCatalog.ShortcutDisplay("input.focus-url") is string shortcut ? " (" + shortcut + ")" : string.Empty));
+        string addToDownloadsTip = Texts.T("sources.addInDownloadsHint")
+            + (CommandCatalog.ShortcutDisplay("input.focus-url") is string shortcut ? " (" + shortcut + ")" : string.Empty);
+        ToolTip.SetTip(addToDownloads, addToDownloadsTip);
+        AutomationProperties.SetHelpText(addToDownloads, addToDownloadsTip);
         CommandBindings.ApplyLabeled(this.FindControl<Button>("SourceOpenWatchButton")!, "watch.show-in-downloads", Texts.T("diagnostics.openWatch"));
         AutomationProperties.SetName(this.FindControl<Button>("SourcesMediaFoldersLink")!, Texts.T("sources.mediaFoldersLink"));
         Button emptyAdd = this.FindControl<Button>("SourcesEmptyAdd")!;
-        emptyAdd.Content = PluginsPage.IconAndLabel("plus", Texts.T("plugins.add")); AutomationProperties.SetName(emptyAdd, Texts.T("plugins.add")); ToolTip.SetTip(emptyAdd, Texts.T("plugins.add.help"));
+        string emptyAddHelp = Texts.T("plugins.add.help");
+        emptyAdd.Content = PluginsPage.IconAndLabel("plus", Texts.T("plugins.add")); AutomationProperties.SetName(emptyAdd, Texts.T("plugins.add")); ToolTip.SetTip(emptyAdd, emptyAddHelp); AutomationProperties.SetHelpText(emptyAdd, emptyAddHelp);
         if (row == null || !details.IsVisible) return;
         this.FindControl<TextBlock>("SourceHeading")!.Text = row.Name;
         RenderSourceAttention(row);

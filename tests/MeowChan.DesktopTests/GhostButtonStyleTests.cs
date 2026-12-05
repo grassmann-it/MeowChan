@@ -52,20 +52,14 @@ public sealed class GhostButtonStyleTests
 
         var source = CSharpSource.Parse(booru);
         var factory = source.Method("WatcherButton");
-        Assert.Contains("if (ghost) button.Classes.Add(\"ghost\");", factory.ToString());
-        var defaultGhost = Assert.Single(factory.ParameterList.Parameters, parameter => parameter.Identifier.ValueText == "ghost").Default;
+        // B2 (e4d77184c) removed the ghost style from watcher action buttons while keeping ghost on result open/copy and danger on remove.
+        Assert.DoesNotContain("\"ghost\"", factory.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain(factory.ParameterList.Parameters, parameter => parameter.Identifier.ValueText == "ghost");
         InvocationExpressionSyntax[] actions = source.Calls("WatcherButton").ToArray();
-        string? GhostFlag(string namePrefix) => Assert.Single(actions, action =>
-                action.ArgumentList.Arguments[0].Expression is BinaryExpressionSyntax { Left: IdentifierNameSyntax prefix }
-                && prefix.Identifier.ValueText == namePrefix)
-            .ArgumentList.Arguments.SingleOrDefault(argument => argument.NameColon?.Name.Identifier.ValueText == "ghost")
-            ?.Expression.ToString() ?? defaultGhost?.Value.ToString();
-
-        Assert.Equal("false", GhostFlag("CheckPrefix"));
-        Assert.Equal("false", GhostFlag("WatcherSearchPrefix"));
-        Assert.Equal("false", GhostFlag("RemovePrefix"));
-        foreach (string prefix in new[] { "ResumePrefix", "PausePrefix", "RestartPrefix", "WatcherFindingsPrefix" })
-            Assert.Equal("true", GhostFlag(prefix));
+        foreach (string prefix in new[] { "CheckPrefix", "WatcherSearchPrefix", "RemovePrefix", "ResumePrefix", "PausePrefix", "RestartPrefix", "WatcherFindingsPrefix" })
+            Assert.Single(actions, action =>
+                action.ArgumentList.Arguments[0].Expression is BinaryExpressionSyntax { Left: IdentifierNameSyntax id }
+                && id.Identifier.ValueText == prefix);
     }
 
     [Fact]
@@ -76,7 +70,12 @@ public sealed class GhostButtonStyleTests
         foreach (string name in new[] { "InspectorReadPosts", "InspectorGallery", "InspectorOpenFolderButton", "InspectorOpenBrowserButton" })
             Assert.Contains("ghost", Classes(name));
         Assert.Contains("subtle", Classes("InspectorCheckButton"));
-        Assert.Contains("icon-square", Classes("InspectorCheckButton"));
+        // The details row shows icon and label while it has room (ActionLabelRow), so its actions are detail-action, not the fixed icon-square.
+        foreach (string name in new[] { "InspectorReadPosts", "InspectorGallery", "InspectorCheckButton", "InspectorOpenFolderButton", "InspectorOpenBrowserButton" })
+        {
+            Assert.Contains("detail-action", Classes(name));
+            Assert.DoesNotContain("icon-square", Classes(name));
+        }
         Assert.Contains("primary", Classes("InspectorMediaRetryButton"));
         Assert.Contains(XDocument.Load(Root("Desktop/Shell/MainWindow.axaml")).Descendants(A + "MenuItem"),
             item => (string?)item.Attribute(X + "Name") == "InspectorHtmlExport" && item.Ancestors(A + "MenuFlyout").Any());
