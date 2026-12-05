@@ -51,8 +51,7 @@ public sealed partial class TaggingPage
     private string _panelAnnouncement = string.Empty;
     private MediaPanelSide? _panelIconSide;
     private ReaderMediaPreferences _panelInfo = ReaderMediaPreferences.Default;
-    private GalleryFitPreferences? _panelFit;
-    private GalleryFitPreferences EffectivePanelFit => _panelFit ?? ReaderSettingsPreferences.Gallery(_host.Config);
+    private GalleryFitPreferences _panelFit;
 
     internal TimeProvider PanelClock { get; init; } = TimeProvider.System;
     internal Func<GalleryEntry, GalleryDecodeRequest, CancellationToken, Task<(Bitmap Image, GalleryImageInfo Info)>>? DecodePanelImageForTests
@@ -78,7 +77,7 @@ public sealed partial class TaggingPage
 
     internal void ConfigurePanelFit(GalleryFitPreferences fit)
     {
-        GalleryFitPreferences previous = EffectivePanelFit;
+        GalleryFitPreferences previous = _panelFit;
         bool fitChanged = previous != fit;
         bool limitChanged = previous.PreviewMaximumPixels != fit.PreviewMaximumPixels;
         _panelFit = fit;
@@ -547,7 +546,7 @@ public sealed partial class TaggingPage
         CancellationToken stopped = loading.Token;
         _panelLoading = loading;
         bool Current() => IsPanelShown && panel.Load.IsCurrent(ticket.Request) && TaggingPreviewTreatment(entry) == treatment;
-        ReaderMediaSidebarImageLoad request = new(panel, key, ticket, EffectivePanelFit, Current, stopped);
+        ReaderMediaSidebarImageLoad request = new(panel, key, ticket, _panelFit, Current, stopped);
         try
         {
             await request.RunAsync(ReadContentAsync, picture =>

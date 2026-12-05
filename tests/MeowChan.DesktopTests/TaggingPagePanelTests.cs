@@ -902,11 +902,14 @@ public sealed class TaggingPagePanelTests
             await fixture.WaitAsync(() => panel.Shown != null, "initial large image decoded");
             Assert.Equal(new PixelSize(2000, 1500), panel.Load.ShownSource);
 
-            fixture.Page.ConfigurePanelFit(new GalleryFitPreferences { PreviewMaximumPixels = 2_000_000 });
+            // The host publishes the new config before the shell notifies the page for the first time.
+            fixture.Session.Config.SidebarPreviewMaximumPixels = 2_000_000;
+            fixture.Page.ConfigurePanelFit(ReaderSettingsPreferences.Gallery(fixture.Session.Config));
             await fixture.WaitAsync(() => panel.Shown == null && panel.StatusText == Texts.T("archive.tooLarge"),
                 "over-limit picture replaced by too-large placeholder");
 
-            fixture.Page.ConfigurePanelFit(new GalleryFitPreferences { PreviewMaximumPixels = 4_000_000 });
+            fixture.Session.Config.SidebarPreviewMaximumPixels = 4_000_000;
+            fixture.Page.ConfigurePanelFit(ReaderSettingsPreferences.Gallery(fixture.Session.Config));
             await fixture.WaitAsync(() => panel.Shown != null, "picture restored after raising pixel limit");
         }, decode: async (entry, request, token) =>
         {
