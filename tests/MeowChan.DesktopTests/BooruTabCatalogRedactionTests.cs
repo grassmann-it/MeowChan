@@ -116,6 +116,65 @@ public sealed class BooruTabCatalogRedactionTests
         }
     }
 
+    [Theory]
+    [InlineData("write")]
+    [InlineData("manual")]
+    [InlineData("upgrade")]
+    public void UndatedCacheAndCatalogMustBothAllowTheThumbnail(string path)
+    {
+        using TempDirectory root = new();
+        string profile = Directory.CreateDirectory(Path.Combine(root.Path, "profile")).FullName;
+        using ProfileLease lease = ProfileLease.Acquire(profile);
+        lease.Admission.CompleteStartup();
+        SaveRules(lease, new(BooruPostClaimRating.General, "excluded_tag", []));
+        BooruCatalogStore catalog = new(profile, lease);
+        Store("41", unknown: true);
+        Store("42");
+        Store("43");
+        Store("44", blockedTag: true);
+        Store("45");
+        BooruSearchTabState state = new(0, [new("danbooru", BooruPostKey.DefaultInstance, null, "cat",
+            Rows:
+            [
+                new(Cached("41"), [11, 12, 13]),
+                new(Cached("42", unknown: true), [21, 22, 23]),
+                new(Cached("43", blockedTag: true), [31, 32, 33]),
+                new(Cached("44"), [41, 42, 43]),
+                new(Cached("45"), [51, 52, 53])
+            ])]);
+
+        string tabFile = Path.Combine(profile, BooruTabDocument.FileName);
+        if (path == "write")
+            new BooruSearchTabStore(lease).Write(state);
+        else
+        {
+            // Seed independently of the current writer so the copy must do the redaction itself.
+            File.WriteAllBytes(tabFile,
+                JsonSerializer.SerializeToUtf8Bytes(new { version = BooruTabDocument.Version, state }, BooruTabDocument.Json));
+            string backup = Directory.CreateDirectory(Path.Combine(root.Path, "backup")).FullName;
+            ProfileSnapshot snapshot = BooruTestSupport.CaptureProfileBackup(lease, backup, root.Path, path == "upgrade");
+            string restored = Path.Combine(root.Path, "restored");
+            snapshot.Restore(backup, restored, default);
+            tabFile = Path.Combine(restored, BooruTabDocument.FileName);
+        }
+
+        string text = File.ReadAllText(tabFile);
+        Assert.DoesNotContain(Convert.ToBase64String([11, 12, 13]), text); // Catalog Unknown.
+        Assert.DoesNotContain(Convert.ToBase64String([21, 22, 23]), text); // Cached Unknown.
+        Assert.DoesNotContain(Convert.ToBase64String([31, 32, 33]), text); // Cached blacklist hit.
+        Assert.DoesNotContain(Convert.ToBase64String([41, 42, 43]), text); // Catalog blacklist hit.
+        Assert.Contains(Convert.ToBase64String([51, 52, 53]), text);
+
+        void Store(string id, bool unknown = false, bool blockedTag = false) =>
+            catalog.UpsertPost(new("danbooru", id, BooruPostClaimPresence.Rating | BooruPostClaimPresence.Tags,
+                Rating: unknown ? BooruPostClaimRating.Unknown : BooruPostClaimRating.General, RawRating: unknown ? "u" : "g",
+                Tags: blockedTag ? [new("excluded_tag", BooruPostClaimTagCategory.General)] : []), DateTimeOffset.UnixEpoch);
+
+        static BooruPost Cached(string id, bool unknown = false, bool blockedTag = false) =>
+            BooruUiFixtures.Post(id, rating: unknown ? BooruRating.Unknown : BooruRating.General,
+                tags: blockedTag ? ["excluded_tag"] : [], rawRating: unknown ? "u" : "g").Post;
+    }
+
     private static BooruPostClaim Claim(string source, string id, BooruPostClaimRating rating, string raw) =>
         new(source, id, BooruPostClaimPresence.Rating, Rating: rating, RawRating: raw);
 
