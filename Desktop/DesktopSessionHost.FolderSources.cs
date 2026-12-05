@@ -316,7 +316,10 @@ internal sealed partial class DesktopSessionHost
     /// Scans one folder source now (one scan at a time; a second request waits). Lists files without hashing them, then
     /// applies the result to the catalog and starts background hashing. Null when the session stopped meanwhile.
     /// </summary>
-    internal async Task<FolderSourceScanResult?> RescanFolderSourceAsync(Guid rootId, CancellationToken token = default)
+    internal Task<FolderSourceScanResult?> RescanFolderSourceAsync(Guid rootId, CancellationToken token = default) =>
+        RescanFolderSourceCoreAsync(rootId, onTimer: false, token);
+
+    private async Task<FolderSourceScanResult?> RescanFolderSourceCoreAsync(Guid rootId, bool onTimer, CancellationToken token = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         CancellationToken lifetime;
@@ -329,16 +332,25 @@ internal sealed partial class DesktopSessionHost
         Task entered;
         lock (_folderSourceSync)
         {
-            if (_folderSourcesStopped) return null;
+            if (_folderSourcesStopped || (onTimer && !AdmitTimedFolderRescanLocked())) return null;
             entered = _folderSourceScanGate.WaitAsync(linked.Token);
         }
         await entered.ConfigureAwait(false);
+        bool scanning = false;
         try
         {
+            lock (_folderSourceSync) if (onTimer && !AdmitTimedFolderRescanLocked()) return null;
             FolderSourceCatalog catalog = FolderSourceCatalog;
             FolderSourceRoot? root = catalog.ReadRoots().FirstOrDefault(candidate => candidate.Id == rootId);
             if (root == null) throw new FolderSourceException(FolderSourceError.UnknownRoot);
-            lock (_folderSourceSync) { _folderSourceScanning = rootId; _folderSourceScanProgress = new(0, 0); }
+            lock (_folderSourceSync)
+            {
+                // The policy can have changed both at the scan gate and during the catalog read.
+                if (onTimer && !AdmitTimedFolderRescanLocked()) return null;
+                _folderSourceScanning = rootId;
+                _folderSourceScanProgress = new(0, 0);
+                scanning = true;
+            }
             QueueFolderSourcesChanged(immediately: true);
             ScanProgressSink progress = new(this);
             string[] excluded = { _profileLease.ProfileDirectory, Path.GetFullPath(Config.DownloadPath) };
@@ -355,10 +367,14 @@ internal sealed partial class DesktopSessionHost
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { return null; }
         finally
         {
-            lock (_folderSourceSync) { _folderSourceScanning = null; _folderSourceScanProgress = null; }
+            if (scanning)
+                lock (_folderSourceSync) { _folderSourceScanning = null; _folderSourceScanProgress = null; }
             _folderSourceScanGate.Release();
-            QueueFolderSourcesChanged(immediately: true);
-            if (!lifetime.IsCancellationRequested) ApplyFolderSourceSettings();
+            if (scanning)
+            {
+                QueueFolderSourcesChanged(immediately: true);
+                if (!lifetime.IsCancellationRequested) ApplyFolderSourceSettings();
+            }
         }
     }
 
@@ -378,26 +394,29 @@ internal sealed partial class DesktopSessionHost
         { _logger.Warning("A folder source scan did not finish: {Error}", Code(error)); }
     }
 
-    private async Task RescanAllFolderSourcesOnTimerAsync()
+    // Record the pending pass under the same lock as ApplyBackgroundWork, so an overlapping release cannot miss it.
+    private bool AdmitTimedFolderRescanLocked()
     {
-        // P-096 gap: the opt-in tray profile deferred the hashing pass but not the timer that feeds it. Only with that
-        // opt-in does the scan wait while hidden (runs once on release); by default work keeps running in the tray.
-        lock (_folderSourceSync)
-        {
-            if (_folderSourcesStopped) return;
-            if (_backgroundWork.DeferBackgroundWork)
-            {
-                _folderSourceRescanPending = true;
-                return;
-            }
-        }
+        if (_folderSourcesStopped) return false;
+        if (!_backgroundWork.DeferBackgroundWork) return true;
+        _folderSourceRescanPending = true;
+        return false;
+    }
+
+    internal async Task RescanAllFolderSourcesOnTimerAsync()
+    {
+        lock (_folderSourceSync) if (!AdmitTimedFolderRescanLocked()) return;
         IReadOnlyList<FolderSourceRoot> roots;
         try { roots = FolderSourceCatalog.ReadRoots(); }
         catch (Exception error) when (FolderSourceFailure(error)) { return; }
         foreach (FolderSourceRoot root in roots)
         {
-            lock (_folderSourceSync) if (_folderSourcesStopped) return;
-            await RescanInBackgroundAsync(root.Id).ConfigureAwait(false);
+            try
+            {
+                if (await RescanFolderSourceCoreAsync(root.Id, onTimer: true).ConfigureAwait(false) == null) return;
+            }
+            catch (Exception error) when (FolderSourceFailure(error) || error is OperationCanceledException or InvalidOperationException)
+            { _logger.Warning("A folder source scan did not finish: {Error}", Code(error)); }
         }
     }
 

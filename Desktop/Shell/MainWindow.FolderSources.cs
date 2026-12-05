@@ -76,7 +76,8 @@ public partial class MainWindow
 
     private void QueueFolderMediaRebuild()
     {
-        if (_isClosing || _mediaPage is not { } page || _selectedPage != WorkspacePage.Media || _folderMediaRebuildQueued) return;
+        // Restore activates the selected media page with the latest catalog; do not rebuild presentation while hidden.
+        if (_isClosing || ShellHiddenNow || _mediaPage is not { } page || _selectedPage != WorkspacePage.Media || _folderMediaRebuildQueued) return;
         TimeSpan wait = FolderMediaRebuildInterval - (DateTime.UtcNow - _folderMediaRebuiltAt);
         if (wait <= TimeSpan.Zero && page.BuildTask.IsCompleted)
         {

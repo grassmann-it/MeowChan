@@ -44,6 +44,76 @@ public sealed partial class HiddenShellAndPreferenceFlushTests
         });
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void HiddenMediaKeepsAnAlreadyRunningAudioProbeUnlessOptedInAndDoesNotRebuildOnFolderChanges(bool optIn)
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        RunWithShell(async (host, main) =>
+        {
+            string folder = Path.Combine(Path.GetDirectoryName(host.ProfileDirectory)!, "source");
+            Directory.CreateDirectory(folder);
+            // An unreadable container still produces a probed (unknown) result for the indexed bytes.
+            byte[] bytes = [1, 2, 3, 4];
+            File.WriteAllBytes(Path.Combine(folder, "clip.mp4"), bytes);
+            FolderSources.FolderSourceCatalog catalog = host.FolderSourceCatalogForTests;
+            var root = catalog.AddRoot(folder, "Source", false, DateTimeOffset.UnixEpoch);
+            // Seed directly so no already-scheduled UI refresh can mask the event sent while hidden.
+            catalog.ApplyScan(root.Id, FolderSources.FolderSourceScanner.Scan(folder, false, 10, []), DateTimeOffset.UtcNow);
+            var item = Assert.Single(host.ReadFolderSources()!.Items);
+            string sha = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)).ToLowerInvariant();
+            Assert.True(catalog.RecordHash(item.Id, item.Length, item.ModifiedTicks, sha, DateTimeOffset.UtcNow));
+            main.FindControl<Button>("MediaNavigationButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            MediaPage page = Assert.IsType<MediaPage>(main.MediaPageForTests);
+            TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            var cacheLimits = page.AudioCacheLimits;
+            page.AudioCacheLimits = () =>
+            {
+                entered.TrySetResult();
+                release.Task.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+                return Gallery.MediaAudioCacheLimits.Default;
+            };
+            try
+            {
+                await page.BuildTask;
+                await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                Task probe = page.AudioScanTask;
+                Task build = page.BuildTask;
+                var video = page.Snapshot!.Entries.Single(entry => entry.Name == "next.mp4");
+                main.Hide();
+                Assert.True(main.ShellHidden);
+                Assert.Null(page.Snapshot);
+                File.WriteAllBytes(Path.Combine(folder, "new.png"), [0x89, 0x50, 0x4e, 0x47]);
+                await host.RescanFolderSourceAsync(root.Id);
+                await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => { }, Avalonia.Threading.DispatcherPriority.Background);
+                Assert.Same(build, page.BuildTask);
+                Assert.Same(probe, page.AudioScanTask);
+
+                release.TrySetResult();
+                await probe.WaitAsync(TimeSpan.FromSeconds(10));
+                await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => { }, Avalonia.Threading.DispatcherPriority.Background);
+                Assert.Equal(!optIn, page.AudioResults.WasProbed(Gallery.MediaAudioMap.KeyOf(video)));
+                main.Show();
+                await page.BuildTask;
+                Assert.Contains(page.Snapshot!.Entries, entry => entry.Name == "new.png");
+                await page.AudioScanTask.WaitAsync(TimeSpan.FromSeconds(10));
+                await BooruTestSupport.WaitAsync(() => page.AudioResults.WasProbed(Gallery.MediaAudioMap.KeyOf(video)), "audio after restore");
+            }
+            finally
+            {
+                release.TrySetResult();
+                page.AudioCacheLimits = cacheLimits;
+            }
+        }, configure: config =>
+        {
+            config.BackgroundProfileEnabled = optIn;
+            config.FolderSourceBackgroundHashing = false;
+            config.FolderSourceRescanMinutes = 0;
+        });
+    }
+
     [Fact]
     public void RestoreWithoutAHiddenProjectionDoesNotReconcileRows()
     {

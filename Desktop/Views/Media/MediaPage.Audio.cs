@@ -37,11 +37,25 @@ public sealed partial class MediaPage
     private string? AudioCachePath => _cacheFile?.Path is not { } cachePath ? null
         : Path.Combine(Path.GetDirectoryName(Path.GetFullPath(cachePath))!, MediaAudioCache.FileName);
 
+    internal Func<bool>? ShouldDeferAudioProbe { get; init; }
+
+    internal void DeferAudioProbe()
+    {
+        lock (_audioScanLock)
+        {
+            _activeAudioScan?.Cancel();
+            _audioScan = null;
+        }
+        _audioProgress = null;
+        _audio = MediaAudioMap.Empty;
+        UpdateAudioNote();
+    }
+
     /// <summary>Starts (or restarts, for a newer index) the low-priority sound check of the videos in the index.</summary>
     private void StartAudioProbe(MediaLibrarySnapshot snapshot)
     {
         // A save/build that finished after the page gave its index up for the tray must not start a new scan.
-        if (!ReferenceEquals(_snapshot, snapshot)) return;
+        if (!ReferenceEquals(_snapshot, snapshot) || ShouldDeferAudioProbe?.Invoke() == true) return;
         CancellationTokenSource scan;
         lock (_audioScanLock)
         {

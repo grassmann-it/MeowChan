@@ -838,7 +838,7 @@ public partial class MainWindow : Window
         PixelBufferRelease.Shared.SetWindowHidden(hidden);
         // P53-RAM: the media index is derived data. In the tray it is the largest page-owned graph; show it again
         // from the cache file instead of keeping it resident while nobody looks at it.
-        if (hidden) _mediaPage?.ReleaseHiddenState();
+        if (hidden) _mediaPage?.ReleaseHiddenState(deferAudioProbe: _config.BackgroundProfileEnabled);
         else if (_mediaWorkspaceSelected) _ = _mediaPage?.ActivateAsync();
     }
 
@@ -1282,6 +1282,7 @@ public partial class MainWindow : Window
             int mediaTagListWidthBefore = ConfiguredMediaTagListWidth();
             string readerColorSchemeBefore = _config.ReaderColorScheme;
             bool readingFilesCleanedUp = await _session.ApplySettingsAsync(candidate);
+            if (_session.BackgroundWork.DeferBackgroundWork) _mediaPage?.DeferAudioProbe();
             _booruPage?.View.RefreshTabTitles();
             ApplyMediaTagListWidthAfterSettings(mediaTagListWidthBefore);
             ForgetDesiredGalleryLayout(); // N3: the applied settings hold the layout now (a failed earlier write must not mask a reset)

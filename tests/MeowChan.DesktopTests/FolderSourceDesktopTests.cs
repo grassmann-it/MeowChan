@@ -183,6 +183,71 @@ public sealed class FolderSourceDesktopTests : IDisposable
         Assert.Equal(before, Fingerprint(media));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TimedRescanRechecksTrayOptInBetweenRootsAndAfterWaitingForTheGate(bool waitAtGate)
+    {
+        using TempDirectory temp = new();
+        string profile = Path.Combine(temp.Path, "profile");
+        new Config
+        {
+            DownloadPath = Path.Combine(temp.Path, "downloads"), DownloadsPaused = true, AutomaticUpdateChecks = false,
+            FolderSourceBackgroundHashing = false, BackgroundProfileEnabled = true, FolderSourceRescanMinutes = 0
+        }.SaveConfig(profile);
+        await using DesktopSessionHost host = new(profile, Array.Empty<IImageBoard>());
+        await host.StartAsync();
+        var catalog = host.FolderSourceCatalogForTests;
+        FolderSourceRoot first = Add("first", DateTimeOffset.UnixEpoch);
+        FolderSourceRoot second = Add("second", DateTimeOffset.UnixEpoch.AddSeconds(1));
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int scanStarts = 0;
+        FolderSourceScanProgress? started = null;
+        host.FolderSourcesChanged += OnChange;
+        Task scan = Task.Run(() => waitAtGate ? host.RescanFolderSourceAsync(first.Id) : host.RescanAllFolderSourcesOnTimerAsync());
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            // The manual scan holds the gate, so calling the timed path directly reaches the gate before returning.
+            Task timed = waitAtGate ? host.RescanAllFolderSourcesOnTimerAsync() : scan;
+            Assert.False(timed.IsCompleted);
+            host.SetWindowHiddenInTray(true);
+            release.TrySetResult();
+            await scan.WaitAsync(TimeSpan.FromSeconds(5));
+            await timed.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(1, Volatile.Read(ref scanStarts));
+            Assert.NotNull(catalog.ReadRoots().Single(root => root.Id == first.Id).LastScanUtc);
+            Assert.Null(catalog.ReadRoots().Single(root => root.Id == second.Id).LastScanUtc);
+
+            host.SetWindowHiddenInTray(false);
+            await WaitAsync(() => catalog.ReadRoots().Single(root => root.Id == second.Id).LastScanUtc != null);
+        }
+        finally
+        {
+            host.FolderSourcesChanged -= OnChange;
+            release.TrySetResult();
+        }
+
+        FolderSourceRoot Add(string name, DateTimeOffset created)
+        {
+            string folder = Path.Combine(temp.Path, name);
+            Directory.CreateDirectory(folder);
+            File.WriteAllBytes(Path.Combine(folder, name + ".png"), Png);
+            return catalog.AddRoot(folder, name, false, created);
+        }
+
+        void OnChange()
+        {
+            var activity = host.FolderSourceActivity;
+            if (activity.ScanProgress is not { Folders: 0, Files: 0 } progress
+                || ReferenceEquals(Interlocked.Exchange(ref started, progress), progress)) return;
+            Interlocked.Increment(ref scanStarts);
+            if (activity.ScanningRoot == first.Id && entered.TrySetResult())
+                release.Task.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+        }
+    }
+
     [Fact]
     public async Task UnhashedFilesAreHashedInTheBackgroundWhenTheSettingIsOn()
     {
