@@ -2477,19 +2477,6 @@ public partial class DownloadQueue : IAsyncDisposable
         return next;
     }
 
-    // A bound restore re-verifies the bytes of an asset that is already committed, but it does not capture
-    // a new local-original receipt. Keep the stored receipt while it still names exactly the verified file:
-    // dropping it would rewrite the journal row, retire the locator and stop other threads borrowing it.
-    private static LocalOriginalReceipt? RetainedLocalOriginal(MediaWork previous, MediaCommitResult committed)
-    {
-        if (!committed.Reused || previous.LocalOriginal is not { } receipt || previous.CommittedAssetId != committed.AssetId
-            || !string.Equals(receipt.Sha256, committed.Sha256, StringComparison.OrdinalIgnoreCase)
-            || receipt.FileIdentity.Size != committed.Length
-            || !string.Equals(receipt.Name, Path.GetFileName(committed.Path), StringComparison.Ordinal))
-            return null;
-        return committed.Verification?.File == receipt.FileIdentity ? receipt : null;
-    }
-
     /// <summary>Removes queued jobs of the thread; returns external items the caller notifies outside the lock.</summary>
     private List<DownloadItem> RemovePendingJobsLocked(ThreadState threadState)
     {

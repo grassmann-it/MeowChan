@@ -80,11 +80,23 @@ public sealed class MediaStoreManifestTests(ITestOutputHelper output)
         third = third.WithWorkAuthority(thread.Url, 1);
         MediaStore store = new();
 
-        VerifiedOriginalStamp previous = Assert.IsType<VerifiedOriginalStamp>((await Commit(store, first)).Verification);
-        VerifiedOriginalStamp secondProof = Assert.IsType<VerifiedOriginalStamp>((await Commit(store, second)).Verification);
+        var firstCommit = await Commit(store, first);
+        string path = Path.Combine(directory.Path, MediaStore.ManifestFileName);
+        // Only Windows provides the durable file version proof; other platforms must verify bytes.
+        bool canProve = OperatingSystem.IsWindows();
+        var secondCommit = await Commit(store, second);
+        if (!canProve)
+        {
+            Assert.Null(firstCommit.Verification);
+            Assert.Null(secondCommit.Verification);
+            Assert.True((await store.TryRestoreAsync(first, default))!.Reused);
+            Assert.Null((await store.TryRestoreAsync(first, default))!.Verification);
+            return;
+        }
+        VerifiedOriginalStamp previous = Assert.IsType<VerifiedOriginalStamp>(firstCommit.Verification);
+        VerifiedOriginalStamp secondProof = Assert.IsType<VerifiedOriginalStamp>(secondCommit.Verification);
         Assert.True(previous.Matches());
         Assert.True(secondProof.Matches());
-        string path = Path.Combine(directory.Path, MediaStore.ManifestFileName);
         await File.AppendAllTextAsync(path, "\n");
         Assert.False(previous.Matches());
 

@@ -27,20 +27,38 @@ internal sealed record VerifiedOriginalStamp(string OriginalPath, RegularProfile
         return verified.Matches() ? verified : null;
     }
 
-    internal bool Matches() => OriginalMatches() && ManifestMatches();
+    internal bool Matches() => Matches(null, out _);
 
-    internal bool OriginalMatches() => RegularProfileFile.TryGetIdentity(OriginalPath) == File;
+    internal bool Matches(VerifiedManifestStamp? publications, out bool originalMismatch)
+    {
+        originalMismatch = false;
+        if (!OperatingSystem.IsWindows() || File.ChangeJournal == null || File.ChangeSequence == null
+            || Manifest.ChangeJournal == null || Manifest.ChangeSequence == null
+            || File.ChangeJournal != Manifest.ChangeJournal || File.Device != Manifest.Device) return false;
+        // Keep both Windows handles open until the decision: neither path can be written or replaced
+        // between the original check and the manifest check.
+        using FileStream? original = MediaReceiptFile.TryOpen(OriginalPath);
+        originalMismatch = original == null || !MediaReceiptFile.StillNames(OriginalPath, original, File);
+        if (originalMismatch) return false;
+        string manifestPath = Path.Combine(Path.GetDirectoryName(OriginalPath)!, MediaStore.ManifestFileName);
+        using FileStream? manifest = MediaReceiptFile.TryOpen(manifestPath);
+        if (manifest == null) return false;
+        RegularProfileFileIdentity? current = MediaReceiptFile.Capture(manifest);
+        originalMismatch = !MediaReceiptFile.StillNames(OriginalPath, original!, File);
+        return !originalMismatch && ManifestMatches(current, publications)
+            && MediaReceiptFile.StillNames(manifestPath, manifest, current);
+    }
 
     /// <summary>
     /// True when the manifest is still the verified revision, or when the live publication record (this stamp's own or
     /// the one supplied by the writer for a stamp read back from the journal) proves that only this writer's own
     /// publications followed and none of them changed the verified asset.
     /// </summary>
-    internal bool ManifestMatches(VerifiedManifestStamp? publications = null)
+    private bool ManifestMatches(RegularProfileFileIdentity? current, VerifiedManifestStamp? publications)
     {
-        RegularProfileFileIdentity? current =
-            RegularProfileFile.TryGetIdentity(Path.Combine(Path.GetDirectoryName(OriginalPath)!, MediaStore.ManifestFileName));
+        if (current == null) return false;
         if (current == Manifest) return true;
+        if (current.Value.ChangeJournal != Manifest.ChangeJournal || current.Value.Device != Manifest.Device) return false;
         publications ??= Publications;
         return publications != null && AssetId != null && publications.Vouches(Manifest, current, AssetId);
     }

@@ -36,7 +36,6 @@ public sealed partial class DownloadRoutingTests
         await queue.WaitForIdleAsync().WaitAsync(TestWait.Timeout);
 
         MediaWork downloaded = Assert.Single(work.LoadMedia(Url, 1));
-        Assert.NotNull(downloaded.VerificationReceipt);
         MediaWork legacy = downloaded with { TargetVolume = null, VerificationReceipt = null };
         Assert.True(work.CommitMedia(legacy));
         if (!matchingVolume)

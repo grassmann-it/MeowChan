@@ -52,7 +52,12 @@ public partial class DownloadQueue
     {
         repairNeeded = false;
         if (saved.VerificationReceipt is not { Stamp: { } stamp } receipt || saved.CommittedAssetId == null
-            || saved.TargetVolume == null || receipt.Volume != saved.TargetVolume) return false;
+            || saved.CommittedAssetId != stamp.AssetId || saved.TargetVolume == null || receipt.Volume != saved.TargetVolume)
+        {
+            // Absence of the nominal file is enough to prioritize verification, never to attest it.
+            repairNeeded = RegularProfileFile.TryGetIdentity(item.DestinationPath) == null;
+            return false;
+        }
         lock (_stateLock)
             if (!ItemOwnerCurrentLocked(item, owner)) return false;
 
@@ -63,13 +68,25 @@ public partial class DownloadQueue
             || _targets.ReadVolume(directory) != receipt.Volume
             || LegacyTrashMediaAccess.IsReserved(item.ContentProfileLease?.ProfileDirectory, path))
             return false;
-        // A known changed original is a repair. Ordinary renewal or a changed manifest uses the background lane.
-        repairNeeded = !stamp.OriginalMatches();
+        // A changed or unprovable original takes the repair lane; ordinary renewal or a changed manifest
+        // uses the background lane. After restart only the journal's manifest revision counts.
+        bool matches = stamp.Matches(_mediaStore.FindVerifiedManifest(item), out repairNeeded);
         TimeSpan age = now - receipt.VerifiedAt;
-        if (repairNeeded || age < TimeSpan.Zero || age >= TimeSpan.FromHours(CompletedMediaVerificationHours)) return false;
+        if (!matches || age < TimeSpan.Zero || age >= TimeSpan.FromHours(CompletedMediaVerificationHours)) return false;
         repairNeeded = item.Thread is BaseThread thread && !thread.IsMediaDownloaded(item.MediaIdentifier, item.Variant, item.DestinationPath);
-        // After a restart the journal's revision alone decides; during a live watch, own later publications count too.
-        return !repairNeeded && stamp.ManifestMatches(_mediaStore.FindVerifiedManifest(item));
+        return !repairNeeded;
+    }
+
+    // The local reuse locator is not a hash-skipping receipt. Preserve it using the file
+    // actually hashed by the restore, even on filesystems without a durable change sequence.
+    private static LocalOriginalReceipt? RetainedLocalOriginal(MediaWork previous, MediaCommitResult committed)
+    {
+        if (!committed.Reused || previous.LocalOriginal is not { } receipt || previous.CommittedAssetId != committed.AssetId
+            || !string.Equals(receipt.Sha256, committed.Sha256, StringComparison.OrdinalIgnoreCase)
+            || receipt.FileIdentity.Size != committed.Length
+            || !string.Equals(receipt.Name, Path.GetFileName(committed.Path), StringComparison.Ordinal))
+            return null;
+        return committed.MeasuredFile == receipt.FileIdentity ? receipt : null;
     }
 
     private void ScheduleCompletedMediaVerification(DownloadItem item, WorkResource owner, MediaWork row, JobIdentity key)

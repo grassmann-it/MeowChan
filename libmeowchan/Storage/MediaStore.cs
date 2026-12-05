@@ -30,6 +30,7 @@ public sealed record MediaCommitResult(string Path, long Length, string Sha256, 
     internal IReadOnlyList<MeowChan.Tags.MediaTagKeyHandover> TagHandovers { get; init; } = Array.Empty<MeowChan.Tags.MediaTagKeyHandover>();
     internal LocalOriginalReceipt? LocalOriginal { get; init; }
     internal VerifiedOriginalStamp? Verification { get; init; }
+    internal RegularProfileFileIdentity? MeasuredFile { get; init; }
 }
 
 /// <summary>
@@ -128,7 +129,7 @@ public sealed partial class MediaStore
             using FileStream directoryLease = await AcquireDirectoryLeaseAsync(directory, item, cancellationToken).ConfigureAwait(false);
             LocalOriginalTargetProof? localTarget = observeBoundTarget == null ? null : ReadLocalOriginalTarget(item, directory);
             ManifestRead manifestRead = await ReadWriterManifestAsync(directory, cancellationToken, item: item).ConfigureAwait(false);
-            VerifiedManifestStamp? manifestStamp = GetVerifiedManifest(item, directory, manifestRead.Identity);
+            VerifiedManifestStamp? manifestStamp = GetVerifiedManifest(item, directory, manifestRead.ReceiptIdentity);
             if (manifestRead.Corrupt && item.AttachmentReferences.Count > 0)
                 throw new InvalidDataException("Cannot bind media from a corrupt manifest.");
             RequireAvailableBindings(manifestRead.Manifest, item, directory);
@@ -179,10 +180,10 @@ public sealed partial class MediaStore
                     DetachWriterManifest(directory);
                     bool changed = AddManifestEntry(manifestRead.Manifest, item, destination, digest);
                     MediaCommitResult restored = ToResult(item, destination, digest, true);
-                    RegularProfileFileIdentity? revision = await SaveManifestAsync(directory, manifestRead, CancellationToken.None,
+                    var (_, revision) = await SaveManifestAsync(directory, manifestRead, CancellationToken.None,
                         item: item, changed: changed, verifiedManifest: manifestStamp, changedAssetId: restored.AssetId).ConfigureAwait(false);
                     return restored with
-                    { Verification = VerifiedOriginalStamp.Create(destination, digest.Identity, GetVerifiedManifest(item, directory, revision), restored.AssetId) };
+                    { Verification = VerifiedOriginalStamp.Create(destination, digest.ReceiptIdentity, GetVerifiedManifest(item, directory, revision), restored.AssetId) };
                 }
 
                 // A failed manifest commit can leave a complete file at a conflict path. Recover
@@ -210,10 +211,10 @@ public sealed partial class MediaStore
                     DetachWriterManifest(directory);
                     bool changed = AddManifestEntry(manifestRead.Manifest, item, candidatePath, candidateDigest);
                     MediaCommitResult recovered = ToResult(item, candidatePath, candidateDigest, true);
-                    RegularProfileFileIdentity? revision = await SaveManifestAsync(directory, manifestRead, CancellationToken.None,
+                    var (_, revision) = await SaveManifestAsync(directory, manifestRead, CancellationToken.None,
                         item: item, changed: changed, verifiedManifest: manifestStamp, changedAssetId: recovered.AssetId).ConfigureAwait(false);
                     return recovered with
-                    { Verification = VerifiedOriginalStamp.Create(candidatePath, candidateDigest.Identity, GetVerifiedManifest(item, directory, revision), recovered.AssetId) };
+                    { Verification = VerifiedOriginalStamp.Create(candidatePath, candidateDigest.ReceiptIdentity, GetVerifiedManifest(item, directory, revision), recovered.AssetId) };
                 }
             }
         }
@@ -431,7 +432,7 @@ public sealed partial class MediaStore
                         return await HasSameLocalContentAsync(path, localTargetRoot, digest, cancellationToken, counters).ConfigureAwait(false);
                     FileDigest? matching = await FindSameContentAsync(path, digest, cancellationToken, counters,
                         captureIdentity: item.WorkResourceUrl != null).ConfigureAwait(false);
-                    publishedStamp = matching?.Identity;
+                    publishedStamp = matching?.ReceiptIdentity;
                     return matching != null;
                 }
 
@@ -578,7 +579,7 @@ public sealed partial class MediaStore
 
                 AttachmentRevisionReference[] fresh = System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Where(item.AttachmentReferences,
                     reference => !manifestRead.Manifest.AttachmentBindings.ContainsKey(reference.RevisionKey)));
-                VerifiedManifestStamp? verifiedManifest = GetVerifiedManifest(item, directory, manifestRead.Identity);
+                VerifiedManifestStamp? verifiedManifest = GetVerifiedManifest(item, directory, manifestRead.ReceiptIdentity);
                 // Download commits only add bindings. The selected asset's metadata can also change.
                 MediaManifestEntry? previousAsset = verifiedManifest != null && manifestRead.Manifest.Assets.TryGetValue(assetId, out var savedAsset)
                     ? savedAsset.Entry with { } : null;
@@ -605,10 +606,17 @@ public sealed partial class MediaStore
                     ? Array.Empty<MeowChan.Tags.MediaTagKeyHandover>()
                     : handoverIndex.Handovers(manifestRead.Manifest.AttachmentBindings, fresh);
                 string? changedAssetId = previousAsset != null && previousAsset != manifestRead.Manifest.Assets[assetId].Entry ? assetId : null;
-                RegularProfileFileIdentity? manifestStamp = await SaveManifestAsync(directory, manifestRead, CancellationToken.None,
+                var (manifestIdentity, manifestStamp) = await SaveManifestAsync(directory, manifestRead, CancellationToken.None,
                     item: item, verifyLocalPublication: verifyLocalManifest, changed: manifestChanged,
                     verifiedManifest: verifiedManifest, changedAssetId: changedAssetId).ConfigureAwait(false);
-                if (handoverIndex != null) handoverIndex.Identity = manifestStamp;
+                if (handoverIndex != null) handoverIndex.Identity = manifestIdentity;
+                if (manifestStamp != null && (!reused || localPublication != null))
+                {
+                    // On Windows the local publication handle can itself own DELETE access.
+                    // Release it before opening the final name under the receipt's stronger sharing mode.
+                    localPublication?.Dispose();
+                    publishedStamp = await ReadPublishedOriginalProofAsync(publishedPath, digest, counters).ConfigureAwait(false);
+                }
                 return ToResult(item, publishedPath, digest, reused) with
                 {
                     AssetId = assetId, TagHandovers = handovers, LocalOriginal = localOriginal,
@@ -870,11 +878,12 @@ public sealed partial class MediaStore
             if (expectedLength.HasValue && stream.Length != expectedLength.Value) return null;
 
             RegularProfileFileIdentity? before = captureIdentity ? RegularProfileFile.TryGetIdentity(stream) : null;
+            RegularProfileFileIdentity? proof = captureIdentity ? MediaReceiptFile.Capture(stream) : null;
             ObserveFileHash(path, additional);
             FileDigest digest = HashFile(stream, cancellationToken, counters, additional);
             return before is { } stamp && stamp.Size == digest.Length
                 && RegularProfileFile.TryGetIdentity(stream) == stamp && RegularProfileFile.TryGetIdentity(path) == stamp
-                ? digest with { Identity = stamp } : digest;
+                ? digest with { Identity = stamp, ReceiptIdentity = MediaReceiptFile.StillNames(path, stream, proof) ? proof : null } : digest;
         }
         catch (FileNotFoundException) { return null; }
         catch (DirectoryNotFoundException) { return null; }
@@ -1151,6 +1160,7 @@ public sealed partial class MediaStore
         return new MediaCommitResult(path, digest.Length, digest.Sha256, reused)
         {
             AssetId = GetAssetId(Path.GetFileName(item.DestinationPath), identity),
+            MeasuredFile = digest.Identity,
             AcquisitionRevisionKey = item.AcquisitionRevisionKey,
             AttachmentRevisionKeys = Array.AsReadOnly(System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Select(item.AttachmentReferences, reference => reference.RevisionKey)))
         };
@@ -1300,6 +1310,7 @@ public sealed partial class MediaStore
     private sealed record FileDigest(long Length, string Sha256, byte[] Md5, byte[] Sha1)
     {
         internal RegularProfileFileIdentity? Identity { get; init; }
+        internal RegularProfileFileIdentity? ReceiptIdentity { get; init; }
     }
     private sealed record FileStamp(long Length, DateTime LastWriteTimeUtc, DateTime CreationTimeUtc);
     private sealed record ManifestEntryFingerprint(string MediaIdentifier, string Variant, string SourceUrl, string FileName,
