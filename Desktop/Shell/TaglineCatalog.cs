@@ -184,6 +184,16 @@ internal sealed class BuiltInTaglineProvider : ITaglineProvider
         new("lessbloat", TaglinePackVersion120, TaglineTone.Playful),
         new("lessidlecpu", TaglinePackVersion120, TaglineTone.Playful),
         new("fewerreads", TaglinePackVersion120, TaglineTone.Playful),
+        new("traynap", TaglinePackVersion120, TaglineTone.Playful),
+        // The 90% figure reflects the Alpha 2 measurement; verify before the final release.
+        new("idlezoomies", TaglinePackVersion120, TaglineTone.Playful),
+        new("lighter4chantab", TaglinePackVersion120, TaglineTone.Playful),
+        new("checkwithoutreading", TaglinePackVersion120, TaglineTone.Playful),
+        new("knowschangedfile", TaglinePackVersion120, TaglineTone.Playful),
+        new("endchanotherhalf", TaglinePackVersion120, TaglineTone.Playful),
+        new("replylinks", TaglinePackVersion120, TaglineTone.Playful),
+        new("knocksthreads", TaglinePackVersion120, TaglineTone.Playful),
+        new("fewerbugsprobably", TaglinePackVersion120, TaglineTone.Playful),
     ];
 
     private readonly Func<string, string?> _lookup;

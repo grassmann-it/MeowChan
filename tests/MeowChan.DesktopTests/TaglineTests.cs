@@ -470,14 +470,14 @@ public sealed class TaglineTests : IDisposable
     {
         Texts.SetLanguage("en");
         IReadOnlyList<TaglineEntry> pool = TaglineCatalog.Available();
-        Assert.Equal(125, pool.Count);
-        Assert.Equal(73, pool.Count(entry => entry.Category == TaglineCategory.General));
+        Assert.Equal(134, pool.Count);
+        Assert.Equal(82, pool.Count(entry => entry.Category == TaglineCategory.General));
         Assert.Equal(38, pool.Count(entry => entry.Category == TaglineCategory.Seasonal));
         Assert.Equal(14, pool.Count(entry => entry.Category == TaglineCategory.Release));
         Version roundFour = new(1, 1, 3);
         Assert.Equal(10, pool.Count(entry => entry.Since == roundFour && entry.Category == TaglineCategory.General));
         Version release120 = new(1, 2, 0);
-        Assert.Equal(22, pool.Count(entry => entry.Since == release120 && entry.Category == TaglineCategory.General));
+        Assert.Equal(31, pool.Count(entry => entry.Since == release120 && entry.Category == TaglineCategory.General));
         Assert.Contains(pool, entry => entry.Id == TaglineCatalog.DefaultId);
         Assert.Equal("now with 100% more cats", pool.Single(entry => entry.Id == "cats").Text);
         Assert.Equal("now with booru support", pool.Single(entry => entry.Id == "booru").Text);
@@ -488,6 +488,15 @@ public sealed class TaglineTests : IDisposable
         Assert.Equal("now with 30% less bloat", pool.Single(entry => entry.Id == "lessbloat").Text);
         Assert.Equal("up to 90% less idle CPU", pool.Single(entry => entry.Id == "lessidlecpu").Text);
         Assert.Equal("55% fewer disk reads in the tray. your SSD approves", pool.Single(entry => entry.Id == "fewerreads").Text);
+        Assert.Equal("naps in the tray, wakes up for new posts", pool.Single(entry => entry.Id == "traynap").Text);
+        Assert.Equal("trimmed 90% of the idle zoomies", pool.Single(entry => entry.Id == "idlezoomies").Text);
+        Assert.Equal("lighter than your browser tab of 4chan", pool.Single(entry => entry.Id == "lighter4chantab").Text);
+        Assert.Equal("checks your files without reading them all", pool.Single(entry => entry.Id == "checkwithoutreading").Text);
+        Assert.Equal("knows a changed file when it sees one", pool.Single(entry => entry.Id == "knowschangedfile").Text);
+        Assert.Equal("endchan, and now also its other half", pool.Single(entry => entry.Id == "endchanotherhalf").Text);
+        Assert.Equal("reply links that actually link", pool.Single(entry => entry.Id == "replylinks").Text);
+        Assert.Equal("knocks threads off the internet, gently", pool.Single(entry => entry.Id == "knocksthreads").Text);
+        Assert.Equal("fewer bugs than last time. probably.", pool.Single(entry => entry.Id == "fewerbugsprobably").Text);
         Assert.Contains(pool, entry => entry.Tone == TaglineTone.Plain);
         Assert.NotEmpty(TaglinePicker.ReleaseCandidates(pool, new Version(1, 1, 0), null));
     }
@@ -501,6 +510,39 @@ public sealed class TaglineTests : IDisposable
             ("lessbloat", "now with 30% less bloat"),
             ("lessidlecpu", "up to 90% less idle CPU"),
             ("fewerreads", "55% fewer disk reads in the tray. your SSD approves")
+        ];
+        Version release120 = new(1, 2, 0);
+        foreach (string language in AllLanguages)
+        {
+            Texts.SetLanguage(language);
+            IReadOnlyList<TaglineEntry> pool = TaglineCatalog.Available();
+            foreach (var (id, english) in expected)
+            {
+                TaglineEntry entry = Assert.Single(pool, item => item.Id == id);
+                Assert.Equal(release120, entry.Since);
+                Assert.Equal(TaglineTone.Playful, entry.Tone);
+                Assert.Equal(TaglineCategory.General, entry.Category);
+                Assert.Null(entry.Season);
+                if (language == "en") Assert.Equal(english, entry.Text);
+                else Assert.NotEqual(english, entry.Text);
+            }
+        }
+    }
+
+    [Fact]
+    public void TheSecond120SelectionQuipsAreGeneralEntriesLocalizedInAllTwelveLanguages()
+    {
+        (string Id, string English)[] expected =
+        [
+            ("traynap", "naps in the tray, wakes up for new posts"),
+            ("idlezoomies", "trimmed 90% of the idle zoomies"),
+            ("lighter4chantab", "lighter than your browser tab of 4chan"),
+            ("checkwithoutreading", "checks your files without reading them all"),
+            ("knowschangedfile", "knows a changed file when it sees one"),
+            ("endchanotherhalf", "endchan, and now also its other half"),
+            ("replylinks", "reply links that actually link"),
+            ("knocksthreads", "knocks threads off the internet, gently"),
+            ("fewerbugsprobably", "fewer bugs than last time. probably.")
         ];
         Version release120 = new(1, 2, 0);
         foreach (string language in AllLanguages)
