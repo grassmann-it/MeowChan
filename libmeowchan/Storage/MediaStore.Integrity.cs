@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
@@ -7,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Downloader;
 using MeowChan.Http;
+using MeowChan.Persistence;
 
 namespace MeowChan.Storage;
 
@@ -83,6 +85,42 @@ public sealed partial class MediaStore
     {
         try { return System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(Convert.FromBase64String(first), Convert.FromBase64String(second)); }
         catch (FormatException) { return false; }
+    }
+
+    // Makaba moves the same board-relative original from 2ch.hk to 2ch.su and may insert /arch/{date}.
+    // Require one matching asset in this directory and prove its bytes before binding the new revision.
+    private async Task<(string Path, FileDigest Digest)?> FindDvachArchiveOriginalAsync(MediaManifest manifest,
+        DownloadItem item, string directory, byte[]? expectedMd5, CancellationToken token)
+    {
+        Uri archive = item.DownloadUri;
+        if (item.ImageBoard.Name != "2ch" || item.Variant != "original" || archive.Scheme != Uri.UriSchemeHttps
+            || archive.Host != "2ch.su" || !archive.IsDefaultPort) return null;
+
+        string livePath = archive.AbsolutePath;
+        string boardPath = "/" + Uri.EscapeDataString(item.Thread.Board.BoardCode);
+        string archivePrefix = boardPath + "/arch/";
+        if (livePath.StartsWith(archivePrefix, StringComparison.Ordinal))
+        {
+            const string dateFormat = "yyyy-MM-dd";
+            ReadOnlySpan<char> tail = livePath.AsSpan(archivePrefix.Length);
+            if (tail.Length <= dateFormat.Length || !tail[dateFormat.Length..].StartsWith("/src/", StringComparison.Ordinal)
+                || !DateOnly.TryParseExact(tail[..dateFormat.Length], dateFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out _)) return null;
+            livePath = boardPath + tail[dateFormat.Length..].ToString();
+        }
+
+        manifest.AssetsByRequestedName ??= manifest.Assets.Values.ToLookup(asset => asset.RequestedFileName, StringComparer.Ordinal);
+        var candidates = manifest.AssetsByRequestedName[Path.GetFileName(item.DestinationPath)]
+            .Select(asset => asset.Entry).Where(entry => EntryMatchesItem(entry, item)
+                && Uri.TryCreate(entry.SourceUrl, UriKind.Absolute, out var saved) && saved.Scheme == Uri.UriSchemeHttps
+                && saved.IsDefaultPort && saved.Host == "2ch.hk" && saved.AbsolutePath == livePath).Take(2).ToArray();
+        if (candidates.Length != 1 || !TryGetEntryPath(directory, candidates[0].FileName, out string? path)
+            || ProfileSnapshot.FindLinkedEntry(path!) != null) return null;
+        LegacyTrashMediaAccess.RequireAvailable(item.ContentProfileLease?.ProfileDirectory, path!);
+        var entry = candidates[0];
+        FileDigest? digest = await TryHashFileAsync(path!, token, entry.Length, CountersFor(item),
+            captureIdentity: true, releaseCache: true).ConfigureAwait(false);
+        return digest?.Identity != null && string.Equals(digest.Sha256, entry.Sha256, StringComparison.OrdinalIgnoreCase)
+            && MatchesExpected(item, expectedMd5, digest) ? (path!, digest) : null;
     }
 
     private static MediaActualIntegrity Actual(FileDigest digest) => new(digest.Length, Convert.ToBase64String(digest.Md5), digest.Sha256) { Sha1 = Convert.ToBase64String(digest.Sha1) };

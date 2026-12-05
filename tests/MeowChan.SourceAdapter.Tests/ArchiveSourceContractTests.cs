@@ -8,6 +8,7 @@ using MeowChan.PluginHost.Contracts;
 using MeowChan.PluginHost.Sources;
 using MeowChan.PluginSdk;
 using MeowChan.OfficialSources.FourChan;
+using MeowChan.Storage;
 using Microsoft.Data.Sqlite;
 
 namespace MeowChan.SourceAdapter.Tests;
@@ -133,6 +134,9 @@ public sealed class ArchiveSourceContractTests
         const string canonicalUrl = "https://2ch.su/media/res/471209.html";
         const string archiveUrl = "https://2ch.life/media/arch/2022-09-23/res/471209.html";
         const string mirrorArchiveUrl = "https://2ch.org/media/arch/2022-09-23/res/471209.html";
+        const string liveOriginal = "https://2ch.hk/media/src/471209/16639000001230.png";
+        const string archivedOriginal = "https://2ch.su/media/arch/2022-09-23/src/471209/16639000001230.png";
+        const string archivedReplyOriginal = "https://2ch.su/media/arch/2022-09-23/src/471209/16639000012340.png";
         bool serveArchived = false;
         int workerCalls = 0;
         await using SourceAdapterTests.TestWorker worker = new((request, _, _) =>
@@ -141,15 +145,13 @@ public sealed class ArchiveSourceContractTests
             SourcePost op = new("471209", 0, SourceFieldPresence.Text | SourceFieldPresence.Attachments,
                 Text: "<p>Opening</p>",
                 Attachments: [new SourceAttachment(0, "471209-0",
-                    Url: new Uri(serveArchived
-                        ? "https://2ch.su/media/arch/2022-09-23/src/471209/16639000001230.png"
-                        : "https://2ch.hk/media/src/471209/16639000001230.png"),
+                    Url: new Uri(serveArchived ? archivedOriginal : liveOriginal),
                     OriginalFileName: "first.png", Extension: ".png")]);
             SourcePost[] posts = serveArchived
                 ? [op, new SourcePost("471210", 0, SourceFieldPresence.Text | SourceFieldPresence.Attachments,
                     Text: "<p>Archived reply</p>",
                     Attachments: [new SourceAttachment(0, "471210-0",
-                        Url: new Uri("https://2ch.su/media/arch/2022-09-23/src/471209/16639000012340.png"),
+                        Url: new Uri(archivedReplyOriginal),
                         OriginalFileName: "second.png", Extension: ".png")])]
                 : [op];
             return Task.FromResult<ThreadReadResult>(new PluginSdk.ThreadSnapshot(new SourceThreadSnapshot(
@@ -172,7 +174,10 @@ public sealed class ArchiveSourceContractTests
         AdmissionResult live = await registry.AddAsync(canonicalUrl);
         Assert.Equal(AdmissionStatus.Added, live.Status);
         await SourceAdapterTests.WaitUntilAsync(() => live.Thread!.DownloadedMediaCount == 1);
-        Assert.Equal(new[] { "https://2ch.hk/media/src/471209/16639000001230.png" }, mediaHandler.Requests.ToArray());
+        Assert.Equal(new[] { liveOriginal }, mediaHandler.Requests.ToArray());
+        WorkResource liveWork = Assert.Single(work.LoadResources());
+        MediaWork downloaded = Assert.Single(work.LoadMedia(liveWork.Url, liveWork.Generation));
+        Assert.NotNull(downloaded.CommittedAssetId);
 
         // 2. Adding the archive URL while the normal watch is active maps to the exact same thread.
         AdmissionResult duplicate = await registry.AddAsync(archiveUrl);
@@ -183,6 +188,7 @@ public sealed class ArchiveSourceContractTests
         // already-saved attachment 0 despite its rewritten /arch/{date}/src/ URL, and downloads only attachment 1.
         await registry.RemoveThreadAsync(live.Thread!);
         serveArchived = true;
+        mediaHandler.LiveOriginalUnavailable = true;
         int callsBeforeArchive = Volatile.Read(ref workerCalls);
         AdmissionResult archived = await registry.AddAsync(archiveUrl);
         Assert.Equal(AdmissionStatus.Added, archived.Status);
@@ -193,15 +199,33 @@ public sealed class ArchiveSourceContractTests
         Assert.True(finalWork.ArchiveOnce);
         Assert.Equal(ThreadSourceStateValue.Archived, finalWork.Source);
         Assert.Equal(callsBeforeArchive + 1, Volatile.Read(ref workerCalls));
-        Assert.Equal(new[]
+        Assert.Equal(new[] { liveOriginal, archivedReplyOriginal }, mediaHandler.Requests.ToArray());
+        MediaWork saved = Assert.Single(work.LoadMedia(finalWork.Url, finalWork.Generation), row => row.MediaIdentifier == "471209-0");
+        Assert.Equal(MediaWorkStatus.Succeeded, saved.Status);
+        Assert.Equal(downloaded.CommittedAssetId, saved.CommittedAssetId);
+        Assert.Equal(archivedOriginal, saved.DownloadUrl);
+        await using (ArchiveReader reader = await content.OpenReaderAsync())
         {
-            "https://2ch.hk/media/src/471209/16639000001230.png",
-            "https://2ch.su/media/arch/2022-09-23/src/471209/16639000012340.png"
-        }, mediaHandler.Requests.ToArray());
+            var view = Assert.IsType<ArchivedThreadView>(await reader.ReadThreadAsync(new("2ch", "media", "471209")));
+            var attachment = Assert.Single(Assert.Single(view.GetPosts(), post => post.PostId == "471209").Attachments!);
+            Assert.Equal(archivedOriginal, attachment.Url);
+            var assets = await MediaAssetReader.OpenAsync(view.Summary.MediaDirectory);
+            Assert.Equal(saved.CommittedAssetId, assets.FindAttachmentBinding(attachment.AttachmentRevisionKey!)?.AssetId);
+        }
 
         // 4. Re-adding another mirror's archive URL for the completed archived thread does not re-fetch or duplicate.
         AdmissionResult completedDuplicate = await registry.AddAsync(mirrorArchiveUrl);
         Assert.Equal(AdmissionStatus.AlreadyPresent, completedDuplicate.Status);
+        Assert.Equal(callsBeforeArchive + 1, Volatile.Read(ref workerCalls));
+
+        // Simulate an existing repair row after the original has gone missing locally.
+        File.Delete(saved.DestinationPath);
+        Assert.True(work.CommitMedia(saved with { Status = MediaWorkStatus.NeedsIntervention }));
+        Assert.Equal(1, await registry.RetryCompletedMediaAsync(canonicalUrl, saved.MediaIdentifier));
+        await SourceAdapterTests.WaitUntilAsync(() =>
+            work.LoadMedia(finalWork.Url, finalWork.Generation).Any(row => row.MediaIdentifier == saved.MediaIdentifier
+                && row.Status == MediaWorkStatus.Succeeded) && File.Exists(saved.DestinationPath));
+        Assert.Equal(new[] { liveOriginal, archivedReplyOriginal, archivedOriginal }, mediaHandler.Requests.ToArray());
         Assert.Equal(callsBeforeArchive + 1, Volatile.Read(ref workerCalls));
     }
 
@@ -209,11 +233,14 @@ public sealed class ArchiveSourceContractTests
     {
         private static readonly byte[] Payload = [1, 2, 3, 4];
         internal ConcurrentQueue<string> Requests { get; } = new();
+        internal bool LiveOriginalUnavailable { get; set; }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             Requests.Enqueue(request.RequestUri!.AbsoluteUri);
+            if (LiveOriginalUnavailable && request.RequestUri.Host == "2ch.hk")
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound) { RequestMessage = request });
             HttpResponseMessage response = new(HttpStatusCode.OK) { RequestMessage = request };
             try
             {

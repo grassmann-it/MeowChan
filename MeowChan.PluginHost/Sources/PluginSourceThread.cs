@@ -242,9 +242,10 @@ internal sealed class PluginSourceThread(PluginSourceBoard board, string threadI
                 string? expectedSha256 = attachment.ExpectedSha256;
                 string? expectedSha1 = attachment.ExpectedSha1;
                 MediaProviderSizeHint? providerSizeHint = Hint(attachment.ProviderSizeHint);
-                // When a live thread transitions to an archive URL (e.g. /src/ -> /arch/{date}/src/ or /archive/src/),
-                // keep the already-saved provider metadata for files still present on disk so they are not re-downloaded.
-                if (snapshot.SourceState == SourceThreadState.Archived && !attachment.IsDeleted && attachment.MediaId != null && attachmentUrl != null)
+                // 2ch originals retain the archive URL. The media store can bind that revision to verified local bytes.
+                // Other archive adapters keep the existing provider metadata for files still present on disk.
+                if (snapshot.SourceState == SourceThreadState.Archived && !attachment.IsDeleted && attachment.MediaId != null && attachmentUrl != null
+                    && (Source.Name != "2ch" || attachment.Variant != "original"))
                 {
                     if (FindSavedMediaMetadata(attachment.MediaId, attachment.Variant) is { } saved
                         && SameArchivedMedia(saved.DownloadUri, saved.ExpectedSize, saved.ExpectedMd5, saved.ExpectedSha256, saved.ExpectedSha1,
