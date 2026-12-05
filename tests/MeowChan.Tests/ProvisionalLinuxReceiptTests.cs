@@ -282,6 +282,71 @@ public sealed class ProvisionalLinuxReceiptTests
     }
 
     [UnixMediaReceiptFact]
+    public async Task OfflineVolumePreservesBoundProvisionalReceiptWhileMissingFileOnMountedVolumeClearsIt()
+    {
+        using TempDirectory profile = new();
+        using TempDirectory downloads = new();
+        var root = Assert.IsType<DownloadRootBinding>(DownloadRootBinding.Capture(downloads.Path));
+        var row = Assert.Single(WriteManifest(downloads.Path, "a"));
+        var stamp = Assert.IsType<VerifiedOriginalStamp>(new MediaStore.LegacyTargetManifest()
+            .CaptureLinuxStamp(row, CancellationToken.None, upgrade: true));
+        var now = DateTimeOffset.UtcNow;
+        var provisional = new VerifiedMediaReceipt(stamp, root.Volume, now.AddMinutes(-1), now);
+        using (var seed = ProfileLease.Acquire(profile.Path))
+        {
+            WorkStateStore store = new(profile.Path, seed);
+            store.CommitIntent(new() { Url = Url, OutputRoot = root.Path, Generation = 1, IsThread = true, Intent = WorkIntent.Completed });
+            Assert.True(store.CommitMedia(row with { TargetVolume = root.Volume, VerificationReceipt = provisional }));
+        }
+
+        // Unmounted/offline external volume: renewal must leave the bound completion and its receipt intact.
+        using (var lease = ProfileLease.Acquire(profile.Path))
+        {
+            WorkStateStore work = new(profile.Path, lease);
+            int hashes = 0, volumeProbes = 0;
+            await using DownloadQueue queue = new(1, 1L << 30,
+                new MediaStore(File.Move, onFileHashStarting: _ => Interlocked.Increment(ref hashes)),
+                timeProvider: new Clock(now)) { DeferLegacyTargetChecks = true };
+            queue.TargetGate.VolumeOverride = path =>
+            {
+                if (path == downloads.Path) Interlocked.Increment(ref volumeProbes);
+                return "fixture:offline-volume";
+            };
+            await using Registry registry = new([], queue, root.Path, TimeSpan.FromHours(1), 60,
+                persistSession: false, workStore: work) { ConfirmedDownloadRoot = root };
+            await registry.StartAsync(lease).WaitAsync(TestWait.Timeout);
+
+            queue.DeferLegacyTargetChecks = false;
+            await TestWait.UntilAsync(() => Volatile.Read(ref volumeProbes) > 0
+                && queue.AutomaticStorageProgress == null && queue.GetVerificationDiagnostics().PendingTotal == 0);
+
+            MediaWork preserved = Assert.Single(work.LoadMedia(Url, 1));
+            Assert.Equal(0, Volatile.Read(ref hashes));
+            Assert.Equal(MediaWorkStatus.Succeeded, preserved.Status);
+            Assert.Equal(root.Volume, preserved.TargetVolume);
+            Assert.Equal(provisional, preserved.VerificationReceipt);
+        }
+
+        // Mounted volume with genuinely deleted file: renewal demotes to NeedsIntervention and clears the provisional receipt.
+        File.Delete(row.DestinationPath);
+        using (var lease = ProfileLease.Acquire(profile.Path))
+        {
+            WorkStateStore work = new(profile.Path, lease);
+            await using DownloadQueue queue = new(1, 1L << 30, timeProvider: new Clock(now)) { DeferLegacyTargetChecks = true };
+            await using Registry registry = new([], queue, root.Path, TimeSpan.FromHours(1), 60,
+                persistSession: false, workStore: work) { ConfirmedDownloadRoot = root };
+            await registry.StartAsync(lease).WaitAsync(TestWait.Timeout);
+
+            queue.DeferLegacyTargetChecks = false;
+            await TestWait.UntilAsync(() => Assert.Single(work.LoadMedia(Url, 1)).Status == MediaWorkStatus.NeedsIntervention);
+
+            MediaWork demoted = Assert.Single(work.LoadMedia(Url, 1));
+            Assert.Null(demoted.TargetVolume);
+            Assert.Null(demoted.VerificationReceipt);
+        }
+    }
+
+    [UnixMediaReceiptFact]
     public void EveryAvailableOldStampMustAgreeAndSizeAloneNeverQualifies()
     {
         using TempDirectory directory = new();
