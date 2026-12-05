@@ -299,6 +299,8 @@ public sealed class BackgroundPolicySettingsTests
             Registry.CompletionScanVisibleMillisecondsDefault, Registry.CompletionScanVisibleMillisecondsMinimum, Registry.CompletionScanVisibleMillisecondsMaximum),
         [nameof(Config.CompletionScanTrayMilliseconds)] = new(config => config.CompletionScanTrayMilliseconds, (config, value) => config.CompletionScanTrayMilliseconds = value,
             Registry.CompletionScanTrayMillisecondsDefault, Registry.CompletionScanTrayMillisecondsMinimum, Registry.CompletionScanTrayMillisecondsMaximum),
+        [nameof(Config.DownloadTrimAfterJobs)] = new(config => config.DownloadTrimAfterJobs, (config, value) => config.DownloadTrimAfterJobs = value,
+            Config.DownloadTrimAfterJobsDefault, Config.DownloadTrimAfterJobsMinimum, Config.DownloadTrimAfterJobsMaximum),
         [nameof(Config.DirtyResourceBudget)] = new(config => config.DirtyResourceBudget, (config, value) => config.DirtyResourceBudget = value,
             Config.DirtyResourceBudgetDefault, Config.DirtyResourceBudgetMinimum, Config.DirtyResourceBudgetMaximum),
         [nameof(Config.CompletedMediaVerificationBacklog)] = new(config => config.CompletedMediaVerificationBacklog,
@@ -325,6 +327,7 @@ public sealed class BackgroundPolicySettingsTests
         { nameof(Config.TrayHostProbeMinutes), 5, 1, 60 },
         { nameof(Config.CompletionScanVisibleMilliseconds), 200, 50, 2_000 },
         { nameof(Config.CompletionScanTrayMilliseconds), 5_000, 100, 10_000 },
+        { nameof(Config.DownloadTrimAfterJobs), 32, 0, 4_096 },
         { nameof(Config.DirtyResourceBudget), 256, 32, 4_096 },
         { nameof(Config.CompletedMediaVerificationBacklog), 4_096, 64, 1_000_000 },
         { nameof(Config.SessionVerifiedMediaHours), 0, 0, 720 },
@@ -432,6 +435,8 @@ public sealed class BackgroundPolicySettingsTests
     [InlineData("budgets.completionScanVisibleMillisecondsHint")]
     [InlineData("budgets.completionScanTrayMilliseconds")]
     [InlineData("budgets.completionScanTrayMillisecondsHint")]
+    [InlineData("budgets.downloadTrimAfterJobs")]
+    [InlineData("budgets.downloadTrimAfterJobsHint")]
     [InlineData("settings.unitMilliseconds")]
     [InlineData("budgets.dirtyResourceBudget")]
     [InlineData("budgets.dirtyResourceBudgetHint")]
@@ -454,6 +459,15 @@ public sealed class BackgroundPolicySettingsTests
         Assert.False(string.IsNullOrWhiteSpace(BuiltInCatalog.English[key]));
         Assert.False(string.IsNullOrWhiteSpace(BuiltInCatalog.German[key]));
         Assert.Contains(BackgroundPolicyCatalog.Entries, entry => entry.Key == key);
+    }
+
+    [Theory]
+    [InlineData("settings.parallelDownloadsPerSource")]
+    [InlineData("settings.parallelDownloadsPerSourceHint")]
+    public void PerSourceDownloadLimitTextsExistInEnglishAndGerman(string key)
+    {
+        Assert.False(string.IsNullOrWhiteSpace(BuiltInCatalog.English[key]));
+        Assert.False(string.IsNullOrWhiteSpace(BuiltInCatalog.German[key]));
     }
 
     private static async Task Eventually(Func<bool> condition, string what)

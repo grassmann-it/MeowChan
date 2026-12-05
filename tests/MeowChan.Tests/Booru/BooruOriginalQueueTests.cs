@@ -18,6 +18,54 @@ namespace MeowChan.Tests.Booru;
 public sealed partial class BooruOriginalQueueTests
 {
     [Fact]
+    public async Task OriginalStartsWithFullPendingBufferAndAnOlderCappedChanWaiter()
+    {
+        using TempDirectory directory = new();
+        using FakeCdn cdn = new();
+        await using Session session = new(directory.Path, cdn, maxPendingDownloads: 1);
+        session.Queue.UpdateConcurrencyLimits(3, 3, 1);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using StubImageBoard board = new(async (_, token) =>
+        {
+            started.TrySetResult();
+            await release.Task.WaitAsync(token);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) };
+        });
+        var thread = board.GetThread(new Uri("https://stub.test/g/thread/123"));
+        WorkResource owner = session.Work.CommitIntent(new WorkResource
+        {
+            Url = thread.Url, OutputRoot = session.OutputRoot, Generation = 1,
+            Intent = WorkIntent.Watching, IsThread = true
+        });
+        session.Queue.BindWork(thread, owner);
+        DownloadItem Chan(int id) => new(new Uri($"https://stub.test/media/{id}.bin"),
+            Path.Combine(session.OutputRoot, "chan", $"{id}.bin"), board, thread, id.ToString());
+        try
+        {
+            Assert.True(await session.Queue.EnqueueAsync(Chan(1)).WaitAsync(TestWait.Timeout));
+            await started.Task.WaitAsync(TestWait.Timeout);
+            Assert.True(await session.Queue.EnqueueAsync(Chan(2)).WaitAsync(TestWait.Timeout));
+            Task<bool> waiting = session.Queue.EnqueueAsync(Chan(3));
+            await TestWait.UntilAsync(() => session.Queue.GetCapacitySnapshot() == (1, 1, 1));
+
+            BooruPostClaim post = Post("43", Bytes(43), cdn);
+            BooruOriginalAdmission admission = await session.Booru.AdmitAsync(post, BooruFindingKind.OneShot).WaitAsync(TestWait.Timeout);
+            Assert.Equal(BooruOriginalAdmissionStatus.Queued, admission.Status);
+            Assert.Equal(BooruOriginalDownloadState.Linked, (await admission.Completion.WaitAsync(TestWait.Timeout)).State);
+            Assert.Equal([OriginalUrl("43")], cdn.Requests.ToArray());
+            Assert.False(waiting.IsCompleted);
+            Assert.Equal(1, session.Queue.GetCapacitySnapshot().Pending);
+
+            release.TrySetResult();
+            Assert.True(await waiting.WaitAsync(TestWait.Timeout));
+            await session.Queue.WaitForIdleAsync().WaitAsync(TestWait.Timeout);
+            Assert.Equal((0, 0, 0), session.Queue.GetCapacitySnapshot());
+        }
+        finally { release.TrySetResult(); }
+    }
+
+    [Fact]
     public async Task NormalPostDownloadsOnlyTheOriginalLinksItsAssetOnceAndStaysOutOfChanState()
     {
         using TempDirectory directory = new();

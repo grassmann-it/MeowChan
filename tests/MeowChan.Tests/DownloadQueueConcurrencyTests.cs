@@ -7,6 +7,45 @@ namespace MeowChan.Tests;
 public sealed partial class DownloadQueueTests
 {
     [Fact]
+    public async Task TrayProgressDoesNotWaitForTheQueueStateLock()
+    {
+        using TempDirectory directory = new();
+        using GatedMediaHandler handler = new();
+        using StubImageBoard board = new(handler);
+        await using DownloadQueue queue = new(1, UnthrottledBandwidth);
+        Assert.True(queue.TryEnqueue(CreateItem(board, Thread(board, 1), directory, "media.bin", "media")));
+        await handler.WaitForStartsAsync(1);
+
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        object stateLock = typeof(DownloadQueue).GetField("_stateLock", flags)!.GetValue(queue)!;
+        TaskCompletionSource locked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim unlock = new();
+        Task holder = Task.Run(() =>
+        {
+            lock (stateLock)
+            {
+                locked.SetResult();
+                unlock.Wait(TestWait.Timeout);
+            }
+        });
+        try
+        {
+            await locked.Task.WaitAsync(TestWait.Timeout);
+            var progress = await Task.Run(queue.GetMemoryTrimProgress).WaitAsync(TestWait.Timeout);
+            Assert.False(holder.IsCompleted);
+            Assert.Equal((1, 0L), progress);
+        }
+        finally
+        {
+            unlock.Set();
+            await holder.WaitAsync(TestWait.Timeout);
+        }
+        handler.Release(1);
+        await queue.WaitForIdleAsync().WaitAsync(TestWait.Timeout);
+        Assert.Equal((0, 1L), queue.GetMemoryTrimProgress());
+    }
+
+    [Fact]
     public async Task SourceLimitDrainsExistingReservationsAndLeavesGlobalSlotsForOtherSources()
     {
         using TempDirectory directory = new();
@@ -44,6 +83,52 @@ public sealed partial class DownloadQueueTests
             await queue.WaitForIdleAsync().WaitAsync(TestWait.Timeout);
             Assert.Equal(3, first.RequestCount);
             Assert.Equal(1, second.RequestCount);
+            Assert.Equal((0, 0, 0), queue.GetCapacitySnapshot());
+        }
+        finally { await queue.StopAllAsync().WaitAsync(TestWait.Timeout); }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CappedSourceLeavesAdmissionAndSuccessorSpaceForAnotherProvider(bool asyncAdmission)
+    {
+        using TempDirectory directory = new();
+        using GatedMediaHandler first = new();
+        using GatedMediaHandler second = new();
+        using StubImageBoard firstBoard = new(first, "first");
+        using StubImageBoard secondBoard = new(second, "second");
+        await using DownloadQueue queue = new(3, UnthrottledBandwidth, maxPendingDownloads: 4);
+        queue.UpdateConcurrencyLimits(3, 3, 1);
+        IThread firstThread = Thread(firstBoard, 1);
+        IThread secondThread = Thread(secondBoard, 2);
+        DownloadItem First(int i) => CreateItem(firstBoard, firstThread, directory, $"first/{i}.bin", $"first-{i}");
+        try
+        {
+            Assert.True(queue.TryEnqueue(First(0)));
+            await first.WaitForStartsAsync(1);
+            Assert.True(queue.TryEnqueue(First(1)));
+            Assert.True(queue.TryEnqueue(First(2)));
+            Assert.False(queue.TryEnqueue(First(3)));
+            Task<bool> waiting = queue.EnqueueAsync(First(3));
+            await TestWait.UntilAsync(() => AdmissionTargetsReady(queue, 1));
+            Assert.Equal((1, 2, 1), queue.GetCapacitySnapshot());
+
+            DownloadItem other = CreateItem(secondBoard, secondThread, directory, "second/media.bin", "other");
+            Assert.True(asyncAdmission ? await queue.EnqueueAsync(other).WaitAsync(TestWait.Timeout) : queue.TryEnqueue(other));
+            await second.WaitForStartsAsync(1);
+            DownloadItem successor = CreateItem(secondBoard, secondThread, directory, "second/media.bin", "other",
+                new Uri("https://stub.test/media/revised.bin"));
+            Assert.True(queue.TryEnqueue(successor));
+            Assert.Equal((2, 3, 1), queue.GetCapacitySnapshot());
+            Assert.False(waiting.IsCompleted);
+
+            first.Release(4);
+            second.Release(2);
+            Assert.True(await waiting.WaitAsync(TestWait.Timeout));
+            await queue.WaitForIdleAsync().WaitAsync(TestWait.Timeout);
+            Assert.Equal(4, first.RequestCount);
+            Assert.Equal(2, second.RequestCount);
             Assert.Equal((0, 0, 0), queue.GetCapacitySnapshot());
         }
         finally { await queue.StopAllAsync().WaitAsync(TestWait.Timeout); }

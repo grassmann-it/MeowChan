@@ -19,7 +19,8 @@ public sealed class DownloadSafetyLimitSettingsTests
         Assert.Null(loaded.LoadWarning);
         Assert.Equal(90, loaded.MaxParallelDownloads);
         Assert.Equal(32, loaded.ParallelDownloadsSafetyLimit);
-        Assert.Equal(8, loaded.ParallelDownloadsPerSource);
+        Assert.Equal(256, loaded.ParallelDownloadsPerSource);
+        Assert.True(loaded.ParallelDownloadsPerSource >= Math.Min(loaded.MaxParallelDownloads, loaded.ParallelDownloadsSafetyLimit));
         Assert.Equal(91, loaded.RecheckTimer);
         Assert.Equal(legacy, File.ReadAllText(path));
     }

@@ -129,6 +129,29 @@ public sealed class MediaStoreManifestTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public async Task RehashingABoundOriginalKeepsItsDurableReceipt()
+    {
+        using TempDirectory directory = new();
+        using StubImageBoard board = new();
+        DownloadItem item = Item(board, directory.Path, 0, bound: true);
+        item = item.WithWorkAuthority(item.Thread.Url, 1);
+        MediaCommitResult saved = await Commit(new MediaStore(), item);
+        string manifest = Path.Combine(directory.Path, MediaStore.ManifestFileName);
+        bool supportsReceipts = MediaReceiptFile.Read(saved.Path) != null && MediaReceiptFile.Read(manifest) != null;
+
+        int hashes = 0;
+        MediaStore reader = new(File.Move, onFileHashStarting: _ => Interlocked.Increment(ref hashes));
+        MediaCommitResult restored = Assert.IsType<MediaCommitResult>(await reader.TryRestoreAsync(item, default));
+        Assert.Equal(1, hashes);
+        Assert.True(restored.Reused);
+        Assert.Equal(saved.AssetId, restored.AssetId);
+        if (supportsReceipts)
+            Assert.True(Assert.IsType<VerifiedOriginalStamp>(restored.Verification).Matches());
+        else
+            Assert.Null(restored.Verification);
+    }
+
+    [Fact]
     public async Task AnOwnedManifestCommitDoesNotReviveProofFromBeforeAnExternalEdit()
     {
         using TempDirectory directory = new();
