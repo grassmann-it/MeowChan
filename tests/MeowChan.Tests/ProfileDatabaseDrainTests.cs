@@ -26,6 +26,36 @@ public sealed class ProfileDatabaseDrainTests
     }
 
     [Fact]
+    public void DifferentNamesForTheSamePhysicalDirectoryShareDrainAndEpoch()
+    {
+        using TempDirectory temp = new();
+        string original = Directory.CreateDirectory(Path.Combine(temp.Path, "original")).FullName;
+        ProfileDatabaseGate owner = ProfileDatabaseGate.ForDirectory(original);
+        string moved = Path.Combine(temp.Path, "moved");
+        // Renaming gives the same directory a different canonical path without requiring a privileged bind mount.
+        Directory.Move(original, moved);
+        string alias = ProfileDirectoryIdentity.ResolvePhysicalDirectory(moved).Path;
+        Assert.NotEqual(original, alias);
+        ProfileDatabaseGate reader = ProfileDatabaseGate.ForDatabase(Path.Combine(alias, "archive.db"));
+        long epoch = reader.Epoch;
+
+        // Reuse the old path for a different directory; its discard marker must not affect the alias.
+        Directory.CreateDirectory(original);
+        File.WriteAllText(Path.Combine(original, ProfileLease.DiscardMarkerName), "discard");
+        using (reader.Pin(epoch)) { }
+
+        using (owner.Drain())
+        {
+            Assert.True(reader.IsDrainingOnCurrentThread);
+            Assert.Throws<InvalidOperationException>(() => { using var pin = reader.Pin(epoch); });
+            owner.InvalidateReaders();
+        }
+        Assert.Throws<ObjectDisposedException>(() => { using var pin = reader.Pin(epoch); });
+        Assert.Equal(epoch + 1, reader.Epoch);
+        Assert.Equal(0L, ProfileDatabaseGate.ForDirectory(original).Epoch);
+    }
+
+    [Fact]
     public async Task LeaseReleaseDrainsAnActiveHandleAndRejectsQueuedReadsBeforeThePathCanBeReused()
     {
         using TempDirectory temp = new();
