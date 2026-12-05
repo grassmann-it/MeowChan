@@ -905,6 +905,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
             using SqliteTransaction transaction = db.BeginTransaction();
             using SqliteCommand command = db.CreateCommand();
             command.Transaction = transaction;
+            // A same-volume move only proves location, not that the copy matches a recorded legacy digest.
             command.CommandText = """
                 UPDATE work_media
                 SET target=relocated_work_path(target),
@@ -920,7 +921,8 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
                             WHEN relocated_work_original(target,payload) THEN json_object('targetVolume',$volume)
                             WHEN json_extract(payload,'$.committedAssetId') IS NULL
                                 AND json_type(payload,'$.legacyTarget')='object'
-                                AND json_extract(payload,'$.targetVolume') IS NOT $volume
+                                AND (json_extract(payload,'$.legacyTarget.sha256') IS NOT NULL
+                                    OR json_extract(payload,'$.targetVolume') IS NOT $volume)
                                 THEN '{"targetVolume":null}'
                             ELSE '{}' END)
                 WHERE resource_url=$url AND json_extract(payload,'$.status')=$succeeded
