@@ -1,4 +1,9 @@
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Media.Imaging;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Storage;
 
@@ -101,4 +106,165 @@ public sealed class ArchiveMediaTileTextTests : IDisposable
             Assert.NotEqual(english, Texts.T("archive.tileVideoPosterUnavailable"));
         }
     }
+
+    private static ArchiveAssetRow RowIn(string directory, string storedFile, string? original = null)
+    {
+        string sha = new('a', 64);
+        MediaAssetReference asset = new("asset-" + storedFile, storedFile, "original", storedFile, Path.Combine(directory, storedFile),
+            3, sha, "https://offline.invalid/" + storedFile, OriginalFileName: original ?? storedFile, IsCurrent: true);
+        MediaAssetSnapshot snapshot = new(directory, MediaManifestStatus.Available, 3, "fixture", [asset]);
+        return new ArchiveAssetRow(snapshot, asset);
+    }
+
+    [Fact]
+    public void FailureKeyMapsMissingAccessTooLargeInvalidImageAndFallback()
+    {
+        Texts.SetLanguage("en");
+        string directory = Path.Combine(Path.GetTempPath(), "archive-tile-failure-key");
+        ArchiveAssetRow image = RowIn(directory, "still.png");
+        ArchiveAssetRow video = RowIn(directory, "clip.webm");
+
+        Assert.Equal("media.badge.missing", ArchiveMediaTileView.FailureKey(image, new FileNotFoundException("missing", image.Asset.Path)));
+        Assert.Equal("media.badge.missing", ArchiveMediaTileView.FailureKey(image, new DirectoryNotFoundException("missing dir")));
+        Assert.Equal("media.badge.missing", ArchiveMediaTileView.FailureKey(image, new AggregateException(new InvalidOperationException("wrapped", new FileNotFoundException("missing")))));
+        Assert.Equal("error.cause.access", ArchiveMediaTileView.FailureKey(image, new UnauthorizedAccessException("denied")));
+        Assert.Equal("error.cause.access", ArchiveMediaTileView.FailureKey(image, new IOException("wrapped", new UnauthorizedAccessException("denied"))));
+        Assert.Equal("archive.tooLarge", ArchiveMediaTileView.FailureKey(image, new GalleryPreviewTooLargeException()));
+        Assert.Equal("archive.tooLarge", ArchiveMediaTileView.FailureKey(image, new InvalidDataException(Texts.T("archive.tooLarge"))));
+        Assert.Equal("archive.tooLarge", ArchiveMediaTileView.FailureKey(image, new InvalidDataException(Texts.T("gallery.image.error.pixelLimit"))));
+        Assert.Equal("archive.invalidImage", ArchiveMediaTileView.FailureKey(image, new InvalidDataException("corrupt bytes at " + image.Asset.Path)));
+        Assert.Equal("archive.previewLoadFailed", ArchiveMediaTileView.FailureKey(video, new InvalidDataException("corrupt video at " + video.Asset.Path)));
+        Assert.Equal("archive.previewLoadFailed", ArchiveMediaTileView.FailureKey(image, new IOException("disk read error at " + image.Asset.Path)));
+        Assert.Equal("archive.previewLoadFailed", ArchiveMediaTileView.FailureKey(image, new NotSupportedException("unsupported codec")));
+    }
+
+    [Theory]
+    [InlineData("en"), InlineData("de"), InlineData("es"), InlineData("fr"), InlineData("ru"),
+     InlineData("zh-Hans"), InlineData("ja"), InlineData("ko"), InlineData("pt-BR"),
+     InlineData("cs"), InlineData("it"), InlineData("pl")]
+    public void TileFailureTextsAreTranslatedInEveryLanguage(string language)
+    {
+        string[] keys = ["media.badge.missing", "error.cause.access", "archive.tooLarge", "archive.invalidImage", "archive.previewLoadFailed"];
+        foreach (string key in keys)
+        {
+            Texts.SetLanguage(language);
+            string text = Texts.T(key);
+            Assert.False(string.IsNullOrWhiteSpace(text));
+            Assert.NotEqual(key, text);
+            if (language != "en")
+            {
+                Texts.SetLanguage("en");
+                string english = Texts.T(key);
+                Texts.SetLanguage(language);
+                Assert.NotEqual(english, text);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("en")]
+    [InlineData("de")]
+    public void DecoderFailuresShowLocalizedTileTextBadgesAndAccessibleNamesWithoutLeakingPaths(string language) => BooruComponentDispatcher.Run(() =>
+    {
+        Texts.SetLanguage(language);
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory temp = new();
+        ArchiveAssetRow missingRow = RowIn(temp.Path, "missing.png");
+        ArchiveAssetRow corruptRow = RowIn(temp.Path, "corrupt.png");
+        ArchiveAssetRow deniedRow = RowIn(temp.Path, "denied.png");
+        ArchiveAssetRow unreadableRow = RowIn(temp.Path, "unreadable.png");
+
+        ArchiveMediaTileView tile = new()
+        {
+            ThumbnailDecoder = (row, _) =>
+            {
+                if (ReferenceEquals(row, missingRow))
+                    return Task.FromException<Bitmap?>(new FileNotFoundException("Could not find file '" + row.Asset.Path + "'.", row.Asset.Path));
+                if (ReferenceEquals(row, corruptRow))
+                    return Task.FromException<Bitmap?>(new InvalidDataException("Invalid image bytes at '" + row.Asset.Path + "'."));
+                if (ReferenceEquals(row, deniedRow))
+                    return Task.FromException<Bitmap?>(new UnauthorizedAccessException("Access to the path '" + row.Asset.Path + "' is denied."));
+                return Task.FromException<Bitmap?>(new IOException("Read failed for '" + row.Asset.Path + "'."));
+            },
+            DataContext = missingRow
+        };
+
+        Window window = new() { Width = 500, Height = 400, Content = new ListBoxItem { Content = tile } };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+
+            void WaitForFailure(string expectedDescription)
+            {
+                BooruComponentDispatcher.WaitUntil(
+                    () => !string.IsNullOrEmpty(tile.PreviewMessage.Text)
+                        && tile.PreviewMessage.Text != Texts.T("archive.loadingThumbnail"),
+                    expectedDescription);
+                window.UpdateLayout();
+            }
+
+            void AssertNoPathLeak(string forbiddenFragment)
+            {
+                string visible = tile.PreviewMessage.Text ?? string.Empty;
+                string name = AutomationProperties.GetName(tile) ?? string.Empty;
+                string tip = Assert.IsType<string>(ToolTip.GetTip(tile));
+                string help = AutomationProperties.GetHelpText(tile) ?? string.Empty;
+                Assert.DoesNotContain(temp.Path, visible);
+                Assert.DoesNotContain(temp.Path, tile.BadgeDescription);
+                Assert.DoesNotContain(temp.Path, name);
+                Assert.DoesNotContain(temp.Path, tip);
+                Assert.DoesNotContain(temp.Path, help);
+                Assert.DoesNotContain(forbiddenFragment, visible);
+                Assert.DoesNotContain(forbiddenFragment, name);
+                Assert.DoesNotContain(forbiddenFragment, tip);
+            }
+
+            WaitForFailure("the missing-file tile failure text");
+            string missingText = Texts.T("media.badge.missing");
+            Assert.Equal(missingText, tile.PreviewMessage.Text);
+            Assert.Contains(tile.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == missingText);
+            Assert.True(tile.Badges.State.Missing);
+            Assert.Single(tile.Badges.Plan.Badges, badge => badge.Badge.Id == MediaBadgeId.Missing);
+            string missingName = AutomationProperties.GetName(tile) ?? string.Empty;
+            string missingTip = Assert.IsType<string>(ToolTip.GetTip(tile));
+            Assert.Contains(missingText, missingName);
+            Assert.Contains(missingText, missingTip);
+            Assert.Equal(1, missingName.Split(missingText, StringSplitOptions.None).Length - 1);
+            AssertNoPathLeak("Could not find file");
+
+            tile.DataContext = corruptRow;
+            WaitForFailure("the invalid-image tile failure text");
+            string invalidText = Texts.T("archive.invalidImage");
+            Assert.Equal(invalidText, tile.PreviewMessage.Text);
+            Assert.Contains(tile.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == invalidText);
+            Assert.False(tile.Badges.State.Missing);
+            Assert.DoesNotContain(tile.Badges.Plan.Badges, badge => badge.Badge.Id == MediaBadgeId.Missing);
+            Assert.Contains(invalidText, AutomationProperties.GetName(tile) ?? string.Empty);
+            Assert.Contains(invalidText, Assert.IsType<string>(ToolTip.GetTip(tile)));
+            Assert.DoesNotContain(missingText, AutomationProperties.GetName(tile) ?? string.Empty);
+            AssertNoPathLeak("Invalid image bytes");
+
+            tile.DataContext = deniedRow;
+            WaitForFailure("the access-denied tile failure text");
+            string deniedText = Texts.T("error.cause.access");
+            Assert.Equal(deniedText, tile.PreviewMessage.Text);
+            Assert.False(tile.Badges.State.Missing);
+            Assert.DoesNotContain(tile.Badges.Plan.Badges, badge => badge.Badge.Id == MediaBadgeId.Missing);
+            Assert.Contains(deniedText, AutomationProperties.GetName(tile) ?? string.Empty);
+            Assert.Contains(deniedText, Assert.IsType<string>(ToolTip.GetTip(tile)));
+            AssertNoPathLeak("Access to the path");
+
+            tile.DataContext = unreadableRow;
+            WaitForFailure("the unreadable-preview tile failure text");
+            string failedText = Texts.T("archive.previewLoadFailed");
+            Assert.Equal(failedText, tile.PreviewMessage.Text);
+            Assert.False(tile.Badges.State.Missing);
+            Assert.DoesNotContain(tile.Badges.Plan.Badges, badge => badge.Badge.Id == MediaBadgeId.Missing);
+            Assert.Contains(failedText, AutomationProperties.GetName(tile) ?? string.Empty);
+            Assert.Contains(failedText, Assert.IsType<string>(ToolTip.GetTip(tile)));
+            AssertNoPathLeak("Read failed");
+        }
+        finally { window.Close(); }
+    });
 }
