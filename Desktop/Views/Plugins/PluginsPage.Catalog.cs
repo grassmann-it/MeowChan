@@ -156,7 +156,7 @@ public partial class PluginsPage
         _catalogRefreshTimer.Stop();
         if (!_statusTimer.IsEnabled || !CanUpdateCatalog() || !CatalogInvalidated
             || Volatile.Read(ref _catalogInvalidation) == _catalogReadFailedAt) return;
-        MeowChan.Desktop.OpenActions.Start(EnsureCatalogAsync, "plugins.catalog.refresh");
+        MeowChan.Desktop.OpenActions.Start(() => EnsureCatalogAsync(), "plugins.catalog.refresh");
     }
 
     private void StopCatalogWatchers()
@@ -166,37 +166,47 @@ public partial class PluginsPage
         _catalogWatchers.Clear();
     }
 
-    internal Task RefreshAsync()
+    internal Task RefreshAsync() => RefreshAsync(operationGeneration: null);
+
+    private Task RefreshAsync(long? operationGeneration)
     {
         InvalidateCatalog();
-        return EnsureCatalogAsync();
+        return EnsureCatalogAsync(operationGeneration);
     }
 
-    private async Task EnsureCatalogAsync()
+    // A toggle-owned read can outlive the toggle without invalidating unrelated catalog reads.
+    private bool IsCatalogOperationCurrent(long? operationGeneration) =>
+        operationGeneration is null || operationGeneration == _operationGeneration;
+
+    private async Task EnsureCatalogAsync(long? operationGeneration = null)
     {
+        if (!IsCatalogOperationCurrent(operationGeneration)) return;
         if (_ended || _services is not { } services) { if (!_ended) ErrorLocalized("plugins.unavailable"); return; }
         long requested = Volatile.Read(ref _catalogInvalidation);
         while (_catalogRead is { IsCompleted: false } reading)
         {
             await reading;
-            if (_ended || !ReferenceEquals(services, _services) || _catalogReadAt >= requested) return;
+            if (_ended || !IsCatalogOperationCurrent(operationGeneration) || !ReferenceEquals(services, _services)
+                || _catalogReadAt >= requested) return;
         }
-        _catalogRead = ReadCatalogAsync(services, ++_refreshGeneration);
+        _catalogRead = ReadCatalogAsync(services, ++_refreshGeneration, operationGeneration);
         await _catalogRead;
     }
 
-    private async Task ReadCatalogAsync(PluginManagementServices services, long generation)
+    private async Task ReadCatalogAsync(PluginManagementServices services, long generation, long? operationGeneration)
     {
         long invalidation = Volatile.Read(ref _catalogInvalidation);
         try
         {
             PluginCatalogSnapshot catalog = await services.ReadCatalogAsync(_lifetime.Token);
-            if (CanApplyCatalogSnapshot(services, generation, catalog)) ApplyCatalogSnapshot(catalog, invalidation);
+            if (IsCatalogOperationCurrent(operationGeneration) && CanApplyCatalogSnapshot(services, generation, catalog))
+                ApplyCatalogSnapshot(catalog, invalidation);
         }
         catch (OperationCanceledException) when (_ended) { }
         catch (Exception exception)
         {
-            if (!_ended && generation == _refreshGeneration && ReferenceEquals(services, _services))
+            if (!_ended && IsCatalogOperationCurrent(operationGeneration)
+                && generation == _refreshGeneration && ReferenceEquals(services, _services))
             {
                 _catalogReadFailedAt = invalidation;
                 ErrorFailure("plugins.error.refresh", exception);

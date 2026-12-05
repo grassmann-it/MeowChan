@@ -151,7 +151,7 @@ public partial class PluginsPage
                 {
                     if (generation == _operationGeneration)
                     {
-                        await RefreshAsync();
+                        await RefreshAsync(generation);
                         if (!_ended && generation == _operationGeneration && ReferenceEquals(services, _services))
                         {
                             RowStatusChanged?.Invoke(this, EventArgs.Empty);

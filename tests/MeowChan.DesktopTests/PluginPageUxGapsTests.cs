@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Xml.Linq;
 using Avalonia;
@@ -455,6 +456,79 @@ public sealed class PluginPageUxGapsTests
         }
     });
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void AbandonedListToggleRefreshDoesNotPublishCatalogOrError(bool deactivate, bool refreshFails) => OnUiAsync(async () =>
+    {
+        TimeSpan deadline = TimeSpan.FromSeconds(5);
+        using TempDirectory temp = new();
+        PluginProfileStore store = new(temp.Path);
+        PluginCandidateObservation obs = Observation("cand-refresh", "999999999999", "1.0.0", Path.Combine(temp.Path, "toggle.cs"));
+        PluginProfileSnapshot initial = await store.ApplyStartupAsync([obs], 0);
+        PluginInstallationCandidate file = new(obs.CandidateId, obs.CandidatePath!, PluginCandidateKind.Source, 100, []);
+        BlockedRefreshInventory inventory = new(file);
+        PluginManagementServices services = new(store, new PassiveCompiler(), inventory, temp.Path,
+            (_, _) => throw new InvalidOperationException("Unexpected describe."),
+            (_, _, _) => throw new InvalidOperationException("Unexpected worker."),
+            (_, _, _, _, _) => throw new InvalidOperationException("Unexpected probe."))
+        {
+            SetPluginEnabledAsync = (_, _, _, _) => Task.FromResult(initial)
+        };
+        using PluginsPage page = new();
+        Window window = Show(page, width: 1414);
+        Task? toggle = null;
+        try
+        {
+            page.Attach(services);
+            page.SetFilter(SourcesPluginsFilter.AllPlugins);
+            // Load explicitly, without the background timer: only the toggle owns the blocked read.
+            await page.RefreshAsync();
+            Layout(window);
+            PluginSelectionList cards = page.FindControl<PluginSelectionList>("PluginCards")!;
+            PluginListRow row = Assert.Single(cards.Matches);
+            int publications = 0;
+            page.CatalogChanged += (_, _) => publications++;
+
+            var toggleMethod = typeof(PluginsPage).GetMethod("ToggleListRowAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            toggle = Assert.IsAssignableFrom<Task>(toggleMethod.Invoke(page, [cards, row]));
+            await inventory.Entered.Task.WaitAsync(deadline);
+            Assert.False(toggle.IsCompleted);
+            Assert.True(page.IsBusy);
+
+            if (deactivate)
+                page.Deactivate();
+            else
+                page.FindControl<Button>("PluginCancel")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            TextBox search = page.FindControl<TextBox>("PluginListSearch")!;
+            Assert.True(search.Focus());
+
+            inventory.Release.TrySetResult(refreshFails);
+            await toggle.WaitAsync(deadline);
+            Layout(window);
+
+            Assert.False(page.IsBusy);
+            Assert.True(cards.IsEnabled);
+            Assert.Equal(0, publications);
+            Assert.True(string.IsNullOrEmpty(page.FindControl<TextBlock>("PluginPageError")!.Text));
+            Assert.True(search.IsFocused);
+            if (!deactivate)
+                Assert.Equal(Texts.T("plugins.cancelled"), page.FindControl<TextBlock>("PluginTestStatus")!.Text);
+
+            // Saved work still invalidates the catalog; a new activation can publish normally.
+            await page.ActivateAsync().WaitAsync(deadline);
+            Assert.Equal(1, publications);
+        }
+        finally
+        {
+            inventory.Release.TrySetResult(false);
+            try { if (toggle is not null) await toggle.WaitAsync(deadline); }
+            finally { window.Close(); }
+        }
+    });
+
     private static void OnUi(Action test) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -514,6 +588,23 @@ public sealed class PluginPageUxGapsTests
         {
             Interlocked.Increment(ref _scans);
             return Task.FromResult(new PluginInventory(candidates, false, Array.Empty<PluginBuildDiagnostic>()));
+        }
+    }
+
+    private sealed class BlockedRefreshInventory(PluginInstallationCandidate candidate) : IPluginInstallationInventory
+    {
+        private int _scans;
+        internal TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource<bool> Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task<PluginInventory> ScanAsync(string directory, CancellationToken cancellationToken = default)
+        {
+            if (Interlocked.Increment(ref _scans) == 2)
+            {
+                Entered.TrySetResult();
+                if (await Release.Task.WaitAsync(cancellationToken)) throw new IOException("Controlled catalog read failure.");
+            }
+            return new([candidate], false, []);
         }
     }
 
