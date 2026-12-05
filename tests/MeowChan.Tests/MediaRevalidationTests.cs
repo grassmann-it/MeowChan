@@ -17,7 +17,7 @@ namespace MeowChan.Tests;
 /// </summary>
 public sealed class MediaRevalidationTests
 {
-    private static readonly byte[] InitialPayload = [1, 2, 3, 5, 8, 13, 21, 34];
+    private static readonly byte[] InitialPayload = ChanImageFixture.Jpeg;
 
     [Theory]
     [InlineData(false)]
@@ -42,7 +42,7 @@ public sealed class MediaRevalidationTests
     public async Task SameSizeTamperingIsRepairedAndTheChangedFileIsPreserved(bool eightKun)
     {
         await using RevalidationScenario scenario = await RevalidationScenario.StartAsync(eightKun);
-        byte[] changed = InitialPayload.Reverse().ToArray();
+        byte[] changed = ChanImageFixture.AlternateJpeg();
         await File.WriteAllBytesAsync(scenario.CanonicalPath, changed);
 
         await scenario.NextCheckAsync();
@@ -64,7 +64,7 @@ public sealed class MediaRevalidationTests
         await using RevalidationScenario scenario = await RevalidationScenario.StartAsync(eightKun);
         byte[] replacement = changeSize
             ? InitialPayload.Concat(new byte[] { 55, 89 }).ToArray()
-            : InitialPayload.Reverse().ToArray();
+            : ChanImageFixture.AlternateJpeg();
         scenario.Handler.SetPayload(replacement);
 
         await scenario.NextCheckAsync();
@@ -82,7 +82,7 @@ public sealed class MediaRevalidationTests
     public async Task FailedRepairClearsThePreviousCompletionAndExplicitRetryCanRecover(bool eightKun)
     {
         await using RevalidationScenario scenario = await RevalidationScenario.StartAsync(eightKun);
-        byte[] changed = InitialPayload.Reverse().ToArray();
+        byte[] changed = ChanImageFixture.AlternateJpeg();
         await File.WriteAllBytesAsync(scenario.CanonicalPath, changed);
         scenario.Handler.FailMedia = true;
 

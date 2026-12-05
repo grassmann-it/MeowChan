@@ -313,10 +313,11 @@ public sealed partial class MediaStore
         => CommitCoreAsync(item, source, cancellationToken, throttle, null, authorizeCommit, null);
 
     internal Task<MediaCommitResult> CommitDownloadAsync(DownloadItem item, Stream source,
-        CancellationToken cancellationToken, Func<int, CancellationToken, Task> throttle,
-        MediaRangeValidator validator, MediaDownloadPartial? prefix, Action<MediaDownloadPartial> retain)
+        CancellationToken cancellationToken, Func<int, CancellationToken, Task>? throttle,
+        MediaRangeValidator validator, MediaDownloadPartial? prefix, Action<MediaDownloadPartial> retain,
+        ChanMediaBodyValidation? chanValidation)
         => CommitCoreAsync(item, source, cancellationToken, throttle, null, null, null,
-            validator: validator, prefix: prefix, retain: retain);
+            validator: validator, prefix: prefix, retain: retain, chanValidation: chanValidation);
 
     internal bool CanResumeDownload(DownloadItem item, MediaDownloadPartial partial, ProfileLease? profile = null)
         => PathsEqual(Path.GetFullPath(item.DestinationPath), Path.GetFullPath(partial.Item.DestinationPath))
@@ -392,7 +393,8 @@ public sealed partial class MediaStore
         CancellationToken cancellationToken, Func<int, CancellationToken, Task>? throttleAsync,
         string? expectedSha256, Action? authorizeCommit, Func<string, CancellationToken, Task>? recordTemporary,
         LocalOriginalSource? localSource = null, MediaRangeValidator? validator = null,
-        MediaDownloadPartial? prefix = null, Action<MediaDownloadPartial>? retain = null)
+        MediaDownloadPartial? prefix = null, Action<MediaDownloadPartial>? retain = null,
+        ChanMediaBodyValidation? chanValidation = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         SourceMediaIntegrityPolicySnapshot? startedPolicy = item.MediaIntegrityPolicy?.GetSnapshot();
@@ -431,7 +433,7 @@ public sealed partial class MediaStore
                 {
                     digest = await CopyAndHashAsync(source, temporaryStream, cancellationToken, throttleAsync,
                         item.MaximumActualBytes, counters, prefix?.Offset ?? 0, validator?.Length, prefix?.PrefixSha256,
-                        validator == null ? null : partial => interruptedDigest = partial).ConfigureAwait(false);
+                        validator == null ? null : partial => interruptedDigest = partial, chanValidation).ConfigureAwait(false);
                 }
                 catch (Exception error) when (validator != null && retain != null && !cancellationToken.IsCancellationRequested
                     && error is HttpIOException or HttpRequestException or TimeoutException)
@@ -944,7 +946,7 @@ public sealed partial class MediaStore
     private static async Task<FileDigest> CopyAndHashAsync(Stream source, Stream destination,
         CancellationToken cancellationToken, Func<int, CancellationToken, Task>? throttleAsync = null, long? maximumBytes = null,
         SourceCounters? counters = null, long prefixLength = 0, long? downloadLength = null, string? prefixSha256 = null,
-        Action<FileDigest>? interrupted = null)
+        Action<FileDigest>? interrupted = null, ChanMediaBodyValidation? chanValidation = null)
     {
         counters ??= TransferMeter.For(TransferMeter.LocalKey);
         using MediaFileHasher hasher = new(AdditionalDigests.All);
@@ -967,6 +969,9 @@ public sealed partial class MediaStore
                 await destination.ReadExactlyAsync(buffer.AsMemory(0, count), cancellationToken).ConfigureAwait(false);
                 Interlocked.Add(ref counters.DiskRead, count);
                 hasher.Append(buffer.AsSpan(0, count));
+                // Replay from the same held file as the hash, before the validator
+                // sees any network bytes. Only the journaled prefix counts here.
+                chanValidation?.AppendPrefix(buffer.AsSpan(0, count));
             }
 
             if (prefixSha256 != null && hasher.CurrentSha256 != prefixSha256)

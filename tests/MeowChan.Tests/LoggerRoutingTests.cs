@@ -197,10 +197,10 @@ public sealed class LoggerRoutingTests
         .MinimumLevel.Verbose().WriteTo.Sink(sink).CreateLogger();
 
     private static DownloadItem CreateItem(IImageBoard provider, IThread thread, string root, string id) => new DownloadItem(
-        new Uri($"https://logger.test/{id}.jpg"), Path.Combine(root, id, id + ".jpg"), provider, thread, id, expectedSize: 3);
+        new Uri($"https://logger.test/{id}.jpg"), Path.Combine(root, id, id + ".jpg"), provider, thread, id, expectedSize: ChanImageFixture.Jpeg.Length);
 
     private static HttpClient CreateSuccessClient() => StubImageBoard.CreateClient((_, _) =>
-        Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) }));
+        Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(ChanImageFixture.Jpeg) }));
 
     private static HttpClient CreateMetadataClient() => StubImageBoard.CreateClient((request, _) =>
         Task.FromResult(request.RequestUri!.AbsolutePath == "/boards.json"

@@ -19,7 +19,7 @@ public sealed class WorkerArchiveTests
     public async Task RealOfficialWorkerFeedsNormalQueueThenRestartAndProviderFreeReader()
     {
         using SourceAdapterTests.TemporaryProfile profile = new();
-        byte[] image = Encoding.UTF8.GetBytes("fixture image original bytes");
+        byte[] image = MeowChan.Tests.ChanImageFixture.Jpeg;
         string mediaRoot = Path.Combine(profile.Path, "media");
         string expected = Path.Combine(mediaRoot, "4chan", "g", "123", "456.jpg");
         string sourceAssembly = typeof(FourChanPlugin).Assembly.Location;

@@ -181,13 +181,26 @@ public sealed class DownloadWorker
         if (response.StatusCode == HttpStatusCode.TooManyRequests)
             RetryAfterDelay = ParseRetryAfter(response.Headers.RetryAfter, _timeProvider);
         response.EnsureSuccessStatusCode();
+        if (response.StatusCode is not (HttpStatusCode.OK or HttpStatusCode.PartialContent))
+            throw new HttpRequestException(HttpRequestError.InvalidResponse, response.StatusCode.ToString(), statusCode: response.StatusCode);
         if (response.StatusCode == HttpStatusCode.PartialContent && prefix == null)
             throw new InvalidDataException("An unsolicited partial media response cannot be published.");
         if (prefix == null && FullTransferDemand is long checkedLength && contentLength > checkedLength
             && !await CanStartFullTransferAsync(acquiringItem, contentLength.Value, cancellationToken).ConfigureAwait(false)) return;
         ExpectedBodyBytes = prefix?.Remaining ?? contentLength;
-        MediaMimeValidation.ValidateContentType(acquiringItem.ExpectedMimeType,
-            response.Content.Headers.ContentType?.MediaType);
+        string? actualMime = response.Content.Headers.ContentType?.MediaType;
+        string? expectedMimeType = acquiringItem.ExpectedMimeType;
+        string extension = Path.GetExtension(acquiringItem.DestinationPath);
+        bool htmlHeader = string.Equals(actualMime, "text/html", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(actualMime, "application/xhtml+xml", StringComparison.OrdinalIgnoreCase);
+        // Booru originals (including the unknown-extension fallback) retain their existing policy.
+        bool sniffChanBody = expectedMimeType == null && acquiringItem.Thread is not IExternalMediaWorkOwner;
+        if (expectedMimeType == null && !sniffChanBody && htmlHeader)
+            expectedMimeType = MediaMimeValidation.FromExtension(extension);
+        MediaMimeValidation.ValidateContentType(expectedMimeType, actualMime);
+        ChanMediaBodyValidation? chanValidation = sniffChanBody
+            ? new ChanMediaBodyValidation(ChanMediaFormats.IsKnownExtension(extension), validator?.Length)
+            : null;
         // Transport completeness is independent of provider metadata, including absent provider size.
         DownloadItem verifiedItem = acquiringItem.WithTransportLength(validator?.Length ?? contentLength);
         Stream? raw = await OpenBodyAsync(response.Content, cancellationToken, drainLateBody).ConfigureAwait(false);
@@ -196,9 +209,9 @@ public sealed class DownloadWorker
         try
         {
             Stream body = raw;
-            if (acquiringItem.ExpectedMimeType is string expectedMime)
+            mime = acquiringItem.ExpectedMimeType is string expectedMime ? MediaMimeValidation.WrapBody(raw, expectedMime) : null;
+            if (mime != null)
             {
-                mime = MediaMimeValidation.WrapBody(raw, expectedMime);
                 raw = null;
                 body = mime;
             }
@@ -209,18 +222,28 @@ public sealed class DownloadWorker
                 raw = null;
                 body = profile;
             }
-            using IdleTimeoutReadStream timedSource = new IdleTimeoutReadStream(body, _bodyIdleTimeout, _timeProvider);
+            async Task AccountAndSniffChanReadAsync(ReadOnlyMemory<byte> bytes, CancellationToken token)
+            {
+                if (!bytes.IsEmpty) await RecordAndThrottleAsync(bytes.Length, token).ConfigureAwait(false);
+                chanValidation!.ValidateRead(bytes.Span, endOfStream: bytes.IsEmpty);
+            }
+
+            using IdleTimeoutReadStream timedSource = new(body, _bodyIdleTimeout, _timeProvider,
+                chanValidation == null ? null : AccountAndSniffChanReadAsync);
+            // Chan reads have already been counted, even if sniffing rejected the block.
+            Func<int, CancellationToken, Task>? throttle = chanValidation == null ? RecordAndThrottleAsync : null;
             MediaCommitResult completed;
             if (validator != null)
             {
-                completed = await _store.CommitDownloadAsync(verifiedItem, timedSource, cancellationToken, RecordAndThrottleAsync,
-                    validator, prefix, partial => PartialDownload = partial).ConfigureAwait(false);
+                completed = await _store.CommitDownloadAsync(verifiedItem, timedSource, cancellationToken, throttle,
+                    validator, prefix, partial => PartialDownload = partial, chanValidation).ConfigureAwait(false);
                 PartialDownload = null;
             }
             else if (filterLease == null)
-                completed = await _store.CommitAsync(verifiedItem, timedSource, cancellationToken, RecordAndThrottleAsync).ConfigureAwait(false);
+                completed = await _store.CommitAsync(verifiedItem, timedSource, cancellationToken, throttle).ConfigureAwait(false);
             else
-                completed = await filterLease.CommitAsync(verifiedItem, timedSource, _store, RecordAndThrottleAsync, cancellationToken).ConfigureAwait(false);
+                completed = await filterLease.CommitAsync(verifiedItem, timedSource, _store,
+                    throttle ?? (static (_, _) => Task.CompletedTask), cancellationToken).ConfigureAwait(false);
             CompletedResult = completed;
             DownloadedFromNetwork = true;
             // CommitAsync deliberately finishes its short manifest commit after publishing the file,

@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using MeowChan.Boards.FourChan;
 using MeowChan.Desktop;
@@ -567,7 +566,7 @@ public sealed class DesktopSessionHostTests
         Config initial = Config.LoadConfig(directory.Path);
         initial.DownloadPath = originalRoot;
         initial.SaveConfig();
-        byte[] payload = Encoding.UTF8.GetBytes("Synthetic MeowChan host integration media.");
+        byte[] payload = MeowChan.Tests.ChanImageFixture.Png;
         using FixtureTransport transport = new FixtureTransport { MediaPayload = payload };
         using HttpClient client = new HttpClient(transport, disposeHandler: false);
         string savedFile = StorageLayout.GetMediaPath(originalRoot, "4chan", "g", "123", "777", ".png");

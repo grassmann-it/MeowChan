@@ -10,7 +10,7 @@ namespace MeowChan.Tests;
 
 public sealed class LegacyTrashMediaAccessTests
 {
-    private static readonly byte[] Bytes = [12, 24, 48, 96];
+    private static readonly byte[] Bytes = ChanImageFixture.Png;
 
     internal static LegacyTrashEntry Reserve(ProfileLease lease, string path, byte[] bytes, LegacyTrashPhase phase)
     {

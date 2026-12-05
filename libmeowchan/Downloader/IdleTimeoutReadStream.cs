@@ -16,18 +16,21 @@ internal sealed class IdleTimeoutReadStream : Stream
     private readonly Stream _inner;
     private readonly TimeSpan _idleTimeout;
     private readonly TimeProvider _timeProvider;
+    private readonly Func<ReadOnlyMemory<byte>, CancellationToken, Task>? _afterRead;
     private readonly object _gate = new();
     private readonly List<ReadDeadline> _active = new();
     private ReadDeadline? _idle;
     private bool _disposed;
     private volatile bool _detachedRead;
 
-    public IdleTimeoutReadStream(Stream inner, TimeSpan idleTimeout, TimeProvider timeProvider)
+    public IdleTimeoutReadStream(Stream inner, TimeSpan idleTimeout, TimeProvider timeProvider,
+        Func<ReadOnlyMemory<byte>, CancellationToken, Task>? afterRead = null)
     {
         _inner = inner ?? throw new ArgumentNullException(nameof(inner));
         ValidateTimeout(idleTimeout, nameof(idleTimeout));
         _idleTimeout = idleTimeout;
         _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
+        _afterRead = afterRead;
     }
 
     internal static void ValidateTimeout(TimeSpan timeout, string parameterName)
@@ -68,6 +71,7 @@ internal sealed class IdleTimeoutReadStream : Stream
             _active.Add(deadline);
         }
 
+        int count;
         try
         {
             using AsyncCancellationLink linked = new AsyncCancellationLink(cancellationToken, deadline.Token);
@@ -75,7 +79,6 @@ internal sealed class IdleTimeoutReadStream : Stream
             try
             {
                 ValueTask<int> pending = _inner.ReadAsync(buffer, linked.Token);
-                int count;
                 if (pending.IsCompletedSuccessfully) count = pending.Result;
                 else
                 {
@@ -85,7 +88,6 @@ internal sealed class IdleTimeoutReadStream : Stream
                     count = await read.WaitAsync(deadline.Token).ConfigureAwait(false);
                 }
                 deadline.Token.ThrowIfCancellationRequested();
-                return count;
             }
             catch (OperationCanceledException exception)
             {
@@ -116,6 +118,10 @@ internal sealed class IdleTimeoutReadStream : Stream
                 }
             }
         }
+        // Accounting and validation of a completed read are outside the HTTP idle deadline.
+        if (_afterRead != null && !buffer.IsEmpty)
+            await _afterRead(buffer[..count], cancellationToken).ConfigureAwait(false);
+        return count;
     }
 
     protected override void Dispose(bool disposing)

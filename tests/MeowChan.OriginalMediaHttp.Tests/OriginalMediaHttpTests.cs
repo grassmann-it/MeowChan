@@ -99,19 +99,56 @@ public sealed class OriginalMediaHttpTests
         Assert.All(contents, content => Assert.True(content.Disposed));
     }
 
-    [Fact]
-    public async Task NonIdentityResponseEncodingIsRejectedWithoutReturningTheBody()
+    [Theory]
+    [InlineData(200)]
+    [InlineData(206)]
+    public async Task NonIdentityResponseEncodingIsRejectedWithoutReturningTheBody(int status)
     {
         using TrackingContent content = new([1, 2, 3]);
         using HttpClient transport = CreateTransport((request, _) =>
         {
-            HttpResponseMessage response = Response(request, 200, content);
+            HttpResponseMessage response = Response(request, status, content);
             response.Content.Headers.ContentEncoding.Add("gzip");
             return Task.FromResult(response);
         });
         using HttpClient client = Client(transport);
         await Assert.ThrowsAsync<HttpRequestException>(() => client.GetAsync(Initial, HttpCompletionOption.ResponseHeadersRead));
         Assert.True(content.Disposed);
+    }
+
+    [Theory]
+    [InlineData(404)]
+    [InlineData(416)]
+    [InlineData(429)]
+    public async Task EncodedErrorAfterRedirectPreservesStatusHostAndRetryAfter(int status)
+    {
+        const string cdn = "https://2ch.su/demo/src/123/file.png";
+        ManualTime clock = new();
+        int sent = 0;
+        using HttpClient transport = CreateTransport((request, _) =>
+        {
+            if (++sent == 1) return Task.FromResult(Redirect(request, 302, cdn));
+            HttpResponseMessage response = Response(request, status);
+            response.Content.Headers.ContentEncoding.Add("gzip");
+            if (status == 429) response.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(2));
+            return Task.FromResult(response);
+        });
+        using HttpClient client = PluginOriginalMediaHttp.CreateClient(transport, Source, new RequestPolicyState(clock, () => 0));
+        Task<HttpResponseMessage> pending = client.GetAsync(Initial, HttpCompletionOption.ResponseHeadersRead);
+        if (status == 429)
+        {
+            for (int attempt = 1; attempt < RequestPolicyHandler.MaximumAttempts; attempt++)
+            {
+                await clock.WaitForDelayAsync(TimeSpan.FromSeconds(2));
+                clock.Advance(TimeSpan.FromSeconds(2));
+            }
+        }
+
+        using HttpResponseMessage result = await pending.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(status, (int)result.StatusCode);
+        Assert.Equal(cdn, result.RequestMessage?.RequestUri?.AbsoluteUri);
+        Assert.Equal(status == 429 ? TimeSpan.FromSeconds(2) : (TimeSpan?)null, result.Headers.RetryAfter?.Delta);
+        Assert.Equal(status == 429 ? 1 + RequestPolicyHandler.MaximumAttempts : 2, sent);
     }
 
     [Theory]

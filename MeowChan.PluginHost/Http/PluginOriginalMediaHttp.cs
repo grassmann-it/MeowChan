@@ -117,7 +117,9 @@ public static class PluginOriginalMediaHttp
                             throw new HttpRequestException("Original-media transport followed an unvalidated redirect.");
                         if ((int)response.StatusCode is not (301 or 302 or 303 or 307 or 308))
                         {
-                            if (response.Content.Headers.ContentEncoding.Any(encoding =>
+                            // Only a successful media body requires identity encoding. Preserve HTTP
+                            // failure status and headers so callers can handle 404, 416 and Retry-After.
+                            if (response.IsSuccessStatusCode && response.Content.Headers.ContentEncoding.Any(encoding =>
                                     !string.Equals(encoding, "identity", StringComparison.OrdinalIgnoreCase)))
                                 throw new HttpRequestException("Original-media responses must use identity content encoding.");
                             return response;

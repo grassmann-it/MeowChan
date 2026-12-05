@@ -21,11 +21,14 @@
     <EmbeddedResource Include="Fixtures/work-state-v113.sql" LogicalName="work-state-v113.sql" />
     <EmbeddedResource Include="Fixtures/media-manifest-v113.json" LogicalName="media-manifest-v113.json" />
     <EmbeddedResource Include="Fixtures/digikam-exiftool.xmp" LogicalName="digikam-exiftool.xmp" />
+    <EmbeddedResource Include="../Fixtures/gallery-playback-vp8.webm" LogicalName="gallery-playback-vp8.webm" />
+    <EmbeddedResource Include="../Fixtures/reader-portrait-poster.mp4" LogicalName="reader-portrait-poster.mp4" />
     <!-- Bytes written by the released 1.0.2 stores (tests/fixtures/persistence-v1.0.2 regenerates them). -->
     <EmbeddedResource Include="../Fixtures/persistence102/*" LogicalName="persistence102/%(Filename)%(Extension)" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../../Shared/TemporaryWorkspacePaths.cs" Link="TestSupport/TemporaryWorkspacePaths.cs" />
     <Compile Include="../Shared/MediaScaleFixture.cs" Link="TestSupport/MediaScaleFixture.cs" />
+    <Compile Include="../Shared/ChanImageFixture.cs" Link="TestSupport/ChanImageFixture.cs" />
   </ItemGroup>
 </Project>

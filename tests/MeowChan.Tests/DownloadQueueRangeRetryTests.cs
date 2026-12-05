@@ -13,7 +13,7 @@ namespace MeowChan.Tests;
 
 public sealed class DownloadQueueRangeRetryTests
 {
-    private static readonly byte[] Payload = Enumerable.Range(0, 2048).Select(i => (byte)(i % 251)).ToArray();
+    private static readonly byte[] Payload = WithMp4Header(Enumerable.Range(0, 2048).Select(i => (byte)(i % 251)).ToArray());
     private const int Offset = 1024;
     private const string ETag = "\"first\"";
     private static readonly DateTimeOffset LastModified = new(2026, 11, 1, 0, 0, 0, TimeSpan.Zero);
@@ -30,7 +30,7 @@ public sealed class DownloadQueueRangeRetryTests
     {
         ConcurrentQueue<(string? Range, string? IfRange)> requests = new();
         using InterruptedBody body = new(Payload[..Offset]);
-        byte[] replacement = reply is "resume" or "last-modified" ? Payload : Payload.Reverse().ToArray();
+        byte[] replacement = reply is "resume" or "last-modified" ? Payload : WithMp4Header(Payload.Reverse().ToArray());
         bool useDate = reply == "last-modified";
         int calls = 0;
         await using (Rig rig = new((request, _) =>
@@ -178,7 +178,7 @@ public sealed class DownloadQueueRangeRetryTests
     public async Task AReplacementMediaRevisionStartsAtZeroEvenWithTheSameHttpValidator()
     {
         ConcurrentQueue<string?> ranges = new();
-        byte[] replacement = Payload.Reverse().ToArray();
+        byte[] replacement = WithMp4Header(Payload.Reverse().ToArray());
         int calls = 0;
         await using (Rig rig = new((request, _) =>
         {
@@ -359,6 +359,7 @@ public sealed class DownloadQueueRangeRetryTests
         const int unconfirmedLength = 77 * 1024;
         byte[] payload = new byte[Offset + unconfirmedLength + 8192];
         new Random(42).NextBytes(payload);
+        WithMp4Header(payload);
         ConcurrentQueue<string?> ranges = new();
         var blocked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var blockingTail = new BlockingTail(payload[Offset..(Offset + unconfirmedLength)], blocked);
@@ -398,6 +399,12 @@ public sealed class DownloadQueueRangeRetryTests
         Assert.Equal<string?>([null, $"bytes={Offset}-", $"bytes={Offset}-"], ranges);
         Assert.Equal(payload, File.ReadAllBytes(rig.Item.DestinationPath));
         Assert.Empty(rig.Partials());
+    }
+
+    private static byte[] WithMp4Header(byte[] bytes)
+    {
+        Convert.FromHexString("00000018667479706D703432000000006D70343269736F6D").CopyTo(bytes, 0);
+        return bytes;
     }
 
     private sealed class BlockingTail(byte[] bytes, TaskCompletionSource blocked) : MemoryStream(bytes)

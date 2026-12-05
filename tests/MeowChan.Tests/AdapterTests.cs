@@ -271,7 +271,7 @@ public sealed class AdapterTests
         string[] mediaFiles = Directory.GetFiles(directory.Path, "*.jpg", SearchOption.AllDirectories);
         Assert.Equal(2, mediaFiles.Length);
         Assert.NotEqual(Path.GetFileName(mediaFiles[0]), Path.GetFileName(mediaFiles[1]));
-        Assert.All(mediaFiles, path => Assert.Equal(new byte[] { 1, 2, 3, 4 }, File.ReadAllBytes(path)));
+        Assert.All(mediaFiles, path => Assert.Equal(ChanImageFixture.Jpeg, File.ReadAllBytes(path)));
     }
 
     private static IImageBoard Provider(bool eightKun, HttpClient client)
@@ -377,7 +377,7 @@ public sealed class AdapterTests
                 try
                 {
                     if (BlockMedia) await ReleaseMedia.Task.WaitAsync(cancellationToken);
-                    return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3, 4]) };
+                    return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(ChanImageFixture.Jpeg) };
                 }
                 finally { Interlocked.Decrement(ref _activeMedia); }
             }

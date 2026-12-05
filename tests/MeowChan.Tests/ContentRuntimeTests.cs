@@ -441,7 +441,7 @@ public sealed class ContentRuntimeTests
     }
     private sealed class ContentTransport : HttpMessageHandler
     {
-        internal static readonly byte[] Payload = new byte[] { 1, 2, 3, 4 };
+        internal static readonly byte[] Payload = ChanImageFixture.Png;
         internal string Json = "{\"posts\":[]}";
         internal HttpStatusCode Status = HttpStatusCode.OK;
         internal int MediaRequests;
