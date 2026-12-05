@@ -235,7 +235,7 @@ public sealed partial class MediaPage
     {
         IReadOnlyList<MediaLibraryEntry>? entries = _queuePending;
         DismissQueueAsk();
-        if (entries != null) await RunQueueAddAsync(entries);
+        if (entries != null && MatchProjectionReady) await RunQueueAddAsync(entries);
     }
 
     /// <summary>Adds one occurrence (the tile a menu was opened on) to the tagging queue.</summary>

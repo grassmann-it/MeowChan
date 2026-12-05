@@ -72,7 +72,14 @@ internal sealed partial class DesktopSessionHost
     internal Task<TagQueueAddResult> EnqueueTagQueueAsync(IReadOnlyList<TagQueueItem> items, CancellationToken token = default)
     {
         TagQueueItem[] frozen = items.ToArray();
-        return TagQueueCommandAsync(nameof(EnqueueTagQueueAsync), store => store.Add(frozen, token), token, result => result.Snapshot, result => result.Changed);
+        return TagQueueCommandAsync(nameof(EnqueueTagQueueAsync), store => _profileLease.RunExclusive(() =>
+        {
+            // The add and the content decision share one profile exclusion: a post held or withdrawn at the write
+            // never lands in tag-queue.json and is never reported as added.
+            if (frozen.Any(item => !AllowsLocalMediaThread(item.Thread)))
+                throw new InvalidOperationException("The medium is outside the current content boundary.");
+            return store.Add(frozen, token);
+        }), token, result => result.Snapshot, result => result.Changed);
     }
 
     internal Task<TagQueueSnapshot> RemoveFromTagQueueAsync(IReadOnlyCollection<TagQueueKey> keys, CancellationToken token = default)
