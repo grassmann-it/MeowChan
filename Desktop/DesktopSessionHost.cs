@@ -183,6 +183,9 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             // Start-time setting. A supplied test clock keeps the immediate recheck, like the restore stagger below.
             queue.CompletedMediaVerificationStartDelay = downloadClock == null
                 ? TimeSpan.FromSeconds(Config.CompletedMediaVerificationStartDelaySeconds) : TimeSpan.Zero;
+            // Restore hands migrated completions without a confirmed target to the throttled background lane, which
+            // starts once the session is ready, instead of hashing them all before ready. A test clock keeps the old pass.
+            queue.DeferLegacyTargetChecks = downloadClock == null;
             queue.UpdateParallelDownloadsSafetyLimit(Config.ParallelDownloadsSafetyLimit);
             _downloadQueue = queue;
             queue.UpdateMinimumFreeSpaceBytes((long)Config.MinimumFreeSpaceGiB * 1024 * 1024 * 1024);
@@ -437,6 +440,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             // In the background: recovering pending originals may wait for queue admission (paused queue, space gate).
             if (State == DesktopSessionState.Ready) StartBooruInBackground();
             if (State == DesktopSessionState.Ready) StartMediaInventory();
+            if (State == DesktopSessionState.Ready) _downloadQueue.DeferLegacyTargetChecks = false;
             StorageRelocation?.StartFollowUp();
         }
         catch (Exception exception)

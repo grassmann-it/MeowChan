@@ -1244,7 +1244,10 @@ public partial class DownloadQueue : IAsyncDisposable
         {
             // Recover only the saved acquisition. A changed observation cannot confirm its target.
             if (newRevision || previous.Status != MediaWorkStatus.Succeeded) return false;
-            MediaWork recovered = CheckLegacyTarget(previous, owner, item.Thread, item.ConfirmedChanRoot, StoppingToken);
+            // The startup pass left this row to the background lane: the check does not hash it in between.
+            lock (_stateLock)
+                if (IsLegacyTargetDeferredLocked(previous)) return false;
+            MediaWork recovered = CheckLegacyTarget(previous, owner, item.Thread, item.ConfirmedChanRoot, StoppingToken, out _);
             if (WorkStateAccess.For(store).TryCommitMedia(recovered, previous, admission))
             {
                 route?.RememberJournalDestination(item);
@@ -2640,6 +2643,9 @@ public partial class DownloadQueue : IAsyncDisposable
                 await Task.WhenAll(cancellations).ConfigureAwait(false);
                 await WaitForIdleAsync().ConfigureAwait(false);
                 if (_scheduleTask != null) await _scheduleTask.ConfigureAwait(false);
+                Task? legacyTargets;
+                lock (_stateLock) legacyTargets = _legacyTargetLane;
+                if (legacyTargets != null) await legacyTargets.ConfigureAwait(false);
                 Task durableDrained;
                 lock (_stateLock) durableDrained = _durableDrained.Task;
                 await durableDrained.ConfigureAwait(false);
