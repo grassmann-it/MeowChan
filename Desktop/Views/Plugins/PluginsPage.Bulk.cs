@@ -38,7 +38,7 @@ public partial class PluginsPage
         if (changesPlugin && activation != null)
         {
             var scheduled = activation.Pending?.Description ?? activation.Pinned?.Description
-                ?? activation.Candidates.FirstOrDefault(candidate => candidate.CandidateId == activation.SelectedCandidateId)?.Description;
+                ?? activation.Candidates.FirstOrDefault(candidate => candidate.CandidateId == activation.StartupCandidateId)?.Description;
             affected = (scheduled?.Sources ?? affected).Concat(activation.Active?.Description.Sources ?? []);
         }
         (string Id, string Name)[] sites = changesPlugin

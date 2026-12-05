@@ -62,9 +62,9 @@ public sealed partial class PluginProfileStore
                     Profile = Replace(document.Profile, plugin with
                     {
                         Pending = new(candidate.CandidateId, candidate.Artifact!, candidate.Description!, configuration),
-                        BundledSourceOptIn = added ?? plugin.BundledSourceOptIn,
+                        BundledSourceOptIn = added is null ? plugin.BundledSourceOptIn : BundledFamilyExpansion.RequiredSiteOptIn(plugin.PluginId, added),
                         AutomaticSdkTransition = null,
-                        Problem = "Changed plugin and settings explicitly reviewed for next start; original state retained."
+                        Problem = PluginActivationProblems.ChangeReviewed
                     }),
                     Bindings = document.Bindings.Where(b => b.PluginId != plugin.PluginId).Append(binding).ToArray()
                 };

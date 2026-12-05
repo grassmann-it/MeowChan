@@ -819,6 +819,7 @@
     "plugins.changeReview.sources": "ソースとネットワークアクセス",
     "plugins.changeReview.filters": "フィルターとデータアクセス",
     "plugins.changeReview.domains": "許可されたホスト: {0}",
+    "plugins.changeReview.sharedSwitch": "{0} の有効・無効は、従来どおり {1} のスイッチで切り替えます。",
     "plugins.changeReview.addedSource": "新しいソース: {0} ({1})。再起動後も、ソース画面で有効にするまでは無効のままです。この修復ではアカウントへのアクセスも監視も許可されません。",
     "plugins.changeReview.addedSourceBooru": "新しいソース: {0} ({1})。再起動後も無効のままです。{2} を開き、ソース一覧で「{0} · {3}」を選び、タブ内の「{4}」をクリックしてください。この修復ではアカウントへのアクセスも監視も許可されません。",
     "plugins.changeReview.account": "アカウント: {0}。対応する操作（ここでは許可されません）: {1}。",

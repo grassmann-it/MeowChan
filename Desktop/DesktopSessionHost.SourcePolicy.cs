@@ -181,7 +181,7 @@ internal sealed partial class DesktopSessionHost
                         NeedsRepairReview: true, ProfileRevision: profile.Revision);
                 // A restart cannot replace an absent anchor with an unreviewable family expansion.
                 if (activation.Pending is null &&
-                    activation.Candidates.Any(candidate => candidate.CandidateId == activation.SelectedCandidateId && !candidate.IsPresent) &&
+                    activation.Candidates.Any(candidate => candidate.CandidateId == activation.StartupCandidateId && !candidate.IsPresent) &&
                     activation.LastGood?.Description.Sources.Any(source =>
                         BundledFamilyExpansion.IsKnownAddition(pluginId, source.SourceId)) != true &&
                     !repairs.Rows.Any(row => row.PluginId == pluginId && (row.CanConfirm || row.CanReauthorize)) &&

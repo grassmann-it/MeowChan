@@ -833,6 +833,7 @@
     "plugins.changeReview.sources": "Sources et accès réseau",
     "plugins.changeReview.filters": "Filtres et accès aux données",
     "plugins.changeReview.domains": "Hôtes autorisés : {0}",
+    "plugins.changeReview.sharedSwitch": "{0} utilise le même interrupteur que {1}.",
     "plugins.changeReview.addedSource": "Nouvelle source : {0} ({1}). Après redémarrage, elle reste désactivée jusqu’à ce que vous l’activiez dans Sources. Cette réparation n’autorise ni l’accès au compte ni le suivi.",
     "plugins.changeReview.addedSourceBooru": "Nouvelle source : {0} ({1}). Elle reste désactivée après le redémarrage. Ouvrez {2}, sélectionnez « {0} · {3} » dans la liste des sources, puis cliquez sur « {4} » dans l’onglet. Cette réparation n’autorise ni l’accès au compte ni le suivi.",
     "plugins.changeReview.account": "Compte : {0}. Opérations prises en charge (non autorisées ici) : {1}.",
