@@ -36,7 +36,7 @@ internal static class DownloadsFeedbackChecks
             CheckTrayPauseEntry(window);
             await CheckDuplicateLinkAsync(window);
             await CheckAdmissionDismissAsync(window);
-            await CheckUndoToastWithoutInformationPopupsAsync(window);
+            await CheckUndoToastSurvivesToastOverflowAsync(window);
             await CheckArchiveBridgeHintAsync(window);
             await CheckAdmissionProblemToolsAsync(window);
             await CheckRecheckSettingsAsync(window);
@@ -264,33 +264,57 @@ internal static class DownloadsFeedbackChecks
     }
 
     /// <summary>
-    /// DL-03: the undo of a watch removal is an action, so it is offered although information notifications are off.
-    /// Fake action only: nothing is removed.
+    /// Exercise the real watch-removal toast with a fake readmission, without changing any watches.
     /// </summary>
-    private static async Task CheckUndoToastWithoutInformationPopupsAsync(MainWindow window)
+    private static async Task CheckUndoToastSurvivesToastOverflowAsync(MainWindow window)
     {
         Config config = window.SessionHost.Config;
         bool information = config.ShowInformationNotifications;
-        int runs = 0;
-        MethodInfo show = typeof(MainWindow).GetMethod("ShowEssentialActionNotification", Instance)!;
+        const string prefix = "Watch Undo overflow fixture ";
+        string[] urls = Enumerable.Range(1, 3).Select(i => $"https://fixture.invalid/a/thread/{i}").ToArray();
+        List<string> readmissions = new();
+        WatchRemovalUndo undo = new(urls, text =>
+        {
+            readmissions.Add(text);
+            return Task.FromResult<int?>(urls.Length);
+        });
+        MethodInfo show = typeof(MainWindow).GetMethod("ShowWatchRemovedToast", Instance)!;
+        MethodInfo publish = typeof(MainWindow).GetMethod("ShowNotification", Instance)!;
         try
         {
+            window.CloseAllNotifications();
             config.ShowInformationNotifications = false;
-            show.Invoke(window, new object?[] { Texts.T("notification.session"), Texts.T("watch.removed", 3), NotificationType.Information,
-                new[] { new FeedbackToastAction(Texts.T("watch.undo"), () => { runs++; return Task.CompletedTask; }) }, null, "smoke.watch-removed-silent" });
-            FeedbackToastContent? toast = null;
+            show.Invoke(window, new object?[] { undo });
+            NotificationCard? undoCard = null;
             await Program.WaitUntilAsync(() =>
             {
                 window.UpdateLayout();
-                toast = Cards(window).Select(card => card.Content).OfType<FeedbackToastContent>()
-                    .FirstOrDefault(content => content.ActionButton != null && content.Message == Texts.T("watch.removed", 3));
-                return toast?.ActionButton is { IsEffectivelyVisible: true };
+                undoCard = Cards(window).SingleOrDefault(card => card.Content is FeedbackToastContent content
+                    && content.ActionButton != null && content.Message == Texts.T("watch.removed", urls.Length));
+                return (undoCard?.Content as FeedbackToastContent)?.ActionButton is { IsEffectivelyVisible: true, Bounds.Width: > 0 };
             });
-            SmokeActionClick.Execute(toast!.ActionButton!);
-            await Program.WaitUntilAsync(() => !Cards(window).Any(card => ReferenceEquals(card.Content, toast)));
-            Require(runs == 1, "The undo of a removal ran " + runs + " times with information notifications off.");
+            config.ShowInformationNotifications = true;
+            for (int i = 1; i <= 5; i++)
+                publish.Invoke(window, new object?[] { prefix + i, "Ordinary toast", NotificationType.Information, null, "fixture.undo-overflow" });
+            string[] ActiveFixtureTitles() => Cards(window).Where(card => !card.IsClosing && !card.IsClosed)
+                .Select(card => (card.Content as FeedbackToastContent)?.Title)
+                .OfType<string>().Where(title => title.StartsWith(prefix, StringComparison.Ordinal)).Order().ToArray();
+            await Program.WaitUntilAsync(() => ActiveFixtureTitles().SequenceEqual(Enumerable.Range(3, 3).Select(i => prefix + i)));
+
+            var toast = (FeedbackToastContent)undoCard!.Content!;
+            Require(!undoCard.IsClosing && !undoCard.IsClosed && toast.ActionButton is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true },
+                "The ordinary three-card limit displaced the only Watch Undo.");
+            config.ShowInformationNotifications = false;
+            SmokeActionClick.Execute(toast.ActionButton!);
+            await Program.WaitUntilAsync(() => !Cards(window).Any(card => ReferenceEquals(card, undoCard)));
+            Require(readmissions.Count == 1 && readmissions[0] == string.Join(Environment.NewLine, urls),
+                "The surviving Watch Undo did not readmit the original batch exactly once.");
         }
-        finally { config.ShowInformationNotifications = information; }
+        finally
+        {
+            window.CloseAllNotifications();
+            config.ShowInformationNotifications = information;
+        }
     }
 
     /// <summary>

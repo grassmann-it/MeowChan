@@ -44,7 +44,7 @@ public partial class MainWindow
         ShowNotificationCore(title, message, type, context, operation, actions: actions);
 
     // DL-03: a toast whose action is the only way back (the Undo of "Remove from watch list") is not information the user may switch off:
-    // it is shown whatever the popup settings say. Everything else about it is an ordinary action toast.
+    // it bypasses popup settings and the ordinary toast stack's eviction policy.
     private void ShowEssentialActionNotification(string title, string message, NotificationType type, FeedbackToastAction[] actions,
         string? context = null, [CallerMemberName] string operation = "ui") =>
         ShowNotificationCore(title, message, type, context, operation, actions: actions, essential: true);
@@ -265,16 +265,17 @@ public partial class MainWindow
         if (feedback.Entry != null && _feedback.IsDismissed(feedback.Entry)) return;
         if (_allowClose || !SessionFeedbackStore.ShowsPopup(_config, feedback.Category, feedback.Essential)) return;
         TrackFeedbackReturnFocus();
+        WindowNotificationManager manager = feedback.Essential ? _essentialNotificationManager : _notificationManager;
         FeedbackToastContent content = new(feedback.Title, feedback.Message, feedback.Entry, toast =>
         {
             if (_allowClose) return;
             if (feedback.Entry != null) DismissShellFeedback(feedback.Entry);
             if (toast.IsKeyboardFocusWithin) RestoreFeedbackDismissFocus();
-            _notificationManager.Close(toast);
+            manager.Close(toast);
         }, feedback.Actions, CopyNotificationTextAsync, CloseAllNotifications);
         // Semi 12.1.0.1 has no template close button. Only the explicit content action acknowledges
         // a fault. Expiry, max-item eviction and CloseAll only return focus, never acknowledge it.
-        _notificationManager.Show(content, feedback.Type,
+        manager.Show(content, feedback.Type,
             ToastDuration.For(feedback.Type, feedback.Title.Length + feedback.Message.Length, feedback.Actions is { Count: > 0 }),
             onClose: () =>
             {

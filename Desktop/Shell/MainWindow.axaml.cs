@@ -31,6 +31,7 @@ public partial class MainWindow : Window
     private readonly DesktopSessionHost _session;
     private readonly CoalescedUiUpdate _sessionRefresh;
     private readonly WindowNotificationManager _notificationManager;
+    private readonly WindowNotificationManager _essentialNotificationManager;
 
     private readonly Dictionary<long, ThreadRow> _threadRows = new Dictionary<long, ThreadRow>();
     private readonly Dictionary<long, BoardRow> _boardRows = new Dictionary<long, BoardRow>();
@@ -136,6 +137,13 @@ public partial class MainWindow : Window
                 Position = NotificationPosition.TopRight,
                 Margin = new Thickness(0, WorkspaceMetrics.TitleBarHeight, 0, 0),
                 MaxItems = 3
+            };
+            // Watch-removal Undo is the only way back. Keep every live batch until its own
+            // expiry or explicit close, in a separate corner so ordinary toasts cannot cover it.
+            _essentialNotificationManager = new WindowNotificationManager(this)
+            {
+                Position = NotificationPosition.BottomRight,
+                MaxItems = int.MaxValue
             };
             using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("startup.ctor.pages")) InitializeWorkspacePages();
             InitializeReaderGroups(); // URSA-12 shared initialization hunk.
