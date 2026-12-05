@@ -17,6 +17,7 @@ namespace MeowChan;
 public partial class MainWindow
 {
     private readonly HashSet<long> _mediaRetryCommands = new();
+    private readonly Dictionary<string, RetryTargetProbeCursor> _retryTargetProbePositions = new(StringComparer.Ordinal);
     private long? _inspectorRetryWatch;
 
     private async void OnRetryMissingMediaClick(object? sender, RoutedEventArgs e)
@@ -97,23 +98,46 @@ public partial class MainWindow
         }
     }
 
-    private Task<Dictionary<MediaWork, string>?> ConfirmJournalRetryTargetsAsync(MediaWork[] journal, Func<MediaWork[]> readJournal) =>
-        ConfirmRetryTargetsAsync(journal.Where(media => media.RequiresTargetConfirmation).ToArray(),
-            directory => Task.Run(() => DownloadVolumeIdentity.Read(directory)),
+    private Task<Dictionary<MediaWork, string>?> ConfirmJournalRetryTargetsAsync(MediaWork[] journal, Func<MediaWork[]> readJournal)
+    {
+        MediaWork[] pending = journal.Where(media => media.RequiresTargetConfirmation).ToArray();
+        RetryTargetProbeCursor? cursor = null;
+        if (journal.FirstOrDefault() is { } row)
+        {
+            if (pending.Length > MaximumRetryTargetProbeGroups)
+            {
+                if (!_retryTargetProbePositions.TryGetValue(row.ResourceUrl, out cursor))
+                    _retryTargetProbePositions.Add(row.ResourceUrl, cursor = new());
+            }
+            else _retryTargetProbePositions.Remove(row.ResourceUrl);
+        }
+        return ConfirmRetryTargetsAsync(pending, directory => Task.Run(() => DownloadVolumeIdentity.Read(directory)),
             directory => DialogPrompt.ConfirmAsync(this, Texts.T("work.retryTargetTitle"),
                 Texts.T("work.retryTargetHint", directory), Texts.T("work.retryTargetConfirm"), Texts.T("action.cancel"), danger: false),
-            () => _isClosing, readJournal, journal);
+            () => _isClosing, readJournal, journal, cursor);
+    }
+
+    internal sealed class RetryTargetProbeCursor
+    {
+        internal string? LastDirectory { get; set; }
+    }
 
     // A historical journal can contain arbitrarily many unresolved roots. Never turn one click into
     // an unbounded native-volume/device scan or an unbounded series of modal prompts.
     internal static async Task<Dictionary<MediaWork, string>?> ConfirmRetryTargetsAsync(MediaWork[] pending,
         Func<string, Task<string?>> readVolume, Func<string, Task<bool>> confirm, Func<bool> closing,
-        Func<MediaWork[]> readJournal, MediaWork[] expectedJournal)
+        Func<MediaWork[]> readJournal, MediaWork[] expectedJournal, RetryTargetProbeCursor? cursor = null)
     {
+        var groups = pending.GroupBy(media => Path.GetDirectoryName(media.DestinationPath)!)
+            .OrderBy(group => group.Key, StringComparer.Ordinal).ToArray();
+        string? previous = cursor?.LastDirectory;
+        int start = previous == null || groups.Length <= MaximumRetryTargetProbeGroups ? 0
+            : Math.Max(0, Array.FindIndex(groups, group => StringComparer.Ordinal.Compare(group.Key, previous) > 0));
+        string? lastProbed = null;
         Dictionary<MediaWork, string> confirmed = new();
-        foreach (var group in pending.GroupBy(media => Path.GetDirectoryName(media.DestinationPath)!)
-                     .Take(MaximumRetryTargetProbeGroups))
+        foreach (var group in groups.Skip(start).Take(MaximumRetryTargetProbeGroups))
         {
+            lastProbed = group.Key;
             string? volume = await readVolume(group.Key);
             if (closing()) return null;
             if (volume == null) continue;
@@ -122,7 +146,11 @@ public partial class MainWindow
         }
         // The prompt may outlive the projected journal row. Queue admission also fences each exact row;
         // this precheck prevents knowingly offering confirmations captured for a superseded generation.
-        return closing() || !readJournal().SequenceEqual(expectedJournal) ? null : confirmed;
+        if (closing() || !readJournal().SequenceEqual(expectedJournal)) return null;
+        // Advance even when the entire page was unavailable or declined. After the last page,
+        // the next attempt wraps around so earlier folders can be retried if their drives return.
+        if (cursor != null && groups.Length > MaximumRetryTargetProbeGroups) cursor.LastDirectory = lastProbed;
+        return confirmed;
     }
 
     private void RefreshMediaRetryControls()
