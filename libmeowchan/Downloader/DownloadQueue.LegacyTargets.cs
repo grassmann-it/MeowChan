@@ -29,13 +29,14 @@ public partial class DownloadQueue
         {
             token.ThrowIfCancellationRequested();
             if (row.Status == MediaWorkStatus.Excluded || row.LegacyTarget?.IsKnownMismatch(row.DestinationPath) == true) continue;
-            if (row is { Status: MediaWorkStatus.Succeeded, TargetVolume: not null, VerificationReceipt.ProvisionalUntil: not null })
+            if (CanAdoptStorageMetadata(row)
+                && row is { Status: MediaWorkStatus.Succeeded, TargetVolume: not null, VerificationReceipt.ProvisionalUntil: not null })
             {
                 QueueProvisionalRenewal(thread, row, validateStamp: true);
                 continue;
             }
             // Only old, unversioned receipts may be upgraded. Expiry or a changed strong stamp always needs bytes.
-            bool bootstrap = OperatingSystem.IsLinux() && (row.VerificationReceipt == null ||
+            bool bootstrap = OperatingSystem.IsLinux() && CanAdoptStorageMetadata(row) && (row.VerificationReceipt == null ||
                 row.VerificationReceipt is { ProvisionalUntil: null, Stamp.File.ChangeJournal: null, Stamp.File.ChangeSequence: null,
                     Stamp.Manifest.ChangeJournal: null, Stamp.Manifest.ChangeSequence: null });
             if (!row.NeedsStorageCheck && !bootstrap) continue;
@@ -61,6 +62,10 @@ public partial class DownloadQueue
     }
 
     private enum StorageCheckMode { Inspect, Bootstrap, Measure, Renew }
+
+    // Repair intent and measured failures require proof of the bytes, even if a manifest and stamp agree.
+    private static bool CanAdoptStorageMetadata(MediaWork row) =>
+        !row.ManualAttempt && !row.HasFailure && row.LegacyTarget?.Mismatch == null;
 
     internal readonly record struct StorageInspection(MediaWork Next, bool Missing = false, bool NeedsHash = false);
 
@@ -756,7 +761,8 @@ public partial class DownloadQueue
                 && row.CommittedAssetId != null && stamp.AssetId == row.CommittedAssetId
                 && SameReceiptDirectory(directory, stamp, profile) && stamp.Matches())
             {
-                if (mode != StorageCheckMode.Renew && verified.IsFresh(now, CompletedMediaVerificationHours))
+                if (mode != StorageCheckMode.Renew && CanAdoptStorageMetadata(row)
+                    && verified.IsFresh(now, CompletedMediaVerificationHours))
                     return Adopt(row, root);
                 // Both revisions still match the original manifest lookup. Hash its actual file directly.
                 if (verified.ProvisionalUntil != null) candidate = stamp;
