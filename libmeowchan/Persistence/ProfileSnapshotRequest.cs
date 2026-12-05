@@ -60,7 +60,8 @@ internal static class ProfileSnapshotRequest
         profile = ProfileLease.NormalizeDirectory(profile);
         string root = BackupRoot(profile);
         List<ProfileSnapshotEntry> entries = ProfileManifest.Read(profile) is { } manifest
-            ? ManualSnapshots(profile, root, manifest).ToList() : [];
+            ? ManualSnapshots(profile, root, manifest)
+                .Select(entry => Describe(entry.Path, entry.Snapshot, beforeUpgrade: false)).ToList() : [];
         if (ProfileUpgrade.SnapshotFor(profile) is { } upgrade)
             entries.Add(Describe(upgrade, ProfileSnapshot.Read(upgrade), beforeUpgrade: true));
         return new(ReadRequest(profile).HasValue, ReadRetention(root),
@@ -130,9 +131,12 @@ internal static class ProfileSnapshotRequest
             }
         }
 
-        foreach (ProfileSnapshotEntry old in ManualSnapshots(profile, root, manifest)
+        // An incomplete receipt from an earlier request must not displace a
+        // usable predecessor. Leave unverifiable copies untouched.
+        foreach (var old in ManualSnapshots(profile, root, manifest)
             .Where(entry => !string.Equals(entry.Path, destination, PathComparison))
-            .OrderByDescending(entry => entry.CreatedUtc).ThenBy(entry => entry.Path, StringComparer.Ordinal)
+            .Where(entry => HasVerifiedData(entry.Path, entry.Snapshot, operation))
+            .OrderByDescending(entry => entry.Snapshot.CreatedUtc).ThenBy(entry => entry.Path, StringComparer.Ordinal)
             .Skip(retention - 1).ToArray())
         {
             operation.Token.ThrowIfCancellationRequested();
@@ -227,13 +231,21 @@ internal static class ProfileSnapshotRequest
         catch (JsonException error) { throw new InvalidDataException("The profile backup control file is damaged.", error); }
     }
 
-    private static IEnumerable<ProfileSnapshotEntry> ManualSnapshots(string profile, string root, ProfileManifest manifest)
+    private static IEnumerable<(string Path, ProfileSnapshot Snapshot)> ManualSnapshots(string profile, string root, ProfileManifest manifest)
     {
         if (!Directory.Exists(root)) yield break;
         foreach (string directory in Directory.EnumerateDirectories(root))
             if (Guid.TryParseExact(Path.GetFileName(directory), "N", out _)
                 && TryReadManual(profile, directory, manifest) is { } snapshot)
-                yield return Describe(directory, snapshot, beforeUpgrade: false);
+                yield return (directory, snapshot);
+    }
+
+    private static bool HasVerifiedData(string path, ProfileSnapshot snapshot, ProfileCopyOperation operation)
+    {
+        operation.Token.ThrowIfCancellationRequested();
+        try { snapshot.VerifyData(path, operation); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException) { return false; }
+        return true;
     }
 
     private static ProfileSnapshot? TryReadManual(string profile, string path, ProfileManifest manifest)
