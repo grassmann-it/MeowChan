@@ -441,6 +441,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             if (State == DesktopSessionState.Ready) StartBooruInBackground();
             if (State == DesktopSessionState.Ready) StartMediaInventory();
             if (State == DesktopSessionState.Ready) _downloadQueue.DeferLegacyTargetChecks = false;
+            if (State == DesktopSessionState.Ready) StartPerformanceMinutes();
             StorageRelocation?.StartFollowUp();
         }
         catch (Exception exception)
@@ -1049,6 +1050,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         await Drain(startupCanceled).ConfigureAwait(false);
         await Drain(restoration).ConfigureAwait(false);
         await Drain(_mediaInventoryTask).ConfigureAwait(false);
+        await Drain(_performanceMinutesTask).ConfigureAwait(false);
         if (_storageRelocation is { } relocation)
             await Drain(relocation.DisposeAsync().AsTask()).ConfigureAwait(false);
         await Drain(_mediaTagReconcile ?? Task.CompletedTask).ConfigureAwait(false);

@@ -182,7 +182,11 @@ public partial class DownloadQueue
                     if (retry && !_stopping) _deferredLegacyTargets.AddFirst(next);
                     else _deferredLegacyTargetKeys.Remove(MediaWorkKey.Of(next.Row));
                     // Only a measured file takes a slot of the shared rate and budget.
-                    if (measured > 0) RecordCompletedMediaVerificationLocked(measured);
+                    if (measured > 0)
+                    {
+                        RecordCompletedMediaVerificationLocked(measured);
+                        MeowChan.Diagnostics.BackgroundWorkCounters.Shared.AddLegacyTarget(measured);
+                    }
                     if (_scheduleTask != null) SignalScheduleLocked();
                 }
             }

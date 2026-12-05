@@ -2187,6 +2187,7 @@ public partial class DownloadQueue : IAsyncDisposable
                 if (job.Verification is { } verification)
                 {
                     RecordCompletedMediaVerificationLocked(verificationBytes);
+                    MeowChan.Diagnostics.BackgroundWorkCounters.Shared.AddRecheck(verificationBytes);
                     if ((interrupted || targetBlocked) && !_stopping && job.Replacement == null
                         && !_cancelledThreads.TryGetValue(job.Item.Thread, out _))
                         _scheduled.TryAdd(job.Identity, verification);
