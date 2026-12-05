@@ -47,7 +47,7 @@ public sealed partial class Registry
         => new(resource.Generation, new ThreadWorkSnapshot(resource.Url, resource.Intent, resource.Source,
             resource.EndObservedAt, resource.CapturePending, media) { ArchiveOnce = resource.ArchiveOnce }, counts);
 
-    private void RefreshWorkCache(List<string>? warnings = null, IReadOnlySet<string>? reportedUnreadable = null)
+    private void RefreshWorkCache(List<string>? warnings = null, IReadOnlySet<string>? reportedUnreadable = null, bool publish = true)
     {
         if (_workStore == null) return;
         WorkStateAccess access = WorkStateAccess.For(_workStore);
@@ -107,7 +107,7 @@ public sealed partial class Registry
             }
             _workProjectionVersion = version;
             _workCacheEntries = next;
-            PublishWorkCache();
+            if (publish) PublishWorkCache();
             PerformanceDiagnostics.Record("registry.work-cache", full ? "full" : "targeted", value: changes.Length);
             if (incremental != 0) PerformanceDiagnostics.Record("registry.work-cache", "incremental", value: incremental);
         }

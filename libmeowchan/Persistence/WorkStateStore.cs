@@ -315,6 +315,53 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
         return true;
     });
 
+    // One FULL-sync transaction per restored thread, including all local-original locator updates.
+    // The caller holds its resource fence and supplies only rows from that generation.
+    internal void CommitLegacyTargets(List<(MediaWork Old, MediaWork Next)> changes, ProfileAdmissionToken admission)
+    {
+        MediaWork first = changes[0].Old;
+        bool updated = _lease.RunStoreWrite(admission, () =>
+        {
+            using var db = Open();
+            using var transaction = db.BeginTransaction();
+            WorkResource? owner = FindResource(db, transaction, first.ResourceUrl);
+            if (owner == null || owner.Generation != first.Generation || owner.Intent == WorkIntent.Suppressed) return false;
+            // Patch only the migration fields; retain even payload members unknown to this reader.
+            using var update = db.CreateCommand();
+            update.Transaction = transaction;
+            update.CommandText = """
+                UPDATE work_media SET payload=json_set(payload, '$.status', $status, '$.targetVolume', $volume,
+                    '$.legacyTarget', json($proof), '$.dueAt', NULL)
+                WHERE resource_url=$url AND generation=$generation AND media_id=$id AND variant=$variant AND target=$target
+                """;
+            update.Parameters.AddWithValue("$url", owner.Url);
+            update.Parameters.AddWithValue("$generation", owner.Generation);
+            var id = update.Parameters.Add("$id", SqliteType.Text);
+            var variant = update.Parameters.Add("$variant", SqliteType.Text);
+            var target = update.Parameters.Add("$target", SqliteType.Text);
+            var status = update.Parameters.Add("$status", SqliteType.Integer);
+            var volume = update.Parameters.Add("$volume", SqliteType.Text);
+            var proof = update.Parameters.Add("$proof", SqliteType.Text);
+            foreach (var (old, next) in changes)
+            {
+                if (old.ResourceUrl != owner.Url || old.Generation != owner.Generation || MediaWorkKey.Of(old) != MediaWorkKey.Of(next))
+                    throw new InvalidOperationException("Legacy target update changed its work identity.");
+                if (!WorkStateComparison.Equal(FindMedia(db, transaction, MediaWorkKey.Of(old)), old)) continue;
+                id.Value = old.MediaIdentifier;
+                variant.Value = old.Variant;
+                target.Value = old.DestinationPath;
+                status.Value = (int)next.Status;
+                volume.Value = (object?)next.TargetVolume ?? DBNull.Value;
+                proof.Value = JsonSerializer.Serialize(next.LegacyTarget, Json);
+                update.ExecuteNonQuery();
+                WriteLocalOriginalLocator(db, transaction, next);
+            }
+            transaction.Commit();
+            return true;
+        });
+        if (updated) WorkStateAccess.For(this).MarkDirty(first.ResourceUrl);
+    }
+
     public WorkResource CommitIntent(WorkResource resource)
     {
         using ProfileAdmissionToken admission = _lease.Admission.EnterStoreWriter();

@@ -154,7 +154,7 @@ public sealed partial class HiddenShellAndPreferenceFlushTests
     private static MeowChan.Persistence.MediaWork Work(string id, MeowChan.Persistence.MediaWorkStatus status, DateTimeOffset? due = null) => new()
     {
         ResourceUrl = "https://example.invalid/thread/1", Generation = 1, MediaIdentifier = id, DestinationPath = "/tmp/" + id,
-        DownloadUrl = "https://example.invalid/media/" + id, Status = status, DueAt = due
+        DownloadUrl = "https://example.invalid/media/" + id, TargetVolume = "fixture:known", Status = status, DueAt = due
     };
 
     [Fact]

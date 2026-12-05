@@ -363,14 +363,14 @@ public sealed partial class Registry : IAsyncDisposable
         await RestoreAdmittedAsync(admission).ConfigureAwait(false);
     }
 
-    internal async Task RestoreAdmittedAsync(ProfileAdmissionToken? admission)
+    internal async Task RestoreAdmittedAsync(ProfileAdmissionToken? admission, CancellationToken token = default)
     {
         ValidateRegistryAdmission(admission);
         // Prune, restore and BindWork reuse identical payloads that fit the startup budget.
         using IDisposable? sharedJournal = (_workStore as WorkStateStore)?.ShareValidatedPayloads(JournalStartupCacheMiB);
         List<AdmissionResult> added = new List<AdmissionResult>();
         List<string> warnings = new List<string>();
-        await _gate.WaitAsync().ConfigureAwait(false);
+        await _gate.WaitAsync(token).ConfigureAwait(false);
         try
         {
             ObjectDisposedException.ThrowIf(_stopping, this);
@@ -383,7 +383,7 @@ public sealed partial class Registry : IAsyncDisposable
             _booruCatalog?.Read();
             SessionLoadResult loaded = _sessionStore == null || !_persistSession
                 ? new SessionLoadResult(new SessionSnapshot(), null, false)
-                : await _sessionStore.LoadAsync().ConfigureAwait(false);
+                : await _sessionStore.LoadAsync(token).ConfigureAwait(false);
             if (loaded.Warning != null) warnings.Add(loaded.Warning);
             Dictionary<ResourceKey, Resource> resources = new Dictionary<ResourceKey, Resource>();
             Dictionary<string, string> canonicalUrls = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -392,12 +392,12 @@ public sealed partial class Registry : IAsyncDisposable
             // Once per session, before any watch is bound or a generation changes (the gate is held).
             // Off the caller's thread: an effective run copies the whole journal first.
             if (_workStore is WorkStateStore journalStore
-                && (await Task.Run(() => journalStore.PruneSupersededMedia(admission)).ConfigureAwait(false)).Warning is { } pruneWarning)
+                && (await Task.Run(() => journalStore.PruneSupersededMedia(admission), token).ConfigureAwait(false)).Warning is { } pruneWarning)
                 warnings.Add(pruneWarning);
             WorkResourceLoad journal = _workStore == null ? new WorkResourceLoad(Array.Empty<WorkResource>(), Array.Empty<UnreadableWorkRow>())
                 : WorkStateAccess.For(_workStore).LoadReadableResources();
             HashSet<string> unreadable = journal.Unreadable.Select(row => row.Url).ToHashSet(StringComparer.Ordinal);
-            RefreshWorkCache(warnings, unreadable);
+            RefreshWorkCache(warnings, unreadable, publish: false);
             IReadOnlyList<WorkResource> durable = journal.Resources.Select(saved =>
                 RecoverInterruptedRepair(saved, admission)).ToArray();
             foreach (UnreadableWorkRow row in journal.Unreadable)
@@ -407,6 +407,7 @@ public sealed partial class Registry : IAsyncDisposable
             {
                 if (Resolve(saved.Url, out Resource? resolved) == AdmissionStatus.Added && resolved != null)
                     _workResources[resolved.Key] = saved;
+                RestoreLegacyTargets(saved, resolved?.Thread, admission, token);
             }
             if (_workStore != null)
             {
@@ -513,7 +514,8 @@ public sealed partial class Registry : IAsyncDisposable
                 { warnings.Add($"Session projection could not be saved: {exception.Message}"); }
             }
             _session = normalized;
-            RefreshWorkCache(warnings);
+            RefreshWorkCache(warnings, publish: false);
+            PublishWorkCache();
             _restored = true;
             _restoreRequired = false;
             _restoreRamp = RestoreStartRamp<ResourceKey>.Create(RestoreStartWindow, resources.Values
@@ -532,6 +534,15 @@ public sealed partial class Registry : IAsyncDisposable
         finally { _gate.Release(); }
         foreach (string warning in warnings) Warn(warning);
         if (added.Count > 0 || warnings.Count > 0) SignalChanged();
+    }
+
+    private void RestoreLegacyTargets(WorkResource owner, IThread? thread, ProfileAdmissionToken? admission, CancellationToken token)
+    {
+        // Completed resources may never have a live watch or another provider observation.
+        if (owner.IsThread && owner.Intent != WorkIntent.Suppressed
+            && _workCacheEntries.TryGetValue(owner.Url, out var cached) && cached.Generation == owner.Generation
+            && cached.Snapshot.UnconfirmedTargets > 0)
+            _queue.RestoreLegacyTargets(owner, thread, cached.Snapshot.Media, ConfirmedDownloadRoot, admission, token);
     }
 
     private WorkResource RecoverInterruptedRepair(WorkResource saved, ProfileAdmissionToken? admission)
@@ -561,7 +572,7 @@ public sealed partial class Registry : IAsyncDisposable
         await ApplyOptionsAdmittedAsync(options, persistSession, commitSettings, admission).ConfigureAwait(false);
     }
 
-    internal async Task ApplyOptionsAdmittedAsync(SessionOptions options, bool persistSession, Action? commitSettings, ProfileAdmissionToken? admission)
+    internal async Task ApplyOptionsAdmittedAsync(SessionOptions options, bool persistSession, Action? commitSettings, ProfileAdmissionToken? admission, bool reconfirmedRoot = false)
     {
         ValidateRegistryAdmission(admission);
         ArgumentNullException.ThrowIfNull(options);
@@ -596,6 +607,7 @@ public sealed partial class Registry : IAsyncDisposable
                 throw;
             }
             Volatile.Write(ref _outputDirectory, nextRoot);
+            bool checkTargets = options.ConfirmedDownloadRoot != null && (reconfirmedRoot || _confirmedDownloadRoot != options.ConfirmedDownloadRoot);
             _confirmedDownloadRoot = options.ConfirmedDownloadRoot;
             _queue.UpdateConcurrencyLimits(options.MaxParallelDownloads, options.ParallelDownloadsSafetyLimit);
             _queue.UpdateMaxBandwidth(options.BandwidthBytesPerSecond);
@@ -611,8 +623,28 @@ public sealed partial class Registry : IAsyncDisposable
             _boardInterval = options.RecheckInterval;
             _persistSession = persistSession;
             if (!persistSession) _restoreRequired = false;
+            if (checkTargets && _workStore != null)
+                await Task.Run(() => RecheckLegacyTargets(admission), _queue.StoppingToken).ConfigureAwait(false);
         }
         finally { _gate.Release(); }
+    }
+
+    // Settings can explicitly confirm the existing path. Reuse the restore checks while
+    // the settings gates still fix the chosen root, off the UI thread.
+    private void RecheckLegacyTargets(ProfileAdmissionToken? admission)
+    {
+        RefreshWorkCache();
+        var access = WorkStateAccess.For(_workStore!);
+        foreach (var cached in _workCacheEntries.Values)
+        {
+            if (cached.Snapshot.UnconfirmedTargets == 0 || cached.Snapshot.Intent == WorkIntent.Suppressed) continue;
+            if (access.FindResource(cached.Snapshot.Url) is not { } owner) continue;
+            Resolve(owner.Url, out Resource? resource);
+            if (resource != null && _archiveCleanupReservations.ContainsKey(resource.Key)) continue;
+            RestoreLegacyTargets(owner, resource?.Thread, admission, _queue.StoppingToken);
+        }
+        RefreshWorkCache();
+        _stateChanges.Signal();
     }
 
     // Caller holds the gate. Reserve the exclusive owner before changing durable or watch state.

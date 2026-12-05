@@ -76,7 +76,7 @@ public sealed class ThreadRow : INotifyPropertyChanged, IDisposable
         }
     }
     public bool ShowCompactStatus => !(_statusColumnVisible && CompactStatus == Status);
-    /// <summary>The next step for this row is the retry command (the generic "needs a retry" state).</summary>
+    /// <summary>The inspector offers a manual retry or location confirmation for this row.</summary>
     public bool NeedsIntervention { get; private set; }
     public bool IsHighPriority { get; private set; }
     public string PriorityDescription => IsHighPriority
@@ -229,7 +229,7 @@ public sealed class ThreadRow : INotifyPropertyChanged, IDisposable
         // Only the generic intervention label is redundant with a quantified hint.
         // Other lifecycle states (and pause) must survive even alongside exceptions.
         bool genericIntervention = Snapshot.Work is { Intent: MeowChan.Persistence.WorkIntent.Watching } currentWork
-            && (!currentWork.ArchiveOnce && currentWork.CapturePending || currentWork.Media.Any(item => item.Status == MeowChan.Persistence.MediaWorkStatus.NeedsIntervention));
+            && currentWork.UnconfirmedTargets == 0 && NeedsIntervention;
         CompactStatus = HasExceptionHint
             ? genericIntervention
                 ? ExceptionHint + (_isPaused ? " · " + Texts.T("work.paused") : string.Empty)

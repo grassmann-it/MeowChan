@@ -703,7 +703,7 @@ public partial class DownloadQueue : IAsyncDisposable
         MediaWork manual = current with { TargetVolume = item.ExpectedTargetVolume,
             ManualAttempt = true, DueAt = _timeProvider.GetUtcNow(), Status = MediaWorkStatus.Ready };
         if (current.RequiresTargetConfirmation)
-            manual = manual with { VerificationReceipt = null, LocalOriginal = null, ResumeReceipt = null };
+            manual = manual with { VerificationReceipt = null, LocalOriginal = null, ResumeReceipt = null, LegacyTarget = null };
         if (!WorkStateAccess.For(store).TryCommitMedia(manual, current, admission)) return false;
         lock (_stateLock)
         {
@@ -1237,23 +1237,32 @@ public partial class DownloadQueue : IAsyncDisposable
         bool legacyEvidenceUpgrade = previous != null && previous.AcquisitionRevisionKey == null
             && item.AcquisitionRevisionKey != null && SameProviderRetrieval(previous, item);
         bool newRevision = previous != null && !SameRetrieval(previous, item) && !legacyEvidenceUpgrade;
-        if (previous is { Status: MediaWorkStatus.Succeeded, RequiresTargetConfirmation: true }
-            && !newRevision && !legacyEvidenceUpgrade)
+        if (previous is { CanRecoverLegacyTarget: true })
         {
-            volume = previous.CommittedAssetId != null ? FindLegacyCompletedVolume(item) : null;
-            if (volume == null)
+            // Recover only the saved acquisition. A changed observation cannot confirm its target.
+            if (newRevision || previous.Status != MediaWorkStatus.Succeeded) return false;
+            MediaWork recovered = CheckLegacyTarget(previous, owner, item.Thread, item.ConfirmedChanRoot, StoppingToken);
+            if (WorkStateAccess.For(store).TryCommitMedia(recovered, previous, admission))
             {
-                if (WorkStateAccess.For(store).TryCommitMedia(previous with
-                    { Status = MediaWorkStatus.NeedsIntervention, DueAt = null, VerificationReceipt = null }, previous, admission))
-                {
-                    route?.RememberJournalDestination(item);
-                    _changes.Signal();
-                }
-                return false;
+                route?.RememberJournalDestination(item);
+                _changes.Signal();
             }
-            item = item.WithTargetVolume(volume);
+            return false;
         }
         DateTimeOffset now = _timeProvider.GetUtcNow();
+        if (previous is { Status: MediaWorkStatus.Succeeded, LegacyTarget: { } legacy } && !newRevision)
+        {
+            // A reobservation may carry revision references the historical manifest never had.
+            // Verify the saved acquisition locally; those new references do not authorize a transfer.
+            if (!CanRenewCompletedMedia(item.Thread, owner)) return false;
+            TimeSpan? age = now - legacy.CheckedAt;
+            if (age >= TimeSpan.Zero && age < TimeSpan.FromHours(CompletedMediaVerificationHours)
+                && legacy.File is { } file && RegularProfileFile.TryGetIdentity(item.DestinationPath) == file
+                && _targets.ReadVolume(TargetPath(item)) == previous.TargetVolume) return false;
+            ScheduleCompletedMediaVerification(legacyEvidenceUpgrade ? RestoreItem(item.Thread, previous) : item,
+                owner, previous, prepared.Job);
+            return false;
+        }
         MediaWork next = previous == null || newRevision ? new MediaWork
         {
             ResourceUrl = owner.Url, Generation = owner.Generation, MediaIdentifier = item.MediaIdentifier, Variant = item.Variant,
@@ -1351,29 +1360,6 @@ public partial class DownloadQueue : IAsyncDisposable
         // A missing root can expose its writable parent. Park work on the confirmed
         // volume so it resumes only when the target directory resolves there again.
         return root.Volume;
-    }
-
-    private string? FindLegacyCompletedVolume(DownloadItem item)
-    {
-        string directory = TargetPath(item);
-        if (item.ConfirmedChanRoot is not { } root || string.IsNullOrWhiteSpace(root.Volume)
-            || !ProfileSnapshot.PathComparer.Equals(StorageLayout.FindThreadRoot(directory, item.Thread), root.Path))
-            return null;
-
-        try
-        {
-            // An empty mountpoint can resolve to its parent's volume. Require a regular original on
-            // the confirmed filesystem before binding, and reject aliases and separate child mounts.
-            if (ProfileSnapshot.FindLinkedEntry(item.DestinationPath) != null
-                || RegularProfileFile.TryGetIdentity(item.DestinationPath) == null
-                || _targets.ReadVolume(root.Path) != root.Volume || _targets.ReadVolume(directory) != root.Volume)
-                return null;
-            return root.Volume;
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            return null;
-        }
     }
 
     /// <summary>True while the thread still owns the same durable resource generation and is not being cancelled.</summary>
@@ -2028,6 +2014,11 @@ public partial class DownloadQueue : IAsyncDisposable
                 if (!CanRunDurableLocked(job.Item, producerAdmission, job.Verification?.Work)) return;
             // The source may retire or become unavailable after the renewal was scheduled.
             if (job.Verification != null && !CanRenewCompletedMedia(job.Item.Thread)) return;
+            if (job.Verification?.Work is { LegacyTarget: not null } legacyCompletion)
+            {
+                RecheckBoundLegacyTarget(job.Item, legacyCompletion, producerAdmission, cancellation.Token);
+                return;
+            }
             string target = TargetPath(job.Item);
             initialPartial = ValidateDownloadPartial(job.Item, expectedLease) == null
                 ? null : TakeDownloadPartial(job.Identity);
@@ -2485,7 +2476,7 @@ public partial class DownloadQueue : IAsyncDisposable
             committed.RequirePublishedFile();
             next = previous with { Status = MediaWorkStatus.Succeeded, Attempts = 0, ConsecutiveNotFound = 0,
                 DueAt = null, Failure = null, HttpStatus = null, ManualAttempt = false,
-                FailureReason = null, ResumeReceipt = null, CommittedAssetId = committed.AssetId,
+                FailureReason = null, ResumeReceipt = null, LegacyTarget = null, CommittedAssetId = committed.AssetId,
                 LocalOriginal = committed.LocalOriginal ?? RetainedLocalOriginal(previous, committed) };
             if (!WorkStateComparison.Equal(next, previous)) next = next with { LastAttemptAt = now };
             next = next with { VerificationReceipt = committed.Verification is { } stamp && previous.TargetVolume is { } volume

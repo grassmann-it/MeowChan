@@ -130,7 +130,7 @@ public sealed partial class Registry
                 await catalog.EnsureNativeMediaRecoveryClearAsync(token).ConfigureAwait(false);
             }
             token.ThrowIfCancellationRequested();
-            await RestoreAdmittedAsync(startup).ConfigureAwait(false);
+            await RestoreAdmittedAsync(startup, token).ConfigureAwait(false);
             if (BeforeStandaloneStartupReadyForTests is { } beforeReady)
                 await beforeReady().ConfigureAwait(false);
             lock (_state)
