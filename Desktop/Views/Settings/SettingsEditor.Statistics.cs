@@ -9,8 +9,10 @@ using MeowChan.Desktop.Stats;
 namespace MeowChan;
 
 /// <summary>
-/// The "Statistics" block of the Behavior page: nine settings (six numbers, three switches) with the same draft, validation,
-/// discard and save behavior as every other row. Two rows depend on a switch: they stay visible but are unavailable, and say why.
+/// The "Statistics" block of the Behavior page: I/O statistics and performance sampling settings with the same draft, validation,
+/// discard and save behavior as every other row. Three dependent rows (background interval, retention days, persist interval) are
+/// conditional rows (<c>settings-conditional</c>): they are hidden while their parent switch is off and, when revealed by search,
+/// stay unavailable with a tooltip and help text saying why.
 /// The saved values reach the statistics hub through the host's normal settings path (IoStatsOptions.FromConfig).
 /// </summary>
 public partial class SettingsEditor
@@ -46,8 +48,9 @@ public partial class SettingsEditor
         set { SetField(ref _statsPersist, value, nameof(StatsPersist)); RaiseStatisticsDependencyChanged(); }
     }
 
-    // Dependencies. A row that depends on a switch is unavailable while the switch is off; its tooltip (also on a disabled
-    // control) and its help text name the switch. The tip is null while the row is available, so no empty tooltip appears.
+    // Dependencies. A dependent row is hidden as a conditional row (settings-conditional) while its parent switch is off
+    // and disabled if revealed by search; its tooltip (also on a disabled control) and its help text name the switch.
+    // The tip is null while the row is available, so no empty tooltip appears.
     public bool StatsRetentionDaysEnabled => StatsPersist;
     public bool StatsPersistIntervalMinutesEnabled => StatsPersist;
     public bool StatsBackgroundIntervalMsEnabled => StatsTrayTooltip;
@@ -132,7 +135,7 @@ public partial class SettingsEditor
 
     private void NotifyStatisticsHelpChanged() => Raise(StatisticsHelpProperties);
 
-    /// <summary>Loads the nine values from <paramref name="config"/> into the draft and the inputs (start, discard, after a save).</summary>
+    /// <summary>Loads the statistics and performance values from <paramref name="config"/> into the draft and the inputs (start, discard, after a save).</summary>
     private void LoadStatisticsDraft(Config config)
     {
         StatsSampleIntervalMs = config.StatsSampleIntervalMs;

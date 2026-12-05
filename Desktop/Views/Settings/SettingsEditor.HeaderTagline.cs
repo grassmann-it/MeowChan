@@ -111,11 +111,18 @@ public partial class SettingsEditor
             RaiseHeaderTaglineChanged(property);
         string normalized = TaglinePicker.NormalizeMode(mode);
         SelectedHeaderTagline = HeaderTaglineChoices.First(item => item.Value == normalized);
-        // Match the header fallback, including the original ID order when the classic quip is missing.
-        string? firstId = pool.Count == 0 ? null : pool[0].Id;
-        SelectedHeaderTaglineFixed = HeaderTaglineFixedChoices.FirstOrDefault(item => item.Value == fixedId)
-            ?? HeaderTaglineFixedChoices.FirstOrDefault(item => item.Value == TaglineCatalog.DefaultId)
-            ?? HeaderTaglineFixedChoices.FirstOrDefault(item => item.Value == firstId);
+        SelectedHeaderTaglineFixed = ResolveHeaderTaglineFixedChoice(fixedId, pool);
+    }
+
+    // Match the header fallback, including the original ID order when the classic quip is missing.
+    private SettingsChoice? ResolveHeaderTaglineFixedChoice(string fixedId, IReadOnlyList<TaglineEntry>? pool = null)
+    {
+        SettingsChoice? match = HeaderTaglineFixedChoices.FirstOrDefault(item => item.Value == fixedId)
+            ?? HeaderTaglineFixedChoices.FirstOrDefault(item => item.Value == TaglineCatalog.DefaultId);
+        if (match != null) return match;
+        IReadOnlyList<TaglineEntry> entries = pool ?? TaglineCatalog.Available();
+        string? firstId = entries.Count == 0 ? null : entries[0].Id;
+        return HeaderTaglineFixedChoices.FirstOrDefault(item => item.Value == firstId);
     }
 
     private static string HeaderTaglineCategoryLabel(TaglineCategory category) => category switch

@@ -374,6 +374,8 @@ public partial class SettingsEditor
         {
             error.IsVisible = false;
             error.Text = null;
+            if (input == GallerySlideshowSecondsInput)
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(GallerySlideshowSecondsHelp)));
         }
         bool removedHelp = _fieldHelpErrors.Remove(input.Name!);
         if (removedHelp) NotifyFieldHelpChanged();
