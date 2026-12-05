@@ -330,6 +330,46 @@ public sealed class ManualImportDesktopTests : IDisposable
         Assert.Equal(0, (await host.InspectLocalMediaTagOrphansAsync())!.OrphanedFiles);
     }
 
+    [Fact]
+    public async Task FavoritedManualImportsResolveFromTheImportCatalog()
+    {
+        using TempDirectory temp = new();
+        string downloads = Path.Combine(temp.Path, "downloads"), source = Path.Combine(temp.Path, "source");
+        Directory.CreateDirectory(source);
+        File.WriteAllBytes(Path.Combine(source, "a.png"), Png);
+        File.WriteAllBytes(Path.Combine(source, "b.jpg"), Jpg);
+        string profile = Path.Combine(temp.Path, "profile");
+        new Config { DownloadPath = downloads, DownloadsPaused = true }.SaveConfig(profile);
+
+        await using DesktopSessionHost host = new(profile, Array.Empty<IImageBoard>());
+        await host.StartAsync();
+        host.ManualImportFreeSpaceForTests = _ => null;
+        ManualImportPlan plan = await host.PlanManualImportAsync(new ManualImportRequest(new[] { source }),
+            _ => Task.FromResult(ManualImportKnownMedia.Empty), null, default);
+        ManualImportOutcome outcome = await host.RunManualImportAsync(plan, new ManualImportOptions("Favorites", Array.Empty<string>()), null, default);
+
+        MediaLibrarySnapshot index = await MediaLibraryIndexBuilder.BuildAsync(host.OpenArchiveReaderAsync, MediaAssetReader.OpenAsync,
+            readBooruCatalog: host.ReadBooruCatalog, readImportCatalog: host.ReadManualImportCatalog);
+        IReadOnlyList<GalleryEntry> entries = await MediaLibraryGallery.ResolveAsync(index.Entries, host.OpenArchiveReaderAsync,
+            MediaAssetReader.OpenAsync, default, host.ReadBooruCatalog, host.ReadManualImportCatalog);
+        Assert.Equal(2, entries.Count);
+        foreach (GalleryEntry entry in entries)
+            Assert.True(await host.SetFavoriteAsync(entry, true));
+        Assert.Equal(2, host.GetFavorites().Count);
+
+        FavoriteResolutionSnapshot resolved = await host.ResolveFavoriteAssetsAsync();
+        Assert.Equal(2, resolved.Available.Count);
+        Assert.Empty(resolved.Missing);
+        Assert.All(resolved.Available, item => Assert.Equal(outcome.Batch.Directory, item.Manifest.Directory));
+
+        // A damaged import catalog reports the favorites unavailable without removing them or probing legacy chan paths.
+        File.WriteAllText(Path.Combine(profile, ManualImportCatalogStore.FileName), "{ not json");
+        FavoriteResolutionSnapshot degraded = await host.ResolveFavoriteAssetsAsync();
+        Assert.Empty(degraded.Available);
+        Assert.Equal(2, degraded.Missing.Count);
+        Assert.Equal(2, host.GetFavorites().Count);
+    }
+
     private static ManualImportBatch SummaryBatch(bool cancelled, params ManualImportItem[] items) =>
         new(Guid.NewGuid(), "Trip", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, ManualImportBatchState.Completed,
             Path.Combine(Path.GetTempPath(), "meowchan-import", "x"), null, false, cancelled, new[] { "a", "b", "c" }, false, items);

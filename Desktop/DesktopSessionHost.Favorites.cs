@@ -242,6 +242,8 @@ internal sealed partial class DesktopSessionHost
         // posts of this resolution (and not at all when no favorite is a provider post), never once per favorite group.
         BooruCatalogSnapshot? booruCatalog = null;
         bool booruCatalogRead = false;
+        Import.ManualImportCatalogSnapshot? manualImportCatalog = null;
+        bool manualImportCatalogRead = false;
         try
         {
             try { reader = await OpenArchiveReaderAsync(token).ConfigureAwait(false); }
@@ -269,6 +271,16 @@ internal sealed partial class DesktopSessionHost
                         continue;
                     directories.Clear();
                     directories.Add(booruDirectory);
+                }
+                else if (Import.ManualImportIdentity.TryGetBatchId(group.Key, out Guid importBatchId))
+                {
+                    // A manually imported or yt-dlp file is no archived thread: its batch folder is tracked in local-imports.json
+                    // (and updated there across storage relocations), never under the chan source/board/thread layout.
+                    if (!manualImportCatalogRead) { manualImportCatalog = ReadManualImportCatalog(); manualImportCatalogRead = true; }
+                    if (manualImportCatalog?.Find(importBatchId) is not { Directory: { Length: > 0 } importDirectory })
+                        continue;
+                    directories.Clear();
+                    directories.Add(importDirectory);
                 }
                 else
                 {
