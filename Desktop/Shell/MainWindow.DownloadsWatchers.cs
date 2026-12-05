@@ -89,6 +89,10 @@ public partial class MainWindow
     private void InitializeDownloadsWatchers()
     {
         DownloadsWatcherNewFindingsIcon.Content = CommandBindings.NamedIcon("filter");
+        IconButtons.Apply(DownloadsWatcherMore, "more-horizontal", Texts.T("downloads.watcher.more"));
+        CommandBindings.EnsureIconBeforeText(DownloadsWatcherRemoveCancel, "x", wrapLabel: true);
+        CommandBindings.EnsureIconBeforeText(DownloadsWatcherRemoveConfirm,
+            CommandCatalog.Get(DownloadsWatcherIconCommand(WatcherAction.Remove)).Icon, wrapLabel: true);
         foreach ((Button button, string command) in new (Button, string)[]
         {
             (DownloadsWatcherReload, "watch.check"),
@@ -103,7 +107,7 @@ public partial class MainWindow
             (DownloadsWatcherOpenPost, DownloadsWatcherIconCommand(WatcherAction.OpenPost)),
             (DownloadsWatcherOpenMedia, DownloadsWatcherIconCommand(WatcherAction.OpenOriginal))
         })
-            CommandBindings.EnsureIconBeforeText(button, CommandCatalog.Get(command).Icon);
+            CommandBindings.EnsureIconBeforeText(button, CommandCatalog.Get(command).Icon, wrapLabel: true);
 
         _downloadsWatcherUpdate = new(() =>
         {
@@ -322,6 +326,8 @@ public partial class MainWindow
     {
         AutomationProperties.SetName(DownloadsWatcherList, Texts.T("downloads.watcher.tab"));
         AutomationProperties.SetName(DownloadsWatcherInspector, Texts.T("detail.title"));
+        // Renames the icon-only details button; its icon content stays (IconButtons.Apply is idempotent).
+        IconButtons.Apply(DownloadsWatcherMore, "more-horizontal", Texts.T("downloads.watcher.more"));
         string setupHint = Texts.T("downloads.watcher.setupHint");
         ToolTip.SetTip(DownloadsWatcherBrowse, setupHint);
         AutomationProperties.SetHelpText(DownloadsWatcherBrowse, setupHint);
@@ -498,7 +504,8 @@ public partial class MainWindow
         int count = _downloadsWatcherSources.Values.Sum(source => source.Model.Count);
         bool loaded = _restoreCompleted && _downloadsWatcherSources.Values.All(source =>
             source.Model.View.Status is BooruWatcherListStatus.Ready or BooruWatcherListStatus.Empty);
-        string title = loaded ? Texts.T("downloads.watcher.tabCount", count) : Texts.T("downloads.watcher.tab");
+        // Counted so a language can decline it (ru .one/.few) without changing the call site.
+        string title = loaded ? Texts.Count("downloads.watcher.tabCount", count) : Texts.T("downloads.watcher.tab");
         if (Equals(BooruWatchersTab.Header, title)) return count;
         BooruWatchersTab.Header = title;
         AutomationProperties.SetName(BooruWatchersTab, title);
@@ -753,7 +760,8 @@ public partial class MainWindow
         string pauseActionName = _downloadsWatcherPauseAction == WatcherAction.Resume
             ? "booru.ui.watcher.resumeFor" : "booru.ui.watcher.pauseFor";
         string pauseIcon = CommandCatalog.Get(DownloadsWatcherIconCommand(_downloadsWatcherPauseAction)).Icon;
-        if (IconButtons.KeyOf(DownloadsWatcherPause) != pauseIcon) CommandBindings.ShowIconBeforeText(DownloadsWatcherPause, pauseIcon);
+        if (IconButtons.KeyOf(DownloadsWatcherPause) != pauseIcon)
+            CommandBindings.ShowIconBeforeText(DownloadsWatcherPause, pauseIcon, wrapLabel: true);
         SetDownloadsWatcherButton(DownloadsWatcherPause, DownloadsWatcherActionLabelKey(_downloadsWatcherPauseAction),
             Texts.T(pauseActionName, watcher.Query),
             unavailable ?? DownloadsWatcherActionProblem(source, row, _downloadsWatcherPauseAction));
@@ -770,6 +778,9 @@ public partial class MainWindow
         ToolTip.SetTip(DownloadsWatcherMore, unavailable ?? more);
         DownloadsWatcherRemoval.IsVisible = row.ConfirmingRemoval && _downloadsWatcherRemovalTarget?.Key == selected.Key && unavailable is null;
         DownloadsWatcherRemovePrompt.Text = Texts.T("booru.ui.watcher.removeAsk", watcher.Query);
+        AutomationProperties.SetHelpText(DownloadsWatcherRemoveCancel,
+            DownloadsWatcherRemovePrompt.Text + " " + Texts.T("booru.ui.watchers.removeNote"));
+        AutomationProperties.SetName(DownloadsWatcherRemoveConfirm, Texts.T("booru.ui.watcher.removeFor", watcher.Query));
         DownloadsWatcherRemoveConfirm.IsEnabled = unavailable is null && source.Model.RemoveBlock(row) == BooruWatcherBlock.None;
         SetDownloadsWatcherButton(DownloadsWatcherOpenLatestLocal, DownloadsWatcherActionLabelKey(WatcherAction.OpenLatestLocal), null,
             unavailable ?? DownloadsWatcherActionProblem(source, row, WatcherAction.OpenLatestLocal));

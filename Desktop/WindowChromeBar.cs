@@ -75,6 +75,9 @@ public sealed class WindowChromeBar : UserControl
         Content = frame;
     }
 
+    /// <summary>Fixed-task dialogs may omit the custom maximize button without disabling edge resizing.</summary>
+    internal bool OmitMaximizeButton { get; set; }
+
     /// <summary>Which caption commands are offered; maximize also follows <see cref="Window.CanResize"/>.</summary>
     internal WindowChromeKind Kind
     {
@@ -193,7 +196,7 @@ public sealed class WindowChromeBar : UserControl
         if (_window is not { } window) return;
         _title.Text = window.Title;
         _minimize.IsVisible = WindowChromePolicy.ShowsMinimize(_kind);
-        _maximize.IsVisible = WindowChromePolicy.ShowsMaximize(window.CanResize);
+        _maximize.IsVisible = !OmitMaximizeButton && WindowChromePolicy.ShowsMaximize(window.CanResize);
         _minimize.IsEnabled = window.CanMinimize;
         _maximize.IsEnabled = WindowChromePolicy.CanToggleMaximize(window.WindowState, window.CanMaximize, window.CanResize);
         _maximizeIcon.Data = window.WindowState == WindowState.Maximized ? RestoreGeometry : MaximizeGeometry;

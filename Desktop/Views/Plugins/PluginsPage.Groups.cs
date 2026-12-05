@@ -69,11 +69,28 @@ public partial class PluginsPage
         };
     }
 
-    /// <summary>The row status of the representative build, with the concrete next sentence for the tooltip.</summary>
-    private string? GroupActionStatus(PluginCatalogEntry entry, out string? details)
+    private static bool HasProblem(PluginEntryPresentation view) => view.CandidateMissing || view.HasWorkerProblem
+        || view.HasSdkMismatch || !string.IsNullOrEmpty(view.CandidateProblem) || !string.IsNullOrEmpty(view.VisibleActivationProblem);
+
+    private (PluginCatalogEntry Entry, PluginEntryPresentation View, string? Status, string? Details, bool Problem) GroupActionStatus(PluginCatalogEntry entry)
     {
-        PluginCatalogEntry actionEntry = RepresentativeOrSelf(entry);
-        return RowActionStatus(actionEntry, ListPresentation(actionEntry), out details);
+        var representative = RepresentativeOrSelf(entry);
+        var representativeView = ListPresentation(representative);
+        var members = GroupMembers(entry).ToArray();
+        bool anyPresent = members.Any(member => member.Candidate?.IsPresent == true);
+        // A stale, unreferenced missing build must not make a repaired group look broken.
+        foreach (var member in members.Where(Included).OrderByDescending(member => member.Key == representative.Key))
+        {
+            if (anyPresent && member.Candidate is { IsPresent: false } absent &&
+                member.Activation?.UsesCandidateFile(absent.CandidateId) != true) continue;
+            var view = member.Key == representative.Key ? representativeView : ListPresentation(member);
+            if (!HasProblem(view) && member.Diagnostics.Count == 0) continue;
+            string? status = RowActionStatus(member, view, out string? details);
+            return (member, view, status ?? Texts.T("plugins.problem"), PluginAttentionReason(view) ?? member.Diagnostics.FirstOrDefault()?.Message ?? details, true);
+        }
+        string? next = RowActionStatus(representative, representativeView, out string? nextDetails);
+        return (representative, representativeView, next, nextDetails, representativeView.NeedsRepairReview ||
+            PluginLifecycleSteps.Create(representative, representativeView).Next is PluginNextAction.ApproveSdkTransition);
     }
 
     /// <summary>

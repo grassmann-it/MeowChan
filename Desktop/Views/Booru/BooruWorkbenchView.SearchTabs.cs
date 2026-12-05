@@ -767,8 +767,15 @@ internal sealed partial class BooruWorkbenchView
             RenderTabHeader(tab.Item, tab.Header, SearchTabTitle(id), snapshot);
         }
         if (_watcherHeader is { } header)
-            RenderTabHeader(_watchersTab, header, Texts.Count("booru.ui.tab.watchers", DisplayedWatchers.Count));
-        int activeWatchers = watchers.Rows.Count(row => row.Watcher.Status is not (BooruWatcherStatus.Paused or BooruWatcherStatus.Removed));
+        {
+            string title = watchers.Status is BooruWatcherListStatus.Ready or BooruWatcherListStatus.Empty
+                ? Texts.Count("booru.ui.tab.watchers", watchers.Rows.Count(row => row.Watcher.Status != BooruWatcherStatus.Removed))
+                : Texts.T("downloads.watcher.tab");
+            RenderTabHeader(_watchersTab, header, title);
+        }
+        // The header button opens the search's source unless it is closing the visible watcher tab.
+        BooruWatcherListView buttonWatchers = IsWatchersTabSelected ? watchers : _model.WatchersFor(view).List.View;
+        int activeWatchers = buttonWatchers.Rows.Count(row => row.Watcher.Status is not (BooruWatcherStatus.Paused or BooruWatcherStatus.Removed));
         string watchersLabel = Texts.Count("booru.ui.tab.watchers", activeWatchers);
         string watchersTip = Texts.Count("booru.tabs.watchersTip", activeWatchers);
         _openWatchers.IsVisible = _model.Search.SupportsWatchers(view);

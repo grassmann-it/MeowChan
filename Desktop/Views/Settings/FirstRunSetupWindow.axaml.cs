@@ -8,6 +8,8 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.Desktop;
@@ -44,9 +46,15 @@ internal partial class FirstRunSetupWindow : Window
         Func<Window, Task>? openContentSettings = null)
     {
         InitializeComponent();
+        CommandBindings.ShowIconBeforeText(SetupBrowseButton, "folder");
+        CommandBindings.ShowIconBeforeText(SetupCheckButton, "search");
+        CommandBindings.ShowIconBeforeText(SetupCancelCheckButton, "x-circle", wrapLabel: true);
+        CommandBindings.ShowIconBeforeText(SetupLaterButton, "skip-forward", wrapLabel: true);
+        CommandBindings.ShowIconBeforeText(SetupAcceptButton, "check", wrapLabel: true);
         WindowChrome.Apply(this);
         // Modals plan MD3 & rule 2.12 (F4): modal dialog on the L step, fixed task without maximize button.
         MeowChan.Desktop.Controls.DialogWindow.Configure(this, DialogSize.L, modal: true, maximize: false);
+        AppCaption.OmitMaximizeButton = true;
         AppCaption.Kind = MeowChan.Desktop.Controls.DialogWindow.KindFor(modal: true);
         AppCaption.Attach(this);
         ThemeLogo.Follow(this);
@@ -159,11 +167,11 @@ internal partial class FirstRunSetupWindow : Window
         SetupDetails.Header = Texts.T("action.details");
         SetupParallelLabel.Text = Texts.T("setup.parallelRequested");
         SetupParallelSafetyHint.Text = Texts.T("setup.parallelSafetyHint");
-        SetupBrowseButton.Content = Texts.T("settings.browse");
-        SetupCheckButton.Content = Texts.T("destination.check");
-        SetupAcceptButton.Content = Texts.T("setup.accept");
-        SetupLaterButton.Content = Texts.T(_result.Outcome == FirstRunSetupOutcome.Completed ? "setup.close" : "setup.later");
-        SetupCancelCheckButton.Content = Texts.T("destination.cancel");
+        SetActionLabel(SetupBrowseButton, "settings.browse");
+        SetActionLabel(SetupCheckButton, "destination.check");
+        SetActionLabel(SetupAcceptButton, "setup.accept");
+        RefreshLaterLabel();
+        SetActionLabel(SetupCancelCheckButton, "destination.cancel");
         SetupReserveHint.Text = Texts.T("setup.reserve", _baseline.MinimumFreeSpaceGiB);
         SetupScopeHint.Text = Texts.T("destination.scope");
         SetupProbePolicy.Text = Texts.T("destination.policy");
@@ -179,6 +187,21 @@ internal partial class FirstRunSetupWindow : Window
         AutomationProperties.SetHelpText(SetupBandwidthInput, SetupBandwidthHint.Text + " " + Texts.T("setup.positiveLimits"));
         RefreshSourceStepLabels();
         RefreshCleanupWarning();
+    }
+
+    private static void SetActionLabel(Button button, string key)
+    {
+        string label = Texts.T(key);
+        button.Content = label;
+        AutomationProperties.SetName(button, label);
+    }
+
+    private void RefreshLaterLabel()
+    {
+        bool completed = _result.Outcome == FirstRunSetupOutcome.Completed;
+        SetActionLabel(SetupLaterButton, completed ? "setup.close" : "setup.later");
+        if (completed && IconButtons.KeyOf(SetupLaterButton) != "x")
+            CommandBindings.ShowIconBeforeText(SetupLaterButton, "x", wrapLabel: true);
     }
 
     private void RefreshFolderStatus() => SetupFolderStatus.Text = _checkWait is { IsCancellationRequested: false }
@@ -367,7 +390,7 @@ internal partial class FirstRunSetupWindow : Window
                 // The atomic snapshot is already durable. Do NOT offer Accept/retry.
                 SetupAcceptButton.IsVisible = false;
                 SetupFields.IsVisible = false;
-                SetupLaterButton.Content = Texts.T("setup.close");
+                RefreshLaterLabel();
             }
         }
         catch (Exception) { if (!_closed) ShowError("setup.saveUnconfirmed"); }

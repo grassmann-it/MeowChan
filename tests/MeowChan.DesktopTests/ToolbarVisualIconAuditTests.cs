@@ -321,7 +321,7 @@ public sealed class ToolbarVisualIconAuditTests
         {
             Audit(media.ToolbarRow, "MediaRefresh");
             window.ShowPage(plugins);
-            Audit(Bar(plugins, "PluginsHeaderActions"), "PluginsAdd", "PluginsMoreButton", "PluginCategory");
+            Audit(Bar(plugins, "PluginsHeaderActions"), "PluginsAdd", "PluginsRefresh", "PluginsFolder", "PluginCategory");
             window.ShowPage(rules);
             Audit(Bar(rules, "RulesHeaderRow"), "RulesHelpButton");
             Audit(Bar(rules, "RulesOverviewEmptyActions"), "CreateFirstRuleButton");

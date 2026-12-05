@@ -83,7 +83,10 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             Assert.True(menu.IsOpen);
             if (id == "PluginsMoreButton")
             {
-                string[] expected = ["plugins.refresh", "plugins.folder", "plugins.list.filter", "plugins.list.selection"];
+                Assert.True(plugins.FindControl<Button>("PluginsRefresh")!.IsEffectivelyVisible);
+                Assert.True(plugins.FindControl<Button>("PluginsFolder")!.IsEffectivelyVisible);
+                string[] expected = ["plugins.list.filter", "plugins.list.selection"];
+                Assert.Equal(expected.Length, menu.Items.OfType<MenuItem>().Count());
                 foreach (string command in expected)
                 {
                     MenuItem item = Find<MenuItem>(menu, command);

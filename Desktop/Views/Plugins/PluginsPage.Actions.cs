@@ -170,7 +170,7 @@ public partial class PluginsPage
         Button sdkTransition = C<Button>("PluginApproveSdkTransition");
         sdkTransition.Content = Texts.T("plugins.sdkTransition.action");
         CommandBindings.EnsureIconBeforeText(sdkTransition, "check"); // The same icon the Sources page gives its copy of this action.
-        sdkTransition.IsVisible = view.HasAutomaticSdkTransition;
+        sdkTransition.IsVisible = view.HasAutomaticSdkTransition && !view.NeedsRepairReview;
         sdkTransition.IsEnabled = view.HasAutomaticSdkTransition && !_busy && !IsDiscardConfirmationOpen;
         AutomationProperties.SetName(sdkTransition, Texts.T("plugins.sdkTransition.action"));
         AutomationProperties.SetHelpText(sdkTransition, view.HasAutomaticSdkTransition && view.AutomaticSdkTransition is { } transition

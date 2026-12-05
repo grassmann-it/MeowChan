@@ -167,7 +167,7 @@ public sealed class WindowChromeCoverageTests
         Assert.Contains("SetLabel(_maximize, WindowChromePolicy.MaximizeLabel(window.WindowState));", bar);
         Assert.Contains("SetLabel(_close, \"action.close\");", bar);
         Assert.Contains("_minimize.IsVisible = WindowChromePolicy.ShowsMinimize(_kind);", bar);
-        Assert.Contains("_maximize.IsVisible = WindowChromePolicy.ShowsMaximize(window.CanResize);", bar);
+        Assert.Contains("_maximize.IsVisible = !OmitMaximizeButton && WindowChromePolicy.ShowsMaximize(window.CanResize);", bar);
         Assert.Contains("IsVisible = WindowChrome.ShowsCaption(WindowChrome.Mode);", bar);
         Assert.Contains("IsVisible = WindowChrome.ShowsOwnCaptionButtons(WindowChrome.Mode) };", bar);
         Assert.Contains("16 + WindowChrome.LeadingInset(WindowChrome.Mode)", bar);

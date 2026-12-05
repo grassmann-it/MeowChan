@@ -278,7 +278,7 @@ public sealed class PluginSelectionList : ListBox
         private readonly Button _repair = new() { Classes = { "bar-flat", "plugin-row-review" }, Focusable = false };
         private readonly CheckBox _mark = new() { VerticalAlignment = VerticalAlignment.Center, MinWidth = 0, IsTabStop = false };
         private readonly ToggleSwitch _toggle = new() { OnContent = null, OffContent = null, Width = 40, VerticalAlignment = VerticalAlignment.Center, IsTabStop = false };
-        private readonly TextBlock _groupName = new() { FontSize = 12, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+        private readonly TrimTipTextBlock _groupName = new() { FontSize = 12, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
         private readonly TextBlock _groupCount = new() { FontSize = 12, Classes = { "muted", "tnum" }, VerticalAlignment = VerticalAlignment.Center };
 
         internal RowView(PluginSelectionList list)
@@ -346,6 +346,7 @@ public sealed class PluginSelectionList : ListBox
                 _toggle.IsEnabled = row.CanToggle && row.Enabled.HasValue;
                 _toggle.IsChecked = row.Enabled ?? row.Active;
                 ToolTip.SetTip(_toggle, row.ToggleHelp);
+                ToolTip.SetShowOnDisabled(_toggle, true);
                 AutomationProperties.SetName(_toggle, row.Name);
                 AutomationProperties.SetHelpText(_toggle, row.ToggleHelp ?? string.Empty);
                 _mark.IsVisible = row.ShowMark;
@@ -360,7 +361,7 @@ public sealed class PluginSelectionList : ListBox
         {
             FontSize = 12, MaxWidth = 132, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center
         };
-        private readonly Avalonia.Controls.Shapes.Path _icon = WorkspaceIcons.Create(WorkspaceIcons.SeverityWarning, inheritForeground: false);
+        private readonly Avalonia.Controls.Shapes.Path _icon = WorkspaceIcons.Create(WorkspaceIcons.SeverityError, inheritForeground: false);
 
         internal StatusLabel()
         {
@@ -375,10 +376,10 @@ public sealed class PluginSelectionList : ListBox
         {
             _label.Text = row.Status;
             bool warning = row.Warning && row.Enabled != false;
-            _label.Classes.Set("workspace-status-warning", warning);
+            _label.Classes.Set("workspace-error", warning);
             _label.Classes.Set("muted", !warning);
             _icon.IsVisible = row.Warning;
-            _icon.Classes.Set("plugin-row-warning", warning);
+            _icon.Classes.Set("plugin-row-error", warning);
             _icon.Classes.Set("plugin-row-muted", !warning);
         }
     }
