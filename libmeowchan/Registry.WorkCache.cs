@@ -44,7 +44,7 @@ public sealed partial class Registry
         => new(resource.Generation, new ThreadWorkSnapshot(resource.Url, resource.Intent, resource.Source,
             resource.EndObservedAt, resource.CapturePending, Array.AsReadOnly(media.ToArray())) { ArchiveOnce = resource.ArchiveOnce });
 
-    private void RefreshWorkCache(List<string>? warnings = null)
+    private void RefreshWorkCache(List<string>? warnings = null, IReadOnlySet<string>? reportedUnreadable = null)
     {
         if (_workStore == null) return;
         WorkStateAccess access = WorkStateAccess.For(_workStore);
@@ -55,7 +55,8 @@ public sealed partial class Registry
         {
             Dictionary<string, WorkCacheEntry> next = full ? new(StringComparer.Ordinal) : new(_workCacheEntries, StringComparer.Ordinal);
             // Full reconstruction is explicit: startup/recovery, unknown invalidation or bounded-set overflow.
-            if (full) urls = access.LoadReadableResources().Resources.Where(resource => resource.IsThread).Select(resource => resource.Url).ToArray();
+            if (full) urls = _workStore is WorkStateStore sqlite ? sqlite.LoadResourceUrls()
+                : access.LoadReadableResources().Resources.Where(resource => resource.IsThread).Select(resource => resource.Url).ToArray();
             foreach (string url in urls)
             {
                 using IDisposable fence = access.Enter(url);
@@ -69,7 +70,8 @@ public sealed partial class Registry
                 {
                     // An unreadable row hides only its own watch. The row stays for the strict readers.
                     next.Remove(url);
-                    warnings?.Add($"Could not read durable work for '{url}' ({exception.Message}); its journal entry was retained.");
+                    if (reportedUnreadable?.Contains(url) != true)
+                        warnings?.Add($"Could not read durable work for '{url}' ({exception.Message}); its journal entry was retained.");
                 }
             }
             _workCacheEntries = next;

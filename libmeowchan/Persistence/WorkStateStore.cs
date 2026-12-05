@@ -172,6 +172,21 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
         return new WorkResourceLoad(resources, unreadable);
     });
 
+    // Discovery for a full projection rebuild. A key conveys no authority: the caller
+    // re-reads and validates the current row under its URL fence before loading media.
+    internal string[] LoadResourceUrls() => RunRead(() =>
+    {
+        Interlocked.Increment(ref _resourceBatchReads);
+        using ProfileSqliteSession.SessionConnection db = OpenReadOnly();
+        using SqliteCommand command = db.CreateCommand();
+        command.CommandText = "SELECT url FROM work_resources ORDER BY url";
+        using SqliteDataReader reader = command.ExecuteReader();
+        List<string> urls = new();
+        while (reader.Read()) urls.Add(reader.GetString(0));
+        PerformanceDiagnostics.Record("work.sql", "resource-keys", value: urls.Count);
+        return urls.ToArray();
+    });
+
     private IReadOnlyList<WorkResource> LoadResourcesCore(List<UnreadableWorkRow>? unreadable)
     {
         Interlocked.Increment(ref _resourceBatchReads);
