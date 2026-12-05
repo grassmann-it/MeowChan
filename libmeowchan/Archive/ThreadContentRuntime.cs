@@ -64,6 +64,10 @@ public sealed class ThreadContentRuntime : IAsyncDisposable
         _catalog = await ArchiveCatalog.OpenAdmittedAsync(_profileDirectory, _lease, admission, cancellationToken).ConfigureAwait(false);
     }
 
+    private long _rememberPostIdHashDerivations;
+    internal long RememberPostIdHashDerivations => Interlocked.Read(ref _rememberPostIdHashDerivations);
+    internal void NoteRememberPostIdHashDerivation() => Interlocked.Increment(ref _rememberPostIdHashDerivations);
+
     internal Task BindAsync(BaseThread thread, string outputRoot, bool restored, CancellationToken cancellationToken = default)
         => WithStoreWriterAsync(admission => BindAdmittedAsync(admission, thread, outputRoot, restored, cancellationToken), cancellationToken);
 
@@ -71,15 +75,45 @@ public sealed class ThreadContentRuntime : IAsyncDisposable
         bool restored, CancellationToken cancellationToken = default)
     {
         ValidateAdmission(admission);
-        ResourceId id = new ResourceId(thread.Board.ImageBoard.Name, thread.Board.BoardCode, thread.ThreadId);
-        string directory = StorageLayout.GetThreadDirectory(outputRoot, thread);
-        ArchiveThreadSummary summary = await Catalog.RegisterThreadAdmittedAsync(admission, new ArchiveThreadRegistration(id, thread.Url,
-            thread.SourceTitle, directory, !restored), cancellationToken).ConfigureAwait(false);
-        ThreadContentContext context = new ThreadContentContext(this, summary, thread.ArchivesOnce);
-        await context.InitializeFiltersAsync(cancellationToken, thread.HasChanMediaRouting).ConfigureAwait(false);
+        ArchiveThreadRegistration registration = CreateRegistration(thread, outputRoot, restored);
+        ArchiveWatchRegistrationResult bound = await Catalog.BindThreadAdmittedAsync(admission, registration, cancellationToken)
+            .ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         ValidateAdmission(admission);
-        thread.RestoreTitleMetadata(summary.Title, context.OpeningTitle);
+        AttachRegisteredThread(thread, bound);
+    }
+
+    internal async Task<IReadOnlyDictionary<ResourceId, ArchiveWatchRegistrationResult>?> PrepareRestoredBatchAdmittedAsync(
+        ProfileAdmissionToken admission, IReadOnlyList<(BaseThread Thread, string OutputRoot)> threads,
+        CancellationToken cancellationToken = default)
+    {
+        ValidateAdmission(admission);
+        if (threads.Count <= 1) return null;
+        ArchiveThreadRegistration[] registrations = new ArchiveThreadRegistration[threads.Count];
+        for (int i = 0; i < threads.Count; i++)
+            registrations[i] = CreateRegistration(threads[i].Thread, threads[i].OutputRoot, restored: true);
+        return await Catalog.BindThreadsBatchAdmittedAsync(admission, registrations, cancellationToken).ConfigureAwait(false);
+    }
+
+    internal void AttachPreboundAdmitted(ProfileAdmissionToken admission, BaseThread thread,
+        ArchiveWatchRegistrationResult bound)
+    {
+        ValidateAdmission(admission);
+        AttachRegisteredThread(thread, bound);
+    }
+
+    private static ArchiveThreadRegistration CreateRegistration(BaseThread thread, string outputRoot, bool restored)
+    {
+        ResourceId id = new ResourceId(thread.Board.ImageBoard.Name, thread.Board.BoardCode, thread.ThreadId);
+        string directory = StorageLayout.GetThreadDirectory(outputRoot, thread);
+        return new ArchiveThreadRegistration(id, thread.Url, thread.SourceTitle, directory, !restored);
+    }
+
+    private void AttachRegisteredThread(BaseThread thread, ArchiveWatchRegistrationResult bound)
+    {
+        ThreadContentContext context = new ThreadContentContext(this, bound.Summary, thread.ArchivesOnce);
+        context.InitializeFromBinding(bound.Binding, bound.Binding.Decisions, thread.HasChanMediaRouting);
+        thread.RestoreTitleMetadata(bound.Summary.Title, context.OpeningTitle);
         thread.AttachContent(context);
     }
 
@@ -633,6 +667,12 @@ internal sealed class ThreadContentContext
         IReadOnlyList<CandidateDecision> decisions = binding?.Decisions
             ?? await _runtime.Catalog.GetDecisionsAsync(_id, token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
+        InitializeFromBinding(binding, decisions, restoreDestinations);
+    }
+
+    internal void InitializeFromBinding(ArchiveWatchBinding? binding, IReadOnlyList<CandidateDecision> decisions,
+        bool restoreDestinations = false)
+    {
         foreach (CandidateDecision decision in decisions)
             _decisions[(decision.Metadata.Key.MediaId, decision.Metadata.Key.Variant)] = decision;
         lock (_state)
@@ -647,7 +687,6 @@ internal sealed class ThreadContentContext
             RememberPostIds(binding.AttachmentPosts);
             if (restoreDestinations) RememberCapturedDestinations(binding.AttachmentPosts);
         }
-        token.ThrowIfCancellationRequested();
         BindDecisionList(decisions);
     }
 
@@ -658,9 +697,23 @@ internal sealed class ThreadContentContext
             if (attachment.MediaId == null) continue;
             _postIds[(attachment.MediaId, attachment.Variant)] = (post.PostId, attachment.Position);
             if (attachment.Url == null || attachment.AttachmentRevisionKey == null) continue;
-            MediaProviderMetadata provider = new(attachment.MediaId, attachment.Variant, attachment.Url, attachment.OriginalFileName,
-                attachment.ExpectedSize, attachment.ExpectedMd5, attachment.ExpectedSha256) { ExpectedSha1 = attachment.ExpectedSha1, ProviderSizeHint = attachment.ProviderSizeHint };
-            string acquisition = MediaRevisionKeys.CreateAcquisitionKey(_id, provider);
+            // Reuse the verified AcquisitionRevisionKey already loaded into _decisions when every provider field
+            // matches identically, avoiding tens of thousands of redundant SHA-256 hashes at startup restore.
+            string acquisition;
+            if (_decisions.TryGetValue((attachment.MediaId, attachment.Variant), out CandidateDecision? knownDecision)
+                && knownDecision.Metadata.AcquisitionRevisionKey is { } knownKey
+                && knownDecision.Metadata.Key.Resource == _id
+                && MatchesProvider(knownDecision.Metadata, attachment))
+            {
+                acquisition = knownKey;
+            }
+            else
+            {
+                MediaProviderMetadata provider = new(attachment.MediaId, attachment.Variant, attachment.Url, attachment.OriginalFileName,
+                    attachment.ExpectedSize, attachment.ExpectedMd5, attachment.ExpectedSha256) { ExpectedSha1 = attachment.ExpectedSha1, ProviderSizeHint = attachment.ProviderSizeHint };
+                acquisition = MediaRevisionKeys.CreateAcquisitionKey(_id, provider);
+                _runtime.NoteRememberPostIdHashDerivation();
+            }
             AttachmentRevisionReference reference = new(_id, post.PostId, attachment.Position,
                 attachment.AttachmentRevisionKey);
             // P-089: a reference that is already known keeps the existing list instead of copying it.
@@ -668,6 +721,17 @@ internal sealed class ThreadContentContext
                 (_, existing) => existing.Contains(reference) ? existing : Array.AsReadOnly(existing.Append(reference).Distinct().ToArray()));
         }
     }
+
+    private static bool MatchesProvider(CandidateMetadata known, CapturedAttachment attachment) =>
+        known.Key.MediaId == attachment.MediaId
+        && known.Key.Variant == attachment.Variant
+        && known.DownloadUri.AbsoluteUri == attachment.Url
+        && known.OriginalFileName == attachment.OriginalFileName
+        && known.ExpectedSize == attachment.ExpectedSize
+        && known.ExpectedMd5 == attachment.ExpectedMd5
+        && known.ExpectedSha256 == attachment.ExpectedSha256
+        && known.ExpectedSha1 == attachment.ExpectedSha1
+        && known.ProviderSizeHint == attachment.ProviderSizeHint;
 
     internal DownloadItem BindRestoredMediaFilter(DownloadItem item, BaseThread owner, bool explicitRetry)
     {

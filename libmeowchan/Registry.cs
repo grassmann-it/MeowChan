@@ -523,6 +523,34 @@ public sealed partial class Registry : IAsyncDisposable
             _restoreRequired = false;
             _restoreRamp = RestoreStartRamp<ResourceKey>.Create(RestoreStartWindow, resources.Values
                 .Where(resource => resource.Thread != null && !_suppressed.Contains(resource.Key)).Select(resource => resource.Key));
+            IReadOnlyDictionary<ResourceId, ArchiveWatchRegistrationResult>? preboundArchive = null;
+            if (_contentRuntime != null && admission != null)
+            {
+                List<(BaseThread Thread, string OutputRoot)> batchThreads = new();
+                foreach (Resource resource in resources.Values)
+                {
+                    if (resource.Thread is not BaseThread { SupportsContent: true } contentThread) continue;
+                    if (_suppressed.Contains(resource.Key)) continue;
+                    string root = roots[resource.Url];
+                    if (ArchiveCleanupWait(resource, root) != null) continue;
+                    if (_workStore != null && _workResources.TryGetValue(resource.Key, out WorkResource? preDurable)
+                        && preDurable.ArchiveOnce && !SupportsArchiveOnce(resource)) continue;
+                    batchThreads.Add((contentThread, root));
+                }
+                if (batchThreads.Count > 1)
+                {
+                    try
+                    {
+                        preboundArchive = await _contentRuntime.PrepareRestoredBatchAdmittedAsync(admission, batchThreads, token)
+                            .ConfigureAwait(false);
+                    }
+                    catch (Exception exception) when (exception is not OperationCanceledException and not ObjectDisposedException)
+                    {
+                        // Keep per-watch failure isolation: fall back to individual binding so only the bad watch warns.
+                        preboundArchive = null;
+                    }
+                }
+            }
             bool allRestoredAdmitted = true;
             foreach (Resource resource in resources.Values)
             {
@@ -530,7 +558,7 @@ public sealed partial class Registry : IAsyncDisposable
                 try
                 {
                     added.Add(await AdmitAsync(resource, roots[resource.Url], persist: false, discovered: discovered.Contains(resource.Url),
-                        admission: admission, restoreJournalVersion: restoreJournalVersion).ConfigureAwait(false));
+                        admission: admission, restoreJournalVersion: restoreJournalVersion, preboundArchive: preboundArchive).ConfigureAwait(false));
                 }
                 catch (Exception exception)
                 {
@@ -666,14 +694,15 @@ public sealed partial class Registry : IAsyncDisposable
     // Caller holds the gate. Reserve the exclusive owner before changing durable or watch state.
     private async Task<AdmissionResult> AdmitAsync(Resource resource, string outputRoot, bool persist, bool discovered = false,
         ProfileAdmissionToken? admission = null, bool archiveOnce = false,
-        (long Connection, long Version, long CommittedWrites)? restoreJournalVersion = null)
+        (long Connection, long Version, long CommittedWrites)? restoreJournalVersion = null,
+        IReadOnlyDictionary<ResourceId, ArchiveWatchRegistrationResult>? preboundArchive = null)
     {
         if (ArchiveCleanupWait(resource, outputRoot) != null)
             throw new InvalidOperationException("The archived resource is reserved for cleanup.");
         Watch watch = new Watch { Thread = resource.Thread, Board = resource.Board, OutputRoot = outputRoot };
         IDisposable ownerRegistration = RegisterWatchOwner(resource, watch, _producerEpoch);
         watch.OwnerRegistration = ownerRegistration;
-        try { return await AdmitOwnedAsync(resource, watch, persist, discovered, admission, archiveOnce, restoreJournalVersion).ConfigureAwait(false); }
+        try { return await AdmitOwnedAsync(resource, watch, persist, discovered, admission, archiveOnce, restoreJournalVersion, preboundArchive).ConfigureAwait(false); }
         catch
         {
             // A pre-activation commit failure releases the reservation without cancelling the resource.
@@ -685,7 +714,8 @@ public sealed partial class Registry : IAsyncDisposable
     // Ownership is reserved; durable intent still precedes activation and public success.
     private async Task<AdmissionResult> AdmitOwnedAsync(Resource resource, Watch watch, bool persist, bool discovered,
         ProfileAdmissionToken? admission, bool archiveOnce,
-        (long Connection, long Version, long CommittedWrites)? restoreJournalVersion = null)
+        (long Connection, long Version, long CommittedWrites)? restoreJournalVersion = null,
+        IReadOnlyDictionary<ResourceId, ArchiveWatchRegistrationResult>? preboundArchive = null)
     {
         string outputRoot = watch.OutputRoot;
         SessionSnapshot previous = _session;
@@ -740,9 +770,16 @@ public sealed partial class Registry : IAsyncDisposable
                     }
                 }
                 if (_contentRuntime != null && resource.Thread is BaseThread { SupportsContent: true } contentThread)
-                    await _contentRuntime.BindAdmittedAsync(admission
-                        ?? throw new InvalidOperationException("Profile content requires its accepted command admission."),
-                        contentThread, outputRoot, restored: !persist).ConfigureAwait(false);
+                {
+                    ProfileAdmissionToken requiredAdmission = admission
+                        ?? throw new InvalidOperationException("Profile content requires its accepted command admission.");
+                    ResourceId contentId = new ResourceId(contentThread.Board.ImageBoard.Name, contentThread.Board.BoardCode, contentThread.ThreadId);
+                    if (!persist && preboundArchive != null && preboundArchive.TryGetValue(contentId, out ArchiveWatchRegistrationResult? prebound))
+                        _contentRuntime.AttachPreboundAdmitted(requiredAdmission, contentThread, prebound);
+                    else
+                        await _contentRuntime.BindAdmittedAsync(requiredAdmission, contentThread, outputRoot, restored: !persist)
+                            .ConfigureAwait(false);
+                }
                 // Bind captured decisions before restoring media work; resumed transfers use the same rule path.
                 if (durable != null)
                 {
