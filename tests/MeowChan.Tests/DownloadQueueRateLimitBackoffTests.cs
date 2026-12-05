@@ -55,7 +55,9 @@ public sealed class DownloadQueueRateLimitBackoffTests
         queue.UpdateMinimumFreeSpaceBytes(0);
         queue.TargetGate.VolumeOverride = _ => "test-volume";
         queue.TargetGate.MeasureOverride = (_, _) => Task.FromResult<long?>(long.MaxValue);
-        queue.ConfigureWorkState(store);
+        TaskCompletionSource<DateTimeOffset?> cooldownAtCommit = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        queue.ConfigureWorkState(new ObservedStore(store, () =>
+            cooldownAtCommit.TrySetResult(queue.GetHostBackoffUntilForTests("slow.test"))));
         try
         {
             queue.BindWork(thread, owner);
@@ -65,6 +67,7 @@ public sealed class DownloadQueueRateLimitBackoffTests
             DownloadItem slow1 = new(new Uri("https://slow.test/media/slow-1.jpg"),
                 Path.Combine(directory.Path, "slow-1.jpg"), board, thread, "slow-1");
             Assert.True(await queue.EnqueueAsync(slow1));
+            Assert.Null(await cooldownAtCommit.Task.WaitAsync(TestWait.Timeout));
             await TestWait.UntilAsync(() => queue.GetHostBackoffUntilForTests("slow.test") is DateTimeOffset until && until >= start.AddSeconds(30),
                 "Host backoff for slow.test was not recorded from Retry-After.");
 
@@ -93,6 +96,21 @@ public sealed class DownloadQueueRateLimitBackoffTests
             Assert.Null(queue.GetHostBackoffUntilForTests("slow.test"));
         }
         finally { await queue.StopAllAsync().WaitAsync(TestWait.Timeout); }
+    }
+
+    private sealed class ObservedStore(MemoryWorkStateStore inner, Action beforeRateLimitCommit) : IWorkStateStore
+    {
+        public IReadOnlyList<WorkResource> LoadResources() => inner.LoadResources();
+        public IReadOnlyList<MediaWork> LoadMedia(string url, long generation) => inner.LoadMedia(url, generation);
+        public WorkResource CommitIntent(WorkResource resource) => inner.CommitIntent(resource);
+        public WorkResource? CommitState(WorkResource resource) => inner.CommitState(resource);
+        public WorkResource? CommitEnd(string url, long generation, ThreadSourceStateValue source, DateTimeOffset at, string? snapshot = null)
+            => inner.CommitEnd(url, generation, source, at, snapshot);
+        public bool CommitMedia(MediaWork media)
+        {
+            if (media.HttpStatus == 429) beforeRateLimitCommit();
+            return inner.CommitMedia(media);
+        }
     }
 
     [Fact]

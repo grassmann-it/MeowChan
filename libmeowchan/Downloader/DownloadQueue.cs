@@ -2885,7 +2885,9 @@ public partial class DownloadQueue : IAsyncDisposable
                     : attempt <= 1 ? TimeSpan.FromMinutes(1) : TimeSpan.FromMinutes(5);
                 if (status == 429)
                 {
-                    DateTimeOffset hostBackoffUntil = RecordHostRateLimit(worker?.TransferHost ?? item.DownloadUri.IdnHost, now, worker?.RetryAfterDelay);
+                    string host = worker?.TransferHost ?? item.DownloadUri.IdnHost;
+                    DateTimeOffset hostBackoffUntil;
+                    lock (_stateLock) hostBackoffUntil = NextHostRateLimitLocked(host, now, worker?.RetryAfterDelay).BackoffUntil;
                     if (worker?.RetryAfterDelay is TimeSpan retryAfter && retryAfter > TimeSpan.Zero) wait = retryAfter;
                     else if (hostBackoffUntil - now > wait) wait = hostBackoffUntil - now;
                 }
@@ -2904,6 +2906,8 @@ public partial class DownloadQueue : IAsyncDisposable
         }
         bool unchanged = WorkStateComparison.Equal(next, previous);
         if (!unchanged && !WorkStateAccess.For(store).TryCommitMedia(next, previous, admission)) return null;
+        if (!unchanged && status == 429)
+            RecordHostRateLimit(worker?.TransferHost ?? item.DownloadUri.IdnHost, now, worker?.RetryAfterDelay);
         if (failure == null)
             RetireArchivePreviewWorkLocked(store, owner, item, previous, admission);
         if (reusable == null && worker?.PartialDownload is { } discarded)
