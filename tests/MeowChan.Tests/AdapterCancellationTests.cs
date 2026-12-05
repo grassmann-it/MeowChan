@@ -362,12 +362,12 @@ public sealed class AdapterCancellationTests
             else if (path.EndsWith(".json", StringComparison.Ordinal))
             {
                 Interlocked.Increment(ref _threadRequests);
-                payload = "{\"posts\":[{\"no\":123,\"sub\":\"Synthetic media\",\"tim\":123000,\"ext\":\".jpg\",\"filename\":\"synthetic\",\"fsize\":3}]}";
+                payload = $$"""{"posts":[{"no":123,"sub":"Synthetic media","tim":123000,"ext":".jpg","filename":"synthetic","fsize":{{ChanImageFixture.Jpeg.Length}}}]}""";
             }
             else
             {
                 Interlocked.Increment(ref _mediaRequests);
-                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) };
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(ChanImageFixture.Jpeg) };
             }
 
             if (path == blockedPath && (!blockOnlyFirst || Interlocked.Increment(ref _matchingRequests) == 1))
