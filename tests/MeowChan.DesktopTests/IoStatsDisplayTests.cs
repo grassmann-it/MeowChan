@@ -129,24 +129,26 @@ public sealed class IoStatsDisplayTests : IDisposable
         Assert.Equal(expectedWindow ? IoStatsVisibility.Window : IoStatsVisibility.None, IoStatsDisplay.Claim(windowShown, graph, page));
 
     [Fact]
-    public void AHiddenWindowHoldsNoTimerAndAShownOneHoldsExactlyTheSamplingTimer()
+    public void AnOpenWindowKeepsOneSamplingTimerWhileHiddenButAClosingWindowDoesNot()
     {
         IoManualClock clock = new(new DateTimeOffset(2026, 11, 13, 12, 0, 0, TimeSpan.Zero));
         using IoStatsHub hub = new(new IoFakeSource(), clock, new IoStatsOptions { Persist = false });
         using IoStatsSubscription claim = hub.Subscribe(IoStatsVisibility.None);
-        void Apply(bool shown, bool graph, bool page) => claim.Visibility = IoStatsDisplay.Claim(shown, graph, page);
+        void Apply(bool shown, bool graph, bool page, bool keepHiddenHistory = true) =>
+            claim.Visibility = IoStatsDisplay.Claim(shown, graph, page, keepHiddenHistory);
 
         Assert.Equal(0, hub.ActiveTimerCount);
-        Apply(shown: false, graph: true, page: true);                  // minimized with the graph and page "visible"
-        Assert.Equal((0, IoStatsVisibility.None), (hub.ActiveTimerCount, hub.SamplingMode));
         Apply(shown: true, graph: true, page: false);                  // shown with the header graph
         Assert.Equal((1, IoStatsVisibility.Window), (hub.ActiveTimerCount, hub.SamplingMode));
-        Apply(shown: true, graph: false, page: true);                  // narrow window on the statistics page
+        Apply(shown: false, graph: true, page: false);                 // minimized with the header graph
+        Assert.Equal((1, IoStatsVisibility.HiddenWindow), (hub.ActiveTimerCount, hub.SamplingMode));
+        Apply(shown: true, graph: false, page: true);                  // restored on the statistics page
         Assert.Equal((1, IoStatsVisibility.Window), (hub.ActiveTimerCount, hub.SamplingMode));
         Apply(shown: true, graph: false, page: false);                 // narrow window on another page
         Assert.Equal((0, IoStatsVisibility.None), (hub.ActiveTimerCount, hub.SamplingMode));
-        Apply(shown: true, graph: true, page: false);
-        Apply(shown: false, graph: true, page: false);                 // hidden again: the timer is gone
+        Apply(shown: false, graph: false, page: false);                // hidden: keep history even with no visible controls
+        Assert.Equal((1, IoStatsVisibility.HiddenWindow), (hub.ActiveTimerCount, hub.SamplingMode));
+        Apply(shown: false, graph: true, page: false, keepHiddenHistory: false); // closing
         Assert.Equal(0, hub.ActiveTimerCount);
         Assert.Equal(0, clock.ActiveTimers);
     }

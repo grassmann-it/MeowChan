@@ -170,8 +170,8 @@ public partial class MainWindow
     // header graph); without a claim the line shows the counts alone instead of old numbers.
     private void RefreshStatusRates()
     {
-        if (_statusPage == null) return;
-        if (_selectedPage == WorkspacePage.Status && _ioStats != null && _ioClaim?.Visibility is { } claim && claim != IoStatsVisibility.None)
+        if (!SpeedSamplingWanted || _statusPage == null) return;
+        if (_selectedPage == WorkspacePage.Status && _ioStats != null && IoStatsClaim == IoStatsVisibility.Window)
             _statusPage.ApplyRates(_ioStats.Live(withSeries: false).Rate); // P-093: no history read for the status line
         else _statusPage.ClearRates();
     }

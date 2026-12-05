@@ -29,7 +29,7 @@ internal readonly record struct IoStatsPeek(IoRates Rate, IoCounts Session, IoCo
 
 /// <summary>
 /// P-093: the live read for the header and the status line: total rate, activity and (on request) the graph ring.
-/// No day buckets, no retention sums and no per-source rows, so a sample tick never touches the history.
+/// The live read does not build day buckets, retention sums or per-source rows for display.
 /// </summary>
 internal readonly record struct IoStatsLive(IoRates Rate, IoActivity Activity, IoSeries Series, bool HasFreshSample);
 
@@ -56,10 +56,9 @@ internal sealed class IoStatsSubscription : IDisposable
 /// <summary>
 /// Samples the transport and media counters into a ring buffer for the graphs and into per-source session and day totals.
 /// <para>
-/// CPU rules (the owner wants nothing running in the tray): while a window claim exists one timer runs at the sample
-/// interval; while only a tray claim exists, the tray tooltip setting is on and downloads are active one timer runs at the
-/// background interval and only collects; hidden and idle means no sampling timer at all. A second timer for writing the
-/// totals exists only while totals are changing or downloads are active. <see cref="ActiveTimerCount"/> is that number.
+/// An open window can keep one sampling timer for graph history, even while hidden. Only a visible window receives
+/// graph updates. Without a window claim, the tray alone samples at the background interval while its tooltip is on
+/// and downloads are active. A second timer for writing totals exists only while totals are changing or downloads are active.
 /// </para>
 /// <para>
 /// Threading: timers run on the thread pool and <see cref="Sampled"/> is raised on that thread, outside every lock; handlers
@@ -85,7 +84,7 @@ internal sealed class IoStatsHub : IDisposable
     private readonly List<IoStatsSubscription> _subscriptions = [];
     private readonly DateTimeOffset _sessionStart;
     private IoStatsOptions _options;
-    private Dictionary<string, IoRates> _rates = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, IoRates> _rates = new(StringComparer.Ordinal);
     private IoRates _totalRate, _previousTotalRate;
     private long _lastSampleTimestamp;
     private int _zeroRun;
@@ -112,12 +111,12 @@ internal sealed class IoStatsHub : IDisposable
         _lastSampleTimestamp = _time.GetTimestamp();
     }
 
-    /// <summary>Raised after a sample (and after <see cref="Reset"/>) unless nothing visible changed. See the threading note.</summary>
+    /// <summary>Notifies a visible window or active tray of a changed sample, and notifies listeners after <see cref="Reset"/>.</summary>
     internal event Action? Sampled;
 
     internal IoStatsOptions Options { get { lock (_gate) return _options; } }
 
-    /// <summary>Number of timers that currently exist (sampling plus writing). Zero while hidden and idle.</summary>
+    /// <summary>Number of timers that currently exist (sampling plus writing).</summary>
     internal int ActiveTimerCount { get { lock (_gate) return (_sampleTimer != null ? 1 : 0) + (_persistTimer != null ? 1 : 0); } }
 
     /// <summary>The strongest claim that currently drives the sampling timer: <see cref="IoStatsVisibility.None"/> when no sampling timer runs.</summary>
@@ -338,7 +337,7 @@ internal sealed class IoStatsHub : IDisposable
             lock (_gate)
             {
                 CollectLocked();
-                _session.Clear(); _pending.Clear(); _days.Clear(); _rates = new(StringComparer.Ordinal);
+                _session.Clear(); _pending.Clear(); _days.Clear(); _rates.Clear();
                 _totalRate = _previousTotalRate = IoRates.Zero;
                 _ring.Clear(); _zeroRun = 0; _dirty = false; _lastPersistError = null; _loadNotice = null;
                 _lastSampleTimestamp = _time.GetTimestamp();
@@ -384,7 +383,7 @@ internal sealed class IoStatsHub : IDisposable
             if (_disposed || generation != _sampleGeneration || _sampleTimer == null) return;
             _activeLast = activity.Active > 0;
             CollectLocked();
-            raise = SampleLocked(intoRing: _mode == IoStatsVisibility.Window);
+            raise = SampleLocked();
             ApplyTimersLocked();
         }
         if (raise) Sampled?.Invoke();
@@ -403,21 +402,20 @@ internal sealed class IoStatsHub : IDisposable
     }
 
     /// <summary>Turns the counts gathered since the last sample into rates. Returns whether subscribers have something new to draw.</summary>
-    private bool SampleLocked(bool intoRing)
+    private bool SampleLocked()
     {
         long now = _time.GetTimestamp();
         TimeSpan elapsed = _time.GetElapsedTime(_lastSampleTimestamp, now);
         if (elapsed <= TimeSpan.Zero) return false;
         double seconds = elapsed.TotalSeconds;
-        Dictionary<string, IoRates> rates = new(_pending.Count, StringComparer.Ordinal);
+        _rates.Clear();
         IoCounts total = default;
         foreach ((string key, IoCounts counts) in _pending)
         {
-            rates[key] = new IoRates(NetDown: counts.NetDown / seconds, NetUp: counts.NetUp / seconds,
+            _rates[key] = new IoRates(NetDown: counts.NetDown / seconds, NetUp: counts.NetUp / seconds,
                 DiskWrite: counts.DiskWritten / seconds, DiskRead: counts.DiskRead / seconds, Requests: counts.Requests / seconds);
             total = total.Plus(counts);
         }
-        _rates = rates;
         _previousTotalRate = _totalRate;
         _totalRate = new IoRates(NetDown: total.NetDown / seconds, NetUp: total.NetUp / seconds,
             DiskWrite: total.DiskWritten / seconds, DiskRead: total.DiskRead / seconds, Requests: total.Requests / seconds);
@@ -425,12 +423,17 @@ internal sealed class IoStatsHub : IDisposable
         _lastSampleTimestamp = now;
         _hasSample = true;
         bool zero = _totalRate == IoRates.Zero;
-        if (!intoRing) return !(zero && _previousTotalRate == IoRates.Zero);
+        bool trayChanged = !(zero && _previousTotalRate == IoRates.Zero);
+        if (_mode == IoStatsVisibility.Tray) return trayChanged;
         _ring.Add(new IoSample(NetDown: (float)_totalRate.NetDown, NetUp: (float)_totalRate.NetUp,
             DiskWrite: (float)_totalRate.DiskWrite, DiskRead: (float)_totalRate.DiskRead, Requests: (float)_totalRate.Requests));
         _zeroRun = zero ? Math.Min(_zeroRun + 1, int.MaxValue - 1) : 0;
-        // Once the whole buffer is zero, redrawing it shows nothing new.
-        return _zeroRun <= _ring.Capacity;
+        // Once the whole buffer is zero, redrawing it shows nothing new. While hidden, notify only the active tray.
+        if (_mode == IoStatsVisibility.Window) return _zeroRun <= _ring.Capacity;
+        if (!trayChanged || !_options.TrayTooltip || !_activeLast) return false;
+        foreach (IoStatsSubscription subscription in _subscriptions)
+            if (subscription.Current == IoStatsVisibility.Tray) return true;
+        return false;
     }
 
     /// <summary>Reads the counters and folds the change since the last read into the session and day totals.</summary>
@@ -475,14 +478,15 @@ internal sealed class IoStatsHub : IDisposable
     private IoStatsVisibility WantedModeLocked()
     {
         if (_disposed) return IoStatsVisibility.None;
-        bool tray = false;
+        IoStatsVisibility strongest = IoStatsVisibility.None;
         foreach (IoStatsSubscription subscription in _subscriptions)
         {
             IoStatsVisibility visibility = subscription.Current;
-            if (visibility == IoStatsVisibility.Window) return IoStatsVisibility.Window;
-            tray |= visibility == IoStatsVisibility.Tray;
+            if (visibility == IoStatsVisibility.Window) return visibility;
+            if (visibility > strongest) strongest = visibility;
         }
-        return tray && _options.TrayTooltip && _activeLast ? IoStatsVisibility.Tray : IoStatsVisibility.None;
+        return strongest == IoStatsVisibility.Tray && !(_options.TrayTooltip && _activeLast)
+            ? IoStatsVisibility.None : strongest;
     }
 
     private bool PersistWantedLocked() => !_disposed && _options.Persist && _store != null && (_dirty || _activeLast);
@@ -496,8 +500,11 @@ internal sealed class IoStatsHub : IDisposable
         }
         else
         {
-            int interval = mode == IoStatsVisibility.Window ? _options.SampleIntervalMs : _options.BackgroundIntervalMs;
-            if (_sampleTimer == null || mode != _mode || interval != _sampleIntervalMs) StartSamplingLocked(mode, interval);
+            // Hiding/restoring changes only who gets notified, not the cadence or the pending sample.
+            int interval = mode == IoStatsVisibility.Tray ? _options.BackgroundIntervalMs : _options.SampleIntervalMs;
+            if (_sampleTimer == null || (mode == IoStatsVisibility.Tray) != (_mode == IoStatsVisibility.Tray) || interval != _sampleIntervalMs)
+                StartSamplingLocked(mode, interval);
+            _mode = mode;
         }
 
         if (!PersistWantedLocked())
@@ -519,7 +526,6 @@ internal sealed class IoStatsHub : IDisposable
 
     private void StartSamplingLocked(IoStatsVisibility mode, int intervalMs)
     {
-        bool windowChanged = mode == IoStatsVisibility.Window && (_sampleTimer == null || _mode != IoStatsVisibility.Window || _sampleIntervalMs != intervalMs);
         _sampleTimer?.Dispose();
         // Bytes that arrived while no timer ran are not a rate: fold them into the totals, then measure from now.
         CollectLocked();
@@ -527,9 +533,9 @@ internal sealed class IoStatsHub : IDisposable
         _lastSampleTimestamp = _time.GetTimestamp();
         _hasSample = false;
         // The ring holds equally spaced samples of the window cadence; a new cadence or a gap starts a clean graph.
-        if (windowChanged) { _ring.Clear(); _zeroRun = 0; }
-        if (mode != IoStatsVisibility.Window) { _totalRate = _previousTotalRate = IoRates.Zero; _rates = new(StringComparer.Ordinal); }
-        _mode = mode;
+        if (mode != IoStatsVisibility.Tray) { _ring.Clear(); _zeroRun = 0; }
+        _totalRate = _previousTotalRate = IoRates.Zero;
+        _rates.Clear();
         _sampleIntervalMs = intervalMs;
         int generation = ++_sampleGeneration;
         TimeSpan period = TimeSpan.FromMilliseconds(intervalMs);
