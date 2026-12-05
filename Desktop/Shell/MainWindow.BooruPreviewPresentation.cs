@@ -1,3 +1,4 @@
+using System.Threading;
 using Avalonia.Threading;
 using MeowChan.Booru;
 using MeowChan.Desktop.Booru;
@@ -23,10 +24,22 @@ public partial class MainWindow
         RefreshLocalBooruPreviews();
     }
 
+    private int _booruPreviewRefreshPending;
+
     private void OnLocalBooruPreviewPresentationChanged()
     {
-        if (Dispatcher.UIThread.CheckAccess()) RefreshLocalBooruPreviews();
-        else Dispatcher.UIThread.Post(RefreshLocalBooruPreviews, DispatcherPriority.Send);
+        if (Dispatcher.UIThread.CheckAccess())
+        {
+            Interlocked.Exchange(ref _booruPreviewRefreshPending, 0);
+            RefreshLocalBooruPreviews();
+            return;
+        }
+        if (Interlocked.Exchange(ref _booruPreviewRefreshPending, 1) != 0) return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            Interlocked.Exchange(ref _booruPreviewRefreshPending, 0);
+            RefreshLocalBooruPreviews();
+        }, DispatcherPriority.Send);
     }
 
     private void RefreshLocalBooruPreviews()
