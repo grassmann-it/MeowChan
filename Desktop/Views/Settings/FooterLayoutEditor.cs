@@ -153,6 +153,25 @@ internal sealed class FooterLayoutEditor : UserControl
             var title = new TextBlock { Name = "FooterPageLabel" + MainPageOrder.ControlStem(id), Text = label, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
             title.Classes.Add("workspace-field-label");
             row.Children.Add(title);
+            int digit = numbering.ToList().IndexOf(id) + 1;
+            var shortcut = new TextBlock { Name = "FooterShortcut" + MainPageOrder.ControlStem(id), VerticalAlignment = VerticalAlignment.Center, MinWidth = 168, TextWrapping = TextWrapping.Wrap };
+            shortcut.Text = ShortcutText(id, digit);
+            shortcut.Classes.Add("workspace-meta");
+            AutomationProperties.SetAccessibilityView(shortcut, AccessibilityView.Content);
+            AutomationProperties.SetName(shortcut, Texts.T("settings.footer.shortcut", label, shortcut.Text));
+            Grid.SetColumn(shortcut, 1);
+            row.Children.Add(shortcut);
+
+            string captured = id;
+            Button up = MoveButton("FooterMoveUp", "arrow-up", Texts.T("settings.footer.moveUp", label), index > 0);
+            Button down = MoveButton("FooterMoveDown", "arrow-down", Texts.T("settings.footer.moveDown", label), index < order.Count - 1);
+            up.Click += (_, _) => Change(_layout.Move(captured, -1), captured, true, movedPage: captured);
+            down.Click += (_, _) => Change(_layout.Move(captured, 1), captured, false, movedPage: captured);
+            Grid.SetColumn(up, 2);
+            Grid.SetColumn(down, 3);
+            row.Children.Add(up);
+            row.Children.Add(down);
+
             var check = new ToggleSwitch
             {
                 Name = "FooterShow" + MainPageOrder.ControlStem(id), OnContent = null, OffContent = null, IsChecked = _layout.IsVisible(id), IsEnabled = !pinned,
@@ -163,7 +182,6 @@ internal sealed class FooterLayoutEditor : UserControl
             AutomationProperties.SetHelpText(check, hint);
             ToolTip.SetTip(check, hint);
             if (pinned) ToolTip.SetShowOnDisabled(check, true);
-            string captured = id;
             check.IsCheckedChanged += (_, _) =>
             {
                 bool shown = check.IsChecked == true;
@@ -173,24 +191,6 @@ internal sealed class FooterLayoutEditor : UserControl
             };
             Grid.SetColumn(check, 4);
             row.Children.Add(check);
-
-            int digit = numbering.ToList().IndexOf(id) + 1;
-            var shortcut = new TextBlock { Name = "FooterShortcut" + MainPageOrder.ControlStem(id), VerticalAlignment = VerticalAlignment.Center, MinWidth = 168, TextWrapping = TextWrapping.Wrap };
-            shortcut.Text = ShortcutText(id, digit);
-            shortcut.Classes.Add("workspace-meta");
-            AutomationProperties.SetAccessibilityView(shortcut, AccessibilityView.Content);
-            AutomationProperties.SetName(shortcut, Texts.T("settings.footer.shortcut", label, shortcut.Text));
-            Grid.SetColumn(shortcut, 1);
-            row.Children.Add(shortcut);
-
-            Button up = MoveButton("FooterMoveUp", "arrow-up", Texts.T("settings.footer.moveUp", label), index > 0);
-            Button down = MoveButton("FooterMoveDown", "arrow-down", Texts.T("settings.footer.moveDown", label), index < order.Count - 1);
-            up.Click += (_, _) => Change(_layout.Move(captured, -1), captured, true, movedPage: captured);
-            down.Click += (_, _) => Change(_layout.Move(captured, 1), captured, false, movedPage: captured);
-            Grid.SetColumn(up, 2);
-            Grid.SetColumn(down, 3);
-            row.Children.Add(up);
-            row.Children.Add(down);
             _rows.Children.Add(row);
             if (id == focusPage)
                 focusTarget = focusUp == null ? (check.IsEnabled ? check : null)
@@ -222,8 +222,10 @@ internal sealed class FooterLayoutEditor : UserControl
     {
         var button = new Button { Name = name, IsEnabled = enabled };
         IconButtons.Apply(button, icon, label);
-        // The row's keys (audit V15): the tip names Alt+Up / Alt+Down; the accessible name stays the plain label.
-        ToolTip.SetTip(button, label + " · " + ShortcutGesture.Parse(name == "FooterMoveUp" ? "Alt+Up" : "Alt+Down").Display(EffectiveShortcutBindings.CurrentPlatform));
+        // The row's keys (audit V15): the tip and HelpText name Alt+Up / Alt+Down; the accessible name stays the plain label.
+        string tip = label + " · " + ShortcutGesture.Parse(name == "FooterMoveUp" ? "Alt+Up" : "Alt+Down").Display(EffectiveShortcutBindings.CurrentPlatform);
+        ToolTip.SetTip(button, tip);
+        AutomationProperties.SetHelpText(button, tip);
         return button;
     }
 

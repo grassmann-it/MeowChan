@@ -3088,7 +3088,7 @@
                 <controls:WorkspaceBanner x:Name="SettingsErrorBanner" wv:WorkViewElement.Id="settings.error.banner" Type="Error" IsVisible="{Binding HasError}"><StackPanel Spacing="{StaticResource Workspace.Space.8}">
                     <TextBlock x:Name="SettingsError" Text="{Binding ErrorMessage}" Classes="workspace-error" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive" />
                     <Expander x:Name="SettingsErrorDetails" Header="{Binding ErrorDetailsLabel}" IsVisible="{Binding HasErrorDetails}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
-                        <TextBox Text="{Binding ErrorDetails}" IsReadOnly="True" TextWrapping="Wrap" MaxHeight="150" />
+                        <TextBox Text="{Binding ErrorDetails}" IsReadOnly="True" TextWrapping="Wrap" MaxHeight="150" AutomationProperties.Name="{Binding ErrorDetailsLabel}" />
                     </Expander>
                 </StackPanel></controls:WorkspaceBanner>
             </StackPanel>

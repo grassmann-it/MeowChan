@@ -47,6 +47,7 @@ internal sealed class DanbooruUserAgentPanel : StackPanel, IDisposable
         _hint.Text = T("uaHint", BooruUserAgent.DanbooruMetadataHost);
         _input.Watermark = T("userId");
         AutomationProperties.SetName(_input, T("userId"));
+        AutomationProperties.SetHelpText(_input, _hint.Text ?? string.Empty);
         _enable.Content = T("uaEnable");
         _disable.Content = T("uaDisable");
         UpdateControls();

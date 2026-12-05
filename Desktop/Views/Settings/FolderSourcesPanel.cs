@@ -66,6 +66,7 @@ internal sealed class FolderSourcesPanel : UserControl
         Name = "FolderSourcesPanel";
         _pause.Classes.Add("subtle");
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
+        AutomationProperties.SetLiveSetting(_blocked, AutomationLiveSetting.Assertive);
         AutomationProperties.SetLiveSetting(_error, AutomationLiveSetting.Assertive);
         Grid toolbar = SettingsRowFactory.Actions(_add, _pause);
         toolbar.MaxWidth = 280;
@@ -207,6 +208,9 @@ internal sealed class FolderSourcesPanel : UserControl
             AutomationProperties.SetAutomationId(ask, ask.Name);
             AutomationProperties.SetAutomationId(yes, yes.Name);
             AutomationProperties.SetAutomationId(no, no.Name);
+            string askText = ask.Text ?? string.Empty;
+            AutomationProperties.SetHelpText(yes, askText);
+            AutomationProperties.SetHelpText(no, askText);
             yes.Classes.Add("danger"); no.Classes.Add("subtle");
             yes.Click += async (_, _) => { _confirmRemove = null; await RunAsync(() => _services.Remove(root.Id)); };
             no.Click += (_, _) => TryDismissRemoveConfirmation();
