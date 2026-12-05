@@ -344,7 +344,7 @@ public sealed partial class MenuIconLayoutTests
     private static Rect RelativeBounds(Control part, Control row) =>
         new(part.TranslatePoint(default, row)!.Value, part.Bounds.Size);
 
-    private static T Part<T>(MenuItem row, string name) where T : Control =>
+    private static T Part<T>(Control row, string name) where T : Control =>
         Assert.Single(row.GetVisualDescendants().OfType<T>(), child => child.Name == name);
 
     private static TextBlock LabelOf(MenuItem row) => Assert.IsAssignableFrom<TextBlock>(Part<ContentPresenter>(row, "PART_HeaderPresenter").Child);
