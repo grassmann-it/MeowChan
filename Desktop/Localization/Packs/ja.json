@@ -6810,6 +6810,7 @@
     "media.albums.galleryUnavailable": "このアルバムにはギャラリーで開けるメディアがありません。",
     "media.albums.deleteConfirm": "アルバムを削除",
     "media.albums.deletePrompt": "アルバム「{0}」を削除しますか？メディアファイルはライブラリに残ります。",
-    "detail.panel.resize": "ドラッグして詳細パネルの幅を変更します。この端にフォーカスがあるときは矢印キーでも変更できます"
+    "detail.panel.resize": "ドラッグして詳細パネルの幅を変更します。この端にフォーカスがあるときは矢印キーでも変更できます",
+    "plugins.probeResult": "テスト取得の結果"
   }
 }

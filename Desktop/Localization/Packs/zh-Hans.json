@@ -6810,6 +6810,7 @@
     "media.albums.galleryUnavailable": "图库中没有此相册的可用媒体。",
     "media.albums.deleteConfirm": "删除相册",
     "media.albums.deletePrompt": "删除相册“{0}”？媒体文件仍保留在媒体库中。",
-    "detail.panel.resize": "拖动可调整详情面板的宽度；焦点在此边缘时也可使用方向键"
+    "detail.panel.resize": "拖动可调整详情面板的宽度；焦点在此边缘时也可使用方向键",
+    "plugins.probeResult": "探测结果"
   }
 }

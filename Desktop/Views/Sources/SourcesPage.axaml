@@ -109,11 +109,12 @@
                         <!-- What the work view moved off this row (rules, plugin settings, diagnostics): shown only when something is there. -->
                         <Button x:Name="SourcesMoreButton" Classes="bar-flat icon-square" IsVisible="False" Click="OnSourcesMoreClick" />
                     </WrapPanel>
-                    <TextBlock Tag="sources.watches" Classes="section-title localized" TextWrapping="Wrap" />
+                    <TextBlock x:Name="SourceWatchesHeading" Tag="sources.watches" Classes="section-title localized" TextWrapping="Wrap" />
                     <controls:StatFooterRow x:Name="SourceStats" IsVisible="False" />
                     <TextBlock x:Name="SourceWatchSummary" Classes="workspace-help" TextWrapping="Wrap" />
                     <ListBox x:Name="SourceWatchesList" wv:WorkViewElement.Id="sources.detail.watches" SelectionMode="Single" ScrollViewer.VerticalScrollBarVisibility="Disabled"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="OnWatchSelectionChanged"
+                             AutomationProperties.LabeledBy="{Binding ElementName=SourceWatchesHeading}"
                              DoubleTapped="OnWatchDoubleTapped" KeyDown="OnWatchKeyDown">
                         <ListBox.ItemTemplate>
                             <DataTemplate x:DataType="desktop:SourceWatchRow">

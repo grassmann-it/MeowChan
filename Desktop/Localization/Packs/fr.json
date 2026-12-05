@@ -6938,6 +6938,7 @@
     "media.albums.galleryUnavailable": "Aucun média de cet album n’est disponible dans la galerie.",
     "media.albums.deleteConfirm": "Supprimer l’album",
     "media.albums.deletePrompt": "Supprimer l’album « {0} » ? Les fichiers multimédias restent dans la bibliothèque.",
-    "detail.panel.resize": "Faites glisser pour modifier la largeur du panneau de détails, ou utilisez les flèches quand ce bord a le focus"
+    "detail.panel.resize": "Faites glisser pour modifier la largeur du panneau de détails, ou utilisez les flèches quand ce bord a le focus",
+    "plugins.probeResult": "Résultat du test"
   }
 }

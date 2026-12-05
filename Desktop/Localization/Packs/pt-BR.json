@@ -6944,6 +6944,7 @@
     "media.albums.galleryUnavailable": "Nenhuma mídia deste álbum está disponível na galeria.",
     "media.albums.deleteConfirm": "Excluir álbum",
     "media.albums.deletePrompt": "Excluir o álbum “{0}”? Os arquivos de mídia permanecem na biblioteca.",
-    "detail.panel.resize": "Arraste para mudar a largura do painel de detalhes, ou use as setas quando esta borda estiver com o foco"
+    "detail.panel.resize": "Arraste para mudar a largura do painel de detalhes, ou use as setas quando esta borda estiver com o foco",
+    "plugins.probeResult": "Resultado do teste"
   }
 }

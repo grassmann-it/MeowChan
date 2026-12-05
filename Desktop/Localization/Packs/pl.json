@@ -7005,6 +7005,7 @@
     "media.albums.galleryUnavailable": "W galerii brakuje dostępnych multimediów z tego albumu.",
     "media.albums.deleteConfirm": "Usuń album",
     "media.albums.deletePrompt": "Usunąć album „{0}”? Pliki multimedialne pozostaną w bibliotece.",
-    "detail.panel.resize": "Przeciągnij, aby zmienić szerokość panelu szczegółów, lub użyj strzałek, gdy ta krawędź ma fokus"
+    "detail.panel.resize": "Przeciągnij, aby zmienić szerokość panelu szczegółów, lub użyj strzałek, gdy ta krawędź ma fokus",
+    "plugins.probeResult": "Wynik testowego pobrania"
   }
 }

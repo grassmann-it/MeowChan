@@ -7005,6 +7005,7 @@
     "media.albums.galleryUnavailable": "V galerii nejsou dostupná žádná média z tohoto alba.",
     "media.albums.deleteConfirm": "Smazat album",
     "media.albums.deletePrompt": "Smazat album „{0}“? Soubory médií zůstanou v knihovně.",
-    "detail.panel.resize": "Přetažením změníte šířku panelu podrobností; šipkami také, když je na tomto okraji fokus"
+    "detail.panel.resize": "Přetažením změníte šířku panelu podrobností; šipkami také, když je na tomto okraji fokus",
+    "plugins.probeResult": "Výsledek testovacího načtení"
   }
 }
