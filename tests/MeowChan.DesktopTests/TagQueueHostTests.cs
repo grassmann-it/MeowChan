@@ -1,3 +1,4 @@
+using MeowChan.Boards.FourChan;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.Downloader;
@@ -7,6 +8,7 @@ using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using MeowChan.Storage;
 using MeowChan.Tags;
+using Microsoft.Data.Sqlite;
 
 namespace MeowChan.DesktopTests;
 
@@ -40,13 +42,14 @@ public sealed class TagQueueHostTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task LegacyStorageCheckLeavesQueuePageAndSettingsAvailable(bool manual)
+    public async Task AddSettingsTagQueueRetryAndPauseCompleteWhileStorageHashIsBlocked(bool manual)
     {
         using TempDirectory profile = new();
         using TempDirectory downloads = new();
         const int count = 64;
         const long fileBytes = 64L << 20;
         const string url = "https://boards.4chan.org/g/thread/123";
+        const string addedUrl = "https://boards.4chan.org/g/thread/456";
         var root = Assert.IsType<DownloadRootBinding>(DownloadRootBinding.Capture(downloads.Path));
         new Config { DownloadPath = root.Path, StoredDownloadRoot = root, DownloadsPaused = !manual,
             CompletedMediaVerificationStartDelaySeconds = manual ? 180 : 0, AutomaticUpdateChecks = false, SaveUrlsOnExit = false }
@@ -68,17 +71,18 @@ public sealed class TagQueueHostTests
 
         TimeSpan deadline = TimeSpan.FromSeconds(15);
         using ManualResetEventSlim release = new();
-        TaskCompletionSource hashing = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<string> hashing = new(TaskCreationOptions.RunContinuationsAsynchronously);
         int hashes = 0;
-        var store = new MediaStore(File.Move, onFileHashStarting: _ =>
+        var store = new MediaStore(File.Move, onFileHashStarting: path =>
         {
             Interlocked.Increment(ref hashes);
-            hashing.TrySetResult();
+            hashing.TrySetResult(path);
             if (!release.Wait(deadline + deadline)) throw new TimeoutException("Storage hash barrier timed out.");
         });
         var local = TransferMeter.For(TransferMeter.LocalKey);
         long before = Interlocked.Read(ref local.DiskRead);
-        await using DesktopSessionHost host = OwnedUiDispatcher.CreateHost(() => new(profile.Path, [], mediaStore: store));
+        using var client = new HttpClient(new DesktopSessionHostTests.FixtureTransport());
+        await using DesktopSessionHost host = OwnedUiDispatcher.CreateHost(() => new(profile.Path, [new FourChanImageBoard(client)], mediaStore: store));
         await host.StartAsync().WaitAsync(deadline);
         Assert.Equal(0L, Interlocked.Read(ref local.DiskRead) - before);
         Assert.Equal(0, Volatile.Read(ref hashes));
@@ -92,9 +96,24 @@ public sealed class TagQueueHostTests
             if (manual)
                 confirmation = host.ConfirmStorageAsync(root, new Dictionary<string, long> { [url] = 1 }, progress, cancel.Token);
             else await host.SetPausedAsync(false).WaitAsync(deadline);
-            await hashing.Task.WaitAsync(deadline);
+            string activePath = await hashing.Task.WaitAsync(deadline);
+            MediaWork retry = Assert.Single(host.GetThreadWorkSnapshots().Single(s => s.Url == url).Media, r => r.DestinationPath == activePath);
             if (manual) Assert.Equal((0, count), progress.Value);
             Assert.Equal(0, host.AcceptedCommandCount);
+            // A second native writer can reserve the journal while the original is still open for hashing.
+            using (var probe = OpenProbe())
+            using (var transaction = probe.BeginTransaction(deferred: false)) transaction.Rollback();
+
+            var added = await host.AddAsync(addedUrl).WaitAsync(deadline);
+            Assert.Equal(AdmissionStatus.Added, added.Status);
+            Assert.NotNull(added.WatchId);
+            using (var probe = OpenProbe())
+            using (var read = probe.CreateCommand())
+            {
+                read.CommandText = "SELECT json_extract(payload,'$.intent') FROM work_resources WHERE url=$url";
+                read.Parameters.AddWithValue("$url", addedUrl);
+                Assert.Equal((long)WorkIntent.Watching, Assert.IsType<long>(read.ExecuteScalar()));
+            }
             TaggingQueueController page = new(host);
             await page.LoadAsync().WaitAsync(deadline);
             Assert.Null(page.LoadError);
@@ -103,7 +122,25 @@ public sealed class TagQueueHostTests
             draft.VideoVolume = 37;
             await host.ApplySettingsAsync(draft).WaitAsync(deadline);
             Assert.Equal(37, Config.LoadConfig(profile.Path).VideoVolume);
+            Assert.Equal(1, await host.RetryCompletedMediaAsync(url, retry.MediaIdentifier,
+                new Dictionary<MediaWork, string> { [retry] = root.Volume }).WaitAsync(deadline));
+            using (var probe = OpenProbe())
+            using (var read = probe.CreateCommand())
+            {
+                read.CommandText = """
+                    SELECT json_extract(payload,'$.manualAttempt'), json_extract(payload,'$.targetVolume')
+                    FROM work_media WHERE resource_url=$url AND generation=1 AND target=$path
+                    """;
+                read.Parameters.AddWithValue("$url", url);
+                read.Parameters.AddWithValue("$path", activePath);
+                using var result = read.ExecuteReader();
+                Assert.True(result.Read());
+                Assert.Equal(1L, result.GetInt64(0));
+                Assert.Equal(root.Volume, result.GetString(1));
+            }
             await host.SetPausedAsync(true).WaitAsync(deadline);
+            Assert.True(host.IsPaused);
+            Assert.True(Config.LoadConfig(profile.Path).DownloadsPaused);
             Assert.False(release.IsSet);
             if (manual) cancel.Cancel();
             else await host.CancelAutomaticStorageCheckAsync().WaitAsync(deadline);
@@ -111,7 +148,20 @@ public sealed class TagQueueHostTests
         finally { cancel.Cancel(); release.Set(); }
         if (confirmation != null)
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => confirmation.WaitAsync(deadline));
-        Assert.All(Assert.Single(host.GetThreadWorkSnapshots()).Media, row => Assert.Null(row.TargetVolume));
+        var rows = host.GetThreadWorkSnapshots().Single(s => s.Url == url).Media;
+        Assert.Single(rows, row => row.ManualAttempt && row.TargetVolume == root.Volume);
+        Assert.All(rows.Where(row => !row.ManualAttempt), row => Assert.Null(row.TargetVolume));
+
+        SqliteConnection OpenProbe()
+        {
+            var probe = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = Path.Combine(profile.Path, "work-state.sqlite"), Mode = SqliteOpenMode.ReadWrite,
+                Cache = SqliteCacheMode.Private, Pooling = false, DefaultTimeout = 2
+            }.ToString());
+            probe.Open();
+            return probe;
+        }
     }
 
     private sealed class StorageTestProgress : IProgress<(int Done, int Total)>

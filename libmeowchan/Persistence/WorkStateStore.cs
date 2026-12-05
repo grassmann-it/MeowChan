@@ -374,7 +374,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
         return committed;
     });
 
-    // One FULL-sync transaction per restored thread, including all local-original locator updates.
+    // One FULL-sync transaction per storage batch, including its local-original locator updates.
     // The caller holds its resource fence and supplies only rows from that generation.
     internal List<MediaWork> CommitLegacyTargets(List<(MediaWork Old, MediaWork Next)> changes, ProfileAdmissionToken admission)
     {

@@ -14,6 +14,7 @@ using MeowChan.Storage;
 
 public partial class DownloadQueue
 {
+    internal const int StorageCommitBatchSize = 16;
     internal volatile StorageConfirmationResult? LatestStorageConfirmation;
 
     // Inline callers (restore, settings and provider observations) can only inspect metadata.
@@ -46,7 +47,15 @@ public partial class DownloadQueue
             if (inspection.NeedsHash && (row.NeedsStorageCheck || row.CommittedAssetId != null
                 || row.LocalOriginal != null || row.VerificationReceipt != null || row.LegacyTarget != null))
                 QueueLegacyTarget(thread, row, target, configuredPath, backgroundManifest, renewReceipt: bootstrap);
-            else if (inspection.Next != row) changes.Add((row, inspection.Next));
+            else if (inspection.Next != row)
+            {
+                changes.Add((row, inspection.Next));
+                if (changes.Count == StorageCommitBatchSize)
+                {
+                    CommitStorageChecks(thread, root, configuredPath, changes, admission, token);
+                    changes.Clear();
+                }
+            }
         }
         if (changes.Count > 0) CommitStorageChecks(thread, root, configuredPath, changes, admission, token);
     }
