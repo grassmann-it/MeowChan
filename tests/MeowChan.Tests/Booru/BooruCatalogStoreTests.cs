@@ -92,6 +92,29 @@ public sealed partial class BooruCatalogStoreTests
         Assert.Equal(BooruPostClaimPresence.None, new BooruPendingContentStore(reopened).For(key));
     }
 
+    [Theory]
+    [InlineData("{\"version\":1,\"state\":")]
+    [InlineData("{\"version\":999,\"state\":{}}")]
+    public void OrphanMaterializationSurvivesAnUnreadableSavedTabCache(string tabs)
+    {
+        using TempDirectory directory = new();
+        BooruPostKey key = BooruPostKey.FromLegacy("danbooru", "42");
+        string processing = Path.Combine(directory.Path, BooruPendingContentStore.ProcessingFile);
+        File.WriteAllText(processing, "open");
+        File.WriteAllText(Path.Combine(directory.Path, BooruTabDocument.FileName), tabs);
+        BooruPostRecord post = new("danbooru", "42", CompletePost("42"), DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch);
+
+        using ProfileLease lease = ProfileLease.Acquire(directory.Path);
+        BooruPendingContentStore pending = new(lease);
+        pending.MaterializeOrphans("danbooru", BooruPostKey.DefaultInstance, () => [post]);
+
+        Assert.False(File.Exists(processing));
+        Assert.True(pending.For(key).HasFlag(BooruPostClaimPresence.Rating));
+        // The fence must be usable again after the damaged cache was skipped.
+        pending.Begin("danbooru", BooruPostKey.DefaultInstance, null, () => [post]);
+        pending.End("danbooru", BooruPostKey.DefaultInstance, null);
+    }
+
     [Fact]
     public void ClaimsFindingsWatchersAndAssetLinksSurviveAProfileRestart()
     {
