@@ -112,15 +112,16 @@ internal static class VideoPosterDecoder
         private MediaPlayer? _player;
         private GCHandle _root;
         private readonly TaskCompletionSource<Frame> _frame = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private readonly List<IntPtr> _allocations = new();
+        // Keyed by the aligned pixel address. Retain all formats until player disposal joins
+        // the callbacks, so the opaque cannot be reused by a later vout in this session.
+        private readonly Dictionary<IntPtr, CaptureBuffer> _buffers = new();
         private readonly MediaPlayer.LibVLCVideoFormatCb _format;
-        private readonly MediaPlayer.LibVLCVideoCleanupCb _cleanup;
+        private readonly NativeVideoRuntime.VideoCleanup _cleanup;
         private readonly MediaPlayer.LibVLCVideoLockCb _lock;
         private readonly MediaPlayer.LibVLCVideoUnlockCb _unlock;
         private readonly MediaPlayer.LibVLCVideoDisplayCb _display;
-        private sealed record CaptureBuffer(IntPtr Pixels, int Width, int Height, int Pitch, int CodedWidth, int CodedHeight);
+        private sealed record CaptureBuffer(IntPtr Allocation, IntPtr Pixels, int Width, int Height, int Pitch, int CodedWidth, int CodedHeight);
         private readonly object _bufferLock = new();
-        private CaptureBuffer? _buffer;
         private int _count;
         private Frame? _last;
 
@@ -133,9 +134,9 @@ internal static class VideoPosterDecoder
             _diagnostics = diagnostics;
             if (_diagnostics != null) _diagnostics.ReadCleanup = () => _cleanupWatch.Evidence;
             _format = Format;
-            _cleanup = (ref IntPtr opaque) => { };
+            _cleanup = _ => { }; // Format allocations are released together after native teardown.
             _lock = Lock;
-            _unlock = (_, _, _) => Capture();
+            _unlock = Unlock;
             _display = (_, _) => { };
         }
         internal async Task InitializeAsync(CancellationToken token)
@@ -178,8 +179,7 @@ internal static class VideoPosterDecoder
             _player = new MediaPlayer(_engine);
             // A root independent of this async call remains until native release joins callbacks.
             _root = GCHandle.Alloc(this);
-            _player.SetVideoFormatCallbacks(_format, _cleanup);
-            _player.SetVideoCallbacks(_lock, _unlock, _display);
+            NativeVideoRuntime.SetMemoryVideoCallbacks(_player, _format, _cleanup, _lock, _unlock, _display);
             _player.EncounteredError += OnError;
             _player.EndReached += OnEnd;
         }
@@ -213,7 +213,7 @@ internal static class VideoPosterDecoder
             IntPtr allocation = IntPtr.Zero;
             try
             {
-                if (width == 0 || height == 0 || (long)width * height > 80_000_000)
+                if (width == 0 || height == 0 || (ulong)width * height > 80_000_000)
                 { _frame.TrySetException(new InvalidDataException("The video frame exceeds safe limits.")); return 0; }
                 int codedWidth = (int)width, codedHeight = (int)height;
                 double ratio = Math.Min(1, Math.Min((double)_maximumWidth / width, (double)_maximumHeight / height));
@@ -222,15 +222,16 @@ internal static class VideoPosterDecoder
                 uint alignedPitch = (scaledWidth * 4 + 31) & ~31u;
                 uint alignedLines = (scaledHeight + 31) & ~31u;
                 int allocationBytes = checked((int)(alignedPitch * alignedLines) + 31);
+                IntPtr pixels;
                 lock (_bufferLock)
                 {
-                    if (_allocations.Count >= 4)
+                    if (_buffers.Count >= 4)
                     { _frame.TrySetException(new InvalidDataException("The video frame exceeds safe limits.")); return 0; }
                     allocation = Marshal.AllocHGlobal(allocationBytes);
-                    _allocations.Add(allocation);
-                    IntPtr pixels = new((allocation.ToInt64() + 31) & ~31L);
+                    pixels = new((allocation.ToInt64() + 31) & ~31L);
+                    _buffers.Add(pixels, new CaptureBuffer(allocation, pixels, (int)scaledWidth, (int)scaledHeight,
+                        (int)alignedPitch, codedWidth, codedHeight));
                     allocation = IntPtr.Zero;
-                    Volatile.Write(ref _buffer, new CaptureBuffer(pixels, (int)scaledWidth, (int)scaledHeight, (int)alignedPitch, codedWidth, codedHeight));
                 }
                 width = scaledWidth;
                 height = scaledHeight;
@@ -242,6 +243,7 @@ internal static class VideoPosterDecoder
                     _diagnostics.FormatReady = true;
                     PerformanceDiagnostics.Record("video.poster.callback", "format", Id);
                 }
+                opaque = pixels;
                 return 1;
             }
             catch
@@ -255,7 +257,8 @@ internal static class VideoPosterDecoder
         {
             try
             {
-                CaptureBuffer? buffer = Volatile.Read(ref _buffer);
+                CaptureBuffer? buffer;
+                lock (_bufferLock) _buffers.TryGetValue(opaque, out buffer);
                 if (buffer == null)
                 { _frame.TrySetException(new InvalidDataException("The video buffer is not ready.")); return IntPtr.Zero; }
                 Marshal.WriteIntPtr(planes, buffer.Pixels);
@@ -264,29 +267,39 @@ internal static class VideoPosterDecoder
                     _diagnostics.LockReturned = true;
                     PerformanceDiagnostics.Record("video.poster.callback", "first lock", Id);
                 }
+                return opaque; // VLC hands this picture identifier back to Unlock.
             }
             catch { _frame.TrySetException(new InvalidDataException("The video buffer could not be locked.")); }
             return IntPtr.Zero;
         }
-        private void Capture()
+        private void Unlock(IntPtr opaque, IntPtr picture, IntPtr planes)
         {
             try
             {
-                CaptureBuffer? buffer = Volatile.Read(ref _buffer);
-                if (_frame.Task.IsCompleted || buffer == null) return;
-                byte[] bytes = new byte[checked(buffer.Pitch * buffer.Height)];
-                Marshal.Copy(buffer.Pixels, bytes, 0, bytes.Length);
-                Frame frame = new(bytes, buffer.Width, buffer.Height, buffer.Pitch, buffer.CodedWidth, buffer.CodedHeight);
-                Volatile.Write(ref _last, frame);
-                int captured = ++_count;
-                if (_diagnostics != null)
+                lock (_bufferLock)
                 {
-                    _diagnostics.CapturedFrames = captured;
-                    PerformanceDiagnostics.Record("video.poster.callback", "frame captured", Id, value: captured);
+                    if (_frame.Task.IsCompleted) return;
+                    if (picture != opaque || !_buffers.TryGetValue(picture, out CaptureBuffer? buffer))
+                    { _frame.TrySetException(new InvalidDataException("The decoded video frame could not be read.")); return; }
+                    Capture(buffer);
                 }
-                if (captured >= 3) _frame.TrySetResult(frame);
             }
             catch { _frame.TrySetException(new InvalidDataException("The decoded video frame could not be read.")); }
+        }
+
+        private void Capture(CaptureBuffer buffer)
+        {
+            byte[] bytes = new byte[checked(buffer.Pitch * buffer.Height)];
+            Marshal.Copy(buffer.Pixels, bytes, 0, bytes.Length);
+            Frame frame = new(bytes, buffer.Width, buffer.Height, buffer.Pitch, buffer.CodedWidth, buffer.CodedHeight);
+            Volatile.Write(ref _last, frame);
+            int captured = ++_count;
+            if (_diagnostics != null)
+            {
+                _diagnostics.CapturedFrames = captured;
+                PerformanceDiagnostics.Record("video.poster.callback", "frame captured", Id, value: captured);
+            }
+            if (captured >= 3) _frame.TrySetResult(frame);
         }
         private void OnError(object? sender, EventArgs args)
         {
@@ -340,9 +353,8 @@ internal static class VideoPosterDecoder
                 // Only actual successful native release permits freeing callback-reachable memory.
                 lock (_bufferLock)
                 {
-                    foreach (IntPtr allocation in _allocations) Marshal.FreeHGlobal(allocation);
-                    _allocations.Clear();
-                    Volatile.Write(ref _buffer, null);
+                    foreach (CaptureBuffer buffer in _buffers.Values) Marshal.FreeHGlobal(buffer.Allocation);
+                    _buffers.Clear();
                 }
                 if (_root.IsAllocated) _root.Free();
                 GC.KeepAlive(_format); GC.KeepAlive(_cleanup); GC.KeepAlive(_lock); GC.KeepAlive(_unlock); GC.KeepAlive(_display);
