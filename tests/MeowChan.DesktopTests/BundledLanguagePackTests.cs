@@ -35,6 +35,22 @@ public sealed class BundledLanguagePackTests : IDisposable
             code + " pack has " + keys + " keys of " + Texts.MaximumPackKeys + " allowed; raise the ceiling in Texts.cs.");
     }
 
+    [Theory]
+    [MemberData(nameof(BundledCodes))]
+    public void InactiveMediaVerificationSwitchHasTranslatedTextWithoutFallback(string code)
+    {
+        using Stream stream = Texts.OpenBundledPack(code);
+        using JsonDocument document = JsonDocument.Parse(stream);
+        JsonElement strings = document.RootElement.GetProperty("strings");
+        Texts.SetLanguage(code);
+        foreach (string key in new[] { "downloadStorage.checkInactiveMediaOnlyOnChange", "downloadStorage.checkInactiveMediaOnlyOnChangeHint" })
+        {
+            string? translation = strings.GetProperty(key).GetString();
+            Assert.False(string.IsNullOrWhiteSpace(translation));
+            Assert.Equal(translation, Texts.T(key));
+        }
+    }
+
     [Fact]
     public void BuiltInCatalogStaysWellBelowTheKeyCeilingAPackMustFit()
     {

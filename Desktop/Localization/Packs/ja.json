@@ -6635,6 +6635,8 @@
     "downloadStorage.volumeCheckIncomplete": "ドライブの確認を完了できませんでした。もう一度お試しください。",
     "downloadStorage.volumeUnconfirmed": "このプロファイルにはダウンロードフォルダーのドライブが記録されていません。設定 → ダウンロードでフォルダーを選択して保存し、ドライブを確定してください。",
     "downloadStorage.pathHint": "別のダウンロードフォルダを保存する際に、既存ファイルの扱いを選択します。",
+    "downloadStorage.checkInactiveMediaOnlyOnChange": "終了したスレッドの保存済みメディアは変更時のみ検証する",
+    "downloadStorage.checkInactiveMediaOnlyOnChangeHint": "既定でオンです。終了したスレッドや、一時停止中、未監視、または接続できないソースでは、ファイルのメタデータ（サイズや更新日時など）をときどき確認します。変更を検出した場合、手動で確認した場合、またはエクスポート時には、引き続き完全な検証を行います。オフにすると、従来のバックグラウンド検証のスケジュールに戻ります。",
     "downloadStorage.verificationHours": "保存したファイルを再確認するまでの時間（時間）",
     "downloadStorage.verificationHoursHint": "MeowChan はファイルの識別情報（サイズや更新日時など）を付けた検証記録を保存します。記録が有効な間は、変更されていないファイルの完全な再確認を省略できます。ファイルの欠落や変更が見つかると、すぐに修復の待ち行列に追加されます。「ローカルファイルを確認」は常に完全な確認を行います。既定値は {0} 時間です。{1}～{2} 時間で指定してください。",
     "downloadStorage.verificationsPerMinute": "バックグラウンドでの再確認数（ファイル数/分）",

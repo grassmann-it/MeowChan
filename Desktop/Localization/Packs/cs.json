@@ -6830,6 +6830,8 @@
     "downloadStorage.volumeCheckIncomplete": "Kontrolu jednotky se nepodařilo dokončit. Zkuste to znovu.",
     "downloadStorage.volumeUnconfirmed": "Tento profil nemá uloženou jednotku pro složku stahování. Potvrďte ji výběrem a uložením složky v Nastavení → Stahování.",
     "downloadStorage.pathHint": "Při uložení jiné složky stahování zvolte, jak naložit se stávajícími soubory.",
+    "downloadStorage.checkInactiveMediaOnlyOnChange": "Kontrolovat uložená média z ukončených vláken jen při změně",
+    "downloadStorage.checkInactiveMediaOnlyOnChangeHint": "Ve výchozím nastavení zapnuto. U ukončených vláken a u pozastavených, nesledovaných nebo nedostupných zdrojů MeowChan kontroluje metadata souborů (například velikost a čas poslední změny) jen občas. Při zjištění změny, ruční kontrole nebo exportu se vždy provede úplná kontrola. Vypnutím obnovíte předchozí plán kontrol na pozadí.",
     "downloadStorage.verificationHours": "Znovu zkontrolovat uložené soubory po (hodiny)",
     "downloadStorage.verificationHoursHint": "MeowChan ukládá záznam o ověření s otiskem souboru (například velikostí a časem poslední změny). Dokud je záznam platný, u nezměněných souborů lze vynechat úplnou kontrolu. Chybějící nebo změněné soubory se ihned po zjištění zařadí k opravě. Příkaz „Zkontrolovat místní soubory“ vždy provede úplnou kontrolu. Výchozí hodnota je {0} hodin. Zadejte {1}–{2} hodin.",
     "downloadStorage.verificationsPerMinute": "Opakované kontroly na pozadí (soubory za minutu)",

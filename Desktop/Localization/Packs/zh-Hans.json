@@ -6635,6 +6635,8 @@
     "downloadStorage.volumeCheckIncomplete": "无法完成驱动器检查。请重试。",
     "downloadStorage.volumeUnconfirmed": "此配置文件尚未记录下载文件夹所在的驱动器。请在“设置 → 下载”中选择并保存文件夹以确认驱动器。",
     "downloadStorage.pathHint": "保存其他下载文件夹时，请选择如何处理现有文件。",
+    "downloadStorage.checkInactiveMediaOnlyOnChange": "仅在有变化时检查已结束主题中保存的媒体",
+    "downloadStorage.checkInactiveMediaOnlyOnChangeHint": "默认开启。对于已结束的主题以及已暂停、未关注或无法访问的来源，MeowChan 只会偶尔检查文件元数据（例如大小和修改时间）。检测到变化、手动检查或导出时，仍会执行完整检查。关闭此选项可恢复之前的后台检查计划。",
     "downloadStorage.verificationHours": "重新检查已保存文件的间隔（小时）",
     "downloadStorage.verificationHoursHint": "MeowChan 会保存带有文件标记（例如大小和修改时间）的验证凭据。凭据有效时，未更改的文件可以跳过完整复查。发现文件缺失或更改后，会立即将其加入修复队列。“检查本地文件”始终执行完整检查。默认值为 {0} 小时。请输入 {1} 到 {2} 小时。",
     "downloadStorage.verificationsPerMinute": "后台复查（文件数/分钟）",

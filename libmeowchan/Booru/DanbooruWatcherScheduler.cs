@@ -45,7 +45,7 @@ namespace MeowChan.Booru;
 /// high-water mark and cooldown stay as they are; clearing the gate wakes the loop.
 /// </para>
 /// </summary>
-internal sealed class DanbooruWatcherScheduler : IAsyncDisposable
+internal sealed partial class DanbooruWatcherScheduler : IAsyncDisposable
 {
     private static readonly TimeSpan MaximumSingleWait = TimeSpan.FromHours(6);
     private static readonly TimeSpan DefaultMaximumProviderCooldown = TimeSpan.FromHours(24);

@@ -1,0 +1,146 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using MeowChan.Archive;
+using MeowChan.Booru;
+using MeowChan.Desktop;
+using MeowChan.Persistence;
+using MeowChan.Storage;
+
+namespace MeowChan.DesktopTests;
+
+public sealed class MediaInventorySweepTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 12, 5, 12, 0, 0, TimeSpan.Zero);
+    private static readonly TimeSpan Period = TimeSpan.FromHours(72);
+
+    [Fact]
+    public async Task ReceiptlessLinkedOriginalBaselinesBeforeAnyByteCheckAndDetectsChangeWhileOffline()
+    {
+        using TempDirectory temp = new();
+        var item = await SeedAsync(temp.Path);
+        List<string> warnings = new();
+        var sweep = new MediaInventorySweep(temp.Path, (_, reason) => warnings.Add(reason));
+        var ct = CancellationToken.None;
+        Assert.False(await sweep.ObserveAsync(item, () => true, () => true, true, Period, Now, ct));
+        Assert.False(await sweep.ObserveAsync(item, () => true, () => false, true, Period, Now + Period - TimeSpan.FromHours(6), ct));
+
+        byte[] changed = [4, 3, 2, 1];
+        await File.WriteAllBytesAsync(item.Path!, changed, ct);
+        File.SetLastWriteTimeUtc(item.Path!, Now.UtcDateTime);
+        Assert.False(await sweep.ObserveAsync(item, () => false, () => false, true, Period, Now + Period, ct));
+        Assert.False(await sweep.ObserveAsync(item, () => true, () => false, false, Period, Now + Period, ct));
+        Assert.Empty(warnings);
+        Assert.True(await sweep.ObserveAsync(item, () => true, () => false, true, Period, Now + Period, ct));
+        Assert.Single(warnings);
+        Assert.Equal(changed, await File.ReadAllBytesAsync(item.Path!, ct));
+        Assert.False(await sweep.ObserveAsync(item, () => true, () => false, true, Period, Now + Period, ct));
+    }
+
+    [Fact]
+    public async Task ReceiptIsAlreadyABaselineAndNoDurableEvidenceIsRenewed()
+    {
+        using TempDirectory temp = new();
+        var item = await SeedAsync(temp.Path);
+        var ct = CancellationToken.None;
+        string manifest = Path.Combine(item.Directory, MediaStore.ManifestFileName);
+        var stamp = new VerifiedOriginalStamp(item.Path!, RegularProfileFile.TryGetIdentity(item.Path!)!.Value,
+            RegularProfileFile.TryGetIdentity(manifest)!.Value, item.AssetId);
+        item = item with { Path = null, Receipt = stamp };
+        File.Delete(stamp.OriginalPath);
+        byte[] before = await File.ReadAllBytesAsync(manifest, ct);
+        List<string> warnings = new();
+        var sweep = new MediaInventorySweep(temp.Path, (_, reason) => warnings.Add(reason));
+        Assert.True(await sweep.ObserveAsync(item, () => true, () => false, true, Period, Now, ct));
+        Assert.Contains("missing", Assert.Single(warnings), StringComparison.Ordinal);
+        Assert.False(File.Exists(stamp.OriginalPath));
+        Assert.Equal(before, await File.ReadAllBytesAsync(manifest, ct));
+    }
+
+    [Fact]
+    public async Task ManifestRewriteAloneDoesNotRehashAnInactiveOriginal()
+    {
+        using TempDirectory temp = new();
+        var item = await SeedAsync(temp.Path);
+        string manifest = Path.Combine(item.Directory, MediaStore.ManifestFileName);
+        var stamp = new VerifiedOriginalStamp(item.Path!, RegularProfileFile.TryGetIdentity(item.Path!)!.Value,
+            RegularProfileFile.TryGetIdentity(manifest)!.Value, item.AssetId);
+        var sweep = new MediaInventorySweep(temp.Path, (_, reason) => Assert.Fail(reason));
+        await File.AppendAllTextAsync(manifest, "\n");
+        Assert.False(await sweep.ObserveAsync(item with { Receipt = stamp }, () => true, () => false,
+            true, Period, Now, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task PeriodicByteSlotRequiresPermissionAndCancellationIsObserved()
+    {
+        using TempDirectory temp = new();
+        // Booru links identify the asset and its actual path, not the requested filename.
+        var item = (await SeedAsync(temp.Path)) with { Name = null };
+        var ct = CancellationToken.None;
+        var sweep = new MediaInventorySweep(temp.Path, (_, reason) => Assert.Fail(reason));
+        Assert.False(await sweep.ObserveAsync(item, () => true, () => true, true, Period, Now, ct));
+        Assert.False(await sweep.ObserveAsync(item, () => true, () => false, true, Period, Now + Period, ct));
+        Assert.False(await sweep.ObserveAsync(item, () => true, () => true, true, Period, Now + Period, ct));
+        DateTimeOffset nextSample = Now + Period + TimeSpan.FromHours(6);
+        Assert.True(await sweep.ObserveAsync(item, () => true, () => true, true, Period, nextSample, ct));
+        Assert.False(await sweep.ObserveAsync(item, () => true, () => true, true, Period, nextSample, ct));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => sweep.ObserveAsync(item, () => true,
+            () => true, true, Period, Now, new CancellationToken(canceled: true)));
+    }
+
+    [Theory]
+    [InlineData("Active", "Completed", 1, 1, true)]
+    [InlineData("Checking", "PartialBudgetLimited", 1, 2, true)]
+    [InlineData("Paused", "Completed", 1, 1, false)]
+    [InlineData("Removed", "Completed", 1, 1, false)]
+    [InlineData("Cooldown", "Completed", 1, 1, false)]
+    [InlineData("Active", "SourceUnavailable", 0, 1, false)]
+    [InlineData("Active", "Completed", 1, 3, false)]
+    public void BooruPeriodicityNeedsRecentSuccessfulCheckOfAnActiveWatcher(string state, string result,
+        int pages, int ageHours, bool expected)
+    {
+        DateTimeOffset finished = Now.AddHours(-ageHours);
+        var last = new DanbooruWatcherCheckSummary(Enum.Parse<DanbooruWatcherCheckKind>(result), finished,
+            finished, pages, 0, 0, 0, 0, 0, 0);
+        Assert.Equal(expected, DanbooruWatcherScheduler.IsRecentReachableWatch(
+            Enum.Parse<DanbooruWatcherState>(state), last, Now, TimeSpan.FromHours(1)));
+    }
+
+    [Fact]
+    public void SearchResultsAndOtherInstancesDoNotBorrowAnActiveWatcher()
+    {
+        var claim = new BooruPostClaim("danbooru", "123", BooruPostClaimPresence.None);
+        var post = new BooruPostRecord("danbooru", "123", claim, Now, Now, Findings:
+            [new("1", BooruFindingKind.Search, "active", "cat", Now), new("2", BooruFindingKind.Watcher, "paused", "cat", Now)]);
+        static bool Reachable(string id) => id == "active";
+        Assert.False(DesktopSessionHost.HasReachableOriginalWatcher(post, Reachable));
+        post = post with { Findings = [new("3", BooruFindingKind.Watcher, "active", "cat", Now)] };
+        Assert.True(DesktopSessionHost.HasReachableOriginalWatcher(post, Reachable));
+        Assert.False(DesktopSessionHost.HasReachableOriginalWatcher(post with { InstanceId = "other" }, Reachable));
+    }
+
+    private static async Task<MediaInventorySweep.Original> SeedAsync(string directory)
+    {
+        var ct = CancellationToken.None;
+        byte[] bytes = [1, 2, 3, 4];
+        const string name = "original.png";
+        const string mediaId = "123";
+        string path = Path.Combine(directory, name);
+        await File.WriteAllBytesAsync(path, bytes, ct);
+        await File.WriteAllTextAsync(Path.Combine(directory, MediaStore.ManifestFileName), JsonSerializer.Serialize(new
+        {
+            Version = 1,
+            Entries = new Dictionary<string, object>
+            {
+                [name] = new
+                {
+                    MediaIdentifier = mediaId, Variant = "original", SourceUrl = "https://cdn.example.test/original.png",
+                    FileName = name, Length = bytes.Length, Sha256 = Convert.ToHexStringLower(SHA256.HashData(bytes)),
+                    Md5 = Convert.ToBase64String(MD5.HashData(bytes))
+                }
+            }
+        }), ct);
+        string asset = Assert.Single((await MediaAssetReader.OpenAsync(directory, ct)).GetPage()).AssetId;
+        return new(directory, name, asset, path, mediaId, "original");
+    }
+}
