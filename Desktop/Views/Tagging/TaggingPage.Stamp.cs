@@ -10,7 +10,6 @@ using Avalonia.Controls.Presenters;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
-using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -26,20 +25,22 @@ public sealed partial class TaggingPage
 {
     internal const string StampCommandId = "tagging.stamp";
     private const int StampPreviewCount = 2;
+    private const double StampEditorMinWidth = 320;
+    private const double StampTagInputMinWidth = 160;
     private readonly Button _stampButton = new TaggingActivationButton() { Name = "TaggingStamp", Classes = { "bar-button" } };
     private readonly TextBlock _stampSummary = new() { Name = "TaggingStampSummary", VerticalAlignment = VerticalAlignment.Center };
     private readonly StackPanel _stampPreview = new() { Name = "TaggingStampPreview",
-        Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
+        Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space4, VerticalAlignment = VerticalAlignment.Center };
     private readonly Flyout _stampFlyout = new() { Placement = PlacementMode.BottomEdgeAlignedLeft, OverlayDismissEventPassThrough = true };
     private readonly TrimTipTextBlock _stampHeading = new() { Name = "TaggingStampHeading", VerticalAlignment = VerticalAlignment.Center, Classes = { "card-title" } };
     private readonly HelpButton _stampHelp = new() { Name = "TaggingStampHelp", HelpKey = "help.taggingStamp" };
-    private readonly Button _stampClose = new() { Name = "TaggingStampClose", Classes = { "subtle" } };
-    private readonly WrapPanel _stampChips = new() { Name = "TaggingStampChips",
-        [!WrapPanel.ItemSpacingProperty] = new DynamicResourceExtension("Workspace.Space.8"),
-        [!WrapPanel.LineSpacingProperty] = new DynamicResourceExtension("Workspace.Space.8") };
-    private readonly TextBox _stampInput = new() { Name = "TaggingStampInput", MinWidth = 160 };
+    private readonly Button _stampClose = new() { Name = "TaggingStampClose" };
+    private readonly WrapPanel _stampChips = new() { Name = "TaggingStampChips", Classes = { "workspace-tool-group" } };
+    private readonly TextBlock _stampEmpty = new() { Classes = { "workspace-help" }, IsVisible = false };
+    private readonly TextBox _stampInput = new() { Name = "TaggingStampInput", MinWidth = StampTagInputMinWidth };
     private readonly Button _stampAdd = new() { Name = "TaggingStampAdd", VerticalAlignment = VerticalAlignment.Center };
-    private readonly TextBlock _stampFeedback = new() { Name = "TaggingStampFeedback", TextWrapping = TextWrapping.Wrap, IsVisible = false };
+    private readonly TextBlock _stampFeedback = new() { Name = "TaggingStampFeedback", Classes = { "workspace-meta" },
+        TextWrapping = TextWrapping.Wrap, IsVisible = false };
     private int _stampCapacity = QuickTagOptions.DefaultStampSize;
     private int _stampVisit;
     private bool _compactStamp;
@@ -82,26 +83,27 @@ public sealed partial class TaggingPage
     {
         WorkViewElement.SetId(_stampButton, "tagging.stamp");
         AutomationProperties.SetAutomationId(_stampInput, "tagging.stamp-input");
-        StackPanel trigger = new() { Orientation = Orientation.Horizontal, Spacing = 8,
+        StackPanel trigger = new() { Classes = { "workspace-tool-group" },
             Children = { CommandBindings.NamedIcon("tag"), _stampSummary, _stampPreview, CommandBindings.NamedIcon("chevron-down", 12) } };
         AutomationProperties.SetAccessibilityView(trigger, AccessibilityView.Raw);
         _stampButton.Content = trigger;
         PopupToggle.BindFlyout(_stampButton, _stampFlyout, StampCommandId);
         PopupToggle.BindFlyout(_stampHelp, _stampHelp.Popover);
-        CommandBindings.EnsureIconBeforeText(_stampAdd, "plus");
+        CommandBindings.EnsureIconBeforeText(_stampAdd, "plus", wrapLabel: true);
+        ToolTip.SetShowOnDisabled(_stampAdd, true);
 
-        Grid header = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), ColumnSpacing = 8,
+        Grid header = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), ColumnSpacing = WorkspaceMetrics.Space8,
             Children = { _stampHeading, _stampHelp, _stampClose } };
         Grid.SetColumn(_stampHelp, 1);
         Grid.SetColumn(_stampClose, 2);
-        Grid entry = new() { Name = "TaggingStampEditor", ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8,
+        PageHeader entry = new() { Name = "TaggingStampEditor", TitleMinWidth = StampTagInputMinWidth,
             Children = { _stampInput, _stampAdd } };
-        Grid.SetColumn(_stampAdd, 1);
+        PageHeader.SetRole(_stampAdd, PageHeaderRole.Actions);
         ScrollViewer chips = new() { Content = _stampChips, MaxHeight = 240, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
         chips.Bind(IsVisibleProperty, _stampChips.GetObservable(IsVisibleProperty));
-        StackPanel body = new() { Name = "TaggingStampPopover", MinWidth = 320, MaxWidth = 432, Spacing = 8,
-            Children = { header, chips, entry, _stampFeedback } };
+        StackPanel body = new() { Name = "TaggingStampPopover", MinWidth = StampEditorMinWidth, MaxWidth = 432,
+            Classes = { "workspace-section-header" }, Children = { header, _stampEmpty, chips, entry, _stampFeedback } };
         AutomationProperties.SetHeadingLevel(_stampHeading, 2);
         AutomationProperties.SetLiveSetting(_stampFeedback, AutomationLiveSetting.Polite);
         KeyboardNavigation.SetTabNavigation(body, KeyboardNavigationMode.Cycle);
@@ -156,6 +158,7 @@ public sealed partial class TaggingPage
         };
         _stampClose.Click += (_, _) => CloseStamp(restoreFocus: true);
         _stampAdd.Click += async (_, _) => await AddStampAsync(_stampInput.Text);
+        _stampInput.TextChanged += (_, _) => UpdateStampEditorState();
         TagSuggestionInput.AttachPaste(_stampInput);
         _stampInput.KeyDown += async (_, e) =>
         {
@@ -255,24 +258,39 @@ public sealed partial class TaggingPage
         foreach (string name in names) _stampChips.Children.Add(StampChip(name));
         _stampChips.IsVisible = names.Count > 0;
         string? emptyHint = names.Count == 0 ? Texts.T("tagging.page.stamp.empty") : null;
+        _stampEmpty.Text = emptyHint;
+        _stampEmpty.IsVisible = emptyHint != null;
         ToolTip.SetTip(_stampInput, emptyHint);
         if (!_stampFeedback.IsVisible) AutomationProperties.SetHelpText(_stampInput, emptyHint);
-        _stampAdd.IsEnabled = CanChange;
-        _stampInput.IsReadOnly = !CanChange;
+        UpdateStampEditorState();
+    }
+
+    private void UpdateStampEditorState()
+    {
+        bool canChange = CanChange;
+        _stampInput.IsReadOnly = !canChange;
+        _stampAdd.IsEnabled = canChange && !string.IsNullOrWhiteSpace(_stampInput.Text);
+        _stampAdd.Classes.Set("primary", _stampAdd.IsEnabled);
+        string? reason = _stampAdd.IsEnabled ? null : canChange ? Texts.T("tags.input.several")
+            : _queueWork.ErrorText ?? Texts.T(_queueWork.Busy ? "queue.error.busy" : "media.menu.reason.unavailable");
+        ToolTip.SetTip(_stampAdd, reason);
+        AutomationProperties.SetHelpText(_stampAdd, reason);
     }
 
     private StackPanel StampChip(string name)
     {
         Border chip = WorkspaceChips.MarkReadOnly(WorkspaceChips.CreateBadge("TaggingStampChip", name));
         chip.VerticalAlignment = VerticalAlignment.Center;
-        Button remove = new() { IsEnabled = CanChange, Classes = { "subtle" } };
+        chip.MaxWidth = StampEditorMinWidth - WorkspaceMetrics.InputHeight - WorkspaceMetrics.Space4;
+        Button remove = new() { IsEnabled = CanChange, VerticalAlignment = VerticalAlignment.Center };
         WorkspaceIcons.MakeSquare(remove, WorkspaceIcons.CloseSmall, Texts.T("tagging.page.stamp.remove", name));
         remove.Click += async (_, _) => await RemoveStampAsync(name);
-        return new StackPanel { Orientation = Orientation.Horizontal, Children = { chip, remove } };
+        return new StackPanel { Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space4, Children = { chip, remove } };
     }
 
-    private void ShowStampFeedback(string? message)
+    private void ShowStampFeedback(string? message, bool failed = false)
     {
+        _stampFeedback.Classes.Set("workspace-error", failed);
         _stampFeedback.Text = message;
         _stampFeedback.IsVisible = !string.IsNullOrEmpty(message);
         AutomationProperties.SetHelpText(_stampInput, message ?? ToolTip.GetTip(_stampInput) as string);
@@ -283,7 +301,7 @@ public sealed partial class TaggingPage
         if (string.IsNullOrWhiteSpace(text) || !CanChange) return;
         int visit = _stampVisit;
         Task<bool> added = _queueWork.AddStampAsync(text, _sharedStamp?.Capacity ?? _stampCapacity);
-        _stampAdd.IsEnabled = CanChange;
+        UpdateStampEditorState();
         UpdateActions();
         bool done = await added;
         if (_queueWork.Ended) return;
@@ -291,7 +309,7 @@ public sealed partial class TaggingPage
         Show();
         if (!StampOpen || visit != _stampVisit) return;
         if (done && string.Equals(_stampInput.Text, text, StringComparison.Ordinal)) _stampInput.Text = string.Empty;
-        ShowStampFeedback(feedback);
+        ShowStampFeedback(feedback, failed: !done);
         _stampInput.Focus();
     }
 
@@ -304,7 +322,7 @@ public sealed partial class TaggingPage
         string? feedback = _queueWork.Status;
         Show();
         if (!StampOpen || visit != _stampVisit) return;
-        if (done) _stampInput.Focus();
-        ShowStampFeedback(feedback);
+        ShowStampFeedback(feedback, failed: !done);
+        _stampInput.Focus();
     }
 }
