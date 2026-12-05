@@ -273,7 +273,7 @@ internal sealed class BooruOriginalQueue
     /// </summary>
     internal async Task<BooruOriginalAdmission> AdmitAsync(BooruPostClaim post, BooruFindingKind kind,
         string? watcherId = null, string? query = null, CancellationToken cancellationToken = default,
-        long? observationStamp = null, BooruCatalogPageBatch? pageBatch = null)
+        long? observationStamp = null, BooruCatalogPageBatch? pageBatch = null, ProfileAdmissionToken? admission = null)
     {
         ArgumentNullException.ThrowIfNull(post);
         cancellationToken.ThrowIfCancellationRequested();
@@ -281,7 +281,7 @@ internal sealed class BooruOriginalQueue
         if (!Owns(post.Identity) || !post.Identity.IsValid)
             throw new ArgumentException("The Booru post belongs to a different source or has an invalid identity.", nameof(post));
         Observation observation = new(post, kind, watcherId, query, _timeProvider.GetUtcNow(),
-            observationStamp ?? BooruObservationClock.Next(), pageBatch);
+            observationStamp ?? BooruObservationClock.Next(), pageBatch, admission);
         return (await AdmitStoredAsync(BooruMediaKey.Original(post.Identity), mode, cancellationToken, observation).ConfigureAwait(false))!;
     }
 
@@ -296,7 +296,7 @@ internal sealed class BooruOriginalQueue
 
     /// <summary>Orders a provider's withdrawal and content evidence with admission and publication.</summary>
     internal async Task<bool> ObserveContentAsync(BooruPostClaim post, long observationStamp,
-        CancellationToken cancellationToken, bool withdrawOriginal = false)
+        CancellationToken cancellationToken, bool withdrawOriginal = false, ProfileAdmissionToken? admission = null)
     {
         if (!Owns(post.Identity) || !post.Identity.IsValid)
             throw new ArgumentException("The Booru post belongs to a different source or has an invalid identity.", nameof(post));
@@ -331,7 +331,7 @@ internal sealed class BooruOriginalQueue
                     && _originalObservationStamps.GetValueOrDefault(key) == UnavailableSince(key, false));
                 _contentObservations[post.Identity] = next with { NeedsPersistence = true, PendingWithdrawal = pendingWithdrawal };
                 changed = PersistObservedContent(post.Identity, previous, next.Known, pendingWithdrawal, cancellationToken,
-                    observedMedia);
+                    observedMedia, admission);
                 _contentObservations[post.Identity] = next with { NeedsPersistence = false, PendingWithdrawal = false };
             }
         }
@@ -349,7 +349,7 @@ internal sealed class BooruOriginalQueue
     }
 
     private bool PersistObservedContent(BooruPostKey key, ContentObservation previous, BooruPostClaim? known,
-        bool withdraw, CancellationToken cancellationToken, BooruPostClaim? observedMedia)
+        bool withdraw, CancellationToken cancellationToken, BooruPostClaim? observedMedia, ProfileAdmissionToken? admission)
     {
         var attempted = known?.Fields ?? BooruPostClaimPresence.None;
         try
@@ -365,12 +365,12 @@ internal sealed class BooruOriginalQueue
             var update = known is null || attempted == 0 ? null : ContentIdentity(known).WithContent(known, attempted);
             if (update is null && !withdraw && !_catalog.NeedsContentConfirmation(key)) return false;
             return _catalog.SaveObservedContent(key, _timeProvider.GetUtcNow(), cancellationToken,
-                update, withdraw, known?.Fields ?? BooruPostClaimPresence.None, observedMedia);
+                update, withdraw, known?.Fields ?? BooruPostClaimPresence.None, observedMedia, admission);
         }
         catch (Exception exception) when (BooruCatalogPersistenceException.IsStoreWriteFailure(exception)
             || exception is OperationCanceledException)
         {
-            _catalog.MarkContentUnconfirmed(key, attempted | (withdraw ? BooruPostClaimPresence.Media : 0));
+            _catalog.MarkContentUnconfirmed(key, attempted | (withdraw ? BooruPostClaimPresence.Media : 0), admission);
             throw;
         }
     }
@@ -691,7 +691,8 @@ internal sealed class BooruOriginalQueue
 
     /// <summary>The claim and finding an explicit request stores in the same write as its intent.</summary>
     private sealed record Observation(BooruPostClaim Post, BooruFindingKind Kind, string? WatcherId, string? Query,
-        DateTimeOffset ObservedAtUtc, long ObservationStamp, BooruCatalogPageBatch? PageBatch = null);
+        DateTimeOffset ObservedAtUtc, long ObservationStamp, BooruCatalogPageBatch? PageBatch = null,
+        ProfileAdmissionToken? Admission = null);
 
     private enum AdmissionStep { AlreadyLinked, AlreadyQueued, NotPending, KeptCancelled, SaveRefusal, Unavailable, ContentBlocked, Admit }
 
@@ -824,7 +825,7 @@ internal sealed class BooruOriginalQueue
                                              BooruOriginalIntent.Requested, AwaitingAdmission: true),
                                         _ => null
                                     };
-                                }, cancellationToken, seen.PageBatch);
+                                }, cancellationToken, seen.PageBatch, seen.Admission);
                         }
                         catch (Exception exception) when (step == AdmissionStep.SaveRefusal
                             && BooruCatalogPersistenceException.IsStoreWriteFailure(exception))

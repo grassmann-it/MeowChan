@@ -790,7 +790,8 @@ internal sealed partial class DanbooruWatcherScheduler : IAsyncDisposable
             // OperationCanceledException from a token that is not this check's (plugin worker lifetime);
             // RunPagesAsync maps that one per call, this is the last line for everything else.
             DanbooruWatcherCheckSummary failed = FaultRun(watcherId, running, started, counters, manual,
-                cancelled: exception is OperationCanceledException && check.IsCancellationRequested);
+                cancelled: (exception is OperationCanceledException && check.IsCancellationRequested)
+                    || running.Use is { IsUncut: false });
             return RecordRun(watcherId, running, failed, counters);
         }
         finally
@@ -866,9 +867,30 @@ internal sealed partial class DanbooruWatcherScheduler : IAsyncDisposable
                 return Summary(DanbooruWatcherCheckKind.Failed, started, counters, "cursor_missing", manual);
             }
 
-            if (check.IsCancellationRequested)
+            if (check.IsCancellationRequested || running.Use is { IsUncut: false })
                 return CancelRun(watcherId, current, started, counters, manual, running);
-            using var receipt = _catalog.BeginContentRequest(_sourceId, BooruPostKey.DefaultInstance);
+            IDisposable openedReceipt;
+            try
+            {
+                openedReceipt = _catalog.BeginContentRequest(_sourceId, BooruPostKey.DefaultInstance,
+                    admission: running.Use?.Admission);
+            }
+            catch (Exception) when (check.IsCancellationRequested || running.Use is { IsUncut: false })
+            {
+                return CancelRun(watcherId, current, started, counters, manual, running);
+            }
+            catch (Exception exception) when (BooruCatalogPersistenceException.IsStoreWriteFailure(exception))
+            {
+                lock (_sync)
+                {
+                    if (!manual)
+                        _persistBackoffUntil = Max(_persistBackoffUntil, _time.GetUtcNow() + _options.UnavailableRetry);
+                    if (IsCurrentLocked(watcherId, current))
+                        CommitWithoutRequestLocked(DanbooruWatcher.ApplyError(current, "persist_failed", _time.GetUtcNow()).Watcher, running);
+                }
+                return Summary(DanbooruWatcherCheckKind.Failed, started, counters, "persist_failed", manual);
+            }
+            using IDisposable receipt = openedReceipt;
             DanbooruWatcherSearchOutcome outcome;
             try
             {
@@ -979,7 +1001,7 @@ internal sealed partial class DanbooruWatcherScheduler : IAsyncDisposable
                     BooruCatalogPersistenceException? failure = null;
                     foreach (BooruPostClaim post in received.Posts)
                     {
-                        try { await _admission.ObserveAsync(post, received.ObservationStamp, CancellationToken.None).ConfigureAwait(false); }
+                        try { await _admission.ObserveAsync(post, received.ObservationStamp, running.Use?.Admission, CancellationToken.None).ConfigureAwait(false); }
                         catch (BooruCatalogPersistenceException error) { failure ??= error; }
                     }
                     if (failure is not null) throw failure;
@@ -998,7 +1020,7 @@ internal sealed partial class DanbooruWatcherScheduler : IAsyncDisposable
                     counters.NewPosts++;
                     check.Token.ThrowIfCancellationRequested();
                     DanbooruWatcherStagedAdmission admission = await _admission.StageAsync(claim, watcherId,
-                        current.CanonicalQuery, received.ObservationStamp, pageBatch, check.Token).ConfigureAwait(false);
+                        current.CanonicalQuery, received.ObservationStamp, pageBatch, running.Use?.Admission, check.Token).ConfigureAwait(false);
                     if (admission.Release is null)
                     {
                         if (admission.Result == DanbooruWatcherAdmissionResult.SourceUnavailable)

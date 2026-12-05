@@ -3,6 +3,7 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Archive;
+using MeowChan.Persistence;
 
 namespace MeowChan.Booru;
 
@@ -27,9 +28,12 @@ internal sealed class DanbooruWatcherQueueAdmission : IDanbooruWatcherAdmissionP
         ArgumentNullException.ThrowIfNull(catalog);
     }
 
-    public async Task ObserveAsync(BooruPostClaim post, long stamp, CancellationToken cancellationToken)
+    public Task ObserveAsync(BooruPostClaim post, long stamp, CancellationToken cancellationToken) =>
+        ObserveAsync(post, stamp, admission: null, cancellationToken);
+
+    public async Task ObserveAsync(BooruPostClaim post, long stamp, ProfileAdmissionToken? admission, CancellationToken cancellationToken)
     {
-        try { await _originals.ObserveContentAsync(post, stamp, cancellationToken).ConfigureAwait(false); }
+        try { await _originals.ObserveContentAsync(post, stamp, cancellationToken, admission: admission).ConfigureAwait(false); }
         catch (Exception exception) when (BooruCatalogPersistenceException.IsStoreWriteFailure(exception))
         {
             throw new BooruCatalogPersistenceException(exception);
@@ -53,16 +57,20 @@ internal sealed class DanbooruWatcherQueueAdmission : IDanbooruWatcherAdmissionP
         return await MapAsync(admission).ConfigureAwait(false);
     }
 
+    public Task<DanbooruWatcherStagedAdmission> StageAsync(BooruPostClaim post, string watcherId, string query,
+        long stamp, BooruCatalogPageBatch pageBatch, CancellationToken cancellationToken) =>
+        StageAsync(post, watcherId, query, stamp, pageBatch, admission: null, cancellationToken);
+
     public async Task<DanbooruWatcherStagedAdmission> StageAsync(BooruPostClaim post, string watcherId, string query,
-        long stamp, BooruCatalogPageBatch pageBatch, CancellationToken cancellationToken)
+        long stamp, BooruCatalogPageBatch pageBatch, ProfileAdmissionToken? admission, CancellationToken cancellationToken)
     {
-        BooruOriginalAdmission admission = await _originals.AdmitAsync(post, BooruFindingKind.Watcher, watcherId, query,
-            cancellationToken, stamp, pageBatch).ConfigureAwait(false);
-        if (admission.DeferredEnqueue is { } enqueue)
+        BooruOriginalAdmission staged = await _originals.AdmitAsync(post, BooruFindingKind.Watcher, watcherId, query,
+            cancellationToken, stamp, pageBatch, admission).ConfigureAwait(false);
+        if (staged.DeferredEnqueue is { } enqueue)
             return new(DanbooruWatcherAdmissionResult.Queued,
                 async token => await MapAsync(await enqueue(token).ConfigureAwait(false)).ConfigureAwait(false),
-                admission.AbandonDeferred);
-        return new(await MapAsync(admission).ConfigureAwait(false));
+                staged.AbandonDeferred);
+        return new(await MapAsync(staged).ConfigureAwait(false));
     }
 
     private static async Task<DanbooruWatcherAdmissionResult> MapAsync(BooruOriginalAdmission admission)
