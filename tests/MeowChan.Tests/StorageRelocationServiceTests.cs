@@ -982,6 +982,45 @@ public sealed class StorageRelocationServiceTests
     }
 
     [Fact]
+    public async Task SwitchingLegacyJournalWithRenumberedProfileExplainsRecoveryWithoutChangingTheCheckpoint()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        using TempDirectory temp = new();
+        string checkpoint;
+        string source;
+        string target;
+        await using (Fixture f = await Fixture.OpenAsync(temp.Path))
+        {
+            source = await f.SeedAsync(First);
+            f.PutWork(First, source, MediaWorkStatus.Succeeded);
+            f.CurrentRoot = f.Target;
+            f.Service.AfterSwitchMarkerForTests = () => throw new IOException("Interrupted after Switching");
+            Assert.Equal(StorageRelocationState.Blocked, (await f.Service.StartAsync(f.Select(First))).State);
+            var journal = Assert.IsType<RelocationJournal>(new StorageRelocationJournal(f.Lease).Read());
+            var stage = Assert.IsType<RelocationStage>(journal.Current);
+            Assert.True(stage.Switching);
+            target = Path.Combine(stage.Target(f.Target), Path.GetFileName(source));
+            checkpoint = Path.Combine(f.Profile, StorageRelocationJournal.FileName);
+        }
+
+        // Simulate the old writer's journal and a changed device number without weakening the current writer's ownership guard.
+        var json = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(checkpoint))!.AsObject();
+        string profileIdentity = json["profileIdentity"]!.GetValue<string>();
+        json.Remove("profileVolume");
+        json.Remove("targetVolume");
+        json["profileIdentity"] = (profileIdentity[0] == '0' ? "1" : "0") + profileIdentity[1..];
+        File.WriteAllText(checkpoint, json.ToJsonString());
+        byte[] before = File.ReadAllBytes(checkpoint);
+
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() => Fixture.OpenAsync(temp.Path, configuredTarget: true));
+        Assert.Contains("Linux remount", error.Message, StringComparison.Ordinal);
+        Assert.Contains("verified pre-transfer backup", error.Message, StringComparison.Ordinal);
+        Assert.Equal(before, File.ReadAllBytes(checkpoint));
+        Assert.Equal(Bytes, File.ReadAllBytes(source));
+        Assert.Equal(Bytes, File.ReadAllBytes(target));
+    }
+
+    [Fact]
     public async Task CurrentAndFreshlySelectedDestinationPreviewsRequireTheVerifiedVolume()
     {
         using TempDirectory temp = new();

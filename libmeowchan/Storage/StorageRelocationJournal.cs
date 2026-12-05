@@ -196,8 +196,13 @@ internal sealed class StorageRelocationJournal(ProfileLease lease, Action<string
 
     private void ValidateProfile(RelocationJournal journal)
     {
-        if (!IsOwner(journal))
-            throw new InvalidDataException("The relocation journal belongs to another physical profile directory.");
+        if (IsOwner(journal)) return;
+        if (OperatingSystem.IsLinux() && journal.ProfileVolume == null && journal.Current is { Switching: true })
+            throw new InvalidDataException("The interrupted storage transfer cannot verify the original profile directory. "
+                + "This older journal has no profile volume ID; a Linux remount can change the recorded device number. "
+                + "Keep the journal and both media copies. Retry on the original mount only if it still has the recorded identity; "
+                + "otherwise recover from a verified pre-transfer backup in a separate location or seek assistance.");
+        throw new InvalidDataException("The relocation journal belongs to another physical profile directory.");
     }
 
     internal bool IsOwner(RelocationJournal journal) =>
