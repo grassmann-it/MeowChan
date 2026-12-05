@@ -418,7 +418,8 @@ public sealed class RequestPolicyHandler : HttpMessageHandler
                 catch (HttpRequestException exception) { failure = exception; }
                 catch (TimeoutException exception) { failure = exception; }
 
-                if (response != null && !IsTransient(response.StatusCode)) return response;
+                if (response != null && (BrowserChallengeException.IsChallenge(response) || !IsTransient(response.StatusCode)))
+                    return response;
 
                 _policy.RecordFailure(host, response?.Headers.RetryAfter, attempt);
                 if (attempt == attempts)

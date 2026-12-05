@@ -22,7 +22,22 @@ public partial class DownloadQueue
         set => Volatile.Write(ref _downloadArchivedThumbnailsOnMissingOriginals, value);
     }
 
-    private sealed record HostRateLimitState(DateTimeOffset BackoffUntil, int ConsecutiveRateLimits);
+    internal const int HostBackoffStartDefaultSeconds = 15, HostBackoffStartMinSeconds = 1, HostBackoffStartMaxSeconds = 60;
+    internal const int HostBackoffCapDefaultSeconds = 300, HostBackoffCapMinSeconds = 60, HostBackoffCapMaxSeconds = 3600;
+    internal static readonly TimeSpan HostBackoffQuietPeriod = TimeSpan.FromMinutes(10);
+    private (int Start, int Cap) _hostBackoffBounds = (HostBackoffStartDefaultSeconds, HostBackoffCapDefaultSeconds);
+
+    internal void UpdateHostBackoffBounds(int startSeconds, int capSeconds)
+    {
+        lock (_stateLock)
+            _hostBackoffBounds = (Math.Clamp(startSeconds, HostBackoffStartMinSeconds, HostBackoffStartMaxSeconds),
+                Math.Clamp(capSeconds, HostBackoffCapMinSeconds, HostBackoffCapMaxSeconds));
+    }
+
+    private sealed record HostRateLimitState(DateTimeOffset BackoffUntil, int ConsecutiveRateLimits)
+    {
+        public bool ExpiryScanned { get; set; }
+    }
 
     // Per-host HTTP 429 cooldown so queued jobs to a rate-limited host pause without blocking other hosts.
     // Only expiry ends the cooldown: local reuse or an already admitted transfer can finish while it is active.
@@ -32,16 +47,19 @@ public partial class DownloadQueue
     {
         if (string.IsNullOrWhiteSpace(host)) return null;
         lock (_stateLock)
-            return _hostBackoffs.TryGetValue(host.Trim(), out HostRateLimitState? state) ? state.BackoffUntil : null;
+            return _hostBackoffs.TryGetValue(host.Trim(), out HostRateLimitState? state)
+                && state.BackoffUntil > _timeProvider.GetUtcNow() ? state.BackoffUntil : null;
     }
 
     private HostRateLimitState NextHostRateLimitLocked(string host, DateTimeOffset now, TimeSpan? retryAfter)
     {
+        // Even a 1s start reaches the largest allowed cap (3600s) within 13 strikes.
         int consecutive = _hostBackoffs.TryGetValue(host, out HostRateLimitState? existing)
-            ? existing.ConsecutiveRateLimits + 1 : 1;
+            && now - existing.BackoffUntil < HostBackoffQuietPeriod
+            ? Math.Min(13, existing.ConsecutiveRateLimits + 1) : 1;
         TimeSpan delay = retryAfter is TimeSpan explicitDelay && explicitDelay > TimeSpan.Zero
-            ? explicitDelay : TimeSpan.FromSeconds(Math.Min(300, 15 * (1 << Math.Min(4, consecutive - 1))));
-        DateTimeOffset until = now + delay;
+            ? explicitDelay : TimeSpan.FromSeconds(Math.Min(_hostBackoffBounds.Cap, _hostBackoffBounds.Start * (1 << (consecutive - 1))));
+        DateTimeOffset until = now + (delay > DateTimeOffset.MaxValue - now ? DateTimeOffset.MaxValue - now : delay);
         return new(existing != null && existing.BackoffUntil > until ? existing.BackoffUntil : until, consecutive);
     }
 
@@ -59,26 +77,46 @@ public partial class DownloadQueue
     {
         string host = uri.IdnHost;
         if (host.Length == 0 || !_hostBackoffs.TryGetValue(host, out HostRateLimitState? state)) return false;
-        if (state.BackoffUntil > now) return true;
-        _hostBackoffs.Remove(host);
-        return false;
+        return state.BackoffUntil > now;
+    }
+
+    private void RecordHostTransferSuccess(string host, DateTimeOffset started)
+    {
+        lock (_stateLock)
+        {
+            // A transfer already in flight when throttling began cannot reset the history.
+            if (_hostBackoffs.TryGetValue(host, out HostRateLimitState? state) && state.BackoffUntil <= started)
+                _hostBackoffs.Remove(host);
+        }
     }
 
     private bool ScanHostBackoffsLocked(DateTimeOffset now, ref TimeSpan? delay)
     {
         if (_hostBackoffs.Count == 0) return false;
-        List<string>? expired = null;
+        bool released = false;
+        List<string>? forgotten = null;
         foreach (KeyValuePair<string, HostRateLimitState> entry in _hostBackoffs)
         {
             TimeSpan remaining = entry.Value.BackoffUntil - now;
             if (remaining <= TimeSpan.Zero)
-                (expired ??= new List<string>()).Add(entry.Key);
-            else if (delay == null || remaining < delay)
-                delay = remaining;
+            {
+                if (!entry.Value.ExpiryScanned)
+                {
+                    entry.Value.ExpiryScanned = true;
+                    released = true;
+                }
+                remaining += HostBackoffQuietPeriod;
+                if (remaining <= TimeSpan.Zero)
+                {
+                    (forgotten ??= new List<string>()).Add(entry.Key);
+                    continue;
+                }
+            }
+            if (delay == null || remaining < delay) delay = remaining;
         }
-        if (expired == null) return false;
-        foreach (string host in expired) _hostBackoffs.Remove(host);
-        return true;
+        if (forgotten != null)
+            foreach (string host in forgotten) _hostBackoffs.Remove(host);
+        return released;
     }
 
     internal static DownloadItem CreateArchivePreviewFallback(DownloadItem original)

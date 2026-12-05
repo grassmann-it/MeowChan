@@ -41,6 +41,7 @@ internal static class WorkCatalog
         ("work.excludedCause", "filtered by rules", "durch Regeln gefiltert"),
         ("work.transferFailure", "download did not complete", "Download nicht abgeschlossen"),
         ("work.responseEnded", "transfer ended prematurely", "Übertragung vorzeitig beendet"),
+        ("work.browserChallenge", "The site requires a browser check – try again later.", "Seite verlangt Browser-Prüfung – später erneut versuchen."),
         ("work.nextDue", "Next automatic retry from {0} (no action needed; queue and source limits apply).", "Nächster automatischer Versuch ab {0} (kein Eingreifen nötig; Warteschlange und Quellenlimits gelten)."),
         ("work.deadline", "Automatic retries run until {0}.", "Automatische Versuche laufen bis {0}."),
         ("work.capturePending", "Final post capture is not saved yet. Run “Check now” to finish archiving this thread.", "Die letzte Post-Erfassung ist noch nicht gespeichert. Starte „Jetzt prüfen“, um den Thread abzuschließen."),

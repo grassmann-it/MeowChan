@@ -94,6 +94,7 @@ public abstract class BaseImageBoard : IImageBoard
         request.Headers.IfModifiedSince = previous?.LastModified;
         using HttpResponseMessage response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
+        BrowserChallengeException.ThrowIfPresent(response);
         if (response.StatusCode == HttpStatusCode.NotModified)
             return previous ?? throw new InvalidDataException("Board metadata returned 304 before a successful snapshot was available.");
         response.EnsureSuccessStatusCode();

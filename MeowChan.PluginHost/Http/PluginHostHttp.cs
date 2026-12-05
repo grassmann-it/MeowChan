@@ -140,6 +140,9 @@ public sealed class PluginHostHttp : IHostHttp, IDisposable
                 if ((int)response.StatusCode is >= 400 and <= 599) responseFailureStatus = response.StatusCode;
                 Uri actual = response.RequestMessage?.RequestUri ?? uri;
                 if (actual != uri) return Failure("http-transport", "The supplied metadata transport followed a redirect automatically.", responseStatus: responseFailureStatus);
+                if (BrowserChallengeException.IsChallenge(response))
+                    return Failure(BrowserChallengeException.Code, BrowserChallengeException.Description,
+                        new BrowserChallengeException(response.StatusCode));
                 int status = (int)response.StatusCode;
                 if (status is 301 or 302 or 303 or 307 or 308)
                 {

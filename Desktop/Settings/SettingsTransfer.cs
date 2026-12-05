@@ -147,6 +147,8 @@ public static class SettingsTransfer
             BackgroundProfileEnabled = source.BackgroundProfileEnabled,
             FollowUpJitterSeconds = source.FollowUpJitterSeconds,
             HostRecoverySeconds = source.HostRecoverySeconds,
+            HostBackoffStartSeconds = source.HostBackoffStartSeconds,
+            HostBackoffCapSeconds = source.HostBackoffCapSeconds,
             DirtyResourceBudget = source.DirtyResourceBudget,
             CompletedMediaVerificationBacklog = source.CompletedMediaVerificationBacklog,
             SessionVerifiedMediaHours = source.SessionVerifiedMediaHours,

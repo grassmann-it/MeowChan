@@ -413,7 +413,7 @@ public sealed partial class BooruPreviewHttp : IDisposable
         catch (RequestPolicyDeferredException) { return default; }
         using HttpResponseMessage response = received;
         if ((response.RequestMessage?.RequestUri ?? url) != url) return default; // the transport followed a redirect
-        if (response.StatusCode != HttpStatusCode.OK) return default;
+        if (response.StatusCode != HttpStatusCode.OK || BrowserChallengeException.IsChallenge(response)) return default;
         DateTimeOffset freshUntil = _providerFreshness
             ? DerpibooruHttpCache.FreshUntil(response, _clock.GetUtcNow()) : DateTimeOffset.MaxValue;
         HttpContent content = response.Content;
