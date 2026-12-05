@@ -39,6 +39,7 @@ public partial class SettingsEditor
     }
 
     private List<GroupSlot>? _groupSlots;
+    private List<GroupSlot>? _technicalSlots;
     private WorkView _currentWorkView = WorkView.Barebones;
     private bool _groupSweepQueued;
 
@@ -69,16 +70,19 @@ public partial class SettingsEditor
     {
         _groupSlots = this.GetLogicalDescendants().OfType<Expander>()
             .Where(expander => WorkViewElement.GetId(expander) is { } id && id.StartsWith(WorkViewPolicy.SettingsGroupPrefix, StringComparison.Ordinal))
-            .Select(CreateSlot).OfType<GroupSlot>().ToList();
+            .Select(expander => CreateSlot(expander)).OfType<GroupSlot>().ToList();
+        _technicalSlots = new[] { SettingsDownloadsPerformanceGroup, SettingsBackgroundPolicyGroup }
+            .Select(expander => CreateSlot(expander, expander.Name)).OfType<GroupSlot>().ToList();
         ResetGroupBaselines();
         PropertyChanged += (_, _) => QueueGroupSweep();
         ShortcutsEditor.DraftEdited += (_, _) => QueueGroupSweep();
         ApplyWorkView(WorkViewSetting.Parse(_config.WorkspaceMode), viewChanged: true);
     }
 
-    private static GroupSlot? CreateSlot(Expander expander)
+    private static GroupSlot? CreateSlot(Expander expander, string? fallbackId = null)
     {
-        if (expander.Content is not Control body || expander.GetLogicalParent() is not Panel parent) return null;
+        string? id = WorkViewElement.GetId(expander) ?? fallbackId;
+        if (id == null || expander.Content is not Control body || expander.GetLogicalParent() is not Panel parent) return null;
         ShortcutEditor? shortcuts = expander.FindLogicalAncestorOfType<ShortcutEditor>();
         // Template parts are not settings; the hidden compatibility switch of the gallery overlay is not one either.
         Control[] inputs = shortcuts != null ? [] : body.GetSelfAndLogicalDescendants().OfType<Control>()
@@ -87,7 +91,7 @@ public partial class SettingsEditor
             .Where(block => block.Classes.Contains("workspace-error") || block.Classes.Contains("error")).ToArray();
         return new GroupSlot
         {
-            Id = WorkViewElement.GetId(expander)!, Expander = expander, Body = body, Parent = parent, Shortcuts = shortcuts,
+            Id = id, Expander = expander, Body = body, Parent = parent, Shortcuts = shortcuts,
             Inputs = inputs, Errors = errors, Count = shortcuts != null ? CommandCatalog.All.Count() : inputs.Length
         };
     }
@@ -108,6 +112,14 @@ public partial class SettingsEditor
             structure |= SetFlat(slot, SettingsGroupRules.IsFlat(slot.Id, view));
             bool nonDefault = SettingsGroupRules.IsNonDefault(ChangedCount(slot), HasGroupError(slot));
             WorkViewPresenter.ApplyExpander(slot.Expander, view, viewChanged, nonDefault);
+            slot.LastChanged = ChangedCount(slot);
+            slot.HadError = HasGroupError(slot);
+        }
+        foreach (GroupSlot slot in _technicalSlots ?? [])
+        {
+            bool nonDefault = SettingsGroupRules.IsNonDefault(ChangedCount(slot), HasGroupError(slot));
+            if (viewChanged) slot.Expander.IsExpanded = SettingsGroupRules.IsTechnicalGroupOpen(view) || nonDefault;
+            else if (nonDefault) slot.Expander.IsExpanded = true;
             slot.LastChanged = ChangedCount(slot);
             slot.HadError = HasGroupError(slot);
         }
@@ -156,7 +168,7 @@ public partial class SettingsEditor
     private void ResetGroupBaselines()
     {
         if (_groupSlots == null) return;
-        foreach (GroupSlot slot in _groupSlots)
+        foreach (GroupSlot slot in _groupSlots.Concat(_technicalSlots ?? []))
         {
             slot.Baseline = slot.Inputs.Select(ValueOf).ToArray();
             slot.LastChanged = 0;
@@ -214,7 +226,7 @@ public partial class SettingsEditor
     private void SweepGroups()
     {
         if (_groupSlots == null || _isClosed) return;
-        foreach (GroupSlot slot in _groupSlots)
+        foreach (GroupSlot slot in _groupSlots.Concat(_technicalSlots ?? []))
         {
             int changed = ChangedCount(slot);
             bool error = HasGroupError(slot);

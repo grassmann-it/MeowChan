@@ -614,9 +614,9 @@ public partial class SettingsEditor
     }
 
     private void ScanFlow(Panel panel, string categoryId, string pageTitle, string group, IReadOnlyList<Expander> expanders,
-        List<SearchEntryBuilder> output, bool pageRoot)
+        List<SearchEntryBuilder> output, bool pageRoot, SearchEntryBuilder? containerEntry = null)
     {
-        SearchEntryBuilder? last = null;
+        SearchEntryBuilder? last = containerEntry;
         bool firstHeading = pageRoot;
         foreach (Control child in panel.Children.ToArray())
         {
@@ -624,7 +624,15 @@ public partial class SettingsEditor
             if (child.Name is "MediaFoldersHost" or "FooterLayoutHost") continue;
             if (child == MarketplaceSettingsRow && !_marketplaceEnabled) continue;
             if (child == SettingsLocalTaggerLimits && !_localTaggerEnabled) continue;
-            // SP1: the section heading shares its row with "Reset" (and a help button): the heading is the entry, the row is not.
+            if (child is Grid actions && actions.Classes.Contains("settings-expander-actions"))
+            {
+                if (last != null)
+                    foreach (TextBlock intro in actions.GetLogicalDescendants().OfType<TextBlock>()
+                        .Where(block => block.Classes.Contains("workspace-help") && !string.IsNullOrWhiteSpace(block.Text)))
+                        last.Hints.Add(intro.Text!);
+                continue;
+            }
+            // SP1: the section or group heading shares its row with "Reset" (and a help button): the heading is the entry, the row is not.
             if ((child as TextBlock ?? SectionHeadingOf(child)) is { } heading && IsSearchHeading(heading))
             {
                 string text = heading.Text ?? string.Empty;
@@ -640,11 +648,17 @@ public partial class SettingsEditor
             if (child is Expander expander && expander.Content is Panel inner && IsComposite(inner))
             {
                 string header = expander.Header as string ?? string.Empty;
+                bool namedExpander = !string.IsNullOrWhiteSpace(header) && WorkViewElement.GetId(expander) == null;
                 // The "More settings" groups of the work views are containers, not settings: their content is listed, they are not.
-                if (!string.IsNullOrWhiteSpace(header) && WorkViewElement.GetId(expander) == null)
-                    output.Add(new SearchEntryBuilder { Element = expander, CategoryId = categoryId, Group = group, Label = header,
-                        Expanders = expanders });
-                ScanFlow(inner, categoryId, pageTitle, group, expanders.Append(expander).ToArray(), output, pageRoot: false);
+                SearchEntryBuilder? expanderEntry = null;
+                if (namedExpander)
+                {
+                    expanderEntry = new SearchEntryBuilder { Element = expander, CategoryId = categoryId, Group = group, Label = header,
+                        Expanders = expanders };
+                    output.Add(expanderEntry);
+                }
+                string innerGroup = namedExpander ? pageTitle + " › " + header : group;
+                ScanFlow(inner, categoryId, pageTitle, innerGroup, expanders.Append(expander).ToArray(), output, pageRoot: false, expanderEntry);
                 last = null;
                 continue;
             }
@@ -687,9 +701,9 @@ public partial class SettingsEditor
         return entry;
     }
 
-    // The heading of a section header row (heading and "Reset" on one row): null for every other control.
+    // The heading of a section or group header row (heading and "Reset" on one row): null for every other control.
     private static TextBlock? SectionHeadingOf(Control control) =>
-        control is Grid grid && grid.Classes.Contains("settings-section-header")
+        control is Grid grid && (grid.Classes.Contains("settings-section-header") || grid.Classes.Contains("settings-group-header"))
             ? grid.GetLogicalDescendants().OfType<TextBlock>().FirstOrDefault(IsSearchHeading) : null;
 
     private static bool IsSettingInput(Control control) =>

@@ -25,7 +25,18 @@ public partial class SettingsEditor
         Interface,
         ReadingMedia,
         Downloads,
+        DownloadsPerformance,
         WorkerBudgets,
+        LimitsCatalogs,
+        LimitsLists,
+        LimitsPreviews,
+        LimitsImport,
+        LimitsFolderSources,
+        LimitsArchiveIndex,
+        LimitsLocalTagger,
+        LimitsQuickTag,
+        LimitsBackgroundPolicy,
+        LimitsWorkerBudgets,
         Updates,
         Notifications,
         Behavior,
@@ -46,20 +57,48 @@ public partial class SettingsEditor
         "ResetUpdatesButton", "ResetNotificationsButton", "ResetBehaviorButton"
     ];
 
-    // I1b: every section's Reset carries the rotate-ccw icon before its text (the same icon the "Reset all" menu entry has). The text stays
+    /// <summary>The names of the per-group "Reset group…" buttons inside Downloads and Storage &amp; limits.</summary>
+    internal static readonly string[] GroupResetButtonNames =
+    [
+        "DownloadsPerformanceGroupResetButton",
+        "LimitsCatalogsGroupResetButton",
+        "LimitsListsGroupResetButton",
+        "LimitsPreviewsGroupResetButton",
+        "LimitsImportGroupResetButton",
+        "LimitsFolderSourcesGroupResetButton",
+        "LimitsArchiveIndexGroupResetButton",
+        "LimitsLocalTaggerGroupResetButton",
+        "LimitsQuickTagGroupResetButton",
+        "LimitsBackgroundPolicyGroupResetButton",
+        "LimitsWorkerBudgetsGroupResetButton",
+    ];
+
+    // I1b: every section's and group's Reset carries the rotate-ccw icon before its text (the same icon the "Reset all" menu entry has). The text stays
     // the bound content, so the label, the per-section accessible name and the tooltip are unchanged; the content template draws the icon.
     private void InitializeResetIcons()
     {
-        foreach (string name in SectionResetButtonNames)
+        foreach (string name in SectionResetButtonNames.Concat(GroupResetButtonNames))
             if (this.FindControl<Button>(name) is { } button) CommandBindings.EnsureIconBeforeText(button, "rotate-ccw");
     }
 
     public string ResetLabel => Texts.T("settings.reset");
+    public string ResetGroupLabel => Texts.T("settings.reset.group");
     public string ResetAllLabel => Texts.T("settings.reset.all");
     public string ResetInterfaceLabel => Texts.T("settings.reset.section", InterfaceTitle);
     public string ResetReadingMediaLabel => Texts.T("settings.reset.section", ReadingMediaTitle);
     public string ResetDownloadsLabel => Texts.T("settings.reset.section", DownloadsTitle);
+    public string ResetDownloadsPerformanceGroupLabel => Texts.T("settings.reset.section", DownloadsPerformanceTitle);
     public string ResetWorkerBudgetsLabel => Texts.T("settings.reset.section", StorageLimitsLabel);
+    public string ResetCatalogsGroupLabel => Texts.T("settings.reset.section", CatalogsGroupLabel);
+    public string ResetListsGroupLabel => Texts.T("settings.reset.section", ListsGroupLabel);
+    public string ResetPreviewsGroupLabel => Texts.T("settings.reset.section", PreviewsGroupLabel);
+    public string ResetImportGroupLabel => Texts.T("settings.reset.section", ImportGroupLabel);
+    public string ResetFolderSourcesGroupLabel => Texts.T("settings.reset.section", FolderSourcesGroupLabel);
+    public string ResetArchiveIndexGroupLabel => Texts.T("settings.reset.section", ArchiveIndexGroupLabel);
+    public string ResetLocalTaggerGroupLabel => Texts.T("settings.reset.section", LocalTaggerLimitsLabel);
+    public string ResetQuickTagGroupLabel => Texts.T("settings.reset.section", QuickTagGroupLabel);
+    public string ResetBackgroundPolicyGroupLabel => Texts.T("settings.reset.section", BackgroundPolicyGroupLabel);
+    public string ResetWorkerBudgetsGroupLabel => Texts.T("settings.reset.section", AdvancedBudgetsLabel);
     public string ResetUpdatesLabel => Texts.T("settings.reset.section", UpdatesTitle);
     public string ResetNotificationsLabel => Texts.T("settings.reset.section", NotificationsTitle);
     public string ResetBehaviorLabel => Texts.T("settings.reset.section", BehaviorTitle);
@@ -73,7 +112,18 @@ public partial class SettingsEditor
         SettingsResetScope.Interface => InterfaceTitle,
         SettingsResetScope.ReadingMedia => ReadingMediaTitle,
         SettingsResetScope.Downloads => DownloadsTitle,
+        SettingsResetScope.DownloadsPerformance => DownloadsPerformanceTitle,
         SettingsResetScope.WorkerBudgets => StorageLimitsLabel,
+        SettingsResetScope.LimitsCatalogs => CatalogsGroupLabel,
+        SettingsResetScope.LimitsLists => ListsGroupLabel,
+        SettingsResetScope.LimitsPreviews => PreviewsGroupLabel,
+        SettingsResetScope.LimitsImport => ImportGroupLabel,
+        SettingsResetScope.LimitsFolderSources => FolderSourcesGroupLabel,
+        SettingsResetScope.LimitsArchiveIndex => ArchiveIndexGroupLabel,
+        SettingsResetScope.LimitsLocalTagger => LocalTaggerLimitsLabel,
+        SettingsResetScope.LimitsQuickTag => QuickTagGroupLabel,
+        SettingsResetScope.LimitsBackgroundPolicy => BackgroundPolicyGroupLabel,
+        SettingsResetScope.LimitsWorkerBudgets => AdvancedBudgetsLabel,
         SettingsResetScope.Updates => UpdatesTitle,
         SettingsResetScope.Notifications => NotificationsTitle,
         SettingsResetScope.Behavior => BehaviorTitle,
@@ -85,9 +135,14 @@ public partial class SettingsEditor
         if (_isClosed) return;
         foreach (string property in new[]
         {
-            nameof(ResetLabel), nameof(ResetAllLabel), nameof(ResetInterfaceLabel), nameof(ResetReadingMediaLabel),
-            nameof(ResetDownloadsLabel), nameof(ResetWorkerBudgetsLabel), nameof(ResetUpdatesLabel),
-            nameof(ResetNotificationsLabel), nameof(ResetBehaviorLabel)
+            nameof(ResetLabel), nameof(ResetGroupLabel), nameof(ResetAllLabel),
+            nameof(ResetInterfaceLabel), nameof(ResetReadingMediaLabel),
+            nameof(ResetDownloadsLabel), nameof(ResetDownloadsPerformanceGroupLabel),
+            nameof(ResetWorkerBudgetsLabel), nameof(ResetCatalogsGroupLabel), nameof(ResetListsGroupLabel),
+            nameof(ResetPreviewsGroupLabel), nameof(ResetImportGroupLabel), nameof(ResetFolderSourcesGroupLabel),
+            nameof(ResetArchiveIndexGroupLabel), nameof(ResetLocalTaggerGroupLabel), nameof(ResetQuickTagGroupLabel),
+            nameof(ResetBackgroundPolicyGroupLabel), nameof(ResetWorkerBudgetsGroupLabel),
+            nameof(ResetUpdatesLabel), nameof(ResetNotificationsLabel), nameof(ResetBehaviorLabel)
         })
             PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(property));
         if (_resetStatusVisible) SettingsResetStatus.Text = Texts.T("settings.reset.done");
@@ -107,14 +162,24 @@ public partial class SettingsEditor
             "settings.interface" => SettingsResetScope.Interface,
             "settings.reading-media" => SettingsResetScope.ReadingMedia,
             "settings.downloads" => SettingsResetScope.Downloads,
+            "settings.group-reset.downloads-performance" => SettingsResetScope.DownloadsPerformance,
             "settings.worker-budgets" => SettingsResetScope.WorkerBudgets,
+            "settings.group-reset.limits-catalogs" => SettingsResetScope.LimitsCatalogs,
+            "settings.group-reset.limits-lists" => SettingsResetScope.LimitsLists,
+            "settings.group-reset.limits-previews" => SettingsResetScope.LimitsPreviews,
+            "settings.group-reset.limits-import" => SettingsResetScope.LimitsImport,
+            "settings.group-reset.limits-folder-sources" => SettingsResetScope.LimitsFolderSources,
+            "settings.group-reset.limits-archive-index" => SettingsResetScope.LimitsArchiveIndex,
+            "settings.group-reset.limits-local-tagger" => SettingsResetScope.LimitsLocalTagger,
+            "settings.group-reset.limits-quick-tag" => SettingsResetScope.LimitsQuickTag,
+            "settings.group-reset.limits-background-policy" => SettingsResetScope.LimitsBackgroundPolicy,
+            "settings.group-reset.limits-worker-budgets" => SettingsResetScope.LimitsWorkerBudgets,
             "settings.updates" => SettingsResetScope.Updates,
             "settings.notifications" => SettingsResetScope.Notifications,
             "settings.behavior" => SettingsResetScope.Behavior,
             _ => SettingsResetScope.All,
         };
-        return id is "settings.interface" or "settings.reading-media" or "settings.downloads"
-            or "settings.worker-budgets" or "settings.updates" or "settings.notifications" or "settings.behavior";
+        return scope != SettingsResetScope.All;
     }
 
     private static SettingsResetScope GetResetScope(Button button) => button.Tag is string id && TryGetResetScope(id, out SettingsResetScope scope)
@@ -169,12 +234,24 @@ public partial class SettingsEditor
     internal void ResetDraft(SettingsResetScope scope)
     {
         if (_isClosed || IsBusy || !IsAvailable) return;
+        bool sectionOrAll = true;
         switch (scope)
         {
             case SettingsResetScope.Interface: ResetInterfaceDraft(); break;
             case SettingsResetScope.ReadingMedia: ResetReadingMediaDraft(); break;
             case SettingsResetScope.Downloads: ResetDownloadsDraft(); break;
+            case SettingsResetScope.DownloadsPerformance: ResetDownloadsPerformanceGroupDraft(); sectionOrAll = false; break;
             case SettingsResetScope.WorkerBudgets: ResetWorkerBudgetsDraft(); break;
+            case SettingsResetScope.LimitsCatalogs: ResetLimitsCatalogsGroupDraft(); sectionOrAll = false; break;
+            case SettingsResetScope.LimitsLists: ResetLimitsListsGroupDraft(); sectionOrAll = false; break;
+            case SettingsResetScope.LimitsPreviews: ResetLimitsPreviewsGroupDraft(); sectionOrAll = false; break;
+            case SettingsResetScope.LimitsImport: ResetLimitsImportGroupDraft(); sectionOrAll = false; break;
+            case SettingsResetScope.LimitsFolderSources: ResetLimitsFolderSourcesGroupDraft(); sectionOrAll = false; break;
+            case SettingsResetScope.LimitsArchiveIndex: ResetLimitsArchiveIndexGroupDraft(); sectionOrAll = false; break;
+            case SettingsResetScope.LimitsLocalTagger: ResetLimitsLocalTaggerGroupDraft(); sectionOrAll = false; break;
+            case SettingsResetScope.LimitsQuickTag: ResetLimitsQuickTagGroupDraft(); sectionOrAll = false; break;
+            case SettingsResetScope.LimitsBackgroundPolicy: ResetLimitsBackgroundPolicyGroupDraft(); sectionOrAll = false; break;
+            case SettingsResetScope.LimitsWorkerBudgets: ResetLimitsWorkerBudgetsGroupDraft(); sectionOrAll = false; break;
             case SettingsResetScope.Updates: ResetUpdatesDraft(); break;
             case SettingsResetScope.Notifications: ResetNotificationsDraft(); break;
             case SettingsResetScope.Behavior: ResetBehaviorDraft(); break;
@@ -189,10 +266,8 @@ public partial class SettingsEditor
                 break;
         }
 
-        // A reset returns the affected numeric text to a valid draft. Reuse the
-        // editor's existing validation cleanup and let R6 perform one coalesced
-        // dirty/error sweep after the burst of property changes.
-        ClearFieldErrors();
+        // A section/all reset returns every affected numeric text to a valid draft; a group reset clears only its own fields' errors.
+        if (sectionOrAll) ClearFieldErrors();
         ShowDraftResetStatus();
     }
 
@@ -269,6 +344,208 @@ public partial class SettingsEditor
         ResetNumber(BandwidthInput, BandwidthLimiterMB.Value);
         _destinationStatus = null;
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(DestinationStatusText)));
+    }
+
+    private void ResetGroupNumber(NumericUpDown input, decimal value)
+    {
+        ResetNumber(input, value);
+        ClearResetNumberError(input);
+    }
+
+    private void ResetDownloadsPerformanceGroupDraft()
+    {
+        Config defaults = ResetDefaults.Values;
+        ParallelDownloadsSafetyLimit = defaults.ParallelDownloadsSafetyLimit;
+        ParallelDownloadsPerSource = defaults.ParallelDownloadsPerSource;
+        LoadMediaVerificationDraft(defaults);
+        ResetGroupNumber(ParallelDownloadsSafetyInput, defaults.ParallelDownloadsSafetyLimit);
+        ResetGroupNumber(ParallelDownloadsPerSourceInput, defaults.ParallelDownloadsPerSource);
+        ClearResetNumberError(CompletedMediaVerificationHoursInput);
+        ClearResetNumberError(CompletedMediaVerificationsPerMinuteInput);
+        ClearResetNumberError(MediaVerificationHistoryLimitInput);
+        ClearResetNumberError(WriterManifestCacheMiBInput);
+    }
+
+    private void ResetLimitsCatalogsGroupDraft()
+    {
+        Config defaults = ResetDefaults.Values;
+        BooruCatalogMiB = defaults.BooruCatalogLimitMiB;
+        BooruRetryAfterCooldownHours = defaults.BooruRetryAfterCooldownHours;
+        PrivateTagLimit = defaults.PrivateTagLimit;
+        PrivateTagFileMiB = defaults.PrivateTagFileLimitMiB;
+        MediaIndexCacheMiB = defaults.MediaIndexCacheLimitMiB;
+        JournalStartupCacheMiB = defaults.JournalStartupCacheMiB;
+        ClipboardUrlLimit = defaults.ClipboardUrlLimit;
+        ClipboardTextLimitKiB = defaults.ClipboardTextLimitKiB;
+        ResetGroupNumber(BooruCatalogMiBInput, defaults.BooruCatalogLimitMiB);
+        ResetGroupNumber(BooruRetryAfterCooldownHoursInput, defaults.BooruRetryAfterCooldownHours);
+        ResetGroupNumber(PrivateTagLimitInput, defaults.PrivateTagLimit);
+        ResetGroupNumber(PrivateTagFileMiBInput, defaults.PrivateTagFileLimitMiB);
+        ResetGroupNumber(MediaIndexCacheMiBInput, defaults.MediaIndexCacheLimitMiB);
+        ResetGroupNumber(JournalStartupCacheMiBInput, defaults.JournalStartupCacheMiB);
+        ResetGroupNumber(ClipboardUrlLimitInput, defaults.ClipboardUrlLimit);
+        ResetGroupNumber(ClipboardTextLimitKiBInput, defaults.ClipboardTextLimitKiB);
+    }
+
+    private void ResetLimitsListsGroupDraft()
+    {
+        Config defaults = ResetDefaults.Values;
+        FavoriteEntryLimit = defaults.FavoriteEntryLimit;
+        FavoriteFileLimitMiB = defaults.FavoriteFileLimitMiB;
+        PostBookmarkLimit = defaults.PostBookmarkLimit;
+        SavedSearchLimit = defaults.SavedSearchLimit;
+        ReaderGroupLimit = defaults.ReaderGroupLimit;
+        ProfileRegistryLimit = defaults.ProfileRegistryLimit;
+        SourcesWatchPreviewRows = defaults.SourcesWatchPreviewRows;
+        PostFilterRuleLimit = defaults.PostFilterRuleLimit;
+        HiddenPostLimit = defaults.HiddenPostLimit;
+        ResetGroupNumber(FavoriteEntryLimitInput, defaults.FavoriteEntryLimit);
+        ResetGroupNumber(FavoriteFileLimitMiBInput, defaults.FavoriteFileLimitMiB);
+        ResetGroupNumber(PostBookmarkLimitInput, defaults.PostBookmarkLimit);
+        ResetGroupNumber(SavedSearchLimitInput, defaults.SavedSearchLimit);
+        ResetGroupNumber(ReaderGroupLimitInput, defaults.ReaderGroupLimit);
+        ResetGroupNumber(ProfileRegistryLimitInput, defaults.ProfileRegistryLimit);
+        ResetGroupNumber(SourcesWatchPreviewRowsInput, defaults.SourcesWatchPreviewRows);
+        ResetGroupNumber(PostFilterRuleLimitInput, defaults.PostFilterRuleLimit);
+        ResetGroupNumber(HiddenPostLimitInput, defaults.HiddenPostLimit);
+        LoadTagQueueDraft(defaults, captureBaseline: false);
+        LoadBooruGalleryDraft(defaults);
+        LoadBooruListDraft(defaults);
+        foreach (var field in TagQueueNumericFields()) ClearResetNumberError(field.Input);
+        foreach (var field in BooruGalleryNumericFields()) ClearResetNumberError(field.Input);
+        foreach (var field in BooruListNumericFields()) ClearResetNumberError(field.Input);
+    }
+
+    private void ResetLimitsPreviewsGroupDraft()
+    {
+        Config defaults = ResetDefaults.Values;
+        ExportConfirmFiles = defaults.ExportConfirmFiles;
+        ExportConfirmGiB = defaults.ExportConfirmGiB;
+        PosterCacheLimitMiB = defaults.PosterCacheLimitMiB;
+        PosterCacheFileLimit = defaults.PosterCacheFileLimit;
+        AudioProbeCacheLimitMiB = defaults.AudioProbeCacheLimitMiB;
+        AudioProbeCacheEntries = defaults.AudioProbeCacheEntries;
+        ThumbnailCacheTiles = defaults.ThumbnailCacheTiles;
+        GalleryImageCacheMiB = defaults.GalleryImageCacheMiB;
+        GalleryPreloadAhead = defaults.GalleryPreloadAhead;
+        GalleryPreloadBehind = defaults.GalleryPreloadBehind;
+        ImageTileDiskCacheMiB = defaults.ImageTileDiskCacheMiB;
+        PixelBufferReleaseSeconds = defaults.PixelBufferReleaseSeconds;
+        ResetGroupNumber(ExportConfirmFilesInput, defaults.ExportConfirmFiles);
+        ResetGroupNumber(ExportConfirmGiBInput, defaults.ExportConfirmGiB);
+        ResetGroupNumber(PosterCacheLimitMiBInput, defaults.PosterCacheLimitMiB);
+        ResetGroupNumber(PosterCacheFileLimitInput, defaults.PosterCacheFileLimit);
+        ResetGroupNumber(AudioProbeCacheLimitMiBInput, defaults.AudioProbeCacheLimitMiB);
+        ResetGroupNumber(AudioProbeCacheEntriesInput, defaults.AudioProbeCacheEntries);
+        ResetGroupNumber(ThumbnailCacheTilesInput, defaults.ThumbnailCacheTiles);
+        ResetGroupNumber(GalleryImageCacheMiBInput, defaults.GalleryImageCacheMiB);
+        ResetGroupNumber(GalleryPreloadAheadInput, defaults.GalleryPreloadAhead);
+        ResetGroupNumber(GalleryPreloadBehindInput, defaults.GalleryPreloadBehind);
+        ResetGroupNumber(ImageTileDiskCacheMiBInput, defaults.ImageTileDiskCacheMiB);
+        ResetGroupNumber(PixelBufferReleaseSecondsInput, defaults.PixelBufferReleaseSeconds);
+    }
+
+    private void ResetLimitsImportGroupDraft()
+    {
+        Config defaults = ResetDefaults.Values;
+        ImportMaxFilesPerBatch = defaults.ImportMaxFilesPerBatch;
+        ImportMaxBatchGiB = defaults.ImportMaxBatchGiB;
+        ImportMaxFileMiB = defaults.ImportMaxFileMiB;
+        ImportMaxTotalFiles = defaults.ImportMaxTotalFiles;
+        ImportCatalogLimitMiB = defaults.ImportCatalogLimitMiB;
+        ImportMaxTagsPerBatch = defaults.ImportMaxTagsPerBatch;
+        ImportMaxBatches = defaults.ImportMaxBatches;
+        ResetGroupNumber(ImportMaxFilesPerBatchInput, defaults.ImportMaxFilesPerBatch);
+        ResetGroupNumber(ImportMaxBatchGiBInput, defaults.ImportMaxBatchGiB);
+        ResetGroupNumber(ImportMaxFileMiBInput, defaults.ImportMaxFileMiB);
+        ResetGroupNumber(ImportMaxTotalFilesInput, defaults.ImportMaxTotalFiles);
+        ResetGroupNumber(ImportCatalogLimitMiBInput, defaults.ImportCatalogLimitMiB);
+        ResetGroupNumber(ImportMaxTagsPerBatchInput, defaults.ImportMaxTagsPerBatch);
+        ResetGroupNumber(ImportMaxBatchesInput, defaults.ImportMaxBatches);
+    }
+
+    private void ResetLimitsFolderSourcesGroupDraft()
+    {
+        Config defaults = ResetDefaults.Values;
+        FolderSourceMaxFiles = defaults.FolderSourceMaxFiles;
+        FolderSourceMaxRoots = defaults.FolderSourceMaxRoots;
+        FolderSourceHashParallelism = defaults.FolderSourceHashParallelism;
+        FolderSourceHashMaxFileGiB = defaults.FolderSourceHashMaxFileGiB;
+        FolderSourceRescanMinutes = defaults.FolderSourceRescanMinutes;
+        FolderSourceCatalogLimitMiB = defaults.FolderSourceCatalogLimitMiB;
+        FolderSourceGalleryHashWindow = defaults.FolderSourceGalleryHashWindow;
+        FolderSourceBackgroundHashing = defaults.FolderSourceBackgroundHashing;
+        ResetGroupNumber(FolderSourceMaxFilesInput, defaults.FolderSourceMaxFiles);
+        ResetGroupNumber(FolderSourceMaxRootsInput, defaults.FolderSourceMaxRoots);
+        ResetGroupNumber(FolderSourceHashParallelismInput, defaults.FolderSourceHashParallelism);
+        ResetGroupNumber(FolderSourceHashMaxFileGiBInput, defaults.FolderSourceHashMaxFileGiB);
+        ResetGroupNumber(FolderSourceRescanMinutesInput, defaults.FolderSourceRescanMinutes);
+        ResetGroupNumber(FolderSourceCatalogLimitMiBInput, defaults.FolderSourceCatalogLimitMiB);
+        ResetGroupNumber(FolderSourceGalleryHashWindowInput, defaults.FolderSourceGalleryHashWindow);
+        ResetCatalogRows(SettingsResetScope.LimitsFolderSources, defaults);
+    }
+
+    private void ResetLimitsArchiveIndexGroupDraft()
+    {
+        Config defaults = ResetDefaults.Values;
+        MediaIndexMaxEntries = defaults.MediaIndexMaxEntries;
+        MediaIndexMaxThreads = defaults.MediaIndexMaxThreads;
+        ArchiveTagFilterTagsPerList = defaults.ArchiveTagFilterTagsPerList;
+        UrlTextExportLimitMiB = defaults.UrlTextExportLimitMiB;
+        ExportHistorySizeMiB = defaults.ExportHistorySizeMiB;
+        ExportHistoryEntryLimit = defaults.ExportHistoryEntryLimit;
+        BoardAdmissionSizeMiB = defaults.BoardAdmissionSizeMiB;
+        SlashTagSuggestionCount = defaults.SlashTagSuggestionCount;
+        VideoScrubCacheLimitMiB = defaults.VideoScrubCacheLimitMiB;
+        ResetGroupNumber(MediaIndexMaxEntriesInput, defaults.MediaIndexMaxEntries);
+        ResetGroupNumber(MediaIndexMaxThreadsInput, defaults.MediaIndexMaxThreads);
+        ResetGroupNumber(ArchiveTagFilterTagsPerListInput, defaults.ArchiveTagFilterTagsPerList);
+        ResetGroupNumber(UrlTextExportLimitMiBInput, defaults.UrlTextExportLimitMiB);
+        ResetGroupNumber(ExportHistorySizeMiBInput, defaults.ExportHistorySizeMiB);
+        ResetGroupNumber(ExportHistoryEntryLimitInput, defaults.ExportHistoryEntryLimit);
+        ResetGroupNumber(BoardAdmissionSizeMiBInput, defaults.BoardAdmissionSizeMiB);
+        ResetGroupNumber(SlashTagSuggestionCountInput, defaults.SlashTagSuggestionCount);
+        ResetGroupNumber(VideoScrubCacheLimitMiBInput, defaults.VideoScrubCacheLimitMiB);
+        ResetCatalogRows(SettingsResetScope.LimitsArchiveIndex, defaults);
+    }
+
+    private void ResetLimitsLocalTaggerGroupDraft()
+    {
+        Config defaults = ResetDefaults.Values;
+        TagSuggestionConfidencePercent = defaults.TagSuggestionConfidencePercent;
+        TagSuggestionStoreMiB = defaults.TagSuggestionStoreMiB;
+        LocalTaggerManifestKiB = defaults.LocalTaggerManifestKiB;
+        LocalTaggerWeightsMiB = defaults.LocalTaggerWeightsMiB;
+        LocalTaggerInputTensorMiB = defaults.LocalTaggerInputTensorMiB;
+        ResetGroupNumber(TagSuggestionConfidencePercentInput, defaults.TagSuggestionConfidencePercent);
+        ResetGroupNumber(TagSuggestionStoreMiBInput, defaults.TagSuggestionStoreMiB);
+        ResetGroupNumber(LocalTaggerManifestKiBInput, defaults.LocalTaggerManifestKiB);
+        ResetGroupNumber(LocalTaggerWeightsMiBInput, defaults.LocalTaggerWeightsMiB);
+        ResetGroupNumber(LocalTaggerInputTensorMiBInput, defaults.LocalTaggerInputTensorMiB);
+    }
+
+    private void ResetLimitsQuickTagGroupDraft()
+    {
+        Config defaults = ResetDefaults.Values;
+        LoadQuickTagDraft(defaults);
+        foreach (var field in QuickTagNumericFields()) ClearResetNumberError(field.Input);
+    }
+
+    private void ResetLimitsBackgroundPolicyGroupDraft() =>
+        ResetCatalogRows(SettingsResetScope.LimitsBackgroundPolicy, ResetDefaults.Values);
+
+    private void ResetLimitsWorkerBudgetsGroupDraft()
+    {
+        Config defaults = ResetDefaults.Values;
+        ProductionWorkers = defaults.PluginMaximumProductionWorkers;
+        WorkerIdleMinutes = defaults.PluginWorkerIdleMinutes;
+        SourceHeapMiB = defaults.PluginSourceHeapMiB;
+        FilterHeapMiB = defaults.PluginFilterHeapMiB;
+        ResetGroupNumber(ProductionWorkersInput, defaults.PluginMaximumProductionWorkers);
+        ResetGroupNumber(WorkerIdleMinutesInput, defaults.PluginWorkerIdleMinutes);
+        ResetGroupNumber(SourceHeapMiBInput, defaults.PluginSourceHeapMiB);
+        ResetGroupNumber(FilterHeapMiBInput, defaults.PluginFilterHeapMiB);
+        ResetCatalogRows(SettingsResetScope.LimitsWorkerBudgets, defaults);
     }
 
     private void ResetWorkerBudgetsDraft()
