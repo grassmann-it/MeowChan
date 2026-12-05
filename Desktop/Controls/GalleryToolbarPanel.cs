@@ -11,7 +11,7 @@ namespace MeowChan.Desktop.Controls;
 
 internal sealed class GalleryToolbarPanel : GeometricCenterPanel, ILabelFitHost
 {
-    private const double RegionGap = 8;
+    private const double RegionGap = WorkspaceMetrics.Space8;
     private bool _wrap;
     private bool _wrapEdges;
 
@@ -75,7 +75,7 @@ internal sealed class GalleryToolbarPanel : GeometricCenterPanel, ILabelFitHost
 /// </summary>
 internal sealed class GalleryToolbarActionContent : Panel
 {
-    private const double LabelGap = 4;
+    private const double LabelGap = WorkspaceMetrics.Space4;
     private readonly TextBlock _label = new() { Classes = { "panel-action-label" }, IsHitTestVisible = false, Opacity = 0 };
 
     internal GalleryToolbarActionContent(Control icon, string text)

@@ -113,7 +113,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     private readonly TextBlock _helpTitle = new();
     private readonly Button _helpClose;
     private readonly Border _chrome = new() { Name = "GalleryOverlayControls", Classes = { "workspace-media-tools" },
-        Margin = new Thickness(8, 0, 8, 0), [!Border.PaddingProperty] = new DynamicResourceExtension("Workspace.Inset.MediaTools"), HorizontalAlignment = HorizontalAlignment.Stretch };
+        Margin = new Thickness(WorkspaceMetrics.Space8, 0, WorkspaceMetrics.Space8, 0), [!Border.PaddingProperty] = new DynamicResourceExtension("Workspace.Inset.MediaTools"), HorizontalAlignment = HorizontalAlignment.Stretch };
     // GL1+GL2: the docked dock below the picture, without a gap to it: [filmstrip (when at the bottom)] [_chrome: video bar row
     // (GalleryDockTransportHost, GL2), tools] [info line]. The floating footer (_overlayFooter) has the same order: [filmstrip]
     // [GalleryOverlayTransportHost] [_chrome] [info]. The Windows transparency fallback keeps the video bar under the picture.
@@ -121,7 +121,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     // V2 (polish plan 04.12.2026): the info line is no second bar under the toolbar: no frame of its own and, docked, no surface of its own
     // (ApplyOverlayBackgrounds keeps the translucent plate only over the picture, where the text needs it). Its texts are muted meta text.
     private readonly Border _infoOverlay = new() { Name = "GalleryOverlayInfo", Classes = { "workspace-media-caption" },
-        Margin = new Thickness(8, 0, 8, 8), Padding = new Thickness(8, 2), HorizontalAlignment = HorizontalAlignment.Stretch,
+        Margin = new Thickness(WorkspaceMetrics.Space8, 0, WorkspaceMetrics.Space8, WorkspaceMetrics.Space8),
+        [!Border.PaddingProperty] = new DynamicResourceExtension("Workspace.Inset.GalleryInfo"), HorizontalAlignment = HorizontalAlignment.Stretch,
         BorderThickness = new Thickness(0), Background = Brushes.Transparent }; // GL5b: one 20 dip line (it grows with a safety line)
     private readonly Border _statusPlate = new() { Classes = { "workspace-media-caption" },
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
@@ -402,7 +403,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         GalleryToolbarPanel toolbar = new() { Name = "GalleryToolbar", VerticalAlignment = VerticalAlignment.Center };
         StackPanel Side(string name, HorizontalAlignment align)
         {
-            StackPanel side = new() { Name = name, Orientation = Orientation.Horizontal, Spacing = 12, HorizontalAlignment = align, VerticalAlignment = VerticalAlignment.Center };
+            StackPanel side = new() { Name = name, Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space16, HorizontalAlignment = align, VerticalAlignment = VerticalAlignment.Center };
             toolbar.Children.Add(side);
             return side;
         }
@@ -726,7 +727,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         AutomationProperties.SetHelpText(_helpButton, tip);
     }
 
-    private static bool IsIconWithLabel(string name) => name is "GalleryReadPosts" or "GalleryOpenExternal" or "GalleryFileOnlyFolder";
+    private static bool IsIconWithLabel(string name) => name is "GalleryOpenExternal" or "GalleryFileOnlyFolder";
 
     private static string? CommandId(string name) => name switch
     {
@@ -775,6 +776,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         "GalleryToggleContext" => Texts.T("gallery.toolbar.label.info"),
         "GalleryFavorite" => Texts.T("command.gallery.favorite.compact"),
         "GalleryTags" => Texts.T("gallery.toolbar.label.edit"),
+        "GalleryReadPosts" => CommandCatalog.Label("thread.read"),
         "GalleryHelp" => Texts.T("gallery.toolbar.label.help"),
         "GalleryExportOriginal" => Texts.T("command.gallery.export-original.compact"),
         // Reuse the already shared fullscreen compact label; the full command title remains unchanged.
@@ -960,7 +962,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     private bool PresentToolbarAction(Button button, string name, string id)
     {
         if (button.Tag is OverflowItem || name is not ("GalleryFit" or "GalleryActual" or "GalleryToggleContext"
-            or "GalleryFavorite" or "GalleryTags" or "GalleryHelp")) return false;
+            or "GalleryFavorite" or "GalleryTags" or "GalleryHelp" or "GalleryReadPosts")) return false;
 
         string label = CompactLabelFor(name)!;
         bool favorite = id == "favorites.toggle";
@@ -1172,11 +1174,12 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     private void UpdateContextButton()
     {
         bool postOpen = PostContextVisible; // the tag panel in the slot does not make the post panel's toggle "open"
-        string label = Texts.T(postOpen ? "viewer.context.hide" : "viewer.context.show")
-            + (CommandCatalog.ShortcutDisplay("gallery.context-toggle") is string gesture ? " · " + gesture : "");
+        string label = Texts.T(postOpen ? "viewer.context.hide" : "viewer.context.show");
+        string tip = CommandBindings.Tooltip("gallery.context-toggle", visibleLabel: label);
         _contextToggle.IsChecked = postOpen;
         AutomationProperties.SetName(_contextToggle, label);
-        ToolTip.SetTip(_contextToggle, label);
+        AutomationProperties.SetHelpText(_contextToggle, tip);
+        ToolTip.SetTip(_contextToggle, tip);
         SyncSidePanel();
     }
 

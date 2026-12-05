@@ -144,9 +144,11 @@ internal sealed partial class GalleryViewer
         {
             button.IsVisible = status.IsVisible && !string.IsNullOrEmpty(status.Text);
             if (!textChanged) return;
-            AutomationProperties.SetName(button, status.Text ?? string.Empty);
-            string label = CommandCatalog.Label("media.rating.edit");
-            ToolTip.SetTip(button, CommandCatalog.ShortcutTooltipDisplay("media.rating.edit", "gallery") is { } gesture ? label + " · " + gesture : label);
+            string value = status.Text ?? string.Empty;
+            string action = CommandBindings.Tooltip("media.rating.edit", keyContext: "gallery");
+            AutomationProperties.SetName(button, value);
+            AutomationProperties.SetHelpText(button, action);
+            ToolTip.SetTip(button, string.IsNullOrEmpty(value) ? action : value + "\n" + action);
         }
         status.PropertyChanged += (_, e) =>
         {
