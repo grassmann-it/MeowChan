@@ -1164,6 +1164,7 @@ namespace MeowChan
         public int FolderSourceMaxRoots { get; set; } = FolderSources.FolderSourceCatalog.DefaultMaxRoots;
         /// <summary>Files hashed at the same time.</summary>
         public int FolderSourceHashParallelism { get; set; } = FolderSources.FolderSourceHasher.DefaultParallelism;
+        public int FolderSourceHashReadMiBPerMinute { get; set; } = FolderSourceHashReadMiBPerMinuteDefault;
         /// <summary>Largest file hashed without a user action (viewing, background), in GiB; a larger one is hashed when you favorite, rate or tag it.</summary>
         public int FolderSourceHashMaxFileGiB { get; set; } = FolderSources.FolderSourceHasher.DefaultMaxFileGiB;
         /// <summary>Minutes between automatic rescans of every folder source; 0 = only by hand.</summary>
@@ -1178,6 +1179,9 @@ namespace MeowChan
         internal const int FolderSourceMaxFilesMinimum = FolderSources.FolderSourceCatalog.MinimumMaxFiles, FolderSourceMaxFilesMaximum = FolderSources.FolderSourceCatalog.MaxFilesCeiling;
         internal const int FolderSourceMaxRootsMinimum = FolderSources.FolderSourceCatalog.MinimumMaxRoots, FolderSourceMaxRootsMaximum = FolderSources.FolderSourceCatalog.MaxRootsCeiling;
         internal const int FolderSourceHashParallelismMinimum = FolderSources.FolderSourceHasher.MinimumParallelism, FolderSourceHashParallelismMaximum = FolderSources.FolderSourceHasher.ParallelismCeiling;
+        internal const int FolderSourceHashReadMiBPerMinuteDefault = FolderSources.FolderSourceHasher.DefaultBackgroundReadMiBPerMinute;
+        internal const int FolderSourceHashReadMiBPerMinuteMinimum = FolderSources.FolderSourceHasher.MinimumBackgroundReadMiBPerMinute;
+        internal const int FolderSourceHashReadMiBPerMinuteMaximum = FolderSources.FolderSourceHasher.MaximumBackgroundReadMiBPerMinute;
         internal const int FolderSourceHashMaxFileGiBMinimum = FolderSources.FolderSourceHasher.MinimumMaxFileGiB, FolderSourceHashMaxFileGiBMaximum = FolderSources.FolderSourceHasher.MaxFileGiBCeiling;
         internal const int FolderSourceRescanMinutesMinimum = 0, FolderSourceRescanMinutesMaximum = 1_440;
         internal const int FolderSourceCatalogLimitMiBMinimum = FolderSources.FolderSourceCatalog.MinimumCatalogLimitMiB, FolderSourceCatalogLimitMiBMaximum = FolderSources.FolderSourceCatalog.CatalogLimitMiBCeiling;
@@ -1356,6 +1360,8 @@ namespace MeowChan
             CompletedMediaVerificationStartDelaySeconds = Math.Clamp(CompletedMediaVerificationStartDelaySeconds, CompletedMediaVerificationStartDelaySecondsMinimum, CompletedMediaVerificationStartDelaySecondsMaximum);
             CompletedMediaVerificationReadMiBPerMinute = Math.Clamp(CompletedMediaVerificationReadMiBPerMinute,
                 CompletedMediaVerificationReadMiBPerMinuteMinimum, CompletedMediaVerificationReadMiBPerMinuteMaximum);
+            FolderSourceHashReadMiBPerMinute = Math.Clamp(FolderSourceHashReadMiBPerMinute,
+                FolderSourceHashReadMiBPerMinuteMinimum, FolderSourceHashReadMiBPerMinuteMaximum);
             TrayHostProbeMinutes = Math.Clamp(TrayHostProbeMinutes, TrayHostProbeMinutesMinimum, TrayHostProbeMinutesMaximum);
             CompletionScanVisibleMilliseconds = Math.Clamp(CompletionScanVisibleMilliseconds,
                 Registry.CompletionScanVisibleMillisecondsMinimum, Registry.CompletionScanVisibleMillisecondsMaximum);
@@ -2343,6 +2349,8 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(FolderSourceMaxRoots), "FolderSourceMaxRoots is outside its supported range (" + FolderSourceMaxRootsMinimum + " to " + FolderSourceMaxRootsMaximum + ").");
             if (FolderSourceHashParallelism is < FolderSourceHashParallelismMinimum or > FolderSourceHashParallelismMaximum)
                 throw new ArgumentOutOfRangeException(nameof(FolderSourceHashParallelism), "FolderSourceHashParallelism is outside its supported range (" + FolderSourceHashParallelismMinimum + " to " + FolderSourceHashParallelismMaximum + ").");
+            if (FolderSourceHashReadMiBPerMinute is < FolderSourceHashReadMiBPerMinuteMinimum or > FolderSourceHashReadMiBPerMinuteMaximum)
+                throw new ArgumentOutOfRangeException(nameof(FolderSourceHashReadMiBPerMinute), $"The background folder hashing budget must be between {FolderSourceHashReadMiBPerMinuteMinimum} and {FolderSourceHashReadMiBPerMinuteMaximum} MiB per minute.");
             if (FolderSourceHashMaxFileGiB is < FolderSourceHashMaxFileGiBMinimum or > FolderSourceHashMaxFileGiBMaximum)
                 throw new ArgumentOutOfRangeException(nameof(FolderSourceHashMaxFileGiB), "FolderSourceHashMaxFileGiB is outside its supported range (" + FolderSourceHashMaxFileGiBMinimum + " to " + FolderSourceHashMaxFileGiBMaximum + ").");
             if (FolderSourceRescanMinutes is < FolderSourceRescanMinutesMinimum or > FolderSourceRescanMinutesMaximum)
@@ -2577,6 +2585,7 @@ namespace MeowChan
                 FolderSourceMaxFiles = FolderSourceMaxFiles,
                 FolderSourceMaxRoots = FolderSourceMaxRoots,
                 FolderSourceHashParallelism = FolderSourceHashParallelism,
+                FolderSourceHashReadMiBPerMinute = FolderSourceHashReadMiBPerMinute,
                 FolderSourceHashMaxFileGiB = FolderSourceHashMaxFileGiB,
                 FolderSourceRescanMinutes = FolderSourceRescanMinutes,
                 FolderSourceCatalogLimitMiB = FolderSourceCatalogLimitMiB,
@@ -2935,6 +2944,7 @@ namespace MeowChan
             FolderSourceMaxFiles = source.FolderSourceMaxFiles;
             FolderSourceMaxRoots = source.FolderSourceMaxRoots;
             FolderSourceHashParallelism = source.FolderSourceHashParallelism;
+            FolderSourceHashReadMiBPerMinute = source.FolderSourceHashReadMiBPerMinute;
             FolderSourceHashMaxFileGiB = source.FolderSourceHashMaxFileGiB;
             FolderSourceRescanMinutes = source.FolderSourceRescanMinutes;
             FolderSourceCatalogLimitMiB = source.FolderSourceCatalogLimitMiB;
@@ -3262,6 +3272,7 @@ namespace MeowChan
             FolderSourceMaxFiles = source.FolderSourceMaxFiles;
             FolderSourceMaxRoots = source.FolderSourceMaxRoots;
             FolderSourceHashParallelism = source.FolderSourceHashParallelism;
+            FolderSourceHashReadMiBPerMinute = source.FolderSourceHashReadMiBPerMinute;
             FolderSourceHashMaxFileGiB = source.FolderSourceHashMaxFileGiB;
             FolderSourceRescanMinutes = source.FolderSourceRescanMinutes;
             FolderSourceCatalogLimitMiB = source.FolderSourceCatalogLimitMiB;

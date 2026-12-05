@@ -232,6 +232,7 @@ public static class SettingsTransfer
             FolderSourceGalleryHashWindow = source.FolderSourceGalleryHashWindow,
             FolderSourceHashMaxFileGiB = source.FolderSourceHashMaxFileGiB,
             FolderSourceHashParallelism = source.FolderSourceHashParallelism,
+            FolderSourceHashReadMiBPerMinute = source.FolderSourceHashReadMiBPerMinute,
             FolderSourceMaxFiles = source.FolderSourceMaxFiles,
             FolderSourceMaxRoots = source.FolderSourceMaxRoots,
             FolderSourceRescanMinutes = source.FolderSourceRescanMinutes,
