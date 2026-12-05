@@ -27,6 +27,7 @@
     <ProjectReference Include="../../plugins/Examples/Fchan/MeowChan.Plugin.Fchan.csproj" />
     <Using Include="Xunit" />
     <None Update="Fixtures/*.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Fixtures/*.html" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../plugins/Examples/SevenChan/Fixtures/**" CopyToOutputDirectory="PreserveNewest" LinkBase="PluginFixtures/SevenChan" />
     <None Include="../../plugins/Examples/BbwChan/Fixtures/**" CopyToOutputDirectory="PreserveNewest" LinkBase="PluginFixtures/BbwChan" />
     <None Include="../../plugins/Examples/CapybaraChan/Fixtures/**" CopyToOutputDirectory="PreserveNewest" LinkBase="PluginFixtures/CapybaraChan" />

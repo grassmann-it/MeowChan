@@ -340,6 +340,10 @@ public sealed class ArchiveSearchAndQuoteTests
     [InlineData("magrathea", "https://magrathea.endchan.net/g/thread/123.html", "/x/thread/456.html#789", "x", "456", "789")]
     [InlineData("zzzchan", "https://zzzchan.xyz/g/thread/123.html", "/x/thread/456.html#789", "x", "456", "789")]
     [InlineData("dobrochan", "https://rf.dobrochan.net/vichan/g/res/123.html", "/vichan/x/res/456.html#789", "x", "456", "789")]
+    [InlineData("2ch", "https://2ch.su/media/res/471209.html", "/media/arch/2022-09-23/res/471209.html#471210", "media", "471209", "471210")]
+    [InlineData("2ch", "https://2ch.su/media/res/471209.html", "https://2ch.life/media/arch/2022-09-23/res/471209.html#471210", "media", "471209", "471210")]
+    [InlineData("2ch", "https://2ch.su/media/res/471209.html", "https://2ch.org/media/arch/res/471209.html#471210", "media", "471209", "471210")]
+    [InlineData("wizchan", "https://wizchan.org/wiz/res/229249.html", "/wiz/archive/res/229249.html#229250", "wiz", "229249", "229250")]
     [InlineData("custom", "https://custom.test/opaque", "#opaque-post", "g", "123", "opaque-post")]
     public void QuoteParserUnderstandsSupportedAliasesRelativePathsAndOpaqueSameThreadFragments(string source, string url, string href,
         string board, string thread, string post)

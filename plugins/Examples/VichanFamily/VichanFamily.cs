@@ -4,8 +4,12 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
+using System.Net;
+using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.PluginSdk;
@@ -45,7 +49,9 @@ public sealed class VichanFamilyPlugin : ISourcePlugin
         // Decimal identities may have leading zeros (they are kept verbatim).
         LeadingZeroIds = 512,
         // URL input may pad a canonical decimal thread ID; metadata and requests stay canonical.
-        NormalizeDecimalThreadUrl = 1024
+        NormalizeDecimalThreadUrl = 1024,
+        // Archived threads live at /{board}/archive/res/{thread}.html (HTML-only) with media under /{board}/archive/src/.
+        ArchiveHtmlRoute = 2048
     }
 
     // Adding a site: one entry here, plus evidence under Sites/<Site>/ and fixture tests.
@@ -67,7 +73,7 @@ public sealed class VichanFamilyPlugin : ISourcePlugin
             Quirks.DecimalThreadRoute | Quirks.DeletedExtensionMarker | Quirks.Md5OrSha1Digest
             | Quirks.EmptyFileNameIsAbsent | Quirks.LeadingZeroIds),
         new Site("wizchan", "Wizchan", "wizchan.org", SourceMaturity.Experimental,
-            Quirks.BoardIndexRoute | Quirks.DecimalThreadRoute),
+            Quirks.BoardIndexRoute | Quirks.DecimalThreadRoute | Quirks.ArchiveHtmlRoute),
         new Site("dobrochan", "Dobrochan Refuge", "rf.dobrochan.net", SourceMaturity.Experimental,
             Quirks.DecimalThreadRoute | Quirks.DeletedExtensionMarker | Quirks.NormalizeDecimalThreadUrl, PathPrefix: "/vichan")
     ];
@@ -84,9 +90,11 @@ public sealed class VichanFamilyPlugin : ISourcePlugin
             new InformationEntry("support", "Accepted links", InformationKind.Text,
                 "Accepts board and thread links from " + string.Join(", ", Sites.Select(site => site.Host)) + "."),
             new InformationEntry("limitations", "Limitations", InformationKind.Text,
-                "No automatic board list or previews. Catalogs may be incomplete. Archived threads are not detected.")
+                "No automatic board list or previews. Catalogs may be incomplete. Archived threads are detected where an archive route is declared (Wizchan).")
         }.Concat(Sites.Select(site => new InformationEntry("site." + site.SourceId, site.Name, InformationKind.Text,
-            "Accepts board and thread links from " + site.Host + ".", SourceId: site.SourceId))).ToArray(),
+            (site.Quirks.HasFlag(Quirks.ArchiveHtmlRoute)
+                ? "Accepts board, thread and archive thread links from "
+                : "Accepts board and thread links from ") + site.Host + ".", SourceId: site.SourceId))).ToArray(),
         Author: "MeowChan contributors", DocumentationUrl: new Uri("https://github.com/vichan-devel/vichan"));
 
     private static SourceDescription Describe(Site site)
@@ -101,6 +109,14 @@ public sealed class VichanFamilyPlugin : ISourcePlugin
             ThreadIdentifierKind = RouteIdentifierKind.Decimal,
             NormalizeDecimalThreadId = site.Quirks.HasFlag(Quirks.NormalizeDecimalThreadUrl)
         } : thread);
+        if (site.Quirks.HasFlag(Quirks.ArchiveHtmlRoute))
+        {
+            UrlRoute archiveThread = new UrlRoute(SourceResourceKind.Thread, site.Host, boardPath + "archive/res/{thread}.html", AllowTrailingSlash: false);
+            routes.Add(site.Quirks.HasFlag(Quirks.DecimalThreadRoute) ? archiveThread with
+            {
+                ThreadIdentifierKind = RouteIdentifierKind.Decimal
+            } : archiveThread);
+        }
         return new SourceDescription(site.SourceId, site.Name, site.BaseUri,
             SourceCapabilities.ThreadRead | SourceCapabilities.BoardCatalog | SourceCapabilities.PostCapture | SourceCapabilities.OriginalMedia,
             routes.ToArray(), [new HttpHostDeclaration(site.Host, HttpHostPurpose.Metadata | HttpHostPurpose.OriginalMedia)],
@@ -160,7 +176,11 @@ public sealed class VichanFamilyPlugin : ISourcePlugin
         if (result is not HostHttpResponse response) return new ThreadFailure(request.Thread, new FailureDetail("invalid_http_result", "Unknown host HTTP result."));
         if (!SameEndpoint(endpoint, response.FinalUri)) return new ThreadFailure(request.Thread, new FailureDetail("unexpected_endpoint", "The response is not from the requested thread endpoint.", response.StatusCode));
         // Only this exact thread endpoint's 404 is observed. 410 is deliberately not inferred.
-        if (response.StatusCode == 404) return new ThreadNotFound(request.Thread, 404);
+        // Sites with a verified HTML archive route (e.g. Wizchan) check /{board}/archive/res/{thread}.html before reporting absence.
+        if (response.StatusCode == 404)
+            return site.Quirks.HasFlag(Quirks.ArchiveHtmlRoute)
+                ? await ReadArchiveHtmlThreadAsync(site, description, request, context, cancellationToken).ConfigureAwait(false)
+                : new ThreadNotFound(request.Thread, 404);
         if (response.StatusCode == 304)
             return request.HasSnapshot && HasHttpValidator(request.Validators)
                 ? new ThreadUnchanged(request.Thread, request.Validators!)
@@ -176,6 +196,258 @@ public sealed class VichanFamilyPlugin : ISourcePlugin
             return snapshot;
         }
         catch (Exception error) when (PayloadError(error)) { return new ThreadFailure(request.Thread, InvalidPayload()); }
+    }
+
+    private static readonly Regex ArchiveThreadStart = new Regex(
+        @"<div\b[^>]*\bclass\s*=\s*""[^""]*\bthread\b[^""]*""[^>]*\bid\s*=\s*""thread_(?<id>[0-9]+)""[^>]*>",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2));
+    private static readonly Regex ArchiveDataBoard = new Regex(
+        @"\bdata-board\s*=\s*""(?<board>[^""]+)""",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+    private static readonly Regex ArchivePostStart = new Regex(
+        @"<div\b[^>]*\bclass\s*=\s*""post\s+(?<kind>op|reply)\b[^""]*""[^>]*\bid\s*=\s*""(?:op|reply)_(?<id>[0-9]+)""[^>]*>",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2));
+    private static readonly Regex ArchiveBodyStart = new Regex(
+        @"<div\b[^>]*\bclass\s*=\s*""body""[^>]*>",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2));
+    private static readonly Regex ArchiveFileStart = new Regex(
+        @"<div\b[^>]*\bclass\s*=\s*""file(?:\s+[^""]*)?""[^>]*>",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2));
+    private static readonly Regex ArchiveSubject = new Regex(
+        @"<span\b[^>]*\bclass\s*=\s*""subject""[^>]*>(?<value>[\s\S]*?)</span>",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+    private static readonly Regex ArchiveAuthor = new Regex(
+        @"<span\b[^>]*\bclass\s*=\s*""name""[^>]*>(?<value>[\s\S]*?)</span>",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+    private static readonly Regex ArchiveTimestamp = new Regex(
+        @"<time\b[^>]*\bdatetime\s*=\s*""(?<value>[^""]+)""",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+    private static readonly Regex ArchiveFileInfo = new Regex(
+        @"<p\b[^>]*\bclass\s*=\s*""fileinfo""[^>]*>(?<value>[\s\S]*?)</p>",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+    private static readonly Regex ArchiveAnchorHref = new Regex(
+        @"<a\b[^>]*\bhref\s*=\s*(?:""(?<href>[^""]+)""|'(?<href>[^']+)')",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+    private static readonly Regex ArchiveOriginalName = new Regex(
+        @"<span\b(?<attrs>[^>]*\bclass\s*=\s*""postfilename""[^>]*)>(?<text>[^<]*)</span>",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+    private static readonly Regex ArchiveTitleAttribute = new Regex(
+        @"\btitle\s*=\s*""(?<title>[^""]*)""",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+    private static readonly Regex ArchiveSizeHint = new Regex(
+        @"\(\s*(?<num>[0-9]+(?:\.[0-9]+)?)\s*(?<unit>B|KB|MB|GB)\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+    private static readonly Regex ArchiveDimensions = new Regex(
+        @",\s*(?<w>[0-9]+)x(?<h>[0-9]+)\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+    private static readonly Regex DivTag = new Regex(
+        @"<(?<close>/)?div\b[^>]*>",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2));
+
+    private static async Task<ThreadReadResult> ReadArchiveHtmlThreadAsync(Site site, SourceDescription description,
+        ThreadReadRequest request, PluginCallContext context, CancellationToken cancellationToken)
+    {
+        Uri endpoint = Endpoint(site, request.Thread.BoardId, "archive/res/" + Uri.EscapeDataString(request.Thread.ThreadId) + ".html");
+        HostHttpResult result = await context.Http.SendAsync(new HostHttpRequest(site.SourceId, HostHttpMethod.Get,
+            endpoint, Headers: new Dictionary<string, string> { ["Accept"] = "text/html" }), cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (result is HostHttpDeferred deferred) return new ThreadDeferred(request.Thread, deferred.RetryAt, deferred.ReasonCode, deferred.HttpStatusCode);
+        if (result is HostHttpFailure failure) return new ThreadFailure(request.Thread, failure.Failure);
+        if (result is not HostHttpResponse response) return new ThreadFailure(request.Thread, new FailureDetail("invalid_http_result", "Unknown host HTTP result."));
+        if (!SameEndpoint(endpoint, response.FinalUri))
+            return new ThreadFailure(request.Thread, new FailureDetail("unexpected_endpoint", "The response is not from the requested archive thread endpoint.", response.StatusCode));
+        if (response.StatusCode == 404) return new ThreadNotFound(request.Thread, 404);
+        if (response.StatusCode != 200) return new ThreadFailure(request.Thread, HttpFailure(response.StatusCode));
+        if (response.Body.Length > SdkLimits.MaximumMetadataBytes) return new ThreadFailure(request.Thread, TooLarge());
+        try
+        {
+            string html = Encoding.UTF8.GetString(response.Body);
+            SdkThreadSnapshot snapshot = ParseArchiveHtmlThread(site, request.Thread, html, response.Validators);
+            if (SdkValidation.ValidateThreadResult(request, snapshot, description).Count != 0)
+                return new ThreadFailure(request.Thread, InvalidPayload());
+            return snapshot;
+        }
+        catch (Exception error) when (PayloadError(error)) { return new ThreadFailure(request.Thread, InvalidPayload()); }
+    }
+
+    private static SdkThreadSnapshot ParseArchiveHtmlThread(Site site, SourceThreadId thread, string html, SourceValidators? validators)
+    {
+        Match threadMatch = ArchiveThreadStart.Match(html);
+        if (!threadMatch.Success || threadMatch.Groups["id"].Value != thread.ThreadId)
+            throw new InvalidDataException("Archive HTML does not contain the requested thread.");
+        Match boardMatch = ArchiveDataBoard.Match(threadMatch.Value);
+        if (boardMatch.Success && WebUtility.HtmlDecode(boardMatch.Groups["board"].Value) != thread.BoardId)
+            throw new InvalidDataException("Archive HTML belongs to a different board.");
+        string threadInner = ExtractDivInnerHtml(html, threadMatch.Index, threadMatch.Length);
+        MatchCollection postMatches = ArchivePostStart.Matches(threadInner);
+        if (postMatches.Count == 0 || postMatches.Count > SdkLimits.MaximumCollectionCount)
+            throw new InvalidDataException("Archive HTML contains no valid posts or exceeds the SDK post limit.");
+        if (!postMatches[0].Groups["kind"].Value.Equals("op", StringComparison.OrdinalIgnoreCase)
+            || postMatches[0].Groups["id"].Value != thread.ThreadId)
+            throw new InvalidDataException("Archive HTML opening post does not match the requested thread.");
+
+        List<SourcePost> posts = new List<SourcePost>(postMatches.Count);
+        HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
+        string? title = null;
+        string opPreFiles = threadInner.Substring(0, postMatches[0].Index);
+        for (int index = 0; index < postMatches.Count; index++)
+        {
+            Match current = postMatches[index];
+            string postId = current.Groups["id"].Value;
+            if (!DecimalIdValid(site, postId) || !seen.Add(postId))
+                throw new InvalidDataException("Archive HTML contains an invalid or duplicate post identity.");
+            int sliceEnd = index + 1 < postMatches.Count ? postMatches[index + 1].Index : threadInner.Length;
+            string postSlice = threadInner.Substring(current.Index, sliceEnd - current.Index);
+            Match bodyMatch = ArchiveBodyStart.Match(postSlice);
+            string headerPart = bodyMatch.Success ? postSlice.Substring(0, bodyMatch.Index) : postSlice;
+            string? bodyHtml = bodyMatch.Success ? ExtractDivInnerHtml(postSlice, bodyMatch.Index, bodyMatch.Length) : null;
+
+            SourceFieldPresence fields = SourceFieldPresence.None;
+            string? subject = null;
+            Match subjectMatch = ArchiveSubject.Match(headerPart);
+            if (subjectMatch.Success)
+            {
+                subject = WebUtility.HtmlDecode(subjectMatch.Groups["value"].Value);
+                fields |= SourceFieldPresence.Subject;
+                if (index == 0) title = subject;
+            }
+            string? author = null;
+            Match authorMatch = ArchiveAuthor.Match(headerPart);
+            if (authorMatch.Success)
+            {
+                author = WebUtility.HtmlDecode(authorMatch.Groups["value"].Value);
+                fields |= SourceFieldPresence.Author;
+            }
+            DateTimeOffset? postedAt = null;
+            Match timeMatch = ArchiveTimestamp.Match(headerPart);
+            if (timeMatch.Success && DateTimeOffset.TryParse(timeMatch.Groups["value"].Value, CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTimeOffset parsedTime))
+            {
+                postedAt = parsedTime;
+                fields |= SourceFieldPresence.PostedAt;
+            }
+            if (bodyHtml is not null) fields |= SourceFieldPresence.Text;
+
+            List<SourceAttachment> attachments = new List<SourceAttachment>();
+            if (index == 0) ParseArchiveFileBlocks(site, thread, postId, opPreFiles, attachments);
+            ParseArchiveFileBlocks(site, thread, postId, headerPart, attachments);
+            if (attachments.Count > 0) fields |= SourceFieldPresence.Attachments;
+            posts.Add(new SourcePost(postId, 0, fields, postedAt, subject, author, bodyHtml, SourceTextFormat.Html,
+                Attachments: attachments.Count > 0 ? attachments.AsReadOnly() : null));
+        }
+        return new SdkThreadSnapshot(new SourceThreadSnapshot(thread, ThreadUri(site, thread), title,
+            SourceThreadState.Archived, posts.AsReadOnly(), validators));
+    }
+
+    private static void ParseArchiveFileBlocks(Site site, SourceThreadId thread, string postId, string html,
+        List<SourceAttachment> attachments)
+    {
+        foreach (Match fileMatch in ArchiveFileStart.Matches(html))
+        {
+            if (attachments.Count >= 1024) throw new InvalidDataException("Archive post attachment count exceeds SDK limit.");
+            string block = ExtractDivInnerHtml(html, fileMatch.Index, fileMatch.Length);
+            Match infoMatch = ArchiveFileInfo.Match(block);
+            if (!infoMatch.Success)
+            {
+                if (block.Contains("File deleted", StringComparison.OrdinalIgnoreCase)
+                    || block.Contains("deleted.png", StringComparison.OrdinalIgnoreCase))
+                    attachments.Add(new SourceAttachment(attachments.Count, null, IsDeleted: true));
+                continue;
+            }
+            string info = infoMatch.Groups["value"].Value;
+            Uri? originalUrl = null;
+            foreach (Match anchor in ArchiveAnchorHref.Matches(info))
+            {
+                string href = WebUtility.HtmlDecode(anchor.Groups["href"].Value).Trim();
+                if (href.Length == 0) continue;
+                if (href.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+                    || href.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!Uri.TryCreate(href, UriKind.Absolute, out Uri? absolute)
+                        || !string.Equals(absolute.IdnHost, site.Host, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    href = absolute.PathAndQuery + absolute.Fragment;
+                }
+                originalUrl = ArchiveMediaUri(site, thread.BoardId, href);
+                break;
+            }
+            if (originalUrl is null) continue;
+            string extension = PathExtension(originalUrl.AbsolutePath)
+                ?? throw new InvalidDataException("Archive attachment is missing a valid extension.");
+            string? originalName = null;
+            Match nameMatch = ArchiveOriginalName.Match(info);
+            if (nameMatch.Success)
+            {
+                Match titleMatch = ArchiveTitleAttribute.Match(nameMatch.Groups["attrs"].Value);
+                string rawName = titleMatch.Success && titleMatch.Groups["title"].Value.Length > 0
+                    ? titleMatch.Groups["title"].Value
+                    : nameMatch.Groups["text"].Value;
+                string decoded = WebUtility.HtmlDecode(rawName).Trim();
+                if (decoded.Length > 0) originalName = decoded;
+            }
+            SourceSizeHint? sizeHint = null;
+            Match sizeMatch = ArchiveSizeHint.Match(info);
+            if (sizeMatch.Success)
+                sizeHint = new SourceSizeHint(sizeMatch.Groups["num"].Value,
+                    sizeMatch.Groups["unit"].Value.ToUpperInvariant(), SourceSizePrecision.Rounded);
+            int? width = null, height = null;
+            Match dimMatch = ArchiveDimensions.Match(info);
+            if (dimMatch.Success
+                && int.TryParse(dimMatch.Groups["w"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int w) && w > 0
+                && int.TryParse(dimMatch.Groups["h"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int h) && h > 0)
+            {
+                width = w; height = h;
+            }
+            int position = attachments.Count;
+            attachments.Add(new SourceAttachment(position, postId + "-" + position.ToString(CultureInfo.InvariantCulture),
+                Url: originalUrl, OriginalFileName: originalName, Extension: extension,
+                ExpectedSize: null, ExpectedMd5: null) { Width = width, Height = height, ProviderSizeHint = sizeHint });
+        }
+    }
+
+    private static Uri ArchiveMediaUri(Site site, string board, string path)
+    {
+        if (path.StartsWith("//", StringComparison.Ordinal) || path.IndexOfAny(['\\', '?', '#']) >= 0)
+            throw new InvalidDataException("Invalid archive original path.");
+        string archivePrefix = site.PathPrefix + "/" + Uri.EscapeDataString(board) + "/archive/src/";
+        string livePrefix = site.PathPrefix + "/" + Uri.EscapeDataString(board) + "/src/";
+        string name;
+        if (path.StartsWith(archivePrefix, StringComparison.Ordinal)) name = path[archivePrefix.Length..];
+        else if (path.StartsWith(livePrefix, StringComparison.Ordinal)) name = path[livePrefix.Length..];
+        else throw new InvalidDataException("Archive attachment path escapes its board media directory.");
+        if (name.Length == 0 || name is "." or ".."
+            || name.Any(character => !char.IsAsciiLetterOrDigit(character) && character is not '.' and not '-' and not '_'))
+            throw new InvalidDataException("Invalid archive original filename token.");
+        Uri url = new Uri(site.BaseUri, path);
+        if (url.Scheme != site.BaseUri.Scheme || url.IdnHost != site.Host || url.Port != site.BaseUri.Port
+            || url.Query.Length != 0 || url.Fragment.Length != 0 || url.UserInfo.Length != 0
+            || url.AbsolutePath != path) throw new InvalidDataException("Unsupported archive original origin.");
+        return url;
+    }
+
+    private static string? PathExtension(string path)
+    {
+        int slash = path.LastIndexOf('/');
+        int dot = path.LastIndexOf('.');
+        if (dot <= slash + 1 || dot >= path.Length - 1) return null;
+        string extension = path[dot..];
+        return extension.Length <= 33 && extension.Skip(1).All(char.IsAsciiLetterOrDigit) ? extension : null;
+    }
+
+    private static string ExtractDivInnerHtml(string html, int openIndex, int openLength)
+    {
+        int contentStart = openIndex + openLength;
+        int depth = 1;
+        for (Match tag = DivTag.Match(html, contentStart); tag.Success; tag = tag.NextMatch())
+        {
+            if (tag.Groups["close"].Success)
+            {
+                depth--;
+                if (depth == 0) return html.Substring(contentStart, tag.Index - contentStart);
+            }
+            else depth++;
+        }
+        throw new InvalidDataException("Unclosed archive HTML container.");
     }
 
     private static CatalogSnapshot ParseCatalog(Site site, SourceBoardId board, JsonElement root, SourceValidators? validators)
@@ -366,7 +638,7 @@ public sealed class VichanFamilyPlugin : ISourcePlugin
     private static FailureDetail InvalidPayload() => new FailureDetail("invalid_payload", "The metadata response has an invalid JSON shape or violates the source contract.", 200);
     private static FailureDetail TooLarge() => new FailureDetail("metadata_too_large", "The metadata response exceeds the SDK body limit.", 200);
     private static FailureDetail HttpFailure(int status) => new FailureDetail("http_failure", "Metadata requires HTTP 200; this status is not a verified thread-end signal.", status);
-    private static bool PayloadError(Exception error) => error is JsonException or KeyNotFoundException or InvalidOperationException or FormatException or OverflowException or ArgumentException;
+    private static bool PayloadError(Exception error) => error is JsonException or KeyNotFoundException or InvalidDataException or InvalidOperationException or FormatException or OverflowException or ArgumentException or RegexMatchTimeoutException;
     private static void ArrayBudget(JsonElement array, int maximum)
     {
         if (array.GetArrayLength() > maximum) throw new JsonException("Metadata collection exceeds the SDK limit.");

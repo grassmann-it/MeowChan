@@ -202,6 +202,22 @@ internal sealed class PluginSourceThread(PluginSourceBoard board, string threadI
     private static MediaProviderSizeHint? Hint(SourceSizeHint? hint) => hint == null ? null
         : new(hint.RawValue, hint.UnitLabel, (MediaSizePrecision)(int)hint.Precision);
 
+    private sealed record ObservedCandidate(string MediaId, string Variant, Uri Url, string? OriginalFileName,
+        long? ExpectedSize, string? ExpectedMd5, string? ExpectedSha256, string? ExpectedSha1,
+        MediaProviderSizeHint? ProviderSizeHint, string Destination, string? Legacy, string AcquisitionKey);
+
+    private static bool SameArchivedMedia(Uri savedUrl, long? savedSize, string? savedMd5, string? savedSha256, string? savedSha1,
+        Uri observedUrl, long? observedSize, string? observedMd5, string? observedSha256, string? observedSha1)
+    {
+        string savedFile = Path.GetFileName(savedUrl.AbsolutePath);
+        string observedFile = Path.GetFileName(observedUrl.AbsolutePath);
+        return savedFile.Length > 0 && string.Equals(savedFile, observedFile, StringComparison.OrdinalIgnoreCase)
+            && (savedSize is null || observedSize is null || savedSize == observedSize)
+            && (savedMd5 is null || observedMd5 is null || string.Equals(savedMd5, observedMd5, StringComparison.Ordinal))
+            && (savedSha256 is null || observedSha256 is null || string.Equals(savedSha256, observedSha256, StringComparison.OrdinalIgnoreCase))
+            && (savedSha1 is null || observedSha1 is null || string.Equals(savedSha1, observedSha1, StringComparison.Ordinal));
+    }
+
     private async Task ApplyAsync(SourceThreadSnapshot snapshot, DownloadQueue queue, CancellationToken token,
         ContentCancellationScope contentScope)
     {
@@ -212,26 +228,63 @@ internal sealed class PluginSourceThread(PluginSourceBoard board, string threadI
         string outputRoot = MediaOutputRoot;
         await LoadSavedMediaDestinationsAsync(token).ConfigureAwait(false);
         List<CapturedPost> posts = new();
-        Dictionary<string, (SourceAttachment Attachment, string Destination, string? Legacy, string AcquisitionKey)> candidates = new(StringComparer.Ordinal);
+        Dictionary<string, ObservedCandidate> candidates = new(StringComparer.Ordinal);
         Dictionary<string, List<AttachmentRevisionReference>> references = new(StringComparer.Ordinal);
         foreach (SourcePost post in snapshot.Posts)
         {
             List<CapturedAttachment> attachments = new();
             foreach (SourceAttachment attachment in post.Attachments ?? Array.Empty<SourceAttachment>())
             {
+                Uri? attachmentUrl = attachment.Url;
+                string? originalFileName = attachment.OriginalFileName;
+                long? expectedSize = attachment.ExpectedSize;
+                string? expectedMd5 = attachment.ExpectedMd5;
+                string? expectedSha256 = attachment.ExpectedSha256;
+                string? expectedSha1 = attachment.ExpectedSha1;
+                MediaProviderSizeHint? providerSizeHint = Hint(attachment.ProviderSizeHint);
+                // When a live thread transitions to an archive URL (e.g. /src/ -> /arch/{date}/src/ or /archive/src/),
+                // keep the already-saved provider metadata for files still present on disk so they are not re-downloaded.
+                if (snapshot.SourceState == SourceThreadState.Archived && !attachment.IsDeleted && attachment.MediaId != null && attachmentUrl != null)
+                {
+                    if (FindSavedMediaMetadata(attachment.MediaId, attachment.Variant) is { } saved
+                        && SameArchivedMedia(saved.DownloadUri, saved.ExpectedSize, saved.ExpectedMd5, saved.ExpectedSha256, saved.ExpectedSha1,
+                            attachmentUrl, expectedSize, expectedMd5, expectedSha256, expectedSha1))
+                    {
+                        attachmentUrl = saved.DownloadUri;
+                        originalFileName = saved.OriginalFileName;
+                        expectedSize = saved.ExpectedSize;
+                        expectedMd5 = saved.ExpectedMd5;
+                        expectedSha256 = saved.ExpectedSha256;
+                        expectedSha1 = saved.ExpectedSha1;
+                        providerSizeHint = saved.ProviderSizeHint;
+                    }
+                    else if (_knownMedia.TryGetValue(MediaKey(attachment.MediaId, attachment.Variant), out DownloadItem? known)
+                        && IsMediaDownloaded(attachment.MediaId, attachment.Variant) && File.Exists(known.DestinationPath)
+                        && SameArchivedMedia(known.DownloadUri, known.ExpectedSize, known.ExpectedMd5, known.ExpectedSha256, known.ExpectedSha1,
+                            attachmentUrl, expectedSize, expectedMd5, expectedSha256, expectedSha1))
+                    {
+                        attachmentUrl = known.DownloadUri;
+                        originalFileName = known.OriginalFileName;
+                        expectedSize = known.ExpectedSize;
+                        expectedMd5 = known.ExpectedMd5;
+                        expectedSha256 = known.ExpectedSha256;
+                        expectedSha1 = known.ExpectedSha1;
+                        providerSizeHint = known.ProviderSizeHint;
+                    }
+                }
                 string? destination = null;
                 string? attachmentRevisionKey = null;
                 MediaProviderMetadata? provider = attachment.MediaId == null ? null
-                    : new(attachment.MediaId, attachment.Variant, attachment.Url?.AbsoluteUri!, attachment.OriginalFileName,
-                        attachment.ExpectedSize, attachment.ExpectedMd5, attachment.ExpectedSha256) { ExpectedSha1 = attachment.ExpectedSha1, ProviderSizeHint = Hint(attachment.ProviderSizeHint) };
+                    : new(attachment.MediaId, attachment.Variant, attachmentUrl?.AbsoluteUri!, originalFileName,
+                        expectedSize, expectedMd5, expectedSha256) { ExpectedSha1 = expectedSha1, ProviderSizeHint = providerSizeHint };
                 // New incomplete metadata also gets a key; only deletion markers without an identity have none.
                 if (provider != null)
                     attachmentRevisionKey = MediaRevisionKeys.CreateAttachmentKey(resource, post.PostId, attachment.Position, provider);
-                if (!attachment.IsDeleted && attachment.MediaId != null && attachment.Url != null)
+                if (!attachment.IsDeleted && attachment.MediaId != null && attachmentUrl != null)
                 {
                     // Original source identities remain byte-for-byte compatible with 0.9.
                     string mediaId = attachment.MediaId;
-                    string extension = attachment.Extension ?? Path.GetExtension(attachment.Url.AbsolutePath);
+                    string extension = attachment.Extension ?? Path.GetExtension(attachmentUrl.AbsolutePath);
                     try { destination = StorageLayout.GetPluginMediaPath(outputRoot, Source.Name, Board.BoardCode, ThreadId, mediaId, extension, attachment.Variant); }
                     // Host validation of one attachment is deterministic: skip and mark that item, never fail the snapshot.
                     // Corrected metadata on a later poll is cleared by content selection (ThreadContentRuntime).
@@ -240,7 +293,7 @@ internal sealed class PluginSourceThread(PluginSourceBoard board, string threadI
                     {
                         string? legacy = attachment.Variant != "original" ? null : Source.Name switch
                         {
-                            "4chan" => LegacyPath(outputRoot, attachment.OriginalFileName),
+                            "4chan" => LegacyPath(outputRoot, originalFileName),
                             "8kun" => LegacyPath(outputRoot, mediaId + extension),
                             _ => null
                         };
@@ -251,15 +304,16 @@ internal sealed class PluginSourceThread(PluginSourceBoard board, string threadI
                         if (!references.TryGetValue(acquisitionKey, out List<AttachmentRevisionReference>? acquisitionReferences))
                             references[acquisitionKey] = acquisitionReferences = new();
                         acquisitionReferences.Add(new(resource, post.PostId, attachment.Position, attachmentRevisionKey!));
-                        candidates[key] = (attachment, destination, legacy, acquisitionKey);
+                        candidates[key] = new ObservedCandidate(mediaId, attachment.Variant, attachmentUrl, originalFileName,
+                            expectedSize, expectedMd5, expectedSha256, expectedSha1, providerSizeHint, destination, legacy, acquisitionKey);
                     }
                 }
                 attachments.Add(new CapturedAttachment(attachment.Position, attachment.MediaId, attachment.Variant,
-                    attachment.Url?.AbsoluteUri, attachment.OriginalFileName, destination, attachment.ExpectedSize,
-                    attachment.ExpectedMd5, attachment.IsDeleted)
+                    attachmentUrl?.AbsoluteUri, originalFileName, destination, expectedSize,
+                    expectedMd5, attachment.IsDeleted)
                 {
                     Width = attachment.Width, Height = attachment.Height,
-                    ExpectedSha256 = attachment.ExpectedSha256, ExpectedSha1 = attachment.ExpectedSha1, ProviderSizeHint = Hint(attachment.ProviderSizeHint),
+                    ExpectedSha256 = expectedSha256, ExpectedSha1 = expectedSha1, ProviderSizeHint = providerSizeHint,
                     AttachmentRevisionKey = attachmentRevisionKey
                 });
             }
@@ -271,13 +325,13 @@ internal sealed class PluginSourceThread(PluginSourceBoard board, string threadI
         Dictionary<string, DownloadItem> observedMedia = new(StringComparer.Ordinal);
         foreach (var candidate in candidates)
         {
-            var (attachment, destination, legacy, acquisitionKey) = candidate.Value;
-            observedMedia[candidate.Key] = new DownloadItem(attachment.Url!, destination, Source, this, attachment.MediaId!,
-                attachment.ExpectedSize, attachment.ExpectedMd5, attachment.OriginalFileName, legacy, attachment.Variant)
+            ObservedCandidate item = candidate.Value;
+            observedMedia[candidate.Key] = new DownloadItem(item.Url, item.Destination, Source, this, item.MediaId,
+                item.ExpectedSize, item.ExpectedMd5, item.OriginalFileName, item.Legacy, item.Variant)
             {
-                ExpectedSha256 = attachment.ExpectedSha256, ExpectedSha1 = attachment.ExpectedSha1, ProviderSizeHint = Hint(attachment.ProviderSizeHint),
-                AcquisitionRevisionKey = acquisitionKey,
-                AttachmentReferences = Array.AsReadOnly(references[acquisitionKey].ToArray()),
+                ExpectedSha256 = item.ExpectedSha256, ExpectedSha1 = item.ExpectedSha1, ProviderSizeHint = item.ProviderSizeHint,
+                AcquisitionRevisionKey = item.AcquisitionKey,
+                AttachmentReferences = Array.AsReadOnly(references[item.AcquisitionKey].ToArray()),
                 MediaIntegrityPolicy = Source.MediaIntegrityPolicy
             };
         }

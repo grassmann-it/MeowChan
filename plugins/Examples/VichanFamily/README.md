@@ -22,7 +22,7 @@ keep their existing IDs.
 | `leftypol` | Leftypol | `leftypol.org` | experimental | `files[]` schema, `board` cross-check, no catalog image count, decimal thread route | [Sites/Leftypol](Sites/Leftypol/README.md) |
 | `sushichan` | SushiChan | `sushigirl.cafe` | experimental | `filedeleted` primary marker, decimal thread route | [Sites/SushiChan](Sites/SushiChan/README.md) |
 | `uboachan` | Uboachan | `uboachan.net` | experimental | `ext:"deleted"` slots, MD5-or-SHA-1 digest field, empty names are absent, leading-zero IDs, decimal thread route | [Sites/Uboachan](Sites/Uboachan/README.md) |
-| `wizchan` | Wizchan | `wizchan.org` | experimental | `/{board}/index.html` board route, decimal thread route | [Sites/Wizchan](Sites/Wizchan/README.md) |
+| `wizchan` | Wizchan | `wizchan.org` | experimental | `/{board}/index.html` board route, `/{board}/archive/res/{thread}.html` HTML archive fallback, decimal thread route | [Sites/Wizchan](Sites/Wizchan/README.md) |
 | `dobrochan` | Dobrochan Refuge | `rf.dobrochan.net` | experimental | `/vichan` path prefix, decimal thread route, vichan deleted-file slot marker | [Sites/Dobrochan](Sites/Dobrochan/README.md) |
 
 Each site's optional path prefix applies to routes, JSON requests and originals.

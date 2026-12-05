@@ -1,0 +1,82 @@
+{
+  "board": "media",
+  "current_thread": 471209,
+  "is_closed": 1,
+  "threads": [
+    {
+      "posts": [
+        {
+          "board": "media",
+          "num": 471209,
+          "parent": 0,
+          "timestamp": 1663900000,
+          "subject": "Archived media fixture",
+          "name": "Аноним",
+          "comment": "<p>Opening archived post with <a href=\"/media/res/471209.html#471209\" class=\"post-reply-link\" data-thread=\"471209\" data-num=\"471209\">&gt;&gt;471209</a></p>",
+          "files": [
+            {
+              "path": "/media/src/471209/16639000001230.jpg",
+              "name": "16639000001230.jpg",
+              "fullname": "cover photo.jpg",
+              "displayname": "cover.jpg",
+              "md5": "d0b04abd386c83f00df0b06b6583d073",
+              "size": 128
+            },
+            {
+              "path": "/media/src/471209/16639000001231.mp4",
+              "name": "16639000001231.mp4",
+              "fullname": "clip.mp4",
+              "md5": "00000000000000000000000000000000",
+              "size": 512.5
+            }
+          ]
+        },
+        {
+          "board": "media",
+          "num": 471210,
+          "parent": 471209,
+          "timestamp": 1663900120,
+          "subject": "",
+          "name": "Аноним",
+          "comment": "<a href=\"/media/arch/2022-09-23/res/471209.html#471209\" class=\"post-reply-link\" data-thread=\"471209\" data-num=\"471209\">&gt;&gt;471209 (OP)</a><br>Reply with sticker and image",
+          "files": [
+            {
+              "displayname": "sticker",
+              "fullname": "sticker",
+              "md5": "",
+              "name": "stk00001.png",
+              "pack": "pack0001",
+              "path": "/stickers/pack0001/stk00001.png",
+              "size": 42,
+              "sticker": "stk00001",
+              "type": 100
+            },
+            {
+              "path": "/media/src/471209/16639000012340.png",
+              "name": "16639000012340.png",
+              "fullname": "reply.png",
+              "md5": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "size": 64
+            }
+          ]
+        },
+        {
+          "board": "media",
+          "num": 471211,
+          "parent": 471209,
+          "timestamp": 1663900240,
+          "comment": "Null files stay unknown",
+          "files": null
+        },
+        {
+          "board": "media",
+          "num": 471212,
+          "parent": 471209,
+          "timestamp": 1663900360,
+          "comment": "Empty files are explicit",
+          "files": []
+        }
+      ]
+    }
+  ]
+}

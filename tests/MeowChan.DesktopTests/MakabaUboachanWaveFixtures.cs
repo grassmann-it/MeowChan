@@ -17,7 +17,7 @@ internal sealed class MakabaUboachanWaveFixtures : HttpMessageHandler
     internal ConcurrentQueue<string> Requests { get; } = new();
     internal bool RejectAll { get; init; }
     internal bool CorruptExpectedHash { get; init; }
-    internal bool RedirectMetadataToOriginalOnlyHost { get; init; }
+    internal bool RedirectMetadataToRouteOnlyHost { get; init; }
     internal bool InterruptMakabaOriginal { get; init; }
     internal bool IgnoreMakabaRange { get; init; }
     internal string OriginalRedirectHost { get; init; } = "2ch.su";
@@ -43,8 +43,8 @@ internal sealed class MakabaUboachanWaveFixtures : HttpMessageHandler
         if (!RejectAll && request.Method == HttpMethod.Get)
         {
             if (uri == "https://2ch.hk/demo/catalog.json")
-                return Task.FromResult(RedirectMetadataToOriginalOnlyHost
-                    ? Redirect(request, "https://2ch.su/demo/catalog.json")
+                return Task.FromResult(RedirectMetadataToRouteOnlyHost
+                    ? Redirect(request, "https://2ch.life/demo/catalog.json")
                     : Json(request, """{"threads":[{"num":123,"subject":"Synthetic Makaba","comment":"<p>Catalog</p>","files_count":2}]}"""));
             if (uri == "https://uboachan.net/demo/catalog.json")
                 return Task.FromResult(Json(request, """[{"page":1,"threads":[{"no":123,"sub":"Synthetic Uboachan","com":"<p>Catalog</p>","images":2}]}]"""));

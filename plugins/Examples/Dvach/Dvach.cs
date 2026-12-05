@@ -15,28 +15,50 @@ public sealed class DvachPlugin : ISourcePlugin
 {
     public const string SourceId = "2ch";
     private const string Host = "2ch.hk";
+    private const string ArchiveHost = "2ch.su";
+    private static readonly string[] AliasHosts = ["2ch.hk", "2ch.life", "2ch.org"];
+    private static readonly string[] AllRouteHosts = ["2ch.su", "2ch.hk", "2ch.life", "2ch.org"];
     private static readonly Uri Origin = new Uri("https://" + Host + "/");
-    private static readonly Uri DisplayOrigin = new Uri("https://2ch.su/");
+    private static readonly Uri DisplayOrigin = new Uri("https://" + ArchiveHost + "/");
     private static readonly SettingsSchema EmptySchema = new SettingsSchema("1", Array.Empty<SettingDefinition>());
 
     public PluginDescription Describe() => new PluginDescription("meowchan.source.2ch", "2ch / Двач",
         "1.0.0", SdkContract.Version,
-        "Reads Dvach threads and board catalogs, including post text and original-file links.",
+        "Reads Dvach live and archived threads and board catalogs, including post text and original-file links.",
         [Description()], Array.Empty<FilterDescription>(), EmptySchema,
         [new InformationEntry("support", "Accepted links", InformationKind.Text,
-            "Accepts board and thread links from 2ch.hk and 2ch.su."),
-         new InformationEntry("limitations", "Limitations", InformationKind.Text, "No automatic board list or previews. Catalogs may be incomplete. Archived threads are not detected.")],
+            "Accepts board, thread and archive thread links from 2ch.su, 2ch.hk, 2ch.life and 2ch.org."),
+         new InformationEntry("limitations", "Limitations", InformationKind.Text, "No automatic board list or previews. Catalogs may be incomplete. Old archived threads may no longer serve purged original files.")],
         Author: "MeowChan contributors", DocumentationUrl: new Uri("https://2ch.hk/"));
 
-    private static SourceDescription Description() => new SourceDescription(SourceId, "2ch / Двач", DisplayOrigin,
-        SourceCapabilities.ThreadRead | SourceCapabilities.BoardCatalog | SourceCapabilities.PostCapture | SourceCapabilities.OriginalMedia,
-        [new UrlRoute(SourceResourceKind.Board, "2ch.su", "/{board}/", IsCanonical: true),
-         new UrlRoute(SourceResourceKind.Board, Host, "/{board}/"),
-         new UrlRoute(SourceResourceKind.Thread, "2ch.su", "/{board}/res/{thread}.html", IsCanonical: true, AllowTrailingSlash: false) { ThreadIdentifierKind = RouteIdentifierKind.Decimal },
-         new UrlRoute(SourceResourceKind.Thread, Host, "/{board}/res/{thread}.html", AllowTrailingSlash: false) { ThreadIdentifierKind = RouteIdentifierKind.Decimal }],
-        [new HttpHostDeclaration(Host, HttpHostPurpose.Metadata | HttpHostPurpose.OriginalMedia),
-         new HttpHostDeclaration("2ch.su", HttpHostPurpose.OriginalMedia)],
-        EmptySchema, PostOrderKind.DecimalPostId) { Maturity = SourceMaturity.Experimental };
+    private static SourceDescription Description()
+    {
+        List<UrlRoute> routes = new List<UrlRoute>
+        {
+            new UrlRoute(SourceResourceKind.Board, ArchiveHost, "/{board}/", IsCanonical: true),
+            new UrlRoute(SourceResourceKind.Thread, ArchiveHost, "/{board}/res/{thread}.html", IsCanonical: true, AllowTrailingSlash: false)
+                { ThreadIdentifierKind = RouteIdentifierKind.Decimal }
+        };
+        foreach (string alias in AliasHosts)
+        {
+            routes.Add(new UrlRoute(SourceResourceKind.Board, alias, "/{board}/"));
+            routes.Add(new UrlRoute(SourceResourceKind.Thread, alias, "/{board}/res/{thread}.html", AllowTrailingSlash: false)
+                { ThreadIdentifierKind = RouteIdentifierKind.Decimal });
+        }
+        foreach (string host in AllRouteHosts)
+        {
+            routes.Add(new UrlRoute(SourceResourceKind.Thread, host, "/{board}/arch/{date}/res/{thread}.html", AllowTrailingSlash: false)
+                { ThreadIdentifierKind = RouteIdentifierKind.Decimal });
+            routes.Add(new UrlRoute(SourceResourceKind.Thread, host, "/{board}/arch/res/{thread}.html", AllowTrailingSlash: false)
+                { ThreadIdentifierKind = RouteIdentifierKind.Decimal });
+        }
+        return new SourceDescription(SourceId, "2ch / Двач", DisplayOrigin,
+            SourceCapabilities.ThreadRead | SourceCapabilities.BoardCatalog | SourceCapabilities.PostCapture | SourceCapabilities.OriginalMedia,
+            routes.ToArray(),
+            [new HttpHostDeclaration(Host, HttpHostPurpose.Metadata | HttpHostPurpose.OriginalMedia),
+             new HttpHostDeclaration(ArchiveHost, HttpHostPurpose.Metadata | HttpHostPurpose.OriginalMedia)],
+            EmptySchema, PostOrderKind.DecimalPostId) { Maturity = SourceMaturity.Experimental };
+    }
 
     public async Task<CatalogReadResult> ReadCatalogAsync(CatalogReadRequest request, PluginCallContext context,
         CancellationToken cancellationToken = default)
@@ -86,19 +108,53 @@ public sealed class DvachPlugin : ISourcePlugin
         if (result is HostHttpDeferred deferred) return new ThreadDeferred(request.Thread, deferred.RetryAt, deferred.ReasonCode, deferred.HttpStatusCode);
         if (result is HostHttpFailure failure) return new ThreadFailure(request.Thread, failure.Failure);
         if (result is not HostHttpResponse response) return new ThreadFailure(request.Thread, new FailureDetail("invalid_http_result", "Unknown host HTTP result."));
-        if (!SameEndpoint(endpoint, response.FinalUri)) return new ThreadFailure(request.Thread, new FailureDetail("unexpected_endpoint", "The response is not from the requested thread endpoint.", response.StatusCode));
-        // Only this exact thread endpoint's 404 is observed. 410 is deliberately not inferred.
+        if (SameEndpoint(endpoint, response.FinalUri))
+        {
+            // When the live endpoint returns 404, check the 2ch archive endpoint before declaring the thread absent.
+            if (response.StatusCode == 404)
+                return await ReadArchiveThreadAsync(request, context, cancellationToken).ConfigureAwait(false);
+            if (response.StatusCode == 304)
+                return request.HasSnapshot && HasHttpValidator(request.Validators)
+                    ? new ThreadUnchanged(request.Thread, request.Validators!)
+                    : new ThreadFailure(request.Thread, new FailureDetail("missing_baseline", "304 requires an accepted thread and its HTTP validator.", 304));
+            if (response.StatusCode != 200) return new ThreadFailure(request.Thread, HttpFailure(response.StatusCode));
+            return ParseThreadResponse(request, response, archived: false, archiveDate: null);
+        }
+        if (TryMatchArchiveEndpoint(request.Thread, response.FinalUri, out string? redirectedDate))
+        {
+            if (response.StatusCode == 404) return new ThreadNotFound(request.Thread, 404);
+            if (response.StatusCode != 200) return new ThreadFailure(request.Thread, HttpFailure(response.StatusCode));
+            return ParseThreadResponse(request, response, archived: true, archiveDate: redirectedDate);
+        }
+        return new ThreadFailure(request.Thread, new FailureDetail("unexpected_endpoint", "The response is not from the requested thread endpoint.", response.StatusCode));
+    }
+
+    private static async Task<ThreadReadResult> ReadArchiveThreadAsync(ThreadReadRequest request, PluginCallContext context,
+        CancellationToken cancellationToken)
+    {
+        // /{board}/arch/res/{id}.json redirects (302) to /{board}/arch/{YYYY-MM-DD}/res/{id}.json on 2ch.su.
+        Uri archiveEndpoint = ArchiveEndpoint(request.Thread.BoardId, "arch/res/" + Uri.EscapeDataString(request.Thread.ThreadId) + ".json");
+        HostHttpResult result = await context.Http.SendAsync(new HostHttpRequest(SourceId, HostHttpMethod.Get,
+            archiveEndpoint, Headers: new Dictionary<string, string> { ["Accept"] = "application/json" }), cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (result is HostHttpDeferred deferred) return new ThreadDeferred(request.Thread, deferred.RetryAt, deferred.ReasonCode, deferred.HttpStatusCode);
+        if (result is HostHttpFailure failure) return new ThreadFailure(request.Thread, failure.Failure);
+        if (result is not HostHttpResponse response) return new ThreadFailure(request.Thread, new FailureDetail("invalid_http_result", "Unknown host HTTP result."));
+        if (!TryMatchArchiveEndpoint(request.Thread, response.FinalUri, out string? archiveDate))
+            return new ThreadFailure(request.Thread, new FailureDetail("unexpected_endpoint", "The response is not from the requested archive thread endpoint.", response.StatusCode));
+        // Only an exact 404 on both live and archive thread endpoints reports the thread absent.
         if (response.StatusCode == 404) return new ThreadNotFound(request.Thread, 404);
-        if (response.StatusCode == 304)
-            return request.HasSnapshot && HasHttpValidator(request.Validators)
-                ? new ThreadUnchanged(request.Thread, request.Validators!)
-                : new ThreadFailure(request.Thread, new FailureDetail("missing_baseline", "304 requires an accepted thread and its HTTP validator.", 304));
         if (response.StatusCode != 200) return new ThreadFailure(request.Thread, HttpFailure(response.StatusCode));
+        return ParseThreadResponse(request, response, archived: true, archiveDate: archiveDate);
+    }
+
+    private static ThreadReadResult ParseThreadResponse(ThreadReadRequest request, HostHttpResponse response, bool archived, string? archiveDate)
+    {
         if (response.Body.Length > SdkLimits.MaximumMetadataBytes) return new ThreadFailure(request.Thread, TooLarge());
         try
         {
             using JsonDocument document = JsonDocument.Parse(response.Body);
-            ThreadSnapshot snapshot = ParseThread(request.Thread, document.RootElement, response.Validators);
+            ThreadSnapshot snapshot = ParseThread(request.Thread, document.RootElement, response.Validators, archived, archiveDate);
             if (SdkValidation.ValidateThreadResult(request, snapshot, Description()).Count != 0)
                 return new ThreadFailure(request.Thread, InvalidPayload());
             return snapshot;
@@ -122,7 +178,8 @@ public sealed class DvachPlugin : ISourcePlugin
         return new CatalogSnapshot(new SourceCatalogSnapshot(board, threads.AsReadOnly(), IsComplete: false, Validators: validators));
     }
 
-    private static ThreadSnapshot ParseThread(SourceThreadId thread, JsonElement root, SourceValidators? validators)
+    private static ThreadSnapshot ParseThread(SourceThreadId thread, JsonElement root, SourceValidators? validators,
+        bool archived, string? archiveDate)
     {
         if (root.TryGetProperty("current_thread", out _) && Id(root, "current_thread") != thread.ThreadId)
             throw new JsonException("Metadata belongs to a different thread.");
@@ -153,24 +210,26 @@ public sealed class DvachPlugin : ISourcePlugin
                 fields |= SourceFieldPresence.Attachments;
                 attachments = new List<SourceAttachment>();
                 int position = 0;
-                foreach (JsonElement file in files.EnumerateArray()) attachments.Add(Attachment(thread, file, postId, position++));
+                foreach (JsonElement file in files.EnumerateArray())
+                    attachments.Add(Attachment(thread, file, postId, position++, archived, archiveDate));
             }
             // files:null is unknown, not an explicit deletion/empty attachment replacement.
             posts.Add(new SourcePost(postId, 0, fields, PostedAt(entry), Text(entry, "subject"), Text(entry, "name"),
                 Text(entry, "comment"), SourceTextFormat.Html, Attachments: attachments?.AsReadOnly()));
         }
-        // closed/endless/is_closed are not independently verified archival/end signals.
-        return new ThreadSnapshot(new SourceThreadSnapshot(thread, ThreadUri(thread), title, SourceThreadState.Active,
-            posts.AsReadOnly(), validators));
+        // Only the archive endpoint proves archival; closed/endless/is_closed on live responses are not end signals.
+        return new ThreadSnapshot(new SourceThreadSnapshot(thread, ThreadUri(thread), title,
+            archived ? SourceThreadState.Archived : SourceThreadState.Active, posts.AsReadOnly(), validators));
     }
 
-    private static SourceAttachment Attachment(SourceThreadId thread, JsonElement file, string postId, int position)
+    private static SourceAttachment Attachment(SourceThreadId thread, JsonElement file, string postId, int position,
+        bool archived, string? archiveDate)
     {
         string path = Text(file, "path") ?? throw new JsonException("Missing original path.");
         // Stickers live in the shared /stickers/{pack}/ tree, not under a board, and carry no checksum (md5:"").
         // Only a file that names itself a sticker in that exact tree gets this; every other file keeps the strict rules.
         bool sticker = path.StartsWith("/stickers/", StringComparison.Ordinal) && Text(file, "sticker") is not null;
-        Uri original = sticker ? StickerUri(path) : OriginalUri(thread.BoardId, path);
+        Uri original = sticker ? StickerUri(path, archived) : OriginalUri(thread.BoardId, path, archived, archiveDate);
         string extension = Extension(original);
         string? name = Text(file, "fullname") ?? Text(file, "displayname");
         // The provider md5 (and its size) describe a different file than the bytes 2ch serves for current files
@@ -195,33 +254,66 @@ public sealed class DvachPlugin : ISourcePlugin
             { ProviderSizeHint = sizeHint };
     }
 
-    private static Uri OriginalUri(string board, string path)
+    private static Uri OriginalUri(string board, string path, bool archived, string? archiveDate)
     {
-        if (!path.StartsWith("/", StringComparison.Ordinal) || path.StartsWith("//", StringComparison.Ordinal)
-            || path.IndexOfAny(['\\', '?', '#']) >= 0) throw new JsonException("Invalid original path.");
+        if (path.StartsWith("//", StringComparison.Ordinal) || path.IndexOfAny(['\\', '?', '#']) >= 0)
+            throw new JsonException("Invalid original path.");
         string[] segments = path.Split('/');
-        if (segments.Length != 5 || Uri.UnescapeDataString(segments[1]) != board || segments[2] != "src"
-            || segments.Skip(1).Any(segment => segment.Length == 0 || segment is "." or ".."
-                || Uri.UnescapeDataString(segment).IndexOfAny(['/', '\\']) >= 0
-                || Uri.UnescapeDataString(segment) is "." or ".."))
-            throw new JsonException("Original path escapes its board or source media directory.");
-        Uri url = new Uri(Origin, path);
-        if (url.Host != Host || url.AbsolutePath != path) throw new JsonException("Invalid normalized original path.");
-        return url;
+        if (!archived)
+        {
+            if (!path.StartsWith("/", StringComparison.Ordinal)
+                || segments.Length != 5 || Uri.UnescapeDataString(segments[1]) != board || segments[2] != "src"
+                || segments.Skip(1).Any(segment => !ValidPathSegment(segment)))
+                throw new JsonException("Original path escapes its board or source media directory.");
+            Uri url = new Uri(Origin, path);
+            if (url.Host != Host || url.AbsolutePath != path) throw new JsonException("Invalid normalized original path.");
+            return url;
+        }
+        // Archived 2ch JSON keeps /{board}/src/{folder}/{file} (or legacy board-relative src/{folder}/{file}),
+        // while 2ch serves surviving archived originals under /{board}/arch/{YYYY-MM-DD}/src/{folder}/{file}.
+        string folder, file;
+        string? pathDate = null;
+        if (segments.Length == 5 && segments[0].Length == 0 && Uri.UnescapeDataString(segments[1]) == board && segments[2] == "src")
+        {
+            folder = segments[3]; file = segments[4];
+        }
+        else if (segments.Length == 3 && segments[0] == "src")
+        {
+            folder = segments[1]; file = segments[2];
+        }
+        else if (segments.Length == 7 && segments[0].Length == 0 && Uri.UnescapeDataString(segments[1]) == board
+            && segments[2] == "arch" && IsIsoDate(segments[3]) && segments[4] == "src")
+        {
+            pathDate = segments[3]; folder = segments[5]; file = segments[6];
+        }
+        else throw new JsonException("Archived original path escapes its board or source media directory.");
+        if (!ValidPathSegment(folder) || !ValidPathSegment(file))
+            throw new JsonException("Archived original path contains an invalid segment.");
+        string? effectiveDate = pathDate ?? archiveDate;
+        string normalized = effectiveDate is not null
+            ? "/" + Uri.EscapeDataString(board) + "/arch/" + effectiveDate + "/src/" + folder + "/" + file
+            : "/" + Uri.EscapeDataString(board) + "/src/" + folder + "/" + file;
+        Uri archivedUrl = new Uri(DisplayOrigin, normalized);
+        if (archivedUrl.Host != ArchiveHost || archivedUrl.AbsolutePath != normalized)
+            throw new JsonException("Invalid normalized archived original path.");
+        return archivedUrl;
     }
-    private static Uri StickerUri(string path)
+    private static Uri StickerUri(string path, bool archived)
     {
         if (path.IndexOfAny(['\\', '?', '#']) >= 0) throw new JsonException("Invalid sticker path.");
         string[] segments = path.Split('/');
         if (segments.Length != 4 || segments[1] != "stickers"
-            || segments.Skip(1).Any(segment => segment.Length == 0 || segment is "." or ".."
-                || Uri.UnescapeDataString(segment).IndexOfAny(['/', '\\']) >= 0
-                || Uri.UnescapeDataString(segment) is "." or ".."))
+            || segments.Skip(1).Any(segment => !ValidPathSegment(segment)))
             throw new JsonException("Sticker path escapes its sticker media directory.");
-        Uri url = new Uri(Origin, path);
-        if (url.Host != Host || url.AbsolutePath != path) throw new JsonException("Invalid normalized sticker path.");
+        Uri origin = archived ? DisplayOrigin : Origin;
+        string expectedHost = archived ? ArchiveHost : Host;
+        Uri url = new Uri(origin, path);
+        if (url.Host != expectedHost || url.AbsolutePath != path) throw new JsonException("Invalid normalized sticker path.");
         return url;
     }
+    private static bool ValidPathSegment(string segment) => segment.Length > 0 && segment is not "." and not ".."
+        && Uri.UnescapeDataString(segment).IndexOfAny(['/', '\\']) < 0
+        && Uri.UnescapeDataString(segment) is not "." and not "..";
     private static string Extension(Uri original)
     {
         string name = Uri.UnescapeDataString(original.Segments[^1]);
@@ -241,10 +333,36 @@ public sealed class DvachPlugin : ISourcePlugin
     private static DateTimeOffset? PostedAt(JsonElement item) => Integer(item, "timestamp") is long seconds ? DateTimeOffset.FromUnixTimeSeconds(seconds) : null;
 
     private static Uri Endpoint(string board, string suffix) => new Uri(Origin, Uri.EscapeDataString(board) + "/" + suffix);
+    private static Uri ArchiveEndpoint(string board, string suffix) => new Uri(DisplayOrigin, Uri.EscapeDataString(board) + "/" + suffix);
     private static Uri ThreadUri(SourceThreadId thread) => new Uri(DisplayOrigin, Uri.EscapeDataString(thread.BoardId) + "/res/" + Uri.EscapeDataString(thread.ThreadId) + ".html");
     private static bool SameEndpoint(Uri expected, Uri actual) => actual.IsAbsoluteUri && actual.Scheme == expected.Scheme
         && actual.IdnHost == expected.IdnHost && actual.Port == expected.Port && actual.AbsolutePath == expected.AbsolutePath
         && actual.Query.Length == 0 && actual.Fragment.Length == 0 && actual.UserInfo.Length == 0;
+    private static bool TryMatchArchiveEndpoint(SourceThreadId thread, Uri actual, out string? archiveDate)
+    {
+        archiveDate = null;
+        if (!actual.IsAbsoluteUri || actual.Scheme != DisplayOrigin.Scheme || !actual.IsDefaultPort
+            || (actual.IdnHost != ArchiveHost && actual.IdnHost != Host)
+            || actual.Query.Length != 0 || actual.Fragment.Length != 0 || actual.UserInfo.Length != 0)
+            return false;
+        string[] segments = actual.AbsolutePath.Split('/');
+        string expectedBoard = Uri.EscapeDataString(thread.BoardId);
+        string expectedFile = Uri.EscapeDataString(thread.ThreadId) + ".json";
+        if (segments.Length == 6 && segments[0].Length == 0 && segments[1] == expectedBoard && segments[2] == "arch"
+            && IsIsoDate(segments[3]) && segments[4] == "res" && segments[5] == expectedFile)
+        {
+            archiveDate = segments[3];
+            return true;
+        }
+        return segments.Length == 5 && segments[0].Length == 0 && segments[1] == expectedBoard && segments[2] == "arch"
+            && segments[3] == "res" && segments[4] == expectedFile;
+    }
+    private static bool IsIsoDate(string value) => value.Length == 10 && value[4] == '-' && value[7] == '-'
+        && value[0] is >= '0' and <= '9' && value[1] is >= '0' and <= '9'
+        && value[2] is >= '0' and <= '9' && value[3] is >= '0' and <= '9'
+        && value[5] is >= '0' and <= '9' && value[6] is >= '0' and <= '9'
+        && value[8] is >= '0' and <= '9' && value[9] is >= '0' and <= '9'
+        && DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
     private static bool BoardValid(string board) => !string.IsNullOrWhiteSpace(board) && board.Length <= 128
         && board == board.Trim() && board is not "." and not ".." && !board.Any(char.IsControl)
         && board.IndexOfAny(['/', '\\', '?', '#']) < 0;
