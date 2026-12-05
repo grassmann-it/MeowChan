@@ -84,11 +84,14 @@ public sealed class MetadataHistoryTests
         await Detached(async () =>
         {
             using (Resume(context))
-                Assert.IsType<HostHttpDeferred>(await harness.Get("a.4cdn.org", "/redirect"));
+            {
+                HostHttpResponse response = Assert.IsType<HostHttpResponse>(await harness.Get("a.4cdn.org", "/redirect"));
+                Assert.Equal(new Uri($"https://{(crossHost ? "8kun.top" : "a.4cdn.org")}/destination"), response.FinalUri);
+            }
             Assert.Null(Current);
         });
         Assert.False(Initial(history));
-        Assert.Equal(crossHost ? 2 : 1, harness.Sends);
+        Assert.Equal(crossHost ? 3 : 2, harness.Sends);
     }
 
     [Fact]

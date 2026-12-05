@@ -999,9 +999,14 @@ internal sealed partial class DanbooruWatcherScheduler : IAsyncDisposable
                     check.Token.ThrowIfCancellationRequested();
                     DanbooruWatcherStagedAdmission admission = await _admission.StageAsync(claim, watcherId,
                         current.CanonicalQuery, received.ObservationStamp, pageBatch, check.Token).ConfigureAwait(false);
-                    staged.Add((postId, admission));
-                    if (admission.Release is null && admission.Result == DanbooruWatcherAdmissionResult.SourceUnavailable)
-                        return CancelRun(watcherId, current, started, counters, manual, running);
+                    if (admission.Release is null)
+                    {
+                        if (admission.Result == DanbooruWatcherAdmissionResult.SourceUnavailable)
+                            return CancelRun(watcherId, current, started, counters, manual, running);
+                        // Final results include legacy ports which have already admitted the post.
+                        counters.Count(postId, admission.Result);
+                    }
+                    else staged.Add((postId, admission));
                 }
                 try
                 {
@@ -1021,9 +1026,7 @@ internal sealed partial class DanbooruWatcherScheduler : IAsyncDisposable
                         return CancelRun(watcherId, current, started, counters, manual, running);
                     (string postId, DanbooruWatcherStagedAdmission admission) = staged[item];
                     released = item + 1;
-                    DanbooruWatcherAdmissionResult result = admission.Release is { } release
-                        ? await release(check.Token).ConfigureAwait(false)
-                        : admission.Result;
+                    DanbooruWatcherAdmissionResult result = await admission.Release!(check.Token).ConfigureAwait(false);
                     if (result == DanbooruWatcherAdmissionResult.SourceUnavailable)
                         return CancelRun(watcherId, current, started, counters, manual, running);
                     counters.Count(postId, result);

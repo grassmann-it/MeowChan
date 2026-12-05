@@ -132,7 +132,10 @@ public sealed class PluginHostHttp : IHostHttp, IDisposable
                 HostHttpRequest hop = SameAuthority(uri, request.Url) ? request with { Url = uri } : WithoutConditions(request, uri);
                 issues = SdkValidation.ValidateHttpRequest(hop, source);
                 if (issues.Count > 0) return Failure("http-redirect", "Redirect destination is outside the declared metadata hosts.");
-                using HttpResponseMessage response = await SendHopAsync(client, hop, operation, cancellationToken).ConfigureAwait(false);
+                // A deferred redirect would lose the hop when the caller retries the original URL.
+                // Keep following hops in the normal admission queue so each still observes provider limits.
+                using HttpResponseMessage response = await SendHopAsync(client, hop, operation, deferWhenWaiting: redirect == 0,
+                    cancellationToken).ConfigureAwait(false);
                 if ((int)response.StatusCode is >= 400 and <= 599) responseFailureStatus = response.StatusCode;
                 Uri actual = response.RequestMessage?.RequestUri ?? uri;
                 if (actual != uri) return Failure("http-transport", "The supplied metadata transport followed a redirect automatically.", responseStatus: responseFailureStatus);
@@ -233,11 +236,11 @@ public sealed class PluginHostHttp : IHostHttp, IDisposable
     }
 
     private static async Task<HttpResponseMessage> SendHopAsync(HttpClient client, HostHttpRequest request,
-        Contracts.PluginOperationContext? operation, CancellationToken cancellationToken)
+        Contracts.PluginOperationContext? operation, bool deferWhenWaiting, CancellationToken cancellationToken)
     {
         HttpMethod method = request.Method == HostHttpMethod.Head ? HttpMethod.Head : HttpMethod.Get;
         using HttpRequestMessage message = new(method, request.Url);
-        message.Options.Set(RequestPolicyHandler.DeferWhenWaitingKey, true);
+        message.Options.Set(RequestPolicyHandler.DeferWhenWaitingKey, deferWhenWaiting);
         if (operation != null)
             message.Options.Set(RequestPolicyHandler.DeferredWatchKey, (operation.ResourceId, operation.Generation));
         message.Options.Set(CallerCancellationKey, cancellationToken);
