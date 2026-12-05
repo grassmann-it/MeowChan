@@ -36,6 +36,8 @@ internal static class FailureDiagnostics
             OperationCanceledException => new FailureInfo(FailureKind.Unknown, exception.Message)
                 { DiagnosticCode = "operation-cancelled" },
             TimeoutException => new FailureInfo(FailureKind.Timeout, exception.Message),
+            Http.BrowserChallengeException challenge => new FailureInfo(FailureKind.Http, string.Empty, challenge.ObservedStatus)
+                { DiagnosticCode = Http.BrowserChallengeException.Code },
             HttpRequestException request when request.StatusCode != null =>
                 new FailureInfo(FailureKind.Http, request.Message, request.StatusCode),
             HttpRequestException request => FromHttp(request, request.HttpRequestError),

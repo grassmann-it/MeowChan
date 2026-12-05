@@ -87,6 +87,7 @@ public class FourChanBoard : BaseBoard
             using HttpResponseMessage response = await ImageBoard.GetHttpClient()
                 .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
+            BrowserChallengeException.ThrowIfPresent(response);
             if (response.StatusCode == HttpStatusCode.NotModified)
             {
                 if (_lastCatalog == null) throw new InvalidDataException("A catalog returned 304 before a successful snapshot was available.");

@@ -21,6 +21,32 @@ namespace MeowChan.PluginRuntime.Tests;
 /// </summary>
 public sealed class BooruHostHttpContractTests(ITestOutputHelper output)
 {
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    public async Task ExplicitBrowserChallengeStopsBeforeOrdinaryStatusHandling(HttpStatusCode status)
+    {
+        using Rig rig = new((_, _, _) =>
+        {
+            HttpResponseMessage response = Response(status, "<html>Browser check</html>");
+            try
+            {
+                response.Headers.TryAddWithoutValidation("cf-mitigated", "challenge");
+                return Task.FromResult(response);
+            }
+            catch { response.Dispose(); throw; }
+        });
+        BooruJob job = rig.Services.OpenJob();
+        try
+        {
+            var failure = Assert.IsType<HostHttpFailure>(await rig.Send(job).WaitAsync(Bound));
+            Assert.Equal("browser-challenge", failure.Failure.Code);
+            Assert.Equal(1, rig.Sends);
+        }
+        finally { rig.Services.CloseJob(job); }
+    }
+
     [Fact]
     public async Task SafebooruDapiEmptyHtml200FailsClosed()
     {

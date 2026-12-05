@@ -337,7 +337,7 @@ public sealed partial class BooruHostHttp : IDisposable
                     HttpResponseMessage response = await sending.ConfigureAwait(false);
                     try
                     {
-                        if ((response.RequestMessage?.RequestUri ?? uri) == uri)
+                        if ((response.RequestMessage?.RequestUri ?? uri) == uri && !BrowserChallengeException.IsChallenge(response))
                         {
                             int status = (int)response.StatusCode;
                             if (status == 429 || moebooru && status == 421)
@@ -511,6 +511,8 @@ public sealed partial class BooruHostHttp : IDisposable
                     return Failure("http-redirect", "Metadata redirects are not followed.");
 
                 int status = (int)response.StatusCode;
+                if (BrowserChallengeException.IsChallenge(response))
+                    return Failure(BrowserChallengeException.Code, BrowserChallengeException.Description);
                 if (derpibooru && IsDerpibooruChallenge(status, response))
                     return PauseDerpibooru(state, status, isCurrent);
                 // Decide on redirects, cooldowns and retries before any body byte is read.

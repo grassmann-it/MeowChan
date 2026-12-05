@@ -105,6 +105,14 @@ public partial class SettingsEditor
         AddCatalogLimitRow(nameof(Config.HostRecoverySeconds), "budgets.hostRecoverySeconds",
             Config.HostRecoverySecondsDefault, Config.HostRecoverySecondsMinimum, Config.HostRecoverySecondsMaximum,
             config => config.HostRecoverySeconds, (config, value) => config.HostRecoverySeconds = value, "settings.unitSeconds");
+        AddCatalogLimitRow(nameof(Config.HostBackoffStartSeconds), "budgets.hostBackoffStart",
+            Downloader.DownloadQueue.HostBackoffStartDefaultSeconds, Downloader.DownloadQueue.HostBackoffStartMinSeconds,
+            Downloader.DownloadQueue.HostBackoffStartMaxSeconds, config => config.HostBackoffStartSeconds,
+            (config, value) => config.HostBackoffStartSeconds = value, "settings.unitSeconds");
+        AddCatalogLimitRow(nameof(Config.HostBackoffCapSeconds), "budgets.hostBackoffCap",
+            Downloader.DownloadQueue.HostBackoffCapDefaultSeconds, Downloader.DownloadQueue.HostBackoffCapMinSeconds,
+            Downloader.DownloadQueue.HostBackoffCapMaxSeconds, config => config.HostBackoffCapSeconds,
+            (config, value) => config.HostBackoffCapSeconds = value, "settings.unitSeconds");
         AddCatalogLimitRow(nameof(Config.FollowUpJitterSeconds), "budgets.followUpJitterSeconds",
             Config.FollowUpJitterSecondsDefault, Config.FollowUpJitterSecondsMinimum, Config.FollowUpJitterSecondsMaximum,
             config => config.FollowUpJitterSeconds, (config, value) => config.FollowUpJitterSeconds = value, "settings.unitSeconds");

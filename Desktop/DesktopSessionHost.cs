@@ -199,6 +199,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             queue.AdaptiveRecheck = Config.GetAdaptiveRecheckSettings();
             queue.CheckInactiveMediaOnlyOnChange = Config.CheckInactiveMediaOnlyOnChange;
             queue.DownloadArchivedThumbnailsOnMissingOriginals = Config.SaveArchiveThumbnailsWhenOriginalMissing;
+            queue.UpdateHostBackoffBounds(Config.HostBackoffStartSeconds, Config.HostBackoffCapSeconds);
             queue.CompletedMediaVerificationHours = Config.CompletedMediaVerificationHours;
             queue.CompletedMediaVerificationsPerMinute = Config.CompletedMediaVerificationsPerMinute;
             queue.CompletedMediaVerificationBacklog = Config.CompletedMediaVerificationBacklog;
@@ -857,6 +858,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             _downloadQueue.AdaptiveRecheck = candidate.GetAdaptiveRecheckSettings();
             _downloadQueue.CheckInactiveMediaOnlyOnChange = candidate.CheckInactiveMediaOnlyOnChange;
             _downloadQueue.DownloadArchivedThumbnailsOnMissingOriginals = candidate.SaveArchiveThumbnailsWhenOriginalMissing;
+            _downloadQueue.UpdateHostBackoffBounds(candidate.HostBackoffStartSeconds, candidate.HostBackoffCapSeconds);
             _downloadQueue.CompletedMediaVerificationHours = candidate.CompletedMediaVerificationHours;
             _downloadQueue.CompletedMediaVerificationsPerMinute = candidate.CompletedMediaVerificationsPerMinute;
             _downloadQueue.CompletedMediaVerificationBacklog = candidate.CompletedMediaVerificationBacklog;

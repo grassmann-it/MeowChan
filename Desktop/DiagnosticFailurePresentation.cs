@@ -95,13 +95,14 @@ internal static class DiagnosticFailurePresentation
         }
         // Status and reported RetryAt are observations, not evidence of a current retry plan.
         string retry = RetryButton(operation);
-        lines.Add(operation == DiagnosticOperation.Selection ? Next("diagnostics.observed.checkSource")
-            : failure.Kind == FailureKind.Storage ? Next("diagnostics.observed.checkStorage", retry)
-            : IsWaiting(progress) ? Next("diagnostics.observed.wait")
-            : failure.Kind == FailureKind.InvalidData
-                || failure.HttpStatusCode is System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.NotFound
-                ? Next("diagnostics.observed.checkSourceRetry", retry)
-            : Next("diagnostics.observed.retry", retry));
+        if (failure.DiagnosticCode != BrowserChallengeException.Code)
+            lines.Add(operation == DiagnosticOperation.Selection ? Next("diagnostics.observed.checkSource")
+                : failure.Kind == FailureKind.Storage ? Next("diagnostics.observed.checkStorage", retry)
+                : IsWaiting(progress) ? Next("diagnostics.observed.wait")
+                : failure.Kind == FailureKind.InvalidData
+                    || failure.HttpStatusCode is System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.NotFound
+                    ? Next("diagnostics.observed.checkSourceRetry", retry)
+                : Next("diagnostics.observed.retry", retry));
         return Redact(string.Join(Environment.NewLine, lines));
     }
 
@@ -162,6 +163,11 @@ internal static class DiagnosticFailurePresentation
                 lines.Add(Next("diagnostics.observed.checkSource"));
                 continue;
             }
+            if (media.FailureReason == MediaWorkFailureReason.BrowserChallenge)
+            {
+                lines.Add(Texts.T("work.browserChallenge"));
+                continue;
+            }
             if (media.HttpStatus is int http)
                 lines.Add(HttpEvidence(http, DiagnosticOperation.Media).Long);
             else if (media.FailureReason == null && (media.Failure != null || media.Status is MediaWorkStatus.NeedsIntervention or MediaWorkStatus.Expired))
@@ -198,6 +204,8 @@ internal static class DiagnosticFailurePresentation
     /// </summary>
     private static List<Fact> Facts(FailureInfo failure, DiagnosticOperation operation)
     {
+        if (failure.DiagnosticCode == BrowserChallengeException.Code)
+            return [Of("work.browserChallenge", "work.browserChallenge")];
         List<Fact> facts = new();
         if (operation == DiagnosticOperation.Media && failure.DiagnosticCode == FailureDiagnostics.ResponseEndedCode)
             facts.Add(Of("work.responseEnded", "work.responseEnded"));
