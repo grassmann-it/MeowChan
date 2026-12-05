@@ -482,6 +482,7 @@ public partial class MainWindow
             InspectorPreviewHeader.IsVisible = InspectorMediaBody.IsVisible = InspectorPostBody.IsVisible = false;
             ClearInspectorPreviews();
             BindInspectorCopyValues(null, null, null);
+            RefreshInspectorOptions([], false);
             RenderDownloadsWatcherInspector();
             return;
         }
@@ -510,6 +511,7 @@ public partial class MainWindow
         if (selected == null)
         {
             BindInspectorCopyValues(null, null, null);
+            RefreshInspectorOptions([], false);
             return;
         }
 

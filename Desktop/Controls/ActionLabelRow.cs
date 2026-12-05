@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Threading;
@@ -74,6 +75,8 @@ public sealed class ActionLabelRow : Panel, ILabelFitHost
         });
     }
 
+    public ActionLabelRow() => ActualThemeVariantChanged += (_, _) => ForgetOptionalWidths();
+
     /// <summary>Whether an optional item stands on the row now. Its entry in "More" is shown exactly when this is false.</summary>
     public static bool OnRow(Control item) => item.IsVisible;
 
@@ -82,6 +85,30 @@ public sealed class ActionLabelRow : Panel, ILabelFitHost
     {
         item.ClearValue(RowWidthProperty);
         (item.Parent as ActionLabelRow)?.InvalidateMeasure();
+    }
+
+    /// <summary>Clears every remembered optional width so the next measure learns current theme, density or font metrics.</summary>
+    public void ForgetOptionalWidths()
+    {
+        bool any = false;
+        foreach (Control child in Children)
+        {
+            if (!GetOptional(child) || double.IsNaN(child.GetValue(RowWidthProperty))) continue;
+            child.ClearValue(RowWidthProperty);
+            any = true;
+        }
+        if (any) InvalidateMeasure();
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == TextElement.FontFamilyProperty
+            || change.Property == TextElement.FontSizeProperty
+            || change.Property == TextElement.FontStyleProperty
+            || change.Property == TextElement.FontWeightProperty
+            || change.Property == TextElement.FontStretchProperty)
+            ForgetOptionalWidths();
     }
 
     // Takes an optional item off the row. Keyboard focus inside it moves to the next standing item after it (the "More" button that
@@ -267,7 +294,7 @@ public static class ActionLabelPlan
     /// <paramref name="labels"/> gets one entry per label (shown or not), <paramref name="parked"/> one per item (true: an optional
     /// item that stays under "More"). Labels are given room in row order and stop at the first one that does not fit. Optional items
     /// are considered only when every label shows, in row order, and stop at the first one that does not fit
-    /// (the allocation-free <c>Resolve</c> of <see cref="ActionOverflowLayout"/>).
+    /// (the tail rule of <see cref="ActionOverflowLayout"/>, allocation-free).
     /// An unbounded width shows everything.
     /// </summary>
     public static void Resolve(int count, double[] compact, bool[] optional, bool[] visible, IReadOnlyList<double> labelWidths,
@@ -290,20 +317,19 @@ public static class ActionLabelPlan
             else allLabels = false;
         }
 
-        // The optional items race for the room the standing ones left, by the toolbars' rule: in order, and what does not fit is the tail.
-        double[] widths = new double[count];
-        Ursa.Controls.OverflowMode[] modes = new Ursa.Controls.OverflowMode[count];
-        bool[] racing = new bool[count];
+        // The optional items race for the room the standing ones left, by the toolbars' tail rule: in order, and what does not fit
+        // (along with every later optional item) stays under "More", without allocating scratch arrays.
+        double room = unbounded ? double.PositiveInfinity : available - used + Tolerance;
+        double required = 0;
         bool lead = standing > 0;
+        bool spilling = !allLabels;
         for (int i = 0; i < count; i++)
         {
-            racing[i] = visible[i] && optional[i];
-            modes[i] = allLabels ? Ursa.Controls.OverflowMode.AsNeeded : Ursa.Controls.OverflowMode.Always;
-            if (!racing[i]) continue;
-            widths[i] = compact[i] + (lead ? gap : 0);
+            if (!visible[i] || !optional[i]) { parked[i] = false; continue; }
+            double width = compact[i] + (lead ? gap : 0);
             lead = true;
+            if (spilling || required + width > room) { parked[i] = true; spilling = true; }
+            else { parked[i] = false; required += width; }
         }
-        double room = unbounded ? double.PositiveInfinity : Math.Max(0, available - used) + Tolerance;
-        ActionOverflowLayout.Resolve(count, widths, modes, racing, room, 0, null, parked, new int[count]);
     }
 }

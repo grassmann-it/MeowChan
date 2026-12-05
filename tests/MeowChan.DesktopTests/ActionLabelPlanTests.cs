@@ -107,4 +107,24 @@ public sealed class ActionLabelPlanTests
             Assert.True(wider.Parked.Count(parked => parked) <= first.Parked.Count(parked => parked));
         }
     }
+
+    [Fact]
+    public void ResolveAllocatesNothingAfterWarmup()
+    {
+        bool[] visible = [true, true, true, true, true, true, true, true];
+        bool[] shown = new bool[Labels.Length];
+        bool[] parked = new bool[Compact.Length];
+        double width = Icons + Labels.Sum() + 150 + Gap;
+        ActionLabelPlan.Resolve(Compact.Length, Compact, Optional, visible, Labels, width, Gap, shown, parked);
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 64; i++)
+            ActionLabelPlan.Resolve(Compact.Length, Compact, Optional, visible, Labels, width, Gap, shown, parked);
+        long after = GC.GetAllocatedBytesForCurrentThread();
+
+        Assert.Equal(0, after - before);
+        Assert.All(shown, label => Assert.True(label));
+        Assert.False(parked[5]);
+        Assert.True(parked[6]);
+    }
 }

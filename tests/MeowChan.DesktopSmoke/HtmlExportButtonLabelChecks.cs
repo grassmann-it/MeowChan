@@ -49,6 +49,7 @@ internal static class HtmlExportButtonLabelChecks
                 if (!owner.FindControl<Border>("WorkspaceInspector")!.IsVisible)
                     SmokeActionClick.Execute(owner.FindControl<Button>("DetailsToggleButton")!);
                 Button more = owner.FindControl<Button>("InspectorMoreActions")!;
+                Button exportAction = owner.FindControl<Button>("InspectorExportAction")!;
                 MenuItem inspector = owner.FindControl<MenuItem>("InspectorHtmlExport")!;
                 foreach (string code in new[] { "en", "de", "es", "fr", "ru" })
                 {
@@ -58,6 +59,13 @@ internal static class HtmlExportButtonLabelChecks
                         Require(CommandCatalog.Label("export.open-html-dialog") != "Export",
                             code + ": HTML export command silently fell back to English; bundled pack coverage is not exercised.");
                     await SettleAsync(owner);
+                    if (MeowChan.Desktop.Controls.ActionLabelRow.OnRow(exportAction))
+                    {
+                        CheckButton(exportAction, CommandCatalog.Label("export.open-html-dialog"), code + "/inspector-row");
+                        Require(Equals(ToolTip.GetTip(exportAction), CommandBindings.Tooltip("export.open-html-dialog")), "Inspector tooltip changed.");
+                        Program.CaptureWindow(owner, "smoke-html-label-inspector-" + code + ".png");
+                        continue;
+                    }
                     more.BringIntoView();
                     more.Flyout!.ShowAt(more);
                     await SettleAsync(owner);
