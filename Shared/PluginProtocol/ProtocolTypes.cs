@@ -17,7 +17,20 @@ internal static class ProtocolVersion
 internal sealed record WireEnvelope(int Version, string Direction, string Operation, string RequestId,
     string WorkerInstance, string BuildRevision, string ConfigurationRevision,
     string? ResourceId, long? Generation, string? RuleRevision, string? GrantRevision,
-    string? ParentRequestId, JsonElement Payload);
+    string? ParentRequestId, JsonElement Payload)
+{
+    internal WireEnvelope<TPayload> WithPayload<TPayload>(string direction, TPayload payload,
+        string? operation = null, string? requestId = null, string? parentRequestId = null) =>
+        new(Version, direction, operation ?? Operation, requestId ?? RequestId,
+            WorkerInstance, BuildRevision, ConfigurationRevision,
+            ResourceId, Generation, RuleRevision, GrantRevision,
+            parentRequestId ?? ParentRequestId, payload);
+}
+
+internal sealed record WireEnvelope<TPayload>(int Version, string Direction, string Operation, string RequestId,
+    string WorkerInstance, string BuildRevision, string ConfigurationRevision,
+    string? ResourceId, long? Generation, string? RuleRevision, string? GrantRevision,
+    string? ParentRequestId, TPayload Payload);
 internal sealed record HelloRequest(string[] RequiredOperations);
 internal sealed record HelloResponse(string[] Operations);
 internal sealed record InitializeRequest(string AssemblyPath, Dictionary<string, string> ResourcePaths,

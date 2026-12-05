@@ -122,19 +122,7 @@ internal sealed class WorkerConnection : IAsyncDisposable
             };
             foreach (string argument in launch.Arguments) start.ArgumentList.Add(argument);
             start.Environment.Clear();
-            // Framework-dependent apphosts may need the installed runtime location.
-            string dotnetRoot = "DOTNET_ROOT_" + System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString().ToUpperInvariant();
-            foreach (string name in OperatingSystem.IsWindows() ? new[] { "SystemRoot", "DOTNET_ROOT", dotnetRoot } : ["DOTNET_ROOT", dotnetRoot])
-                if (Environment.GetEnvironmentVariable(name) is { } value) start.Environment[name] = value;
-            if (OperatingSystem.IsWindows())
-            {
-                start.Environment["TEMP"] = workingDirectory;
-                start.Environment["TMP"] = workingDirectory;
-            }
-            else start.Environment["TMPDIR"] = workingDirectory;
-            start.Environment["DOTNET_GCHeapHardLimit"] = options.HeapLimitBytes.ToString("X");
-            start.Environment["DOTNET_EnableDiagnostics"] = "0";
-            start.Environment["MEOWCHAN_WORKSPACE_BYTE_QUOTA"] = workspaceQuota.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            ConfigureWorkerEnvironment(start.Environment, options, workingDirectory, workspaceQuota);
             token.ThrowIfCancellationRequested();
             span = PerformanceDiagnostics.Measure("plugin.worker.spawn", asset: artifact.ExecutionRevision);
             onProcessStartAttempt?.Invoke();
@@ -388,23 +376,44 @@ internal sealed class WorkerConnection : IAsyncDisposable
             _log.Add(parent.Context?.BooruCall?.Account is null
                 ? exception.ToString()
                 : "Account-bound Booru host service failed.");
-            try { await _codec.WriteAsync(request with { Direction = "error", Payload = WireJson.Element(new WireFailure("host-service", "The host rejected the service request.")) }, _lifetime.Token).ConfigureAwait(false); }
+            try { await _codec.WriteAsync(request.WithPayload("error", new WireFailure("host-service", "The host rejected the service request.")), _lifetime.Token).ConfigureAwait(false); }
             catch (Exception) when (_lifetime.IsCancellationRequested) { }
         }
+    }
+
+    internal static void ConfigureWorkerEnvironment(IDictionary<string, string?> environment,
+        PluginWorkerOptions options, string workingDirectory, long workspaceQuota)
+    {
+        // Framework-dependent apphosts may need the installed runtime location.
+        string dotnetRoot = "DOTNET_ROOT_" + System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString().ToUpperInvariant();
+        foreach (string name in OperatingSystem.IsWindows() ? new[] { "SystemRoot", "DOTNET_ROOT", dotnetRoot } : ["DOTNET_ROOT", dotnetRoot])
+            if (Environment.GetEnvironmentVariable(name) is { } value) environment[name] = value;
+        if (OperatingSystem.IsWindows())
+        {
+            environment["TEMP"] = workingDirectory;
+            environment["TMP"] = workingDirectory;
+        }
+        else environment["TMPDIR"] = workingDirectory;
+        environment["DOTNET_GCHeapHardLimit"] = options.HeapLimitBytes.ToString("X");
+        // Keep idle plugin workers compact instead of ratcheting across multi-MiB thread/catalog fetches.
+        environment["DOTNET_GCConserveMemory"] = "9";
+        environment["DOTNET_GCRetainVM"] = "0";
+        environment["DOTNET_EnableDiagnostics"] = "0";
+        environment["MEOWCHAN_WORKSPACE_BYTE_QUOTA"] = workspaceQuota.ToString(System.Globalization.CultureInfo.InvariantCulture);
     }
 
     internal static async Task WriteHttpServiceReplyAsync(FrameCodec codec, WireEnvelope request, HostHttpResult response,
         BooruAccountBinding.Operation? account, CancellationToken token)
     {
-        WireEnvelope reply = request with { Direction = "serviceResult", Payload = WireJson.Element(response) };
+        WireEnvelope<HostHttpResult> reply = request.WithPayload<HostHttpResult>("serviceResult", response);
         if (await codec.TryWriteAsync(reply, account is null ? null : account.TryPublish, token).ConfigureAwait(false)) return;
 
-        reply = reply with { Payload = WireJson.Element<HostHttpResult>(Http.BooruHostHttp.StaleSource()) };
-        await codec.WriteAsync(reply, token).ConfigureAwait(false);
+        WireEnvelope<HostHttpResult> stale = request.WithPayload<HostHttpResult>("serviceResult", Http.BooruHostHttp.StaleSource());
+        await codec.WriteAsync(stale, token).ConfigureAwait(false);
     }
 
     private Task ServiceReplyAsync<T>(WireEnvelope request, T response, CancellationToken token) =>
-        _codec.WriteAsync(request with { Direction = "serviceResult", Payload = WireJson.Element(response) }, token);
+        _codec.WriteAsync(request.WithPayload("serviceResult", response), token);
 
     private async Task ReadLogsAsync()
     {

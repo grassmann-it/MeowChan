@@ -1,4 +1,7 @@
+using System.Globalization;
 using System.Text.Json;
+using MeowChan.PluginHost.Contracts;
+using MeowChan.PluginHost.Runtime;
 using MeowChan.PluginProtocol;
 using MeowChan.PluginSdk;
 
@@ -55,6 +58,87 @@ public sealed class FrameCodecTests
         using FrameCodec reader = new(wire, Stream.Null);
         WireEnvelope envelope = (await reader.ReadAsync(CancellationToken.None))!;
         Assert.Equal(posts, WireJson.Read<string[]>(envelope.Payload));
+    }
+
+    [Fact]
+    public async Task TypedEnvelopeSerializesIdenticallyToElementEnvelopeIncludingPolymorphicPayloads()
+    {
+        byte[] body = Enumerable.Range(0, 128).Select(static i => (byte)(i * 3)).ToArray();
+        HostHttpResult response = new HostHttpResponse(200, new Uri("https://example.invalid/thread.json"),
+            new Dictionary<string, string> { ["content-type"] = "application/json" }, body);
+        WireEnvelope request = Envelope("svc-1", "req") with { Direction = "service", Operation = "http" };
+        WireEnvelope legacy = request with { Direction = "serviceResult", Payload = WireJson.Element(response) };
+        WireEnvelope<HostHttpResult> typed = request.WithPayload<HostHttpResult>("serviceResult", response);
+
+        using MemoryStream legacyWire = new();
+        using MemoryStream typedWire = new();
+        using (FrameCodec legacyWriter = new(Stream.Null, legacyWire))
+            await legacyWriter.WriteAsync(legacy, CancellationToken.None);
+        using (FrameCodec typedWriter = new(Stream.Null, typedWire))
+            await typedWriter.WriteAsync(typed, CancellationToken.None);
+
+        Assert.Equal(legacyWire.ToArray(), typedWire.ToArray());
+
+        typedWire.Position = 0;
+        using FrameCodec reader = new(typedWire, Stream.Null);
+        WireEnvelope received = (await reader.ReadAsync(CancellationToken.None))!;
+        HostHttpResponse decoded = Assert.IsType<HostHttpResponse>(WireJson.Read<HostHttpResult>(received.Payload));
+        Assert.Equal(200, decoded.StatusCode);
+        Assert.Equal(body, decoded.Body);
+
+        using MemoryStream replyWire = new();
+        using (FrameCodec replyWriter = new(Stream.Null, replyWire))
+            await WorkerConnection.WriteHttpServiceReplyAsync(replyWriter, request, response, null, CancellationToken.None);
+        Assert.Equal(legacyWire.ToArray(), replyWire.ToArray());
+    }
+
+    [Fact]
+    public async Task ChunkedLargeFrameSpansMultipleChunksAndSetsLargeFrameFlag()
+    {
+        string[] posts = Enumerable.Range(0, 64)
+            .Select(i => $"post-{i:D3}-" + new string((char)('a' + (i % 26)), 5 * 1024))
+            .ToArray();
+        WireEnvelope request = Envelope("large-chunks", string.Empty);
+        WireEnvelope<string[]> typed = request.WithPayload("response", posts);
+
+        using (FrameBuffer inspected = FrameBuffer.Serialize(typed))
+        {
+            Assert.True(inspected.ChunkCount > 1);
+            Assert.True(inspected.BodyBytes >= FrameCodec.LargeFrameThresholdBytes);
+        }
+
+        using MemoryStream wire = new();
+        using (FrameCodec writer = new(Stream.Null, wire))
+        {
+            Assert.False(writer.ConsumeLargeFrameFlag());
+            await writer.WriteAsync(typed, CancellationToken.None);
+            Assert.True(writer.ConsumeLargeFrameFlag());
+            Assert.False(writer.ConsumeLargeFrameFlag());
+        }
+
+        wire.Position = 0;
+        using FrameCodec reader = new(wire, Stream.Null);
+        Assert.False(reader.ConsumeLargeFrameFlag());
+        WireEnvelope received = (await reader.ReadAsync(CancellationToken.None))!;
+        Assert.True(reader.ConsumeLargeFrameFlag());
+        Assert.False(reader.ConsumeLargeFrameFlag());
+        Assert.Equal(posts, WireJson.Read<string[]>(received.Payload));
+    }
+
+    [Fact]
+    public void WorkerEnvironmentEnablesCompactGcSettings()
+    {
+        Dictionary<string, string?> environment = new(StringComparer.Ordinal);
+        PluginWorkerOptions options = new() { HeapLimitBytes = 256L * 1024 * 1024 };
+        const long quota = 64L * 1024 * 1024;
+
+        WorkerConnection.ConfigureWorkerEnvironment(environment, options, "/tmp/meow-worker", quota);
+
+        Assert.Equal("9", environment["DOTNET_GCConserveMemory"]);
+        Assert.Equal("0", environment["DOTNET_GCRetainVM"]);
+        Assert.Equal(options.HeapLimitBytes.ToString("X"), environment["DOTNET_GCHeapHardLimit"]);
+        Assert.Equal("0", environment["DOTNET_EnableDiagnostics"]);
+        Assert.Equal(quota.ToString(CultureInfo.InvariantCulture), environment["MEOWCHAN_WORKSPACE_BYTE_QUOTA"]);
     }
 
     private static WireEnvelope Envelope<T>(string requestId, T payload) => new(ProtocolVersion.Major, "response", "thread", requestId,

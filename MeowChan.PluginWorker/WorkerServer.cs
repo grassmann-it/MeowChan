@@ -6,6 +6,8 @@ using System.Linq;
 using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
+using System.Runtime;
+using System.Runtime.InteropServices;
 using System.Runtime.Loader;
 using System.Security.Cryptography;
 using System.Threading;
@@ -21,6 +23,13 @@ internal sealed class WorkerServer : IDisposable
     private readonly ConcurrentDictionary<string, TaskCompletionSource<WireEnvelope>> _services = new();
     private readonly CancellationTokenSource _shutdown = new();
     private readonly SemaphoreSlim _serviceSlots = new(8, 8);
+    private readonly object _idleTrimGate = new();
+    private static readonly TimeSpan IdleTrimDelay = TimeSpan.FromSeconds(5);
+    private static volatile bool _nativeTrimUnavailable;
+    private Timer? _idleTrimTimer;
+    private bool _trimNeeded;
+    private bool _disposed;
+    private int _activeCalls;
     private WireEnvelope? _identity;
     private WireEnvelope? _active;
     private CancellationTokenSource? _activeCancellation;
@@ -76,6 +85,7 @@ internal sealed class WorkerServer : IDisposable
         }
         finally
         {
+            CancelIdleTrim();
             _shutdown.Cancel();
             foreach (TaskCompletionSource<WireEnvelope> response in _services.Values)
                 response.TrySetException(new EndOfStreamException("Host disconnected."));
@@ -100,6 +110,13 @@ internal sealed class WorkerServer : IDisposable
 
     public void Dispose()
     {
+        lock (_idleTrimGate)
+        {
+            _disposed = true;
+            _trimNeeded = false;
+            _idleTrimTimer?.Dispose();
+            _idleTrimTimer = null;
+        }
         // A noncooperative plugin can still hold these objects until the host reaps the process.
         if (_activeTask is { IsCompleted: false }) return;
         _activeCancellation?.Dispose();
@@ -141,6 +158,8 @@ internal sealed class WorkerServer : IDisposable
 
     private async Task ExecuteAsync(WireEnvelope envelope, CancellationTokenSource callCancellation)
     {
+        Interlocked.Increment(ref _activeCalls);
+        PauseIdleTrim();
         CancellationToken token = callCancellation.Token;
         try
         {
@@ -250,15 +269,75 @@ internal sealed class WorkerServer : IDisposable
             if (code is not ("cancelled" or "frame-too-large"))
                 Console.Error.WriteLine($"Warning: {envelope.Operation} failed ({code}): {message}");
             Volatile.Write(ref _completedRequestId, envelope.RequestId);
-            try { await _codec.WriteAsync(envelope with { Direction = "error", Payload = WireJson.Element(new WireFailure(code, message)) }, _shutdown.Token).ConfigureAwait(false); }
+            try { await _codec.WriteAsync(envelope.WithPayload("error", new WireFailure(code, message)), _shutdown.Token).ConfigureAwait(false); }
             catch (Exception) when (_shutdown.IsCancellationRequested) { }
         }
         finally
         {
             await callCancellation.CancelAsync().ConfigureAwait(false);
             callCancellation.Dispose();
+            bool sawLarge = _codec.ConsumeLargeFrameFlag();
+            if (sawLarge)
+                lock (_idleTrimGate) _trimNeeded = true;
+            if (Interlocked.Decrement(ref _activeCalls) == 0) ArmIdleTrimIfNeeded();
         }
     }
+
+    private void ArmIdleTrimIfNeeded()
+    {
+        lock (_idleTrimGate)
+        {
+            if (!_trimNeeded || _disposed || _shutdown.IsCancellationRequested || Volatile.Read(ref _activeCalls) != 0)
+                return;
+            if (_idleTrimTimer == null)
+                _idleTrimTimer = new Timer(static state => ((WorkerServer)state!).OnIdleTrim(), this, IdleTrimDelay, Timeout.InfiniteTimeSpan);
+            else _idleTrimTimer.Change(IdleTrimDelay, Timeout.InfiniteTimeSpan);
+        }
+    }
+
+    private void PauseIdleTrim()
+    {
+        lock (_idleTrimGate)
+        {
+            _idleTrimTimer?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        }
+    }
+
+    private void CancelIdleTrim()
+    {
+        lock (_idleTrimGate)
+        {
+            _trimNeeded = false;
+            _idleTrimTimer?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        }
+    }
+
+    private void OnIdleTrim()
+    {
+        lock (_idleTrimGate)
+        {
+            if (!_trimNeeded || _disposed || _shutdown.IsCancellationRequested || Volatile.Read(ref _activeCalls) != 0)
+                return;
+            _trimNeeded = false;
+        }
+        try
+        {
+            GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+            if (OperatingSystem.IsLinux() && !_nativeTrimUnavailable)
+            {
+                try { _ = MallocTrim(0); }
+                catch (Exception exception) when (exception is DllNotFoundException or EntryPointNotFoundException)
+                {
+                    _nativeTrimUnavailable = true;
+                }
+            }
+        }
+        catch (Exception) { }
+    }
+
+    [DllImport("libc", EntryPoint = "malloc_trim", ExactSpelling = true)]
+    private static extern int MallocTrim(nuint pad);
 
     // ReplaceLineEndings keeps the length bound: every line ending becomes one space.
     private static string OneLine(string text) => text.ReplaceLineEndings(" ");
@@ -278,7 +357,7 @@ internal sealed class WorkerServer : IDisposable
 
     private Task ReplyAsync<T>(WireEnvelope request, T response)
     {
-        WireEnvelope reply = request with { Direction = "response", Payload = WireJson.Element(response) };
+        WireEnvelope<T> reply = request.WithPayload("response", response);
         // Publishing completion precedes writing the response: the host may issue its next
         // serial request as soon as these bytes arrive, before our async task continuation runs.
         Volatile.Write(ref _completedRequestId, request.RequestId);
@@ -295,8 +374,8 @@ internal sealed class WorkerServer : IDisposable
         _services[requestId] = completion;
         try
         {
-            await _codec.WriteAsync(parent with { Direction = "service", Operation = operation,
-                RequestId = requestId, ParentRequestId = parent.RequestId, Payload = WireJson.Element(request) }, token).ConfigureAwait(false);
+            await _codec.WriteAsync(parent.WithPayload("service", request, operation: operation,
+                requestId: requestId, parentRequestId: parent.RequestId), token).ConfigureAwait(false);
             WireEnvelope response = await completion.Task.WaitAsync(token).ConfigureAwait(false);
             if (response.ParentRequestId != parent.RequestId || response.Operation != operation
                 || response.ResourceId != parent.ResourceId || response.Generation != parent.Generation

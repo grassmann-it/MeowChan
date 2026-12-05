@@ -13,12 +13,16 @@ internal sealed class FrameCodec : IDisposable
     private readonly SemaphoreSlim _writer = new(1, 1);
     // Only the single reader uses the prefix buffer.
     private readonly byte[] _prefix = new byte[4];
+    private int _sawLargeFrame;
+    internal const int LargeFrameThresholdBytes = 256 * 1024;
     public FrameCodec(Stream input, Stream output, bool leaveOpen = true)
     {
         _input = input;
         _output = output;
         _leaveOpen = leaveOpen;
     }
+
+    internal bool ConsumeLargeFrameFlag() => Interlocked.Exchange(ref _sawLargeFrame, 0) != 0;
 
     public async Task<WireEnvelope?> ReadAsync(CancellationToken cancellationToken)
     {
@@ -30,6 +34,7 @@ internal sealed class FrameCodec : IDisposable
         int length = BinaryPrimitives.ReadInt32LittleEndian(_prefix);
         if (length <= 0 || length > ProtocolVersion.MaximumFrameBytes)
             throw new FrameLimitException("The protocol frame length is outside the allowed range.");
+        if (length >= LargeFrameThresholdBytes) Volatile.Write(ref _sawLargeFrame, 1);
         // The payload owns its parsed JSON. Keep large, short-lived pipe bodies out of the
         // process-wide pool, where a burst on different worker threads can retain each size class.
         byte[] bytes = FrameBuffer.Allocate(length);
@@ -50,8 +55,19 @@ internal sealed class FrameCodec : IDisposable
     public Task WriteAsync(WireEnvelope envelope, CancellationToken cancellationToken) =>
         TryWriteAsync(envelope, null, cancellationToken);
 
+    internal Task WriteAsync<TPayload>(WireEnvelope<TPayload> envelope, CancellationToken cancellationToken) =>
+        TryWriteAsync(envelope, null, cancellationToken);
+
     /// <summary>Runs admission with the writer held. The admission callback must start the write synchronously if accepted.</summary>
-    internal async Task<bool> TryWriteAsync(WireEnvelope envelope, Func<Action, bool>? tryStart,
+    internal Task<bool> TryWriteAsync(WireEnvelope envelope, Func<Action, bool>? tryStart,
+        CancellationToken cancellationToken) =>
+        TryWriteSerializedAsync(() => FrameBuffer.Serialize(envelope), tryStart, cancellationToken);
+
+    internal Task<bool> TryWriteAsync<TPayload>(WireEnvelope<TPayload> envelope, Func<Action, bool>? tryStart,
+        CancellationToken cancellationToken) =>
+        TryWriteSerializedAsync(() => FrameBuffer.Serialize(envelope), tryStart, cancellationToken);
+
+    private async Task<bool> TryWriteSerializedAsync(Func<FrameBuffer> serialize, Func<Action, bool>? tryStart,
         CancellationToken cancellationToken)
     {
         await _writer.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -60,7 +76,8 @@ internal sealed class FrameCodec : IDisposable
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            frame = FrameBuffer.Serialize(envelope);
+            frame = serialize();
+            if (frame.BodyBytes >= LargeFrameThresholdBytes) Volatile.Write(ref _sawLargeFrame, 1);
             cancellationToken.ThrowIfCancellationRequested();
             if (tryStart is null) StartWrite();
             else if (!tryStart(StartWrite)) return false;
@@ -92,7 +109,7 @@ internal sealed class FrameCodec : IDisposable
     {
         try
         {
-            await _output.WriteAsync(frame.Memory, CancellationToken.None).ConfigureAwait(false);
+            await frame.WriteToAsync(_output, CancellationToken.None).ConfigureAwait(false);
             await _output.FlushAsync(CancellationToken.None).ConfigureAwait(false);
         }
         finally
@@ -117,44 +134,54 @@ internal sealed class FrameCodec : IDisposable
 internal sealed class FrameLimitException(string message) : IOException(message);
 
 /// <summary>
-/// A length-prefixed frame. Serialization fails as soon as the written JSON
-/// exceeds the frame limit. Only the initial scratch size is pooled.
+/// A length-prefixed frame backed by pooled chunks rather than a doubling contiguous array.
+/// Multi-MiB metadata responses avoid LOH growth and array copies; serialization still fails as
+/// soon as the written JSON exceeds the 16 MiB frame limit.
 /// </summary>
 internal sealed class FrameBuffer : IBufferWriter<byte>, IDisposable
 {
     private const int PrefixBytes = 4;
-    private const int InitialBytes = 16 * 1024;
+    private const int ChunkBytes = 16 * 1024;
+    private const int MaxPooledBytes = 64 * 1024;
     private const int LimitBytes = PrefixBytes + ProtocolVersion.MaximumFrameBytes;
     private const long MaximumBufferRequestBytes = LimitBytes * 6L;
-    private byte[]? _buffer = Allocate(InitialBytes);
-    private int _written = PrefixBytes;
+    private readonly List<(byte[] Buffer, int Used)> _sealed = new();
+    private byte[]? _current = Allocate(ChunkBytes);
+    private int _currentUsed = PrefixBytes;
+    private int _totalWritten = PrefixBytes;
+    private int _disposed;
 
-    /// <summary>Frames currently holding a buffer, for lifetime tests.</summary>
+    /// <summary>Frames currently holding buffers, for lifetime tests.</summary>
     internal static int Outstanding => Volatile.Read(ref s_outstanding);
     private static int s_outstanding;
 
+    internal int BodyBytes => _totalWritten - PrefixBytes;
+    internal int ChunkCount => _sealed.Count + (_current != null && _currentUsed > 0 ? 1 : 0);
+
     private FrameBuffer() => Interlocked.Increment(ref s_outstanding);
 
-    // A large frame or a pessimistic JSON escape hint needs contiguous storage for this write
-    // only. Rent up to the existing scratch size and allocate larger requests at their exact size.
-    internal static byte[] Allocate(int size) => size <= InitialBytes
+    // Pooled chunks stay below the 85 KiB LOH threshold so large bursts never retain huge pooled arrays.
+    internal static byte[] Allocate(int size) => size <= MaxPooledBytes
         ? ArrayPool<byte>.Shared.Rent(size) : GC.AllocateUninitializedArray<byte>(size);
 
     internal static void Release(byte[] buffer)
     {
-        if (buffer.Length <= InitialBytes) ArrayPool<byte>.Shared.Return(buffer);
+        if (buffer.Length <= MaxPooledBytes) ArrayPool<byte>.Shared.Return(buffer);
     }
 
-    internal ReadOnlyMemory<byte> Memory => (_buffer ?? throw new ObjectDisposedException(nameof(FrameBuffer))).AsMemory(0, _written);
+    internal static FrameBuffer Serialize(WireEnvelope envelope) => SerializeCore(envelope);
 
-    internal static FrameBuffer Serialize(WireEnvelope envelope)
+    internal static FrameBuffer Serialize<TPayload>(WireEnvelope<TPayload> envelope) => SerializeCore(envelope);
+
+    private static FrameBuffer SerializeCore<T>(T envelope)
     {
         FrameBuffer frame = new();
         try
         {
             using (Utf8JsonWriter writer = new(frame, new JsonWriterOptions { Encoder = WireJson.Options.Encoder, SkipValidation = true }))
                 JsonSerializer.Serialize(writer, envelope, WireJson.Options);
-            BinaryPrimitives.WriteInt32LittleEndian(frame._buffer, frame._written - PrefixBytes);
+            byte[] headerChunk = frame._sealed.Count > 0 ? frame._sealed[0].Buffer : frame._current!;
+            BinaryPrimitives.WriteInt32LittleEndian(headerChunk, frame._totalWritten - PrefixBytes);
             return frame;
         }
         catch
@@ -164,47 +191,55 @@ internal sealed class FrameBuffer : IBufferWriter<byte>, IDisposable
         }
     }
 
+    internal async ValueTask WriteToAsync(Stream output, CancellationToken cancellationToken)
+    {
+        if (Volatile.Read(ref _disposed) != 0) throw new ObjectDisposedException(nameof(FrameBuffer));
+        for (int index = 0; index < _sealed.Count; index++)
+        {
+            (byte[] buffer, int used) = _sealed[index];
+            await output.WriteAsync(buffer.AsMemory(0, used), cancellationToken).ConfigureAwait(false);
+        }
+        if (_current is { } tail && _currentUsed > 0)
+            await output.WriteAsync(tail.AsMemory(0, _currentUsed), cancellationToken).ConfigureAwait(false);
+    }
+
     public void Advance(int count)
     {
-        if (count < 0 || _buffer is null || count > _buffer.Length - _written) throw new InvalidOperationException("Invalid frame advance.");
+        if (count < 0 || _current is null || count > _current.Length - _currentUsed) throw new InvalidOperationException("Invalid frame advance.");
         // A failed flush leaves the writer's pending bytes available for disposal to flush again.
-        if (count > LimitBytes - _written) throw new FrameLimitException("The protocol frame exceeds 16 MiB.");
-        _written += count;
+        if (count > LimitBytes - _totalWritten) throw new FrameLimitException("The protocol frame exceeds 16 MiB.");
+        _currentUsed += count;
+        _totalWritten += count;
     }
 
-    public Memory<byte> GetMemory(int sizeHint = 0)
-    {
-        Ensure(sizeHint);
-        return _buffer.AsMemory(_written);
-    }
+    public Memory<byte> GetMemory(int sizeHint = 0) => Ensure(sizeHint).AsMemory(_currentUsed);
 
-    public Span<byte> GetSpan(int sizeHint = 0)
-    {
-        Ensure(sizeHint);
-        return _buffer.AsSpan(_written);
-    }
+    public Span<byte> GetSpan(int sizeHint = 0) => Ensure(sizeHint).AsSpan(_currentUsed);
 
-    private void Ensure(int sizeHint)
+    private byte[] Ensure(int sizeHint)
     {
-        byte[] buffer = _buffer ?? throw new ObjectDisposedException(nameof(FrameBuffer));
+        byte[] current = _current ?? throw new ObjectDisposedException(nameof(FrameBuffer));
         int required = Math.Max(sizeHint, 1);
         // Allow pessimistic JSON escaping hints while bounding the rent before Advance checks the actual bytes.
-        long minimumSize = (long)_written + required;
+        long minimumSize = (long)_totalWritten + required;
         if (minimumSize > MaximumBufferRequestBytes) throw new FrameLimitException("The protocol frame exceeds 16 MiB.");
-        if (buffer.Length - _written >= required) return;
-        long doubled = Math.Min((long)buffer.Length * 2, LimitBytes);
-        long size = Math.Max(minimumSize, doubled);
-        byte[] next = Allocate((int)size);
-        buffer.AsSpan(0, _written).CopyTo(next);
-        _buffer = next;
-        Release(buffer);
+        if (current.Length - _currentUsed >= required) return current;
+        _sealed.Add((current, _currentUsed));
+        int nextSize = required <= ChunkBytes ? ChunkBytes
+            : required <= MaxPooledBytes ? MaxPooledBytes : required;
+        byte[] next = Allocate(nextSize);
+        _current = next;
+        _currentUsed = 0;
+        return next;
     }
 
     public void Dispose()
     {
-        byte[]? buffer = Interlocked.Exchange(ref _buffer, null);
-        if (buffer is null) return;
-        Release(buffer);
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        for (int index = 0; index < _sealed.Count; index++) Release(_sealed[index].Buffer);
+        _sealed.Clear();
+        byte[]? tail = Interlocked.Exchange(ref _current, null);
+        if (tail is not null) Release(tail);
         Interlocked.Decrement(ref s_outstanding);
     }
 }

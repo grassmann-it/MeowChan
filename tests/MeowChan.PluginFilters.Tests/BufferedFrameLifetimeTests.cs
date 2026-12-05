@@ -232,6 +232,27 @@ public sealed class BufferedFrameLifetimeTests
         Assert.Equal(outstanding, FrameBuffer.Outstanding);
     }
 
+    [Fact]
+    public async Task MultiChunkFrameReleasesAllBuffersAfterWriteAndDispose()
+    {
+        int outstanding = FrameBuffer.Outstanding;
+        string[] posts = Enumerable.Range(0, 64)
+            .Select(i => $"chunk-{i:D3}-" + new string((char)('a' + (i % 26)), 5 * 1024))
+            .ToArray();
+        WireEnvelope<string[]> envelope = Envelope("multi-chunk", string.Empty).WithPayload("response", posts);
+
+        using MemoryStream wire = new();
+        using FrameCodec codec = new(wire, wire);
+        await codec.WriteAsync(envelope, CancellationToken.None).WaitAsync(Deadline);
+        Assert.Equal(outstanding, FrameBuffer.Outstanding);
+
+        wire.Position = 0;
+        WireEnvelope received = Assert.IsType<WireEnvelope>(await codec.ReadAsync(CancellationToken.None));
+        Assert.Equal("multi-chunk", received.RequestId);
+        Assert.Equal(posts, WireJson.Read<string[]>(received.Payload));
+        Assert.Null(await codec.ReadAsync(CancellationToken.None));
+    }
+
     private static WireEnvelope Envelope<T>(string requestId, T payload) => new(ProtocolVersion.Major, "response", "thread", requestId,
         "worker", "build", "config", null, null, null, null, null, WireJson.Element(payload));
 
