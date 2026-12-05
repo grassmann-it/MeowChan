@@ -96,13 +96,27 @@ internal static class ProfileSnapshotRequest
             ProfileSnapshot.CreatePrivateDirectory(root, profile, stagingParent, operation.CopyAccess);
         string name = request.ToString("N");
         string destination = ProfileSnapshot.Child(root, name);
+        ProfileSnapshot snapshot;
         if (!Directory.Exists(destination))
-            Capture(lease, manifest, root, stagingParent, destination, legacyDownloads, availableBytes, beforePublish, operation);
+            snapshot = Capture(lease, manifest, root, stagingParent, destination, legacyDownloads, availableBytes, beforePublish, operation);
         else
         {
-            ProfileSnapshot snapshot = TryReadManual(profile, destination, manifest)
+            snapshot = TryReadManual(profile, destination, manifest)
                 ?? throw new InvalidDataException("The published manual backup does not match the profile.");
             snapshot.VerifyData(destination, operation);
+        }
+
+        if (!OperatingSystem.IsWindows())
+        {
+            // File payloads are flushed by capture, but their names and the new snapshot
+            // directory must survive a power loss before retention can destroy older copies.
+            string data = ProfileSnapshot.Child(destination, ProfileSnapshot.DataName);
+            foreach (string directory in snapshot.Directories.OrderDescending(StringComparer.Ordinal))
+                Flush(ProfileSnapshot.Child(data, directory));
+            Flush(data);
+            Flush(destination);
+            Flush(root);
+            Flush(Path.GetDirectoryName(root)!);
         }
 
         // The published directory doubles as the receipt across an interrupted startup.
@@ -130,9 +144,19 @@ internal static class ProfileSnapshotRequest
         operation.Token.ThrowIfCancellationRequested();
         lease.EnsureDirectoryIdentity();
         File.Delete(Path.Combine(profile, RequestName));
+
+        void Flush(string path)
+        {
+            operation.Token.ThrowIfCancellationRequested();
+            var identity = ProfileDirectoryIdentity.Capture(path);
+            using var handle = identity.OpenMatchingDirectory(path);
+            operation.BeforeBackupDirectoryFlushForTests?.Invoke(path);
+            ProfileDirectoryIdentity.FlushPosixDirectory(handle);
+            identity.EnsureMatches(path);
+        }
     }
 
-    private static void Capture(ProfileLease lease, ProfileManifest manifest, string root, string stagingParent,
+    private static ProfileSnapshot Capture(ProfileLease lease, ProfileManifest manifest, string root, string stagingParent,
         string destination, string legacyDownloads, Func<string, long>? availableBytes, Action? beforePublish, ProfileCopyOperation operation)
     {
         string staging = ProfileSnapshot.Child(root, PendingSuffix + Guid.NewGuid().ToString("N"));
@@ -150,6 +174,7 @@ internal static class ProfileSnapshotRequest
             operation.Token.ThrowIfCancellationRequested();
             lease.EnsureDirectoryIdentity();
             Directory.Move(staging, destination);
+            return snapshot;
         }
         finally { DeleteDirectory(staging); }
     }

@@ -720,6 +720,45 @@ public sealed class ProfileSnapshotRequestTests
     }
 
     [Fact]
+    public void FailedBackupPublicationFlushDoesNotRetireThePreviousBackup()
+    {
+        if (OperatingSystem.IsWindows()) return; // Directory fsync is the POSIX publication barrier.
+        using TempDirectory root = new();
+        string profile = CreateProfile(root.Path, legacy: false);
+        Schedule(profile, retention: 1);
+        using (ProfileUpgrade.Open(profile, root.Path)) { }
+        string first = Assert.Single(ProfileSnapshotRequest.ReadStatus(profile).Entries).Path;
+
+        Schedule(profile);
+        string backups = profile + ".backups";
+        List<Exception> failures = [];
+        using (ProfileLease lease = ProfileLease.Acquire(profile))
+        {
+            ProfileCopyOperation operation = new(null, null, default)
+            {
+                BeforeBackupDirectoryFlushForTests = path =>
+                {
+                    if (path == backups) throw new IOException("Synthetic backup publication flush failure.");
+                }
+            };
+            ProfileSnapshotRequest.Process(lease, ProfileManifest.Read(profile)!, root.Path, null, null, operation, failures.Add);
+        }
+        Assert.IsType<IOException>(Assert.Single(failures));
+        ProfileSnapshotStatus deferred = ProfileSnapshotRequest.ReadStatus(profile);
+        Assert.True(deferred.Pending);
+        Assert.Equal(2, deferred.Entries.Count);
+        Assert.True(Directory.Exists(first));
+        string replacement = Assert.Single(deferred.Entries, entry => entry.Path != first).Path;
+
+        using ProfileLease retry = ProfileUpgrade.Open(profile, root.Path,
+            availableBytes: _ => throw new InvalidOperationException("The same snapshot must be reused."));
+        ProfileSnapshotStatus completed = ProfileSnapshotRequest.ReadStatus(retry.ProfileDirectory);
+        Assert.False(completed.Pending);
+        Assert.Equal(replacement, Assert.Single(completed.Entries).Path);
+        Assert.False(Directory.Exists(first));
+    }
+
+    [Fact]
     public async Task ARepeatedBackupLocationFailureDefersTheRequestAndStillOpensStores()
     {
         using TempDirectory root = new();
