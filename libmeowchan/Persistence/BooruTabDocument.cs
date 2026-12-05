@@ -76,6 +76,13 @@ internal static class BooruTabDocument
         return changed;
     }
 
+    /// <summary>
+    /// Whether written tab caches pass through the profile's content filter. Ready rules filter; unreadable or newer
+    /// rules fail closed through their filter. A profile without a document (older releases, before the first choice)
+    /// keeps its cached rows: they predate any choice and stay hidden until the user confirms one.
+    /// </summary>
+    internal static bool RedactsCachedRows(BooruContentProfileState state) => state != BooruContentProfileState.Missing;
+
     // Called after normalization. The SDK's persisted enums have the same numeric values as the
     // corresponding archive enums. Only the claims used by the content policy are needed here.
     internal static bool RedactCachedRows(JsonObject document, BooruContentFilter filter)

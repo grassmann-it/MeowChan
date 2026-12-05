@@ -287,8 +287,10 @@ internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = 
             if (inspectExisting && !_examinedExisting) _ = ReadExisting(migrateLegacy: false);
             // A newer snapshot can arrive during preparation or while waiting for the profile.
             if (coalesce && (HasQueuedSave || _preserveExisting || (!_examinedExisting && HasExistingEntry()))) return false;
-            // A queued page save may predate a committed change to the profile's content rules.
-            BooruSearchTabState permitted = _contentStore.Load() is { State: BooruContentProfileState.Ready } content
+            // A queued page save may predate a committed change to the profile's content rules. Unreadable or newer
+            // rules fail closed (their filter allows nothing); only a profile that never had a choice keeps its rows.
+            BooruContentProfileSnapshot content = _contentStore.Load();
+            BooruSearchTabState permitted = BooruTabDocument.RedactsCachedRows(content.State)
                 ? state.RedactCachedRows(content.Filter) : state;
             Replace(permitted with
             {

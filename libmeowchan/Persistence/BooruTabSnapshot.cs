@@ -158,7 +158,7 @@ internal static class BooruTabSnapshot
             catch (JsonException) { throw new InvalidDataException("The Booru tab document could not be converted for the snapshot."); }
             bool changed = BooruTabDocument.Normalize(document);
             BooruContentProfileSnapshot content = BooruContentProfileStore.ReadForSnapshot(root);
-            if (content.State == BooruContentProfileState.Ready)
+            if (BooruTabDocument.RedactsCachedRows(content.State))
                 changed |= BooruTabDocument.RedactCachedRows(document, content.Filter);
             if (!changed) continue;
             SnapshotReplacement clean = tabs.Replace(document, BooruTabDocument.MaximumFileBytes);
