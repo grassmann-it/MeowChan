@@ -348,7 +348,7 @@ internal sealed partial class GalleryVideoPlayer
             using MemoryStream png = new(pngBytes, writable: false);
             return new Bitmap(png);
         }
-        catch (ArgumentException) when (!IsDisposed)
+        catch (ArgumentException)
         {
             // A malformed optional PNG must not affect the seek control or native playback.
             return null;

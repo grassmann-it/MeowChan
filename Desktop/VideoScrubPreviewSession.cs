@@ -221,7 +221,7 @@ internal sealed class VideoScrubPreviewSession : IAsyncDisposable
                 {
                     decoding = _cache.Decoder.DecodeAsync(video, VideoScrubSlots.Start(work.Slot, duration),
                         VideoScrubPreviewOptions.ThumbnailMaximumWidth, VideoScrubPreviewOptions.ThumbnailMaximumHeight, bounded.Token,
-                        _decodeContext);
+                        _decodeContext, Asset.Path);
                 }
                 catch
                 {

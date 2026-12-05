@@ -25,6 +25,10 @@ internal interface IVideoScrubFrameDecoder
     /// <summary>Like <see cref="DecodeAsync(Stream, TimeSpan, int, int, CancellationToken)"/> with the session's shared resources.</summary>
     Task<byte[]> DecodeAsync(Stream verifiedVideo, TimeSpan start, int maximumWidth, int maximumHeight, CancellationToken token,
         VideoDecodeContext? context) => DecodeAsync(verifiedVideo, start, maximumWidth, maximumHeight, token);
+
+    /// <summary>Like <see cref="DecodeAsync(Stream, TimeSpan, int, int, CancellationToken, VideoDecodeContext?)"/> while retaining the verified media suffix for LibVLC's file demuxer.</summary>
+    Task<byte[]> DecodeAsync(Stream verifiedVideo, TimeSpan start, int maximumWidth, int maximumHeight, CancellationToken token,
+        VideoDecodeContext? context, string? sourceName) => DecodeAsync(verifiedVideo, start, maximumWidth, maximumHeight, token, context);
 }
 
 /// <summary>Deterministic hooks for direct cache tests. Production callers pass none.</summary>
@@ -53,7 +57,11 @@ internal sealed class NativeVideoScrubFrameDecoder : IVideoScrubFrameDecoder
 
     public Task<byte[]> DecodeAsync(Stream verifiedVideo, TimeSpan start, int maximumWidth, int maximumHeight, CancellationToken token,
         VideoDecodeContext? context) =>
-        VideoPosterDecoder.DecodeAtAsync(verifiedVideo, sourceName: null, start, maximumWidth, maximumHeight, token, context);
+        DecodeAsync(verifiedVideo, start, maximumWidth, maximumHeight, token, context, sourceName: null);
+
+    public Task<byte[]> DecodeAsync(Stream verifiedVideo, TimeSpan start, int maximumWidth, int maximumHeight, CancellationToken token,
+        VideoDecodeContext? context, string? sourceName) =>
+        VideoPosterDecoder.DecodeAtAsync(verifiedVideo, sourceName, start, maximumWidth, maximumHeight, token, context);
 }
 
 /// <summary>

@@ -307,4 +307,23 @@ public sealed class VideoDecodingTests
         Assert.Contains(VideoDecodingSession.SoftwareOption, otherPoster);
         Assert.DoesNotContain(VideoDecodingSession.MacDisableHardwareOption, otherPoster);
     }
+
+    [Fact]
+    public void PosterBufferSnapshotAndAutomaticFallbackTeardownPreserveNativeCallbackSafety()
+    {
+        string? root = AppContext.BaseDirectory;
+        while (root != null && !File.Exists(Path.Combine(root, "MeowChan.sln"))) root = Path.GetDirectoryName(root);
+        if (root == null) throw new DirectoryNotFoundException("Repository root not found.");
+        string Read(string relative) => File.ReadAllText(Path.Combine(root, relative)).Replace("\r\n", "\n");
+
+        string poster = Read("Desktop/VideoPosterDecoder.cs");
+        Assert.Contains("Volatile.Write(ref _buffer, new CaptureBuffer(", poster);
+        Assert.Contains("CaptureBuffer? buffer = Volatile.Read(ref _buffer);", poster);
+
+        string player = Read("Desktop/GalleryVideoPlayer.cs");
+        Assert.Contains("failedPlayer?.Dispose(); failedSurface?.Dispose(); failedMedia?.Dispose();", player);
+
+        string scrub = Read("Desktop/GalleryVideoPlayer.Scrub.cs");
+        Assert.DoesNotContain("catch (ArgumentException) when (!IsDisposed)", scrub);
+    }
 }

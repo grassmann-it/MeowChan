@@ -887,7 +887,7 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
                 {
                     SoftwareVideoSurface? failedSurface = surface; MediaPlayer? failedPlayer = player; Media? failedMedia = media;
                     surface = null; player = null; media = null;
-                    try { failedSurface?.Dispose(); failedPlayer?.Dispose(); failedMedia?.Dispose(); }
+                    try { failedPlayer?.Dispose(); failedSurface?.Dispose(); failedMedia?.Dispose(); }
                     catch (Exception exception)
                     {
                         // No proof that native users of the input joined: retain it like any failed cleanup.
