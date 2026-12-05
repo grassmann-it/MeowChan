@@ -912,8 +912,9 @@ internal sealed class BooruCatalogStore
         string directory = Path.GetDirectoryName(_path)!;
         ProfileDirectoryIdentity identity = ProfileDirectoryIdentity.Capture(directory);
         using var handle = identity.OpenMatchingDirectory(directory);
+        _lease.EnsureDirectoryIdentity(handle);
         ProfileDirectoryIdentity.FlushPosixDirectory(handle);
-        identity.EnsureMatches(directory);
+        _lease.EnsureDirectoryIdentity();
     }
 
     private bool WriteWithdrawalLocked(Cache cache, int index, BooruPostKey identity, DateTimeOffset observedAtUtc,
