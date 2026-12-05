@@ -67,9 +67,7 @@ public sealed class TargetBudgetTests
             offline = false;
             clock.Advance(TimeSpan.FromSeconds(1));
             Assert.True(await waiting.WaitAsync(TestWait.Timeout));
-            // The real transfer also owns a byte-budget timer; pay that separate debt explicitly.
-            await clock.WaitForTimerAtAsync(TimeSpan.FromSeconds(60) + TimeSpan.FromMilliseconds(1));
-            clock.Advance(TimeSpan.FromMilliseconds(1));
+            // Under P-076 a 1-byte transfer at 1 GiB/s fits within the 1 MiB burst and needs no bandwidth timer.
             await queue.WaitForIdleAsync().WaitAsync(TestWait.Timeout);
             Assert.True(File.Exists(item.DestinationPath));
             offline = true;

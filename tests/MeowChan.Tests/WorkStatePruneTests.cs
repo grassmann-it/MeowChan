@@ -251,7 +251,7 @@ public sealed class WorkStatePruneTests
         Assert.Contains(Completed + "|1|a", MediaKeys(Journal(directory.Path)));
         Assert.Contains("m|" + Suppressed + "|4|a|original|", string.Join("\n", keptRows));
         Assert.Equal(before, AllRows(Path.Combine(directory.Path, WorkStateStore.PruneBackupFileName)));
-        Assert.Equal(new ArchivedMediaStorage(Path.Combine(directory.Path, "201"), null),
+        Assert.Equal(new ArchivedMediaStorage(Path.Combine(directory.Path, "201"), "volume"),
             Assert.Single(work.ReadArchivedMediaStorage(Watching, new ResourceId("stub", "g", "201"), default)));
         Assert.Equal(["a", "b"], work.LoadMedia(Watching, 3).Select(media => media.MediaIdentifier).ToArray());
     }

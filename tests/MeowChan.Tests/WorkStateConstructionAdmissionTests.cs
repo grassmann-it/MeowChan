@@ -382,13 +382,19 @@ public sealed class WorkStateConstructionAdmissionTests
         using TempDirectory temp = new();
         using ProfileLease lease = ProfileLease.Acquire(temp.Path);
         WorkStateStore store = new(temp.Path, lease);
-        File.Delete(DatabasePath(temp.Path));
-        using (SqliteConnection db = OpenFixture(temp.Path))
-        using (SqliteCommand command = db.CreateCommand())
+        // Quiesce the lease's persistent WAL session before replacing the underlying file on disk.
+        lease.RunExclusive(() =>
         {
-            command.CommandText = "CREATE TABLE synthetic_sentinel(value TEXT); INSERT INTO synthetic_sentinel VALUES('keep');";
-            command.ExecuteNonQuery();
-        }
+            using IDisposable drain = lease.DrainDatabaseSessions();
+            File.Delete(DatabasePath(temp.Path));
+            using (SqliteConnection db = OpenFixture(temp.Path))
+            using (SqliteCommand command = db.CreateCommand())
+            {
+                command.CommandText = "CREATE TABLE synthetic_sentinel(value TEXT); INSERT INTO synthetic_sentinel VALUES('keep');";
+                command.ExecuteNonQuery();
+            }
+            return true;
+        });
         string[] before = Inventory(temp.Path);
         SqliteException error = Assert.Throws<SqliteException>(() => { ReadEntry(store, entry, Media(temp.Path)); });
         Assert.Equal(1, error.SqliteErrorCode); // SQLITE_ERROR: missing table, no constructor/migration fallback.
@@ -412,8 +418,14 @@ public sealed class WorkStateConstructionAdmissionTests
         using TempDirectory temp = new();
         using ProfileLease lease = ProfileLease.Acquire(temp.Path);
         WorkStateStore store = new(temp.Path, lease);
-        File.Delete(DatabasePath(temp.Path));
-        SeedLegacy(temp.Path);
+        // Quiesce the lease's persistent WAL session before replacing the underlying file on disk.
+        lease.RunExclusive(() =>
+        {
+            using IDisposable drain = lease.DrainDatabaseSessions();
+            File.Delete(DatabasePath(temp.Path));
+            SeedLegacy(temp.Path);
+            return true;
+        });
         string[] before = Inventory(temp.Path);
         if (entry is 1 or 3)
             Assert.Throws<SqliteException>(() => { ReadEntry(store, entry, Media(temp.Path)); });

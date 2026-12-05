@@ -153,9 +153,27 @@ public sealed class PerformanceWorkCountersTests
                 "hello", ThreadSourceState.Active, now.AddSeconds(1), Path.Combine(directory.Path, "media"), [firstPost, secondPost]));
         }
 
+        // CaptureDelta skips unchanged posts without reading them back from SQLite, so only the new post is written.
         PerformanceWorkTotals delta = PerformanceWorkCounters.Shared.Read().Since(baseline);
         Assert.Equal(1, delta.Captures);
-        Assert.Equal(expectedFirstBytes, delta.CaptureReadBytes);
+        Assert.Equal(0, delta.CaptureReadBytes);
         Assert.Equal(expectedSecondBytes, delta.CaptureWrittenBytes);
+
+        // Modifying an existing post forces a SQLite read of the prior post plus a write of the merged post,
+        // while the unchanged second post is still skipped.
+        CapturedPost updatedFirstPost = new("1", 1, PostFieldPresence.All, Subject: "hello", Author: "anon", Html: "äöü updated body text");
+        long expectedUpdatedFirstBytes = Encoding.UTF8.GetByteCount("hello") + Encoding.UTF8.GetByteCount("anon")
+            + Encoding.UTF8.GetByteCount("äöü updated body text");
+        PerformanceWorkTotals beforeUpdate = PerformanceWorkCounters.Shared.Read();
+        using (PerformanceWorkCounters.ActivateShared())
+        {
+            await catalog.CaptureAsync(new CapturedThreadSnapshot(threadId, "https://boards.4chan.org/g/thread/98765",
+                "hello", ThreadSourceState.Active, now.AddSeconds(2), Path.Combine(directory.Path, "media"), [updatedFirstPost, secondPost]));
+        }
+
+        PerformanceWorkTotals updateDelta = PerformanceWorkCounters.Shared.Read().Since(beforeUpdate);
+        Assert.Equal(1, updateDelta.Captures);
+        Assert.Equal(expectedFirstBytes, updateDelta.CaptureReadBytes);
+        Assert.Equal(expectedUpdatedFirstBytes, updateDelta.CaptureWrittenBytes);
     }
 }
