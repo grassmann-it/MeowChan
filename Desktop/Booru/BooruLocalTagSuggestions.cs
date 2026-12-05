@@ -15,8 +15,12 @@ internal sealed class BooruLocalTagSuggestions
     internal readonly record struct Suggestion(string Name, BooruPostClaimTagCategory Category, int Posts);
 
     private BooruCatalogSnapshot? _catalog;
+    // A page whose rating upgrade is still being held (HoldObservedPage) can block posts of the stored catalog. No index
+    // is reused while such evidence is pending; each lookup then checks it, and an index built under it is not kept.
     internal bool IsCurrent(BooruCatalogSnapshot? latest) => latest is not null && ReferenceEquals(latest.Posts, _catalog?.Posts)
-        && ReferenceEquals(latest.ContentUnconfirmed, _catalog?.ContentUnconfirmed);
+        && ReferenceEquals(latest.ContentUnconfirmed, _catalog?.ContentUnconfirmed) && !HasHeldObservations(latest);
+
+    private static bool HasHeldObservations(BooruCatalogSnapshot catalog) => catalog.SourceStore?.HasObservationsInProgress == true;
     private readonly Dictionary<(string Source, string Instance), (Scope Scope, Suggestion[] Index)> _indexes = new();
 
     internal Task<Suggestion[]> FindAsync(Func<BooruCatalogSnapshot?> read, Scope scope, string prefix, int limit) =>
@@ -34,6 +38,11 @@ internal sealed class BooruLocalTagSuggestions
         if (catalog is null) return [];
         scope = scope with { Filter = scope.Filter ?? catalog.PresentationFilter };
         var key = (scope.SourceId, scope.InstanceId);
+        if (HasHeldObservations(catalog))
+        {
+            _indexes.Clear();
+            return Match(Build(catalog.Posts, scope, catalog.ContentUnconfirmed, catalog.SourceStore!.ObservationsInProgress), prefix, limit);
+        }
         if (!_indexes.TryGetValue(key, out var entry) || entry.Scope != scope)
         {
             entry = (scope, Build(catalog.Posts, scope, catalog.ContentUnconfirmed));
@@ -44,7 +53,8 @@ internal sealed class BooruLocalTagSuggestions
 
     private readonly record struct CountedTag(BooruPostClaimTagCategory Category, int Posts, int LastPost);
 
-    internal static Suggestion[] Build(IReadOnlyList<BooruPostRecord> posts, Scope scope, Func<BooruPostKey, bool>? unconfirmed = null)
+    internal static Suggestion[] Build(IReadOnlyList<BooruPostRecord> posts, Scope scope, Func<BooruPostKey, bool>? unconfirmed = null,
+        Func<BooruPostKey, IReadOnlyList<BooruPostClaim>>? inProgress = null)
     {
         Dictionary<string, CountedTag> counts = new(StringComparer.Ordinal);
         for (int i = 0; i < posts.Count; i++)
@@ -53,7 +63,8 @@ internal sealed class BooruLocalTagSuggestions
             BooruPostKey identity = record.Identity;
             if (identity.SourceId != scope.SourceId || identity.InstanceId != scope.InstanceId
                 || !record.Post.Fields.HasFlag(BooruPostClaimPresence.Tags)
-                || !BooruContentFilter.Check(record.Post, scope.Filter, unconfirmed?.Invoke(identity) == true).IsAllowed) continue;
+                || !BooruContentFilter.Check(record.Post, scope.Filter, unconfirmed?.Invoke(identity) == true,
+                    inProgress: inProgress?.Invoke(identity)).IsAllowed) continue;
 
             foreach (BooruPostClaimTag tag in record.Post.Tags)
             {

@@ -362,7 +362,10 @@ internal sealed class SourceTagSuggestions
     internal Func<BooruCatalogSnapshot?>? Read { get; set; }
     private BooruCatalogSnapshot? _snapshot;
     private TagSuggestionIndex? _index;
-    internal TagSuggestionIndex? Current => (_store is null || _store.LocalRatingRevision == _snapshot?.ContentRevision)
+    // While a watcher or search page holds a stricter observation (HoldObservedPage), the index built from the stored
+    // claims may still list tags of a post that is now blocked: no source group until the page is committed or dropped.
+    internal TagSuggestionIndex? Current => (_store is null || _store.LocalRatingRevision == _snapshot?.ContentRevision
+            && !_store.HasObservationsInProgress)
         && (_snapshot?.PresentationFilter is not { } filter || _content?.Snapshot.Revision == filter.Revision) ? _index : null;
     /// <summary>Raised on the UI thread when a read completed with source tags.</summary>
     internal event Action? Loaded;
