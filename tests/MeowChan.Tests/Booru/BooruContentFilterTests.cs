@@ -349,6 +349,42 @@ public sealed class BooruContentFilterTests
         Assert.Equal(BooruContentProfileState.Missing, store.Load().State);
     }
 
+    [Fact]
+    public void LoadCachesUnchangedDocumentAcrossStoresAndInvalidatesOnSaveEditOrRemoval()
+    {
+        using TempDirectory directory = new();
+        using ProfileLease lease = ProfileLease.Acquire(directory.Path);
+        using ProfileAdmissionToken writer = EnterWriter(lease);
+        string path = Path.Combine(directory.Path, BooruContentProfileStore.FileName);
+
+        BooruContentProfileSnapshot saved = new BooruContentProfileStore(lease)
+            .SaveAdmitted(Settings(BooruPostClaimRating.General, "cat"), 0, writer);
+        BooruContentProfileSnapshot first = new BooruContentProfileStore(lease).Load();
+        BooruContentProfileSnapshot second = new BooruContentProfileStore(lease).Load();
+        Assert.Equal(saved.Revision, first.Revision);
+        Assert.Same(first.Filter, second.Filter);
+        var countersAfterSave = BooruContentProfileStore.ReadCountersForTests(lease);
+        Assert.Equal(0L, countersAfterSave.FullReads);
+        Assert.Equal(2L, countersAfterSave.CachedReads);
+
+        // External file replacement invalidates the cached identity and parses the new rules.
+        const string external = """{"schemaVersion":1,"revision":3,"settings":{"maximumRating":"explicit","globalBlacklist":"dog","sourceBlacklists":[]}}""";
+        File.WriteAllText(path, external);
+        BooruContentProfileSnapshot reloaded = new BooruContentProfileStore(lease).Load();
+        BooruContentProfileSnapshot reloadedCached = new BooruContentProfileStore(lease).Load();
+        Assert.Equal(3L, reloaded.Revision);
+        Assert.Equal(BooruPostClaimRating.Explicit, reloaded.Settings.MaximumRating);
+        Assert.Equal("dog", reloaded.Settings.GlobalBlacklist);
+        Assert.Same(reloaded.Filter, reloadedCached.Filter);
+        var countersAfterExternal = BooruContentProfileStore.ReadCountersForTests(lease);
+        Assert.Equal(1L, countersAfterExternal.FullReads);
+        Assert.Equal(3L, countersAfterExternal.CachedReads);
+
+        // Removing the document immediately reports Missing rather than returning the stale cache.
+        File.Delete(path);
+        Assert.Equal(BooruContentProfileState.Missing, new BooruContentProfileStore(lease).Load().State);
+    }
+
     private static ProfileAdmissionToken EnterWriter(ProfileLease lease)
     {
         lease.Admission.CompleteStartup();
