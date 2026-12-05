@@ -2422,13 +2422,13 @@ public partial class DownloadQueue : IAsyncDisposable
             if (!_workOwners.TryGetValue(item.Thread, out WorkResource? found) || !ItemOwnerCurrentLocked(item, found)) return false;
             owner = found;
         }
-        WorkResource? current = WorkStateAccess.For(store).FindResource(owner.Url);
-        if (current == null || current.Generation != owner.Generation || current.Intent == WorkIntent.Suppressed) return false;
+        WorkResourceSummary? current = WorkStateAccess.For(store).FindOwnerSummary(owner.Url);
+        if (current == null || current.Value.Generation != owner.Generation || current.Value.Intent == WorkIntent.Suppressed) return false;
         MediaWork? media = FindMedia(store, owner, item);
         if (media == null || string.IsNullOrWhiteSpace(media.TargetVolume) || !SameRetrieval(media, item)) return false;
         if (expected != null && !WorkStateComparison.Equal(media, expected)) return false;
         DateTimeOffset now = _timeProvider.GetUtcNow();
-        if (!media.ManualAttempt && media.HttpStatus == 404 && current.EndObservedAt is DateTimeOffset end
+        if (!media.ManualAttempt && media.HttpStatus == 404 && current.Value.EndObservedAt is DateTimeOffset end
             && now >= end.AddHours(12))
         {
             WorkStateAccess.For(store).TryCommitMedia(media with { Status = MediaWorkStatus.Expired, DueAt = null }, media, admission);
@@ -2459,8 +2459,8 @@ public partial class DownloadQueue : IAsyncDisposable
             if (!_workOwners.TryGetValue(item.Thread, out WorkResource? found) || !ItemOwnerCurrentLocked(item, found)) return null;
             owner = found;
         }
-        WorkResource? resource = WorkStateAccess.For(store).FindResource(owner.Url);
-        if (resource == null || resource.Generation != owner.Generation || resource.Intent == WorkIntent.Suppressed) return null;
+        WorkResourceSummary? resource = WorkStateAccess.For(store).FindOwnerSummary(owner.Url);
+        if (resource == null || resource.Value.Generation != owner.Generation || resource.Value.Intent == WorkIntent.Suppressed) return null;
         MediaWork? previous = FindMedia(store, owner, item);
         if (previous == null || !SameRetrieval(previous, item)) return null;
         DateTimeOffset now = _timeProvider.GetUtcNow();
@@ -2490,13 +2490,13 @@ public partial class DownloadQueue : IAsyncDisposable
                 && _mediaStore.CanResumeDownload(item, partial, ResolveExecutionProfileLease(item))) reusable = partial;
             bool progressed = reusable != null && reusable.Offset > worker!.InitialPartialOffset;
             int attempt = progressed ? previous.Attempts : previous.Attempts + 1;
-            bool intervention = !transient || !progressed && (status != 404 || resource.ArchiveOnce)
+            bool intervention = !transient || !progressed && (status != 404 || resource.Value.ArchiveOnce)
                 && (attempt >= MaximumMediaAttempts || previous.ManualAttempt);
             TimeSpan wait = status == 404
                 ? TimeSpan.FromMinutes(15 * (1 << Math.Min(4, missing - 1)))
                 : attempt <= 1 ? TimeSpan.FromMinutes(1) : TimeSpan.FromMinutes(5);
             DateTimeOffset? due = intervention ? null : now + wait;
-            bool expired = status == 404 && resource.EndObservedAt is DateTimeOffset end && now >= end.AddHours(12);
+            bool expired = status == 404 && resource.Value.EndObservedAt is DateTimeOffset end && now >= end.AddHours(12);
             if (intervention || expired) reusable = null;
             MediaWorkFailureReason? reason = failure is HttpIOException { HttpRequestError: HttpRequestError.ResponseEnded }
                 or HttpRequestException { HttpRequestError: HttpRequestError.ResponseEnded } ? MediaWorkFailureReason.ResponseEnded : null;

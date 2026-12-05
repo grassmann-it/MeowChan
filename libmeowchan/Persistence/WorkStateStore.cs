@@ -324,8 +324,8 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
         {
             using var db = Open();
             using var transaction = db.BeginTransaction();
-            WorkResource? owner = FindResource(db, transaction, first.ResourceUrl);
-            if (owner == null || owner.Generation != first.Generation || owner.Intent == WorkIntent.Suppressed) return false;
+            WorkResourceSummary? owner = FindOwnerSummary(db, transaction, first.ResourceUrl);
+            if (owner == null || owner.Value.Generation != first.Generation || owner.Value.Intent == WorkIntent.Suppressed) return false;
             // Patch only the migration fields; retain even payload members unknown to this reader.
             using var update = db.CreateCommand();
             update.Transaction = transaction;
@@ -334,8 +334,8 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
                     '$.legacyTarget', json($proof), '$.dueAt', NULL)
                 WHERE resource_url=$url AND generation=$generation AND media_id=$id AND variant=$variant AND target=$target
                 """;
-            update.Parameters.AddWithValue("$url", owner.Url);
-            update.Parameters.AddWithValue("$generation", owner.Generation);
+            update.Parameters.AddWithValue("$url", owner.Value.Url);
+            update.Parameters.AddWithValue("$generation", owner.Value.Generation);
             var id = update.Parameters.Add("$id", SqliteType.Text);
             var variant = update.Parameters.Add("$variant", SqliteType.Text);
             var target = update.Parameters.Add("$target", SqliteType.Text);
@@ -344,7 +344,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
             var proof = update.Parameters.Add("$proof", SqliteType.Text);
             foreach (var (old, next) in changes)
             {
-                if (old.ResourceUrl != owner.Url || old.Generation != owner.Generation || MediaWorkKey.Of(old) != MediaWorkKey.Of(next))
+                if (old.ResourceUrl != owner.Value.Url || old.Generation != owner.Value.Generation || MediaWorkKey.Of(old) != MediaWorkKey.Of(next))
                     throw new InvalidOperationException("Legacy target update changed its work identity.");
                 if (!WorkStateComparison.Equal(FindMedia(db, transaction, MediaWorkKey.Of(old)), old)) continue;
                 id.Value = old.MediaIdentifier;
@@ -997,9 +997,13 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
         return ReadShared<WorkResource>((string)payload, url);
     }
 
-    // One native JSON read of exactly the values Validate(WorkResource) and the required members check.
-    private const string OwnerFactsSql = "SELECT CASE WHEN json_valid(payload) THEN json_extract(payload," +
-        "'$.url','$.generation','$.intent','$.source','$.outputRoot','$.isThread') END FROM work_resources WHERE url=$url";
+    // One native JSON read of exactly the values Validate(WorkResource), owner checks and the work cache read.
+    // FinalSnapshotJson is type-checked in place without copying or parsing hundreds of KiB per media job.
+    private const string OwnerFactsSql = "SELECT CASE WHEN json_valid(payload) " +
+        "AND (json_type(payload,'$.finalSnapshotJson') IS NULL OR json_type(payload,'$.finalSnapshotJson') IN ('null','text')) " +
+        "THEN json_extract(payload," +
+        "'$.url','$.generation','$.intent','$.source','$.outputRoot','$.isThread','$.endObservedAt','$.capturePending','$.archiveOnce') END " +
+        "FROM work_resources WHERE url=$url";
 
     /// <summary>
     /// Generation and intent of a watch row for an owner check. The row of a finished thread also holds its final
@@ -1007,14 +1011,19 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
     /// the thread, on every admission round and every media commit. Here SQLite reads the checked values in place.
     /// A missing, damaged or unexpected row takes the strict full read and is reported exactly as before.
     /// </summary>
-    internal WorkOwner? FindOwner(string url) => RunRead(() =>
+    internal WorkOwner? FindOwner(string url) => FindOwnerSummary(url)?.Owner;
+
+    internal WorkResourceSummary? FindOwnerSummary(string url) => RunRead(() =>
     {
         using ProfileSqliteSession.SessionConnection db = OpenReadOnly();
         using SqliteTransaction transaction = db.BeginTransaction(deferred: true);
-        return FindOwner(db, transaction, url);
+        return FindOwnerSummary(db, transaction, url);
     });
 
     private WorkOwner? FindOwner(SqliteConnection db, SqliteTransaction transaction, string url)
+        => FindOwnerSummary(db, transaction, url)?.Owner;
+
+    private WorkResourceSummary? FindOwnerSummary(SqliteConnection db, SqliteTransaction transaction, string url)
     {
         string? facts;
         using (SqliteCommand command = db.CreateCommand())
@@ -1024,42 +1033,65 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
             command.Parameters.AddWithValue("$url", url);
             facts = command.ExecuteScalar() as string;
         }
-        if (facts != null && TryReadOwnerFacts(facts, url, out WorkOwner owner))
+        if (facts != null && TryReadOwnerSummary(facts, url, out WorkResourceSummary summary))
         {
             Interlocked.Increment(ref _resourcePointReads);
             Interlocked.Increment(ref _ownerFactReads);
-            return owner;
+            return summary;
         }
         WorkResource? resource = FindResource(db, transaction, url);
-        if (resource == null) return null;
-        return new WorkOwner(resource.Generation, resource.Intent);
+        return resource == null ? null : WorkResourceSummary.From(resource);
     }
 
     private long _ownerFactReads;
     /// <summary>Owner checks answered without materializing the watch row (tests, diagnostics).</summary>
     internal long OwnerFactReads => Interlocked.Read(ref _ownerFactReads);
 
-    private static bool TryReadOwnerFacts(string facts, string url, out WorkOwner owner)
+    private static bool TryReadOwnerSummary(string facts, string url, out WorkResourceSummary summary)
     {
-        owner = default;
+        summary = default;
         try
         {
             using JsonDocument document = JsonDocument.Parse(facts);
             JsonElement root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Array || root.GetArrayLength() != 6) return false;
+            if (root.ValueKind != JsonValueKind.Array || root.GetArrayLength() != 9) return false;
             JsonElement source = root[3];
+            ThreadSourceStateValue sourceValue = ThreadSourceStateValue.Active;
+            if (source.ValueKind != JsonValueKind.Null)
+            {
+                if (source.ValueKind != JsonValueKind.Number || !source.TryGetInt32(out int state)
+                    || !Enum.IsDefined((ThreadSourceStateValue)state)) return false;
+                sourceValue = (ThreadSourceStateValue)state;
+            }
             if (root[0].ValueKind != JsonValueKind.String || !string.Equals(root[0].GetString(), url, StringComparison.Ordinal)
+                || !Uri.TryCreate(url, UriKind.Absolute, out _)
                 || root[1].ValueKind != JsonValueKind.Number || !root[1].TryGetInt64(out long generation) || generation < 1
                 || root[2].ValueKind != JsonValueKind.Number || !root[2].TryGetInt32(out int intent)
                 || !Enum.IsDefined((WorkIntent)intent)
-                || source.ValueKind != JsonValueKind.Null && (source.ValueKind != JsonValueKind.Number
-                    || !source.TryGetInt32(out int state) || !Enum.IsDefined((ThreadSourceStateValue)state))
                 || root[4].ValueKind != JsonValueKind.String || !Path.IsPathFullyQualified(root[4].GetString() ?? string.Empty)
                 || root[5].ValueKind is not (JsonValueKind.True or JsonValueKind.False)) return false;
-            owner = new WorkOwner(generation, (WorkIntent)intent);
+            DateTimeOffset? endObservedAt = null;
+            JsonElement end = root[6];
+            if (end.ValueKind != JsonValueKind.Null)
+            {
+                if (end.ValueKind != JsonValueKind.String || !end.TryGetDateTimeOffset(out DateTimeOffset observed)) return false;
+                endObservedAt = observed;
+            }
+            if (!TryReadOptionalBool(root[7], out bool capturePending) || !TryReadOptionalBool(root[8], out bool archiveOnce))
+                return false;
+            summary = new WorkResourceSummary(url, generation, (WorkIntent)intent, sourceValue,
+                root[5].ValueKind == JsonValueKind.True, endObservedAt, capturePending, archiveOnce);
             return true;
         }
         catch (JsonException) { return false; }
+    }
+
+    private static bool TryReadOptionalBool(JsonElement value, out bool result)
+    {
+        if (value.ValueKind is JsonValueKind.Null or JsonValueKind.False) { result = false; return true; }
+        if (value.ValueKind == JsonValueKind.True) { result = true; return true; }
+        result = false;
+        return false;
     }
 
     private static void WriteResource(SqliteConnection db, SqliteTransaction transaction, WorkResource resource)

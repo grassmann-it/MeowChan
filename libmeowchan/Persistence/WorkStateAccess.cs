@@ -35,6 +35,20 @@ internal readonly record struct WorkCacheChange(string Url, MediaWorkKey[]? Medi
 /// </summary>
 internal readonly record struct WorkOwner(long Generation, WorkIntent Intent);
 
+/// <summary>
+/// Scalar watch metadata read in place from SQLite without materializing a finished thread's
+/// <see cref="WorkResource.FinalSnapshotJson"/> blob on admission, execution, result commits or cache rebuilds.
+/// </summary>
+internal readonly record struct WorkResourceSummary(string Url, long Generation, WorkIntent Intent,
+    ThreadSourceStateValue Source, bool IsThread, DateTimeOffset? EndObservedAt, bool CapturePending, bool ArchiveOnce)
+{
+    internal WorkOwner Owner => new(Generation, Intent);
+
+    internal static WorkResourceSummary From(WorkResource resource) => new(
+        resource.Url, resource.Generation, resource.Intent, resource.Source, resource.IsThread,
+        resource.EndObservedAt, resource.CapturePending, resource.ArchiveOnce);
+}
+
 internal static class WorkStateComparison
 {
     // MediaAttachmentReferences supplies immutable value equality, including JSON roundtrips.
@@ -109,17 +123,23 @@ internal sealed class WorkStateAccess
     /// Generation and intent of the watch row for an owner check. The built-in journal reads them in place, without
     /// materializing the row; other stores answer from their ordinary point read.
     /// </summary>
-    internal WorkOwner? FindOwner(string url)
+    internal WorkOwner? FindOwner(string url) => FindOwnerSummary(url)?.Owner;
+
+    /// <summary>
+    /// Scalar watch facts (generation, intent, source, thread flag, end deadline, capture and archive-once flags)
+    /// without materializing <see cref="WorkResource.FinalSnapshotJson"/>. The built-in journal reads them in place;
+    /// other stores answer from their ordinary point read.
+    /// </summary>
+    internal WorkResourceSummary? FindOwnerSummary(string url)
     {
         if (_store is not WorkStateStore sqlite)
         {
             WorkResource? resource = FindResource(url);
-            if (resource == null) return null;
-            return new WorkOwner(resource.Generation, resource.Intent);
+            return resource == null ? null : WorkResourceSummary.From(resource);
         }
         Interlocked.Increment(ref _resourcePoints);
         PerformanceDiagnostics.Record("work.query", "resource-point", watch: url, value: 1);
-        return sqlite.FindOwner(url);
+        return sqlite.FindOwnerSummary(url);
     }
 
     // Only restore and the presentation cache tolerate unreadable rows. Foreign stores keep their strict API.
@@ -174,8 +194,8 @@ internal sealed class WorkStateAccess
             bool confirmed = false;
             try
             {
-                WorkResource? owner = FindResource(next.ResourceUrl);
-                confirmed = owner != null && owner.Generation == next.Generation && owner.Intent != WorkIntent.Suppressed
+                WorkOwner? owner = FindOwner(next.ResourceUrl);
+                confirmed = owner != null && owner.Value.Generation == next.Generation && owner.Value.Intent != WorkIntent.Suppressed
                     && WorkStateComparison.Equal(FindMedia(MediaWorkKey.Of(next)), next);
             }
             catch { /* Keep the original persistence failure when recovery cannot establish authority. */ }
