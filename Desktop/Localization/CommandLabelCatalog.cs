@@ -302,7 +302,7 @@ internal static class CommandLabelCatalog
         ("command.navigation.tagging.tip", "Tag media in a guided queue", "Medien in einer geführten Warteschlange taggen"),
         ("command.navigation.booru.tip", "Search Danbooru and manage watched searches", "Danbooru durchsuchen und Suchbeobachtungen verwalten"),
         ("command.navigation.rules.tip", "Manage rules for saving and filtering media", "Regeln zum Speichern und Filtern von Medien verwalten"),
-        ("command.navigation.sources.tip", "Manage source plugins and their permissions", "Quellen-Plugins und ihre Berechtigungen verwalten"),
+        ("command.navigation.sources.tip", "Manage source plugins and their permissions", "Quell-Plugins und ihre Berechtigungen verwalten"),
         ("command.navigation.status.tip", "View transfer statistics and diagnose problems", "Transferstatistik ansehen und Probleme untersuchen"),
         ("command.navigation.settings.tip", "Configure MeowChan", "MeowChan konfigurieren"),
 

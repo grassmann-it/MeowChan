@@ -28,7 +28,7 @@ internal static class BooruPageCatalog
         ("booru.content.profiles.editHint", "Save or undo edits to the current rules before managing profiles.", "Speichere oder verwirf deine Änderungen an den Inhaltsregeln, bevor du Profile verwaltest."),
         ("booru.content.readError", "The Booru content rules could not be read. Repair or restore {0} in this profile, then reopen this dialog.", "Die Booru-Inhaltsregeln konnten nicht gelesen werden. Repariere {0} in diesem Profil oder stelle die Datei wieder her. Öffne danach diesen Dialog erneut."),
         ("booru.content.saveError", "The Booru content rules could not be saved.", "Die Booru-Inhaltsregeln konnten nicht gespeichert werden."),
-        ("booru.content.conflict", "The rules changed on disk. Review the saved values before retrying.\n{0}\nTag blacklist “{1}”", "Die Datei wurde geändert. Prüfe die gespeicherten Werte und versuche es erneut.\n{0}\nTag-Blacklist „{1}“"),
+        ("booru.content.conflict", "The rules changed on disk. Review the saved values before retrying.\n{0}\nTag blacklist “{1}”", "Die Inhaltsregeln wurden auf dem Datenträger geändert. Prüfe die gespeicherten Werte, bevor du es erneut versuchst.\n{0}\nTag-Blacklist „{1}“"),
         ("booru.content.invalidRule", "Check blacklist rule on line {0}.", "Prüfe die Blacklist-Regel in Zeile {0}."),
         ("booru.content.hidden", "{0} hidden", "{0} ausgeblendet"),
         ("nav.booru", "Booru", "Booru"),

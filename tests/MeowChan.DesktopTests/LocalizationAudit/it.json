@@ -3,6 +3,8 @@
   "archive.boardChip": {"text": "Board: {0}", "reason": "Imageboard term retained alongside a board identifier."},
   "archive.command.batchCount.one": {"text": "{0} ({1} thread)", "reason": "Existing Italian preview wording for the singular thread summary."},
   "archive.filter.board": {"text": "Board", "reason": "Imageboard term retained in this locale."},
+  "archive.localCheck.issue": {"text": "Thread {0} · {1} · {2}", "reason": "Existing Italian imageboard terminology followed by thread and finding placeholders."},
+  "archive.localCheck.thread": {"text": "{0} / {1} · Thread {2}", "reason": "Existing Italian imageboard terminology followed by source, board and thread identifiers."},
   "archive.name": {"text": "File", "reason": "Established file-management loanword in Italian."},
   "booru.media.badge": {"text": "Danbooru", "reason": "Provider name."},
   "booru.media.gallery.scope.one": {"text": "Danbooru · {0} post", "reason": "Provider name and existing Italian imageboard term in the singular count."},

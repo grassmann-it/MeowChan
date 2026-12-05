@@ -962,8 +962,8 @@
     "readerThreadInfo.origin": "{0} · 게시물 {1}",
     "readerThreadInfo.jump": "게시물로 이동",
     "readerThreadInfo.loading": "스레드를 불러오는 중…",
-    "readerThreadInfo.empty": "표시할 항목이 없습니다",
-    "readerThreadInfo.failed": "스레드 정보를 불러오지 못했습니다",
+    "readerThreadInfo.empty": "표시할 항목이 없습니다.",
+    "readerThreadInfo.failed": "스레드 정보를 불러오지 못했습니다.",
     "filename.search.title": "캡처한 파일 이름 검색",
     "filename.search.query": "파일 이름 텍스트 그대로(0–512자, 공백 유지)",
     "filename.search.search": "검색",
@@ -6705,7 +6705,7 @@
     "booru.disabledSource.enableNamed": "{0} 활성화",
     "booru.disabledSource.enableTip": "플러그인 페이지로 이동하지 않고 여기서 바로 {0} 소스를 활성화합니다.",
     "booru.disabledSource.pickerTip": "{0} 소스가 비활성화되어 있습니다. 선택하면 이 탭에서 바로 활성화할 수 있습니다.",
-    "booru.disabledSource.accountSeparate": "계정 자격 증명은 설정 → Booru 계정에서 별도로 관리됩니다.",
+    "booru.disabledSource.accountSeparate": "계정 자격 증명은 설정 → 소스 / 계정에서 별도로 관리됩니다.",
     "reader.link.openInBooru": "Booru에서 열기({0})",
     "reader.link.openInBooruDisabled": "Booru에서 열기({0} — 비활성화됨)",
     "sources.inline.unavailable": "이 소스 플러그인은 현재 사용할 수 없습니다.",
@@ -6850,7 +6850,7 @@
     "media.collections.invalidFilter": "현재 필터를 컬렉션으로 저장할 수 없습니다.",
     "media.collections.failed": "저장된 미디어 컬렉션을 읽거나 수정할 수 없습니다.",
     "media.collections.conflictDeleted": "변경 사항을 저장하기 전에 컬렉션이 삭제되었습니다.",
-    "media.collections.limit": "저장된 검색의 한도({0}개)에 도달했습니다. 설정의 ‘저장소 및 한도’에서 한도를 높일 수 있습니다.",
+    "media.collections.limit": "저장된 검색의 한도({0}개)에 도달했습니다. 설정 → 저장 공간 및 한도에서 한도를 높일 수 있습니다.",
     "media.albums.openManager": "앨범…",
     "media.albums.addToAlbum": "앨범에 추가…",
     "media.albums.title": "미디어 앨범",
@@ -6881,8 +6881,6 @@
     "budgets.downloadWaveTrimThresholdMiBHint": "창이 보이는 상태에서 최소 이 MiB(또는 설정된 작업 수) 이상을 처리한 뒤 다운로드가 끝나면 캐시된 매니페스트를 해제하고 사용하지 않는 메모리를 시스템에 반환합니다. 0이면 창이 보일 때 다운로드 후 반환을 끕니다. 기본값: {0} MiB. 범위: {1}–{2} MiB.",
     "budgets.downloadWaveTrimDelaySeconds": "다운로드 후 메모리 반환 전 유휴 대기 시간 (초)",
     "budgets.downloadWaveTrimDelaySecondsHint": "창이 보이는 동안 메모리를 압축해 시스템에 반환하기 전에 다운로드가 완전히 유휴 상태여야 하는 시간입니다. 새 다운로드가 시작되면 대기가 취소됩니다. 0이면 일괄 처리가 끝나자마자 실행합니다. 기본값: {0}초. 범위: {1}–{2}초.",
-    "work.unconfirmedFiles": "저장 드라이브가 아직 확인되지 않았습니다(파일: {0}). 이미 저장된 파일은 변경되지 않습니다.",
-    "work.confirmLocationSummary": "저장 드라이브가 아직 확인되지 않았습니다(파일: {0}). 저장된 파일은 변경되지 않습니다. 설정 → 다운로드에서 다운로드 폴더를 다시 선택하고 한 번 저장하면 해당 드라이브의 모든 스레드가 확인됩니다.",
     "work.excludedCount": "규칙 제외 {0}개({1})",
     "work.waitingScheduled": "예약됨",
     "work.excludedCause": "규칙으로 필터링됨",
@@ -6898,7 +6896,6 @@
     "work.guidance.waitingAuto": "조치가 필요하지 않습니다. MeowChan이 자동으로 다시 시도합니다. 원하면 아래에서 더 일찍 시도할 수 있습니다.",
     "work.guidance.waitingThrottled": "조치가 필요하지 않습니다. 소스가 대기 요청을 보냈으며(HTTP 429), 대기 시간 후 MeowChan이 자동으로 다시 시도합니다.",
     "work.guidance.expired": "스레드가 소스에서 사라져 자동 재시도가 종료되었습니다. 저장된 파일은 보관함에 유지되며 수동 재시도는 계속 가능합니다.",
-    "diagnostics.mediaWaiting": "미디어 대기 중",
-    "work.confirmLocation": "저장 위치 확인"
+    "diagnostics.mediaWaiting": "미디어 대기 중"
   }
 }

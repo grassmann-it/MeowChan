@@ -19,7 +19,7 @@ internal static class ReaderThreadInfoCatalog
         ("readerThreadInfo.origin", "{0} · Post {1}", "{0} · Beitrag {1}"),
         ("readerThreadInfo.jump", "Go to post", "Zum Beitrag"),
         ("readerThreadInfo.loading", "Reading thread…", "Thread wird gelesen…"),
-        ("readerThreadInfo.empty", "No visible entries", "Keine sichtbaren Einträge"),
-        ("readerThreadInfo.failed", "Thread info could not be loaded", "Thread-Info konnte nicht geladen werden")
+        ("readerThreadInfo.empty", "No visible entries.", "Keine sichtbaren Einträge."),
+        ("readerThreadInfo.failed", "Thread info could not be loaded.", "Thread-Info konnte nicht geladen werden.")
     };
 }
