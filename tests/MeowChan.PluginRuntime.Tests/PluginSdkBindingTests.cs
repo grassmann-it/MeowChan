@@ -3,6 +3,7 @@ using System.Reflection.Emit;
 using System.Reflection.PortableExecutable;
 using System.Runtime.Loader;
 using System.Security.Cryptography;
+using MeowChan.PluginHost.Compilation;
 using MeowChan.PluginHost.Contracts;
 using MeowChan.PluginHost.Runtime;
 using MeowChan.PluginProtocol;
@@ -130,6 +131,16 @@ public sealed class PluginSdkBindingTests
             Assert.True(ArtifactVerifier.HasCachedStampForTest(assemblyPath, assemblyHash));
             Assert.True(ArtifactVerifier.HasCachedStampForTest(resourcePath, resourceHash));
         }
+        else if (OperatingSystem.IsWindows())
+        {
+            using var probe = File.OpenHandle(assemblyPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            if (FileStamp.OfExclusive(probe, assemblyPath).Native)
+            {
+                Assert.True(ArtifactVerifier.HasCachedStampForTest(assemblyPath, assemblyHash));
+                Assert.True(ArtifactVerifier.HasCachedStampForTest(assemblyPath.ToUpperInvariant(), assemblyHash));
+                Assert.True(ArtifactVerifier.HasCachedStampForTest(resourcePath, resourceHash));
+            }
+        }
 
         // A second verification succeeds and preserves the resource map.
         Dictionary<string, string> second = await ArtifactVerifier.VerifyAsync(artifact, CancellationToken.None);
@@ -143,6 +154,40 @@ public sealed class PluginSdkBindingTests
         PluginWorkerException failure = await Assert.ThrowsAsync<PluginWorkerException>(
             () => ArtifactVerifier.VerifyAsync(artifact, CancellationToken.None));
         Assert.Equal("artifact", failure.Code);
+    }
+
+    [Fact]
+    public void CompilerWireOpenReadSelectsSynchronousOrOverlappedWindowsOptions()
+    {
+        FileOptions syncOptions = CompilerWire.WindowsOpenReadOptions(asynchronous: false);
+        FileOptions asyncOptions = CompilerWire.WindowsOpenReadOptions(asynchronous: true);
+        Assert.Equal(FileOptions.SequentialScan, syncOptions);
+        Assert.Equal(FileOptions.Asynchronous | FileOptions.SequentialScan, asyncOptions);
+        Assert.False(syncOptions.HasFlag(FileOptions.Asynchronous));
+        Assert.True(asyncOptions.HasFlag(FileOptions.Asynchronous));
+
+        using Scratch scratch = new();
+        string file = Path.Combine(scratch.Path, "probe.bin");
+        File.WriteAllBytes(file, [1, 2, 3, 4]);
+        using var syncHandle = CompilerWire.OpenRead(file, asynchronous: false);
+        using var asyncHandle = CompilerWire.OpenRead(file, asynchronous: true);
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.False(syncHandle.IsAsync);
+            Assert.True(asyncHandle.IsAsync);
+        }
+        byte[] read = new byte[4];
+        Assert.Equal(4, RandomAccess.Read(syncHandle, read, 0));
+        Assert.Equal(new byte[] { 1, 2, 3, 4 }, read);
+    }
+
+    [Fact]
+    public void FileStampDistinguishesHighFileIdAndUsnChangeSequence()
+    {
+        FileStamp baseline = new(true, 0x1234, 42, 1024, 100, 0, 200, 0, InodeHigh: 7, ChangeSequence: 500);
+        Assert.Equal(baseline, baseline with { });
+        Assert.NotEqual(baseline, baseline with { InodeHigh = 8 });
+        Assert.NotEqual(baseline, baseline with { ChangeSequence = 501 });
     }
 
     // An "older SDK" stand-in under the real assembly name declares one type with a (string) constructor; a stale

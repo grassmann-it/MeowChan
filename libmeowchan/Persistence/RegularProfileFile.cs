@@ -136,7 +136,7 @@ internal static partial class RegularProfileFile
         }
     }
 
-    private static bool TryGetWindowsHandleIdentity(SafeFileHandle handle, out RegularProfileFileIdentity? identity)
+    internal static bool TryGetWindowsHandleIdentity(SafeFileHandle handle, out RegularProfileFileIdentity? identity)
     {
         identity = null;
         if (handle.IsClosed || handle.IsInvalid) return false;
@@ -239,7 +239,8 @@ internal static partial class RegularProfileFile
         // Managed copy/restore can create paths beyond MAX_PATH even when the host
         // has not opted in to long paths for native Win32 calls. Normalize before
         // adding the prefix, which disables Win32's normal path processing.
-        if (path.Length < 260 || IsWindowsDevicePath(path)) return path;
+        if (IsWindowsDevicePath(path)) return path;
+        if (path.Length < 260 && Path.IsPathFullyQualified(path)) return path;
         string full = Path.GetFullPath(path);
         if (full.Length < 260 || IsWindowsDevicePath(full)) return full;
         return full.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + full[2..] : @"\\?\" + full;

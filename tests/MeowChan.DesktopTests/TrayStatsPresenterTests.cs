@@ -1,5 +1,6 @@
 using System.Collections.Specialized;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using Avalonia.Controls;
 using MeowChan.Desktop;
@@ -515,4 +516,20 @@ public sealed class TrayStatsPresenterTests : IDisposable
         h.OpenMenu();
         Assert.Equal(sets, h.TooltipSets);
     }
+
+    [Fact]
+    public void TrayDownloadStateUsesLiveSessionCountInsteadOfFrozenUrlRows()
+    {
+        Assert.Equal((false, 3), MainWindow.ResolveTrayDownloadState(paused: false, activeDownloads: 3));
+        Assert.Equal((true, 0), MainWindow.ResolveTrayDownloadState(paused: true, activeDownloads: 3));
+        Assert.Equal((false, 0), MainWindow.ResolveTrayDownloadState(paused: false, activeDownloads: -1));
+        Assert.Equal((false, 0), MainWindow.ResolveTrayDownloadState(paused: false, activeDownloads: 0));
+
+        string source = ReadTrayStatsSource();
+        Assert.DoesNotContain("UrlList", source, StringComparison.Ordinal);
+        Assert.Contains("ActiveDownloadCount", source, StringComparison.Ordinal);
+    }
+
+    private static string ReadTrayStatsSource([CallerFilePath] string path = "") =>
+        File.ReadAllText(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(path)!, "../..", "Desktop/Shell/MainWindow.TrayStats.cs")));
 }

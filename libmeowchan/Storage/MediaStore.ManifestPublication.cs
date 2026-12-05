@@ -1,7 +1,10 @@
 using System;
 using System.IO;
+using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using MeowChan.Persistence;
+using Microsoft.Win32.SafeHandles;
 
 namespace MeowChan.Storage;
 
@@ -72,7 +75,7 @@ public sealed partial class MediaStore
                 if (expected.Corrupt) MoveManifestWithoutReplacement(claimed, primary + ".corrupt-" + Guid.NewGuid().ToString("N"));
                 else if (expected.Indented)
                     MoveManifestWithoutReplacement(claimed, primary + ".pre-compact-" + Guid.NewGuid().ToString("N"));
-                else File.Delete(claimed);
+                else DeleteClaimedManifest(claimed);
                 hasClaim = false;
             }
         }
@@ -81,4 +84,37 @@ public sealed partial class MediaStore
             if (hasClaim) RestoreClaim(claimed, primary);
         }
     }
+
+    private static void DeleteClaimedManifest(string path)
+    {
+        if (OperatingSystem.IsWindows() && TryPosixDeleteClaimedManifest(path))
+            return;
+        File.Delete(path);
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static bool TryPosixDeleteClaimedManifest(string path)
+    {
+        const uint deleteWithAttributes = 0x00010080; // DELETE | FILE_READ_ATTRIBUTES
+        const uint shareAll = 7; // FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE
+        const uint openExisting = 3;
+        const uint openReparsePoint = 0x00200000;
+        const int fileDispositionInfoEx = 21;
+        const uint posixDelete = 0x1 | 0x2; // FILE_DISPOSITION_DELETE | FILE_DISPOSITION_POSIX_SEMANTICS
+        using SafeFileHandle handle = RegularProfileFile.WindowsCreateFile(
+            RegularProfileFile.WindowsReadPath(path), deleteWithAttributes, shareAll,
+            IntPtr.Zero, openExisting, openReparsePoint, IntPtr.Zero);
+        if (handle.IsInvalid)
+        {
+            int error = Marshal.GetLastPInvokeError();
+            return error is 2 /* ERROR_FILE_NOT_FOUND */ or 3 /* ERROR_PATH_NOT_FOUND */;
+        }
+        uint flags = posixDelete;
+        return SetManifestDispositionEx(handle, fileDispositionInfoEx, ref flags, sizeof(uint));
+    }
+
+    [DllImport("kernel32.dll", EntryPoint = "SetFileInformationByHandle", ExactSpelling = true, SetLastError = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetManifestDispositionEx(SafeFileHandle file, int informationClass, ref uint flags, uint size);
 }

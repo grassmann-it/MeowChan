@@ -1,5 +1,7 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Xml.Linq;
 using MeowChan.Desktop.Updates;
 
 namespace MeowChan.DesktopTests;
@@ -243,6 +245,35 @@ public sealed class InstallChannelTests
         Assert.Equal("linux-tarball-bundled-vlc", oversized.Channel);
         Assert.Contains("marker ignored", oversized.Reason);
     }
+
+    [Fact]
+    public void WindowsAppManifestEnablesLongPathAwareness()
+    {
+        string manifestPath = Path.GetFullPath(Path.Combine(RepoRoot(), "app.manifest"));
+        XDocument manifest = XDocument.Load(manifestPath);
+        XNamespace asmV3 = "urn:schemas-microsoft-com:asm.v3";
+        XNamespace smi2016 = "http://schemas.microsoft.com/SMI/2016/WindowsSettings";
+        XElement? longPathAware = manifest.Root?
+            .Element(asmV3 + "application")?
+            .Element(asmV3 + "windowsSettings")?
+            .Element(smi2016 + "longPathAware");
+        Assert.NotNull(longPathAware);
+        Assert.Equal("true", longPathAware.Value.Trim());
+    }
+
+    [Fact]
+    public void WindowsLongInstallDirectoryIsDetectedAsWritable()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using TempDirectory root = new();
+        string deep = Directory.CreateDirectory(
+            Path.Combine(root.Path, new string('d', 140), new string('i', 120))).FullName;
+        Assert.True(deep.Length >= 260);
+        Assert.True(InstallChannelDetector.IsDirectoryWritable(deep));
+    }
+
+    private static string RepoRoot([CallerFilePath] string source = "") =>
+        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(source)!, "../.."));
 
     private static InstallFacts MountedAppImage(string path, string? mountSource) => OfficialLinux with
     {

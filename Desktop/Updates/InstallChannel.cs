@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Unicode;
 using Microsoft.Win32.SafeHandles;
+using MeowChan.Persistence;
 using Serilog;
 
 namespace MeowChan.Desktop.Updates;
@@ -308,14 +309,14 @@ internal static class InstallChannelDetector
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException) { return null; }
     }
 
-    private static bool IsDirectoryWritable(string path)
+    internal static bool IsDirectoryWritable(string path)
     {
         if (OperatingSystem.IsWindows())
         {
             const uint addFileAndDirectory = 0x0006;
             const uint openExisting = 3;
             const uint backupSemantics = 0x02000000;
-            using SafeFileHandle handle = CreateFileW(path, addFileAndDirectory, FileShare.ReadWrite | FileShare.Delete,
+            using SafeFileHandle handle = CreateFileW(RegularProfileFile.WindowsReadPath(path), addFileAndDirectory, FileShare.ReadWrite | FileShare.Delete,
                 IntPtr.Zero, openExisting, backupSemantics, IntPtr.Zero);
             return !handle.IsInvalid;
         }

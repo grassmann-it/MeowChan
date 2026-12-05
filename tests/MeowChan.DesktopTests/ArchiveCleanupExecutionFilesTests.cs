@@ -204,6 +204,39 @@ public sealed class ArchiveCleanupExecutionFilesTests
             "/Users/Tom/Profile", "", "/Users/tom/profile", '/', caseInsensitive: false));
     }
 
+    [Fact]
+    public void LegacyDispositionFallbackMatchesOnlyUnsupportedFilesystemErrors()
+    {
+        Assert.True(ArchiveCleanupExecutionFiles.ShouldFallbackToLegacyDisposition(1));  // ERROR_INVALID_FUNCTION
+        Assert.True(ArchiveCleanupExecutionFiles.ShouldFallbackToLegacyDisposition(50)); // ERROR_NOT_SUPPORTED
+        Assert.True(ArchiveCleanupExecutionFiles.ShouldFallbackToLegacyDisposition(87)); // ERROR_INVALID_PARAMETER
+        Assert.False(ArchiveCleanupExecutionFiles.ShouldFallbackToLegacyDisposition(0));
+        Assert.False(ArchiveCleanupExecutionFiles.ShouldFallbackToLegacyDisposition(5));  // ERROR_ACCESS_DENIED
+        Assert.False(ArchiveCleanupExecutionFiles.ShouldFallbackToLegacyDisposition(32)); // ERROR_SHARING_VIOLATION
+    }
+
+    [Fact]
+    public async Task DeleteSucceedsWhileExternalReaderHoldsReadDeleteHandle()
+    {
+        using Fixture fixture = new();
+        ArchiveCleanupPreviewRow row = await fixture.CreateAsync();
+        IReadOnlyList<ArchiveCleanupDirectoryFiles> files = await ArchiveCleanupExecutionFiles.PrepareAsync(row, fixture.Profile, default);
+        await using IAsyncDisposable leases = await ArchiveCleanupExecutionFiles.AcquireAsync(row.Media.Directories, fixture.Profile, default);
+
+        int count = 0;
+        using (FileStream externalReader = new(fixture.Asset, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+        {
+            await ArchiveCleanupExecutionFiles.DeleteAsync(files, fixture.Profile, () => Task.CompletedTask, _ => count++, default);
+            byte[] held = new byte[3];
+            await externalReader.ReadExactlyAsync(held);
+            Assert.Equal(new byte[] { 1, 2, 3 }, held);
+        }
+
+        Assert.Equal(2, count);
+        Assert.False(File.Exists(fixture.Asset));
+        Assert.False(File.Exists(fixture.Manifest));
+    }
+
     private sealed class Fixture : IDisposable
     {
         private readonly TempDirectory _temp = new();

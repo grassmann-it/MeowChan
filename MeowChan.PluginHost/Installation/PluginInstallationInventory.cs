@@ -133,7 +133,7 @@ public sealed class PluginInstallationInventory(int maximumCandidates = 256, int
                 }
                 else
                 {
-                    using (Microsoft.Win32.SafeHandles.SafeFileHandle probe = CompilerWire.OpenRead(path))
+                    using (Microsoft.Win32.SafeHandles.SafeFileHandle probe = CompilerWire.OpenRead(path, asynchronous: false))
                     {
                         _ = RandomAccess.Read(probe, Span<byte>.Empty, 0);
                     }

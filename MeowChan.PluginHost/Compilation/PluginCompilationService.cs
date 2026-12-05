@@ -316,6 +316,7 @@ public sealed partial class PluginCompilationService : IPluginCompilationService
     {
         environment["DOTNET_GCHeapHardLimit"] = "10000000"; // 256 MiB of managed heap; process memory remains an OS concern.
         environment["DOTNET_GCConserveMemory"] = "9";
+        environment["DOTNET_GCRetainVM"] = "0";
         // One-shot compiler processes do not expose diagnostics pipes and exit before Dynamic PGO can amortize.
         environment["DOTNET_EnableDiagnostics"] = "0";
         environment["DOTNET_TieredPGO"] = "0";
@@ -334,6 +335,9 @@ public sealed partial class PluginCompilationService : IPluginCompilationService
         ConfigureCompilerEnvironment(start.Environment);
         using Process process = new() { StartInfo = start };
         if (!process.Start()) throw new CompilerProcessException("The compiler process could not start.");
+        try { process.PriorityClass = ProcessPriorityClass.BelowNormal; }
+        catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or InvalidOperationException or PlatformNotSupportedException) { }
+        using OwnedProcessTree processTree = OwnCompilerProcess(process);
         using CancellationTokenSource timeout = new(_options.BuildTimeout);
         using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
         Task<byte[]> outputTask = ReadProcessOutputAsync(process.StandardOutput.BaseStream, CompilerWire.MaximumResponseBytes, linked.Token);
@@ -370,11 +374,23 @@ public sealed partial class PluginCompilationService : IPluginCompilationService
         catch (JsonException exception) { throw new CompilerProcessException("Invalid compiler response: " + exception.Message); }
         finally
         {
-            try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
-            try { await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false); } catch (InvalidOperationException) { }
+            processTree.Kill();
+            try { await processTree.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false); }
+            catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception) { }
             await linked.CancelAsync();
             try { await outputTask.ConfigureAwait(false); } catch (Exception exception) when (exception is OperationCanceledException or IOException) { }
             try { await errorTask.ConfigureAwait(false); } catch (Exception exception) when (exception is OperationCanceledException or IOException) { }
+        }
+    }
+
+    private static OwnedProcessTree OwnCompilerProcess(Process process)
+    {
+        try { return new OwnedProcessTree(process); }
+        catch (System.ComponentModel.Win32Exception exception)
+        {
+            try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
+            catch (Exception killError) when (killError is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+            throw new CompilerProcessException($"The compiler process could not be assigned to a process job: {exception.Message}");
         }
     }
 

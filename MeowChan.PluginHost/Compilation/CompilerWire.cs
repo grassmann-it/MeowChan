@@ -57,11 +57,15 @@ internal static class CompilerWire
         }
         return result;
     }
+    internal static FileOptions WindowsOpenReadOptions(bool asynchronous) =>
+        asynchronous ? FileOptions.Asynchronous | FileOptions.SequentialScan : FileOptions.SequentialScan;
+
     // A normal FileStream open can wait indefinitely on a FIFO before cancellation is observed.
     // Nonblocking, no-follow POSIX opens keep local special-file candidates from trapping inventory/build tasks.
-    internal static SafeFileHandle OpenRead(string path)
+    internal static SafeFileHandle OpenRead(string path, bool asynchronous = true)
     {
-        if (OperatingSystem.IsWindows()) return File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.Read, FileOptions.Asynchronous);
+        if (OperatingSystem.IsWindows())
+            return File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.Read, WindowsOpenReadOptions(asynchronous));
         int flags = OperatingSystem.IsMacOS() ? 0x4 | 0x100 | 0x1000000 : 0x800 | 0x20000 | 0x80000;
         int descriptor = OpenUnix(path, flags);
         if (descriptor < 0)

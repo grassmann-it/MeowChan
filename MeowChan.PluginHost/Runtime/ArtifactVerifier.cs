@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Microsoft.Win32.SafeHandles;
+using MeowChan.Persistence;
 using MeowChan.PluginHost.Compilation;
 using MeowChan.PluginHost.Contracts;
 
@@ -8,8 +9,12 @@ namespace MeowChan.PluginHost.Runtime;
 internal static class ArtifactVerifier
 {
     private const int MaximumCachedStamps = 256;
+    private static readonly StringComparer PathComparer = OperatingSystem.IsWindows()
+        ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+    private static readonly StringComparison PathComparison = OperatingSystem.IsWindows()
+        ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
     private static readonly object StampCacheGate = new();
-    private static readonly Dictionary<string, (string ExpectedLower, FileStamp Stamp)> VerifiedStampCache = new(StringComparer.Ordinal);
+    private static readonly Dictionary<string, (string ExpectedLower, FileStamp Stamp)> VerifiedStampCache = new(PathComparer);
     private static long s_fullHashes;
 
     /// <summary>Full SHA-256 reads performed across the host process (diagnostics and tests).</summary>
@@ -62,7 +67,7 @@ internal static class ArtifactVerifier
             if (string.IsNullOrWhiteSpace(resource.Name) || Path.IsPathRooted(resource.RelativePath))
                 throw new PluginWorkerException("resource", "Invalid resource name or rooted resource path.");
             string path = Path.GetFullPath(Path.Combine(root, resource.RelativePath));
-            if (!path.StartsWith(prefix, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+            if (!path.StartsWith(prefix, PathComparison))
                 throw new PluginWorkerException("resource", "A resource path escapes its verified bundle.");
             for (string? current = path; current != null && current.Length >= root.Length; current = Path.GetDirectoryName(current))
                 if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
@@ -81,7 +86,7 @@ internal static class ArtifactVerifier
     {
         foreach (VerifiedFileReceipt receipt in artifact.VerifiedResources)
         {
-            if (!receipt.Stamp.Native || !string.Equals(receipt.FullPath, path, StringComparison.Ordinal)
+            if (!receipt.Stamp.Native || !string.Equals(receipt.FullPath, path, PathComparison)
                 || !string.Equals(receipt.Sha256, expected, StringComparison.OrdinalIgnoreCase)) continue;
             try { return FileStamp.Of(path) == receipt.Stamp; }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
@@ -98,12 +103,12 @@ internal static class ArtifactVerifier
         if (TryMatchCachedStamp(path, normalizedExpected, out _)) return false;
 
         await using FileStream file = new(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous | FileOptions.SequentialScan);
-        FileStamp before = FileStamp.Of(file.SafeFileHandle, path);
+        FileStamp before = FileStamp.OfExclusive(file.SafeFileHandle, path);
         Interlocked.Increment(ref s_fullHashes);
         string actual = Convert.ToHexStringLower(await SHA256.HashDataAsync(file, token).ConfigureAwait(false));
         if (!string.Equals(normalizedExpected, actual, StringComparison.Ordinal))
             throw new PluginWorkerException("artifact", "The plugin artifact or resource hash does not match its immutable manifest.");
-        FileStamp after = FileStamp.Of(file.SafeFileHandle, path);
+        FileStamp after = FileStamp.OfExclusive(file.SafeFileHandle, path);
         if (before.Native && before == after)
             RecordVerifiedStamp(path, normalizedExpected, before);
         return true;
@@ -122,8 +127,16 @@ internal static class ArtifactVerifier
         }
         try
         {
-            using SafeFileHandle handle = CompilerWire.OpenRead(path);
-            if (FileStamp.Of(path) != expectedStamp || FileStamp.Of(handle, path) != expectedStamp) return false;
+            using SafeFileHandle handle = CompilerWire.OpenRead(path, asynchronous: false);
+            if (OperatingSystem.IsWindows())
+            {
+                if (RegularProfileFile.TryGetIdentity(path) is not { } pathIdentity
+                    || !RegularProfileFile.TryGetWindowsHandleIdentity(handle, out RegularProfileFileIdentity? handleIdentity)
+                    || handleIdentity != pathIdentity || FileStamp.OfExclusive(handle, path) != expectedStamp)
+                    return false;
+            }
+            else if (FileStamp.Of(path) != expectedStamp || FileStamp.Of(handle, path) != expectedStamp)
+                return false;
             length = expectedStamp.Length;
             return true;
         }

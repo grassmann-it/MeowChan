@@ -91,6 +91,36 @@ public sealed class RegularProfileFileTests
         Assert.Equal(@"C:\file", RegularProfileFile.WindowsReadPath($@"C:\{folder}\{folder}\..\..\file"));
     }
 
+    [Fact]
+    public void WindowsNativeReadSpellingPrefixesRelativePathsResolvingBeyondMaxPath()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        string relative = Path.Combine(new string('d', 150), new string('n', 107));
+        Assert.True(relative.Length < 260);
+        string full = Path.GetFullPath(relative);
+        Assert.True(full.Length >= 260);
+        string expected = full.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + full[2..] : @"\\?\" + full;
+        Assert.Equal(expected, RegularProfileFile.WindowsReadPath(relative));
+    }
+
+    [Fact]
+    public void WindowsLongDirectoryIdentityRoundTripsBeyondMaxPath()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using TempDirectory folder = new();
+        string deep = Directory.CreateDirectory(
+            Path.Combine(folder.Path, new string('d', 140), new string('p', 120))).FullName;
+        Assert.True(deep.Length >= 260);
+
+        ProfileDirectoryIdentity captured = ProfileDirectoryIdentity.Capture(deep);
+        using var opened = ProfileDirectoryIdentity.OpenDirectory(deep);
+        Assert.False(opened.IsInvalid);
+        captured.EnsureMatches(opened);
+        (string physical, ProfileDirectoryIdentity resolved) = ProfileDirectoryIdentity.ResolvePhysicalDirectory(deep);
+        Assert.True(physical.Length >= 260);
+        Assert.True(captured.SameDirectory(resolved));
+    }
+
     [Theory]
     [InlineData(@"\\?\C:\")]
     [InlineData(@"\\?\UnC\server\share\")]

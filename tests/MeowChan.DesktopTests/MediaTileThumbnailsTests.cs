@@ -138,6 +138,40 @@ public sealed class MediaTileThumbnailsTests
     }
 
     [Fact]
+    public async Task GallerySidebarOriginalVerifiesAndRejectsSameLengthMutation()
+    {
+        using TempDirectory temp = new();
+        MediaLibraryEntry media = await VideoEntryAsync(temp.Path, "sidebar");
+        MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(media.Directory!);
+        MediaAssetReference asset = manifest.FindById(media.AssetId!)!;
+        GalleryEntry entry = new(new GalleryAssetKey(media.Thread, media.Directory!, asset.AssetId), manifest, asset,
+            Post: null, Attachment: null, Historical: false, Unassigned: true);
+
+        byte[] first = new byte[VideoBytes.Length];
+        await using (Stream opened = await GallerySidebarOriginal.OpenAsync(entry, CancellationToken.None))
+        {
+            await opened.ReadExactlyAsync(first);
+            Assert.Equal(-1, opened.ReadByte());
+        }
+        Assert.Equal(VideoBytes, first);
+
+        // Second open exercises the session memo hit path (including Windows USN/File-ID).
+        byte[] second = new byte[VideoBytes.Length];
+        await using (Stream reopened = await GallerySidebarOriginal.OpenAsync(entry, CancellationToken.None))
+        {
+            await reopened.ReadExactlyAsync(second);
+            Assert.Equal(-1, reopened.ReadByte());
+        }
+        Assert.Equal(VideoBytes, second);
+
+        // Same-length rewrite with restored timestamp must still be rejected.
+        DateTime stamp = File.GetLastWriteTimeUtc(asset.Path);
+        await File.WriteAllBytesAsync(asset.Path, new byte[] { 9, 8, 7, 6, 5, 4 });
+        File.SetLastWriteTimeUtc(asset.Path, stamp);
+        await Assert.ThrowsAsync<InvalidDataException>(() => GallerySidebarOriginal.OpenAsync(entry, CancellationToken.None));
+    }
+
+    [Fact]
     public async Task AFileWhoseIdentityCannotBeReadNeverCountsAsVerified()
     {
         using TempDirectory temp = new();
