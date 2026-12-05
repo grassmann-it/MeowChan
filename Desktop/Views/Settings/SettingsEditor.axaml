@@ -1623,20 +1623,6 @@
                             </StackPanel>
                         </Grid>
                     </Border>
-                    <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
-                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
-                                <TextBlock x:Name="JournalStartupCacheMiBFieldLabel" Text="{Binding JournalStartupCacheMiBLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
-                                <TextBlock Text="{Binding JournalStartupCacheMiBHint}" Classes="workspace-help" TextWrapping="Wrap" />
-                            </StackPanel>
-                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
-                                <desktop:SettingsNumberInput x:Name="JournalStartupCacheMiBInput" MaxWidth="120" HorizontalAlignment="Right" AutomationProperties.AutomationId="JournalStartupCacheMiBInput"
-                                    Value="{Binding JournalStartupCacheMiB, Mode=TwoWay}" Minimum="1" Maximum="256" Increment="1"
-                                    AutomationProperties.LabeledBy="{Binding ElementName=JournalStartupCacheMiBFieldLabel}" AutomationProperties.Name="{Binding JournalStartupCacheMiBLabel}" AutomationProperties.HelpText="{Binding JournalStartupCacheMiBHelp}" />
-                                <TextBlock x:Name="JournalStartupCacheMiBInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
-                            </StackPanel>
-                        </Grid>
-                    </Border>
                     <!-- P9: the filename template of exported originals; empty keeps the current naming. -->
                     <StackPanel Classes="workspace-field settings-wide" Margin="0,0,0,12">
                         <TextBlock x:Name="ExportFilenameTemplateFieldLabel" Text="{Binding ExportFilenameTemplateLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
@@ -1753,6 +1739,20 @@
                             <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <desktop:SettingsNumberInput x:Name="MediaIndexCacheMiBInput" Value="{Binding MediaIndexCacheMiB, Mode=TwoWay}" Minimum="16" Maximum="1024" Increment="16" AutomationProperties.LabeledBy="{Binding ElementName=MediaIndexCacheMiBFieldLabel}" AutomationProperties.Name="{Binding MediaIndexCacheMiBLabel}" AutomationProperties.HelpText="{Binding MediaIndexCacheMiBHelp}" />
                                 <TextBlock x:Name="MediaIndexCacheMiBInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="JournalStartupCacheMiBFieldLabel" Text="{Binding JournalStartupCacheMiBLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding JournalStartupCacheMiBHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <desktop:SettingsNumberInput x:Name="JournalStartupCacheMiBInput" MaxWidth="120" HorizontalAlignment="Right" AutomationProperties.AutomationId="JournalStartupCacheMiBInput"
+                                    Value="{Binding JournalStartupCacheMiB, Mode=TwoWay}" Minimum="1" Maximum="256" Increment="1"
+                                    AutomationProperties.LabeledBy="{Binding ElementName=JournalStartupCacheMiBFieldLabel}" AutomationProperties.Name="{Binding JournalStartupCacheMiBLabel}" AutomationProperties.HelpText="{Binding JournalStartupCacheMiBHelp}" />
+                                <TextBlock x:Name="JournalStartupCacheMiBInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
                             </StackPanel>
                         </Grid>
                     </Border>
