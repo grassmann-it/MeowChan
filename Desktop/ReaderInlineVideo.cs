@@ -264,6 +264,7 @@ internal sealed class ReaderInlineVideoController
     private readonly List<Live> _live = new();
     private readonly List<Task> _releasing = new();
     private long _clock;
+    private bool _closedForShutdown;
 
     internal ReaderInlineVideoOptions Options { get; private set; } = ReaderInlineVideoOptions.Default;
     /// <summary>The shell's gallery gate; while it owns playback this controller cannot create or resume an inline player.</summary>
@@ -345,7 +346,7 @@ internal sealed class ReaderInlineVideoController
     /// </summary>
     internal async Task<bool> PlayAsync(IReaderInlineVideoOwner owner, Func<IReaderInlineVideoPlayer>? create = null, Func<bool>? canCreate = null)
     {
-        if (PlaybackGate?.GalleryOwnsPlayback == true) return false;
+        if (_closedForShutdown || PlaybackGate?.GalleryOwnsPlayback == true) return false;
         Live? live = Find(owner);
         if (live == null)
         {
@@ -355,7 +356,7 @@ internal sealed class ReaderInlineVideoController
             // activation while the first one is still yielding; creating here synchronously would leave a player behind
             // for the gallery to release even though playback never started.
             await Task.Yield();
-            if (PlaybackGate?.GalleryOwnsPlayback == true || canCreate?.Invoke() == false) return false;
+            if (_closedForShutdown || PlaybackGate?.GalleryOwnsPlayback == true || canCreate?.Invoke() == false) return false;
             // Room first: the bound holds at every moment, also while the new player starts.
             Trim(Options.MaxPlayers - 1, keep: owner);
             live = new Live(owner, create()) { Used = ++_clock };
@@ -363,13 +364,13 @@ internal sealed class ReaderInlineVideoController
             Created++;
             SetCurrent(owner);
             await others;
-            if (Find(owner) != live || PlaybackGate?.GalleryOwnsPlayback == true)
+            if (Find(owner) != live || _closedForShutdown || PlaybackGate?.GalleryOwnsPlayback == true)
             {
                 if (Find(owner) == live) await Release(live);
                 return false;
             }
             await live.Player.StartAsync();
-            if (Find(owner) != live || PlaybackGate?.GalleryOwnsPlayback == true)
+            if (Find(owner) != live || _closedForShutdown || PlaybackGate?.GalleryOwnsPlayback == true)
             {
                 if (Find(owner) == live) await Release(live);
                 return false;
@@ -378,7 +379,7 @@ internal sealed class ReaderInlineVideoController
             return true;
         }
         await PauseOthersAsync(owner);
-        if (Find(owner) != live || PlaybackGate?.GalleryOwnsPlayback == true) return false;
+        if (Find(owner) != live || _closedForShutdown || PlaybackGate?.GalleryOwnsPlayback == true) return false;
         live.Used = ++_clock;
         SetCurrent(owner);
         await live.Player.PlayAsync();
@@ -394,7 +395,7 @@ internal sealed class ReaderInlineVideoController
     internal void OnUserPlayback(IReaderInlineVideoOwner owner, bool playing)
     {
         if (Find(owner) is not { } live) return;
-        if (PlaybackGate?.GalleryOwnsPlayback == true)
+        if (_closedForShutdown || PlaybackGate?.GalleryOwnsPlayback == true)
         {
             if (playing) OpenActions.Start(() => PauseAsync(owner), "reader.video.pause");
             return;
@@ -429,6 +430,13 @@ internal sealed class ReaderInlineVideoController
     {
         foreach (Live live in _live.ToArray()) Release(live);
         return WhenReleasedAsync();
+    }
+
+    /// <summary>Application shutdown: seals the controller against any new or resuming player and waits for every release.</summary>
+    internal Task CloseForShutdownAsync()
+    {
+        _closedForShutdown = true;
+        return ReleaseAllAsync();
     }
 
     // Keeps at most `count` players, releasing the least recently used first; `keep` (not live yet when it asks for room) never goes.

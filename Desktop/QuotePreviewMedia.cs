@@ -484,7 +484,7 @@ internal sealed class QuotePreviewMedia : IReaderInlineVideoOwner
     {
         _stopping = true;
         Clear();
-        return Task.WhenAll(JoinQuietlyAsync(LoadTask), _videos.ReleaseAllAsync(), _gifRetirement);
+        return Task.WhenAll(JoinQuietlyAsync(LoadTask), _videos.CloseForShutdownAsync(), _gifRetirement);
     }
 
     private static async Task JoinQuietlyAsync(Task task)

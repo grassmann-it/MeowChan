@@ -1,5 +1,8 @@
 using System.Text.Json;
+using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Platform;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
@@ -532,6 +535,91 @@ public sealed class ReaderInlineVideoTests : IDisposable
         await controller.WhenReleasedAsync();
         Assert.Equal(1, failing.Releases);
         Assert.Equal(1, controller.LiveCount);
+    }
+
+    [Fact]
+    public async Task CloseForShutdownSealsYieldingAndSubsequentStartsAndJoinsLiveDisposal()
+    {
+        ReaderInlineVideoController controller = await Controller(On(2));
+        using SlowPlayer live = new();
+        FakeOwner first = new();
+        Assert.True(await controller.PlayAsync(first, () => live));
+
+        var yielding = Video();
+        Task<bool> pendingStart = controller.PlayAsync(yielding.Owner, yielding.Create);
+        Task shutdown = controller.CloseForShutdownAsync();
+
+        Assert.False(await pendingStart);
+        Assert.Empty(yielding.Players);
+        Assert.False(shutdown.IsCompleted);
+
+        var late = Video();
+        Assert.False(await controller.PlayAsync(late.Owner, late.Create));
+        Assert.Empty(late.Players);
+
+        live.Disposal.SetResult();
+        await shutdown;
+        Assert.Equal(0, controller.LiveCount);
+        Assert.True(controller.WhenReleasedAsync().IsCompleted);
+    }
+
+    [Fact]
+    public void SlotAndControllerShutdownCancelsAndJoinsPendingManifestActivation() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable scope = AvaloniaLocator.EnterScope();
+        AvaloniaLocator.CurrentMutable.Bind<ICursorFactory>().ToConstant(new DeadAffordanceGuard.RecordingCursorFactory());
+        ReaderInlineVideoController controller = new();
+        BooruComponentDispatcher.Wait(controller.ConfigureAsync(On()));
+        ReaderInlineVideoSlot slot = new(new Grid(), activatorWhenIdle: true);
+        TaskCompletionSource<MeowChan.Gallery.GalleryEntry?> resolve = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        CancellationToken activationToken = default;
+
+        slot.Offer(controller, "video-1", token => { activationToken = token; return resolve.Task; }, "clip.webm");
+        Assert.True(slot.IsOffered);
+        Task playing = slot.PlayAsync();
+        Assert.False(slot.ActivationTask.IsCompleted);
+        Assert.False(activationToken.IsCancellationRequested);
+
+        Task shutdown = Task.WhenAll(slot.CloseForShutdownAsync(), controller.CloseForShutdownAsync());
+        Assert.True(activationToken.IsCancellationRequested);
+        Assert.False(slot.IsOffered);
+        Assert.False(shutdown.IsCompleted);
+
+        resolve.SetCanceled(activationToken);
+        BooruComponentDispatcher.Wait(shutdown);
+        BooruComponentDispatcher.Wait(playing);
+        Assert.Equal(0, controller.Created);
+        Assert.Equal(0, controller.LiveCount);
+
+        slot.Offer(controller, "video-2", _ => Task.FromResult<MeowChan.Gallery.GalleryEntry?>(null), "next.webm");
+        Assert.False(slot.IsOffered);
+    });
+
+    [Fact]
+    public void ShellShutdownSealsArchiveMediaAndTaggingInlineVideosAndGuardsHiddenAutoplay()
+    {
+        string? root = AppContext.BaseDirectory;
+        while (root != null && !File.Exists(Path.Combine(root, "MeowChan.sln"))) root = Path.GetDirectoryName(root);
+        if (root == null) throw new DirectoryNotFoundException("Repository root not found.");
+        string Read(string relative) => File.ReadAllText(Path.Combine(root, relative)).Replace("\r\n", "\n");
+
+        string shutdown = Read("Desktop/Shell/MainWindow.Shutdown.cs");
+        Assert.Contains("_taggingPage?.ReleasePanelVideosForShutdown()", shutdown);
+        Assert.Contains("_archivePage?.ReleaseInlineVideosForShutdown()", shutdown);
+        Assert.Contains("_mediaPage?.ReleasePanelVideosForShutdown()", shutdown);
+
+        string mediaPanel = Read("Desktop/Views/Media/MediaPage.Panel.cs");
+        Assert.Contains("_panelHidden = true;", mediaPanel);
+        Assert.Contains("_panelAutoplay?.Stop();", mediaPanel);
+        Assert.Contains("_panelWindow?.WindowState == WindowState.Minimized", mediaPanel);
+        Assert.Contains("_panelVideo?.CloseForShutdownAsync()", mediaPanel);
+        Assert.Contains("_panelVideoController.CloseForShutdownAsync()", mediaPanel);
+
+        string archiveInline = Read("Desktop/Views/Archive/ArchivePage.InlineVideo.cs");
+        Assert.Contains("_inlineVideoWindow?.WindowState == WindowState.Minimized", archiveInline);
+        Assert.Contains("_quotePreviewMedia?.CloseForShutdownAsync()", archiveInline);
+        Assert.Contains("_sidebarVideo?.CloseForShutdownAsync()", archiveInline);
+        Assert.Contains("_inlineVideo.CloseForShutdownAsync()", archiveInline);
     }
 
     // ---- texts, keys and work views ------------------------------------------------------------------------------------------------

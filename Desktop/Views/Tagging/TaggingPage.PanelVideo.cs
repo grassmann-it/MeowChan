@@ -179,8 +179,9 @@ public sealed partial class TaggingPage
     internal Task ReleasePanelVideosForShutdown()
     {
         _panelVideoStopping = true;
+        CancelPanelAutoplay();
         Task slot = _panelVideo?.CloseForShutdownAsync() ?? Task.CompletedTask;
-        // ReleaseAllAsync also joins disposal started earlier by a sidebar or page visibility change.
-        return Task.WhenAll(slot, ReleasePanelVideos());
+        // CloseForShutdownAsync seals the controller and joins disposal started earlier by a sidebar or page visibility change.
+        return Task.WhenAll(slot, _panelVideoController.CloseForShutdownAsync());
     }
 }

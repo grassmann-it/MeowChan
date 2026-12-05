@@ -1805,8 +1805,9 @@ public sealed partial class MediaPage : UserControl
         _selectionTableDialog?.Close();
         _panelFollowTimer?.Stop();
         _panelAnnounceTimer?.Stop();
+        _panelAutoplay?.Stop();
         CancelPanelLoad();
-        _ = ReleasePanelVideos();
+        _ = ReleasePanelVideosForShutdown();
         _panel?.ReleasePicture();
     }
 }
