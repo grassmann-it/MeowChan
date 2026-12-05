@@ -37,9 +37,9 @@ public sealed partial class MediaStore
                 entry.Length, entry.Sha256, entry.Md5, entry.Sha1, entry.SourceUrl)).ToArray();
         // History can retain an earlier path that was subsequently damaged and repaired elsewhere.
         // Count actual verified copies, not stale manifest claims; never select latest/current.
-        bool conflictingClaims = candidates.GroupBy(entry => entry.FileName,
-                OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal)
-            .Any(group => group.Select(entry => (entry.Length, Sha: entry.Sha256.ToLowerInvariant(), entry.Md5)).Distinct().Skip(1).Any());
+        bool conflictingClaims = HasConflictingFileClaims(
+            candidates.Select(entry => (entry.FileName, entry.Length, entry.Sha256, entry.Md5)),
+            caseInsensitiveFileNames: OperatingSystem.IsWindows() || OperatingSystem.IsMacOS());
         MediaCommitResult? result = null;
         int verified = 0;
         foreach (MediaManifestEntry entry in candidates)
@@ -57,6 +57,13 @@ public sealed partial class MediaStore
         if (conflictingClaims || verified > 1) return (null, true);
         return (result, false);
     }
+
+    internal static bool HasConflictingFileClaims(IEnumerable<(string FileName, long Length, string Sha256, string? Md5)> claims,
+        bool caseInsensitiveFileNames) =>
+        claims.GroupBy(claim => claim.FileName,
+                caseInsensitiveFileNames ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal)
+            .Any(group => group.Select(claim => (claim.Length, Sha: claim.Sha256.ToLowerInvariant(), claim.Md5))
+                .Distinct().Skip(1).Any());
 
     internal static bool MatchesLegacyRestore(DownloadItem item, MediaAssetReference asset) =>
         asset.MediaIdentifier == item.MediaIdentifier && asset.Variant == item.Variant

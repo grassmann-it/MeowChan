@@ -22,12 +22,11 @@ internal static class ArchiveCleanupExecutionFiles
     // Ownership goes to the caller's using declaration; on Windows the delete handle closes earlier inside the commit fence.
     private static FileStream OpenHeldFile(SafeFileHandle? staged, SafeFileHandle media, string path) =>
         staged != null ? RegularProfileFile.OpenReadRelative(staged, ArchiveCleanupJournal.StageEntryName)
-            : RegularProfileFile.OpenReadRelative(media, Path.GetFileName(path), forDelete: OperatingSystem.IsWindows());
+            : RegularProfileFile.OpenReadRelative(media, Path.GetFileName(path), pinName: OperatingSystem.IsWindows(),
+                forDelete: OperatingSystem.IsWindows());
 
     internal static readonly StringComparer PathComparer = OperatingSystem.IsWindows()
         ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
-    private static readonly StringComparison PathComparison = OperatingSystem.IsWindows()
-        ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
     private const string Manifest = ".meowchan-manifest.json";
     private const string LegacyManifest = ".ochan-manifest.json";
     private const string Lease = ".meowchan-store.lock";
@@ -412,13 +411,21 @@ internal static class ArchiveCleanupExecutionFiles
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetDisposition(SafeFileHandle file, int informationClass, ref byte delete, uint size);
 
+    internal static bool IsUnsafeCleanupDirectoryPath(string full, string root, string profilePath, char separator,
+        bool caseInsensitive)
+    {
+        StringComparison comparison = caseInsensitive ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        return string.Equals(full, root, comparison) || string.Equals(full, profilePath, comparison)
+            || profilePath.StartsWith(full + separator, comparison);
+    }
+
     private static void EnsureSafeDirectory(string directory, string profile)
     {
         string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
         string root = Path.TrimEndingDirectorySeparator(Path.GetPathRoot(full)!);
         string profilePath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(profile));
-        if (string.Equals(full, root, PathComparison) || string.Equals(full, profilePath, PathComparison)
-            || profilePath.StartsWith(full + Path.DirectorySeparatorChar, PathComparison))
+        if (IsUnsafeCleanupDirectoryPath(full, root, profilePath, Path.DirectorySeparatorChar,
+            caseInsensitive: OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()))
             throw new InvalidDataException("A media directory cannot be a root, profile, or profile ancestor.");
         for (string? cursor = full; cursor != null; cursor = Path.GetDirectoryName(cursor))
             if ((Directory.Exists(cursor) || File.Exists(cursor)) && (File.GetAttributes(cursor) & FileAttributes.ReparsePoint) != 0)

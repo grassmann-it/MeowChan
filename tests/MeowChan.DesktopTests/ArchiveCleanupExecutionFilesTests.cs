@@ -191,6 +191,19 @@ public sealed class ArchiveCleanupExecutionFilesTests
         Assert.True(File.Exists(fixture.Asset));
     }
 
+    [Fact]
+    public void CleanupDirectoryGuardRejectsCaseVariantProfileAndAncestorsOnCaseInsensitivePlatforms()
+    {
+        Assert.True(ArchiveCleanupExecutionFiles.IsUnsafeCleanupDirectoryPath(
+            "/Users/Tom/Profile", "", "/Users/tom/profile", '/', caseInsensitive: true));
+        Assert.True(ArchiveCleanupExecutionFiles.IsUnsafeCleanupDirectoryPath(
+            "/Users/Tom", "", "/Users/tom/profile", '/', caseInsensitive: true));
+        Assert.False(ArchiveCleanupExecutionFiles.IsUnsafeCleanupDirectoryPath(
+            "/Users/Tom/Media", "", "/Users/tom/profile", '/', caseInsensitive: true));
+        Assert.False(ArchiveCleanupExecutionFiles.IsUnsafeCleanupDirectoryPath(
+            "/Users/Tom/Profile", "", "/Users/tom/profile", '/', caseInsensitive: false));
+    }
+
     private sealed class Fixture : IDisposable
     {
         private readonly TempDirectory _temp = new();
