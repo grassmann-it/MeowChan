@@ -4141,7 +4141,7 @@
     "booru.ui.loadFilter.all": "Todos os resultados",
     "booru.ui.loadFilter.toLoad": "Para baixar",
     "booru.ui.loadFilter.saved": "Salvos",
-    "booru.ui.loadFilter.summary": "Mostrando {0} de {1} resultados · o filtro “{2}” oculta {3}.",
+    "booru.ui.loadFilter.summary": "Resultados exibidos: {0} de {1} · o filtro “{2}” oculta {3}.",
     "booru.ui.loadFilter.noMatches": "Nenhum resultado nesta página corresponde ao filtro “{0}”.",
     "booru.ui.loadFilter.unknown": "Estado local desconhecido",
     "booru.ui.page.limit": "Limites da pesquisa (páginas: {0}, resultados por página: {1}). Refine as tags ou crie um monitor para acompanhar novas postagens.",

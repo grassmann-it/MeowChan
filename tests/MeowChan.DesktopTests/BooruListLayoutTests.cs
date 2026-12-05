@@ -368,11 +368,11 @@ public sealed class BooruListLayoutTests
     });
 
     [Theory]
-    [InlineData("en", "{0} of {1} results shown · “{2}” hides {3}.")]
-    [InlineData("fr", "{0} résultats affichés sur {1} · le filtre « {2} » en masque {3}.")]
-    [InlineData("cs", "Zobrazeno {0} z {1} výsledků · filtr „{2}“ skrývá {3}.")]
+    [InlineData("en", "Results shown: {0} of {1} · “{2}” hides {3}.")]
+    [InlineData("fr", "Résultats affichés : {0} sur {1} · le filtre « {2} » en masque {3}.")]
+    [InlineData("cs", "Zobrazené výsledky: {0} z {1} · filtr „{2}“ skrývá {3}.")]
     [InlineData("pl", "Widoczne wyniki: {0} z {1} · filtr „{2}” ukrywa {3}.")]
-    [InlineData("ru", "Показано {0} из {1} результатов · фильтр «{2}» скрывает {3}.")]
+    [InlineData("ru", "Показанные результаты: {0} из {1} · фильтр «{2}» скрывает {3}.")]
     public void LoadFilterRendersTheShownAndHiddenCountsWithTheActiveFilter(string language, string countFormat) => Run(() =>
     {
         Texts.SetLanguage(language);
@@ -380,7 +380,7 @@ public sealed class BooruListLayoutTests
         BooruPostView[] posts = new[] { "101", "102", "103" }.Select(id => BooruUiFixtures.Post(id, preview: false)).ToArray();
         harness.Queue.States["101"] = BooruLocalState.Loaded;
         harness.Search.OnSearch = (q, p, _) => Task.FromResult(
-            BooruCallResult<BooruResultPage>.Ok(BooruUiFixtures.Page(q, p, true, q == "cat" ? posts : posts[1..])));
+            BooruCallResult<BooruResultPage>.Ok(BooruUiFixtures.Page(q, p, true, q switch { "cat" => posts, "dog" => posts[1..], _ => posts[..1] })));
         using BooruPage page = new(harness.Services);
         Window window = new() { Content = page, Width = 1800, Height = 820 };
         try
@@ -401,6 +401,10 @@ public sealed class BooruListLayoutTests
             BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(page.Model.Search, "dog"));
             filter.SelectedIndex = (int)BooruLoadFilter.Saved;
             AssertStatus([], 2, "booru.ui.loadFilter.saved");
+            BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(page.Model.Search, "bird"));
+            BooruComponentDispatcher.Wait(page.Model.Search.RefreshLocalStatesAsync());
+            filter.SelectedIndex = (int)BooruLoadFilter.Saved;
+            AssertStatus(["101"], 1, "booru.ui.loadFilter.saved");
         }
         finally { window.Close(); }
 

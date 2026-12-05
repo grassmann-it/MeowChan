@@ -4530,7 +4530,7 @@
     "booru.ui.loadFilter.all": "Todos los resultados",
     "booru.ui.loadFilter.toLoad": "Por descargar",
     "booru.ui.loadFilter.saved": "Guardados",
-    "booru.ui.loadFilter.summary": "Se muestran {0} de {1} resultados · el filtro «{2}» oculta {3}.",
+    "booru.ui.loadFilter.summary": "Resultados visibles: {0} de {1} · el filtro «{2}» oculta {3}.",
     "booru.ui.loadFilter.noMatches": "Ningún resultado de esta página coincide con el filtro «{0}».",
     "booru.ui.loadFilter.unknown": "Estado local desconocido",
     "booru.ui.page.limit": "Límites de búsqueda (páginas: {0}, resultados por página: {1}). Afine las etiquetas o cree un vigilante para seguir las publicaciones nuevas.",

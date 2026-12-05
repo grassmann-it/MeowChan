@@ -294,7 +294,7 @@ public sealed class LocalizationTests : IDisposable
         Assert.Equal("es", Texts.Language);
         Assert.Empty(Texts.Warnings);
         Assert.Equal(includeSettings ? "Mis preferencias" : "Settings", Texts.T("settings.title"));
-        Assert.Equal("3 of 5 results shown · “Saved” hides 2.", Texts.T("booru.ui.loadFilter.summary", 3, 5, "Saved", 2));
+        Assert.Equal("Results shown: 3 of 5 · “Saved” hides 2.", Texts.T("booru.ui.loadFilter.summary", 3, 5, "Saved", 2));
         Assert.Equal("Danbooru rating: General", Texts.T("booru.ui.post.providerRating", "General", "Danbooru"));
         Assert.Equal("The media retry could not be scheduled.", Texts.T("work.retryFailed"));
         Assert.Null(Texts.Own("booru.ui.repair.openPlugin"));

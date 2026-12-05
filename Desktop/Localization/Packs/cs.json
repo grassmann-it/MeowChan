@@ -4170,7 +4170,7 @@
     "booru.ui.loadFilter.all": "Všechny výsledky",
     "booru.ui.loadFilter.toLoad": "Ke stažení",
     "booru.ui.loadFilter.saved": "Uloženo",
-    "booru.ui.loadFilter.summary": "Zobrazeno {0} z {1} výsledků · filtr „{2}“ skrývá {3}.",
+    "booru.ui.loadFilter.summary": "Zobrazené výsledky: {0} z {1} · filtr „{2}“ skrývá {3}.",
     "booru.ui.loadFilter.noMatches": "Žádný výsledek na této stránce neodpovídá filtru „{0}“.",
     "booru.ui.loadFilter.unknown": "Neznámý místní stav",
     "booru.ui.page.limit": "Limity hledání (stránky: {0}, výsledků na stránku: {1}). Upřesněte štítky nebo vytvořte sledování, které bude hlídat nové příspěvky.",
