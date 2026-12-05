@@ -15,11 +15,16 @@ namespace MeowChan.Desktop;
 internal static class HiddenMemoryTrim
 {
     private static int _running;
+    private static int _postBurstRunning;
     private static long _runs;
+    private static long _postBurstRuns;
     private static volatile bool _nativeTrimUnavailable;
 
     /// <summary>Completed trims (tests, diagnostics).</summary>
     internal static long Runs => Interlocked.Read(ref _runs);
+
+    /// <summary>Completed non-blocking post-burst trims (tests, diagnostics).</summary>
+    internal static long PostBurstRuns => Interlocked.Read(ref _postBurstRuns);
 
     /// <summary>Starts one trim on a worker thread. A request while one is running is dropped.</summary>
     internal static void Request()
@@ -33,22 +38,47 @@ internal static class HiddenMemoryTrim
         }, null);
     }
 
+    /// <summary>
+    /// Non-blocking post-burst memory return safe while the window is visible: schedules LOH compaction for the
+    /// next natural Gen2 collection and trims Linux native malloc arenas without pausing managed UI threads.
+    /// </summary>
+    internal static void RequestPostBurstTrim()
+    {
+        if (Interlocked.CompareExchange(ref _postBurstRunning, 1, 0) != 0) return;
+        ThreadPool.UnsafeQueueUserWorkItem(static _ =>
+        {
+            try { RunPostBurstTrim(); }
+            catch (Exception) { }
+            finally { Volatile.Write(ref _postBurstRunning, 0); }
+        }, null);
+    }
+
     internal static void Run()
     {
         GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
         GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
         // Previews whose owners were dropped without an explicit dispose free their native pixels here.
         GC.WaitForPendingFinalizers();
-        if (OperatingSystem.IsLinux() && !_nativeTrimUnavailable)
-        {
-            try { _ = MallocTrim(0); }
-            // Another C library (musl) has no such call; the managed heap was still compacted.
-            catch (Exception exception) when (exception is DllNotFoundException or EntryPointNotFoundException)
-            {
-                _nativeTrimUnavailable = true;
-            }
-        }
+        TrimNativeHeap();
         Interlocked.Increment(ref _runs);
+    }
+
+    internal static void RunPostBurstTrim()
+    {
+        GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+        TrimNativeHeap();
+        Interlocked.Increment(ref _postBurstRuns);
+    }
+
+    private static void TrimNativeHeap()
+    {
+        if (!OperatingSystem.IsLinux() || _nativeTrimUnavailable) return;
+        try { _ = MallocTrim(0); }
+        // Another C library (musl) has no such call; the managed heap was still compacted.
+        catch (Exception exception) when (exception is DllNotFoundException or EntryPointNotFoundException)
+        {
+            _nativeTrimUnavailable = true;
+        }
     }
 
     [DllImport("libc", EntryPoint = "malloc_trim", ExactSpelling = true)]

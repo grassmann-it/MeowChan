@@ -114,6 +114,9 @@ internal sealed partial class DesktopSessionHost
     private bool _captureUrgent;
     private bool _projectionWindowVisible = true;
     private long? _lastCaptureEnd;
+    private bool _downloadBurstActive;
+    private long _lastBurstTrimReceivedBytes;
+    private const long PostBurstTrimThresholdBytes = 16L * 1024 * 1024;
 
     /// <summary>
     /// Coalescing spacing while the shell is hidden in the tray or minimized. A hidden window still needs a current
@@ -260,10 +263,12 @@ internal sealed partial class DesktopSessionHost
                 long[] highPriority = _downloadQueue.GetHighUserPriorityWatches(handles); // P-055: one lock for all watches
                 ProviderDescriptor[] providers = _registry.GetProviderDescriptors().Select(provider => provider with
                 { SupportedHosts = Array.AsReadOnly(provider.SupportedHosts.ToArray()) }).ToArray();
+                var mediaConcurrency = _downloadQueue.GetConcurrencySnapshot();
+                ObserveDownloadBurstMemory(mediaConcurrency.Active);
                 result = new DesktopSessionProjection(_epoch, 0, view, _registry.IsPaused,
                     IsPauseTransitioning, Stopwatch.GetTimestamp(), null)
                 {
-                    MediaConcurrency = _downloadQueue.GetConcurrencySnapshot(),
+                    MediaConcurrency = mediaConcurrency,
                     HighPriorityWatches = Array.AsReadOnly(highPriority),
                     CheckableTargets = Array.AsReadOnly(checkable),
                     Providers = Array.AsReadOnly(providers),
@@ -304,6 +309,31 @@ internal sealed partial class DesktopSessionHost
         }
         NotifyProjectionObservers();
         return result;
+    }
+
+    // Called on the single projection worker after capturing queue concurrency. Once a multi-MiB download burst drains,
+    // drop idle writer manifests and hand fragmented native/LOH memory back to the OS (or re-arm hidden trim in tray).
+    private void ObserveDownloadBurstMemory(int activeDownloads)
+    {
+        if (activeDownloads > 0)
+        {
+            _downloadBurstActive = true;
+            return;
+        }
+        if (!_downloadBurstActive || !_downloadQueue.IsTransferIdle) return;
+        _downloadBurstActive = false;
+        long received = _downloadQueue.ReceivedMediaBytes;
+        if (received - _lastBurstTrimReceivedBytes < PostBurstTrimThresholdBytes) return;
+        _lastBurstTrimReceivedBytes = received;
+        _downloadQueue.ReleaseWriterManifests();
+        bool visible;
+        lock (_captureRequests) visible = _projectionWindowVisible;
+        if (visible) HiddenMemoryTrim.RequestPostBurstTrim();
+        else
+        {
+            ManualImportMedia.ReleaseWriterManifests();
+            PixelBufferRelease.Shared.RearmHiddenMemoryReturn();
+        }
     }
 
     private DesktopSessionView WithBoardWatcherNames(DesktopSessionView view)

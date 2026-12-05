@@ -88,6 +88,8 @@ internal sealed class MediaSourceTagIndexCache
     {
         lock (_sync) _last = null;
     }
+
+    internal bool HasCachedIndex { get { lock (_sync) return _last != null; } }
 }
 
 /// <summary>Why the page-side terms could not be applied; the page then shows nothing instead of more (like the core filter's refusals).</summary>

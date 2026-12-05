@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
@@ -11,6 +12,7 @@ using Avalonia.LogicalTree;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Gallery;
@@ -198,6 +200,30 @@ public sealed class MediaTileEnterTests
 
         Assert.Empty(fixture.Opened);
         Assert.Equal(MeowChan.Desktop.MediaActions.MediaMenuReasons.NotSaved, fixture.SelectionNote);
+    });
+
+    [Fact]
+    public void ReleaseHiddenStateDropsCachedPresentBaseTagCountIndexAndSourceTagCache() => Run(fixture =>
+    {
+        Type presentBaseType = typeof(MediaPage).GetNestedType("PresentBase", BindingFlags.NonPublic)!;
+        object fakePresentBase = RuntimeHelpers.GetUninitializedObject(presentBaseType);
+        typeof(MediaPage).GetField("_lastPresent", InstanceNonPublic)!.SetValue(fixture.Page, fakePresentBase);
+        MediaTagCountIndex tagIndex = MediaTagCountIndex.Create(fixture.Entries, null, null, _ => null, null, null, null);
+        typeof(MediaPage).GetField("_tagCountIndex", InstanceNonPublic)!.SetValue(fixture.Page, tagIndex);
+        typeof(MediaPage).GetProperty(nameof(MediaPage.TagCounts), InstanceNonPublic | BindingFlags.Public)!
+            .SetValue(fixture.Page, MediaTagCountResult.Empty);
+        MediaSourceTagIndexCache sourceCache = (MediaSourceTagIndexCache)typeof(MediaPage)
+            .GetField("_sourceTagCache", InstanceNonPublic)!.GetValue(fixture.Page)!;
+        _ = sourceCache.For(BooruCatalogSnapshot.Empty);
+        Assert.True(fixture.Page.HasRetainedPresentationCacheForTests);
+
+        fixture.Page.ReleaseHiddenState(deferAudioProbe: false);
+
+        Assert.False(fixture.Page.HasRetainedPresentationCacheForTests);
+        Assert.Null(typeof(MediaPage).GetField("_lastPresent", InstanceNonPublic)!.GetValue(fixture.Page));
+        Assert.Null(typeof(MediaPage).GetField("_tagCountIndex", InstanceNonPublic)!.GetValue(fixture.Page));
+        Assert.Null(fixture.Page.TagCounts);
+        Assert.False(sourceCache.HasCachedIndex);
     });
 
     internal static void Run(Action<Fixture> test) => BooruComponentDispatcher.Run(() =>
