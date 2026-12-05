@@ -26,6 +26,7 @@ public partial class ArchivePage
     private DispatcherTimer? _sidebarVideoAutoplay;
     private string? _sidebarVideoAutoplayKey;
     private Window? _inlineVideoWindow;
+    private bool _inlineVideoStopping;
 
     /// <summary>The profile's timeline hover-preview cache (the gallery's own); the shell sets it. Videos started after it is set show the preview on their timeline.</summary>
     internal VideoScrubPreviewCache? ScrubPreviewCache { get => _inlineVideo.ScrubCache; set => _inlineVideo.ScrubCache = value; }
@@ -74,15 +75,31 @@ public partial class ArchivePage
         _sidebarVideoAutoplayKey = null;
         // The quote preview's player is disposed like the reader's own (shutdown and media deletion wait for its native cleanup too).
         Task preview = _quotePreviewMedia?.Videos.WhenReleasedAsync() ?? Task.CompletedTask;
-        return Task.WhenAll(_inlineVideo.ReleaseAllAsync(), preview);
+        Task previewGif = _quotePreviewMedia?.WhenGifReleasedAsync() ?? Task.CompletedTask;
+        Task sidebar = _sidebarVideo?.ReleaseAsync() ?? Task.CompletedTask;
+        return Task.WhenAll(_inlineVideo.ReleaseAllAsync(), preview, previewGif, sidebar);
     }
 
-    /// <summary>Every inline video pauses (gallery over the reader, window minimised); the players stay to continue later.</summary>
+    /// <summary>Application shutdown: seals the reader's inline video owners against late starts and joins all native cleanups.</summary>
+    internal Task ReleaseInlineVideosForShutdown()
+    {
+        _inlineVideoStopping = true;
+        CloseQuotePreview();
+        _sidebarVideoAutoplay?.Stop();
+        _sidebarVideoAutoplayKey = null;
+        Task preview = _quotePreviewMedia?.CloseForShutdownAsync() ?? Task.CompletedTask;
+        Task sidebar = _sidebarVideo?.CloseForShutdownAsync() ?? Task.CompletedTask;
+        return Task.WhenAll(_inlineVideo.CloseForShutdownAsync(), preview, sidebar);
+    }
+
+    /// <summary>Every inline video pauses (gallery over the reader, window minimised); pending sidebar starts are cancelled.</summary>
     internal Task PauseInlineVideos()
     {
         CloseQuotePreview(); // a preview never plays under the gallery or in a minimised window
         _sidebarVideoAutoplay?.Stop();
-        return _inlineVideo.PauseAllAsync();
+        return _sidebarVideo is { ActivationTask.IsCompleted: false } starting
+            ? Task.WhenAll(starting.ReleaseAsync(), _inlineVideo.PauseAllAsync())
+            : _inlineVideo.PauseAllAsync();
     }
 
     private void WatchInlineVideoWindow(Window? window)
@@ -228,7 +245,7 @@ public partial class ArchivePage
 
     private void OfferSidebarVideo(string? key, Func<CancellationToken, Task<GalleryEntry?>>? resolve, string name, Action? open)
     {
-        if (_sidebarVideo is not { } slot) return;
+        if (_inlineVideoStopping || _sidebarVideo is not { } slot) return;
         bool offered = key != null;
         slot.Offer(offered ? _inlineVideo : null, key, resolve, name, open);
         // MD-03: the hand over the picture only where a single click acts (OnMediaSidebarPictureActivated); a double click opens the gallery anyway.
@@ -248,13 +265,15 @@ public partial class ArchivePage
     private void ScheduleSidebarVideoAutoplay()
     {
         _sidebarVideoAutoplay?.Stop();
-        if (_sidebarVideo is not { IsOffered: true, IsLive: false }
+        if (_inlineVideoStopping || _inlineVideoWindow?.WindowState == WindowState.Minimized
+            || _sidebarVideo is not { IsOffered: true, IsLive: false }
             || !ReaderInlineVideoRules.ShouldAutoplayViewer(_inlineVideo.Options, _mediaSidebarShown && !_obscuredByGallery)) return;
         _sidebarVideoAutoplayKey = SidebarVideoAutoplayTarget();
         DispatcherTimer timer = _sidebarVideoAutoplay ??= CreateSidebarTimer(() =>
         {
             string? key = SidebarVideoAutoplayTarget();
-            if (!_ended && _mediaSidebarShown && !_obscuredByGallery && key != null && key == _sidebarVideoAutoplayKey
+            if (!_ended && !_inlineVideoStopping && _inlineVideoWindow?.WindowState != WindowState.Minimized
+                && _mediaSidebarShown && !_obscuredByGallery && key != null && key == _sidebarVideoAutoplayKey
                 && _sidebarVideo is { IsOffered: true, IsLive: false } video)
                 _ = video.PlayAsync(); // the sidebar's own autoplay is not muted by force: its "start muted" decides
         });

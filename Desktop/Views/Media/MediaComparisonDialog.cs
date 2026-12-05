@@ -246,12 +246,14 @@ internal sealed class MediaComparisonDialog : Window, IDisposable
         if (pane.Entry is not { } entry || pane.Image.Source is not Bitmap shown) return;
         Size needed = MediaComparisonDecode.Needed(pane.Dimensions, _view.Zoom, RenderScaling);
         if (!MediaComparisonDecode.NeedsSharper(shown.PixelSize, pane.OrientedSize, needed)) return;
-        if (pane.Detail != null && pane.DetailTarget.Width >= needed.Width && pane.DetailTarget.Height >= needed.Height) return;
+        PixelSize target = MediaComparisonDecode.Target(pane.OrientedSize, needed);
+        Size capped = new(target.Width, target.Height);
+        if (pane.Detail != null && pane.DetailTarget.Width >= capped.Width && pane.DetailTarget.Height >= capped.Height) return;
         pane.Detail?.Cancel();
         CancellationTokenSource detail = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         pane.Detail = detail;
-        pane.DetailTarget = needed;
-        OpenActions.Start(() => LoadSharperAsync(pane, entry, needed, detail), "media.comparison.sharpen");
+        pane.DetailTarget = capped;
+        OpenActions.Start(() => LoadSharperAsync(pane, entry, capped, detail), "media.comparison.sharpen");
     }
 
     private async Task LoadSharperAsync(Pane pane, GalleryEntry entry, Size needed, CancellationTokenSource detail)

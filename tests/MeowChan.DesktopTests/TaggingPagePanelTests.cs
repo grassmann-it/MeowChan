@@ -893,6 +893,46 @@ public sealed class TaggingPagePanelTests
     }
 
     [Fact]
+    public void LoweringSidebarPreviewMaximumPixelsReplacesAnOverLimitTaggingPanelPicture()
+    {
+        WithPage(false, async fixture =>
+        {
+            await fixture.ShowsAsync(1);
+            ReaderMediaSidebar panel = Assert.IsType<ReaderMediaSidebar>(fixture.Page.PanelForTests);
+            await fixture.WaitAsync(() => panel.Shown != null, "initial large image decoded");
+            Assert.Equal(new PixelSize(2000, 1500), panel.Load.ShownSource);
+
+            // The host publishes the new config before the shell notifies the page for the first time.
+            fixture.Session.Config.SidebarPreviewMaximumPixels = 2_000_000;
+            fixture.Page.ConfigurePanelFit(ReaderSettingsPreferences.Gallery(fixture.Session.Config));
+            await fixture.WaitAsync(() => panel.Shown == null && panel.StatusText == Texts.T("archive.tooLarge"),
+                "over-limit picture replaced by too-large placeholder");
+
+            fixture.Session.Config.SidebarPreviewMaximumPixels = 4_000_000;
+            fixture.Page.ConfigurePanelFit(ReaderSettingsPreferences.Gallery(fixture.Session.Config));
+            await fixture.WaitAsync(() => panel.Shown != null, "picture restored after raising pixel limit");
+        }, decode: async (entry, request, token) =>
+        {
+            var image = await GalleryImageCache.DecodeAsync(entry, request, token);
+            return (image.Bitmap, image.Info with { Width = 2000, Height = 1500 });
+        });
+    }
+
+    [Fact]
+    public void GalleryScrubPreviewHostWiresTaggingPageAndLiveFitUpdates()
+    {
+        string scrub = File.ReadAllText(ThemePaletteTests.Root("Desktop/Shell/MainWindow.GalleryScrub.cs")).Replace("\r\n", "\n");
+        Assert.Contains("_taggingPage == null", scrub);
+        Assert.Contains("_taggingPage?.ConfigureScrubPreviewCache(host.Cache);", scrub);
+
+        string media = File.ReadAllText(ThemePaletteTests.Root("Desktop/Shell/MainWindow.Media.cs")).Replace("\r\n", "\n");
+        Assert.Contains("_taggingPage?.ConfigurePanelFit(fit);", media);
+
+        string tagging = File.ReadAllText(ThemePaletteTests.Root("Desktop/Shell/MainWindow.TaggingPage.cs")).Replace("\r\n", "\n");
+        Assert.Contains("ConfigureGalleryScrubPreview();", tagging);
+    }
+
+    [Fact]
     public void ClickingTheReadyPosterStartsTheTaggingVideoWithAutoplayOff()
     {
         VideoOpens opens = new();

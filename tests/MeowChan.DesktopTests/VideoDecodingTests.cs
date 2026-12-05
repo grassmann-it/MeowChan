@@ -1,7 +1,10 @@
+using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
+using LibVLCSharp.Shared;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 
@@ -306,5 +309,83 @@ public sealed class VideoDecodingTests
         string[] otherPoster = VideoDecodingSession.PosterEngineOptions(isMacOS: false);
         Assert.Contains(VideoDecodingSession.SoftwareOption, otherPoster);
         Assert.DoesNotContain(VideoDecodingSession.MacDisableHardwareOption, otherPoster);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PosterCallbacksKeepEachOutputBufferAndCaptureGeometryAcrossFormatChanges(bool captureOld)
+    {
+        const BindingFlags privateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
+        // Run the decoder's actual callback delegates without starting LibVLC.
+        Type type = typeof(VideoPosterDecoder).GetNestedType("DecodeSession", BindingFlags.NonPublic)!;
+        var ctor = type.GetConstructor(privateInstance, null,
+            [typeof(Stream), typeof(string), typeof(TimeSpan), typeof(int), typeof(int),
+                typeof(VideoPosterAttemptDiagnostics), typeof(VideoDecodeContext)], null)!;
+        using MemoryStream stream = new();
+        await using var session = (IAsyncDisposable)ctor.Invoke([stream, null, TimeSpan.Zero, 960, 640, null, null]);
+        T Field<T>(string name) => (T)type.GetField(name, privateInstance)!.GetValue(session)!;
+        var format = Field<MediaPlayer.LibVLCVideoFormatCb>("_format");
+        var videoLock = Field<MediaPlayer.LibVLCVideoLockCb>("_lock");
+        var unlock = Field<MediaPlayer.LibVLCVideoUnlockCb>("_unlock");
+        IntPtr scratch = Marshal.AllocHGlobal(IntPtr.Size);
+        try
+        {
+            (IntPtr Opaque, uint Width, uint Height, uint Pitch, uint Lines) Format(uint width, uint height)
+            {
+                IntPtr opaque = IntPtr.Zero;
+                uint pitch = 0, lines = 0;
+                Assert.Equal(1u, format(ref opaque, scratch, ref width, ref height, ref pitch, ref lines));
+                return (opaque, width, height, pitch, lines);
+            }
+
+            var old = Format(1280, 720);
+            IntPtr heldPicture = videoLock(old.Opaque, scratch);
+            IntPtr oldPixels = Marshal.ReadIntPtr(scratch);
+            var next = Format(64, 36);
+            IntPtr nextPicture = videoLock(next.Opaque, scratch);
+            IntPtr nextPixels = Marshal.ReadIntPtr(scratch);
+            Assert.True(old.Pitch * old.Lines > next.Pitch * next.Lines);
+            Assert.NotEqual(oldPixels, nextPixels);
+            Assert.NotEqual(IntPtr.Zero, old.Opaque);
+            Assert.NotEqual(old.Opaque, next.Opaque);
+            Assert.NotEqual(IntPtr.Zero, next.Opaque);
+            const byte oldMarker = 0x35, nextMarker = 0x72;
+            Marshal.WriteByte(oldPixels, oldMarker);
+            Marshal.WriteByte(nextPixels, nextMarker);
+            unlock(old.Opaque, heldPicture, IntPtr.Zero);
+            unlock(next.Opaque, nextPicture, IntPtr.Zero);
+
+            var chosen = captureOld ? old : next;
+            IntPtr picture = videoLock(chosen.Opaque, scratch);
+            Assert.NotEqual(IntPtr.Zero, picture);
+            Assert.Equal(captureOld ? oldPixels : nextPixels, Marshal.ReadIntPtr(scratch));
+            unlock(chosen.Opaque, picture, IntPtr.Zero);
+
+            var frame = await Field<TaskCompletionSource<VideoPosterDecoder.Frame>>("_frame").Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal((int)chosen.Width, frame.Width);
+            Assert.Equal((int)chosen.Height, frame.Height);
+            Assert.Equal((int)chosen.Pitch, frame.Pitch);
+            Assert.Equal(frame.Pitch * frame.Height, frame.Pixels.Length);
+            Assert.Equal(captureOld ? 1280 : 64, frame.CodedWidth);
+            Assert.Equal(captureOld ? 720 : 36, frame.CodedHeight);
+            Assert.Equal(captureOld ? oldMarker : nextMarker, frame.Pixels[0]);
+        }
+        finally { Marshal.FreeHGlobal(scratch); }
+    }
+
+    [Fact]
+    public void AutomaticFallbackTeardownPreservesNativeCallbackSafety()
+    {
+        string? root = AppContext.BaseDirectory;
+        while (root != null && !File.Exists(Path.Combine(root, "MeowChan.sln"))) root = Path.GetDirectoryName(root);
+        if (root == null) throw new DirectoryNotFoundException("Repository root not found.");
+        string Read(string relative) => File.ReadAllText(Path.Combine(root, relative)).Replace("\r\n", "\n");
+
+        string player = Read("Desktop/GalleryVideoPlayer.cs");
+        Assert.Contains("failedPlayer?.Dispose(); failedSurface?.Dispose(); failedMedia?.Dispose();", player);
+
+        string scrub = Read("Desktop/GalleryVideoPlayer.Scrub.cs");
+        Assert.DoesNotContain("catch (ArgumentException) when (!IsDisposed)", scrub);
     }
 }

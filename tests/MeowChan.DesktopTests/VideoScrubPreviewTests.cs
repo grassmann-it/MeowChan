@@ -110,6 +110,21 @@ public sealed class VideoScrubPreviewTests
     }
 
     [Fact]
+    public async Task ScrubSessionPassesVerifiedAssetPathAsSourceNameToDecoder()
+    {
+        using TempDirectory temp = new();
+        var (manifest, asset) = await ManifestAsync(temp.Path, "clip.webm", new byte[] { 1, 2, 3, 4 });
+        RecordingSourceNameDecoder decoder = new();
+        using SemaphoreSlim gate = new(1, 1);
+        VideoScrubPreviewCache cache = new(Path.Combine(temp.Path, "scrub"), VideoScrubPreviewOptions.Default, decoder, gate);
+        await using VideoScrubPreviewSession session = cache.OpenSession(manifest, asset)!;
+
+        VideoScrubFrame frame = Assert.IsType<VideoScrubFrame>(await session.GetSlotAsync(4, Duration, CancellationToken.None));
+        Assert.Equal(4, frame.Slot);
+        Assert.Equal(asset.Path, Assert.Single(decoder.SourceNames));
+    }
+
+    [Fact]
     public async Task StoredThumbnailsServeALaterSessionWithoutDecodingButOnlyForAVerifiedOriginal()
     {
         using TempDirectory temp = new();
@@ -839,6 +854,24 @@ public sealed class VideoScrubPreviewTests
         {
             Streams.Enqueue(verifiedVideo);
             throw new InvalidOperationException("synthetic synchronous decoder failure");
+        }
+    }
+
+    private sealed class RecordingSourceNameDecoder : IVideoScrubFrameDecoder
+    {
+        internal ConcurrentQueue<string?> SourceNames { get; } = new();
+
+        public Task<byte[]> DecodeAsync(Stream verifiedVideo, TimeSpan start, int maximumWidth, int maximumHeight, CancellationToken token) =>
+            DecodeAsync(verifiedVideo, start, maximumWidth, maximumHeight, token, context: null, sourceName: null);
+
+        public async Task<byte[]> DecodeAsync(Stream verifiedVideo, TimeSpan start, int maximumWidth, int maximumHeight, CancellationToken token,
+            VideoDecodeContext? context, string? sourceName)
+        {
+            await using (verifiedVideo)
+            {
+                SourceNames.Enqueue(sourceName);
+                return Png(120, 60);
+            }
         }
     }
 

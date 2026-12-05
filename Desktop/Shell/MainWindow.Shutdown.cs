@@ -342,8 +342,8 @@ public partial class MainWindow
         {
             return Task.WhenAll(
                 _taggingPage?.ReleasePanelVideosForShutdown() ?? Task.CompletedTask,
-                _archivePage?.ReleaseInlineVideos() ?? Task.CompletedTask,
-                _mediaPage?.ReleasePanelVideos() ?? Task.CompletedTask);
+                _archivePage?.ReleaseInlineVideosForShutdown() ?? Task.CompletedTask,
+                _mediaPage?.ReleasePanelVideosForShutdown() ?? Task.CompletedTask);
         }
         catch (Exception error) { return Task.FromException(error); }
     }

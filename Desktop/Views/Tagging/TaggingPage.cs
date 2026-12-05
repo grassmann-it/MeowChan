@@ -84,6 +84,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
     internal TaggingPage(DesktopSessionHost host)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
+        _panelFit = ReaderSettingsPreferences.Gallery(_host.Config);
         _queueWork = new TaggingQueueController(host);
         _thumbnails = new TaggingThumbnails(_lifetime.Token, host.ProfileDirectory)
         {

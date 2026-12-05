@@ -21,20 +21,7 @@ internal sealed class SoftwareVideoSurface : IDisposable
 {
     private readonly Image _image;
     private readonly MediaPlayer.LibVLCVideoFormatCb _format;
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    private delegate void VideoCleanup(IntPtr opaque);
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    private delegate void SetCallbacks(IntPtr player, MediaPlayer.LibVLCVideoLockCb locked,
-        MediaPlayer.LibVLCVideoUnlockCb unlocked, MediaPlayer.LibVLCVideoDisplayCb display, IntPtr opaque);
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    private delegate void SetFormatCallbacks(IntPtr player, MediaPlayer.LibVLCVideoFormatCb format, VideoCleanup cleanup);
-    private static readonly Lazy<(SetCallbacks Video, SetFormatCallbacks Format)> NativeCallbacks = new(() =>
-    {
-        IntPtr library = NativeVideoRuntime.GetCallbackLibraryHandle();
-        return (Marshal.GetDelegateForFunctionPointer<SetCallbacks>(NativeLibrary.GetExport(library, "libvlc_video_set_callbacks")),
-            Marshal.GetDelegateForFunctionPointer<SetFormatCallbacks>(NativeLibrary.GetExport(library, "libvlc_video_set_format_callbacks")));
-    });
-    private readonly VideoCleanup _cleanup;
+    private readonly NativeVideoRuntime.VideoCleanup _cleanup;
     private readonly MediaPlayer.LibVLCVideoLockCb _lock;
     private readonly MediaPlayer.LibVLCVideoUnlockCb _unlock;
     private readonly MediaPlayer.LibVLCVideoDisplayCb _display;
@@ -75,12 +62,7 @@ internal sealed class SoftwareVideoSurface : IDisposable
         _root = GCHandle.Alloc(this);
         try
         {
-            // LibVLCSharp3 wraps format/lock/display with one shared user-data slot,
-            // but passes cleanup unwrapped. Register the stable native ABI directly
-            // so each vout owns the exact opaque supplied by its format callback.
-            var callbacks = NativeCallbacks.Value;
-            callbacks.Format(player.NativeReference, _format, _cleanup);
-            callbacks.Video(player.NativeReference, _lock, _unlock, _display, IntPtr.Zero);
+            NativeVideoRuntime.SetMemoryVideoCallbacks(player, _format, _cleanup, _lock, _unlock, _display);
         }
         catch { _root.Free(); throw; } // Playback has not started; no callbacks can run yet.
     }

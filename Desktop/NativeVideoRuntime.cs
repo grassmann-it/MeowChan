@@ -24,18 +24,47 @@ internal static class NativeVideoRuntime
         RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? "osx-arm64" : "osx-x64", "lib");
     private static readonly Lazy<IntPtr> MacLibVlc = new(() => NativeLibrary.Load(Path.Combine(MacDirectory, "libvlc.dylib")));
 
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate void VideoCleanup(IntPtr opaque);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate void SetVideoCallbacks(IntPtr player, MediaPlayer.LibVLCVideoLockCb locked,
+        MediaPlayer.LibVLCVideoUnlockCb unlocked, MediaPlayer.LibVLCVideoDisplayCb display, IntPtr opaque);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate void SetVideoFormatCallbacks(IntPtr player, MediaPlayer.LibVLCVideoFormatCb format, VideoCleanup cleanup);
+    private static readonly Lazy<(SetVideoCallbacks Video, SetVideoFormatCallbacks Format)> MemoryVideoCallbacks = new(() =>
+    {
+        IntPtr library = GetCallbackLibraryHandle();
+        return (Marshal.GetDelegateForFunctionPointer<SetVideoCallbacks>(NativeLibrary.GetExport(library, "libvlc_video_set_callbacks")),
+            Marshal.GetDelegateForFunctionPointer<SetVideoFormatCallbacks>(NativeLibrary.GetExport(library, "libvlc_video_set_format_callbacks")));
+    });
+
+    // LibVLCSharp 3 uses a shared opaque slot. Bypass its wrappers so each vout receives its own
+    // opaque in every callback, including cleanup (whose native ABI takes it by value).
+    internal static void SetMemoryVideoCallbacks(MediaPlayer player, MediaPlayer.LibVLCVideoFormatCb format,
+        VideoCleanup cleanup, MediaPlayer.LibVLCVideoLockCb locked, MediaPlayer.LibVLCVideoUnlockCb unlocked,
+        MediaPlayer.LibVLCVideoDisplayCb display)
+    {
+        var callbacks = MemoryVideoCallbacks.Value;
+        callbacks.Format(player.NativeReference, format, cleanup);
+        callbacks.Video(player.NativeReference, locked, unlocked, display, IntPtr.Zero);
+    }
+
     internal static void EnsureInitialized() => _ = Initialized.Value;
 
     // Both callback entrypoints must come from the very same module as the player.
     // The Mac engine is explicitly initialized from this exact packaged directory;
-    // Linux reuses the process-lifetime handle installed in the binding resolver.
+    // Linux reuses the process-lifetime handle installed in the binding resolver;
+    // on Windows the caller already constructed a player, so use the loaded DLL.
     internal static IntPtr GetCallbackLibraryHandle()
     {
         EnsureInitialized();
-        IntPtr library = OperatingSystem.IsMacOS() ? MacLibVlc.Value : OperatingSystem.IsLinux()
-            ? LinuxLibVlc.Value : throw new PlatformNotSupportedException("The software video surface supports macOS and Linux.");
+        IntPtr library = OperatingSystem.IsMacOS() ? MacLibVlc.Value : OperatingSystem.IsLinux() ? LinuxLibVlc.Value
+            : OperatingSystem.IsWindows() ? GetModuleHandleW("libvlc.dll") : IntPtr.Zero;
         return library != IntPtr.Zero ? library : throw new DllNotFoundException("The LibVLC 3 runtime could not be loaded.");
     }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern IntPtr GetModuleHandleW(string moduleName);
 
     private static bool Initialize()
     {

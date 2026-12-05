@@ -510,8 +510,10 @@ public sealed class HelpDocumentationTests
         });
         string video = Read("Desktop/Views/Archive/ArchivePage.InlineVideo.cs");
         Assert.Contains("ArchivePosts.SetValue(ArchiveAttachmentView.InlineVideoProperty, _inlineVideo);", video, StringComparison.Ordinal);
-        Assert.Contains("return Task.WhenAll(_inlineVideo.ReleaseAllAsync(), preview);", video, StringComparison.Ordinal);
-        Assert.Contains("return _inlineVideo.PauseAllAsync();", video, StringComparison.Ordinal);
+        Assert.Contains("return Task.WhenAll(_inlineVideo.ReleaseAllAsync(), preview, previewGif, sidebar);", video, StringComparison.Ordinal);
+        Assert.Contains("return _sidebarVideo is { ActivationTask.IsCompleted: false } starting", video, StringComparison.Ordinal);
+        Assert.Contains("? Task.WhenAll(starting.ReleaseAsync(), _inlineVideo.PauseAllAsync())", video, StringComparison.Ordinal);
+        Assert.Contains(": _inlineVideo.PauseAllAsync();", video, StringComparison.Ordinal);
         string controller = Read("Desktop/ReaderInlineVideo.cs");
         Assert.Contains("await PauseOthersAsync(owner);", controller, StringComparison.Ordinal);
         Assert.Contains("Trim(Options.MaxPlayers - 1, keep: owner);", controller, StringComparison.Ordinal);

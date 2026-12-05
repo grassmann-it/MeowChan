@@ -636,6 +636,29 @@ public sealed class PreviewCacheAndDecodeLifetimeTests
         Assert.False(decoder.HasSpareBuffer);
     }
 
+    [Fact]
+    public async Task DisposingADecodedFrameAfterDecoderDisposalNeverRetainsASpareBuffer()
+    {
+        using TempDirectory temp = new();
+        byte[] bytes = await ApngFixtureAsync("finite.png");
+        string path = Path.Combine(temp.Path, "finite.png");
+        await File.WriteAllBytesAsync(path, bytes);
+        MediaAssetReference asset = new("finite.png", "finite.png", "original", "finite.png", path, bytes.Length,
+            Convert.ToHexStringLower(SHA256.HashData(bytes)), "", "finite.png", true);
+        MediaAssetSnapshot snapshot = new(temp.Path, MediaManifestStatus.Available, 1, "fixture", [asset]);
+        GalleryEntry entry = new(new(new("fixture", "b", "apng"), temp.Path, "finite.png"), snapshot, asset, null, null, false, false);
+        await using GifFrameDecoder decoder = (await GifFrameDecoder.OpenApngAsync(entry, CancellationToken.None))!;
+
+        using (GifDecodedFrame held = await decoder.DecodeAsync(0, CancellationToken.None))
+        {
+            await decoder.DisposeAsync();
+        }
+        Assert.False(decoder.HasSpareBuffer);
+
+        string source = File.ReadAllText(ThemePaletteTests.Root("Desktop/GifFrameDecoder.cs")).Replace("\r\n", "\n");
+        Assert.Contains("if (!_closed && _spare == null)\n            {\n                _spare = pixels;", source);
+    }
+
     // ---- P-088: comparison panes decode at their physical size ----
 
     [Fact]
@@ -663,6 +686,13 @@ public sealed class PreviewCacheAndDecodeLifetimeTests
             MediaComparisonDecode.Needed(pane, MediaComparisonView.MaximumZoom, 2)));
         // Fractional DPI rounding is not a reason to decode again.
         Assert.False(MediaComparisonDecode.NeedsSharper(new Avalonia.PixelSize(899, 599), pane.Image, fit));
+
+        // A >16 MP image already decoded at the Fit pixel budget cannot get sharper from another Fit decode (no pan/zoom re-decode loop).
+        Avalonia.Size highZoom = MediaComparisonDecode.Needed(pane, MediaComparisonView.MaximumZoom, 2);
+        Avalonia.PixelSize capped = MediaComparisonDecode.Target(pane.Image, highZoom);
+        Assert.True((long)capped.Width * capped.Height <= GalleryFitTarget.MaximumPixels);
+        Assert.True(capped.Width < pane.Image.Width && capped.Height < pane.Image.Height);
+        Assert.False(MediaComparisonDecode.NeedsSharper(capped, pane.Image, highZoom));
     }
 
     private static async Task WaitUntil(Func<bool> condition)

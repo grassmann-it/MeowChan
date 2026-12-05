@@ -51,7 +51,7 @@ internal sealed class FilmstripThumbnailWindow<T> : IDisposable where T : class
     {
         List<T> dropped = new();
         List<CancellationTokenSource> cancelled = new();
-        List<int> start = new();
+        List<(int Index, CancellationTokenSource Source)> start = new();
         lock (_gate)
         {
             if (_disposed) return;
@@ -68,20 +68,22 @@ internal sealed class FilmstripThumbnailWindow<T> : IDisposable where T : class
                 if (_held.ContainsKey(index) || _pending.ContainsKey(index) || _failed.Contains(index)) continue;
                 CancellationTokenSource source = new();
                 _pending[index] = source;
-                start.Add(index);
+                start.Add((index, source));
             }
         }
         foreach (CancellationTokenSource source in cancelled) { source.Cancel(); source.Dispose(); }
         foreach (T item in dropped) _release(item);
-        foreach (int index in start) _ = RunAsync(index);
+        foreach ((int index, CancellationTokenSource source) in start) _ = RunAsync(index, source);
     }
 
-    private async Task RunAsync(int index)
+    private async Task RunAsync(int index, CancellationTokenSource source)
     {
-        CancellationTokenSource? source;
-        lock (_gate) _pending.TryGetValue(index, out source);
-        if (source == null) return;
-        CancellationToken token = source.Token;
+        CancellationToken token;
+        lock (_gate)
+        {
+            if (!_pending.TryGetValue(index, out CancellationTokenSource? current) || !ReferenceEquals(current, source)) return;
+            token = source.Token;
+        }
         T? result = null;
         bool failed = false;
         try { result = await _load(index, token); }

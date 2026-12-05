@@ -200,7 +200,7 @@ public sealed partial class MediaPage
         if (e.Property == Window.WindowStateProperty && e.NewValue is WindowState.Minimized) _ = PausePanelVideo();
     }
 
-    private bool _panelObscured, _panelDirty;
+    private bool _panelObscured, _panelDirty, _panelHidden, _panelVideoStopping;
 
     /// <summary>The gallery covers the page (or uncovers it): the panel's video pauses and nothing new is decoded under it; a change made meanwhile shows when it is uncovered.</summary>
     internal void SetObscuredByGallery(bool covers)
@@ -225,6 +225,7 @@ public sealed partial class MediaPage
     internal void SuspendHiddenPanel()
     {
         if (_lifetime.IsCancellationRequested) return;
+        _panelHidden = true;
         _tileHoverPreview.Clear();
         CancelPanelLoad();
         _panelFollowTimer?.Stop();
@@ -246,7 +247,9 @@ public sealed partial class MediaPage
     /// <summary>Returning to the Media page re-acquires the sidebar's picture if it was released while hidden.</summary>
     internal void ResumeVisiblePanel()
     {
-        if (_lifetime.IsCancellationRequested || !_panelShown || _panelObscured) return;
+        if (_lifetime.IsCancellationRequested) return;
+        _panelHidden = false;
+        if (!_panelShown || _panelObscured) return;
         _panel?.ColorLabelEditor?.Refresh();
         if (_panelDirty || _panel is { Load.HasPicture: false, Load.Awaiting: false })
         {
@@ -582,7 +585,7 @@ public sealed partial class MediaPage
     /// <summary>The panel shows this tile (or none): a saved video offers inline playback in the panel; any other medium gives a player back.</summary>
     private void OfferPanelVideo(MediaLibraryTileRow? row)
     {
-        if (_panelVideo is not { } slot) return;
+        if (_panelVideoStopping || _panelVideo is not { } slot) return;
         MediaLibraryEntry? entry = row?.Entry;
         bool showPreview = row is not null && BooruPreviewTreatmentForTile(row.Tile) == BooruPreviewTreatment.Show;
         bool offered = _panelShown && entry != null && showPreview
@@ -630,7 +633,8 @@ public sealed partial class MediaPage
         _panelAutoplay?.Stop();
         _panelAutoplayKey = key;
         if (key == null) { _panelAutoplayDone = null; return; }
-        if (key == _panelAutoplayDone || _panelVideo is not { IsOffered: true, IsLive: false }
+        if (_panelVideoStopping || _panelHidden || _panelWindow?.WindowState == WindowState.Minimized
+            || key == _panelAutoplayDone || _panelVideo is not { IsOffered: true, IsLive: false }
             || !ReaderInlineVideoRules.ShouldAutoplayViewer(_panelVideoController.Options, _panelShown && !_panelObscured)) return;
         DispatcherTimer timer = _panelAutoplay ??= new DispatcherTimer();
         timer.Interval = TimeSpan.FromMilliseconds(ReaderInlineVideoRules.AutoplayDelayMs);
@@ -642,18 +646,39 @@ public sealed partial class MediaPage
     private void OnPanelAutoplayTick(object? sender, EventArgs e)
     {
         _panelAutoplay?.Stop();
-        if (_lifetime.IsCancellationRequested || !_panelShown || _panelObscured || _panelAutoplayKey == null
+        if (_lifetime.IsCancellationRequested || _panelVideoStopping || _panelHidden || !_panelShown || _panelObscured
+            || _panelWindow?.WindowState == WindowState.Minimized || _panelAutoplayKey == null
             || _panelVideo is not { IsOffered: true, IsLive: false } video
             || !ReaderInlineVideoRules.ShouldAutoplayViewer(_panelVideoController.Options, shown: true)) return;
         _panelAutoplayDone = _panelAutoplayKey;
         _ = video.PlayAsync();
     }
 
-    /// <summary>Every panel player pauses (the gallery opens over the page, the page is left); the players stay to continue later.</summary>
-    internal Task PausePanelVideo() => _panelVideoController.PauseAllAsync();
+    /// <summary>Every panel player pauses (the gallery opens over the page, the page is left, the window is minimised); pending starts are cancelled.</summary>
+    internal Task PausePanelVideo()
+    {
+        _panelAutoplay?.Stop();
+        return _panelVideo is { ActivationTask.IsCompleted: false } starting
+            ? Task.WhenAll(starting.ReleaseAsync(), _panelVideoController.PauseAllAsync())
+            : _panelVideoController.PauseAllAsync();
+    }
 
     /// <summary>Every panel player is given back (the panel hides, the page ends).</summary>
-    internal Task ReleasePanelVideos() => _panelVideoController.ReleaseAllAsync();
+    internal Task ReleasePanelVideos()
+    {
+        _panelAutoplay?.Stop();
+        Task slot = _panelVideo?.ReleaseAsync() ?? Task.CompletedTask;
+        return Task.WhenAll(slot, _panelVideoController.ReleaseAllAsync());
+    }
+
+    /// <summary>Application shutdown: seals the panel against new starts, joins any in-flight activation and waits for every release.</summary>
+    internal Task ReleasePanelVideosForShutdown()
+    {
+        _panelVideoStopping = true;
+        _panelAutoplay?.Stop();
+        Task slot = _panelVideo?.CloseForShutdownAsync() ?? Task.CompletedTask;
+        return Task.WhenAll(slot, _panelVideoController.CloseForShutdownAsync());
+    }
 
     // A sidebar click stays in the preview, regardless of the reader's activation
     // preference. Only double-click/the explicit Open action may leave this panel.
