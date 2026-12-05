@@ -105,7 +105,7 @@ public sealed class PluginInstallationInventory(int maximumCandidates = 256, int
                 if (kind == PluginCandidateKind.Source && size == 0) issues.Add(new("MCEMPTY", "The source file is empty.", path));
                 if (kind == PluginCandidateKind.Source && size > maximumSourceBytes) issues.Add(new("MCLIMIT", $"Source exceeds {maximumSourceBytes} bytes.", path));
                 if (kind == PluginCandidateKind.Unsupported) issues.Add(new("MCUNSUPPORTED", "Expected one .cs source file or a delivered .plugin.json bundle manifest.", path));
-                using (Microsoft.Win32.SafeHandles.SafeFileHandle probe = CompilerWire.OpenRead(path))
+                using (Microsoft.Win32.SafeHandles.SafeFileHandle probe = CompilerWire.OpenRead(path, asynchronous: false))
                 {
                     _ = RandomAccess.Read(probe, Span<byte>.Empty, 0);
                 }

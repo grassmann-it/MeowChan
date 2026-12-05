@@ -97,7 +97,7 @@ internal sealed class ToolchainVerification
 
     private static (byte[] Bytes, FileStamp Stamp) ReadManifest(string path, byte[] buffer, CancellationToken cancellationToken)
     {
-        using SafeFileHandle handle = CompilerWire.OpenRead(path);
+        using SafeFileHandle handle = CompilerWire.OpenRead(path, asynchronous: false);
         FileStamp stamp = FileStamp.Of(handle, path);
         try
         {
@@ -122,7 +122,7 @@ internal sealed class ToolchainVerification
     private static Result Hash(string path, byte[] buffer, ref long reserved, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        using SafeFileHandle handle = CompilerWire.OpenRead(path);
+        using SafeFileHandle handle = CompilerWire.OpenRead(path, asynchronous: false);
         // Stamped before the first read: any later write or replacement moves the stamp, even one during hashing.
         FileStamp stamp = FileStamp.Of(handle, path);
         try
