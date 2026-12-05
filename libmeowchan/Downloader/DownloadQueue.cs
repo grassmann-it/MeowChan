@@ -2456,8 +2456,6 @@ public partial class DownloadQueue : IAsyncDisposable
             if (worker?.PartialDownload is { } partial && !(ReferenceEquals(initialPartial, partial)
                 && KeepInterruptedPartial(job, partial, interrupted || targetBlocked)))
                 _mediaStore.DiscardDownloadPartial(partial);
-            if (succeeded)
-                ClearHostRateLimit(worker?.TransferHost ?? job.Item.DownloadUri.IdnHost);
             if (succeeded && job.Item.Thread is IExternalMediaWorkOwner external)
             {
                 // The external owner holds its own durable admission; it never becomes a journal row.

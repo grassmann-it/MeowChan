@@ -98,6 +98,76 @@ public sealed class DownloadQueueRateLimitBackoffTests
         finally { await queue.StopAllAsync().WaitAsync(TestWait.Timeout); }
     }
 
+    [Fact]
+    public async Task EarlierInFlightSuccessDoesNotEndActiveRetryAfter()
+    {
+        using TempDirectory directory = new();
+        BudgetTime clock = new();
+        TaskCompletionSource earlyStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource releaseEarly = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int laterRequests = 0;
+        using StubImageBoard board = new(async (request, token) =>
+        {
+            switch (request.RequestUri!.AbsolutePath)
+            {
+                case "/early.jpg":
+                    earlyStarted.TrySetResult();
+                    await releaseEarly.Task.WaitAsync(token);
+                    break;
+                case "/limited.jpg":
+                    return new HttpResponseMessage(HttpStatusCode.TooManyRequests)
+                    {
+                        RequestMessage = request,
+                        Headers = { RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(30)) }
+                    };
+                case "/later.jpg":
+                    Interlocked.Increment(ref laterRequests);
+                    break;
+            }
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                RequestMessage = request, Content = new ByteArrayContent([1, 2, 3])
+            };
+        });
+
+        ProbeThread thread = new(board.Board, new Uri(ThreadUrl));
+        await using DownloadQueue queue = new(2, UnthrottledBandwidth, timeProvider: clock);
+        queue.UpdateMinimumFreeSpaceBytes(0);
+        DownloadItem Item(string id) => new(new Uri($"https://burst.test/{id}.jpg"),
+            Path.Combine(directory.Path, $"{id}.jpg"), board, thread, id);
+
+        try
+        {
+            DateTimeOffset retryAt = clock.GetUtcNow().AddSeconds(30);
+            DownloadItem early = Item("early");
+            DownloadItem later = Item("later");
+            Assert.True(await queue.EnqueueAsync(early));
+            await earlyStarted.Task.WaitAsync(TestWait.Timeout);
+            Assert.True(await queue.EnqueueAsync(Item("limited")));
+            await TestWait.UntilAsync(() => queue.GetHostBackoffUntilForTests("burst.test") == retryAt,
+                "The HTTP 429 cooldown was not installed.");
+            Assert.True(await queue.EnqueueAsync(later));
+            releaseEarly.TrySetResult();
+            await TestWait.UntilAsync(() => queue.GetMemoryTrimProgress().Finished >= 2,
+                "The rate-limited and early successful workers did not finish.");
+
+            Assert.True(File.Exists(early.DestinationPath));
+            Assert.Equal(retryAt, queue.GetHostBackoffUntilForTests("burst.test"));
+            Assert.Equal(0, Volatile.Read(ref laterRequests));
+
+            await clock.WaitForTimerAtAsync(TimeSpan.FromSeconds(30));
+            clock.Advance(TimeSpan.FromSeconds(30));
+            await TestWait.UntilAsync(() => File.Exists(later.DestinationPath),
+                "The remaining request did not start after Retry-After expired.");
+            Assert.Equal(1, Volatile.Read(ref laterRequests));
+        }
+        finally
+        {
+            releaseEarly.TrySetResult();
+            await queue.StopAllAsync().WaitAsync(TestWait.Timeout);
+        }
+    }
+
     private sealed class ObservedStore(MemoryWorkStateStore inner, Action beforeRateLimitCommit) : IWorkStateStore
     {
         public IReadOnlyList<WorkResource> LoadResources() => inner.LoadResources();

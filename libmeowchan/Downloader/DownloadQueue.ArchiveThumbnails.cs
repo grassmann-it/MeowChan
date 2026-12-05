@@ -25,6 +25,7 @@ public partial class DownloadQueue
     private sealed record HostRateLimitState(DateTimeOffset BackoffUntil, int ConsecutiveRateLimits);
 
     // Per-host HTTP 429 cooldown so queued jobs to a rate-limited host pause without blocking other hosts.
+    // Only expiry ends the cooldown: local reuse or an already admitted transfer can finish while it is active.
     private readonly Dictionary<string, HostRateLimitState> _hostBackoffs = new(StringComparer.OrdinalIgnoreCase);
 
     internal DateTimeOffset? GetHostBackoffUntilForTests(string host)
@@ -51,18 +52,6 @@ public partial class DownloadQueue
         {
             _hostBackoffs[host] = NextHostRateLimitLocked(host, now, retryAfter);
             SignalScheduleLocked();
-        }
-    }
-
-    private void ClearHostRateLimit(string? host)
-    {
-        if (string.IsNullOrWhiteSpace(host)) return;
-        string key = host.Trim().ToLowerInvariant();
-        lock (_stateLock)
-        {
-            if (!_hostBackoffs.Remove(key)) return;
-            if (_pendingDownloads.Count > 0 || _interruptedDownloads.Count > 0)
-                SignalScheduleLocked();
         }
     }
 
