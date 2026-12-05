@@ -106,6 +106,7 @@ internal sealed partial class DanbooruWatcherScheduler : IAsyncDisposable
             throw new ArgumentException("The watcher search port declares invalid page limits.", nameof(search));
         _lifecycle = lifecycle;
         if (_lifecycle != null) _lifecycle.Changed += OnLifecycleChanged;
+        if (_sourceId is "e621" or "e926") _catalog.ProviderCooldownReset += OnSiblingProviderCooldownReset;
     }
 
     /// <summary>Raised outside locks after any visible change; read <see cref="GetSnapshot"/> afterwards.</summary>
@@ -223,6 +224,7 @@ internal sealed partial class DanbooruWatcherScheduler : IAsyncDisposable
         RunningCheck? running;
         List<ManualRequest> pending;
         if (_lifecycle != null) _lifecycle.Changed -= OnLifecycleChanged;
+        if (_sourceId is "e621" or "e926") _catalog.ProviderCooldownReset -= OnSiblingProviderCooldownReset;
         lock (_sync)
         {
             _stopping = true;
@@ -334,7 +336,7 @@ internal sealed partial class DanbooruWatcherScheduler : IAsyncDisposable
     /// Clears provider-created durable cooldown fences without changing a user's pause or any traversal data.
     /// The caller separately clears the host transport fence; this core operation itself never sends HTTP.
     /// </summary>
-    internal DanbooruWatcherCommandResult ResetProviderCooldown()
+    internal DanbooruWatcherCommandResult ResetProviderCooldown(bool notifySibling = true)
     {
         DanbooruWatcherCommandResult result;
         lock (_sync)
@@ -370,7 +372,22 @@ internal sealed partial class DanbooruWatcherScheduler : IAsyncDisposable
             result = new(true, null, null);
         }
         RaiseChanged();
+        if (notifySibling) NotifyProviderCooldownResetCommitted();
         return result;
+    }
+
+    internal void NotifyProviderCooldownResetCommitted() => _catalog.NotifyProviderCooldownReset(_sourceId);
+
+    private void OnSiblingProviderCooldownReset(string resetSourceId)
+    {
+        string? siblingSource = _sourceId switch { "e621" => "e926", "e926" => "e621", _ => null };
+        if (!string.Equals(resetSourceId, siblingSource, StringComparison.Ordinal)) return;
+        lock (_sync)
+        {
+            if (_stopping) return;
+            _wake.TrySetResult();
+        }
+        RaiseChanged();
     }
 
     /// <summary>
@@ -790,7 +807,8 @@ internal sealed partial class DanbooruWatcherScheduler : IAsyncDisposable
             // OperationCanceledException from a token that is not this check's (plugin worker lifetime);
             // RunPagesAsync maps that one per call, this is the last line for everything else.
             DanbooruWatcherCheckSummary failed = FaultRun(watcherId, running, started, counters, manual,
-                cancelled: exception is OperationCanceledException && check.IsCancellationRequested);
+                cancelled: (exception is OperationCanceledException && check.IsCancellationRequested)
+                    || running.Use is { IsUncut: false });
             return RecordRun(watcherId, running, failed, counters);
         }
         finally
@@ -866,9 +884,30 @@ internal sealed partial class DanbooruWatcherScheduler : IAsyncDisposable
                 return Summary(DanbooruWatcherCheckKind.Failed, started, counters, "cursor_missing", manual);
             }
 
-            if (check.IsCancellationRequested)
+            if (check.IsCancellationRequested || running.Use is { IsUncut: false })
                 return CancelRun(watcherId, current, started, counters, manual, running);
-            using var receipt = _catalog.BeginContentRequest(_sourceId, BooruPostKey.DefaultInstance);
+            IDisposable openedReceipt;
+            try
+            {
+                openedReceipt = _catalog.BeginContentRequest(_sourceId, BooruPostKey.DefaultInstance,
+                    admission: running.Use?.Admission);
+            }
+            catch (Exception) when (check.IsCancellationRequested || running.Use is { IsUncut: false })
+            {
+                return CancelRun(watcherId, current, started, counters, manual, running);
+            }
+            catch (Exception exception) when (BooruCatalogPersistenceException.IsStoreWriteFailure(exception))
+            {
+                lock (_sync)
+                {
+                    if (!manual)
+                        _persistBackoffUntil = Max(_persistBackoffUntil, _time.GetUtcNow() + _options.UnavailableRetry);
+                    if (IsCurrentLocked(watcherId, current))
+                        CommitWithoutRequestLocked(DanbooruWatcher.ApplyError(current, "persist_failed", _time.GetUtcNow()).Watcher, running);
+                }
+                return Summary(DanbooruWatcherCheckKind.Failed, started, counters, "persist_failed", manual);
+            }
+            using IDisposable receipt = openedReceipt;
             DanbooruWatcherSearchOutcome outcome;
             try
             {
@@ -968,6 +1007,7 @@ internal sealed partial class DanbooruWatcherScheduler : IAsyncDisposable
             // failure, superseded) is abandoned without a write; the page replays idempotently from the stored cursor.
             BooruCatalogPageBatch pageBatch = _catalog.BeginPageBatch();
             List<(string PostId, DanbooruWatcherStagedAdmission Admission)> staged = new();
+            List<(string PostId, DanbooruWatcherAdmissionResult Result)> stagedFinal = new();
             int released = 0;
             try
             {
@@ -979,7 +1019,7 @@ internal sealed partial class DanbooruWatcherScheduler : IAsyncDisposable
                     BooruCatalogPersistenceException? failure = null;
                     foreach (BooruPostClaim post in received.Posts)
                     {
-                        try { await _admission.ObserveAsync(post, received.ObservationStamp, CancellationToken.None).ConfigureAwait(false); }
+                        try { await _admission.ObserveAsync(post, received.ObservationStamp, running.Use?.Admission, CancellationToken.None).ConfigureAwait(false); }
                         catch (BooruCatalogPersistenceException error) { failure ??= error; }
                     }
                     if (failure is not null) throw failure;
@@ -998,13 +1038,15 @@ internal sealed partial class DanbooruWatcherScheduler : IAsyncDisposable
                     counters.NewPosts++;
                     check.Token.ThrowIfCancellationRequested();
                     DanbooruWatcherStagedAdmission admission = await _admission.StageAsync(claim, watcherId,
-                        current.CanonicalQuery, received.ObservationStamp, pageBatch, check.Token).ConfigureAwait(false);
+                        current.CanonicalQuery, received.ObservationStamp, pageBatch, running.Use?.Admission, check.Token).ConfigureAwait(false);
                     if (admission.Release is null)
                     {
                         if (admission.Result == DanbooruWatcherAdmissionResult.SourceUnavailable)
                             return CancelRun(watcherId, current, started, counters, manual, running);
-                        // Final results include legacy ports which have already admitted the post.
-                        counters.Count(postId, admission.Result);
+                        // Final results of a staged page become observable only after the page batch commits;
+                        // legacy ports without staging have already admitted the post.
+                        if (admission.DeferredToPageCommit) stagedFinal.Add((postId, admission.Result));
+                        else counters.Count(postId, admission.Result);
                     }
                     else staged.Add((postId, admission));
                 }
@@ -1015,11 +1057,17 @@ internal sealed partial class DanbooruWatcherScheduler : IAsyncDisposable
                     _catalog.CommitPageBatch(pageBatch, running.Use?.Admission, check.Token, watcherId,
                         canPublish: () => !_stopping && running.Use is not { IsCurrent: false });
                 }
+                catch (IOException) when (pageBatch.InputPostConflicted)
+                {
+                    return CancelRun(watcherId, current, started, counters, manual, running);
+                }
                 catch (Exception exception) when (exception is not OperationCanceledException
                     && BooruCatalogPersistenceException.IsStoreWriteFailure(exception))
                 {
                     throw new BooruCatalogPersistenceException(exception);
                 }
+                foreach ((string postId, DanbooruWatcherAdmissionResult result) in stagedFinal)
+                    counters.Count(postId, result);
                 for (int item = 0; item < staged.Count; item++)
                 {
                     if (_stopping || check.IsCancellationRequested || running.Use is { IsCurrent: false })
@@ -1498,7 +1546,8 @@ internal sealed partial class DanbooruWatcherScheduler : IAsyncDisposable
             _lastChecks[watcherId] = summary;
             // Publish only a run that sent a request in the live profile generation. A Pause, Remove or
             // profile cut can cancel the registered run before its response is consumed.
-            if (summary.PagesRead == 0 || !ReferenceEquals(_running, running)
+            if (summary.PagesRead == 0 || summary.Kind == DanbooruWatcherCheckKind.Cancelled
+                || !ReferenceEquals(_running, running)
                 || running.Cancellation.IsCancellationRequested || running.Use is { IsUncut: false })
                 return summary;
             BooruWatcherCheckReport report = new(summary.FinishedAtUtc, summary.Kind,

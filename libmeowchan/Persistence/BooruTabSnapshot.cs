@@ -42,7 +42,7 @@ internal static class BooruTabSnapshot
     internal sealed record SnapshotReplacement(long SourceLength, string SourceHash, byte[] Bytes);
 
     /// <summary>Redacts cached rows in the published tab file under an already-held profile write lease.</summary>
-    internal static void RedactPublished(ProfileLease lease, BooruContentFilter filter, CancellationToken token)
+    internal static void RedactPublished(ProfileLease lease, BooruContentFilter filter, CancellationToken token, bool live = false)
     {
         token.ThrowIfCancellationRequested();
         lease.EnsureDirectoryIdentity();
@@ -71,7 +71,19 @@ internal static class BooruTabSnapshot
             document = BooruTabDocument.Parse(text);
             if (BooruTabDocument.IsUnsupported(document)) return;
             BooruTabDocument.Normalize(document);
-            if (!BooruTabDocument.RedactCachedRows(document, filter)) return;
+            bool catalogLoaded = false;
+            BooruCatalogSnapshot? catalog = null;
+            bool AllowsPublishedClaim(BooruPostClaim claim)
+            {
+                if (!filter.Evaluate(claim).IsAllowed) return false;
+                if (!catalogLoaded)
+                {
+                    catalogLoaded = true;
+                    catalog = live ? ReadLiveCatalog(lease) : ReadCatalogForSnapshot(lease.ProfileDirectory);
+                }
+                return catalog?.AllowsCachedClaim(claim, filter) == true;
+            }
+            if (!BooruTabDocument.RedactCachedRows(document, AllowsPublishedClaim)) return;
             originalDigest = Digest(Encoding.UTF8.GetBytes(text));
         }
         catch (Exception error) when (error is JsonException or InvalidDataException or ProfileDocumentTooLargeException)
@@ -178,6 +190,15 @@ internal static class BooruTabSnapshot
             if (changed) replacements.Add(name, titles.Replace(metadata, BooruTabDocument.MaximumTitlesBytes));
         }
         return replacements;
+    }
+
+    // The live store shares the lease's held observations and knows which request markers have a live owner.
+    private static BooruCatalogSnapshot? ReadLiveCatalog(ProfileLease lease)
+    {
+        try { return new BooruCatalogStore(lease.ProfileDirectory, lease).Read(sweepTemporaries: false); }
+        catch (Exception error) when ((error is IOException or UnauthorizedAccessException or InvalidDataException)
+            && error is not ProfileLinkedEntryException)
+        { return null; }
     }
 
     // Saved rows may predate a rating upgrade or an unconfirmed observation of the profile's catalog. A damaged

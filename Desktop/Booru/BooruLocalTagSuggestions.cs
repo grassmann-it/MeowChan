@@ -19,6 +19,7 @@ internal sealed class BooruLocalTagSuggestions
     private WeakReference<Func<BooruPostKey, bool>>? _unconfirmedRef;
     private bool _hasUnconfirmed;
     private bool _hasCatalog;
+    private long _observationsRevision;
     private readonly Dictionary<(string Source, string Instance), (Scope Scope, Suggestion[] Index)> _indexes = new();
 
     internal bool IsCurrent(BooruCatalogSnapshot? latest)
@@ -38,7 +39,10 @@ internal sealed class BooruLocalTagSuggestions
 
     private bool IsCurrentLocked(BooruCatalogSnapshot? latest)
     {
-        if (latest is null || !_hasCatalog || latest.SourceStore?.HasObservationsInProgress == true) return false;
+        if (latest is null || !_hasCatalog) return false;
+        if (latest.SourceStore is { } store && (store.ObservationsInProgressRevision != _observationsRevision
+            || store.LocalRatingRevision != latest.ContentRevision))
+            return false;
         if (_postsRef is null || !_postsRef.TryGetTarget(out IReadOnlyList<BooruPostRecord>? posts)
             || !ReferenceEquals(latest.Posts, posts))
             return false;
@@ -56,6 +60,7 @@ internal sealed class BooruLocalTagSuggestions
         _postsRef = null;
         _unconfirmedRef = null;
         _hasUnconfirmed = false;
+        _observationsRevision = 0;
     }
 
     internal Task<Suggestion[]> FindAsync(Func<BooruCatalogSnapshot?> read, Scope scope, string prefix, int limit) =>
@@ -68,6 +73,7 @@ internal sealed class BooruLocalTagSuggestions
         Suggestion[] index;
         lock (_sync)
         {
+            long observedRevision = catalog?.SourceStore?.ObservationsInProgressRevision ?? 0;
             if (!IsCurrentLocked(catalog))
             {
                 ClearLocked();
@@ -79,6 +85,7 @@ internal sealed class BooruLocalTagSuggestions
                     _unconfirmedRef = _hasUnconfirmed
                         ? new WeakReference<Func<BooruPostKey, bool>>(catalog.ContentUnconfirmed!)
                         : null;
+                    _observationsRevision = observedRevision;
                 }
             }
             if (catalog is null) return [];
@@ -86,7 +93,9 @@ internal sealed class BooruLocalTagSuggestions
             var key = (scope.SourceId, scope.InstanceId);
             if (catalog.SourceStore is { HasObservationsInProgress: true } store)
             {
-                ClearLocked();
+                // Never cache a transient held-observation index in _indexes, but keep the catalog and
+                // observation-revision stamp so selecting an already-filtered suggestion succeeds without looping.
+                _indexes.Clear();
                 index = Build(catalog.Posts, scope, catalog.ContentUnconfirmed, store.ObservationsInProgress);
             }
             else

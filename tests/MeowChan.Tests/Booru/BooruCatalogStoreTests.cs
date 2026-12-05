@@ -117,6 +117,25 @@ public sealed partial class BooruCatalogStoreTests
     }
 
     [Fact]
+    public void OversizedLegacyProcessingFileFailsClosedAsLegacyOrphanAndInSnapshots()
+    {
+        using TempDirectory directory = new();
+        BooruPostKey key = BooruPostKey.FromLegacy("danbooru", "42");
+        string processing = Path.Combine(directory.Path, BooruPendingContentStore.ProcessingFile);
+        File.WriteAllText(processing, new string('x', 256));
+        BooruPostRecord post = new("danbooru", "42", CompletePost("42"), DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch);
+
+        Assert.True(BooruPendingContentStore.ReadForSnapshot(directory.Path)(key));
+
+        using ProfileLease lease = ProfileLease.Acquire(directory.Path);
+        BooruPendingContentStore pending = new(lease);
+        Assert.True(pending.For(key).HasFlag(BooruPostClaimPresence.Rating));
+        pending.MaterializeOrphans("danbooru", BooruPostKey.DefaultInstance, () => [post]);
+        Assert.False(File.Exists(processing));
+        Assert.True(pending.For(key).HasFlag(BooruPostClaimPresence.Rating));
+    }
+
+    [Fact]
     public void ClaimsFindingsWatchersAndAssetLinksSurviveAProfileRestart()
     {
         using TempDirectory directory = new();

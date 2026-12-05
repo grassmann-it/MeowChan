@@ -196,6 +196,25 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
     public Task<BooruLoadResult> RetryOriginalAsync(string postId, CancellationToken cancellationToken) =>
         RetryOriginalAsync(postId, saveRefusalOnly: false, cancellationToken);
 
+    public async Task<BooruLoadResult> RetryOriginalAsync(BooruPostView post, BooruLoadOrigin origin, string? query,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(post);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (post.SourceId != _sourceId || post.Identity.InstanceId != _instanceId || !_originals.Owns(post.Identity))
+            return new BooruLoadResult(BooruLoadStatus.Failed, BooruCodes.BooruSource);
+        bool stored;
+        try { stored = await Task.Run(() => _catalog.TryGetPost(post.Identity) is not null, cancellationToken).ConfigureAwait(false); }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception exception) when (BooruCatalogPersistenceException.IsStoreWriteFailure(exception))
+        {
+            return new BooruLoadResult(BooruLoadStatus.Failed, BooruCodes.NotAdmitted);
+        }
+        return stored
+            ? await RetryOriginalAsync(post.PostId, saveRefusalOnly: false, cancellationToken).ConfigureAwait(false)
+            : await LoadOriginalAsync(post, origin, query, cancellationToken).ConfigureAwait(false);
+    }
+
     public Task<BooruLoadResult> SaveOriginalRefusalAsync(string postId, CancellationToken cancellationToken) =>
         RetryOriginalAsync(postId, saveRefusalOnly: true, cancellationToken);
 
@@ -337,24 +356,30 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
         try
         {
             BooruPostClaim claim = BooruClaimMapper.Map(post.Post, _sourceId, _instanceId);
-            if (_originals.ResultContent(claim, post.ObservationStamp, stored) is not { } current) return null;
+            if (!_originals.AllowsResultContent(claim, post.ObservationStamp, stored, out BooruPostClaim current))
+                return null;
+            bool undated = post.ObservationStamp == 0;
             BooruPost metadata = post.Post;
-            if (current.Fields.HasFlag(BooruPostClaimPresence.Rating) && (!claim.Fields.HasFlag(BooruPostClaimPresence.Rating)
-                || claim.Rating != current.Rating || claim.RawRating != current.RawRating))
+            bool hasRating = claim.Fields.HasFlag(BooruPostClaimPresence.Rating);
+            bool hasTags = claim.Fields.HasFlag(BooruPostClaimPresence.Tags);
+            bool hasScore = claim.Fields.HasFlag(BooruPostClaimPresence.Score);
+            if (current.Fields.HasFlag(BooruPostClaimPresence.Rating) && (!hasRating || !undated &&
+                (claim.Rating != current.Rating || claim.RawRating != current.RawRating)))
                 metadata = metadata with { Fields = metadata.Fields | BooruFieldPresence.Rating,
                     Rating = (BooruRating)current.Rating, RawRating = current.RawRating };
-            // Undated cache tags have no replacement in the catalog. Keep them for future
-            // rule changes; ResultContent checks the independent catalog claim on each pass.
-            bool hasCachedTags = post.ObservationStamp == 0 && claim.Fields.HasFlag(BooruPostClaimPresence.Tags);
-            if (!hasCachedTags && current.Fields.HasFlag(BooruPostClaimPresence.Tags) && (!claim.Fields.HasFlag(BooruPostClaimPresence.Tags)
-                || claim.TagsIncomplete != current.TagsIncomplete || !claim.Tags.SequenceEqual(current.Tags)))
+            // Undated fields are independent evidence. Fill only missing fields for later rule changes.
+            if (current.Fields.HasFlag(BooruPostClaimPresence.Tags) && (!hasTags || !undated &&
+                (claim.TagsIncomplete != current.TagsIncomplete || !claim.Tags.SequenceEqual(current.Tags))))
                 metadata = metadata with { Fields = metadata.Fields | BooruFieldPresence.Tags,
                     Tags = current.Tags.Select(tag => new BooruTag(tag.Name, (BooruTagCategory)tag.Category)).ToArray(),
                     TagsIncomplete = current.TagsIncomplete };
-            if (current.Fields.HasFlag(BooruPostClaimPresence.Score) && (!claim.Fields.HasFlag(BooruPostClaimPresence.Score)
-                || claim.Score != current.Score))
+            if (current.Fields.HasFlag(BooruPostClaimPresence.Score) && (!hasScore || !undated && claim.Score != current.Score))
                 metadata = metadata with { Fields = metadata.Fields | BooruFieldPresence.Score, Score = current.Score };
-            return ReferenceEquals(metadata, post.Post) ? post : post.WithContent(metadata);
+            BooruPostView projected = ReferenceEquals(metadata, post.Post) ? post : post.WithContent(metadata);
+            if (!undated || !hasRating) return projected;
+            return current.Rating > claim.Rating
+                ? projected.WithPresentedRating((BooruRating)current.Rating, current.RawRating)
+                : projected.WithPresentedRating((BooruRating)claim.Rating, claim.RawRating);
         }
         catch (Exception exception) when (exception is ArgumentException or InvalidDataException or FormatException or OverflowException)
         {
@@ -695,7 +720,7 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
 
                     if (!operation.TryStart(() =>
                         {
-                            DanbooruWatcherCommandResult scheduler = _scheduler.ResetProviderCooldown();
+                            DanbooruWatcherCommandResult scheduler = _scheduler.ResetProviderCooldown(notifySibling: false);
                             if (!scheduler.Accepted) return Command(scheduler);
                             // The host barrier is released only after every durable scheduler reset above
                             // has succeeded. A late 429 from a request admitted before the barrier remains
@@ -713,6 +738,7 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
                 finally
                 {
                     if (!committed) transportReset?.Dispose();
+                    else _scheduler.NotifyProviderCooldownResetCommitted();
                 }
             }, operation.Token).ConfigureAwait(false);
             return operation.IsCurrent ? result : Unavailable();

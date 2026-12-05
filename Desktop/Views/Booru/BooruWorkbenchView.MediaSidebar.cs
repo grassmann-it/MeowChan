@@ -464,7 +464,8 @@ internal sealed partial class BooruWorkbenchView
 
     private void ReleaseMediaSidebar()
     {
-        if (_sidebarContent is null) return;
+        if (_sidebarContent is null && _sidebarTagContent is null && _sidebarTagMenus.Count == 0
+            && _sidebarWorkViewButtons.Count == 0 && !_mediaSidebar.HasTarget) return;
         _sidebarContent = null;
         _sidebarPictureMenu?.Close();
         ReleaseSidebarTags();

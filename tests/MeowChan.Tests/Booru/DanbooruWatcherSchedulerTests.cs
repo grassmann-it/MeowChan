@@ -1833,4 +1833,36 @@ public sealed class DanbooruWatcherSchedulerTests
         Assert.Single(profile.Catalog.Read().Watchers);
         await Task.CompletedTask;
     }
+
+    [Fact]
+    public async Task ResettingE621ProviderCooldownWakesAndNotifiesSiblingE926Scheduler()
+    {
+        using TempDirectory directory = new();
+        await using SchedulerProfile profile = new(directory.Path);
+        SchedulerClock clock = new(T0);
+        FakeDanbooruSearch e621Search = new(clock) { ClaimFactory = id => new("e621", id.ToString(), BooruPostClaimPresence.None) };
+        FakeDanbooruSearch e926Search = new(clock) { ClaimFactory = id => new("e926", id.ToString(), BooruPostClaimPresence.None) };
+        await using DanbooruWatcherScheduler e621 = new(profile.Catalog, e621Search, new CountingAdmission(), clock, Options(), sourceId: "e621");
+        await using DanbooruWatcherScheduler e926 = new(profile.Catalog, e926Search, new CountingAdmission(), clock, Options(), sourceId: "e926");
+
+        e621.Load();
+        Assert.True(e621.AddWatcher("cat").Accepted);
+        e621Search.Next((_, _) => new DanbooruWatcherSearchDeferred(T0 + TimeSpan.FromHours(2), "booru-cooldown", 429));
+        Assert.Equal(DanbooruWatcherCheckKind.Deferred, (await e621.RunNextAsync())!.Kind);
+
+        e926Search.Publish("cat", 200);
+        await e926.StartAsync();
+        Assert.True(e926.AddWatcher("cat").Accepted);
+        Assert.Equal(T0 + TimeSpan.FromHours(2), e926.GetSnapshot().ProviderCooldownUntilUtc);
+        Assert.Equal(0, e926Search.CallCount);
+
+        TaskCompletionSource siblingNotified = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        e926.Changed += () => siblingNotified.TrySetResult();
+
+        Assert.True(e621.ResetProviderCooldown().Accepted);
+        await siblingNotified.Task.WaitAsync(TestWait.Timeout);
+        await TestWait.UntilAsync(
+            () => e926Search.CallCount == 1 && e926.GetSnapshot().Watchers is [{ BaselineEstablished: true }],
+            "e926 woke from sibling cooldown and ran its due baseline check");
+    }
 }

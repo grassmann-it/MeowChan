@@ -519,6 +519,8 @@ internal sealed class BooruCatalogPageBatch(BooruCatalogStore store)
     internal List<Func<bool>> OwnerChecks { get; } = new();
     internal HashSet<BooruPostClaimTag> Tags { get; } = new();
     internal bool IsClosed { get; private set; }
+    internal bool InputPostConflicted { get; private set; }
+    internal void MarkInputPostConflicted() => InputPostConflicted = true;
 
     private readonly TaskCompletionSource _publication = new(TaskCreationOptions.RunContinuationsAsynchronously);
     internal Task Publication => _publication.Task;
@@ -569,18 +571,28 @@ internal sealed class BooruCatalogStore
     {
         internal BooruPendingContentStore PendingContent { get; } = new(lease);
         private long _localRatingRevision;
+        private long _observationsInProgressRevision;
         internal ConcurrentDictionary<BooruPostKey, ImmutableList<BooruPostClaim>> ObservingPage { get; } = new();
         internal ConcurrentDictionary<BooruPostKey, byte> FailedContentWrites { get; } = new();
         internal event Action? LocalRatingChanged;
+        internal event Action? ObservedPageStarted;
         internal event Action<BooruPostKey>? WatcherFindingsChanged;
+        internal event Action<string>? ProviderCooldownReset;
 
         internal long LocalRatingRevision => Volatile.Read(ref _localRatingRevision);
+        internal long ObservationsInProgressRevision => Volatile.Read(ref _observationsInProgressRevision);
+        internal void OnObservedPageStarted()
+        {
+            Interlocked.Increment(ref _observationsInProgressRevision);
+            Publish(() => ObservedPageStarted?.Invoke());
+        }
         internal void PublishLocalRating()
         {
             Interlocked.Increment(ref _localRatingRevision);
             LocalRatingChanged?.Invoke();
         }
         internal void PublishWatcherFindings(BooruPostKey post) => WatcherFindingsChanged?.Invoke(post);
+        internal void PublishProviderCooldownReset(string sourceId) => ProviderCooldownReset?.Invoke(sourceId);
     }
 
     private static readonly ConditionalWeakTable<ProfileLease, CatalogChanges> ChangesByProfile = new();
@@ -622,6 +634,20 @@ internal sealed class BooruCatalogStore
         remove => _changes.LocalRatingChanged -= value;
     }
 
+    internal event Action? ObservedPageStarted
+    {
+        add => _changes.ObservedPageStarted += value;
+        remove => _changes.ObservedPageStarted -= value;
+    }
+
+    internal event Action<string>? ProviderCooldownReset
+    {
+        add => _changes.ProviderCooldownReset += value;
+        remove => _changes.ProviderCooldownReset -= value;
+    }
+
+    internal void NotifyProviderCooldownReset(string sourceId) => _changes.PublishProviderCooldownReset(sourceId);
+
     internal long LocalRatingRevision => _changes.LocalRatingRevision;
 
     internal IDisposable HoldObservedPage(IReadOnlyList<BooruPostClaim> posts) => new ObservedPage(_changes, posts);
@@ -636,6 +662,7 @@ internal sealed class BooruCatalogStore
             _changes = changes;
             _posts = posts;
             foreach (var post in posts) changes.ObservingPage.AddOrUpdate(post.Identity, ImmutableList.Create(post), (_, prior) => prior.Add(post));
+            if (posts.Count > 0) changes.OnObservedPageStarted();
         }
 
         public void Dispose()
@@ -650,14 +677,17 @@ internal sealed class BooruCatalogStore
     }
 
     internal bool HasObservationsInProgress => !_changes.ObservingPage.IsEmpty;
+    internal long ObservationsInProgressRevision => _changes.ObservationsInProgressRevision;
 
     internal ImmutableList<BooruPostClaim> ObservationsInProgress(BooruPostKey key) =>
         _changes.ObservingPage.GetValueOrDefault(key) ?? ImmutableList<BooruPostClaim>.Empty;
 
-    internal IDisposable BeginContentRequest(string sourceId, string instanceId = BooruPostKey.DefaultInstance, string? postId = null)
+    internal IDisposable BeginContentRequest(string sourceId, string instanceId = BooruPostKey.DefaultInstance,
+        string? postId = null, ProfileAdmissionToken? admission = null)
     {
-        using var admission = _lease.Admission.EnterStoreWriter(CancellationToken.None);
-        return _lease.RunStoreWrite(admission, () =>
+        using ProfileAdmissionToken? entered = admission is null ? _lease.Admission.EnterStoreWriter(CancellationToken.None) : null;
+        ProfileAdmissionToken writer = admission ?? entered!;
+        return _lease.RunStoreWrite(writer, () =>
         {
             _changes.PendingContent.Begin(sourceId, instanceId, postId, () => ReadStorageRelocationSnapshot().Posts);
             return new ContentRequest(this, sourceId, instanceId, postId);
@@ -700,7 +730,7 @@ internal sealed class BooruCatalogStore
         catch (Exception exception) when (BooruCatalogPersistenceException.IsStoreWriteFailure(exception)) { return true; }
     }
 
-    internal void MarkContentUnconfirmed(BooruPostKey key, BooruPostClaimPresence fields)
+    internal void MarkContentUnconfirmed(BooruPostKey key, BooruPostClaimPresence fields, ProfileAdmissionToken? admission = null)
     {
         // Preserve the request marker even if the admission domain refuses the following writer.
         bool firstFailure = _lease.RunExclusive(() =>
@@ -710,8 +740,9 @@ internal sealed class BooruCatalogStore
         });
         if (firstFailure) PublishContentConfirmationChanged(key);
         // A catalog read can itself fail before the normal write-ahead fence is installed.
-        using var admission = _lease.Admission.EnterStoreWriter(CancellationToken.None);
-        _lease.RunStoreWrite(admission, () =>
+        using ProfileAdmissionToken? entered = admission is null ? _lease.Admission.EnterStoreWriter(CancellationToken.None) : null;
+        ProfileAdmissionToken writer = admission ?? entered!;
+        _lease.RunStoreWrite(writer, () =>
         {
             var pending = _changes.PendingContent;
             pending.MaterializeOrphans(key.SourceId, key.InstanceId, () => ReadStorageRelocationSnapshot().Posts);
@@ -1101,15 +1132,16 @@ internal sealed class BooruCatalogStore
     /// </remarks>
     internal BooruPostRecord RecordObservation(BooruPostClaim post, DateTimeOffset observedAtUtc, BooruFindingKind kind,
         string? watcherId, string? query, Func<BooruPostRecord, BooruOriginalIntentUpdate?>? decideIntent = null,
-        CancellationToken cancellationToken = default, BooruCatalogPageBatch? batch = null)
+        CancellationToken cancellationToken = default, BooruCatalogPageBatch? batch = null, ProfileAdmissionToken? admission = null)
     {
         if (batch is not null && !ReferenceEquals(batch.Store, this))
             throw new ArgumentException("The page batch belongs to a different catalog store.", nameof(batch));
         ArgumentNullException.ThrowIfNull(post);
         ValidatePostClaim(post);
         ValidateFindingArguments(post.Identity, kind, watcherId, query);
-        using ProfileAdmissionToken admission = _lease.Admission.EnterStoreWriter(cancellationToken);
-        return RunCatalogWrite(admission, () =>
+        using ProfileAdmissionToken? entered = admission is null ? _lease.Admission.EnterStoreWriter(cancellationToken) : null;
+        ProfileAdmissionToken writer = admission ?? entered!;
+        return RunCatalogWrite(writer, () =>
         {
             lock (_sync)
             {
@@ -1123,6 +1155,11 @@ internal sealed class BooruCatalogStore
                     if (batch.IsClosed) throw new InvalidOperationException("The Booru page batch is closed.");
                     if (batch.Posts.TryGetValue(post.Identity, out var staged))
                     {
+                        if (!SamePost(staged.Before, before))
+                        {
+                            batch.MarkInputPostConflicted();
+                            throw new PagePublicationCancelledException();
+                        }
                         before = staged.Before;
                         current = staged.After;
                     }
@@ -1132,7 +1169,7 @@ internal sealed class BooruCatalogStore
                     kind, watcherId, query, observed, cache.Vocabulary);
                 if (decideIntent?.Invoke(next) is BooruOriginalIntentUpdate update)
                     next = WithOriginalIntent(next, update);
-                if (batch is null) return WritePostLocked(cache, index, next, admission, cancellationToken);
+                if (batch is null) return WritePostLocked(cache, index, next, writer, cancellationToken);
 
                 BooruPostRecord frozen = FreezePostRecord(next, cache.Vocabulary, cache.TagTable, batch.Tags, existing: current);
                 ValidatePostRecord(frozen);
@@ -1144,12 +1181,14 @@ internal sealed class BooruCatalogStore
 
     /// <summary>Fences changed fields before replacing the catalog and releases only confirmed fields afterward.</summary>
     internal bool SaveObservedContent(BooruPostKey identity, DateTimeOffset observed, CancellationToken cancellationToken,
-        BooruPostClaim? content, bool withdraw, BooruPostClaimPresence confirmed, BooruPostClaim? observedMedia = null)
+        BooruPostClaim? content, bool withdraw, BooruPostClaimPresence confirmed, BooruPostClaim? observedMedia = null,
+        ProfileAdmissionToken? admission = null)
     {
         ValidateIdentity(identity);
         DateTimeOffset observedAtUtc = observed.ToUniversalTime();
-        using ProfileAdmissionToken admission = _lease.Admission.EnterStoreWriter(cancellationToken);
-        return RunCatalogWrite(admission, () =>
+        using ProfileAdmissionToken? entered = admission is null ? _lease.Admission.EnterStoreWriter(cancellationToken) : null;
+        ProfileAdmissionToken writer = admission ?? entered!;
+        return RunCatalogWrite(writer, () =>
         {
             lock (_sync)
             {
@@ -1174,13 +1213,13 @@ internal sealed class BooruCatalogStore
                 bool changed = false;
                 if (withdraw)
                 {
-                    changed = WriteWithdrawalLocked(cache, index, identity, observedAtUtc, content, admission, cancellationToken);
+                    changed = WriteWithdrawalLocked(cache, index, identity, observedAtUtc, content, writer, cancellationToken);
                     confirmed |= BooruPostClaimPresence.Media;
                 }
                 else if (content is not null)
                 {
                     var next = Merged(cache, index, FreezeClaim(content, cache.Vocabulary, cache.TagTable), observedAtUtc);
-                    WritePostLocked(cache, index, next, admission, cancellationToken);
+                    WritePostLocked(cache, index, next, writer, cancellationToken);
                     changed = true;
                 }
                 var remaining = required & ~confirmed;
@@ -1794,7 +1833,10 @@ internal sealed class BooruCatalogStore
                     {
                         int index = IndexOf(cache, key);
                         if (!SamePost(before, index < 0 ? null : posts[index]))
+                        {
+                            batch.MarkInputPostConflicted();
                             throw new IOException("A Booru post changed before its watcher page could be committed.");
+                        }
                         posts[index < 0 ? count++ : index] = after;
                         if (!key.IsLegacyDanbooru) schema = BooruCatalogSnapshot.ScopedIdentitySchemaVersion;
                     }

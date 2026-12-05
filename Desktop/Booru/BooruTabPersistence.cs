@@ -77,7 +77,7 @@ internal sealed class BooruTabPersistence : IDisposable
             }
             _restoring = false;
             _view.SetSearchTabsRestoring(false);
-            if (!_pendingContentFilters.IsEmpty) Schedule();
+            if (!_pendingContentFilters.IsEmpty || Volatile.Read(ref _catalogChanged) != 0) Schedule();
         });
     }
 

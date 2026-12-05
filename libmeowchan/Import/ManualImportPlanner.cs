@@ -5,6 +5,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Booru;
 using MeowChan.Gallery;
 using MeowChan.Persistence;
 using MeowChan.Storage;
@@ -94,7 +95,7 @@ internal sealed record ManualImportCheckProgress(int FilesDone, int FilesTotal, 
 internal sealed class ManualImportKnownMedia
 {
     private readonly Dictionary<string, int> _counts;
-    private readonly Dictionary<string, List<(string Directory, string AssetId)>> _files = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, List<MediaLibraryEntry>> _entries = new(StringComparer.Ordinal);
 
     internal ManualImportKnownMedia(IReadOnlyDictionary<string, int> counts, bool complete)
     {
@@ -102,32 +103,24 @@ internal sealed class ManualImportKnownMedia
         Complete = complete;
     }
 
-    /// <summary>The manifest records (folder and asset id) the index lists for a digest: where a copy can be verified.</summary>
-    internal IReadOnlyList<(string Directory, string AssetId)> Files(string sha256) =>
-        _files.TryGetValue(sha256, out List<(string, string)>? files) ? files : Array.Empty<(string, string)>();
+    internal IReadOnlyList<MediaLibraryEntry> Entries(string sha256) =>
+        _entries.TryGetValue(sha256, out List<MediaLibraryEntry>? entries) ? entries : Array.Empty<MediaLibraryEntry>();
 
     internal static ManualImportKnownMedia Empty { get; } = new(new Dictionary<string, int>(), true);
 
     internal bool Complete { get; }
-    internal int Occurrences(string sha256) => _counts.GetValueOrDefault(sha256);
+    internal int UnlocatedOccurrences(string sha256) => _counts.GetValueOrDefault(sha256);
 
     internal static ManualImportKnownMedia From(MediaLibrarySnapshot snapshot)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
-        Dictionary<string, int> counts = new(StringComparer.Ordinal);
-        Dictionary<string, List<(string, string)>> files = new(StringComparer.Ordinal);
+        ManualImportKnownMedia known = new(new Dictionary<string, int>(), snapshot.Complete);
         foreach (MediaLibraryEntry entry in snapshot.Entries)
             if (entry.Presence == MediaLibraryPresence.Present && entry.Sha256 is { Length: 64 } sha)
             {
-                counts[sha] = counts.GetValueOrDefault(sha) + 1;
-                if (entry.Directory != null && entry.AssetId != null)
-                {
-                    if (!files.TryGetValue(sha, out List<(string, string)>? list)) files[sha] = list = new();
-                    if (!list.Contains((entry.Directory, entry.AssetId))) list.Add((entry.Directory, entry.AssetId));
-                }
+                if (!known._entries.TryGetValue(sha, out List<MediaLibraryEntry>? entries)) known._entries[sha] = entries = new();
+                entries.Add(entry);
             }
-        ManualImportKnownMedia known = new(counts, snapshot.Complete);
-        foreach (KeyValuePair<string, List<(string, string)>> pair in files) known._files[pair.Key] = pair.Value;
         return known;
     }
 }
@@ -144,7 +137,8 @@ internal static class ManualImportPlanner
 
     internal static async Task<ManualImportPlan> PlanAsync(ManualImportRequest request, ManualImportLimits limits, string? downloadRoot,
         Func<CancellationToken, Task<ManualImportKnownMedia>> knownMedia, IProgress<ManualImportCheckProgress>? progress,
-        CancellationToken token, bool? caseInsensitivePaths = null, string? profileDirectory = null)
+        CancellationToken token, bool? caseInsensitivePaths = null, string? profileDirectory = null,
+        Func<MediaContentBoundary>? readBoundary = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(limits);
@@ -286,29 +280,41 @@ internal static class ManualImportPlanner
 
         ManualImportKnownMedia known = await knownMedia(token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
+        bool StillAllowed(MediaLibraryEntry entry) => !IsBooru(entry) || readBoundary?.Invoke().Allows(entry) == true;
+        Dictionary<string, MediaLibraryEntry?> verified = new(StringComparer.Ordinal);
+        foreach (ManualImportCandidate item in result)
+        {
+            if (item.Disposition != ManualImportDisposition.New || item.Sha256 is not { } sha || verified.ContainsKey(sha)) continue;
+            verified[sha] = await VerifyAnyAsync(known.Entries(sha), sha, item.Length, StillAllowed, token, profileDirectory)
+                .ConfigureAwait(false);
+        }
+
         HashSet<string> selected = new(StringComparer.Ordinal);
-        Dictionary<string, bool> verified = new(StringComparer.Ordinal);
         int finalImportable = 0;
         long finalBytes = 0;
         for (int index = 0; index < result.Length; index++)
         {
             ManualImportCandidate item = result[index];
             if (item.Disposition != ManualImportDisposition.New || item.Sha256 == null) continue;
+            token.ThrowIfCancellationRequested();
             finalImportable++;
             finalBytes += item.Length;
-            int existing = known.Occurrences(item.Sha256);
-            // The index only says a manifest record matched. Bytes count as present once a listed copy opens with its recorded
-            // length and SHA-256; when every listed copy fails, the file is copied again. An index without file names stays unproven.
-            bool unproven = false;
-            if (existing > 0 && known.Files(item.Sha256) is { Count: > 0 } files)
+            // Recheck even the verified occurrence: a boundary change during verification or another
+            // digest must not turn a now-hidden original into a duplicate claim or inflate the count.
+            int existing = known.UnlocatedOccurrences(item.Sha256);
+            MediaContentBoundary? boundary = null;
+            bool AllowedNow(MediaLibraryEntry entry) => !IsBooru(entry)
+                || readBoundary is not null && (boundary ??= readBoundary()).Allows(entry);
+            bool hasFiles = false;
+            foreach (MediaLibraryEntry entry in known.Entries(item.Sha256))
             {
-                if (!verified.TryGetValue(item.Sha256, out bool proven))
-                    verified[item.Sha256] = proven = await VerifyAnyAsync(files, item.Sha256, item.Length, token, profileDirectory).ConfigureAwait(false);
-                if (!proven) existing = 0;
+                if (!AllowedNow(entry)) continue;
+                existing++;
+                hasFiles |= entry.Directory is not null && entry.AssetId is not null;
             }
-            else unproven = existing > 0;
+            if (hasFiles && (verified[item.Sha256] is not { } proof || !AllowedNow(proof))) existing = 0;
             if (existing > 0)
-                result[index] = item with { Disposition = ManualImportDisposition.AlreadyInLibrary, ExistingOccurrences = existing, ExistingUnverified = unproven };
+                result[index] = item with { Disposition = ManualImportDisposition.AlreadyInLibrary, ExistingOccurrences = existing, ExistingUnverified = !hasFiles };
             else if (!selected.Add(item.Sha256)) result[index] = item with { Disposition = ManualImportDisposition.DuplicateInSelection };
         }
         ManualImportPlanStatus status = finalBytes > limits.MaximumBatchBytes ? ManualImportPlanStatus.BatchTooLarge : ManualImportPlanStatus.Ready;
@@ -317,24 +323,35 @@ internal static class ManualImportPlanner
 
     private const int MaximumVerifiedCandidates = 16;
 
-    private static async Task<bool> VerifyAnyAsync(IReadOnlyList<(string Directory, string AssetId)> files, string sha256, long length,
-        CancellationToken token, string? profileDirectory)
+    private static bool IsBooru(MediaLibraryEntry entry) => entry.BooruPostId is not null || BooruMediaIdentity.IsBooruThread(entry.Thread);
+
+    private static async Task<MediaLibraryEntry?> VerifyAnyAsync(IReadOnlyList<MediaLibraryEntry> entries, string sha256, long length,
+        Func<MediaLibraryEntry, bool> stillAllowed, CancellationToken token, string? profileDirectory)
     {
-        foreach ((string directory, string assetId) in files.Take(MaximumVerifiedCandidates))
+        HashSet<(string Directory, string AssetId)>? tried = null;
+        foreach (MediaLibraryEntry entry in entries)
         {
+            if (tried?.Count == MaximumVerifiedCandidates) break;
             token.ThrowIfCancellationRequested();
+            if (entry.Directory is not { } directory || entry.AssetId is not { } assetId) continue;
             try
             {
+                if (!stillAllowed(entry)) continue;
+                tried ??= new();
+                if (!tried.Add((directory, assetId))) continue;
+                token.ThrowIfCancellationRequested();
                 MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(directory, profileDirectory, token).ConfigureAwait(false);
                 if (manifest.Status != MediaManifestStatus.Available || manifest.FindById(assetId) is not { } asset
                     || asset.Length != length || !string.Equals(asset.Sha256, sha256, StringComparison.OrdinalIgnoreCase)) continue;
+                if (!stillAllowed(entry)) continue;
+                token.ThrowIfCancellationRequested();
                 await using Stream stream = await manifest.OpenVerifiedReadAsync(assetId, token).ConfigureAwait(false);
-                return true;
+                if (stillAllowed(entry)) return entry;
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException) { }
         }
-        return false;
+        return null;
     }
 
     private static async Task<(string Sha256, long Length)> HashAsync(string path, byte[] buffer, long maximum, Action<long> report,

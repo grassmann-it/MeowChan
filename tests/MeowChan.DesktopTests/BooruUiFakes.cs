@@ -113,6 +113,7 @@ internal sealed class FakeBooruSearchPort : IBooruSearchPort
 internal sealed class FakeBooruQueuePort : IBooruQueuePort
 {
     private readonly object _gate = new();
+    internal Func<BooruPostView, BooruPostView?>? OnResolveContent { get; set; }
     internal Func<BooruPostView, BooruLoadOrigin, Task<BooruLoadResult>>? OnLoad { get; set; }
     internal Func<string, Task<bool>>? OnCancel { get; set; }
     internal Func<string, Task<BooruLoadResult>>? OnRetry { get; set; }
@@ -127,6 +128,8 @@ internal sealed class FakeBooruQueuePort : IBooruQueuePort
     internal int StateReads { get; private set; }
 
     public event Action? LocalStatesChanged;
+
+    public BooruPostView? ResolveContent(BooruPostView post) => OnResolveContent is null ? post : OnResolveContent(post);
 
     public Task<BooruLoadResult> LoadOriginalAsync(BooruPostView post, BooruLoadOrigin origin, CancellationToken cancellationToken) =>
         LoadOriginalAsync(post, origin, null, cancellationToken);

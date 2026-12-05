@@ -158,6 +158,13 @@ internal interface IBooruQueuePort
     Task<BooruLoadResult> RetryOriginalAsync(string postId, CancellationToken cancellationToken) =>
         Task.FromResult(new BooruLoadResult(BooruLoadStatus.Failed, "retry_unavailable"));
 
+    /// <summary>
+    /// Explicitly retries one search/one-shot row. Ports backed by a local catalog fall back to initial admission
+    /// when the first attempt failed before creating a stored catalog record.
+    /// </summary>
+    Task<BooruLoadResult> RetryOriginalAsync(BooruPostView post, BooruLoadOrigin origin, string? query,
+        CancellationToken cancellationToken) => RetryOriginalAsync(post.PostId, cancellationToken);
+
     /// <summary>Persists an outstanding refusal without admitting a download.</summary>
     Task<BooruLoadResult> SaveOriginalRefusalAsync(string postId, CancellationToken cancellationToken) =>
         Task.FromResult(new BooruLoadResult(BooruLoadStatus.RefusalPending));

@@ -109,6 +109,11 @@ internal sealed record BooruPostView
         return updated;
     }
 
+    // Keep an undated claim intact for future rule checks and tab saves while still
+    // presenting a stricter known rating (including sensitive-preview treatment).
+    internal BooruPostView WithPresentedRating(BooruRating rating, string? rawRating) =>
+        Rating == rating && RawRating == rawRating ? this : this with { Rating = rating, RawRating = rawRating };
+
     private static Uri? DisplayUrl(BooruMediaVariant? variant, Uri? original) =>
         variant?.Url is { } url && url != original ? url : null;
 }

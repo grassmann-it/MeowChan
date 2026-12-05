@@ -187,13 +187,19 @@ public sealed partial class MediaPage
             await Task.Delay(100, token).ConfigureAwait(false);
     }
 
-    private static async Task<Stream?> OpenForAudioProbeAsync(RecentManifestViews manifests, MediaLibraryEntry entry, CancellationToken token)
+    private bool AllowsBooruAudioProbe(MediaLibraryEntry entry) =>
+        new MediaContentBoundary(ReadContentProfile?.Invoke()?.Filter, ReadBooruCatalog).Allows(entry);
+
+    internal async Task<Stream?> OpenForAudioProbeAsync(RecentManifestViews manifests, MediaLibraryEntry entry, CancellationToken token)
     {
         if (entry.Directory == null || entry.AssetId == null) return null;
+        bool booru = entry.BooruPostId is not null || BooruMediaIdentity.IsBooruThread(entry.Thread);
+        if (booru && !AllowsBooruAudioProbe(entry)) return null;
         MediaAssetSnapshot manifest;
         try { manifest = await manifests.ReadAsync(entry.Directory, token).ConfigureAwait(false); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException) { return null; }
         // Only the file the index recorded: same hash in the manifest and the same length on disk.
+        if (booru && !AllowsBooruAudioProbe(entry)) return null;
         token.ThrowIfCancellationRequested();
         return MediaLibraryAudioScanner.OpenForProbe(manifest.FindById(entry.AssetId), entry.Sha256, entry.Length);
     }

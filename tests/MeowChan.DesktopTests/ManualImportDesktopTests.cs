@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text.Json;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -6,11 +7,14 @@ using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using MeowChan.Archive;
+using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 using MeowChan.Import;
 using MeowChan.Interfaces;
+using MeowChan.Persistence;
 using MeowChan.Storage;
 using MeowChan.Tags;
 
@@ -430,6 +434,92 @@ public sealed class ManualImportDesktopTests : IDisposable
         Assert.Contains("1 could not be saved because the batch folder or its manifest", text);
         Assert.Contains("Try the import again", text);
         Assert.DoesNotContain("after current file", Texts.T("import.cancel.run"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DedupeCheckExcludesBooruMediaWithheldByTheContentBoundary(bool blockedAfterFirstCheck)
+    {
+        using TempDirectory temp = new();
+        string downloads = Path.Combine(temp.Path, "downloads");
+        string source = Path.Combine(temp.Path, "incoming");
+        Directory.CreateDirectory(downloads);
+        Directory.CreateDirectory(source);
+        byte[] allowedBytes = [.. Png, 1];
+        byte[] blockedBytes = [.. Png, 2];
+        await File.WriteAllBytesAsync(Path.Combine(source, "allowed.png"), allowedBytes);
+        await File.WriteAllBytesAsync(Path.Combine(source, "blocked.png"), blockedBytes);
+
+        string profile = Path.Combine(temp.Path, "profile");
+        new Config { DownloadPath = downloads, DownloadsPaused = true }.SaveConfig(profile);
+        using (ProfileLease lease = ProfileLease.Acquire(profile))
+        {
+            lease.Admission.CompleteStartup();
+            BooruContentProfileStore content = new(lease);
+            using (ProfileAdmissionToken writer = lease.Admission.EnterOrdinaryWriter())
+                content.SaveAdmitted(new(BooruPostClaimRating.General, "", []), content.Load().Revision, writer);
+            BooruCatalogStore catalog = new(profile, lease);
+            await SeedBooruOriginalAsync(catalog, downloads, "41", BooruPostClaimRating.General, "g", allowedBytes);
+            await SeedBooruOriginalAsync(catalog, downloads, "42",
+                blockedAfterFirstCheck ? BooruPostClaimRating.General : BooruPostClaimRating.Explicit,
+                blockedAfterFirstCheck ? "g" : "e", blockedBytes);
+        }
+
+        await using DesktopSessionHost host = new(profile, Array.Empty<IImageBoard>());
+        await host.StartAsync();
+        host.ManualImportFreeSpaceForTests = _ => null;
+        MediaLibrarySnapshot index = await MediaLibraryIndexBuilder.BuildAsync(host.OpenArchiveReaderAsync, MediaAssetReader.OpenAsync,
+            readBooruCatalog: host.ReadBooruCatalog, readImportCatalog: host.ReadManualImportCatalog);
+        int builds = 0;
+        using ManualImportKnownMediaSource known = new(_ =>
+        {
+            builds++;
+            return Task.FromResult(ManualImportKnownMedia.From(index));
+        });
+        if (blockedAfterFirstCheck)
+        {
+            ManualImportPlan first = await host.PlanManualImportAsync(new ManualImportRequest([Path.Combine(source, "blocked.png")]),
+                known.GetAsync, null, default);
+            Assert.Equal(ManualImportDisposition.AlreadyInLibrary, Assert.Single(first.Items).Disposition);
+            Assert.IsType<BooruCatalogStore>(host.LocalMediaCatalog).UpsertPost(
+                new("danbooru", "42", BooruPostClaimPresence.Rating, Rating: BooruPostClaimRating.Explicit, RawRating: "e"),
+                DateTimeOffset.UnixEpoch.AddSeconds(1));
+        }
+        ManualImportPlan plan = await host.PlanManualImportAsync(new ManualImportRequest([source]), known.GetAsync, null, default);
+
+        Assert.Equal(1, builds);
+        Assert.Equal(ManualImportDisposition.AlreadyInLibrary,
+            Assert.Single(plan.Items, item => item.Name == "allowed.png").Disposition);
+        Assert.Equal(ManualImportDisposition.New,
+            Assert.Single(plan.Items, item => item.Name == "blocked.png").Disposition);
+    }
+
+    private static async Task SeedBooruOriginalAsync(BooruCatalogStore catalog, string downloads, string id,
+        BooruPostClaimRating rating, string raw, byte[] bytes)
+    {
+        string directory = Path.Combine(downloads, "danbooru", id);
+        Directory.CreateDirectory(directory);
+        string name = id + ".png";
+        string path = Path.Combine(directory, name);
+        await File.WriteAllBytesAsync(path, bytes);
+        var item = new
+        {
+            MediaIdentifier = BooruMediaIdentity.MediaIdentifier(id),
+            Variant = "original",
+            SourceUrl = "https://offline.invalid/" + id,
+            FileName = name,
+            OriginalFileName = name,
+            Length = bytes.Length,
+            Sha256 = Convert.ToHexStringLower(SHA256.HashData(bytes)),
+            Md5 = Convert.ToBase64String(MD5.HashData(bytes))
+        };
+        await File.WriteAllTextAsync(Path.Combine(directory, ".meowchan-manifest.json"),
+            JsonSerializer.Serialize(new { Version = 1, Entries = new Dictionary<string, object> { [name] = item } }));
+        MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(directory);
+        MediaAssetReference asset = Assert.Single(manifest.GetPage());
+        catalog.UpsertPost(new BooruPostClaim("danbooru", id, BooruPostClaimPresence.Rating, Rating: rating, RawRating: raw), DateTimeOffset.UnixEpoch);
+        catalog.LinkLocalAsset("danbooru", id, asset.AssetId, path);
     }
 
     private sealed class FixtureFolder(Uri path) : IStorageFolder

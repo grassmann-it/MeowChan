@@ -42,21 +42,26 @@ internal static class BooruPostInput
 
         string id = text.Trim();
         if (Host(sourceId) is { } host && Uri.TryCreate(id, UriKind.Absolute, out Uri? uri)
-            && uri.Scheme == Uri.UriSchemeHttps && uri.IdnHost == host && uri.IsDefaultPort
-            && uri.UserInfo.Length == 0 && uri.Fragment.Length == 0)
+            && uri.Scheme == Uri.UriSchemeHttps
+            && (uri.IdnHost == host || sourceId == "konachan" && uri.IdnHost == "konachan.net")
+            && uri.IsDefaultPort && uri.UserInfo.Length == 0 && uri.Fragment.Length == 0)
         {
             if (sourceId == DerpibooruRules.SourceId && ReadDerpibooruPath(uri.AbsolutePath.TrimEnd('/')) is { } imageId)
                 id = imageId;
             else if (SzurubooruSource.Host(sourceId) is not null)
                 return uri.Query.Length == 0 ? SzurubooruSource.ReadPostPath(uri.AbsolutePath) : null;
             else if ((sourceId is "safebooruorg" or "gelbooru") && uri.AbsolutePath == DapiPostPath
-                && uri.Query.StartsWith(DapiPostQuery, StringComparison.Ordinal))
-                id = uri.Query[DapiPostQuery.Length..];
+                && ReadDapiPostId(uri.Query) is { } dapiId)
+                id = dapiId;
             else if (uri.Query.Length == 0 && sourceId != DerpibooruRules.SourceId)
             {
                 const string prefix = "/posts/";
                 if ((sourceId is "konachan" or "yandere") && uri.AbsolutePath.StartsWith(MoebooruPostPath, StringComparison.Ordinal))
+                {
                     id = uri.AbsolutePath[MoebooruPostPath.Length..].TrimEnd('/');
+                    int slash = id.IndexOf('/');
+                    if (slash >= 0) id = id[..slash];
+                }
                 else if (uri.AbsolutePath.StartsWith(prefix, StringComparison.Ordinal))
                 {
                     id = uri.AbsolutePath[prefix.Length..];
@@ -67,6 +72,23 @@ internal static class BooruPostInput
         }
         if (id.StartsWith('#')) id = id[1..];
         return DanbooruPostReference.IsValidPostId(id) ? id : null;
+    }
+
+    private static string? ReadDapiPostId(string query)
+    {
+        if (query.Length <= 1 || query[0] != '?') return null;
+        string? page = null, s = null, id = null;
+        foreach (string part in query[1..].Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            int eq = part.IndexOf('=');
+            if (eq <= 0) continue;
+            string key = part[..eq];
+            string value = part[(eq + 1)..];
+            if (key == "page") page = value;
+            else if (key == "s") s = value;
+            else if (key == "id") id = value;
+        }
+        return page == "post" && s == "view" && id is not null ? id : null;
     }
 
     internal static string? ReadDerpibooruPath(string path)

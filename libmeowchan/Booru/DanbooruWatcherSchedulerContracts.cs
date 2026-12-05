@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Archive;
+using MeowChan.Persistence;
 
 namespace MeowChan.Booru;
 
@@ -91,6 +92,9 @@ internal interface IDanbooruWatcherAdmissionPort
 {
     Task ObserveAsync(BooruPostClaim post, long stamp, CancellationToken cancellationToken) => Task.CompletedTask;
 
+    Task ObserveAsync(BooruPostClaim post, long stamp, ProfileAdmissionToken? admission, CancellationToken cancellationToken) =>
+        ObserveAsync(post, stamp, cancellationToken);
+
     Task<DanbooruWatcherAdmissionResult> AdmitAsync(BooruPostClaim post, string watcherId, string query,
         long stamp, CancellationToken cancellationToken) => AdmitAsync(post, watcherId, query, cancellationToken);
 
@@ -110,6 +114,10 @@ internal interface IDanbooruWatcherAdmissionPort
     Task<DanbooruWatcherStagedAdmission> StageAsync(BooruPostClaim post, string watcherId, string query, long stamp,
         BooruCatalogPageBatch pageBatch, CancellationToken cancellationToken) =>
         DanbooruWatcherStagedAdmission.FromAsync(AdmitAsync(post, watcherId, query, stamp, cancellationToken));
+
+    Task<DanbooruWatcherStagedAdmission> StageAsync(BooruPostClaim post, string watcherId, string query, long stamp,
+        BooruCatalogPageBatch pageBatch, ProfileAdmissionToken? admission, CancellationToken cancellationToken) =>
+        StageAsync(post, watcherId, query, stamp, pageBatch, cancellationToken);
 }
 
 /// <summary>
@@ -118,7 +126,8 @@ internal interface IDanbooruWatcherAdmissionPort
 /// <see cref="Release"/> (after the page commit) or <see cref="Abandon"/> (page not committed).
 /// </summary>
 internal sealed record DanbooruWatcherStagedAdmission(DanbooruWatcherAdmissionResult Result,
-    Func<CancellationToken, Task<DanbooruWatcherAdmissionResult>>? Release = null, Action? Abandon = null)
+    Func<CancellationToken, Task<DanbooruWatcherAdmissionResult>>? Release = null, Action? Abandon = null,
+    bool DeferredToPageCommit = false)
 {
     internal static async Task<DanbooruWatcherStagedAdmission> FromAsync(Task<DanbooruWatcherAdmissionResult> admitted) =>
         new(await admitted.ConfigureAwait(false));

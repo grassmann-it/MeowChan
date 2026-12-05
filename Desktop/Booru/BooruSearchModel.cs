@@ -661,8 +661,9 @@ internal sealed partial class BooruSearchModel : IDisposable
         BooruLoadResult result;
         try
         {
-            if (!IsMediaAllowed(post)) return;
-            result = await queue.LoadOriginalAsync(post, origin, query, operation!.Token).ConfigureAwait(false);
+            result = IsMediaAllowed(post)
+                ? await queue.LoadOriginalAsync(post, origin, query, operation!.Token).ConfigureAwait(false)
+                : new BooruLoadResult(BooruLoadStatus.Failed, BooruCodes.ContentBlocked);
         }
         catch (OperationCanceledException) { result = new BooruLoadResult(BooruLoadStatus.Failed, "canceled"); }
         catch (Exception exception) when (exception is not OutOfMemoryException) { result = new BooruLoadResult(BooruLoadStatus.Failed, "exception"); }
@@ -736,9 +737,10 @@ internal sealed partial class BooruSearchModel : IDisposable
         BooruLoadResult result;
         try
         {
-            if (!IsMediaAllowed(post)) return;
-            result = await (saveRefusal ? queue.SaveOriginalRefusalAsync(post.PostId, operation.Token)
-                : queue.RetryOriginalAsync(post.PostId, operation.Token)).ConfigureAwait(false);
+            result = IsMediaAllowed(post)
+                ? await (saveRefusal ? queue.SaveOriginalRefusalAsync(post.PostId, operation.Token)
+                    : queue.RetryOriginalAsync(post, target.Origin, target.Query, operation.Token)).ConfigureAwait(false)
+                : new BooruLoadResult(BooruLoadStatus.Failed, BooruCodes.ContentBlocked);
         }
         catch (OperationCanceledException) { result = new BooruLoadResult(BooruLoadStatus.Failed, BooruCodes.Canceled); }
         catch (Exception exception) when (exception is not OutOfMemoryException)

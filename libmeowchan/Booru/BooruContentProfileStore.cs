@@ -168,7 +168,7 @@ internal sealed class BooruContentProfileStore
     internal void CompletePendingTabRedaction(CancellationToken token = default)
     {
         if (!PendingTabRedactions.TryGetValue(_lease, out BooruContentFilter? filter)) return;
-        BooruTabSnapshot.RedactPublished(_lease, filter, token);
+        BooruTabSnapshot.RedactPublished(_lease, filter, token, live: true);
         PendingTabRedactions.Remove(_lease);
     }
 
@@ -293,7 +293,7 @@ internal sealed class BooruContentProfileStore
         try
         {
             // The new rules are durable. Finish the cache step or defer it so the caller can publish this revision.
-            BooruTabSnapshot.RedactPublished(_lease, next.Filter, CancellationToken.None);
+            BooruTabSnapshot.RedactPublished(_lease, next.Filter, CancellationToken.None, live: true);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
         {

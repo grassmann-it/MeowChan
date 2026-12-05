@@ -227,6 +227,76 @@ public sealed class BooruTabCatalogRedactionTests
         Assert.Equal("43", Assert.Single(search.View.HiddenPosts).PostId);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void StartupRedactionAndTabRestoreScrubRowsTheCatalogUpgradedOrTheFenceHolds(bool fenced)
+    {
+        using TempDirectory root = new();
+        string profile = Directory.CreateDirectory(Path.Combine(root.Path, "profile")).FullName;
+        BooruSearchTabState state = new(0, [new("danbooru", BooruPostKey.DefaultInstance, null, "cat",
+            Rows: [new(BooruUiFixtures.Post("41", rawRating: "g").Post, [11, 12, 13]),
+                new(BooruUiFixtures.Post("42", rawRating: "g").Post, [21, 22, 23])])]);
+        string tabsPath = Path.Combine(profile, BooruTabDocument.FileName);
+        byte[] rawV3 = JsonSerializer.SerializeToUtf8Bytes(new { version = BooruTabDocument.Version, state }, BooruTabDocument.Json);
+        byte[] rawV2 = JsonSerializer.SerializeToUtf8Bytes(new { version = 2, state }, BooruTabDocument.Json);
+        using (ProfileLease seed = ProfileLease.Acquire(profile))
+        {
+            seed.Admission.CompleteStartup();
+            SaveRules(seed, new(BooruPostClaimRating.Sensitive, "", []));
+            BooruCatalogStore catalog = new(profile, seed);
+            catalog.UpsertPost(Claim("danbooru", "41", fenced ? BooruPostClaimRating.General : BooruPostClaimRating.Explicit,
+                fenced ? "g" : "e"), DateTimeOffset.UnixEpoch);
+        }
+        if (fenced)
+            File.WriteAllText(Path.Combine(profile, BooruPendingContentStore.FileName),
+                """[{"Post":{"SourceId":"danbooru","InstanceId":"default","PostId":"41"},"Fields":2}]""");
+
+        using ProfileLease lease = ProfileLease.Acquire(profile);
+        lease.Admission.CompleteStartup();
+
+        // 1. Startup / rule-save published redaction must check the catalog and pending fence, not only cached row claims.
+        File.WriteAllBytes(tabsPath, rawV3);
+        using (ProfileAdmissionToken writer = lease.Admission.EnterOrdinaryWriter())
+            Assert.True(new BooruContentProfileStore(lease).TryRedactSavedTabsAdmitted(writer, CancellationToken.None));
+        string afterStartup = File.ReadAllText(tabsPath);
+        Assert.DoesNotContain(Convert.ToBase64String([11, 12, 13]), afterStartup);
+        Assert.Contains(Convert.ToBase64String([21, 22, 23]), afterStartup);
+
+        // 2. Restoring tabs (including legacy v2 migration) must redact against the catalog/fence before rewriting disk.
+        File.WriteAllBytes(tabsPath, rawV2);
+        BooruSearchTabState migrated = Assert.IsType<BooruSearchTabState>(new BooruSearchTabStore(lease).Read());
+        Assert.True(migrated.Tabs[0]!.Rows![0].IsKeyOnly);
+        Assert.False(migrated.Tabs[0]!.Rows![1].IsKeyOnly);
+        string afterMigration = File.ReadAllText(tabsPath);
+        Assert.DoesNotContain(Convert.ToBase64String([11, 12, 13]), afterMigration);
+        Assert.Contains(Convert.ToBase64String([21, 22, 23]), afterMigration);
+    }
+
+    [Fact]
+    public void SavingRulesDuringARequestRedactsHeldEvidenceButKeepsAllowedNeighbors()
+    {
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        lease.Admission.CompleteStartup();
+        SaveRules(lease, new(BooruPostClaimRating.Explicit, "", []));
+        BooruCatalogStore catalog = new(profile.Path, lease);
+        foreach (string id in new[] { "41", "42" })
+            catalog.UpsertPost(Claim("danbooru", id, BooruPostClaimRating.General, "g"), DateTimeOffset.UnixEpoch);
+        BooruSearchTabStore tabs = new(lease);
+        tabs.Write(new(0, [new("danbooru", null, null, "cat",
+            Rows: [new(BooruUiFixtures.Post("41", rawRating: "g").Post, [11, 12, 13]),
+                new(BooruUiFixtures.Post("42", rawRating: "g").Post, [21, 22, 23])])]));
+
+        using (catalog.BeginContentRequest("danbooru"))
+        using (catalog.HoldObservedPage([Claim("danbooru", "41", BooruPostClaimRating.Explicit, "e")]))
+            SaveRules(lease, new(BooruPostClaimRating.General, "", []));
+
+        string saved = File.ReadAllText(Path.Combine(profile.Path, BooruTabDocument.FileName));
+        Assert.DoesNotContain(Convert.ToBase64String([11, 12, 13]), saved);
+        Assert.Contains(Convert.ToBase64String([21, 22, 23]), saved);
+    }
+
     private static BooruPostClaim Claim(string source, string id, BooruPostClaimRating rating, string raw) =>
         new(source, id, BooruPostClaimPresence.Rating, Rating: rating, RawRating: raw);
 

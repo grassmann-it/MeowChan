@@ -104,10 +104,10 @@ internal sealed partial class DesktopSessionHost
         {
             // The add and the content decision share one profile exclusion: a post held or withdrawn at the write
             // never lands in tag-queue.json and is never reported as added. Read the boundary once for the batch.
-            if (frozen.Any(item => BooruMediaIdentity.IsBooruThread(item.Thread)))
+            if (frozen.Any(item => item.BooruPost != null || BooruMediaIdentity.IsBooruThread(item.Thread)))
             {
                 MediaContentBoundary boundary = ReadLocalMediaBoundary();
-                if (frozen.Any(item => BooruMediaIdentity.IsBooruThread(item.Thread) && !boundary.Allows(item.Thread)))
+                if (frozen.Any(item => !boundary.Allows(item.ToLibraryEntry())))
                     throw new InvalidOperationException("The medium is outside the current content boundary.");
             }
             return store.Add(frozen, token);
