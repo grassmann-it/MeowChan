@@ -683,6 +683,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
     // Instance-scoped deterministic test observer, unset in production: invoked inside the open
     // deletion transaction after each owner's DELETE, with the number of owners processed so far.
     internal Action<int>? PruneDeleteObserver { get; set; }
+    internal Action? BeforePruneBackupDirectoryFlushForTests { get; set; }
 
     // The startup snapshot supplies only validated keys and generation fences. The write
     // transaction revalidates the owners that actually have something to prune.
@@ -770,7 +771,17 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
                     if (check.ExecuteScalar() as string != "ok" || CountRows(copied, null) != expected)
                         throw new InvalidDataException("The written copy does not match the work journal.");
                 }
+                using var directory = OperatingSystem.IsWindows() ? null : ProfileDirectoryIdentity.OpenDirectory(_lease.ProfileDirectory);
+                if (directory != null) _lease.EnsureDirectoryIdentity(directory);
                 File.Move(partial, backup, overwrite: true);
+                if (directory != null)
+                {
+                    // Flushing the SQLite file does not make the rename durable. In WAL mode the
+                    // following DELETE commit need not sync the directory with the backup entry.
+                    BeforePruneBackupDirectoryFlushForTests?.Invoke();
+                    ProfileDirectoryIdentity.FlushPosixDirectory(directory);
+                    _lease.EnsureDirectoryIdentity(directory);
+                }
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or SqliteException or InvalidDataException)
             {

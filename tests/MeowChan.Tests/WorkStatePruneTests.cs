@@ -180,6 +180,35 @@ public sealed class WorkStatePruneTests
     }
 
     [Fact]
+    public void FailedBackupDirectoryFlushKeepsRowsEvenAfterTheBackupWasRenamed()
+    {
+        if (OperatingSystem.IsWindows()) return; // Directory fsync is the POSIX publication barrier.
+        using TempDirectory directory = new();
+        using ProfileLease lease = ProfileLease.Acquire(directory.Path);
+        WorkStateStore work = new(directory.Path, lease);
+        Seed(work, directory.Path);
+        string[] before = AllRows(Journal(directory.Path));
+        string backup = Path.Combine(directory.Path, WorkStateStore.PruneBackupFileName);
+        work.PruneDeleteObserver = _ => throw new InvalidOperationException("Pruned without a durable backup.");
+        work.BeforePruneBackupDirectoryFlushForTests = () =>
+        {
+            Assert.Equal(before, AllRows(backup));
+            Assert.Equal(before, AllRows(Journal(directory.Path)));
+            throw new IOException("Synthetic directory flush failure.");
+        };
+
+        WorkJournalPrune result = work.PruneSupersededMedia(null);
+        Assert.Equal(0, result.Removed);
+        Assert.Contains("Synthetic directory flush failure.", result.Warning!, StringComparison.Ordinal);
+        Assert.Equal(before, AllRows(Journal(directory.Path)));
+
+        work.BeforePruneBackupDirectoryFlushForTests = null;
+        work.PruneDeleteObserver = null;
+        Assert.Equal(new WorkJournalPrune(4, null), work.PruneSupersededMedia(null));
+        Assert.Equal(before, AllRows(backup));
+    }
+
+    [Fact]
     public void InterruptedDeletionLeavesTheJournalUnchangedAndConsistent()
     {
         using TempDirectory directory = new();
