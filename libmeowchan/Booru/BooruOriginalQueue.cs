@@ -430,7 +430,8 @@ internal sealed class BooruOriginalQueue
     {
         // A missing field has no authority, regardless of the observation's age.
         BooruPostClaimPresence useKnown = ContentFields & ~FreshContentFields(candidate, stamp, evidence);
-        if (evidence.Known is { } known) candidate = candidate.WithContent(known, useKnown & known.Fields);
+        if (evidence.Known is { } known && !evidence.NeedsPersistence)
+            candidate = candidate.WithContent(known, useKnown & known.Fields);
         if (stored is not null)
         {
             var storedFields = useKnown & stored.Fields;
@@ -440,11 +441,37 @@ internal sealed class BooruOriginalQueue
                 storedFields &= ~BooruPostClaimPresence.Rating;
             candidate = candidate.WithContent(stored, storedFields);
         }
+        // Unpersisted in-session evidence has not reached the catalog yet, so it supersedes stale stored fields.
+        if (evidence.Known is { } pending && evidence.NeedsPersistence)
+            candidate = candidate.WithContent(pending, useKnown & pending.Fields);
         return candidate;
     }
 
     internal BooruPostClaim ResultContent(BooruPostClaim candidate, long stamp, BooruPostClaim? stored) =>
         CurrentContent(candidate, stamp, stored, ContentEvidence(candidate.Identity));
+
+    internal bool AllowsResultContent(BooruPostClaim candidate, long stamp, BooruPostClaim? stored, out BooruPostClaim current)
+    {
+        ContentObservation evidence = ContentEvidence(candidate.Identity);
+        current = CurrentContent(candidate, stamp, stored, evidence);
+        if (!AllowsContent(current)) return false;
+        // A restored cached row has no receipt stamp: stale stored tags or score must not launder a blocked cached claim.
+        if (stamp == 0 && !AllowsContent(candidate)) return false;
+        // Enforce both in-session observation evidence and stored catalog evidence against non-fresh fields,
+        // so neither a stale catalog snapshot nor an older in-session observation can downgrade a stricter claim.
+        BooruPostClaimPresence useKnown = ContentFields & ~FreshContentFields(candidate, stamp, evidence);
+        if (evidence.Known is { } known)
+        {
+            BooruPostClaimPresence knownFields = useKnown & known.Fields;
+            if (knownFields != 0 && !AllowsContent(current.WithContent(known, knownFields))) return false;
+        }
+        if (stored is not null)
+        {
+            BooruPostClaimPresence storedFields = useKnown & stored.Fields;
+            if (storedFields != 0 && !AllowsContent(current.WithContent(stored, storedFields))) return false;
+        }
+        return true;
+    }
 
     private bool AllowsObservedContent(BooruPostClaim post) =>
         ContentEvidence(post.Identity).Known is not { } known
@@ -776,8 +803,8 @@ internal sealed class BooruOriginalQueue
                             : await existing.PublicationGate.EnterAsync(cancellationToken).ConfigureAwait(false);
                         ContentObservation evidence = ContentEvidence(identity.Post);
                         BooruPostRecord? stored = FindRecord(identity);
-                        BooruPostClaim claim = CurrentContent(seen.Post, seen.ObservationStamp, stored?.Post, evidence);
-                        if (!AllowsContent(claim)) return ContentBlocked(identity);
+                        if (!AllowsResultContent(seen.Post, seen.ObservationStamp, stored?.Post, out BooruPostClaim claim))
+                            return ContentBlocked(identity);
                         // One durable write for the claim, its finding and the decided intent (write-ahead Requested or
                         // Unavailable). The decision runs on the merged record inside the catalog write. Only this
                         // persistence boundary is translated; an IOException later returned by the shared queue must stay

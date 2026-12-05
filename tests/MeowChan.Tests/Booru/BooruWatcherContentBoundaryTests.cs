@@ -263,4 +263,63 @@ public sealed class BooruWatcherContentBoundaryTests
         await TestWait.UntilAsync(() => profile.Catalog.Read().Posts.SingleOrDefault()?.LocalAssetId != null);
         Assert.Equal(SchedulerCdn.OriginalUrl("44"), Assert.Single(cdn.Requests));
     }
+
+    [Fact]
+    public async Task AllowsResultContentEnforcesInSessionEvidenceStoredCatalogAndCachedTabClaims()
+    {
+        using TempDirectory directory = new();
+        using SchedulerCdn cdn = new();
+        using HttpClient client = new(cdn, disposeHandler: false);
+        await using SchedulerProfile profile = new(directory.Path, withQueue: true, cdn);
+        BooruContentFilter filter = new(1, new(BooruPostClaimRating.Sensitive, "blocked_tag", []));
+        BooruOriginalQueue originals = new(profile.Queue!, profile.Catalog, profile.OutputRoot, client,
+            allowsContent: claim => filter.Evaluate(claim).IsAllowed);
+
+        BooruPostClaim cleanStored = new("danbooru", "42",
+            BooruPostClaimPresence.Rating | BooruPostClaimPresence.Tags,
+            Rating: BooruPostClaimRating.General, RawRating: "g",
+            Tags: [new("cat", BooruPostClaimTagCategory.General)]);
+        profile.Catalog.UpsertPost(cleanStored, DateTimeOffset.UnixEpoch);
+
+        long beforeUpgrade = BooruObservationClock.Next();
+        long upgradeStamp = BooruObservationClock.Next();
+        await originals.ObserveContentAsync(cleanStored with { Rating = BooruPostClaimRating.Explicit, RawRating = "e" },
+            upgradeStamp, default);
+
+        // Stale stored snapshot (still General) must not overwrite the newer in-session Explicit observation.
+        Assert.False(originals.AllowsResultContent(cleanStored, beforeUpgrade, cleanStored, out _));
+
+        // A genuinely fresher provider observation (stamp > upgradeStamp) can supersede the older rating.
+        long fresherDowngrade = BooruObservationClock.Next();
+        Assert.True(originals.AllowsResultContent(cleanStored, fresherDowngrade, cleanStored, out _));
+
+        // In-session blacklisted tag must not be overwritten by a stale stored snapshot with clean tags.
+        BooruPostClaim blacklistedTag = cleanStored with
+        {
+            PostId = "43",
+            Tags = [new("blocked_tag", BooruPostClaimTagCategory.General)]
+        };
+        BooruPostClaim clean43 = cleanStored with { PostId = "43" };
+        profile.Catalog.UpsertPost(clean43, DateTimeOffset.UnixEpoch);
+        long beforeTag = BooruObservationClock.Next();
+        await originals.ObserveContentAsync(blacklistedTag, BooruObservationClock.Next(), default);
+        Assert.False(originals.AllowsResultContent(clean43, beforeTag, clean43, out _));
+
+        // Restored cached tab row (stamp == 0) carrying a blacklisted tag must not be laundered by older clean stored tags.
+        BooruPostClaim clean44 = cleanStored with { PostId = "44" };
+        BooruPostClaim cachedBlacklisted44 = clean44 with
+        {
+            Tags = [new("blocked_tag", BooruPostClaimTagCategory.General)]
+        };
+        profile.Catalog.UpsertPost(clean44, DateTimeOffset.UnixEpoch);
+        Assert.False(originals.AllowsResultContent(cachedBlacklisted44, stamp: 0, clean44, out _));
+
+        // Out-of-band direct catalog rating upgrade still blocks an older in-session General observation.
+        BooruPostClaim clean45 = cleanStored with { PostId = "45" };
+        long seen45 = BooruObservationClock.Next();
+        await originals.ObserveContentAsync(clean45, seen45, default);
+        BooruPostClaim explicit45 = clean45 with { Rating = BooruPostClaimRating.Explicit, RawRating = "e" };
+        profile.Catalog.UpsertPost(explicit45, DateTimeOffset.UnixEpoch.AddSeconds(1));
+        Assert.False(originals.AllowsResultContent(clean45, seen45, explicit45, out _));
+    }
 }

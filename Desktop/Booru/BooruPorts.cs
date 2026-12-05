@@ -92,7 +92,10 @@ internal interface IBooruSearchPort
         string? error = null;
         if (result.Status == BooruCallStatus.Ok && result.Value is { } post
             && post.Identity == identity)
+        {
+            using var pageEvidence = queue.HoldObservedPage([post]);
             error = await queue.ObservePostAsync(post, CancellationToken.None).ConfigureAwait(false);
+        }
         else if (result.Status == BooruCallStatus.NotFound && result.ConfirmedMissingPost is { } missing
             && missing.Post == new BooruPostId(ProviderId, postId))
             error = await queue.ObserveOriginalWithdrawalAsync(identity, missing.ObservationStamp,

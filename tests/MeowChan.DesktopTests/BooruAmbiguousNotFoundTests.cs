@@ -142,6 +142,60 @@ public sealed class BooruAmbiguousNotFoundTests
         }
     }
 
+    [Fact]
+    public async Task ReadObservedPostHoldsPageEvidenceDuringObservation()
+    {
+        BooruPost post = new(new("danbooru", "42"), BooruFieldPresence.Rating,
+            new("https://danbooru.donmai.us/posts/42"), Rating: BooruRating.Explicit, RawRating: "e");
+        StubSearchPort searchPort = new("danbooru")
+        {
+            Next = BooruCallResult<BooruPostView>.Ok(BooruPostView.From(post))
+        };
+        TrackingHoldQueuePort queuePort = new();
+
+        BooruCallResult<BooruPostView> observed = await ((IBooruSearchPort)searchPort).ReadObservedPostAsync("42", queuePort, default);
+        Assert.Equal(BooruCallStatus.Ok, observed.Status);
+        Assert.True(queuePort.HeldDuringObserve);
+        Assert.Equal(0, queuePort.ActiveHolds);
+    }
+
+    private sealed class TrackingHoldQueuePort : IBooruQueuePort
+    {
+        internal int ActiveHolds { get; private set; }
+        internal bool HeldDuringObserve { get; private set; }
+
+        public IDisposable HoldObservedPage(IReadOnlyList<BooruPostView> posts)
+        {
+            Assert.Single(posts);
+            ActiveHolds++;
+            return new HoldScope(this);
+        }
+
+        public Task<string?> ObservePostAsync(BooruPostView post, CancellationToken cancellationToken)
+        {
+            HeldDuringObserve = ActiveHolds > 0;
+            return Task.FromResult<string?>(null);
+        }
+
+        public Task<BooruLoadResult> LoadOriginalAsync(BooruPostView post, BooruLoadOrigin origin, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlyDictionary<string, BooruLocalState>> GetLocalStatesAsync(
+            IReadOnlyList<string> postIds, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        private sealed class HoldScope(TrackingHoldQueuePort owner) : IDisposable
+        {
+            private bool _disposed;
+            public void Dispose()
+            {
+                if (_disposed) return;
+                _disposed = true;
+                owner.ActiveHolds--;
+            }
+        }
+    }
+
     private sealed class StubSearchPort(string providerId) : IBooruSearchPort
     {
         public string ProviderId { get; } = providerId;

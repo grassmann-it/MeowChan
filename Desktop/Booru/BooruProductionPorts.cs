@@ -337,8 +337,8 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
         try
         {
             BooruPostClaim claim = BooruClaimMapper.Map(post.Post, _sourceId, _instanceId);
-            BooruPostClaim current = _originals.ResultContent(claim, post.ObservationStamp, stored);
-            if (!_originals.AllowsContent(current)) return null;
+            if (!_originals.AllowsResultContent(claim, post.ObservationStamp, stored, out BooruPostClaim current))
+                return null;
             BooruPost metadata = post.Post;
             if (current.Fields.HasFlag(BooruPostClaimPresence.Rating) && (!claim.Fields.HasFlag(BooruPostClaimPresence.Rating)
                 || claim.Rating != current.Rating || claim.RawRating != current.RawRating))
