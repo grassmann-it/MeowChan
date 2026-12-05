@@ -179,7 +179,8 @@ public sealed class UpdateService : IDisposable
             }
             UpdateState state = _store.Load();
             DateTimeOffset now = _time.GetUtcNow();
-            if (kind == UpdateCheckKind.Automatic && state.LastCheckedUtc is { } last && now - last < AutomaticInterval)
+            if (kind == UpdateCheckKind.Automatic && state.LastCheckedUtc is { } last
+                && now >= last && now - last < AutomaticInterval)
                 return new UpdateCheckResult(UpdateCheckStatus.Throttled, EligibleUpdate(state));
             // Persist the attempt before HTTP, so failed/cancelled attempts also respect the daily limit after restart.
             state = state with { LastCheckedUtc = now };
