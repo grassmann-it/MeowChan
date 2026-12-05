@@ -1523,7 +1523,7 @@ public sealed class StorageRelocationServiceTests
         public async ValueTask DisposeAsync()
         {
             await Service.DisposeAsync();
-            await _queue.StopAllAsync();
+            await _queue.DisposeAsync();
             _provider.Dispose();
             await _archive.DisposeAsync();
             _lease.Dispose();

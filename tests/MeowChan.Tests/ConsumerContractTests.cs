@@ -15,7 +15,7 @@ public sealed class ConsumerContractTests
     {
         using TempDirectory directory = new TempDirectory();
         using StubImageBoard provider = new StubImageBoard();
-        DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth);
+        await using DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth);
         await using Registry registry = CreateRegistry(provider, queue, directory.Path);
         using ManualResetEventSlim release = new ManualResetEventSlim();
         TaskCompletionSource entered = NewCompletion();
@@ -68,7 +68,7 @@ public sealed class ConsumerContractTests
     {
         using TempDirectory directory = new TempDirectory();
         using StubImageBoard provider = new StubImageBoard();
-        DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth);
+        await using DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth);
         await using Registry registry = CreateRegistry(provider, queue, directory.Path);
         TaskCompletionSource failedConsumerCalled = NewCompletion();
         TaskCompletionSource<ThreadSnapshot> completed = new TaskCompletionSource<ThreadSnapshot>(
@@ -189,7 +189,7 @@ public sealed class ConsumerContractTests
         using TempDirectory directory = new TempDirectory();
         using HeldMediaHandler handler = new HeldMediaHandler();
         using StubImageBoard provider = new StubImageBoard(handler);
-        DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth);
+        await using DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth);
         await using Registry registry = CreateRegistry(provider, queue, directory.Path);
         AdmissionResult first = await registry.AddAsync("https://stub.test/g/thread/1").WaitAsync(TestWait.Timeout);
         AdmissionResult second = await registry.AddAsync("https://stub.test/g/thread/2").WaitAsync(TestWait.Timeout);
@@ -394,7 +394,7 @@ public sealed class ConsumerContractTests
         {
             Url = url, OutputRoot = secondRoot, Generation = 7, Intent = WorkIntent.Suppressed, IsThread = !boardWatch
         });
-        DownloadQueue secondQueue = new DownloadQueue(1, UnthrottledBandwidth);
+        await using DownloadQueue secondQueue = new DownloadQueue(1, UnthrottledBandwidth);
         await using Registry second = new Registry([provider], secondQueue, secondRoot, TimeSpan.FromMinutes(1), 60,
             workStore: secondStore);
         if (!memory) await second.StartAsync(lease).WaitAsync(TestWait.Timeout);
@@ -456,7 +456,7 @@ public sealed class ConsumerContractTests
         using StubImageBoard provider = new StubImageBoard();
         ProbeThread thread = new ProbeThread(provider.Board, new Uri("https://stub.test/g/thread/1"));
         provider.ThreadFactory = _ => thread;
-        DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth);
+        await using DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth);
         await using Registry registry = new Registry([provider], queue, directory.Path, TimeSpan.FromMinutes(1), 60,
             sessionStore: new FailOnceSessionStore());
         await registry.RestoreAsync().WaitAsync(TestWait.Timeout);

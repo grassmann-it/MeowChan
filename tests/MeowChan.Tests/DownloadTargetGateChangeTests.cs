@@ -118,7 +118,7 @@ public sealed class DownloadTargetGateChangeTests(ITestOutputHelper output)
                 Content = new ByteArrayContent(request.RequestUri!.AbsolutePath.EndsWith("/small", StringComparison.Ordinal)
                     ? [1, 2, 3] : [1, 2, 3, 4, 5, 6])
             }));
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         queue.UpdateMinimumFreeSpaceBytes(7);
         queue.TargetGate.ProbeOverride = (_, reserve, size, _) =>
             Task.FromResult<string?>((size ?? 0) > 10 - reserve ? "free-space-reserve" : null);

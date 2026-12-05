@@ -116,7 +116,7 @@ public sealed class ConditionalRequestTests
                     new HttpHostDeclaration("8kun.top", HttpHostPurpose.Metadata) }
             };
             _handler = new Transport(respond);
-            _transport = new HttpClient(_handler);
+            _transport = new HttpClient(_handler, disposeHandler: false);
             _http = new PluginHostHttp(_transport, new RequestPolicyState(), new[] { source });
         }
 
@@ -129,6 +129,7 @@ public sealed class ConditionalRequestTests
         {
             _http.Dispose();
             _transport.Dispose();
+            _handler.Dispose();
         }
     }
 

@@ -92,7 +92,7 @@ public sealed class PluginSourceRequestDiagnosticContextTests
             // Even an SDK-reported status cannot turn a proven initial no-send wait into a failure.
             return (wait.RetryAt, wait.ReasonCode, 429);
         }
-        SourceAdapterTests.TestWorker worker = new(async (request, _, token) =>
+        await using SourceAdapterTests.TestWorker worker = new(async (request, _, token) =>
         {
             var wait = await ReadAsync(token);
             return new ThreadDeferred(request.Thread, wait.Retry, wait.Reason, wait.Status);
@@ -103,7 +103,7 @@ public sealed class PluginSourceRequestDiagnosticContextTests
         });
         using PluginSourceImageBoard source = new(worker.Description, "4chan",
             _ => Task.FromResult<IPluginWorkerClient>(worker), media);
-        DownloadQueue queue = new(1, 1048576);
+        await using DownloadQueue queue = new(1, 1048576);
         IThread? thread = catalog ? null : source.GetThread(new Uri(ThreadUrl));
         IBoard? board = catalog ? source.GetBoard(new Uri(BoardUrl)) : null;
         Task CheckAsync() => catalog ? board!.GetThreadsAsync() : thread!.checkThreadAsync(queue);
@@ -161,7 +161,7 @@ public sealed class PluginSourceRequestDiagnosticContextTests
             try { await Task.Delay(Timeout.InfiniteTimeSpan, token); }
             catch (OperationCanceledException) when (returnLateResult) { }
         }
-        SourceAdapterTests.TestWorker worker = new(async (request, _, token) =>
+        await using SourceAdapterTests.TestWorker worker = new(async (request, _, token) =>
         {
             await WaitForStopAsync(token);
             return new ThreadDeferred(request.Thread, DateTimeOffset.UtcNow.AddHours(1), Reason, 429);
@@ -172,7 +172,7 @@ public sealed class PluginSourceRequestDiagnosticContextTests
         });
         using PluginSourceImageBoard source = new(worker.Description, "4chan",
             _ => Task.FromResult<IPluginWorkerClient>(worker), http);
-        DownloadQueue queue = new(1, 1048576);
+        await using DownloadQueue queue = new(1, 1048576);
         IThread? thread = catalog ? null : source.GetThread(new Uri(ThreadUrl));
         IBoard? board = catalog ? source.GetBoard(new Uri(BoardUrl)) : null;
         Task StopAsync() => catalog ? board!.StopMonitoringAsync() : thread!.StopMonitoringAsync();
@@ -216,7 +216,7 @@ public sealed class PluginSourceRequestDiagnosticContextTests
         using HttpClient http = new(transport);
         int calls = 0;
         PluginOperationContext? first = null;
-        SourceAdapterTests.TestWorker worker = new((request, operation, _) =>
+        await using SourceAdapterTests.TestWorker worker = new((request, operation, _) =>
         {
             Interlocked.Increment(ref calls);
             first = operation;
@@ -244,7 +244,7 @@ public sealed class PluginSourceRequestDiagnosticContextTests
         });
         using PluginSourceImageBoard source = new(worker.Description, "4chan",
             _ => Task.FromResult<IPluginWorkerClient>(worker), http);
-        DownloadQueue queue = new(1, 1048576);
+        await using DownloadQueue queue = new(1, 1048576);
         IThread? thread = catalog ? null : source.GetThread(new Uri(ThreadUrl));
         IBoard? board = catalog ? source.GetBoard(new Uri(BoardUrl)) : null;
         INotifyPropertyChanged target = catalog ? board! : thread!;

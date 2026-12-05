@@ -263,13 +263,15 @@ public sealed class ProfileExclusiveOutcomeTests
     {
         private readonly TempDirectory directory = new();
         private readonly List<Task> started = new();
+        private readonly DownloadQueue _queue;
         internal ProfileLease Lease { get; }
         internal Registry Registry { get; }
         private Fixture()
         {
             Lease = ProfileLease.Acquire(directory.Path);
-            DownloadQueue queue = new(1, 1024 * 1024); queue.SetPaused(true);
-            Registry = new(Array.Empty<IImageBoard>(), queue, directory.Path, TimeSpan.FromMinutes(1), 60,
+            _queue = new(1, 1024 * 1024);
+            _queue.SetPaused(true);
+            Registry = new(Array.Empty<IImageBoard>(), _queue, directory.Path, TimeSpan.FromMinutes(1), 60,
                 persistSession: false, workStore: new MemoryWorkStateStore());
             Registry.PrepareProfileProducers(Lease);
         }
@@ -303,6 +305,7 @@ public sealed class ProfileExclusiveOutcomeTests
             Task stop = Registry.StopAsync();
             await Task.WhenAll(started.Select(Observe).Append(stop));
             await Registry.DisposeAsync();
+            await _queue.DisposeAsync();
             await Lease.Admission.DrainAsync();
             Lease.Admission.CompleteShutdown(); Lease.Dispose(); directory.Dispose();
         }

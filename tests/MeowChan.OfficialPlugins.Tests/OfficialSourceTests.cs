@@ -208,7 +208,7 @@ public sealed class OfficialSourceTests
             using LibraryTransport transport = new(json, Fixture("catalog.json"));
             using HttpClient client = new(transport, disposeHandler: false);
             IImageBoard provider = eightKun ? new EightKunImageBoard(client) : new FourChanImageBoard(client);
-            DownloadQueue queue = new(1, 1L << 30);
+            await using DownloadQueue queue = new(1, 1L << 30);
             await using Registry registry = new([provider], queue, Path.Combine(profile, "media"), TimeSpan.FromHours(1), 60,
                 persistSession: false, contentRuntime: runtime);
             // The registry owns startup admission: it moves the shared lease to Ready so that

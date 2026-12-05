@@ -55,7 +55,7 @@ public sealed class LegacyTrashMediaAccessTests
         string parked = Path.Combine(temp.Path, "held-original");
         File.Move(committed.Path, parked);
         await File.WriteAllBytesAsync(committed.Path, Bytes); // A different object with the correct digest.
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         try
         {
             queue.BindProfileLease(lease);
@@ -113,7 +113,7 @@ public sealed class LegacyTrashMediaAccessTests
         var media = new MediaStore();
         Assert.Null(await media.TryRestoreAsync(item, CancellationToken.None));
         Assert.False(Directory.Exists(newDirectory));
-        var queue = new DownloadQueue(1, 1L << 30);
+        await using var queue = new DownloadQueue(1, 1L << 30);
         try
         {
             queue.ConfigureWorkState(work);
@@ -160,7 +160,7 @@ public sealed class LegacyTrashMediaAccessTests
         Assert.Equal(conflictName, Path.GetFileName(original.Path) != "image.png");
         Reserve(owner, original.Path, Bytes, LegacyTrashPhase.Parked);
         File.Move(original.Path, Path.Combine(temp.Path, "held-original"));
-        var queue = new DownloadQueue(1, 1L << 30);
+        await using var queue = new DownloadQueue(1, 1L << 30);
         try
         {
             queue.BindProfileLease(owner);

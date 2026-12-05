@@ -21,7 +21,7 @@ public sealed class DownloadFailureTests
             response.SendAsync(cancellationToken));
         ProbeThread thread = CreateThread(board, totalMediaCount: 1);
         ConcurrentQueue<string> statuses = ObserveStatuses(thread);
-        DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth);
+        await using DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth);
         DownloadItem item = CreateItem(board, thread, directory, "failed");
         int removals = 0;
         using IDisposable removalRegistration = thread.RegisterRemovalSink(_ => Interlocked.Increment(ref removals));
@@ -61,7 +61,7 @@ public sealed class DownloadFailureTests
                 ? failingResponse.SendAsync(cancellationToken)
                 : successfulResponse.SendAsync(cancellationToken));
         ProbeThread thread = CreateThread(board, totalMediaCount: 2);
-        DownloadQueue queue = new DownloadQueue(2, UnthrottledBandwidth);
+        await using DownloadQueue queue = new DownloadQueue(2, UnthrottledBandwidth);
         DownloadItem failedItem = CreateItem(board, thread, directory, "failed");
         DownloadItem successfulItem = CreateItem(board, thread, directory, "successful");
 
@@ -107,7 +107,7 @@ public sealed class DownloadFailureTests
         using StubImageBoard board = StubImageBoardFactory.Create((_, cancellationToken) =>
             response.SendAsync(cancellationToken));
         ProbeThread thread = CreateThread(board, totalMediaCount: 1);
-        DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth);
+        await using DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth);
         DownloadItem item = CreateItem(board, thread, directory, "cancelled");
 
         try

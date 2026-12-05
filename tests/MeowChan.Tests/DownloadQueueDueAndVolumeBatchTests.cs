@@ -185,7 +185,7 @@ public sealed class DownloadQueueDueAndVolumeBatchTests(ITestOutputHelper output
             store.CommitMedia(DueRow(directory.Path, $"m{i:D3}", now.AddMinutes(-200 + i)));
         using StubImageBoard board = new();
         ProbeThread thread = new(board.Board, new Uri(ScheduleUrl));
-        DownloadQueue queue = new(1, long.MaxValue);
+        await using DownloadQueue queue = new(1, long.MaxValue);
         queue.UpdateMinimumFreeSpaceBytes(0);
         int passes = 0;
         ConcurrentQueue<string> admitted = new();
@@ -266,7 +266,7 @@ public sealed class DownloadQueueDueAndVolumeBatchTests(ITestOutputHelper output
         }
         using StubImageBoard board = new();
         ProbeThread thread = new(board.Board, new Uri(ScheduleUrl));
-        DownloadQueue queue = new(1, long.MaxValue);
+        await using DownloadQueue queue = new(1, long.MaxValue);
         queue.UpdateMinimumFreeSpaceBytes(0);
         queue.TargetGate.Block(blocked, new DirectoryNotFoundException("unplugged"));
         ConcurrentQueue<string> admitted = new();
@@ -306,7 +306,7 @@ public sealed partial class DownloadQueueTests
         using TempDirectory directory = new();
         using GatedMediaHandler handler = new();
         using StubImageBoard board = new(handler);
-        DownloadQueue queue = new(25, UnthrottledBandwidth);
+        await using DownloadQueue queue = new(25, UnthrottledBandwidth);
         IThread[] threads = [Thread(board, 201), Thread(board, 202), Thread(board, 203)];
         try
         {

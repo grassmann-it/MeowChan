@@ -238,7 +238,7 @@ public sealed class VichanFamilyExpansionTests
         if (retainRight)
             config.SourceMediaIntegrityPermissions[SourceMediaIntegrityPermission.CreateKey(Family, "lainchan")] =
                 new(Family, "lainchan", true, 1);
-        DownloadQueue queue = new(config.MaxParallelDownloads, config.BandwidthLimiter);
+        await using DownloadQueue queue = new(config.MaxParallelDownloads, config.BandwidthLimiter);
         try
         {
             await using PluginSession session = new(profile.Path, lease, config, queue, Serilog.Core.Logger.None,

@@ -98,7 +98,8 @@ public sealed class UnchangedBodyPilotTests : IDisposable
     public async Task TheHistoryKeepsEvidenceOnlyForASingleCompleted200()
     {
         // A fresh policy per case: request pacing must not turn a first request into a deferral.
-        using (HttpClient transport = new(new Transport()))
+        using (Transport handler = new())
+        using (HttpClient transport = new(handler, disposeHandler: false))
         using (PluginHostHttp host = new(transport, new RequestPolicyState(), [ChanSource()]))
         using (PluginHostHttp.MetadataHistory history = new())
         {
@@ -112,7 +113,8 @@ public sealed class UnchangedBodyPilotTests : IDisposable
             Assert.Null(history.CompletedBodyEvidence());
         }
 
-        using (HttpClient transport = new(new Transport()))
+        using (Transport handler = new())
+        using (HttpClient transport = new(handler, disposeHandler: false))
         using (PluginHostHttp host = new(transport, new RequestPolicyState(), [ChanSource()]))
         using (PluginHostHttp.MetadataHistory history = new())
         {
@@ -121,7 +123,8 @@ public sealed class UnchangedBodyPilotTests : IDisposable
             Assert.Null(history.CompletedBodyEvidence());
         }
 
-        using (HttpClient transport = new(new Transport()))
+        using (Transport handler = new())
+        using (HttpClient transport = new(handler, disposeHandler: false))
         using (PluginHostHttp host = new(transport, new RequestPolicyState(), [ChanSource()]))
         using (PluginHostHttp.MetadataHistory history = new())
         {

@@ -578,7 +578,7 @@ public sealed class CompilerIntegrationTests : IDisposable
         PluginBuildResult first = await Service().BuildAsync(firstPath);
         Success(first);
         string otherPath = Path.Combine(_root, "other path.cs"); await File.WriteAllTextAsync(otherPath, source);
-        PluginCompilationService independent = new(new PluginCompilerOptions(Executable, _bundle, Path.Combine(_root, "independent cache")));
+        await using PluginCompilationService independent = new(new PluginCompilerOptions(Executable, _bundle, Path.Combine(_root, "independent cache")));
         PluginBuildResult other = await independent.BuildAsync(otherPath);
         Success(other);
         Assert.Equal(first.CompilationFingerprint, other.CompilationFingerprint);

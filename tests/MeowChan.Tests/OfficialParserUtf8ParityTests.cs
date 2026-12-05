@@ -26,7 +26,8 @@ public sealed class OfficialParserUtf8ParityTests
         data.Add("bom", [0xEF, 0xBB, 0xBF, .. Encoding.UTF8.GetBytes("""{"posts":[{"no":1,"com":"b"}]}""")]);
         data.Add("double-bom", [0xEF, 0xBB, 0xBF, 0xEF, 0xBB, 0xBF, .. Encoding.UTF8.GetBytes("""{"posts":[{"no":1}]}""")]);
         // Invalid UTF-8 inside a string: the old decode produced U+FFFD; the new path must do the same.
-        data.Add("invalid-utf8-in-string", [.. Encoding.UTF8.GetBytes("""{"posts":[{"no":1,"com":"a"""), 0xFF, 0xC3, .. Encoding.UTF8.GetBytes(""""b"}]}""")]);
+        data.Add("invalid-utf8-in-string",
+            [.. Encoding.UTF8.GetBytes("""{"posts":[{"no":1,"com":"a"""), 0xFF, 0xC3, .. Encoding.UTF8.GetBytes("b\"}]}")]);
         data.Add("invalid-utf8-outside", [.. Encoding.UTF8.GetBytes("""{"posts":[{"no":1}]}"""), 0xFF]);
         return data;
     }

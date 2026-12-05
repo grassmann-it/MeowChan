@@ -232,8 +232,12 @@ public sealed class MediaRevalidationTests
             }
             finally
             {
-                _client.Dispose();
-                _directory.Dispose();
+                try { await _queue.DisposeAsync().AsTask().WaitAsync(TestWait.Timeout); }
+                finally
+                {
+                    _client.Dispose();
+                    _directory.Dispose();
+                }
             }
         }
     }

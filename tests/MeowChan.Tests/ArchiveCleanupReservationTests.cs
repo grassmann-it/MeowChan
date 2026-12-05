@@ -165,7 +165,7 @@ public sealed class ArchiveCleanupReservationTests
     {
         using TempDirectory temp = new();
         using StubImageBoard provider = new();
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         await queue.SetPausedAsync(true);
         try
         {
@@ -186,7 +186,7 @@ public sealed class ArchiveCleanupReservationTests
     {
         using TempDirectory temp = new();
         using StubImageBoard provider = new();
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         await queue.SetPausedAsync(true);
         try
         {
@@ -214,7 +214,7 @@ public sealed class ArchiveCleanupReservationTests
     {
         using TempDirectory temp = new();
         using StubImageBoard provider = new();
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         try
         {
             using IDisposable reservation = Assert.IsAssignableFrom<IDisposable>(queue.TryReserveArchiveCleanup([Target(temp.Path)]));
@@ -244,7 +244,7 @@ public sealed class ArchiveCleanupReservationTests
             DestinationPath = Path.Combine(Target(temp.Path).MediaDirectories[0], "waiting.bin"),
             TargetVolume = volume,
             DownloadUrl = "https://offline.invalid/waiting", Status = MediaWorkStatus.Waiting, DueAt = DateTimeOffset.UtcNow.AddSeconds(-1) }));
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         queue.TargetGate.VolumeOverride = _ => volume;
         queue.ConfigureWorkState(work);
         await queue.SetPausedAsync(true);

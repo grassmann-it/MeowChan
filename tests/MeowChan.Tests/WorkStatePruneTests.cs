@@ -328,7 +328,7 @@ public sealed class WorkStatePruneTests
     private static async Task<Registry> StartAsync(string directory, ProfileLease lease, WorkStateStore work)
     {
         using StubImageBoard provider = new();
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         queue.SetPaused(true);
         Registry registry = new([provider], queue, directory, TimeSpan.FromMinutes(1), 60,
             new SessionStore(directory, lease), workStore: work);

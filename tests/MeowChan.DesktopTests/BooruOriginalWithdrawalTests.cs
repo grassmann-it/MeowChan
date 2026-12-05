@@ -575,7 +575,7 @@ public sealed partial class BooruOriginalWithdrawalTests
         internal DownloadQueue Queue { get; }
         public async ValueTask DisposeAsync()
         {
-            try { await Queue.StopAllAsync().WaitAsync(Deadline); }
+            try { await Queue.DisposeAsync().AsTask().WaitAsync(Deadline); }
             finally { _lease.Dispose(); }
         }
     }

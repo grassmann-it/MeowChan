@@ -22,7 +22,7 @@ public sealed class MediaVariantQueueTests
         using StubImageBoard board = new();
         BaseThread thread = (BaseThread)board.GetThread(new Uri(Url));
         WorkResource owner = Owner(directory, store);
-        DownloadQueue queue = new(1, 1L << 30, 4);
+        await using DownloadQueue queue = new(1, 1L << 30, 4);
         queue.ConfigureWorkState(store); queue.BindWork(thread, owner);
         await queue.SetPausedAsync(true);
         DownloadItem original = Item(board, thread, directory, "x", "original", "same.bin");
@@ -62,7 +62,7 @@ public sealed class MediaVariantQueueTests
         DownloadItem original = Item(board, originalThread, directory, "x--preview", "original", "x--preview.bin");
         DownloadItem preview = Item(board, originalThread, directory, "x", "preview", "variant/preview.bin");
         store.CommitMedia(Work(original)); store.CommitMedia(Work(preview));
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         queue.ConfigureWorkState(store);
         try
         {
@@ -77,7 +77,7 @@ public sealed class MediaVariantQueueTests
             Assert.Equal(new byte[] { 7, 8, 9 }, File.ReadAllBytes(preview.DestinationPath));
         }
         finally { await queue.StopAllAsync().WaitAsync(TestWait.Timeout); }
-        DownloadQueue restarted = new(1, 1L << 30);
+        await using DownloadQueue restarted = new(1, 1L << 30);
         BaseThread restoredThread = (BaseThread)board.GetThread(new Uri(Url));
         restarted.ConfigureWorkState(new WorkStateStore(directory.Path, lease));
         try
@@ -108,7 +108,7 @@ public sealed class MediaVariantQueueTests
         MediaWork previous = Work(item) with { Status = MediaWorkStatus.NeedsIntervention, Failure = "temporary-filter-failure" };
         durable.CommitMedia(previous);
         RetryRaceStore store = new(durable);
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         queue.ConfigureWorkState(store); queue.BindWork(thread, owner);
         try
         {

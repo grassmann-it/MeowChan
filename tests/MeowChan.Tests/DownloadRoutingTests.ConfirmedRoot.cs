@@ -25,7 +25,7 @@ public sealed partial class DownloadRoutingTests
         using HttpClient client = new(transport, disposeHandler: false);
         int hashes = 0;
         MediaStore media = new(File.Move, onFileHashStarting: _ => Interlocked.Increment(ref hashes));
-        DownloadQueue queue = new(1, 1L << 30, media);
+        await using DownloadQueue queue = new(1, 1L << 30, media);
         // Exercise legacy target recovery with explicit observations of a stopped watch.
         queue.CheckInactiveMediaOnlyOnChange = false;
         queue.TargetGate.ProbeOverride = (_, _, _, _) => Task.FromResult<string?>(null);
@@ -93,7 +93,7 @@ public sealed partial class DownloadRoutingTests
         await using ThreadContentRuntime? runtime = capture ? new(profile.Path, lease) : null;
         using RoutingTransport transport = new(newWatch ? [777] : [776], (_, _) => Task.FromResult(HttpStatusCode.OK));
         using HttpClient client = new(transport, disposeHandler: false);
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         int replaced = 1;
         queue.TargetGate.VolumeOverride = path =>
             Volatile.Read(ref replaced) != 0 && (path == ThreadDirectory(b) || path == b && !separateChildMount)

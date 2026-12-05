@@ -35,7 +35,7 @@ public sealed class RestoredWatchStaggerTests
         using TempDirectory directory = new();
         using StubImageBoard board = new();
         BudgetTime clock = new();
-        DownloadQueue queue = new(1, 1L << 30, timeProvider: clock);
+        await using DownloadQueue queue = new(1, 1L << 30, timeProvider: clock);
         ProbeThread thread = Assert.IsType<ProbeThread>(board.GetThread(new Uri(Url)));
         try
         {
@@ -63,7 +63,7 @@ public sealed class RestoredWatchStaggerTests
         using TempDirectory directory = new();
         using StubImageBoard board = new();
         BudgetTime clock = new();
-        DownloadQueue queue = new(1, 1L << 30, timeProvider: clock);
+        await using DownloadQueue queue = new(1, 1L << 30, timeProvider: clock);
         ProbeThread thread = Assert.IsType<ProbeThread>(board.GetThread(new Uri(Url)));
         try
         {

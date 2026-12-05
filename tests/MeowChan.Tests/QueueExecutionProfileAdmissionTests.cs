@@ -55,7 +55,7 @@ public sealed class QueueExecutionProfileAdmissionTests
         using ProfileAdmissionToken oldGeneration = lease.Admission.EnterOrdinaryWriter();
         oldGeneration.Dispose();
         ProfileProducerEpoch epoch = new(lease.Admission.EnterOrdinaryWriter());
-        DownloadQueue queue = new(1, long.MaxValue);
+        await using DownloadQueue queue = new(1, long.MaxValue);
         queue.BindProfileLease(lease);
         queue.InstallProfileEpoch(epoch);
         using CancellationTokenSource abandon = new();

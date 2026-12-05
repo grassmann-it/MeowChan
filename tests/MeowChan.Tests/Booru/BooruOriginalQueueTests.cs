@@ -552,7 +552,7 @@ public sealed partial class BooruOriginalQueueTests
         Directory.CreateDirectory(Path.Combine(directory.Path, "queue-profile"));
         using ProfileLease catalogLease = ProfileLease.Acquire(Path.Combine(directory.Path, "catalog-profile"));
         using ProfileLease queueLease = ProfileLease.Acquire(Path.Combine(directory.Path, "queue-profile"));
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         queue.ConfigureWorkState(new WorkStateStore(queueLease.ProfileDirectory, queueLease));
         BooruCatalogStore catalog = new(catalogLease.ProfileDirectory, catalogLease);
         catalogLease.Admission.CompleteStartup();
@@ -679,7 +679,7 @@ public sealed partial class BooruOriginalQueueTests
 
         public async ValueTask DisposeAsync()
         {
-            try { await Queue.StopAllAsync().WaitAsync(TestWait.Timeout); }
+            try { await Queue.DisposeAsync().AsTask().WaitAsync(TestWait.Timeout); }
             finally
             {
                 _client.Dispose();

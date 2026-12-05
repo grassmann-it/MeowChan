@@ -323,7 +323,7 @@ public sealed class SettingsResetCoverageTests : IDisposable
         });
 
         using ProfileLease lease = ProfileLease.Acquire(profile);
-        DownloadQueue queue = new(1, 1024 * 1024);
+        await using DownloadQueue queue = new(1, 1024 * 1024);
         try
         {
             await using PluginSession restarted = new(profile, lease, Config.LoadConfig(profile), queue, Serilog.Core.Logger.None);

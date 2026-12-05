@@ -32,7 +32,7 @@ public sealed class PluginSourceDiagnosticCausalityTests
             : Response(HttpStatusCode.OK, "not valid json")));
         DateTimeOffset retry = ReportedRetry;
         FailureDetail final = new("invalid_metadata", "The response is invalid.", RetryAt: retry);
-        var worker = Worker(host.Description, async token =>
+        await using var worker = Worker(host.Description, async token =>
         {
             HostHttpResult previous = await host.SendAsync("metadata.example", token);
             if (typedFailure) Assert.IsType<HostHttpFailure>(previous);
@@ -53,7 +53,7 @@ public sealed class PluginSourceDiagnosticCausalityTests
     {
         using Host host = new((_, _) => Task.FromResult(Response(HttpStatusCode.Forbidden)));
         FailureDetail final = new("provider_backoff", "synthetic provider decision", 403, ReportedRetry);
-        var worker = Worker(host.Description, async token =>
+        await using var worker = Worker(host.Description, async token =>
         {
             Assert.Equal(403, Assert.IsType<HostHttpResponse>(await host.SendAsync("metadata.example", token)).StatusCode);
             return new Outcome(final);
@@ -89,7 +89,7 @@ public sealed class PluginSourceDiagnosticCausalityTests
         using Host host = new((_, _) => Task.FromResult(Broken(error,
             mode == "ended-403" ? HttpStatusCode.Forbidden : HttpStatusCode.OK)));
         DateTimeOffset retry = ReportedRetry;
-        var worker = Worker(host.Description, async token =>
+        await using var worker = Worker(host.Description, async token =>
         {
             FailureDetail echo = Assert.IsType<HostHttpFailure>(await host.SendAsync("metadata.example", token)).Failure;
             // A fresh record models deserialized SDK data, not in-process object identity.
@@ -124,7 +124,7 @@ public sealed class PluginSourceDiagnosticCausalityTests
             : Response(HttpStatusCode.OK)));
         FailureDetail? final = null;
         DateTimeOffset retry = ReportedRetry;
-        var worker = Worker(host.Description, async token =>
+        await using var worker = Worker(host.Description, async token =>
         {
             FailureDetail echo = Assert.IsType<HostHttpFailure>(await host.SendAsync("metadata.example", token)).Failure;
             if (difference == "later-success")
@@ -150,7 +150,7 @@ public sealed class PluginSourceDiagnosticCausalityTests
             ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new GatedContent(body) }
             : Broken(new HttpRequestException(HttpRequestError.NameResolutionError, "synthetic overlap"))));
         FailureDetail? final = null;
-        var worker = Worker(host.Description, async token =>
+        await using var worker = Worker(host.Description, async token =>
         {
             Task<HostHttpResult> first = host.SendAsync("metadata.example", token);
             try
@@ -172,7 +172,7 @@ public sealed class PluginSourceDiagnosticCausalityTests
         using Host host = new((_, _) => Task.FromResult(Broken(
             new HttpRequestException(HttpRequestError.NameResolutionError, "synthetic earlier page"))));
         FailureDetail? earlier = null;
-        var worker = new SourceAdapterTests.TestWorker((_, _, _) => throw new InvalidOperationException("Catalog only"),
+        await using var worker = new SourceAdapterTests.TestWorker((_, _, _) => throw new InvalidOperationException("Catalog only"),
             host.Description, async (request, _, token) =>
             {
                 if (request.Cursor == null)
@@ -201,7 +201,7 @@ public sealed class PluginSourceDiagnosticCausalityTests
             : Broken(new HttpRequestException(HttpRequestError.NameResolutionError, Secret))));
         // Prime a different operation's cooldown, not the monitored history.
         Assert.IsType<HostHttpDeferred>(await host.SendAsync("second.example").WaitAsync(Deadline));
-        var worker = Worker(host.Description, async token =>
+        await using var worker = Worker(host.Description, async token =>
         {
             Assert.IsType<HostHttpFailure>(await host.SendAsync("metadata.example", token));
             HostHttpDeferred wait = Assert.IsType<HostHttpDeferred>(await host.SendAsync("second.example", token));
@@ -242,7 +242,7 @@ public sealed class PluginSourceDiagnosticCausalityTests
     {
         using Host host = new((_, _) => throw new InvalidOperationException("SDK-only deferred must not send HTTP."));
         DateTimeOffset retry = ReportedRetry;
-        var worker = Worker(host.Description, _ => Task.FromResult(new Outcome(null, new HostHttpDeferred(retry, reason, status))));
+        await using var worker = Worker(host.Description, _ => Task.FromResult(new Outcome(null, new HostHttpDeferred(retry, reason, status))));
         FailureInfo observed = await ObserveAsync(catalog, worker);
         Assert.Equal(FailureKind.Http, observed.Kind);
         Assert.Equal((HttpStatusCode)status, observed.HttpStatusCode);
@@ -293,7 +293,7 @@ public sealed class PluginSourceDiagnosticCausalityTests
         using HttpClient media = new(mediaHandler);
         int calls = 0;
         // Count actual source adapter invocations without altering their result projection.
-        var counted = new SourceAdapterTests.TestWorker((request, operation, token) =>
+        await using var counted = new SourceAdapterTests.TestWorker((request, operation, token) =>
         {
             Interlocked.Increment(ref calls);
             return worker.ReadThreadAsync(request, operation, token);
@@ -303,7 +303,7 @@ public sealed class PluginSourceDiagnosticCausalityTests
             return worker.ReadCatalogAsync(request, operation, token);
         });
         using PluginSourceImageBoard source = new(counted.Description, "4chan", _ => Task.FromResult<IPluginWorkerClient>(counted), media);
-        DownloadQueue queue = new(1, 1048576);
+        await using DownloadQueue queue = new(1, 1048576);
         IThread? thread = catalog ? null : source.GetThread(new Uri("https://boards.4chan.org/g/thread/123"));
         IBoard? board = catalog ? source.GetBoard(new Uri("https://boards.4chan.org/g/")) : null;
         INotifyPropertyChanged target = catalog ? board! : thread!;

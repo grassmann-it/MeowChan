@@ -405,7 +405,7 @@ public sealed class BundledPluginAutoAcceptTests
         using Logger pinLogger = new LoggerConfiguration().MinimumLevel.Verbose().WriteTo.Sink(pinSink).CreateLogger();
         using ProfileLease lease = ProfileLease.Acquire(pinProfile);
         using SemaphoreSlim permissionGate = new(1, 1);
-        DownloadQueue queue = new(settings.MaxParallelDownloads, settings.BandwidthLimiter);
+        await using DownloadQueue queue = new(settings.MaxParallelDownloads, settings.BandwidthLimiter);
         try
         {
             await using PluginSession session = new(pinProfile, lease, settings, queue, pinLogger,

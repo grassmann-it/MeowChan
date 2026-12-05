@@ -297,6 +297,13 @@ internal sealed class PixelDecodeAdmission
     private void Grant(List<Request> granted)
     {
         foreach (Request request in granted)
-            if (!request.Granted.TrySetResult(new Lease(this, request.Bytes))) Return(request.Bytes);
+        {
+            Lease? lease = new(this, request.Bytes);
+            try
+            {
+                if (request.Granted.TrySetResult(lease)) lease = null;
+            }
+            finally { lease?.Dispose(); }
+        }
     }
 }

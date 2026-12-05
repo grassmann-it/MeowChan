@@ -18,7 +18,7 @@ public sealed partial class DownloadQueueTests
         using TempDirectory directory = new TempDirectory();
         using GatedMediaHandler handler = new GatedMediaHandler();
         using StubImageBoard board = new StubImageBoard(handler);
-        DownloadQueue queue = new DownloadQueue(3, UnthrottledBandwidth, maxPendingDownloads: 1);
+        await using DownloadQueue queue = new DownloadQueue(3, UnthrottledBandwidth, maxPendingDownloads: 1);
         DownloadItem first = CreateItem(board, Thread(board, 1), directory, "1/media.bin", "one");
         DownloadItem second = CreateItem(board, Thread(board, 2), directory, "2/media.bin", "two");
         DownloadItem third = CreateItem(board, Thread(board, 3), directory, "3/media.bin", "three");
@@ -56,7 +56,7 @@ public sealed partial class DownloadQueueTests
         using TempDirectory directory = new();
         using GatedMediaHandler handler = new(delayCancellationCompletion: true);
         using StubImageBoard board = new(handler);
-        DownloadQueue queue = new(1, UnthrottledBandwidth);
+        await using DownloadQueue queue = new(1, UnthrottledBandwidth);
         DownloadItem item = CreateItem(board, Thread(board, 1), directory, "media.bin", "one");
         try
         {
@@ -85,7 +85,7 @@ public sealed partial class DownloadQueueTests
         using TempDirectory directory = new();
         using GatedMediaHandler handler = new();
         using StubImageBoard board = new(handler);
-        DownloadQueue queue = new(1, UnthrottledBandwidth);
+        await using DownloadQueue queue = new(1, UnthrottledBandwidth);
         DownloadItem item = CreateItem(board, Thread(board, 1), directory, "media.bin", "one");
         try
         {
@@ -108,7 +108,7 @@ public sealed partial class DownloadQueueTests
         using GatedMediaHandler handler = new();
         using StubImageBoard board = new(handler);
         MediaStore store = new();
-        DownloadQueue queue = new(1, UnthrottledBandwidth, mediaStore: store);
+        await using DownloadQueue queue = new(1, UnthrottledBandwidth, mediaStore: store);
         DownloadItem item = CreateItem(board, Thread(board, 1), directory, "blocked/media.bin", "one");
         DownloadItem seed = CreateItem(board, item.Thread, directory, "blocked/seed.bin", "seed");
         using (MemoryStream payload = new(Payload, writable: false))
@@ -150,7 +150,7 @@ public sealed partial class DownloadQueueTests
     [Fact]
     public async Task PauseGateIsCancellationAwareAndStopReleasesWaiters()
     {
-        DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth);
+        await using DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth);
         queue.SetPaused(true);
         using CancellationTokenSource cancellation = new CancellationTokenSource();
         Task cancelled = queue.WaitUntilResumedAsync(cancellation.Token);
@@ -183,7 +183,7 @@ public sealed partial class DownloadQueueTests
         using TempDirectory directory = new TempDirectory();
         using GatedMediaHandler handler = new GatedMediaHandler();
         using StubImageBoard board = new StubImageBoard(handler);
-        DownloadQueue queue = new DownloadQueue(workerLimit, UnthrottledBandwidth);
+        await using DownloadQueue queue = new DownloadQueue(workerLimit, UnthrottledBandwidth);
         DownloadItem[] items = Enumerable.Range(1, jobCount)
             .Select(id => CreateItem(board, Thread(board, id), directory, $"{id}/media.bin", $"media-{id}"))
             .ToArray();
@@ -225,7 +225,7 @@ public sealed partial class DownloadQueueTests
         using TempDirectory directory = new TempDirectory();
         using GatedMediaHandler handler = new GatedMediaHandler();
         using StubImageBoard board = new StubImageBoard(handler);
-        DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth);
+        await using DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth);
         IThread thread = Thread(board, 1);
         DownloadItem item = CreateItem(board, thread, directory, "target/media.bin", "same-medium");
 
@@ -283,7 +283,7 @@ public sealed partial class DownloadQueueTests
         using TempDirectory directory = new TempDirectory();
         using GatedMediaHandler handler = new GatedMediaHandler();
         using StubImageBoard board = new StubImageBoard(handler);
-        DownloadQueue queue = new DownloadQueue(workerLimit, UnthrottledBandwidth);
+        await using DownloadQueue queue = new DownloadQueue(workerLimit, UnthrottledBandwidth);
         IThread firstThread = Thread(board, 1);
         IThread secondThread = useDifferentThread ? Thread(board, 2) : firstThread;
         Uri sharedUri = new Uri("https://stub.test/media/shared.bin");
@@ -327,7 +327,7 @@ public sealed partial class DownloadQueueTests
         using TempDirectory directory = new TempDirectory();
         using GatedMediaHandler handler = new GatedMediaHandler();
         using StubImageBoard board = new StubImageBoard(handler);
-        DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth);
+        await using DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth);
         DownloadItem item = CreateItem(board, Thread(board, 1), directory, "media.bin", "medium");
 
         try
@@ -358,7 +358,7 @@ public sealed partial class DownloadQueueTests
         using TempDirectory directory = new TempDirectory();
         using GatedMediaHandler handler = new GatedMediaHandler(HttpStatusCode.ServiceUnavailable);
         using StubImageBoard board = new StubImageBoard(handler);
-        DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth);
+        await using DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth);
         DownloadItem item = CreateItem(board, Thread(board, 1), directory, "media.bin", "medium");
 
         try
@@ -388,7 +388,7 @@ public sealed partial class DownloadQueueTests
         using TempDirectory directory = new TempDirectory();
         using GatedMediaHandler handler = new GatedMediaHandler(delayCancellationCompletion: true);
         using StubImageBoard board = new StubImageBoard(handler);
-        DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth);
+        await using DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth);
         IThread oldThread = Thread(board, 1);
         IThread newThread = Thread(board, 1);
         DownloadItem active = CreateItem(board, oldThread, directory, "old/active.bin", "active");
@@ -446,7 +446,7 @@ public sealed partial class DownloadQueueTests
         using TempDirectory directory = new TempDirectory();
         using GatedMediaHandler handler = new GatedMediaHandler(delayCancellationCompletion: true);
         using StubImageBoard board = new StubImageBoard(handler);
-        DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth);
+        await using DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth);
         DownloadItem active = CreateItem(board, Thread(board, 1), directory, "active.bin", "active");
         DownloadItem pending = CreateItem(board, Thread(board, 2), directory, "pending.bin", "pending");
 
@@ -490,7 +490,7 @@ public sealed partial class DownloadQueueTests
         using TempDirectory directory = new TempDirectory();
         using GatedMediaHandler handler = new GatedMediaHandler();
         using StubImageBoard board = new StubImageBoard(handler);
-        DownloadQueue queue = new DownloadQueue(5, UnthrottledBandwidth);
+        await using DownloadQueue queue = new DownloadQueue(5, UnthrottledBandwidth);
 
         try
         {
@@ -522,7 +522,7 @@ public sealed partial class DownloadQueueTests
         using TempDirectory directory = new TempDirectory();
         using GatedMediaHandler handler = new GatedMediaHandler();
         using StubImageBoard board = new StubImageBoard(handler);
-        DownloadQueue queue = new DownloadQueue(5, UnthrottledBandwidth);
+        await using DownloadQueue queue = new DownloadQueue(5, UnthrottledBandwidth);
 
         try
         {
@@ -567,7 +567,7 @@ public sealed partial class DownloadQueueTests
         using TempDirectory directory = new TempDirectory();
         using GatedMediaHandler handler = new GatedMediaHandler();
         using StubImageBoard board = new StubImageBoard(handler);
-        DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth, maxPendingDownloads: 1);
+        await using DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth, maxPendingDownloads: 1);
         try
         {
             Assert.True(queue.TryEnqueue(CreateItem(board, Thread(board, 1), directory, "active.bin", "active")));
@@ -601,7 +601,7 @@ public sealed partial class DownloadQueueTests
         using TempDirectory directory = new TempDirectory();
         using GatedMediaHandler handler = new GatedMediaHandler();
         using StubImageBoard board = new StubImageBoard(handler);
-        DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth, maxPendingDownloads: 1);
+        await using DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth, maxPendingDownloads: 1);
         try
         {
             Assert.True(queue.TryEnqueue(CreateItem(board, Thread(board, 1), directory, "active.bin", "active")));
@@ -626,7 +626,7 @@ public sealed partial class DownloadQueueTests
         using TempDirectory directory = new TempDirectory();
         using GatedMediaHandler handler = new GatedMediaHandler();
         using StubImageBoard board = new StubImageBoard(handler);
-        DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth, maxPendingDownloads: 4);
+        await using DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth, maxPendingDownloads: 4);
         IThread firstBoard = Thread(board, 1);
         IThread secondBoard = Thread(board, 2);
         IThread manual = Thread(board, 3);
@@ -659,7 +659,7 @@ public sealed partial class DownloadQueueTests
         using TempDirectory directory = new TempDirectory();
         using GatedMediaHandler handler = new GatedMediaHandler();
         using StubImageBoard board = new StubImageBoard(handler);
-        DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth, maxPendingDownloads: 1);
+        await using DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth, maxPendingDownloads: 1);
         IThread automatic = Thread(board, 1);
         IThread manual = Thread(board, 2);
         queue.SetThreadPriority(automatic, DownloadPriority.BoardDiscovery);
@@ -697,7 +697,7 @@ public sealed partial class DownloadQueueTests
         using TempDirectory directory = new TempDirectory();
         using GatedMediaHandler handler = new GatedMediaHandler();
         using StubImageBoard board = new StubImageBoard(handler);
-        DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth, maxPendingDownloads: 3);
+        await using DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth, maxPendingDownloads: 3);
         IThread original = Thread(board, 1);
         try
         {
@@ -724,7 +724,7 @@ public sealed partial class DownloadQueueTests
         using TempDirectory directory = new TempDirectory();
         using GatedMediaHandler handler = new GatedMediaHandler();
         using StubImageBoard board = new StubImageBoard(handler);
-        DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth, maxPendingDownloads: 1);
+        await using DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth, maxPendingDownloads: 1);
         IThread active = Thread(board, 1);
         IThread older = Thread(board, 2);
         IThread promoted = Thread(board, 3);
@@ -769,7 +769,7 @@ public sealed partial class DownloadQueueTests
             ThreadUrls = [discoveredUrl, manualUrl], DiscoveredThreadUrls = [discoveredUrl],
             DownloadDirectories = new Dictionary<string, string> { [discoveredUrl] = directory.Path, [manualUrl] = directory.Path }
         });
-        DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth, maxPendingDownloads: 2);
+        await using DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth, maxPendingDownloads: 2);
         await using Registry registry = new Registry([board], queue, directory.Path, TimeSpan.FromSeconds(60), 60, store);
         try
         {
@@ -795,7 +795,7 @@ public sealed partial class DownloadQueueTests
         using TempDirectory directory = new TempDirectory();
         using GatedMediaHandler handler = new GatedMediaHandler();
         using StubImageBoard board = new StubImageBoard(handler);
-        DownloadQueue queue = new DownloadQueue(32, UnthrottledBandwidth, maxPendingDownloads: 8);
+        await using DownloadQueue queue = new DownloadQueue(32, UnthrottledBandwidth, maxPendingDownloads: 8);
         try
         {
             Task[] producers = Enumerable.Range(1, 32).Select(async id =>

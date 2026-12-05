@@ -1055,10 +1055,17 @@ public partial class ArchivePage : UserControl
         using IDisposable admitted = await PixelDecodeAdmission.Shared.AcquireAsync(
             ImageOrientation.EstimateScaledDecodeBytes(codec, target), cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
-        Bitmap bitmap = ImageOrientation.DecodeScaled(codec, target);
-        if (cancellationToken.IsCancellationRequested) { bitmap.Dispose(); cancellationToken.ThrowIfCancellationRequested(); }
-        if (tilePath != null) ImageTileDiskCache.TrySave(tilePath, bitmap);
-        return bitmap;
+        Bitmap? bitmap = null;
+        try
+        {
+            bitmap = ImageOrientation.DecodeScaled(codec, target);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (tilePath != null) ImageTileDiskCache.TrySave(tilePath, bitmap);
+            Bitmap result = bitmap;
+            bitmap = null;
+            return result;
+        }
+        finally { bitmap?.Dispose(); }
     }
 
     private async void OnPreviewClick(object? sender, RoutedEventArgs e)

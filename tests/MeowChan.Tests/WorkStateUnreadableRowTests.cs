@@ -54,7 +54,7 @@ public sealed class WorkStateUnreadableRowTests
         await sessions.SaveAsync(new SessionSnapshot { ThreadUrls = [First, Broken, Last] });
 
         using StubImageBoard provider = new();
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         queue.SetPaused(true);
         await using Registry registry = new([provider], queue, directory.Path,
             TimeSpan.FromMinutes(1), 60, sessions, workStore: work);
@@ -89,7 +89,7 @@ public sealed class WorkStateUnreadableRowTests
         SetPayload(directory.Path, "UPDATE work_media SET payload=$payload WHERE resource_url=$url", Broken, "{\"status\":");
 
         using StubImageBoard provider = new();
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         queue.SetPaused(true);
         await using Registry registry = new([provider], queue, directory.Path,
             TimeSpan.FromMinutes(1), 60, workStore: work);

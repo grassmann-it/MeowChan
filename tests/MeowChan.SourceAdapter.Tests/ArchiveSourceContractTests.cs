@@ -26,7 +26,7 @@ public sealed class ArchiveSourceContractTests
             PostOrder = PostOrderKind.DecimalPostId
         };
         PluginDescription description = original with { PluginId = "numeric-plugin", Sources = new[] { source } };
-        SourceAdapterTests.TestWorker worker = new((request, _, _) => Task.FromResult<ThreadReadResult>(new PluginSdk.ThreadSnapshot(
+        await using SourceAdapterTests.TestWorker worker = new((request, _, _) => Task.FromResult<ThreadReadResult>(new PluginSdk.ThreadSnapshot(
             new SourceThreadSnapshot(request.Thread, new Uri("https://numeric.test/b/thread/1"), "numbers", SourceThreadState.Archived,
                 new[] { "100", "2", "10" }.Select(id => new SourcePost(id, 0, SourceFieldPresence.Text, Text: id)).ToArray()))), description);
         using (ProfileLease lease = ProfileLease.Acquire(profile.Path))
@@ -34,7 +34,7 @@ public sealed class ArchiveSourceContractTests
             await using ThreadContentRuntime content = new(profile.Path, lease);
             await content.InitializeAsync();
             using PluginSourceImageBoard adapter = new(description, source.SourceId, _ => Task.FromResult<IPluginWorkerClient>(worker));
-            DownloadQueue queue = new(1, 1048576);
+            await using DownloadQueue queue = new(1, 1048576);
             WorkStateStore work = new(profile.Path, lease);
             await using Registry registry = new(new[] { adapter }, queue, Path.Combine(profile.Path, "media"), TimeSpan.FromHours(1), 3600,
                 contentRuntime: content, workStore: work);

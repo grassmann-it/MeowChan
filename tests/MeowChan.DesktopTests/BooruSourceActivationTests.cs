@@ -34,7 +34,7 @@ public sealed class BooruSourceActivationTests
         await StageE621FamilyAsync(profile.Path);
 
         Config config = new();
-        DownloadQueue queue = new(config.MaxParallelDownloads, config.BandwidthLimiter);
+        await using DownloadQueue queue = new(config.MaxParallelDownloads, config.BandwidthLimiter);
         try
         {
             await using PluginSession session = new(profile.Path, lease, config, queue, Serilog.Core.Logger.None,
@@ -92,7 +92,7 @@ public sealed class BooruSourceActivationTests
         FakeTimeProvider clock = new();
         await StageE621FamilyAsync(profile.Path);
         Config config = new();
-        DownloadQueue queue = new(config.MaxParallelDownloads, config.BandwidthLimiter);
+        await using DownloadQueue queue = new(config.MaxParallelDownloads, config.BandwidthLimiter);
         try
         {
             await using PluginSession session = new(profile.Path, lease, config, queue, Serilog.Core.Logger.None,

@@ -41,7 +41,7 @@ public sealed partial class BooruPluginRuntimeCompositionTests
         using (ProfileLease lease = ProfileLease.Acquire(profile))
         {
             Config config = new();
-            DownloadQueue queue = new(config.MaxParallelDownloads, config.BandwidthLimiter);
+            await using DownloadQueue queue = new(config.MaxParallelDownloads, config.BandwidthLimiter);
             try
             {
                 await using PluginSession session = new(profile, lease, config, queue, Serilog.Core.Logger.None,

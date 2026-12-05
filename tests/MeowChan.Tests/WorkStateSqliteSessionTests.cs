@@ -56,6 +56,21 @@ public sealed class WorkStateSqliteSessionTests
     }
 
     [Theory]
+    [InlineData(false, "wal", 2L)]
+    [InlineData(true, "delete", 2L)]
+    public void RemovableDrivesKeepFullSyncAndNetworkDrivesKeepTheRollbackJournal(bool network, string mode, long synchronous)
+    {
+        using TempDirectory temp = new();
+        using StorageOverride storage = new(temp.Path, network ? ProfileStorageKind.Network : ProfileStorageKind.Removable);
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        WorkStateStore store = new(temp.Path, lease);
+        store.CommitIntent(Resource(temp.Path));
+        Assert.Equal(mode, store.DatabaseSession.JournalMode);
+        Assert.Equal(synchronous, store.DatabaseSession.Synchronous);
+        if (network) Assert.False(File.Exists(DatabasePath(temp.Path) + "-wal"));
+    }
+
+    [Theory]
     [InlineData("Network", "delete")]
     [InlineData("Unknown", "wal")]
     public void OpeningAnInheritedWalUsesTheCurrentStoragePolicy(string kind, string expected)

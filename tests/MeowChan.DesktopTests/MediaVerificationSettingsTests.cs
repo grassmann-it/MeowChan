@@ -11,7 +11,7 @@ public sealed class MediaVerificationSettingsTests
     public async Task ConfigAndQueueDefaultToThreeDaysAndSixtyRechecksPerMinute()
     {
         Config config = new();
-        DownloadQueue queue = new(1, 1024 * 1024);
+        await using DownloadQueue queue = new(1, 1024 * 1024);
         try
         {
             Assert.Equal(72, config.CompletedMediaVerificationHours);

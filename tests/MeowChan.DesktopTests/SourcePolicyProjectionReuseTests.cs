@@ -235,7 +235,7 @@ public sealed class SourcePolicyProjectionReuseTests(ITestOutputHelper output)
         public async ValueTask DisposeAsync()
         {
             await Session.DisposeAsync();
-            await _queue.StopAllAsync();
+            await _queue.DisposeAsync();
             _media.Dispose();
             _lease.Dispose();
             _profile.Dispose();
