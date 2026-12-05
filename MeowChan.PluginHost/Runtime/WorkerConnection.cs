@@ -320,6 +320,7 @@ internal sealed class WorkerConnection : IAsyncDisposable
         TResponse result;
         bool callSucceeded = false;
         bool publicationStarted = false;
+        bool decodingResponse = false;
         try
         {
             await _codec.TryWritePayloadAsync(outbound, publish =>
@@ -333,6 +334,7 @@ internal sealed class WorkerConnection : IAsyncDisposable
             WireEnvelope response = await pending.Completion.Task.WaitAsync(lifetime.Token).ConfigureAwait(false);
             if (response.Direction == "response") onResponse?.Invoke();
             lifetime.Token.ThrowIfCancellationRequested();
+            decodingResponse = true;
             if (response.Direction == "error")
             {
                 WireFailure error = WireJson.Read<WireFailure>(response.Payload);
@@ -350,14 +352,21 @@ internal sealed class WorkerConnection : IAsyncDisposable
             // Unload is a control request; its owner retires the connection on timeout.
             if (publicationStarted && !unloading)
             {
+                bool awaitingAck = false;
                 try
                 {
                     using CancellationTokenSource grace = new(_options.CancellationGrace);
                     await _codec.WriteAsync(correlation with { Direction = "cancel" }, grace.Token).ConfigureAwait(false);
+                    awaitingAck = true;
                     WireEnvelope ack = await pending.Completion.Task.WaitAsync(grace.Token).ConfigureAwait(false);
                     if (ack.Direction == "response") onResponse?.Invoke();
                 }
-                catch (Exception) { Fail(new PluginWorkerException("unresponsive", "Worker did not cooperate with cancellation.")); _processTree.Kill(); }
+                catch (Exception exception)
+                {
+                    Fail(new PluginWorkerException("unresponsive", "Worker did not cooperate with cancellation."),
+                        awaitingAck && exception is OperationCanceledException && !pending.Completion.Task.IsCompleted ? pending : null);
+                    _processTree.Kill();
+                }
             }
             if (cancellationToken.IsCancellationRequested) throw new OperationCanceledException(cancellationToken);
             throw new PluginWorkerException("timeout", "Plugin operation exceeded its deadline.");
@@ -368,7 +377,8 @@ internal sealed class WorkerConnection : IAsyncDisposable
         }
         catch (Exception exception) when (exception is IOException or System.Text.Json.JsonException or InvalidDataException)
         {
-            Fail(new PluginWorkerException("protocol", exception.Message, exception)); _processTree.Kill();
+            Fail(new PluginWorkerException("protocol", exception.Message, exception), decodingResponse ? pending : null);
+            _processTree.Kill();
             throw new PluginWorkerException("protocol", "Invalid or closed worker protocol.", exception);
         }
         finally
@@ -872,16 +882,22 @@ internal sealed class WorkerConnection : IAsyncDisposable
             await Task.Delay(25).ConfigureAwait(false);
         }
     }
-    private void Fail(Exception exception)
+    private void Fail(Exception exception, Pending? correlatedCall = null)
     {
         if (Interlocked.CompareExchange(ref _failure, exception, null) != null) return;
         string? suspect = null;
-        if (SupportsMultiplexing && exception is PluginWorkerException
-            { Code: "worker-exit" or "memory-limit" or "unresponsive" or "protocol" or "frame-too-large" })
+        if (SupportsMultiplexing)
         {
-            Pending[] active = _pending.Values.Where(call => call.Published && !call.Completion.Task.IsCompleted).ToArray();
-            if (active.Length == 1 && active[0].Envelope.Operation is not ("hello" or "describe" or ProtocolVersion.UnloadOperation))
-                suspect = active[0].Slot.Identity.InstanceId;
+            // A correlated reply may already have completed its pending task. Never
+            // infer a protocol fault from a different call that happens to be waiting.
+            if (correlatedCall == null && exception is PluginWorkerException { Code: "worker-exit" or "memory-limit" })
+            {
+                Pending[] active = _pending.Values.Where(call => call.Published && !call.Completion.Task.IsCompleted).ToArray();
+                if (active.Length == 1) correlatedCall = active[0];
+            }
+            if (correlatedCall is { Published: true } call
+                && call.Envelope.Operation is not ("hello" or "describe" or ProtocolVersion.UnloadOperation))
+                suspect = call.Slot.Identity.InstanceId;
         }
         foreach (Pending pending in _pending.Values) pending.Completion.TrySetException(exception);
         // A failed process invalidates every counter-request immediately, even if the

@@ -207,6 +207,35 @@ public sealed class SharedWorkerHostIsolationGapTests
     }
 
     [Fact]
+    public async Task ReplyDecodeFailureIsAttributedToTheReplyingSlotNotTheWaitingSibling()
+    {
+        using TempWorkspace workspace = new();
+        await using PluginWorkerManager manager = new(new() { MaximumAutomaticRestarts = 0 });
+        PluginWorkerLaunch launch = Launch(workspace.Path);
+        BlockingServices chanServices = new();
+        await using IPluginWorkerClient chan = await manager.StartAsync(launch, ArtifactFromPath(BuiltTestBinaries.LibraryOf(
+            Path.Combine("plugins", "Official", "FourChan"), "MeowChan.Plugin.FourChan"), "decode-chan"),
+            ConfigFor("cfg-chan", "4chan"), chanServices, sharingGroup: "bundled-sources");
+        await using IPluginWorkerClient fixture = await manager.StartAsync(launch,
+            ArtifactFromPath(typeof(FixturePlugin).Assembly.Location, "decode-fixture"),
+            ConfigFor("cfg-fixture", "fixture", "danbooru"), new RecordingServices(_ => "ok"), sharingGroup: "bundled-sources");
+        WorkerConnection connection = Assert.IsType<PluginWorkerClient>(fixture).CurrentConnection!;
+        Assert.Same(connection, Assert.IsType<PluginWorkerClient>(chan).CurrentConnection);
+        string replyingSlot = fixture.Identity.InstanceId;
+
+        Task<CatalogReadResult> waiting = chan.ReadCatalogAsync(new(new("4chan", "g")), new("4chan/g", 1));
+        await chanServices.Started.Task.WaitAsync(Deadline);
+        // The real worker sends a correlated thread result; deliberately require a
+        // scalar on the host side to exercise the reply decoding failure.
+        PluginWorkerException failure = await Assert.ThrowsAsync<PluginWorkerException>(() =>
+            connection.InvokeSlotAsync<ThreadReadRequest, int>(fixture.Identity, "thread", new(new("fixture", "b", "1")),
+                new("fixture/b/1", 1), Deadline, CancellationToken.None).WaitAsync(Deadline));
+        Assert.Equal("protocol", failure.Code);
+        await Assert.ThrowsAsync<PluginWorkerException>(() => waiting.WaitAsync(Deadline));
+        Assert.Equal(replyingSlot, await connection.Terminated.WaitAsync(Deadline));
+    }
+
+    [Fact]
     public async Task RepeatedAttributedCrashesQuarantineOnlyTheCulpritForTheSession()
     {
         using TempWorkspace workspace = new();
@@ -390,6 +419,21 @@ public sealed class SharedWorkerHostIsolationGapTests
             byte[] payload = Encoding.UTF8.GetBytes(responder(request.Url));
             return Task.FromResult<HostHttpResult>(new HostHttpResponse(200, request.Url,
                 new Dictionary<string, string> { ["Content-Type"] = "application/json" }, payload));
+        }
+
+        public Task<ImageAssetChunk> ReadImageAsync(string assetToken, long offset, int count, PluginOperationContext operation, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+    }
+
+    private sealed class BlockingServices : IPluginHostServices
+    {
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task<HostHttpResult> SendHttpAsync(HostHttpRequest request, PluginOperationContext operation, CancellationToken cancellationToken)
+        {
+            Started.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            throw new UnreachableException();
         }
 
         public Task<ImageAssetChunk> ReadImageAsync(string assetToken, long offset, int count, PluginOperationContext operation, CancellationToken cancellationToken) =>
