@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Avalonia;
@@ -922,6 +923,112 @@ public sealed class MediaPageContentBoundaryTests
             release.TrySetResult();
             page.AudioScanProgressForTests = null;
             if (firstScan != null) await firstScan.WaitAsync(deadline);
+        }
+    });
+
+    [Fact]
+    public void RenderSourceOptionsEvaluatesContentBoundaryOnceForSourcesAndBoards() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Texts.Initialize();
+        Texts.SetLanguage("en");
+        using TempDirectory temporary = new();
+        using ProfileLease lease = ProfileLease.Acquire(temporary.Path);
+        lease.Admission.CompleteStartup();
+        BooruContentProfileStore profile = new(lease);
+        SetCeiling(profile, lease, BooruPostClaimRating.General);
+
+        string allowedDir = Path.Combine(temporary.Path, "allowed");
+        string withheldDir = Path.Combine(temporary.Path, "withheld");
+        Directory.CreateDirectory(allowedDir);
+        Directory.CreateDirectory(withheldDir);
+        string allowedPath = Path.Combine(allowedDir, "allowed.png");
+        string withheldPath = Path.Combine(withheldDir, "withheld.png");
+        byte[] allowedBytes = [1, 2, 3, 4];
+        byte[] withheldBytes = [5, 6, 7, 8];
+        await File.WriteAllBytesAsync(allowedPath, allowedBytes);
+        await File.WriteAllBytesAsync(withheldPath, withheldBytes);
+        string allowedHash = Convert.ToHexStringLower(SHA256.HashData(allowedBytes));
+        string withheldHash = Convert.ToHexStringLower(SHA256.HashData(withheldBytes));
+
+        BooruPostKey allowedKey = BooruPostKey.FromLegacy("danbooru", "101");
+        BooruPostKey withheldKey = BooruPostKey.FromLegacy("gelbooru", "102");
+        MediaAssetReference allowedAsset = new(allowedHash, BooruMediaKey.Original(allowedKey).StorageId, "original",
+            "allowed.png", allowedPath, allowedBytes.Length, allowedHash, "https://offline.invalid/101.png",
+            OriginalFileName: "allowed.png", IsCurrent: true);
+        MediaAssetReference withheldAsset = new(withheldHash, BooruMediaKey.Original(withheldKey).StorageId, "original",
+            "withheld.png", withheldPath, withheldBytes.Length, withheldHash, "https://offline.invalid/102.png",
+            OriginalFileName: "withheld.png", IsCurrent: true);
+        MediaAssetSnapshot allowedManifest = new(allowedDir, MediaManifestStatus.Available, 1, "fixture-allowed", [allowedAsset]);
+        MediaAssetSnapshot withheldManifest = new(withheldDir, MediaManifestStatus.Available, 1, "fixture-withheld", [withheldAsset]);
+
+        BooruCatalogSnapshot catalog = new(1,
+        [
+            new("danbooru", "101", new BooruPostClaim("danbooru", "101", BooruPostClaimPresence.Rating,
+                Rating: BooruPostClaimRating.General, RawRating: "g"),
+                DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, allowedAsset.AssetId, allowedPath),
+            new("gelbooru", "102", new BooruPostClaim("gelbooru", "102", BooruPostClaimPresence.Rating,
+                Rating: BooruPostClaimRating.Explicit, RawRating: "e"),
+                DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, withheldAsset.AssetId, withheldPath)
+        ], []);
+
+        int uiThreadId = Environment.CurrentManagedThreadId;
+        bool measuring = false;
+        int uiCatalogReads = 0;
+        MediaPage page = new(
+            _ => throw new FileNotFoundException("This profile has no archived threads."),
+            (directory, _) => Task.FromResult(
+                string.Equals(Path.GetFullPath(directory), Path.GetFullPath(allowedDir), StringComparison.OrdinalIgnoreCase)
+                    ? allowedManifest : withheldManifest))
+        {
+            ReadContentProfile = profile.Load,
+            ReadBooruCatalog = () =>
+            {
+                if (measuring && Environment.CurrentManagedThreadId == uiThreadId) uiCatalogReads++;
+                return catalog;
+            },
+            TileThumbnailDecoder = (_, _) => Task.FromResult<Bitmap?>(null)
+        };
+        Window window = new() { Width = 1200, Height = 800, Content = page };
+        try
+        {
+            window.Show();
+            await page.ActivateAsync();
+            await page.PresentTask;
+            window.UpdateLayout();
+
+            Assert.Equal(2, page.Snapshot!.Entries.Count);
+            ComboBox sourceFilter = Assert.IsType<ComboBox>(typeof(MediaPage).GetField("_sourceFilter", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(page));
+            ComboBox boardFilter = Assert.IsType<ComboBox>(typeof(MediaPage).GetField("_boardFilter", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(page));
+            MethodInfo renderSources = typeof(MediaPage).GetMethod("RenderSourceOptions", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+            uiCatalogReads = 0;
+            measuring = true;
+            try { renderSources.Invoke(page, null); }
+            finally { measuring = false; }
+            Assert.Equal(1, uiCatalogReads);
+            Assert.Equal(2, sourceFilter.ItemCount);
+            Assert.Equal(2, boardFilter.ItemCount);
+            Assert.DoesNotContain(sourceFilter.Items.Cast<object>().Select(item => item.ToString()), label => label == "gelbooru");
+
+            SetCeiling(profile, lease, BooruPostClaimRating.Explicit);
+            page.RefreshContentBoundary();
+            await page.PresentTask;
+            window.UpdateLayout();
+
+            uiCatalogReads = 0;
+            measuring = true;
+            try { renderSources.Invoke(page, null); }
+            finally { measuring = false; }
+            Assert.Equal(1, uiCatalogReads);
+            Assert.Equal(3, sourceFilter.ItemCount);
+            Assert.Equal(3, boardFilter.ItemCount);
+            Assert.Contains(sourceFilter.Items.Cast<object>().Select(item => item.ToString()), label => label == "gelbooru");
+        }
+        finally
+        {
+            page.EndLifetime();
+            window.Close();
         }
     });
 
