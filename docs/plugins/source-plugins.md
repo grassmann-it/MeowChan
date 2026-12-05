@@ -3,7 +3,8 @@
 Start with [VichanFamily](../../plugins/Examples/VichanFamily/VichanFamily.cs) or
 [Kohlchan](../../plugins/Examples/Kohlchan/Kohlchan.cs). The Vichan family includes
 Lainchan and Wizchan. [Endchan](../../plugins/Examples/Endchan/Endchan.cs) is also
-a complete SDK-only implementation. Consult the
+a complete SDK-only implementation; it serves `endchan.net` and, as a source of its
+own, `magrathea.endchan.net`. Consult the
 [Wizchan notes](../../plugins/Examples/VichanFamily/Sites/Wizchan/README.md) and
 [Endchan evidence](../../plugins/Examples/Endchan/README.md) for exact supported
 hosts, routes and limitations. API-family similarity is not provider evidence.

@@ -15,12 +15,23 @@ are required for the corresponding plugin operations. See
    are delivered under `plugins/sources/`. See the [packaging split](README.md#packaged-inventory)
    and [official authoring steps](../../plugins/Official/README.md#authoring-and-local-builds).
    **Danbooru**, **AIBooru**, **e621**, **e926**, **Safebooru.org**,
-   **Gelbooru.com**, **Konachan**, **yande.re** and **Derpibooru** provide Booru post search. Filters include
-   **Image dimensions (example)** and the four [local media filters](local-media-filters.md).
-   Selecting an entry shows
-   its purpose, current status and available actions. Use the category selector
-   for sources, image filters or all plugins. Sources → source details →
-   **Show plugin** is another route to that source's entry.
+   **Gelbooru.com**, **Konachan**, **yande.re** and **Derpibooru** provide Booru post search.
+   Gelbooru.com requires an API key and numeric user ID for searches and
+   individual post lookups. Watchers for that source are withheld in 1.2.0;
+   no account action unlocks them. Filters include **Image dimensions (example)**
+   and the four [local media filters](local-media-filters.md).
+   Use **Show** to switch between sources, image filters and all plugins.
+   **Sources** groups sites under **Imageboards**, **Boorus** and, when applicable,
+   **Other**. A row's status can be blank and its switch may not be available.
+   A warning can say **Review** for a repair or SDK approval, **Restart** for a
+   pending restart, or **Needs attention** for a problem. With no source selected,
+   the **Source overview** groups warnings by the saved on/off state; the list's
+   status filter instead uses runtime activity. Warnings for switched-off sources
+   are folded below. Each warning gives a reason, but only some offer an action
+   (such as **Show details**); a restart notice has no button. The overview is
+   independent of list filters. In a narrow window, it folds to a disclosure arrow
+   and any warning counts. Select a source and choose **Plugin details** for its
+   plugin, then **Back to source** to return.
 2. Choose **Enable plugin** or **Disable plugin** to change availability now.
    These actions use the already selected valid build; manual enablement grants
    no provider-size/MD5 exception. Check each site's switch under **Plugins → Sources**. See
@@ -58,23 +69,24 @@ unresolved metadata conflicts for Kohlchan, Wizchan and Endchan.
 
 Right-click a plugin entry, or focus it and use the context-menu key (normally
 Shift+F10), for its actions. The **Actions** buttons offer the same choices.
-**Open details**, **Open settings**, **View permissions** and **Show developer
+**Show details**, **Open settings**, **View permissions** and **Show developer
 details** take you to the relevant part of that plugin. Unavailable actions show
 their reason. Enable/disable does not save a settings draft; candidate selection
 and rollback remain choices for the next start.
 
-The list shows one card per plugin, active plugins first, then disabled ones, then those
-that are unavailable or not loaded; a plugin that needs attention carries a chip. A plugin
-that comes from several files still has one card ("Files: 2"); its detail lists the files
-under **Files (n)**, and choosing one shows that file's details, build and settings. The
-count in the header counts plugins, not files. Which file is used from the next start on is
-still chosen with **Use this version next start**.
+**All plugins** shows one row per plugin, grouped by type and sorted within each
+group by localized name, with a stable ID to break ties. A plugin with multiple
+builds still has one row. Its details list the builds under **Builds (n)**
+(**Files (n)** in earlier builds). In **Builds (n)**, earlier candidates are
+folded under **Older builds (n)**. Select a build to see its details and settings;
+inspecting it does not change which build runs. To change the
+build for the next start, choose **Use this version next start**.
 
-The plugin's overview shows three steps: **Installed** (the file is in the plugin
-folder), **Enabled** (the plugin is switched on) and **Active** (this build is in use;
-**Active after restart** while a new or changed build waits for the next start), with one
-sentence naming the next action. The steps only display the state; they add no action, so
-approvals, confirmations and the explicit build/SDK choices stay where they are.
+The status card shows whether the plugin is active, off or needs attention,
+with the build, version, date and origin where available. It shows a next step
+only when one is needed, for example when a change takes effect after a restart.
+A pending update alone is not a warning. Expand **Older builds (n)** to inspect
+other builds without changing the active one.
 
 Expand **Developer details** for technical information, **Copy technical details**
 and source editing/testing tools. Ordinary plugin use does not require opening
@@ -83,12 +95,32 @@ this section. To add or edit a trusted `.cs` source, follow the next sections.
 ## Experimental sources and media checks
 
 The supplied experimental board/thread sources are Kohlchan, Wizchan, Endchan,
-Leftypol, 2ch / Двач, Uboachan, ZZZchan, SushiChan, Dobrochan Refuge, 7chan, BBW-Chan,
+Magrathea (`magrathea.endchan.net`, a source of the Endchan plugin with its own
+source ID), Leftypol, 2ch / Двач, Uboachan, ZZZchan, SushiChan, Dobrochan Refuge, 7chan, BBW-Chan,
 CapybaraChan, 8chan.moe and Fchan. Setup lists these sites under **Bundled sources**. MeowChan 1.2 skips the old Anon Imageboards and Guro.cx registrations
 at startup when their bundles are absent.
 Existing profiles keep their saved enable/disable and permission choices; an
 upgrade does not reset them. Registration does not establish live service health;
 see the source-specific notes and dated validation evidence for tested behavior.
+
+### Endchan Magrathea
+
+Once the profile is using the Endchan build that includes **Endchan Magrathea**,
+submit a Magrathea board or thread link under **Downloads → Add**. Submitting a
+URL does not install or select that build. Supported older declarations of the
+bundled Endchan plugin can migrate to the new build. If Magrathea is missing
+after an upgrade, check the Endchan plugin's status. If MeowChan offers a
+bundled repair for your profile, review the proposed change before confirming
+it for the next start. Migration is not guaranteed for manual or differing
+builds. See [updates of bundled plugins](#updates-of-bundled-plugins).
+
+Magrathea and `endchan.net` have separate watches, archives and attachment
+identities, but share the Endchan plugin's on/off switch. Choosing **Activate
+and allow differences** for Magrathea can also turn on Endchan. The size/MD5
+permission applies only to the submitted source and does not carry over from
+Endchan to Magrathea.
+
+### Family plugins and source switches
 
 Wizchan, Leftypol, Uboachan, SushiChan and Dobrochan Refuge (with Lainchan) are sites of the
 **vichan family** plugin, ZZZchan of the **jschan family** plugin. A family
@@ -108,7 +140,7 @@ starts strict again until you allow it once more on the Sources page.
 
 | Sources | Activation confirmation | Integrity behavior |
 | --- | --- | --- |
-| Kohlchan, Wizchan, Endchan, Leftypol, 7chan, BBW-Chan, CapybaraChan, 8chan.moe, Fchan | **Activate and allow differences** | Explicit profile/source permission can allow provider size/MD5 differences. Raw provider values and measured local values remain separate. |
+| Kohlchan, Wizchan, Endchan, Magrathea, Leftypol, 7chan, BBW-Chan, CapybaraChan, 8chan.moe, Fchan | **Activate and allow differences** | Explicit profile/source permission can allow provider size/MD5 differences. Raw provider values and measured local values remain separate. |
 | 2ch / Двач, Uboachan, ZZZchan, SushiChan, Dobrochan Refuge | **Activate source** | Exact provider hashes/sizes remain strict. There is no size/MD5 exception checkbox or automatic grant for these sources. 2ch is the one source here that reports no checksum expectation: its MD5 and size describe a different file than the one it serves (checked in live runs on 11.11.2026), so the MD5 is validated for format but not compared, and the size is kept only as a rounded annotation, never an exact byte expectation or a byte-limit substitute. After an update that dropped the 2ch MD5, the first re-check of an already archived 2ch thread downloads each original once more into the same files (no duplicate tile), and your tags on those media move to the new revision; favorites and ratings are unaffected. |
 
 Experimental describes the current support status. It grants no exception.
@@ -118,7 +150,7 @@ Provider SHA-1 always remains strict, including Uboachan SHA-1 metadata; it is
 compared separately from any MD5 metadata.
 
 The following combined permission flow applies to the sources in the first table
-row (Kohlchan, Wizchan, Endchan, Leftypol, 7chan, BBW-Chan, CapybaraChan,
+row (Kohlchan, Wizchan, Endchan, Magrathea, Leftypol, 7chan, BBW-Chan, CapybaraChan,
 8chan.moe and Fchan):
 
 When you explicitly submit a matching URL for a disabled source, a warning appears
@@ -176,8 +208,7 @@ Release readiness and broader source availability remain separate assessments.
 
 ## Install a source file
 
-1. Open **Plugins** from the application menu or footer (under **More** in compact views). The source detail
-   action **Show plugin** opens the same catalog for that source.
+1. Open **Plugins** from the application menu or footer (under **More** in compact views). From **Sources**, you can also open **Plugin details** for the selected source.
 2. Select **Add plugin…** and choose one `.cs` file. MeowChan copies it into
    `<active profile>/plugins` after the same per-file checks the folder scan applies:
    a single `.cs` source file that is a regular file (not a folder or link), not empty
@@ -309,6 +340,9 @@ bundled target with the same source identities, **Review bundled repairs** now
 shows that review in the same dialog: compare the old and new declaration, correct
 settings in the embedded form, and acknowledge the changes. Any existing special
 rights require their own confirmation; ordinary repair cannot bypass either decision.
+The host can also offer a change review for the verified Endchan bundle that
+adds Magrathea. That exception is specific to the recognized source split; it
+does not make arbitrary source-ID changes reviewable.
 
 **Save reviewed plugin for next start** records the exact reviewed build and
 validated settings without live activation. Restart the app after saving. The old
@@ -384,7 +418,9 @@ catalog](../../Desktop/Localization/SourcesCatalog.cs).
 | Show developer details | Entwicklerdetails anzeigen |
 | Copy technical details | Technische Details kopieren |
 | Open plugin folder | Pluginordner öffnen |
-| Show plugin | Plugin anzeigen |
+| Show details | Details anzeigen |
+| Plugin details | Plugin-Details |
+| Back to source | Zurück zur Quelle |
 | Show in Plugins | In Plugins zeigen |
 | Source, editor and test | Source, Editor und Test |
 | Open in editor | Im Editor öffnen |

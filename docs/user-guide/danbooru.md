@@ -347,7 +347,9 @@ legt, zeigt MeowChan eine Info-Meldung mit dem Titel **Booru-Suchbeobachtung**.
 Sie nennt die Beobachtung und die Zahl der hinzugefügten Originale; bei manuellen
 Treffern erscheint diese Meldung nicht automatisch.
 
-**Entfernen** beendet nur die Beobachtung. Bereits geladene Medien,
+**Entfernen** (auf der Booru-Karte sowie unter **Downloads → Booru-Watcher** im
+Menü **⋯**, im Kontextmenü der Zeile oder mit **Entf**) beendet nur die
+Beobachtung. Bereits geladene Medien,
 Provider-Metadaten, Quelltags, Fundstellen und private MeowChan-Tags werden nicht
 lokal gelöscht. Eine später neu angelegte Beobachtung ist eine neue Beobachtung.
 
