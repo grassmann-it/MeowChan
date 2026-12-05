@@ -19,6 +19,7 @@ public sealed class PluginWorkerManager : IAsyncDisposable
     internal readonly AsyncAdmission OutstandingCalls;
     private readonly object _sync = new();
     private readonly HashSet<PluginWorkerClient> _clients = new();
+    private readonly List<SharedHostEntry> _sharedHosts = new();
     private readonly CancellationTokenSource _shutdown = new();
     private readonly Task _eviction;
     private bool _disposed;
@@ -42,15 +43,17 @@ public sealed class PluginWorkerManager : IAsyncDisposable
 
     public async Task<IPluginWorkerClient> StartAsync(PluginWorkerLaunch launch, PluginArtifact artifact,
         PluginConfiguration configuration, IPluginHostServices services, bool testWorker = false,
-        CancellationToken cancellationToken = default, bool filterWorker = false)
+        CancellationToken cancellationToken = default, bool filterWorker = false, string? sharingGroup = null)
     {
+        string? effectiveGroup = !testWorker && !filterWorker && !string.IsNullOrWhiteSpace(sharingGroup)
+            && _options.MaximumSharedPluginsPerWorker > 1 ? sharingGroup : null;
         PluginWorkerClient client;
         lock (_sync)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            if (_clients.Count >= _options.MaximumQueuedCalls + _options.MaximumProductionWorkers + _options.MaximumTestWorkers)
+            if (_clients.Count >= _options.MaximumQueuedCalls + _options.MaximumProductionWorkers * _options.MaximumSharedPluginsPerWorker + _options.MaximumTestWorkers)
                 throw new PluginWorkerException("capacity", "The number of registered worker revisions is bounded.");
-            client = new(this, launch, artifact, configuration, services, _options with { HeapLimitBytes = filterWorker ? _options.FilterHeapLimitBytes : _options.SourceHeapLimitBytes }, testWorker, _shutdown.Token);
+            client = new(this, launch, artifact, configuration, services, _options with { HeapLimitBytes = filterWorker ? _options.FilterHeapLimitBytes : _options.SourceHeapLimitBytes }, testWorker, _shutdown.Token, effectiveGroup);
             _clients.Add(client);
         }
         try { await client.InitializeAsync(cancellationToken).ConfigureAwait(false); return client; }
@@ -115,14 +118,169 @@ public sealed class PluginWorkerManager : IAsyncDisposable
     {
         PluginWorkerClient[] clients;
         lock (_sync) clients = _clients.ToArray();
+        HashSet<WorkerConnection> seen = new(ReferenceEqualityComparer.Instance);
         long rss = 0, cpu = 0;
         foreach (PluginWorkerClient client in clients)
         {
-            var sample = client.SampleResources();
+            if (client.CurrentConnection is not { } connection || !seen.Add(connection)) continue;
+            var sample = connection.SampleResources();
             rss += sample.RssBytes;
             cpu += sample.CpuMs;
         }
         return (rss, cpu);
+    }
+
+    internal async Task<WorkerSlotLease> StartSlotAsync(PluginWorkerClient owner, PluginWorkerLaunch launch,
+        PluginArtifact artifact, PluginConfiguration configuration, IPluginHostServices services,
+        PluginWorkerOptions options, bool testWorker, string? sharingGroup, Action? onProcessStartAttempt, CancellationToken token)
+    {
+        if (sharingGroup is null || testWorker || options.MaximumSharedPluginsPerWorker <= 1)
+            return await StartDedicatedSlotAsync(owner, launch, artifact, configuration, services, options, testWorker, onProcessStartAttempt, token).ConfigureAwait(false);
+
+        SharedHostKey key = new(sharingGroup, Path.GetFullPath(launch.ExecutablePath),
+            string.Join('\u001f', launch.Arguments), Path.GetFullPath(launch.WorkingDirectory), options.HeapLimitBytes);
+
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            token.ThrowIfCancellationRequested();
+            SharedHostEntry entry;
+            lock (_sync)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                entry = _sharedHosts.FirstOrDefault(candidate => !candidate.Retired && candidate.Key == key
+                        && candidate.ReservedSlots < options.MaximumSharedPluginsPerWorker
+                        && (candidate.Connection == null || candidate.Connection is { IsAlive: true, SupportsMultiplexing: true }))
+                    ?? CreateSharedHostEntry(key);
+                entry.ReservedSlots++;
+            }
+
+            bool attached = false;
+            try
+            {
+                using IDisposable gateLease = await entry.Gate.EnterAsync(token).ConfigureAwait(false);
+                if (entry.Retired || entry.Connection is { IsAlive: false })
+                {
+                    WorkerConnection? dead = null;
+                    lock (_sync)
+                    {
+                        if (entry.Connection is { IsAlive: false } && entry.ActiveSlots <= 0)
+                        {
+                            dead = entry.Connection;
+                            entry.Connection = null;
+                        }
+                        entry.Retired = true;
+                        _sharedHosts.Remove(entry);
+                    }
+                    if (dead != null) await dead.DisposeAsync().ConfigureAwait(false);
+                    continue;
+                }
+
+                if (entry.Connection is { IsAlive: true, SupportsMultiplexing: true } existing)
+                {
+                    PluginArtifact prepared = PrepareArtifactForStartAsync is not null
+                        ? await PrepareArtifactForStartAsync(artifact, token).ConfigureAwait(false) : artifact;
+                    Dictionary<string, string> resources;
+                    using (PerformanceDiagnostics.Measure("plugin.worker.verify", asset: prepared.ExecutionRevision))
+                        resources = await ArtifactVerifier.VerifyAsync(prepared, token).ConfigureAwait(false);
+                    token.ThrowIfCancellationRequested();
+                    onProcessStartAttempt?.Invoke();
+                    PluginWorkerIdentity slotIdentity = new(Guid.NewGuid().ToString("N"), prepared.ExecutionRevision, configuration.Revision);
+                    PluginDescription description = await existing.AttachSlotAsync(slotIdentity, prepared, resources, configuration, services, token).ConfigureAwait(false);
+                    lock (_sync) entry.ActiveSlots++;
+                    attached = true;
+                    return new WorkerSlotLease(existing, slotIdentity, description, (conn, id) => ReleaseSharedSlotAsync(entry, conn, id));
+                }
+
+                WorkerConnection started = await StartConnectionAsync(owner, launch, artifact, configuration, services, options, testWorker: false, onProcessStartAttempt, token).ConfigureAwait(false);
+                try
+                {
+                    if (!started.SupportsMultiplexing)
+                    {
+                        lock (_sync) { entry.Retired = true; _sharedHosts.Remove(entry); }
+                        return new WorkerSlotLease(started, started.Identity, started.Description, static (conn, _) => conn.DisposeAsync().AsTask());
+                    }
+                    lock (_sync)
+                    {
+                        entry.Connection = started;
+                        entry.ActiveSlots = 1;
+                    }
+                    attached = true;
+                    return new WorkerSlotLease(started, started.Identity, started.Description, (conn, id) => ReleaseSharedSlotAsync(entry, conn, id));
+                }
+                catch
+                {
+                    await started.DisposeAsync().ConfigureAwait(false);
+                    throw;
+                }
+            }
+            finally
+            {
+                if (!attached)
+                {
+                    lock (_sync)
+                    {
+                        entry.ReservedSlots--;
+                        if (entry.ReservedSlots <= 0 && entry.ActiveSlots <= 0 && entry.Connection == null)
+                        {
+                            entry.Retired = true;
+                            _sharedHosts.Remove(entry);
+                        }
+                    }
+                }
+            }
+        }
+
+        return await StartDedicatedSlotAsync(owner, launch, artifact, configuration, services, options, testWorker: false, onProcessStartAttempt, token).ConfigureAwait(false);
+    }
+
+    private async Task<WorkerSlotLease> StartDedicatedSlotAsync(PluginWorkerClient owner, PluginWorkerLaunch launch,
+        PluginArtifact artifact, PluginConfiguration configuration, IPluginHostServices services,
+        PluginWorkerOptions options, bool testWorker, Action? onProcessStartAttempt, CancellationToken token)
+    {
+        WorkerConnection connection = await StartConnectionAsync(owner, launch, artifact, configuration, services, options, testWorker, onProcessStartAttempt, token).ConfigureAwait(false);
+        try { return new WorkerSlotLease(connection, connection.Identity, connection.Description, static (conn, _) => conn.DisposeAsync().AsTask()); }
+        catch { await connection.DisposeAsync().ConfigureAwait(false); throw; }
+    }
+
+    private SharedHostEntry CreateSharedHostEntry(SharedHostKey key)
+    {
+        SharedHostEntry created = new(key);
+        _sharedHosts.Add(created);
+        return created;
+    }
+
+    private async Task ReleaseSharedSlotAsync(SharedHostEntry entry, WorkerConnection connection, PluginWorkerIdentity slotIdentity)
+    {
+        using IDisposable gateLease = await entry.Gate.EnterAsync(CancellationToken.None).ConfigureAwait(false);
+        bool disposeProcess;
+        lock (_sync)
+        {
+            entry.ActiveSlots--;
+            entry.ReservedSlots--;
+            disposeProcess = entry.ActiveSlots <= 0 || !connection.IsAlive;
+            if (disposeProcess)
+            {
+                entry.Retired = true;
+                _sharedHosts.Remove(entry);
+                if (ReferenceEquals(entry.Connection, connection)) entry.Connection = null;
+            }
+        }
+        if (!disposeProcess)
+        {
+            await connection.DetachSlotAsync(slotIdentity).ConfigureAwait(false);
+            if (!connection.IsAlive)
+            {
+                lock (_sync)
+                {
+                    entry.Retired = true;
+                    _sharedHosts.Remove(entry);
+                    if (ReferenceEquals(entry.Connection, connection)) entry.Connection = null;
+                }
+                await connection.DisposeAsync().ConfigureAwait(false);
+            }
+            return;
+        }
+        await connection.DisposeAsync().ConfigureAwait(false);
     }
 
     internal async Task<WorkerConnection> StartConnectionAsync(PluginWorkerClient owner, PluginWorkerLaunch launch,
@@ -139,7 +297,10 @@ public sealed class PluginWorkerManager : IAsyncDisposable
         Task<IDisposable> admitted = admission.EnterAsync(token);
         if (!admitted.IsCompleted)
             foreach (PluginWorkerClient candidate in idle)
-                if (await candidate.EvictIfIdleAsync(TimeSpan.Zero).ConfigureAwait(false)) break;
+            {
+                await candidate.EvictIfIdleAsync(TimeSpan.Zero).ConfigureAwait(false);
+                if (admitted.IsCompleted) break;
+            }
         IDisposable process = await admitted.ConfigureAwait(false);
         try
         {
@@ -189,6 +350,7 @@ public sealed class PluginWorkerManager : IAsyncDisposable
     private static void ValidateOptions(PluginWorkerOptions options)
     {
         if (options.MaximumProductionWorkers is < 1 or > 8 || options.MaximumTestWorkers is < 1 or > 2
+            || options.MaximumSharedPluginsPerWorker is < PluginWorkerOptions.SharedPluginsPerWorkerMinimum or > PluginWorkerOptions.SharedPluginsPerWorkerMaximum
             || options.MaximumConcurrentStarts is < 1 or > 4 || options.MaximumConcurrentCalls is < 1 or > 8
             || options.MaximumQueuedCalls is < 1 or > 1024 || options.MaximumLogBytes is < 1024 or > 1024 * 1024
             || options.HeapLimitBytes < 64L * 1024 * 1024 || options.HeapLimitBytes > 2L * 1024 * 1024 * 1024
@@ -202,6 +364,17 @@ public sealed class PluginWorkerManager : IAsyncDisposable
             || options.CancellationGrace <= TimeSpan.Zero || options.IdleTimeout <= TimeSpan.Zero)
             throw new ArgumentOutOfRangeException(nameof(options), "Invalid or unbounded plugin runtime limits.");
     }
+    private sealed record SharedHostKey(string Group, string ExecutablePath, string Arguments, string WorkingDirectory, long HeapLimitBytes);
+    private sealed class SharedHostEntry(SharedHostKey key)
+    {
+        public SharedHostKey Key { get; } = key;
+        public AsyncAdmission Gate { get; } = new(1, int.MaxValue);
+        public WorkerConnection? Connection;
+        public int ReservedSlots;
+        public int ActiveSlots;
+        public bool Retired;
+    }
+
     private sealed class NoHostServices : IPluginHostServices
     {
         public static readonly NoHostServices Instance = new();
@@ -218,7 +391,8 @@ public static class PluginWorkerFactory
     private static readonly PluginWorkerManager Shared = new();
     public static Task<IPluginWorkerClient> StartAsync(PluginWorkerLaunch launch, PluginArtifact artifact,
         PluginConfiguration configuration, IPluginHostServices services, bool testWorker = false,
-        CancellationToken cancellationToken = default, bool filterWorker = false) => Shared.StartAsync(launch, artifact, configuration, services, testWorker, cancellationToken, filterWorker);
+        CancellationToken cancellationToken = default, bool filterWorker = false, string? sharingGroup = null) =>
+        Shared.StartAsync(launch, artifact, configuration, services, testWorker, cancellationToken, filterWorker, sharingGroup);
     public static Task<PluginDescription> DescribeAsync(PluginWorkerLaunch launch, PluginArtifact artifact,
         CancellationToken cancellationToken = default) => Shared.DescribeAsync(launch, artifact, cancellationToken);
 }

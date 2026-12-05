@@ -337,6 +337,8 @@
     "media.sidebar.unpin": "Contraer detalles",
     "budgets.boardArchiveCacheLimit": "Archivos de tablones en caché",
     "budgets.boardArchiveCacheLimitHint": "Número máximo de archivos de tablones en memoria por origen. Valor predeterminado: {0}. Intervalo: {1}–{2}.",
+    "budgets.pluginSourcesPerWorker": "Complementos de origen incluidos por proceso worker",
+    "budgets.pluginSourcesPerWorkerHint": "Cuántos complementos de origen incluidos pueden compartir un mismo proceso worker para reutilizar memoria de ejecución y protocolo manteniendo contextos y permisos separados por complemento. Las compilaciones locales, paquetes del Marketplace, filtros y etiquetadores se ejecutan siempre en su propio proceso. 1 asigna un proceso propio a cada complemento de origen. Se aplica tras reiniciar. Valor predeterminado: {0}. Intervalo: {1}–{2}.",
     "budgets.trayHostProbeMinutes": "Comprobación del host de la bandeja (minutos)",
     "budgets.trayHostProbeMinutesHint": "Solo Linux: mientras la ventana está en la bandeja, MeowChan mantiene una conexión con el servicio de bandeja del escritorio y reacciona al instante si el panel se reinicia o desaparece. Esta comprobación se ejecuta además para paneles que no notifican cambios. Valor predeterminado: {0} min. Intervalo: {1}–{2} min.",
     "budgets.dirtyResourceBudget": "Hilos en seguimiento modificados por actualización",

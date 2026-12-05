@@ -12,12 +12,13 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
     private readonly PluginConfiguration _configuration;
     private readonly IPluginHostServices _services;
     private readonly PluginWorkerOptions _options;
+    private readonly string? _sharingGroup;
     private readonly AsyncAdmission _serial;
     // Calls are already bounded by the manager and _serial. Cleanup may still enter after cancellation.
     private readonly AsyncAdmission _connectionGate = new(1, int.MaxValue);
     private readonly CancellationTokenSource _lifetime;
     private readonly Queue<DateTimeOffset> _restarts = new();
-    private WorkerConnection? _connection;
+    private WorkerSlotLease? _slot;
     private PluginWorkerSnapshot? _lastSnapshot;
     private bool _hadFailure;
     private bool _disposed;
@@ -27,23 +28,24 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
     private string _state = "starting";
     private PluginWorkerIdentity _identity;
     public bool IsTestWorker { get; }
-    internal long GetTemporaryBytes() => _connection?.GetTemporaryBytes() ?? 0;
-    public bool HasConnection => _connection != null;
+    internal WorkerConnection? CurrentConnection => _slot?.Connection;
+    internal long GetTemporaryBytes() => _slot?.GetTemporaryBytes() ?? 0;
+    public bool HasConnection => _slot != null;
     public DateTimeOffset LastUsed { get; private set; } = DateTimeOffset.UtcNow;
     public PluginDescription Description { get; private set; } = null!;
     public PluginWorkerIdentity Identity => _identity;
-    internal (long RssBytes, long CpuMs) SampleResources() => _connection?.SampleResources() ?? default;
+    internal (long RssBytes, long CpuMs) SampleResources() => _slot?.Connection.SampleResources() ?? default;
 
-    public PluginWorkerSnapshot Snapshot => _connection is WorkerConnection connection
-        ? connection.Snapshot with { State = connection.IsAlive ? _state : "unavailable" }
+    public PluginWorkerSnapshot Snapshot => _slot is WorkerSlotLease slot
+        ? slot.Snapshot with { State = slot.IsAlive ? _state : "unavailable" }
         : new(_identity, _state, null, _lastSnapshot?.FailureCode, _lastSnapshot?.FailureMessage, _lastSnapshot?.Logs ?? []);
 
     public PluginWorkerClient(PluginWorkerManager manager, PluginWorkerLaunch launch, PluginArtifact artifact,
         PluginConfiguration configuration, IPluginHostServices services, PluginWorkerOptions options,
-        bool testWorker, CancellationToken shutdown)
+        bool testWorker, CancellationToken shutdown, string? sharingGroup = null)
     {
         _manager = manager; _launch = launch; _artifact = artifact; _configuration = configuration;
-        _services = services; _options = options; IsTestWorker = testWorker;
+        _services = services; _options = options; IsTestWorker = testWorker; _sharingGroup = sharingGroup;
         _serial = new(1, Math.Min(8, options.MaximumQueuedCalls));
         _lifetime = CancellationTokenSource.CreateLinkedTokenSource(shutdown);
         _identity = new("pending", artifact.ExecutionRevision, configuration.Revision);
@@ -55,17 +57,17 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
         try { await EnsureConnectionAsync(linked.Token).ConfigureAwait(false); }
         finally { Interlocked.Decrement(ref _busy); await _manager.NotifyIdleAsync(this).ConfigureAwait(false); }
     }
-    private async Task<WorkerConnection> EnsureConnectionAsync(CancellationToken token)
+    private async Task<WorkerSlotLease> EnsureConnectionAsync(CancellationToken token)
     {
         using IDisposable connectionLease = await _connectionGate.EnterAsync(token).ConfigureAwait(false);
         try
         {
-            if (_connection is { IsAlive: true }) return _connection;
-            if (_connection != null)
+            if (_slot is { IsAlive: true }) return _slot;
+            if (_slot != null)
             {
-                _lastSnapshot = _connection.Snapshot;
-                await _connection.DisposeAsync().ConfigureAwait(false);
-                _connection = null; _hadFailure = true;
+                _lastSnapshot = _slot.Snapshot;
+                await _slot.DisposeAsync().ConfigureAwait(false);
+                _slot = null; _hadFailure = true;
             }
             if (_hadFailure)
             {
@@ -82,11 +84,11 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
                 await Task.Delay(TimeSpan.FromSeconds(attempt == 0 ? 1 : attempt == 1 ? 5 : 30), token).ConfigureAwait(false);
             }
             _state = "waiting-for-worker";
-            _connection = await _manager.StartConnectionAsync(this, _launch, _artifact, _configuration, _services, _options, IsTestWorker,
-                _hadFailure ? () => _restarts.Enqueue(DateTimeOffset.UtcNow) : null, token).ConfigureAwait(false);
-            Description = _connection.Description; _identity = _connection.Identity;
+            _slot = await _manager.StartSlotAsync(this, _launch, _artifact, _configuration, _services, _options, IsTestWorker,
+                _sharingGroup, _hadFailure ? () => _restarts.Enqueue(DateTimeOffset.UtcNow) : null, token).ConfigureAwait(false);
+            Description = _slot.Description; _identity = _slot.Identity;
             _state = "ready"; _hadFailure = false;
-            return _connection;
+            return _slot;
         }
         catch { if (_state != "intervention-required") _state = "unavailable"; throw; }
     }
@@ -98,7 +100,7 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
         using IDisposable serial = await _serial.EnterAsync(linked.Token).ConfigureAwait(false);
         using (await _connectionGate.EnterAsync(linked.Token).ConfigureAwait(false))
         {
-            if (_connection != null) { await _connection.DisposeAsync().ConfigureAwait(false); _connection = null; }
+            if (_slot != null) { await _slot.DisposeAsync().ConfigureAwait(false); _slot = null; }
             _restarts.Clear(); _hadFailure = false;
         }
         await InitializeAsync(linked.Token).ConfigureAwait(false);
@@ -182,11 +184,11 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
         Interlocked.Increment(ref _busy);
         try
         {
-            WorkerConnection connection = await EnsureConnectionAsync(linked.Token).ConfigureAwait(false);
+            WorkerSlotLease slot = await EnsureConnectionAsync(linked.Token).ConfigureAwait(false);
             _state = "waiting-for-call";
             using IDisposable admitted = await _manager.Calls.EnterAsync(linked.Token).ConfigureAwait(false);
             _state = "running";
-            TResponse result = await connection.InvokeAsync<TRequest, TResponse>(operation, request, context, _options.OperationTimeout, linked.Token).ConfigureAwait(false);
+            TResponse result = await slot.InvokeAsync<TRequest, TResponse>(operation, request, context, _options.OperationTimeout, linked.Token).ConfigureAwait(false);
             linked.Token.ThrowIfCancellationRequested();
             return result;
         }
@@ -196,12 +198,12 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
             // staging budget after the caller observes failure and starts another candidate.
             using (await _connectionGate.EnterAsync(CancellationToken.None).ConfigureAwait(false))
             {
-                if (_connection is { IsAlive: false })
+                if (_slot is { IsAlive: false })
                 {
-                    _lastSnapshot = _connection.Snapshot;
+                    _lastSnapshot = _slot.Snapshot;
                     _hadFailure = true;
-                    await _connection.DisposeAsync().ConfigureAwait(false);
-                    _connection = null;
+                    await _slot.DisposeAsync().ConfigureAwait(false);
+                    _slot = null;
                 }
             }
             throw;
@@ -209,7 +211,7 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
         finally
         {
             LastUsed = DateTimeOffset.UtcNow;
-            if (_state != "intervention-required") _state = _connection is { IsAlive: true } ? "ready" : "unavailable";
+            if (_state != "intervention-required") _state = _slot is { IsAlive: true } ? "ready" : "unavailable";
             Interlocked.Decrement(ref _busy);
             await _manager.NotifyIdleAsync(this).ConfigureAwait(false);
         }
@@ -218,11 +220,11 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
     {
         if (_disposed || Volatile.Read(ref _busy) != 0 || DateTimeOffset.UtcNow - LastUsed < idle) return false;
         using IDisposable? connectionLease = _connectionGate.TryEnter();
-        if (connectionLease == null || _disposed || Volatile.Read(ref _busy) != 0 || _connection == null) return false;
-        _lastSnapshot = _connection.Snapshot;
-        _hadFailure |= !_connection.IsAlive;
-        await _connection.DisposeAsync().ConfigureAwait(false);
-        _connection = null;
+        if (connectionLease == null || _disposed || Volatile.Read(ref _busy) != 0 || _slot == null) return false;
+        _lastSnapshot = _slot.Snapshot;
+        _hadFailure |= !_slot.IsAlive;
+        await _slot.DisposeAsync().ConfigureAwait(false);
+        _slot = null;
         _state = "idle";
         return true;
     }
@@ -237,11 +239,11 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
         try
         {
             using IDisposable connectionLease = await _connectionGate.EnterAsync(CancellationToken.None).ConfigureAwait(false);
-            if (_connection != null)
+            if (_slot != null)
             {
-                _lastSnapshot = _connection.Snapshot;
-                await _connection.DisposeAsync().ConfigureAwait(false);
-                _connection = null;
+                _lastSnapshot = _slot.Snapshot;
+                await _slot.DisposeAsync().ConfigureAwait(false);
+                _slot = null;
             }
             _state = "stopped";
         }

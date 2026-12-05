@@ -330,6 +330,8 @@
     "media.sidebar.unpin": "收起详情",
     "budgets.boardArchiveCacheLimit": "缓存的版面存档",
     "budgets.boardArchiveCacheLimitHint": "每个来源在内存中缓存的版面存档数量上限。默认值为 {0}，范围为 {1}–{2}。",
+    "budgets.pluginSourcesPerWorker": "每个工作进程可共享的内置源插件数",
+    "budgets.pluginSourcesPerWorkerHint": "在保持各插件上下文与权限相互隔离的前提下，允许多少个随附源插件共享同一个工作进程以复用运行时和协议内存。本地构建、市场软件包、过滤器和打标器始终在各自独立的进程中运行。设为 1 时每个源插件都使用独立进程。重启后生效。默认值为 {0}，范围为 {1}–{2}。",
     "budgets.trayHostProbeMinutes": "托盘宿主检查间隔（分钟）",
     "budgets.trayHostProbeMinutesHint": "仅限 Linux：窗口位于托盘时，MeowChan 会与桌面托盘服务保持一个连接，并在面板重启或消失时立即响应。对于不报告变化的面板，还会额外运行此检查。默认值为 {0} 分钟，范围为 {1}–{2} 分钟。",
     "budgets.dirtyResourceBudget": "每次刷新已更改的关注串",

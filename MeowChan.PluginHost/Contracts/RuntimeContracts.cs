@@ -47,6 +47,9 @@ public sealed record PluginWorkerSnapshot(PluginWorkerIdentity Identity, string 
 
 public sealed record PluginWorkerOptions
 {
+    public const int SharedPluginsPerWorkerDefault = 8;
+    public const int SharedPluginsPerWorkerMinimum = 1;
+    public const int SharedPluginsPerWorkerMaximum = 32;
     internal const int AutomaticRestartsDefault = 3;
     internal const int AutomaticRestartsMinimum = 0;
     internal const int AutomaticRestartsMaximum = 10;
@@ -63,6 +66,8 @@ public sealed record PluginWorkerOptions
     public TimeSpan CancellationGrace { get; init; } = TimeSpan.FromSeconds(2);
     public TimeSpan IdleTimeout { get; init; } = TimeSpan.FromMinutes(5);
     public int MaximumProductionWorkers { get; init; } = 4;
+    /// <summary>Maximum compatible plugins sharing one multiplexed worker host when a sharing group is supplied; 1 uses dedicated processes.</summary>
+    public int MaximumSharedPluginsPerWorker { get; init; } = SharedPluginsPerWorkerDefault;
     public int MaximumTestWorkers { get; init; } = 1;
     public int MaximumConcurrentStarts { get; init; } = 2;
     public int MaximumConcurrentCalls { get; init; } = 4;

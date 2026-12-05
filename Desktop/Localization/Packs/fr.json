@@ -337,6 +337,8 @@
     "media.sidebar.unpin": "Replier les détails",
     "budgets.boardArchiveCacheLimit": "Archives de forums en cache",
     "budgets.boardArchiveCacheLimitHint": "Nombre maximal d’archives de forums conservées en mémoire par source. Valeur par défaut : {0}. Plage : {1}–{2}.",
+    "budgets.pluginSourcesPerWorker": "Greffons de source fournis par processus worker",
+    "budgets.pluginSourcesPerWorkerHint": "Nombre de greffons de source fournis pouvant partager un même processus worker afin de mutualiser la mémoire d’exécution et de protocole tout en gardant des contextes et des autorisations séparés par greffon. Les compilations locales, paquets du Marketplace, filtres et tagueurs s’exécutent toujours dans leur propre processus. 1 donne un processus dédié à chaque greffon de source. S’applique après redémarrage. Valeur par défaut : {0}. Plage : {1}–{2}.",
     "budgets.trayHostProbeMinutes": "Contrôle de l’hôte de la zone de notification (minutes)",
     "budgets.trayHostProbeMinutesHint": "Linux uniquement : tant que la fenêtre est dans la zone de notification, MeowChan garde une connexion au service de zone de notification du bureau et réagit immédiatement si le panneau redémarre ou disparaît. Ce contrôle s’exécute en plus pour les panneaux qui ne signalent pas les changements. Valeur par défaut : {0} min. Plage : {1}–{2} min.",
     "budgets.dirtyResourceBudget": "Fils surveillés modifiés par actualisation",
