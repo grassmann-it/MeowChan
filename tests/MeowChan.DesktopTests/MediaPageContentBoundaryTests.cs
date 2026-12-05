@@ -260,6 +260,148 @@ public sealed class MediaPageContentBoundaryTests
         finally { resume.TrySetResult(); }
     });
 
+    [Theory]
+    [InlineData("tab")]
+    [InlineData("minimized")]
+    [InlineData("tray")]
+    public void HidingMediaRetiresAnInFlightPanelDecodeAndDefersRefresh(string transition) => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory temporary = new();
+        ConfigureWindow(temporary.Path);
+        GalleryEntry[] entries = await SeedPostsAsync(temporary.Path, BooruPostClaimRating.Explicit, BooruPostClaimRating.Explicit);
+        await using DesktopSessionHost session = CreateSession(temporary.Path);
+        await using MainWindow window = await ShowWindowAsync(session);
+        MediaPage page = Assert.IsType<MediaPage>(window.MediaPageForTests);
+        ClickNavigation(window, "Media");
+        await page.BuildTask;
+        await page.PresentTask;
+        page.ApplyLayout(page.PageLayout with { Panel = true }, save: false);
+        MediaLibraryTileRow Row(string post) => Assert.Single(page.Grid.Items.OfType<MediaLibraryTileRow>(), row => row.Entry.BooruPostId == post);
+        page.Grid.SelectedItem = Row("101");
+        await BooruTestSupport.WaitAsync(() => page.Panel?.Shown != null, "the initial Media panel picture");
+
+        ReaderMediaSidebar sidebar = Assert.IsType<ReaderMediaSidebar>(page.Panel);
+        TaskCompletionSource<CancellationToken> decoding = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource finish = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        sidebar.BeforePreviewDecodeForTests = (path, token) =>
+        {
+            if (path != entries[1].Asset.Path) return Task.CompletedTask;
+            decoding.TrySetResult(token);
+            return finish.Task; // Simulate a decoder that returns late despite cancellation.
+        };
+        CancellationToken deadline = BooruComponentDispatcher.Cancellation;
+        try
+        {
+            page.Grid.SelectedItem = Row("102");
+            CancellationToken token = await decoding.Task.WaitAsync(deadline);
+            Task pending = page.PanelTask;
+            Assert.False(pending.IsCompleted);
+
+            HideMedia(window, transition);
+            Assert.True(token.IsCancellationRequested);
+            Assert.False(sidebar.Load.Awaiting);
+            page.RefreshContentBoundary(localRatingsChanged: true);
+            await page.PresentTask.WaitAsync(deadline);
+            Assert.Same(pending, page.PanelTask);
+            finish.SetResult();
+            await pending.WaitAsync(deadline);
+            Assert.Null(sidebar.Shown);
+            Assert.Null(sidebar.Picture.Source);
+
+            sidebar.BeforePreviewDecodeForTests = null;
+            switch (transition)
+            {
+                case "tab": ClickNavigation(window, "Media"); break;
+                case "minimized": window.WindowState = WindowState.Normal; break;
+                case "tray": window.Show(); break;
+            }
+            await page.BuildTask.WaitAsync(deadline);
+            await page.PresentTask.WaitAsync(deadline);
+            if (transition != "tab") page.Grid.SelectedItem = Row("102"); // Window hiding also drops the grid.
+            await BooruTestSupport.WaitAsync(() => page.PanelRow?.Entry.BooruPostId == "102" && sidebar.Shown != null,
+                "the selected Media picture after returning");
+            Assert.NotSame(pending, page.PanelTask);
+        }
+        finally
+        {
+            finish.TrySetResult();
+            sidebar.BeforePreviewDecodeForTests = null;
+        }
+    });
+
+    [Theory]
+    [InlineData("tab")]
+    [InlineData("minimized")]
+    [InlineData("tray")]
+    public void HidingMediaWithdrawsTheOfferAndCancelsInFlightPanelAutoplay(string transition) => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory temporary = new();
+        ConfigureWindow(temporary.Path);
+        GalleryEntry[] entries = await SeedPostsAsync(temporary.Path, BooruPostClaimRating.Explicit, BooruPostClaimRating.General, secondIsVideo: true);
+        await using DesktopSessionHost session = CreateSession(temporary.Path);
+        await using MainWindow window = await ShowWindowAsync(session);
+        MediaPage page = Assert.IsType<MediaPage>(window.MediaPageForTests);
+        string posters = Path.Combine(temporary.Path, "test-posters");
+        Directory.CreateDirectory(posters);
+        File.Copy(entries[0].Asset.Path, Path.Combine(posters, entries[1].Asset.Sha256 + ".png"));
+        page.PosterCacheDirectory = posters;
+        ClickNavigation(window, "Media");
+        await page.BuildTask;
+        await page.PresentTask;
+        page.ApplyLayout(page.PageLayout with { Panel = false }, save: false);
+        ReaderInlineVideoOptions options = ReaderInlineVideoOptions.Default with { SidebarAutoplay = true };
+        page.ConfigurePanel(options, new());
+        MediaLibraryTileRow row = Assert.Single(page.Grid.Items.OfType<MediaLibraryTileRow>(), item => item.Entry.BooruPostId == "102");
+        page.Grid.SelectedItem = row;
+        page.ApplyLayout(page.PageLayout with { Panel = true }, save: false);
+
+        ReaderInlineVideoSlot slot = Assert.IsType<ReaderInlineVideoSlot>(page.PanelVideo);
+        Assert.True(slot.IsOffered);
+        TaskCompletionSource<CancellationToken> resolving = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<GalleryEntry?> finish = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        CancellationToken deadline = BooruComponentDispatcher.Cancellation;
+        // Keep the real offer key and timer, but hold file resolution before any native player is created.
+        slot.Offer(page.PanelVideoController, MediaPage.PanelVideoKey(row.Entry), token =>
+        {
+            resolving.TrySetResult(token);
+            return finish.Task;
+        }, row.Name);
+        try
+        {
+            CancellationToken token = await resolving.Task.WaitAsync(deadline);
+            Task activation = slot.ActivationTask;
+            Assert.False(activation.IsCompleted);
+            HideMedia(window, transition);
+            Assert.True(token.IsCancellationRequested);
+            Assert.False(slot.IsOffered);
+
+            page.ConfigurePanel(options, new GalleryFitPreferences(Limit: true));
+            Assert.False(slot.IsOffered);
+            finish.SetResult(entries[1]);
+            await activation.WaitAsync(deadline);
+            Assert.Equal(0, page.PanelVideoController.Created);
+            Assert.Same(activation, slot.ActivationTask);
+            Assert.False(slot.IsLive);
+        }
+        finally { finish.TrySetResult(null); }
+    });
+
+    private static void ClickNavigation(MainWindow window, string name) =>
+        Assert.IsType<Button>(window.FindControl<Button>(name + "NavigationButton"))
+            .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+
+    private static void HideMedia(MainWindow window, string transition)
+    {
+        switch (transition)
+        {
+            case "tab": ClickNavigation(window, "Downloads"); break;
+            case "minimized": window.WindowState = WindowState.Minimized; break;
+            case "tray": window.Hide(); break;
+        }
+    }
+
     [Fact]
     public void HostQueueChangesRefreshRealizedTilesAndReapplyTheQueueFilter() => BooruComponentDispatcher.Run(async () =>
     {
@@ -1053,7 +1195,7 @@ public sealed class MediaPageContentBoundaryTests
         return window;
     }
 
-    private static async Task<GalleryEntry[]> SeedPostsAsync(string path, BooruPostClaimRating? ceiling, BooruPostClaimRating secondRating)
+    private static async Task<GalleryEntry[]> SeedPostsAsync(string path, BooruPostClaimRating? ceiling, BooruPostClaimRating secondRating, bool secondIsVideo = false)
     {
         using ProfileLease lease = ProfileLease.Acquire(path);
         lease.Admission.CompleteStartup();
@@ -1062,7 +1204,7 @@ public sealed class MediaPageContentBoundaryTests
         FavoriteStore favorites = new(path, lease);
         GalleryEntry first = await SeedFavoriteAsync(path, catalog, favorites, "101", BooruPostClaimRating.General, "g");
         GalleryEntry second = await SeedFavoriteAsync(path, catalog, favorites, "102", secondRating,
-            secondRating == BooruPostClaimRating.General ? "g" : "e");
+            secondRating == BooruPostClaimRating.General ? "g" : "e", secondIsVideo);
         return [first, second];
     }
 
@@ -1072,13 +1214,13 @@ public sealed class MediaPageContentBoundaryTests
             DateTimeOffset.UnixEpoch.AddDays(1));
 
     private static async Task<GalleryEntry> SeedFavoriteAsync(string profile, BooruCatalogStore catalog, FavoriteStore favorites,
-        string id, BooruPostClaimRating rating, string raw)
+        string id, BooruPostClaimRating rating, string raw, bool video = false)
     {
         string directory = Path.Combine(profile, "downloads", id);
         Directory.CreateDirectory(directory);
-        const string name = "fixture.png";
+        string name = video ? "fixture.mp4" : "fixture.png";
         string path = Path.Combine(directory, name);
-        byte[] bytes = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGMQMgnDihiGlgQALKknAeyzZJgAAAAASUVORK5CYII=");
+        byte[] bytes = video ? [] : Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGMQMgnDihiGlgQALKknAeyzZJgAAAAASUVORK5CYII=");
         // A previous profile's thumbnail must not bypass this fixture's held decoder.
         bytes = [.. bytes, .. Guid.NewGuid().ToByteArray()];
         await File.WriteAllBytesAsync(path, bytes);
