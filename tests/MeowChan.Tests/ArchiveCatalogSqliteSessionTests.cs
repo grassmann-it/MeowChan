@@ -14,6 +14,30 @@ public sealed class ArchiveCatalogSqliteSessionTests
     private static readonly ResourceId Thread = new("4chan", "g", "123");
 
     [Fact]
+    public async Task ReopeningAnExistingArchiveOnUnknownLocalStorageEnablesWalWithFullSync()
+    {
+        using TempDirectory temp = new();
+        string profile = ProfileLease.NormalizeDirectory(temp.Path);
+        using (ProfileLease first = ProfileLease.Acquire(profile))
+        {
+            await using ArchiveCatalog archive = await ArchiveCatalog.OpenAsync(profile, first);
+            await archive.RegisterThreadAsync(new ArchiveThreadRegistration(Thread, "https://boards.4chan.org/g/thread/123",
+                "Title", Path.Combine(temp.Path, "media"), CaptureEnabled: true));
+        }
+
+        ProfileStorageClass.OverridesForTests[profile] = ProfileStorageKind.Unknown;
+        try
+        {
+            using ProfileLease lease = ProfileLease.Acquire(profile);
+            await using ArchiveCatalog archive = await ArchiveCatalog.OpenAsync(profile, lease);
+            Assert.Equal("wal", archive.DatabaseSession.JournalMode);
+            Assert.Equal(2L, archive.DatabaseSession.Synchronous);
+            Assert.True(await archive.GetCaptureEnabledAsync(Thread));
+        }
+        finally { ProfileStorageClass.OverridesForTests.TryRemove(profile, out _); }
+    }
+
+    [Fact]
     public async Task HundredsOfOperationsReuseTheConnectionsAndValidateTheSchemaOncePerConnection()
     {
         using TempDirectory temp = new();

@@ -1,33 +1,43 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Text;
 
 namespace MeowChan.Persistence;
 
-/// <summary>Where a profile's SQLite files live; it decides their journal and sync mode.</summary>
+/// <summary>
+/// Where a profile's SQLite files live. Local classifications are diagnostic. The journal policy requests WAL for
+/// them and uses DELETE for <see cref="ProfileStorageKind.Network"/>.
+/// </summary>
 internal enum ProfileStorageKind
 {
-    /// <summary>Positively identified local internal storage: WAL with FULL.</summary>
+    /// <summary>Local fixed storage: WAL with FULL.</summary>
     LocalFixed,
-    /// <summary>Removable or USB-backed: DELETE with FULL.</summary>
+    /// <summary>Local removable or USB-backed storage: WAL with FULL.</summary>
     Removable,
-    /// <summary>Remote: DELETE with FULL.</summary>
+    /// <summary>Remote storage: DELETE with FULL, because SQLite's WAL shared memory is not reliable there.</summary>
     Network,
-    /// <summary>Insufficient evidence for WAL: DELETE with FULL.</summary>
+    /// <summary>No remote filesystem was identified: try WAL with FULL.</summary>
     Unknown
 }
 
-/// <summary>Only positive evidence of internal local storage enables WAL; a successful SQLite open is not evidence.</summary>
+/// <summary>
+/// Classifies the volume holding a profile. FULL syncs the WAL on every commit. Both journal modes depend on the
+/// device honoring flushes, so the policy can request WAL on any local volume, including removable storage.
+/// </summary>
 internal static class ProfileStorageClass
 {
     /// <summary>Test seam: a directory listed here (by full path) is classified as given instead of detected.</summary>
     internal static System.Collections.Concurrent.ConcurrentDictionary<string, ProfileStorageKind> OverridesForTests { get; } =
         new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
 
-    private static readonly HashSet<string> NetworkFileSystems = new(StringComparer.Ordinal)
+    private static readonly HashSet<string> NetworkFileSystems = new(StringComparer.OrdinalIgnoreCase)
     {
-        "cifs", "smb3", "smbfs", "nfs", "nfs4", "fuse.sshfs", "sshfs", "davfs", "fuse.davfs", "9p", "ceph", "glusterfs",
-        "fuse.glusterfs", "afs", "ncpfs", "vboxsf", "fuse.rclone", "fuse.s3fs", "afpfs", "webdav"
+        "cifs", "smb", "smb2", "smb3", "smbfs", "nfs", "nfs4", "fuse.sshfs", "sshfs", "davfs", "fuse.davfs", "9p",
+        "ceph", "glusterfs", "fuse.glusterfs", "afs", "ncpfs", "vboxsf", "prl_fs", "fuse.rclone", "fuse.s3fs",
+        "fuse.smbnetfs", "afpfs", "fuse.afpfs", "webdav", "virtiofs", "macfuse_sshfs", "osxfuse_sshfs"
     };
 
     internal static ProfileStorageKind Classify(string directory)
@@ -37,30 +47,47 @@ internal static class ProfileStorageClass
             string full = Path.GetFullPath(directory);
             if (!OverridesForTests.IsEmpty && OverridesForTests.TryGetValue(Path.TrimEndingDirectorySeparator(full), out ProfileStorageKind forced))
                 return forced;
+            // SMB may deny final-path resolution even when the profile itself is accessible.
+            if (OperatingSystem.IsWindows() && ClassifyWindows(full) == ProfileStorageKind.Network)
+                return ProfileStorageKind.Network;
+            if (OperatingSystem.IsMacOS()) return ClassifyMac(full); // statfs follows directory links.
             full = ProfileDirectoryIdentity.ResolvePhysicalDirectory(full).Path;
             if (OperatingSystem.IsWindows()) return ClassifyWindows(full);
             if (OperatingSystem.IsLinux()) return ClassifyLinux(full);
             return ProfileStorageKind.Unknown;
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException
-            or NotSupportedException or System.Security.SecurityException)
+            or NotSupportedException or System.Security.SecurityException or DllNotFoundException or EntryPointNotFoundException)
         {
             return ProfileStorageKind.Unknown;
         }
     }
 
+    internal static bool IsRemoteFileSystem(string type) => NetworkFileSystems.Contains(type);
+
+    internal static bool IsWindowsUncPath(string full) => full.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase)
+        || full.StartsWith(@"\\.\UNC\", StringComparison.OrdinalIgnoreCase)
+        || full.StartsWith(@"\\", StringComparison.Ordinal) && !full.StartsWith(@"\\?\", StringComparison.Ordinal)
+            && !full.StartsWith(@"\\.\", StringComparison.Ordinal);
+
     private static ProfileStorageKind ClassifyWindows(string full)
     {
-        if (full.StartsWith(@"\\", StringComparison.Ordinal)) return ProfileStorageKind.Network;
-        string? root = Path.GetPathRoot(full);
-        if (string.IsNullOrEmpty(root)) return ProfileStorageKind.Unknown;
-        return new DriveInfo(root).DriveType switch
-        {
-            DriveType.Network => ProfileStorageKind.Network,
-            DriveType.Removable => ProfileStorageKind.Removable,
-            _ => ProfileStorageKind.Unknown
-        };
+        if (IsWindowsUncPath(full)) return ProfileStorageKind.Network;
+        if (Path.GetPathRoot(full) is not { } root) return ProfileStorageKind.Unknown;
+        if (root.StartsWith(@"\\?\", StringComparison.Ordinal) || root.StartsWith(@"\\.\", StringComparison.Ordinal))
+            root = root[4..];
+        // DriveInfo.DriveType uses GetDriveTypeW. A fixed drive result does not identify the storage bus.
+        return root.Length == 3 && root[1] == ':' ? ClassifyWindowsDriveType(new DriveInfo(root).DriveType)
+            : ProfileStorageKind.Unknown;
     }
+
+    internal static ProfileStorageKind ClassifyWindowsDriveType(DriveType type) => type switch
+    {
+        DriveType.Network => ProfileStorageKind.Network,
+        DriveType.Fixed => ProfileStorageKind.LocalFixed,
+        DriveType.Removable => ProfileStorageKind.Removable,
+        _ => ProfileStorageKind.Unknown
+    };
 
     // These Linux filesystems can be backed directly by an identified platform block device.
     private static readonly HashSet<string> LocalBlockFileSystems = new(StringComparer.Ordinal)
@@ -78,7 +105,7 @@ internal static class ProfileStorageClass
             best = (fields[0], mount, fields[2]);
         }
         if (best is not { } found) return ProfileStorageKind.Unknown;
-        if (NetworkFileSystems.Contains(found.Type)) return ProfileStorageKind.Network;
+        if (IsRemoteFileSystem(found.Type)) return ProfileStorageKind.Network;
         if (!LocalBlockFileSystems.Contains(found.Type) || !found.Device.StartsWith("/dev/", StringComparison.Ordinal))
             return ProfileStorageKind.Unknown;
         // Resolve aliases such as /dev/root first. Stacked devices and missing sysfs evidence remain unknown.
@@ -96,17 +123,57 @@ internal static class ProfileStorageClass
         // USB SSDs often report removable=0. Check bus ancestry, not just the media flag.
         if (removable == "1" || Array.Exists(sysfsDisk.Split('/'), part => part.StartsWith("usb", StringComparison.Ordinal)))
             return ProfileStorageKind.Removable;
-        // Only direct platform-backed media is treated as internal. A PCI device can be hot-plugged
+        // Only direct platform-backed media is marked as internal for diagnostics. A PCI device can be hot-plugged
         // through Thunderbolt/USB4; virtual/stacked devices don't identify their backing storage.
         return removable == "0" && sysfsDisk.StartsWith("/sys/devices/platform/", StringComparison.Ordinal)
             ? ProfileStorageKind.LocalFixed : ProfileStorageKind.Unknown;
     }
 
+    private static ProfileStorageKind ClassifyMac(string full)
+    {
+        DarwinMount status;
+        int result = RuntimeInformation.ProcessArchitecture switch
+        {
+            Architecture.Arm64 => DarwinStatFs(full, out status),
+            Architecture.X64 => DarwinStatFs64(full, out status),
+            _ => throw new PlatformNotSupportedException()
+        };
+        if (result != 0) return ProfileStorageKind.Unknown;
+        return IsRemoteFileSystem(Decode(status.Type)) || Decode(status.Source).StartsWith("sshfs#", StringComparison.Ordinal)
+            ? ProfileStorageKind.Network : ProfileStorageKind.Unknown;
+
+        static string Decode(ReadOnlySpan<byte> buffer)
+        {
+            int end = buffer.IndexOf((byte)0);
+            return Encoding.UTF8.GetString(end < 0 ? buffer : buffer[..end]);
+        }
+    }
+
+    // Darwin's 64-bit statfs ABI. The mounted-from name also identifies SSHFS mounts with a generic macFUSE type.
+    [StructLayout(LayoutKind.Explicit, Size = 2168)]
+    private struct DarwinMount
+    {
+        [FieldOffset(72)] internal FileSystemName Type;
+        [FieldOffset(1112)] internal MountSource Source;
+    }
+
+    [InlineArray(16)]
+    private struct FileSystemName { private byte _element0; }
+
+    [InlineArray(1024)]
+    private struct MountSource { private byte _element0; }
+
+    [DllImport("libc", EntryPoint = "statfs")]
+    private static extern int DarwinStatFs([MarshalAs(UnmanagedType.LPUTF8Str)] string path, out DarwinMount status);
+
+    [DllImport("libc", EntryPoint = "statfs$INODE64")]
+    private static extern int DarwinStatFs64([MarshalAs(UnmanagedType.LPUTF8Str)] string path, out DarwinMount status);
+
     // /proc/self/mounts escapes space, tab, newline and backslash as three octal digits.
     internal static string UnescapeMount(string value)
     {
         if (!value.Contains('\\', StringComparison.Ordinal)) return value;
-        System.Text.StringBuilder result = new(value.Length);
+        StringBuilder result = new(value.Length);
         for (int index = 0; index < value.Length; index++)
         {
             if (value[index] == '\\' && IsOctal(value, index + 1))
@@ -125,12 +192,8 @@ internal static class ProfileStorageClass
     private static bool IsUnder(string path, string mount)
     {
         if (mount == "/") return true;
-        string trimmed = mount.TrimEnd('/', '\\');
-        StringComparison comparison = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
-            ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        return path.Equals(trimmed, comparison)
-            || path.StartsWith(trimmed + Path.DirectorySeparatorChar, comparison)
-            || path.StartsWith(trimmed + Path.AltDirectorySeparatorChar, comparison);
+        string trimmed = mount.TrimEnd('/');
+        return path.Equals(trimmed, StringComparison.Ordinal) || path.StartsWith(trimmed + '/', StringComparison.Ordinal);
     }
 
 }

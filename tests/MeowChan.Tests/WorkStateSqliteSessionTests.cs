@@ -35,23 +35,30 @@ public sealed class WorkStateSqliteSessionTests
     }
 
     [Theory]
-    [InlineData("Removable")]
-    [InlineData("Network")]
-    [InlineData("Unknown")]
-    public void NonInternalStorageUsesFullSyncAndTheRollbackJournal(string kind)
+    [InlineData("LocalFixed", "wal")]
+    [InlineData("Removable", "wal")]
+    [InlineData("Unknown", "wal")]
+    [InlineData("Network", "delete")]
+    public void OpeningAnExistingStoreUsesFullSyncAndTheExpectedJournal(string kind, string expected)
     {
         using TempDirectory temp = new();
+        using (ProfileLease first = ProfileLease.Acquire(temp.Path))
+            new WorkStateStore(temp.Path, first).CommitIntent(Resource(temp.Path));
+        Assert.Equal("delete", Pragma(DatabasePath(temp.Path), "journal_mode"));
+
         using StorageOverride storage = new(temp.Path, Enum.Parse<ProfileStorageKind>(kind));
         using ProfileLease lease = ProfileLease.Acquire(temp.Path);
         WorkStateStore store = new(temp.Path, lease);
-        store.CommitIntent(Resource(temp.Path));
-        Assert.Equal("delete", store.DatabaseSession.JournalMode);
+        Assert.Equal(expected, store.DatabaseSession.JournalMode);
         Assert.Equal(2L, store.DatabaseSession.Synchronous);
-        Assert.False(File.Exists(DatabasePath(temp.Path) + "-wal"));
+        Assert.Equal(expected, Pragma(DatabasePath(temp.Path), "journal_mode"));
+        Assert.Equal(Url, Assert.Single(store.LoadResources()).Url);
     }
 
-    [Fact]
-    public void ANetworkSessionReturnsADatabaseLeftInWalToTheRollbackJournal()
+    [Theory]
+    [InlineData("Network", "delete")]
+    [InlineData("Unknown", "wal")]
+    public void OpeningAnInheritedWalUsesTheCurrentStoragePolicy(string kind, string expected)
     {
         using TempDirectory temp = new();
         string path = DatabasePath(temp.Path);
@@ -64,13 +71,13 @@ public sealed class WorkStateSqliteSessionTests
             wal.CommandText = "PRAGMA journal_mode=WAL";
             Assert.Equal("wal", wal.ExecuteScalar());
         }
-        using StorageOverride network = new(temp.Path, ProfileStorageKind.Network);
+        using StorageOverride storage = new(temp.Path, Enum.Parse<ProfileStorageKind>(kind));
         using ProfileLease lease = ProfileLease.Acquire(temp.Path);
         WorkStateStore store = new(temp.Path, lease);
-        // Schema bootstrap is itself a writer; it must leave inherited WAL before any runtime write.
-        Assert.Equal("delete", Pragma(path, "journal_mode"));
+        Assert.Equal(expected, Pragma(path, "journal_mode"));
+        Assert.Equal(Url, Assert.Single(store.LoadResources()).Url);
         Assert.True(store.CommitMedia(Media(temp.Path, "media", attempts: 1)));
-        Assert.Equal("delete", store.DatabaseSession.JournalMode);
+        Assert.Equal(expected, store.DatabaseSession.JournalMode);
         Assert.Equal(2L, store.DatabaseSession.Synchronous);
     }
 

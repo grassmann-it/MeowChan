@@ -145,8 +145,9 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
             _lease.EnsureMatches(profileDirectory);
             // Schema checks and migration run once per store on a short-lived connection, before any session
             // connection could switch the journal mode of a database this build must not change.
-            using SqliteConnection db = OpenTransient(SqliteOpenMode.ReadWriteCreate);
-            Initialize(db);
+            using (SqliteConnection db = OpenTransient(SqliteOpenMode.ReadWriteCreate)) Initialize(db);
+            // Apply the runtime journal policy on open, including when a local store was left in DELETE.
+            using var writer = Session.Write();
             return true;
         });
 
@@ -664,7 +665,8 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
     }
 
     // Every store of this lease shares one session on the journal: a reused read-only connection and a reused writer
-    // in WAL mode (P53-PERF-3). The lease closes it before releasing the profile and when the admission shuts down.
+    // with FULL sync and WAL where supported (P53-PERF-3). The lease closes it before releasing the profile and when
+    // the admission shuts down.
     private ProfileSqliteSession? _session;
     private ProfileSqliteSession Session => _session ??= _lease.GetDatabaseSession(_databasePath);
 
@@ -680,19 +682,23 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
     {
         // Initialization and rare maintenance own short-lived native connections. Pooling would retain database
         // handles beyond the profile lease and prevent moving/deleting a closed profile on Windows.
-        SqliteConnection db = new(new SqliteConnectionStringBuilder
-        { DataSource = _databasePath, Mode = mode, Pooling = false }.ToString());
-        try
+        return mode == SqliteOpenMode.ReadOnly ? OpenConnection()
+            : ProfileSqliteJournalPolicy.OpenTransientWriter(OpenConnection, _lease.StorageKind(), ValidateInheritedWalSchema);
+
+        SqliteConnection OpenConnection()
         {
-            db.Open();
-            if (mode != SqliteOpenMode.ReadOnly)
-                ProfileSqliteJournalPolicy.PrepareTransientWriter(db, _lease.StorageKind(), () => ValidateInheritedWalSchema(db));
-            return db;
-        }
-        catch
-        {
-            db.Dispose();
-            throw;
+            SqliteConnection db = new(new SqliteConnectionStringBuilder
+            { DataSource = _databasePath, Mode = mode, Pooling = false }.ToString());
+            try
+            {
+                db.Open();
+                return db;
+            }
+            catch
+            {
+                db.Dispose();
+                throw;
+            }
         }
     }
 
