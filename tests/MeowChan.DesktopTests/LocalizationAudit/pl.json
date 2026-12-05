@@ -1,4 +1,5 @@
 {
+  "diagnostics.overviewCount": {"text": "× {0}", "reason": "Multiplication sign and a count placeholder."},
   "booru.media.badge": {"text": "Danbooru", "reason": "Provider name."},
   "booru.media.source": {"text": "Danbooru", "reason": "Provider name."},
   "booru.rating.Explicit": {"text": "Explicit", "reason": "Provider rating label carried over as technical vocabulary."},
@@ -19,7 +20,6 @@
   "command.gallery.actual-size": {"text": "1:1", "reason": "Aspect-ratio notation."},
   "command.navigation.booru": {"text": "Booru", "reason": "Name of the Booru source family."},
   "command.navigation.media": {"text": "Media", "reason": "Existing media term in the locale."},
-  "detail.folder": {"text": "Folder", "reason": "Borrowed filesystem term used by the Polish preview."},
   "detail.url": {"text": "URL", "reason": "Standard address abbreviation."},
   "downloads.watcher.state.withCount": {"text": "{0} ({1})", "reason": "Formatting template consisting of placeholders and punctuation."},
   "export.format": {"text": "Format", "reason": "Same-spelling Polish term “Format” in this context."},

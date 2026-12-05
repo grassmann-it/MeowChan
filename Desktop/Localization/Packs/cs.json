@@ -7111,8 +7111,6 @@
     "budgets.idleHint": "Ukončí nepoužívané procesy pluginových workerů po tolika minutách nečinnosti a uvolní RAM (platí po restartu). Snižte pro rychlejší uvolnění paměti; zvyšte, pokud se pluginy restartují příliš často (1–30 min, výchozí 5 min).",
     "budgets.sourceHeapHint": "Strop spravované paměti na proces zdrojového workeru před recyklací v nečinnosti (platí po restartu). Zvyšte jen pokud obří katalogy narážejí na limit paměti; snižte na počítačích s malou RAM (128–1024 MiB, výchozí 256 MiB).",
     "budgets.filterHeapHint": "Strop spravované paměti na proces workeru filtrů nebo taggeru (platí po restartu). Zvyšte pro náročné filtry a modely; snižte při nedostatku systémové RAM (256–2048 MiB, výchozí 512 MiB).",
-    "budgets.restoreStartWindow": "Rozložit první kontroly obnovených sledování do (sekundy)",
-    "budgets.restoreStartWindowHint": "Rozprostře první kontroly obnovených sledovaných vláken po spuštění nejvýše do tolika sekund namísto okamžitého spuštění všech najednou (0 spustí vše ihned; ruční kontroly nikdy nečekají; platí při příštím spuštění). Zvyšte při stovkách sledování ke snížení špiček CPU a sítě po startu. Výchozí: {0} s. Rozsah: {1}–{2} s.",
     "budgets.folderSourceReadBudget": "Složky: limit čtení na pozadí (MiB/min)",
     "budgets.folderSourceReadBudgetHint": "Omezuje objem dat, který hashování složek médií na pozadí přečte za minutu napříč všemi složkami; galerie a ruční akce čtou dál plnou rychlostí. Snižte na pevných discích či NAS pro tichý chod; zvyšte na rychlých SSD pro dřívější dokončení indexace. Výchozí: {0} MiB/min. Rozsah: {1}–{2} MiB/min."
   }

@@ -1,4 +1,6 @@
 {
+  "diagnostics.overviewCount": {"text": "× {0}", "reason": "Multiplication sign and a count placeholder."},
+  "diagnostics.overviewThreads.one": {"text": "{0} thread", "reason": "Thread is the established Italian term in the app."},
   "activation.no": {"text": "no", "reason": "Same-spelling Italian term “no” in this context."},
   "archive.boardChip": {"text": "Board: {0}", "reason": "Imageboard term retained alongside a board identifier."},
   "archive.command.batchCount.one": {"text": "{0} ({1} thread)", "reason": "Existing Italian preview wording for the singular thread summary."},
@@ -24,7 +26,6 @@
   "command.navigation.booru": {"text": "Booru", "reason": "Name of the Booru source family."},
   "command.navigation.media": {"text": "Media", "reason": "Existing media term in the locale."},
   "command.navigation.tagging": {"text": "Tagging", "reason": "Existing tagging feature label in the Italian preview."},
-  "detail.browser": {"text": "Browser", "reason": "Conventional Italian UI term for the web browser."},
   "detail.url": {"text": "URL", "reason": "Standard address abbreviation."},
   "diagnostics.resource": {"text": "Thread / board", "reason": "Existing Italian diagnostics label for the imageboard resource."},
   "downloads.watcher.account": {"text": "Account…", "reason": "“Account” is conventional Italian UI terminology."},
