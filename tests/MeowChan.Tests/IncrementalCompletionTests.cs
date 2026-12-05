@@ -175,7 +175,8 @@ public sealed class IncrementalCompletionTests
     private static MediaWork Row(string root, string id, long generation = 1) => new()
     {
         ResourceUrl = Url, Generation = generation, MediaIdentifier = id,
-        DestinationPath = Path.Combine(root, "media.bin"), DownloadUrl = "https://stub.test/media.bin"
+        DestinationPath = Path.Combine(root, "media.bin"), DownloadUrl = "https://stub.test/media.bin",
+        TargetVolume = "volume"
     };
 
     private static bool OriginalCanComplete(IReadOnlyList<MediaWork> media, WorkIntent intent, DateTimeOffset? end, DateTimeOffset now)

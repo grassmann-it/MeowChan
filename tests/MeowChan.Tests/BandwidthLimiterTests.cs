@@ -122,15 +122,15 @@ public sealed class BandwidthLimiterTests
         BandwidthLimiter limiter = new BandwidthLimiter(long.MaxValue, clock);
         using CancellationTokenSource cancellation = new CancellationTokenSource();
         Task cancelled = limiter.ThrottleAsync(int.MaxValue, cancellation.Token);
-        Assert.Equal(TimeSpan.FromMilliseconds(1), await clock.NextTimerAsync());
+        Assert.Equal(TimeSpan.FromTicks(1), await clock.NextTimerAsync());
         cancellation.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled);
 
         clock.Advance(TimeSpan.FromDays(1000000));
         limiter.UpdateMaxBytesPerSecond(long.MaxValue);
         Task transfer = limiter.ThrottleAsync(int.MaxValue, CancellationToken.None);
-        Assert.Equal(TimeSpan.FromMilliseconds(1), await clock.NextTimerAsync());
-        clock.Advance(TimeSpan.FromMilliseconds(1));
+        Assert.Equal(TimeSpan.FromTicks(1), await clock.NextTimerAsync());
+        clock.Advance(TimeSpan.FromTicks(1));
         await transfer.WaitAsync(TestWait.Timeout);
     }
 

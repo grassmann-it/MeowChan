@@ -411,7 +411,7 @@ public sealed class WorkStatePruneTests
         foreach (string id in media)
             Assert.True(work.CommitMedia(new MediaWork { ResourceUrl = url, Generation = generation, MediaIdentifier = id,
                 DestinationPath = Path.Combine(root, url[^3..], id + ".bin"), DownloadUrl = "https://stub.test/" + id + ".bin",
-                Status = MediaWorkStatus.Succeeded }));
+                Status = MediaWorkStatus.Succeeded, TargetVolume = "volume" }));
         if (intent != WorkIntent.Watching)
             Assert.NotNull(work.CommitState(resource with { Intent = intent,
                 Source = intent == WorkIntent.Completed ? ThreadSourceStateValue.NotFound : ThreadSourceStateValue.Active,
