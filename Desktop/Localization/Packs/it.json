@@ -7119,7 +7119,7 @@
     "perf.recheck.state.paused": "In pausa",
     "perf.recheck.state.delayed": "Prossima tra {0}",
     "perf.recheck.rate": "Velocità",
-    "perf.recheck.rateDetail": "{0} file · {1} nella sessione",
+    "perf.recheck.rateDetail": "Questa sessione: file {0} · dimensione {1}",
     "perf.recheck.pending": "Ricevute in attesa",
     "perf.recheck.pendingDetail": "Pianificate {0} · Provvisorie {1} · Legacy {2} · In scadenza {3}",
     "perf.recheck.round": "Ciclo ricevute",

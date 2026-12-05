@@ -6984,7 +6984,7 @@
     "perf.recheck.state.paused": "已暂停",
     "perf.recheck.state.delayed": "{0} 后下次检查",
     "perf.recheck.rate": "吞吐率",
-    "perf.recheck.rateDetail": "{0} 个文件 · 本次会话 {1}",
+    "perf.recheck.rateDetail": "本次会话：文件数 {0} · 大小 {1}",
     "perf.recheck.pending": "待处理回执",
     "perf.recheck.pendingDetail": "已计划 {0} · 临时 {1} · 旧版 {2} · 即将到期 {3}",
     "perf.recheck.round": "回执轮次",

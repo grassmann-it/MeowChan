@@ -7181,7 +7181,7 @@
     "perf.recheck.state.paused": "Wstrzymana",
     "perf.recheck.state.delayed": "Następna za {0}",
     "perf.recheck.rate": "Przepustowość",
-    "perf.recheck.rateDetail": "{0} plików · {1} w sesji",
+    "perf.recheck.rateDetail": "W tej sesji: pliki {0} · rozmiar {1}",
     "perf.recheck.pending": "Oczekujące potwierdzenia",
     "perf.recheck.pendingDetail": "Zaplanowane {0} · Tymczasowe {1} · Starsze {2} · Wkrótce {3}",
     "perf.recheck.round": "Runda potwierdzeń",

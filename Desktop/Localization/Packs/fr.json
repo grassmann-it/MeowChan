@@ -7113,7 +7113,7 @@
     "perf.recheck.state.paused": "En pause",
     "perf.recheck.state.delayed": "Prochaine dans {0}",
     "perf.recheck.rate": "Débit",
-    "perf.recheck.rateDetail": "{0} fichiers · {1} dans la session",
+    "perf.recheck.rateDetail": "Cette session : fichiers {0} · taille {1}",
     "perf.recheck.pending": "Reçus en attente",
     "perf.recheck.pendingDetail": "Planifiés {0} · Provisoires {1} · Anciens {2} · Bientôt dus {3}",
     "perf.recheck.round": "Cycle de reçus",

@@ -7113,7 +7113,7 @@
     "perf.recheck.state.paused": "Pausada",
     "perf.recheck.state.delayed": "Siguiente en {0}",
     "perf.recheck.rate": "Rendimiento",
-    "perf.recheck.rateDetail": "{0} archivos · {1} en sesión",
+    "perf.recheck.rateDetail": "Esta sesión: archivos {0} · tamaño {1}",
     "perf.recheck.pending": "Recibos pendientes",
     "perf.recheck.pendingDetail": "Programados {0} · Provisionales {1} · Legado {2} · Próximos {3}",
     "perf.recheck.round": "Ronda de recibos",
