@@ -908,13 +908,14 @@ public sealed partial class MediaStore
     {
         counters ??= TransferMeter.For(TransferMeter.LocalKey);
         using MediaFileHasher hasher = new(AdditionalDigests.All);
-        // Unknown stream implementations retain transfer-owned memory. The timed
-        // HTTP wrapper can tell us when one of its reads has detached.
+        // The timed HTTP wrapper can tell us when one of its reads has detached.
+        // Keep the established read size for replays of a journaled prefix and
+        // use transfer-owned memory for unknown stream implementations.
         IdleTimeoutReadStream? timedSource = source as IdleTimeoutReadStream;
-        bool poolSourceBuffer = timedSource != null || source.GetType() == typeof(FileStream)
+        bool poolSourceBuffer = (timedSource != null && prefixLength == 0) || source.GetType() == typeof(FileStream)
             || source.GetType() == typeof(MemoryStream);
-        const int otherStreamChunkSize = 80 * 1024;
-        int bufferSize = poolSourceBuffer ? MediaBufferSize : otherStreamChunkSize;
+        const int unpooledChunkSize = 80 * 1024;
+        int bufferSize = poolSourceBuffer ? MediaBufferSize : unpooledChunkSize;
         byte[] buffer = poolSourceBuffer ? ArrayPool<byte>.Shared.Rent(bufferSize)
             : GC.AllocateUninitializedArray<byte>(bufferSize);
         byte[]? previousTail = null;

@@ -355,20 +355,20 @@ public sealed class DownloadQueueRangeRetryTests
     public async Task ActiveRangeKeepsItsConfirmedPrefixAcrossPauseOrShutdown(bool restart)
     {
         // Retransmit more unconfirmed bytes than the 64 KiB comparison buffer
-        // in one 81920-byte network read after pause/restart.
+        // in one 80 KiB network read after pause/restart.
         const int unconfirmedLength = 77 * 1024;
         byte[] payload = new byte[Offset + unconfirmedLength + 8192];
         new Random(42).NextBytes(payload);
         ConcurrentQueue<string?> ranges = new();
         var blocked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var blockingTail = new BlockingTail(payload[Offset..(Offset + unconfirmedLength)], blocked);
         await using Rig rig = new((request, _) =>
         {
             ranges.Enqueue(request.Headers.Range?.ToString());
             return Task.FromResult(ranges.Count switch
             {
                 1 => Response(new StreamContent(new InterruptedBody(payload[..Offset])), 0, length: payload.Length),
-                2 => Response(new StreamContent(new BlockingTail(payload[Offset..(Offset + unconfirmedLength)], blocked)),
-                    Offset, length: payload.Length),
+                2 => Response(new StreamContent(blockingTail), Offset, length: payload.Length),
                 _ => Response(new ByteArrayContent(payload[Offset..]), Offset, length: payload.Length)
             });
         }, persistent: true);
@@ -378,6 +378,7 @@ public sealed class DownloadQueueRangeRetryTests
         string part = Assert.Single(rig.Partials());
         await rig.AdvanceToRetryAsync(TimeSpan.FromMinutes(1));
         await blocked.Task.WaitAsync(TestWait.Timeout);
+        Assert.Equal(unconfirmedLength, blockingTail.LargestRead);
 
         if (restart)
             await rig.RestartAsync((_, row) =>
@@ -401,9 +402,12 @@ public sealed class DownloadQueueRangeRetryTests
 
     private sealed class BlockingTail(byte[] bytes, TaskCompletionSource blocked) : MemoryStream(bytes)
     {
+        internal int LargestRead { get; private set; }
+
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
             int read = await base.ReadAsync(buffer, cancellationToken);
+            LargestRead = Math.Max(LargestRead, read);
             if (read != 0) return read;
             blocked.TrySetResult();
             await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);

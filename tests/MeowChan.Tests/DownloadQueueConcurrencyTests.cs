@@ -69,7 +69,7 @@ public sealed partial class DownloadQueueTests
             Assert.Equal(32, handler.LiveBodies);
             Assert.Equal(32, queue.GetConcurrencySnapshot().Active);
             Console.WriteLine($"C10203 body-held configured={configured} liveResponses={handler.LiveBodies} " +
-                $"managedHeap={GC.GetTotalMemory(false)} copyBufferBytesUpperBound={32 * 81920}");
+                $"managedHeap={GC.GetTotalMemory(false)} copyBufferBytesUpperBound={32 * 64 * 1024}");
             handler.Release.TrySetResult();
             await queue.WaitForIdleAsync().WaitAsync(TestWait.Timeout);
             Assert.Equal(0, handler.LiveBodies);
