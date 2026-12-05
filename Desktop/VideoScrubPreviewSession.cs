@@ -409,7 +409,11 @@ internal sealed class VideoScrubPreviewSession : IAsyncDisposable
         _commitGate.Dispose();
         _lifetime.Dispose();
         // A native decode that outlived its timeout still holds the context; its resources go when it returns, not here.
-        if (_decodeContext != null) OpenActions.Start(() => _decodeContext.DisposeAsync().AsTask(), "video.releaseScrubDecoder");
+        if (_decodeContext != null)
+        {
+            Task cleanup = _decodeContext.DisposeAsync().AsTask();
+            OpenActions.Start(() => cleanup, "video.releaseScrubDecoder");
+        }
         _disposed.TrySetResult();
     }
 }
