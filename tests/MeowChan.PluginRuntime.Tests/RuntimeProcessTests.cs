@@ -484,6 +484,48 @@ public sealed class RuntimeProcessTests
     }
 
     [Fact]
+    public async Task ShutdownCancelsManualRetryWaitingForProcessCapacity()
+    {
+        using Workspace workspace = new();
+        int starts = 0;
+        await using PluginWorkerManager manager = new(new()
+        {
+            MaximumProductionWorkers = 1,
+            OperationTimeout = TimeSpan.FromMinutes(1)
+        })
+        {
+            PrepareArtifactForStartAsync = (artifact, _) =>
+            {
+                Interlocked.Increment(ref starts);
+                return Task.FromResult(artifact);
+            }
+        };
+        await using IPluginWorkerClient target = await manager.StartAsync(Launch(workspace.Path), Artifact(), Configuration, new Services());
+        Assert.True(await Assert.IsType<PluginWorkerClient>(target).EvictIfIdleAsync(TimeSpan.Zero));
+        CancellableHttp http = new();
+        await using IPluginWorkerClient holder = await manager.StartAsync(Launch(workspace.Path), Artifact(), Configuration, new Services(http));
+        int holderPid = Assert.IsType<int>(holder.Snapshot.ProcessId);
+        using CancellationTokenSource runningCancellation = new();
+        Task<ThreadReadResult> running = holder.ReadThreadAsync(Thread("http"), Operation, runningCancellation.Token);
+        await http.Started.Task.WaitAsync(HangGuard);
+
+        Task retry = target.RetryAsync();
+        await WaitUntilAsync(() => target.Snapshot.State == "waiting-for-worker", HangGuard);
+        Assert.False(retry.IsCompleted);
+        // Same recovery seal used by DesktopSessionHost.BeginShutdown; the runtime
+        // and its healthy worker are still alive when the accepted call drains.
+        await manager.StopAutomaticRestartsAsync().WaitAsync(HangGuard);
+        runningCancellation.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running.WaitAsync(HangGuard));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => retry.WaitAsync(HangGuard));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => target.RetryAsync().WaitAsync(HangGuard));
+        Assert.Equal(2, Volatile.Read(ref starts));
+        Assert.Null(target.Snapshot.ProcessId);
+        Assert.Equal(holderPid, holder.Snapshot.ProcessId);
+        Assert.IsType<SdkThreadSnapshot>(await holder.ReadThreadAsync(Thread(), Operation).WaitAsync(HangGuard));
+    }
+
+    [Fact]
     public async Task CancellingThreeWaitingCallsDoesNotCancelOrDuplicateProactiveRestart()
     {
         using Workspace workspace = new();
