@@ -871,7 +871,7 @@ public partial class DownloadQueue
             }
 
             bool lookup = mode is StorageCheckMode.Bootstrap or StorageCheckMode.Renew
-                || mode == StorageCheckMode.Measure && row.VerificationReceipt?.ProvisionalUntil != null;
+                || mode == StorageCheckMode.Measure && (row.CommittedAssetId != null || row.VerificationReceipt?.ProvisionalUntil != null);
             if (lookup && candidate == null && (row.TargetVolume == null || row.TargetVolume == root.Volume)
                 && (row.VerificationReceipt == null || row.VerificationReceipt.Volume == root.Volume))
             {

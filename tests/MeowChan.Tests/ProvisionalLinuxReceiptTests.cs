@@ -246,6 +246,44 @@ public sealed class ProvisionalLinuxReceiptTests
     }
 
     [UnixMediaReceiptFact]
+    public async Task ConfirmStorageHashesPublishedConflictWithoutAProvisionalReceipt()
+    {
+        using TempDirectory profile = new();
+        using TempDirectory downloads = new();
+        var root = Assert.IsType<DownloadRootBinding>(DownloadRootBinding.Capture(downloads.Path));
+        string actualName = $"a.{Convert.ToHexStringLower(SHA256.HashData(Bytes))}.bin";
+        string actualPath = Path.Combine(root.Path, actualName);
+        var row = Assert.Single(WriteManifest(root.Path, ["a"], actualName));
+        using var lease = ProfileLease.Acquire(profile.Path);
+        WorkStateStore work = new(profile.Path, lease);
+        work.CommitIntent(new() { Url = Url, OutputRoot = root.Path, Generation = 1, IsThread = true, Intent = WorkIntent.Completed });
+        Assert.True(work.CommitMedia(row with { Status = MediaWorkStatus.Ready, TargetVolume = root.Volume }));
+
+        System.Collections.Concurrent.ConcurrentQueue<string> hashes = new();
+        using StubImageBoard board = new();
+        await using DownloadQueue queue = new(1, 1L << 30,
+            new MediaStore(File.Move, onFileHashStarting: hashes.Enqueue)) { DeferLegacyTargetChecks = true };
+        await using Registry registry = new([board], queue, root.Path, TimeSpan.FromHours(1), 60,
+            persistSession: false, workStore: work) { ConfirmedDownloadRoot = root };
+        await registry.StartAsync(lease).WaitAsync(TestWait.Timeout);
+        Assert.Empty(hashes);
+        Assert.Null(Assert.Single(work.LoadMedia(Url, 1)).VerificationReceipt);
+        Assert.False(File.Exists(row.DestinationPath));
+
+        var result = await registry.ConfirmStorageAsync(root, new Dictionary<string, long> { [Url] = 1 },
+            progress: null, CancellationToken.None).WaitAsync(TestWait.Timeout);
+        Assert.Equal(actualPath, Assert.Single(hashes));
+        Assert.Equal(0, result.Missing);
+        Assert.Equal(0, result.Scheduled);
+        Assert.Equal(0, result.Unresolved);
+        var saved = Assert.Single(work.LoadMedia(Url, 1));
+        Assert.Equal(MediaWorkStatus.Succeeded, saved.Status);
+        var receipt = Assert.IsType<VerifiedMediaReceipt>(saved.VerificationReceipt);
+        Assert.Equal(actualPath, receipt.Stamp.OriginalPath);
+        Assert.Null(receipt.ProvisionalUntil);
+    }
+
+    [UnixMediaReceiptFact]
     public async Task ReconfirmingTheSameRootDuringTheFirstHashKeepsTheReceiptScheduled()
     {
         using TempDirectory profile = new();
@@ -483,7 +521,9 @@ public sealed class ProvisionalLinuxReceiptTests
         VerifiedOriginalStamp? Capture(MediaWork saved) => cache.CaptureLinuxStamp(saved, CancellationToken.None, upgrade: true);
     }
 
-    private static MediaWork[] WriteManifest(string directory, params string[] ids)
+    private static MediaWork[] WriteManifest(string directory, params string[] ids) => WriteManifest(directory, ids, null);
+
+    private static MediaWork[] WriteManifest(string directory, string[] ids, string? actualName)
     {
         Dictionary<string, object> entries = new();
         List<MediaWork> rows = new();
@@ -492,9 +532,10 @@ public sealed class ProvisionalLinuxReceiptTests
         {
             string name = id + ".bin", url = "https://stub.test/" + name;
             string path = Path.Combine(directory, name);
-            File.WriteAllBytes(path, Bytes);
-            entries[name] = new { MediaIdentifier = id, Variant = "original", SourceUrl = url, FileName = name, Length = Bytes.Length, Sha256 = sha };
-            string asset = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new[] { name, id, name, sha })));
+            string published = actualName ?? name;
+            File.WriteAllBytes(Path.Combine(directory, published), Bytes);
+            entries[name] = new { MediaIdentifier = id, Variant = "original", SourceUrl = url, FileName = published, Length = Bytes.Length, Sha256 = sha };
+            string asset = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new[] { name, id, published, sha })));
             rows.Add(new() { ResourceUrl = Url, Generation = 1, MediaIdentifier = id, DestinationPath = path,
                 DownloadUrl = url, Status = MediaWorkStatus.Succeeded, CommittedAssetId = asset });
         }
