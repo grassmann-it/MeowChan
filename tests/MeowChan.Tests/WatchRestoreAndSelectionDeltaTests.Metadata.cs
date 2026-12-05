@@ -3,6 +3,8 @@ using System.Reflection;
 using MeowChan.Archive;
 using MeowChan.Boards.Base;
 using MeowChan.Interfaces;
+using MeowChan.Persistence;
+using Microsoft.Data.Sqlite;
 using MeowChan.Storage;
 
 namespace MeowChan.Tests;
@@ -69,6 +71,36 @@ public sealed partial class WatchRestoreAndSelectionDeltaTests
         CandidateMetadata metadata = new(new CandidateKey(BindThread, "m"), new Uri("https://stub.test/m.png"), "/media/m.png")
             { AttachmentReferences = set };
         Assert.Same(set, metadata.AttachmentReferences);
+    }
+
+    [Fact]
+    public async Task CatalogDecisionsShareTheirThreadAfterReadingAndRejectForeignStoredReferences()
+    {
+        using TempDirectory temp = new();
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        await using ThreadContentRuntime runtime = new(temp.Path, lease);
+        await runtime.InitializeAsync();
+        await runtime.Catalog.CaptureAsync(BindingSnapshot(temp.Path));
+        MediaProviderMetadata raw = new("m1", "original", "https://stub.test/m1.png", "m1.png", 4, null, null);
+        var candidate = new CandidateMetadata(new(BindThread, "m1"), new(raw.Url), Path.Combine(temp.Path, "m1.png"), 4, null, "m1.png")
+        {
+            AcquisitionRevisionKey = MediaRevisionKeys.CreateAcquisitionKey(BindThread, raw),
+            AttachmentReferences = new[] { "123", "124" }.Select(id => new AttachmentRevisionReference(BindThread, id, 0,
+                MediaRevisionKeys.CreateAttachmentKey(BindThread, id, 0, raw))).ToArray()
+        };
+        var created = await runtime.Catalog.GetOrCreateDecisionAsync(candidate, runtime.Rules);
+        Assert.Same(candidate.AttachmentReferences, created.Metadata.AttachmentReferences);
+        var loaded = Assert.Single(await runtime.Catalog.GetDecisionsAsync(BindThread));
+        Assert.Equal(2, loaded.Metadata.AttachmentReferences.Count);
+        Assert.All(loaded.Metadata.AttachmentReferences, r => Assert.Same(BindThread, r.Resource));
+
+        using var db = new SqliteConnection(new SqliteConnectionStringBuilder
+            { DataSource = runtime.Catalog.DatabasePath, Pooling = false }.ToString());
+        db.Open();
+        using var corrupt = db.CreateCommand();
+        corrupt.CommandText = "UPDATE media_decisions SET attachment_references_json=json_set(attachment_references_json, '$[0].Resource.Thread', 'other')";
+        Assert.Equal(1, corrupt.ExecuteNonQuery());
+        await Assert.ThrowsAsync<InvalidDataException>(() => runtime.Catalog.GetDecisionsAsync(BindThread));
     }
 
     private sealed class MetadataThread(IBoard board) : BaseThread

@@ -37,7 +37,7 @@ public sealed partial class ArchiveCatalog
     {
         ArgumentNullException.ThrowIfNull(candidate);
         ArgumentNullException.ThrowIfNull(rules);
-        candidate = CopyCandidateIntegrity(candidate);
+        ValidateCandidateIntegrity(candidate);
         return WriteAdmittedAsync(admission, (SqliteConnection connection, SqliteTransaction transaction) =>
         {
             using DecisionCommands commands = new DecisionCommands(connection, transaction);
@@ -56,8 +56,9 @@ public sealed partial class ArchiveCatalog
     {
         ArgumentNullException.ThrowIfNull(requests);
         ArgumentNullException.ThrowIfNull(rules);
-        CandidateDecisionRequest[] copied = requests.Select(request => request with
-            { Candidate = CopyCandidateIntegrity(request.Candidate ?? throw new ArgumentNullException(nameof(requests))) }).ToArray();
+        CandidateDecisionRequest[] copied = requests.ToArray();
+        foreach (var request in copied)
+            ValidateCandidateIntegrity(request.Candidate ?? throw new ArgumentNullException(nameof(requests)));
         if (copied.Length == 0) return Task.FromResult<IReadOnlyList<CandidateDecision>>(Array.Empty<CandidateDecision>());
         return WriteAdmittedAsync(admission, (SqliteConnection connection, SqliteTransaction transaction) =>
         {
@@ -290,9 +291,9 @@ public sealed partial class ArchiveCatalog
                 reader.GetString(3), reader.IsDBNull(4) ? null : reader.GetInt64(4), CandidateOptionalString(reader, 5),
                 CandidateOptionalString(reader, 6), CandidateOptionalString(reader, 7), CandidateOptionalString(reader, 8))
                 { ExpectedSha256 = CandidateOptionalString(reader, 11), AcquisitionRevisionKey = CandidateOptionalString(reader, 12),
-                    AttachmentReferences = ReadAttachmentReferences(CandidateOptionalString(reader, 13)),
+                    AttachmentReferences = ReadAttachmentReferences(CandidateOptionalString(reader, 13), resource),
                     ExpectedSha1 = CandidateOptionalString(reader, 14), ProviderSizeHint = ArchiveSql.ReadSizeHint(CandidateOptionalString(reader, 15)) };
-            metadata = CopyCandidateIntegrity(metadata);
+            ValidateCandidateIntegrity(metadata);
             MediaSelectionResult selection = DeserializeSelection(reader.GetString(9), previous);
             DateTimeOffset decidedAt = DateTimeOffset.ParseExact(reader.GetString(10), "O", CultureInfo.InvariantCulture);
             return new CandidateDecision(metadata, selection, decidedAt);

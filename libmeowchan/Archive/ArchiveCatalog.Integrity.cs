@@ -28,7 +28,7 @@ public sealed partial class ArchiveCatalog
         }).ToArray()) };
     }
 
-    private static CandidateMetadata CopyCandidateIntegrity(CandidateMetadata metadata)
+    private static void ValidateCandidateIntegrity(CandidateMetadata metadata)
     {
         if (metadata.ExpectedSha256 != null && !MediaIntegrityValidation.IsSha256(metadata.ExpectedSha256))
             throw new InvalidDataException("Invalid candidate provider SHA256.");
@@ -42,28 +42,30 @@ public sealed partial class ArchiveCatalog
         string acquisition = MediaRevisionKeys.CreateAcquisitionKey(metadata.Key.Resource, provider);
         if (metadata.AcquisitionRevisionKey != null && metadata.AcquisitionRevisionKey != acquisition)
             throw new InvalidDataException("The saved acquisition revision differs from its provider metadata.");
-        ArgumentNullException.ThrowIfNull(metadata.AttachmentReferences);
-        AttachmentRevisionReference[] references = metadata.AttachmentReferences.ToArray();
-        HashSet<string> seen = new(StringComparer.Ordinal);
-        foreach (AttachmentRevisionReference reference in references)
-            if (reference == null || reference.Resource != metadata.Key.Resource
-                || reference.RevisionKey != MediaRevisionKeys.CreateAttachmentKey(reference.Resource, reference.PostId, reference.Position, provider)
-                || !seen.Add(reference.RevisionKey))
+        // CandidateMetadata freezes and checks uniqueness in its init accessor.
+        foreach (AttachmentRevisionReference reference in metadata.AttachmentReferences)
+            if (reference.Resource != metadata.Key.Resource
+                || reference.RevisionKey != MediaRevisionKeys.CreateAttachmentKey(reference.Resource, reference.PostId, reference.Position, provider))
                 throw new InvalidDataException("Invalid saved attachment acquisition references.");
-        if (references.Length != 0 && metadata.AcquisitionRevisionKey == null)
+        if (metadata.AttachmentReferences.Count != 0 && metadata.AcquisitionRevisionKey == null)
             throw new InvalidDataException("Attachment references require an exact acquisition revision.");
-        return metadata with { AttachmentReferences = references.Length == 0
-            ? Array.Empty<AttachmentRevisionReference>() : Array.AsReadOnly(references) };
     }
 
-    private static IReadOnlyList<AttachmentRevisionReference> ReadAttachmentReferences(string? json)
+    private static IReadOnlyList<AttachmentRevisionReference> ReadAttachmentReferences(string? json, ResourceId resource)
     {
         if (json == null) return Array.Empty<AttachmentRevisionReference>();
         try
         {
             AttachmentRevisionReference[] references = JsonSerializer.Deserialize<AttachmentRevisionReference[]>(json)
                 ?? throw new InvalidDataException("Saved attachment references are empty.");
-            return Array.AsReadOnly(references);
+            for (int i = 0; i < references.Length; i++)
+            {
+                var reference = references[i];
+                if (reference == null || reference.Resource != resource)
+                    throw new InvalidDataException("Invalid saved attachment acquisition references.");
+                references[i] = reference with { Resource = resource };
+            }
+            return references; // The candidate freezes these once, in its init accessor.
         }
         catch (JsonException error) { throw new InvalidDataException("Invalid saved attachment references.", error); }
     }
