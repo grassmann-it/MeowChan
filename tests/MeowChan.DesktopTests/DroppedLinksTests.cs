@@ -109,21 +109,26 @@ public sealed class DroppedLinksTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void ExistingPathWithCommaIsPassedIntactForImport(bool includeFolder)
+    public void ExistingPathAndFileUriWithCommaArePassedIntactForImport(bool includeFolder)
     {
         using TempDirectory folder = new();
         string file = Path.Combine(folder.Path, "cat, red.png");
         File.WriteAllText(file, "x");
-        string text = includeFolder ? $"{file}\r\n{folder.Path}" : file;
+        string literalUri = new Uri(file).AbsoluteUri.Replace("%2C", ",", StringComparison.OrdinalIgnoreCase);
+        string escapedUri = literalUri.Replace(",", "%2C", StringComparison.Ordinal);
         string[] expectedPaths = includeFolder ? [file, folder.Path] : [file];
-        using DataTransfer transfer = Transfer(DataTransferItem.CreateText(text));
+        foreach (string entry in new[] { file, literalUri, escapedUri })
+        {
+            string text = includeFolder ? $"{entry}\r\n{folder.Path}" : entry;
+            using DataTransfer transfer = Transfer(DataTransferItem.CreateText(text));
 
-        DroppedContent content = DroppedLinks.Read(transfer);
+            DroppedContent content = DroppedLinks.Read(transfer);
 
-        Assert.Equal(DroppedContentKind.Files, content.Kind);
-        Assert.Equal(expectedPaths.Length, content.FileCount);
-        Assert.Equal(expectedPaths, content.Paths);
-        Assert.Null(content.Text);
+            Assert.Equal(DroppedContentKind.Files, content.Kind);
+            Assert.Equal(expectedPaths.Length, content.FileCount);
+            Assert.Equal(expectedPaths, content.Paths);
+            Assert.Null(content.Text);
+        }
     }
 
     [Theory]

@@ -57,9 +57,10 @@ internal static class DroppedLinks
         Uri[] local = items.Where(uri => !uri.IsAbsoluteUri || uri.IsFile).ToArray();
         if (local.Length > 0)
             return new(DroppedContentKind.Files, FileCount: local.Length) { Paths = local.Select(LocalPath).Where(path => path != null).Select(path => path!).ToArray() };
-        // A comma can belong to an existing path rather than separate entries on the line.
+        // A comma can belong to an existing path or file URI rather than separate entries on the line.
         string[] entries = (text ?? string.Empty).Split(LineSeparators, EntryOptions)
-            .SelectMany(line => line.Contains(',') && IsExistingPath(line) ? [line] : line.Split(',', EntryOptions))
+            .SelectMany(line => line.Contains(',') && (IsExistingPath(line) || IsExistingFileUri(line))
+                ? [line] : line.Split(',', EntryOptions))
             .ToArray();
         if (entries.Length > 0 && entries.All(IsLocalPath))
             return new(DroppedContentKind.Files, FileCount: entries.Length)
@@ -86,6 +87,11 @@ internal static class DroppedLinks
         if (IsWindowsPath(entry)) return true;
         return IsExistingPath(entry);
     }
+
+    private static bool IsExistingFileUri(string entry) =>
+        entry.StartsWith("file:", StringComparison.OrdinalIgnoreCase)
+        && Uri.TryCreate(entry, UriKind.Absolute, out Uri? uri) && uri.IsFile
+        && LocalPath(uri) is { } path && IsExistingPath(path);
 
     private static bool IsExistingPath(string entry) =>
         Path.IsPathRooted(entry) && (File.Exists(entry) || Directory.Exists(entry));
