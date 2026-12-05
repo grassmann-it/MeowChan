@@ -647,7 +647,13 @@ public sealed partial class Registry : IAsyncDisposable
                     if (resource.Thread is BaseThread durableThread)
                     {
                         durableThread.SetTimeProvider(_queue.Clock);
-                        durableThread.RestoreDurableState(durable);
+                        // A settled row keeps only a runtime copy in the map. Re-admission (retry, un-suppress) reads
+                        // the one row back so the watch still gets its final snapshot; the map itself stays trimmed.
+                        WorkResource restore = durable;
+                        if (restore.FinalSnapshotJson == null && restore.Source != ThreadSourceStateValue.Active
+                            && _workStore != null)
+                            restore = WorkStateAccess.For(_workStore).FindResource(resource.Url) ?? restore;
+                        durableThread.RestoreDurableState(restore);
                     }
                 }
                 if (_contentRuntime != null && resource.Thread is BaseThread { SupportsContent: true } contentThread)
