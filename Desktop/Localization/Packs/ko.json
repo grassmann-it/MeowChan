@@ -2720,6 +2720,8 @@
     "budgets.privateTagsHint": "만들 수 있는 내 태그의 수입니다. 태그가 많으면 태그 대화 상자가 느려집니다. 허용 범위: 256~20000.",
     "budgets.privateTagFile": "내 태그 파일 한도(MiB)",
     "budgets.privateTagFileHint": "내 태그와 스레드 및 미디어에 대한 태그 지정이 담긴 로컬 파일입니다. 이 크기에 도달하면 새 태그와 지정을 저장할 수 없지만, 태그나 지정을 제거하는 것은 계속 가능합니다. 허용 범위: 8~128 MiB.",
+    "budgets.journalStartupCache": "시작 시 작업 저널 캐시(MiB)",
+    "budgets.journalStartupCacheHint": "시작할 때 검증된 작업 저널 항목을 재사용하기 위한 한도입니다. 전체 RAM 사용량이 아닌 해당 항목의 예상 메모리 사용량을 기준으로 합니다. 캐시가 작으면 더 많은 항목을 다시 읽어야 할 수 있습니다. 변경 사항은 다음 시작 시 적용됩니다. 기본값은 32 MiB이며 범위는 1~256 MiB입니다.",
     "budgets.writerManifestCache": "미디어 쓰기용 매니페스트 캐시(MiB)",
     "budgets.writerManifestCacheHint": "각 쓰기 구성 요소는 JSON 파일의 합계 크기가 이 한도 안에 들도록 읽어 들인 매니페스트를 보관합니다. 실제 메모리 사용량은 더 클 수 있습니다. 값이 작을수록 다운로드나 가져오기 중 읽기 횟수가 늘어납니다. 기본값은 8 MiB이며 범위는 0~32 MiB입니다. 0으로 설정하면 재사용하지 않습니다.",
     "budgets.mediaIndexCache": "미디어 인덱스 캐시 한도(MiB)",

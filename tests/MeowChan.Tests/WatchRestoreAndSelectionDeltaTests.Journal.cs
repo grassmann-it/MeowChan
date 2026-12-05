@@ -102,6 +102,79 @@ public sealed partial class WatchRestoreAndSelectionDeltaTests
         Assert.Equal(1, work.PayloadParses - before);
     }
 
+    [Fact]
+    public void ResourceAndMediaCompeteForOneBudgetAndOversizedRowsStillLoad()
+    {
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        WorkStateStore work = new(profile.Path, lease);
+        SeedJournal(work, profile.Path, 2);
+        var resource = Assert.Single(work.LoadResources());
+        var rows = work.LoadMedia(JournalUrl, 1);
+        Assert.NotNull(work.CommitState(resource with { FinalSnapshotJson = new string('r', 160 * 1024) }));
+        Assert.True(work.CommitMedia(rows[0] with { Failure = new string('m', 160 * 1024) }));
+        Assert.True(work.CommitMedia(rows[1] with { Failure = new string('x', 300 * 1024) }));
+
+        const long budget = 1024L * 1024;
+        using (work.ShareValidatedPayloads(1))
+        using (work.ShareValidatedPayloads(256))
+        {
+            var cached = Assert.Single(work.LoadResources());
+            long bytes = work.SharedPayloadBytes;
+            Assert.InRange(bytes, 600L * 1024, budget);
+            var first = work.LoadMedia(JournalUrl, 1);
+            var second = work.LoadMedia(JournalUrl, 1);
+            Assert.Same(cached, Assert.Single(work.LoadResources()));
+            Assert.Equal(bytes, work.SharedPayloadBytes);
+            Assert.NotSame(first[0], second[0]);
+            Assert.NotSame(first[1], second[1]);
+            Assert.Equal(300 * 1024, second[1].Failure!.Length);
+        }
+        Assert.Equal(0, work.SharedPayloadBytes);
+
+        using (work.ShareValidatedPayloads(1))
+        {
+            var first = work.LoadMedia(JournalUrl, 1);
+            Assert.Same(first[0], work.LoadMedia(JournalUrl, 1)[0]);
+            Assert.InRange(work.SharedPayloadBytes, 600L * 1024, budget);
+            Assert.NotSame(Assert.Single(work.LoadResources()), Assert.Single(work.LoadResources()));
+        }
+        Assert.Equal(0, work.SharedPayloadBytes);
+    }
+
+    [Fact]
+    public void ScanValidatesRowsAfterFirstMatchAndScopeIsReleasedOnFailure()
+    {
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        WorkStateStore work = new(profile.Path, lease);
+        SeedJournal(work, profile.Path, 2);
+        using (SqliteConnection connection = new(new SqliteConnectionStringBuilder
+        {
+            DataSource = Path.Combine(profile.Path, "work-state.sqlite"), Pooling = false
+        }.ToString()))
+        {
+            connection.Open();
+            using SqliteCommand command = connection.CreateCommand();
+            command.CommandText = "UPDATE work_media SET payload=json_set(payload,'$.mediaIdentifier','wrong') WHERE media_id='m1'";
+            Assert.Equal(1, command.ExecuteNonQuery());
+        }
+
+        Assert.Throws<InvalidDataException>(() =>
+        {
+            using var scope = work.ShareValidatedPayloads();
+            Assert.Throws<InvalidDataException>(() => work.ScanMedia(JournalUrl, 1, _ => true));
+            long bytes = work.SharedPayloadBytes;
+            Assert.True(bytes > 0);
+            long hits = work.SharedPayloadHits;
+            Assert.Throws<InvalidDataException>(() => work.ScanMedia(JournalUrl, 1, _ => true));
+            Assert.Equal(hits + 1, work.SharedPayloadHits); // only the correctly keyed row can hit
+            Assert.Equal(bytes, work.SharedPayloadBytes);
+            work.ScanMedia(JournalUrl, 1, _ => true);
+        });
+        Assert.Equal(0, work.SharedPayloadBytes);
+    }
+
     private static void SeedJournal(WorkStateStore work, string root, int media)
     {
         work.CommitIntent(new WorkResource { Url = JournalUrl, OutputRoot = root, Generation = 1, Intent = WorkIntent.Watching, IsThread = true });

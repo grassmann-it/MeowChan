@@ -2922,6 +2922,8 @@
     "budgets.privateTagsHint": "Cuántas etiquetas propias puede crear. Muchas etiquetas hacen más lentos los diálogos de etiquetas. Permitido: de 256 a 20000.",
     "budgets.privateTagFile": "Límite del archivo de etiquetas propias (MiB)",
     "budgets.privateTagFileHint": "El archivo local con sus etiquetas propias y sus asignaciones a hilos y medios. Cuando alcanza este tamaño, no se pueden guardar etiquetas ni asignaciones nuevas; quitar etiquetas o asignaciones sigue funcionando. Permitido: de 8 a 128 MiB.",
+    "budgets.journalStartupCache": "Caché de inicio del diario de trabajo (MiB)",
+    "budgets.journalStartupCacheHint": "Presupuesto para reutilizar registros validados del diario de trabajo durante el inicio. Se basa en la memoria estimada de esos registros, no en el uso total de RAM. Una caché más pequeña puede obligar a volver a leer más registros. Los cambios se aplican en el próximo inicio. Valor predeterminado: 32 MiB; intervalo: de 1 a 256 MiB.",
     "budgets.writerManifestCache": "Caché de manifiestos de escritura de medios (MiB)",
     "budgets.writerManifestCacheHint": "Cada componente de escritura conserva manifiestos hasta que sus archivos JSON alcanzan este tamaño total. Los objetos pueden ocupar más memoria. Un valor menor requiere más lecturas durante las descargas o importaciones. El valor predeterminado es 8 MiB y el intervalo es de 0 a 32 MiB. El valor 0 desactiva la reutilización.",
     "budgets.mediaIndexCache": "Límite de la caché del índice de medios (MiB)",

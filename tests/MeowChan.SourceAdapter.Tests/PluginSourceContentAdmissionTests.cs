@@ -25,7 +25,7 @@ public sealed class PerformanceDiagnosticsCollection { }
 // Only the worker result is synthetic. No copied admission or provider implementation.
 // Reflection observes/calls existing internal seams; no new friend-assembly grant.
 [Collection("PerformanceDiagnostics")]
-public sealed class PluginSourceContentAdmissionTests(Xunit.Abstractions.ITestOutputHelper output)
+public sealed partial class PluginSourceContentAdmissionTests(Xunit.Abstractions.ITestOutputHelper output)
 {
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(15);
     private static readonly ResourceId Id = new("4chan", "g", "123");

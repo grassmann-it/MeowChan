@@ -3636,6 +3636,8 @@
     "media.cache.nearLimit": "L’indice dei media salvato usa {0} del suo limite di {1} («{2}» in {3}).",
     "media.cache.overLimit": "L’indice dei media supera il suo limite di {0} e non è stato salvato, quindi aprire Media dopo un riavvio richiede più tempo. Aumenta «{1}» in {2}.",
     "media.cache.tooMany": "L’indice dei media supera i suoi limiti (voci: {0}, thread: {1}) e non è stato salvato, quindi aprire Media dopo un riavvio richiede più tempo. Aumenta «{2}» o «{3}» in {4}.",
+    "budgets.journalStartupCache": "Cache di avvio del registro delle attività (MiB)",
+    "budgets.journalStartupCacheHint": "Budget per riutilizzare le voci convalidate del registro delle attività all’avvio. Si basa sulla memoria stimata per queste voci, non sull’uso totale della RAM. Una cache più piccola può richiedere di rileggere più voci. Le modifiche si applicano al prossimo avvio. Valore predefinito: 32 MiB; intervallo: da 1 a 256 MiB.",
     "budgets.writerManifestCache": "Cache dei manifesti per la scrittura dei media (MiB)",
     "budgets.writerManifestCacheHint": "Ogni componente di scrittura conserva i manifesti letti fino a questa dimensione complessiva dei file JSON. Gli oggetti possono occupare più memoria. Valori più bassi richiedono più letture durante i download o le importazioni. Il valore predefinito è 8 MiB, con un intervallo da 0 a 32 MiB. Il valore 0 disattiva il riutilizzo.",
     "budgets.mediaIndexCache": "Limite della cache dell’indice dei media (MiB)",

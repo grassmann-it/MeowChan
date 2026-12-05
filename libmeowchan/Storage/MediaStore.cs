@@ -861,7 +861,8 @@ public sealed partial class MediaStore
     private static SourceCounters CountersFor(DownloadItem item)
         => TransferMeter.For(item.ImageBoard.Name);
 
-    private const int MediaBufferSize = 256 * 1024;
+    // ArrayPool buckets round up to powers of two; 64 KiB avoids renting a LOH array.
+    private const int MediaBufferSize = 64 * 1024;
 
     private static async Task<FileDigest> CopyAndHashAsync(Stream source, Stream destination,
         CancellationToken cancellationToken, Func<int, CancellationToken, Task>? throttleAsync = null, long? maximumBytes = null,
@@ -870,11 +871,14 @@ public sealed partial class MediaStore
     {
         counters ??= TransferMeter.For(TransferMeter.LocalKey);
         using MediaFileHasher hasher = new(AdditionalDigests.All);
-        // Keep the established chunk size for network throttling.
-        const int bufferSize = 81920;
-        // An idle timeout can detach an uncooperative network read. Its task can still
-        // write into this array after our copy has stopped, so the transfer owns it.
-        byte[] buffer = GC.AllocateUninitializedArray<byte>(bufferSize);
+        // Only pool a buffer handed to a known local stream. An idle timeout can detach
+        // an uncooperative network read that still owns the supplied memory after it returns.
+        bool poolSourceBuffer = source.GetType() == typeof(FileStream) || source.GetType() == typeof(MemoryStream);
+        const int networkChunkSize = 81920; // Keep the established network throttling granularity.
+        int bufferSize = poolSourceBuffer ? MediaBufferSize : networkChunkSize;
+        byte[] buffer = poolSourceBuffer ? ArrayPool<byte>.Shared.Rent(bufferSize)
+            : GC.AllocateUninitializedArray<byte>(bufferSize);
+        byte[]? previousTail = null;
         try
         {
             while (hasher.Length < prefixLength)
@@ -890,7 +894,7 @@ public sealed partial class MediaStore
             // The previous run may have appended bytes after the last journal receipt.
             // Compare their retransmission before extending the held object.
             long unconfirmed = prefixLength == 0 ? 0 : destination.Length - prefixLength;
-            byte[]? previousTail = unconfirmed > 0 ? new byte[bufferSize] : null;
+            if (unconfirmed > 0) previousTail = ArrayPool<byte>.Shared.Rent((int)Math.Min(unconfirmed, MediaBufferSize));
             int bytesRead;
             while ((bytesRead = await source.ReadAsync(buffer.AsMemory(0, bufferSize), cancellationToken).ConfigureAwait(false)) != 0)
             {
@@ -907,10 +911,15 @@ public sealed partial class MediaStore
                 int existing = (int)Math.Min(unconfirmed, bytesRead);
                 if (existing != 0)
                 {
-                    await destination.ReadExactlyAsync(previousTail!.AsMemory(0, existing), cancellationToken).ConfigureAwait(false);
-                    Interlocked.Add(ref counters.DiskRead, existing);
-                    if (!previousTail.AsSpan(0, existing).SequenceEqual(buffer.AsSpan(0, existing)))
-                        throw new ResumeMediaFromStartException();
+                    for (int offset = 0; offset < existing;)
+                    {
+                        int count = Math.Min(existing - offset, MediaBufferSize);
+                        await destination.ReadExactlyAsync(previousTail!.AsMemory(0, count), cancellationToken).ConfigureAwait(false);
+                        Interlocked.Add(ref counters.DiskRead, count);
+                        if (!previousTail.AsSpan(0, count).SequenceEqual(buffer.AsSpan(offset, count)))
+                            throw new ResumeMediaFromStartException();
+                        offset += count;
+                    }
                     unconfirmed -= existing;
                 }
                 await destination.WriteAsync(buffer.AsMemory(existing, bytesRead - existing), cancellationToken).ConfigureAwait(false);
@@ -927,6 +936,11 @@ public sealed partial class MediaStore
         {
             interrupted(hasher.Complete());
             throw;
+        }
+        finally
+        {
+            if (previousTail != null) ArrayPool<byte>.Shared.Return(previousTail, clearArray: true);
+            if (poolSourceBuffer) ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
         }
     }
 
@@ -958,7 +972,7 @@ public sealed partial class MediaStore
             token.ThrowIfCancellationRequested();
             return hasher.Complete();
         }
-        finally { ArrayPool<byte>.Shared.Return(buffer); }
+        finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
     }
 
     private Task<FileDigest?> TryHashFileAsync(string path, CancellationToken cancellationToken,

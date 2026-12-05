@@ -83,6 +83,32 @@ public sealed class WorkStatePruneTests
     }
 
     [Fact]
+    public void PrunePreservesLocationsOfAllSupersededCompletedReceipts()
+    {
+        using TempDirectory directory = new();
+        using ProfileLease lease = ProfileLease.Acquire(directory.Path);
+        WorkStateStore work = new(directory.Path, lease);
+        WorkResource owner = work.CommitIntent(new WorkResource { Url = Watching, Generation = 1,
+            OutputRoot = directory.Path, Intent = WorkIntent.Watching, IsThread = true });
+        string first = Path.Combine(directory.Path, "first"), second = Path.Combine(directory.Path, "second");
+        foreach (string location in new[] { first, second })
+            Assert.True(work.CommitMedia(new MediaWork
+            {
+                ResourceUrl = Watching, Generation = owner.Generation, MediaIdentifier = Path.GetFileName(location),
+                DownloadUrl = "https://stub.test/media.png", DestinationPath = Path.Combine(location, "media.png"),
+                Status = MediaWorkStatus.Succeeded, CommittedAssetId = new string('a', 64), TargetVolume = "volume"
+            }));
+        WorkResource replacement = work.CommitIntent(owner with { Generation = owner.Generation + 1 });
+        Assert.Equal(2, replacement.Generation);
+
+        Assert.Equal(new WorkJournalPrune(2, null), work.PruneSupersededMedia(null));
+        Assert.Empty(work.LoadMedia(Watching, owner.Generation));
+        Assert.Equal(new[] { new ArchivedMediaStorage(first, "volume"), new ArchivedMediaStorage(second, "volume") },
+            work.ReadArchivedMediaStorage(Watching, new ResourceId("stub", "g", "201"), default)
+                .OrderBy(item => item.Directory, StringComparer.Ordinal));
+    }
+
+    [Fact]
     public void SecondRunRemovesNothingAndKeepsTheSingleBackup()
     {
         using TempDirectory directory = new();

@@ -317,7 +317,7 @@ internal static class SettingsChecks
                 Texts.SetLanguage(language);
                 foreach (string name in new[] { "RecheckTimerInput", "BandwidthInput", "ParallelDownloadsInput", "ReserveInput",
                     "ProductionWorkersInput", "WorkerIdleMinutesInput", "SourceHeapMiBInput", "FilterHeapMiBInput",
-                    "PrivateTagLimitInput", "PrivateTagFileMiBInput", "MediaIndexCacheMiBInput",
+                    "PrivateTagLimitInput", "PrivateTagFileMiBInput", "MediaIndexCacheMiBInput", "JournalStartupCacheMiBInput",
                     "FavoriteEntryLimitInput", "FavoriteFileLimitMiBInput", "PostBookmarkLimitInput", "SavedSearchLimitInput", "ReaderGroupLimitInput", "ProfileRegistryLimitInput", "SourcesWatchPreviewRowsInput", "ExportConfirmFilesInput", "ExportConfirmGiBInput", "PosterCacheLimitMiBInput", "PosterCacheFileLimitInput", "AudioProbeCacheLimitMiBInput", "AudioProbeCacheEntriesInput", "ThumbnailCacheTilesInput", "GalleryImageCacheMiBInput", "GalleryPreloadAheadInput", "GalleryPreloadBehindInput", "ImageTileDiskCacheMiBInput", "PixelBufferReleaseSecondsInput", "ClipboardUrlLimitInput", "ClipboardTextLimitKiBInput", "ImportMaxFilesPerBatchInput", "ImportMaxBatchGiBInput", "ImportMaxFileMiBInput", "ImportMaxTotalFilesInput", "ImportCatalogLimitMiBInput", "ImportMaxTagsPerBatchInput", "ImportMaxBatchesInput", "MediaIndexMaxEntriesInput", "MediaIndexMaxThreadsInput" })
                 {
                     Console.WriteLine($"SMOKE settings field begin: language={language}; field={name}; window={window.Bounds}; state={window.WindowState}.");
@@ -484,6 +484,7 @@ internal static class SettingsChecks
             window.Editor.RecheckTimer = 120;
             window.Editor.MaxParallelDownloads = 3;
             window.Editor.BandwidthLimiterMB = 2;
+            window.Editor.JournalStartupCacheMiB = 64;
             applyResult = Task.CompletedTask;
             Click(save);
             await dialog.WaitAsync(TimeSpan.FromSeconds(5));
@@ -491,6 +492,8 @@ internal static class SettingsChecks
             Require(config.RecheckTimer == 120 && config.MaxParallelDownloads == 3, "Successful settings apply did not update the live configuration.");
             Require(Config.LoadConfig(profile).RecheckTimer == 120, "Successful settings apply did not commit the isolated profile.");
             Config saved = Config.LoadConfig(profile);
+            Require(config.JournalStartupCacheMiB == 64 && saved.JournalStartupCacheMiB == 64,
+                "Successful settings apply did not persist the work journal startup cache budget.");
             Require(config.Theme == "Light" && config.WorkspaceMode == "Advanced" && config.Language == "de" && config.CompactDensity
                 && saved.Theme == "Light" && saved.WorkspaceMode == "Advanced" && saved.Language == "de" && saved.CompactDensity,
                 "Successful settings apply did not persist all appearance preferences.");
