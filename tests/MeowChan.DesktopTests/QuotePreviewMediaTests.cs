@@ -198,12 +198,19 @@ public sealed class QuotePreviewMediaTests : IDisposable
 
     private sealed class FakePlayer : IReaderInlineVideoPlayer
     {
+        private readonly TaskCompletionSource? _disposeGate;
+        internal FakePlayer(TaskCompletionSource? disposeGate = null) => _disposeGate = disposeGate;
         internal bool Disposed;
         public bool IsPlaying { get; private set; }
         public Task StartAsync() { IsPlaying = true; return Task.CompletedTask; }
         public Task PlayAsync() { IsPlaying = true; return Task.CompletedTask; }
         public Task PauseAsync() { IsPlaying = false; return Task.CompletedTask; }
-        public ValueTask DisposeAsync() { Disposed = true; IsPlaying = false; return ValueTask.CompletedTask; }
+        public async ValueTask DisposeAsync()
+        {
+            if (_disposeGate != null) await _disposeGate.Task;
+            Disposed = true;
+            IsPlaying = false;
+        }
     }
 
     [Fact]
@@ -342,6 +349,50 @@ public sealed class QuotePreviewMediaTests : IDisposable
         Assert.False(mutedAtStart);
         media.Clear();
     });
+
+    [Fact]
+    public void ClearingWhileVideoPlayYieldsNeverCreatesALeakedPlayer() => OnOwnDispatcher(() =>
+    {
+        QuotePreviewMedia media = new();
+        int created = 0;
+        Task<bool> playing = media.PlayVideoAsync((_, _) => { created++; return new FakePlayer(); }, ReaderInlineVideoOptions.Default);
+        // Clear runs while ReaderInlineVideoController.PlayAsync is suspended at Task.Yield().
+        media.Clear();
+        Assert.False(BooruComponentDispatcher.Wait(playing));
+        Assert.Equal(0, created);
+        Assert.Equal(0, media.Videos.Created);
+        Assert.Equal(0, media.Videos.LiveCount);
+    });
+
+    [Fact]
+    public void CloseForShutdownBlocksNewStartsAndWaitsForLivePlayerRelease() => OnOwnDispatcher(() =>
+    {
+        QuotePreviewMedia media = new();
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        FakePlayer player = new(release);
+        Assert.True(BooruComponentDispatcher.Wait(media.PlayVideoAsync((_, _) => player, ReaderInlineVideoOptions.Default)));
+        Assert.Equal(1, media.Videos.LiveCount);
+
+        Task shutdown = media.CloseForShutdownAsync();
+        Assert.False(shutdown.IsCompleted);
+        Assert.False(player.Disposed);
+
+        int afterShutdown = 0;
+        Assert.False(BooruComponentDispatcher.Wait(media.PlayVideoAsync((_, _) => { afterShutdown++; return new FakePlayer(); }, ReaderInlineVideoOptions.Default)));
+        Assert.Equal(0, afterShutdown);
+
+        release.SetResult();
+        BooruComponentDispatcher.Wait(shutdown);
+        Assert.True(player.Disposed);
+        Assert.Equal(0, media.Videos.LiveCount);
+    });
+
+    [Fact]
+    public void GalleryInlinePlayerReceivesTheSharedVideoDecodingSession()
+    {
+        string source = Read("Desktop/QuotePreviewMedia.cs");
+        Assert.Contains("videoDecoding: PlaybackGate?.VideoDecoding", source);
+    }
 
     // ---- the page's wiring --------------------------------------------------------------------------------------------------------
 

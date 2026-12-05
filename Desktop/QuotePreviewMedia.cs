@@ -249,8 +249,10 @@ internal sealed class QuotePreviewMedia : IReaderInlineVideoOwner
     private CancellationTokenSource? _loading;
     private Bitmap? _bitmap;
     private GalleryGifPlayback? _gif;
+    private Task _gifRetirement = Task.CompletedTask;
     private Size _box;
     private int _request;
+    private bool _stopping;
 
     internal QuotePreviewMedia()
     {
@@ -304,6 +306,7 @@ internal sealed class QuotePreviewMedia : IReaderInlineVideoOwner
     /// </summary>
     internal void Show(ArchiveAttachmentRow row, int count, Size box, double scaling, ReaderInlineVideoOptions readerVideo)
     {
+        if (_stopping) return;
         Clear();
         int request = _request;
         _box = box;
@@ -387,16 +390,19 @@ internal sealed class QuotePreviewMedia : IReaderInlineVideoOwner
 
     private async Task<bool> PlayVideoAsync(int request, Func<ReaderInlineVideoOptions, bool, IReaderInlineVideoPlayer> create, ReaderInlineVideoOptions readerVideo)
     {
+        if (_stopping || request != _request) return false;
         bool muted = Muted;
         await _videos.ConfigureAsync(QuotePreviewMediaRules.VideoOptions(readerVideo, muted));
-        if (request != _request) return false;
-        return await _videos.PlayAsync(this, () => create(_videos.Options, muted));
+        if (_stopping || request != _request) return false;
+        return await _videos.PlayAsync(this, () => create(_videos.Options, muted),
+            canCreate: () => !_stopping && request == _request);
     }
 
     // The gallery's inline player (the reader's R10 wrapper), its picture under the loading text and the count; its bar goes nowhere.
     private IReaderInlineVideoPlayer CreateGalleryPlayer(GalleryEntry entry, ReaderInlineVideoOptions options, bool muted, string name)
     {
-        GalleryInlineVideoPlayer player = new(_frame, _status, _transport, entry, options, muted, name.Length > 0 ? name : Texts.T("reader.video.unnamed"));
+        GalleryInlineVideoPlayer player = new(_frame, _status, _transport, entry, options, muted,
+            name.Length > 0 ? name : Texts.T("reader.video.unnamed"), videoDecoding: PlaybackGate?.VideoDecoding);
         player.Failed += message => Dispatcher.UIThread.Post(() => { if (_videos.IsLive(this)) SetNote(message); });
         player.Clicked += () => OpenActions.Start(() => _videos.ToggleAsync(this), "reader.quotePreview.video");
         return player;
@@ -451,7 +457,11 @@ internal sealed class QuotePreviewMedia : IReaderInlineVideoOwner
         try { loading?.Cancel(); } catch (ObjectDisposedException) { }
         GalleryGifPlayback? gif = _gif;
         _gif = null;
-        if (gif != null) OpenActions.Start(() => RetireGifAsync(gif), "reader.quotePreview.gif.retire");
+        if (gif != null)
+        {
+            Task retirement = OpenActions.StartObserved(() => RetireGifAsync(gif), "reader.quotePreview.gif.retire");
+            _gifRetirement = _gifRetirement.IsCompleted ? retirement : Task.WhenAll(_gifRetirement, retirement);
+        }
         // A player whose native cleanup still runs stays in the frame until it returned (the gallery's contract), but is not seen meanwhile.
         foreach (Control child in _frame.Children)
             if (!ReferenceEquals(child, _picture) && !ReferenceEquals(child, _status) && !ReferenceEquals(child, _count)) child.IsVisible = false;
@@ -466,6 +476,21 @@ internal sealed class QuotePreviewMedia : IReaderInlineVideoOwner
         _count.IsVisible = false;
         _note.IsVisible = false;
         _note.Text = string.Empty;
+    }
+
+    internal Task WhenGifReleasedAsync() => _gifRetirement;
+
+    internal Task CloseForShutdownAsync()
+    {
+        _stopping = true;
+        Clear();
+        return Task.WhenAll(JoinQuietlyAsync(LoadTask), _videos.ReleaseAllAsync(), _gifRetirement);
+    }
+
+    private static async Task JoinQuietlyAsync(Task task)
+    {
+        try { await task; }
+        catch (Exception error) when (error is not OutOfMemoryException) { }
     }
 
     private void Unavailable(int request, string text)
