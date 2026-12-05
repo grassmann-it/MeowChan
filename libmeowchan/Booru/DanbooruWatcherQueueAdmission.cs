@@ -69,8 +69,8 @@ internal sealed class DanbooruWatcherQueueAdmission : IDanbooruWatcherAdmissionP
         if (staged.DeferredEnqueue is { } enqueue)
             return new(DanbooruWatcherAdmissionResult.Queued,
                 async token => await MapAsync(await enqueue(token).ConfigureAwait(false)).ConfigureAwait(false),
-                staged.AbandonDeferred);
-        return new(await MapAsync(staged).ConfigureAwait(false));
+                staged.AbandonDeferred, DeferredToPageCommit: true);
+        return new(await MapAsync(staged).ConfigureAwait(false), DeferredToPageCommit: true);
     }
 
     private static async Task<DanbooruWatcherAdmissionResult> MapAsync(BooruOriginalAdmission admission)

@@ -290,4 +290,98 @@ public sealed class DanbooruWatcherPageCommitTests
         Assert.Equal((0, 20, 0), queue.GetCapacitySnapshot());
         Assert.Empty(cdn.Requests);
     }
+
+    [Fact]
+    public async Task ConcurrentPostMutationDuringPageStagingReplaysCleanlyWithoutPersistFailedOrBackoff()
+    {
+        using TempDirectory directory = new();
+        using SchedulerCdn cdn = new();
+        await using SchedulerProfile profile = new(directory.Path, withQueue: true, cdn);
+        DownloadQueue queue = profile.Queue!;
+        await queue.SetPausedAsync(true);
+        SchedulerClock clock = new(T0);
+        FakeDanbooruSearch search = new(clock) { ClaimFactory = cdn.Claim };
+        search.Publish("cat", 100);
+        HoldStagedAdmission admission = new(new DanbooruWatcherQueueAdmission(profile.Originals!, profile.Catalog));
+        await using DanbooruWatcherScheduler scheduler = new(profile.Catalog, search, admission, clock,
+            new DanbooruWatcherSchedulerOptions { Interval = Interval, CheckStartSpacing = TimeSpan.Zero });
+        scheduler.Load();
+        scheduler.AddWatcher("cat");
+        Assert.Equal(DanbooruWatcherCheckKind.BaselineEstablished, (await scheduler.RunNextAsync())!.Kind);
+
+        // Post 101 is already requested in the catalog (e.g. from an active download) before the watcher stages the page.
+        profile.Catalog.RecordObservation(cdn.Claim(101), T0, BooruFindingKind.OneShot, null, null,
+            _ => BooruOriginalIntent.Requested);
+        search.Publish("cat", 102, 101, 100);
+        clock.Advance(Interval);
+        admission.Hold = true;
+        Task<DanbooruWatcherCheckSummary?> running = scheduler.RunNextAsync();
+        try
+        {
+            await admission.Staged.Task.WaitAsync(TestWait.Timeout);
+            // Concurrent post mutation while the page batch is staged (e.g. a download completing or cancellation).
+            profile.Catalog.SetOriginalIntent("danbooru", "101", BooruOriginalIntent.Cancelled);
+        }
+        finally { admission.Continue.TrySetResult(); }
+
+        DanbooruWatcherCheckSummary conflict = (await running.WaitAsync(TestWait.Timeout))!;
+        Assert.Equal(DanbooruWatcherCheckKind.Cancelled, conflict.Kind);
+        BooruWatcherRecord watcherAfterConflict = Assert.Single(profile.Catalog.Read().Watchers);
+        Assert.Equal(nameof(DanbooruWatcherState.Active), watcherAfterConflict.State);
+        Assert.Null(watcherAfterConflict.ErrorCode);
+        Assert.Equal("100", watcherAfterConflict.HighWaterMark);
+        Assert.Equal(BooruOriginalIntent.Cancelled, profile.Catalog.TryGetPost("danbooru", "101")!.OriginalIntent);
+
+        // No 5-minute persistence backoff was applied: the next automatic turn replays immediately and completes.
+        DanbooruWatcherCheckSummary replayed = (await scheduler.RunNextAsync().WaitAsync(TestWait.Timeout))!;
+        Assert.Equal(DanbooruWatcherCheckKind.Completed, replayed.Kind);
+        Assert.Equal(1, replayed.KeptCancelled);
+        Assert.Equal(1, replayed.Queued);
+        Assert.Equal("102", Assert.Single(profile.Catalog.Read().Watchers).HighWaterMark);
+        Assert.Equal(BooruOriginalIntent.Cancelled, profile.Catalog.TryGetPost("danbooru", "101")!.OriginalIntent);
+    }
+
+    [Fact]
+    public async Task FailedPageCommitDoesNotLeakUncommittedFinalOutcomesIntoCheckReport()
+    {
+        using TempDirectory directory = new();
+        using SchedulerCdn cdn = new();
+        await using SchedulerProfile profile = new(directory.Path, withQueue: true, cdn);
+        DownloadQueue queue = profile.Queue!;
+        await queue.SetPausedAsync(true);
+        SchedulerClock clock = new(T0);
+        FakeDanbooruSearch search = new(clock) { ClaimFactory = cdn.Claim };
+        search.Publish("cat", 100);
+        await using DanbooruWatcherScheduler scheduler = new(profile.Catalog, search,
+            new DanbooruWatcherQueueAdmission(profile.Originals!, profile.Catalog), clock,
+            new DanbooruWatcherSchedulerOptions { Interval = Interval, CheckStartSpacing = TimeSpan.Zero });
+        scheduler.Load();
+        scheduler.AddWatcher("cat");
+        Assert.Equal(DanbooruWatcherCheckKind.BaselineEstablished, (await scheduler.RunNextAsync())!.Kind);
+
+        // Post 101 is already cancelled (produces an immediate KeptCancelled final outcome during staging).
+        profile.Catalog.RecordObservation(cdn.Claim(101), T0, BooruFindingKind.OneShot, null, null,
+            _ => BooruOriginalIntent.Cancelled);
+        search.Publish("cat", 102, 101, 100);
+        search.Hold = (_, _, _) =>
+        {
+            search.Hold = null;
+            profile.Catalog.BeforeAdmittedMutationForTests = _ =>
+            {
+                profile.Catalog.BeforeAdmittedMutationForTests = null;
+                throw new IOException("disk full before page commit");
+            };
+            return Task.CompletedTask;
+        };
+        clock.Advance(Interval);
+        DanbooruWatcherCheckSummary failed = (await scheduler.RunNextAsync())!;
+        Assert.Equal(DanbooruWatcherCheckKind.Failed, failed.Kind);
+        Assert.Equal("persist_failed", failed.Code);
+        Assert.Equal(0, failed.KeptCancelled);
+
+        BooruWatcherCheckReport report = Assert.IsType<BooruWatcherCheckReport>(
+            Assert.Single(BooruWatcherCheckReportStore.ReadCatalog(profile.Catalog).Watchers).LastCheckReport);
+        Assert.Equal(DanbooruWatcherCheckKind.Failed, report.Kind);
+        Assert.Empty(report.Posts);
+    }
 }

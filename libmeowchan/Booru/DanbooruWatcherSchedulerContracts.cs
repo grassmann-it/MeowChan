@@ -126,7 +126,8 @@ internal interface IDanbooruWatcherAdmissionPort
 /// <see cref="Release"/> (after the page commit) or <see cref="Abandon"/> (page not committed).
 /// </summary>
 internal sealed record DanbooruWatcherStagedAdmission(DanbooruWatcherAdmissionResult Result,
-    Func<CancellationToken, Task<DanbooruWatcherAdmissionResult>>? Release = null, Action? Abandon = null)
+    Func<CancellationToken, Task<DanbooruWatcherAdmissionResult>>? Release = null, Action? Abandon = null,
+    bool DeferredToPageCommit = false)
 {
     internal static async Task<DanbooruWatcherStagedAdmission> FromAsync(Task<DanbooruWatcherAdmissionResult> admitted) =>
         new(await admitted.ConfigureAwait(false));

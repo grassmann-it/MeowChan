@@ -518,6 +518,8 @@ internal sealed class BooruCatalogPageBatch(BooruCatalogStore store)
     internal List<Func<bool>> OwnerChecks { get; } = new();
     internal HashSet<BooruPostClaimTag> Tags { get; } = new();
     internal bool IsClosed { get; private set; }
+    internal bool InputPostConflicted { get; private set; }
+    internal void MarkInputPostConflicted() => InputPostConflicted = true;
 
     private readonly TaskCompletionSource _publication = new(TaskCreationOptions.RunContinuationsAsynchronously);
     internal Task Publication => _publication.Task;
@@ -1126,6 +1128,11 @@ internal sealed class BooruCatalogStore
                     if (batch.IsClosed) throw new InvalidOperationException("The Booru page batch is closed.");
                     if (batch.Posts.TryGetValue(post.Identity, out var staged))
                     {
+                        if (!SamePost(staged.Before, before))
+                        {
+                            batch.MarkInputPostConflicted();
+                            throw new PagePublicationCancelledException();
+                        }
                         before = staged.Before;
                         current = staged.After;
                     }
@@ -1799,7 +1806,10 @@ internal sealed class BooruCatalogStore
                     {
                         int index = IndexOf(cache, key);
                         if (!SamePost(before, index < 0 ? null : posts[index]))
+                        {
+                            batch.MarkInputPostConflicted();
                             throw new IOException("A Booru post changed before its watcher page could be committed.");
+                        }
                         posts[index < 0 ? count++ : index] = after;
                         if (!key.IsLegacyDanbooru) schema = BooruCatalogSnapshot.ScopedIdentitySchemaVersion;
                     }

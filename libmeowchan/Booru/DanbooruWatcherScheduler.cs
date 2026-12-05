@@ -990,6 +990,7 @@ internal sealed partial class DanbooruWatcherScheduler : IAsyncDisposable
             // failure, superseded) is abandoned without a write; the page replays idempotently from the stored cursor.
             BooruCatalogPageBatch pageBatch = _catalog.BeginPageBatch();
             List<(string PostId, DanbooruWatcherStagedAdmission Admission)> staged = new();
+            List<(string PostId, DanbooruWatcherAdmissionResult Result)> stagedFinal = new();
             int released = 0;
             try
             {
@@ -1025,8 +1026,10 @@ internal sealed partial class DanbooruWatcherScheduler : IAsyncDisposable
                     {
                         if (admission.Result == DanbooruWatcherAdmissionResult.SourceUnavailable)
                             return CancelRun(watcherId, current, started, counters, manual, running);
-                        // Final results include legacy ports which have already admitted the post.
-                        counters.Count(postId, admission.Result);
+                        // Final results of a staged page become observable only after the page batch commits;
+                        // legacy ports without staging have already admitted the post.
+                        if (admission.DeferredToPageCommit) stagedFinal.Add((postId, admission.Result));
+                        else counters.Count(postId, admission.Result);
                     }
                     else staged.Add((postId, admission));
                 }
@@ -1037,11 +1040,17 @@ internal sealed partial class DanbooruWatcherScheduler : IAsyncDisposable
                     _catalog.CommitPageBatch(pageBatch, running.Use?.Admission, check.Token, watcherId,
                         canPublish: () => !_stopping && running.Use is not { IsCurrent: false });
                 }
+                catch (IOException) when (pageBatch.InputPostConflicted)
+                {
+                    return CancelRun(watcherId, current, started, counters, manual, running);
+                }
                 catch (Exception exception) when (exception is not OperationCanceledException
                     && BooruCatalogPersistenceException.IsStoreWriteFailure(exception))
                 {
                     throw new BooruCatalogPersistenceException(exception);
                 }
+                foreach ((string postId, DanbooruWatcherAdmissionResult result) in stagedFinal)
+                    counters.Count(postId, result);
                 for (int item = 0; item < staged.Count; item++)
                 {
                     if (_stopping || check.IsCancellationRequested || running.Use is { IsCurrent: false })
@@ -1520,7 +1529,8 @@ internal sealed partial class DanbooruWatcherScheduler : IAsyncDisposable
             _lastChecks[watcherId] = summary;
             // Publish only a run that sent a request in the live profile generation. A Pause, Remove or
             // profile cut can cancel the registered run before its response is consumed.
-            if (summary.PagesRead == 0 || !ReferenceEquals(_running, running)
+            if (summary.PagesRead == 0 || summary.Kind == DanbooruWatcherCheckKind.Cancelled
+                || !ReferenceEquals(_running, running)
                 || running.Cancellation.IsCancellationRequested || running.Use is { IsUncut: false })
                 return summary;
             BooruWatcherCheckReport report = new(summary.FinishedAtUtc, summary.Kind,
