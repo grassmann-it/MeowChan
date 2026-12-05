@@ -223,6 +223,9 @@ public partial class SettingsEditor
             Choice(ReaderColorSchemeInput, () => SelectedReaderColorScheme?.Value, value => SelectedReaderColorScheme = Choice(ReaderColorSchemeChoices, value), config => config.ReaderColorScheme),
             Choice(ReaderPostWidthInput, () => SelectedReaderPostWidth?.Value, value => SelectedReaderPostWidth = ReaderPostWidthChoices.FirstOrDefault(item => item.Value == value) ?? SelectedReaderPostWidth, config => config.ReaderPostWidth),
             Choice(StatsHeaderGraphInput, () => SelectedStatsHeaderGraph?.Value, value => SelectedStatsHeaderGraph = StatsHeaderGraphChoices.FirstOrDefault(item => item.Value == value) ?? SelectedStatsHeaderGraph, config => config.StatsHeaderGraph),
+            Number(PerfSampleIntervalMsInput, () => PerfSampleIntervalMs, value => PerfSampleIntervalMs = value, config => config.PerfSampleIntervalMs),
+            Number(PerfHistorySamplesInput, () => PerfHistorySamples, value => PerfHistorySamples = value, config => config.PerfHistorySamples),
+            Number(PerfExportMinutesInput, () => PerfExportMinutes, value => PerfExportMinutes = value, config => config.PerfExportMinutes),
             Text(DownloadPathInput, () => DownloadPath, value => DownloadPath = value, config => config.DownloadPath),
             Text(ExportFilenameTemplateInput, () => ExportFilenameTemplate, value => ExportFilenameTemplate = value, config => config.ExportFilenameTemplate),
     }.Concat(BooruListDefaults()).Concat(BoardSuggestionDefaults()).Concat(CatalogLimitDefaults())

@@ -46,6 +46,8 @@ public partial class MainWindow : IAsyncDisposable
         _footerStatusMenu?.Dispose();
         _ioUpdate?.Dispose();
         _ioClaim?.Dispose();
+        _perfUpdate?.Dispose();
+        _perfClaim?.Dispose();
         _mediaFocusChromeTexts?.Dispose();
         _tagQueueRegistration?.Dispose();
         _experimentalAdmissionFocusReturn?.Dispose();
@@ -66,6 +68,7 @@ public partial class MainWindow : IAsyncDisposable
         _taggingPage?.Dispose();
         _diagnosticsPage?.Dispose();
         _statisticsPage?.Dispose();
+        _performancePage?.Dispose();
         _settingsEditor?.Dispose();
         _manualImportDialog?.Dispose();
         _manualImportDialog = null;

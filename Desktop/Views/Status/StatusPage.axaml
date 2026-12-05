@@ -25,11 +25,14 @@
             </TabControl.Styles>
             <TabItem x:Name="StatisticsSegmentTab" Header="Statistics" />
             <TabItem x:Name="DiagnosticsSegmentTab" Header="Diagnostics" />
+            <TabItem x:Name="PerformanceSegmentTab" Header="Performance" />
         </TabControl>
         <!-- Segment hosts are the actual content viewport. Stretch the hosted page to that viewport so its fixed action row
              cannot be measured against a stale desired-size page (notably on native Windows after a compact resize). -->
         <ContentControl x:Name="StatisticsPageHost" Grid.Row="2" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
         <ContentControl x:Name="DiagnosticsPageHost" Grid.Row="2" IsVisible="False" ClipToBounds="True"
+                        HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+        <ContentControl x:Name="PerformancePageHost" Grid.Row="2" IsVisible="False" ClipToBounds="True"
                         HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
     </Grid>
 </UserControl>

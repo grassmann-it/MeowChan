@@ -33,7 +33,8 @@ public sealed class StatusDeepLinkTests : IDisposable
     {
         string status = File.ReadAllText(Source("Desktop/Shell/MainWindow.Status.cs"));
         Assert.Contains("if (sourceId != null && target == StatusSegment.Diagnostics) _diagnosticsPage?.FilterSource(sourceId);", status);
-        Assert.Contains("requested == StatusSegment.Statistics && !StatisticsSegmentAvailable ? StatusSegment.Diagnostics : requested;", status);
+        Assert.Contains("(requested == StatusSegment.Statistics && !StatisticsSegmentAvailable)", status);
+        Assert.Contains("|| (requested == StatusSegment.Performance && !PerformanceSegmentAvailable)", status);
         Assert.Contains("if (StatisticsSegmentAvailable) RememberStatusSegment(target);", status);
         // The recovery route: the gate admits Status without a completed restore, only after a failed recovery.
         string navigation = File.ReadAllText(Source("Desktop/Shell/MainWindow.Navigation.cs"));

@@ -262,6 +262,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             MeowChan.Diagnostics.PerformanceDiagnostics.Record("startup.host.ctor", "updates-done");
             upgradeCancellation.ThrowIfCancellationRequested();
             StartIoStats();
+            StartPerformanceMonitor();
             _booruHiddenRelease = PixelBufferRelease.Shared.RegisterHiddenRelease(ReleaseHiddenBooruCaches);
             StartPerformanceMinutes();
         }
@@ -271,6 +272,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             {
                 TryCleanup("download wave memory coordinator", () => _downloadWaveMemory?.Dispose());
                 TryCleanup("booru hidden release", () => _booruHiddenRelease?.Dispose());
+                TryCleanup("performance monitor", StopPerformanceMonitor);
                 TryCleanup("download queue", () => queue?.DisposeAsync().AsTask().GetAwaiter().GetResult());
                 TryCleanup("folder sources", () => StopFolderSourcesAsync().GetAwaiter().GetResult());
                 // The probe may already be running describe workers and writing its cache.
@@ -868,6 +870,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             ApplyStoreLimits();
             ApplyArchivePersistenceLimits();
             ApplyIoStatsOptions();
+            ApplyPerformanceMonitorOptions();
             ApplyFolderSourceSettings();
             await Updates.ConfigureAsync(Config).ConfigureAwait(false);
         }
@@ -1180,6 +1183,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         }
         await Observe(() => Task.WhenAll(_engineStopTask!, _acceptedDrain, finalWrites)).ConfigureAwait(false);
         await Observe(() => { StopIoStats(); return Task.CompletedTask; }).ConfigureAwait(false);
+        await Observe(() => { StopPerformanceMonitor(); return Task.CompletedTask; }).ConfigureAwait(false);
         // The optional cache belongs to the existing TerminalOpen authority, before
         // releasing the host family and BEFORE the kernel's final admission drain.
         ProfileProducerEpoch.Use? terminalUse;

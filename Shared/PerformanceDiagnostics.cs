@@ -188,6 +188,24 @@ internal static class PerformanceDiagnostics
             }
         }
 
+        /// <summary>Non-destructive snapshot of phase activity since the last <see cref="TakeDelta"/> call.</summary>
+        internal PerformancePhaseSnapshot PeekDelta()
+        {
+            lock (_deltaGate)
+            {
+                long totalEvents = Volatile.Read(ref _totalEvents);
+                long overflowEvents = Volatile.Read(ref _overflowEvents);
+                long deltaTotal = Math.Max(0L, totalEvents - _previousTotalEvents);
+                long deltaOverflow = Math.Max(0L, overflowEvents - _previousOverflowEvents);
+
+                List<PerformancePhaseTotal> phases = new(_buckets.Count + 1);
+                foreach (KeyValuePair<string, Bucket> entry in _buckets)
+                    AddPeekDelta(phases, entry.Key, entry.Value);
+                AddPeekDelta(phases, OverflowPhase, _overflow);
+                return new(Stopwatch.Frequency, deltaTotal, deltaOverflow, phases.ToArray());
+            }
+        }
+
         private void AddDelta(List<PerformancePhaseTotal> into, string phase, Bucket bucket)
         {
             long count = Volatile.Read(ref bucket.Count);
@@ -199,6 +217,19 @@ internal static class PerformanceDiagnostics
             long deltaDuration = Math.Max(0L, duration - earlier.DurationTicks);
             long deltaValue = valueSum - earlier.ValueSum;
             _previous[phase] = (count, duration, valueSum);
+            if (deltaCount > 0) into.Add(new(phase, deltaCount, deltaDuration, windowMax, deltaValue));
+        }
+
+        private void AddPeekDelta(List<PerformancePhaseTotal> into, string phase, Bucket bucket)
+        {
+            long count = Volatile.Read(ref bucket.Count);
+            long duration = Volatile.Read(ref bucket.DurationTicks);
+            long valueSum = Volatile.Read(ref bucket.ValueSum);
+            long windowMax = Volatile.Read(ref bucket.WindowMaxDurationTicks);
+            _previous.TryGetValue(phase, out (long Count, long DurationTicks, long ValueSum) earlier);
+            long deltaCount = Math.Max(0L, count - earlier.Count);
+            long deltaDuration = Math.Max(0L, duration - earlier.DurationTicks);
+            long deltaValue = valueSum - earlier.ValueSum;
             if (deltaCount > 0) into.Add(new(phase, deltaCount, deltaDuration, windowMax, deltaValue));
         }
 

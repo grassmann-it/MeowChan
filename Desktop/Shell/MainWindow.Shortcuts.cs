@@ -203,7 +203,12 @@ public partial class MainWindow
             WorkspacePage.Booru => "booru",
             WorkspacePage.Rules => "rules",
             WorkspacePage.Sources => "sources",
-            WorkspacePage.Status => segment == StatusSegment.Diagnostics ? "diagnostics" : "statistics",
+            WorkspacePage.Status => segment switch
+            {
+                StatusSegment.Diagnostics => "diagnostics",
+                StatusSegment.Performance => "performance",
+                _ => "statistics"
+            },
             WorkspacePage.Settings => "settings",
             _ => null
         };

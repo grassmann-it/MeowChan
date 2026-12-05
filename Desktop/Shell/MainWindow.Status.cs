@@ -34,11 +34,14 @@ public partial class MainWindow
     internal ContentControl DiagnosticsPageHost => StatusPage.DiagnosticsHost;
     /// <summary>The host of the statistics segment.</summary>
     internal ContentControl StatisticsPageHost => StatusPage.StatisticsHost;
+    /// <summary>The host of the performance monitor segment.</summary>
+    internal ContentControl PerformancePageHost => StatusPage.PerformanceHost;
 
     /// <summary>The segment the Status page shows (or will show when it is opened next).</summary>
     internal StatusSegment StatusSegmentSelected => CurrentStatusSegment;
     internal bool DiagnosticsSegmentShown => _selectedPage == WorkspacePage.Status && CurrentStatusSegment == StatusSegment.Diagnostics;
     internal bool StatisticsSegmentShown => _selectedPage == WorkspacePage.Status && CurrentStatusSegment == StatusSegment.Statistics;
+    internal bool PerformanceSegmentShown => _selectedPage == WorkspacePage.Status && CurrentStatusSegment == StatusSegment.Performance;
 
     // The saved choice is read once, lazily: the window's config is final by the time a page can be opened.
     private StatusSegment CurrentStatusSegment
@@ -47,7 +50,12 @@ public partial class MainWindow
         {
             if (!_statusSegmentLoaded)
             {
-                _statusSegment = _config.StatusPageSegment == Config.StatusPageSegmentDiagnostics ? StatusSegment.Diagnostics : StatusSegment.Statistics;
+                _statusSegment = _config.StatusPageSegment switch
+                {
+                    Config.StatusPageSegmentDiagnostics => StatusSegment.Diagnostics,
+                    Config.StatusPageSegmentPerformance => StatusSegment.Performance,
+                    _ => StatusSegment.Statistics
+                };
                 _statusSegmentLoaded = true;
             }
             return _statusSegment;
@@ -57,9 +65,15 @@ public partial class MainWindow
     /// <summary>Statistics needs the restored session (its hub and the sampling claim); until then only Diagnostics can be shown.</summary>
     private bool StatisticsSegmentAvailable => _restoreCompleted;
 
-    /// <summary>The segment a request ends on: the requested one, or Diagnostics while Statistics is not available yet.</summary>
+    /// <summary>Performance monitoring needs the restored session; until then only Diagnostics can be shown.</summary>
+    private bool PerformanceSegmentAvailable => _restoreCompleted;
+
+    /// <summary>The segment a request ends on: the requested one, or Diagnostics while the restored session is not available yet.</summary>
     private StatusSegment EffectiveStatusSegment(StatusSegment requested) =>
-        requested == StatusSegment.Statistics && !StatisticsSegmentAvailable ? StatusSegment.Diagnostics : requested;
+        (requested == StatusSegment.Statistics && !StatisticsSegmentAvailable)
+        || (requested == StatusSegment.Performance && !PerformanceSegmentAvailable)
+            ? StatusSegment.Diagnostics
+            : requested;
 
     // The statistics segment is attached when first used.
     private void InitializeStatusPage()
@@ -112,6 +126,7 @@ public partial class MainWindow
             return;
         }
         if (target != StatusSegment.Statistics) _statisticsPage?.Deactivate();
+        if (target != StatusSegment.Performance) _performancePage?.Deactivate();
         _statusSegment = target;
         RememberStatusSegment(target);
         ActivateStatusSegment(focusContent);
@@ -124,12 +139,20 @@ public partial class MainWindow
         StatusSegment segment = CurrentStatusSegment;
         _statusPage?.ShowSegment(segment);
         _statusPage?.SetStatisticsAvailable(StatisticsSegmentAvailable);
+        _statusPage?.SetPerformanceAvailable(PerformanceSegmentAvailable);
         UpdateSpeedSamplingState(); // the statistics segment claims samples while it is shown, and gives them up when left
+        UpdatePerformanceSamplingState(); // the performance segment activates monitoring only while open (or hidden in tray)
         RefreshStatusRates();
         if (segment == StatusSegment.Diagnostics)
         {
             _diagnosticsPage?.ApplyWorkView(ConfiguredWorkView);
             RefreshDiagnosticPage();
+        }
+        else if (segment == StatusSegment.Performance)
+        {
+            EnsurePerformancePage();
+            RefreshDiagnosticPage(); // the status line's counts
+            ShowPerformancePage(focusContent: false);
         }
         else
         {
@@ -141,19 +164,26 @@ public partial class MainWindow
         if (focusContent) FocusStatusSegment();
     }
 
-    // The content of the shown segment takes the focus: the diagnostics table, or the statistics page's own choice (after
+    // The content of the shown segment takes the focus: the diagnostics table, or the statistics/performance page's own choice (after
     // layout, so the focus lands on a control that is already visible).
     private void FocusStatusSegment()
     {
         if (DiagnosticsSegmentShown) _diagnosticsPage?.FindControl<DataGrid>("DiagnosticsGrid")?.Focus();
         else if (StatisticsSegmentShown)
             Dispatcher.UIThread.Post(() => { if (!_isClosing && StatisticsSegmentShown) _statisticsPage?.FocusContent(); }, DispatcherPriority.Input);
+        else if (PerformanceSegmentShown)
+            Dispatcher.UIThread.Post(() => { if (!_isClosing && PerformanceSegmentShown) _performancePage?.FocusContent(); }, DispatcherPriority.Input);
     }
 
     // The segment used last is a per-profile view preference: the live copy at once, the write through the preference path.
     private void RememberStatusSegment(StatusSegment segment)
     {
-        string value = segment == StatusSegment.Diagnostics ? Config.StatusPageSegmentDiagnostics : Config.StatusPageSegmentStatistics;
+        string value = segment switch
+        {
+            StatusSegment.Diagnostics => Config.StatusPageSegmentDiagnostics,
+            StatusSegment.Performance => Config.StatusPageSegmentPerformance,
+            _ => Config.StatusPageSegmentStatistics
+        };
         if (_isClosing || _config.StatusPageSegment == value) return;
         _config.StatusPageSegment = value;
         _ = SaveStatusSegmentAsync(value);
