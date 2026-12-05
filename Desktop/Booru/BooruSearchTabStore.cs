@@ -379,6 +379,17 @@ internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = 
         }
 
         _preserveExisting = false;
+        BooruContentProfileSnapshot content = _contentStore.Load();
+        if (BooruTabDocument.RedactsCachedRows(content.State)
+            && state.Tabs.Any(tab => tab?.Rows is { Length: > 0 } rows && rows.Any(row => !row.IsKeyOnly)))
+        {
+            BooruSearchTabState redacted = state.RedactCachedRows(CachedRowsAllowed(content.Filter));
+            if (!ReferenceEquals(redacted, state))
+            {
+                state = redacted;
+                if (migrateLegacy && content.State == BooruContentProfileState.Ready) rewrite = true;
+            }
+        }
         if (rewrite)
         {
             // Convert the complete file before applying the current view limits. An untouched

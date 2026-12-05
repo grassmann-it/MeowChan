@@ -71,7 +71,19 @@ internal static class BooruTabSnapshot
             document = BooruTabDocument.Parse(text);
             if (BooruTabDocument.IsUnsupported(document)) return;
             BooruTabDocument.Normalize(document);
-            if (!BooruTabDocument.RedactCachedRows(document, filter)) return;
+            bool catalogLoaded = false;
+            BooruCatalogSnapshot? catalog = null;
+            bool AllowsPublishedClaim(BooruPostClaim claim)
+            {
+                if (!filter.Evaluate(claim).IsAllowed) return false;
+                if (!catalogLoaded)
+                {
+                    catalogLoaded = true;
+                    catalog = ReadCatalogForSnapshot(lease.ProfileDirectory);
+                }
+                return catalog?.AllowsCachedClaim(claim, filter) == true;
+            }
+            if (!BooruTabDocument.RedactCachedRows(document, AllowsPublishedClaim)) return;
             originalDigest = Digest(Encoding.UTF8.GetBytes(text));
         }
         catch (Exception error) when (error is JsonException or InvalidDataException or ProfileDocumentTooLargeException)
