@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.ExceptionServices;
 using System.Threading.Tasks;
 using Avalonia.Input;
 using MeowChan.Desktop.Commands;
@@ -263,6 +264,7 @@ internal sealed class ReaderInlineVideoController
 
     private readonly List<Live> _live = new();
     private readonly List<Task> _releasing = new();
+    private Exception? _releaseFailure; // Sticky proof of failed ownership release, guarded by _releasing.
     private long _clock;
     private bool _closedForShutdown;
 
@@ -433,10 +435,13 @@ internal sealed class ReaderInlineVideoController
     }
 
     /// <summary>Application shutdown: seals the controller against any new or resuming player and waits for every release.</summary>
-    internal Task CloseForShutdownAsync()
+    internal async Task CloseForShutdownAsync()
     {
         _closedForShutdown = true;
-        return ReleaseAllAsync();
+        await ReleaseAllAsync();
+        Exception? failure;
+        lock (_releasing) failure = _releaseFailure;
+        if (failure != null) ExceptionDispatchInfo.Throw(failure);
     }
 
     // Keeps at most `count` players, releasing the least recently used first; `keep` (not live yet when it asks for room) never goes.
@@ -465,12 +470,15 @@ internal sealed class ReaderInlineVideoController
         return disposal;
     }
 
-    private static async Task DisposeAsync(IReaderInlineVideoPlayer player)
+    private async Task DisposeAsync(IReaderInlineVideoPlayer player)
     {
         try { await player.DisposeAsync(); }
-        catch (Exception error) when (error is not OutOfMemoryException)
+        catch (Exception error)
         {
             // The gallery's player keeps ownership of a native cleanup that failed and reports it itself.
+            // Normal eviction can continue, but even a historical failure must reach terminal shutdown.
+            lock (_releasing) _releaseFailure ??= error;
+            if (error is OutOfMemoryException) throw;
             Serilog.Log.Warning(error, "Disposing a reader inline video player failed; its cleanup ownership stays with the player.");
         }
     }

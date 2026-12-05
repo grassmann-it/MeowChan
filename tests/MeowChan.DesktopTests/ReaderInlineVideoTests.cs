@@ -535,6 +535,27 @@ public sealed class ReaderInlineVideoTests : IDisposable
         await controller.WhenReleasedAsync();
         Assert.Equal(1, failing.Releases);
         Assert.Equal(1, controller.LiveCount);
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(controller.CloseForShutdownAsync);
+        Assert.Equal("native cleanup failed", error.Message);
+        Assert.Equal(0, controller.LiveCount);
+    }
+
+    [Fact]
+    public async Task ShutdownWaitsForAllDisposalsAndReportsAnInFlightNativeFailure()
+    {
+        ReaderInlineVideoController controller = await Controller(On(2));
+        using SlowPlayer failed = new();
+        using SlowPlayer pending = new();
+        Assert.True(await controller.PlayAsync(new FakeOwner(), () => failed));
+        Assert.True(await controller.PlayAsync(new FakeOwner(), () => pending));
+
+        Task shutdown = controller.CloseForShutdownAsync();
+        var error = new InvalidOperationException("native cleanup failed during shutdown");
+        failed.Disposal.SetException(error);
+        Assert.False(shutdown.IsCompleted);
+        pending.Disposal.SetResult();
+        Assert.Same(error, await Assert.ThrowsAsync<InvalidOperationException>(() => shutdown));
+        Assert.Same(error, await Assert.ThrowsAsync<InvalidOperationException>(controller.CloseForShutdownAsync));
     }
 
     [Fact]
@@ -607,6 +628,8 @@ public sealed class ReaderInlineVideoTests : IDisposable
         Assert.Contains("_taggingPage?.ReleasePanelVideosForShutdown()", shutdown);
         Assert.Contains("_archivePage?.ReleaseInlineVideosForShutdown()", shutdown);
         Assert.Contains("_mediaPage?.ReleasePanelVideosForShutdown()", shutdown);
+        Assert.Contains("&& inlineVideos.IsCompletedSuccessfully;", shutdown);
+        Assert.Contains("if (!nativeOwnershipReleased) _session.RetainProfileForExternalCleanupFailure();", shutdown);
 
         string mediaPanel = Read("Desktop/Views/Media/MediaPage.Panel.cs");
         Assert.Contains("_panelHidden = true;", mediaPanel);
