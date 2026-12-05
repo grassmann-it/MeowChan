@@ -886,6 +886,51 @@ public sealed class ArchiveHtmlExportTests
         Assert.Equal("c", ArchiveText.PlainTextWithMarks(samples[4]).Text[^1..]);
     }
 
+    [Fact]
+    public void PlainTextWithMarksPreservesNestedSpansAndSameKindFormatting()
+    {
+        // An unmarked nested <span> (such as a quote span) must not prematurely close an outer spoiler span.
+        (string nestedSpanText, IReadOnlyList<ArchiveTextMark> nestedSpanMarks) =
+            ArchiveText.PlainTextWithMarks("<span class=\"spoiler\">before <span class=\"quote\">&gt;quoted</span> after</span>");
+        Assert.Equal("before >quoted after", nestedSpanText);
+        ArchiveTextMark fullSpoiler = Assert.Single(nestedSpanMarks);
+        Assert.Equal(ArchiveTextMarkKind.Spoiler, fullSpoiler.Kind);
+        Assert.Equal("before >quoted after", nestedSpanText.Substring(fullSpoiler.Start, fullSpoiler.Length));
+        Assert.Equal("<span class=\"spoiler\" tabindex=\"0\">before &gt;quoted after</span>",
+            ArchiveHtmlExporter.BodyHtml(nestedSpanText, nestedSpanMarks));
+
+        // An outer unmarked <span> wrapping a spoiler leaves the spoiler bounds intact.
+        (string wrappedText, IReadOnlyList<ArchiveTextMark> wrappedMarks) =
+            ArchiveText.PlainTextWithMarks("<span class=\"quote\"><span class=\"spoiler\">secret</span></span> tail");
+        Assert.Equal("secret tail", wrappedText);
+        ArchiveTextMark wrappedSpoiler = Assert.Single(wrappedMarks);
+        Assert.Equal(ArchiveTextMarkKind.Spoiler, wrappedSpoiler.Kind);
+        Assert.Equal("secret", wrappedText.Substring(wrappedSpoiler.Start, wrappedSpoiler.Length));
+
+        // Nested same-kind tags (<pre><code>...</code></pre> or <span class="spoiler"><s>...</s></span>) keep outer spans intact.
+        (string nestedCodeText, IReadOnlyList<ArchiveTextMark> nestedCodeMarks) =
+            ArchiveText.PlainTextWithMarks("<pre>prefix <code>inner</code> suffix</pre>");
+        Assert.Equal("prefix inner suffix", nestedCodeText);
+        ArchiveTextMark fullCode = Assert.Single(nestedCodeMarks);
+        Assert.Equal(ArchiveTextMarkKind.Code, fullCode.Kind);
+        Assert.Equal("prefix inner suffix", nestedCodeText.Substring(fullCode.Start, fullCode.Length));
+
+        (string nestedSpoilerText, IReadOnlyList<ArchiveTextMark> nestedSpoilerMarks) =
+            ArchiveText.PlainTextWithMarks("<span class=\"spoiler\">a <s>b</s> c</span>");
+        Assert.Equal("a b c", nestedSpoilerText);
+        ArchiveTextMark outerSpoiler = Assert.Single(nestedSpoilerMarks);
+        Assert.Equal(ArchiveTextMarkKind.Spoiler, outerSpoiler.Kind);
+        Assert.Equal("a b c", nestedSpoilerText.Substring(outerSpoiler.Start, outerSpoiler.Length));
+
+        // Unclosed nested unmarked tags still close the outer spoiler cleanly at the end of the post.
+        (string unclosedText, IReadOnlyList<ArchiveTextMark> unclosedMarks) =
+            ArchiveText.PlainTextWithMarks("<span class=\"spoiler\">secret <span class=\"quote\">unclosed");
+        Assert.Equal("secret unclosed", unclosedText);
+        ArchiveTextMark unclosedSpoiler = Assert.Single(unclosedMarks);
+        Assert.Equal(ArchiveTextMarkKind.Spoiler, unclosedSpoiler.Kind);
+        Assert.Equal("secret unclosed", unclosedText.Substring(unclosedSpoiler.Start, unclosedSpoiler.Length));
+    }
+
     private sealed class InlineProgress(Action<ArchiveHtmlExportProgress> report) : IProgress<ArchiveHtmlExportProgress>
     { public void Report(ArchiveHtmlExportProgress value) => report(value); }
     private static CapturedThreadSnapshot Snapshot(string media) => new(Id, "https://boards.4chan.org/g/thread/123", "<Title> & stuff",
