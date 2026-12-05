@@ -215,7 +215,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                 ConfirmedDownloadRoot = Config.ConfirmedDownloadRoot,
                 JournalStartupCacheMiB = Config.JournalStartupCacheMiB,
                 // Restored watches start staggered on the real clock; a supplied test clock keeps the immediate start.
-                RestoreStartWindow = downloadClock == null ? Registry.DefaultRestoreStartWindow : TimeSpan.Zero
+                RestoreStartWindow = downloadClock == null ? TimeSpan.FromSeconds(Config.RestoreStartWindowSeconds) : TimeSpan.Zero
             };
             _registry.SetCompletionScanSpacing(Config.CompletionScanVisibleMilliseconds, Config.CompletionScanTrayMilliseconds);
             _registry.PrepareProfileProducers(_profileLease);

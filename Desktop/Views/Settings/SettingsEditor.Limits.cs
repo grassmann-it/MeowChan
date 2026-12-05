@@ -54,6 +54,9 @@ public partial class SettingsEditor
         AddCatalogLimitRow(nameof(Config.PluginWorkerGen0BudgetMiB), "budgets.pluginWorkerShortLivedMiB",
             Config.PluginWorkerGen0BudgetMiBDefault, Config.PluginWorkerGen0BudgetMiBMinimum, Config.PluginWorkerGen0BudgetMiBMaximum,
             config => config.PluginWorkerGen0BudgetMiB, (config, value) => config.PluginWorkerGen0BudgetMiB = value, "settings.unitMiB");
+        AddCatalogLimitRow(nameof(Config.RestoreStartWindowSeconds), "budgets.restoreStartWindowSeconds",
+            Config.RestoreStartWindowSecondsDefault, Config.RestoreStartWindowSecondsMinimum, Config.RestoreStartWindowSecondsMaximum,
+            config => config.RestoreStartWindowSeconds, (config, value) => config.RestoreStartWindowSeconds = value, "settings.unitSeconds");
         AddCatalogLimitRow(nameof(Config.HostRecoverySeconds), "budgets.hostRecoverySeconds",
             Config.HostRecoverySecondsDefault, Config.HostRecoverySecondsMinimum, Config.HostRecoverySecondsMaximum,
             config => config.HostRecoverySeconds, (config, value) => config.HostRecoverySeconds = value, "settings.unitSeconds");

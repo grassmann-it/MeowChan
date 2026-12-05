@@ -146,6 +146,7 @@ public static class SettingsTransfer
             CompletedMediaVerificationBacklog = source.CompletedMediaVerificationBacklog,
             SessionVerifiedMediaHours = source.SessionVerifiedMediaHours,
             PluginWorkerGen0BudgetMiB = source.PluginWorkerGen0BudgetMiB,
+            RestoreStartWindowSeconds = source.RestoreStartWindowSeconds,
             TrayHostProbeMinutes = source.TrayHostProbeMinutes,
             CompletionScanVisibleMilliseconds = source.CompletionScanVisibleMilliseconds,
             CompletionScanTrayMilliseconds = source.CompletionScanTrayMilliseconds,

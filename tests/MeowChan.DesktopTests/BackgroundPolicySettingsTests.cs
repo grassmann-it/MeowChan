@@ -308,6 +308,9 @@ public sealed class BackgroundPolicySettingsTests
         [nameof(Config.PluginWorkerGen0BudgetMiB)] = new(config => config.PluginWorkerGen0BudgetMiB,
             (config, value) => config.PluginWorkerGen0BudgetMiB = value, Config.PluginWorkerGen0BudgetMiBDefault,
             Config.PluginWorkerGen0BudgetMiBMinimum, Config.PluginWorkerGen0BudgetMiBMaximum),
+        [nameof(Config.RestoreStartWindowSeconds)] = new(config => config.RestoreStartWindowSeconds,
+            (config, value) => config.RestoreStartWindowSeconds = value, Config.RestoreStartWindowSecondsDefault,
+            Config.RestoreStartWindowSecondsMinimum, Config.RestoreStartWindowSecondsMaximum),
         [nameof(Config.HostRecoverySeconds)] = new(config => config.HostRecoverySeconds, (config, value) => config.HostRecoverySeconds = value,
             Config.HostRecoverySecondsDefault, Config.HostRecoverySecondsMinimum, Config.HostRecoverySecondsMaximum),
         [nameof(Config.FollowUpJitterSeconds)] = new(config => config.FollowUpJitterSeconds, (config, value) => config.FollowUpJitterSeconds = value,
@@ -323,6 +326,7 @@ public sealed class BackgroundPolicySettingsTests
         { nameof(Config.CompletedMediaVerificationBacklog), 4_096, 64, 1_000_000 },
         { nameof(Config.SessionVerifiedMediaHours), 0, 0, 720 },
         { nameof(Config.PluginWorkerGen0BudgetMiB), 4, 0, 64 },
+        { nameof(Config.RestoreStartWindowSeconds), 120, 0, 900 },
         { nameof(Config.HostRecoverySeconds), 60, 5, 900 },
         { nameof(Config.FollowUpJitterSeconds), 0, 0, 60 },
     };
@@ -432,6 +436,8 @@ public sealed class BackgroundPolicySettingsTests
     [InlineData("budgets.sessionVerifiedHoursHint")]
     [InlineData("budgets.pluginWorkerShortLivedMiB")]
     [InlineData("budgets.pluginWorkerShortLivedMiBHint")]
+    [InlineData("budgets.restoreStartWindowSeconds")]
+    [InlineData("budgets.restoreStartWindowSecondsHint")]
     [InlineData("budgets.hostRecoverySeconds")]
     [InlineData("budgets.hostRecoverySecondsHint")]
     [InlineData("budgets.followUpJitterSeconds")]
