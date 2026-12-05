@@ -188,6 +188,39 @@ public sealed class HtmlExportLocalizationRenderingTests
         Assert.Contains("<html lang=\"en\">", await File.ReadAllTextAsync(Path.Combine(updated.BackupDirectory!, "index.html")));
     }
 
+    [Fact]
+    public async Task UpdateWithoutExplicitOptionsPreservesLanguageForThreadAndCollectionExports()
+    {
+        using TempDirectory directory = new();
+        string profile = Path.Combine(directory.Path, "profile");
+        using ProfileLease lease = ProfileLease.Acquire(profile);
+        await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, lease);
+        await catalog.CaptureAsync(Snapshot(First, profile));
+        await catalog.CaptureAsync(Snapshot(Second, profile));
+        await using ArchiveReader reader = await ArchiveReader.OpenAsync(profile);
+
+        ArchiveHtmlExportResult threadOriginal = await ArchiveHtmlExporter.ExportAsync(reader, First,
+            Path.Combine(directory.Path, "thread-de"), new(false) { Language = "de" });
+        ArchiveExportInspection threadBefore = await ArchiveHtmlExporter.InspectAsync(threadOriginal.Directory, First);
+        ArchiveHtmlExportResult threadUpdated = await ArchiveHtmlExporter.UpdateAsync(reader, First, threadOriginal.Directory,
+            threadOriginal.Metadata!.ExportId, threadOriginal.Metadata.Generation, options: null,
+            expectedObservedFingerprint: threadBefore.ObservedFingerprint);
+        Assert.Equal("de", threadUpdated.Metadata!.Options.Language);
+        Assert.False(threadUpdated.Metadata.Options.IncludeMedia);
+        Assert.Contains("<html lang=\"de\">", await File.ReadAllTextAsync(threadUpdated.IndexPath));
+
+        ResourceId[] members = [First, Second];
+        ArchiveCollectionHtmlExportResult collectionOriginal = await ArchiveCollectionHtmlExporter.ExportAsync(reader, members,
+            Path.Combine(directory.Path, "collection-de"), new(false) { Language = "de" });
+        ArchiveCollectionExportInspection collectionBefore = await ArchiveCollectionHtmlExporter.InspectAsync(collectionOriginal.Directory, members);
+        ArchiveCollectionHtmlExportResult collectionUpdated = await ArchiveCollectionHtmlExporter.UpdateAsync(reader, members,
+            collectionOriginal.Directory, collectionOriginal.Metadata!.ExportId, collectionOriginal.Metadata.Generation,
+            collectionBefore.ObservedFingerprint, options: null);
+        Assert.Equal("de", collectionUpdated.Metadata!.Options.Language);
+        Assert.False(collectionUpdated.Metadata.Options.IncludeMedia);
+        Assert.Contains("<html lang=\"de\">", await File.ReadAllTextAsync(collectionUpdated.IndexPath));
+    }
+
     private static CapturedThreadSnapshot Snapshot(ResourceId id, string media)
     {
         string postId = id == First ? "123" : "400";

@@ -63,7 +63,7 @@ public static class ArchiveHtmlExporter
     }
 
     /// <summary>Explicitly replaces a previously inspected export. Expected identity must match at commit.
-    /// Omitting options retains the existing export's media choice.</summary>
+    /// Omitting options retains the existing export's media and language choices.</summary>
     public static async Task<ArchiveHtmlExportResult> UpdateAsync(ArchiveReader reader, ResourceId thread,
         string destinationDirectory, Guid expectedExportId, int expectedGeneration,
         ArchiveHtmlExportOptions? options = null, bool confirmPreserveBackup = false,
@@ -80,7 +80,7 @@ public static class ArchiveHtmlExporter
             throw new IOException("The selected export changed; inspect it again before updating.");
         if (expectedObservedFingerprint != null && existing.ObservedFingerprint != expectedObservedFingerprint)
             throw new IOException("The selected export contents changed; inspect them again before updating.");
-        options ??= new ArchiveHtmlExportOptions(existing.Metadata.Options.IncludeMedia);
+        options ??= existing.Metadata.Options;
         ArchiveExportSnapshot snapshot = await reader.ReadExportAsync(thread, cancellationToken, options.IncludeMedia).ConfigureAwait(false)
             ?? throw new KeyNotFoundException("The thread is not in the local archive.");
         string profile = Path.GetDirectoryName(reader.DatabasePath)!;

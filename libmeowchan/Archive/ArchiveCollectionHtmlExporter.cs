@@ -47,7 +47,7 @@ public static class ArchiveCollectionHtmlExporter
         IProgress<ArchiveCollectionHtmlExportProgress>? progress = null, CancellationToken cancellationToken = default) =>
         RunAsync(reader, FreezeMembers(members), destinationDirectory, options ?? new(), progress, cancellationToken, null);
 
-    /// <summary>Updates an inspected collection. Omitting options retains its media choice.</summary>
+    /// <summary>Updates an inspected collection. Omitting options retains its media and language choices.</summary>
     public static async Task<ArchiveCollectionHtmlExportResult> UpdateAsync(ArchiveReader reader,
         IReadOnlyList<ResourceId> members, string destinationDirectory, Guid expectedExportId, int expectedGeneration,
         string expectedObservedFingerprint, ArchiveHtmlExportOptions? options = null, bool confirmPreserveBackup = false,
@@ -66,7 +66,7 @@ public static class ArchiveCollectionHtmlExporter
                 existing.ObservedFingerprint != expectedObservedFingerprint)
                 throw new IOException("The selected collection changed; inspect it again before updating.");
         }
-        options ??= new ArchiveHtmlExportOptions(existing.Metadata.Options.IncludeMedia);
+        options ??= existing.Metadata.Options;
         return await RunAsync(reader, frozen, destinationDirectory, options, progress, cancellationToken,
             new ArchiveCollectionExportUpdate(existing, confirmPreserveBackup)).ConfigureAwait(false);
     }
