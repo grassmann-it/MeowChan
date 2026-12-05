@@ -23,7 +23,11 @@ internal sealed class BooruGalleryToolbar : Border
     private readonly TextBlock _selectionLabel = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _selectionKey = new();
     private GalleryToolbarActionContent? _downloadContent;
+    private GalleryToolbarActionContent? _openPostContent;
+    private GalleryToolbarActionContent? _openWindowContent;
     private string _downloadLabel = string.Empty;
+    private string _openPostLabel = string.Empty;
+    private string _openWindowLabel = string.Empty;
     private WindowState _beforeFullscreen;
 
     internal BooruGalleryToolbar(string prefix, bool popout = false)
@@ -60,6 +64,26 @@ internal sealed class BooruGalleryToolbar : Border
         ToolTip.SetShowOnDisabled(Previous, true);
         ToolTip.SetShowOnDisabled(Next, true);
         ToolTip.SetShowOnDisabled(Download, true);
+        // The two quiet navigation actions carry their label while the bar has room, like Download (Tom 05.12.2026,
+        // ux-fable-details-actions): the panel fits the labels; the full action name stays in tooltip and accessible name.
+        foreach (Button action in new[] { _openPost, _openWindow })
+        {
+            action.Classes.Add("subtle");
+            action.Classes.Add("command-icon");
+            action.Classes.Add("gallery-toolbar-action");
+        }
+        _openPost.AttachedToVisualTree += (_, _) =>
+        {
+            if (_openPostContent is not null) return;
+            _openPostContent = new GalleryToolbarActionContent(CommandBindings.NamedIcon("external-link"), _openPostLabel);
+            _openPost.Content = _openPostContent;
+        };
+        _openWindow.AttachedToVisualTree += (_, _) =>
+        {
+            if (_openWindowContent is not null) return;
+            _openWindowContent = new GalleryToolbarActionContent(CommandBindings.NamedIcon("monitor"), _openWindowLabel);
+            _openWindow.Content = _openWindowContent;
+        };
         Download.AttachedToVisualTree += (_, _) =>
         {
             if (_downloadContent is not null) return;
@@ -128,10 +152,21 @@ internal sealed class BooruGalleryToolbar : Border
         AutomationProperties.SetName(Download, action);
         AutomationProperties.SetHelpText(Download, tip);
 
+        // Icon and label while the bar has room (GalleryToolbarPanel, like Download); the full action name stays in
+        // tooltip and accessible name, so the icon alone keeps naming the action when the label does not fit.
+        _openPostLabel = Texts.T("booru.ui.post.open");
         _openPost.IsVisible = BooruPostLinks.TryCanonical(row.Post, out string url);
-        IconButtons.Apply(_openPost, "external-link", Texts.T("booru.ui.post.openFor", row.Post.PostId));
+        IconButtons.Record(_openPost, "external-link");
+        if (_openPostContent is { } postContent) postContent.Text = _openPostLabel;
+        else _openPost.Content = _openPostLabel;
+        AutomationProperties.SetName(_openPost, Texts.T("booru.ui.post.openFor", row.Post.PostId));
         if (_openPost.IsVisible) ToolTip.SetTip(_openPost, Texts.T("booru.ui.post.openTip", url, BooruText.ProviderName(row.Post.SourceId)));
-        IconButtons.Apply(_openWindow, "monitor", Texts.T("booru.gallery.openWindow"));
+        _openWindowLabel = Texts.T("booru.gallery.openWindow");
+        IconButtons.Record(_openWindow, "monitor");
+        if (_openWindowContent is { } windowContent) windowContent.Text = _openWindowLabel;
+        else _openWindow.Content = _openWindowLabel;
+        AutomationProperties.SetName(_openWindow, _openWindowLabel);
+        ToolTip.SetTip(_openWindow, _openWindowLabel);
     }
 
     private static void PresentCommand(Button button, string id)
