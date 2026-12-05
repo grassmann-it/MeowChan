@@ -592,6 +592,7 @@ internal sealed class BooruCatalogStore
     // accepted store-writer token is pinned, immediately around the actual replacement.
     internal Action<ProfileAdmissionToken>? BeforeAdmittedMutationForTests { get; set; }
     internal Action<ProfileAdmissionToken>? AfterAdmittedMutationForTests { get; set; }
+    internal Action? BeforeCatalogFenceReleaseFlushForTests { get; set; }
 
     /// <summary>Passively reads the current catalog under the live profile lease. The snapshot is immutable.</summary>
     internal BooruCatalogSnapshot Read() => _lease.RunExclusive(() =>
@@ -886,6 +887,9 @@ internal sealed class BooruCatalogStore
                     changed = true;
                 }
                 var remaining = required & ~confirmed;
+                // The last fence may only disappear after the renamed catalog entry is durable. The
+                // non-empty path is covered by the pending journal replacement's directory flush.
+                if (remaining == 0 && (changed || before != 0)) MakeCatalogPublicationDurableLocked();
                 pending.Set(identity, remaining);
                 pending.ConfirmDurability(identity);
                 pending.ReleaseIdleMarker(identity.SourceId, identity.InstanceId);
@@ -895,6 +899,19 @@ internal sealed class BooruCatalogStore
                 return changed || before != 0;
             }
         });
+    }
+
+    /// <summary>A rename is only crash-durable once its directory entry has been flushed.</summary>
+    private void MakeCatalogPublicationDurableLocked()
+    {
+        // NTFS journals the rename itself; POSIX filesystems need an explicit fsync of the parent.
+        if (OperatingSystem.IsWindows()) return;
+        BeforeCatalogFenceReleaseFlushForTests?.Invoke();
+        string directory = Path.GetDirectoryName(_path)!;
+        ProfileDirectoryIdentity identity = ProfileDirectoryIdentity.Capture(directory);
+        using var handle = identity.OpenMatchingDirectory(directory);
+        ProfileDirectoryIdentity.FlushPosixDirectory(handle);
+        identity.EnsureMatches(directory);
     }
 
     private bool WriteWithdrawalLocked(Cache cache, int index, BooruPostKey identity, DateTimeOffset observedAtUtc,

@@ -1018,6 +1018,41 @@ public sealed partial class BooruCatalogStoreTests
     }
 
     [Fact]
+    public void LastPendingFenceStaysClosedWhenTheCatalogDirectoryFlushFails()
+    {
+        // NTFS journals the rename itself, so the barrier only exists on POSIX filesystems.
+        if (OperatingSystem.IsWindows()) return;
+        using TempDirectory directory = new();
+        var key = BooruPostKey.FromLegacy("danbooru", "42");
+        string pendingPath = Path.Combine(directory.Path, BooruPendingContentStore.FileName);
+        const string seeded = """[{"Post":{"SourceId":"danbooru","InstanceId":"default","PostId":"42"},"Fields":2}]""";
+        File.WriteAllText(pendingPath, seeded);
+
+        using (ProfileLease lease = ProfileLease.Acquire(directory.Path))
+        {
+            BooruCatalogStore store = new(directory.Path, lease);
+            store.BeforeCatalogFenceReleaseFlushForTests = () => throw new IOException("simulated crash before the fence release");
+            Assert.Throws<IOException>(() =>
+            {
+                store.SaveObservedContent(key, DateTimeOffset.UnixEpoch,
+                    default, null, withdraw: false, confirmed: BooruPostClaimPresence.Rating);
+            });
+            // The catalog may have been replaced, but the last fence must not disappear.
+            Assert.Equal(seeded, File.ReadAllText(pendingPath));
+        }
+
+        using ProfileLease reopened = ProfileLease.Acquire(directory.Path);
+        Assert.True(new BooruCatalogStore(directory.Path, reopened).NeedsContentConfirmation(key));
+
+        // The same release succeeds once the directory entry is durable, and leaves no fence behind.
+        BooruCatalogStore retried = new(directory.Path, reopened);
+        retried.SaveObservedContent(key, DateTimeOffset.UnixEpoch, default, null, withdraw: false,
+            confirmed: BooruPostClaimPresence.Rating);
+        Assert.False(File.Exists(pendingPath));
+        Assert.False(retried.NeedsContentConfirmation(key));
+    }
+
+    [Fact]
     public async Task PreparedRestoreFailsClosedForACatalogMissingItsHighWaterMark()
     {
         using TempDirectory directory = new();
