@@ -128,6 +128,7 @@ public sealed class BooruDerivedTagMemoryTests
             target.Read = () => weak.TryGetTarget(out BooruCatalogSnapshot? current) ? current : null;
             target.Load();
             await target.LoadTask;
+            GC.KeepAlive(snapshot);
             // Clear the reader closure so only SourceTagSuggestions could possibly retain snapshot.
             target.Read = null;
             return weak;
