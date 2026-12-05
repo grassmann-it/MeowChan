@@ -1,0 +1,301 @@
+{
+  "schemaVersion": 1,
+  "profileId": "12000000-de00-4000-8000-000000001200",
+  "profileGeneration": "12000000-de00-4000-8000-000000001201",
+  "epochUtc": "2026-12-01T10:00:00.0000000+00:00",
+  "privacy": "100% synthetic SFW-only release-gallery demo data; zero personal profile data, zero third-party scraped content; RFC 2606 .invalid URLs only.",
+  "license": "CC0-1.0",
+  "window": {
+    "width": 1600,
+    "height": 1000,
+    "workspaceMode": "Simple",
+    "defaultLanguage": "en",
+    "defaultTheme": "Light"
+  },
+  "artworks": [
+    {
+      "id": "alpine-dawn",
+      "fileName": "alpine-dawn.png",
+      "title": "Alpine dawn — ridgelines & reflections",
+      "width": 1600,
+      "height": 1000,
+      "scene": "mountains",
+      "palette": ["#162742", "#f2b07b", "#284c63", "#122b3d", "#ffe3a8"],
+      "seed": 101
+    },
+    {
+      "id": "coastal-lighthouse",
+      "fileName": "coastal-lighthouse.png",
+      "title": "Coastal lighthouse at quiet tide",
+      "width": 1600,
+      "height": 1000,
+      "scene": "lighthouse",
+      "palette": ["#1b3a54", "#f5cfa0", "#346373", "#18394a", "#fff2cc"],
+      "seed": 102
+    },
+    {
+      "id": "forest-canopy",
+      "fileName": "forest-canopy.png",
+      "title": "Forest canopy study",
+      "width": 1000,
+      "height": 1350,
+      "scene": "forest",
+      "palette": ["#1b3b3a", "#cad6a8", "#356455", "#163b38", "#e8f0cf"],
+      "seed": 103
+    },
+    {
+      "id": "architectural-grid",
+      "fileName": "architectural-grid.png",
+      "title": "Architectural lines — sunlit atrium",
+      "width": 1600,
+      "height": 1000,
+      "scene": "architecture",
+      "palette": ["#2b3440", "#e6d8c3", "#64748b", "#1e293b", "#f8fafc"],
+      "seed": 104
+    },
+    {
+      "id": "starry-observatory",
+      "fileName": "starry-observatory.png",
+      "title": "Observatory dome under northern sky",
+      "width": 1600,
+      "height": 1000,
+      "scene": "observatory",
+      "palette": ["#0f172a", "#334155", "#1e3a5f", "#090f1d", "#fef08a"],
+      "seed": 105
+    },
+    {
+      "id": "botanical-study",
+      "fileName": "botanical-study.png",
+      "title": "Botanical notebook — geometric leaves",
+      "width": 1200,
+      "height": 900,
+      "scene": "botanical",
+      "palette": ["#f3f6ef", "#d8e6cf", "#3f7a52", "#265236", "#8ab889"],
+      "seed": 106
+    },
+    {
+      "id": "harbor-twilight",
+      "fileName": "harbor-twilight.png",
+      "title": "Harbour reflections at blue hour",
+      "width": 1600,
+      "height": 1000,
+      "scene": "harbor",
+      "palette": ["#202b4f", "#d68c7d", "#3d5278", "#18223d", "#ffd8a8"],
+      "seed": 107
+    },
+    {
+      "id": "desert-horizon",
+      "fileName": "desert-horizon.png",
+      "title": "Evening dunes and distant mesas",
+      "width": 1600,
+      "height": 1000,
+      "scene": "dunes",
+      "palette": ["#4a2f4a", "#f8ac78", "#8b515b", "#45314b", "#ffe2bd"],
+      "seed": 108
+    }
+  ],
+  "tags": [
+    { "id": "12000000-0001-4000-8000-000000000001", "name": "landscape" },
+    { "id": "12000000-0001-4000-8000-000000000002", "name": "architecture" },
+    { "id": "12000000-0001-4000-8000-000000000003", "name": "botanical" },
+    { "id": "12000000-0001-4000-8000-000000000004", "name": "night-sky" },
+    { "id": "12000000-0001-4000-8000-000000000005", "name": "colour-study" },
+    { "id": "12000000-0001-4000-8000-000000000006", "name": "coastline" },
+    { "id": "12000000-0001-4000-8000-000000000007", "name": "minimal" },
+    { "id": "12000000-0001-4000-8000-000000000008", "name": "sketchbook" }
+  ],
+  "stampTags": ["landscape", "sketchbook"],
+  "threads": [
+    {
+      "source": "demo-board",
+      "board": "wg",
+      "thread": "900100001",
+      "title": "Landscape sketchbook — mountains & coastal light",
+      "sourceState": 1,
+      "captureEnabled": true,
+      "tags": ["landscape", "sketchbook", "colour-study"],
+      "posts": [
+        {
+          "postId": "900100001",
+          "subject": "Alpine dawn",
+          "author": "Demo illustrator",
+          "minutesOffset": 0,
+          "artworkId": "alpine-dawn",
+          "mediaTags": ["landscape", "colour-study", "sketchbook"],
+          "favorite": true,
+          "rating": 5,
+          "label": "green",
+          "inTagQueue": true,
+          "queueState": "Done",
+          "html": "A colour study in warm dawn light and layered alpine silhouettes.<br>Horizontal water highlights keep crisp detail at 100% zoom.<br>Generated offline for the MeowChan 1.2.0 release gallery."
+        },
+        {
+          "postId": "900100002",
+          "subject": "Coastal lighthouse",
+          "author": "Harbour sketcher",
+          "minutesOffset": 8,
+          "artworkId": "coastal-lighthouse",
+          "mediaTags": ["landscape", "coastline"],
+          "favorite": true,
+          "rating": 5,
+          "label": "blue",
+          "inTagQueue": true,
+          "queueState": "Open",
+          "html": "<a href='#p900100001'>&gt;&gt;900100001</a><br>Quiet tide at dusk with a steady beacon across the breakwater.<br><span class='quote'>&gt;same warm horizon palette, calmer water</span>"
+        },
+        {
+          "postId": "900100003",
+          "subject": "Forest layers",
+          "author": "Field notes",
+          "minutesOffset": 17,
+          "artworkId": "forest-canopy",
+          "mediaTags": ["landscape", "botanical"],
+          "favorite": false,
+          "rating": 4,
+          "label": "green",
+          "inTagQueue": true,
+          "queueState": "Open",
+          "html": "<a href='#p900100001'>&gt;&gt;900100001</a><br>Tall portrait framing for testing scroll and Fit scaling inside the Reader and Gallery."
+        },
+        {
+          "postId": "900100004",
+          "subject": "Blue hour reflections",
+          "author": "Demo illustrator",
+          "minutesOffset": 29,
+          "artworkId": "harbor-twilight",
+          "mediaTags": ["landscape", "coastline", "colour-study"],
+          "favorite": false,
+          "rating": 4,
+          "label": null,
+          "inTagQueue": true,
+          "queueState": "Open",
+          "html": "<a href='#p900100002'>&gt;&gt;900100002</a><br>Muted twilight tones after sunset, with soft reflections along the pier."
+        },
+        {
+          "postId": "900100005",
+          "subject": null,
+          "author": "Archive reader",
+          "minutesOffset": 41,
+          "artworkId": null,
+          "mediaTags": [],
+          "favorite": false,
+          "rating": null,
+          "label": null,
+          "inTagQueue": false,
+          "queueState": null,
+          "html": "<a href='#p900100001'>&gt;&gt;900100001</a> <a href='#p900100002'>&gt;&gt;900100002</a><br>Great contrast across both light and dark themes. Keeping the original PNGs archived locally makes browsing instant offline."
+        }
+      ]
+    },
+    {
+      "source": "demo-board",
+      "board": "ic",
+      "thread": "900100002",
+      "title": "Architecture — lines, light & geometry",
+      "sourceState": 0,
+      "captureEnabled": true,
+      "tags": ["architecture", "minimal"],
+      "posts": [
+        {
+          "postId": "900100101",
+          "subject": "Sunlit atrium",
+          "author": "Studio north",
+          "minutesOffset": 60,
+          "artworkId": "architectural-grid",
+          "mediaTags": ["architecture", "minimal"],
+          "favorite": true,
+          "rating": 5,
+          "label": "yellow",
+          "inTagQueue": true,
+          "queueState": "Open",
+          "html": "Clean facade lines and angled daylight shadows across a minimalist gallery courtyard."
+        },
+        {
+          "postId": "900100102",
+          "subject": "Observatory dome",
+          "author": "Night observer",
+          "minutesOffset": 74,
+          "artworkId": "starry-observatory",
+          "mediaTags": ["architecture", "night-sky"],
+          "favorite": false,
+          "rating": 4,
+          "label": "blue",
+          "inTagQueue": true,
+          "queueState": "Open",
+          "html": "<a href='#p900100101'>&gt;&gt;900100101</a><br>Circular geometry against a clear midnight sky."
+        }
+      ]
+    },
+    {
+      "source": "demo-board",
+      "board": "p",
+      "thread": "900100003",
+      "title": "Botanical studies & evening horizons",
+      "sourceState": 1,
+      "captureEnabled": true,
+      "tags": ["botanical", "colour-study"],
+      "posts": [
+        {
+          "postId": "900100201",
+          "subject": "Leaf venation plates",
+          "author": "Herbarium demo",
+          "minutesOffset": 120,
+          "artworkId": "botanical-study",
+          "mediaTags": ["botanical", "sketchbook"],
+          "favorite": false,
+          "rating": 4,
+          "label": "green",
+          "inTagQueue": true,
+          "queueState": "Open",
+          "html": "Bright paper background with layered botanical silhouettes — useful for verifying light-on-light contrast and transparency frames."
+        },
+        {
+          "postId": "900100202",
+          "subject": "Evening dunes",
+          "author": "Horizon watcher",
+          "minutesOffset": 135,
+          "artworkId": "desert-horizon",
+          "mediaTags": ["landscape", "colour-study"],
+          "favorite": true,
+          "rating": 5,
+          "label": "red",
+          "inTagQueue": false,
+          "queueState": null,
+          "html": "<a href='#p900100201'>&gt;&gt;900100201</a><br>Warm magenta and amber gradients at dusk over layered desert ridgelines."
+        }
+      ]
+    }
+  ],
+  "downloadsDemoRows": [
+    {
+      "threadId": "900100001",
+      "board": "wg",
+      "title": "Landscape sketchbook — mountains & coastal light",
+      "saved": 4,
+      "total": 4,
+      "activity": "Finished",
+      "queued": 0,
+      "active": 0
+    },
+    {
+      "threadId": "900100002",
+      "board": "ic",
+      "title": "Architecture — lines, light & geometry",
+      "saved": 2,
+      "total": 2,
+      "activity": "Downloading",
+      "queued": 0,
+      "active": 0
+    },
+    {
+      "threadId": "900100003",
+      "board": "p",
+      "title": "Botanical studies & evening horizons",
+      "saved": 2,
+      "total": 2,
+      "activity": "Finished",
+      "queued": 0,
+      "active": 0
+    }
+  ]
+}
