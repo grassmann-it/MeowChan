@@ -109,6 +109,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         if (catchUpRescan) _ = Task.Run(RescanAllFolderSourcesOnTimerAsync);
     }
     internal long ReceivedMediaBytes => _registry.ReceivedMediaBytes;
+    internal int ActiveDownloadCount => _downloadQueue.GetCapacitySnapshot().Active;
     internal (int Active, long Finished) GetDownloadMemoryTrimProgress() => _downloadQueue.GetMemoryTrimProgress();
     internal ExportHistoryStore ExportHistory { get; }
     internal CollectionExportHistoryStore CollectionExportHistory { get; }
