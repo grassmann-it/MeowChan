@@ -359,6 +359,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
                     ? BooruWatcherPauseFile.ReadPortable(stagedCatalog) : null;
             ManagedMediaDatabase.PrepareProfileCopy(staging, recover: false);
             LegacyTrashStore.PrepareProfileCopy(staging);
+            WorkStateStore.PrepareProfileCopy(staging);
             if (rebindPaths) ProfileMediaRelocation.Apply(this, snapshotDirectory, staging, target, operation, restoring: true);
             if (pauses is not null) BooruWatcherPauseFile.BindRestored(stagedCatalog, pauses, operation.Token);
             if (forLegacy113 && OperatingSystem.IsWindows()) WindowsProfileCopyAccess.VerifyLegacyWriterReplacement(staging);

@@ -8,6 +8,7 @@ using System.Threading;
 using MeowChan.Diagnostics;
 using MeowChan.Downloader;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Data.Sqlite;
 using MeowChan.Storage;
 
@@ -654,6 +655,112 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
     private SqliteConnection OpenReadOnly() => Open(SqliteOpenMode.ReadOnly);
 
     // Only admitted runtime/initialization cores open a writable connection.
+    internal static void PrepareProfileCopy(string profile)
+    {
+        StripResumeReceipts(Path.Combine(profile, "work-state.sqlite"));
+        StripResumeReceipts(Path.Combine(profile, PruneBackupFileName));
+    }
+
+    private static void StripResumeReceipts(string path)
+    {
+        if (!IsSqliteFile(path)) return;
+        bool hasReceipts;
+        try
+        {
+            using SqliteConnection probe = OpenStandalone(path, SqliteOpenMode.ReadOnly);
+            if (!HasWorkMediaTable(probe)) return;
+            using SqliteCommand check = probe.CreateCommand();
+            check.CommandText = "SELECT 1 FROM work_media WHERE instr(lower(payload), 'resumereceipt') > 0 LIMIT 1";
+            hasReceipts = check.ExecuteScalar() != null;
+        }
+        catch (SqliteException) { return; }
+        if (!hasReceipts) return;
+
+        using SqliteConnection db = OpenStandalone(path, SqliteOpenMode.ReadWrite);
+        using SqliteTransaction transaction = db.BeginTransaction();
+        List<(long RowId, string Payload)> updates = new();
+        using (SqliteCommand select = db.CreateCommand())
+        {
+            select.Transaction = transaction;
+            select.CommandText = "SELECT rowid, payload FROM work_media WHERE instr(lower(payload), 'resumereceipt') > 0";
+            using SqliteDataReader rows = select.ExecuteReader();
+            while (rows.Read())
+            {
+                long rowId = rows.GetInt64(0);
+                string raw = rows.GetString(1);
+                try
+                {
+                    if (JsonNode.Parse(raw) is not JsonObject payload) continue;
+                    string[] keys = payload.Select(pair => pair.Key)
+                        .Where(key => key.Equals("resumeReceipt", StringComparison.OrdinalIgnoreCase)).ToArray();
+                    if (keys.Length == 0) continue;
+                    foreach (string key in keys) payload.Remove(key);
+                    updates.Add((rowId, payload.ToJsonString()));
+                }
+                catch (JsonException) { /* Keep unreadable rows intact for owner recovery. */ }
+            }
+        }
+        if (updates.Count != 0)
+        {
+            using SqliteCommand update = db.CreateCommand();
+            update.Transaction = transaction;
+            update.CommandText = "UPDATE work_media SET payload=$payload WHERE rowid=$id";
+            SqliteParameter payloadParam = update.Parameters.Add("$payload", SqliteType.Text);
+            SqliteParameter idParam = update.Parameters.Add("$id", SqliteType.Integer);
+            foreach (var (rowId, payload) in updates)
+            {
+                payloadParam.Value = payload;
+                idParam.Value = rowId;
+                update.ExecuteNonQuery();
+            }
+            transaction.Commit();
+        }
+    }
+
+    private static bool IsSqliteFile(string path)
+    {
+        try
+        {
+            ProfileSnapshot.CheckProfileEntry(path);
+            using FileStream stream = RegularProfileFile.OpenRead(path);
+            Span<byte> header = stackalloc byte[16];
+            return RegularProfileFile.HasSingleLink(stream.SafeFileHandle)
+                && stream.ReadAtLeast(header, header.Length, throwOnEndOfStream: false) == header.Length
+                && header.StartsWith("SQLite format 3\0"u8);
+        }
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException
+            or IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            return false;
+        }
+    }
+
+    private static SqliteConnection OpenStandalone(string path, SqliteOpenMode mode)
+    {
+        SqliteConnection db = new(new SqliteConnectionStringBuilder
+        {
+            DataSource = path, Mode = mode, Pooling = false, DefaultTimeout = 5
+        }.ToString());
+        try
+        {
+            db.Open();
+            using SqliteCommand options = db.CreateCommand();
+            options.CommandText = mode == SqliteOpenMode.ReadOnly
+                ? "PRAGMA trusted_schema=OFF; PRAGMA query_only=ON;"
+                : "PRAGMA trusted_schema=OFF; PRAGMA synchronous=FULL;";
+            options.ExecuteNonQuery();
+            return db;
+        }
+        catch { db.Dispose(); throw; }
+    }
+
+    private static bool HasWorkMediaTable(SqliteConnection db)
+    {
+        using SqliteCommand command = db.CreateCommand();
+        command.CommandText = "SELECT 1 FROM sqlite_master WHERE type='table' AND name='work_media'";
+        return command.ExecuteScalar() != null;
+    }
+
     private SqliteConnection Open() => Open(SqliteOpenMode.ReadWriteCreate);
 
     private SqliteConnection Open(SqliteOpenMode mode)

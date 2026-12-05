@@ -280,12 +280,24 @@ public sealed partial class MediaStore
         => PathsEqual(Path.GetFullPath(item.DestinationPath), Path.GetFullPath(partial.Item.DestinationPath))
             && item.ExpectedTargetVolume == partial.Item.ExpectedTargetVolume
             && ReferenceEquals(profile ?? item.ContentProfileLease, partial.Item.ContentProfileLease)
+            && MatchesProfileOwner(profile ?? item.ContentProfileLease, partial.ProfileIdentity, partial.ProfileVolume)
             && ReferenceEquals(item.Thread, partial.Item.Thread)
             && item.WorkGeneration == partial.Item.WorkGeneration
             && MediaIntegrityValidation.Acquisition(item) == partial.Revision
             && (item.MaximumActualBytes == null || partial.Validator.Length <= item.MaximumActualBytes)
             && MatchesTargetVolume(Path.GetDirectoryName(partial.Path)!, item)
             && MatchesDownloadPrefix(partial, RegularProfileFile.TryGetIdentity(partial.Path));
+
+    private static bool MatchesProfileOwner(ProfileLease? lease, string? profileIdentity, string? profileVolume)
+    {
+        if (lease == null) return profileIdentity == null && profileVolume == null;
+        // Receipts without physical profile binding or copied into another profile directory
+        // must neither resume nor delete another profile's partial file in a shared download folder.
+        if (profileIdentity == null) return false;
+        return (profileVolume == null || DownloadVolumeIdentity.Read(lease.ProfileDirectory, requireExistingDirectory: true) == profileVolume)
+            && ProfileDirectoryIdentity.TryCapture(lease.ProfileDirectory)?.MatchesRelocationToken(profileIdentity,
+                confirmedVolume: profileVolume != null) == true;
+    }
 
     private static bool MatchesDownloadPrefix(MediaDownloadPartial prefix, RegularProfileFileIdentity? observed) =>
         observed == prefix.Identity || prefix.PrefixSha256 is { Length: 64 } && observed is { } current
@@ -300,25 +312,33 @@ public sealed partial class MediaStore
             || !file.StartsWith(prefix, StringComparison.Ordinal) || !file.EndsWith(suffix, StringComparison.Ordinal)
             || !Guid.TryParseExact(file.AsSpan(prefix.Length, 32), "N", out _)
             || string.IsNullOrWhiteSpace(receipt.TargetVolume)) return null;
+        if (!MatchesProfileOwner(item.ContentProfileLease, receipt.ProfileIdentity, receipt.ProfileVolume))
+            return null;
         string directory = Path.GetDirectoryName(Path.GetFullPath(item.DestinationPath))!;
         string path = Path.Combine(directory, file);
         if (mayRetry && item.Filter == null && item.ExpectedMimeType == null
             && item.ExpectedTargetVolume == receipt.TargetVolume && receipt.ReadValidator() is { } validator
             && receipt.Revision == MediaIntegrityValidation.Acquisition(item))
         {
-            MediaDownloadPartial partial = new(path, item, receipt.Revision, validator, receipt.Identity, receipt.PrefixSha256);
+            MediaDownloadPartial partial = new(path, item, receipt.Revision, validator, receipt.Identity,
+                receipt.PrefixSha256, receipt.ProfileIdentity, receipt.ProfileVolume);
             // A missing mount is a storage wait. Recheck the file when its volume returns.
             if (!MatchesTargetVolume(directory, item) || CanResumeDownload(item, partial)) return partial;
         }
-        DiscardDownloadPartial(path, item.WithTargetVolume(receipt.TargetVolume), receipt.Identity);
+        DiscardDownloadPartial(path, item.WithTargetVolume(receipt.TargetVolume), receipt.Identity,
+            receipt.ProfileIdentity, receipt.ProfileVolume);
         return null;
     }
 
-    internal void DiscardDownloadPartial(MediaDownloadPartial partial) => DiscardDownloadPartial(partial.Path, partial.Item, partial.Identity);
+    internal void DiscardDownloadPartial(MediaDownloadPartial partial) =>
+        DiscardDownloadPartial(partial.Path, partial.Item, partial.Identity, partial.ProfileIdentity, partial.ProfileVolume);
 
-    private void DiscardDownloadPartial(string path, DownloadItem item, RegularProfileFileIdentity identity)
+    private void DiscardDownloadPartial(string path, DownloadItem item, RegularProfileFileIdentity identity,
+        string? profileIdentity, string? profileVolume)
     {
-        if (item.ContentProfileLease is not { IsHeld: false } && MatchesTargetVolume(Path.GetDirectoryName(path)!, item))
+        if (item.ContentProfileLease is not { IsHeld: false }
+            && MatchesProfileOwner(item.ContentProfileLease, profileIdentity, profileVolume)
+            && MatchesTargetVolume(Path.GetDirectoryName(path)!, item))
             DeleteTemporaryGeneration(path, identity, BeforePartialDiscardForTests);
     }
 
@@ -695,7 +715,13 @@ public sealed partial class MediaStore
                 && MatchesTargetVolume(directory, item) && RegularProfileFile.TryGetIdentity(temporaryPath) is { } named
                 && written.Size == named.Size && NamesSameLocalFile(written, named))
             {
-                retain(new MediaDownloadPartial(temporaryPath, item, MediaIntegrityValidation.Acquisition(item), validator, named, measured.Sha256));
+                ProfileLease? ownerLease = item.ContentProfileLease;
+                string? profileIdentity = ownerLease == null ? null
+                    : ProfileDirectoryIdentity.TryCapture(ownerLease.ProfileDirectory)?.RelocationToken;
+                string? profileVolume = ownerLease == null ? null
+                    : DownloadVolumeIdentity.Read(ownerLease.ProfileDirectory, requireExistingDirectory: true);
+                retain(new MediaDownloadPartial(temporaryPath, item, MediaIntegrityValidation.Acquisition(item),
+                    validator, named, measured.Sha256, profileIdentity, profileVolume));
                 ownsTemporary = false;
             }
             throw;

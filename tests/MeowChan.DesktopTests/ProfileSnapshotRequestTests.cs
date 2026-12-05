@@ -4,6 +4,7 @@ using System.Text.Json;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop;
+using MeowChan.Downloader;
 using MeowChan.Lifecycle;
 using MeowChan.Persistence;
 using MeowChan.Storage;
@@ -956,6 +957,48 @@ public sealed class ProfileSnapshotRequestTests
             Assert.True(catalog.NeedsContentConfirmation(pendingKey));
             Assert.False(catalog.NeedsContentConfirmation(cleanKey));
         }
+    }
+
+    [Fact]
+    public void ProfileSnapshotRestoreStripsForeignDownloadResumeReceiptsWhileKeepingSourceIntact()
+    {
+        using TempDirectory root = new();
+        string profile = CreateProfile(root.Path, legacy: false);
+        string media = Directory.CreateDirectory(Path.Combine(root.Path, "shared-media")).FullName;
+        string destination = Path.Combine(media, "video.mp4");
+        string resourceUrl = "https://stub.test/g/thread/123";
+        MediaDownloadResumeReceipt receipt = new(".meowchan-media-" + Guid.NewGuid().ToString("N") + ".part",
+            "rev-1", DownloadVolumeIdentity.Read(media, true) ?? "vol-1", "https://stub.test/media/video.mp4", 2048,
+            "\"etag\"", null, new RegularProfileFileIdentity(1, 2, 1024, 10, 0, 10, 0),
+            new string('a', 64), ProfileDirectoryIdentity.Capture(profile).RelocationToken,
+            DownloadVolumeIdentity.Read(profile, true));
+
+        string backup = Path.Combine(root.Path, "backup");
+        ProfileSnapshot snapshot;
+        using (ProfileLease lease = ProfileLease.Acquire(profile))
+        {
+            WorkStateStore store = new(profile, lease);
+            lease.Admission.CompleteStartup();
+            store.CommitIntent(new() { Url = resourceUrl, Generation = 1, OutputRoot = media, Intent = WorkIntent.Watching, IsThread = true });
+            Assert.True(store.CommitMedia(new()
+            {
+                ResourceUrl = resourceUrl, Generation = 1, MediaIdentifier = "video", Variant = "original",
+                DestinationPath = destination, TargetVolume = receipt.TargetVolume, DownloadUrl = receipt.ResponseUri,
+                Status = MediaWorkStatus.Waiting, ResumeReceipt = receipt
+            }));
+            ProfileManifest manifest = Assert.IsType<ProfileManifest>(ProfileManifest.Read(profile));
+            snapshot = ProfileSnapshot.CaptureManual(lease, backup, manifest, root.Path, _ => long.MaxValue, default);
+            Assert.Equal(receipt, Assert.Single(store.LoadMedia(resourceUrl, 1)).ResumeReceipt);
+        }
+
+        string restored = Path.Combine(root.Path, "restored");
+        snapshot.RestoreData(backup, restored, default);
+        using ProfileLease restoredLease = ProfileLease.Acquire(restored);
+        WorkStateStore restoredStore = new(restored, restoredLease);
+        MediaWork restoredRow = Assert.Single(restoredStore.LoadMedia(resourceUrl, 1));
+        Assert.Null(restoredRow.ResumeReceipt);
+        Assert.Equal(destination, restoredRow.DestinationPath);
+        Assert.Equal(MediaWorkStatus.Waiting, restoredRow.Status);
     }
 
     private static byte[] CompressibleBmp()

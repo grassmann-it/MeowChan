@@ -447,6 +447,136 @@ public sealed class DownloadQueueRangeRetryTests
         Assert.Null(rig.Row.CommittedAssetId);
     }
 
+    [Theory]
+    [InlineData("valid")]
+    [InlineData("invalid-validator")]
+    [InlineData("wrong-revision")]
+    [InlineData("needs-intervention")]
+    public async Task CopiedProfileNeverResumesOrDeletesOriginalProfilesPartial(string copyState)
+    {
+        using TempDirectory outer = new();
+        string profile1 = Path.Combine(outer.Path, "profile-1");
+        string profile2 = Path.Combine(outer.Path, "profile-2");
+        string sharedMedia = Path.Combine(outer.Path, "media");
+        string originalPart;
+        await using (Rig original = new((_, _) =>
+            Task.FromResult(Response(new StreamContent(new InterruptedBody(Payload[..Offset])), 0)),
+            persistent: true, profileDirectory: profile1, mediaDirectory: sharedMedia))
+        {
+            Assert.True(original.Queue.TryEnqueue(original.Item));
+            await original.WaitForAttemptAsync(0, Offset);
+            MediaDownloadResumeReceipt receipt = Assert.IsType<MediaDownloadResumeReceipt>(original.Row.ResumeReceipt);
+            Assert.NotNull(receipt.ProfileIdentity);
+            Assert.NotNull(receipt.ProfileVolume);
+            originalPart = Assert.Single(original.Partials());
+        }
+
+        Directory.CreateDirectory(profile2);
+        File.Copy(Path.Combine(profile1, "work-state.sqlite"), Path.Combine(profile2, "work-state.sqlite"));
+
+        ConcurrentQueue<string?> copyRanges = new();
+        await using Rig copy = new((request, _) =>
+        {
+            copyRanges.Enqueue(request.Headers.Range?.ToString());
+            return Task.FromResult(Response(new ByteArrayContent(Payload), 0));
+        }, persistent: true, profileDirectory: profile2, mediaDirectory: sharedMedia,
+            beforeBind: (store, row) =>
+            {
+                if (copyState == "invalid-validator")
+                    Assert.True(store.CommitMedia(row with { ResumeReceipt = row.ResumeReceipt! with { ETag = "W/" + ETag } }));
+                else if (copyState == "wrong-revision")
+                    Assert.True(store.CommitMedia(row with { OriginalFileName = "updated.mp4" }));
+                else if (copyState == "needs-intervention")
+                    Assert.True(store.CommitMedia(row with { Status = MediaWorkStatus.NeedsIntervention, DueAt = null }));
+            });
+
+        // Startup bind of the copied profile must never delete the original profile's partial file.
+        Assert.True(File.Exists(originalPart));
+        Assert.Equal(Payload[..Offset], await File.ReadAllBytesAsync(originalPart));
+        if (copyState == "needs-intervention") return;
+
+        await copy.AdvanceToRetryAsync(TimeSpan.FromMinutes(1));
+        await TestWait.UntilAsync(() => copy.Row.Status == MediaWorkStatus.Succeeded);
+        Assert.Equal<string?>([null], copyRanges);
+        Assert.Equal(Payload, await File.ReadAllBytesAsync(copy.Item.DestinationPath));
+        Assert.True(File.Exists(originalPart));
+        Assert.Equal(Payload[..Offset], await File.ReadAllBytesAsync(originalPart));
+    }
+
+    [Fact]
+    public async Task UnboundLegacyResumeReceiptIsNeitherResumedNorDeleted()
+    {
+        ConcurrentQueue<string?> ranges = new();
+        int calls = 0;
+        await using Rig rig = new((request, _) =>
+        {
+            long? offset = request.Headers.Range?.Ranges.Single().From;
+            ranges.Enqueue(request.Headers.Range?.ToString());
+            HttpContent content = Interlocked.Increment(ref calls) == 1
+                ? new StreamContent(new InterruptedBody(Payload[..Offset])) : new ByteArrayContent(Payload[(int)(offset ?? 0)..]);
+            return Task.FromResult(Response(content, (int)(offset ?? 0)));
+        }, persistent: true);
+        Assert.True(rig.Queue.TryEnqueue(rig.Item));
+        await rig.WaitForAttemptAsync(0, Offset);
+        string prefix = Assert.Single(rig.Partials());
+
+        await rig.RestartAsync((store, row) => Assert.True(store.CommitMedia(row with
+        {
+            ResumeReceipt = row.ResumeReceipt! with { ProfileIdentity = null, ProfileVolume = null }
+        })));
+        Assert.True(File.Exists(prefix));
+
+        await rig.AdvanceToRetryAsync(TimeSpan.FromMinutes(1));
+        await TestWait.UntilAsync(() => rig.Row.Status == MediaWorkStatus.Succeeded);
+        Assert.Equal<string?>([null, null], ranges);
+        Assert.Equal(Payload, await File.ReadAllBytesAsync(rig.Item.DestinationPath));
+        Assert.True(File.Exists(prefix));
+        Assert.Equal(Payload[..Offset], await File.ReadAllBytesAsync(prefix));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LinuxRemountPreservesResumeOnlyWhenProfileVolumeMatches(bool sameProfileVolume)
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        ConcurrentQueue<string?> ranges = new();
+        int calls = 0;
+        await using Rig rig = new((request, _) =>
+        {
+            long? offset = request.Headers.Range?.Ranges.Single().From;
+            ranges.Enqueue(request.Headers.Range?.ToString());
+            HttpContent content = Interlocked.Increment(ref calls) == 1
+                ? new StreamContent(new InterruptedBody(Payload[..Offset])) : new ByteArrayContent(Payload[(int)(offset ?? 0)..]);
+            return Task.FromResult(Response(content, (int)(offset ?? 0)));
+        }, persistent: true);
+        Assert.True(rig.Queue.TryEnqueue(rig.Item));
+        await rig.WaitForAttemptAsync(0, Offset);
+        string prefix = Assert.Single(rig.Partials());
+
+        await rig.RestartAsync((store, row) =>
+        {
+            MediaDownloadResumeReceipt receipt = Assert.IsType<MediaDownloadResumeReceipt>(row.ResumeReceipt);
+            Assert.NotNull(receipt.ProfileIdentity);
+            Assert.NotNull(receipt.ProfileVolume);
+            Assert.True(store.CommitMedia(row with
+            {
+                ResumeReceipt = receipt with
+                {
+                    ProfileIdentity = "ffffffffffffffff" + receipt.ProfileIdentity![16..],
+                    ProfileVolume = sameProfileVolume ? receipt.ProfileVolume : "fixture:other-profile-volume"
+                }
+            }));
+        });
+        Assert.True(File.Exists(prefix));
+
+        await rig.AdvanceToRetryAsync(TimeSpan.FromMinutes(1));
+        await TestWait.UntilAsync(() => rig.Row.Status == MediaWorkStatus.Succeeded);
+        Assert.Equal<string?>([null, sameProfileVolume ? $"bytes={Offset}-" : null], ranges);
+        Assert.Equal(Payload, await File.ReadAllBytesAsync(rig.Item.DestinationPath));
+        Assert.Equal(!sameProfileVolume, File.Exists(prefix));
+    }
+
     private sealed class SpaceProbe(long available)
     {
         private long _available = available;
@@ -492,6 +622,8 @@ public sealed class DownloadQueueRangeRetryTests
     private sealed class Rig : IAsyncDisposable, ILogEventSink
     {
         private readonly TempDirectory _root = new();
+        private readonly string _profilePath;
+        private readonly string _mediaPath;
         private readonly BudgetTime _clock = new();
         private IWorkStateStore _journal = new MemoryWorkStateStore();
         private StubImageBoard _board = null!;
@@ -510,30 +642,35 @@ public sealed class DownloadQueueRangeRetryTests
         internal IEnumerable<LogEvent> TransferLogs => _logs.Where(log => log.Exception is HttpIOException);
 
         internal Rig(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send, long? expectedSize = null,
-            bool persistent = false, MediaStore? mediaStore = null)
+            bool persistent = false, MediaStore? mediaStore = null, string? profileDirectory = null, string? mediaDirectory = null,
+            Action<WorkStateStore, MediaWork>? beforeBind = null)
         {
+            _profilePath = profileDirectory ?? _root.Path;
+            _mediaPath = mediaDirectory ?? _root.Path;
+            Directory.CreateDirectory(_profilePath);
+            Directory.CreateDirectory(_mediaPath);
             _send = send;
             _expectedSize = expectedSize;
             _persistent = persistent;
             _mediaStore = mediaStore;
             _start = _clock.GetUtcNow();
             _logger = new LoggerConfiguration().WriteTo.Sink(this).CreateLogger();
-            OpenQueue();
+            OpenQueue(beforeBind);
         }
 
         private void OpenQueue(Action<WorkStateStore, MediaWork>? beforeBind = null)
         {
-            _lease = ProfileLease.Acquire(_root.Path);
-            if (_persistent) _journal = new WorkStateStore(_root.Path, _lease);
+            _lease = ProfileLease.Acquire(_profilePath);
+            if (_persistent) _journal = new WorkStateStore(_profilePath, _lease);
             _lease.Admission.CompleteStartup();
             _epoch = new(_lease.Admission.EnterOrdinaryWriter());
             _board = StubImageBoardFactory.Create(_send);
             var thread = _board.GetThread(new Uri("https://stub.test/g/thread/123"));
-            Item = new DownloadItem(new Uri("https://stub.test/media/video.mp4"), Path.Combine(_root.Path, "video.mp4"),
+            Item = new DownloadItem(new Uri("https://stub.test/media/video.mp4"), Path.Combine(_mediaPath, "video.mp4"),
                 _board, thread, "video", _expectedSize) { ContentProfileLease = _lease };
             WorkResource owner = _journal.LoadResources().SingleOrDefault() ?? _journal.CommitIntent(new()
             {
-                Url = thread.Url, Generation = 1, OutputRoot = _root.Path, Intent = WorkIntent.Watching, IsThread = true
+                Url = thread.Url, Generation = 1, OutputRoot = _mediaPath, Intent = WorkIntent.Watching, IsThread = true
             });
             Queue = new DownloadQueue(1, long.MaxValue, mediaStore: _mediaStore, timeProvider: new TransferClock(_clock), logger: _logger);
             Queue.ConfigureWorkState(_journal);
@@ -543,7 +680,7 @@ public sealed class DownloadQueueRangeRetryTests
             Queue.BindWork(thread, owner);
         }
 
-        internal string[] Partials() => Directory.GetFiles(_root.Path, ".meowchan-media-*.part");
+        internal string[] Partials() => Directory.GetFiles(_mediaPath, ".meowchan-media-*.part");
         internal Task WaitForAttemptAsync(int attempt, int? retainedOffset = null) => TestWait.UntilAsync(() =>
             _journal.LoadMedia(Item.Thread.Url, 1).SingleOrDefault() is { LastAttemptAt: not null } row
             && row.Attempts == attempt && (retainedOffset == null || row.ResumeReceipt?.Identity.Size == retainedOffset)
