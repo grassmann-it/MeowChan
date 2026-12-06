@@ -2410,6 +2410,7 @@ namespace MeowChan
             if (GalleryStatusDwellMs is < GalleryStatusDwellMsMinimum or > GalleryStatusDwellMsMaximum)
                 throw new ArgumentOutOfRangeException(nameof(GalleryStatusDwellMs), "GalleryStatusDwellMs is outside its supported range (" + GalleryStatusDwellMsMinimum + " to " + GalleryStatusDwellMsMaximum + ").");
             ValidateViewerBackdrop();
+            ValidateMascot();
             if (HeaderTaglineIntervalMinutes is < HeaderTaglineIntervalMinutesMinimum or > HeaderTaglineIntervalMinutesMaximum)
                 throw new ArgumentOutOfRangeException(nameof(HeaderTaglineIntervalMinutes), "HeaderTaglineIntervalMinutes is outside its supported range (" + HeaderTaglineIntervalMinutesMinimum + " to " + HeaderTaglineIntervalMinutesMaximum + ").");
             if (GalleryPostTagChipLimit is < GalleryPostTagChipLimitMinimum or > GalleryPostTagChipLimitMaximum)
@@ -2794,6 +2795,10 @@ namespace MeowChan
                 ViewerBackdropMode = ViewerBackdropMode,
                 ViewerBackdropIntensityPercent = ViewerBackdropIntensityPercent,
                 ViewerBackdropCacheEntries = ViewerBackdropCacheEntries,
+                MascotMode = MascotMode,
+                MascotFileLimitKiB = MascotFileLimitKiB,
+                MascotSourceEdgePx = MascotSourceEdgePx,
+                MascotLicense = MascotLicense,
                 WindowMaterial = WindowMaterial,
                 WindowMaterialOpacity = WindowMaterialOpacity,
                 WindowMaterialGrain = WindowMaterialGrain,
@@ -3217,6 +3222,10 @@ namespace MeowChan
             ViewerBackdropMode = source.ViewerBackdropMode;
             ViewerBackdropIntensityPercent = source.ViewerBackdropIntensityPercent;
             ViewerBackdropCacheEntries = source.ViewerBackdropCacheEntries;
+            MascotMode = source.MascotMode;
+            MascotFileLimitKiB = source.MascotFileLimitKiB;
+            MascotSourceEdgePx = source.MascotSourceEdgePx;
+            MascotLicense = source.MascotLicense;
             WindowMaterial = source.WindowMaterial;
             WindowMaterialOpacity = source.WindowMaterialOpacity;
             WindowMaterialGrain = source.WindowMaterialGrain;
@@ -3574,6 +3583,10 @@ namespace MeowChan
             ViewerBackdropMode = source.ViewerBackdropMode;
             ViewerBackdropIntensityPercent = source.ViewerBackdropIntensityPercent;
             ViewerBackdropCacheEntries = source.ViewerBackdropCacheEntries;
+            MascotMode = source.MascotMode;
+            MascotFileLimitKiB = source.MascotFileLimitKiB;
+            MascotSourceEdgePx = source.MascotSourceEdgePx;
+            MascotLicense = source.MascotLicense;
             WindowMaterial = source.WindowMaterial;
             WindowMaterialOpacity = source.WindowMaterialOpacity;
             WindowMaterialGrain = source.WindowMaterialGrain;

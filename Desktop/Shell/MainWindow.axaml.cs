@@ -108,10 +108,13 @@ public partial class MainWindow : Window
                 Application.Current.RequestedThemeVariant = ThemePreference.Variant(_config);
             }
             MeowChan.Desktop.Motion.MotionPolicy.SetSetting(_config.Animations);
+            // Before the first logo is decoded, so the header, the window and the tray start with the stored mascot.
+            MascotStore.Bind(_session.ProfileDirectory, _config.MascotMode);
             // After the saved theme, so the first logo decoded is the one shown. The header has one
             // theme-appropriate cat; the About window owns the documentation/credits pair.
             ThemeLogo.Follow(this);
             ThemeLogo.Follow(WorkspaceLogo, variant => WorkspaceLogo.Source = ThemeLogo.BitmapFor(variant));
+            ThemeLogo.FollowVisibility(WorkspaceLogo);
             // Progress-only changes are spaced (first comparison variant of PF-03: 100 ms, background priority);
             // lifecycle, pause, warnings, watch-set and failure changes use RequestImmediate.
             _sessionRefresh = new CoalescedUiUpdate(RefreshSession, SessionProgressIntervalForTests);
@@ -1429,6 +1432,8 @@ public partial class MainWindow : Window
         WindowsShellBorderColor.Apply(this, _config);
         MeowChan.Desktop.Motion.MotionPolicy.SetSetting(_config.Animations);
         Texts.SetLanguage(_config.Language);
+        // TS-30: a mascot mode saved in the settings reaches the header, every open window and the tray without a restart.
+        MascotStore.SetMode(_config.MascotMode);
         UpdateWindowMaterial();
         NotifyThemeContrastFallback(applied);
         ApplyWorkspacePreferences();
