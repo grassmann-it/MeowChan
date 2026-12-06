@@ -318,6 +318,10 @@ public partial class SettingsEditor
             value => SelectedAccentColorMode = Choice(AccentColorModeChoices, value) ?? SelectedAccentColorMode, config => config.AccentColorMode);
         yield return Number(MediaAccentTransitionMsInput, () => MediaAccentTransitionMs, value => MediaAccentTransitionMs = value, config => config.MediaAccentTransitionMs);
         yield return Number(MediaAccentCacheEntriesInput, () => MediaAccentCacheEntries, value => MediaAccentCacheEntries = value, config => config.MediaAccentCacheEntries);
+        yield return Choice(MascotModeInput, () => SelectedMascotMode?.Value,
+            value => SelectedMascotMode = Choice(MascotModeChoices, value) ?? SelectedMascotMode,
+            config => config.MascotMode);
+        yield return Text(MascotLicenseInput, () => MascotLicense, value => MascotLicense = value, config => config.MascotLicense);
     }
 
     private IEnumerable<DefaultSetting> ReaderDefaults()

@@ -40,6 +40,7 @@ public partial class SettingsEditor
         LimitsQuickTag,
         LimitsBackgroundPolicy,
         LimitsWorkerBudgets,
+        LimitsMascot,
         Updates,
         Notifications,
         Behavior,
@@ -74,6 +75,7 @@ public partial class SettingsEditor
         "LimitsQuickTagGroupResetButton",
         "LimitsBackgroundPolicyGroupResetButton",
         "LimitsWorkerBudgetsGroupResetButton",
+        "LimitsMascotGroupResetButton",
     ];
 
     // I1b: every section's and group's Reset carries the rotate-ccw icon before its text (the same icon the "Reset all" menu entry has). The text stays
@@ -102,6 +104,7 @@ public partial class SettingsEditor
     public string ResetQuickTagGroupLabel => Texts.T("settings.reset.section", QuickTagGroupLabel);
     public string ResetBackgroundPolicyGroupLabel => Texts.T("settings.reset.section", BackgroundPolicyGroupLabel);
     public string ResetWorkerBudgetsGroupLabel => Texts.T("settings.reset.section", AdvancedBudgetsLabel);
+    public string ResetMascotGroupLabel => Texts.T("settings.reset.section", MascotGroupLabel);
     public string ResetUpdatesLabel => Texts.T("settings.reset.section", UpdatesTitle);
     public string ResetNotificationsLabel => Texts.T("settings.reset.section", NotificationsTitle);
     public string ResetBehaviorLabel => Texts.T("settings.reset.section", BehaviorTitle);
@@ -127,6 +130,7 @@ public partial class SettingsEditor
         SettingsResetScope.LimitsQuickTag => QuickTagGroupLabel,
         SettingsResetScope.LimitsBackgroundPolicy => BackgroundPolicyGroupLabel,
         SettingsResetScope.LimitsWorkerBudgets => AdvancedBudgetsLabel,
+        SettingsResetScope.LimitsMascot => MascotGroupLabel,
         SettingsResetScope.Updates => UpdatesTitle,
         SettingsResetScope.Notifications => NotificationsTitle,
         SettingsResetScope.Behavior => BehaviorTitle,
@@ -145,6 +149,7 @@ public partial class SettingsEditor
             nameof(ResetPreviewsGroupLabel), nameof(ResetImportGroupLabel), nameof(ResetFolderSourcesGroupLabel),
             nameof(ResetArchiveIndexGroupLabel), nameof(ResetLocalTaggerGroupLabel), nameof(ResetQuickTagGroupLabel),
             nameof(ResetBackgroundPolicyGroupLabel), nameof(ResetWorkerBudgetsGroupLabel),
+            nameof(ResetMascotGroupLabel),
             nameof(ResetUpdatesLabel), nameof(ResetNotificationsLabel), nameof(ResetBehaviorLabel)
         })
             PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(property));
@@ -177,6 +182,7 @@ public partial class SettingsEditor
             "settings.group-reset.limits-quick-tag" => SettingsResetScope.LimitsQuickTag,
             "settings.group-reset.limits-background-policy" => SettingsResetScope.LimitsBackgroundPolicy,
             "settings.group-reset.limits-worker-budgets" => SettingsResetScope.LimitsWorkerBudgets,
+            "settings.group-reset.limits-mascot" => SettingsResetScope.LimitsMascot,
             "settings.updates" => SettingsResetScope.Updates,
             "settings.notifications" => SettingsResetScope.Notifications,
             "settings.behavior" => SettingsResetScope.Behavior,
@@ -237,6 +243,7 @@ public partial class SettingsEditor
             case SettingsResetScope.LimitsQuickTag: ResetLimitsQuickTagGroupDraft(); sectionOrAll = false; break;
             case SettingsResetScope.LimitsBackgroundPolicy: ResetLimitsBackgroundPolicyGroupDraft(); sectionOrAll = false; break;
             case SettingsResetScope.LimitsWorkerBudgets: ResetLimitsWorkerBudgetsGroupDraft(); sectionOrAll = false; break;
+            case SettingsResetScope.LimitsMascot: ResetCatalogRows(SettingsResetScope.LimitsMascot, ResetDefaults.Values); sectionOrAll = false; break;
             case SettingsResetScope.Updates: ResetUpdatesDraft(); break;
             case SettingsResetScope.Notifications: ResetNotificationsDraft(); break;
             case SettingsResetScope.Behavior: ResetBehaviorDraft(); break;
@@ -314,6 +321,7 @@ public partial class SettingsEditor
         RefreshStatsHeaderGraphChoices(defaults.StatsHeaderGraph);
         ResetViewerBackdropInterfaceDraft(defaults);
         LoadAccentEffectsDraft(defaults);
+        ResetMascotInterfaceDraft(defaults);
     }
 
     private void ResetReadingMediaDraft(Config? source = null)
