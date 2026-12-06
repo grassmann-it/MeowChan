@@ -300,6 +300,19 @@ partial class MainWindow
         Assert.DoesNotContain(Run("Desktop/X.cs", "var r = \"{StaticResource Workspace.Radius.Control}\";"), v => v.StartsWith("static-structural-token", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData("CornerRadius", "Workspace.Shape.Radius.Control")]
+    [InlineData("FontSize", "Workspace.Type.Caption.Size")]
+    [InlineData("FontWeight", "Workspace.Type.Caption.Weight")]
+    [InlineData("MinHeight", "Workspace.Layout.ControlHeight.Active")]
+    public void StaticBindingsToOriginalStructuralRolesAreFlagged(string property, string key)
+    {
+        string markup = $"<Setter Property=\"{property}\" Value=\"{{StaticResource {key}}}\" />";
+        Assert.Equal("StaticResource " + key, Assert.Single(DesignLintScanner.ScanFile("Desktop/X.axaml", markup),
+            violation => violation.Rule == DesignRules.StaticStructuralToken).Snippet);
+        Assert.Empty(DesignLintScanner.ScanFile("Desktop/X.axaml", markup.Replace("StaticResource", "DynamicResource", StringComparison.Ordinal)));
+    }
+
     [Fact]
     public void TheLiveStructuralKeySetIsTheOneTheRuntimePublishes()
     {

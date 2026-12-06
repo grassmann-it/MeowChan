@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
@@ -62,13 +63,17 @@ public sealed class ChromeInvariantTests
     /// <summary>The XAML title bar and its caption buttons carry no radius of their own.</summary>
     internal static IReadOnlyList<string> MarkupViolations(string axaml)
     {
-        var names = new HashSet<string>(StringComparer.Ordinal) { "WorkspaceTitleBarFrame", "WorkspaceTitleBar", "WindowCaptionButtons" };
+        var frames = new HashSet<string>(StringComparer.Ordinal) { "WorkspaceTitleBarFrame", "WorkspaceTitleBar" };
         var found = new List<string>();
         XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
-        foreach (XElement root in XDocument.Parse(axaml).Descendants().Where(e => names.Contains((string?)e.Attribute(x + "Name") ?? "")))
-            foreach (XElement element in root.DescendantsAndSelf())
-                foreach (XAttribute attribute in element.Attributes().Where(a => a.Name.LocalName.Contains("Radius", StringComparison.Ordinal)))
-                    if (attribute.Value.Trim() != "0") found.Add(element.Name.LocalName + " " + attribute.Name.LocalName + "=" + attribute.Value);
+        foreach (XElement element in XDocument.Parse(axaml).Descendants())
+        {
+            bool caption = element.AncestorsAndSelf().Any(e => (string?)e.Attribute(x + "Name") == "WindowCaptionButtons");
+            if (!caption && !frames.Contains((string?)element.Attribute(x + "Name") ?? "")) continue;
+            foreach (XAttribute attribute in element.Attributes().Where(a => a.Name.LocalName.Contains("Radius", StringComparison.Ordinal)))
+                if (attribute.Value.Trim() is not ("0" or "{StaticResource Workspace.Radius.None}"))
+                    found.Add(element.Name.LocalName + " " + attribute.Name.LocalName + "=" + attribute.Value);
+        }
         return found;
     }
 
@@ -120,6 +125,26 @@ public sealed class ChromeInvariantTests
         Assert.Empty(MarkupViolations("<Window xmlns=\"https://github.com/avaloniaui\" xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\"><Border x:Name=\"WorkspaceTitleBarFrame\" CornerRadius=\"0\" /><Border CornerRadius=\"6\" /></Window>"));
     }
 
+    [Theory]
+    [InlineData("0", false)]
+    [InlineData("{DynamicResource Workspace.Radius.Control}", true)]
+    public void HeaderToolsCanRoundWhileCaptionButtonsMustStaySquare(string captionRadius, bool violates)
+    {
+        string axaml = $$"""
+            <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+              <Border x:Name="WorkspaceTitleBarFrame">
+                <Grid x:Name="WorkspaceTitleBar">
+                  <Button x:Name="HeaderTool" CornerRadius="{DynamicResource Workspace.Radius.ControlStart}" />
+                  <StackPanel x:Name="WindowCaptionButtons">
+                    <Button Classes="window-caption" CornerRadius="{{captionRadius}}" />
+                  </StackPanel>
+                </Grid>
+              </Border>
+            </Window>
+            """;
+        Assert.Equal(violates ? 1 : 0, MarkupViolations(axaml).Count);
+    }
+
     // ---- tokens -----------------------------------------------------------------------------------------------------
 
     private static ThemeTokenDocument ShapeTheme(double scale)
@@ -136,7 +161,7 @@ public sealed class ChromeInvariantTests
     {
         foreach (ThemeTokenTheme variant in new[] { ThemeTokenTheme.Light, ThemeTokenTheme.Dark })
             foreach ((int shape, int density, int text) in new[] { (0, 80, 90), (0, 100, 100), (100, 100, 100), (150, 125, 150), (50, 80, 150), (150, 80, 90) })
-                yield return new object[] { variant, shape, density, text };
+                yield return new object[] { variant.ToString(), shape, density, text };
     }
 
     private static ResolvedDesignTokens Resolve(ThemeTokenTheme variant, int shape, int density, int text, ThemeTokenDocument? theme = null)
@@ -146,11 +171,11 @@ public sealed class ChromeInvariantTests
     }
 
     [Theory, MemberData(nameof(Settings))]
-    public void OuterFormAndBandsAreIdenticalUnderEverySetting(ThemeTokenTheme variant, int shape, int density, int text)
+    public void OuterFormAndBandsAreIdenticalUnderEverySetting(string variant, int shape, int density, int text)
     {
         foreach (ThemeTokenDocument? theme in new[] { null, ShapeTheme(1.5), ShapeTheme(0) })
         {
-            ResolvedDesignTokens tokens = Resolve(variant, shape, density, text, theme);
+            ResolvedDesignTokens tokens = Resolve(Enum.Parse<ThemeTokenTheme>(variant), shape, density, text, theme);
             Assert.Equal(default, tokens.Shape.Outer);
             Assert.Equal(default, tokens.Shape.Band);
             Assert.Equal((40d, 40d, 24d), (tokens.Layout.BandTitleBar, tokens.Layout.BandFooter, tokens.Layout.BandStatusBar));
@@ -185,7 +210,7 @@ public sealed class ChromeInvariantTests
             ResourceDictionary? previous = null;
             foreach (object[] setting in Settings())
             {
-                ResolvedDesignTokens tokens = Resolve((ThemeTokenTheme)setting[0], (int)setting[1], (int)setting[2], (int)setting[3]);
+                ResolvedDesignTokens tokens = Resolve(Enum.Parse<ThemeTokenTheme>((string)setting[0]), (int)setting[1], (int)setting[2], (int)setting[3]);
                 var resources = new ResourceDictionary();
                 DesignTokenRuntime.WriteResources(resources, tokens);
                 if (previous == null) window.Resources.MergedDictionaries.Add(resources);

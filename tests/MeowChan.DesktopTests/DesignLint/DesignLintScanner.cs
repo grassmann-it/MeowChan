@@ -243,10 +243,14 @@ internal static class DesignLintScanner
         Avalonia.Controls.ResourceDictionary resources = new();
         MeowChan.Desktop.Theming.DesignTokenRuntime.WriteResources(resources, tokens);
         return resources.Keys.OfType<string>()
-            .Where(k => resources[k] is double or Avalonia.Thickness or Avalonia.CornerRadius
+            .Where(k => k.StartsWith("Workspace.Type.", StringComparison.Ordinal)
+                || (k.StartsWith("Workspace.Shape.Radius.", StringComparison.Ordinal)
+                    && k is not ("Workspace.Shape.Radius.Outer" or "Workspace.Shape.Radius.Band"))
+                || (k.StartsWith("Workspace.Layout.", StringComparison.Ordinal) && !k.StartsWith("Workspace.Layout.Band.", StringComparison.Ordinal))
+                || (resources[k] is double or Avalonia.Thickness or Avalonia.CornerRadius
                 && (k.StartsWith("Workspace.Radius.", StringComparison.Ordinal) || k.StartsWith("Workspace.Size.", StringComparison.Ordinal)
                     || k.StartsWith("Workspace.Inset.", StringComparison.Ordinal) || k.StartsWith("Workspace.Text.", StringComparison.Ordinal)
-                    || k.StartsWith("Workspace.LineHeight.", StringComparison.Ordinal) || k.EndsWith("CornerRadius", StringComparison.Ordinal)))
+                    || k.StartsWith("Workspace.LineHeight.", StringComparison.Ordinal) || k.EndsWith("CornerRadius", StringComparison.Ordinal))))
             .ToHashSet(StringComparer.Ordinal);
     });
 
