@@ -40,7 +40,7 @@ public sealed class MediaPageSelectionLayoutTests
             Grid row = page.GetLogicalDescendants().OfType<Grid>().Single(control => control.Name == "MediaSelectionRow");
             string[] priority = ["media.selection.queue", "media.selection.tag", "media.selection.gallery",
                 "media.selection.contact-sheet", "media.selection.copy-table", "media.selection.invert"];
-            string[] Visible() => actions.Children.Where(child => child.IsEffectivelyVisible && child.Name != "MediaSelectionInvert", "MediaSelectionMore")
+            string[] Visible() => actions.Children.Where(child => child.IsEffectivelyVisible && child.Name != "MediaSelectionMore")
                 .Select(child => WorkViewElement.GetId(child)!).ToArray();
             Dictionary<int, (double RowWidth, string[] Actions)> fromWide = new();
             void Resize(int width)

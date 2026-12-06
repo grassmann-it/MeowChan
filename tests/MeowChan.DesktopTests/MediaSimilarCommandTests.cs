@@ -1,3 +1,4 @@
+using MeowChan.Tests.Shared;
 using System.Globalization;
 using System.Security.Cryptography;
 using Avalonia;
@@ -231,11 +232,10 @@ public sealed class MediaSimilarCommandTests : IDisposable
 
         GalleryEntry photo = ImageEntry(directory.Path, "photo");
         GalleryEntry video = RawEntry(directory.Path, "clip.webm", [0x1A, 0x45, 0xDF, 0xA3]);
-        GalleryViewer viewer = new();
+        bool allowed = true;
+        GalleryViewer viewer = new() { AllowsMedia = _ => allowed };
         Window window = new() { Width = 1280, Height = 800, Content = viewer };
         List<GalleryEntry> requested = [];
-        bool allowed = true;
-        viewer.AllowsMedia = _ => allowed;
         viewer.FindSimilarPhotosRequested += requested.Add;
         try
         {
@@ -439,7 +439,7 @@ public sealed class MediaSimilarCommandTests : IDisposable
         MediaAssetSnapshot manifest = new(mediaPath, MediaManifestStatus.Available, 1, "fixture", [asset]);
         CapturedPost post = new("42", 42, PostFieldPresence.All, Subject: "Thread", Html: "Post body",
             Attachments: [new CapturedAttachment(0, "m0", Url: "https://fixture.invalid/0.png")]);
-        await using (ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile.Path, lease))
+        await using (MeowChan.Archive.ArchiveCatalog catalog = await MeowChan.Archive.ArchiveCatalog.OpenAsync(profile.Path, lease))
         {
             await catalog.CapturePreservingRevisionsAsync(new(ArchiveThreadId, "https://fixture.invalid/g/thread/42", "Thread",
                 ThreadSourceState.Archived, DateTimeOffset.UnixEpoch, mediaPath, [post]));

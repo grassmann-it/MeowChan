@@ -268,7 +268,7 @@ public sealed class BooruHitKeyboardTests
                 {
                     var config = new Config { PersonalAppearance = new() { DensityPercent = density } };
                     var tokens = ThemeTokenResolver.Resolve(null, ThemeTokenTheme.Dark, config.PersonalDesignTokens).Tokens!;
-                    DesignTokenRuntime.WriteResources(window.Resources, tokens);
+                    DesignTokenRuntime.WriteResources(Assert.IsType<ResourceDictionary>(window.Resources), tokens);
                     await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
                     Button close = view.GetVisualDescendants().OfType<Button>().First(button =>
                         button.Name == BooruWorkbenchView.CloseSearchTabName && button.IsEffectivelyVisible);

@@ -18,7 +18,7 @@ namespace MeowChan;
 /// <param name="Mode">The persisted name of the dock state: Pinned (half), Rail, Hidden or Full.</param>
 /// <param name="Height">The remembered height of the half-size dock in DIP, or null to use the configured default.</param>
 /// <param name="TabId">The id of the active tab, or null.</param>
-internal sealed record BottomDockViewPreference(string Mode, double? Height, string? TabId)
+public sealed record BottomDockViewPreference(string Mode, double? Height, string? TabId)
 {
     /// <summary>Four views in 1.2.0 (the Reader follows in 1.3); the bound only keeps a hand-written document small.</summary>
     internal const int MaximumViews = 16;
