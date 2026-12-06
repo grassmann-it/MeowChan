@@ -67,13 +67,14 @@ internal static class BoardAdmissionContractChecks
         }
         await SelectTabAsync(modal, 0);
         Button clear = Find<Button>(modal, "BoardAdmissionClearTextRules");
+        Button add = Find<Button>(modal, "BoardAdmissionAddRule");
         Require(AutomationProperties.GetName(clear) == Texts.T("wizard.clearTextRules")
             && AutomationProperties.GetHelpText(clear) == Texts.T("wizard.clearTextRulesHint"), "Local clear action lacks its localized accessible scope.");
         clear.Focus(NavigationMethod.Tab);
         clear.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
         await Program.WaitUntilAsync(() => !modal.GetVisualDescendants().OfType<TextBox>().Any(text => text.Name == "BoardAdmissionRuleText"));
-        Require(!result.IsCompleted && modal.IsVisible && ReferenceEquals(modal.FocusManager!.GetFocusedElement(), clear),
-            "Clearing rules closed the dialog or lost keyboard focus.");
+        Require(!result.IsCompleted && modal.IsVisible && !clear.IsEnabled && ReferenceEquals(modal.FocusManager!.GetFocusedElement(), add),
+            "Clearing rules closed the dialog, left Clear enabled or lost keyboard focus.");
         Require(previews == 2, "Local clear requested another catalog.");
         await SelectTabAsync(modal, 1);
         Require(Find<TextBox>(modal, "BoardAdmissionRuleText").Text == "dog", "Clearing the first board changed another board's rule.");
@@ -243,6 +244,7 @@ internal static class BoardAdmissionContractChecks
                     await Program.WaitUntilAsync(() => Find<Button>(modal, "BoardAdmissionApply").IsEnabled);
                     modal.UpdateLayout();
                     Button clear = Find<Button>(modal, "BoardAdmissionClearTextRules");
+                    Button add = Find<Button>(modal, "BoardAdmissionAddRule");
                     Require(AutomationProperties.GetName(Find<TextBox>(modal, "BoardAdmissionRuleText")) == Texts.T("wizard.ruleText")
                         && AutomationProperties.GetName(Find<Button>(modal, "BoardAdmissionApply")) == Texts.T("wizard.apply"), "Rule input or joint apply lacks a localized accessible name.");
                     Require(InWindow(modal, Find<Button>(modal, "BoardAdmissionApply"))
@@ -255,7 +257,7 @@ internal static class BoardAdmissionContractChecks
                     Program.CaptureWindow(modal, stem + "-before.png");
                     clear.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
                     await Program.WaitUntilAsync(() => !modal.GetVisualDescendants().OfType<TextBox>().Any(text => text.Name == "BoardAdmissionRuleText"));
-                    Require(!result.IsCompleted && ReferenceEquals(modal.FocusManager.GetFocusedElement(), clear), "Minimum dialog lost local edit/focus semantics.");
+                    Require(!result.IsCompleted && !clear.IsEnabled && ReferenceEquals(modal.FocusManager.GetFocusedElement(), add), "Minimum dialog lost local edit/focus semantics.");
                     Program.CaptureWindow(modal, stem + "-after.png");
                     ListBox list = Find<ListBox>(modal, "BoardAdmissionPreview");
                     list.ScrollIntoView(list.Items[0]!);
