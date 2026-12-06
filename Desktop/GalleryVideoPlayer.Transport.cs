@@ -195,6 +195,7 @@ internal sealed partial class GalleryVideoPlayer
     private void ApplyTransportDensity(double width)
     {
         bool showExtras = width >= GalleryChromePlan.NarrowWidth;
+        if (!showExtras && _speed.IsVisible && _speedMenu.IsOpen) _speedMenu.Close();
         if (!showExtras && (_speed.IsKeyboardFocusWithin || _frameStep.IsKeyboardFocusWithin || _abLoopButton.IsKeyboardFocusWithin))
             _playerMenuButton.Focus(NavigationMethod.Tab);
         _speed.IsVisible = _frameStep.IsVisible = _abLoopButton.IsVisible = showExtras;
@@ -464,6 +465,10 @@ internal sealed partial class GalleryVideoPlayer
         foreach (var (item, _) in _speedMenuRates) _speedMenu.Items.Add(item);
         foreach (var (item, _) in _playerMenuRates) _playerMenuSpeed.Items.Add(item);
         _speedMenu.Opening += (_, _) => RefreshRateItems(_speedMenuRates);
+        _speedMenu.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_playerMenuButton.ContextMenu, _speedMenu)) _playerMenuButton.ContextMenu = null;
+        };
         _speed.ContextMenu = _speedMenu;
     }
 
@@ -494,7 +499,11 @@ internal sealed partial class GalleryVideoPlayer
         // ContextMenu.Open does not raise Opening: compose the checkmarks, labels and enabled state first.
         RefreshRateItems(_speedMenuRates);
         if (_speed.IsEffectivelyVisible) _speedMenu.Open(_speed);
-        else _speedMenu.Open(_playerMenuButton);
+        else
+        {
+            _playerMenuButton.ContextMenu = _speedMenu;
+            _speedMenu.Open(_playerMenuButton);
+        }
     }
 
     private bool CanSaveFrame => !IsDisposed && !_lifetime.HasCleanupPending && _playPause.IsEnabled && SaveFrameRequested != null;
