@@ -78,6 +78,24 @@ public sealed class GalleryOverlayActivityTests
     }
 
     [Theory]
+    [InlineData(500)]
+    [InlineData(2000)]
+    [InlineData(30000)]
+    public void EveryConfiguredDelayStartsInFullWhenTheLastHoldEnds(int delay)
+    {
+        long start = System.Diagnostics.Stopwatch.GetTimestamp();
+        long released = start + 40 * System.Diagnostics.Stopwatch.Frequency;
+        long boundary = released + (delay * System.Diagnostics.Stopwatch.Frequency + 999) / 1000;
+        long last = start;
+        bool held = false;
+
+        Assert.False((Idle with { Reading = true }).CanHideAfterHold(start, delay, ref last, ref held));
+        Assert.False(Idle.CanHideAfterHold(released, delay, ref last, ref held));
+        Assert.False(Idle.CanHideAfterHold(boundary - System.Diagnostics.Stopwatch.Frequency / 1000, delay, ref last, ref held));
+        Assert.True(Idle.CanHideAfterHold(boundary, delay, ref last, ref held));
+    }
+
+    [Theory]
     [InlineData(400, 300, false, false)]
     [InlineData(400, 599, true, false)]
     [InlineData(799, 200, false, true)]

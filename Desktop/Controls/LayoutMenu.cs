@@ -8,6 +8,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
+using Avalonia.Media;
 using MeowChan.Desktop.Commands;
 
 namespace MeowChan.Desktop.Controls;
@@ -96,13 +97,16 @@ internal static class LayoutMenuBuilder
                 case LayoutMenuRowKind.Separator: builder.Section(); break;
                 case LayoutMenuRowKind.Note: builder.Note(row.Label); break;
                 case LayoutMenuRowKind.Toggle:
-                    builder.Check(row.Id, row.Label, row.Checked, () => invoke(chosen), row.Enabled, row.DisabledReason, icon: row.ActionIcon);
+                    builder.Check(row.Id, row.Label, row.Checked, () => invoke(chosen), row.Enabled, row.DisabledReason, icon: row.ActionIcon,
+                        shortcutCommandId: row.CommandId);
                     break;
                 case LayoutMenuRowKind.Choice:
-                    builder.Radio(row.Group ?? row.Id, row.Id, row.Label, row.Checked, () => invoke(chosen), row.Enabled, row.DisabledReason, icon: row.ActionIcon);
+                    builder.Radio(row.Group ?? row.Id, row.Id, row.Label, row.Checked, () => invoke(chosen), row.Enabled, row.DisabledReason, icon: row.ActionIcon,
+                        shortcutCommandId: row.CommandId);
                     break;
                 default:
-                    builder.Item(row.Id, row.Label, () => invoke(chosen), row.Enabled, row.DisabledReason, icon: row.ActionIcon);
+                    builder.Item(row.Id, row.Label, () => invoke(chosen), row.Enabled, row.DisabledReason, icon: row.ActionIcon,
+                        shortcutCommandId: row.CommandId);
                     break;
             }
         }
@@ -121,10 +125,24 @@ internal sealed class LayoutMenuPanel : StackPanel
     private sealed record RowView(LayoutMenuRow Row, Button? Button, MenuStateChip? Icon, TextBlock? Label, TextBlock? Reason,
         TextBlock? Gesture, Control Root);
 
+    private sealed class MenuSubtitle : TextBlock
+    {
+        protected override Type StyleKeyOverride => typeof(TextBlock);
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            double height = base.MeasureOverride(availableSize).Height;
+            return new Size(0, height);
+        }
+    }
+
     private readonly Func<LayoutMenuModel> _source;
     private readonly Action<LayoutMenuRow> _invoke;
     private readonly string _rowClass;
-    private readonly TextBlock _title = new() { Classes = { "workspace-meta" }, TextWrapping = Avalonia.Media.TextWrapping.Wrap, Margin = new Thickness(16, 8, 16, 4) };
+    private readonly TextBlock _title = new MenuSubtitle
+    {
+        Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(16, 8, 16, 4)
+    };
     private readonly List<RowView> _views = [];
     private string? _signature;
 
@@ -138,13 +156,21 @@ internal sealed class LayoutMenuPanel : StackPanel
     {
         Name = name;
         Spacing = 2;
-        // Menu width rules (CM1): at least 280 and at most 480 dip (the MenuFlyoutMaxWidth token); a longer label is trimmed, the shortcut stays whole.
-        MinWidth = 280;
+        // The popup frame supplies the shared minimum width.
         MaxWidth = MenuLayout.DefaultMaximumWidth;
         _source = source ?? throw new ArgumentNullException(nameof(source));
         _invoke = invoke ?? throw new ArgumentNullException(nameof(invoke));
         _rowClass = rowClass;
         KeyboardNavigation.SetTabNavigation(this, KeyboardNavigationMode.Cycle);
+    }
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        // The label and gesture establish the row width. Measure again at the real
+        // width so the subtitle contributes its wrapped height.
+        Size natural = base.MeasureOverride(availableSize);
+        double width = Math.Min(availableSize.Width, Math.Max(MinWidth, natural.Width));
+        return base.MeasureOverride(new Size(width, availableSize.Height));
     }
 
     /// <summary>An action row ran (or Escape was pressed, <see cref="HandleMenuKey"/>): the owner closes the flyout.</summary>
@@ -239,7 +265,7 @@ internal sealed class LayoutMenuPanel : StackPanel
                     [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Border")
                 });
             case LayoutMenuRowKind.Note:
-                TextBlock note = new() { Text = row.Label, TextWrapping = Avalonia.Media.TextWrapping.Wrap, Margin = new Thickness(16, 4) };
+                TextBlock note = new MenuSubtitle { Text = row.Label, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(16, 4) };
                 note.Classes.Add("workspace-meta");
                 return new RowView(row, null, null, note, null, null, note);
         }
@@ -253,7 +279,7 @@ internal sealed class LayoutMenuPanel : StackPanel
         AutomationProperties.SetAutomationId(button, row.Id);
         MenuStateChip icon = MenuLayout.CreateFlyoutChip(button, kind);
         TextBlock label = new() { TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
-        TextBlock reason = new() { TextWrapping = Avalonia.Media.TextWrapping.Wrap, IsVisible = false, IsHitTestVisible = false };
+        TextBlock reason = new MenuSubtitle { TextWrapping = TextWrapping.Wrap, IsVisible = false, IsHitTestVisible = false };
         reason.Classes.Add("workspace-meta");
         StackPanel text = new() { Spacing = 0, VerticalAlignment = VerticalAlignment.Center, Children = { label, reason } };
         TextBlock gesture = new();

@@ -126,9 +126,14 @@ public sealed class MediaTrashWorkflowTests
         var viewer = Assert.IsType<GalleryViewer>(galleryHost.Content);
         Assert.Equal(target.EntryKey, viewer.CurrentEntry?.EntryKey);
         viewer.ApplyWorkView(WorkView.Barebones);
-        Assert.Contains(viewer.GetGalleryVisualDescendants().OfType<Button>(), button =>
-            button.Name == "GalleryMoveToTrash" && button.IsEffectivelyVisible
-            && AutomationProperties.GetAutomationId(button) == CommandCatalog.MoveMediaToTrash);
+        viewer.OverflowFlyout.ShowAt(viewer.OverflowButton);
+        Button trash = Assert.Single(viewer.OverflowItems, button => button.Name == "GalleryMoveToTrash" && button.IsEffectivelyVisible);
+        Assert.Equal(CommandCatalog.MoveMediaToTrash, AutomationProperties.GetAutomationId(trash));
+        Assert.Same(trash, Assert.IsAssignableFrom<Panel>(viewer.OverflowMenuContent).Children.Last(control => control.IsVisible));
+        var shortcut = Assert.IsType<GalleryViewer.OverflowItem>(trash.Tag);
+        Assert.Equal(Texts.T("gallery.toolbar.trash"), shortcut.Label.Text);
+        Assert.False(string.IsNullOrWhiteSpace(shortcut.Gesture.Text));
+        viewer.OverflowFlyout.Hide();
 
         if (keyboard)
         {

@@ -13,8 +13,8 @@ namespace MeowChan.Desktop;
 //   - leaving the mode (the switch's View half, Shift+T, a walk taking over): EndFreeTagMode (GalleryViewer.Chrome.cs);
 //   - closing the gallery for good: the viewer's retirement, which clears the mode with everything else.
 // The way back from a collapsed panel to the input is one command, "media.tags.edit" (Primary+Shift+T, Cmd+Shift+T on macOS: the
-// existing binding, nothing new to rebind), reachable by key at every width, as a button beside the mode switch, and (where the switch itself is
-// a row of "More") as the Tags row of "More", which opens the input again while the panel is collapsed. The reopened panel is made anew for the medium shown now: no checkpoint, no "done"/"skip"
+// existing binding, nothing new to rebind), reachable by key and at the right edge of the toolbar. The Tags row in "More" also opens the
+// input while the panel is collapsed. The reopened panel is made anew for the medium shown now: no checkpoint, no "done"/"skip"
 // and no queue write exists in this path.
 internal sealed partial class GalleryViewer
 {

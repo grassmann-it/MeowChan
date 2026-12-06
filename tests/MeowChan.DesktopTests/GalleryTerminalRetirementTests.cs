@@ -89,7 +89,7 @@ public sealed class GalleryTerminalRetirementTests
             "Close viewer admission and retire viewer, filmstrip, and player placements before stopping viewer interaction or awaiting cleanup.");
         Assert.True(unbind > interaction && cancelLoads > unbind,
             "Unbind playback signals and cancel pending loads after stopping viewer interaction and before awaiting cleanup.");
-        foreach (string control in new[] { "_overlayFooter", "_chrome", "_infoOverlay", "_contextPanel",
+        foreach (string control in new[] { "_overlayFooterSlot", "_chrome", "_infoOverlay", "_contextPanel",
             "_helpPanel", "_favoriteConfirmPanel", "_controlsEdgeIndicator", "_postEdgeIndicator", "_close" })
             Assert.Contains(control, admission[controls..placement]);
         Assert.DoesNotContain("IsDisposed", admission);

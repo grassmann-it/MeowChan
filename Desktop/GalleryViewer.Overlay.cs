@@ -23,7 +23,8 @@ namespace MeowChan.Desktop;
 internal readonly record struct GalleryOverlayActivity(bool Overlay, bool AutoHide, bool Available,
     bool ActiveWindow, bool Focused, bool Captured, bool Popup, bool Reading, bool Notice = false, bool Hovered = false)
 {
-    private bool Held => !Available || !ActiveWindow || Focused || Captured || Popup || Reading || Hovered;
+    internal bool InUse => Focused || Captured || Popup || Reading || Hovered;
+    private bool Held => !Available || !ActiveWindow || InUse;
 
     /// <summary>Whether the overlay controls may hide after <paramref name="idle"/> without activity; they wait the
     /// "Hide controls after" setting (<see cref="Config.ControlsIdleHideMs"/>, clamped to its range).</summary>
@@ -49,6 +50,18 @@ internal readonly record struct GalleryOverlayPlacement(bool Controls, bool Post
 
 internal sealed partial class GalleryViewer
 {
+    // The footer covers the picture column. Its contents are measured against that
+    // column, but their desired size cannot change the image's grid row.
+    private sealed class OverlayFooterSlot : Panel
+    {
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            base.MeasureOverride(availableSize);
+            return default;
+        }
+    }
+
+    private readonly Panel _overlayFooterSlot = new OverlayFooterSlot { ZIndex = 10 };
     private readonly StackPanel _overlayFooter = new() { Name = "GalleryOverlayFooter", VerticalAlignment = VerticalAlignment.Bottom,
         HorizontalAlignment = HorizontalAlignment.Stretch, Classes = { "gallery-footer-tips" }, IsVisible = false };
     private readonly StackPanel _overlayTransportHost = new()
@@ -78,19 +91,25 @@ internal sealed partial class GalleryViewer
     internal int ControlsIdleHideMs
     {
         get => _controlsIdleHideMs;
-        set => _controlsIdleHideMs = Math.Clamp(value, Config.ControlsIdleHideMsMinimum, Config.ControlsIdleHideMsMaximum);
+        set
+        {
+            int delay = Math.Clamp(value, Config.ControlsIdleHideMsMinimum, Config.ControlsIdleHideMsMaximum);
+            if (_controlsIdleHideMs == delay) return;
+            _controlsIdleHideMs = delay;
+            _lastOverlayActivity = Stopwatch.GetTimestamp();
+        }
     }
     private GalleryOverlayPlacement EffectiveOverlayPlacement => GalleryOverlayPlacement.Resolve(_playbackPreferences,
         _entry?.Kind == SavedMediaKind.Video && OperatingSystem.IsWindows(), _nativeOverlayActive, _nativeOverlayFallback);
     private bool OverlayControlsEffective => EffectiveOverlayPlacement.Controls;
     private bool PostOverlayEffective => EffectiveOverlayPlacement.PostContext;
+    private bool WorkHoldsFooter => IsTagMode || _contextOpen;
     private Panel OverlayHost => _nativeOverlayActive ? _nativeVideoOverlay : _visualRoot;
     // F1: the floating footer and bottom edge handle share _body's Col 0 when in the managed root,
     // so they end cleanly before a full-height docked side panel in Col 2.
     private Panel FooterOverlayHost => _nativeOverlayActive ? _nativeVideoOverlay : (Panel?)_body ?? _visualRoot;
     // The splitter column supplies the shared gap when the dock and side panel sit alongside each other.
-    private bool ContextInOwnColumn => !ContextOverPicture || BottomDock != null && _nativeOverlayFallback;
-    private bool DockSharesColumnWithPanel => _contextOpen && ContextInOwnColumn && !IsPictureOnlySlideshow
+    private bool DockSharesColumnWithPanel => _contextOpen && !ContextOverPicture && !IsPictureOnlySlideshow
         && !(OverlayControlsEffective && _nativeOverlayActive);
 
     private bool HasGalleryPopup => Commands.CommandRouter.HasOpenPopup((Control?)TopLevel.GetTopLevel(this) ?? this)
@@ -227,23 +246,21 @@ internal sealed partial class GalleryViewer
         };
         _postEdgeIndicator.Click += (_, e) =>
         {
-            // Explicit access owns the right overlay without persisting an open preference.
-            OpenEdgePostContext(hover: BottomDock == null);
+            // Transient access, like the edge: do not persist a hover/open preference.
+            OpenEdgePostContext();
             _lastPostActivity = Stopwatch.GetTimestamp();
-            if (BottomDock != null) FocusRightOverlayAfterPlacement(_contextPanel, () => FocusRevealedPanel(_contextPanel));
-            else FocusRevealedPanel(_contextPanel);
+            FocusRevealedPanel(_contextPanel);
             UpdateViewerInteractionTimer();
             e.Handled = true;
         };
     }
 
-    private void OpenEdgePostContext(bool hover = true)
+    private void OpenEdgePostContext()
     {
-        if (!PrepareRightOverlayForOpen(hover)) return;
         // SetContextOpen also stops advancement. Stop it here without changing the
         // native playing/paused intent, even with the legacy PauseSlideshow default.
         PauseSlideshow(pauseVideo: false);
-        SetContextOpen(true, notify: false, hover: hover);
+        SetContextOpen(true, notify: false, hover: true);
     }
 
     private void FocusRevealedPanel(Control panel)
@@ -263,7 +280,11 @@ internal sealed partial class GalleryViewer
     private void UpdateEdgeIndicators()
     {
         UpdateFilmstripPlacement();
-        UpdateBottomDockFooterInset();
+        UpdateEdgeIndicatorPlacement();
+    }
+
+    private void UpdateEdgeIndicatorPlacement()
+    {
         // Buttons have no native resources to Dispose. On stop/detach release their
         // parent and any tooltip popup; do not reparent them into a closing window.
         if (_viewerInteractionStopped)
@@ -359,6 +380,11 @@ internal sealed partial class GalleryViewer
             {
                 if (e.NavigationMethod == NavigationMethod.Pointer) _keyboardInteraction = false;
                 else if (e.NavigationMethod is NavigationMethod.Tab or NavigationMethod.Directional) _keyboardInteraction = true;
+                if (!ReferenceEquals(e.Source, _controlsEdgeIndicator) && FooterHasFocus)
+                {
+                    if (_overlayHidden) RevealOverlayControls();
+                    else UpdateViewerInteractionTimer();
+                }
             }, RoutingStrategies.Bubble, handledEventsToo: true);
             surface.AddHandler(PointerPressedEvent, OnOverlayPointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
             surface.AddHandler(PointerReleasedEvent, OnOverlayPointerReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -372,7 +398,7 @@ internal sealed partial class GalleryViewer
         InitializeEdgeIndicators();
         TransientPopupPolicy.GuardFooterToolTips(_overlayFooter);
         TransientPopupPolicy.GuardFooterToolTips(_dockStack);
-        _overlayFooter.ZIndex = 10;
+        _overlayFooterSlot.Children.Add(_overlayFooter);
         _contextPanel.ZIndex = 20;
         _helpPanel.ZIndex = 30;
         _nativeVideoOverlay.Focusable = true;
@@ -382,12 +408,6 @@ internal sealed partial class GalleryViewer
         _overlayFooter.Children.Add(_overlayTransportHost);
         _overlayFooter.SizeChanged += (_, _) =>
         {
-            if (BottomDock != null && _overlayFooter.IsVisible && _overlayFooter.Bounds.Height > 0
-                && _bottomDockFooterHeight != _overlayFooter.Bounds.Height)
-            {
-                _bottomDockFooterHeight = _overlayFooter.Bounds.Height;
-                BottomDock.RefreshFit();
-            }
             UpdateEdgeIndicators();
             if (_contextOpen) LayoutContextPlacement();
         };
@@ -410,9 +430,7 @@ internal sealed partial class GalleryViewer
             // Empty Auto rows collapse, so this actually reclaims the media area.
             if (overlay)
             {
-                MoveOverlayControl(_overlayFooter, FooterOverlayHost);
-                Grid.SetColumn(_overlayFooter, 0); Grid.SetColumnSpan(_overlayFooter, 1);
-                Grid.SetRow(_overlayFooter, 0); Grid.SetRowSpan(_overlayFooter, 1);
+                MoveOverlayControl(_overlayFooterSlot, FooterOverlayHost);
                 MoveOverlayControl(_chrome, _overlayFooter);
                 MoveOverlayControl(_infoOverlay, _overlayFooter);
                 _video?.SetExternalTransportHost(_overlayTransportHost);
@@ -433,13 +451,12 @@ internal sealed partial class GalleryViewer
             }
             _overlayFooter.IsVisible = overlay && !_overlayHidden && !IsPictureOnlySlideshow;
             if (_video != null) _video.TransportControl.IsVisible = !IsPictureOnlySlideshow;
-            _overlayFooter.IsHitTestVisible = !_overlayHidden;
+            _overlayFooter.IsHitTestVisible = _overlayFooter.IsVisible;
             _overlayTransportHost.IsVisible = overlay && _entry?.Kind == SavedMediaKind.Video && _video?.IsVisible == true;
             _overlayFallbackNotice.IsVisible = _nativeOverlayFallback
                 && (_playbackPreferences.OverlayControls || _playbackPreferences.OverlayPostContext);
             ApplyOverlayBackgrounds();
             LayoutContext();
-            BottomDock?.RefreshFit();
             ApplyChrome();
             UpdateFavoriteIndicators();
             RefreshPlaybackControls();
@@ -493,16 +510,10 @@ internal sealed partial class GalleryViewer
         // Narrow viewers (below CompactPostWidth) lay the post panel over the picture, as the overlay option does, so the
         // picture keeps its area instead of being replaced by the panel.
         bool overlay = ContextOverPicture;
-        if (_contextOpen && overlay && BottomDock is { } dock)
-        {
-            if (dock.Plan.IsOverlay && _contextPanel.IsKeyboardFocusWithin) dock.DismissOverlay(restoreFocus: false);
-            else if (dock.Plan.IsOverlay || dock.Plan.IsFull) QueueBottomDockPlacement();
-        }
         bool overlayOption = PostOverlayEffective;
         if (overlay != _contextOverPicture) { _contextOverPicture = overlay; ApplyOverlayBackgrounds(); }
         else if (_footerSurfaceOpaque != FooterSurfaceOpaque) ApplyOverlayBackgrounds(); // the docked panel came or went under the footer
-        bool alongside = ContextInOwnColumn;
-        MoveOverlayControl(_contextPanel, alongside ? _body : OverlayHost);
+        MoveOverlayControl(_contextPanel, overlay ? OverlayHost : _body);
         bool wasContextVisible = _contextPanel.IsVisible;
         bool nextContextVisible = _contextOpen && !IsPictureOnlySlideshow;
         _contextPanel.IsVisible = nextContextVisible;
@@ -511,7 +522,7 @@ internal sealed partial class GalleryViewer
         else if (!nextContextVisible && wasContextVisible)
             Motion.CompositionMotion.ResetDock(_contextPanel);
         double gap = WorkspaceMetrics.GalleryChromeGap;
-        if (!alongside)
+        if (overlay)
         {
             _contextPanel.Width = ContextOverlayWidth;
             _contextPanel.HorizontalAlignment = HorizontalAlignment.Right;
@@ -522,8 +533,6 @@ internal sealed partial class GalleryViewer
                 ? (_overlayFooter is { IsVisible: true } ? _overlayFooter.Bounds.Height : 0)
                 : (!_nativeOverlayActive && _dockStack is { IsVisible: true } ? _dockStack.Bounds.Height : 0);
             double bottomMargin = footerHeight > 0 ? footerHeight + gap : transportInset + gap;
-            if (!_nativeOverlayActive && BottomDock is { Plan.IsPinned: true } pinnedDock)
-                bottomMargin += pinnedDock.Plan.ReservedHeight;
             // Both the optional overlay and the narrow panel share the shared GalleryChromeGap and stay above whichever footer is shown.
             _contextPanel.Margin = new Thickness(gap, PostPanelTopInset(ContextOverlayWidth, gap, gap), gap, bottomMargin);
             Grid.SetColumn(_contextPanel, 0); Grid.SetColumnSpan(_contextPanel, 1);
@@ -537,18 +546,16 @@ internal sealed partial class GalleryViewer
         }
         else
         {
-            double width = overlay ? ContextOverlayWidth : DockedContextWidth;
             _contextPanel.Width = double.NaN;
             _contextPanel.HorizontalAlignment = HorizontalAlignment.Stretch;
             _contextPanel.VerticalAlignment = VerticalAlignment.Stretch;
             // F1: full-height docked side panel spans all rows of _body (Col 2) and keeps the shared GalleryChromeGap
             // on top, right, and bottom; the splitter column supplies the same gap between picture/dock and panel,
             // so the panel bottom stays flush with the dock regardless of footer visibility or external native roots.
-            _contextPanel.Margin = new Thickness(0, PostPanelTopInset(width, gap, gap), gap, gap);
+            _contextPanel.Margin = new Thickness(0, PostPanelTopInset(DockedContextWidth, gap, gap), gap, gap);
             Grid.SetColumn(_contextPanel, 2); Grid.SetColumnSpan(_contextPanel, 1);
             Grid.SetRow(_contextPanel, 0); Grid.SetRowSpan(_contextPanel, 3);
-            ApplyPanelColumns(docked: _contextPanel.IsVisible, _contextPanel.Margin.Top, _contextPanel.Margin.Bottom,
-                overlay ? width : null);
+            ApplyPanelColumns(docked: _contextPanel.IsVisible, _contextPanel.Margin.Top, _contextPanel.Margin.Bottom);
             _overlayGrip.IsVisible = false;
         }
         _viewport.IsVisible = true; // The picture is never replaced by the panel.
@@ -626,16 +633,24 @@ internal sealed partial class GalleryViewer
     {
         if (IsPictureOnlySlideshow) return;
         _lastOverlayActivity = Stopwatch.GetTimestamp();
-        if (_overlayHidden)
-        {
-            _overlayHidden = false;
-            _overlayFooter.IsVisible = OverlayControlsEffective;
-            _overlayFooter.IsHitTestVisible = true;
-        }
-        UpdateCornerChrome(); // also for a stopped viewer, whose UpdateEdgeIndicators leaves early
-        UpdateEdgeIndicators();
-        if (_contextOpen) LayoutContextPlacement();
+        if (_overlayHidden) SetOverlayHidden(false);
+        else UpdateCornerChrome();
         UpdateViewerInteractionTimer();
+    }
+
+    private void SetOverlayHidden(bool hidden)
+    {
+        _overlayHidden = hidden;
+        bool visible = OverlayControlsEffective && !hidden && !IsPictureOnlySlideshow;
+        _overlayFooter.IsVisible = _overlayFooter.IsHitTestVisible = visible;
+        UpdateFilmstripVisibility(BuildChromePlan());
+        UpdateEdgeIndicatorPlacement();
+    }
+
+    private void OnFooterWorkChanged()
+    {
+        _overlayActivityHeld = WorkHoldsFooter;
+        RevealOverlayControls(); // restart the full interval when the last work surface closes
     }
 
     private void OnHostWindowActivated(object? sender, EventArgs e)
@@ -714,7 +729,7 @@ internal sealed partial class GalleryViewer
             _pointerInPost = Inside(_contextPanel);
             _pointerOnControlsIndicator = _overlayHidden && Inside(_controlsEdgeIndicator);
             _pointerOnPostIndicator = Inside(_postEdgeIndicator);
-            if (surface.IsAttachedToVisualTree() && BottomDock?.ContainsDockPoint(pixel) != true)
+            if (surface.IsAttachedToVisualTree())
             {
                 var hit = GalleryEdgeHit.At(surface.PointToClient(pixel), surface.Bounds.Size)
                     .WithoutPanelOverlap(_pointerInControls, _pointerInPost,
@@ -734,7 +749,10 @@ internal sealed partial class GalleryViewer
     private bool HasCurrentGalleryPointer => IsGalleryWindowActive && _interactionAvailable
         && (IsPointerOver || _nativeOverlayActive && _nativeVideoOverlay.IsPointerOver);
 
-    private void ReleaseTransientOverlays(bool keepKeyboard = false)
+    private bool PostInteractionHolds => _contextPanel.IsKeyboardFocusWithin || _panelSplitter.IsKeyboardFocusWithin
+        || _overlayGrip.IsKeyboardFocusWithin || HasSelectedPostText;
+
+    private void ReleaseTransientOverlays(bool keepInteraction = false)
     {
         if (_controlsHot || _pointerInControls || _pointerOnControlsIndicator || _pointerInFilmstrip)
             _lastOverlayActivity = Stopwatch.GetTimestamp();
@@ -747,8 +765,13 @@ internal sealed partial class GalleryViewer
         _pointerInFilmstrip = _filmstripTopHot = false;
         _lastIndicatorMotion = null;
         _indicatorExpiryTimer?.Stop();
-        if (_hoverContextOpen && !(keepKeyboard && _contextPanel.IsKeyboardFocusWithin)) SetContextOpen(false, notify: false, hover: true);
-        if (_filmstripPeek) { _filmstripPeek = false; UpdateFilmstripPlacement(); }
+        if (_hoverContextOpen && !(keepInteraction && (PostInteractionHolds || HasGalleryCapture)))
+            SetContextOpen(false, notify: false, hover: true);
+        if (_filmstripPeek && !(keepInteraction && _filmstrip.IsKeyboardFocusWithin))
+        {
+            _filmstripPeek = false;
+            UpdateFilmstripPlacement();
+        }
         foreach (Button indicator in new[] { _controlsEdgeIndicator, _postEdgeIndicator })
         {
             ToolTip.SetIsOpen(indicator, false);
@@ -794,7 +817,7 @@ internal sealed partial class GalleryViewer
         bool captured = HasGalleryCapture;
         if (!GalleryEdgeHover.CanReveal(captured && !allowControlsContact,
             HasSelectedPostText || HasSelectedControlsText, KeyboardPanelFocus, _helpOpen)) return;
-        if (controls && OverlayControlsEffective) RevealOverlayControls();
+        if (controls && _overlayHidden && OverlayControlsEffective) RevealOverlayControls();
         if (post && !captured && PostOverlayEffective && !_contextOpen && !_suppressPostHoverUntilExit && _entry != null)
             OpenEdgePostContext();
         UpdateViewerInteractionTimer();
@@ -847,7 +870,7 @@ internal sealed partial class GalleryViewer
         {
             _pressedPointers.RemoveWhere(pointer => pointer.Captured == null);
             if (!HasGalleryPopup && !HasAnchoredGalleryPopup(includeToolTips: true))
-                ReleaseTransientOverlays(keepKeyboard: IsGalleryWindowActive && _keyboardInteraction);
+                ReleaseTransientOverlays(keepInteraction: IsGalleryWindowActive);
             UpdateViewerInteractionTimer();
             return;
         }
@@ -861,7 +884,6 @@ internal sealed partial class GalleryViewer
     {
         if (_terminalRetirement || _viewerInteractionStopped) return;
         _keyboardInteraction = false;
-        if (BottomDock?.IsDockInput(e.Source) == true) return;
         bool hidden = _overlayHidden, postWasOpen = _contextOpen;
         bool contact = e.Pointer.Type != PointerType.Mouse;
         // Ignore the new contact's implicit capture when it begins in the bottom reveal zone.
@@ -897,7 +919,7 @@ internal sealed partial class GalleryViewer
     }
     private void OnOverlayPointerWheel(object? sender, PointerWheelEventArgs e)
     {
-        if (_terminalRetirement || _viewerInteractionStopped || BottomDock?.IsDockInput(e.Source) == true) return;
+        if (_terminalRetirement || _viewerInteractionStopped) return;
         bool hidden = _overlayHidden, postWasOpen = _contextOpen;
         RememberPointer(sender, e);
         RevealHoveredPanels();
@@ -905,8 +927,31 @@ internal sealed partial class GalleryViewer
     }
     private void OnOverlayTap(object? sender, TappedEventArgs e)
     {
-        if (_terminalRetirement || _viewerInteractionStopped || BottomDock?.IsDockInput(e.Source) == true) return;
+        if (_terminalRetirement || _viewerInteractionStopped) return;
         if (_swallowRevealTap) e.Handled = true;
+    }
+
+    private bool FooterHasFocus => _overlayFooter.IsKeyboardFocusWithin || _chrome.IsKeyboardFocusWithin
+        || _infoOverlay.IsKeyboardFocusWithin || _contextPanel.IsKeyboardFocusWithin || _panelSplitter.IsKeyboardFocusWithin
+        || _overlayGrip.IsKeyboardFocusWithin
+        || _filmstrip.IsKeyboardFocusWithin || _video?.TransportControl.IsKeyboardFocusWithin == true
+        || _postEdgeIndicator.IsKeyboardFocusWithin || _close.IsKeyboardFocusWithin
+        || _favoriteIndicator.IsKeyboardFocusWithin || _nativeFavoriteIndicator.IsKeyboardFocusWithin;
+
+    private void ObserveFooterActivity(long now, bool active, bool captured, bool popup)
+    {
+        if (IsPictureOnlySlideshow || !OverlayControlsEffective || !_playbackPreferences.AutoHideControls) return;
+        // The top-edge peek can expose just the filmstrip while the footer is hidden.
+        bool filmstripHoldsFooter = FilmstripHolds && (!_filmstripPeek || !_overlayHidden);
+        var activity = new GalleryOverlayActivity(OverlayControlsEffective, _playbackPreferences.AutoHideControls,
+            _interactionAvailable, active, FooterHasFocus, captured || _video?.IsSeekInteracting == true, popup,
+            WorkHoldsFooter || IsFavoriteConfirmOpen || HasSelectedPostText || HasSelectedControlsText,
+            Hovered: _overlayFooter.IsPointerOver || _controlsHot || _pointerInControls || _pointerInPost
+                || _pointerOnControlsIndicator || _pointerOnPostIndicator || _panelSplitter.IsPointerOver || _overlayGrip.IsPointerOver || filmstripHoldsFooter
+                || _close.IsPointerOver || _favoriteIndicator.IsPointerOver || _nativeFavoriteIndicator.IsPointerOver || RatingBadgePointerOver);
+        bool canHide = activity.CanHideAfterHold(now, _controlsIdleHideMs, ref _lastOverlayActivity, ref _overlayActivityHeld);
+        if (_overlayHidden && active && _interactionAvailable && activity.InUse) SetOverlayHidden(false);
+        else if (!_overlayHidden && canHide) SetOverlayHidden(true);
     }
 
     private void OnViewerInteractionTick()
@@ -920,7 +965,8 @@ internal sealed partial class GalleryViewer
         else _pressedPointers.Clear();
         bool popup = HasGalleryPopup || HasGalleryDialog || _helpOpen;
         bool footerPopup = popup || HasAnchoredGalleryPopup(includeToolTips: true) || _video?.IsVolumePopupOpen == true;
-        if (!footerPopup && (!active || !HasCurrentGalleryPointer && !_keyboardInteraction)) ReleaseTransientOverlays();
+        if (!footerPopup && (!active || !HasCurrentGalleryPointer && !_keyboardInteraction))
+            ReleaseTransientOverlays(keepInteraction: active);
         bool captured = HasGalleryCapture;
         // In the tagging mode the tag panel does not stop the slideshow; it holds it while it is worked in (UpdateTaggingHold renews the
         // shown medium's period when that ends, so the medium just tagged is never skipped).
@@ -929,13 +975,8 @@ internal sealed partial class GalleryViewer
         RefreshHoverGeometry();
         RevealHoveredPanels();
         UpdateCornerChrome(); // the pair's own reveal window may have run out
-        bool controlHasFocus = _chrome.IsKeyboardFocusWithin || _infoOverlay.IsKeyboardFocusWithin
-            || _video?.TransportControl.IsKeyboardFocusWithin == true
-            || _close.IsKeyboardFocusWithin || _favoriteIndicator.IsKeyboardFocusWithin || _nativeFavoriteIndicator.IsKeyboardFocusWithin
-            || _overlayFooter.IsKeyboardFocusWithin; // the whole footer, the bottom filmstrip included: a hidden subtree must not hold the focus
-        bool selectedPostText = HasSelectedPostText;
-        if (_hoverContextOpen && !_postHot && !_pointerInPost && !_pointerOnPostIndicator && !captured && !popup
-            && !(_keyboardInteraction && _contextPanel.IsKeyboardFocusWithin) && !selectedPostText
+        if (_hoverContextOpen && !_postHot && !_pointerInPost && !_pointerOnPostIndicator && !captured && !footerPopup
+            && !PostInteractionHolds
             && Stopwatch.GetElapsedTime(_lastPostActivity) >= TimeSpan.FromMilliseconds(500))
             SetContextOpen(false, notify: false, hover: true);
         ObserveSlideshowWindow();
@@ -943,20 +984,7 @@ internal sealed partial class GalleryViewer
             || _sessionCancellation.IsCancellationRequested);
         if (_lastRunning != _slideshow.IsRunning || _shownSlideshowStatus != CurrentSlideshowStatus) RefreshPlaybackControls();
         _slideshowToggle.IsEnabled = _slideshow.IsRunning || CanRunSlideshow && !_navigationPending;
-        var activity = new GalleryOverlayActivity(OverlayControlsEffective, _playbackPreferences.AutoHideControls,
-            // The tagging mode holds the controls: its decision strip is never auto-hidden (PT3).
-            _interactionAvailable, active, controlHasFocus, captured, footerPopup, _helpOpen || IsFavoriteConfirmOpen || selectedPostText || HasSelectedControlsText || _tagging != null,
-            Hovered: _overlayFooter.IsPointerOver || _controlsHot || _pointerInControls || _pointerOnControlsIndicator || FilmstripHolds
-                || _close.IsPointerOver || _favoriteIndicator.IsPointerOver || _nativeFavoriteIndicator.IsPointerOver || RatingBadgePointerOver);
-        if (!IsPictureOnlySlideshow && !_overlayHidden && activity.CanHideAfterHold(Stopwatch.GetTimestamp(), _controlsIdleHideMs,
-            ref _lastOverlayActivity, ref _overlayActivityHeld))
-        {
-            _overlayHidden = true;
-            _overlayFooter.IsVisible = false;
-            _overlayFooter.IsHitTestVisible = false;
-            UpdateEdgeIndicators();
-            if (_contextOpen) LayoutContextPlacement();
-        }
+        ObserveFooterActivity(Stopwatch.GetTimestamp(), active, captured, footerPopup);
         // Diagnostics never reveal or pin controls. Real capture/selection/dialog
         // holds above remain independent of media readiness and failure reporting.
         UpdateViewerInteractionTimer();

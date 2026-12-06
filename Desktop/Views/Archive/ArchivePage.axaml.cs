@@ -162,7 +162,6 @@ public partial class ArchivePage : UserControl
         InitializeArchiveWorkView();
         InitializeArchiveMediaCounts();
         InitializeMediaLayoutSwitch();
-        InitializeArchiveDock();
         InitializeReaderDisplay();
         InitializeReaderView(); AttachPostFilter(); AttachConversationView();
         AttachReaderFontZoom();
@@ -806,7 +805,6 @@ public partial class ArchivePage : UserControl
         UpdateSavedMediaTabHeader();
         UpdateActions();
         FollowSavedMediaSelection();
-        SyncArchiveDock();
     }
 
     private void UpdateSavedMediaTabHeader()
@@ -1477,7 +1475,6 @@ public partial class ArchivePage : UserControl
         CloseQuotePreview();
         CloseQuickSettings();
         _ended = true;
-        UnbindDockLists();
         _sourceTagSuggestions.End();
         DismissReaderThreadInfo();
         _readerChangesDialog?.Close();

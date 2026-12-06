@@ -732,57 +732,6 @@
                             </Grid>
                         </Grid>
                     </Border>
-                    <!-- BD-02: the three limits of the bottom dock (Downloads, Archive, Media, Gallery). What a view remembers about its
-                         dock (state, height, active tab) is a view preference, not a setting: no row shows it. -->
-                    <TextBlock x:Name="BottomDockHeading" Text="{Binding BottomDockLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" TextWrapping="Wrap" />
-                    <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
-                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
-                                <TextBlock x:Name="BottomDockDefaultHeightFieldLabel" Text="{Binding BottomDockDefaultHeightLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
-                                <TextBlock Text="{Binding BottomDockDefaultHeightHint}" Classes="workspace-help" TextWrapping="Wrap" />
-                            </StackPanel>
-                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
-                            <desktop:SettingsNumberInput x:Name="BottomDockDefaultHeightInput" Value="{Binding BottomDockDefaultHeight, Mode=TwoWay}" Minimum="{Binding BottomDockDefaultHeightMinimum}" Maximum="{Binding BottomDockDefaultHeightMaximum}" Increment="10" AutomationProperties.LabeledBy="{Binding ElementName=BottomDockDefaultHeightFieldLabel}" AutomationProperties.Name="{Binding BottomDockDefaultHeightLabel}" AutomationProperties.HelpText="{Binding BottomDockDefaultHeightHelp}" />
-                            <TextBlock x:Name="BottomDockDefaultHeightInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
-                        </StackPanel>
-                        </Grid>
-                    </Border>
-                    <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
-                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
-                                <TextBlock x:Name="BottomDockMinHeightFieldLabel" Text="{Binding BottomDockMinHeightLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
-                                <TextBlock Text="{Binding BottomDockMinHeightHint}" Classes="workspace-help" TextWrapping="Wrap" />
-                            </StackPanel>
-                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
-                            <desktop:SettingsNumberInput x:Name="BottomDockMinHeightInput" Value="{Binding BottomDockMinHeight, Mode=TwoWay}" Minimum="{Binding BottomDockMinHeightMinimum}" Maximum="{Binding BottomDockMinHeightMaximum}" Increment="8" AutomationProperties.LabeledBy="{Binding ElementName=BottomDockMinHeightFieldLabel}" AutomationProperties.Name="{Binding BottomDockMinHeightLabel}" AutomationProperties.HelpText="{Binding BottomDockMinHeightHelp}" />
-                            <TextBlock x:Name="BottomDockMinHeightInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
-                        </StackPanel>
-                        </Grid>
-                    </Border>
-                    <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
-                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
-                                <TextBlock x:Name="BottomDockMaxHeightPercentFieldLabel" Text="{Binding BottomDockMaxHeightPercentLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
-                                <TextBlock Text="{Binding BottomDockMaxHeightPercentHint}" Classes="workspace-help" TextWrapping="Wrap" />
-                            </StackPanel>
-                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
-                            <desktop:SettingsNumberInput x:Name="BottomDockMaxHeightPercentInput" Value="{Binding BottomDockMaxHeightPercent, Mode=TwoWay}" Minimum="{Binding BottomDockMaxHeightPercentMinimum}" Maximum="{Binding BottomDockMaxHeightPercentMaximum}" Increment="5" AutomationProperties.LabeledBy="{Binding ElementName=BottomDockMaxHeightPercentFieldLabel}" AutomationProperties.Name="{Binding BottomDockMaxHeightPercentLabel}" AutomationProperties.HelpText="{Binding BottomDockMaxHeightPercentHelp}" />
-                            <TextBlock x:Name="BottomDockMaxHeightPercentInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
-                        </StackPanel>
-                        </Grid>
-                    </Border>
-                    <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
-                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
-                                <TextBlock x:Name="GalleryMinPictureHeightFieldLabel" Text="{Binding GalleryMinPictureHeightLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
-                                <TextBlock Text="{Binding GalleryMinPictureHeightHint}" Classes="workspace-help" TextWrapping="Wrap" />
-                            </StackPanel>
-                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
-                                <desktop:SettingsNumberInput x:Name="GalleryMinPictureHeightInput" Value="{Binding GalleryMinPictureHeight, Mode=TwoWay}" Minimum="{Binding GalleryMinPictureHeightMinimum}" Maximum="{Binding GalleryMinPictureHeightMaximum}" Increment="8" AutomationProperties.LabeledBy="{Binding ElementName=GalleryMinPictureHeightFieldLabel}" AutomationProperties.Name="{Binding GalleryMinPictureHeightLabel}" AutomationProperties.HelpText="{Binding GalleryMinPictureHeightHelp}" />
-                                <TextBlock x:Name="GalleryMinPictureHeightInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
-                            </StackPanel>
-                        </Grid>
-                    </Border>
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}" Classes="settings-label">

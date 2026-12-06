@@ -4,7 +4,6 @@ using System.Threading.Tasks;
 using System.Linq;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
-using MeowChan.Desktop.Controls.Docking;
 using Avalonia.Controls.Notifications;
 using Avalonia.Threading;
 using MeowChan.Desktop.Localization;
@@ -59,14 +58,11 @@ public partial class MainWindow
         if (_gallery != null) _gallery.ThreadDockHeight = _config.GalleryThreadDockHeight;
         if (_gallery != null) _gallery.PanelWidth = GalleryPanelWidthPreference();
         if (_gallery != null) _gallery.ThreadDockExpanded = _desiredGalleryThreadDock ?? _config.GalleryThreadDockExpanded;
-        _gallery?.ConfigureBottomDock(_config.GetBottomDockLimits(), _config.GalleryMinPictureHeight);
         ConfigureGalleryFilmstrip();
         if (_archivePage != null)
         {
             _archivePage.ReaderPostWidthPreference = _config.ReaderPostWidth;
             ReaderSettingsPreferences.Apply(_archivePage, _config);
-            _archivePage.RefreshArchiveDockPresentation();
-            _mediaPage?.RefreshMediaDockPolicy();
             _archivePage.ReaderNavigationIdleDelayMs = _config.ControlsIdleHideMs;
             _archivePage.ReaderNavigationMode = _config.ReaderNavigationMode;
             _archivePage.ReaderNavigationShowPosition = _config.ReaderNavigationShowPosition;
@@ -142,7 +138,6 @@ public partial class MainWindow
         _galleryPreferenceTimer?.Stop();
         bool? context = _pendingGalleryContext;
         bool? threadDock = _pendingGalleryThreadDock;
-        BottomDockViewState? bottomDock = _pendingGalleryBottomDock;
         int? volume = _pendingGalleryVolume;
         GalleryFitMode? fitMode = _pendingGalleryFitMode;
         var fitEnlargement = _pendingGalleryFitEnlargement;
@@ -151,12 +146,11 @@ public partial class MainWindow
         GalleryLayoutChoice? layoutView = _pendingGalleryLayoutView, layoutTag = _pendingGalleryLayoutTag;
         _pendingGalleryContext = null; _pendingGalleryVolume = null;
         _pendingGalleryThreadDock = null;
-        _pendingGalleryBottomDock = null;
         _pendingGalleryFitMode = null;
         _pendingGalleryFitEnlargement = null;
         _pendingGalleryPlayback = null; _pendingGalleryPlaybackBaseline = null;
         _pendingGalleryLayoutView = null; _pendingGalleryLayoutTag = null;
-        if (!context.HasValue && !threadDock.HasValue && !bottomDock.HasValue && !volume.HasValue && !fitMode.HasValue && !fitEnlargement.HasValue && playback == null && layoutView == null && layoutTag == null)
+        if (!context.HasValue && !threadDock.HasValue && !volume.HasValue && !fitMode.HasValue && !fitEnlargement.HasValue && playback == null && layoutView == null && layoutTag == null)
         {
             // A later explicit Settings/Close flush may retry a retained failed
             // host draft. Do not permanently chain the earlier faulted observer.
@@ -174,7 +168,6 @@ public partial class MainWindow
             {
                 if (context.HasValue) current.GalleryContextOpen = context.Value;
                 if (threadDock.HasValue) current.GalleryThreadDockExpanded = threadDock.Value;
-                if (bottomDock.HasValue) current.SetBottomDockState(BottomDockViewKind.Gallery, bottomDock.Value);
                 if (volume.HasValue) current.VideoVolume = volume.Value;
                 if (fitMode.HasValue) current.GalleryFitMode = fitMode.Value.ToString();
                 if (fitEnlargement is { } enlargement)
@@ -190,7 +183,6 @@ public partial class MainWindow
         {
             _pendingGalleryContext ??= context;
             _pendingGalleryThreadDock ??= threadDock;
-            _pendingGalleryBottomDock ??= bottomDock;
             _pendingGalleryVolume ??= volume;
             _pendingGalleryFitMode ??= fitMode;
             _pendingGalleryFitEnlargement ??= fitEnlargement;
@@ -223,8 +215,6 @@ public partial class MainWindow
                 _desiredGalleryContext = null;
             if (_pendingGalleryThreadDock == null && _desiredGalleryThreadDock == _config.GalleryThreadDockExpanded)
                 _desiredGalleryThreadDock = null;
-            if (_pendingGalleryBottomDock == null && _desiredGalleryBottomDock == _config.GetBottomDockState(BottomDockViewKind.Gallery))
-                _desiredGalleryBottomDock = null;
             if (_pendingGalleryVolume == null && _desiredGalleryVolume == _config.VideoVolume)
                 _desiredGalleryVolume = null;
             if (ReferenceEquals(write, _galleryPreferenceWrite) && _pendingGalleryFitMode == null

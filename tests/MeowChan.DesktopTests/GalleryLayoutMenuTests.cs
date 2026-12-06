@@ -395,7 +395,9 @@ public sealed class GalleryLayoutMenuTests : IDisposable
         Assert.Equal(Presence.Overflow, WorkViewPolicy.Resolve("gallery.toolbar.layout", WorkView.Simple));
         Assert.Equal(Presence.Overflow, WorkViewPolicy.Resolve("gallery.toolbar.layout", WorkView.Barebones));
         Assert.Contains("gallery.toolbar.layout", GalleryChromePlan.Priority);
-        Assert.True(Array.IndexOf(GalleryChromePlan.Priority.ToArray(), "gallery.toolbar.layout") > Array.IndexOf(GalleryChromePlan.Priority.ToArray(), "gallery.toolbar.tools-toggle"));
+        string[] priority = GalleryChromePlan.Priority.ToArray();
+        Assert.True(Array.IndexOf(priority, "gallery.toolbar.more") < Array.IndexOf(priority, "gallery.toolbar.layout"));
+        Assert.True(Array.IndexOf(priority, "gallery.toolbar.layout") < Array.IndexOf(priority, "gallery.toolbar.tools-toggle"));
     }
 
     [Theory]
@@ -425,7 +427,9 @@ public sealed class GalleryLayoutMenuTests : IDisposable
     public void TheViewerWiresTheButtonBesideMoreTheContextRequestsAndTheCommands()
     {
         string viewer = Source("Desktop/GalleryViewer.cs"), menu = Source("Desktop/GalleryViewer.LayoutMenu.cs"), ids = Source("Desktop/GalleryViewer.WorkView.cs");
-        Assert.Contains("view.Children.Add(_overflowButton);\n        view.Children.Add(_layoutButton);", viewer.Replace("\r\n", "\n"));
+        Assert.Contains("ToolGroup(\"GalleryMediaTools\", rightSide);\n        StackPanel view = _viewTools = ToolGroup(\"GalleryViewTools\", rightSide);", viewer.Replace("\r\n", "\n"));
+        Assert.Contains("media.Children.Add(_overflowButton);", viewer);
+        Assert.Contains("view.Children.Add(_layoutButton);", viewer);
         Assert.Contains("InitializeLayoutMenu();", viewer);
         Assert.Contains("HandleLayoutKey(e)", viewer);
         Assert.Contains("WorkViewElement.SetId(_layoutButton, \"gallery.toolbar.layout\"); Mark(_layoutButton);", ids);

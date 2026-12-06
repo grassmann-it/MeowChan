@@ -15,7 +15,6 @@ using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
-using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.Desktop.Controls.Docking;
@@ -202,11 +201,7 @@ internal sealed class BottomDockTabStrip : Border
         if (!modeChanged && string.Equals(_activeTabId, activeTabId, StringComparison.Ordinal)) return;
         _effectiveMode = effectiveMode;
         _activeTabId = activeTabId;
-        if (modeChanged)
-        {
-            ApplyStateVisuals();
-            RefreshShortcuts();
-        }
+        if (modeChanged) ApplyStateVisuals();
         UpdateSelection();
     }
 
@@ -247,22 +242,12 @@ internal sealed class BottomDockTabStrip : Border
         string tabsLabel = Texts.T("bottomDock.tabs");
         AutomationProperties.SetName(this, Texts.T("bottomDock.name"));
         AutomationProperties.SetName(_tabsPanel, tabsLabel);
-        RefreshShortcuts();
+        LocalizeAction(_expandButton, Texts.T("bottomDock.expand"));
+        LocalizeAction(_railButton, Texts.T("bottomDock.rail"));
+        LocalizeAction(_halfButton, Texts.T("bottomDock.half"));
+        LocalizeAction(_fullButton, Texts.T("bottomDock.full"));
+        LocalizeAction(_closeButton, Texts.T("bottomDock.close"));
         UpdateTabs();
-    }
-
-    internal string? ShortcutContext { get; set; }
-
-    internal void RefreshShortcuts()
-    {
-        string? toggleShortcut = CommandCatalog.ShortcutTooltipDisplay(BottomDockHost.ToggleCommandId, BottomDockPlatform.IsMacOS, ShortcutContext);
-        string? heightShortcut = CommandCatalog.ShortcutTooltipDisplay(BottomDockHost.ToggleFullCommandId, BottomDockPlatform.IsMacOS, ShortcutContext);
-        bool isFull = _effectiveMode == DockMode.Full;
-        LocalizeAction(_expandButton, Texts.T("bottomDock.expand"), toggleShortcut);
-        LocalizeAction(_railButton, Texts.T("bottomDock.rail"), toggleShortcut);
-        LocalizeAction(_halfButton, Texts.T("bottomDock.half"), isFull ? heightShortcut : null);
-        LocalizeAction(_fullButton, Texts.T("bottomDock.full"), isFull ? null : heightShortcut);
-        LocalizeAction(_closeButton, Texts.T("bottomDock.close"), shortcut: null);
     }
 
     internal bool FocusActiveTab()
@@ -316,12 +301,11 @@ internal sealed class BottomDockTabStrip : Border
         else button.ClearValue(Button.ForegroundProperty);
     }
 
-    private static void LocalizeAction(Button button, string label, string? shortcut)
+    private static void LocalizeAction(Button button, string label)
     {
-        string tip = string.IsNullOrWhiteSpace(shortcut) ? label : label + " · " + shortcut;
         AutomationProperties.SetName(button, label);
-        AutomationProperties.SetHelpText(button, tip);
-        ToolTip.SetTip(button, tip);
+        AutomationProperties.SetHelpText(button, label);
+        ToolTip.SetTip(button, label);
     }
 
     private static Button CreateActionButton(string name, Control icon, Action onClick)

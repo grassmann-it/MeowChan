@@ -135,7 +135,9 @@ public sealed class TaggingModeKeyRouteTests : IDisposable
         Assert.True(mode > 0 && mode < panel && panel < playback);
         Assert.Contains("_chrome.Child = WithDockTransport(WithTaggingStrip(toolbar));", viewer); // GL2: the docked video bar wraps the strip
         Assert.Contains("AddTaggingHelp();", viewer);
-        Assert.Contains("|| _tagging != null,", Source("Desktop", "GalleryViewer.Overlay.cs")); // never auto-hidden while the mode runs
+        string overlay = Source("Desktop", "GalleryViewer.Overlay.cs");
+        Assert.Contains("WorkHoldsFooter => IsTagMode || _contextOpen;", overlay);
+        Assert.Contains("WorkHoldsFooter || IsFavoriteConfirmOpen", overlay);
         string tags = Source("Desktop", "GalleryViewer.TagPanel.cs");
         Assert.Contains("if (_tagging != null) CoupleTaggingPanel(surface, controller);", tags);
         Assert.Contains("UncoupleTaggingPanel(surface, keepUndo);", tags);

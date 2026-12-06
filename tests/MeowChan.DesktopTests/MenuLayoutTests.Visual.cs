@@ -8,6 +8,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
@@ -17,6 +18,8 @@ using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.WorkViews;
 using MeowChan.Gallery;
+using MeowChan.Persistence;
+using MeowChan.Tags;
 
 namespace MeowChan.DesktopTests;
 
@@ -114,6 +117,81 @@ public sealed partial class MenuIconLayoutTests
     public void GalleryMenusKeepTheirMarksIconsAndFocusAcrossAllBundledLanguages() => OnUi(() =>
         BooruComponentDispatcher.Wait(ExerciseGalleryAsync()));
 
+    [Theory]
+    [InlineData("de")]
+    [InlineData("en")]
+    [InlineData("ru")]
+    public void TagLayoutShortcutsFitInsideBothPopupViewports(string language) => OnUi(() =>
+    {
+        ShortcutBindingsSection was = ShortcutService.CurrentSection;
+        try
+        {
+            ShortcutService.Publish(new ShortcutBindingsSection());
+            Texts.SetLanguage(language);
+            BooruComponentDispatcher.Wait(CheckAsync());
+        }
+        finally { ShortcutService.Publish(was); }
+
+        async Task CheckAsync()
+        {
+            using TempDirectory temp = new();
+            using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+            IGalleryTagPanelOwner owner = GalleryRatingKeyTests.LayoutOwner(new PrivateTagStore(temp.Path, lease));
+            await using GalleryViewer viewer = new()
+            {
+                DecodeImageAsync = (_, _, _) => Task.FromResult<(Bitmap, GalleryImageInfo)>(
+                    (new RenderTargetBitmap(new PixelSize(64, 96)), new(64, 96, "PNG", false)))
+            };
+            viewer.ApplyWorkView(WorkView.Advanced);
+            viewer.ConfigurePlayback(new GalleryPlaybackPreferences(OverlayControls: false));
+            WithWindow(viewer, _ =>
+            {
+                BooruComponentDispatcher.Wait(viewer.ShowAsync(owner.Entries[0], owner.Entries, 1, CancellationToken.None));
+                viewer.StartFreeTagMode(owner);
+                viewer.CloseTagPanel();
+                Settle(viewer);
+
+                Assert.True(viewer.SetLayoutMenuOpen(true));
+                LayoutMenuPanel panel = viewer.LayoutMenuRows;
+                Settle(panel);
+                string[] shortcutRows = [GalleryLayoutMenu.FilmstripId, GalleryLayoutMenu.ToolsId, GalleryLayoutMenu.InfoId, GalleryLayoutMenu.HintsId];
+                foreach (string id in shortcutRows)
+                {
+                    Button row = Assert.IsAssignableFrom<Button>(panel.ButtonOf(id));
+                    AssertGestureFits(row, ById<TextBlock>(row, id + ".label"), ById<TextBlock>(row, id + ".shortcut"), id);
+                }
+                Button tools = panel.ButtonOf(GalleryLayoutMenu.ToolsId)!;
+                TextBlock subtitle = Assert.Single(tools.GetVisualDescendants().OfType<TextBlock>(),
+                    block => block.Text == Texts.T("gallery.layout.whyTag"));
+                Assert.Equal(TextWrapping.Wrap, subtitle.TextWrapping);
+                Assert.True(subtitle.TextLayout.TextLines.Count > 1);
+                Assert.True(viewer.SetLayoutMenuOpen(false));
+
+                Assert.True(viewer.ShowLayoutContextMenu());
+                ContextMenu menu = viewer.LayoutContextMenu!;
+                Settle(menu);
+                foreach (string id in shortcutRows)
+                {
+                    MenuItem row = Item(menu, id);
+                    AssertGestureFits(row, LabelOf(row), Part<TextBlock>(row, "PART_InputGestureText"), id);
+                }
+                menu.Close();
+            });
+        }
+
+        static void AssertGestureFits(Control row, TextBlock label, TextBlock shortcut, string id)
+        {
+            Assert.Equal(CommandCatalog.ShortcutDisplay(GalleryLayoutMenu.CommandOf(id)), shortcut.Text);
+            AssertShortcut(row, label, shortcut);
+            Assert.True(shortcut.Margin.Right >= WorkspaceMetrics.Space8);
+            Assert.InRange(RelativeBounds(shortcut, row).Right + shortcut.Margin.Right, 0, row.Bounds.Width + 1);
+            var clips = shortcut.GetVisualAncestors().OfType<ScrollContentPresenter>().ToArray();
+            Assert.NotEmpty(clips);
+            Assert.All(clips, clip =>
+                Assert.InRange(RelativeBounds(shortcut, clip).Right + shortcut.Margin.Right, 0, clip.Bounds.Width + 1));
+        }
+    });
+
     [Fact]
     public void LayoutFlyoutTrimsLongLabelsAndKeepsTheShortcutWholeAt150Percent() => OnUi(() =>
     {
@@ -172,7 +250,7 @@ public sealed partial class MenuIconLayoutTests
         {
             string[] languages = ["en", "de", "cs", "es", "fr", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans"];
             Button more = viewer.OverflowButton;
-            Assert.False(more.Focusable);
+            Assert.True(more.Focusable && more.IsTabStop);
             BooruResultActionsTests.Click(more);
             Assert.True(viewer.IsOverflowOpen);
             Assert.Contains(viewer.OverflowMenuContent, Assert.IsAssignableFrom<Visual>(Focused(more)).GetVisualAncestors());
@@ -206,7 +284,7 @@ public sealed partial class MenuIconLayoutTests
             Assert.False(viewer.IsOverflowOpen);
             Assert.Same(viewer, Focused(viewer));
 
-            Assert.False(viewer.LayoutButton.Focusable);
+            Assert.True(viewer.LayoutButton.Focusable && viewer.LayoutButton.IsTabStop);
             WorkspacePopupToggleTests.PressCommand(window, GalleryLayoutMenu.OpenCommandId);
             Assert.True(viewer.IsLayoutMenuOpen);
             LayoutMenuPanel panel = viewer.LayoutMenuRows;

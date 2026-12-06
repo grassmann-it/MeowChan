@@ -271,7 +271,6 @@ public static class SettingsTransfer
         nameof(Config.LastTaglineVersion),
         nameof(Config.HeaderTaglineHistory),
         // What each view remembers about its bottom dock (state, height, active tab): view state of this window and profile.
-        nameof(Config.BottomDockViews),
     ];
 
     private static readonly HashSet<string> ExcludedKeySet = new(ExcludedKeys, StringComparer.Ordinal);
@@ -322,10 +321,6 @@ public static class SettingsTransfer
             InspectorQuoteLines = source.InspectorQuoteLines,
             InspectorReplyRefs = source.InspectorReplyRefs,
             DownloadsInspectorDockWidth = source.DownloadsInspectorDockWidth,
-            BottomDockDefaultHeight = source.BottomDockDefaultHeight,
-            BottomDockMinHeight = source.BottomDockMinHeight,
-            BottomDockMaxHeightPercent = source.BottomDockMaxHeightPercent,
-            GalleryMinPictureHeight = source.GalleryMinPictureHeight,
             MinimizeToTray = source.MinimizeToTray,
             CloseToTray = source.CloseToTray,
             StartInTray = source.StartInTray,

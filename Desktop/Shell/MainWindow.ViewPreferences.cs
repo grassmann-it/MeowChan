@@ -7,7 +7,6 @@ using Avalonia.Controls;
 using Avalonia.Controls.Notifications;
 using Avalonia.Threading;
 using MeowChan.Desktop;
-using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
 using Serilog;
 
@@ -157,12 +156,6 @@ public partial class MainWindow
             pair => new Dictionary<string, int>(pair.Value, StringComparer.Ordinal), StringComparer.Ordinal);
         double? inspectorDockWidth = _pendingInspectorDockWidth;
         _pendingInspectorDockWidth = null;
-        BottomDockViewState? downloadsDock = _pendingDownloadsDockState;
-        _pendingDownloadsDockState = null;
-        BottomDockViewState? archiveDock = _pendingArchiveDockState;
-        _pendingArchiveDockState = null;
-        BottomDockViewState? mediaDock = _pendingMediaDockState;
-        _pendingMediaDockState = null;
         _pendingColumnWidths.Clear();
         _pendingColumnOrder.Clear();
         Task write;
@@ -176,9 +169,6 @@ public partial class MainWindow
                 current.WindowPositionX = position.X; current.WindowPositionY = position.Y;
                 current.WindowMaximized = maximized;
                 if (inspectorDockWidth is double dockWidth) current.DownloadsInspectorDockWidth = dockWidth;
-                if (downloadsDock is { } dock) current.SetBottomDockState(BottomDockViewKind.Downloads, dock);
-                if (archiveDock is { } archive) current.SetBottomDockState(BottomDockViewKind.Archive, archive);
-                if (mediaDock is { } media) current.SetBottomDockState(BottomDockViewKind.Media, media);
                 if (booruViewerBounds is { } bounds) current.WriteBooruViewerBounds(bounds);
                 foreach (var mode in columns)
                     foreach (var pair in mode.Value) current.GetLayoutProfile(mode.Key).ColumnWidths[pair.Key] = pair.Value;
@@ -191,9 +181,6 @@ public partial class MainWindow
             // A synchronous rejection never entered the host's retained draft. Keep these deltas
             // locally as well, so a later corrected preference can retry every independent field.
             _pendingInspectorDockWidth ??= inspectorDockWidth;
-            _pendingDownloadsDockState ??= downloadsDock;
-            _pendingArchiveDockState ??= archiveDock;
-            _pendingMediaDockState ??= mediaDock;
             foreach (var mode in columns)
             {
                 if (!_pendingColumnWidths.TryGetValue(mode.Key, out var pending))

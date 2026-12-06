@@ -271,6 +271,7 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         Press(fixture, TopLevel.GetTopLevel(management.Items.OfType<MenuItem>().First())!, new KeyGesture(Key.Escape));
         Assert.False(management.IsOpen);
         Assert.True(page.IsKeyboardFocusWithin);
+
         return Task.CompletedTask;
     });
 

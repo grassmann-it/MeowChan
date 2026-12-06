@@ -57,13 +57,6 @@
   open the gallery with Space, follow `>>` quotes inline and see replies. The
   panel can be widened to 720 px (double-click its edge to switch between 320
   and 560 px). Advanced preview settings are under the panel's settings gear.
-- A **bottom dock** in Downloads, Archive and the media library holds posts,
-  media and replies (Downloads, Archive) or the post and its thread (media
-  library) in a rail, half-height or full-height state. Toggle it with
-  Ctrl/Cmd+Shift+B, switch tabs with Ctrl+Tab, resize it with the grip (arrow
-  keys, Home/End, double-click for the default height) and set its default,
-  minimum and maximum height under **Settings → Interface**. The gallery and
-  the reader do not use the bottom dock in 1.2.0.
 - Reader find has options for case, whole word and regular expressions,
   post filters (with media, with replies, own tags, author or post ID), F3 and
   Shift+F3, a result list and a search history (**Find history size**, default

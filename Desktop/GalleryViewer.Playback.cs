@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
 using MeowChan.Desktop.Commands;
@@ -93,7 +94,12 @@ internal sealed partial class GalleryViewer
         bool orderChanged = _playbackPreferences.Order != prefs.Order;
         _playbackPreferences = prefs;
         if (orderChanged || modeChanged) RestartSlideshowOrder();
-        if (enablingEdgeControls) _overlayHidden = true;
+        if (enablingEdgeControls)
+        {
+            _overlayHidden = false;
+            _lastOverlayActivity = Stopwatch.GetTimestamp();
+            _overlayActivityHeld = WorkHoldsFooter;
+        }
         if (modeChanged) _slideshow.SetMode(prefs.Mode);
         if (durationChanged) _slideshow.SetImageDuration(TimeSpan.FromSeconds(prefs.ImageSeconds));
         ApplySlideshowVideoRule();
@@ -730,7 +736,7 @@ internal sealed partial class GalleryViewer
             && !_mediaFailed && _entry != null && _entry.Kind != SavedMediaKind.Video
             && _entry.Kind != SavedMediaKind.Other && _imageReadyRequest != _request;
         bool hiding = OverlayControlsEffective && _playbackPreferences.AutoHideControls
-            && !_overlayHidden && _interactionAvailable && IsGalleryWindowActive;
+            && !_overlayHidden && !IsPictureOnlySlideshow && !WorkHoldsFooter && _interactionAvailable && IsGalleryWindowActive;
         bool needed = !_viewerInteractionStopped && _scaleOwner != null && _slideshow != null && (hiding || CornerRevealTimed || _slideshow.IsRunning || waitingForImage || _hoverContextOpen || _filmstripPeek);
         if (needed && !_interactionTimer.IsEnabled) _interactionTimer.Start();
         else if (!needed && _interactionTimer.IsEnabled) _interactionTimer.Stop();

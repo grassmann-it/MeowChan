@@ -353,7 +353,6 @@ public sealed partial class MediaPage
         AlignToolbarToGrid();
         ReapplyToolbarLabels(force: false);
         if (focusLost || tagFocusLost) FocusGrid();
-        SyncMediaDock(); // BD-06: the tiles decide whether the dock exists
     }
 
     private void ApplyBodyDensity()

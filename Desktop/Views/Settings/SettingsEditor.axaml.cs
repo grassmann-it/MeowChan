@@ -396,7 +396,6 @@ namespace MeowChan
             LoadWindowMaterialDraft(config);
             LoadPlatformMannersDraft(config);
             LoadViewerBackdropInterfaceDraft(config);
-            LoadBottomDockDraft(config);
             LoadAccentEffectsDraft(config);
             LoadMascotDraft(config);
             RefreshChoices(config.Theme, config.WorkspaceMode, config.Language);
@@ -1247,7 +1246,6 @@ namespace MeowChan
             LoadWindowMaterialDraft(_config);
             LoadPlatformMannersDraft(_config);
             LoadViewerBackdropInterfaceDraft(_config);
-            LoadBottomDockDraft(_config);
             LoadAccentEffectsDraft(_config);
             RefreshChoices(_config.Theme, _config.WorkspaceMode, _config.Language);
             if (SelectedIconPack?.Value != _config.IconPreference) RefreshIconPackChoices(_config.IconPreference);
@@ -1428,7 +1426,6 @@ namespace MeowChan
                 RaiseArchiveThumbnailsTextsChanged();
                 RaiseFooterTextsChanged();
                 RaiseViewerBackdropTextsChanged();
-                RaiseBottomDockTextsChanged();
                 RaiseAccentEffectsTextsChanged();
                 RaiseDesignEffectsTextsChanged();
                 RaiseMascotTextsChanged();
@@ -1835,7 +1832,6 @@ namespace MeowChan
                 ApplyLimitsDraft(candidate);
                 ApplyFooterDraft(candidate);
                 ApplyViewerBackdropDraft(candidate);
-                ApplyBottomDockDraft(candidate);
                 ApplyAccentEffectsDraft(candidate);
                 ApplyMascotDraft(candidate);
 
@@ -1964,7 +1960,6 @@ namespace MeowChan
             LoadWindowMaterialDraft(_config);
             LoadPlatformMannersDraft(_config);
             LoadViewerBackdropInterfaceDraft(_config);
-            LoadBottomDockDraft(_config);
             LoadAccentEffectsDraft(_config);
             RefreshChoices(_config.Theme, _config.WorkspaceMode, _config.Language);
             if (SelectedIconPack?.Value != _config.IconPreference) RefreshIconPackChoices(_config.IconPreference);

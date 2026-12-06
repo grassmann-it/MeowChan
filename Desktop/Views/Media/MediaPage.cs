@@ -256,7 +256,7 @@ public sealed partial class MediaPage : UserControl
         // The header belongs to the grid/filter column, not above the media sidebar.
         // Both sidebar and divider span the page host independently of that column's chrome.
         _contentGrid!.Children.Add(_pageHeader);
-        InitializeMediaDock(bodyRow); // BD-06: the bottom dock under the body (MediaPage.BottomDock.cs); it becomes the page's content
+        Content = bodyRow;
         InstallLayout(); // MP5: finds the rows the layout shows or hides
 
         _sort.SelectionChanged += (_, _) => OnSortChanged();
@@ -284,7 +284,6 @@ public sealed partial class MediaPage : UserControl
             ShowSelectionNote(null);
             UpdateSelectionBar();
             OnPanelSelectionChanged(e);
-            SyncMediaDock();
         };
         InstallReturnInterruption();
         RegisterWorkViewIds();
@@ -900,7 +899,6 @@ public sealed partial class MediaPage : UserControl
         // No results: nothing to choose, so the panel gives its place to the empty state (the choice stays); results again bring it back.
         if (_panelHasItems != _tiles.Count > 0) ApplyLayoutPlan();
         SyncPanelToRows(); // the media panel keeps its medium (by its key) or follows the restored selection
-        SyncMediaDock(); // BD-06: the dock follows the restored selection and the new index
         // The data refresh replaced the tile containers. Keep the keyboard in the grid if it owned focus.
         if (focusedTile is { } key) QueueVisibleTileFocus(key, NavigationMethod.Unspecified);
     }
@@ -1969,7 +1967,6 @@ public sealed partial class MediaPage : UserControl
         if (_lifetime.IsCancellationRequested) return;
         _tileHoverPreview.Configure(false);
         _lifetimeSource.Cancel();
-        UnbindMediaDock();
         _lifetimeSource.Dispose();
         _pageKeyContext.Dispose();
         InvalidateSharedMediaMenu();

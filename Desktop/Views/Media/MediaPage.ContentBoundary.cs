@@ -36,7 +36,6 @@ namespace MeowChan
                 if (container is Avalonia.Controls.ContentControl { Presenter.Child: Desktop.MediaLibraryTileView tile })
                     tile.RefreshThumbnailTreatment();
             RefreshPanelBooruTreatment();
-            RefreshMediaDockPolicy();
         }
 
         internal void RefreshContentBoundary(bool localRatingsChanged = false)
@@ -46,7 +45,6 @@ namespace MeowChan
             if (MediaContentBoundary.SameRules(_contentProfile, profile) && !localRatingsChanged) return;
             _tileHoverPreview.Clear();
             _contentProfile = profile;
-            UnbindMediaDock();
             _stampBoundaryVersion++;
             RevokeSelectionComparisonForContentBoundary();
             RevokeContactSheetForContentBoundary();
@@ -68,7 +66,6 @@ namespace MeowChan
                 RefreshAudioProbeForContentBoundary();
                 Present(keepView: true, boundaryChanged: true);
             }
-            else SyncMediaDock();
         }
 
         private MediaContentBoundary? ContentBoundaryForPresentation() =>

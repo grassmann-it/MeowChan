@@ -28,6 +28,7 @@ internal static class WorkspaceIcons
     internal const string StarClear = "star-clear";
     internal const string Check = "check";
     internal const string ChevronLeft = "chevron-left";
+    internal const string ChevronRight = "chevron-right";
     internal const string ChevronUp = "chevron-up";
     internal const string ChevronDown = "chevron-down";
     internal const string ArrowDown = "arrow-down";
@@ -66,9 +67,9 @@ internal static class WorkspaceIcons
         return geometry;
     }
 
-    internal static Path CreateChevron()
+    internal static Path CreateChevron(string direction = ChevronDown)
     {
-        Path icon = Create(ChevronDown);
+        Path icon = Create(direction);
         icon.Classes.Add("disclosure-chevron");
         return icon;
     }

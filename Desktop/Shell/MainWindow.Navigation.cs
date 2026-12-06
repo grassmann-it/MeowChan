@@ -250,7 +250,6 @@ public partial class MainWindow
             }
         };
         ArchivePageHost.Content = _archivePage;
-        InitializeArchiveDock(_archivePage);
         MeowChan.Diagnostics.PerformanceDiagnostics.Record("startup.pages", "archive-done");
         InitializeMediaHostAutomation();
         MeowChan.Diagnostics.PerformanceDiagnostics.Record("startup.pages", "media-done");

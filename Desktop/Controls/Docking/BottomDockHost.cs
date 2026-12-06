@@ -16,7 +16,6 @@ using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
-using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
 
@@ -30,8 +29,6 @@ namespace MeowChan.Desktop.Controls.Docking;
 [SuppressMessage("Design", "CA1001", Justification = "CancelActiveTabLoad cancels, disposes and clears _activeTabLoad on tab switch, collapse, close and visual-tree detach.")]
 internal sealed class BottomDockHost : Decorator
 {
-    internal const string ToggleCommandId = "dock.bottom.toggle";
-    internal const string ToggleFullCommandId = "dock.bottom.toggle-full";
 
     private const int MainRow = 0, DockRow = 1;
     private readonly Grid _grid = new() { RowDefinitions = new RowDefinitions("*,0") };
@@ -64,8 +61,6 @@ internal sealed class BottomDockHost : Decorator
     private double _bottomInset;
     private Control? _lastMainFocus;
     private Control? _focusBeforeDock;
-    private IDisposable? _toggleRegistration;
-    private IDisposable? _toggleFullRegistration;
     private readonly List<Visual> _visibilityPath = new();
     private bool _hostVisible;
     private DockMode? _frameMode;
@@ -179,7 +174,6 @@ internal sealed class BottomDockHost : Decorator
     internal bool ContainsDockPoint(PixelPoint screenPoint) => _dockFrame.IsEffectivelyVisible && _dockFrame.IsAttachedToVisualTree()
         && new Rect(_dockFrame.Bounds.Size).Contains(_dockFrame.PointToClient(screenPoint));
 
-    internal bool HandleToggleShortcut { get; set; } = true;
     internal Func<Size, string?, BottomDockFitContext>? FitContext { get; set; }
     internal Func<bool>? KeepOverlayOnUnpin { get; set; }
     internal Action? FocusMainFallback { get; set; }
@@ -478,10 +472,7 @@ internal sealed class BottomDockHost : Decorator
         _visibilityPath.AddRange(this.GetSelfAndVisualAncestors());
         foreach (Visual visual in _visibilityPath) visual.PropertyChanged += OnVisibilityPathChanged;
         _hostVisible = _visibilityPath.All(visual => visual.IsVisible);
-        if (HandleToggleShortcut && TopLevel.GetTopLevel(this) is MainWindow shell)
-            shell.RegisterBottomDockCommands(this);
         Texts.Changed += OnLanguageChanged;
-        ShortcutService.Changed += OnShortcutBindingsChanged;
         RefreshText();
         if (_viewport is { } size) Apply(size);
     }
@@ -491,11 +482,6 @@ internal sealed class BottomDockHost : Decorator
         foreach (Visual visual in _visibilityPath) visual.PropertyChanged -= OnVisibilityPathChanged;
         _visibilityPath.Clear();
         _hostVisible = false;
-        _toggleRegistration?.Dispose();
-        _toggleRegistration = null;
-        _toggleFullRegistration?.Dispose();
-        _toggleFullRegistration = null;
-        ShortcutService.Changed -= OnShortcutBindingsChanged;
         Texts.Changed -= OnLanguageChanged;
         _grip.StopDrag();
         _overlayOpen = false;
@@ -506,18 +492,6 @@ internal sealed class BottomDockHost : Decorator
         base.OnDetachedFromVisualTree(e);
     }
 
-    internal void RegisterCommands(CommandRouter router, Func<bool> workspaceActive, string? keyContext)
-    {
-        _tabStrip.ShortcutContext = keyContext;
-        bool IsActive() => CanUseDockCommands && workspaceActive();
-        _toggleRegistration = router.Register(new CommandRegistration(ToggleCommandId, this,
-            IsActive, () => true, ToggleFocusOrCollapse));
-        _toggleFullRegistration = router.Register(new CommandRegistration(ToggleFullCommandId, this,
-            IsActive, () => true, ToggleFull));
-    }
-
-    private bool CanUseDockCommands => !Suppressed && IsEffectivelyEnabled && IsEffectivelyVisible && _activeTabId != null;
-
     private void OnVisibilityPathChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
         if (e.Property != IsVisibleProperty) return;
@@ -525,12 +499,6 @@ internal sealed class BottomDockHost : Decorator
         if (_hostVisible == visible) return;
         _hostVisible = visible;
         SyncActiveTab();
-    }
-
-    private void OnShortcutBindingsChanged()
-    {
-        if (Dispatcher.CheckAccess()) _tabStrip.RefreshShortcuts();
-        else Dispatcher.Post(() => { if (this.IsAttachedToVisualTree()) _tabStrip.RefreshShortcuts(); });
     }
 
     private void OnLanguageChanged(object? sender, EventArgs e)
@@ -893,26 +861,7 @@ internal sealed class BottomDockHost : Decorator
 
     private void OnHostBubbleKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Handled) return;
-
-        // Esc chain inside dock: 1. Lightbox -> 2. Open post -> 3. Full -> Half -> 4. Focus back.
-        // Esc never closes the dock to Hidden (zu).
-        if (IsFocusWithinDock && HandleEscape(e)) return;
-
-        if (!HandleToggleShortcut || _toggleRegistration != null || !CanUseDockCommands || ShortcutService.IsCapturing
-            || CommandRouter.IsNativeInput(e.Source, e.Key) || !CommandRouter.IsRoutingContextActive(this, e.Source))
-            return;
-
-        if (BottomDockPlatform.Matches(e, ToggleCommandId))
-        {
-            ToggleFocusOrCollapse();
-            e.Handled = true;
-        }
-        else if (BottomDockPlatform.Matches(e, ToggleFullCommandId))
-        {
-            ToggleFull();
-            e.Handled = true;
-        }
+        if (IsFocusWithinDock) HandleEscape(e);
     }
 
     internal bool HandleEscape(KeyEventArgs e)

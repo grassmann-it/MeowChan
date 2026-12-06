@@ -1,8 +1,8 @@
 using System;
 using System.Threading.Tasks;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
-using Avalonia.Layout;
 using Avalonia.Threading;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
@@ -12,19 +12,25 @@ namespace MeowChan.Desktop;
 internal sealed partial class GalleryViewer
 {
     private sealed record GalleryMediaDrag(Button Source, GalleryEntry Entry);
-    private readonly WrapPanel _albumDragControls = new() { Orientation = Orientation.Horizontal, IsVisible = false };
-    private readonly Button _albumDragSource = new() { Name = "GalleryAlbumDrag" };
-    private readonly Button _collectionDragSource = new() { Name = "GalleryCollectionDrag" };
+    private readonly Button _albumDragSource = new() { Name = "GalleryAlbumDrag", Classes = { "gallery-toolbar-action" }, IsVisible = false };
+    private readonly Button _collectionDragSource = new() { Name = "GalleryCollectionDrag", Classes = { "gallery-toolbar-action" }, IsVisible = false };
+    private readonly Button _collectionMenuSource = new() { Name = "GalleryCollectionMenu", IsVisible = false };
+    private readonly Button _albumDrop = DropButton("GalleryAlbumDrop");
+    private readonly Button _collectionDrop = DropButton("GalleryCollectionDrop");
+    private readonly Button _collectionMenuDrop = DropButton("GalleryCollectionMenuDrop");
+    private bool _collectionAvailable;
+
     internal Func<GalleryEntry, Task>? AddGalleryEntryToAlbum
     {
         get => _addGalleryEntryToAlbum;
-        set { _addGalleryEntryToAlbum = value; UpdateAlbumDragControls(); }
+        set { _addGalleryEntryToAlbum = value; ApplyChrome(); }
     }
     private Func<GalleryEntry, Task>? _addGalleryEntryToAlbum;
+
     internal Func<GalleryEntry, Task>? CheckGalleryEntryInCollection
     {
         get => _checkGalleryEntryInCollection;
-        set { _checkGalleryEntryInCollection = value; UpdateAlbumDragControls(); }
+        set { _checkGalleryEntryInCollection = value; ApplyChrome(); }
     }
     private Func<GalleryEntry, Task>? _checkGalleryEntryInCollection;
 
@@ -32,53 +38,82 @@ internal sealed partial class GalleryViewer
         && !BooruMediaIdentity.IsProviderNamespace(entry.Key.Thread) && !entry.Asset.PreviewOnly && entry.Asset.Variant == "original"
         ? MediaAlbumMemberKey.BytesOf(entry.Asset.Sha256, entry.Asset.Length) : null;
 
+    private bool HasGalleryDestinations => AlbumDragKey(_entry) != null
+        && (AddGalleryEntryToAlbum != null || CheckGalleryEntryInCollection != null);
+
     private void UpdateAlbumDragControls()
     {
-        _albumDragSource.IsVisible = AddGalleryEntryToAlbum != null;
-        _collectionDragSource.IsVisible = CheckGalleryEntryInCollection != null;
-        _albumDragControls.IsVisible = (_albumDragSource.IsVisible || _collectionDragSource.IsVisible) && AlbumDragKey(_entry) != null;
+        bool eligible = !_terminalRetirement && AlbumDragKey(_entry) != null;
+        _albumDragSource.IsVisible = eligible && AddGalleryEntryToAlbum != null;
+        _collectionAvailable = eligible && CheckGalleryEntryInCollection != null;
+        _toolbar.OfferOptionalAction(_collectionAvailable && BuildChromePlan().CollectionOnBar);
+        _collectionMenuSource.IsVisible = _collectionAvailable && !_collectionDragSource.IsVisible;
     }
 
-    private Control BuildAlbumDragControls()
+    private void InitializeAlbumDragControls(Panel actions)
     {
-        BuildDestination(_albumDragSource, "GalleryAlbumDrop", "media.albums.addToAlbum", "drop.album.target", "drop.album.galleryHint",
-            "gallery.albums.add", () => AddGalleryEntryToAlbum);
-        BuildDestination(_collectionDragSource, "GalleryCollectionDrop", "drop.collection.check", "drop.collection.target", "drop.collection.galleryHint",
-            "gallery.collections.check", () => CheckGalleryEntryInCollection);
-        return _albumDragControls;
-
-        void BuildDestination(Button source, string targetName, string label, string dropLabel, string hint, string operation,
-            Func<Func<GalleryEntry, Task>?> action)
+        actions.Children.Add(_albumDragSource);
+        actions.Children.Add(_albumDrop);
+        actions.Children.Add(_collectionDragSource);
+        actions.Children.Add(_collectionDrop);
+        AddOverflowItem(_collectionMenuSource, "gallery.collections.check",
+            label: () => Texts.T("drop.collection.check"), iconKey: "search");
+        _overflowPanel.Children.Add(_collectionMenuDrop);
+        _toolbar.ConfigureOptionalAction(_collectionDragSource, visible =>
         {
-            Button target = new() { Name = targetName, IsVisible = false, Focusable = false, IsTabStop = false };
-            _albumDragControls.Children.Add(source);
-            _albumDragControls.Children.Add(target);
-            void Localize()
-            {
-                source.Content = Texts.T(label);
-                ToolTip.SetTip(source, Texts.T(hint));
-                target.Content = Texts.T(dropLabel);
-            }
-            void LanguageChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(Localize);
-            _albumDragControls.AttachedToVisualTree += (_, _) => { Texts.Changed += LanguageChanged; Localize(); };
-            _albumDragControls.DetachedFromVisualTree += (_, _) => Texts.Changed -= LanguageChanged;
+            bool hadFocus = _collectionDragSource.IsKeyboardFocusWithin;
+            _collectionDragSource.IsVisible = visible;
+            _collectionMenuSource.IsVisible = _collectionAvailable && !visible;
+            if (hadFocus && !visible) Dispatcher.UIThread.Post(FocusGallerySurface);
+        }, () => _collectionDrop.IsVisible);
 
-            bool Current(GalleryEntry entry) => !_terminalRetirement && !_viewerInteractionStopped && IsEffectivelyVisible
-                && ReferenceEquals(_entry, entry) && action() != null && AlbumDragKey(entry) != null;
-            void Open(GalleryEntry entry)
-            {
-                if (Current(entry) && action() is { } open)
-                {
-                    PauseSlideshow();
-                    OpenActions.Start(() => open(entry), operation);
-                }
-            }
-            // The same button is the keyboard/click alternative. Capture after the threshold suppresses its click.
-            source.Click += (_, _) => { if (_entry is { } entry) Open(entry); };
-            WorkspaceDrag.Source(source, (e, _) => e.KeyModifiers == KeyModifiers.None && _entry is { } entry && Current(entry)
-                ? new(new GalleryMediaDrag(source, entry), () => Current(entry), visible => target.IsVisible = visible) : null);
-            WorkspaceDrag.Target(target, (value, _) => value is GalleryMediaDrag drag && drag.Source == source && Current(drag.Entry)
-                ? new(target, () => Open(drag.Entry)) : null);
+        WireDestination(_albumDragSource, _albumDrop, "gallery.albums.add", () => AddGalleryEntryToAlbum);
+        WireDestination(_collectionDragSource, _collectionDrop, "gallery.collections.check", () => CheckGalleryEntryInCollection);
+        WireDestination(_collectionMenuSource, _collectionMenuDrop, "gallery.collections.check", () => CheckGalleryEntryInCollection, inMenu: true);
+        LocalizeAlbumDragControls();
+    }
+
+    private static Button DropButton(string name) =>
+        new() { Name = name, IsVisible = false, Focusable = false, IsTabStop = false };
+
+    private void LocalizeAlbumDragControls()
+    {
+        _albumDragSource.Content = Texts.T("gallery.toolbar.album");
+        _collectionDragSource.Content = Texts.T("gallery.toolbar.collection");
+        _albumDrop.Content = Texts.T("drop.album.target");
+        _collectionDrop.Content = _collectionMenuDrop.Content = Texts.T("drop.collection.target");
+        Describe(_albumDragSource, "media.albums.addToAlbum", "drop.album.galleryHint");
+        Describe(_collectionDragSource, "drop.collection.check", "drop.collection.galleryHint");
+        Describe(_collectionMenuSource, "drop.collection.check", "drop.collection.galleryHint");
+        _toolbar.InvalidateOptionalActionWidth();
+
+        static void Describe(Button source, string action, string help)
+        {
+            string label = Texts.T(action);
+            string hint = Texts.T(help);
+            AutomationProperties.SetName(source, label);
+            AutomationProperties.SetHelpText(source, hint);
+            ToolTip.SetTip(source, label + "\n" + hint);
         }
+    }
+
+    private void WireDestination(Button source, Button target, string operation, Func<Func<GalleryEntry, Task>?> action, bool inMenu = false)
+    {
+        bool Current(GalleryEntry entry) => !_terminalRetirement && !_viewerInteractionStopped && !_navigationPending
+            && IsEffectivelyVisible && ReferenceEquals(_entry, entry) && action() != null && AlbumDragKey(entry) != null;
+
+        void Open(GalleryEntry entry)
+        {
+            if (!Current(entry) || action() is not { } open) return;
+            if (inMenu) _overflowFlyout.Hide();
+            PauseSlideshow();
+            OpenActions.Start(() => open(entry), operation);
+        }
+
+        source.Click += (_, _) => { if (_entry is { } entry) Open(entry); };
+        WorkspaceDrag.Source(source, (e, _) => e.KeyModifiers == KeyModifiers.None && _entry is { } entry && Current(entry)
+            ? new(new GalleryMediaDrag(source, entry), () => Current(entry), visible => target.IsVisible = visible) : null);
+        WorkspaceDrag.Target(target, (value, _) => value is GalleryMediaDrag drag && drag.Source == source && Current(drag.Entry)
+            ? new(target, () => Open(drag.Entry)) : null);
     }
 }

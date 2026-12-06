@@ -75,7 +75,7 @@ internal sealed partial class GalleryViewer
     private Grid _controlsGrid = null!;
     private readonly ToggleButton _modeView = new() { Name = "GalleryModeView", Classes = { "gallery-toolbar-action" } };
     private readonly ToggleButton _modeTag = new() { Name = "GalleryModeTag", Classes = { "gallery-toolbar-action" } };
-    private readonly Button _moveToTrash = new() { Name = "GalleryMoveToTrash", Classes = { "gallery-toolbar-action" }, IsVisible = false };
+    private readonly Button _moveToTrash = new() { Name = "GalleryMoveToTrash", IsVisible = false };
     private Func<GalleryEntry, Func<bool>, Task>? _moveToTrashAction;
     private bool _movingToTrash;
     private Key? _moveToTrashKey;
@@ -150,9 +150,9 @@ internal sealed partial class GalleryViewer
 
     private void InitializeMoveToTrash()
     {
-        _mediaTools.Children.Add(_moveToTrash);
         WorkViewElement.SetId(_moveToTrash, "gallery.toolbar.move-to-trash"); Mark(_moveToTrash);
-        AutomationProperties.SetAutomationId(_moveToTrash, CommandCatalog.MoveMediaToTrash);
+        AddOverflowSeparator(_moveToTrash);
+        AddOverflowItem(_moveToTrash, CommandCatalog.MoveMediaToTrash, label: () => Texts.T("gallery.toolbar.trash"));
         _moveToTrash.Click += (_, _) => RequestMoveToTrash();
         foreach (Control owner in new Control[] { this, _nativeVideoOverlay })
             owner.AddHandler(KeyUpEvent, OnMoveToTrashKeyUp, RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -280,7 +280,6 @@ internal sealed partial class GalleryViewer
         if (mode == GalleryChromeMode.Tag) _tagChoice = choice; else _viewChoice = choice;
         ApplyChrome();
         UpdateFilmstripPlacement();
-        BottomDock?.RefreshFit();
         RefreshSlideshowStatus();
     }
 
@@ -308,7 +307,6 @@ internal sealed partial class GalleryViewer
         _modeTools = group;
         _modeTools.Children.Add(_modeView);
         _modeTools.Children.Add(_modeTag);
-        InitializeTagInputButton(_modeTools);
         _modeView.Click += (_, _) => RequestGalleryMode(tag: false);
         _modeTag.Click += (_, _) => RequestGalleryMode(tag: true);
         AutomationProperties.SetLiveSetting(_modeAnnouncement, AutomationLiveSetting.Polite);
@@ -352,6 +350,7 @@ internal sealed partial class GalleryViewer
     // StartTaggingMode and EndTaggingMode: the switch, the chrome and the screen reader follow the mode.
     private void OnGalleryModeChanged()
     {
+        OnFooterWorkChanged();
         RefreshSpread();
         PresentModeSwitch();
         ApplyChrome();
@@ -377,6 +376,7 @@ internal sealed partial class GalleryViewer
             TagInputClosed = CanReopenTagInput,
             FocusWalk = _focusWalk,
             Walk = IsTaggingMode,
+            HasDestinations = HasGalleryDestinations,
             CanMoveToTrash = _entry is { } entry && CanMoveCurrentMediaToTrash(entry),
             ToolbarLayout = ToolbarCustomization.Current
         };
@@ -404,20 +404,14 @@ internal sealed partial class GalleryViewer
         Show(_tagInputButton, plan.TagInput);
         Show(_navigationTools, plan.Nav);
         Show(_zoomTools, plan.Zoom);
-        Show(_actual, plan.ActualSize); // S2 stage 4: 1:1 leaves the bar below the tiny width ...
-        _actualRow.IsVisible = plan.More && plan.Tools && !plan.ActualSize; // ... and is a row of "More" then (the key 1 stays)
+        Show(_actual, plan.ActualSize);
+        _actualRow.IsVisible = plan.More && plan.Tools && !plan.ActualSize;
         Show(_contextToggle, plan.PanelToggle);
         Show(_favorite, plan.Favorite);
+        Show(_mediaTools, plan.More);
         Show(_moveToTrash, plan.MoveToTrash);
-        Show(_mediaTools, plan.PanelToggle || plan.Favorite || plan.MoveToTrash);
-        if (plan.MoveToTrash)
-        {
-            CommandBindings.Apply(_moveToTrash, CommandCatalog.MoveMediaToTrash, iconOnly: true, keyContext: TrashKeyContext);
-            AutomationProperties.SetAcceleratorKey(_moveToTrash,
-                CommandCatalog.ShortcutTooltipDisplay(CommandCatalog.MoveMediaToTrash, TrashKeyContext) ?? string.Empty);
-            _moveToTrash.IsEnabled = !_movingToTrash;
-        }
-        Show(_viewTools, plan.More);
+        _moveToTrash.IsEnabled = !_movingToTrash;
+        UpdateAlbumDragControls();
         // GL3: the Layout button on the bar, or its rows as a section of "More" (placement in the plan, UX spec S4 GL3+a).
         Show(_layoutButton, plan.LayoutOnBar);
         Show(_layoutSection, plan.More && !plan.LayoutOnBar);
@@ -425,6 +419,7 @@ internal sealed partial class GalleryViewer
         Show(_filmstripToggle, !_layoutSection.IsVisible);
         Show(_workViewTools, _workViewTools.Children.Count > 0);
         Show(_toolsToggle, plan.ToolsToggle);
+        Show(_viewTools, _viewTools.Children.Any(control => control.IsVisible));
         ApplyCompactTools(plan);
         Show(_taggingStrip, plan.DecisionRow);
         LayOutControls(plan);
@@ -452,6 +447,8 @@ internal sealed partial class GalleryViewer
         RefreshLayoutMenu(); // GL3: an open layout menu shows what the plan now says (a width, mode or state change under it)
         if (focusLost) RescueChromeFocus();
     }
+
+    private void UpdateViewToolsVisibility() => _viewTools.IsVisible = _viewTools.Children.Any(control => control.IsVisible);
 
     // GL2: the dock sits directly under the picture (the video bar is the first row of the tools surface); only the Windows fallback, whose
     // bar stays under the picture as a full-width strip, keeps the 8 dip it always had. GL1+GL2: a bottom filmstrip shown in the dock is
@@ -505,7 +502,7 @@ internal sealed partial class GalleryViewer
 
     private void ApplyToolbarLabels()
     {
-        foreach (Button? button in new[] { _fit, _actual, _contextToggle, _favorite, _tagsButton, _helpButton, _readPosts, _slideshowToggle })
+        foreach (Button? button in new[] { _fit, _actual, _contextToggle, _tagInputButton, _favorite, _tagsButton, _helpButton, _readPosts, _slideshowToggle })
             if (button?.Content is GalleryToolbarActionContent content)
                 content.AllowLabel = !_compactToolbar;
     }

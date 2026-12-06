@@ -75,7 +75,8 @@ public sealed class GalleryDockButtonUnificationTests
         Assert.Contains("primary", viewer.TaggingDoneButton.Classes);
 
         // Icon-only square controls in the dock remain 32 dip high without media-control.
-        foreach (string name in new[] { "GalleryPrevious", "GalleryNext", "GalleryToolsToggle" })
+        foreach (string name in width >= GalleryChromePlan.CompactWidth
+            ? new[] { "GalleryPrevious", "GalleryNext", "GalleryToolsToggle" } : ["GalleryPrevious", "GalleryNext"])
         {
             Button button = FindVisual<Button>(viewer, name);
             Assert.True(button.IsEffectivelyVisible, $"{name} should be visible");

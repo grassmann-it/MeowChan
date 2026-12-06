@@ -181,7 +181,7 @@ internal sealed class InspectorRecentPostList : ListBox
 
     internal void UseDecodeGate(ThumbnailDecodeGate gate) => _gate = gate;
 
-    internal void SetPosts(IReadOnlyList<InspectorRecentPost>? posts)
+    internal void SetPosts(IReadOnlyList<InspectorRecentPost>? posts, InspectorRecentPost? openFirst = null)
     {
         if (ReferenceEquals(ItemsSource, posts)) return;
         string? selected = (SelectedItem as InspectorRecentPost)?.Id;
@@ -194,9 +194,10 @@ internal sealed class InspectorRecentPostList : ListBox
         HideQuotePreview();
         _posts = posts;
         ItemsSource = posts;
+        if (openFirst != null) Expand(openFirst);
         UpdatePreload();
         if (hadOpen && _expandedPost == null) StateChanged?.Invoke();
-        if (posts == null || selected == null) return;
+        if (posts == null || selected == null || openFirst != null) return;
         for (int i = 0; i < posts.Count; i++)
         {
             if (posts[i].Id != selected) continue;
@@ -587,6 +588,10 @@ internal sealed class InspectorRecentPostList : ListBox
         };
         // The text of an opened reply is the reader's own block: quotes are links, spoilers follow the display setting.
         // It never scrolls inside the row (the list scrolls), so an opened post is complete.
+        private readonly TextBlock _subject = new()
+        {
+            Name = "RecentPostSubject", Classes = { "card-title" }, TextWrapping = TextWrapping.Wrap, IsVisible = false
+        };
         private readonly ReaderBodyTextBlock _body = new() { Name = "RecentPostText", TextWrapping = TextWrapping.Wrap, Focusable = false };
         private readonly InspectorPostMediaView _media = new() { Name = "RecentPostMedia", IsVisible = false };
         internal Button ReadButton { get; } = new()
@@ -700,11 +705,12 @@ internal sealed class InspectorRecentPostList : ListBox
                 RowDefinitions = new RowDefinitions("Auto,Auto"), RowSpacing = WorkspaceMetrics.Space8, Children = { _media, _body }
             };
             SetRow(_body, 1);
+            AutomationProperties.SetLabeledBy(_body, _metadata);
             _details = new StackPanel
             {
                 Name = "RecentPostDetails", Margin = new Thickness(0, WorkspaceMetrics.Space8, 0, Space2),
                 Spacing = WorkspaceMetrics.Space8, IsVisible = false,
-                Children = { _mediaAndBody, _nested, _replies, ReadButton }
+                Children = { _subject, _mediaAndBody, _nested, _replies, ReadButton }
             };
             CommandBindings.EnsureIconBeforeText(ReadButton, CommandCatalog.Get("thread.read").Icon);
             ReadButton.Click += OnReadClicked;
@@ -758,6 +764,7 @@ internal sealed class InspectorRecentPostList : ListBox
             InspectorRecentPost? post = DataContext as InspectorRecentPost;
             _metadata.Text = post == null ? null : post.Metadata + " · " + post.MediaCount;
             _excerpt.Text = post?.Excerpt;
+            _subject.Text = post?.Subject;
             RefreshExpansion();
             RefreshImage();
         }
@@ -768,6 +775,7 @@ internal sealed class InspectorRecentPostList : ListBox
             bool expanded = post != null && _owner._expandedPost == post.Id;
             _details.IsVisible = _collapse.IsVisible = expanded;
             _expand.IsVisible = !expanded;
+            _subject.IsVisible = expanded && !string.IsNullOrEmpty(_subject.Text);
             _disclosure.VerticalAlignment = expanded ? VerticalAlignment.Top : VerticalAlignment.Center;
             _excerpt.IsVisible = !expanded && post?.Excerpt.Length > 0;
             bool hasText = expanded && post!.ExpandedText.Length > 0;

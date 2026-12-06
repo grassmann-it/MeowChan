@@ -70,7 +70,7 @@ public sealed class DownloadsLayoutPolishTests
     }
 
     [Fact]
-    public void DetailsPanelPolishesTitleOpeningPostCardAndDockLink()
+    public void DetailsPanelUsesTheMiniReaderTabsAndKeepsActionsInItsMenu()
     {
         XDocument window = LoadMainWindow();
 
@@ -78,20 +78,12 @@ public sealed class DownloadsLayoutPolishTests
         Assert.Equal("Wrap", (string?)title.Attribute("TextWrapping"));
         Assert.Equal("2", (string?)title.Attribute("MaxLines"));
 
-        XElement dockSummary = Named(window, "InspectorDockSummary");
-        Assert.DoesNotContain(dockSummary.Elements(A + "Border"),
-            b => (string?)b.Attribute("Height") == "1" && b.Attribute(X + "Name") == null);
-
-        XElement openingPost = Named(window, "InspectorOpeningPost");
-        Assert.Equal("12,8", (string?)openingPost.Attribute("Padding"));
-        Assert.Equal("{DynamicResource Workspace.Radius.Card}", (string?)openingPost.Attribute("CornerRadius"));
-
-        XElement dockLink = Named(window, "InspectorDockLink");
-        string[] dockLinkClasses = ClassesOf(dockLink);
-        Assert.Contains("ghost", dockLinkClasses);
-        Assert.DoesNotContain("detail-action", dockLinkClasses);
-        Assert.Equal("Stretch", (string?)dockLink.Attribute("HorizontalAlignment"));
-        Assert.Equal("Left", (string?)dockLink.Attribute("HorizontalContentAlignment"));
+        XElement panel = Named(window, "WorkspaceInspector");
+        Assert.Contains(Named(window, "InspectorPreviewTabs"), panel.Descendants());
+        Assert.Contains(Named(window, "InspectorRecentList"), panel.Descendants());
+        Assert.Contains(Named(window, "InspectorMediaGrid"), panel.Descendants());
+        Assert.DoesNotContain(panel.Descendants(), element => (string?)element.Attribute(X + "Name")
+            is "InspectorOpeningPost" or "InspectorDockLink");
 
         XElement removeAction = Named(window, "InspectorRemoveButton");
         Assert.Equal(A + "MenuItem", removeAction.Name);

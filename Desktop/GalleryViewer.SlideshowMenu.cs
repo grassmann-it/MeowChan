@@ -64,7 +64,7 @@ internal sealed partial class GalleryViewer
     private void InitializeSlideshowMenu()
     {
         _slideshowLoan = new PanelLoan(_overflowPanel, _slideshowHome, _slideshowFlyoutHost);
-        _slideshowMenuButton.Content = ChevronDown();
+        _slideshowMenuButton.Content = CreateToolbarChevron(WorkspaceIcons.ChevronDown);
         _slideshowSplit.Children.Add(_slideshowMenuButton);
         _slideshowFlyout.FlyoutPresenterClasses.Add("gallery-overflow");
         _slideshowFlyout.Content = _slideshowFlyoutHost;
@@ -144,7 +144,13 @@ internal sealed partial class GalleryViewer
         return false;
     }
 
-    private static Control ChevronDown() => MeowChan.Desktop.Controls.WorkspaceIcons.CreateChevron();
+    private static Control CreateToolbarChevron(string direction)
+    {
+        var chevron = WorkspaceIcons.CreateChevron(direction);
+        chevron.Classes.Add("gallery-chevron");
+        chevron.Classes.Set("gallery-chevron-sideways", direction != WorkspaceIcons.ChevronDown);
+        return chevron;
+    }
 
     private void ReturnSlideshowHome()
     {

@@ -64,7 +64,6 @@ public partial class ArchivePage
             // Restore ownership first, before rendering, bindings or sidebar layout
             // can fail again. Each repair runs even if another repair fails.
             _largeReader = false;
-            Restore(SyncArchiveDock);
             _movingMediaSidebar = true;
             Restore(() => Reparent(pane, ArchiveSplit, paneIndex));
             Restore(() => Grid.SetColumn(pane, column));
