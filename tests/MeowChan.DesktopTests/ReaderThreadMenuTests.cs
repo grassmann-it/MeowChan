@@ -47,7 +47,7 @@ public sealed class ReaderThreadMenuTests : IDisposable
         string[] expected =
         [
             "archive.capture-toggle", "watch.check", "watch.retry-media", "rules.edit-scope",
-            "post-bookmarks.open-manager", "thread.details", "thread.show-in-media", "location.open-folder", "archive.check-local-files", "location.open-source", "selection.copy-links", "watch.remove"
+            "reader.jump-to-day", "post-bookmarks.open-manager", "thread.details", "thread.show-in-media", "location.open-folder", "archive.check-local-files", "location.open-source", "selection.copy-links", "watch.remove"
         ];
         Assert.Equal(expected, ArchivePage.ReaderThreadMenuIds);
         // The builder adds exactly those entries, in that order (separators between thread management, reading, locations and removal).

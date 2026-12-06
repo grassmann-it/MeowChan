@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Avalonia.Controls;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan;
 using MeowChan.Archive;
 using MeowChan.Desktop;
@@ -23,17 +24,127 @@ internal static class NativeTransferPreviewLifecycleChecks
     internal static async Task RunAsync(MainWindow owner)
     {
         Dispatcher.UIThread.VerifyAccess();
+        await CompletedInventorySurvivesReselectionAsync(owner);
         await CancelOrCloseRejectsLatePickerAsync(owner, closeWhilePending: false);
         await CancelOrCloseRejectsLatePickerAsync(owner, closeWhilePending: true);
         await PageShowFailureUsesTheTerminalFallbackAsync(owner, showBeforeFailure: false);
         await PageShowFailureUsesTheTerminalFallbackAsync(owner, showBeforeFailure: true);
         await PageEndLifetimeTerminatesPendingPickerAsync(owner);
-        Console.WriteLine("SMOKE native transfer preview lifecycle: actual dialog Cancel/late-picker, show-failure fallback, EndLifetime, one disposal and language unsubscribe passed; synthetic local preview only, no OS picker/profile/network claim.");
+        Console.WriteLine("SMOKE native transfer preview lifecycle: completed inventory across reselection, actual dialog Cancel/late-picker, show-failure fallback, EndLifetime, one disposal and language unsubscribe passed; synthetic local preview only, no OS picker/profile/network claim.");
+    }
+
+    private static async Task CompletedInventorySurvivesReselectionAsync(MainWindow owner)
+    {
+        await using Fixture fixture = await Fixture.CreateAsync();
+        string replacement = fixture.Source + ".replacement.zip";
+        string missing = fixture.Source + ".missing.zip";
+        TaskCompletionSource<string?> picker = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource replacementEntered = Signal();
+        TaskCompletionSource releaseReplacement = Signal();
+        Queue<Task<string?>> selections = new([Task.FromResult<string?>(fixture.Source), picker.Task,
+            Task.FromResult<string?>(missing), Task.FromResult<string?>(replacement)]);
+        string? retainedDirectory = null;
+        int reads = 0;
+        fixture.Session.BeforeOpenForTests = async _ =>
+        {
+            if (Interlocked.Increment(ref reads) != 3) return;
+            replacementEntered.TrySetResult();
+            await releaseReplacement.Task;
+        };
+        fixture.Session.BeforeDirectoryCleanupForTests = directory =>
+        {
+            if (Volatile.Read(ref reads) != 1) return;
+            retainedDirectory = directory;
+            File.WriteAllText(Path.Combine(directory, "retained.marker"), "synthetic cleanup blocker");
+        };
+
+        int threadFormats = 0;
+        NativeTransferPreviewDialog dialog = fixture.CreateDialog(selections.Dequeue, key =>
+        {
+            if (key == "transfer.preview.thread") Interlocked.Increment(ref threadFormats);
+            return key switch
+            {
+                "transfer.preview.source" => "{0}",
+                "transfer.preview.lastSuccessful" => "last:{0}",
+                "transfer.preview.readingFile" => "reading:{0}",
+                "transfer.preview.rejectedFile" => "rejected:{0}",
+                "transfer.preview.errorFile" => "error:{0}",
+                "transfer.preview.thread" => "{2}",
+                _ => key
+            };
+        });
+        Task shown = dialog.ShowDialog(owner);
+        Task? choosing = null;
+        try
+        {
+            await WriteSyntheticPackageAsync(replacement, "7002");
+            await WaitUntilAsync(() => dialog.IsVisible);
+            await dialog.ChooseForTestsAsync().WaitAsync(Deadline);
+            TextBlock source = FindText("NativeTransferPreviewSource");
+            TextBlock details = FindText("NativeTransferPreviewDetails");
+            TextBlock notice = FindText("NativeTransferPreviewNotice");
+            NativeTransferPreviewSnapshot completed = fixture.Session.Current;
+            string? summaryA = dialog.SummaryText.Text;
+            string? noticeA = notice.Text;
+            Require(!string.IsNullOrEmpty(summaryA) && noticeA?.Contains("transfer.preview.cleanupRetained", StringComparison.Ordinal) == true,
+                "The first inspection did not render inventory and the forced cleanup warning.");
+
+            int formatsAfterA = Volatile.Read(ref threadFormats);
+            choosing = dialog.ChooseForTestsAsync();
+            Require(dialog.StateText.Text == "transfer.preview.choosing", "The delayed picker was not active.");
+            RequireA("opening the picker");
+            picker.SetResult(null);
+            await choosing.WaitAsync(Deadline);
+            RequireA("dismissing the picker");
+            Require(Volatile.Read(ref threadFormats) == formatsAfterA,
+                "Opening and dismissing the picker reformatted the unchanged thread details.");
+            Require(dialog.StateText.Text == "transfer.preview.ready" && fixture.Session.Current == completed
+                && Volatile.Read(ref reads) == 1, "Picker dismissal changed the completed inspection or reopened A.");
+
+            await dialog.ChooseForTestsAsync().WaitAsync(Deadline);
+            Require(dialog.StateText.Text == "rejected:" + Path.GetFileName(missing)
+                && dialog.ErrorText.Text?.StartsWith("error:" + Path.GetFileName(missing), StringComparison.Ordinal) == true,
+                "A failed replacement did not name its own file in the state and error.");
+            RequireA("rejecting a replacement");
+            Require(Volatile.Read(ref threadFormats) == formatsAfterA, "A rejected replacement reformatted the kept details.");
+
+            choosing = dialog.ChooseForTestsAsync();
+            await replacementEntered.Task.WaitAsync(Deadline);
+            Require(dialog.StateText.Text == "reading:" + Path.GetFileName(replacement),
+                "The running replacement inspection was not named.");
+            RequireA("reading a replacement");
+            releaseReplacement.SetResult();
+            await choosing.WaitAsync(Deadline);
+            Require(dialog.StateText.Text == "transfer.preview.ready" && source.Text == Path.GetFileName(replacement)
+                && details.Text == "7002" && notice.Text == noticeA && string.IsNullOrEmpty(dialog.ErrorText.Text)
+                && Volatile.Read(ref reads) == 3, "Only the successful replacement should publish its inventory and filename.");
+
+            TextBlock FindText(string name) => dialog.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Name == name);
+            void RequireA(string step) => Require(source.Text == (dialog.StateText.Text == "transfer.preview.ready" || dialog.StateText.Text == "transfer.preview.choosing" && dialog.ErrorText.Text == string.Empty
+                    ? Path.GetFileName(fixture.Source) : "last:" + Path.GetFileName(fixture.Source)) && details.Text == "7001"
+                && dialog.SummaryText.Text == summaryA && notice.Text == noticeA,
+                $"The completed filename, inventory or cleanup warning changed while {step}.");
+        }
+        finally
+        {
+            picker.TrySetResult(null);
+            releaseReplacement.TrySetResult();
+            dialog.Close();
+            await shown.WaitAsync(Deadline);
+            await dialog.TerminateAsync().WaitAsync(Deadline);
+            if (choosing != null) await choosing.WaitAsync(Deadline);
+            File.Delete(replacement);
+            if (retainedDirectory != null)
+            {
+                File.Delete(Path.Combine(retainedDirectory, "retained.marker"));
+                Directory.Delete(retainedDirectory, recursive: false);
+            }
+        }
     }
 
     private static async Task CancelOrCloseRejectsLatePickerAsync(MainWindow owner, bool closeWhilePending)
     {
-        using Fixture fixture = await Fixture.CreateAsync();
+        await using Fixture fixture = await Fixture.CreateAsync();
         TaskCompletionSource pickerEntered = Signal();
         TaskCompletionSource releasePicker = Signal();
         TaskCompletionSource pickerReturned = Signal();
@@ -47,7 +158,7 @@ internal static class NativeTransferPreviewLifecycleChecks
         }
 
         int labels = 0;
-        NativeTransferPreviewDialog dialog = new(fixture.Session, Picker, key => { ++labels; return key; });
+        NativeTransferPreviewDialog dialog = fixture.CreateDialog(Picker, key => { ++labels; return key; });
         Require(dialog.IsLanguageSubscribedForTests, "The live dialog never subscribed to Texts.Changed.");
         Task shown = dialog.ShowDialog(owner);
         Task? choosing = null;
@@ -290,44 +401,65 @@ internal static class NativeTransferPreviewLifecycleChecks
         }
     }
 
-    private sealed class Fixture : IDisposable
+    private sealed class Fixture : IAsyncDisposable
     {
         internal string Work { get; }
         internal string Source { get; }
-        internal NativeTransferPreviewSession Session { get; }
+        // The tests inspect the session after handing ownership to the dialog.
+        internal NativeTransferPreviewSession Session => _session;
+        private readonly NativeTransferPreviewSession _session;
+        private bool _dialogOwnsSession;
 
-        private Fixture(string work, string source, NativeTransferPreviewSession session)
-        { Work = work; Source = source; Session = session; }
+        private Fixture(string work, string source)
+        {
+            Work = work;
+            Source = source;
+            _session = new NativeTransferPreviewSession(work);
+        }
 
         internal static async Task<Fixture> CreateAsync()
         {
             string work = ArchivePage.CreateTransferPreviewWorkDirectory();
+            string source = Path.Combine(TemporaryWorkspacePaths.TempRoot,
+                "meowchan-transfer-preview-smoke-" + Guid.NewGuid().ToString("N") + ".zip");
             try
             {
-                string source = Path.Combine(TemporaryWorkspacePaths.TempRoot,
-                    "meowchan-transfer-preview-smoke-" + Guid.NewGuid().ToString("N") + ".zip");
                 await WriteSyntheticPackageAsync(source);
-                return new Fixture(work, source, new NativeTransferPreviewSession(work));
+                return new Fixture(work, source);
             }
             catch
             {
+                try { File.Delete(source); } catch { }
                 try { Directory.Delete(work, recursive: false); } catch { }
                 throw;
             }
         }
 
-        public void Dispose()
+        internal NativeTransferPreviewDialog CreateDialog(Func<Task<string?>> chooseFile, Func<string, string> label)
         {
-            // The dialog is the sole session owner after construction. Never call
-            // Session.DisposeAsync here; the terminal assertions above cover ownership.
-            try { File.Delete(Source); } catch { }
-            try { Directory.Delete(Work, recursive: false); } catch { }
+            if (_dialogOwnsSession) throw new InvalidOperationException("The dialog already owns the session.");
+            NativeTransferPreviewDialog dialog = new(_session, chooseFile, label);
+            _dialogOwnsSession = true;
+            return dialog;
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            try
+            {
+                if (!_dialogOwnsSession) await _session.DisposeAsync();
+            }
+            finally
+            {
+                try { File.Delete(Source); } catch { }
+                try { Directory.Delete(Work, recursive: false); } catch { }
+            }
         }
     }
 
-    private static async Task WriteSyntheticPackageAsync(string path)
+    private static async Task WriteSyntheticPackageAsync(string path, string thread = "7001")
     {
-        ResourceId id = new("4chan", "b", "7001");
+        ResourceId id = new("4chan", "b", thread);
         TransferPost post = new(new("15", 1, PostFieldPresence.All, Subject: "synthetic",
             Html: "<p>inert synthetic preview</p>", Attachments: ImmutableArray<CapturedAttachment>.Empty), []);
         NativeTransferCatalog catalog = new(When,

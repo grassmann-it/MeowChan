@@ -6,6 +6,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.WorkViews;
@@ -129,10 +130,10 @@ internal sealed class BooruPage : UserControl, IDisposable
         // normal page insets, a bounded body for the results viewport, and the workbench's notes below.
         Grid layout = new() { Name = "BooruPageLayout", RowDefinitions = new RowDefinitions("Auto,*,Auto") };
         header.Classes.Add("workspace-page-header");
-        Border heading = new() { Name = "BooruPageHeader", Child = header, Margin = new Thickness(WorkspaceMetrics.Space12, PageHeader.PageTopOffset, WorkspaceMetrics.Space12, WorkspaceMetrics.Space8) };
+        Border heading = new() { Name = "BooruPageHeader", Child = header, [!MarginProperty] = new DynamicResourceExtension(WorkspaceTokens.InsetPageHeading) };
         ScrollViewer scroll = new()
         {
-            Name = "BooruPageScroll", Content = body, Padding = new Thickness(WorkspaceMetrics.Space12),
+            Name = "BooruPageScroll", Content = body, [!PaddingProperty] = new DynamicResourceExtension(WorkspaceTokens.InsetPage),
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled
         };

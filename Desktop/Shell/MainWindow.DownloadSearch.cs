@@ -4,6 +4,7 @@ using System.Collections.ObjectModel;
 using System.Linq;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
@@ -19,6 +20,7 @@ public partial class MainWindow
     private bool _refreshingDownloadSearch;
     private bool _steppingDownloadSearch;
     private bool _downloadSearchOpen;
+    private DownloadStatusFilter _downloadStatusFilter = DownloadStatusFilter.All;
     private long _downloadSearchQueryRevision;
     private long _appliedDownloadSearchRevision = -1;
     private long _applyingDownloadSearchRevision;
@@ -37,6 +39,8 @@ public partial class MainWindow
     private readonly Dictionary<long, long> _threadFilterExclusions = new();
     private readonly Dictionary<long, long> _boardFilterExclusions = new();
     public string DownloadSearchText => this.FindControl<TextBox>("DownloadSearchInput")?.Text ?? string.Empty;
+    internal DownloadStatusFilter DownloadStatusFilter => _downloadStatusFilter;
+    internal bool HasActiveDownloadFilter => !string.IsNullOrWhiteSpace(DownloadSearchText) || _downloadStatusFilter != DownloadStatusFilter.All;
     // This is the cardinality of the live filtered collections, never the historical cache.
     // Only publish it after an authoritative frame AND the current query have finished applying.
     private bool DownloadResultsCurrent => _restoreCompleted && !_isClosing && !_startupPreviewShown
@@ -95,21 +99,62 @@ public partial class MainWindow
         else if (fromFoldedButton) DownloadSearchButton.Focus();
     }
 
+    private void OnDownloadStatusFilterClick(object? sender, RoutedEventArgs e)
+    {
+        if (!_workspaceInitialized || sender is not ToggleButton button) return;
+        DownloadStatusFilter selected = ParseDownloadStatusFilter(button.Tag);
+        if (_downloadStatusFilter == selected)
+        {
+            // Radio-toggle behavior: keep the active chip selected when clicked again.
+            button.IsChecked = true;
+            return;
+        }
+        _downloadStatusFilter = selected;
+        _downloadFilterRevision++;
+        _downloadSearchQueryRevision++;
+        RefreshDownloadSearchPresentation();
+        _sessionRefresh.RequestImmediate();
+    }
+
+    private static DownloadStatusFilter ParseDownloadStatusFilter(object? tag) => tag switch
+    {
+        DownloadStatusFilter filter => filter,
+        string name when Enum.TryParse(name, ignoreCase: true, out DownloadStatusFilter parsed) && Enum.IsDefined(parsed) => parsed,
+        _ => DownloadStatusFilter.All
+    };
+
     private void OnDownloadSearchEmptyAction(object? sender, RoutedEventArgs e)
     {
         if (!CanFocusDownloadSearch || !DownloadResultsCurrent || VisibleResultCount != 0
-            || string.IsNullOrWhiteSpace(DownloadSearchText)) return;
+            || !HasActiveDownloadFilter) return;
 
         bool boards = DownloadsTabs.SelectedIndex == 1;
         if ((boards ? VisibleThreads.Count : VisibleBoards.Count) > 0)
         {
             DownloadsTabs.SelectedIndex = boards ? 0 : 1;
-            if (!DownloadList(!boards).Focus()) FocusDownloadSearch();
+            if (!DownloadList(!boards).Focus() && (!string.IsNullOrWhiteSpace(DownloadSearchText) || _downloadSearchOpen))
+                FocusDownloadSearch();
         }
         else
         {
-            FocusDownloadSearch();
-            OnDownloadSearchClear(sender, e);
+            bool hadText = !string.IsNullOrWhiteSpace(DownloadSearchText);
+            if (_downloadStatusFilter != DownloadStatusFilter.All)
+            {
+                _downloadStatusFilter = DownloadStatusFilter.All;
+                _downloadFilterRevision++;
+                _downloadSearchQueryRevision++;
+            }
+            if (hadText)
+            {
+                FocusDownloadSearch();
+                OnDownloadSearchClear(sender, e);
+            }
+            else
+            {
+                RefreshDownloadSearchPresentation();
+                _sessionRefresh.RequestImmediate();
+                if (!DownloadList(boards).Focus()) DownloadStatusFilterAll.Focus();
+            }
         }
     }
 
@@ -125,7 +170,7 @@ public partial class MainWindow
     private void CaptureDownloadSearchInput()
     {
         _applyingDownloadSearchRevision = _downloadSearchQueryRevision;
-        _applyingDownloadQuery = new DownloadSearch.Query(DownloadSearchText);
+        _applyingDownloadQuery = new DownloadSearch.Query(DownloadSearchText, _downloadStatusFilter);
         _retainedThreadSelection = DownloadList(false).SelectedItems.OfType<ThreadRow>().Where(row => !row.IsHistorical).ToArray();
         _retainedBoardSelection = DownloadList(true).SelectedItems.OfType<BoardRow>().ToArray();
         _retainedThreadSet = new(_retainedThreadSelection);
@@ -237,13 +282,15 @@ public partial class MainWindow
     private void RefreshDownloadSearchPresentation()
     {
         if (!_workspaceInitialized) return;
-        bool active = !string.IsNullOrWhiteSpace(DownloadSearchText);
+        bool textActive = !string.IsNullOrWhiteSpace(DownloadSearchText);
+        bool statusActive = _downloadStatusFilter != DownloadStatusFilter.All;
+        bool active = textActive || statusActive;
         bool watchers = IsDownloadsWatcherTab;
-        DownloadSearchBar.IsVisible = !watchers && (_downloadSearchOpen || active);
+        DownloadSearchBar.IsVisible = !watchers && (_downloadSearchOpen || textActive);
         DownloadSearchInput.IsVisible = _downloadSearchOpen;
         DownloadSearchButton.IsChecked = _downloadSearchOpen;
         // While the field is shown its own clear button is the way to empty it; the bar button covers the folded bar.
-        DownloadSearchClear.IsVisible = active && !_downloadSearchOpen;
+        DownloadSearchClear.IsVisible = textActive && !_downloadSearchOpen;
         TextBlock summary = DownloadSearchSummary;
         Grid.SetColumn(summary, _downloadSearchOpen ? 1 : 0);
         Grid.SetColumnSpan(summary, _downloadSearchOpen ? 1 : 2);
@@ -256,12 +303,13 @@ public partial class MainWindow
             ToolTip.SetTip(WorkspaceCounts, pending);
             AutomationProperties.SetName(WorkspaceCounts, pending);
         }
-        summary.Text = !current ? pending + (active && !_downloadSearchOpen ? " · " + DownloadSearchText : string.Empty)
-            : active && !_downloadSearchOpen ? Texts.Count("downloads.searchActive", VisibleResultCount, VisibleResultCount, DownloadSearchText)
+        summary.Text = !current ? pending + (textActive && !_downloadSearchOpen ? " · " + DownloadSearchText : string.Empty)
+            : textActive && !_downloadSearchOpen ? Texts.Count("downloads.searchActive", VisibleResultCount, VisibleResultCount, DownloadSearchText)
             : Texts.Count("downloads.searchCount", VisibleResultCount);
         ToolTip.SetTip(summary, summary.Text);
         AutomationProperties.SetName(summary, summary.Text);
         bool boards = DownloadsTabs.SelectedIndex == 1;
+        RefreshDownloadStatusFilterBar(watchers, boards, current);
         ThreadsResultPanel.IsVisible = !watchers && !boards;
         BoardsResultPanel.IsVisible = !watchers && boards;
         DownloadsWatcherPanel.IsVisible = watchers;
@@ -269,19 +317,28 @@ public partial class MainWindow
         // nor an absent/broken cache can establish a session count or a failed literal search.
         ThreadsTab.Header = current ? Texts.T("downloads.threadsCount", VisibleThreads.Count) : Texts.T("downloads.threads");
         BoardsTab.Header = current ? Texts.T("downloads.boardsCount", VisibleBoards.Count) : Texts.T("downloads.boards");
-        ThreadsEmptyState.Text = current ? Texts.T(active ? "downloads.searchEmpty" : "downloads.empty") : pending;
-        BoardsEmptyState.Text = current ? Texts.T(active ? "downloads.searchEmpty" : "downloads.boardsEmpty") : pending;
-        ThreadsEmptyState.IsVisible = _startupPreviewShown ? HistoricThreads.Count == 0 : VisibleThreads.Count == 0;
-        ThreadsEmptyPanel.IsVisible = ThreadsEmptyState.IsVisible;
-        ThreadsEmptyImportButton.IsVisible = ThreadsEmptyState.IsVisible && current && !active;
-        BoardsEmptyState.IsVisible = VisibleBoards.Count == 0;
-        BoardsEmptyPanel.IsVisible = BoardsEmptyState.IsVisible;
-        BoardsEmptyImportButton.IsVisible = BoardsEmptyState.IsVisible && current && !active;
+        bool threadsEmpty = _startupPreviewShown ? HistoricThreads.Count == 0 : VisibleThreads.Count == 0;
+        bool boardsEmpty = VisibleBoards.Count == 0;
+        ThreadsEmptyPanel.Title = current && threadsEmpty && !watchers && !boards
+            ? Texts.T(active ? "emptyState.downloads.searchTitle" : "emptyState.downloads.title") : null;
+        BoardsEmptyPanel.Title = current && boardsEmpty && !watchers && boards
+            ? Texts.T(active ? "emptyState.downloads.searchTitle" : "emptyState.downloads.title") : null;
+        ThreadsEmptyState.Text = current ? Texts.T(active ? "emptyState.downloads.searchDescription" : "emptyState.downloads.description") : pending;
+        BoardsEmptyState.Text = current ? Texts.T(active ? "emptyState.downloads.searchDescription" : "emptyState.downloads.description") : pending;
+        ThreadsEmptyPanel.RefreshAutomation();
+        BoardsEmptyPanel.RefreshAutomation();
+        ThreadsEmptyState.IsVisible = threadsEmpty;
+        ThreadsEmptyPanel.IsVisible = threadsEmpty;
+        ThreadsEmptyImportButton.IsVisible = threadsEmpty && current && !active;
+        BoardsEmptyState.IsVisible = boardsEmpty;
+        BoardsEmptyPanel.IsVisible = boardsEmpty;
+        BoardsEmptyImportButton.IsVisible = boardsEmpty && current && !active;
         string? actionLabel = null;
         if (!watchers && current && active && VisibleResultCount == 0)
         {
             int matches = boards ? VisibleThreads.Count : VisibleBoards.Count;
-            actionLabel = matches == 0 ? Texts.T("downloads.searchClearQuery")
+            actionLabel = matches == 0
+                ? Texts.T(textActive ? "downloads.searchClearQuery" : "downloads.statusFilter.reset")
                 : boards ? Texts.Count("downloads.searchShowThreads", matches)
                 : Texts.Count("downloads.searchShowBoards", matches);
         }
@@ -291,6 +348,30 @@ public partial class MainWindow
         TextBox input = DownloadSearchInput;
         input.PlaceholderText = Texts.T("downloads.searchPlaceholder");
         AutomationProperties.SetName(input, Texts.T("downloads.searchPlaceholder"));
+    }
+
+    private void RefreshDownloadStatusFilterBar(bool watchers, bool boards, bool current)
+    {
+        bool showBar = !watchers && !_startupPreviewShown
+            && (UrlList.Count > 0 || BoardsList.Count > 0 || _downloadStatusFilter != DownloadStatusFilter.All);
+        DownloadStatusFilterBar.IsVisible = showBar;
+        (int all, int active, int waiting, int problems) = boards
+            ? DownloadSearch.CountByStatus(BoardsList)
+            : DownloadSearch.CountByStatus(UrlList);
+        UpdateDownloadStatusFilterChip(DownloadStatusFilterAll, DownloadStatusFilter.All, "all", all, current);
+        UpdateDownloadStatusFilterChip(DownloadStatusFilterActive, DownloadStatusFilter.Active, "active", active, current);
+        UpdateDownloadStatusFilterChip(DownloadStatusFilterWaiting, DownloadStatusFilter.Waiting, "waiting", waiting, current);
+        UpdateDownloadStatusFilterChip(DownloadStatusFilterProblems, DownloadStatusFilter.Problems, "problems", problems, current);
+    }
+
+    private void UpdateDownloadStatusFilterChip(ToggleButton chip, DownloadStatusFilter filter, string key, int count, bool current)
+    {
+        string name = Texts.T("downloads.statusFilter." + key);
+        string label = current ? Texts.T("downloads.statusFilter.chip", name, count) : name;
+        if (!Equals(chip.Content, label)) chip.Content = label;
+        if (AutomationProperties.GetName(chip) != label) AutomationProperties.SetName(chip, label);
+        bool selected = _downloadStatusFilter == filter;
+        if (chip.IsChecked != selected) chip.IsChecked = selected;
     }
 
     private static void UpdateDownloadSearchEmptyAction(Button button, string? label)

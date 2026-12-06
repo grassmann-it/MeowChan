@@ -34,15 +34,24 @@ internal sealed partial class GalleryViewer
         MenuExplanationRequested?.Invoke(string.IsNullOrWhiteSpace(reason) ? MediaMenuReasons.Unavailable : reason);
     }
 
+    private bool _focusThreadSectionOnTagPanelOpen;
+
     // Ctrl+Shift+T: the tag panel, or why the shown medium has none (the reason the Tags row and segment show).
-    private void RequestTagsByKey()
+    private void RequestTagsByKey(bool expandThreadDock = false)
     {
         if (!_tagPanelOpen && !CanOpenTagInputNow && _entry != null && !(_tagNames != null && CanRequestFavorite))
         {
             ExplainBlocked(_tagsUnavailableReason ?? MediaMenuReasons.TagsUnknown);
             return;
         }
-        RequestTags();
+        if (expandThreadDock && !_tagPanelOpen)
+        {
+            ThreadDockExpanded = true;
+            ThreadDockExpandedChanged?.Invoke(true);
+            _focusThreadSectionOnTagPanelOpen = true;
+        }
+        try { RequestTags(); }
+        finally { _focusThreadSectionOnTagPanelOpen = false; }
     }
 
     // "Back to image" (gallery.context-close, unbound by default): the side panel's ×, by key. The focus returns to the picture.

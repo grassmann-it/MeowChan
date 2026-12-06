@@ -18,6 +18,7 @@ public sealed class DialogMd3Tests
     [Fact]
     public void FillTakesTheXamlButtonsOutOfTheirPanelsAndOrdersThemPrimaryLast()
     {
+        using IDisposable desktop = PlatformManners.OverrideForTests(PlatformDesktop.LinuxGnome);
         Button reload = new() { Name = "Reload" }, close = new() { Name = "Close" }, save = new() { Name = "Save" };
         TextBlock status = new() { Name = "Status" };
         ScrollViewer statusHost = new() { Name = "StatusHost", Content = status };
@@ -43,6 +44,7 @@ public sealed class DialogMd3Tests
     [Fact]
     public void FillWithoutAStatusLeavesOnlyTheActions()
     {
+        using IDisposable desktop = PlatformManners.OverrideForTests(PlatformDesktop.LinuxGnome);
         Button close = new(), save = new();
         Border host = new() { Child = new WrapPanel { Children = { close, save } } };
         DialogFooter.Fill(host, save, new Control[] { close });
@@ -55,7 +57,7 @@ public sealed class DialogMd3Tests
     {
         string source = File.ReadAllText(Source("Desktop/Controls/DialogPrompt.cs"));
         Assert.Contains("DialogWindow.Create(title, DialogSize.S, modal: true, heightToContent: true)", source);
-        Assert.Contains("DialogFooter.Build(accept, new Control[] { cancel })", source);
+        Assert.Contains("DialogFooter.Build(accept, others)", source);
         Assert.Contains("DialogEscape.Attach(window, close: () => window.Close(false));", source);
         Assert.Contains("cancel.Focus()", source);
         Assert.DoesNotContain("Key.Escape", source);
@@ -85,7 +87,10 @@ public sealed class DialogMd3Tests
     public void ArchiveDeletionKeepsCancelBeforeTheDestructiveActionAndNeverClosesWhileDeleting()
     {
         string source = File.ReadAllText(Source("Desktop/Shell/MainWindow.ArchiveDeletion.cs"));
-        Assert.Contains("DialogFooter.Build(delete, new Control[] { cancel, ratingRetry, tagRetry, galleryRetry }, status, statusAbove: true)", source);
+        Assert.Contains("DialogFooter.Build(delete, new Control[] { cancel }, status, statusAbove: true,", source);
+        // The retries are managing actions (rule 2.1): leading, never between Cancel and the destructive action.
+        Assert.Contains("leading: new Control[] { ratingRetry, tagRetry, galleryRetry }", source);
+        Assert.Contains("maximize: false", source);
         Assert.Contains("DialogEscape.Attach(dialog, isBusy: () => executing);", source);
         Assert.Contains("dialog.Closing += (_, e) => { if (executing) e.Cancel = true; };", source);
     }
@@ -94,7 +99,8 @@ public sealed class DialogMd3Tests
     public void OriginalExportHasItsPrimaryActionRightMostAndEscapeStopsARunningCopyFirst()
     {
         string source = File.ReadAllText(Source("Desktop/Views/Archive/ArchivePage.Favorites.cs"));
-        Assert.Contains("DialogFooter.Build(start, new Control[] { cancel, openFolder },", source);
+        Assert.Contains("DialogFooter.Build(start, new Control[] { cancel },", source);
+        Assert.Contains("leading: new Control[] { openFolder }", source);
         Assert.Contains("DialogEscape.Attach(dialog, tryCancelLocal: () =>", source);
         Assert.Contains("run.Cancel();", source);
     }
@@ -132,16 +138,17 @@ public sealed class DialogMd3Tests
     }
 
     [Fact]
-    public void SavedSearchesKeepTheirOwnMinimumHeightAboveTheStepsMinimum()
+    public void SavedSearchesUseTheStepMinimumWithLeanFooterAndApplyPrimaryRightMost()
     {
-        double step = WorkspaceMetrics.DialogMinimumSize(DialogSize.L).Height;
-        Assert.True(SavedArchiveSearchesDialog.MinimumHeight >= step, "the footer's eight actions never need less than the step");
         string source = File.ReadAllText(Source("Desktop/Views/Collections/SavedArchiveSearchesDialog.axaml.cs"));
-        Assert.Contains("MinHeight = Math.Max(MinHeight, MinimumHeight);", source);
-        // Apply (primary) right-most, Close left of it.
-        int close = source.IndexOf("Button(\"SavedSearchClose\")", StringComparison.Ordinal);
-        Assert.True(close > source.IndexOf("DialogFooter.Fill(", StringComparison.Ordinal));
+        Assert.Contains("DialogWindow.Configure(this, DialogSize.L, modal: true);", source);
+        Assert.DoesNotContain("MinHeight = Math.Max", source);
+        // Apply (primary) right-most, Close left of it; Reload/Recover lead on the left while list management sits by the list.
+        int fill = source.IndexOf("DialogFooter.Fill(", StringComparison.Ordinal);
+        int close = source.IndexOf("Button(\"SavedSearchClose\")", fill, StringComparison.Ordinal);
+        Assert.True(fill >= 0 && close > fill);
         Assert.Contains("DialogFooter.Fill(this.FindControl<Border>(\"DialogFrameFooter\")!, Button(\"SavedSearchApply\"),", source);
+        Assert.Contains("leading: [Button(\"SavedSearchReload\"), Button(\"SavedSearchRecover\")]", source);
     }
 
     [Fact]

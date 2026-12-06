@@ -197,6 +197,7 @@ public sealed partial class MediaPage
         WireFlag(_favoritesOnly, MediaFilterField.Favorite);
         WireFlag(_withoutMediaTags, MediaFilterField.Untagged);
         WireFlag(_missing, MediaFilterField.Missing);
+        InitializeRejectsFilter();
         AttachedToVisualTree += (_, _) =>
         {
             _owner = TopLevel.GetTopLevel(this) as Window;
@@ -303,6 +304,7 @@ public sealed partial class MediaPage
             _favoritesOnly.IsChecked = HasField(MediaFilterField.Favorite);
             _withoutMediaTags.IsChecked = HasField(MediaFilterField.Untagged);
             _missing.IsChecked = HasField(MediaFilterField.Missing);
+            SyncRejectControls();
             RenderSourceOptions();
         }
         finally { _localizing = localizing; }
@@ -421,6 +423,7 @@ public sealed partial class MediaPage
             _tagMode.SelectedIndex = 0;
             _terms.Clear();
             _threadTitle = null;
+            ResetRejectsFilterState();
             SyncFilterControls();
         }
         finally { _localizing = false; }
@@ -507,9 +510,9 @@ public sealed partial class MediaPage
     {
         if (term.Field == MediaFilterField.Tag) return ToggleTagFilter(Guid.Parse(term.Value));
         IReadOnlyList<MediaFilterTerm> next = MediaFilterTermSet.Toggled(_terms.ToArray(), term);
-        // MP4: a source tag that switches lists counts against the tags-per-list limit of its new list.
-        if (term.Field == MediaFilterField.SourceTag && _terms.FirstOrDefault(other => MediaFilterTermSet.Identity(other) == MediaFilterTermSet.Identity(term)) is { } held
-            && SourceTagRefusal(held.Toggled()) is { } limit)
+        // A tag, artist or kind term that switches lists counts against its new list.
+        if (_terms.FirstOrDefault(other => MediaFilterTermSet.Identity(other) == MediaFilterTermSet.Identity(term)) is { } held
+            && TagListTermRefusal(held.Toggled()) is { } limit)
         {
             ShowFilterError(limit);
             return limit;
@@ -753,6 +756,7 @@ public sealed partial class MediaPage
             (_filterChips, "media.filter.active")
         }) AutomationProperties.SetName(control, Texts.T(key));
         LocalizeFilterGrid();
+        LocalizeRejects();
         SyncFilterControls();
         RenderTagOptions();
         RenderFilterChips();
@@ -803,13 +807,30 @@ public sealed partial class MediaPage
             _nameFilter.Text = query;
             _nameFilter.FlushQuery();
             FocusSearch();
+        },
+        keepCurrent: () =>
+        {
+            if (_lifetime.IsCancellationRequested) return;
+            SetFocusMode(false);
+            void FocusKeep()
+            {
+                if (_lifetime.IsCancellationRequested || !_nameFilter.IsEffectivelyVisible) return;
+                // Focus first because Tab navigation selects all text on focus; collapse the selection to the end afterwards.
+                _nameFilter.Focus(NavigationMethod.Tab);
+                int end = (_nameFilter.Text ?? string.Empty).Length;
+                _nameFilter.SelectionStart = end;
+                _nameFilter.SelectionEnd = end;
+                _nameFilter.CaretIndex = end;
+            }
+            if (_nameFilter.IsEffectivelyVisible) FocusKeep();
+            else Dispatcher.UIThread.Post(FocusKeep, DispatcherPriority.Loaded);
         });
     }
 
     // The shortcut in the tooltip follows the user's current binding.
     private void UpdateSearchTip() => ToolTip.SetTip(_nameFilter, CommandBindings.Tooltip("input.focus-media-search") + "\n" + SearchQueryTip());
 
-    private static string SearchQueryTip() => Texts.T("media.query.tip") + "\n" + Texts.T("media.query.tip.person");
+    private static string SearchQueryTip() => Texts.T("media.query.tip") + "\n" + Texts.T("media.query.tip.person") + "\n" + Texts.T("media.query.tip.sourceCategory");
 
     // The count belongs to the text that produced it: none for an empty name or a refused filter.
     private void UpdateSearchResult()

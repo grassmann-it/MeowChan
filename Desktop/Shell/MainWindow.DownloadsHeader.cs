@@ -32,7 +32,7 @@ public partial class MainWindow
         modes.DropDownClosed += (_, _) => RefreshWorkspaceModeDescriptions();
     }
 
-    private bool DownloadSearchFiltersList => !string.IsNullOrWhiteSpace(DownloadSearchText);
+    private bool DownloadSearchFiltersList => HasActiveDownloadFilter;
 
     // "Copy list URLs" copies what the Threads and Boards lists show: every row without a search, and with a search exactly
     // the rows the search leaves in either tab (the collections the grids display). Both tabs, because the action sits
@@ -111,6 +111,7 @@ public partial class MainWindow
 
     private static readonly string[] DownloadsHeaderCommandButtons = ["DownloadSearchButton", "DownloadsColumnsButton", "CopyAllUrlsButton"];
     private (WorkView View, object? Languages, object Shortcuts)? _downloadsHeaderLayoutKey;
+    private bool _downloadsToolbarCustomizable;
 
     /// <summary>Toolbar measure passes that were requested (diagnostics and tests).</summary>
     internal int DownloadsHeaderLayoutInvalidations { get; private set; }
@@ -123,6 +124,11 @@ public partial class MainWindow
     private void UpdateDownloadsHeaderLayout(bool geometryChanged = false)
     {
         if (!_workspaceInitialized) return;
+        if (!_downloadsToolbarCustomizable)
+        {
+            _downloadsToolbarCustomizable = true;
+            ToolbarCustomizer.Attach(WorkspaceListActions, () => ConfiguredWorkView); // R15
+        }
         // Availability follows the rows (Copy URLs needs a URL) and stays live on every refresh.
         foreach (string name in DownloadsHeaderCommandButtons)
             CommandBindings.Refresh(WorkspaceControl<Button>(name));

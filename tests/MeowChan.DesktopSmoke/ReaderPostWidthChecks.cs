@@ -8,7 +8,10 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
+using ArchiveCatalog = MeowChan.Archive.ArchiveCatalog;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Theming;
 using MeowChan.Interfaces;
 
 namespace MeowChan.DesktopSmoke;
@@ -80,6 +83,114 @@ internal static class ReaderPostWidthChecks
                 await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
             }, exception => Console.Error.WriteLine("SMOKE cleanup failed in ReaderPostWidthChecks: " + exception));
         }
+    }
+
+    internal static async Task RunTypographyAsync(MainWindow window)
+    {
+        var app = Application.Current!;
+        ThemeVariant? savedTheme = app.RequestedThemeVariant;
+        string savedLanguage = Texts.Language;
+        Config saved = window.SessionHost.Config;
+        Config draft = saved.Clone();
+        if (DensityScrollBenchmark.Enabled) await DensityScrollBenchmark.CheckWorkspaceAsync(window);
+        SmokeNavigation.GoTo(window, MainWindow.WorkspacePage.Archive);
+        ArchivePage page = window.ArchivePage;
+        ReaderMediaPreferences mediaBefore = ReaderSmokeSetup.Choose(page, sidebar: false);
+        try
+        {
+            await Program.WaitUntilAsync(() => !page.IsBusy);
+            page.FindControl<TextBox>("ArchiveSearchText")!.Text = "Post width scroll";
+            await page.ApplySearchAsync();
+            page.FindControl<ListBox>("ArchiveThreads")!.SelectedIndex = 0;
+            await Program.WaitUntilAsync(() => !page.IsBusy && page.CurrentThread?.Summary.Id == Scrolling);
+            Click(page.FindControl<Button>("ArchiveReadPosts")!);
+            var host = window.FindControl<ContentControl>("ReaderHost")!;
+            await Program.WaitUntilAsync(() => host.IsVisible && !page.IsBusy);
+            await page.MediaLoadTask;
+            var list = page.FindControl<ListBox>("ArchivePosts")!;
+            var scroll = list.GetVisualDescendants().OfType<ScrollViewer>().First();
+            if (DensityScrollBenchmark.Enabled)
+            {
+                await Flush(window);
+                await DensityScrollBenchmark.RunAsync(window, "reader", Math.Min(120, (scroll.Extent.Height - scroll.Viewport.Height) / 91),
+                    offset => scroll.Offset = new Vector(0, offset), () => scroll.Offset.Y);
+                return;
+            }
+            var footer = window.FindControl<Border>("WorkspaceNavigation")!;
+            var footerButtons = window.FindControl<StackPanel>("WorkspaceNavigationButtons")!;
+            var mode = window.FindControl<ComboBox>("WorkspaceModeComboBox")!;
+            var header = window.FindControl<Grid>("WorkspaceTitleBar")!;
+            var monitor = window.FindControl<Button>("TransferSpeed")!;
+
+            window.Height = 640;
+            foreach (double width in new[] { 860d, 900d, 1440d })
+            {
+                window.Width = width;
+                await Program.WaitUntilAsync(() => PresentationChecks.MatchesRequestedSize(window, width, 640));
+                Require(Math.Abs(window.RenderScaling - 1.5) < 0.025, $"Typography requires actual 150% DPI, got {window.RenderScaling}.");
+                foreach (ThemeVariant variant in new[] { ThemeVariant.Dark, ThemeVariant.Light })
+                foreach (string language in new[] { "de", "ru" })
+                foreach (var (ui, reader, height) in new[] { (90, 11, 115), (150, 24, 185) })
+                {
+                    app.RequestedThemeVariant = variant;
+                    Texts.SetLanguage(language);
+                    Apply(ui, reader, height);
+                    await ShowAsync(window, list, "8000");
+                    var post = Realized(list, "8000")!.GetVisualDescendants().OfType<ReaderBodyTextBlock>().Single();
+                    string scene = $"{language}-{variant}-{width:0}-ui{ui}-reader{reader}";
+                    Require(post.FontSize == reader && post.LineHeight == ReaderBodyTextBlock.ReadingLineHeight(reader, height), "Reader typography did not apply live: " + scene);
+                    Require(window.FontSize == DesignTokenRuntime.Current(variant).Typography.Body.SizeDip, "Window typography did not apply live: " + scene);
+                    foreach (Control control in footerButtons.Children.Where(control => control.IsVisible).Append(mode))
+                        Require(Inside(control, footer), $"Footer item {control.Name} is clipped: {scene}");
+                    if (monitor.IsEffectivelyVisible)
+                        Require(Inside(monitor, header), "The transfer monitor is clipped: " + scene);
+                    Program.CaptureWindow(window, $"smoke-typography-{scene}.png");
+                }
+            }
+
+            window.Width = 860;
+            Texts.SetLanguage(savedLanguage);
+            await Program.WaitUntilAsync(() => PresentationChecks.MatchesRequestedSize(window, 860, 640));
+            foreach (var (ui, reader, height) in new[] { (100, 15, 145), (90, 11, 115), (150, 24, 185), (100, 15, 145), (150, 24, 185), (90, 11, 115) })
+            {
+                Apply(ui, reader, height);
+                scroll.Offset = default;
+                await Flush(window);
+                long before = ReaderPostLayout.MeasurePasses;
+                double[] samples = new double[90];
+                double distance = Math.Min(180, (scroll.Extent.Height - scroll.Viewport.Height) / (samples.Length + 1));
+                Require(distance > 0, "The typography fixture must scroll at every size.");
+                for (int step = 0; step < samples.Length; step++)
+                {
+                    long start = Stopwatch.GetTimestamp();
+                    scroll.Offset = new Vector(0, scroll.Offset.Y + distance);
+                    window.UpdateLayout();
+                    await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Render);
+                    samples[step] = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+                }
+                Array.Sort(samples);
+                Console.WriteLine($"SMOKE typography scroll: ui={ui}% reader={reader}dip line={height}% stepDip={distance:F1} measurements={ReaderPostLayout.MeasurePasses - before} p95Ms={samples[85]:F2}");
+            }
+        }
+        finally
+        {
+            Texts.SetLanguage(savedLanguage);
+            app.RequestedThemeVariant = savedTheme;
+            ThemeRuntime.TryApplyConfiguration(saved, out _);
+            page.ApplyReaderTypography(saved.EffectiveReaderFontDip, saved.EffectiveReaderLineHeightPercent);
+            ReaderSmokeSetup.Restore(page, mediaBefore);
+        }
+
+        void Apply(int ui, int reader, int line)
+        {
+            draft.UiTextPercent = ui;
+            Require(ThemeRuntime.TryApplyConfiguration(draft, out _), "The typography draft was rejected.");
+            page.ApplyReaderTypography(reader, line);
+        }
+
+        static bool Inside(Control control, Control parent) => control.TranslatePoint(default, parent) is { } p
+            && control.Bounds.Width > 0 && control.Bounds.Height > 0 && p.X >= -1 && p.Y >= -1
+            && p.X + control.Bounds.Width <= parent.Bounds.Width + 1 && p.Y + control.Bounds.Height <= parent.Bounds.Height + 1;
     }
 
     private static async Task RunCoreAsync(MainWindow window)

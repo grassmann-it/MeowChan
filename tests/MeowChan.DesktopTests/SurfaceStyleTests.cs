@@ -14,7 +14,7 @@ public sealed class SurfaceStyleTests
         Assert.Equal("{DynamicResource Workspace.Card}", Setting("Border.workspace-card", "Background"));
         Assert.Equal("{DynamicResource Workspace.CardEdge}", Setting("Border.workspace-card", "BorderBrush"));
         Assert.Equal("1", Setting("Border.workspace-card", "BorderThickness"));
-        Assert.Equal("{StaticResource Workspace.Radius.Control}", Setting("Border.workspace-card", "CornerRadius"));
+        Assert.Equal("{DynamicResource Workspace.Shape.Radius.Card}", Setting("Border.workspace-card", "CornerRadius"));
         Assert.Null(Style("Border.workspace-card").Elements(A + "Setter").FirstOrDefault(setter => (string?)setter.Attribute("Property") == "BoxShadow"));
     }
 
@@ -31,7 +31,7 @@ public sealed class SurfaceStyleTests
     {
         Assert.Equal("{DynamicResource Workspace.Overlay}", Setting("Border.workspace-overlay", "Background"));
         Assert.Equal("{DynamicResource Workspace.ControlBorder}", Setting("Border.workspace-overlay", "BorderBrush"));
-        Assert.Equal("{StaticResource Workspace.Radius.Group}", Setting("Border.workspace-overlay", "CornerRadius"));
+        Assert.Equal("{DynamicResource Workspace.Shape.Radius.Overlay}", Setting("Border.workspace-overlay", "CornerRadius"));
     }
 
     [Theory]
@@ -110,6 +110,26 @@ public sealed class SurfaceStyleTests
             Assert.Equal(group, Assert.Single(root.Descendants(A + "CornerRadius").Where(element => (string?)element.Attribute(X + "Key") == key)).Value.Trim());
         // Measured (smoke "motion shadow cost"): a blurred shadow on an in-window overlay costs frames while the grid behind it scrolls.
         Assert.Null(Style("Border.workspace-overlay").Elements(A + "Setter").FirstOrDefault(setter => (string?)setter.Attribute("Property") == "BoxShadow"));
+    }
+
+    // MR-07: the details rows are flat; the selection is a tinted surface with a 2-px leading bar, and the nested post is an elevated card.
+    [Fact]
+    public void DetailsRowsAreFlatAndSelectedRowsAreTintedNotOutlined()
+    {
+        Assert.Equal("0", Setting("ListBox.inspector-recent-posts > ListBoxItem", "BorderThickness"));
+        Assert.Equal("{DynamicResource Workspace.AccentSurface}", Setting("ListBox.inspector-recent-posts > ListBoxItem:selected", "Background"));
+        Assert.Equal("2,0,0,0", Setting("ListBox.inspector-recent-posts > ListBoxItem:selected", "BorderThickness"));
+        Assert.Equal("NoWrap", Setting("ListBox.inspector-recent-posts TextBlock.inspector-recent-meta", "TextWrapping"));
+        Assert.Contains("):not(.inspector-recent-posts) > ListBoxItem:not(.chip-item):selected", File.ReadAllText(Root("Desktop/WorkspaceStyles.axaml")));
+    }
+
+    [Fact]
+    public void ElevatedSurfaceIsBrighterThanPanelInLightAndLighterInDark()
+    {
+        string xaml = File.ReadAllText(Root("Desktop/WorkspaceStyles.axaml"));
+        Assert.Contains("<SolidColorBrush x:Key=\"Workspace.Elevated\">#2A2A2F</SolidColorBrush>", xaml);
+        Assert.Contains("<SolidColorBrush x:Key=\"Workspace.Elevated\">#FFFFFF</SolidColorBrush>", xaml);
+        Assert.Contains("DynamicResourceExtension(\"Workspace.Elevated\")", File.ReadAllText(Root("Desktop/Controls/InspectorRecentPostList.cs")));
     }
 
     private static XElement Style(string selector) =>

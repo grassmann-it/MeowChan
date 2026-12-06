@@ -161,7 +161,9 @@ internal sealed partial class BooruWorkbenchView
     private readonly TileHoverPreview _tileHoverPreview = new();
     private bool _syncingView;
 
-    internal void ConfigureTileHoverPreview(bool enabled) => _tileHoverPreview.Configure(enabled);
+    internal void ConfigureTileHoverPreview(bool enabled, int delayMilliseconds = Config.TileHoverDelayMillisecondsDefault,
+        int maximumEdgePixels = Config.TileHoverMaximumEdgePixelsDefault)
+        => _tileHoverPreview.Configure(enabled, delayMilliseconds, maximumEdgePixels);
     internal void DismissTileHoverPreview() => _tileHoverPreview.Clear();
 
     /// <summary>The shell saves the view the person picked (the profile's <c>BooruPageView</c>).</summary>
@@ -243,6 +245,7 @@ internal sealed partial class BooruWorkbenchView
             if (!_applying && _loadFilter.SelectedIndex >= 0)
                 _model.Search.SetLoadFilter((BooruLoadFilter)_loadFilter.SelectedIndex);
         };
+        _viewBar.Children.Add(_downloadPage);
         _viewBar.Children.Add(_loadFilter);
         _viewBar.Children.Add(_sizeGroup);
         _viewBar.Children.Add(_viewToggle);

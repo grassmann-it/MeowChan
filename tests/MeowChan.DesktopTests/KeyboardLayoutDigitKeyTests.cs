@@ -58,15 +58,22 @@ public sealed class KeyboardLayoutDigitKeyTests
     }
 
     [Fact]
-    public void MacOptionDigitsStayWithTheFieldAndStillToggleEveryNumberedSuggestionFromTheStrip()
+    public void MacOptionDigitsStayWithTheFieldWhileControlDigitsToggleEveryNumberedSuggestion()
     {
         var bindings = EffectiveShortcutBindings.Build(platform: ShortcutPlatform.MacOS);
         for (int number = 1; number <= 9; number++)
         {
-            KeyEventArgs press = Press(Key.D0 + number, KeyModifiers.Alt, symbol: null);
-            Assert.Equal(QuickTagKeyAction.None, QuickTagKeys.Route(press, QuickTagFocus.Field, false, true, false, bindings).Action);
+            KeyEventArgs optionPress = Press(Key.D0 + number, KeyModifiers.Alt, symbol: null);
+            Assert.True(QuickTagKeys.FieldOwnsCharacter(optionPress, ShortcutPlatform.MacOS));
+            Assert.Equal(QuickTagKeyAction.None, QuickTagKeys.Route(optionPress, QuickTagFocus.Field, false, true, false, bindings).Action);
+            Assert.Equal(QuickTagKeyAction.None, QuickTagKeys.Route(optionPress, QuickTagFocus.Suggestions, false, true, false, bindings).Action);
+
+            KeyEventArgs controlPress = Press(Key.D0 + number, KeyModifiers.Control, symbol: null);
+            Assert.False(QuickTagKeys.FieldOwnsCharacter(controlPress, ShortcutPlatform.MacOS));
             Assert.Equal(new QuickTagKeyRoute(QuickTagKeyAction.ToggleSuggestion, number - 1),
-                QuickTagKeys.Route(press, QuickTagFocus.Suggestions, false, true, false, bindings));
+                QuickTagKeys.Route(controlPress, QuickTagFocus.Field, false, false, false, bindings));
+            Assert.Equal(new QuickTagKeyRoute(QuickTagKeyAction.ToggleSuggestion, number - 1),
+                QuickTagKeys.Route(controlPress, QuickTagFocus.Suggestions, false, true, false, bindings));
         }
     }
 

@@ -93,6 +93,24 @@ public sealed class ThemePaletteTests
         }
         else Assert.Equal(before.Colors["CheckBoxPressedBorderBrush"], after.Colors["CheckBoxPressedBorderBrush"]); // follows AccentHover
         Assert.Equal(new[] { "Workspace.Accent" }, after.Overrides.Keys);
+        // FX-11: FocusGlow and HoverGlow re-tint to the overridden accent while keeping offset, blur, spread and alpha;
+        // elevation shadows (Dock, Popup, Dialog, Overlay) remain neutral and unchanged.
+        foreach (string glowKey in ThemeTokens.AccentGlowShadowKeys)
+        {
+            BoxShadows beforeGlow = before.Shadows[glowKey];
+            BoxShadows afterGlow = after.Shadows[glowKey];
+            Assert.Equal(beforeGlow.Count, afterGlow.Count);
+            Assert.Equal(beforeGlow[0].OffsetX, afterGlow[0].OffsetX);
+            Assert.Equal(beforeGlow[0].OffsetY, afterGlow[0].OffsetY);
+            Assert.Equal(beforeGlow[0].Blur, afterGlow[0].Blur);
+            Assert.Equal(beforeGlow[0].Spread, afterGlow[0].Spread);
+            Assert.Equal(beforeGlow[0].Color.A, afterGlow[0].Color.A);
+            Assert.Equal(Green.R, afterGlow[0].Color.R);
+            Assert.Equal(Green.G, afterGlow[0].Color.G);
+            Assert.Equal(Green.B, afterGlow[0].Color.B);
+        }
+        foreach (string elevationKey in ThemeTokens.ElevationShadowKeys)
+            Assert.Equal(before.Shadows[elevationKey], after.Shadows[elevationKey]);
     }
 
     [Fact]
@@ -101,8 +119,8 @@ public sealed class ThemePaletteTests
         Color outline = Color.Parse("#8090A0");
         ThemePalette dark = ThemePalette.Build(Base(ThemeTokenTheme.Dark), new Dictionary<string, Color> { ["Workspace.ControlBorder"] = outline });
         Assert.Empty(dark.Pinned);
-        // The disabled outline rounds the midpoint between #8090A0 and #101014 away from zero.
-        Assert.Equal("#48505A", ThemePalette.Hex(dark.Colors["ButtonDefaultDisabledBorderBrush"]));
+        // The disabled outline rounds the midpoint between #8090A0 and #212125 away from zero.
+        Assert.Equal("#515963", ThemePalette.Hex(dark.Colors["ButtonDefaultDisabledBorderBrush"]));
         Assert.Equal(outline, dark.Colors["TextBoxDefaultBorderBrush"]);
 
         ThemePalette light = ThemePalette.Build(Base(ThemeTokenTheme.Light), new Dictionary<string, Color> { ["Workspace.ControlBorder"] = outline });
@@ -174,7 +192,7 @@ public sealed class ThemePaletteTests
         Assert.Equal("#2E7D32", ThemePalette.Hex(Green));
         Assert.Equal("#662E7D32", ThemePalette.Hex(ThemePalette.WithAlpha(Green, ThemePalette.PreviewAlpha)));
         Assert.Equal(102, ThemePalette.PreviewAlpha); // 40 %
-        Assert.Equal("#66000000", ThemePalette.Hex(Base(ThemeTokenTheme.Dark).Colors["Workspace.Scrim"]));
+        Assert.Equal("#73000000", ThemePalette.Hex(Base(ThemeTokenTheme.Dark).Colors["Workspace.Scrim"]));
     }
 
     [Fact]

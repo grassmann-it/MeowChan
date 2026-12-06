@@ -45,7 +45,7 @@ public static partial class WorkViewPolicy
     /// </summary>
     public static bool GalleryCommandReduced(string commandId, WorkView view) => Entries.FirstOrDefault(entry =>
         entry.Page == WorkViewPage.Gallery && entry.Kind == WorkViewKind.Action && entry.CommandId == commandId) is { } row
-        && Rank(row.For(view)) < Rank(Collapsed);
+        && Rank(Resolve(row.Id, view)) < Rank(Collapsed); // R15: through Resolve, so the person's toolbar layout counts
 
     private static int GalleryOrder(string id) => 10 * (System.Array.IndexOf(GalleryMovable(), id) + 1);
 
@@ -124,6 +124,7 @@ public static partial class WorkViewPolicy
         // Turns the shown picture or video by 90° (a view transform, upright again with every new medium).
         GalleryMenuRow("gallery.menu.rotate", "gallery.rotate", 125),
         GalleryMenuRow("gallery.menu.manage-ratings", "media.rating.manage", 130),
+        GalleryMenuRow("gallery.menu.find-similar", "media.similar.find", 135),
         GalleryMenuRow("gallery.menu.export-original", "media.export-original", 140),
         GalleryMenuRow("gallery.menu.save-frame", "video.snapshot", 150),
         GalleryMenuRow("gallery.menu.video-repeat", "video.loop", 160),

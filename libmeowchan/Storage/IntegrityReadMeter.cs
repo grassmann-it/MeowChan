@@ -18,16 +18,18 @@ internal static class IntegrityReadMeter
     /// <summary>Starts counting for the current asynchronous flow. Dispose ends it.</summary>
     internal static Scope Measure(BandwidthLimiter? limiter = null) => new(limiter);
 
-    internal static BandwidthLimiter? ReadLimit => Current.Value?.Limiter;
+    internal static Scope? ActiveScope => Current.Value;
+    internal static BandwidthLimiter? ReadLimit => ActiveScope?.Limiter;
 
     internal static void Add(long bytes)
     {
-        if (bytes > 0 && Current.Value is { } total) Interlocked.Add(ref total.Total, bytes);
+        if (bytes > 0) ActiveScope?.Record(bytes);
     }
 
     internal sealed class Scope : IDisposable
     {
-        internal long Total;
+        private long _total;
+        internal void Record(long bytes) => Interlocked.Add(ref _total, bytes);
         internal BandwidthLimiter? Limiter { get; }
         private readonly Scope? _outer;
         private bool _disposed;
@@ -40,7 +42,7 @@ internal static class IntegrityReadMeter
         }
 
         /// <summary>Bytes read so far by integrity hashes in this scope.</summary>
-        internal long Bytes => Interlocked.Read(ref Total);
+        internal long Bytes => Interlocked.Read(ref _total);
 
         public void Dispose()
         {

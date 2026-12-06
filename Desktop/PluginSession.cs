@@ -96,7 +96,7 @@ internal sealed partial class PluginSession : IAsyncDisposable
         _sourceMediaIntegrityPolicyFactory = sourceMediaIntegrityPolicyFactory;
         string applicationDirectory = ProcessEntry.PayloadDirectory();
         PluginDirectory = Path.Combine(profileDirectory, "plugins");
-        LocalTaggerModels = new(profileLease, config.LocalTaggerSettings());
+        LocalTaggerModels = new(profileLease, config.LocalTaggerSettings()) { MeasureVerificationReads = queue.MeasureVerificationReads };
         SiteSwitches = new ChanSiteSwitches(profileDirectory, logger);
         _shippedDirectory = Path.Combine(applicationDirectory, "plugins");
         _savedSourcePermissions = config.SourceMediaIntegrityPermissions.Values.Where(permission => permission.AllowProviderSizeMd5Mismatch).ToArray();
@@ -128,11 +128,14 @@ internal sealed partial class PluginSession : IAsyncDisposable
         Marketplace = new(profileLease, ProfileStore, (IPluginBundleInstaller)CompilationService, LocalTaggerModels, DescribeTestAsync);
         SharedPluginsPerWorkerLimit = Math.Clamp(config.PluginSourcesPerWorker,
             Config.PluginSourcesPerWorkerMinimum, Config.PluginSourcesPerWorkerMaximum);
+        Config.PluginLimitOptions pluginLimits = config.GetPluginLimitOptions().Clamped();
         Runtime = new PluginWorkerManager(new PluginWorkerOptions
         {
             MaximumProductionWorkers = config.PluginMaximumProductionWorkers,
             MaximumSharedPluginsPerWorker = SharedPluginsPerWorkerLimit,
             SharedCrashIsolationThreshold = Config.ClampPluginCrashIsolationThreshold(config.PluginSharedCrashIsolationThreshold),
+            MaximumConsecutiveFailedStarts = pluginLimits.ConsecutiveFailedStartLimit,
+            ExitDrainGraceSeconds = pluginLimits.ExitDrainGraceSeconds,
             // Startup describes use the test-worker admission; the runtime contract allows two.
             MaximumTestWorkers = StartupProbeLanes,
             IdleTimeout = TimeSpan.FromMinutes(config.PluginWorkerIdleMinutes),
@@ -140,7 +143,11 @@ internal sealed partial class PluginSession : IAsyncDisposable
             FilterHeapLimitBytes = (long)config.PluginFilterHeapMiB * 1024 * 1024,
             Gen0BudgetBytes = (long)config.PluginWorkerGen0BudgetMiB * 1024 * 1024,
             ExternalTemporaryBytes = () => _filterStages?.Snapshot.StagedBytes ?? 0
-        }) { PrepareArtifactForStartAsync = Marketplace.PrepareArtifactForStartAsync };
+        })
+        {
+            MeasureRecoveryReads = queue.MeasureVerificationReads,
+            PrepareArtifactForStartAsync = Marketplace.PrepareArtifactForStartAsync
+        };
         _filterStages = new FilterStageCoordinator(profileDirectory, profileLease,
             new FilterStageOptions { WorkerTemporaryBytes = Runtime.GetTemporaryBytes });
         string working = Path.Combine(profileDirectory, "plugin-workers");
@@ -156,6 +163,7 @@ internal sealed partial class PluginSession : IAsyncDisposable
         {
             ProfileStore.LifecycleChanged += OnLifecycleChanged;
             ProfileStore.GrantChanged += OnGrantChanged;
+            Runtime.ProductionRecoveryChanged += OnProductionRecoveryChanged;
             _transport = transport;
             transport = null;
         }
@@ -595,6 +603,9 @@ internal sealed partial class PluginSession : IAsyncDisposable
                 if (!stale) _clients[pluginId] = client;
             }
             if (stale) { await client.DisposeAsync().ConfigureAwait(false); throw new OperationCanceledException("Plugin activation changed.", cancellationToken); }
+            // A worker can exit immediately after its first handshake, before the session registers it.
+            if (client is PluginWorkerClient worker && worker.RecoveryOutcome is { RecoveryCount: > 0 } or { RequiresIntervention: true })
+                OnProductionRecoveryChanged(worker);
             return client;
         }
         finally { gate.Release(); }
@@ -665,6 +676,7 @@ internal sealed partial class PluginSession : IAsyncDisposable
             if (source.MediaIntegrityPolicy is SourceMediaIntegrityPolicyService policy) policy.Retire();
         ProfileStore.LifecycleChanged -= OnLifecycleChanged;
         ProfileStore.GrantChanged -= OnGrantChanged;
+        Runtime.ProductionRecoveryChanged -= OnProductionRecoveryChanged;
         await _lifetime.CancelAsync().ConfigureAwait(false);
         // An early probe that StartAsync never awaited (or abandoned) ends here, before the runtime and
         // compiler go away: describe workers are reaped and no cache write outlives the session.

@@ -56,8 +56,8 @@ internal sealed class NativeTransferImportDialog : Window
         _label = label ?? (key => Texts.T(key));
         _display = session.Current;
         Name = "NativeTransferImportDialog";
-        // Modals plan MD2: a modal assistant on the list step; the title stands in the title bar only.
-        DialogWindow.Configure(this, DialogSize.L, modal: true);
+        // Modals plan MD2: a modal form step (M, no maximize: the content is a short summary); the title stands in the title bar only.
+        DialogWindow.Configure(this, DialogSize.M, modal: true, maximize: false);
         this[!BackgroundProperty] = new DynamicResourceExtension("Workspace.Background");
         this[!ForegroundProperty] = new DynamicResourceExtension("Workspace.Text");
 
@@ -83,22 +83,31 @@ internal sealed class NativeTransferImportDialog : Window
         _source.Classes.Add("workspace-meta");
         _state.Classes.Add("workspace-meta");
         _summary.Classes.Add("workspace-meta");
-        // Header: the chosen source (the title is in the title bar); error strip: the local read/plan/apply error;
-        // body: the New/Merge scope (frozen once a file is chosen), inventory, plan/result and privacy notice;
-        // Footer: the current state, file actions at the left, and Close and Apply at the right.
-        StackPanel header = new() { Spacing = WorkspaceMetrics.Space12 };
-        header.Children.Add(_source);
-        StackPanel body = new() { Spacing = WorkspaceMetrics.Space12, Margin = new Thickness(WorkspaceMetrics.SectionInset, 0, WorkspaceMetrics.SectionInset, WorkspaceMetrics.SectionInset) };
+        // Body (R15 cards): the source with the file choice right beside it and the New/Merge scope (frozen once a file is chosen);
+        // the inventory and the plan or result; the privacy notice as calm help text. Error strip: the local read/plan/apply error;
+        // footer: the current state above, Recheck and Conflicts at the left, Close and Apply at the right.
+        StackPanel body = new() { Spacing = WorkspaceMetrics.Space12 };
         _scopeLabel.Classes.Add("workspace-field-label");
         AutomationProperties.SetLabeledBy(_scope, _scopeLabel);
-        body.Children.Add(new StackPanel { Classes = { "workspace-field" }, Children = { _scopeLabel, _scope } });
-        body.Children.Add(_summary);
-        body.Children.Add(_details);
+        Grid sourceRow = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8 };
+        _source.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(_choose, 1);
+        sourceRow.Children.Add(_source); sourceRow.Children.Add(_choose);
+        StackPanel sourceBody = new() { Spacing = WorkspaceMetrics.Space12 };
+        sourceBody.Children.Add(sourceRow);
+        sourceBody.Children.Add(new StackPanel { Classes = { "workspace-field" }, Children = { _scopeLabel, _scope } });
+        body.Children.Add(DialogSections.Section(null, sourceBody));
+        Control inventory = DialogSections.Section(null, new StackPanel { Spacing = WorkspaceMetrics.Space8, Children = { _summary, _details } });
+        void RefreshInventoryCard() => inventory.IsVisible = !string.IsNullOrEmpty(_summary.Text) || !string.IsNullOrEmpty(_details.Text);
+        _summary.PropertyChanged += (_, e) => { if (e.Property == TextBlock.TextProperty) RefreshInventoryCard(); };
+        _details.PropertyChanged += (_, e) => { if (e.Property == TextBlock.TextProperty) RefreshInventoryCard(); };
+        RefreshInventoryCard();
+        body.Children.Add(inventory);
         body.Children.Add(_notice);
 
         _apply.Classes.Add("primary");
-        Border footer = DialogFooter.Build(_apply, [_cancel, _close], _state, statusAbove: true, leading: [_choose, _recheck, _conflicts]);
-        DialogWindow.Frame(this, DialogFrame.Build(header, body, footer, DialogFrame.ErrorStrip(_error)), modal: true);
+        Border footer = DialogFooter.Build(_apply, [_cancel, _close], _state, statusAbove: true, leading: [_recheck, _conflicts]);
+        DialogWindow.Frame(this, DialogFrame.Build(null, DialogFrame.Body(body), footer, DialogFrame.ErrorStrip(_error)), modal: true);
 
         Opened += (_, _) => _choose.Focus();
         Closing += (_, args) =>
@@ -136,6 +145,7 @@ internal sealed class NativeTransferImportDialog : Window
     internal bool IsLanguageSubscribedForTests { get; private set; }
     internal int SessionDisposalCountForTests { get; private set; }
     internal NativeTransferImportSnapshot DisplayForTests => _display;
+    internal event Action<NativeTransferImportResult>? ImportCompleted;
 
     internal Task ChooseForTestsAsync() => OnChooseAsync();
     internal Task OpenConflictsForTestsAsync() => OnOpenConflictsAsync();
@@ -311,7 +321,12 @@ internal sealed class NativeTransferImportDialog : Window
             // task. Do not wait for completion before exposing that state.
             Render(_session.Current);
             NativeTransferImportSnapshot result = await pending;
-            if (!_closed && operation == _operation) Render(result);
+            if (!_closed && operation == _operation)
+            {
+                Render(result);
+                if (result.State == NativeTransferImportState.Completed && result.Result is { } applied)
+                    ImportCompleted?.Invoke(applied);
+            }
         }
         catch (Exception)
         {
@@ -379,7 +394,7 @@ internal sealed class NativeTransferImportDialog : Window
     {
         if (_closed) return;
         MediaConflictsDialog dialog = new(_session.ListMediaConflictsAsync, _session.DecideMediaConflictAsync,
-            _session.PreviewMediaReclaimAsync, _session.ReclaimMediaAsync);
+            _session.PreviewMediaReclaimAsync, _session.ReclaimMediaAsync, _session.MediaConflictsPageSize);
         if (ConflictsShowForTests is { } show) await show(dialog);
         else await dialog.ShowDialog(this);
     }

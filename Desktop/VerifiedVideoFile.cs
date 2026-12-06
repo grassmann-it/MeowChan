@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Gallery;
+using MeowChan.Storage;
 
 namespace MeowChan.Desktop;
 
@@ -56,11 +57,13 @@ internal sealed class VerifiedVideoFile : IDisposable
         try
         {
             if (verified.CanSeek) verified.Position = 0;
-            using (GalleryDiskReadStream? metered = GalleryDiskReadStream.TryWrapFile(verified))
+            using BudgetedMediaReadStream? budgeted = verified is FileStream
+                ? BudgetedMediaReadStream.ForVerification(verified, cancellationToken) : null;
+            using (GalleryDiskReadStream? metered = budgeted == null ? GalleryDiskReadStream.TryWrapFile(verified) : null)
             await using (FileStream destination = new(path, FileMode.CreateNew, FileAccess.Write,
                 FileShare.None, 81920, FileOptions.Asynchronous | FileOptions.SequentialScan))
             {
-                await (metered ?? verified).CopyToAsync(destination, 81920, cancellationToken).ConfigureAwait(false);
+                await ((Stream?)budgeted ?? metered ?? verified).CopyToAsync(destination, 81920, cancellationToken).ConfigureAwait(false);
                 await destination.FlushAsync(cancellationToken).ConfigureAwait(false);
             }
             if (verified.CanSeek) verified.Position = 0;

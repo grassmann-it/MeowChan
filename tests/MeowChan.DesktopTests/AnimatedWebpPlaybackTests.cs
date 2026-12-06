@@ -217,15 +217,18 @@ public sealed class AnimatedWebpPlaybackTests
         GalleryEntry still = await CopyAsync(temp, "still.webp");
         GalleryImageCache<Bitmap> cache = new(bitmap => bitmap.PixelSize);
         List<GalleryEntry> requested = [];
-        GalleryPreloader<Bitmap> preloader = new(cache, (entry, request, token) =>
+        GalleryPreloader<Bitmap> preloader = new(cache, (entry, source, request, token) =>
         {
             requested.Add(entry);
-            return GalleryImageDecoder.DecodeBackgroundAsync(entry, request, token);
+            return GalleryImageDecoder.DecodeBackgroundAsync(entry, source, request, token);
         }, TimeSpan.Zero);
         try
         {
             GalleryDecodeRequest.Fit fit = new(48, 48);
-            await preloader.Schedule([current, animated, still], 0, fit, ahead: 2, behind: 0);
+            MeowChan.Storage.IntegrityReadMeter.Scope? reads = null;
+            await preloader.Schedule(GalleryPreloadWindow.Capture([current, animated, still], 0, 2, 0), fit,
+                measureBackgroundReads: () => reads = MeowChan.Storage.IntegrityReadMeter.Measure(new MeowChan.Downloader.BandwidthLimiter(long.MaxValue)));
+            Assert.Equal(animated.Asset.Length + still.Asset.Length, Assert.IsType<MeowChan.Storage.IntegrityReadMeter.Scope>(reads).Bytes);
             Assert.Equal(still, Assert.Single(requested));
             Assert.Equal(1, preloader.Decoded);
             Assert.True(cache.TryAcquire(GalleryImageCache.KeyOf(still)!, fit, out Bitmap bitmap, out GalleryImageInfo info));

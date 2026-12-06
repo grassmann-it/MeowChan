@@ -12,12 +12,22 @@ public enum PageHeaderRole
 {
     /// <summary>The page's title and subtitle (normally one <c>workspace-page-header</c> stack). Always at the start edge.</summary>
     Title,
-    /// <summary>The page's actions (a WrapPanel of buttons, a status line): top right beside the title, or under it when they do not fit.</summary>
+    /// <summary>The page's actions (a toolbar or WrapPanel of buttons): top right beside the title, or under it when they do not fit.</summary>
     Actions,
-    /// <summary>A short statement about the page (a count): right-aligned under the actions, or between the title and the actions when stacked.</summary>
+    /// <summary>A short statement about the page (a count or status strip): right-aligned under the actions, or between the title and the actions when stacked.</summary>
     Aside,
     /// <summary>The help button, displayed at the right edge and declared after the action row for keyboard navigation.</summary>
     Help
+}
+
+/// <summary>
+/// Implemented by overflow-capable action bars hosted in a <see cref="PageHeader"/> with <see cref="PageHeader.InlineOverflow"/> enabled
+/// (UIX-11: <see cref="ActionToolBar"/> and <see cref="PluginHeaderActions"/>). Reports the minimum single-row width needed to keep the
+/// primary action and the overflow button visible beside the title without mutating overflow state during the probe.
+/// </summary>
+internal interface IPageHeaderOverflowActions
+{
+    double MeasureMinimumInlineWidth();
 }
 
 /// <summary>
@@ -41,15 +51,34 @@ public enum PageHeaderRole
 public sealed class PageHeader : Grid
 {
     /// <summary>
-    /// The one distance from the top of the page area to the top of every page title, in dip (review of 17.11.2026, LY-03: the titles started
-    /// at 60, 64, 65 and 77 dip). It is the top of the page margin <c>Workspace.Inset.Page</c> (a test reads both, so they cannot drift apart):
-    /// a page whose head sits in the page margin needs nothing of its own; a page that builds its own head (a code page, a centred column)
-    /// puts exactly this above the title and nothing else.
+    /// The built-in title offset at standard density. Views use the live <c>Workspace.Inset.Page</c>
+    /// or the corresponding heading inset when the title has its own margin.
     /// </summary>
     public const double PageTopOffset = 12;
 
-    /// <summary>The least room the title block keeps beside the actions before the header stacks, in dip.</summary>
+    /// <summary>Style class for the UIX-11 unified single-row toolbar page header (Archive, Media, Plugins, Status).</summary>
+    public const string ToolbarHeaderClass = "page-header-toolbar";
+
+    /// <summary>The least room the title block keeps beside the actions before the header stacks, in dip (Config.PageHeaderTitleMinWidthDefault).</summary>
     public const double DefaultTitleMinWidth = 280;
+
+    /// <summary>Minimum allowed value of <see cref="TitleMinWidth"/> in dip (Config.PageHeaderTitleMinWidthMinimum).</summary>
+    public const double MinimumTitleMinWidth = 160;
+
+    /// <summary>Maximum allowed value of <see cref="TitleMinWidth"/> in dip (Config.PageHeaderTitleMinWidthMaximum).</summary>
+    public const double MaximumTitleMinWidth = 480;
+
+    /// <summary>Clamps a configured title minimum width into [<see cref="MinimumTitleMinWidth"/>, <see cref="MaximumTitleMinWidth"/>].</summary>
+    public static double ClampTitleMinWidth(double value) =>
+        double.IsFinite(value) ? Math.Clamp(value, MinimumTitleMinWidth, MaximumTitleMinWidth) : DefaultTitleMinWidth;
+
+    private static double s_configuredTitleMinWidth = DefaultTitleMinWidth;
+
+    /// <summary>Applies the user setting (Config.PageHeaderTitleMinWidth); headers without an explicit <see cref="TitleMinWidth"/> follow it.</summary>
+    public static void Configure(double titleMinWidth) => s_configuredTitleMinWidth = ClampTitleMinWidth(titleMinWidth);
+
+    /// <summary>The title room in effect: the header's own <see cref="TitleMinWidth"/> when set, else the configured one.</summary>
+    internal double EffectiveTitleMinWidth => this.IsSet(TitleMinWidthProperty) ? TitleMinWidth : s_configuredTitleMinWidth;
 
     /// <summary>The room between the title block and the actions in the side-by-side layout, in dip.</summary>
     public const double DefaultSpacing = 12;
@@ -71,13 +100,21 @@ public sealed class PageHeader : Grid
     public static readonly StyledProperty<double> SpacingProperty =
         AvaloniaProperty.Register<PageHeader, double>(nameof(Spacing), DefaultSpacing);
 
+    /// <summary>
+    /// UIX-11: when true, an overflow-capable <see cref="PageHeaderRole.Actions"/> bar (<see cref="IPageHeaderOverflowActions"/>)
+    /// receives the remaining finite star width beside the title and folds secondary actions into its "More" overflow before
+    /// the header falls back to stacking onto a second row.
+    /// </summary>
+    public static readonly StyledProperty<bool> InlineOverflowProperty =
+        AvaloniaProperty.Register<PageHeader, bool>(nameof(InlineOverflow));
+
     /// <summary>The role of a child (default <see cref="PageHeaderRole.Title"/>).</summary>
     public static readonly AttachedProperty<PageHeaderRole> RoleProperty =
         AvaloniaProperty.RegisterAttached<PageHeader, Control, PageHeaderRole>("Role");
 
     static PageHeader()
     {
-        AffectsMeasure<PageHeader>(TitleMinWidthProperty, StackBelowWidthProperty, SpacingProperty);
+        AffectsMeasure<PageHeader>(TitleMinWidthProperty, StackBelowWidthProperty, SpacingProperty, InlineOverflowProperty);
         RoleProperty.Changed.AddClassHandler<Control>((control, _) => (control.Parent as PageHeader)?.InvalidateMeasure());
     }
 
@@ -93,6 +130,8 @@ public sealed class PageHeader : Grid
     public double StackBelowWidth { get => GetValue(StackBelowWidthProperty); set => SetValue(StackBelowWidthProperty, value); }
 
     public double Spacing { get => GetValue(SpacingProperty); set => SetValue(SpacingProperty, value); }
+
+    public bool InlineOverflow { get => GetValue(InlineOverflowProperty); set => SetValue(InlineOverflowProperty, value); }
 
     public static PageHeaderRole GetRole(Control control) => control.GetValue(RoleProperty);
 
@@ -117,12 +156,22 @@ public sealed class PageHeader : Grid
     protected override Size MeasureOverride(Size constraint)
     {
         double titleWidth = 0, actionsWidth = 0, asideWidth = 0, helpWidth = 0;
+        bool hasOverflowActions = false;
+        bool inlineOverflow = InlineOverflow;
         Size natural = new(double.PositiveInfinity, constraint.Height);
-        foreach (Control child in Children.Where(child => child.IsVisible))
+        foreach (Control child in Children)
         {
+            if (!child.IsVisible) continue;
+            PageHeaderRole role = GetRole(child);
+            if (role == PageHeaderRole.Actions && inlineOverflow && child is IPageHeaderOverflowActions overflowActions)
+            {
+                hasOverflowActions = true;
+                actionsWidth = Math.Max(actionsWidth, overflowActions.MeasureMinimumInlineWidth());
+                continue;
+            }
             child.Measure(natural);
             double width = child.DesiredSize.Width;
-            switch (GetRole(child))
+            switch (role)
             {
                 case PageHeaderRole.Title: titleWidth = Math.Max(titleWidth, width); break;
                 case PageHeaderRole.Actions: actionsWidth = Math.Max(actionsWidth, width); break;
@@ -132,15 +181,29 @@ public sealed class PageHeader : Grid
         }
 
         double helpGap = actionsWidth > 0 && helpWidth > 0 ? HelpGap : 0;
-        double endWidth = Math.Max(asideWidth, actionsWidth + helpGap + helpWidth);
-        bool stacked = ShouldStack(constraint.Width, endWidth, titleWidth, TitleMinWidth, Spacing, StackBelowWidth);
-        Apply(stacked, stacked || endWidth == 0 ? 0 : Spacing, helpGap);
+        double actionsReach = actionsWidth + helpGap + helpWidth;
+        // In inline-overflow toolbar mode, a trimmable aside (such as the Status strip) shares the trailing span below the toolbar
+        // instead of forcing the toolbar onto a second line while the primary action and overflow button fit beside the title.
+        double endWidth = inlineOverflow && hasOverflowActions ? actionsReach : Math.Max(asideWidth, actionsReach);
+        bool stacked = ShouldStack(constraint.Width, endWidth, titleWidth, EffectiveTitleMinWidth, Spacing, StackBelowWidth);
+        bool hasEndContent = actionsWidth > 0 || asideWidth > 0 || helpWidth > 0;
+        double titleGap = stacked || !hasEndContent ? 0 : Spacing;
+        bool starActions = !stacked && inlineOverflow && hasOverflowActions && double.IsFinite(constraint.Width);
+        double titleMax = starActions ? Math.Max(0, constraint.Width - actionsReach - titleGap) : double.PositiveInfinity;
+        Apply(stacked, titleGap, helpGap, starActions, titleMax);
         return base.MeasureOverride(constraint);
     }
 
-    private void Apply(bool stacked, double titleGap, double helpGap)
+    private void Apply(bool stacked, double titleGap, double helpGap, bool starActions, double titleMax)
     {
         if (IsStacked != stacked) { IsStacked = stacked; PseudoClasses.Set(":stacked", stacked); }
+        ColumnDefinition titleColumn = ColumnDefinitions[0];
+        ColumnDefinition actionsColumn = ColumnDefinitions[2];
+        GridLength targetTitleWidth = starActions ? GridLength.Auto : GridLength.Star;
+        GridLength targetActionsWidth = starActions ? GridLength.Star : GridLength.Auto;
+        if (titleColumn.Width != targetTitleWidth) titleColumn.Width = targetTitleWidth;
+        if (titleColumn.MaxWidth != titleMax) titleColumn.MaxWidth = titleMax;
+        if (actionsColumn.Width != targetActionsWidth) actionsColumn.Width = targetActionsWidth;
         if (ColumnDefinitions[1].Width.Value != titleGap) ColumnDefinitions[1].Width = new GridLength(titleGap);
         if (ColumnDefinitions[3].Width.Value != helpGap) ColumnDefinitions[3].Width = new GridLength(helpGap);
         foreach (Control child in Children)

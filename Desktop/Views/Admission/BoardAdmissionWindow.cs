@@ -182,7 +182,8 @@ internal sealed partial class BoardAdmissionWindow : Window, IDisposable
             ruleActions.Children.Add(add); ruleActions.Children.Add(clear);
             rulesBlock.Children.Add(ruleActions);
             rulesBlock.Children.Add(Localized(Help(string.Empty), c => c.Text = Texts.T("wizard.clearTextRulesHint")));
-            rulesBlock.Children.Add(new ScrollViewer { Content = rulePanel, MaxHeight = 180 });
+            // The rules are a handful of rows: the frame body scrolls as a whole, so they need no scroll of their own.
+            rulesBlock.Children.Add(rulePanel);
             if (foldRules)
             {
                 // R6: rules already in use (a saved policy) open the section; it is closed only when there is nothing to see.
@@ -211,19 +212,17 @@ internal sealed partial class BoardAdmissionWindow : Window, IDisposable
             foreach (var rule in draft.Initial.Rules) AddRule(draft, rule);
         }
         tabs.ItemsSource = items; body.Children.Add(tabs);
-        var footer = new StackPanel { Spacing = 8 };
         // The apply rules are the Apply button's accessible help (RefreshTotal); the footer shows only the joint total, so the dialog does
-        // not explain itself twice (UX round 3).
-        footer.Children.Add(_total);
+        // not explain itself twice (UX round 3). The direct-future choice is an option of the task, so it belongs to the body.
         _direct = Localized(new CheckBox { Name = "BoardAdmissionDirectFuture", IsChecked = !showWizard }, c =>
         {
             c.Content = Wrapped(Texts.T("wizard.directFuture"));
             AutomationProperties.SetName(c, Texts.T("wizard.directFuture"));
         });
-        footer.Children.Add(_direct);
+        body.Children.Add(_direct);
         var cancel = Localized(new Button { Name = "BoardAdmissionCancel" }, c =>
         {
-            c.Content = Texts.T("wizard.cancel");
+            c.Content = Texts.T("action.cancel");
             RefreshCommandHelp(c, "admission.cancel");
         });
         AutomationProperties.SetAutomationId(cancel, "BoardAdmissionCancel");
@@ -236,11 +235,11 @@ internal sealed partial class BoardAdmissionWindow : Window, IDisposable
         ToolTip.SetShowOnDisabled(_apply, true);
         AutomationProperties.SetAutomationId(_apply, "BoardAdmissionApply");
         _apply.Classes.Add("primary"); _apply.Click += (_, _) => Accept();
-        // Apply is the primary action right-most; the joint total and the direct-future choice keep the full width above.
+        // Apply is the primary action right-most; the joint total keeps the full width above. Catalog failures stay tab-local next
+        // to their Retry, so the frame needs no error strip of its own.
         MeowChan.Desktop.Controls.DialogWindow.Frame(this, DialogFrame.Build(intro,
             new Border { Child = body, Classes = { "workspace-dialog-body" } },
-            MeowChan.Desktop.Controls.DialogFooter.Build(_apply, new Control[] { cancel }, footer, statusAbove: true),
-            DialogFrame.ErrorStrip(new TextBlock())), modal: true);
+            MeowChan.Desktop.Controls.DialogFooter.Build(_apply, new Control[] { cancel }, _total, statusAbove: true)), modal: true);
         Opened += async (_, _) => await LoadPreviewsAsync();
         if (suggest != null) Opened += async (_, _) => await LoadSuggestionsAsync(suggest);
         Texts.Changed += OnTextsChanged;

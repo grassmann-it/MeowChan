@@ -82,7 +82,8 @@ internal sealed class VideoScrubPreviewSession : IAsyncDisposable
         int slot = VideoScrubSlots.FromFraction(fraction);
         lock (_lock)
         {
-            byte[]? png = _disposing || _unavailable ? null : _frames[slot];
+            byte[]? png = _disposing || _unavailable || Asset.Length > Config.MediaDecoderOptions.Current.VideoBytes
+                ? null : _frames[slot];
             frame = png == null ? null : new VideoScrubFrame(slot, VideoScrubSlots.Fraction(slot), png);
             return frame != null;
         }
@@ -105,7 +106,7 @@ internal sealed class VideoScrubPreviewSession : IAsyncDisposable
         lock (_lock)
         {
             ObjectDisposedException.ThrowIf(_disposing, this);
-            if (_unavailable) return null;
+            if (_unavailable || Asset.Length > Config.MediaDecoderOptions.Current.VideoBytes) return null;
             if (_frames[slot] is { } ready) return new VideoScrubFrame(slot, VideoScrubSlots.Fraction(slot), ready);
             if (_failed[slot] || duration <= TimeSpan.Zero) return null;
             work = _work[slot] ??= Start(slot, duration);

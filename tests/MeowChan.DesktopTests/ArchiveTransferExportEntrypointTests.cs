@@ -31,7 +31,7 @@ public sealed class ArchiveTransferExportEntrypointTests : IDisposable
         Assert.Equal("command.archive.transfer-export", command.LabelKey);
         Assert.Equal("Export archive", command.LabelEn);
         Assert.Equal("Archiv exportieren", command.LabelDe);
-        Assert.Equal("download", command.Icon);
+        Assert.Equal("upload", command.Icon);
         Assert.Equal(CommandScope.Archive, command.Scope);
         Assert.Equal(new[] { "archive-header" }, command.Contexts);
         Assert.Null(command.Shortcut);

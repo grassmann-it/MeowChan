@@ -11,8 +11,7 @@ internal static partial class RegularProfileFile
     internal static FileStream OpenReadRelative(SafeFileHandle directory, string name, bool allowRecall = true,
         bool forRename = false, bool pinName = false, bool forDelete = false, int bufferSize = 81920)
     {
-        if (name.Length == 0 || name is "." or ".." || name.IndexOfAny(['/', '\\', ':', '\0']) >= 0)
-            throw new InvalidDataException("A single regular filename was expected.");
+        RequireRelativeName(name);
         SafeFileHandle? file = null;
         FileStream stream;
         try
@@ -40,9 +39,15 @@ internal static partial class RegularProfileFile
         return stream;
     }
 
-    private static SafeFileHandle OpenUnixRelative(SafeFileHandle directory, string name)
+    private static void RequireRelativeName(string name)
     {
-        int descriptor = UnixOpenAt(directory, name, UnixReadFlags, 0);
+        if (name.Length == 0 || name is "." or ".." || name.IndexOfAny(['/', '\\', ':', '\0']) >= 0)
+            throw new InvalidDataException("A single profile entry name was expected.");
+    }
+
+    private static SafeFileHandle OpenUnixRelative(SafeFileHandle directory, string name, int extraFlags = 0)
+    {
+        int descriptor = UnixOpenAt(directory, name, UnixReadFlags | extraFlags, 0);
         if (descriptor >= 0) return new SafeFileHandle((IntPtr)descriptor, ownsHandle: true);
         int error = Marshal.GetLastPInvokeError();
         if (error == ErrorNoSuchFile) throw new FileNotFoundException("The saved file is missing.");
@@ -51,7 +56,7 @@ internal static partial class RegularProfileFile
     }
 
     private static SafeFileHandle OpenWindowsRelative(SafeFileHandle directory, string name, bool allowRecall,
-        bool forRename, bool pinName, bool forDelete)
+        bool forRename, bool pinName, bool forDelete, bool requireFile = true)
     {
         IntPtr text = Marshal.StringToHGlobalUni(name);
         IntPtr nameBuffer = IntPtr.Zero;
@@ -71,7 +76,8 @@ internal static partial class RegularProfileFile
                 | (forRename || forDelete ? 0x10000u /* DELETE */ : 0u);
             uint share = forRename || pinName ? 1u /* SHARE_READ */ : 5u /* SHARE_READ | SHARE_DELETE */;
             int status = NtOpenFile(out SafeFileHandle file, access, ref attributes, out _, share,
-                0x200060 /* FILE_OPEN_REPARSE_POINT | FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT */
+                0x200020 /* FILE_OPEN_REPARSE_POINT | FILE_SYNCHRONOUS_IO_NONALERT */
+                    | (requireFile ? 0x40u /* FILE_NON_DIRECTORY_FILE */ : 0u)
                     | (allowRecall ? 0u : 0x00400000u /* FILE_OPEN_NO_RECALL */));
             if (status >= 0 && !file.IsInvalid) return file;
             file.Dispose();

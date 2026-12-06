@@ -72,7 +72,9 @@ internal static partial class ArchiveSql
         static string Normalize(string text) => string.Concat(text.Where(c => !char.IsWhiteSpace(c))).ToUpperInvariant();
     }
 
-    internal const int MaximumMediaConflictPage = 100;
+    // Matches ArchiveReader.FilenameSearch (500) and MediaSnapshotHashSearch.MaximumPageSize (500):
+    // the conflicts dialog page size setting may use the same bounded ceiling.
+    internal const int MaximumMediaConflictPage = 500;
 
     internal static (int Inserted, int AlreadyKnown) InsertMediaConflicts(SqliteConnection connection,
         SqliteTransaction transaction, MeowChan.Transfer.NativeMediaConflictProvenance provenance,

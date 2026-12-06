@@ -9,6 +9,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
@@ -80,6 +81,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     internal const string DetailsPrefix = "BooruResultDetails:";
     internal const string MoreTagsPrefix = "BooruResultMoreTags:";
     internal const string ShowInMediaPrefix = "BooruShowInMedia:";
+    internal const string FindSimilarPrefix = "BooruFindSimilar:";
     internal const string WatcherShowInMediaPrefix = "BooruWatcherShowInMedia:";
 
     private readonly HashSet<string> _expandedTagPosts = new(StringComparer.Ordinal);
@@ -100,7 +102,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         }
     }
 
-    private sealed record ResultPreview(Border Frame, Image Image, BooruPreviewPresentation Presentation, TextBlock Placeholder, int DecodeWidth)
+    private sealed record ResultPreview(Border Frame, Image Image, BooruPreviewPresentation Presentation, Panel PlaceholderHost, TileLoadingSkeleton Skeleton, TextBlock Placeholder, int DecodeWidth)
     {
         internal BooruResultRowView? Row { get; set; }
     }
@@ -192,6 +194,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     private long _watcherTimesMinute;
     private Func<BooruPostKey, Func<bool>, Task<bool>>? _showInMedia;
     private Func<BooruPostKey, bool>? _isPostSavedInMedia;
+    private Func<BooruPostKey, Func<bool>, Task<bool>>? _findSimilar;
+    private Func<BooruPostKey, (bool Available, string? Reason)>? _canFindSimilar;
     private bool _paused;
     private string _cooling = string.Empty;
     private bool _applying;
@@ -357,6 +361,25 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         set { _isPostSavedInMedia = value; Render(force: true); }
     }
 
+    /// <summary>Opens local similarity results for an already saved provider post. Never performs provider I/O.</summary>
+    internal Func<BooruPostKey, Func<bool>, Task<bool>>? FindSimilar
+    {
+        get => _findSimilar;
+        set
+        {
+            _findSimilar = value;
+            Interlocked.Increment(ref _linkActionRevision);
+            Render(force: true);
+        }
+    }
+
+    /// <summary>Passive local eligibility probe for similarity search on a saved provider post.</summary>
+    internal Func<BooruPostKey, (bool Available, string? Reason)>? CanFindSimilar
+    {
+        get => _canFindSimilar;
+        set { _canFindSimilar = value; Render(force: true); }
+    }
+
     /// <summary>
     /// Puts a query into the active search tab and brings it forward. The field itself is set (not only the
     /// model), because a field that has not been laid out yet would otherwise report its initial empty text back and erase the
@@ -391,7 +414,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             else ShowWatchers();
         };
         AutomationProperties.SetAutomationId(_contentSettings, "BooruContentSettings");
-        CommandBindings.EnsureIconBeforeText(_contentSettings, "sliders");
+        CommandBindings.EnsureIconBeforeText(_contentSettings, CommandCatalog.Get("rules.edit-scope").Icon);
         _contentSettings.Click += (_, _) => EditContent?.Invoke();
         InitializeContentProfiles();
         WrapPanel actions = new()
@@ -933,8 +956,12 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
 
     private void RenderChrome()
     {
-        _title.Text = ReferenceEquals(_tabs.SelectedItem, _watchersTab) && _watchersSource is { } source
-            ? source.ProviderName : _model.Search.View.ProviderName;
+        // The title names the binding the shown tab uses (the same one the watcher intro names) and follows a source switch on
+        // the next render; without a usable active source it shows the neutral page name instead of a raw id or hard-coded provider.
+        bool watchersShown = ReferenceEquals(_tabs.SelectedItem, _watchersTab);
+        BooruSearchView titleView = _model.Search.View;
+        _title.Text = BooruWorkbenchModel.TitleSourceName(watchersShown, DisplayedWatcherBinding.Source.ProviderName,
+            titleView.ProviderName, _model.Search.IsBound(titleView)) ?? Texts.T("workview.page.booru");
         _contentSettings.Content = Texts.T("booru.content.title");
         _contentSettings.IsVisible = _model.Services.Content is not null;
         RenderContentProfiles();
@@ -965,10 +992,17 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             modes = [new ComboBoxItem { Tag = BooruInputMode.Tags, Content = tagsLabel },
                      new ComboBoxItem { Tag = BooruInputMode.Post, Content = postLabel }];
             _mode.ItemsSource = modes;
+            // A long translation ("Ссылка или ID публикации") that the narrow toolbar squeezes ends in an ellipsis instead of being cut mid-letter;
+            // the open list and the tooltip carry the full text.
+            _mode.SelectionBoxItemTemplate = new FuncDataTemplate<object>((value, _) => new TextBlock
+            {
+                Text = (value as ComboBoxItem)?.Content as string ?? value?.ToString(), TextTrimming = TextTrimming.CharacterEllipsis
+            });
         }
         ComboBoxItem selected = modes[view.Mode == BooruInputMode.Post ? 1 : 0];
         if (!ReferenceEquals(_mode.SelectedItem, selected)) _mode.SelectedItem = selected;
         AutomationProperties.SetName(_mode, Texts.T("booru.ui.mode.label"));
+        ToolTip.SetTip(_mode, selected.Content as string);
         RenderSourcePicker(view);
         if (_input.Text != view.Input) _input.Text = view.Input;
         if (_localTagDraft is { } draft && draft != ReadLocalTagDraft(view)) DismissLocalTags();
@@ -1350,6 +1384,23 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         }
     }
 
+    private async Task FindSimilarAsync(BooruPostKey identity, Func<bool> isCurrent, ResultLinkScope? scope = null)
+    {
+        if (!isCurrent()) return;
+        if (_findSimilar is not { } find || !TryBeginLinkAction(out long revision)) return;
+        Func<bool>? watcherCurrent = scope is null ? isCurrent : null;
+        try
+        {
+            if (!await find(identity, isCurrent))
+                SetLinkNote(("booru.crossLinks.missingLocal", identity.PostId, true), revision, scope, watcherCurrent);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            Log.Warning(exception, "Could not open local similarity results for a Booru post");
+            SetLinkNote(("booru.crossLinks.navigationFailed", identity.PostId, true), revision, scope, watcherCurrent);
+        }
+    }
+
     /// <summary>"Open in browser" and "Copy link" for one canonical post URL; nothing else is ever opened or copied.</summary>
     private Control CreateLinkActions(string openName, string copyName, string url, string openAccessibleName, string copyAccessibleName,
         string provider, Func<Task<bool>> authorize)
@@ -1484,7 +1535,9 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         BooruPreviewPresentation presentation = new(image, () =>
             _resultPreviews.TryGetValue(row.Post.Identity, out ResultPreview? current) && current.Row is { } bound
             && PreviewTreatment(bound.Post) != BooruPreviewTreatment.Hide);
-        ResultPreview preview = new(frame, image, presentation, placeholder, decodeWidth);
+        TileLoadingSkeleton skeleton = new();
+        Panel placeholderHost = new() { Children = { skeleton, placeholder } };
+        ResultPreview preview = new(frame, image, presentation, placeholderHost, skeleton, placeholder, decodeWidth);
         preview.Presentation.SetTreatment(PreviewTreatment(row.Post));
         _resultPreviews.Add(row.Post.Identity, preview);
         return frame;
@@ -1552,13 +1605,14 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             else preview.Frame[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Background");
         }
         preview.Image.Source = bitmap;
+        preview.Skeleton.IsLoading = bitmap is null && state == BooruPreviewState.Loading;
         preview.Placeholder.Text = bitmap is not null ? null : Texts.T(state switch
         {
             BooruPreviewState.Loading => "booru.ui.post.previewLoading",
             BooruPreviewState.None => "booru.ui.post.noPreview",
             _ => "booru.ui.post.previewUnavailable"
         });
-        preview.Frame.Child = bitmap is null ? preview.Placeholder : preview.Presentation;
+        preview.Frame.Child = bitmap is null ? preview.PlaceholderHost : preview.Presentation;
     }
 
     /// <summary>
@@ -1634,9 +1688,10 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         _tileHoverPreview.Clear();
         foreach (ResultPreview preview in _resultPreviews.Values)
         {
+            preview.Skeleton.IsLoading = false;
             preview.Image.Source = null;
             preview.Row = null;
-            preview.Frame.Child = preview.Placeholder;
+            preview.Frame.Child = preview.PlaceholderHost;
             preview.Frame.Classes.Set("workspace-thumb-placeholder", true);
         }
         foreach (CachedBitmap cached in _bitmaps.Values) cached.Dispose();
@@ -1710,9 +1765,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         DateTimeOffset now = _model.Services.Clock.GetUtcNow();
         TextBlock schedule = new() { TextWrapping = TextWrapping.Wrap, Classes = { "workspace-meta" } };
         bool showNext = !_watcherSessionPaused && (status != BooruWatcherStatus.Error || !accountBlocked);
-        void ShowSchedule(DateTimeOffset at) => schedule.Text = WatcherSchedule(watcher, showNext,
-            value => WatcherListTime(value, at), value => DisplayTime.Compact(value, at),
-            value => WatcherListTime(NextCheckShown(value, at), at));
+        void ShowSchedule(DateTimeOffset at) => schedule.Text = FormatWatcherSchedule(watcher, showNext, at);
         ShowSchedule(now);
         _watcherRelativeTimes.Add(ShowSchedule);
         if (watcher.LastCheckedAt is not null || watcher.NextCheckAt is not null || watcher.PauseUntilUtc is not null)
@@ -1899,8 +1952,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             {
                 if (Current()) await model.ConfirmRemovalAsync(watcher.WatcherId);
             };
-            confirmActions.Children.Add(no);
-            confirmActions.Children.Add(yes);
+            foreach (Control action in DialogFooter.Order(yes, [no])) confirmActions.Children.Add(action);
             confirmPanel.Children.Add(confirmActions);
             confirm.Child = confirmPanel;
             panel.Children.Add(confirm);
@@ -1915,6 +1967,10 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         });
         return card;
     }
+
+    internal static string FormatWatcherSchedule(BooruWatcherView watcher, bool showNext, DateTimeOffset now) =>
+        WatcherSchedule(watcher, showNext, value => WatcherListTime(value, now), value => DisplayTime.Compact(value, now),
+            value => WatcherListTime(NextCheckShown(value, now), now, roundHours: watcher.Status == BooruWatcherStatus.Active));
 
     private static string WatcherSchedule(BooruWatcherView watcher, bool showNext, Func<DateTimeOffset, string> formatCheck,
         Func<DateTimeOffset, string> formatUntil, Func<DateTimeOffset, string>? formatNext = null)
@@ -1933,7 +1989,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     internal static DateTimeOffset NextCheckShown(DateTimeOffset nextAt, DateTimeOffset now) =>
         nextAt <= now ? now + TimeSpan.FromMinutes(1) : nextAt;
 
-    private static string WatcherListTime(DateTimeOffset value, DateTimeOffset now)
+    private static string WatcherListTime(DateTimeOffset value, DateTimeOffset now, bool roundHours = false)
     {
         TimeSpan remaining = value - now;
         if (remaining.Duration() >= TimeSpan.FromDays(1))
@@ -1945,6 +2001,9 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         }
         if (remaining <= TimeSpan.Zero) return DisplayTime.List(value, now);
         (long amount, string unitKey) = ReaderDateText.DurationParts(remaining);
+        // Round approximate future hours so a six-hour cadence does not read as five hours just after a check.
+        if (roundHours && remaining.TotalHours >= 1)
+            amount = (long)Math.Round(remaining.TotalHours, MidpointRounding.AwayFromZero);
         return Texts.T("booru.watcher.time.future", Texts.T(unitKey, Math.Max(1L, amount)));
     }
 

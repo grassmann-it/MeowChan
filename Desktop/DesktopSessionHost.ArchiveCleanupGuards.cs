@@ -243,11 +243,15 @@ internal sealed partial class DesktopSessionHost
             using FileStream stream = RegularProfileFile.OpenRead(Path.Combine(ProfileDirectory, file));
             long length = stream.Length;
             if (length > maximum) throw new InvalidDataException("A cleanup protection file exceeds its limit.");
-            string digest = Convert.ToHexString(SHA256.HashData(stream));
-            if (stream.Position != length || stream.Length != length)
-                throw new InvalidDataException("A cleanup protection file changed during the check.");
-            token.ThrowIfCancellationRequested();
-            return digest;
+            try
+            {
+                string digest = Convert.ToHexString(SHA256.HashData(stream));
+                if (stream.Position != length || stream.Length != length)
+                    throw new InvalidDataException("A cleanup protection file changed during the check.");
+                token.ThrowIfCancellationRequested();
+                return digest;
+            }
+            finally { RegularProfileFile.CountLocalDiskRead(stream.Position); }
         }
         catch (FileNotFoundException) { return "missing"; }
         catch (UnauthorizedAccessException)
@@ -271,11 +275,15 @@ internal sealed partial class DesktopSessionHost
             token.ThrowIfCancellationRequested();
             long length = stream.Length;
             if (length > maximum) throw new InvalidDataException(name + " exceeds its size limit.");
-            byte[] bytes = new byte[checked((int)length)]; stream.ReadExactly(bytes);
-            if (stream.ReadByte() != -1 || stream.Length != length)
-                throw new InvalidDataException(name + " changed during inventory.");
-            token.ThrowIfCancellationRequested();
-            return bytes;
+            try
+            {
+                byte[] bytes = new byte[checked((int)length)]; stream.ReadExactly(bytes);
+                if (stream.ReadByte() != -1 || stream.Length != length)
+                    throw new InvalidDataException(name + " changed during inventory.");
+                token.ThrowIfCancellationRequested();
+                return bytes;
+            }
+            finally { RegularProfileFile.CountLocalDiskRead(stream.Position); }
         }
         catch (FileNotFoundException) { return null; }
         // Cover the entire IO boundary, not just open: reads, length/EOF checks

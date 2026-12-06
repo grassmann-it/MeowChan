@@ -291,23 +291,24 @@ internal static class WorkspaceChips
         return mark;
     }
 
-    /// <summary>Shows or hides the selection check with its tooltip ("Selected").</summary>
-    internal static void ShowSelection(Border check, bool selected)
+    /// <summary>Shows or hides the selection check and the optional square selection ring with the check's tooltip ("Selected").</summary>
+    internal static void ShowSelection(Border check, bool selected, Border? ring = null)
     {
         check.IsVisible = selected;
+        if (ring != null) ring.IsVisible = selected;
         ToolTip.SetTip(check, selected ? Texts.T("media.tile.selected") : null);
     }
 
-    /// <summary>Keeps <paramref name="check"/> in step with the selection of the list item that hosts <paramref name="tile"/>; null when there is no list item.</summary>
-    internal static IDisposable? ObserveSelection(Control tile, Border check)
+    /// <summary>Keeps <paramref name="check"/> and the optional <paramref name="ring"/> in step with the selection of the list item that hosts <paramref name="tile"/>; null when there is no list item.</summary>
+    internal static IDisposable? ObserveSelection(Control tile, Border check, Border? ring = null)
     {
         ListBoxItem? item = tile.FindAncestorOfType<ListBoxItem>();
-        return item?.GetObservable(ListBoxItem.IsSelectedProperty).Subscribe(new SelectionObserver(check));
+        return item?.GetObservable(ListBoxItem.IsSelectedProperty).Subscribe(new SelectionObserver(check, ring));
     }
 
-    private sealed class SelectionObserver(Border check) : IObserver<bool>
+    private sealed class SelectionObserver(Border check, Border? ring) : IObserver<bool>
     {
-        public void OnNext(bool value) => ShowSelection(check, value);
+        public void OnNext(bool value) => ShowSelection(check, value, ring);
         public void OnError(Exception error) { }
         public void OnCompleted() { }
     }

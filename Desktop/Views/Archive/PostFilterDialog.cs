@@ -78,7 +78,10 @@ internal sealed class PostFilterDialog : Window
         DialogWindow.Configure(this, DialogSize.L, modal: true);
         this[!BackgroundProperty] = new DynamicResourceExtension("Workspace.Background");
         this[!ForegroundProperty] = new DynamicResourceExtension("Workspace.Text");
-        _hint.Classes.Add("muted");
+        DialogSections.Subtitle(_hint);
+        _patternLabel.Classes.Add("workspace-field-label");
+        AutomationProperties.SetLabeledBy(_pattern, _patternLabel);
+        _add.Classes.Add("primary"); _save.Classes.Add("primary");
         _patternHint.Classes.Add("muted");
         _draftError.Classes.Add("workspace-error");
         _editing.Classes.Add("muted");
@@ -86,9 +89,13 @@ internal sealed class PostFilterDialog : Window
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
         AutomationProperties.SetLiveSetting(_draftError, AutomationLiveSetting.Assertive);
 
-        StackPanel header = new() { Spacing = 8 };
+        // The notice sits on a calm info surface that shows only while it says something.
+        Border noticeCard = DialogSections.InfoCard(_notice);
+        noticeCard.IsVisible = false;
+        _notice.PropertyChanged += (_, e) => { if (e.Property == Visual.IsVisibleProperty) noticeCard.IsVisible = _notice.IsVisible; };
+        StackPanel header = new() { Spacing = WorkspaceMetrics.Space8 };
         header.Children.Add(_hint);
-        header.Children.Add(_notice); header.Children.Add(_recover);
+        header.Children.Add(noticeCard); header.Children.Add(_recover);
 
         WrapPanel choices = new() { ItemSpacing = 12, LineSpacing = 8 };
         choices.Children.Add(Pair(_fieldLabel, _field)); choices.Children.Add(Pair(_matchLabel, _match));
@@ -99,15 +106,13 @@ internal sealed class PostFilterDialog : Window
         draft.Children.Add(_editing); draft.Children.Add(_patternLabel); draft.Children.Add(_pattern); draft.Children.Add(_patternHint); draft.Children.Add(_draftError);
         draft.Children.Add(choices); draft.Children.Add(_replies); draft.Children.Add(draftButtons);
         StackPanel rulesPage = new() { Spacing = 12, Margin = new Thickness(0, 8, 0, 0) };
-        rulesPage.Children.Add(draft); rulesPage.Children.Add(new Separator()); rulesPage.Children.Add(_rules);
+        rulesPage.Children.Add(DialogSections.Section(null, draft)); rulesPage.Children.Add(_rules);
         _rulesTab.Content = rulesPage;
         StackPanel postsPage = new() { Spacing = 12, Margin = new Thickness(0, 8, 0, 0) };
         postsPage.Children.Add(Pair(_hiddenActionLabel, _hiddenAction)); postsPage.Children.Add(_posts);
         _postsTab.Content = postsPage;
         _tabs.Items.Add(_rulesTab); _tabs.Items.Add(_postsTab);
-        StackPanel body = new() { Margin = new Thickness(16, 0, 16, 16) };
-        body.Children.Add(_tabs);
-        Grid frame = DialogFrame.Build(header, body, DialogFooter.Build(_close, status: _status), DialogFrame.ErrorStrip(_error));
+        Grid frame = DialogFrame.Build(header, DialogFrame.Body(_tabs), DialogFooter.Build(_close, status: _status), DialogFrame.ErrorStrip(_error));
         KeyboardNavigation.SetTabNavigation(frame, KeyboardNavigationMode.Continue);
         DialogWindow.Frame(this, frame, modal: true, captionName: "PostFilterChrome");
 

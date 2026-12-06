@@ -120,9 +120,10 @@ public sealed partial class MediaPage
         if (_panel is { } existing) return existing;
         ReaderMediaSidebar panel = _panel = new ReaderMediaSidebar(colorLabelActions: true)
         {
-            Name = "MediaPanel", IsVisible = false, UseGalleryCursor = true, TitleKey = "media.layout.panel", EmptyKey = "media.panel.empty",
-            CloseKey = "media.panel.close", ToggleCommandId = "media.panel.toggle", ShowEmptyTitle = true, DecisionKeyContext = "media",
-            BuildTagMenu = BuildPanelTagMenu
+            Name = "MediaPanel", IsVisible = false, UseGalleryCursor = true, TitleKey = "media.layout.panel", EmptyKey = "emptyState.media.description",
+            EmptyActionKey = "emptyState.media.selectFirst", EmptyActionEnabled = true,
+            CloseKey = "media.panel.close", ToggleCommandId = "media.panel.toggle",
+            ShowEmptyTitle = true, DecisionKeyContext = "media", BuildTagMenu = BuildPanelTagMenu
         };
         // The sidebar's border faces the grid (set once; the side comes with the layout).
         panel[!Border.BorderBrushProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.CardEdge");
@@ -135,7 +136,9 @@ public sealed partial class MediaPage
             SavePanelSetting?.Invoke(update);
         };
         panel.Localize();
+        panel.EmptyActionRequested += (_, _) => RunPanelEmptyAction();
         panel.ShowEmpty();
+        UpdatePanelEmptyAction();
         // The drag handle's name and tip exist from the start, not only after the first language change.
         string resize = Texts.T("media.panel.resize");
         Avalonia.Automation.AutomationProperties.SetName(_panelHandle, resize);
@@ -166,13 +169,45 @@ public sealed partial class MediaPage
         return panel;
     }
 
+    internal void SelectFirstShownMedium()
+    {
+        if (_lifetime.IsCancellationRequested || _shown.Count == 0) return;
+        _grid.SelectedIndex = 0;
+        _grid.ScrollIntoView(0);
+        FocusGridNow();
+    }
+
+    private void UpdatePanelEmptyAction()
+    {
+        if (_panel == null) return;
+        // Never a disabled button: with media shown the action selects the first one, with filters hiding everything it resets them,
+        // and in an empty library it refreshes the library.
+        _panel.EmptyActionKey = _shown.Count > 0 ? "emptyState.media.selectFirst" : ActiveFilterCount > 0 ? "media.filter.reset" : "media.refresh";
+        _panel.EmptyActionEnabled = true;
+        _panel.RefreshEmptyState();
+    }
+
+    private void RunPanelEmptyAction()
+    {
+        if (_lifetime.IsCancellationRequested) return;
+        if (_shown.Count > 0) SelectFirstShownMedium();
+        else if (ActiveFilterCount > 0) ResetFilters();
+        else BuildTask = BuildAsync(force: true);
+    }
+
     // Up, Down and the page keys pressed in the panel's video controls move the grid's selection (the panel follows it), as they do with the focus on the grid:
     // the key goes on to the grid, which has the focus from now on. The timeline keeps Left and Right (they seek).
     private bool TryNavigateGridFromPanel(KeyEventArgs e)
     {
         if (e.Handled || _lifetime.IsCancellationRequested || !_panelShown || !ReaderVideoKeys.IsPostNavigationKey(e.Key)) return false;
         _grid.Focus(NavigationMethod.Pointer);
-        _grid.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = e.Key, KeyModifiers = e.KeyModifiers, PhysicalKey = e.PhysicalKey, KeyDeviceType = e.KeyDeviceType, Source = _grid });
+        _grid.RaiseEvent(new KeyEventArgs
+        {
+            RoutedEvent = InputElement.KeyDownEvent, Source = _grid,
+            Key = e.Key, KeyModifiers = e.KeyModifiers, PhysicalKey = e.PhysicalKey, KeyDeviceType = e.KeyDeviceType,
+            KeySymbol = e.KeySymbol, KeyText = e.KeyText, AlternateKeyText = e.AlternateKeyText,
+            ConsumedModifiers = e.ConsumedModifiers, PlatformKeyInfo = e.PlatformKeyInfo
+        });
         return true;
     }
 

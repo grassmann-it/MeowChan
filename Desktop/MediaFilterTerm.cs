@@ -5,11 +5,12 @@ using System.Linq;
 using MeowChan.Archive;
 using MeowChan.Gallery;
 using MeowChan.Ratings;
+using MeowChan.Tags;
 
 namespace MeowChan.Desktop;
 
 /// <summary>The fields a media filter term can be about (M2): every filter of the media page is one of these.</summary>
-internal enum MediaFilterField { Tag, Type, Sound, Source, Board, Rating, Favorite, Missing, Untagged, Thread, Name, Queue, SourceTag, In, Threads, Label, Orientation, Person }
+internal enum MediaFilterField { Tag, Type, Sound, Source, Board, Rating, Favorite, Missing, Untagged, Thread, Name, Queue, SourceTag, In, Threads, Label, Orientation, Person, SourceCategory, Kind }
 
 /// <summary>
 /// One filter of the media page as data: a field, its value and whether it excludes (M2 groundwork). A set of terms is what the chips of
@@ -23,6 +24,8 @@ internal enum MediaFilterField { Tag, Type, Sound, Source, Board, Rating, Favori
 /// <item>Favorite, Missing, Untagged: flags, the value is empty;</item>
 /// <item>Queue (MP1): the value is empty; included = in the tagging queue, excluded = not in it;</item>
 /// <item>SourceTag (MP4): the provider's tag name (Danbooru spelling, lower case, no white space);</item>
+/// <item>SourceCategory (TA-01): a source tag of one reported kind: <see cref="Value"/> is the tag name as for SourceTag, <see cref="Scope"/>
+/// the language-neutral category key (<see cref="SourceCategoryKeys"/>); query <c>booru-artist:name</c>. <c>booru:name</c> stays category-blind;</item>
 /// <item>In: where the text (the Name term) is looked for, the English keys of <see cref="MediaTextFields"/> in a fixed order, comma separated
 /// (<c>name,title,board,source,tag</c>; <c>all</c> is every field). One per set, no chip of its own: the name chip carries it. It
 /// is the term of the query token <c>in:tag,title</c>.</item>
@@ -30,24 +33,52 @@ internal enum MediaFilterField { Tag, Type, Sound, Source, Board, Rating, Favori
 /// Runtime state handed over by another page: it has no query text (<see cref="HasQueryText"/>), so a typed <c>threadset:</c> is ordinary
 /// text and "Copy filters as text" leaves it out. One per set.</item>
 /// </list>
-/// Only Tag, Type, Source, Board, Queue and SourceTag can be excluded (<see cref="CanExclude"/>); the other fields have no meaningful "not".
-/// Queue and SourceTag are page-side terms: the core filter does not know them (<see cref="MediaFilterTerms.ToFilter"/> skips them) and
+/// Tag, Type, Source, Board, Queue, SourceTag, SourceCategory and Kind can be excluded (<see cref="CanExclude"/>); the other fields have no meaningful "not".
+/// Queue, SourceTag, SourceCategory and Kind are page-side terms: the core filter does not know them (<see cref="MediaFilterTerms.ToFilter"/> skips them) and
 /// the media page applies them after it (<see cref="MediaPageTermFilter"/>).
 /// </summary>
 internal sealed record MediaFilterTerm(MediaFilterField Field, string Value = "", bool Exclude = false, string? Scope = null, ResourceId? Resource = null, MediaThreadSet? ThreadSet = null)
 {
     /// <summary>Whether a term of this field may exclude (the chips of these fields get the include/exclude switch).</summary>
     internal static bool CanExclude(MediaFilterField field) => field is MediaFilterField.Tag or MediaFilterField.Type or MediaFilterField.Source or MediaFilterField.Board
-        or MediaFilterField.Queue or MediaFilterField.SourceTag;
+        or MediaFilterField.Queue or MediaFilterField.SourceTag or MediaFilterField.SourceCategory or MediaFilterField.Kind;
 
     /// <summary>Whether a field can be written in a query. Only <see cref="MediaFilterField.Threads"/> cannot: its value is a set handed over at runtime.</summary>
     internal static bool HasQueryText(MediaFilterField field) => field != MediaFilterField.Threads;
+
+    /// <summary>Whether a field is spelled by plain words a language can alias (<c>media.query.alias.*</c>); the category term is written <c>booru-artist</c>, not aliased.</summary>
+    internal static bool HasAliasWords(MediaFilterField field) => HasQueryText(field) && field != MediaFilterField.SourceCategory;
 
     /// <summary>The longest source tag name a term holds (a technical ceiling of the term, not a user limit; Danbooru names are far shorter).</summary>
     internal const int MaximumSourceTagLength = 256;
 
     /// <summary>Whether a text can be a source tag name: not empty, no white space or control characters, at most <see cref="MaximumSourceTagLength"/>.</summary>
     internal static bool IsSourceTagName(string? name) => name is { Length: > 0 and <= MaximumSourceTagLength } && !name.Any(c => char.IsWhiteSpace(c) || char.IsControl(c));
+
+    /// <summary>The language-neutral keys of the provider categories a query can name (never <c>Unknown</c>: an unreported kind is not guessed).</summary>
+    internal static readonly IReadOnlyList<string> SourceCategoryKeys = ["artist", "character", "copyright", "general", "meta"];
+
+    /// <summary>The key of a provider category; null for Unknown (and anything undefined).</summary>
+    internal static string? SourceCategoryKey(BooruPostClaimTagCategory category) => category switch
+    {
+        BooruPostClaimTagCategory.Artist => "artist",
+        BooruPostClaimTagCategory.Character => "character",
+        BooruPostClaimTagCategory.Copyright => "copyright",
+        BooruPostClaimTagCategory.General => "general",
+        BooruPostClaimTagCategory.Meta => "meta",
+        _ => null
+    };
+
+    /// <summary>The category a key stands for (ignoring case); null when it is none.</summary>
+    internal static BooruPostClaimTagCategory? SourceCategoryOf(string? key) => key?.Trim().ToLowerInvariant() switch
+    {
+        "artist" => BooruPostClaimTagCategory.Artist,
+        "character" => BooruPostClaimTagCategory.Character,
+        "copyright" => BooruPostClaimTagCategory.Copyright,
+        "general" => BooruPostClaimTagCategory.General,
+        "meta" => BooruPostClaimTagCategory.Meta,
+        _ => null
+    };
 
     /// <summary>The spelling a source tag term keeps: trimmed and in lower case (provider tags compare without case).</summary>
     internal static string SourceTagValue(string name) => name.Trim().ToLowerInvariant();
@@ -73,7 +104,9 @@ internal sealed record MediaFilterTerm(MediaFilterField Field, string Value = ""
         MediaFilterField.Thread => "thread",
         MediaFilterField.Queue => "queue",
         MediaFilterField.SourceTag => "booru",
+        MediaFilterField.SourceCategory => "booru-category", // written as booru-<category> (never read through FieldOf: a hyphen is no field word)
         MediaFilterField.In => "in",
+        MediaFilterField.Kind => "kind",
         MediaFilterField.Threads => "threadset", // not "threads": that is the English alias of the thread: token
         _ => "name"
     };
@@ -166,8 +199,21 @@ internal sealed record MediaFilterTerm(MediaFilterField Field, string Value = ""
     /// <summary>MP4: media whose provider post carries this source tag (or, excluded, does not).</summary>
     internal static MediaFilterTerm SourceTag(string name, bool exclude = false) =>
         IsSourceTagName(name?.Trim()) ? new(MediaFilterField.SourceTag, SourceTagValue(name!), exclude) : throw new ArgumentException("A source tag needs a name without spaces.", nameof(name));
+    /// <summary>TA-01: media whose provider post carries this tag <b>as</b> this category (or, excluded, does not); <c>Unknown</c> has no term.</summary>
+    internal static MediaFilterTerm SourceCategory(BooruPostClaimTagCategory category, string name, bool exclude = false) =>
+        SourceCategoryKey(category) is not { } key ? throw new ArgumentOutOfRangeException(nameof(category), "An unreported category has no term.")
+        : IsSourceTagName(name?.Trim()) ? new(MediaFilterField.SourceCategory, SourceTagValue(name!), exclude, key) : throw new ArgumentException("A source tag needs a name without spaces.", nameof(name));
     internal static MediaFilterTerm Flag(MediaFilterField field) => field is MediaFilterField.Favorite or MediaFilterField.Missing or MediaFilterField.Untagged
         ? new(field) : throw new ArgumentOutOfRangeException(nameof(field), "Only favorites, missing and untagged are flags.");
+
+    /// <summary>TA-06: private tags of this kind (artist, character, ...) or a profile-local custom kind GUID.</summary>
+    internal static MediaFilterTerm Kind(string key, bool exclude = false) => string.IsNullOrWhiteSpace(key)
+        ? throw new ArgumentException("A kind term needs a key.", nameof(key))
+        : new(MediaFilterField.Kind, key.Trim().ToLowerInvariant(), exclude);
+
+    /// <summary>TA-06: source tags reported by a provider in the artist category.</summary>
+    internal static MediaFilterTerm SourceArtist(string name, bool exclude = false) =>
+        SourceCategory(BooruPostClaimTagCategory.Artist, name, exclude);
 }
 
 /// <summary>Turns a set of <see cref="MediaFilterTerm"/>s into the filter the core runs, and back. Pure; no controls.</summary>
@@ -292,6 +338,13 @@ internal static class MediaFilterTerms
                 case MediaFilterField.SourceTag:
                     if (!MediaFilterTerm.IsSourceTagName(term.Value)) throw new ArgumentException("A source tag term needs a tag name.", nameof(terms));
                     break;
+                case MediaFilterField.SourceCategory:
+                    if (!MediaFilterTerm.IsSourceTagName(term.Value) || MediaFilterTerm.SourceCategoryOf(term.Scope) == null)
+                        throw new ArgumentException("A source category term needs a tag name and a known category.", nameof(terms));
+                    break;
+                case MediaFilterField.Kind:
+                    if (!PrivateTagKind.TryParse(term.Value, out _)) throw new ArgumentException("A kind term needs a kind key.", nameof(terms));
+                    break;
                 default: throw new ArgumentOutOfRangeException(nameof(terms), term.Field, "Unknown field.");
             }
         }
@@ -318,7 +371,7 @@ internal static class MediaFilterTerms
     internal static bool IncludesMissing(IEnumerable<MediaFilterTerm> terms) => terms.Any(term => term.Field == MediaFilterField.Missing);
 
     /// <summary>Whether a term is applied by the page after the core filter (queue membership, source tags) rather than by the core filter.</summary>
-    internal static bool IsPageTerm(MediaFilterTerm term) => term.Field is MediaFilterField.Queue or MediaFilterField.SourceTag or MediaFilterField.Orientation;
+    internal static bool IsPageTerm(MediaFilterTerm term) => term.Field is MediaFilterField.Queue or MediaFilterField.SourceTag or MediaFilterField.SourceCategory or MediaFilterField.Orientation or MediaFilterField.Kind;
 
     /// <summary>
     /// The terms of a filter, in the order of <see cref="MediaFilterField"/> (tags: included before excluded). A type set of up to two
@@ -495,7 +548,7 @@ internal static class MediaFilterTermSet
     internal static int DisplayRank(MediaFilterTerm term) => term.Field switch
     {
         MediaFilterField.Tag => term.Exclude ? 1 : 0,
-        MediaFilterField.SourceTag => 2,
+        MediaFilterField.SourceTag or MediaFilterField.SourceCategory or MediaFilterField.Kind => 2,
         MediaFilterField.Thread or MediaFilterField.Threads => 3,
         MediaFilterField.Untagged => 4,
         MediaFilterField.Name or MediaFilterField.In => 5, // the scope stands before its text (a stable sort keeps the set's order)

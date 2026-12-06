@@ -96,6 +96,45 @@ public sealed class ActionToolBarFitTests(ITestOutputHelper output)
     });
 
     [Fact]
+    public void APrimaryAsNeededActionKeepsTheSlotTheHeaderMeasured() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        ActionToolBar bar = new() { Width = 150 };
+        Button first = new() { Content = "First", Width = 90 };
+        Button second = new() { Content = "Second", Width = 90 };
+        Button refresh = new() { Content = "Refresh", Width = 70, Classes = { "primary" } };
+        foreach (Button item in new[] { first, second, refresh })
+        {
+            ToolBar.SetOverflowMode(item, OverflowMode.AsNeeded);
+            bar.Items.Add(item);
+        }
+        Window window = new() { Width = 500, Height = 200, Content = bar };
+        try
+        {
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            Layout();
+            Assert.True(bar.More!.IsVisible);
+            Assert.Contains(refresh, bar.DirectHost!.Children);
+            Assert.DoesNotContain(refresh, bar.OverflowHost!.Children);
+            Assert.Equal(new Control[] { first, second }, bar.OverflowHost.Children);
+
+            // A reduced work view is explicit and still stronger than the primary styling.
+            ToolBar.SetOverflowMode(refresh, OverflowMode.Always);
+            Layout();
+            Assert.Contains(refresh, bar.OverflowHost.Children);
+        }
+        finally { window.Close(); }
+
+        void Layout()
+        {
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+        }
+    });
+
+    [Fact]
     public void ReaderInfoReturnsAsSoonAsItFitsBesideTheRemainingMenu() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();

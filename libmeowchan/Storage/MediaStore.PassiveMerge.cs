@@ -89,7 +89,7 @@ public sealed partial class MediaStore
                 token.ThrowIfCancellationRequested();
                 ValidateCandidateDirectory(root, requireCandidateName: false);
                 ValidatePassiveMergeTargetManifest(root);
-                MediaAssetSnapshot snapshot = await ReadAssetSnapshotAsync(root, token).ConfigureAwait(false);
+                MediaAssetSnapshot snapshot = await ReadAssetSnapshotAsync(root, token, throttle: true).ConfigureAwait(false);
                 // The current planner verifies original-only roots. Inventory-aware planning
                 // must be wired before this gate can be lifted without losing observations.
                 if (snapshot.Status != MediaManifestStatus.Available || snapshot.ManifestVersion == RepresentationManifestVersion
@@ -378,7 +378,7 @@ public sealed partial class MediaStore
             || !keys.SequenceEqual(journal.RevisionKeys, StringComparer.Ordinal))
             throw new InvalidDataException("The merge completion marker differs from the issued selection.");
         ValidateCandidateRegularFile(Path.Combine(directory, ManifestFileName));
-        MediaAssetSnapshot snapshot = await ReadAssetSnapshotAsync(directory, token).ConfigureAwait(false);
+        MediaAssetSnapshot snapshot = await ReadAssetSnapshotAsync(directory, token, throttle: true).ConfigureAwait(false);
         await VerifyCandidateSnapshotAsync(journal, directory, snapshot, token).ConfigureAwait(false);
         foreach (string key in keys)
         {

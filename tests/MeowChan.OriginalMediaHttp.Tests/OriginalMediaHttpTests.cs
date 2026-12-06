@@ -313,7 +313,7 @@ public sealed class OriginalMediaHttpTests
         else
         {
             clock.Advance(TimeSpan.FromSeconds(60));
-            await Assert.ThrowsAsync<TimeoutException>(async () => await pending.WaitAsync(TimeSpan.FromSeconds(5)));
+            await Assert.ThrowsAsync<TimeoutException>(async () => await pending).WaitAsync(TimeSpan.FromSeconds(5));
         }
         Assert.Equal(1, sent);
     }
@@ -348,7 +348,7 @@ public sealed class OriginalMediaHttpTests
                 clock.Advance(TimeSpan.FromSeconds(2));
             }
         }
-        TimeoutException failure = await Assert.ThrowsAsync<TimeoutException>(async () => await pending.WaitAsync(TimeSpan.FromSeconds(5)));
+        TimeoutException failure = await Assert.ThrowsAsync<TimeoutException>(async () => await pending).WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Contains("attempt deadline", failure.Message);
     }
 
@@ -373,8 +373,27 @@ public sealed class OriginalMediaHttpTests
         Task<HttpResponseMessage> pending = client.GetAsync(Initial, HttpCompletionOption.ResponseHeadersRead);
         Assert.Equal(1, sent); Assert.False(pending.IsCompleted);
         clock.Advance(TimeSpan.FromSeconds(50));
-        await Assert.ThrowsAsync<TimeoutException>(async () => await pending.WaitAsync(TimeSpan.FromSeconds(5)));
+        await Assert.ThrowsAsync<TimeoutException>(async () => await pending).WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(3, sent); Assert.All(contents, content => Assert.True(content.Disposed));
+    }
+
+    [Fact]
+    public async Task ConfiguredOverallDeadlineSpansRedirectHops()
+    {
+        ManualTime clock = new();
+        int sent = 0;
+        using HttpClient transport = CreateTransport((request, _) =>
+        {
+            clock.Advance(TimeSpan.FromSeconds(8));
+            return Task.FromResult(++sent == 1
+                ? Redirect(request, 302, "https://2ch.su/demo/src/123/file.png")
+                : Response(request, 200));
+        });
+        RequestPolicyState policy = new(clock) { OverallDeadline = TimeSpan.FromSeconds(12) };
+        using HttpClient client = PluginOriginalMediaHttp.CreateClient(transport, Source, policy);
+        await Assert.ThrowsAsync<TimeoutException>(() => client.GetAsync(Initial, HttpCompletionOption.ResponseHeadersRead))
+            .WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(2, sent);
     }
 
     [Fact]

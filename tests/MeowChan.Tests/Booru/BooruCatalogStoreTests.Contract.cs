@@ -255,4 +255,41 @@ public sealed partial class BooruCatalogStoreTests
         PersistAndRestart();
         Assert.Equal(DanbooruWatcherState.Removed, watcher.State);
     }
+
+    [Fact]
+    public void HistoricalGelbooruSafebooruAndE621GeneralTagsAreNotRetroactivelyReclassifiedOnRead()
+    {
+        using TempDirectory directory = new();
+        (string SourceId, string PostId, string RawRating, BooruPostClaimTag[] Tags)[] historical =
+        [
+            ("gelbooru", "103", "general", [new("artist:sample_artist", BooruPostClaimTagCategory.General), new("scenery", BooruPostClaimTagCategory.General)]),
+            ("safebooruorg", "5003", "safe", [new("1girl", BooruPostClaimTagCategory.General), new("rock_&_roll", BooruPostClaimTagCategory.General)]),
+            ("e621", "6892798", "s", [new("tom_fischbach", BooruPostClaimTagCategory.General), new("wolf", BooruPostClaimTagCategory.General)]),
+            ("e926", "6892724", "s", [new("raine_silverlock", BooruPostClaimTagCategory.General), new("twokinds", BooruPostClaimTagCategory.General)])
+        ];
+
+        byte[] persistedBytes;
+        using (ProfileLease lease = ProfileLease.Acquire(directory.Path))
+        {
+            BooruCatalogStore store = new(directory.Path, lease);
+            foreach (var (sourceId, postId, rawRating, tags) in historical)
+            {
+                store.UpsertPost(new BooruPostClaim(sourceId, postId,
+                    BooruPostClaimPresence.Rating | BooruPostClaimPresence.Tags,
+                    Rating: BooruPostClaimRating.General, RawRating: rawRating, Tags: tags), ContractTime);
+            }
+            persistedBytes = File.ReadAllBytes(store.FilePath);
+        }
+
+        using ProfileLease reopened = ProfileLease.Acquire(directory.Path);
+        BooruCatalogStore reader = new(directory.Path, reopened);
+        BooruCatalogSnapshot snapshot = reader.Read();
+        Assert.Equal(historical.Length, snapshot.Posts.Count);
+        foreach (var (sourceId, postId, _, tags) in historical)
+        {
+            BooruPostRecord stored = Assert.IsType<BooruPostRecord>(snapshot.TryGetPost(sourceId, postId));
+            Assert.Equal(tags, stored.Post.Tags);
+        }
+        Assert.Equal(persistedBytes, File.ReadAllBytes(reader.FilePath));
+    }
 }

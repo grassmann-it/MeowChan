@@ -1,4 +1,4 @@
-# Tagger contract 1.0.0 (MeowChan 1.2.0, package P10)
+# Tagger contracts 1.0.0 and 1.1.0 (MeowChan 1.2.0, P10 and TG-1)
 
 Status: **contract, store, host runner, AP11 review domain and Desktop view of
 saved suggestions implemented**. Interactive review and Desktop job launch
@@ -24,19 +24,18 @@ extraction.
 
 ## 2. Contract (`MeowChan.PluginSdk`, `TaggerContracts.cs`)
 
-Versioning: `TaggerContract.Version = "1.0.0"`, accepted exactly (ordinal), and
-independent of `SdkContract.Version`. A plugin with taggers declares SDK `1.1.0`
-(the SDK constant is a shipped value and stays unchanged; see open decision 1).
-All additions are new types or init-only properties; no shipped signature
-changed (RS0016/RS0017 clean, entries in `PublicAPI.Unshipped.txt`).
+Versioning: `TaggerContract.Version = "1.1.0"`; `1.0.0` and `1.1.0` are accepted
+exactly (ordinal). This version is independent of `SdkContract.Version`. A
+plugin with taggers declares SDK `1.1.0` or `1.2.0`. TG-1 adds a flags enum and
+optional init-only properties; released constructors and interfaces are unchanged.
 
 | Part | Type | Notes |
 | --- | --- | --- |
 | Capability | `ITaggerPlugin.TagAsync(request, context, progress?, ct)` | independent of `ISourcePlugin`/`IImageFilterPlugin` |
 | Declaration | `PluginDescription.Taggers` (init, omitted from JSON when null) | a tagger-only plugin is a valid capability; `Blocked` must not declare taggers |
-| Tagger | `TaggerDescription(Key, Name, Description, ContractVersion, SupportedMedia, SupportedMimeTypes, Models, Settings)` + init `NetworkHosts`, `MaximumInputBytes`, `MaximumBatchItems` | settings use the new `SettingScope.Tagger` |
+| Tagger | `TaggerDescription(Key, Name, Description, ContractVersion, SupportedMedia, SupportedMimeTypes, Models, Settings)` + init `NetworkHosts`, `MaximumInputBytes`, `MaximumBatchItems`, `RequestedHashes` | settings use `SettingScope.Tagger`; fingerprints require contract 1.1.0 |
 | Model | `TaggerModelRequirement(ModelId, Revision, License, SizeBytes, Sha256?)` | models are installed data packs, never bundled or fetched by a tagger |
-| Input | `TaggerMediaInput(ItemId, Kind, MimeType, Length, ContentSha256, AssetToken, PixelWidth?, PixelHeight?, DurationMilliseconds?)` | `ItemId` is batch-local and opaque; bytes only via `context.Images` with the token |
+| Input | `TaggerMediaInput(ItemId, Kind, MimeType, Length, ContentSha256, AssetToken, PixelWidth?, PixelHeight?, DurationMilliseconds?)` + init `ContentMd5`, `OsHash` | `ItemId` is batch-local and opaque; bytes only via `context.Images` with the token; unrequested or inapplicable fingerprints are omitted |
 | Batch | `TaggerBatchRequest(TaggerKey, BatchId, Items, MinimumConfidence, MaximumSuggestionsPerItem, TaggerSettings, ConfigurationRevision)` | floor = lowest selectable threshold (5 %) |
 | Output | `TaggerBatchResult(TaggerKey, BatchId, Provenance, Items)`, `TaggerItemResult(ItemId, Outcome, Suggestions, ReasonCode?)`, `TaggerSuggestion(Name, Category, Confidence, Range?)` | `Confidence` is the raw score in [0, 1]; `Range` (ms) only for video/animation |
 | Provenance | `TaggerModelProvenance(ModelId, ModelRevision, ModelSha256?, Runtime?)` | must name a declared model (hash must agree when both are given) |
@@ -72,7 +71,9 @@ budget), 512 suggestions per item, 8 models, 8 network hosts, 24 h ranges.
   batches count as failed. A timeout, loss of consent or store failure ends the job.
 - The asset reader serves the current batch's random tokens in SDK chunks up to
   64 KiB. It reserves cumulative bytes, reads and concurrent reads before
-  calling the host media reader, including reads at EOF. A read that finishes
+   calling the host media reader, including reads at EOF. TG-1 uses that same
+   reader and budget for fingerprint preparation under the batch deadline.
+   An incomplete preparation fails the batch before dispatch. A read that finishes
   after the batch closes cannot return bytes to the invoker. Progress advances
   through at most one report per completed item.
 
@@ -95,6 +96,26 @@ budget), 512 suggestions per item, 8 models, 8 network hosts, 24 h ranges.
    AP06 preview to the private tag store using the journal protocol in §7.
 5. Results are untrusted input: validated against the request before storage;
    diagnostics stay constant and never echo content.
+6. TG-1 fingerprint consent is independent of network consent. It covers the
+   exact declared fields in a single active registration with a verified
+   execution revision. Revocation invalidates the batch and its services.
+   Booru source operations do not carry tagger hashes, and declarations that
+   combine post search with hash requests are rejected. No Desktop disclosure
+   prompt or lookup transport is added by TG-1. See the [SDK guide](../../MeowChan.PluginSdk/README.md#host-computed-fingerprints-tagger-contract-110).
+
+7. The host records fingerprint consent per session through
+   `TaggerRegistry.GrantHashConsent(pluginId, taggerKey, executionRevision, fields)`.
+   It is bound to that verified execution revision and the exact requested
+   fields, applies to every registration of that revision (the local worker
+   registers once per run with the bound revision) and is withdrawn with
+   `RevokeHashConsent(pluginId, taggerKey, executionRevision)`, which also ends
+   running jobs. A hosting UI must call it only after showing the fields.
+8. Remote media (`TaggerMediaOrigin.Remote`, for example from a Booru post) is
+   only processed with a positive `Release` that is checked before hashing,
+   at the hand-over to the plugin, at every asset read and before results are
+   stored. Without a release, or after a revocation, the medium is excluded or
+   the batch fails closed with no plugin call and no stored result. The plugin's
+   own capabilities do not substitute for this per-medium release.
 
 ## 5. Persistence (`libmeowchan/Tags/TagSuggestionStore.cs`, internal, `tag-suggestions.json`)
 
@@ -174,7 +195,7 @@ tagging-page package and must then follow the settings checklist: EN/DE texts,
 - Acceptance and undo of an acceptance first persist a `Prepared` operation
   in `tag-suggestions.json`. A second atomic write publishes the private
   assignments and a receipt with the operation ID and new private revision in
-  `private-tags.json` (version 4, with versions 1–3 still readable). Finalization
+  `private-tags.json` (version 4 or later; [v5](private-tag-kinds.md) preserves the receipt and ownership fields). Finalization
   records `Completed` and the review event in one suggestion-store write.
   Each terminal operation advances the suggestion revision once. Review
   preflight checks both possible terminal documents against the existing

@@ -103,6 +103,21 @@ internal static class ThemeTokens
             ["NotificationCardBoxShadows"] = ShadowSeed,
         }.ToFrozenDictionary(StringComparer.Ordinal);
 
+    /// <summary>FX-11 elevation shadow tokens (Dock, Popup, Dialog; Popup shares the Overlay elevation).</summary>
+    internal static FrozenSet<string> ElevationShadowKeys { get; } = new[]
+    {
+        "Workspace.Shadow.Dock",
+        "Workspace.Shadow.Popup",
+        "Workspace.Shadow.Dialog",
+    }.ToFrozenSet(StringComparer.Ordinal);
+
+    /// <summary>FX-11 focus/hover glow shadow tokens whose colour tracks <c>Workspace.Accent</c>.</summary>
+    internal static FrozenSet<string> AccentGlowShadowKeys { get; } = new[]
+    {
+        "Workspace.Shadow.FocusGlow",
+        "Workspace.Shadow.HoverGlow",
+    }.ToFrozenSet(StringComparer.Ordinal);
+
     private static readonly ThemeTokenMap Dark = CreateMap(light: false);
     private static readonly ThemeTokenMap Light = CreateMap(light: true);
 
@@ -214,6 +229,7 @@ internal static class ThemeTokens
             ["MenuItemDisabledInputGestureTextForeground"] = "Workspace.Muted",
             ["ListBoxItemDisabledForeground"] = "Workspace.Muted",
             ["TabItemHeaderDisabledForeground"] = "Workspace.Muted",
+            ["TextBlockDisabledForeground"] = "Workspace.Muted",
             ["TabItemLineHeaderForeground"] = "Workspace.Muted",
             ["TabItemLineHeaderPointeroverForeground"] = "Workspace.Text",
             ["TabItemLineHeaderSelectedForeground"] = "Workspace.Text",
@@ -360,7 +376,8 @@ internal sealed record ThemeTokenMap(
         if (ThemeTokens.Seeds.Contains(key)) return ThemeTokenClassification.Seed;
         if (Mirrors.ContainsKey(key)) return ThemeTokenClassification.Mirror;
         if (Variations.ContainsKey(key)) return ThemeTokenClassification.Variation;
-        if (key == ThemeTokens.ShadowSeed || ThemeTokens.ShadowMirrors.ContainsKey(key))
+        if (key == ThemeTokens.ShadowSeed || ThemeTokens.ShadowMirrors.ContainsKey(key)
+            || ThemeTokens.ElevationShadowKeys.Contains(key) || ThemeTokens.AccentGlowShadowKeys.Contains(key))
             return ThemeTokenClassification.Shadow;
         return ThemeTokenClassification.Unknown;
     }

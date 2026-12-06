@@ -10,6 +10,7 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using MeowChan.Desktop.Controls;
 using Semi.Avalonia;
+using Semi.Avalonia.ColorPicker;
 using Ursa.Themes.Semi;
 
 namespace MeowChan.DesktopTests;
@@ -31,7 +32,8 @@ internal static class BooruReviewTestPlatform
             AvaloniaLocator.CurrentMutable.Bind<IThemeVariantHost>().ToConstant(app);
             AvaloniaLocator.CurrentMutable.Bind<IGlobalStyles>().ToConstant(app);
             app.Styles.Insert(0, new SemiTheme());
-            app.Styles.Insert(1, new UrsaSemiTheme());
+            app.Styles.Insert(1, new ColorPickerSemiTheme());
+            app.Styles.Insert(2, new UrsaSemiTheme());
             Type tooltipService = typeof(ToolTip).Assembly.GetType("Avalonia.Controls.IToolTipService", throwOnError: true)!;
             IDisposable tooltips = (IDisposable)AvaloniaLocator.Current.GetRequiredService(tooltipService);
             bool? previousMacOS = ContextClick.MacOSForTests;

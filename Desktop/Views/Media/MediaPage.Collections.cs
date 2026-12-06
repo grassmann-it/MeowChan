@@ -19,8 +19,10 @@ namespace MeowChan;
 public sealed partial class MediaPage
 {
     private readonly Button _collections = new() { Name = "MediaCollections", IsVisible = false };
+    private readonly Button _checkCollection = new() { Name = "MediaCheckCollection", IsVisible = false };
     private MediaCollectionStore? _collectionStore;
     private bool _collectionsDialogOpen;
+    private IReadOnlySet<MediaAlbumMemberKey>? _collectionMembers;
 
     internal bool CollectionsMovedUnderMore => !_collectionsFit || !_headerBody.IsVisible;
 
@@ -37,6 +39,10 @@ public sealed partial class MediaPage
         CommandBindings.EnsureIconBeforeText(_collections, "layers");
         AutomationProperties.SetAutomationId(_collections, _collections.Name);
         AutomationProperties.SetName(_collections, label);
+        string check = Texts.T("drop.collection.check");
+        _checkCollection.Content = check;
+        AutomationProperties.SetAutomationId(_checkCollection, _checkCollection.Name);
+        AutomationProperties.SetName(_checkCollection, check);
     }
 
     private void RequestCollections()
@@ -47,40 +53,50 @@ public sealed partial class MediaPage
 
     private async Task OpenCollectionsAsync()
     {
-        if (_lifetime.IsCancellationRequested || _collectionsDialogOpen || _collectionStore is not { } store
+        if (_lifetime.IsCancellationRequested || _collectionsDialogOpen || _collectionStore is null
             || TopLevel.GetTopLevel(this) is not Window owner) return;
-        MediaCollectionDefinition? capture;
+        MediaCollectionDefinition? apply = await ChooseCollectionAsync(owner, _lifetime);
+        if (_lifetime.IsCancellationRequested || !IsEffectivelyVisible) return;
+        if (apply is not null)
+        {
+            ApplyCollection(apply);
+            FocusGrid();
+        }
+        else if ((!_collections.IsEffectivelyVisible || !_collections.Focus()) && _more.IsEffectivelyVisible)
+            _more.Focus();
+    }
+
+    internal async Task<MediaCollectionDefinition?> ChooseCollectionAsync(Window owner, CancellationToken token, bool checkingDrop = false)
+    {
+        if (_lifetime.IsCancellationRequested || token.IsCancellationRequested || _collectionsDialogOpen
+            || _collectionStore is not { } store) return null;
+        MediaCollectionDefinition? capture = null;
         string? refusal = null;
-        try { capture = CaptureCollection(); }
+        try { if (!checkingDrop) capture = CaptureCollection(); }
         catch (Exception error) when (error is InvalidDataException or ArgumentException)
         {
-            capture = null;
-            refusal = Texts.T(_scopedAlbum is not null ? "media.albums.collectionScope" : HasField(MediaFilterField.Threads) ? "media.collections.threadSet" : "media.collections.invalidFilter");
+            refusal = Texts.T(_scopedAlbum is not null ? "media.albums.collectionScope" : _collectionMembers is not null
+                ? "drop.collection.clearScope" : HasField(MediaFilterField.Threads) ? "media.collections.threadSet" : "media.collections.invalidFilter");
         }
         _collectionsDialogOpen = true;
         try
         {
-            var dialog = new MediaCollectionsDialog(store, capture, refusal, _lifetime, DescribeCollection);
-            using CancellationTokenRegistration end = _lifetime.Register(() => Dispatcher.UIThread.Post(() =>
+            using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(_lifetime, token);
+            var dialog = new MediaCollectionsDialog(store, capture, refusal, lifetime.Token, DescribeCollection, checkingDrop);
+            using CancellationTokenRegistration end = lifetime.Token.Register(() => Dispatcher.UIThread.Post(() =>
             {
                 if (dialog.IsVisible) dialog.Close();
             }));
             MediaCollectionDefinition? apply = await DialogWindow.ShowActiveDialogAsync<MediaCollectionDefinition?>(dialog, owner);
-            if (_lifetime.IsCancellationRequested) return;
-            if (apply is not null)
-            {
-                ApplyCollection(apply);
-                FocusGrid();
-            }
-            else if ((!_collections.IsEffectivelyVisible || !_collections.Focus()) && _more.IsEffectivelyVisible)
-                _more.Focus();
+            return lifetime.IsCancellationRequested ? null : apply;
         }
         finally { _collectionsDialogOpen = false; }
     }
 
     internal MediaCollectionDefinition CaptureCollection()
     {
-        if (_scopedAlbum is not null) throw new InvalidDataException("A saved media collection cannot include a fixed album.");
+        if (_scopedAlbum is not null || _collectionMembers is not null)
+            throw new InvalidDataException("A saved media collection cannot include a fixed set of media.");
         return MediaCollectionDefinition.Capture(FilterTerms,
             _tagMode.SelectedIndex == 1 ? ArchiveTagMatch.Any : ArchiveTagMatch.All);
     }
@@ -113,11 +129,17 @@ public sealed partial class MediaPage
         return lines.Count == 0 ? Texts.T("media.collections.noFilters") : string.Join(Environment.NewLine, lines);
     }
 
-    internal void ApplyCollection(MediaCollectionDefinition collection)
+    internal void ApplyCollection(MediaCollectionDefinition collection, IReadOnlyList<MediaAlbumMemberKey>? members = null)
     {
         if (_lifetime.IsCancellationRequested) return;
-        MediaFilterTerm[] terms = collection.FilterTerms();
+        ApplyFilterTerms(collection.FilterTerms(), collection.TagMatch, members);
+    }
+
+    private void ApplyFilterTerms(IReadOnlyList<MediaFilterTerm> terms, ArchiveTagMatch tagMatch,
+        IReadOnlyList<MediaAlbumMemberKey>? members = null)
+    {
         SetAlbumScope(null);
+        _collectionMembers = members?.ToHashSet();
         string text = terms.FirstOrDefault(term => term.Field == MediaFilterField.Name)?.Value ?? string.Empty;
         string? scope = terms.FirstOrDefault(term => term.Field == MediaFilterField.In)?.Value;
         ResourceId? thread = terms.FirstOrDefault(term => term.Field == MediaFilterField.Thread)?.Resource;
@@ -126,11 +148,12 @@ public sealed partial class MediaPage
         {
             _nameFilter.SetTextSilently(text);
             _textScope = scope is null ? MediaTextFields.All : MediaFilterTerm.TextFieldsOf(scope)!.Value;
-            _tagMode.SelectedIndex = collection.TagMatch == ArchiveTagMatch.Any ? 1 : 0;
+            _tagMode.SelectedIndex = tagMatch == ArchiveTagMatch.Any ? 1 : 0;
             _terms.Clear();
             _terms.AddRange(terms.Where(term => term.Field is not (MediaFilterField.Name or MediaFilterField.In)));
             _threadTitle = thread is null ? null : _snapshot?.Entries.FirstOrDefault(entry => entry.Thread == thread)?.ThreadTitle
                 ?? "#" + thread.Thread;
+            ResetRejectsFilterState();
             SyncFilterControls();
         }
         finally { _localizing = false; }
@@ -138,4 +161,16 @@ public sealed partial class MediaPage
         RenderTagOptions();
         FilterEdited();
     }
+
+    private void ClearCollectionMembers()
+    {
+        _collectionMembers = null;
+        FilterEdited();
+    }
+
+    private static bool MatchesCollectionMember(MediaLibraryEntry entry, IReadOnlySet<MediaAlbumMemberKey> members) =>
+        entry.BooruPostId == null && !BooruMediaIdentity.IsProviderNamespace(entry.Thread)
+        && entry.Presence == MediaLibraryPresence.Present
+        && (MediaAlbumMemberKey.BytesOf(entry) is { } bytes && members.Contains(bytes)
+            || MediaAlbumMemberKey.FolderVersionOf(entry) is { } folder && members.Contains(folder));
 }

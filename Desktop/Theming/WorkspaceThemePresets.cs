@@ -1,20 +1,51 @@
 using System;
+using System.Collections.Frozen;
 using System.Collections.Generic;
 using Avalonia.Media;
 
 namespace MeowChan.Desktop.Theming;
 
-// Sepia uses the same seed expansion as the customizable Light and Dark palettes.
+// Sepia and the two Klassisch themes use the same seed expansion as the customizable Light and Dark palettes: a preset is a set of
+// seeds laid over the built-in base of its theme (Sepia and ClassicLight over Light, ClassicDark over Dark). Klassisch lists every
+// seed of the former Dark and Light dictionaries, so nothing of the new surface ladder shows through.
 internal static class WorkspaceThemePresets
 {
-    internal static ThemePalette BuildSepia(ThemePaletteBase light) => ThemePalette.Build(light, Sepia);
+    internal static ThemePalette BuildSepia(ThemePaletteBase light) => ThemePalette.Build(light, Seeds(ThemePreference.Sepia));
 
-    private static readonly IReadOnlyDictionary<string, Color> Sepia = ReadSepiaSeeds();
+    /// <summary>The Klassisch palette of <paramref name="preference"/> (<see cref="ThemePreference.ClassicDark"/> or <see cref="ThemePreference.ClassicLight"/>) over its base.</summary>
+    internal static ThemePalette BuildClassic(ThemePaletteBase basis, string preference)
+    {
+        ArgumentNullException.ThrowIfNull(basis);
+        ThemeTokenTheme theme = ClassicBase(preference);
+        if (basis.Theme != theme) throw new ArgumentException($"{preference} is built on the {theme} base, not {basis.Theme}.", nameof(basis));
+        return ThemePalette.Build(basis, Seeds(preference));
+    }
 
-    private static IReadOnlyDictionary<string, Color> ReadSepiaSeeds()
+    /// <summary>The built-in base a Klassisch preference is laid over.</summary>
+    internal static ThemeTokenTheme ClassicBase(string preference) => preference switch
+    {
+        ThemePreference.ClassicDark => ThemeTokenTheme.Dark,
+        ThemePreference.ClassicLight => ThemeTokenTheme.Light,
+        _ => throw new ArgumentOutOfRangeException(nameof(preference), preference, "Not a Klassisch theme.")
+    };
+
+    /// <summary>The fixed palette of a Sepia or Klassisch preference over the built-in base of its theme.</summary>
+    internal static ThemePalette BuildFixed(ThemePaletteBase basis, string preference) =>
+        preference == ThemePreference.Sepia ? BuildSepia(basis) : BuildClassic(basis, preference);
+
+    private static readonly FrozenDictionary<string, IReadOnlyDictionary<string, Color>> Presets = new Dictionary<string, IReadOnlyDictionary<string, Color>>(StringComparer.Ordinal)
+    {
+        [ThemePreference.Sepia] = ReadSeeds(ThemePreference.Sepia),
+        [ThemePreference.ClassicDark] = ReadSeeds(ThemePreference.ClassicDark),
+        [ThemePreference.ClassicLight] = ReadSeeds(ThemePreference.ClassicLight),
+    }.ToFrozenDictionary(StringComparer.Ordinal);
+
+    private static IReadOnlyDictionary<string, Color> Seeds(string preference) => Presets[preference];
+
+    private static IReadOnlyDictionary<string, Color> ReadSeeds(string preference)
     {
         var colors = new Dictionary<string, Color>(StringComparer.Ordinal);
-        foreach (var (role, hex) in ThemePresetColors.For(ThemePreference.Sepia))
+        foreach (var (role, hex) in ThemePresetColors.For(preference))
             colors.Add("Workspace." + role, ThemeCustomization.ParseHex(hex));
         return colors;
     }

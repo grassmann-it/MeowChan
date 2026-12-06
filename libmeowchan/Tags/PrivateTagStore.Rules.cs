@@ -7,17 +7,19 @@ using MeowChan.Persistence;
 
 namespace MeowChan.Tags;
 
-internal sealed record TagRuleChange(MediaTagSubject Subject, PrivateTagName Name, bool Assigned);
+internal sealed record TagRuleChange(MediaTagSubject Subject, PrivateTagName Name, bool Assigned, PrivateTagKind Kind = default);
+internal sealed record TagPromotionTarget(PrivateTagName Name, TagId? Existing, PrivateTagKind Kind);
 
 /// <summary>One selection's immutable plan. AP11 can show the original inputs, mapped names and exact private delta.</summary>
 internal sealed class TagRulePreview(ProfileLease lease, long revision, string fingerprint,
-    TagRuleProjection[] projections, TagRuleChange[] changes)
+    TagRuleProjection[] projections, TagRuleChange[] changes, TagPromotionTarget?[]? targets = null)
 {
     internal ProfileLease Lease { get; } = lease;
     internal long Revision { get; } = revision;
     internal string Fingerprint { get; } = fingerprint;
     internal IReadOnlyList<TagRuleProjection> Projections { get; } = Array.AsReadOnly(projections);
     internal IReadOnlyList<TagRuleChange> Changes { get; } = Array.AsReadOnly(changes);
+    internal IReadOnlyList<TagPromotionTarget?> Targets { get; } = Array.AsReadOnly(targets ?? []);
     internal IReadOnlyList<MediaTagSubject> AffectedSubjects { get; } = Array.AsReadOnly(
         changes.Select(change => change.Subject).Distinct().ToArray());
 }
@@ -40,7 +42,7 @@ internal sealed partial class PrivateTagStore
     /// observations. The host must revalidate live media before calling Apply, as with other private tag operations.
     /// </summary>
     internal TagRulePreview PreviewTagRules(TagRuleSet rules, IReadOnlyCollection<TagRuleInput> inputs,
-        long expectedRevision, CancellationToken token = default)
+        long expectedRevision, CancellationToken token = default, bool promoteKinds = false)
     {
         ArgumentNullException.ThrowIfNull(rules);
         ArgumentNullException.ThrowIfNull(inputs);
@@ -54,14 +56,44 @@ internal sealed partial class PrivateTagStore
             CheckRuleSuggestions(selected, token);
             TagRuleProjection[] projections = rules.Project(selected, RuleVocabulary(model), token);
             TagRuleChange[] changes = PlanRuleChanges(model, projections, token);
+            TagPromotionTarget?[]? targets = null;
+            if (promoteKinds)
+            {
+                var kinds = projections.Where(row => row.Canonical is not null).GroupBy(row => row.Canonical!)
+                    .ToDictionary(group => group.Key, group => group.Select(ProposedKind).Distinct().ToArray());
+                targets = projections.Select(row => row.Canonical is not { } name ? null
+                    : model.Catalog.Find(name) is { } existing ? new TagPromotionTarget(existing.Name, existing.Id, existing.Kind)
+                    : new TagPromotionTarget(name, null, kinds[name].Length == 1 ? kinds[name][0] : default)).ToArray();
+                var newKinds = targets.OfType<TagPromotionTarget>().Where(target => target.Existing is null)
+                    .DistinctBy(target => target.Name).ToDictionary(target => target.Name, target => target.Kind);
+                changes = changes.Select(change => change with { Kind = newKinds.GetValueOrDefault(change.Name) }).ToArray();
+            }
             if (ApplyRuleChanges(model, changes, token))
             {
                 if (model.Revision == long.MaxValue) throw new PrivateTagStoreException(PrivateTagStoreError.RevisionOverflow);
-                PrepareWrite(model, bytes.Length, out _);
+                PrepareWrite(model, bytes.Length);
             }
-            return new TagRulePreview(_lease, expectedRevision, Fingerprint(bytes), projections, changes);
+            return new TagRulePreview(_lease, expectedRevision, Fingerprint(bytes), projections, changes, targets);
         });
     }
+
+    internal static PrivateTagKind ProposedKind(TagRuleProjection row) => row.Input.Origin switch
+    {
+        TagRuleOrigin.Model source => FromCategory(source.Suggestion.Category),
+        TagRuleOrigin.Booru { Category: MeowChan.Archive.BooruPostClaimTagCategory.General, GeneralIsExplicit: false } => default,
+        TagRuleOrigin.Booru source => FromCategory(source.Category.ToString()),
+        _ => default
+    };
+
+    private static PrivateTagKind FromCategory(string category) => category switch
+    {
+        "Artist" => PrivateTagKind.Artist,
+        "Character" => PrivateTagKind.Character,
+        "Copyright" => PrivateTagKind.Copyright,
+        "General" => PrivateTagKind.General,
+        "Meta" => PrivateTagKind.Meta,
+        _ => default
+    };
 
     /// <summary>Confirms a provider/private rule preview. Model suggestions are accepted through the review journal.</summary>
     internal TagRuleCommit ApplyTagRules(TagRulePreview preview, CancellationToken token = default)
@@ -72,18 +104,19 @@ internal sealed partial class PrivateTagStore
     }
 
     internal TagRuleCommit ApplyTagRulesAdmitted(TagRulePreview preview, ProfileAdmissionToken admission,
-        CancellationToken token = default)
+        CancellationToken token = default, Action? checkAuthority = null)
     {
         ArgumentNullException.ThrowIfNull(preview);
         if (preview.Projections.Any(row => row.Input.Origin is TagRuleOrigin.Model))
             throw new TagSuggestionStoreException(TagSuggestionStoreError.InvalidInput);
+        if (preview.Targets.Any(target => target is null)) throw new TagRuleException(TagRuleError.InvalidName);
         byte[]? prior = null;
         PrivateTagCommit commit = Mutate(admission, preview.Revision, token, (model, bytes) =>
         {
             RequireRuleBase(preview.Lease, preview.Fingerprint, bytes);
             prior = bytes;
             return (ApplyRuleChanges(model, preview.Changes, token), default);
-        });
+        }, checkAuthority: checkAuthority);
         TagRuleUndo? undo = commit.Changed ? new(_lease, commit.Snapshot.Revision, commit.Snapshot.Fingerprint, prior!) : null;
         return new(preview, commit, undo);
     }
@@ -106,6 +139,21 @@ internal sealed partial class PrivateTagStore
             return (true, default);
         });
     }
+
+    // Manual tag entry undo only removes its additions; new definitions and registrations stay available.
+    internal PrivateTagCommit UndoTagEntryAdmitted(TagRuleCommit entry, ProfileAdmissionToken admission, CancellationToken token,
+        Action checkAuthority)
+        => Mutate(admission, entry.Commit.Snapshot.Revision, token, (model, bytes) =>
+        {
+            RequireRuleBase(entry.Preview.Lease, entry.Commit.Snapshot.Fingerprint, bytes);
+            TagRuleChange[] removals = entry.Preview.Changes.Where(change => change.Assigned)
+                .Select(change => change with
+                {
+                    Assigned = false,
+                    Subject = MediaTagSubjects.Freeze(change.Subject, entry.Commit.Snapshot)
+                }).ToArray();
+            return (ApplyRuleChanges(model, removals, token), default);
+        }, checkAuthority: checkAuthority);
 
     private static string Fingerprint(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
 
@@ -256,9 +304,10 @@ internal sealed partial class PrivateTagStore
                 RequireTagRoom(model);
                 id = new(Guid.NewGuid());
                 if (!model.Catalog.TryDefine(id, additions.Key, model.Catalog.Revision, out PrivateTagCatalog next,
-                    out PrivateTagCatalogError error))
+                    out PrivateTagCatalogError error, additions.First().Kind))
                     throw new PrivateTagStoreException(Map(error));
                 model.Catalog = next;
+                model.KindChanged |= additions.First().Kind != PrivateTagKind.Unassigned;
             }
             ApplySubjects(model, id, additions.Select(change => change.Subject).ToArray(), assigned: true);
         }

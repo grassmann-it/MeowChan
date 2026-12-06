@@ -1,0 +1,25 @@
+{
+  "format": "meowchan-theme",
+  "version": 2,
+  "tokens": 1,
+  "meta": {
+    "id": "example.neutral",
+    "name": "Neutral",
+    "version": "1.0.0",
+    "minApp": "1.2.0"
+  },
+  "variants": {
+    "Dark": {
+      "palette": { "canvas": "#131315" },
+      "elevation": { "e0": "{palette.canvas}", "profile": "standard" },
+      "type": { "ui": { "scale": 1 } },
+      "motion": { "scale": 1, "easing": "standard" }
+    },
+    "Light": {
+      "palette": { "canvas": "#E9E7E3" },
+      "elevation": { "e0": "{palette.canvas}", "profile": "standard" },
+      "type": { "ui": { "scale": 1 } },
+      "motion": { "scale": 1, "easing": "standard" }
+    }
+  }
+}

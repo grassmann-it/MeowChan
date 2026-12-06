@@ -7,10 +7,12 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
+using MeowChan.Desktop.Theming;
 using MeowChan.Tests.Shared;
 
 namespace MeowChan.DesktopTests;
@@ -247,6 +249,37 @@ public sealed class BooruHitKeyboardTests
     });
 
     // ---- V12: the watcher double click ------------------------------------------------------------------------------
+
+    [Fact]
+    public void TheSearchTabCloseTargetFitsEveryDensityWithoutGrowingItsGlyph() => OnDispatcher(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        _ = Harness(out BooruWorkbenchModel model, out BooruWorkbenchView view);
+        using (model)
+        using (view)
+        {
+            var window = new Window { Width = 900, Height = 640, Content = view };
+            try
+            {
+                window.Show();
+                await view.ActivateAsync();
+                Assert.True(view.TryShowQueryInNewTab("cat"));
+                foreach (int density in new[] { 80, 100, 125 })
+                {
+                    var config = new Config { PersonalAppearance = new() { DensityPercent = density } };
+                    var tokens = ThemeTokenResolver.Resolve(null, ThemeTokenTheme.Dark, config.PersonalDesignTokens).Tokens!;
+                    DesignTokenRuntime.WriteResources(Assert.IsType<ResourceDictionary>(window.Resources), tokens);
+                    await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+                    Button close = view.GetVisualDescendants().OfType<Button>().First(button =>
+                        button.Name == BooruWorkbenchView.CloseSearchTabName && button.IsEffectivelyVisible);
+                    Assert.True(close.Bounds.Width >= 28 && close.Bounds.Height >= 28, $"Density {density}: {close.Bounds}");
+                    var glyph = Assert.IsAssignableFrom<Control>(close.Content);
+                    Assert.Equal(new Size(12, 12), glyph.Bounds.Size);
+                }
+            }
+            finally { window.Close(); }
+        }
+    });
 
     [Fact]
     public void ADoubleClickOnAWatcherShowsItsQueryInTheSearchBoxWithoutSubmitting() => OnDispatcher(async () =>

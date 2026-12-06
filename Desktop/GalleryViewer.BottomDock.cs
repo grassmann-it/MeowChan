@@ -64,6 +64,7 @@ internal sealed partial class GalleryViewer
         };
         BottomDock = dock;
         dock.TabStrip.ShowRailActions = true;
+        dock.TabStrip.ShortcutContext = "gallery";
         _bottomDockFilmBand = new Grid { Name = "GalleryBottomDockFilmBand" };
         _body.Children.Remove(_viewport);
         Grid pictureAndFilm = new() { RowDefinitions = new RowDefinitions("*,Auto"), Children = { _viewport, _bottomDockFilmBand } };
@@ -72,8 +73,8 @@ internal sealed partial class GalleryViewer
         _body.Children.Insert(0, dock);
         dock.SetTabs(
         [
-            new(BottomDockMediaTab, CreateBottomDockMedia, titleKey: "bottomDock.gallery.media"),
-            new(BottomDockPostsTab, CreateBottomDockPosts, titleKey: "bottomDock.gallery.posts",
+            new(BottomDockMediaTab, CreateBottomDockMedia, titleKey: "bottomDock.tab.media"),
+            new(BottomDockPostsTab, CreateBottomDockPosts, titleKey: "bottomDock.tab.posts",
                 onActivatedAsync: ReadBottomDockPostsAsync, onDeactivated: ClearBottomDockPosts)
         ]);
         dock.OverlayOpening += CloseRightOverlayForBottomDock;
@@ -201,7 +202,7 @@ internal sealed partial class GalleryViewer
         {
             if (ReferenceEquals(routingOwner, _nativeVideoOverlay) && TopLevel.GetTopLevel(this) is Window window && !window.IsActive)
                 window.Activate();
-            dock.ToggleFull(focusDock: true);
+            dock.ToggleFull();
             e.Handled = true;
             return true;
         }

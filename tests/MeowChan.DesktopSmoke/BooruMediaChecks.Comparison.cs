@@ -55,6 +55,22 @@ internal static partial class BooruMediaChecks
                     && openPanes.Select(pane => ToolTip.GetTip(pane.Caption) as string).SequenceEqual(expected),
                     "The two admitted originals must publish their names and pixels in raster order.");
 
+                TextBlock zoomStatus = open.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Name == "MediaCompareStatus");
+                Button ComparisonButton(string name) => open.GetVisualDescendants().OfType<Button>().Single(button => button.Name == name);
+                Require(zoomStatus.Text == Texts.T("media.compare.zoomFit"), "A loaded comparison must announce the fitted view.");
+                int statusChanges = 0;
+                void CountStatus(object? sender, AvaloniaPropertyChangedEventArgs change)
+                {
+                    if (change.Property == TextBlock.TextProperty) statusChanges++;
+                }
+                zoomStatus.PropertyChanged += CountStatus;
+                ComparisonButton("MediaCompareZoomIn").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Require(zoomStatus.Text == MediaComparisonView.FormatZoomStatus(1.25) && statusChanges == 1,
+                    "A zoom step must show the common magnification relative to the fitted view.");
+                ComparisonButton("MediaCompareFit").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                zoomStatus.PropertyChanged -= CountStatus;
+                Require(zoomStatus.Text == Texts.T("media.compare.zoomFit"), "Fit must return the status to the fitted view.");
+
                 await SetComparisonCeilingAsync(host, BooruPostClaimRating.General);
                 await UntilAsync(() => !open.IsVisible && Rows(page).All(row => row.Entry.BooruPostId != "124"));
                 RequireComparisonCleared(openPanes, "revocation after display");

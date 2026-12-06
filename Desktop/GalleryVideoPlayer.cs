@@ -49,7 +49,9 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
         Padding = new Thickness(8, 0), HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center };
     private readonly GalleryTransportSlider _seek = new() { Name = "GalleryVideoSeek", Classes = { "media-slider" }, Minimum = 0, Maximum = 1000, MinWidth = 80, Height = 32, VerticalAlignment = VerticalAlignment.Center };
     private readonly GalleryVolumeSlider _volume = new() { Name = "GalleryVideoVolume", Classes = { "media-slider" }, Minimum = 0, Maximum = 100, Value = 70, Width = 80, Height = 32, VerticalAlignment = VerticalAlignment.Center };
-    private readonly Grid _root = new() { RowDefinitions = new RowDefinitions("*,Auto") };
+    // Opaque backing for both LibVLC's native child and the software path.
+    // The native transport overlay remains a separate, transparent top-level.
+    private readonly Grid _root = new() { Background = Avalonia.Media.Brushes.Black, RowDefinitions = new RowDefinitions("*,Auto") };
     private readonly PointerFocusReclaim _pointerFocusReclaim;
     private readonly Border _transportPanel = new() { Name = "GalleryVideoTransport", Classes = { "workspace-media-transport" } };
     private Panel? _externalTransportHost;
@@ -84,10 +86,13 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
     private readonly VideoTimelineInteraction _timeline = new();
     private readonly VideoLatestSeekQueue _seeks;
     private Window? _ownerWindow;
+    private readonly List<Visual> _materialVisibilityAncestors = [];
+    private bool _visibleForWindowMaterial;
     private IPointer? _seekPointer;
     private int _loopRestarts;
     internal static readonly float[] Rates = VideoRates.Cycle;
     private float _rate = VideoRates.Normal;
+    private bool _keepSpeed;
     private bool _repeatOwnedBySlideshow;
     private string? _repeatOwnedReason;
     private bool _canSeek;
@@ -208,12 +213,15 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
 
     private void SynchronizeNativeOverlaySurfaceVisibility()
     {
-        if (!OperatingSystem.IsWindows() || IsDisposed) return;
-        bool visible = IsVisible && !_nativeSurfaceCovered;
-        // Full dock coverage must hide the drawable itself, including in the transparency fallback.
-        if (_video.Content == null) _video.IsVisible = visible;
+        if (UsesSoftwareVideo || IsDisposed) return;
+        bool playerVisible = _ownerWindow is MainWindow ? IsEffectivelyVisible : IsVisible;
+        if (_video.Content == null)
+        {
+            // In the transparency fallback only full dock coverage must hide the native drawable itself.
+            _video.IsVisible = !_nativeSurfaceCovered;
+        }
         else SynchronizeNativeOverlaySurfaceVisibility(_video, softwareVideo: false, disposing: false,
-            hasOverlay: true, playerVisible: visible);
+            hasOverlay: true, playerVisible: playerVisible && !_nativeSurfaceCovered);
     }
 
     internal static void SynchronizeNativeOverlaySurfaceVisibility(Control surface, bool softwareVideo,
@@ -221,7 +229,7 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
     {
         // VideoView 3.10.2 observes its OWN IsVisible to hide/show its floating
         // window, not an ancestor's effective visibility. Keep that notification
-        // in sync when our player is hidden for an image. Content=null is the
+        // in sync when our player or its inline host is hidden. Content=null is the
         // native-transparency fallback: do not hide its usable video surface.
         if (!softwareVideo && !disposing && hasOverlay) surface.IsVisible = playerVisible;
     }
@@ -400,6 +408,8 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
         SetRate(VideoRates.Normalize(rate));
     }
 
+    internal void SetKeepSpeed(bool keep) { _keepSpeed = keep; }
+
     private void SetRate(float rate)
     {
         if (VideoRates.Same(rate, _rate)) return;
@@ -506,7 +516,7 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
         _seeks = new VideoLatestSeekQueue(SeekAsync);
         PropertyChanged += (_, change) =>
         {
-            if (change.Property == IsVisibleProperty) SynchronizeNativeOverlaySurfaceVisibility();
+            if (change.Property == IsVisibleProperty) RefreshVideoVisibility();
         };
         _intent.LoopChanged += enabled => { RefreshTransportPresentation(); LoopChanged?.Invoke(enabled); };
         _intent.UserPlaybackRequested += playing => UserPlaybackRequested?.Invoke(playing);
@@ -651,6 +661,15 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
         AttachedToVisualTree += (_, _) =>
         {
             _ownerWindow = TopLevel.GetTopLevel(this) as Window;
+            if (_ownerWindow is MainWindow)
+            {
+                foreach (Visual ancestor in this.GetVisualAncestors())
+                {
+                    _materialVisibilityAncestors.Add(ancestor);
+                    ancestor.PropertyChanged += OnMaterialAncestorVisibilityChanged;
+                }
+                RefreshVideoVisibility();
+            }
             if (_transportWindow != null && ReferenceEquals(_transportWindow, _ownerWindow))
             {
                 _transportWindow.Deactivated -= OnWindowDeactivated;
@@ -662,6 +681,10 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
         };
         DetachedFromVisualTree += async (_, _) =>
         {
+            foreach (Visual ancestor in _materialVisibilityAncestors)
+                ancestor.PropertyChanged -= OnMaterialAncestorVisibilityChanged;
+            _materialVisibilityAncestors.Clear();
+            SetVisibleForWindowMaterial(false);
             if (_ownerWindow != null) _ownerWindow.Deactivated -= OnWindowDeactivated;
             DetachOwnerWindowExtras();
             _ownerWindow = null;
@@ -669,6 +692,26 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
             else SetExternalTransportHost(null);
             Texts.Changed -= OnLanguageChanged; ShortcutService.Changed -= RefreshTransportPresentation; await StopAfterDetachAsync(StopAsync);
         };
+    }
+
+    private void OnMaterialAncestorVisibilityChanged(object? sender, AvaloniaPropertyChangedEventArgs change)
+    {
+        if (change.Property == IsVisibleProperty) RefreshVideoVisibility();
+    }
+
+    private void RefreshVideoVisibility()
+    {
+        // Request an opaque window before showing the floating native overlay.
+        if (IsEffectivelyVisible) SetVisibleForWindowMaterial(true);
+        SynchronizeNativeOverlaySurfaceVisibility();
+        if (!IsEffectivelyVisible) SetVisibleForWindowMaterial(false);
+    }
+
+    private void SetVisibleForWindowMaterial(bool visible)
+    {
+        if (_ownerWindow is not MainWindow owner || _visibleForWindowMaterial == visible) return;
+        _visibleForWindowMaterial = visible;
+        owner.ChangeWindowMaterialVideoCount(visible);
     }
 
     // Nothing awaits a detach handler, so a failed stop would escape as an unhandled UI-thread exception. A failed
@@ -784,7 +827,7 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
         PerformanceDiagnostics.Record("video.show", "begin", request.Id, asset: entry.Asset.AssetId, revision: generation);
         _loopRestarts = 0;
         ResetViewTransform();
-        _rate = VideoRates.Normal; // A new medium starts at normal speed; its new native player does too.
+        if (!_keepSpeed) _rate = VideoRates.Normal; // A new medium starts at normal speed; its new native player does too.
         ResetTransportExtras(); // Its A–B loop and audio tracks are its own.
         CancelSeekGesture();
         BeginScrubSession(entry, generation);

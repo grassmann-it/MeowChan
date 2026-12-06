@@ -111,10 +111,10 @@ public sealed class GalleryDecisionRowDesignTests : IDisposable
         string? Setting(string selector, string property) => all.Where(style => (string?)style.Attribute("Selector") == selector)
             .SelectMany(style => style.Elements(A + "Setter")).Where(setter => (string?)setter.Attribute("Property") == property)
             .Select(setter => (string?)setter.Attribute("Value")).FirstOrDefault();
-        Assert.Equal("{StaticResource Workspace.Size.Control}", Setting("ToggleButton.rating-star", "Height"));
+        Assert.Equal("{StaticResource Workspace.Size.Rating}", Setting("ToggleButton.rating-star", "Height"));
         Assert.Equal("{StaticResource Workspace.Size.ControlCompact}", Setting("ToggleButton.rating-star", "MinWidth"));
         Assert.Equal("Stretch", Setting("ToggleButton.rating-star", "HorizontalAlignment"));
-        Assert.Equal("{StaticResource Workspace.Radius.Control}", Setting("ToggleButton.rating-star", "CornerRadius"));
+        Assert.Equal("{DynamicResource Workspace.Shape.Radius.Control}", Setting("ToggleButton.rating-star", "CornerRadius"));
         Assert.Equal("{StaticResource Workspace.FocusAdorner}", Setting("ToggleButton.rating-star", "FocusAdorner"));
         Assert.Equal("Transparent", Setting("ToggleButton.rating-star", "Background"));
         Assert.Equal("Transparent", Setting("ToggleButton.rating-star", "BorderBrush"));
@@ -265,7 +265,7 @@ public sealed class GalleryDecisionRowDesignTests : IDisposable
             .Elements(A + "Style").Single(style => (string?)style.Attribute("Selector") == "ToggleButton.rating-favorite");
         Dictionary<string, string?> settings = style.Elements(A + "Setter")
             .ToDictionary(setter => (string)setter.Attribute("Property")!, setter => (string?)setter.Attribute("Value"));
-        Assert.Equal("{StaticResource Workspace.Size.Control}", settings["MinHeight"]);
+        Assert.Equal("{StaticResource Workspace.Size.Rating}", settings["MinHeight"]);
         Assert.Equal("12,0", settings["Padding"]);
         Assert.Equal("Center", settings["HorizontalContentAlignment"]);
         Assert.Equal("Center", settings["VerticalContentAlignment"]);

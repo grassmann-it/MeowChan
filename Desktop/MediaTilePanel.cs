@@ -15,8 +15,10 @@ using Ursa.Controls;
 namespace MeowChan.Desktop;
 
 /// <summary>
-/// Fixed archive cells with Ursa's realization/recycling. The overrides work around
-/// Ursa 2.2.0's pending-scroll flag, depth-dependent arrange and mutation indices.
+/// Fixed archive cells with Ursa's realization/recycling. Audited against Ursa 2.3.1
+/// (commit 28d87a18 / PR #1060 only added EffectiveColumns): Ursa's pending-scroll flag
+/// (_isWaitingForViewportUpdate), depth-dependent arrange loop and mutation-index
+/// bookkeeping remain unfixed, so all three overrides stay required.
 /// </summary>
 public sealed class MediaTilePanel : VirtualizingUniformGrid
 {
@@ -42,7 +44,10 @@ public sealed class MediaTilePanel : VirtualizingUniformGrid
         AddHandler(KeyDownEvent, OnPageKeyDown, RoutingStrategies.Bubble);
         EffectiveViewportChanged += (_, e) =>
         {
+            Rect previous = _viewport;
             _viewport = e.EffectiveViewport;
+            if (previous != default && (Math.Abs(previous.Top - _viewport.Top) > 0.5 || Math.Abs(previous.Left - _viewport.Left) > 0.5))
+                Motion.CompositionMotion.NotifyGalleryScroll();
             ViewportChanged?.Invoke(this, EventArgs.Empty);
         };
     }

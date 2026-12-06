@@ -86,12 +86,16 @@ public sealed class CredentialCanaryBaselineTests : IDisposable
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task FaultingAdmissionInputReachesTheLastNetLogAndBothOutputFormatters(bool userinfo)
+    [InlineData("danbooru.donmai.us", false, "[Danbooru address]")]
+    [InlineData("danbooru.donmai.us", true, "[Danbooru address]")]
+    [InlineData("derpibooru.org", false, "[Derpibooru]")]
+    [InlineData("aibooru.online", false, "[AIBooru]")]
+    [InlineData("other.invalid", false, "api_key=***")]
+    [InlineData("redirect.invalid", false, "next=https://watch.invalid/thread/123&api_key=***")]
+    public async Task FaultingAdmissionInputReachesTheLastNetLogAndBothOutputFormatters(string host, bool userinfo, string marker)
     {
         Canaries canaries = new();
-        string url = canaries.Url("danbooru.donmai.us", userinfo);
+        string url = canaries.Url(host, userinfo);
         int calls = 0;
         // Exercise the real splitter and a faulting admission boundary, then the real non-UI last-net
         // logger. This deliberately does not pretend to invoke MainWindow.AddUrlAsync's catch block.
@@ -134,7 +138,7 @@ public sealed class CredentialCanaryBaselineTests : IDisposable
                 Assert.Contains(nameof(FailAdmission), output); // Retain the real stack, not a replacement exception.
                 Assert.Contains("AQ1 structured URL", output);
                 Assert.Contains("AQ1 literal URL", output);
-                Assert.Contains("[Danbooru address]", output);
+                Assert.Contains(marker, output);
                 AssertClean(canaries, output);
             }
             // Rendering does not mutate the original error or Serilog event/request data.
@@ -145,12 +149,16 @@ public sealed class CredentialCanaryBaselineTests : IDisposable
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void DiagnosticSnapshotRedactsDisplayAndCopyTextButPreservesFactsAndActionIdentity(bool userinfo)
+    [InlineData("safebooru.donmai.us", false, "[Danbooru address]")]
+    [InlineData("safebooru.donmai.us", true, "[Danbooru address]")]
+    [InlineData("derpibooru.org", false, "[Derpibooru]")]
+    [InlineData("aibooru.online", false, "[AIBooru]")]
+    [InlineData("other.invalid", false, "api_key=***")]
+    [InlineData("redirect.invalid", false, "next=https://watch.invalid/thread/123&api_key=***")]
+    public void DiagnosticSnapshotRedactsDisplayAndCopyTextButPreservesFactsAndActionIdentity(string host, bool userinfo, string marker)
     {
         Canaries canaries = new();
-        string url = canaries.Url("safebooru.donmai.us", userinfo);
+        string url = canaries.Url(host, userinfo);
         FailureInfo failure = new(FailureKind.Http, "Synthetic HTTP 401 for " + url, HttpStatusCode.Unauthorized);
         ResourceId id = new("fixture", "b", "123");
         ThreadSnapshot original = new(id, url, "Synthetic title " + url, "/synthetic/output",
@@ -173,13 +181,13 @@ public sealed class CredentialCanaryBaselineTests : IDisposable
         Assert.True(check.IsProblem);
         Assert.Contains("HTTP 401", check.Details);
         Assert.Contains("Synthetic HTTP 401", check.Summary);
-        Assert.Contains("[Danbooru address]", check.Details);
+        Assert.Contains(marker, check.Details);
         Assert.True(DiagnosticsSnapshot.ContainsTarget(view, check.Target!));
         foreach (DiagnosticEntry entry in snapshot.Entries)
         {
             Assert.False(string.IsNullOrWhiteSpace(entry.Details));
             // CopyFrozenDiagnosticAsync passes exactly Details to the clipboard adapter. No real clipboard.
-            AssertClean(canaries, entry.Resource, entry.Summary, entry.Details);
+            AssertClean(canaries, entry.Resource, entry.Summary, entry.Details, entry.OriginalFailureMessage ?? string.Empty);
         }
         Assert.Equal(url, original.Url);
         Assert.Same(failure, original.LastCheckFailure);
@@ -208,6 +216,63 @@ public sealed class CredentialCanaryBaselineTests : IDisposable
         Assert.Equal(string.Empty, DesktopLog.RedactText(string.Empty));
     }
 
+    [Theory]
+    [InlineData("https://DERPIBOORU.ORG:443/search?q=cat dog&%6Bey=SECRET", "[Derpibooru]")]
+    [InlineData("https://aibooru.online/posts?tags=cat dog&api_key=SECRET&login=SECRET", "[AIBooru]")]
+    public void RedactionRemovesNewBooruCredentialsEvenAfterUnencodedSpaces(string url, string marker)
+    {
+        const string prefix = "Earlier https://watch.invalid/path then ";
+        Assert.Equal(prefix + marker + "\nnext line", DesktopLog.RedactText(prefix + url + "\nnext line"));
+    }
+
+    [Theory]
+    [InlineData("key")]
+    [InlineData("api_key")]
+    [InlineData("login")]
+    [InlineData("user_id")]
+    [InlineData("password")]
+    [InlineData("token")]
+    [InlineData("API_%4bEY")]
+    public void RedactionMasksOnlyMatchingQueryValuesOnOtherHosts(string name)
+    {
+        const string publicUrl = "https://watch.invalid/thread?context=http://links.invalid/123&public=1#section";
+        string input = $"First <https://other.invalid/path?public=0&next=http://links.invalid/123&{name}=SECRET&{name}=ALSO-SECRET&public=1#section>"
+            + " then " + publicUrl;
+        string expected = input.Replace("=SECRET", "=***", StringComparison.Ordinal)
+            .Replace("=ALSO-SECRET", "=***", StringComparison.Ordinal);
+
+        Assert.Equal(expected, DesktopLog.RedactText(input));
+        Assert.Equal(expected, DesktopLog.RedactText(expected));
+    }
+
+    [Fact]
+    public void RedactionDoesNotTreatPathsFragmentsOrSimilarNamesAsCredentialParameters()
+    {
+        const string input = "https://aibooru.online.example/key=public?monkey=public&token_hint=public&password=#token=public"
+            + " https://watch.invalid/path#fragment?login=public"
+            + " and non-URL text api_key=public";
+
+        Assert.Equal(input, DesktopLog.RedactText(input));
+    }
+
+    [Fact]
+    public void RedactionDoesNotLeaveTheSuffixOfAnHttpSchemeInsideAQueryValue()
+    {
+        const string input = "https://other.invalid/?token=https://SECRET.invalid&login=ALSO-SECRET#section";
+        Assert.Equal("https://other.invalid/?token=***&login=***#section", DesktopLog.RedactText(input));
+    }
+
+    [Theory]
+    [InlineData("&")]
+    [InlineData("?")]
+    public void RedactionKeepsTheQueryAcrossEmbeddedUrlsAndStopsAtTheFragmentOrTokenBoundary(string separator)
+    {
+        string prefix = "https://other.invalid/?next=https://links.invalid/http://nested.invalid/path" + separator;
+        const string suffix = "#section&token=public https://watch.invalid/path&token=public";
+        Assert.Equal(prefix + "api_key=***&login=***" + suffix,
+            DesktopLog.RedactText(prefix + "api_key=SECRET&login=ALSO-SECRET" + suffix));
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static Task FailAdmission(string url) => throw new InvalidOperationException(
         "Synthetic admission failure for " + url, new IOException("Synthetic upstream HTTP 401 for " + url));
@@ -232,8 +297,13 @@ public sealed class CredentialCanaryBaselineTests : IDisposable
         public string User { get; } = "MCCANARY-USER-" + Guid.NewGuid().ToString("N");
         public string Password { get; } = "MCCANARY-PASSWORD-" + Guid.NewGuid().ToString("N");
         public string Query { get; } = "MCCANARY-QUERY-" + Guid.NewGuid().ToString("N");
-        public string Url(string host, bool userinfo) =>
-            $"https://{(userinfo ? User + ":" + Password + "@" : "")}{host}/posts?tags=cat&api_key={Query}";
+        public string Url(string host, bool userinfo) => host switch
+        {
+            "derpibooru.org" => $"https://{host}/search?q=cat&key={Query}",
+            "aibooru.online" => $"https://{host}/posts?tags=cat&api_key={Query}&login={User}",
+            "redirect.invalid" => $"https://{host}/posts?next=https://watch.invalid/thread/123&api_key={Query}",
+            _ => $"https://{(userinfo ? User + ":" + Password + "@" : "")}{host}/posts?tags=cat&api_key={Query}"
+        };
     }
 
     private sealed class CapturingConsoleFormatSink : ILogEventSink

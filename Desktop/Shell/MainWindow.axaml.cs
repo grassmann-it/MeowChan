@@ -41,6 +41,8 @@ public partial class MainWindow : Window
     private IDisposable? _trayLogo;
     private TrayIcons? _applicationTrayIcons;
     private NativeMenuItem? _clipboardMenuItem;
+    // The last clean clipboard import from the tray, kept as raw counts so it re-renders in the current language.
+    private TrayMenuModel.TrayClipboardResult? _trayClipboardOutcome;
     // P-083: one held session-bus connection with owner-change signals and a rare control probe while hidden.
     private LinuxTrayHostMonitor? _trayHost;
     private CancellationTokenSource? _trayHostLifetime = new();
@@ -61,7 +63,6 @@ public partial class MainWindow : Window
     private string _trayUpdateKey = string.Empty;
     private bool? _trayPauseIconPaused;
     private IPlatformSettings? _trayPlatformSettings;
-    private readonly Dictionary<string, Bitmap> _trayMenuIcons = new Dictionary<string, Bitmap>();
     private readonly List<AdmissionFeedback> _admissionResults = new List<AdmissionFeedback>();
 
     private sealed record AdmissionFeedback(string Url, AdmissionStatus? Status, string? Error, bool Skipped = false, long? WatchId = null);
@@ -102,18 +103,28 @@ public partial class MainWindow : Window
             Texts.SetLanguage(_config.Language);
             if (Application.Current != null)
             {
-                _startupThemeColors = ThemeRuntime.ApplyOverrides(_config.EffectiveThemeOverrides);
-                Application.Current.RequestedThemeVariant = ThemePreference.Variant(_config);
+                ApplySystemAppearance();
+                if (ThemeRuntime.TryApplyConfiguration(_config, out _startupThemeColors))
+                    Application.Current.RequestedThemeVariant = ThemePreference.Variant(_config);
             }
             MeowChan.Desktop.Motion.MotionPolicy.SetSetting(_config.Animations);
+            SyncMediaAccentSettings();
+            MeowChan.Desktop.Motion.MotionPolicy.SetDisableEffectsOnBatteryOrRdp(_config.DisableEffectsOnBatteryOrRdp);
+            MeowChan.Desktop.Theming.DesignEffectsPolicy.SetSettings(_config.ElevationAndFocusGlow, _config.DisableEffectsOnBatteryOrRdp);
+            // Before the first logo is decoded, so the header, the window and the tray start with the stored mascot.
+            MascotStore.Bind(_session.ProfileDirectory, _config.MascotMode);
+            MeowChan.Desktop.Motion.MotionRuntime.SetCategories(_config.MotionCategories);
             // After the saved theme, so the first logo decoded is the one shown. The header has one
             // theme-appropriate cat; the About window owns the documentation/credits pair.
+            AttachThemeStudioLive();
             ThemeLogo.Follow(this);
-            ThemeLogo.Follow(WorkspaceLogo, variant => WorkspaceLogo.Source = ThemeLogo.BitmapFor(variant));
+            ThemeLogo.Follow(WorkspaceLogo, variant => WorkspaceLogo.Source = ThemeLogo.BitmapFor(variant), owner: this);
+            ThemeLogo.FollowVisibility(WorkspaceLogo, owner: this);
             // Progress-only changes are spaced (first comparison variant of PF-03: 100 ms, background priority);
             // lifecycle, pause, warnings, watch-set and failure changes use RequestImmediate.
             _sessionRefresh = new CoalescedUiUpdate(RefreshSession, SessionProgressIntervalForTests);
             _session.ProjectionPublished += OnSessionChanged;
+            _session.ThreadDownloadsCompleted += OnThreadDownloadsCompleted;
             _session.StartupPreviewChanged += OnStartupPreviewChanged;
             _session.CatalogReadableChanged += OnCatalogReadableChanged;
             DataContext = this;
@@ -145,12 +156,14 @@ public partial class MainWindow : Window
                 Position = NotificationPosition.BottomRight,
                 MaxItems = int.MaxValue
             };
+            InitializeSystemNotifications();
             using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("startup.ctor.pages")) InitializeWorkspacePages();
             InitializeReaderGroups(); // URSA-12 shared initialization hunk.
             InitializeDownloadsIntake();
             using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("startup.ctor.workspace")) InitializeWorkspace();
             RegisterReadingResumeCommand();
             RegisterManualImportCommand();
+            RegisterWhatsNewCommand();
             InitializeProfileMenu();
             ArrangeHeaderMenu(); // every part has inserted its entry by now: group them (Reading, Collection, App)
             RegisterReaderGroupCommands();
@@ -171,7 +184,9 @@ public partial class MainWindow : Window
             InitializeHiddenShell();
             Opened += OnMainWindowOpened;
             UpdateInteractionState();
+            UpdateWindowMaterial();
             _restoreTask = RestoreSessionAsync();
+            WindowsShellBorderColor.Apply(this, _config);
             RecordStartupTiming(StartupTimingPoint.ConstructorEnd);
         }
         catch
@@ -179,9 +194,15 @@ public partial class MainWindow : Window
             try
             {
                 DetachStartupTiming();
+                ReleaseWindowMaterial();
                 Texts.Changed -= OnLanguageChanged;
                 _session.ProjectionPublished -= OnSessionChanged;
+                _session.ThreadDownloadsCompleted -= OnThreadDownloadsCompleted;
+                _session.SetDownloadCompletionTracking(false);
                 DisposeHiddenShell();
+                ThemeRuntime.StopFollowingSystemAccent();
+                MeowChan.Desktop.Theming.SystemFontService.Shutdown();
+                DisposeSystemNotifications();
                 _session.StartupPreviewChanged -= OnStartupPreviewChanged;
                 _session.CatalogReadableChanged -= OnCatalogReadableChanged;
                 DisposeWorkspace();
@@ -202,6 +223,7 @@ public partial class MainWindow : Window
     {
         await _mainWindowOpened.Task;
         if (_isClosing) return false;
+        EnsureVisibleForStartupDialog();
         InterruptedTransfersDialog dialog = new(operations);
         InterruptedTransfersDialogForTests = dialog;
         dialog.Closed += (_, _) =>
@@ -228,6 +250,7 @@ public partial class MainWindow : Window
         TryOfferFirstRunSetup();
         RestoreWindowPreferences();
         BeginStartupWindowFit();
+        CompleteStartInTrayAfterOpen();
         // The localized sentence names file names only; the technical detail stays in the log (Config.LoadWarning).
         if (_config.LocalizedLoadWarning() is { } loadWarning)
         {
@@ -236,6 +259,17 @@ public partial class MainWindow : Window
         if (_session.VideoDecoding.TakeRecoveryNotice())
             ShowNotification(Texts.T("settings.videoDecoding.label"), Texts.T("video.decoding.recovered"),
                 NotificationType.Warning, operation: "video.decoding.recovery");
+        // The marker is consumed here, so the previous crash is reported exactly once.
+        if (StartupCrashMarker.TryConsume(DesktopLog.Directory))
+        {
+            string? logDir = DesktopLog.Directory;
+            FeedbackToastAction[] crashActions = string.IsNullOrWhiteSpace(logDir)
+                ? Array.Empty<FeedbackToastAction>()
+                : [new FeedbackToastAction(Texts.T("crashLog.action.openFolder"),
+                    () => OpenActions.RunAsync(() => OpenLogDirectoryForCrashNoticeAsync(logDir), "shell.crashNotice.openLogFolder"))];
+            ShowActionNotification(Texts.T("crashLog.notice.title"), Texts.T("crashLog.notice.message"),
+                NotificationType.Warning, crashActions, operation: "app.crashRecovery");
+        }
         NotifyThemeContrastFallback(_startupThemeColors);
         _startupThemeColors = null;
 
@@ -262,6 +296,17 @@ public partial class MainWindow : Window
         while (_startupNotifications.TryDequeue(out PendingFeedback? notification))
         {
             RenderNotification(notification);
+        }
+    }
+
+    private async Task OpenLogDirectoryForCrashNoticeAsync(string logDirectory)
+    {
+        try { await ExternalLauncher.OpenAsync(logDirectory); }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            Log.Warning(error, "Could not open the log folder from the crash notice.");
+            ShowNotification(Texts.T("notification.error"), Texts.T("location.openFailed"), NotificationType.Error,
+                operation: "app.crashRecovery.openFolder");
         }
     }
 
@@ -377,8 +422,11 @@ public partial class MainWindow : Window
         _booruPage?.View.SetWatcherSessionPaused(projection.IsPaused);
         RefreshTray();
         NotifyNewWarnings(projection.View);
+        RefreshDownloadTargetWaitBanner(projection.TargetWaitStates);
+        SyncCompletedThreadsEpoch(projection);
         // P-008: hidden in the tray or minimized only the tray and urgent notices stay current; restore applies once.
         if (DeferSessionWhileHidden()) return;
+        NotifyCompletedThreads(projection);
         RefreshWorkspaceStatusText();
         if (_galleryCoversWorkspace)
         {
@@ -554,10 +602,12 @@ public partial class MainWindow : Window
             if (_isClosing) return;
             RefreshSession();
             _restoreCompleted = _session.Projection.View.State == DesktopSessionState.Ready;
+            _session.SetDownloadCompletionTracking(_restoreCompleted && _config.SystemNotifyDownloads);
             if (_restoreCompleted) StartPluginRecoveryNotices();
             if (_selectedPage == WorkspacePage.Settings) _settingsEditor?.RefreshVisibleBooruAccounts();
             if (!_restoreCompleted)
             {
+                EnsureVisibleForStartupDialog();
                 ShowNotification(Texts.T("restore.title"),
                     Texts.T("restore.failure", _session.StartupError ?? string.Empty), NotificationType.Error, operation: "session.restore");
             }
@@ -571,6 +621,7 @@ public partial class MainWindow : Window
                     NotificationType.Warning, operation: "session.warning");
             UpdateInteractionState();
             RefreshWorkViewNotice();
+            OfferWhatsNewAfterUpgradeIfNeeded();
             NotifyFavoritesUnreadable();
             TryOfferFirstRunSetup();
         });
@@ -593,6 +644,8 @@ public partial class MainWindow : Window
             try
             {
                 await StartupProfileDecision;
+                if (!_isClosing && (_startedInTrayPending || !IsVisible || WindowState == WindowState.Minimized))
+                    EnsureVisibleForStartupDialog();
                 if (_isClosing || !IsVisible || HasVisibleShellDialog())
                 {
                     _firstRunSetupScheduled = false;
@@ -753,8 +806,6 @@ public partial class MainWindow : Window
         }
     }
 
-    private const int MaxDuplicateLinks = 5;
-
     private Button CreateShowInListLink(AdmissionFeedback duplicate)
     {
         string label = Texts.T("admission.showInList");
@@ -823,14 +874,22 @@ public partial class MainWindow : Window
     // The Downloads empty state offers the same clipboard import as the tray item and the paste shortcut.
     private async void OnEmptyStateImportClick(object? sender, RoutedEventArgs e) => await ImportClipboardAsync();
 
-    private async Task ImportClipboardAsync()
+    private Task ImportClipboardAsync() => ImportClipboardCoreAsync(fromTray: false);
+
+    private Task ImportClipboardFromTrayAsync() => ImportClipboardCoreAsync(fromTray: true);
+
+    private async Task ImportClipboardCoreAsync(bool fromTray)
     {
         if (!_restoreCompleted || _importing || WorkspaceCommandBusy)
         {
             return;
         }
 
-        NavigateWorkspace(WorkspacePage.Downloads);
+        // A tray import into a hidden or minimized window must not silently resize the page: keep the window quiet on a clean
+        // match and only reveal it when the result (empty, rejected, failed, disabled source, opened page) needs to be seen.
+        bool hiddenBefore = fromTray && !TrayWindowShown;
+        if (_trayClipboardOutcome != null) _trayClipboardOutcome = null;
+        if (!hiddenBefore) NavigateWorkspace(WorkspacePage.Downloads);
         _importing = true;
         try
         {
@@ -843,6 +902,40 @@ public partial class MainWindow : Window
             UpdateInteractionState();
             RefreshDownloadsDisabledSourceBar();
         }
+        if (hiddenBefore && !_isClosing) ApplyTrayClipboardOutcome();
+    }
+
+    // Maps the finished import to the tray so a hidden window shows its result in the tooltip and the clipboard entry, or
+    // restores so the user can read a rejection, empty clipboard or error (and does not leave a freshly opened page).
+    private void ApplyTrayClipboardOutcome()
+    {
+        TrayMenuModel.TrayClipboardResult result = new(_admissionAdded, _admissionDuplicate, _admissionRejected,
+            _admissionFailure, _admissionDisabledSourceOffered, _admissionBooruOpened || _admissionArchiveOpened,
+            _admissionBatchCanceled);
+        switch (TrayMenuModel.DecideHiddenAction(result))
+        {
+            case TrayMenuModel.TrayClipboardAction.RestoreToDownloads:
+                _trayClipboardOutcome = null;
+                NavigateWorkspace(WorkspacePage.Downloads);
+                RestoreWindow();
+                break;
+            case TrayMenuModel.TrayClipboardAction.RestoreCurrentPage:
+                _trayClipboardOutcome = null;
+                RestoreWindow();
+                break;
+            default:
+                // A window restored during the import already shows the result itself: keep the tray quiet then.
+                _trayClipboardOutcome = !TrayWindowShown && result.HasCleanMatches ? result : null;
+                RefreshTray();
+                break;
+        }
+    }
+
+    // The localized "2 added" for the tray, or null when the last tray import did not cleanly match anything.
+    private string? TrayClipboardTooltipStatus()
+    {
+        string? outcome = TrayMenuModel.FormatClipboardOutcome(_trayClipboardOutcome);
+        return outcome == null ? null : Texts.T("tray.clipboardResult", outcome);
     }
 
     // P-065: a hidden or minimized window lets PixelBufferRelease drop unleased decoded previews after the configured delay.
@@ -924,7 +1017,7 @@ public partial class MainWindow : Window
         folderItem.Click += (sender, e) => OpenDirectory(_config.DownloadPath);
         menu.Items.Add(folderItem);
         _clipboardMenuItem = CreateTrayCommandItem("watch.import-clipboard");
-        _clipboardMenuItem.Click += async (sender, e) => await ImportClipboardAsync();
+        _clipboardMenuItem.Click += async (sender, e) => await ImportClipboardFromTrayAsync();
         menu.Items.Add(_clipboardMenuItem);
         // Pause stays reachable while the window lives in the tray; the entry names the action it will perform.
         _trayPauseItem = new NativeMenuItem();
@@ -960,6 +1053,13 @@ public partial class MainWindow : Window
     {
         // The window hides when the shutdown starts; the tray must not bring back a window whose controls have stopped answering.
         if (_shutdownRunning) return;
+        // A restored window no longer needs the last tray import result in tooltip and menu.
+        if (_trayClipboardOutcome != null)
+        {
+            _trayClipboardOutcome = null;
+            RefreshTray();
+        }
+        _startedInTrayPending = false;
         _trayMinimizeRequest++;
         _trayHost?.StopWatching();
         ShowInTaskbar = true;
@@ -1026,6 +1126,13 @@ public partial class MainWindow : Window
         if (e.Property == WindowStateProperty && !Equals(e.OldValue, e.NewValue)
             && WindowState != WindowState.Minimized && IsVisible)
             _trayMinimizeRequest++;
+        // Any way back to a shown window retires the last tray import result, exactly like the tray's own restore.
+        if ((e.Property == IsVisibleProperty || e.Property == WindowStateProperty)
+            && TrayWindowShown && _trayClipboardOutcome != null)
+        {
+            _trayClipboardOutcome = null;
+            RefreshTray();
+        }
     }
 
     private void DisposeTrayIcon()
@@ -1068,9 +1175,6 @@ public partial class MainWindow : Window
             Log.Warning(exception, "Could not dispose the tray icon.");
         }
         _applicationTrayIcons = null;
-        foreach (Bitmap icon in _trayMenuIcons.Values)
-            icon.Dispose();
-        _trayMenuIcons.Clear();
     }
 
     internal static string? TrayShortcut(string command) =>
@@ -1089,32 +1193,9 @@ public partial class MainWindow : Window
         // The header names a shortcut only when it works from the whole window (shell): "Open folder" of the tray opens the download
         // folder, while Ctrl/Cmd+O opens the selected thread's folder, and the clipboard import key acts in the Downloads list only.
         if (icon == null) CommandBindings.Apply(item, command, shortcut: () => TrayShortcut(command), applyIcon: false);
-        // Native menu exporters require actual tinted pixels, rather than an Avalonia mask.
-        // The icon cache may share one instance between several native menu items.
-        // CommandBindings updates labels/shortcuts only: this tray owns its icons,
-        // never the shared native-menu cache. Cached tray icons are released
-        // together with the tray in DisposeTrayIcon().
-        if (item.Icon is Bitmap previous && !_trayMenuIcons.Values.Any(cached => ReferenceEquals(cached, previous)))
-            previous.Dispose();
-        icon ??= CommandCatalog.Get(command).Icon;
-        bool dark = OperatingSystem.IsWindows() ? MeowChan.Desktop.Theming.ThemePreference.IsDark(ActualThemeVariant)
-            : _trayPlatformSettings?.GetColorValues().ThemeVariant == PlatformThemeVariant.Dark;
-        string cacheKey = icon + (dark ? ":light" : ":dark");
-        if (!_trayMenuIcons.TryGetValue(cacheKey, out Bitmap? bitmap))
-        {
-            using Stream source = AssetLoader.Open(new Uri(CommandBindings.IconUri(icon)));
-            using SkiaSharp.SKBitmap mask = SkiaSharp.SKBitmap.Decode(source);
-            byte tone = dark ? (byte)240 : (byte)30;
-            for (int y = 0; y < mask.Height; y++)
-                for (int x = 0; x < mask.Width; x++)
-                    mask.SetPixel(x, y, new SkiaSharp.SKColor(tone, tone, tone, mask.GetPixel(x, y).Alpha));
-            using SkiaSharp.SKImage image = SkiaSharp.SKImage.FromBitmap(mask);
-            using SkiaSharp.SKData png = image.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
-            using Stream stream = png.AsStream();
-            bitmap = new Bitmap(stream);
-            _trayMenuIcons.Add(cacheKey, bitmap);
-        }
-        item.Icon = bitmap;
+        string role = icon ?? CommandCatalog.Get(command).Icon;
+        IconRuntime.FollowNative(item, role, () => OperatingSystem.IsWindows() ? ThemePreference.IsDark(ActualThemeVariant)
+            : _trayPlatformSettings?.GetColorValues().ThemeVariant == PlatformThemeVariant.Dark);
     }
 
     private void OnTrayColorValuesChanged(object? sender, PlatformColorValues values)
@@ -1157,6 +1238,8 @@ public partial class MainWindow : Window
         {
             bool clipboardEnabled = TrayMenuModel.ClipboardEnabled(_restoreCompleted, _importing, WorkspaceCommandBusy);
             if (clipboardItem.IsEnabled != clipboardEnabled) clipboardItem.IsEnabled = clipboardEnabled;
+            string header = TrayMenuModel.ClipboardHeader(TrayMenuModel.FormatClipboardOutcome(_trayClipboardOutcome));
+            if (!Equals(clipboardItem.Header, header)) clipboardItem.Header = header;
         }
         if (_trayUpdateItem is NativeMenuItem updateItem)
         {
@@ -1313,15 +1396,19 @@ public partial class MainWindow : Window
             UpdateInteractionState();
             await FlushGalleryPreferencesAsync();
             int mediaTagListWidthBefore = ConfiguredMediaTagListWidth();
+            int mediaTileGapBefore = ConfiguredMediaTileGap();
             string readerColorSchemeBefore = _config.ReaderColorScheme;
+            double readerFontDipBefore = _config.EffectiveReaderFontDip;
             bool readingFilesCleanedUp = await _session.ApplySettingsAsync(candidate);
+            _session.SetDownloadCompletionTracking(!_isClosing && _config.SystemNotifyDownloads);
             if (_session.BackgroundWork.DeferBackgroundWork) _mediaPage?.DeferAudioProbe();
             _booruPage?.View.RefreshTabTitles();
-            ApplyMediaTagListWidthAfterSettings(mediaTagListWidthBefore);
+            ApplyMediaTagListWidthAfterSettings(mediaTagListWidthBefore, mediaTileGapBefore);
             ForgetDesiredGalleryLayout(); // N3: the applied settings hold the layout now (a failed earlier write must not mask a reset)
             InvalidateReadingResumeState();
             ApplyAppearance();
-            if (readerColorSchemeBefore != _config.ReaderColorScheme && _archivePage?.ReaderQuickSettings is { IsOpen: true } readerSettings)
+            if ((readerColorSchemeBefore != _config.ReaderColorScheme || readerFontDipBefore != _config.EffectiveReaderFontDip)
+                && _archivePage?.ReaderQuickSettings is { IsOpen: true } readerSettings)
                 readerSettings.Surface.SyncFromConfig();
             RefreshStoreLimitWarning(force: true);
             if (!readingFilesCleanedUp)
@@ -1346,23 +1433,32 @@ public partial class MainWindow : Window
         // Motion is switched off only for a real theme change; saving other settings must not cut running transitions short.
         Application? app = Application.Current;
         ThemeVariant? next = app == null ? null : ThemeChangeNeeded(app.RequestedThemeVariant, ThemePreference.Variant(_config));
-        ThemeColorOverrides overrides = _config.EffectiveThemeOverrides;
-        bool recolor = ThemeRuntime.NeedsApply(overrides);
+        ApplySystemAppearance();
+        bool recolor = ThemeRuntime.NeedsApply(_config);
         ThemeOverridesApplyResult? applied = null;
         if (next != null || recolor)
             MeowChan.Desktop.Motion.MotionPolicy.WhileThemeChanges(() =>
             {
-                if (recolor) applied = ThemeRuntime.ApplyOverrides(overrides);
+                if (recolor && !ThemeRuntime.TryApplyConfiguration(_config, out applied)) return;
                 if (app != null && next != null) app.RequestedThemeVariant = next;
             });
         if (OperatingSystem.IsWindows()) RefreshTrayMenuIcons();
+        WindowsShellBorderColor.Apply(this, _config);
         MeowChan.Desktop.Motion.MotionPolicy.SetSetting(_config.Animations);
+        MeowChan.Desktop.Motion.MotionPolicy.SetDisableEffectsOnBatteryOrRdp(_config.DisableEffectsOnBatteryOrRdp);
+        MeowChan.Desktop.Theming.DesignEffectsPolicy.SetSettings(_config.ElevationAndFocusGlow, _config.DisableEffectsOnBatteryOrRdp);
+            MeowChan.Desktop.Motion.MotionRuntime.SetCategories(_config.MotionCategories);
         Texts.SetLanguage(_config.Language);
+        if (app != null) ReaderFonts.Apply(app, Texts.Language);
+        // TS-30: a mascot mode saved in the settings reaches the header, every open window and the tray without a restart.
+        MascotStore.SetMode(_config.MascotMode);
+        UpdateWindowMaterial();
         NotifyThemeContrastFallback(applied);
         ApplyWorkspacePreferences();
         ApplyHeaderGraphMode();
         ApplyHeaderTaglineSetting();
         ApplyGalleryPreferences();
+        SyncMediaAccentSettings();
     }
 
     private void NotifyThemeContrastFallback(ThemeOverridesApplyResult? applied)
@@ -1464,6 +1560,7 @@ public partial class MainWindow : Window
         RefreshAdmissionStatus();
         RefreshClipboardMonitor();
         RefreshTrayMenuIcons();
+        RefreshDownloadTargetWaitBanner(_session.Projection.TargetWaitStates);
     }
 
     private bool? _lastPauseIcon;

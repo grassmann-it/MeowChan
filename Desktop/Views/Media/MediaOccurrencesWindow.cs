@@ -65,14 +65,11 @@ internal sealed class MediaOccurrencesWindow : Window
         // Modals plan MD1: modeless (minimize and taskbar stay), the list step, fitted to the screen.
         DialogWindow.Configure(this, DialogSize.M, modal: false);
         TextBlock summary = new() { Name = "MediaOccurrencesSummary", TextWrapping = Avalonia.Media.TextWrapping.Wrap };
-        summary.Classes.Add("workspace-meta");
+        DialogSections.Subtitle(summary);
+        summary.Classes.Add("tnum");
         TextBlock favorite = new() { Name = "MediaOccurrencesFavorite", IsVisible = tile.IsGroup };
         favorite.Classes.Add("workspace-meta");
-        StackPanel rows = new()
-        {
-            Spacing = WorkspaceMetrics.Space8,
-            Margin = new Thickness(WorkspaceMetrics.SectionInset, 0, WorkspaceMetrics.SectionInset, WorkspaceMetrics.SectionInset)
-        };
+        StackPanel rows = new() { Spacing = WorkspaceMetrics.Space8 };
         List<FolderVersionNoticeControl> versionNotices = [];
         HashSet<Control> occurrenceCopyButtons = [];
         List<Action> localizeRows = new(tile.Occurrences.Count);
@@ -81,7 +78,7 @@ internal sealed class MediaOccurrencesWindow : Window
             // A folder file is told apart by its folder's name; it has no board or thread.
             bool folderFile = entry.FolderItemId != null;
             bool threadOccurrence = !folderFile && entry.BooruPostId == null;
-            string thread = string.IsNullOrWhiteSpace(entry.ThreadTitle) ? "#" + entry.Thread.Thread : entry.ThreadTitle;
+            string thread = ThreadTitleText.Display(entry.Thread, entry.ThreadTitle, null);
             SelectableTextBlock where = new()
             {
                 Name = "MediaOccurrenceWhere",
@@ -182,10 +179,13 @@ internal sealed class MediaOccurrencesWindow : Window
         // out, so there is no footer: × at the top right and Escape close it.
         // The list carries the window title (the file), which otherwise stands in the title bar only.
         StackPanel header = new() { Spacing = 2, Children = { summary, favorite } };
+        // The copy feedback is its own line below the summary, set apart from it so the two never read as one message.
+        _copyStatus.Margin = new Thickness(0, WorkspaceMetrics.Space4, 0, 0);
+        _copyStatus.Classes.Add("tnum");
         AutomationProperties.SetAutomationId(_copyStatus, "MediaOccurrenceCopyStatus");
         AutomationProperties.SetLiveSetting(_copyStatus, AutomationLiveSetting.Polite);
         header.Children.Add(_copyStatus);
-        Control frame = DialogFrame.Build(header, rows, footer: null);
+        Control frame = DialogFrame.Build(header, DialogFrame.Body(rows), footer: null);
         // Primary row actions (Show in thread, Booru source-tag copy, version notices) keep their direct
         // Tab / Shift+Tab order; per-occurrence copy actions follow right behind them in the same cycle.
         frame.AddHandler(InputElement.KeyDownEvent, (_, e) =>

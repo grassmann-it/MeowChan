@@ -28,7 +28,7 @@ internal sealed class MediaComparisonDialog : Window, IDisposable
             [!Control.FocusAdornerProperty] = new DynamicResourceExtension("Workspace.InsetViewportFocusAdorner")
         };
         internal readonly Image Image = new() { IsHitTestVisible = false, Stretch = Stretch.Fill };
-        internal readonly TextBlock Caption = new() { TextTrimming = TextTrimming.CharacterEllipsis };
+        internal readonly TextBlock Caption = new() { TextTrimming = TextTrimming.CharacterEllipsis, Classes = { "workspace-meta", "tnum" } };
         internal Size OrientedSize;
         internal MediaComparisonPane Dimensions => new(Viewport.Bounds.Size, OrientedSize);
         // P-088: the verified entry for sharper decodes while zooming, and the one running (at most one per pane).
@@ -46,12 +46,15 @@ internal sealed class MediaComparisonDialog : Window, IDisposable
     {
         Text = Texts.T("media.compare.loading"), TextWrapping = TextWrapping.Wrap, Name = "MediaCompareStatus"
     };
-    private readonly Button _fit = Action("MediaCompareFit", "command.gallery.fit");
-    private readonly Button _zoomIn = Action("MediaCompareZoomIn", "command.gallery.zoom-in");
-    private readonly Button _zoomOut = Action("MediaCompareZoomOut", "command.gallery.zoom-out");
+    private readonly Button _fit = IconButtons.WithText(Action("MediaCompareFit", "command.gallery.fit"), "maximize-2");
+    private readonly Button _zoomIn = IconButtons.WithText(Action("MediaCompareZoomIn", "command.gallery.zoom-in"), "zoom-in");
+    private readonly Button _zoomOut = IconButtons.WithText(Action("MediaCompareZoomOut", "command.gallery.zoom-out"), "zoom-out");
+    private readonly Button _close = Action("MediaCompareClose", "action.close");
+    private bool _languageSubscribed;
     private MediaComparisonView _view = MediaComparisonView.Fit;
     private IPointer? _drag;
     private Point _lastPosition;
+    private string? _failure;
     private bool Ready => _left.Image.Source is not null && _right.Image.Source is not null;
 
     internal MediaComparisonDialog(IReadOnlyList<MediaLibraryEntry> selected,
@@ -67,14 +70,13 @@ internal sealed class MediaComparisonDialog : Window, IDisposable
         Grid panes = new() { ColumnDefinitions = new("*,*"), ColumnSpacing = WorkspaceMetrics.Space8 };
         AddPane(panes, _left, 0);
         AddPane(panes, _right, 1);
-        Button close = Action("MediaCompareClose", "action.close");
+        Button close = _close;
         close.IsEnabled = true;
         close.Click += (_, _) => Close();
         _fit.Click += (_, _) => SetView(MediaComparisonView.Fit);
         _zoomIn.Click += (_, _) => SetView(_view.ZoomBy(1.25, _left.Dimensions, default));
         _zoomOut.Click += (_, _) => SetView(_view.ZoomBy(.8, _left.Dimensions, default));
-        Border body = new() { Padding = new Thickness(WorkspaceMetrics.Space16, 0), Child = panes };
-        DialogWindow.Frame(this, DialogFrame.Build(null, body, DialogFooter.Build(close, status: _status, leading: [_zoomOut, _zoomIn, _fit]), fillBody: true),
+        DialogWindow.Frame(this, DialogFrame.Build(null, DialogFrame.Body(panes), DialogFooter.Build(close, status: _status, leading: [_zoomOut, _zoomIn, _fit]), fillBody: true),
             modal: true);
         DialogEscape.Attach(this);
         Opened += async (_, _) =>
@@ -82,7 +84,33 @@ internal sealed class MediaComparisonDialog : Window, IDisposable
             close.Focus();
             await LoadAsync(selected, resolve, current);
         };
-        Closed += (_, _) => Dispose();
+        Texts.Changed += OnLanguageChanged;
+        _languageSubscribed = true;
+        Closed += (_, _) =>
+        {
+            if (_languageSubscribed) { Texts.Changed -= OnLanguageChanged; _languageSubscribed = false; }
+            Dispose();
+        };
+    }
+
+    private void OnLanguageChanged(object? sender, EventArgs e) => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+    {
+        if (_lifetime.IsCancellationRequested) return;
+        Title = Texts.T("media.compare.title");
+        AutomationProperties.SetName(this, Title);
+        Relabel(_fit, "command.gallery.fit");
+        Relabel(_zoomIn, "command.gallery.zoom-in");
+        Relabel(_zoomOut, "command.gallery.zoom-out");
+        Relabel(_close, "action.close");
+        if (!Ready && string.IsNullOrEmpty(_failure)) _status.Text = Texts.T("media.compare.loading");
+        else if (!string.IsNullOrEmpty(_failure)) _failure = _status.Text = Texts.T("media.compare.failed");
+    });
+
+    private static void Relabel(Button button, string key)
+    {
+        string label = Texts.T(key);
+        button.Content = label;
+        AutomationProperties.SetName(button, label);
     }
 
     public void Dispose()
@@ -134,7 +162,7 @@ internal sealed class MediaComparisonDialog : Window, IDisposable
         {
             if (e.Pointer != _drag) return;
             Point position = e.GetPosition(pane.Viewport);
-            SetView(_view.Pan(pane.Dimensions, position - _lastPosition));
+            SetView(_view.Pan(pane.Dimensions, position - _lastPosition), checkSharpness: false);
             _lastPosition = position;
             e.Handled = true;
         };
@@ -150,11 +178,14 @@ internal sealed class MediaComparisonDialog : Window, IDisposable
             if (e.Pointer == _drag) _drag = null;
         };
         pane.Viewport.KeyDown += (_, e) => PanByKey(pane, e);
-        Grid stack = new() { RowDefinitions = new("Auto,*"), RowSpacing = WorkspaceMetrics.Space4 };
+        Grid stack = new() { RowDefinitions = new("Auto,*"), RowSpacing = WorkspaceMetrics.Space8 };
         Grid.SetRow(pane.Viewport, 1);
         stack.Children.AddRange([pane.Caption, pane.Viewport]);
-        Grid.SetColumn(stack, column);
-        body.Children.Add(stack);
+        // Each image gets a quiet surface of its own, so the two canvases do not run into each other.
+        Border card = new() { Child = stack };
+        card.Classes.Add("workspace-card");
+        Grid.SetColumn(card, column);
+        body.Children.Add(card);
     }
 
     private void PanByKey(Pane pane, KeyEventArgs e)
@@ -169,7 +200,7 @@ internal sealed class MediaComparisonDialog : Window, IDisposable
             _ => default
         };
         if (delta == default) return;
-        SetView(_view.Pan(pane.Dimensions, delta));
+        SetView(_view.Pan(pane.Dimensions, delta), checkSharpness: false);
         e.Handled = true;
     }
 
@@ -187,7 +218,7 @@ internal sealed class MediaComparisonDialog : Window, IDisposable
             if (!current()) { Close(); return; }
             if (entries.Count != 2)
             {
-                _status.Text = Texts.T("media.compare.failed");
+                { _failure = _status.Text = Texts.T("media.compare.failed"); }
                 return;
             }
             // P-088: each pane is decoded at its physical size; zooming in decodes a sharper one when needed (EnsureSharpness).
@@ -210,13 +241,12 @@ internal sealed class MediaComparisonDialog : Window, IDisposable
             _left.Entry = entries[0];
             _right.Entry = entries[1];
             left = right = null;
-            _status.Text = string.Empty;
             SetView(MediaComparisonView.Fit);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
         {
-            if (!token.IsCancellationRequested) _status.Text = Texts.T("media.compare.failed");
+            if (!token.IsCancellationRequested) { _failure = _status.Text = Texts.T("media.compare.failed"); }
         }
         finally
         {
@@ -225,14 +255,23 @@ internal sealed class MediaComparisonDialog : Window, IDisposable
         }
     }
 
-    private void SetView(MediaComparisonView requested)
+    private void UpdateZoomStatus()
+    {
+        string text = MediaComparisonView.FormatZoomStatus(_view.Zoom);
+        if (!string.Equals(_status.Text, text, StringComparison.Ordinal))
+            _status.Text = text; // Pan and resize keep the zoom, so the live region stays quiet.
+    }
+
+    private void SetView(MediaComparisonView requested, bool checkSharpness = true)
     {
         if (!Ready) return;
         _view = requested.Clamp(_left.Dimensions, _right.Dimensions);
         Place(_left);
         Place(_right);
-        _fit.IsEnabled = _zoomOut.IsEnabled = _view.Zoom > 1;
+        _fit.IsEnabled = _zoomOut.IsEnabled = !MediaComparisonView.IsFitZoom(_view.Zoom);
         _zoomIn.IsEnabled = _view.Zoom < MediaComparisonView.MaximumZoom;
+        UpdateZoomStatus();
+        if (!checkSharpness) return;
         EnsureSharpness(_left);
         EnsureSharpness(_right);
     }

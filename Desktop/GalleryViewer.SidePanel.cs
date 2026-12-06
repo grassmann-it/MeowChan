@@ -1,6 +1,10 @@
 using System;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -16,11 +20,26 @@ namespace MeowChan.Desktop;
 // the Tags slot while it is open. Shift+P shows the post, Primary+Shift+T (Ctrl+Shift+T / Cmd+Shift+T on macOS) the tags, Esc and × close the host.
 internal sealed partial class GalleryViewer
 {
+    /// <summary>The width of the drag handle between the picture and the docked side panel.</summary>
+    internal const double PanelSplitterWidth = WorkspaceMetrics.GalleryChromeGap;
+
+    /// <summary>The distance one arrow key moves the panel handle (the dock grip's keyboard step).</summary>
+    internal const double PanelSplitterStep = 16;
+
     private GallerySidePanel _sidePanel = null!;
+    private GridSplitter _panelSplitter = null!;
+    private Thumb _overlayGrip = null!;
     private GalleryTagPanelPosition? _sidebarPosition;
     private double _panelWidth = Config.GalleryPanelWidthDefault;
+    private double _committedPanelWidth = Config.GalleryPanelWidthDefault; // the width last handed to the owner (or read from the profile)
 
     internal GallerySidePanel SidePanel => _sidePanel;
+
+    /// <summary>The visible, focusable handle between the picture and the docked side panel (tests).</summary>
+    internal GridSplitter PanelSplitter => _panelSplitter;
+
+    /// <summary>The focusable handle at the left edge of the panel while it lies over the picture (tests).</summary>
+    internal Thumb OverlayGrip => _overlayGrip;
 
     /// <summary>Raised once when a drag of the panel's edge ends, with the clamped width the owner keeps in the layout profile.</summary>
     internal event Action<double>? PanelWidthChanged;
@@ -34,6 +53,7 @@ internal sealed partial class GalleryViewer
             double width = GallerySidePanel.ClampWidth(value);
             if (width == _panelWidth) return;
             _panelWidth = width;
+            _committedPanelWidth = width;
             if (_contextOpen) LayoutContext();
         }
     }
@@ -61,22 +81,69 @@ internal sealed partial class GalleryViewer
         _sidePanel = new GallerySidePanel(close) { PostContent = postContent };
         _sidePanel.ReserveContentInsets();
         _sidePanel.SegmentRequested += OnSidePanelSegmentRequested;
-        _sidePanel.WidthDragged += width =>
+        _panelSplitter = new GridSplitter
         {
-            _panelWidth = width;
-            if (_contextOpen) LayoutContext();
+            Name = "GalleryPanelResize",
+            Width = PanelSplitterWidth,
+            KeyboardIncrement = PanelSplitterStep
         };
-        _sidePanel.WidthCommitted += width =>
+        // The splitter's resize cursor needs the platform's cursor factory; set the direction once it is shown.
+        _panelSplitter.AttachedToVisualTree += (_, _) =>
         {
-            _panelWidth = width;
-            PanelWidthChanged?.Invoke(width);
+            _panelSplitter.ResizeDirection = GridResizeDirection.Columns;
+            _panelSplitter.ResizeBehavior = GridResizeBehavior.PreviousAndNext;
         };
+        AutomationProperties.SetAutomationId(_panelSplitter, _panelSplitter.Name);
+        _panelSplitter.DragCompleted += (_, _) => CommitPanelWidth();
+        _panelSplitter.KeyUp += (_, _) => CommitPanelWidth();
+        Grid.SetColumn(_panelSplitter, 1);
+        Grid.SetRowSpan(_panelSplitter, 3);
+        _body.Children.Add(_panelSplitter);
+        CreateOverlayGrip();
         double inset = WorkspaceMetrics.SectionInset;
         _contextPanel.Padding = new Thickness(inset, MediaSidebarHeader.TopInset, inset, inset);
         _contextPanel.Child = _sidePanel;
         _contextPanel.AddHandler(InputElement.PointerPressedEvent, OnPanelControlPress, RoutingStrategies.Tunnel);
         _contextPanel.ContextRequested += OnPanelContextRequested;
+        LocalizePanelSplitter();
         SyncSidePanel();
+    }
+
+    // The panel over the picture (narrow viewer or overlay option) has no body column to split, so it keeps its own handle at its left edge:
+    // dragging or Left/Right (16 dip, Left widens) changes the same kept width within the same limits.
+    private void CreateOverlayGrip()
+    {
+        _overlayGrip = new Thumb
+        {
+            Name = "GalleryPanelResizeOverlay",
+            Width = PanelSplitterWidth,
+            Focusable = true,
+            IsVisible = false,
+            Background = Brushes.Transparent,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Stretch,
+            Cursor = new Cursor(StandardCursorType.SizeWestEast)
+        };
+        AutomationProperties.SetAutomationId(_overlayGrip, _overlayGrip.Name);
+        _overlayGrip.DragDelta += (_, e) => { ResizeOverlayPanel(-e.Vector.X); e.Handled = true; };
+        _overlayGrip.DragCompleted += (_, _) => CommitPanelWidth();
+        _overlayGrip.KeyDown += (_, e) =>
+        {
+            if (e.KeyModifiers != KeyModifiers.None || e.Key != Key.Left && e.Key != Key.Right) return;
+            ResizeOverlayPanel(e.Key == Key.Left ? PanelSplitterStep : -PanelSplitterStep);
+            e.Handled = true;
+        };
+        _overlayGrip.KeyUp += (_, _) => CommitPanelWidth();
+    }
+
+    private void ResizeOverlayPanel(double delta)
+    {
+        if (_terminalRetirement || !_overlayGrip.IsVisible) return;
+        double current = _contextPanel.Width is { } w && double.IsFinite(w) && w > 0 ? w : _panelWidth;
+        double width = GallerySidePanel.ClampWidth(current + delta);
+        if (width == _panelWidth) return;
+        _panelWidth = width;
+        LayoutContext();
     }
 
     private void OnPanelControlPress(object? sender, PointerPressedEventArgs e)
@@ -100,9 +167,73 @@ internal sealed partial class GalleryViewer
         bool tagsAvailable = _entry != null && _tagNames != null && !_terminalRetirement;
         _sidePanel.SetTagsAvailable(tagsAvailable, _tagsUnavailableReason);
         _sidePanel.Localize();
+        LocalizePanelSplitter();
         RefreshPanelCounter(); // the host header's owner-supplied position text follows language changes too
         RefreshThreadDockSummary();
         _sidePanel.CloseButton.Localize(Texts.T("gallery.panel.close"));
+    }
+
+    /// <summary>The handle's accessible name and tooltip (the resize limits) in the current language.</summary>
+    private void LocalizePanelSplitter()
+    {
+        if (_panelSplitter == null || _overlayGrip == null) return;
+        string resize = Texts.T("gallery.panel.resize", Config.GalleryPanelWidthMinimum, Config.GalleryPanelWidthMaximum);
+        AutomationProperties.SetName(_panelSplitter, resize);
+        ToolTip.SetTip(_panelSplitter, resize);
+        AutomationProperties.SetName(_overlayGrip, resize);
+        ToolTip.SetTip(_overlayGrip, resize);
+    }
+
+    /// <summary>
+    /// Lays the body's columns for the docked panel: the picture keeps its minimum, the handle takes its fixed column and the panel
+    /// column carries the wished width. When the panel is laid over the picture instead, the picture takes the whole body again.
+    /// </summary>
+    private void ApplyPanelColumns(bool docked, double top, double bottom, double? fallbackOverlayWidth = null)
+    {
+        ColumnDefinitions columns = _body.ColumnDefinitions;
+        if (docked)
+        {
+            columns[0].MinWidth = fallbackOverlayWidth.HasValue ? 0 : MinimumPictureWidth;
+            columns[0].MaxWidth = double.PositiveInfinity;
+            columns[0].Width = new GridLength(1, GridUnitType.Star);
+            columns[1].Width = new GridLength(PanelSplitterWidth);
+            columns[2].MinWidth = Config.GalleryPanelWidthMinimum;
+            columns[2].MaxWidth = Config.GalleryPanelWidthMaximum;
+            columns[2].Width = new GridLength(fallbackOverlayWidth ?? DockedContextWidth);
+            _panelSplitter.Margin = new Thickness(0, top, 0, bottom);
+            _panelSplitter.IsVisible = true;
+        }
+        else
+        {
+            columns[0].MinWidth = 0;
+            columns[0].MaxWidth = double.PositiveInfinity;
+            columns[0].Width = new GridLength(1, GridUnitType.Star);
+            columns[1].Width = new GridLength(0);
+            columns[2].MinWidth = 0;
+            columns[2].MaxWidth = double.PositiveInfinity;
+            columns[2].Width = new GridLength(0);
+            _panelSplitter.IsVisible = false;
+        }
+    }
+
+    /// <summary>One save after dragging or an arrow key: the column's width becomes the kept panel width.</summary>
+    private void CommitPanelWidth()
+    {
+        if (_terminalRetirement || _body.ColumnDefinitions.Count < 3) return;
+        double actual;
+        if (_overlayGrip.IsVisible) actual = _panelWidth;
+        else if (_panelSplitter.IsEffectivelyVisible)
+        {
+            ColumnDefinition column = _body.ColumnDefinitions[2];
+            actual = column.Width.IsAbsolute ? column.Width.Value : column.ActualWidth;
+        }
+        else return;
+        if (!double.IsFinite(actual) || actual <= 0) return;
+        double width = GallerySidePanel.ClampWidth(actual);
+        _panelWidth = width;
+        if (Math.Abs(width - _committedPanelWidth) < 1) return;
+        _committedPanelWidth = width;
+        PanelWidthChanged?.Invoke(width);
     }
 
     private void RefreshPanelCounter()

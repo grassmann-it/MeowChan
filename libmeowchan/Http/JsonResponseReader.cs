@@ -17,18 +17,18 @@ namespace MeowChan.Http;
 /// </summary>
 public sealed class JsonResponseReader
 {
-    private readonly TimeSpan _bodyIdleTimeout;
-    private readonly TimeSpan _bodyTotalTimeout;
+    private readonly TimeSpan? _bodyIdleTimeout;
+    private readonly TimeSpan? _bodyTotalTimeout;
     private readonly TimeProvider _timeProvider;
     private readonly long _maxBytes;
 
     public JsonResponseReader(TimeSpan? bodyIdleTimeout = null, TimeSpan? bodyTotalTimeout = null,
         TimeProvider? timeProvider = null, long maxBytes = 32L * 1024 * 1024)
     {
-        _bodyIdleTimeout = bodyIdleTimeout ?? TimeSpan.FromSeconds(30);
-        _bodyTotalTimeout = bodyTotalTimeout ?? TimeSpan.FromSeconds(60);
-        ValidateTimeout(_bodyIdleTimeout, nameof(bodyIdleTimeout));
-        ValidateTimeout(_bodyTotalTimeout, nameof(bodyTotalTimeout));
+        if (bodyIdleTimeout is { } idle) ValidateTimeout(idle, nameof(bodyIdleTimeout));
+        if (bodyTotalTimeout is { } total) ValidateTimeout(total, nameof(bodyTotalTimeout));
+        _bodyIdleTimeout = bodyIdleTimeout;
+        _bodyTotalTimeout = bodyTotalTimeout;
         if (maxBytes <= 0 || maxBytes > int.MaxValue)
             throw new ArgumentOutOfRangeException(nameof(maxBytes), "The body byte limit must be positive and fit within a managed string.");
 
@@ -40,12 +40,14 @@ public sealed class JsonResponseReader
     {
         ArgumentNullException.ThrowIfNull(content);
         cancellationToken.ThrowIfCancellationRequested();
-        using CancellationTokenSource totalDeadline = new CancellationTokenSource(_bodyTotalTimeout, _timeProvider);
+        HttpDeadlineSettings settings = HttpDeadlineSettings.Current;
+        TimeSpan idleTimeout = _bodyIdleTimeout ?? settings.BodyIdle;
+        using CancellationTokenSource totalDeadline = new CancellationTokenSource(_bodyTotalTimeout ?? settings.Overall, _timeProvider);
         using AsyncCancellationLink operation = new AsyncCancellationLink(cancellationToken, totalDeadline.Token);
         try
         {
-            using Stream body = await AcquireBodyAsync(content, operation.Token, totalDeadline.Token).ConfigureAwait(false);
-            using IdleTimeoutReadStream timedBody = new IdleTimeoutReadStream(body, _bodyIdleTimeout, _timeProvider);
+            using Stream body = await AcquireBodyAsync(content, idleTimeout, operation.Token, totalDeadline.Token).ConfigureAwait(false);
+            using IdleTimeoutReadStream timedBody = new IdleTimeoutReadStream(body, idleTimeout, _timeProvider);
             using LimitedReadStream limitedBody = new LimitedReadStream(timedBody, _maxBytes);
             using StreamReader reader = new StreamReader(limitedBody, Encoding.UTF8,
                 detectEncodingFromByteOrderMarks: true, bufferSize: 8192, leaveOpen: true);
@@ -78,10 +80,10 @@ public sealed class JsonResponseReader
         }
     }
 
-    private async Task<Stream> AcquireBodyAsync(HttpContent content, CancellationToken operationToken,
+    private async Task<Stream> AcquireBodyAsync(HttpContent content, TimeSpan idleTimeout, CancellationToken operationToken,
         CancellationToken totalDeadlineToken)
     {
-        using CancellationTokenSource idleDeadline = new CancellationTokenSource(_bodyIdleTimeout, _timeProvider);
+        using CancellationTokenSource idleDeadline = new CancellationTokenSource(idleTimeout, _timeProvider);
         using CancellationTokenSource ownDeadline = CancellationTokenSource.CreateLinkedTokenSource(totalDeadlineToken, idleDeadline.Token);
         using AsyncCancellationLink acquisition = new AsyncCancellationLink(operationToken, idleDeadline.Token);
         Task<Stream>? pending = null;
@@ -142,6 +144,8 @@ public sealed class JsonResponseReader
     /// </summary>
     private sealed class LimitedReadStream : Stream
     {
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213:Disposable fields should be disposed",
+            Justification = "ReadAsync owns and disposes the stream around this non-owning byte-counting view.")]
         private readonly Stream _inner;
         private long _remainingBytes;
 

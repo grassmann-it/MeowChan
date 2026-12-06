@@ -64,13 +64,20 @@ internal sealed class VideoPosterAttemptDiagnostics
 
 internal static class VideoPosterCache
 {
+    internal const string DirectoryName = "video-posters-v1";
     internal const int MaximumPngBytes = 4 * 1024 * 1024;
     /// <summary>Default size of the cache (the limit is a setting, Settings, Storage and limits).</summary>
     internal const long DefaultCacheBytes = 512L * 1024 * 1024;
     /// <summary>Default number of files in the cache (the limit is a setting).</summary>
     internal const int DefaultCacheFiles = 2048;
-    // Fixed technical limit (documented in Help.md): videos above this size never get a preview.
-    internal const long MaximumVideoBytes = 512L * 1024 * 1024;
+    internal const long MaximumVideoBytes = Config.VideoPreviewFileMiBDefault * 1048576L;
+
+    internal static bool IsEligibleSource(MediaAssetSnapshot manifest, MediaAssetReference asset, Config.MediaDecoderOptions limits) =>
+        manifest.FindById(asset.AssetId) == asset
+        && SavedMediaTypes.Classify(asset.PreviewFileName) == SavedMediaKind.Video
+        && asset.Length > 0 && asset.Length <= limits.VideoBytes
+        && asset.Sha256.Length == 64 && asset.Sha256.All(char.IsAsciiHexDigit);
+
     private static long _cacheBytes = DefaultCacheBytes;
     private static int _cacheFiles = DefaultCacheFiles;
 
@@ -98,6 +105,21 @@ internal static class VideoPosterCache
     private static readonly StringComparer PathComparer = OperatingSystem.IsWindows()
         ? StringComparer.OrdinalIgnoreCase
         : StringComparer.Ordinal;
+
+    /// <summary>A cache directory changed after publication, replacement, or removal of a stored PNG.</summary>
+    internal static event Action<string>? CacheChanged;
+
+    private static void SignalCacheChanged(string directory)
+    {
+        if (CacheChanged is not { } changed) return;
+        foreach (Action<string> listener in changed.GetInvocationList().Cast<Action<string>>())
+        {
+            try { listener(directory); }
+            catch (Exception error) when (error is not OutOfMemoryException)
+            { Log.Warning(error, "A video poster cache observer failed."); }
+        }
+    }
+
     // Eviction runs outside NativeDecodeGate, at most one directory scan per directory at a time; a save that finds a scan already
     // running does not wait for it (its bytes are added to that scan's result). The ledger is only an estimate that decides when a
     // scan is due: it can overestimate (files deleted or replaced elsewhere), which only causes an earlier scan, and it is rebuilt from
@@ -119,7 +141,7 @@ internal static class VideoPosterCache
         internal long SavedFiles;
     }
 
-    internal readonly record struct TrimResult(long Bytes, int Files);
+    internal readonly record struct TrimResult(long Bytes, int Files, bool Evicted = false);
 
     internal static async Task<Bitmap?> LoadAsync(MediaAssetSnapshot manifest, MediaAssetReference asset,
         string cacheDirectory, int maximumWidth, int maximumHeight, CancellationToken token)
@@ -146,6 +168,42 @@ internal static class VideoPosterCache
             return bitmap;
         }, token);
 
+    /// <summary>
+    /// Returns a verified cached video poster PNG if already present on disk, without ever launching a native LibVLC decode.
+    /// Used by optional design effects (FX-06) so live video playback stays opaque and uncontested.
+    /// </summary>
+    internal static async Task<byte[]?> TryGetCachedPngAsync(MediaAssetSnapshot manifest, MediaAssetReference asset,
+        string? cacheDirectory, CancellationToken token, VerifiedFileMemo? verifiedFiles = null)
+    {
+        token.ThrowIfCancellationRequested();
+        if (manifest == null || asset == null || manifest.FindById(asset.AssetId) != asset) return null;
+        if (SavedMediaTypes.Classify(asset.PreviewFileName) != SavedMediaKind.Video
+            || asset.Length <= 0 || asset.Length > MaximumVideoBytes || asset.Sha256.Length != 64
+            || asset.Sha256.Any(character => !char.IsAsciiHexDigit(character))) return null;
+
+        cacheDirectory ??= Path.Combine(
+            manifest.ProfileDirectory ?? ProfileUpgrade.WorkingDirectoryFor(Config.GetConfigDirectory()),
+            "cache", "video-posters-v1");
+        string directory = Path.GetFullPath(cacheDirectory);
+        string path = Path.Combine(directory, asset.Sha256.ToLowerInvariant() + ".png");
+
+        byte[]? cached = await ReadAsync(path, token).ConfigureAwait(false);
+        if (cached == null) return null;
+        long request = PerformanceDiagnostics.NextId();
+        try
+        {
+            VerifiedFileMemo memo = verifiedFiles ?? new VerifiedFileMemo(capacity: 1);
+            await VerifyOriginalAsync(manifest, asset, memo, token, request).ConfigureAwait(false);
+            return cached;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            Log.Debug(error, "Cached video poster could not be verified for media accent extraction.");
+            return null;
+        }
+    }
+
     // Kept independent of Avalonia initialization so native decoder/cache acceptance can run without any display.
     internal static async Task<byte[]?> GetPngAsync(MediaAssetSnapshot manifest, MediaAssetReference asset,
         string? cacheDirectory, CancellationToken token, VerifiedFileMemo? verifiedFiles = null,
@@ -153,14 +211,20 @@ internal static class VideoPosterCache
     {
         token.ThrowIfCancellationRequested();
         VideoPosterAttemptDiagnostics? diagnostics = testSeam?.Diagnostics;
-        if (manifest.FindById(asset.AssetId) != asset) return null;
-        if (SavedMediaTypes.Classify(asset.PreviewFileName) != SavedMediaKind.Video
-            || asset.Length <= 0 || asset.Length > MaximumVideoBytes || asset.Sha256.Length != 64
-            || asset.Sha256.Any(character => !char.IsAsciiHexDigit(character))) return null;
+        var limits = Config.MediaDecoderOptions.Current;
+        if (!IsEligibleSource(manifest, asset, limits))
+        {
+            if (manifest.FindById(asset.AssetId) == asset && asset.Length > limits.VideoBytes)
+            {
+                diagnostics?.Failure = Localization.Texts.T("gallery.video.previewFileLimit", limits.VideoMiB);
+                PerformanceDiagnostics.Record("gallery.poster", "source-limit-mib", asset: asset.AssetId, value: limits.VideoMiB);
+            }
+            return null;
+        }
         // Prefer the actual owner of this manifest, including an upgraded working copy or a folder session.
         cacheDirectory ??= Path.Combine(
             manifest.ProfileDirectory ?? ProfileUpgrade.WorkingDirectoryFor(Config.GetConfigDirectory()),
-            "cache", "video-posters-v1");
+            "cache", DirectoryName);
         string directory = Path.GetFullPath(cacheDirectory);
         string path = Path.Combine(directory, asset.Sha256.ToLowerInvariant() + ".png");
         // A failure belongs to one saved file: another occurrence of the same bytes may still verify and decode.
@@ -294,6 +358,7 @@ internal static class VideoPosterCache
                 // failures (a vanished, locked or protected candidate) never turn the poster just published into a failure.
                 diagnostics?.CachePhase = "trim cache";
                 TrimAfterPublish(directory, path, published.Length, testSeam?.DeleteCacheFile);
+                SignalCacheChanged(directory);
                 return published;
             }
             catch (OperationCanceledException)
@@ -348,10 +413,7 @@ internal static class VideoPosterCache
         VerifiedFileMemo verifiedFiles, CancellationToken token, VideoPosterAdmission? admission = null)
     {
         token.ThrowIfCancellationRequested();
-        if (manifest.FindById(asset.AssetId) != asset) return false;
-        if (SavedMediaTypes.Classify(asset.PreviewFileName) != SavedMediaKind.Video
-            || asset.Length <= 0 || asset.Length > MaximumVideoBytes || asset.Sha256.Length != 64
-            || asset.Sha256.Any(character => !char.IsAsciiHexDigit(character))) return false;
+        if (!IsEligibleSource(manifest, asset, Config.MediaDecoderOptions.Current)) return false;
         admission ??= Admission;
         if (!await admission.TryEnterAsync(token).ConfigureAwait(false)) return false;
         long request = PerformanceDiagnostics.NextId();
@@ -405,6 +467,11 @@ internal static class VideoPosterCache
             {
                 byte[] bytes = await File.ReadAllBytesAsync(path, token).ConfigureAwait(false);
                 GalleryDiskReadStream.Count(bytes.Length);
+                if (IntegrityReadMeter.ReadLimit is { } limit)
+                {
+                    IntegrityReadMeter.Add(bytes.Length);
+                    await limit.ThrottleAsync(bytes.Length, token).ConfigureAwait(false);
+                }
                 if (ValidStored(bytes)) return bytes;
             }
             DeleteIfUnchanged(path, observedLength, observedWrite);
@@ -422,7 +489,9 @@ internal static class VideoPosterCache
         try
         {
             FileInfo current = new(path);
-            if (current.Exists && current.Length == length && current.LastWriteTimeUtc == lastWriteUtc) File.Delete(path);
+            if (!current.Exists || current.Length != length || current.LastWriteTimeUtc != lastWriteUtc) return;
+            File.Delete(path);
+            SignalCacheChanged(Path.GetDirectoryName(path)!);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
     }
@@ -524,6 +593,7 @@ internal static class VideoPosterCache
 
         // Publish-triggered trims and explicit maintenance trims must observe one directory at a time. Without this gate two
         // concurrent scans can both decide that the same oldest candidate is present, then publish stale byte/file totals.
+        TrimResult result;
         lock (ledger.TrimGate)
         {
             long savedBytes;
@@ -534,7 +604,7 @@ internal static class VideoPosterCache
                 savedFiles = ledger.SavedFiles;
             }
 
-            TrimResult result = TrimCore(fullDirectory, protectedPath: null, maximumBytes - incomingBytes, maximumFiles - 1, delete);
+            result = TrimCore(fullDirectory, protectedPath: null, maximumBytes - incomingBytes, maximumFiles - 1, delete);
             lock (LedgersLock)
             {
                 ledger.Bytes = result.Bytes + (ledger.SavedBytes - savedBytes);
@@ -542,8 +612,9 @@ internal static class VideoPosterCache
                 ledger.SavesSinceScan = 0;
                 ledger.Known = true;
             }
-            return result;
         }
+        if (result.Evicted) SignalCacheChanged(fullDirectory);
+        return result;
     }
 
     /// <summary>
@@ -573,6 +644,7 @@ internal static class VideoPosterCache
         catch (DirectoryNotFoundException) { return new TrimResult(0, 0); }
 
         int count = files.Count;
+        bool evicted = false;
         foreach ((string candidate, long length, _) in files.OrderBy(file => file.Written).ThenBy(file => file.Path, StringComparer.Ordinal))
         {
             if (count <= targetFiles && bytes <= targetBytes) break;
@@ -582,6 +654,7 @@ internal static class VideoPosterCache
             catch (DirectoryNotFoundException) { }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException) { continue; }
             count--; bytes -= length;
+            evicted = true;
         }
 
         try
@@ -594,6 +667,6 @@ internal static class VideoPosterCache
             }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
-        return new TrimResult(bytes, count);
+        return new TrimResult(bytes, count, evicted);
     }
 }

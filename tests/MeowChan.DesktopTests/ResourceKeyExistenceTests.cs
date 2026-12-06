@@ -5,6 +5,7 @@ using Avalonia;
 using Avalonia.Platform;
 using Avalonia.Styling;
 using Semi.Avalonia;
+using Semi.Avalonia.ColorPicker;
 using Semi.Avalonia.DataGrid;
 using Ursa.Themes.Semi;
 
@@ -66,6 +67,7 @@ public sealed class ResourceKeyExistenceTests
             Application app = new() { RequestedThemeVariant = variant };
             AvaloniaLocator.CurrentMutable.Bind<Application>().ToConstant(app);
             app.Styles.Add(new SemiTheme());
+            app.Styles.Add(new ColorPickerSemiTheme());
             app.Styles.Add(new DataGridSemiTheme());
             app.Styles.Add(new UrsaSemiTheme());
             app.Styles.Add(new Avalonia.Markup.Xaml.Styling.StyleInclude(new Uri("avares://MeowChan/"))

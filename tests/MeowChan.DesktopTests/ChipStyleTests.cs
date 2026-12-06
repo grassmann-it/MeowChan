@@ -81,13 +81,13 @@ public sealed class ChipStyleTests
     public void OwnSourceFilterAndExclusionDifferByFormNotOnlyColour()
     {
         Assert.Equal("{DynamicResource Workspace.ChipSurface}", Setting("Button.chip", "Background"));
-        Assert.Equal("{StaticResource Workspace.Radius.Chip}", Setting("Button.chip", "CornerRadius"));
+        Assert.Equal("{DynamicResource Workspace.Radius.Chip}", Setting("Button.chip", "CornerRadius"));
         Assert.Equal("Transparent", Setting("Button.chip.chip-available", "Background"));
         Assert.Equal("{StaticResource Workspace.Size.ChipCompact}", Setting("Button.chip.chip-compact", "MinHeight"));
         Assert.Equal("{StaticResource Workspace.Size.Chip}", Setting("Button.chip", "MinHeight"));
         Assert.Equal("{StaticResource Workspace.Inset.Chip}", Setting("Button.chip", "Padding"));
-        Assert.Equal("{StaticResource Workspace.Radius.ChipCompact}", Setting("Button.chip.chip-compact", "CornerRadius"));
-        Assert.Equal("{StaticResource Workspace.Radius.ChipCompact}", Setting("controls|ChipOutline.chip-source.chip-compact", "CornerRadius"));
+        Assert.Equal("{DynamicResource Workspace.Radius.ChipCompact}", Setting("Button.chip.chip-compact", "CornerRadius"));
+        Assert.Equal("{DynamicResource Workspace.Radius.ChipCompact}", Setting("controls|ChipOutline.chip-source.chip-compact", "CornerRadius"));
         // Source tag: no fill, dashed, muted text; marked: solid 2-px accent outline on the selection tint (A11Y M7).
         Assert.Equal("Transparent", Setting("controls|ChipOutline.chip-source", "Background"));
         Assert.Equal("True", Setting("controls|ChipOutline.chip-source", "IsDashed"));
@@ -191,8 +191,8 @@ public sealed class ChipStyleTests
     [Fact]
     public void TagPillRestHoverPressedFocusAndAssignedFollowTheToolbarLanguage()
     {
-        Assert.Equal("{StaticResource Workspace.Size.TagPill}", Setting("Button.chip.tag-pill", "MinHeight"));
-        Assert.Equal("{StaticResource Workspace.Radius.TagPill}", Setting("Button.chip.tag-pill", "CornerRadius"));
+        Assert.Equal("{DynamicResource Workspace.Size.TagPill}", Setting("Button.chip.tag-pill", "MinHeight"));
+        Assert.Equal("{DynamicResource Workspace.Radius.TagPill}", Setting("Button.chip.tag-pill", "CornerRadius"));
         Assert.Equal("{StaticResource Workspace.Inset.TagPill}", Setting("Button.chip.tag-pill", "Padding"));
         Assert.Equal("{StaticResource Workspace.Inset.TagPillKeyed}", Setting("Button.chip.tag-pill.chip-keyed", "Padding"));
         Assert.Equal("{StaticResource Workspace.FocusAdorner}", Setting("Button.chip.tag-pill", "FocusAdorner"));
@@ -212,14 +212,14 @@ public sealed class ChipStyleTests
         // The compact tile form keeps its 18 dip size and takes the colours only.
         Assert.Equal("{StaticResource Workspace.Size.ChipCompact}", Setting("Button.chip.tag-pill.chip-compact", "MinHeight"));
         // The key hint: a 16 dip rounded square without an edge, Muted digit; the content row puts 6 dip between its parts.
-        Assert.Equal("{StaticResource Workspace.Size.TagKey}", Setting("Border.chip-badge.chip-key", "Height"));
+        Assert.Equal("{StaticResource Workspace.Size.TagKey}", Setting("Border.chip-badge.chip-key", "MinHeight"));
         Assert.Equal("{StaticResource Workspace.Size.TagKey}", Setting("Border.chip-badge.chip-key", "MinWidth"));
-        Assert.Equal("{StaticResource Workspace.Radius.Badge}", Setting("Border.chip-badge.chip-key", "CornerRadius"));
+        Assert.Equal("{DynamicResource Workspace.Radius.Badge}", Setting("Border.chip-badge.chip-key", "CornerRadius"));
         Assert.Equal("0", Setting("Border.chip-badge.chip-key", "BorderThickness"));
         Assert.Equal("{DynamicResource Workspace.Muted}", Setting("Border.chip-badge.chip-key TextBlock.chip-label", "Foreground"));
         Assert.Equal("{StaticResource Workspace.Space.TagKey}", Setting("StackPanel.tag-pill-content", "Spacing"));
         // The source suggestion keeps its dashed outline (no fill) in the same geometry; ChipOutline draws its edge inside, hence 13 and 9.
-        Assert.Equal("{StaticResource Workspace.Size.TagPill}", Setting("controls|ChipOutline.chip-source.tag-pill", "MinHeight"));
+        Assert.Equal("{DynamicResource Workspace.Size.TagPill}", Setting("controls|ChipOutline.chip-source.tag-pill", "MinHeight"));
         Assert.Equal("13,0", Setting("controls|ChipOutline.chip-source.tag-pill", "Padding"));
         Assert.Equal("9,0,13,0", Setting("controls|ChipOutline.chip-source.tag-pill.chip-keyed", "Padding"));
         Assert.Equal("{DynamicResource Workspace.Muted}", Setting("controls|ChipOutline.chip-source.tag-pill Border.chip-key TextBlock.chip-label", "Foreground"));
@@ -283,13 +283,13 @@ public sealed class ChipStyleTests
         foreach ((string key, string value) in new[] { ("Workspace.Radius.TagPillStart", "14,0,0,14"), ("Workspace.Radius.TagPillEnd", "0,14,14,0"), ("Workspace.Inset.TagPillJoined", "12,0,4,0") })
             Assert.Equal(value, Assert.Single(shared.Where(element => (string?)element.Attribute(X + "Key") == key)).Value);
         Assert.Equal("1,1,0,1", Setting("Button.chip.tag-pill.tag-pill-joined", "BorderThickness"));
-        Assert.Equal("{StaticResource Workspace.Radius.TagPillStart}", Setting("Button.chip.tag-pill.tag-pill-joined", "CornerRadius"));
+        Assert.Equal("{DynamicResource Workspace.Radius.TagPillStart}", Setting("Button.chip.tag-pill.tag-pill-joined", "CornerRadius"));
         Assert.Equal("{StaticResource Workspace.Inset.TagPillJoined}", Setting("Button.chip.tag-pill.tag-pill-joined", "Padding"));
         const string remove = "Button.icon-square.tag-pill-remove";
-        Assert.Equal("{StaticResource Workspace.Size.TagPill}", Setting(remove, "Width"));
-        Assert.Equal("{StaticResource Workspace.Size.TagPill}", Setting(remove, "Height"));
+        Assert.Equal("{DynamicResource Workspace.Size.TagPill}", Setting(remove, "Width"));
+        Assert.Equal("{DynamicResource Workspace.Size.TagPill}", Setting(remove, "Height"));
         Assert.Equal("0,1,1,1", Setting(remove, "BorderThickness"));
-        Assert.Equal("{StaticResource Workspace.Radius.TagPillEnd}", Setting(remove, "CornerRadius"));
+        Assert.Equal("{DynamicResource Workspace.Radius.TagPillEnd}", Setting(remove, "CornerRadius"));
         Assert.Equal("{DynamicResource Workspace.Muted}", Setting(remove, "Foreground"));
         Assert.Equal("{StaticResource Workspace.FocusAdorner}", Setting(remove, "FocusAdorner"));
         // The same fill and edge as the chip half of the state.

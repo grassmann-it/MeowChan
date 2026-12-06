@@ -48,6 +48,7 @@ internal sealed class MediaManifestCache
 {
     private readonly Func<string, CancellationToken, Task<MediaAssetSnapshot>> _open;
     private readonly bool _identity;
+    private readonly bool _realReader;
     private readonly string? _profileDirectory;
     private Lazy<LegacyTrashReservations>? _reservations;
 
@@ -68,7 +69,7 @@ internal sealed class MediaManifestCache
     }
 
     internal MediaManifestCache NewRound(CancellationToken lifetime = default) =>
-        new(_open, lifetime, _identity, _profileDirectory, _budget);
+        new(_realReader ? null : _open, lifetime, _identity, _profileDirectory, _budget);
 
     private Lazy<LegacyTrashReservations>? NewReservations() =>
         _profileDirectory is not { } profile ? null : new(() => LegacyTrashStore.ReadReservations(profile));
@@ -101,6 +102,7 @@ internal sealed class MediaManifestCache
         bool? identity = null, string? profileDirectory = null, MediaManifestBudget? budget = null)
     {
         _budget = budget ?? MediaManifestBudget.Default;
+        _realReader = open == null;
         _open = open ?? MediaAssetReader.OpenForPreviewAsync;
         _profileDirectory = profileDirectory;
         _reservations = NewReservations();
@@ -282,7 +284,9 @@ internal sealed class MediaManifestCache
     {
         await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding); // the stat and the read stay off the UI thread
         RegularProfileFileIdentity? before = Probe(directory);
-        MediaAssetSnapshot snapshot = await _open(directory, cancellationToken).ConfigureAwait(false);
+        MediaAssetSnapshot snapshot = await (_realReader && IntegrityReadMeter.ReadLimit != null
+            ? MediaAssetReader.OpenForBudgetedPreviewAsync(directory, cancellationToken)
+            : _open(directory, cancellationToken)).ConfigureAwait(false);
         snapshot = snapshot.ForProfile(_profileDirectory, _reservations?.Value.PathsIn(snapshot.OriginalDirectory));
         RegularProfileFileIdentity? identity = before is { } stable && snapshot is { Status: MediaManifestStatus.Available, Generation: not null }
             && Probe(directory) == stable ? stable : null;

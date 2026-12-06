@@ -70,7 +70,7 @@ public sealed class ThemeFileTests
     public async Task LaterVersionGetsItsOwnFailureReason()
     {
         ThemeFileException failure = await Assert.ThrowsAsync<ThemeFileException>(() =>
-            ReadAsync(EmptyDark.Replace("\"version\":1", "\"version\":2,\"palette\":[]", StringComparison.Ordinal)));
+            ReadAsync(EmptyDark.Replace("\"version\":1", "\"version\":3,\"palette\":[]", StringComparison.Ordinal)));
         Assert.Equal(ThemeFileError.UnsupportedVersion, failure.Reason);
     }
 

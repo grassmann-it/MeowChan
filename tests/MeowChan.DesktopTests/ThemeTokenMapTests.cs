@@ -17,7 +17,8 @@ public sealed class ThemeTokenMapTests
         ThemeTokenMap map = ThemeTokens.ForTheme(theme);
         Dictionary<string, XElement> resources = Resources(theme);
         string[] classified = ThemeTokens.Seeds.Concat(map.Mirrors.Keys).Concat(map.Variations.Keys)
-            .Append(ThemeTokens.ShadowSeed).Concat(ThemeTokens.ShadowMirrors.Keys).ToArray();
+            .Append(ThemeTokens.ShadowSeed).Concat(ThemeTokens.ShadowMirrors.Keys)
+            .Concat(ThemeTokens.ElevationShadowKeys).Concat(ThemeTokens.AccentGlowShadowKeys).ToArray();
 
         // Exact inventory in BOTH directions: unknown/new keys, deleted keys, stale mappings,
         // overlapping classes and Light-only keys accidentally applied to Dark all fail.
@@ -98,14 +99,14 @@ public sealed class ThemeTokenMapTests
     {
         ThemeTokenTheme theme = Enum.Parse<ThemeTokenTheme>(themeName);
         var expected = new Dictionary<string, (ThemeTokenVariation Kind, string Dark, string Light)>(StringComparer.Ordinal);
-        Add(ThemeTokenVariation.DisabledOutline, "#4B4B55", "#948A7D",
+        Add(ThemeTokenVariation.DisabledOutline, "#53535E", "#948A7D",
             "ButtonDefaultDisabledBorderBrush", "ButtonSolidDisabledBorderBrush",
             "CheckBoxCheckedDisabledBackground", "CheckBoxCheckedDisabledBorderBrush", "CheckBoxCardCheckedDisabledBorderBrush",
             "RadioButtonCheckIconDisabledBackground", "RadioButtonCheckIconDisabledBorderBrush", "SliderThumbDisabledBorderBrush",
             "ToggleSwitchContainerCheckedDisabledBackground");
         Add(ThemeTokenVariation.PrimaryPressedAccent, "#688FCC", "#662F05",
             "ButtonSolidPrimaryPressedBackground", "ButtonSolidPrimaryPressedBorderBrush");
-        Add(ThemeTokenVariation.SegmentPressed, "#2F2F38", "#CAC2B6", "Workspace.SegmentPressed");
+        Add(ThemeTokenVariation.SegmentPressed, "#3E3E46", "#DAD6D0", "Workspace.SegmentPressed");
         Add(ThemeTokenVariation.PressedAccent, "#82B3FF", "#662F05",
             "CheckBoxCheckedPressedBackground", "CheckBoxCheckedPressedBorderBrush",
             "RadioButtonCheckIconPressedBackground", "RadioButtonCheckIconPressedBorderBrush", "SliderThumbPressedBorderBrush",
@@ -114,8 +115,8 @@ public sealed class ThemeTokenMapTests
             "CheckBoxPressedBorderBrush", "CheckBoxCardCheckedPressedBorderBrush",
             "RadioButtonUncheckIconPressedBorderBrush", "RadioButtonCardCheckPressedBorderBrush");
         Add(ThemeTokenVariation.PressedAccentText, "#A2C7FF", "#662F05", "BreadcrumbItemPressedForeground");
-        Add(ThemeTokenVariation.ToolbarToggleSurface, "#202B41", "#7D7367", "Workspace.ToolbarToggleSurface");
-        Add(ThemeTokenVariation.MediaBarScrim, "#E6080608", "#E6FAF7F1", "Workspace.MediaBarScrim");
+        Add(ThemeTokenVariation.ToolbarToggleSurface, "#2D3549", "#7D7367", "Workspace.ToolbarToggleSurface");
+        Add(ThemeTokenVariation.MediaBarScrim, "#E6222024", "#E6FFFFFF", "Workspace.MediaBarScrim");
         Add(ThemeTokenVariation.AccentPreview, "#6682B3FF", "#66803B06",
             "GridSplitterPreviewBackground", "DataGridDropLocationIndicatorBackground");
         if (theme == ThemeTokenTheme.Light)
@@ -185,13 +186,28 @@ public sealed class ThemeTokenMapTests
                 "MenuFlyoutBorderBoxShadow", "NotificationCardBoxShadows" },
             ThemeTokens.ShadowMirrors.Keys.Order(StringComparer.Ordinal));
         Assert.False(ThemeTokens.Seeds.Contains(ThemeTokens.ShadowSeed));
-        Assert.Equal(theme == ThemeTokenTheme.Dark ? "0 4 16 0 #66000000" : "0 4 16 0 #26000000",
+        Assert.Equal(theme == ThemeTokenTheme.Dark ? "0 8 24 0 #66000000" : "0 8 24 0 #26000000",
             Value(resources, ThemeTokens.ShadowSeed));
         foreach (var (mirror, seed) in ThemeTokens.ShadowMirrors)
         {
             Assert.Equal(ThemeTokens.ShadowSeed, seed);
             Assert.Equal(Value(resources, seed), Value(resources, mirror));
         }
+    }
+
+    [Theory, InlineData("Dark"), InlineData("Light")]
+    public void ElevationAndFocusGlowShadowTokensAreClassifiedAndDefined(string themeName)
+    {
+        ThemeTokenTheme theme = Enum.Parse<ThemeTokenTheme>(themeName);
+        ThemeTokenMap map = ThemeTokens.ForTheme(theme);
+        Dictionary<string, XElement> resources = Resources(theme);
+        foreach (string key in ThemeTokens.ElevationShadowKeys.Concat(ThemeTokens.AccentGlowShadowKeys))
+        {
+            Assert.Equal(ThemeTokenClassification.Shadow, map.Classify(key));
+            Assert.False(ThemeTokens.Seeds.Contains(key));
+            Assert.True(resources.ContainsKey(key), $"{theme}: missing shadow token {key}");
+        }
+        Assert.Equal(Value(resources, ThemeTokens.ShadowSeed), Value(resources, "Workspace.Shadow.Popup"));
     }
 
     [Theory, InlineData("Dark"), InlineData("Light")]

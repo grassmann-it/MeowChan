@@ -6,15 +6,15 @@ namespace MeowChan.Desktop;
 
 /// <summary>
 /// SP1: the one settings row for the rows that are built in code (the markup of the settings page writes the same structure by hand, and a
-/// contract test holds both to it): <c>Border.settings-divider &gt; Grid.settings-row[*,280 / Auto,Auto] &gt; (StackPanel.settings-label, control in column 1)</c>.
-/// The label cell holds the label and, under it, the description; the control is in the fixed 280 dip column.
+/// contract test holds both to it): <c>Border.settings-divider &gt; Grid.settings-row[*,340 / Auto,Auto] &gt; (StackPanel.settings-label, control in column 1)</c>.
+/// The label cell holds the label and, under it, the description; the control is in the fixed 340 dip column.
 /// </summary>
 internal static class SettingsRowFactory
 {
     internal const string DividerClass = "settings-divider";
     internal const string RowClass = "settings-row";
     internal const string LabelClass = "settings-label";
-    internal const string ControlColumnWidth = "280";
+    internal const string ControlColumnWidth = "340";
 
     internal static Border Create(IEnumerable<Control> labelCell, Control editor)
     {

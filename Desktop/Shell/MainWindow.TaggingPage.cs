@@ -67,6 +67,7 @@ public partial class MainWindow
             ReadIndexEntries = () => _mediaPage?.Snapshot?.Entries,
             CompactDensity = () => _config.CompactDensity,
             OpenGallery = OpenTaggingEntriesGalleryAsync,
+            FindSimilar = FindSimilarForTaggingEntryAsync,
             ShowInThread = ShowTaggingEntryInThreadAsync,
             ShowInMedia = ShowTaggingEntryInMediaAsync,
             ShowInFolder = ShowTaggingEntryInFolderAsync,
@@ -122,6 +123,10 @@ public partial class MainWindow
         foreach (string id in new[] { "media.sidebar.info", "media.sidebar.autohide" })
             _shortcutRouter?.RegisterOwned(new CommandRegistration(id, page,
                 Active, () => true, () => page.RunPanelBarCommand(id), Priority: 100));
+        _shortcutRouter?.RegisterOwned(new CommandRegistration(PhotoSimilarityMenu.CommandId, page,
+            Active, () => page.CanRowCommand(TaggingCommands.FindSimilar),
+            () => OpenActions.Start(() => page.ExecuteRowCommandAsync(TaggingCommands.FindSimilar, explain: true), PhotoSimilarityMenu.CommandId),
+            Priority: 100));
     }
 
     private Task ExecuteTaggingPanelDecisionAsync(string id, MediaLibraryEntry entry, Func<bool> presentationCurrent)
@@ -269,5 +274,14 @@ public partial class MainWindow
     private async Task CopyTaggingEntryPathAsync(TagQueueItem item)
     {
         if (await ResolveTaggingEntryAsync(item) is { } entry) await CopyMediaPathAsync(entry);
+    }
+
+    private Task FindSimilarForTaggingEntryAsync(TagQueueItem item)
+    {
+        if (_isClosing || !TaggingEntryCurrent()) return Task.CompletedTask;
+        MediaLibraryEntry entry = item.ToLibraryEntry();
+        if (!IsSimilarEntryAllowed(entry)) return Task.CompletedTask;
+        OpenSimilarPhotos(entry);
+        return Task.CompletedTask;
     }
 }

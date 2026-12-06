@@ -99,11 +99,11 @@ public sealed partial class MediaPage
         TextBlock spacer = new()
         {
             [!TextBlock.FontSizeProperty] = new DynamicResourceExtension("Workspace.Text.Body"),
-            FontWeight = Avalonia.Media.FontWeight.Medium,
+            FontWeight = Avalonia.Media.FontWeight.SemiBold,
             Text = "\u00A0", Opacity = 0, IsHitTestVisible = false, Name = "MediaFilterFlagSpacer"
         };
         AutomationProperties.SetAccessibilityView(spacer, AccessibilityView.Raw);
-        Avalonia.Controls.Grid box = new() { Name = "MediaFilterFlagBox", Height = FilterFieldHeight, Children = { flag } };
+        Avalonia.Controls.Grid box = new() { Name = "MediaFilterFlagBox", [!MinHeightProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeInput), Children = { flag } };
         StackPanel cell = new() { Classes = { "workspace-field" }, VerticalAlignment = VerticalAlignment.Bottom, ClipToBounds = true };
         cell.Children.Add(spacer); cell.Children.Add(box);
         Mirror(cell, flag);

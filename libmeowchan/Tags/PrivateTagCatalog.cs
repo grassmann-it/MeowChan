@@ -6,7 +6,10 @@ namespace MeowChan.Tags;
 
 /// <summary>Shared caller-supplied local identity; not a portable reference.</summary>
 internal readonly record struct TagId(Guid Value);
-internal sealed record PrivateTagDefinition(TagId Id, PrivateTagName Name);
+internal sealed record PrivateTagDefinition(TagId Id, PrivateTagName Name)
+{
+    internal PrivateTagKind Kind { get; init; }
+}
 internal enum PrivateTagCatalogError
 {
     None, StaleRevision, InvalidTagId, InvalidName, UnknownTag,
@@ -67,21 +70,21 @@ internal sealed class PrivateTagCatalog
         result = null;
         PrivateTagCatalog root = new();
         List<PrivateTagDefinition> accepted = new();
-        Dictionary<TagId, PrivateTagName> names = new();
+        Dictionary<TagId, PrivateTagDefinition> byId = new();
         HashSet<string> keys = new(StringComparer.Ordinal);
         foreach (PrivateTagDefinition item in items)
         {
             if (item is null) throw new ArgumentException("A definition is required.", nameof(items));
             if (!CheckId(item.Id, out error)) return false;
             if (item.Name is null) return Fail(PrivateTagCatalogError.InvalidName, out error);
-            if (names.TryGetValue(item.Id, out PrivateTagName? existing))
+            if (byId.TryGetValue(item.Id, out PrivateTagDefinition? existing))
             {
-                if (string.Equals(existing.Display, item.Name.Display, StringComparison.Ordinal)) continue;
+                if (existing.Kind == item.Kind && string.Equals(existing.Name.Display, item.Name.Display, StringComparison.Ordinal)) continue;
                 return Fail(PrivateTagCatalogError.DefinitionConflict, out error);
             }
             if (keys.Contains(item.Name.Key)) return Fail(PrivateTagCatalogError.NameCollision, out error);
             if (accepted.Count >= MaximumDefinitions) return Fail(PrivateTagCatalogError.CapacityExceeded, out error);
-            names.Add(item.Id, item.Name);
+            byId.Add(item.Id, item);
             keys.Add(item.Name.Key);
             accepted.Add(item);
         }
@@ -110,20 +113,20 @@ internal sealed class PrivateTagCatalog
     }
 
     internal bool TryDefine(TagId id, PrivateTagName? name, long expectedRevision,
-        out PrivateTagCatalog result, out PrivateTagCatalogError error)
+        out PrivateTagCatalog result, out PrivateTagCatalogError error, PrivateTagKind kind = default)
     {
         result = this;
         if (!CheckRevision(expectedRevision, out error) || !CheckId(id, out error)) return false;
         if (name is null) return Fail(PrivateTagCatalogError.InvalidName, out error);
         if (indexById.TryGetValue(id, out int existing))
-            return string.Equals(definitions[existing].Name.Display, name.Display, StringComparison.Ordinal)
+            return (definitions[existing].Kind == kind && string.Equals(definitions[existing].Name.Display, name.Display, StringComparison.Ordinal))
                 || Fail(PrivateTagCatalogError.DefinitionConflict, out error);
         if (indexByKey.ContainsKey(name.Key)) return Fail(PrivateTagCatalogError.NameCollision, out error);
         if (definitions.Length >= MaximumDefinitions) return Fail(PrivateTagCatalogError.CapacityExceeded, out error);
         if (!CanChange(out error)) return false;
         var grown = new PrivateTagDefinition[definitions.Length + 1];
         definitions.CopyTo(grown, 0);
-        grown[^1] = new(id, name);
+        grown[^1] = new(id, name) { Kind = kind };
         result = new(Revision + 1, grown, this);
         return true;
     }
@@ -140,7 +143,21 @@ internal sealed class PrivateTagCatalog
             return Fail(PrivateTagCatalogError.NameCollision, out error);
         if (!CanChange(out error)) return false;
         var copy = (PrivateTagDefinition[])definitions.Clone();
-        copy[index] = new(id, name);
+        copy[index] = definitions[index] with { Name = name };
+        result = new(Revision + 1, copy, this);
+        return true;
+    }
+
+    internal bool TrySetKind(TagId id, PrivateTagKind kind, long expectedRevision,
+        out PrivateTagCatalog result, out PrivateTagCatalogError error)
+    {
+        result = this;
+        if (!CheckRevision(expectedRevision, out error) || !CheckKnownId(id, out error)) return false;
+        int index = indexById[id];
+        if (definitions[index].Kind == kind) return true;
+        if (!CanChange(out error)) return false;
+        var copy = (PrivateTagDefinition[])definitions.Clone();
+        copy[index] = definitions[index] with { Kind = kind };
         result = new(Revision + 1, copy, this);
         return true;
     }

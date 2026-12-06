@@ -8,6 +8,7 @@
              x:Class="MeowChan.RulesPage" x:DataType="local:RulesPage"
              SizeChanged="OnRulesSizeChanged">
     <UserControl.Resources>
+        <!-- R15: these expander insets are the page's own grid (header and content start on the card's content edge, no rule under a folded block); the global Expander style of WorkspaceStyles.axaml insets them by Semi's 16 dip, which would shift every folded block, so the override stays by intent. -->
         <!-- The "Choose another scope" header starts on the content column's left edge (Semi insets it by 16 dip) and so do its fields. -->
         <Thickness x:Key="ExpanderHeaderPadding">0,4</Thickness>
         <Thickness x:Key="ExpanderContentPadding">0</Thickness>
@@ -25,7 +26,7 @@
     <UserControl.Styles>
         <!-- R6: the extensions field has the 32 dip input height of the fields around it (Ursa's tags and close buttons default to a 44 dip field);
              its tags stay readable and centred, the close button keeps a 16 dip hit area inside the tag. -->
-        <Style Selector="ursa|TagInput /template/ Border#PART_RootBorder"><Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Input}" /></Style>
+        <Style Selector="ursa|TagInput /template/ Border#PART_RootBorder"><Setter Property="MinHeight" Value="{DynamicResource Workspace.Size.Input}" /></Style>
         <Style Selector="ursa|TagInput /template/ :is(Control)#PART_ItemsControl"><Setter Property="VerticalAlignment" Value="Center" /></Style>
         <Style Selector="ursa|TagInput ursa|ClosableTag /template/ Button#PART_CloseButton"><Setter Property="MinHeight" Value="16" /><Setter Property="MinWidth" Value="16" /><Setter Property="Padding" Value="4,0" /></Style>
         <!-- One rule row (the Settings row SP1: label cell with its hint on the left, the control in the 280 dip column), top-aligned
@@ -43,7 +44,7 @@
     </UserControl.Styles>
     <Grid RowDefinitions="*,Auto">
       <!-- The page area carries the shared page inset; the footer below it runs to the window edges. -->
-      <Grid Margin="{StaticResource Workspace.Inset.Page}" RowDefinitions="Auto,*" RowSpacing="{StaticResource Workspace.Space.16}">
+      <Grid Margin="{DynamicResource Workspace.Inset.Page}" RowDefinitions="Auto,*" RowSpacing="{StaticResource Workspace.Space.16}">
         <!-- Header like Sources: title and the one-line precedence subtitle; the overview's primary action sits on the right edge.
              A centred reading column without a toolbar row (like Settings): nothing above the header but the page inset (the title
              starts where every page title starts, PageHeader.PageTopOffset; LY-03) and 16 to the content, the gap between the overview's
@@ -107,7 +108,7 @@
                         <!-- Title and step chips on Back's line (32 dip, centred); a narrow row wraps the chips below the title. The chips name the
                              current step, so no caption repeats it: "Step n of 3 · …" is the chips' accessible name and polite live region. -->
                         <controls:PageHeader x:Name="RuleWizardHeading">
-                            <Border MinHeight="{StaticResource Workspace.Size.Control}">
+                            <Border MinHeight="{DynamicResource Workspace.Size.Control}">
                                 <TextBlock x:Name="RulesEditingHeader" wv:WorkViewElement.Id="rules.scope.editing-header" Text="{Binding EditingLabel}" Classes="section-title" VerticalAlignment="Center" TextWrapping="Wrap" />
                             </Border>
                             <WrapPanel x:Name="RuleWizardSteps" wv:WorkViewElement.Id="rules.wizard.steps" Classes="workspace-toolbar"
@@ -282,12 +283,12 @@
                     <StackPanel Spacing="0" IsVisible="{Binding HasPreview}">
                         <Border Classes="settings-divider">
                             <Grid Classes="rule-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Form.Gap}">
-                                <TextBlock Text="{Binding TypesLabel}" VerticalAlignment="Top" FontWeight="Medium" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding TypesLabel}" VerticalAlignment="Top" FontWeight="SemiBold" TextWrapping="Wrap" />
                                 <StackPanel Grid.Column="1" Classes="workspace-field">
                                     <TextBlock x:Name="RuleEffectiveTypes" Text="{Binding EffectiveTypesLabel}" TextWrapping="Wrap" />
                                     <WrapPanel ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.4}">
                                         <TextBlock x:Name="RuleTypesOrigin" Text="{Binding TypesOriginLabel}" Classes="workspace-help" TextWrapping="Wrap" VerticalAlignment="Center" />
-                                        <Button x:Name="OpenTypesOriginButton" wv:WorkViewElement.Id="rules.preview.origin-types" Classes="link" MinHeight="{StaticResource Workspace.Size.Control}" VerticalAlignment="Center" IsEnabled="{Binding CanOpenTypesOrigin}" IsVisible="False"
+                                        <Button x:Name="OpenTypesOriginButton" wv:WorkViewElement.Id="rules.preview.origin-types" Classes="link" MinHeight="{DynamicResource Workspace.Size.Control}" VerticalAlignment="Center" IsEnabled="{Binding CanOpenTypesOrigin}" IsVisible="False"
                                                 Click="OnOpenTypesOrigin" />
                                     </WrapPanel>
                                 </StackPanel>
@@ -295,12 +296,12 @@
                         </Border>
                         <Border Classes="settings-divider">
                             <Grid Classes="rule-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Form.Gap}">
-                                <TextBlock Text="{Binding SizeLabel}" VerticalAlignment="Top" FontWeight="Medium" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding SizeLabel}" VerticalAlignment="Top" FontWeight="SemiBold" TextWrapping="Wrap" />
                                 <StackPanel Grid.Column="1" Classes="workspace-field">
                                     <TextBlock x:Name="RuleEffectiveSize" Text="{Binding EffectiveSizeLabel}" TextWrapping="Wrap" />
                                     <WrapPanel ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.4}">
                                         <TextBlock x:Name="RuleSizeOrigin" Text="{Binding SizeOriginLabel}" Classes="workspace-help" TextWrapping="Wrap" VerticalAlignment="Center" />
-                                        <Button x:Name="OpenSizeOriginButton" wv:WorkViewElement.Id="rules.preview.origin-size" Classes="link" MinHeight="{StaticResource Workspace.Size.Control}" VerticalAlignment="Center" IsEnabled="{Binding CanOpenSizeOrigin}" IsVisible="False"
+                                        <Button x:Name="OpenSizeOriginButton" wv:WorkViewElement.Id="rules.preview.origin-size" Classes="link" MinHeight="{DynamicResource Workspace.Size.Control}" VerticalAlignment="Center" IsEnabled="{Binding CanOpenSizeOrigin}" IsVisible="False"
                                                 Click="OnOpenSizeOrigin" />
                                     </WrapPanel>
                                 </StackPanel>

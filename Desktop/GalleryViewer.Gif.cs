@@ -1,4 +1,5 @@
 using System;
+using Avalonia.Media.Imaging;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
@@ -128,9 +129,16 @@ internal sealed partial class GalleryViewer
             _status.IsVisible = false;
             _image.IsVisible = true;
             player.Adopt();
+            if (_imageSwitchTransitionRequest == request)
+            {
+                _imageSwitchTransitionRequest = -1;
+                Motion.CompositionMotion.AnimateImageSwitch(_image, isVideo: false, isSpreadVisible: _spreadStage.IsVisible, hasSource: _image.Source != null);
+            }
             AdoptVerifiedImageRotation();
             SetImageCommands(true);
-            FitIfAutomatic(); ApplyRestoredState(); MarkVisibleImageReady(); UpdateGifPresentation();
+            FitIfAutomatic(); ApplyRestoredState(); UpdateBlurredBackdropForCurrentImage(); MarkVisibleImageReady();
+            if (_image.Source is Bitmap gifBitmap) NotifyAccentImageReady(entry, gifBitmap);
+            UpdateGifPresentation();
             return true;
         }
         catch (GifRetirementException cleanup) when (opened != null)
@@ -166,7 +174,7 @@ internal sealed partial class GalleryViewer
                 if (request == _request && !_viewerInteractionStopped)
                     await RequestDecodeAsync(CurrentFitRequest(), debounce: false, retry: true);
             }
-            else await SetMediaUnavailable(error.Message, request);
+            else await SetMediaUnavailable(error.Message, request, displayReason: SafeMediaFailureReason(error));
         }
         catch (Exception cleanup)
         {

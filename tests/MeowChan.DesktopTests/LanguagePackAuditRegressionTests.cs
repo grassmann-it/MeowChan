@@ -25,6 +25,16 @@ public sealed class LanguagePackAuditRegressionTests : IDisposable
 
     [Theory]
     [MemberData(nameof(BundledLanguagePackCompletenessTests.BundledCodes), MemberType = typeof(BundledLanguagePackCompletenessTests))]
+    public void SourceNeutralBooruTextsNameNoSingleProvider(string code)
+    {
+        Texts.SetLanguage(code);
+        foreach (string key in new[] { "workview.page.booru", "command.navigation.booru", "command.navigation.booru.tip",
+            "settings.footer.booruActions.hint" })
+            Assert.DoesNotContain("Danbooru", Texts.T(key), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [MemberData(nameof(BundledLanguagePackCompletenessTests.BundledCodes), MemberType = typeof(BundledLanguagePackCompletenessTests))]
     public void CooldownControlsAreTranslatedButProductNamesAreNot(string code)
     {
         Texts.SetLanguage(code);

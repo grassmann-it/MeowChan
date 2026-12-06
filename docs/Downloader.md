@@ -97,7 +97,14 @@ The desktop supplies a SQLite `WorkStateStore` independently of post capture.
 | Requested cancellation | No new transfer-failure attempt. |
 
 Inner 429/5xx header handling remains bounded to three requests per outer attempt;
-`Retry-After` and host cooldown can push eligibility later. Polls and restarts do
+`Retry-After` and host cooldown can push eligibility later. Repeated HTTP 429
+responses without `Retry-After` escalate across host-cooldown expirations until
+the host stays quiet for the configured quiet period (default 10 minutes, range
+1–60 minutes, alongside initial 15 s and maximum 300 s backoff settings).
+Marked Cloudflare and browser-challenge pages are classified distinctly as
+browser checks, honor `Retry-After` and host cooldowns, and avoid blind
+immediate retries. Chan download workers reject non-media HTTP successes and
+validate known media signatures before atomic publication. Polls and restarts do
 not start a fresh episode. Check-now respects due times. Manual media retry allows
 one outer attempt, coalesces repeated requests and retains the failure stage.
 Pause, cancellation, queue admission and source limits still apply. Verified

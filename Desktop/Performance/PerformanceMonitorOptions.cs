@@ -14,6 +14,7 @@ internal sealed record PerformanceMonitorOptions
     internal int HistorySamples { get; init; } = Config.PerfHistorySamplesDefault;
     internal int ExportMinutes { get; init; } = Config.PerfExportMinutesDefault;
     internal int UnattributedReadThresholdMiB { get; init; } = Config.PerfUnattributedReadThresholdMiBDefault;
+    internal int UnattributedReadMinutes { get; init; } = Config.PerfUnattributedReadMinutesDefault;
 
     internal static PerformanceMonitorOptions FromConfig(Config config)
     {
@@ -23,7 +24,8 @@ internal sealed record PerformanceMonitorOptions
             SampleIntervalMs = config.PerfSampleIntervalMs,
             HistorySamples = config.PerfHistorySamples,
             ExportMinutes = config.PerfExportMinutes,
-            UnattributedReadThresholdMiB = config.PerfUnattributedReadThresholdMiB
+            UnattributedReadThresholdMiB = config.PerfUnattributedReadThresholdMiB,
+            UnattributedReadMinutes = config.PerfUnattributedReadMinutes
         }.Normalized();
     }
 
@@ -32,6 +34,7 @@ internal sealed record PerformanceMonitorOptions
         SampleIntervalMs = Math.Clamp(SampleIntervalMs, Config.PerfSampleIntervalMsMinimum, Config.PerfSampleIntervalMsMaximum),
         HistorySamples = Math.Clamp(HistorySamples, Config.PerfHistorySamplesMinimum, Config.PerfHistorySamplesMaximum),
         ExportMinutes = Math.Clamp(ExportMinutes, Config.PerfExportMinutesMinimum, Config.PerfExportMinutesMaximum),
-        UnattributedReadThresholdMiB = Math.Clamp(UnattributedReadThresholdMiB, Config.PerfUnattributedReadThresholdMiBMinimum, Config.PerfUnattributedReadThresholdMiBMaximum)
+        UnattributedReadThresholdMiB = Math.Clamp(UnattributedReadThresholdMiB, Config.PerfUnattributedReadThresholdMiBMinimum, Config.PerfUnattributedReadThresholdMiBMaximum),
+        UnattributedReadMinutes = Math.Clamp(UnattributedReadMinutes, Config.PerfUnattributedReadMinutesMinimum, Config.PerfUnattributedReadMinutesMaximum)
     };
 }

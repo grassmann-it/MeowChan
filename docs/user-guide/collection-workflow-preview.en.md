@@ -1,6 +1,6 @@
-# Collection workflow — current preview
+# Collection workflow in MeowChan 1.2.0
 
-**Status:** unreleased working-copy preview. This page describes only features currently exposed in the user interface. It is not release readiness documentation, a complete import/export solution, a Grabber replacement, or a native platform acceptance record.
+**Status:** MeowChan 1.2.0. This page describes features exposed in the user interface. It is not a complete import/export solution or a Grabber replacement.
 
 ## Offered now
 
@@ -111,5 +111,6 @@ There is no preview after a first start, crash, or other unclean exit without a 
 - **SHA-256:** With a saved thread that has one media inventory, select the **SHA-256** search scope in Archive or Reader and enter an exact hash. It searches recorded hashes in that inventory.
 - **Own tags:** Add tags to threads or media and filter the Media page by your own tags. See [own tags](../Help.md#own-tags-and-the-shared-media-menu) for the local tagging tools.
 - **Local files:** Choose **Import files…** to [import your own files](../Help.md#importing-your-own-files) into the media library.
+- **Find similar photos (opt-in):** Right-click a locally saved static original photo in **Media** or the **Gallery** and choose **Find similar…** to compare photos offline by 64-bit perceptual hash (off by default; enable under **Settings → Storage and limits**; enforces all Booru content rules). See [Find similar photos](../Help.md#find-similar-photos).
 
-A favorites-only transfer package and third-party collection import are outside the current preview.
+A favorites-only transfer package and third-party collection import are not included.

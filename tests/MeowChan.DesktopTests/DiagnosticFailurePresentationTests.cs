@@ -49,8 +49,55 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
             Assert.DoesNotContain("You are banned", details);
             Assert.DoesNotContain("Login required", details);
             Assert.DoesNotContain("CAPTCHA required", details);
-            AssertNoTransportStage(details);
+            AssertTransportStages(details);
         }
+    }
+
+    [Fact]
+    public void TypedProxyTunnelFailureHasItsOwnDiagnosticCauseEvenWithHttpStatus()
+    {
+        FailureInfo failure = FailureDiagnostics.FromException(new HttpRequestException(HttpRequestError.ProxyTunnelError,
+            "opaque proxy failure", statusCode: HttpStatusCode.Forbidden));
+        DiagnosticEntry entry = Assert.Single(DiagnosticsSnapshot.From(View(Thread(), Board(failure))).Entries);
+
+        Assert.Equal(FailureKind.Http, failure.Kind);
+        Assert.Equal(FailureNetworkStage.ProxyTunnel, failure.NetworkStage);
+        Assert.Equal("Proxy tunnel failed", entry.Summary);
+        Assert.Contains(Texts.T("diagnostics.observed.proxyTunnel"), entry.Details);
+        Assert.Contains("HTTP 403", entry.Details);
+        Assert.DoesNotContain("The server refused this request", entry.Details);
+    }
+
+    [Fact]
+    public void JournaledMediaFailureKeepsRetryTimeWithoutInferringAProxyCause()
+    {
+        MediaWork failed = Media() with
+        {
+            Status = MediaWorkStatus.Waiting, DueAt = ReportedRetry, Attempts = 1,
+            HttpStatus = 403
+        };
+
+        string details = DiagnosticFailurePresentation.FormatWork(Work(failed), string.Empty);
+        Assert.DoesNotContain(Texts.T("diagnostics.observed.proxyTunnel"), details);
+        Assert.Contains(Texts.T("diagnostics.observed.retryAt", TimestampText.Detail(ReportedRetry)), details);
+    }
+
+    [Fact]
+    public void ProxyTunnelFailureIsShownSeparatelyFromASourceResponse()
+    {
+        // The HTTP stack can attach the proxy's CONNECT response status to this error.
+        var exception = new HttpRequestException(HttpRequestError.ProxyTunnelError, "opaque detail",
+            statusCode: HttpStatusCode.Forbidden);
+        FailureInfo failure = FailureInfo.FromException(exception, media: false);
+        DiagnosticEntry entry = Assert.Single(DiagnosticsSnapshot.From(View(Thread(failure))).Entries);
+
+        Assert.Equal("Proxy tunnel failed", entry.Summary);
+        Assert.Contains(Texts.T("diagnostics.observed.proxyTunnel"), entry.Details);
+        Assert.Contains("Http · HTTP 403", entry.Details);
+        Assert.Contains(exception.Message, entry.Details);
+        Assert.DoesNotContain(Texts.T("diagnostics.observed.http403"), entry.Details);
+        Assert.DoesNotContain(Texts.T("failure.short.refused"), entry.Details);
+        Assert.EndsWith(DiagnosticFailurePresentation.Next("diagnostics.observed.retry", Texts.T("check.action")), entry.Details);
     }
 
     [Fact]
@@ -131,6 +178,42 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
     }
 
     [Theory]
+    [InlineData(null)]
+    [InlineData(HttpStatusCode.ProxyAuthenticationRequired)]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.NotFound)]
+    public void TypedProxyFailureHasItsOwnDiagnosticWithoutBlamingTheSource(HttpStatusCode? status)
+    {
+        FailureInfo failure = FailureInfo.FromException(
+            new HttpRequestException(HttpRequestError.ProxyTunnelError, "opaque detail", statusCode: status), media: false);
+        Assert.Equal(status.HasValue ? FailureKind.Http : FailureKind.Unknown, failure.Kind);
+        Assert.Equal(status, failure.HttpStatusCode);
+        Assert.Equal("http-proxy-tunnel", failure.DiagnosticCode);
+        Assert.Equal(Texts.T("failure.short.proxyTunnel"),
+            DiagnosticFailurePresentation.Summary(failure, DiagnosticOperation.Thread));
+        Assert.Equal(Texts.T("failure.short.proxyTunnel"), DiagnosticFailurePresentation.Short(failure, DiagnosticOperation.Thread));
+        Assert.Equal(Texts.T("failure.short.proxyTunnel"), DiagnosticFailurePresentation.Summary(failure, DiagnosticOperation.Thread));
+        string details = DiagnosticFailurePresentation.Format(failure, DiagnosticOperation.Thread);
+        Assert.Contains(Texts.T("diagnostics.observed.proxyTunnel"), details);
+        if (status is HttpStatusCode observed) Assert.Contains("Http · HTTP " + (int)observed, details);
+        Assert.DoesNotContain(Texts.T("diagnostics.observed.http403"), details);
+        Assert.DoesNotContain(Texts.T("diagnostics.observed.http404"), details);
+        Assert.DoesNotContain(Texts.T("diagnostics.observed.media404"), details);
+        Assert.DoesNotContain(Texts.T("failure.short.refused"), details);
+        Assert.DoesNotContain(Texts.T("failure.short.notFound"), details);
+        Assert.EndsWith(DiagnosticFailurePresentation.Next("diagnostics.observed.retry", Texts.T("check.action")), details);
+        Assert.DoesNotContain(Texts.T("diagnostics.observed.http403"), details);
+        if (status is { } response) Assert.Contains($"HTTP {(int)response}", details);
+
+        string inspector = DiagnosticFailurePresentation.Inspector(failure, DiagnosticOperation.Media);
+        Assert.Contains(Texts.T("diagnostics.observed.proxyTunnel"), inspector);
+        Assert.DoesNotContain(Texts.T("diagnostics.observed.http403"), inspector);
+        Assert.DoesNotContain(Texts.T("diagnostics.observed.http404"), inspector);
+        Assert.DoesNotContain(Texts.T("diagnostics.observed.media404"), inspector);
+        AssertTransportStages(inspector, "diagnostics.observed.proxyTunnel");
+    }
+
+    [Theory]
     [InlineData(FailureKind.Unknown)]
     [InlineData(FailureKind.Network)]
     public void MessagesAndDiagnosticCodesCannotSupplyMissingTypedStage(FailureKind kind)
@@ -141,10 +224,57 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
         Assert.Contains(Texts.T("diagnostics.observed.unknown"), details);
         Assert.Contains(Texts.T("diagnostics.observed.code", failure.DiagnosticCode!), details);
         Assert.Contains(failure.Message, details);
-        AssertNoTransportStage(details);
+        AssertTransportStages(details);
         Assert.DoesNotContain(Texts.T("diagnostics.observed.http429"), details);
         Assert.DoesNotContain(Texts.T("diagnostics.observed.timeout"), details);
         Assert.EndsWith(DiagnosticFailurePresentation.Next("diagnostics.observed.retry", Texts.T("check.action")), details);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.ProxyAuthenticationRequired, (int)DiagnosticOperation.Thread)]
+    [InlineData(HttpStatusCode.Forbidden, (int)DiagnosticOperation.Thread)]
+    [InlineData(HttpStatusCode.NotFound, (int)DiagnosticOperation.Thread)]
+    [InlineData(HttpStatusCode.NotFound, (int)DiagnosticOperation.Media)]
+    [InlineData(HttpStatusCode.Forbidden, (int)DiagnosticOperation.Board)]
+    public void ProxyTunnelCauseIsShownSeparatelyFromTheHttpStatus(HttpStatusCode status, int operationValue)
+    {
+        DiagnosticOperation operation = (DiagnosticOperation)operationValue;
+        FailureInfo failure = FailureInfo.FromException(new HttpRequestException(HttpRequestError.ProxyTunnelError,
+            "opaque detail", statusCode: status), media: operation == DiagnosticOperation.Media);
+        string details = DiagnosticFailurePresentation.Format(failure, operation);
+        string inspector = DiagnosticFailurePresentation.Inspector(failure, operation);
+        string httpText = "HTTP " + ((int)status).ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+        Assert.Equal(Texts.T("failure.short.proxyTunnel"), DiagnosticFailurePresentation.Short(failure, operation));
+        Assert.Equal(Texts.T("failure.short.proxyTunnel"), DiagnosticFailurePresentation.Summary(failure, operation));
+        Assert.Contains(Texts.T("diagnostics.observed.proxyTunnel"), details);
+        Assert.Contains(Texts.T("diagnostics.observed.proxyTunnel"), inspector);
+        Assert.Contains("Http · " + httpText, details);
+        Assert.Contains(httpText, inspector);
+        Assert.DoesNotContain(Texts.T("diagnostics.observed.unknown"), details);
+        Assert.DoesNotContain(Texts.T("diagnostics.observed.http403"), details);
+        Assert.DoesNotContain(Texts.T("diagnostics.observed.http404"), details);
+        Assert.DoesNotContain(Texts.T("diagnostics.observed.media404"), details);
+        Assert.DoesNotContain(Texts.T("diagnostics.observed.http403"), inspector);
+        Assert.DoesNotContain(Texts.T("diagnostics.observed.http404"), inspector);
+        Assert.DoesNotContain(Texts.T("diagnostics.observed.media404"), inspector);
+        Assert.DoesNotContain(Texts.T("failure.short.refused"), details);
+        Assert.DoesNotContain(Texts.T("failure.short.notFound"), details);
+        Assert.EndsWith(DiagnosticFailurePresentation.Next("diagnostics.observed.retry",
+            DiagnosticFailurePresentation.RetryButton(operation)), details);
+        Assert.DoesNotContain(DiagnosticFailurePresentation.Next("diagnostics.observed.checkSourceRetry",
+            DiagnosticFailurePresentation.RetryButton(operation)), details);
+        AssertTransportStages(details, "diagnostics.observed.proxyTunnel");
+
+        if (operation == DiagnosticOperation.Thread)
+        {
+            DiagnosticEntry entry = Assert.Single(DiagnosticsSnapshot.From(View(Thread(failure))).Entries);
+            Assert.Equal(Texts.T("failure.short.proxyTunnel"), entry.Summary);
+            Assert.Contains(Texts.T("diagnostics.observed.proxyTunnel"), entry.Details);
+            Assert.DoesNotContain(Texts.T("diagnostics.observed.http403"), entry.Details);
+            Assert.DoesNotContain(Texts.T("diagnostics.observed.http404"), entry.Details);
+            Assert.EndsWith(DiagnosticFailurePresentation.Next("diagnostics.observed.retry", Texts.T("check.action")), entry.Details);
+        }
     }
 
     [Fact]
@@ -153,7 +283,7 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
         FailureInfo failure = new(FailureKind.Network, "opaque detail") { NetworkStage = (FailureNetworkStage)999 };
         string details = DiagnosticFailurePresentation.Format(failure, DiagnosticOperation.Thread);
         Assert.Contains(Texts.T("diagnostics.observed.unknown"), details);
-        AssertNoTransportStage(details);
+        AssertTransportStages(details);
     }
 
     [Fact]
@@ -170,8 +300,8 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
         Assert.DoesNotContain(Texts.T("diagnostics.observed.timeout"), cancelled);
         Assert.Contains(Texts.T("diagnostics.observed.timeout"), timedOut);
         Assert.DoesNotContain(Texts.T("diagnostics.observed.cancelled"), timedOut);
-        AssertNoTransportStage(cancelled);
-        AssertNoTransportStage(timedOut);
+        AssertTransportStages(cancelled);
+        AssertTransportStages(timedOut);
     }
 
     [Theory]
@@ -193,7 +323,7 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
             ? "diagnostics.observed.timeout" : "diagnostics.observed.unknown"), details);
         if (expected != FailureKind.Timeout)
             Assert.DoesNotContain(Texts.T("diagnostics.observed.timeout"), details);
-        AssertNoTransportStage(details);
+        AssertTransportStages(details);
     }
 
     [Theory]
@@ -213,7 +343,7 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
             Assert.EndsWith(operation == DiagnosticOperation.Selection
                 ? DiagnosticFailurePresentation.Next("diagnostics.observed.checkSource")
                 : DiagnosticFailurePresentation.Next(next, DiagnosticFailurePresentation.RetryButton(operation)), details);
-            AssertNoTransportStage(details);
+            AssertTransportStages(details);
             Assert.DoesNotContain("HTTP ", details);
             Assert.DoesNotContain(Texts.T(kind == FailureKind.Storage
                 ? "diagnostics.observed.invalidData" : "diagnostics.observed.storage"), details);
@@ -244,7 +374,7 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
         Assert.EndsWith(DiagnosticFailurePresentation.Next("diagnostics.observed.checkSource"), entry.Details);
         Assert.DoesNotContain(Texts.T("diagnostics.observed.storage"), entry.Details);
         Assert.DoesNotContain(Texts.T("diagnostics.observed.checkStorage"), entry.Details);
-        AssertNoTransportStage(entry.Details);
+        AssertTransportStages(entry.Details);
         Assert.True(entry.IsProblem);
         Assert.False(entry.CheckAlso);
     }
@@ -352,7 +482,7 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
         string details = DiagnosticFailurePresentation.Format(legacy, DiagnosticOperation.Capture);
         Assert.Contains("Unknown" + Environment.NewLine + message, details);
         Assert.Contains(Texts.T("diagnostics.observed.unknown"), details);
-        AssertNoTransportStage(details);
+        AssertTransportStages(details);
         Assert.DoesNotContain("Diagnostic code:", details);
         Assert.DoesNotContain("Reported retry time:", details);
         Assert.DoesNotContain("HTTP ", details);
@@ -429,7 +559,7 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
             Assert.Equal(ThreadId, item.ResourceId);
             Assert.True(item.IsProblem);
             Assert.False(item.CheckAlso);
-            AssertNoTransportStage(item.Details);
+            AssertTransportStages(item.Details);
             Assert.DoesNotContain(DiagnosticFailurePresentation.Operation(DiagnosticOperation.Media), item.Details);
         });
     }
@@ -446,7 +576,7 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
         string endedDetails = DiagnosticFailurePresentation.FormatWork(ended, WorkStatusFormatter.Format(ended).Details);
         Assert.Contains(Texts.T("work.sourceEnded"), endedDetails);
         Assert.Contains(Texts.T("diagnostics.observed.media404"), endedDetails);
-        AssertNoTransportStage(endedDetails);
+        AssertTransportStages(endedDetails);
         Assert.DoesNotContain(UnobservedEndpoint, endedDetails);
     }
 
@@ -467,7 +597,7 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
         Assert.DoesNotContain(DiagnosticFailurePresentation.Next("diagnostics.observed.retry", Texts.T("check.action")), entry.Details);
         Assert.DoesNotContain(DiagnosticFailurePresentation.Next("diagnostics.observed.wait"), entry.Details);
         Assert.DoesNotContain(Texts.T("diagnostics.observed.unknown"), entry.Details);
-        AssertNoTransportStage(entry.Details);
+        AssertTransportStages(entry.Details);
         Assert.DoesNotContain("HTTP ", entry.Details);
         Assert.DoesNotContain(UnobservedEndpoint, entry.Details);
     }
@@ -492,7 +622,7 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
         Assert.EndsWith(DiagnosticFailurePresentation.Next("diagnostics.observed.checkStorage",
             DiagnosticFailurePresentation.RetryButton(DiagnosticOperation.Storage)), entry.Details);
         Assert.DoesNotContain(Texts.T("diagnostics.observed.storage"), entry.Details);
-        AssertNoTransportStage(entry.Details);
+        AssertTransportStages(entry.Details);
         Assert.Empty(DiagnosticRetryScope.Capture(new[] { entry }));
     }
 
@@ -510,7 +640,7 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
         Assert.Contains(media.Failure, details);
         Assert.Contains(Texts.T("diagnostics.attempt", 3), details);
         Assert.Contains(Texts.T("diagnostics.observed.unknown"), details);
-        AssertNoTransportStage(details);
+        AssertTransportStages(details);
         Assert.DoesNotContain(Texts.T("diagnostics.observed.code", media.Failure), details);
         Assert.DoesNotContain(Texts.T("diagnostics.observed.timeout"), details);
     }
@@ -572,6 +702,7 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
     [InlineData("Thread", FailureKind.Network, null, FailureNetworkStage.NameResolution, null, "failure.short.dns")]
     [InlineData("Thread", FailureKind.Network, null, FailureNetworkStage.Connection, null, "failure.short.connection")]
     [InlineData("Thread", FailureKind.Network, null, FailureNetworkStage.SecureConnection, null, "failure.short.tls")]
+    [InlineData("Thread", FailureKind.Http, HttpStatusCode.ProxyAuthenticationRequired, null, FailureDiagnostics.ProxyTunnelCode, "failure.short.proxyTunnel")]
     [InlineData("Thread", FailureKind.Timeout, null, null, null, "failure.short.timeout")]
     [InlineData("Thread", FailureKind.Timeout, HttpStatusCode.BadGateway, null, null, "failure.short.timeout")]
     [InlineData("Thread", FailureKind.Timeout, HttpStatusCode.TooManyRequests, null, null, "failure.short.throttled")]
@@ -597,6 +728,34 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
     }
 
     [Theory]
+    [InlineData(HttpStatusCode.Forbidden, "diagnostics.observed.http403")]
+    [InlineData(HttpStatusCode.NotFound, "diagnostics.observed.http404")]
+    [InlineData(HttpStatusCode.TooManyRequests, "diagnostics.observed.http429")]
+    public void ProxyTunnelStatusIsNotInterpretedAsATargetSiteResponse(HttpStatusCode status, string targetKey)
+    {
+        FailureInfo failure = FailureInfo.FromException(new HttpRequestException(HttpRequestError.ProxyTunnelError,
+            "Opaque failure", statusCode: status), media: false);
+        string details = DiagnosticFailurePresentation.Format(failure, DiagnosticOperation.Thread);
+        Assert.Contains(Texts.T("diagnostics.observed.proxyTunnel"), details);
+        Assert.Contains("HTTP " + (int)status, details);
+        Assert.DoesNotContain(Texts.T(targetKey), details);
+        Assert.DoesNotContain(DiagnosticFailurePresentation.Next("diagnostics.observed.checkSourceRetry",
+            DiagnosticFailurePresentation.RetryButton(DiagnosticOperation.Thread)), details);
+        Assert.Equal(Texts.T("failure.short.proxyTunnel"), DiagnosticFailurePresentation.Short(failure, DiagnosticOperation.Thread));
+    }
+
+    [Fact]
+    public void ProxyTunnelEvidenceIsShownAlongsideHttpStatus()
+    {
+        FailureInfo failure = FailureInfo.FromException(new HttpRequestException(HttpRequestError.ProxyTunnelError,
+            "Opaque failure", statusCode: HttpStatusCode.ProxyAuthenticationRequired), media: false);
+        string details = DiagnosticFailurePresentation.Format(failure, DiagnosticOperation.Thread);
+        Assert.Contains(Texts.T("diagnostics.observed.proxyTunnel"), details);
+        Assert.Contains("HTTP 407", details);
+        AssertTransportStages(details);
+    }
+
+    [Theory]
     [InlineData("Thread", FailureKind.Unknown, null)]
     [InlineData("Thread", FailureKind.Network, null)]
     [InlineData("Selection", FailureKind.Storage, null)]
@@ -617,22 +776,22 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
     }
 
     private static readonly string[] StageKeys =
-        { "diagnostics.observed.dns", "diagnostics.observed.connection", "diagnostics.observed.tls" };
+        { "diagnostics.observed.dns", "diagnostics.observed.connection", "diagnostics.observed.tls", "diagnostics.observed.proxyTunnel" };
 
-    private static void AssertNoTransportStage(string details)
+    private static void AssertTransportStages(string details, string? expected = null)
     {
-        foreach (string key in StageKeys) Assert.DoesNotContain(Texts.T(key), details);
+        foreach (string key in StageKeys.Where(key => key != expected)) Assert.DoesNotContain(Texts.T(key), details);
     }
 
     private static readonly string[] CanonicalKeys = new[]
     {
         "operation", "evidence", "next", "watchUrl", "mediaItem", "thread", "board", "media", "capture", "selection",
-        "unknown", "dns", "connection", "tls", "http403", "http404", "media404", "http429", "cancelled", "timeout",
+        "unknown", "dns", "connection", "tls", "proxyTunnel", "http403", "http404", "media404", "http429", "cancelled", "timeout",
         "storage", "invalidData", "retryAt", "retry", "wait", "checkStorage", "checkSource", "checkSourceRetry", "code"
     }.Select(key => "diagnostics.observed." + key)
         .Concat(new[] { "diagnostics.includeWaiting", "diagnostics.copyPrivacy", "check.action", "feedback.open",
             "failure.short.refused", "failure.short.notFound", "failure.short.throttled", "failure.short.dns",
-            "failure.short.connection", "failure.short.tls", "failure.short.timeout", "failure.short.cancelled",
+            "failure.short.connection", "failure.short.tls", "failure.short.proxyTunnel", "failure.short.timeout", "failure.short.cancelled",
             "failure.short.storage", "failure.short.invalidData", "failure.short.unknown", "failure.short.retryAt" }).ToArray();
 
     private static IReadOnlyDictionary<string, string> Catalog(string language)

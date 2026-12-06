@@ -131,8 +131,7 @@ internal static class ReaderThreadFindChecks
             hitList.SelectedIndex = 0;
             hitList.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
             CheckHit(1, 8);
-            hitList.SelectedIndex = 1;
-            Click("ReaderFindShowHit");
+            hitList.SelectedIndex = 1; // a click on a row jumps straight to its hit
             CheckHit(2, 26);
             await SetHitListAsync(open: false);
             query.Focus();
@@ -186,7 +185,8 @@ internal static class ReaderThreadFindChecks
             await UntilAsync(() => hitList.GetVisualDescendants().OfType<TextBlock>()
                 .Any(row => AutomationProperties.GetName(row)?.Contains(limitation, StringComparison.Ordinal) == true
                     && row.Inlines?.OfType<Run>().Any(run => run.Text?.Contains(limitation, StringComparison.Ordinal) == true) == true));
-            Click("ReaderFindShowHit");
+            hitList.SelectedIndex = -1;
+            hitList.SelectedIndex = 0; // a click on the row jumps straight to the hit
             Require(posts.SelectedItem is ArchivePostRow { Id: "1644" },
                 "The display-limited hit did not fall back to its exact post.");
             await SetHitListAsync(open: false);
@@ -243,13 +243,12 @@ internal static class ReaderThreadFindChecks
                 }
                 finally { listToggle.Click -= CountClick; }
 
-                Button show = C<Button>("ReaderFindShowHit");
                 Require(clicks == 1 && listToggle.IsChecked == open && hitList.IsEffectivelyVisible == open
-                    && hitList.ItemCount == expectedHits && show.IsEffectivelyVisible == open && show.IsEffectivelyEnabled == open
+                    && hitList.ItemCount == expectedHits
                     && (open ? hitList.IsKeyboardFocusWithin : listToggle.IsFocused),
                     $"Find list activation via {(input == null ? "accessible Toggle" : "XTest Space")}: expected open={open}, rows={expectedHits}, one Click. "
                     + $"Actual clicks={clicks}; checked={listToggle.IsChecked}; listVisible={hitList.IsEffectivelyVisible}; rows={hitList.ItemCount}; "
-                    + $"showHitVisible={show.IsEffectivelyVisible}; showHitEnabled={show.IsEffectivelyEnabled}; listFocusable={hitList.Focusable}; "
+                    + $"listFocusable={hitList.Focusable}; "
                     + $"listHasFocus={hitList.IsKeyboardFocusWithin}; toggleHasFocus={listToggle.IsFocused}; "
                     + $"focusedControl={(window.FocusManager?.GetFocusedElement() as Control)?.Name}.");
             }
@@ -277,7 +276,7 @@ internal static class ReaderThreadFindChecks
                 {
                     await obsoleteStarted.Task.WaitAsync(Deadline);
                     query.Text = LongNeedle;
-                    await UntilAsync(() => position.Text == Texts.T("reader.sidebar.position", 0, 1)
+                    await UntilAsync(() => position.Text == $"{0} / {1}"
                         && status.Text == Texts.T("readerFind.truncated"));
                     Require(!obsolete.IsCompleted, "The obsolete search must still be blocked when the capped result is accepted.");
                     Dispatch(Key.Enter);
@@ -303,8 +302,8 @@ internal static class ReaderThreadFindChecks
                     "The position is not between the arranged search arrows at 760 DIP.");
                 Require(AutomationProperties.GetName(back) == Texts.T("readerFind.previous")
                     && AutomationProperties.GetName(next) == Texts.T("readerFind.next")
-                    && Equals(ToolTip.GetTip(back), Texts.T("readerFind.previous"))
-                    && Equals(ToolTip.GetTip(next), Texts.T("readerFind.next")),
+                    && ToolTip.GetTip(back) is string backTip && backTip.StartsWith(Texts.T("readerFind.previous"), StringComparison.Ordinal)
+                    && ToolTip.GetTip(next) is string nextTip && nextTip.StartsWith(Texts.T("readerFind.next"), StringComparison.Ordinal),
                     "The arrow buttons lost their localized tooltips or accessible names.");
                 Require(status.Text == Texts.T("readerFind.truncated")
                     && statusBounds.Y >= nextBounds.Bottom - 1 && excerptBounds.Y >= statusBounds.Bottom - 1
@@ -444,7 +443,7 @@ internal static class ReaderThreadFindChecks
                     Run[] runs = C<TextBlock>("ReaderFindExcerpt").Inlines!.OfType<Run>().ToArray();
                     Require(posts.SelectedItem is ArchivePostRow row && row.Id == postId
                         && runs.Length == 4 && runs[0].Text == Texts.T("readerFind.location", postId,
-                            Texts.T("readerFind.body"), 1, 512) + "\n"
+                            Texts.T("readerFind.badgeBody"), 1, 1) + "\n"
                         && runs[1].Text == "" && runs[2].Text == expected
                         && runs[2].FontWeight == FontWeight.SemiBold && runs[3].Text == "",
                         "Boundary query was not searched/displayed as the exact complete saved-text hit.");
@@ -467,20 +466,20 @@ internal static class ReaderThreadFindChecks
                 Require(e.Handled, "Own-bar routed key was not handled: " + key);
             }
             void Status(int selected, int total) => Require(C<TextBlock>("ReaderFindPosition").IsEffectivelyVisible
-                && C<TextBlock>("ReaderFindPosition").Text == Texts.T("reader.sidebar.position", selected, total),
+                && C<TextBlock>("ReaderFindPosition").Text == $"{selected} / {total}",
                 "Actual localized position differs.");
             void CheckHit(int selected, int position)
             {
                 Status(selected, 2);
                 Run[] runs = C<TextBlock>("ReaderFindExcerpt").Inlines!.OfType<Run>().ToArray();
                 Require(runs.Length == 4 && runs[0].Text == Texts.T("readerFind.location", "1650",
-                    Texts.T("readerFind.body"), position, Needle.Length) + "\n"
+                    Texts.T("readerFind.badgeBody"), selected, 2) + "\n"
                     && runs[2].Text == Needle && runs[2].FontWeight == FontWeight.SemiBold
                     && string.Concat(runs.Skip(1).Select(run => run.Text)) == Body,
                     "Exact inert excerpt/location does not identify the selected occurrence.");
             }
             void Closed() => Require(!C<StackPanel>("ReaderFindBar").IsVisible
-                && C<TextBlock>("ReaderFindStatus").Text == Texts.T("readerFind.ready")
+                && string.IsNullOrEmpty(C<TextBlock>("ReaderFindStatus").Text)
                 && C<TextBlock>("ReaderFindExcerpt").Inlines!.Count == 0
                 && !C<Button>("ReaderFindNext").IsEnabled && !C<Button>("ReaderFindPrevious").IsEnabled,
                 "Ended find published stale count/excerpt/actions.");
@@ -698,7 +697,7 @@ internal static class ReaderThreadFindChecks
                     await page.ThreadFindTask.WaitAsync(Deadline);
                 }
                 Require(C<StackPanel>("ReaderFindBar").IsVisible
-                    && C<TextBlock>("ReaderFindPosition").Text == Texts.T("reader.sidebar.position", 0, 3),
+                    && C<TextBlock>("ReaderFindPosition").Text == $"{0} / {3}",
                     "Shell fixture did not open a fresh three-hit search.");
             }
             void CountClick(object? sender, RoutedEventArgs e) => unexpectedClicks++;
@@ -726,9 +725,9 @@ internal static class ReaderThreadFindChecks
             {
                 Run[] runs = C<TextBlock>("ReaderFindExcerpt").Inlines!.OfType<Run>().ToArray();
                 Require(reader.IsVisible && C<StackPanel>("ReaderFindBar").IsVisible
-                    && C<TextBlock>("ReaderFindPosition").Text == Texts.T("reader.sidebar.position", selected, 3)
+                    && C<TextBlock>("ReaderFindPosition").Text == $"{selected} / {3}"
                     && runs.Length == 4 && runs[0].Text == Texts.T("readerFind.location", "3650",
-                        Texts.T("readerFind.body"), 1 + (selected - 1) * 12, Needle.Length) + "\n"
+                        Texts.T("readerFind.badgeBody"), selected, 3) + "\n"
                     && runs[2].Text == Needle && runs[2].FontWeight == FontWeight.SemiBold
                     && string.Concat(runs.Skip(1).Select(run => run.Text)) == triple
                     && C<ListBox>("ArchivePosts").SelectedItem is ArchivePostRow { Id: "3650" }

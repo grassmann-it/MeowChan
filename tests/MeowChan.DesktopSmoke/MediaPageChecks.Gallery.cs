@@ -52,7 +52,8 @@ internal static partial class MediaPageChecks
                 page.SelectionTagPopover!.Surface!.AdvancedButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
                 await UntilAsync(() => page.SelectionTagWindow != null);
                 MediaSelectionTagDialog dialog = (MediaSelectionTagDialog)page.SelectionTagWindow!;
-                await UntilAsync(() => dialog.OccurrenceBoxes.Count >= 3);
+                await UntilAsync(() => dialog.Session.Candidates.Count >= 3);
+                Require(dialog.OccurrenceBoxes.Count == 0, "The dialog gallery captures the occurrence panel before its first expansion.");
                 await DialogGalleryChecks.RecordWindowAsync(dialog, "media-tag-together-dialog");
                 dialog.Close();
                 await UntilAsync(() => page.SelectionTagWindow == null);

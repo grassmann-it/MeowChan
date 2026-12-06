@@ -51,7 +51,7 @@ internal sealed class GalleryBottomDockPosts : Grid
     // Provider posts never stand in for archived threads or trigger a provider/preview fetch here.
     internal static bool CanReadThread(ResourceId? thread) =>
         thread is { Thread.Length: > 0, Source.Length: > 0, Board.Length: > 0 }
-        && !BooruMediaIdentity.IsReservedThread(thread);
+        && !BooruMediaIdentity.IsProviderNamespace(thread);
 
     internal void ShowStatus(string? key)
     {
@@ -73,7 +73,7 @@ internal sealed class GalleryBottomDockPosts : Grid
 
     internal void Localize()
     {
-        AutomationProperties.SetName(_list, Texts.T("bottomDock.gallery.posts"));
+        AutomationProperties.SetName(_list, Texts.T("bottomDock.tab.posts"));
         _status.Text = _statusKey == null ? string.Empty : Texts.T(_statusKey);
         if (_list.ItemsSource != null)
         {

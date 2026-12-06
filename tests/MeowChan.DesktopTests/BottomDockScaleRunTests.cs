@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Layout;
@@ -15,9 +16,8 @@ using SkiaSharp;
 namespace MeowChan.DesktopTests;
 
 /// <summary>
-/// BD-07 Messlauf: the bottom dock with a large thread (1,000 posts, 3,000 media) against the acceptance bar of the
-/// dock concept — first image within 100 ms and no stall over 50 ms while scrolling — plus the lazy, virtualized and
-/// cancellable loading the tab content must keep at that scale ("groß dekodiert wird nur der offene Post").
+/// BD-07 host fixture for lazy, virtualized and cancellable tab content. The synthetic timing assertions
+/// guard host overhead. The native Downloads scale smoke measures the product path and rendered frames.
 /// </summary>
 [Collection("Localization")]
 public sealed class BottomDockScaleRunTests
@@ -28,7 +28,7 @@ public sealed class BottomDockScaleRunTests
     private const int RealizationCeiling = 100;
 
     [Fact]
-    public void MesslaufFirstImageWithin100MsAndNoScrollStallOver50Ms()
+    public void SyntheticHostFirstImageWithin100MsAndScrollLayoutWithin50Ms()
     {
         Show((window, host, run) =>
         {

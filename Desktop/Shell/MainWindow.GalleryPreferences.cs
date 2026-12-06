@@ -31,8 +31,6 @@ public partial class MainWindow
     private Task _galleryPreferenceSave = Task.CompletedTask;
     private Task _galleryPreferenceWrite = Task.CompletedTask;
 
-    private double ReadingFontSize() => _config.ReadingFontSize switch { "Small" => 13, "Large" => 18, _ => 15 };
-
     private void ApplyGalleryPreferences()
     {
         // A saved zero must discard recent tags immediately, even when the tag panel is closed.
@@ -50,19 +48,25 @@ public partial class MainWindow
         _gallery?.ConfigureZoomLimits(_config.GalleryMaxZoomPercent);
         _gallery?.ConfigureWheelMode(_config.GalleryWheelMode);
         _gallery?.ConfigureBackground(_config.GalleryBackground);
+        _gallery?.ConfigureViewerBackdrop(MeowChan.Desktop.Effects.ViewerBackdropSettings.FromConfig(_config));
         if (_gallery != null) _gallery.ControlsIdleHideMs = _config.ControlsIdleHideMs;
         if (_gallery != null) _gallery.VideoSeekStepSeconds = _config.GalleryVideoSeekStepSeconds;
+        if (_gallery != null) _gallery.VideoSeekShortSeconds = _config.GalleryVideoSeekShortSeconds;
+        if (_gallery != null) _gallery.VideoSeekFarSeconds = _config.GalleryVideoSeekFarSeconds;
+        if (_gallery != null) _gallery.VideoVolumeWheelStep = _config.GalleryVideoVolumeWheelStep;
         if (_gallery != null) _gallery.StatusDwellMs = _config.GalleryStatusDwellMs;
         if (_gallery != null) _gallery.PostTagChipLimit = _config.GalleryPostTagChipLimit;
+        if (_gallery != null) _gallery.ThreadDockHeight = _config.GalleryThreadDockHeight;
         if (_gallery != null) _gallery.PanelWidth = GalleryPanelWidthPreference();
         if (_gallery != null) _gallery.ThreadDockExpanded = _desiredGalleryThreadDock ?? _config.GalleryThreadDockExpanded;
         _gallery?.ConfigureBottomDock(_config.GetBottomDockLimits(), _config.GalleryMinPictureHeight);
         ConfigureGalleryFilmstrip();
         if (_archivePage != null)
         {
-            _archivePage.ReadingFontSizePreference = ReadingFontSize();
             _archivePage.ReaderPostWidthPreference = _config.ReaderPostWidth;
             ReaderSettingsPreferences.Apply(_archivePage, _config);
+            _archivePage.RefreshArchiveDockPresentation();
+            _mediaPage?.RefreshMediaDockPolicy();
             _archivePage.ReaderNavigationIdleDelayMs = _config.ControlsIdleHideMs;
             _archivePage.ReaderNavigationMode = _config.ReaderNavigationMode;
             _archivePage.ReaderNavigationShowPosition = _config.ReaderNavigationShowPosition;

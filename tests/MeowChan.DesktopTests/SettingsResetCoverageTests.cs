@@ -87,6 +87,20 @@ public sealed class SettingsResetCoverageTests : IDisposable
     }
 
     [Fact]
+    public void InterfaceResetReturnsWindowMaterialToOff()
+    {
+        var config = new Config { WindowMaterial = "Automatic" };
+        WithEditors(config, (editor, _) =>
+        {
+            editor.IsAvailable = true;
+            Assert.Equal(WindowMaterialMode.Automatic, editor.WindowMaterialDraft.Mode);
+            editor.ResetDraft(SettingsEditor.SettingsResetScope.Interface);
+            Assert.Equal(WindowMaterialMode.Off, editor.WindowMaterialDraft.Mode);
+            Assert.Equal("Automatic", config.WindowMaterial);
+        });
+    }
+
+    [Fact]
     public void TheResetStatusIsRetiredByTheNextEditAndByDiscard()
     {
         // "Defaults loaded into the draft. Save to apply them." is only true right after the reset. An edit or a discard
@@ -416,6 +430,7 @@ public sealed class SettingsResetCoverageTests : IDisposable
     private static string StateOf(Control input) => input switch
     {
         NumericUpDown number => number.Value?.ToString(CultureInfo.InvariantCulture) ?? "(empty)",
+        Slider slider => slider.Value.ToString(CultureInfo.InvariantCulture),
         ToggleButton toggle => toggle.IsChecked == true ? "on" : "off",
         ComboBox box => "item " + box.SelectedIndex.ToString(CultureInfo.InvariantCulture) + (box.SelectedItem is { } item ? " (" + item + ")" : string.Empty),
         TextBox text => "\"" + text.Text + "\"",
@@ -454,6 +469,17 @@ public sealed class SettingsResetCoverageTests : IDisposable
                 int wanted = shown == 0 ? 1 : 0;
                 box.SelectedIndex = wanted;
                 return box.SelectedIndex == wanted;
+            }
+            case Slider slider:
+            {
+                double shown = ((Slider)twin).Value;
+                foreach (double candidate in new[] { slider.Maximum, slider.Minimum, shown + 10d, shown - 10d })
+                {
+                    if (Math.Abs(candidate - shown) < 1e-9 || candidate < slider.Minimum || candidate > slider.Maximum) continue;
+                    slider.Value = candidate;
+                    if (Math.Abs(slider.Value - shown) > 1e-9) return true;
+                }
+                return false;
             }
             case TextBox text:
                 text.Text = "meowchan-reset-probe";
@@ -689,6 +715,7 @@ public sealed class SettingsResetCoverageTests : IDisposable
         ("BooruPreviewCacheMiBInput", SettingsEditor.SettingsResetScope.WorkerBudgets),
         ("MediaTagListWidthInput", SettingsEditor.SettingsResetScope.WorkerBudgets),
         ("MediaPanelWidthInput", SettingsEditor.SettingsResetScope.WorkerBudgets),
+        ("MediaTileGapInput", SettingsEditor.SettingsResetScope.WorkerBudgets),
         ("MediaPanelMinimumPageWidthInput", SettingsEditor.SettingsResetScope.WorkerBudgets),
         ("TagStampSizeInput", SettingsEditor.SettingsResetScope.ReadingMedia),
         ("TagQueueWalkWindowInput", SettingsEditor.SettingsResetScope.ReadingMedia),
@@ -838,7 +865,10 @@ public sealed class SettingsResetCoverageTests : IDisposable
         Control perfContainer = editor.FindControl<Control>("SettingsDownloadsPerformanceGroup")!;
         Control[] perfInputs = perfContainer.GetLogicalDescendants().OfType<Control>()
             .Where(control => control.Name is { } n && n.EndsWith("Input", StringComparison.Ordinal)).ToArray();
-        Assert.Equal(8, perfInputs.Length);
+        Assert.Equal(11, perfInputs.Length);
+        Assert.Contains(perfInputs, input => input.Name == "DownloadAttemptsPerFileInput");
+        Assert.Contains(perfInputs, input => input.Name == "DownloadFirstRetryMinutesInput");
+        Assert.Contains(perfInputs, input => input.Name == "DownloadLaterRetryMinutesInput");
         Assert.Contains(perfInputs, input => input.Name == "WriterManifestCacheMiBInput");
 
         NumericUpDown recheck = editor.FindControl<NumericUpDown>("RecheckTimerInput")!;

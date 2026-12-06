@@ -38,6 +38,9 @@ internal interface IFirstRunSetupSession
 internal static class FirstRunSetupCoordinator
 {
     internal static readonly TimeSpan PendingWaitBudget = TimeSpan.FromSeconds(5);
+    // The fields show ungrouped numbers. Reject a separator from another
+    // culture instead of reading e.g. "1,5" as "15" in English.
+    private const NumberStyles UngroupedNumber = NumberStyles.Number & ~NumberStyles.AllowThousands;
     private sealed class RunOnce { internal Task<FirstRunSetupRunResult>? Task; }
     private static readonly ConditionalWeakTable<DesktopSessionHost, RunOnce> Runs = new();
 
@@ -125,29 +128,27 @@ internal static class FirstRunSetupCoordinator
             !string.Equals(syntax.NormalizedPath, values.DownloadPath,
                 OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
             throw new ArgumentException("An absolute normalized download path is required.", nameof(values));
-        if (values.BandwidthBytesPerSecond <= 0 || values.ParallelDownloads <= 0)
-            throw new ArgumentOutOfRangeException(nameof(values), "Positive download limits are required.");
+        if (values.BandwidthBytesPerSecond is < Config.BandwidthLimiterMinimumBytes or > Config.BandwidthLimiterMaximumBytes ||
+            values.ParallelDownloads is < Config.MaxParallelDownloadsMinimum or > Config.MaxParallelDownloadsMaximum)
+            throw new ArgumentOutOfRangeException(nameof(values), Texts.T("setup.positiveLimits"));
     }
 
     internal static bool TryParseLimits(string? bandwidthMiB, string? parallel, IFormatProvider culture,
         out long bytesPerSecond, out int count)
     {
         bytesPerSecond = 0; count = 0;
-        // The fields show ungrouped numbers. Reject a separator from another
-        // culture instead of reading e.g. "1,5" as "15" in English.
-        const NumberStyles ungroupedNumber = NumberStyles.Number & ~NumberStyles.AllowThousands;
-        if (!decimal.TryParse(bandwidthMiB, ungroupedNumber, culture, out decimal rate) || rate <= 0 ||
-            !decimal.TryParse(parallel, ungroupedNumber, culture, out decimal jobs) || jobs < Config.MaxParallelDownloadsMinimum ||
-            jobs > Config.MaxParallelDownloadsMaximum || decimal.Truncate(jobs) != jobs) return false;
-        try
-        {
-            decimal bytes = rate * 1024m * 1024m;
-            if (bytes < 1 || bytes > Config.BandwidthLimiterMaximumBytes) return false;
-            bytesPerSecond = checked((long)bytes);
-            count = decimal.ToInt32(jobs);
-            return true;
-        }
-        catch (OverflowException) { return false; }
+        if (!decimal.TryParse(parallel, UngroupedNumber, culture, out decimal jobs) || jobs < Config.MaxParallelDownloadsMinimum ||
+            jobs > Config.MaxParallelDownloadsMaximum || decimal.Truncate(jobs) != jobs ||
+            !TryParseBandwidth(bandwidthMiB, culture, out bytesPerSecond)) return false;
+        count = decimal.ToInt32(jobs);
+        return true;
+    }
+
+    internal static bool TryParseBandwidth(string? text, IFormatProvider culture, out long bytesPerSecond)
+    {
+        bytesPerSecond = 0;
+        return decimal.TryParse(text, UngroupedNumber, culture, out decimal rate) &&
+            !Config.IsBandwidthRoundedToZero(text, rate) && Config.TryConvertBandwidthMiB(rate, out bytesPerSecond);
     }
 
     private sealed class HostSession(DesktopSessionHost host) : IFirstRunSetupSession

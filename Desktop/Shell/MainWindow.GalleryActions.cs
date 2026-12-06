@@ -11,6 +11,7 @@ using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Feedback;
@@ -22,6 +23,7 @@ using MeowChan.Favorites;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Gallery;
+using MeowChan.Tags;
 
 namespace MeowChan;
 
@@ -83,6 +85,7 @@ public partial class MainWindow
         if (!Current() || snapshot is null) return true;
         if (_galleryContent?.Generation == snapshot.Generation) return false;
         Volatile.Write(ref _galleryContent, snapshot);
+        viewer.NotifyMediaRejectStateChanged();
         // Tag surfaces opened under the previous boundary are closed before the gallery filters its entries.
         CloseMediaTagSurfaces();
         viewer.Filmstrip.RefreshPreviewTreatment();
@@ -129,6 +132,7 @@ public partial class MainWindow
             new[] { FavoriteExportAsset.From(entry.Key.Thread, entry.Manifest, entry.Asset) }, _gallery), entry.Key.ToString());
         _gallery.ShowInFolderRequested += ShowMediaFolder;
         _gallery.CopyPathRequested += entry => _ = RunGalleryActionAsync(() => CopyMediaPathAsync(entry), entry.Key.ToString());
+        _gallery.CopyFileRequested += entry => OpenActions.Start(() => RunGalleryActionAsync(() => CopyMediaFileAsync(entry), entry.Key.ToString()), "media.copy-file");
         _gallery.OpenExternalRequested += entry => _ = RunGalleryActionAsync(() => OpenMediaFileExternallyAsync(entry), entry.Key.ToString());
         _gallery.DetailsRequested += entry => _ = RunGalleryActionAsync(() => ShowGalleryDetailsAsync(entry), entry.Key.ToString());
         _gallery.TagsRequested += entry => _ = RunGalleryActionAsync(() => { OpenGalleryTagPanel(); return Task.CompletedTask; }, entry.Key.ToString());
@@ -148,6 +152,7 @@ public partial class MainWindow
                 entry.Key.ToString());
         };
         _gallery.FindSimilarPhotosRequested += OpenSimilarPhotos;
+        WireGalleryRejectActions();
         _gallery.SaveFrameRequested += (entry, request) => _ = RunGalleryActionAsync(() => SaveGalleryFrameAsync(entry, request), entry.Key.ToString());
         // L repeats the shown video: a short status says what the key did ("Repeat on / off", or that a running slideshow decides).
         _gallery.VideoLoopKeyed += (result, reason) => ShowNotification(
@@ -229,6 +234,41 @@ public partial class MainWindow
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         { ShowNotification(Texts.T("notification.error"), Texts.T("media.copyPath.failed"), NotificationType.Warning, operation: "media.copy-path"); }
+    }
+
+    // Copies the saved original as a file reference (not a decoded bitmap), so a file manager can paste it.
+    private async Task CopyMediaFileAsync(GalleryEntry entry)
+    {
+        if (!_session.AllowsLocalMediaThread(entry.Key.Thread)) return;
+        try
+        {
+            // Verify the saved original before touching the clipboard: no preview, no unrecorded file.
+            await using Stream verified = await Task.Run(() => entry.Manifest.OpenVerifiedReadAsync(entry.Asset.AssetId, CancellationToken.None));
+            if (CopyFileForTests is { } seam)
+            {
+                await seam(entry.Asset.Path);
+            }
+            else
+            {
+#pragma warning disable CA2000 // The clipboard owns the storage item after SetFileAsync succeeds.
+                IStorageFile? file = OperatingSystem.IsLinux()
+                    ? await StorageProvider.TryGetFileFromPathAsync(entry.Asset.Path)
+                    : await Task.Run(() => StorageProvider.TryGetFileFromPathAsync(entry.Asset.Path));
+#pragma warning restore CA2000
+                if (file == null || Clipboard is not { } clipboard)
+                {
+                    file?.Dispose();
+                    throw new InvalidOperationException("File clipboard unavailable.");
+                }
+                try { await clipboard.SetFileAsync(file); }
+                catch { file.Dispose(); throw; }
+            }
+            ShowNotification(Texts.T("media.copyFile.done"),
+                MediaFileActions.FileName(entry.Asset.OriginalFileName, entry.Asset.Path) ?? entry.Asset.Path,
+                NotificationType.Information, operation: "media.copy-file");
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        { ShowNotification(Texts.T("notification.error"), Texts.T("media.copyFile.failed"), NotificationType.Warning, operation: "media.copy-file"); }
     }
 
     // Recheck the resolved local file at activation, including from menus opened before the file disappeared.
@@ -369,20 +409,15 @@ public partial class MainWindow
         }
         // Modals plan MD2: a read-only modal details dialog on the prompt step. The title stands in the title bar only,
         // and a lone Close button is left out: × at the top right and Escape close it.
-        Window dialog = DialogWindow.Create(CommandCatalog.Label("thread.details"), DialogSize.S, modal: true);
+        Window dialog = DialogWindow.Create(CommandCatalog.Label("thread.details"), DialogSize.S, modal: true, heightToContent: true);
         dialog.Name = "GalleryDetailsDialog";
-        SelectableTextBlock text = new()
-        {
-            TextWrapping = TextWrapping.Wrap,
-            Text = entry.Key.Thread.Source + " /" + entry.Key.Thread.Board + "/ " + entry.Key.Thread.Thread + Environment.NewLine
-                + (entry.Asset.OriginalFileName ?? entry.Asset.Path) + Environment.NewLine
-                + MediaProvenanceText.LocalSize(entry.Asset.Length) + Environment.NewLine
-                + "SHA-256: " + entry.Asset.Sha256 + Environment.NewLine
-                + MediaProvenanceText.Details(entry.AttachmentResolution?.Binding) + Environment.NewLine
-                + (entry.Post?.PostId ?? Texts.T("gallery.noPost"))
-        };
-        text.Margin = new Thickness(16, 0, 16, 16);
-        DialogWindow.Frame(dialog, DialogFrame.Build(header: null, text, footer: null), modal: true);
+        string text = entry.Key.Thread.Source + " /" + entry.Key.Thread.Board + "/ " + entry.Key.Thread.Thread + Environment.NewLine
+            + (entry.Asset.OriginalFileName ?? entry.Asset.Path) + Environment.NewLine
+            + MediaProvenanceText.LocalSize(entry.Asset.Length) + Environment.NewLine
+            + "SHA-256: " + entry.Asset.Sha256 + Environment.NewLine
+            + MediaProvenanceText.Details(entry.AttachmentResolution?.Binding) + Environment.NewLine
+            + (entry.Post?.PostId ?? Texts.T("gallery.noPost"));
+        DialogWindow.Frame(dialog, DialogFrame.Build(header: null, DialogFrame.Body(ArchivePage.DetailsCard(text)), footer: null), modal: true);
         DialogEscape.Attach(dialog);
         await dialog.ShowDialog(this);
         if (origin?.IsEffectivelyVisible == true) origin.Focus();
@@ -396,6 +431,7 @@ public partial class MainWindow
     internal Func<Uri, Task>? OpenProviderPageForTests { get; set; }
     internal Func<Uri, Task>? CopyProviderPageForTests { get; set; }
     internal Func<string, Task>? CopyTextForTests { get; set; }
+    internal Func<string, Task>? CopyFileForTests { get; set; }
 
     // Context lines of the gallery panel for a downloaded provider medium: source, post and the provider's own rating.
     private IReadOnlyList<string>? BooruGalleryContext(GalleryEntry entry)
@@ -437,6 +473,23 @@ public partial class MainWindow
             MediaProvenanceText.LocalSize(entry.Asset.Length),
             "SHA-256: " + entry.Asset.Sha256
         };
+        string provider = BooruText.ProviderDisplayName(identity, openedServices?.Search.ProviderName ?? disabledServices?.Source.Name);
+        bool PromotionAllowed() => Allowed() && generation == GalleryContentGeneration();
+        MediaTagSubject? subject = MediaTagSubjects.Of(entry);
+        async Task<Func<CancellationToken, Task>?> Promote(Window owner, IReadOnlyList<BooruPostClaimTag> tags, CancellationToken token)
+        {
+            if (subject is null || !PromotionAllowed() || tags.Count == 0) return null;
+            PrivateTagStoreSnapshot snapshot = _session.GetPublishedPrivateTagSnapshot().Snapshot
+                ?? throw new PrivateTagStoreException(PrivateTagStoreError.TargetUnavailable);
+            var inputs = tags.Select(tag => new TagRuleInput(tag.Name, subject,
+                new TagRuleOrigin.Booru(tag.Category, DesktopSessionHost.HasExplicitBooruGeneral(identity)))).ToArray();
+            TagRulePreview preview = await _session.PreviewTagPromotionAsync(inputs, snapshot.Revision, PromotionAllowed, token);
+            if (!PromotionAllowed() || !owner.IsVisible || !await TagPromotionDialog.ConfirmAsync(owner, preview, snapshot,
+                row => ($"{provider} · {identity.InstanceId}", row.Input.OriginalName + " · "
+                    + BooruMessages.TagCategory(((TagRuleOrigin.Booru)row.Input.Origin).Category)), token)) return null;
+            var result = await _session.ApplyTagPromotionAsync(preview, PromotionAllowed, token);
+            return result.Undo is { } undo ? async ct => { await _session.UndoTagPromotionAsync(undo, PromotionAllowed, ct); } : null;
+        }
         BooruMediaDetailsDialog dialog = new(identity.PostId, file, details,
             url => OpenProviderPageForTests?.Invoke(url) ?? ExternalLauncher.OpenAsync(url.AbsoluteUri),
             async url =>
@@ -467,7 +520,7 @@ public partial class MainWindow
                 if (!EnsureBooruPage(openDisabledBooru: disabledServices is not null) || _booruPage is not { } page) return false;
                 await page.SearchTabsReady;
                 return !_isClosing && ReferenceEquals(_booruPage, page) && owner.IsVisible;
-            }, BooruText.ProviderDisplayName(identity, openedServices?.Search.ProviderName ?? disabledServices?.Source.Name), Allowed);
+             }, provider, Allowed, subject is null ? null : Promote);
         BooruDetailsWindow = dialog;
         try { await dialog.ShowDialog(this); }
         finally

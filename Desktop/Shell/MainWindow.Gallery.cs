@@ -248,6 +248,7 @@ public partial class MainWindow
         _gallery = new GalleryViewer
         {
             ReturnTarget = GalleryReturnTargetFor(origin, readerOrigin, originPage),
+            PosterCacheDirectory = Path.Combine(_session.ProfileDirectory, "cache", "video-posters-v1"),
             FileMetadata = _session.GalleryFileMetadata,
             VideoDecoding = _session.VideoDecoding,
             ProviderContext = BooruGalleryContext,
@@ -261,6 +262,12 @@ public partial class MainWindow
         };
         ConfigureGalleryBottomDock(_gallery);
         _gallery.Filmstrip.AllowsMedia = _gallery.AllowsMedia;
+        if (_selectedPage != WorkspacePage.Booru)
+        {
+            GalleryViewer albumOwner = _gallery;
+            albumOwner.AddGalleryEntryToAlbum = entry => OpenAlbumForGalleryDragAsync(albumOwner, entry);
+            albumOwner.CheckGalleryEntryInCollection = entry => OpenCollectionForGalleryDragAsync(albumOwner, entry);
+        }
         SetBooruFilmstripPreviewPolicy(_session.CreateLocalBooruPreviewPolicy());
         ConfigureGalleryScrubPreview();
         _gallery.ApplyWorkView(ConfiguredWorkView); // WV4: the toolbar and "More" of the gallery follow the window's work view
@@ -278,6 +285,7 @@ public partial class MainWindow
         };
         _gallery.SetPosition(string.Empty, false, false);
         ApplyGalleryPreferences();
+        AttachGalleryMediaAccent(_gallery);
         WireGalleryActions();
         _gallery.FullscreenRequested += ToggleFullscreen;
         _gallery.ShortcutHelpRequested += context => { if (!_isClosing) ShowShellHelp(context); };
@@ -308,6 +316,8 @@ public partial class MainWindow
         // Open actions nobody awaits (interaction audit): a failure is logged and shown, never an unobserved task (OpenActions).
         _gallery.ReadPostsRequested += () => OpenActions.Start(ReadEmptyGalleryPostsAsync, "gallery.readPosts");
         _gallery.MoveRequested += delta => OpenActions.Start(() => MoveGalleryAsync(delta), "gallery.move");
+        _gallery.BoundaryMoveRequested += last => OpenActions.Start(() => MoveGalleryToBoundaryAsync(last), "gallery.boundary");
+        _gallery.RetryMediaRequested += () => OpenActions.Start(ShowGalleryEntryAsync, "gallery.retry");
         _gallery.LoadMoreRequested += () => OpenActions.Start(
             () => ResolveNextGalleryEntryAsync(_galleryRequest, _galleryEntries.Count), "gallery.loadMore");
         _gallery.ReadPostRequested += entry => OpenActions.Start(() => ReadGalleryPostAsync(entry), "gallery.readPost");
@@ -427,7 +437,7 @@ public partial class MainWindow
                         if (KnownImageSuffix(entry.Asset.OriginalFileName ?? entry.Asset.Path)) { verified.Add(entry); continue; }
                         try
                         {
-                            if (entry.Asset.Length > GalleryImageDecoder.MaximumBytes) continue;
+                            if (entry.Asset.Length > Config.MediaDecoderOptions.Current.ImageBytes) continue;
                             await using Stream stream = await entry.Manifest.OpenVerifiedReadAsync(entry.Asset.AssetId, token);
                             GalleryImageDecoder.Inspect(stream);
                             verified.Add(entry);
@@ -562,6 +572,29 @@ public partial class MainWindow
         }
     }
 
+    private async Task MoveGalleryToBoundaryAsync(bool last)
+    {
+        if (_gallery == null || _galleryCancellation == null || _galleryResolvingRequest == _galleryRequest) return;
+        if (!last)
+        {
+            if (_galleryIndex <= 0) return;
+            _galleryIndex = 0;
+            await ShowGalleryEntryAsync();
+            return;
+        }
+        // Resolve the remaining threads first, so the last entry actually is the last known one.
+        if (_galleryThreadIndex < _galleryThreads.Count)
+        {
+            await ResolveNextGalleryEntryAsync(_galleryRequest, int.MaxValue - 1);
+            if (_gallery == null || _galleryEntries.Count == 0) return;
+        }
+        if (_galleryIndex != _galleryEntries.Count - 1)
+        {
+            _galleryIndex = _galleryEntries.Count - 1;
+            await ShowGalleryEntryAsync();
+        }
+    }
+
     private async Task ShowGalleryEntryAsync()
     {
         GalleryViewer? viewer = _gallery;
@@ -663,6 +696,7 @@ public partial class MainWindow
         if (_gallery == null) return;
         _galleryReturnState = _gallery.CaptureState();
         _gallery.SetInteractionAvailable(false);
+        ClearGalleryMediaAccent(immediate: false);
         TrackNativeGalleryCleanup(_gallery.SuspendMediaAsync());
         _gallerySuspended = true;
         _galleryVisitedReader = true;
@@ -684,6 +718,7 @@ public partial class MainWindow
         UpdateGalleryPresentation();
         if (_galleryReturnState != null) _gallery.RestoreState(_galleryReturnState);
         TrackGalleryCleanup(_gallery.ResumeMediaAsync());
+        ResumeGalleryMediaAccent();
         UpdateGalleryInteractionAvailability();
         RefreshGalleryFavorite();
         _gallery.Focus();
@@ -714,6 +749,7 @@ public partial class MainWindow
         ++_galleryRequest;
         _galleryCancellation?.Cancel(); _galleryCancellation?.Dispose(); _galleryCancellation = null;
         GalleryViewer? retiring = _gallery;
+        ClearGalleryMediaAccent(immediate: _isClosing);
         CloseGalleryLayoutToast(); // GL3: the undo of "Reset layout" belongs to the gallery that closes
         _gallery = null;
         Volatile.Write(ref _galleryContent, null);

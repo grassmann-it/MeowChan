@@ -1,0 +1,67 @@
+namespace MeowChan.Desktop.Localization;
+
+/// <summary>
+/// TS-30: the own mascot in the settings, its limits under “Storage and limits” and the credits About shows for the active
+/// package. The built-in cats and the photographer's credit keep their own texts and are never replaced by these.
+/// </summary>
+internal static class MascotCatalog
+{
+    internal static readonly (string Key, string English, string German)[] Entries =
+    [
+        ("settings.mascot.heading", "Mascot", "Maskottchen"),
+        ("settings.mascot.mode", "Mascot shown", "Angezeigtes Maskottchen"),
+        ("settings.mascot.modeHint",
+            "Which picture the header, the window icons and the tray show. The built-in cats are the orange cat in the light theme and the grey cat in the dark theme. Your own mascot uses the pictures you choose below; a picture you did not choose falls back to the built-in cat. No mascot hides the header picture; windows and the tray keep the built-in cat, because a window without an icon would show the icon of the program file.",
+            "Welches Bild Kopfzeile, Fenstericons und Infobereich zeigen. Die eingebauten Katzen sind die orange Katze im hellen und die graue Katze im dunklen Design. Dein eigenes Maskottchen nutzt die unten gewählten Bilder; ein nicht gewähltes Bild fällt auf die eingebaute Katze zurück. Kein Maskottchen blendet das Bild der Kopfzeile aus; Fenster und Infobereich behalten die eingebaute Katze, weil ein Fenster ohne Icon das Icon der Programmdatei zeigen würde."),
+        ("settings.mascot.mode.builtin", "Built-in cats", "Eingebaute Katzen"),
+        ("settings.mascot.mode.custom", "Own mascot", "Eigenes Maskottchen"),
+        ("settings.mascot.mode.hidden", "No mascot in the header", "Kein Maskottchen in der Kopfzeile"),
+        ("settings.mascot.exeHint",
+            "The window, dialog and tray icons follow this choice. The icon of the program file, of the installer and of the package stays the orange cat and cannot follow it.",
+            "Fenster-, Dialog- und Infobereich-Icons folgen dieser Wahl. Das Icon der Programmdatei, des Installers und des Pakets bleibt die orange Katze und kann ihr nicht folgen."),
+        ("settings.mascot.license", "License of your mascot", "Lizenz deines Maskottchens"),
+        ("settings.mascot.licenseHint",
+            "Every mascot package has to name the rights of its pictures, so this text is required before a picture is stored. It is written into the package and shown in About next to the built-in cats. Allowed: up to 200 characters.",
+            "Jedes Maskottchen-Paket muss die Rechte seiner Bilder nennen, deshalb wird dieser Text vor dem Speichern eines Bildes verlangt. Er wird in das Paket geschrieben und in „Über“ neben den eingebauten Katzen gezeigt. Erlaubt: bis 200 Zeichen."),
+        ("settings.mascot.pictures", "Pictures of your mascot", "Bilder deines Maskottchens"),
+        ("settings.mascot.picturesHint",
+            "Choose one picture for both themes or a separate one per theme. A chosen picture is scaled down, kept upright and stored without the data of the original file; nothing is read from your picture afterwards. The limits under “Storage and limits” apply.",
+            "Wähle ein Bild für beide Designs oder je eines pro Design. Ein gewähltes Bild wird verkleinert, aufgerichtet und ohne die Daten der Originaldatei gespeichert; aus deinem Bild wird danach nichts mehr gelesen. Es gelten die Grenzen unter „Speicher und Grenzen“."),
+        ("settings.mascot.chooseLight", "Light picture", "Helles Bild"),
+        ("settings.mascot.chooseDark", "Dark picture", "Dunkles Bild"),
+        ("settings.mascot.chooseSingle", "One picture for both", "Ein Bild für beide"),
+        ("settings.mascot.chooseSepia", "Sepia picture", "Sepia-Bild"),
+        ("settings.mascot.chooseTrayLight", "Tray picture, light", "Infobereich-Bild, hell"),
+        ("settings.mascot.chooseTrayDark", "Tray picture, dark", "Infobereich-Bild, dunkel"),
+        ("settings.mascot.reset", "Remove own mascot", "Eigenes Maskottchen entfernen"),
+        ("settings.mascot.pickerTitle", "Choose a mascot picture", "Maskottchen-Bild wählen"),
+        ("settings.mascot.pickerFileType", "Pictures", "Bilder"),
+        ("settings.mascot.status.empty", "No own mascot is stored.", "Es ist kein eigenes Maskottchen gespeichert."),
+        ("settings.mascot.status.stored", "Own mascot “{0}”, version {1}.", "Eigenes Maskottchen „{0}“, Version {1}."),
+        ("settings.mascot.status.imported", "The picture was stored and is shown now.", "Das Bild wurde gespeichert und wird jetzt gezeigt."),
+        ("settings.mascot.status.reset", "The own mascot was removed; the built-in cats are shown again.", "Das eigene Maskottchen wurde entfernt; die eingebauten Katzen werden wieder gezeigt."),
+        ("settings.mascot.error.unreadable", "This file is not a picture the app can read.", "Diese Datei ist kein Bild, das die App lesen kann."),
+        ("settings.mascot.error.animated", "An animated picture cannot be a mascot; choose a single still picture.", "Ein animiertes Bild kann kein Maskottchen sein; wähle ein einzelnes Standbild."),
+        ("settings.mascot.error.tooLarge", "This file is larger than the limit under “Storage and limits” allows.", "Diese Datei ist größer, als die Grenze unter „Speicher und Grenzen“ erlaubt."),
+        ("settings.mascot.error.tooManyPixels", "This picture has more pixels than the limit under “Storage and limits” allows.", "Dieses Bild hat mehr Pixel, als die Grenze unter „Speicher und Grenzen“ erlaubt."),
+        ("settings.mascot.error.unlicensed", "Enter the license of your mascot first.", "Gib zuerst die Lizenz deines Maskottchens ein."),
+        ("settings.mascot.error.unavailable", "The profile folder is not available, so no picture can be stored.", "Der Profilordner ist nicht verfügbar, deshalb kann kein Bild gespeichert werden."),
+        ("settings.mascot.error.failed", "The picture could not be stored.", "Das Bild konnte nicht gespeichert werden."),
+        ("settings.mascot.error.resetFailed", "The own mascot could not be removed.", "Das eigene Maskottchen konnte nicht entfernt werden."),
+        ("budgets.group.mascot", "Mascot", "Maskottchen"),
+        ("budgets.mascotFileLimitKiB", "Own mascot: source file size (KiB)", "Eigenes Maskottchen: Größe der Quelldatei (KiB)"),
+        ("budgets.mascotFileLimitKiBHint",
+            "Largest file the app reads when you choose a mascot picture; a larger file is refused and named as too large. A stored mascot is never touched by this limit. Default: {0} KiB; allowed: {1} to {2} KiB.",
+            "Größte Datei, die die App beim Wählen eines Maskottchen-Bildes liest; eine größere Datei wird abgelehnt und als zu groß genannt. Ein gespeichertes Maskottchen wird von dieser Grenze nie berührt. Standard: {0} KiB; erlaubt: {1} bis {2} KiB."),
+        ("budgets.mascotSourceEdgePx", "Own mascot: longest side (DIP)", "Eigenes Maskottchen: längste Seite (DIP)"),
+        ("budgets.mascotSourceEdgePxHint",
+            "Longest side a chosen mascot picture may have; a larger picture is refused and named as too large. A stored mascot is never touched by this limit. Default: {0} DIP; allowed: {1} to {2} DIP.",
+            "Längste Seite, die ein gewähltes Maskottchen-Bild haben darf; ein größeres Bild wird abgelehnt und als zu groß genannt. Ein gespeichertes Maskottchen wird von dieser Grenze nie berührt. Standard: {0} DIP; erlaubt: {1} bis {2} DIP."),
+        ("about.mascotCreditTitle", "Own mascot", "Eigenes Maskottchen"),
+        ("about.mascotCredit", "Package “{0}”, version {1}. License: {2}.", "Paket „{0}“, Version {1}. Lizenz: {2}."),
+        ("about.mascotCreditAuthor", "Author: {0}.", "Autor: {0}."),
+        ("about.mascotExeHint",
+            "This package replaces the cats in the header, the windows and the tray only. The two cats above and their photo credit stay part of MeowChan; the icon of the program file stays the orange cat.",
+            "Dieses Paket ersetzt nur die Katzen in der Kopfzeile, in den Fenstern und im Infobereich. Die beiden Katzen oben und ihr Fotocredit bleiben Teil von MeowChan; das Icon der Programmdatei bleibt die orange Katze."),
+    ];
+}

@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Platform.Storage;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Feedback;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan;
@@ -52,6 +53,17 @@ public partial class ArchivePage
         int limitMiB = UrlTextExportLimitMiBPreference;
         var writer = new UrlTextExportFileWriter(limitMiB);
         UrlTextExportDialog? dialog = null;
+        bool notifiedLinkExport = false;
+        void OnUrlTextOperationChanged()
+        {
+            if (notifiedLinkExport || dialog?.Operation.Result?.Status != UrlTextExportFileWriteStatus.Saved) return;
+            notifiedLinkExport = true;
+            BackgroundNotification?.Invoke(new SystemNotificationRequest(
+                SystemNotificationKind.Export,
+                Texts.T("systemNotify.export.title"),
+                Texts.T("systemNotify.export.linksBody"),
+                Tag: "export:links"));
+        }
         void OwnerClosing(object? sender, WindowClosingEventArgs e) => cancellation.Cancel();
         owner.Closing += OwnerClosing;
         try
@@ -91,6 +103,7 @@ public partial class ArchivePage
             }, UrlTextWriteForTests ?? ((planToWrite, target, token) =>
                 writer.WriteAsync(planToWrite, target, token)), cancellation.Token, limitMiB);
             _urlTextExportDialog = dialog;
+            dialog.Operation.Changed += OnUrlTextOperationChanged;
             if (UrlTextShowForTests is { } show) await show(dialog, owner);
             else await dialog.ShowDialog(owner);
         }
@@ -100,6 +113,7 @@ public partial class ArchivePage
         {
             if (dialog != null)
             {
+                dialog.Operation.Changed -= OnUrlTextOperationChanged;
                 await dialog.DisposeAsync();
                 if (!_ended && !cancellation.IsCancellationRequested && owner.IsVisible
                     && dialog.Operation.Result is { Status: UrlTextExportFileWriteStatus.PartialRetained } result)

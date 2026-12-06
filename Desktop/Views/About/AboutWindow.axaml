@@ -5,18 +5,18 @@
         x:Class="MeowChan.AboutWindow"
         Title="About MeowChan"
         WindowDecorations="BorderOnly" ExtendClientAreaToDecorationsHint="True" ExtendClientAreaTitleBarHeightHint="{x:Static desktop:WorkspaceMetrics.TitleBarHeight}"
-        Background="{DynamicResource Workspace.Background}"
+        Background="{DynamicResource Workspace.Background}" TransparencyBackgroundFallback="{DynamicResource Workspace.Background}"
         Foreground="{DynamicResource Workspace.Text}">
     <Window.Styles>
         <Style Selector="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/></Style>
     </Window.Styles>
-    <Grid RowDefinitions="Auto,*" Background="{DynamicResource Workspace.Background}">
+    <Grid x:Name="AboutRoot" RowDefinitions="Auto,*" Background="{DynamicResource Workspace.Background}">
         <desktop:WindowChromeBar x:Name="AppCaption" />
         <!-- UX103 P7 dialog frame: fixed header, local error strip, body, fixed footer. Each tab
              keeps its own scrolling (licenses list/text side by side), so the body region itself does
              not scroll vertically; that avoids a second scroll around the tabs. No inner Tab cycle:
              the window cycle keeps the caption buttons reachable. -->
-        <Grid Grid.Row="1" RowDefinitions="Auto,Auto,*">
+        <Grid x:Name="AboutBody" Grid.Row="1" RowDefinitions="Auto,Auto,*" Background="{DynamicResource Workspace.Background}">
         <Border x:Name="DialogFrameHeader" Padding="16,16,16,12">
         <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource Workspace.Space.16}">
             <!-- Orange and grey cat together, in either theme; one accessible name for the pair. -->
@@ -26,10 +26,11 @@
                 <Image x:Name="CatLogoDark" Width="72" Height="72" Stretch="Uniform" AutomationProperties.AccessibilityView="Raw"/>
             </StackPanel>
             <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}">
-                <TextBlock FontSize="{StaticResource Workspace.Text.Title}" FontWeight="SemiBold"><Run Text="Meow" Foreground="{DynamicResource Workspace.Text}"/><Run Text="Chan" Foreground="{DynamicResource Workspace.Accent}"/></TextBlock>
+                <TextBlock FontSize="{DynamicResource Workspace.Text.Title}" FontWeight="SemiBold"><Run Text="Meow" Foreground="{DynamicResource Workspace.Text}"/><Run Text="Chan" Foreground="{DynamicResource Workspace.Accent}"/></TextBlock>
                 <WrapPanel ItemSpacing="{StaticResource Workspace.Space.12}" LineSpacing="{StaticResource Workspace.Space.4}">
                     <SelectableTextBlock x:Name="VersionText" Classes="workspace-meta" VerticalAlignment="Center"/>
                     <Button x:Name="CopyVersionButton" Classes="link" Click="OnCopyVersionClick"/>
+                    <Button x:Name="OpenLogFolderButton" Classes="link" Click="OnOpenLogFolderClick"/>
                 </WrapPanel>
             </StackPanel>
         </Grid>
@@ -42,7 +43,8 @@
                 </ScrollViewer>
             </Border>
         </Border>
-        <ScrollViewer x:Name="DialogFrameBody" Grid.Row="2" VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled">
+        <Border Grid.Row="2" Background="{DynamicResource Workspace.Background}" BorderBrush="{DynamicResource Workspace.Border}" BorderThickness="0,1,0,0">
+        <ScrollViewer x:Name="DialogFrameBody" VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled">
         <TabControl x:Name="AboutTabs" Margin="16,0,16,12" SelectionChanged="OnAboutTabChanged">
             <TabItem x:Name="AboutTab">
                 <ScrollViewer x:Name="AboutScrollViewer" VerticalScrollBarVisibility="Auto">
@@ -50,7 +52,7 @@
                         <TextBlock x:Name="TaglineText" Classes="muted" FontStyle="Italic" TextWrapping="Wrap"/>
                         <TextBlock x:Name="DescriptionText" TextWrapping="Wrap"/>
                         <TextBlock x:Name="AuthorText"/>
-                        <Border x:Name="UpdateSection" Classes="workspace-section">
+                        <Border x:Name="UpdateSection" Classes="dialog-section-card">
                             <StackPanel Spacing="{StaticResource Workspace.Space.8}">
                                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
                                     <TextBlock x:Name="UpdatesTitle" Classes="section-title" VerticalAlignment="Center" />
@@ -75,13 +77,15 @@
                             <Button x:Name="AuthorLink" Classes="link" Tag="https://github.com/grassmann-it" Click="OnLinkClick"/>
                         </WrapPanel>
                         <TextBlock x:Name="LicenseText"/>
-                        <StackPanel Spacing="{StaticResource Workspace.Space.8}" Margin="0,8,0,0">
-                            <TextBlock x:Name="SupportTitle" Classes="section-title"/>
-                            <TextBlock x:Name="SupportDescription"/>
-                            <Button x:Name="DonationLink" Classes="link" HorizontalAlignment="Left"
-                                    Tag="https://www.paypal.com/donate/?hosted_button_id=5BR4MK748PDSQ" Click="OnLinkClick"/>
-                        </StackPanel>
-                        <Border x:Name="CommunitySection" Classes="workspace-section">
+                        <Border Classes="dialog-section-card">
+                            <StackPanel Spacing="{StaticResource Workspace.Space.8}">
+                                <TextBlock x:Name="SupportTitle" Classes="section-title"/>
+                                <TextBlock x:Name="SupportDescription"/>
+                                <Button x:Name="DonationLink" Classes="link" HorizontalAlignment="Left"
+                                        Tag="https://www.paypal.com/donate/?hosted_button_id=5BR4MK748PDSQ" Click="OnLinkClick"/>
+                            </StackPanel>
+                        </Border>
+                        <Border x:Name="CommunitySection" Classes="dialog-section-card">
                             <StackPanel Spacing="{StaticResource Workspace.Space.8}">
                                 <TextBlock x:Name="CommunityTitle" Classes="section-title"/>
                                 <TextBlock x:Name="CommunityDescription"/>
@@ -109,6 +113,7 @@
                         <TextBlock x:Name="VideoCreditsText"/>
                         <TextBlock x:Name="UICreditsText"/>
                         <TextBlock x:Name="IconsText"/>
+                        <TextBlock x:Name="IconPackCreditText" TextWrapping="Wrap" IsVisible="False"/>
                         <StackPanel Spacing="{StaticResource Workspace.Space.8}">
                             <TextBlock x:Name="PhotoCreditText"/>
                             <WrapPanel ItemSpacing="{StaticResource Workspace.Space.16}" LineSpacing="{StaticResource Workspace.Space.8}">
@@ -117,6 +122,13 @@
                                 <Button x:Name="PhotoCreditFlickrLink" Classes="link" Content="Flickr"
                                         Tag="https://flickr.com/people/204852984@N05/" Click="OnLinkClick"/>
                             </WrapPanel>
+                        </StackPanel>
+                        <!-- TS-30: the active own mascot package, named apart from the two cats above. -->
+                        <StackPanel x:Name="MascotCreditSection" Spacing="{StaticResource Workspace.Space.8}" IsVisible="False">
+                            <TextBlock x:Name="MascotCreditTitle" Classes="section-title"/>
+                            <TextBlock x:Name="MascotCreditText"/>
+                            <TextBlock x:Name="MascotCreditAuthor" IsVisible="False"/>
+                            <TextBlock x:Name="MascotCreditHint" Classes="workspace-help"/>
                         </StackPanel>
                     </StackPanel>
                 </ScrollViewer>
@@ -146,11 +158,15 @@
             </TabItem>
             <TabItem x:Name="WhatsNewTab" AutomationProperties.AutomationId="about.whats-new">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <SelectableTextBlock x:Name="WhatsNewText" Margin="12" TextWrapping="Wrap" Focusable="True" />
+                    <StackPanel Spacing="{StaticResource Workspace.Space.8}" Margin="12">
+                        <TextBlock x:Name="WhatsNewLanguageNote" Classes="workspace-help" IsVisible="False" />
+                        <SelectableTextBlock x:Name="WhatsNewText" TextWrapping="Wrap" Focusable="True" />
+                    </StackPanel>
                 </ScrollViewer>
             </TabItem>
         </TabControl>
         </ScrollViewer>
+        </Border>
         </Grid>
     </Grid>
 </Window>

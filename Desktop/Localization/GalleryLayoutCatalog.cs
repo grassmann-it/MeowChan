@@ -14,6 +14,9 @@ internal static class GalleryLayoutCatalog
         // Review 15.11.: how many tags the Post segment lists as chips.
         ("settings.galleryPostTagChipLimit", "Tags listed in the Post panel", "Tags im Post-Panel"),
         ("settings.galleryPostTagChipLimitHint", "How many tags the Post segment of the gallery lists as chips. The rest becomes one “+N more” chip; the whole list is one click away in the Tags segment. Default {0}, from {1} to {2}.", "Wie viele Tags der Post-Abschnitt der Galerie als Chips auflistet. Der Rest wird zu einem einzigen Chip „+N weitere“; die ganze Liste ist im Tags-Abschnitt einen Klick entfernt. Standard {0}, von {1} bis {2}."),
+        // Gallery tag sidebar: maximum height of the expanded thread dock.
+        ("settings.galleryThreadDockHeight", "Maximum height of the thread dock", "Maximale Höhe des Thread-Docks"),
+        ("settings.galleryThreadDockHeightHint", "Maximum height of the expanded thread dock in the gallery tag panel, in dip (capped at half the panel height so media tags remain reachable). Default {0}, from {1} to {2}.", "Maximale Höhe des ausgeklappten Thread-Docks im Tag-Panel der Galerie in DIP (auf die halbe Panelhöhe begrenzt, damit Medien-Tags erreichbar bleiben). Standard {0}, von {1} bis {2}."),
         // GL3: the layout menu (the "Layout" button beside "More" and the right click on free dock area).
         ("gallery.spread.single", "Single page", "Einzelseite"),
         ("gallery.spread.ltr", "Two pages left to right", "Doppelseite von links nach rechts"),

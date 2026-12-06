@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Serilog;
@@ -10,12 +11,15 @@ namespace MeowChan.Desktop.Theming;
 
 internal sealed record UserTheme(Guid Id, string Name, ThemeTokenTheme BaseTheme, ThemeColorOverrides Overrides)
 {
+    internal ThemeTokenDocument? Document { get; init; }
+    internal Guid? PackageId { get; init; }
+    internal bool FollowsSystem => Document?.Variants.Count == 2;
     internal string Preference => ThemePreference.ForUser(Id);
 }
 
 internal enum UserThemeError { None, InvalidName, DuplicateName }
 
-/// <summary>Named one-base palettes saved alongside the independent Dark and Light colour overrides.</summary>
+/// <summary>Named palettes and versioned documents saved alongside the independent Dark and Light colour overrides.</summary>
 public sealed class UserThemeLibrary
 {
     internal const int MaximumNameLength = 80;
@@ -44,14 +48,20 @@ public sealed class UserThemeLibrary
     }
 
     internal UserThemeError TryAdd(string? name, ThemeTokenTheme baseTheme, ThemeColorOverrides overrides,
-        out UserThemeLibrary library, out UserTheme? theme)
+        out UserThemeLibrary library, out UserTheme? theme, ThemeTokenDocument? document = null, Guid? packageId = null)
     {
         library = this;
         theme = null;
         UserThemeError error = ValidateName(name, out string normalized);
         if (error != UserThemeError.None) return error;
 
-        theme = new UserTheme(Guid.NewGuid(), normalized, baseTheme, KeepBase(baseTheme, overrides));
+        if (document != null)
+        {
+            document = document.WithColors(baseTheme, overrides) with { Meta = document.Meta with { Name = normalized } };
+            theme = new UserTheme(Guid.NewGuid(), normalized, document.DefaultBase, ThemeTokenResolver.ColorOverrides(document))
+                { Document = document, PackageId = packageId };
+        }
+        else theme = new UserTheme(Guid.NewGuid(), normalized, baseTheme, KeepBase(baseTheme, overrides));
         library = new UserThemeLibrary(Themes.Add(theme));
         return UserThemeError.None;
     }
@@ -66,10 +76,16 @@ public sealed class UserThemeLibrary
         return UserThemeError.None;
     }
 
-    internal UserThemeLibrary Update(UserTheme theme, ThemeColorOverrides overrides)
+    internal UserThemeLibrary Update(UserTheme theme, ThemeColorOverrides overrides, ThemeTokenTheme? variant = null)
     {
         ArgumentNullException.ThrowIfNull(theme);
         UserTheme current = Find(theme.Preference) ?? throw new ArgumentException("The theme is no longer in the library.", nameof(theme));
+        if (current.Document is { } document)
+        {
+            ThemeTokenDocument updated = document.WithColors(variant ?? current.BaseTheme, overrides);
+            return ReferenceEquals(document, updated) ? this : new UserThemeLibrary(Themes.Replace(current,
+                current with { Overrides = ThemeTokenResolver.ColorOverrides(updated), Document = updated }));
+        }
         ThemeColorOverrides next = KeepBase(current.BaseTheme, overrides);
         return current.Overrides.Equals(next) ? this : new UserThemeLibrary(Themes.Replace(current, current with { Overrides = next }));
     }
@@ -120,6 +136,18 @@ public sealed class UserThemeLibrary
     }
 
     private bool SameAs(UserThemeLibrary other) => ReferenceEquals(this, other) || Themes.SequenceEqual(other.Themes);
+
+    internal bool ReferencesPackage(Guid id) => Themes.Any(theme => theme.PackageId == id);
+
+    internal UserThemeLibrary ForPortableSettings() => Themes.IsEmpty ? this
+        : new UserThemeLibrary(Themes.Select(theme => theme with
+        {
+            PackageId = null,
+            Document = theme.Document?.WithoutPackageAssets(),
+        }).ToImmutableArray());
+
+    internal static bool IsPackLicense(string? license) => license is { Length: > 0 and <= DesignTokenBounds.MaxMetadataLength }
+        && !string.IsNullOrWhiteSpace(license) && !license.Any(c => char.IsControl(c) || c is '\u2028' or '\u2029');
 
     private static ThemeColorOverrides KeepBase(ThemeTokenTheme baseTheme, ThemeColorOverrides overrides)
     {
@@ -177,8 +205,26 @@ public sealed class UserThemeLibrary
         private static UserTheme? ReadTheme(JsonElement entry, ICollection<string> droppedSeeds)
         {
             if (entry.ValueKind != JsonValueKind.Object || !Guid.TryParseExact(StringProperty(entry, "Id"), "N", out Guid id) ||
-                id == Guid.Empty || !TryNormalizeName(StringProperty(entry, "Name"), out string name) ||
-                !entry.TryGetProperty("Seeds", out JsonElement seeds) || seeds.ValueKind != JsonValueKind.Object) return null;
+                id == Guid.Empty || !TryNormalizeName(StringProperty(entry, "Name"), out string name)) return null;
+
+            if (entry.TryGetProperty("Document", out JsonElement json))
+            {
+                if (json.ValueKind != JsonValueKind.Object) return null;
+                ThemeTokenParseResult parsed = ThemeTokenDocumentFile.Parse(Encoding.UTF8.GetBytes(json.GetRawText()),
+                    DesignTokenBounds.ThemeTokenMaxEntriesMaximum, DesignTokenBounds.ThemeFileLimitKiBMaximum * 1024, savedTheme: true);
+                if (!parsed.Success || parsed.Document is not { SourceFormatVersion: DesignTokenContract.FormatVersionV2 } document ||
+                    document.Meta.Name != name) return null;
+                Guid? packageId = null;
+                if (entry.TryGetProperty("PackageId", out JsonElement package))
+                {
+                    if (package.ValueKind != JsonValueKind.String || !Guid.TryParseExact(package.GetString(), "N", out Guid parsedId)
+                        || parsedId == Guid.Empty || !IsPackLicense(document.Meta.License)) return null;
+                    packageId = parsedId;
+                }
+                return new UserTheme(id, name, document.DefaultBase, ThemeTokenResolver.ColorOverrides(document))
+                    { Document = document, PackageId = packageId };
+            }
+            if (!entry.TryGetProperty("Seeds", out JsonElement seeds) || seeds.ValueKind != JsonValueKind.Object) return null;
 
             ThemeTokenTheme? baseTheme = StringProperty(entry, "Base") switch
             {
@@ -205,6 +251,14 @@ public sealed class UserThemeLibrary
                 writer.WriteStartObject();
                 writer.WriteString("Id", theme.Id.ToString("N"));
                 writer.WriteString("Name", theme.Name);
+                if (theme.Document is { } document)
+                {
+                    if (theme.PackageId is { } pack) writer.WriteString("PackageId", pack.ToString("N"));
+                    writer.WritePropertyName("Document");
+                    writer.WriteRawValue(ThemeTokenDocumentFile.SerializeV2(document));
+                    writer.WriteEndObject();
+                    continue;
+                }
                 writer.WriteString("Base", theme.BaseTheme == ThemeTokenTheme.Dark ? ThemeColorOverrides.DarkKey : ThemeColorOverrides.LightKey);
                 writer.WriteStartObject("Seeds");
                 foreach (var (seed, hex) in theme.Overrides.For(theme.BaseTheme).OrderBy(pair => pair.Key, StringComparer.Ordinal))

@@ -47,15 +47,12 @@ public partial class ArchivePage
                     new TextBlock { Text = change is null ? "" : ReaderChangeLabel(change), TextWrapping = TextWrapping.Wrap })
             };
             AutomationProperties.SetName(list, title);
-            TextBlock status = new()
-            {
-                Text = changes.Count == 0 ? Texts.T("reader.changes.empty") : null,
-                IsVisible = changes.Count == 0,
-                TextWrapping = TextWrapping.Wrap
-            };
-            Grid body = new() { Margin = new Thickness(16, 0, 16, 12), Children = { list, status } };
+            // No changes: the calm empty state stands where the list would be (rule 2.6).
+            WorkspaceEmptyState status = WorkspaceEmptyState.Create("ReaderChangesEmpty", Texts.T("reader.changes.empty"));
+            status.IsVisible = changes.Count == 0;
+            Grid body = new() { Children = { list, status } };
             Button close = new() { Content = Texts.T("action.close") };
-            Button jump = new() { Content = Texts.T("reader.changes.jump"), IsVisible = changes.Count > 0, IsEnabled = list.SelectedIndex >= 0 };
+            Button jump = new() { Classes = { "primary" }, Content = Texts.T("reader.changes.jump"), IsVisible = changes.Count > 0, IsEnabled = list.SelectedIndex >= 0 };
             list.SelectionChanged += (_, _) => jump.IsEnabled = list.SelectedItem is ReaderPostChange;
             void Open()
             {
@@ -66,7 +63,7 @@ public partial class ArchivePage
             close.Click += (_, _) => dialog.Close();
             DialogEscape.Attach(dialog, close: () => dialog.Close());
             dialog.Opened += (_, _) => { if (!list.IsVisible) close.Focus(); else list.Focus(); };
-            DialogWindow.Frame(dialog, DialogFrame.Build(null, body, DialogFooter.Build(close, new Control[] { jump }), fillBody: true), modal: true);
+            DialogWindow.Frame(dialog, DialogFrame.Build(null, DialogFrame.Body(body), DialogFooter.Build(jump, new Control[] { close }), fillBody: true), modal: true);
             _readerChangesDialog = dialog;
             string? target = await dialog.ShowDialog<string?>(owner);
             _readerChangesDialog = null;

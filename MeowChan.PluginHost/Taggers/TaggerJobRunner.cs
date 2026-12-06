@@ -7,9 +7,20 @@ namespace MeowChan.PluginHost.Taggers;
 /// <summary>Reads a range of one medium's verified bytes. The host media layer owns paths and integrity.</summary>
 internal delegate Task<byte[]> TaggerMediaReader(long offset, int count, CancellationToken cancellationToken);
 
-/// <summary>One medium to tag, identified by content. No path or archive identity reaches the tagger.</summary>
+/// <summary>Where a medium came from. Remote media (for example a Booru post) needs a positive, revocable release.</summary>
+internal enum TaggerMediaOrigin { Local, Remote }
+
+/// <summary>
+/// One medium to tag, identified by content. No path or archive identity reaches the tagger. Remote media is only
+/// processed while <paramref name="Release"/> answers true; it is asked again before hashing, before the hand-over,
+/// at every read and before results are stored, so a content revocation stops the medium at the next step.
+/// </summary>
 internal sealed record TaggerJobItem(string MediaSha256, long Length, TaggerMediaKind Kind, string MimeType,
-    TaggerMediaReader Read, int? PixelWidth = null, int? PixelHeight = null, long? DurationMilliseconds = null);
+    TaggerMediaReader Read, int? PixelWidth = null, int? PixelHeight = null, long? DurationMilliseconds = null,
+    TaggerMediaOrigin Origin = TaggerMediaOrigin.Local, Func<bool>? Release = null)
+{
+    internal bool IsReleased => Origin == TaggerMediaOrigin.Local || Release?.Invoke() == true;
+}
 
 /// <summary>
 /// A tagging job. <see cref="Rerun"/> also tags media that this tagger and model revision already tagged (explicit
@@ -68,7 +79,7 @@ internal sealed class TaggerJobRunner(TaggerRegistry registry, TagSuggestionStor
         foreach (TaggerJobItem item in job.Items)
         {
             if (!job.Rerun && AlreadyTagged(snapshot, registration, item.MediaSha256)) skipped++;
-            else if (!Accepts(tagger, settings, item)) excluded++;
+            else if (!item.IsReleased || !Accepts(tagger, settings, item)) excluded++;
             else work.Add(item);
         }
 
@@ -89,6 +100,7 @@ internal sealed class TaggerJobRunner(TaggerRegistry registry, TagSuggestionStor
                 BatchOutcome outcome = await RunBatchAsync(registration, grant, batch, job.TaggerSettings, settings,
                     value => Report(value), lifetime.Token).ConfigureAwait(false);
                 EnsureCurrent();
+                outcome = DropRevoked(outcome, batch);
                 if (outcome.Runs is null)
                 {
                     failed += batch.Length;
@@ -137,6 +149,13 @@ internal sealed class TaggerJobRunner(TaggerRegistry registry, TagSuggestionStor
         TaggerJobResult Result(TaggerJobStatus status) => new(status, total, tagged, skipped, excluded, failed, rejected, suggestions);
     }
 
+    // A release revoked while the batch ran: the whole batch fails closed and nothing is stored.
+    private static BatchOutcome DropRevoked(BatchOutcome outcome, TaggerJobItem[] batch)
+    {
+        if (outcome.Runs is null || batch.All(item => item.IsReleased)) return outcome;
+        return new BatchOutcome(null);
+    }
+
     private sealed record BatchOutcome(IReadOnlyList<TagSuggestionRunInput>? Runs, bool Invalid = false);
 
     private static async Task<BatchOutcome> RunBatchAsync(TaggerRegistration registration, TaggerGrant grant, TaggerJobItem[] batch,
@@ -154,12 +173,42 @@ internal sealed class TaggerJobRunner(TaggerRegistry registry, TagSuggestionStor
             inputs[index] = new TaggerMediaInput("item-" + index.ToString(System.Globalization.CultureInfo.InvariantCulture), item.Kind,
                 item.MimeType, item.Length, item.MediaSha256, token, item.PixelWidth, item.PixelHeight, item.DurationMilliseconds);
         }
+        if (batch.Any(item => !item.IsReleased)) return new BatchOutcome(null);
+        using BatchServicesLifetime services = new(cancellationToken);
+        BatchAssetReader reader = new(byToken, settings, grant, services.Token);
+        if (grant.HashFields != TaggerHashFields.None)
+        {
+            Task prepare = Task.Run(async () =>
+            {
+                for (int index = 0; index < inputs.Length; index++)
+                {
+                    if (!batch[index].IsReleased) throw new OperationCanceledException("The media release was revoked.");
+                    inputs[index] = await TaggerFingerprints.AddAsync(inputs[index], grant.HashFields, reader, cancellationToken)
+                        .ConfigureAwait(false);
+                }
+            }, cancellationToken);
+            try
+            {
+                await prepare.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                ObserveLateFailure(prepare);
+                throw;
+            }
+            catch (Exception error) when (error is not OutOfMemoryException)
+            {
+                registration.Binding.Log.Write(PluginLogLevel.Warning, "A tagger batch could not prepare its fingerprints.");
+                return new BatchOutcome(null);
+            }
+        }
+        cancellationToken.ThrowIfCancellationRequested();
+        // The hand-over to the plugin: every medium needs its release at this moment.
+        if (batch.Any(item => !item.IsReleased)) return new BatchOutcome(null);
         TaggerBatchRequest request = new(tagger.Key, Guid.NewGuid().ToString("N"), inputs, TagSuggestionSettings.ConfidenceFloor,
             settings.MaximumSuggestionsPerItem, taggerSettings, registration.Binding.Configuration.Revision);
         SdkValidation.ThrowIfInvalid(SdkValidation.ValidateTaggerRequest(request, tagger));
 
-        using BatchServicesLifetime services = new(cancellationToken);
-        BatchAssetReader reader = new(byToken, settings, grant, services.Token);
         IHostHttp http = new TaggerHttp(registration, grant, settings.BatchHttpRequests, services.Token);
         BatchResources resources = new(registration.Binding.Resources, grant, services.Token);
         PluginCallContext context = new(registration.Binding.Configuration, http, reader, resources, QuietLog.Instance);
@@ -167,6 +216,8 @@ internal sealed class TaggerJobRunner(TaggerRegistry registry, TagSuggestionStor
         Task<TaggerBatchResult> invocation = Task.Run(() =>
         {
             grant.Token.ThrowIfCancellationRequested();
+            cancellationToken.ThrowIfCancellationRequested();
+            if (batch.Any(item => !item.IsReleased)) throw new OperationCanceledException("The media release was revoked.");
             return registration.Invoke(request, context, progress, services.Token);
         }, cancellationToken);
         TaggerBatchResult result;
@@ -323,7 +374,8 @@ internal sealed class TaggerJobRunner(TaggerRegistry registry, TagSuggestionStor
 
         public async Task<ImageAssetChunk> ReadImageAsync(string assetToken, long offset, int count, CancellationToken cancellationToken = default)
         {
-            if (lifetime.IsCancellationRequested || grant.Token.IsCancellationRequested || assetToken is null || !items.TryGetValue(assetToken, out TaggerJobItem? item))
+            if (lifetime.IsCancellationRequested || grant.Token.IsCancellationRequested || assetToken is null || !items.TryGetValue(assetToken, out TaggerJobItem? item)
+                || !item.IsReleased)
                 throw new InvalidOperationException("The asset is not part of the current tagger batch.");
             if (offset < 0 || offset > item.Length || count <= 0 || count > SdkLimits.MaximumImageChunkBytes)
                 throw new ArgumentOutOfRangeException(nameof(count), "The read is outside the asset or the chunk limit.");
@@ -344,6 +396,7 @@ internal sealed class TaggerJobRunner(TaggerRegistry registry, TagSuggestionStor
             if (bytes.Length != length) throw new InvalidDataException("The media source returned a different number of bytes.");
             grant.Token.ThrowIfCancellationRequested();
             linked.Token.ThrowIfCancellationRequested();
+            if (!item.IsReleased) throw new InvalidOperationException("The media release was revoked.");
             return new ImageAssetChunk(offset, bytes, offset + length >= item.Length);
         }
 

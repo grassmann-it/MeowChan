@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
@@ -106,8 +107,18 @@ internal partial class FirstRunSetupWindow
     {
         if (_busy || _closed) return;
         _sourcesSkipped = false;
+        bool hadFocus = SetupSourcesAllButton.IsFocused;
         foreach ((_, CheckBox toggle) in _sourceToggles) toggle.IsChecked = true;
         RefreshSourceStepLabels();
+        // The button disables itself once everything is checked; hand the keyboard focus on instead of dropping it.
+        if (hadFocus && !SetupSourcesAllButton.IsEnabled)
+        {
+            Control? next = SetupSourcesSkipButton.IsEffectivelyVisible && SetupSourcesSkipButton.IsEffectivelyEnabled
+                ? SetupSourcesSkipButton
+                : _sourceToggles.Select(item => (Control)item.Toggle)
+                    .FirstOrDefault(toggle => toggle.IsEffectivelyVisible && toggle.IsEffectivelyEnabled);
+            next?.Focus(NavigationMethod.Tab);
+        }
     }
 
     private void OnSetupSourcesSkipClick(object? sender, RoutedEventArgs e)

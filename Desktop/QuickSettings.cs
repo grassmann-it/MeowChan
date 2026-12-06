@@ -68,6 +68,7 @@ internal sealed class QuickChoiceField : QuickSettingField
     }
 
     internal IReadOnlyList<QuickSettingChoice> Choices { get; }
+    internal Func<Config, string?>? UnlistedValueLabel { get; init; }
     internal override QuickSettingKind Kind => QuickSettingKind.Choice;
     internal override string Read(Config config) => _get(config);
 
@@ -166,8 +167,14 @@ internal static class QuickSetting
 /// <summary>One line of a popover's layout (RL1): a section heading, a setting, or a switch or action of the session.</summary>
 internal abstract record QuickSettingsEntry;
 
-/// <summary>A heading over the rows that follow, up to the next heading.</summary>
-internal sealed record QuickSettingsSection(string TitleKey) : QuickSettingsEntry;
+/// <summary>One category tab of a popover (R15): the id the sections name in <see cref="QuickSettingsSection.TabId"/> and the key of its title.</summary>
+internal sealed record QuickSettingsTab(string Id, string TitleKey);
+
+/// <summary>
+/// A heading over the rows that follow, up to the next heading. <paramref name="TabId"/> names the tab that shows the section (null: the first
+/// tab; ignored by a popover without tabs). Rows before the first section belong to the first tab.
+/// </summary>
+internal sealed record QuickSettingsSection(string TitleKey, string? TabId = null) : QuickSettingsEntry;
 
 /// <summary>
 /// A setting row. <paramref name="WhenFieldId"/> names an earlier on/off setting of the same popover: the row exists only while that one
@@ -191,6 +198,8 @@ internal sealed class QuickSettingsSession
 {
     /// <summary>The rows the page offers right now (read again whenever the popover looks).</summary>
     internal required Func<IReadOnlyList<QuickSettingsSessionItem>> Items { get; init; }
+    internal Func<int>? ActiveCount { get; init; }
+    internal Action? Reset { get; init; }
     /// <summary>The page's session state changed (a switch, a thread change): open popovers read their rows again.</summary>
     internal event Action? Changed;
     internal void RaiseChanged() => Changed?.Invoke();
@@ -203,10 +212,23 @@ internal sealed class QuickSettingsSession
 /// without one it is the plain list of its fields.
 /// </summary>
 internal sealed record QuickSettingsSpec(string Surface, string TitleKey, string AllSettingsKey, IReadOnlyList<QuickSettingField> Fields,
-    IReadOnlyList<QuickSettingsEntry>? Layout = null)
+    IReadOnlyList<QuickSettingsEntry>? Layout = null, IReadOnlyList<QuickSettingsTab>? Tabs = null)
 {
-    internal static QuickSettingsSpec WithLayout(string surface, string titleKey, string allSettingsKey, IReadOnlyList<QuickSettingsEntry> layout)
+    internal static QuickSettingsSpec WithLayout(string surface, string titleKey, string allSettingsKey, IReadOnlyList<QuickSettingsEntry> layout,
+        IReadOnlyList<QuickSettingsTab>? tabs = null)
     {
+        if (tabs != null)
+        {
+            if (tabs.Any(tab => string.IsNullOrWhiteSpace(tab.Id) || string.IsNullOrWhiteSpace(tab.TitleKey)))
+                throw new ArgumentException("A tab needs an id and a title key.", nameof(tabs));
+            if (tabs.Select(tab => tab.Id).Distinct(StringComparer.Ordinal).Count() != tabs.Count)
+                throw new ArgumentException("The ids of the tabs must differ.", nameof(tabs));
+        }
+        foreach (QuickSettingsSection section in layout.OfType<QuickSettingsSection>().Where(section => section.TabId != null))
+        {
+            if (tabs == null || !tabs.Any(tab => string.Equals(tab.Id, section.TabId, StringComparison.Ordinal)))
+                throw new ArgumentException("A section names a tab the popover does not have: " + section.TabId, nameof(layout));
+        }
         QuickSettingField[] fields = layout.OfType<QuickSettingsFieldEntry>().Select(entry => entry.Field).ToArray();
         string[] seen = new string[fields.Length];
         for (int i = 0; i < fields.Length; i++)
@@ -220,7 +242,7 @@ internal sealed record QuickSettingsSpec(string Surface, string TitleKey, string
             if (parent < 0 || parent >= self || fields[parent].Kind != QuickSettingKind.Toggle)
                 throw new ArgumentException("A conditional row follows the on/off setting it depends on: " + entry.Field.Id, nameof(layout));
         }
-        return new QuickSettingsSpec(surface, titleKey, allSettingsKey, fields, layout);
+        return new QuickSettingsSpec(surface, titleKey, allSettingsKey, fields, layout, tabs);
     }
 }
 

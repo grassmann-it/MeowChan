@@ -1,4 +1,5 @@
 using System;
+using MeowChan.Archive;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -44,7 +45,7 @@ internal sealed record MediaLibraryTileRow(MediaLibraryTile Tile, int Index, Fun
         : Entry.BooruPostId is { } postId ? Texts.T("booru.tabs.post", postId)
         : IsImported ? Texts.T("import.media.tile", Entry.ThreadTitle)
         : IsFolderFile ? Texts.T("folderSource.media.board", Entry.ThreadTitle)
-        : Texts.T("media.tile.thread", string.IsNullOrWhiteSpace(Entry.ThreadTitle) ? "#" + Entry.Thread.Thread : Entry.ThreadTitle);
+        : Texts.T("media.tile.thread", ThreadTitleText.Display(Entry.Thread, Entry.ThreadTitle, null));
     public string Detail => Entry.Presence == MediaLibraryPresence.Missing ? Texts.T("media.tile.missing")
         : Entry.Unassigned && !IsProviderMedium && !IsImported && !IsFolderFile ? Texts.T("media.tile.unassigned")
         : Entry.Length is long length ? SizeText.Format(length) : string.Empty;
@@ -102,6 +103,8 @@ internal sealed partial class MediaLibraryTileView : UserControl
     private readonly Button _duplicatesLink = new() { Name = "MediaTileDuplicates", Padding = new Thickness(0), Classes = { "link" }, IsVisible = false,
         Focusable = false, IsTabStop = false, HorizontalAlignment = HorizontalAlignment.Left, HorizontalContentAlignment = HorizontalAlignment.Left };
     private readonly MediaBadgeView _badges = new() { Name = "MediaTileBadges", Options = MediaBadgeOptions.MediaPage, IsTabStop = false };
+    private readonly WrapPanel _footer;
+    private readonly TagRow _tags;
     private string _sentence = string.Empty;
     private readonly ToggleButton _favoriteToggle = WorkspaceChips.CreateFavoriteToggle("MediaTileFavoriteToggle");
     private readonly TextBlock _favorite = new TextBlock { Name = "MediaTileFavorite", MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis, IsVisible = false }.CaptionText();
@@ -115,8 +118,11 @@ internal sealed partial class MediaLibraryTileView : UserControl
         Focusable = false, IsTabStop = false, BorderThickness = new Thickness(0), VerticalAlignment = VerticalAlignment.Center };
     private Bitmap? _bitmap;
     private MediaTileAppearance _appearance = MediaTileMetrics.Standard;
+    private MediaTileCaption _appliedCaption;
+    private bool _stretchToCell;
     /// <summary>True while the tile shows a verified thumbnail or video poster.</summary>
     internal bool HasThumbnail => _bitmap != null;
+    internal TileLoadingSkeleton LoadingSkeleton => _tile.LoadingSkeleton;
     /// <summary>Where the picture is drawn, in the preview's coordinates.</summary>
     internal Rect PictureBounds => _tile.PictureBounds;
     private CancellationTokenSource? _loading;
@@ -162,8 +168,37 @@ internal sealed partial class MediaLibraryTileView : UserControl
     internal Func<bool>? CanToggleFavorite { get; set; }
     /// <summary>Set by the page: whether the shown occurrence is in the tagging queue (MP1). Null: no queue mark.</summary>
     internal Func<MediaLibraryEntry, bool>? InTagQueue { get; set; }
+    /// <summary>Set by the page: whether the shown occurrence is persistently marked for deletion (Q3-C, in-memory index, no file I/O). Null: no mark.</summary>
+    internal Func<MediaLibraryEntry, bool>? IsRejected
+    {
+        get => _isRejected;
+        set
+        {
+            _rejectRow = null; // another source answers now: the known answer is not its
+            _isRejected = value;
+        }
+    }
+    private Func<MediaLibraryEntry, bool>? _isRejected;
+    // Q3-C (Astra review UIX-13): the deletion-mark answer belongs to the bound row. It is asked at a bind and again when the page reports a
+    // change (RefreshRejectBadge: a mark, its revision or the content boundary). A refresh of anything else (the queue, a caption part, the
+    // language) keeps it, so an unchanged refresh asks nothing: the page's query projects the entry's identity once per ask, and every realized
+    // tile used to pay for it on every refresh. A tile that left the tree may have missed the page's report (it reaches realized containers only)
+    // and asks again when it returns.
+    private MediaLibraryTileRow? _rejectRow;
+    private bool _rejected;
     /// <summary>The shared badge view over the shown picture (tests and smokes read its state and plan).</summary>
     internal MediaBadgeView Badges => _badges;
+    /// <summary>True in the Media page's filling grid: the tile and its preview use the whole cell, so half of the configured gap on each side is the exact visual gap.</summary>
+    internal bool StretchToCell
+    {
+        get => _stretchToCell;
+        set
+        {
+            if (_stretchToCell == value) return;
+            _stretchToCell = value;
+            ApplyAppearance();
+        }
+    }
     /// <summary>The badge sentence in the tile's name (every fact of the medium, also the ones the Layout menu hides; empty when there is none).</summary>
     internal string BadgeDescription => _sentence;
     /// <summary>The favourite toggle (tests and smokes).</summary>
@@ -185,22 +220,30 @@ internal sealed partial class MediaLibraryTileView : UserControl
         }
     }
 
+    /// <summary>The tile's inner inset: the designed <see cref="WorkspaceMetrics.Space8"/> on every side, with the reserved selection bar taken out
+    /// of the start side so the content keeps one inset on every side of the selection card.</summary>
+
     private void ApplyAppearance()
     {
         MediaTileAppearance a = _appearance;
-        MaxWidth = a.CellWidth; Height = a.CellHeight;
-        _tile.SetPreviewSize(a.PictureWidth, a.PreviewHeight);
+        MaxWidth = StretchToCell ? double.PositiveInfinity : a.CellWidth; Height = a.CellHeight;
+        _tile.Margin = new Thickness(a.Gap / 2);
+        _tile.SetPreviewSize(a.PictureWidth, a.PreviewHeight, StretchToCell);
         _tile.Title.IsVisible = a.Shows(MediaTileCaption.Name);
         _threadLink.IsVisible = a.Shows(MediaTileCaption.Source);
+        _footer.IsVisible = _tags.IsVisible = a.Shows(MediaTileCaption.Details);
+        // A gap-only change is pure layout: the badge view replans from the new slot, but text, tooltips and the accessible sentence stay untouched.
+        if (_appliedCaption == a.Caption) return;
+        _appliedCaption = a.Caption;
         Present(); // the badges and the tile's name follow; the preview and its bitmap stay
     }
 
     /// <summary>Taller than an archive cell: preview, name, thread, footer and the favorite/tag row plus margins. The page's panel uses it as cell height.</summary>
-    internal const double TileHeight = MediaTileMetrics.MediumPreviewHeight + MediaTileMetrics.BaseBelowPreview;
+    internal const double TileHeight = MediaTileMetrics.MediumPreviewHeight + MediaTileMetrics.BaseBelowPreview - MediaTileMetrics.DetailsLine;
 
     public MediaLibraryTileView()
     {
-        MaxWidth = _appearance.CellWidth; Height = _appearance.CellHeight;
+        Height = _appearance.CellHeight;
         AutomationProperties.SetAutomationId(_placeholder, "MediaTilePreviewStatus");
         _favoriteToggle.Focusable = false;
         AutomationProperties.SetAutomationId(_favoriteToggle, "MediaTileFavoriteToggle");
@@ -209,12 +252,12 @@ internal sealed partial class MediaLibraryTileView : UserControl
         MediaTileView grid = _tile = new(_placeholder, _favoriteToggle, _badges, "MediaTileSelected",
             favoriteAtTopLeft: true, canRevealBooruPreview: () =>
                 DataContext is MediaLibraryTileRow row && _bitmap is not null && CurrentThumbnailTreatment == BooruPreviewTreatment.Blur
-                && (ThumbnailAllowed is not { } allowed || allowed(row.Tile, false) == true))
+                && (ThumbnailAllowed is not { } allowed || allowed(row.Tile, false) == true), selectionRing: true)
         {
-            Margin = new Thickness(WorkspaceMetrics.Space8), RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,Auto"), RowSpacing = 2
+            Margin = new Thickness(_appearance.Gap / 2), RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,Auto"), RowSpacing = 2
         };
         AutomationProperties.SetAutomationId(grid, "MediaLibraryTileContent");
-        grid.SetPreviewSize(_appearance.PictureWidth, _appearance.PreviewHeight);
+        grid.SetPreviewSize(_appearance.PictureWidth, _appearance.PreviewHeight, StretchToCell);
         _favoriteToggle.Click += async (_, e) =>
         {
             e.Handled = true; // The tile itself is not activated by its star.
@@ -239,9 +282,9 @@ internal sealed partial class MediaLibraryTileView : UserControl
         // A link, not a chip: no frame (the theme's button outline made it look like a boxed chip of its own).
         _threadLink.MinHeight = 0; _threadLink.BorderThickness = new Thickness(0);
         foreach (Control part in new Control[] { _duplicatesLink, _detail }) part.VerticalAlignment = VerticalAlignment.Center;
-        WrapPanel footer = new() { ItemSpacing = 8, LineSpacing = 0, Children = { _duplicatesLink, _detail } };
+        WrapPanel footer = _footer = new() { Name = "MediaTileDetails", ItemSpacing = 8, LineSpacing = 0, Children = { _duplicatesLink, _detail } };
         grid.Children.Add(footer); Grid.SetRow(footer, 3);
-        TagRow tags = new() { Name = "MediaTileTags", ClipToBounds = true, Children = { _favorite } };
+        TagRow tags = _tags = new() { Name = "MediaTileTags", ClipToBounds = true, Children = { _favorite } };
         for (int index = 0; index < _tagChips.Length; index++)
         {
             Avalonia.Controls.Shapes.Path mark = WorkspaceChips.CreateThreadMark();
@@ -273,6 +316,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
         foreach (TextBlock text in new[] { _thread, _detail, _duplicates, _favorite, _moreTags }) text.Classes.Add("workspace-meta");
         Content = grid;
         InitializeAffordances(); // the "+N" link, the badge zones, the chips' menus (MediaLibraryTileView.Affordances.cs)
+        ApplyAppearance(); // the dense default hides the optional rows before the first bind
         AddHandler(PointerPressedEvent, (_, e) =>
         {
             if (e.Source is Visual hit && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed
@@ -384,15 +428,25 @@ internal sealed partial class MediaLibraryTileView : UserControl
     // parts hide from the picture.
     private void UpdateBadges(MediaLibraryTileRow? row)
     {
-        if (row == null) { Badges.Clear(); _sentence = string.Empty; return; }
-        MediaBadgeState full = MediaLibraryBadges.ForRow(row, InTagQueue?.Invoke(row.Entry) == true);
+        if (row == null) { Badges.Clear(); _sentence = string.Empty; _rejectRow = null; return; }
+        MediaBadgeState full = MediaLibraryBadges.ForRow(row, InTagQueue?.Invoke(row.Entry) == true, RejectedNow(row));
         _sentence = MediaBadgeSentences.Get(full, Badges.Options);
         _tile.ShowBadges(MediaLibraryBadges.Visible(full, _appearance));
     }
 
+    // The known deletion-mark answer of the bound row; asked again only when the row, the source or the page's report says so.
+    private bool RejectedNow(MediaLibraryTileRow row)
+    {
+        if (_isRejected is not { } isRejected) return false;
+        if (!ReferenceEquals(_rejectRow, row)) _rejected = isRejected(row.Entry);
+        _rejectRow = row;
+        return _rejected;
+    }
+
     /// <summary>
     /// MP1: refreshes the queue badge for the occurrence and puts it into the tile's name. Cheap (one set lookup, nothing built when the state
-    /// is the same): the page calls it on the realized tiles when the queue changed, without rebuilding them.
+    /// is the same): the page calls it on the realized tiles when the queue changed, without rebuilding them. The deletion mark keeps its known
+    /// answer (see <see cref="RefreshRejectBadge"/>).
     /// </summary>
     internal void RefreshQueueBadge()
     {
@@ -400,6 +454,29 @@ internal sealed partial class MediaLibraryTileView : UserControl
         string before = _sentence;
         UpdateBadges(row);
         if (!ReferenceEquals(before, _sentence)) UpdateName(row);
+    }
+
+    /// <summary>
+    /// Q3-C: asks the deletion mark again for the shown occurrence and puts it into the tile's badge and accessible name without rebuilding
+    /// rows or reading files. The page calls it for the realized tiles when a mark, its revision or the content boundary changed.
+    /// </summary>
+    internal void RefreshRejectBadge()
+    {
+        _rejectRow = null; // the page reports a change: the known answer is void
+        RefreshQueueBadge();
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        // Back in the tree with a row but without a known answer (it left as voided): ask now, before anything shows the old mark.
+        if (_rejectRow == null && _isRejected != null && DataContext is MediaLibraryTileRow) RefreshQueueBadge();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        _rejectRow = null;
+        base.OnDetachedFromVisualTree(e);
     }
 
     /// <summary>Sets the favourite toggle (the badges are set by <see cref="UpdateBadges"/>).</summary>
@@ -511,6 +588,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
         }
         using CancellationTokenSource loading = new();
         _loading = loading;
+        _tile.SetLoading(true);
         _placeholder.Text = Texts.T("archive.loadingThumbnail");
         Interlocked.Increment(ref _pendingLoads);
         Bitmap? bitmap = null;
@@ -539,7 +617,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
             bitmap = null;
             ThumbnailWasCached = false;
             RefreshThumbnailTreatment(resetReveal: false);
-            _tile.Thumbnail = _bitmap;
+            _tile.ShowThumbnail(_bitmap, arrivedAsync: true);
             _placeholder.Text = _bitmap == null ? Texts.T("archive.previewUnavailable") : string.Empty;
         }
         catch (OperationCanceledException) { }
@@ -552,7 +630,11 @@ internal sealed partial class MediaLibraryTileView : UserControl
         {
             Discard(bitmap);
             Interlocked.Decrement(ref _pendingLoads);
-            if (ReferenceEquals(_loading, loading)) _loading = null;
+            if (ReferenceEquals(_loading, loading))
+            {
+                _loading = null;
+                _tile.SetLoading(false);
+            }
         }
 
         bool IsCurrent() => request == _request && _visible && ReferenceEquals(DataContext, row);
@@ -590,6 +672,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
         HoverPreview?.Clear(_tile.PictureSlot);
         ++_request;
         _loading?.Cancel(); _loading = null;
+        _tile.SetLoading(false);
         _tile.Thumbnail = null; Discard(_bitmap); _bitmap = null; ThumbnailWasCached = false;
         MediaLibraryTileRow? row = DataContext as MediaLibraryTileRow;
         _placeholder.Text = row?.Entry.Presence == MediaLibraryPresence.Missing ? Texts.T("media.tile.missing") : string.Empty;

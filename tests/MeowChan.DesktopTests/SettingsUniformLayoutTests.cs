@@ -116,7 +116,7 @@ public sealed class SettingsUniformLayoutTests
         {
             string where = " (line " + ((System.Xml.IXmlLineInfo)row).LineNumber + ")";
             Assert.True(row.Parent is { } parent && parent.Name.LocalName == "Border" && HasClass(parent, "settings-divider"), "A row needs its divider border" + where);
-            Assert.Equal(HasClass(row, "theme-actions-row") ? "*,340" : "*,280", (string?)row.Attribute("ColumnDefinitions"));
+            Assert.Equal("*,340", (string?)row.Attribute("ColumnDefinitions"));
             XElement[] cells = row.Elements().ToArray();
             Assert.True(cells.Length == 2, "A row is a label cell and one control" + where);
             Assert.True(cells[0].Name.LocalName == "StackPanel" && HasClass(cells[0], "settings-label"), "The first cell is the label cell" + where);
@@ -223,7 +223,7 @@ public sealed class SettingsUniformLayoutTests
     public void ConditionalRowsAreMarkedAndIndentedUnderTheirParent()
     {
         XElement[] rows = Markup().Descendants().Where(e => e.Attribute(Desktop + "SettingsConditional.When") != null).ToArray();
-        Assert.Equal(13, rows.Length);
+        Assert.Equal(15, rows.Length);
         foreach (XElement row in rows)
         {
             Assert.Equal("Border", row.Name.LocalName);
@@ -239,6 +239,11 @@ public sealed class SettingsUniformLayoutTests
         {
             XElement row = Assert.Single(rows, r => r.Descendants().Any(d => Name(d) == "AdaptiveRecheck" + interval + "SecondsInput"));
             Assert.Equal("{Binding AdaptiveRecheckEnabled}", (string?)row.Attribute(Desktop + "SettingsConditional.When"));
+        }
+        foreach (string bound in new[] { "Start", "End" })
+        {
+            XElement row = Assert.Single(rows, r => r.Descendants().Any(d => Name(d) == "SystemNotificationQuietHours" + bound + "Input"));
+            Assert.Equal("{Binding SystemNotificationQuietHoursEnabled}", (string?)row.Attribute(Desktop + "SettingsConditional.When"));
         }
         // The two slideshow sub-rows are one level deeper.
         Assert.Equal(2, rows.Count(r => HasClass(r, "settings-conditional-nested")));
@@ -274,7 +279,7 @@ public sealed class SettingsUniformLayoutTests
         foreach (Match m in Regex.Matches(markup, @"(?:Spacing|ColumnSpacing|RowSpacing)=""(?<v>[0-9.]+)"""))
             Assert.True(double.Parse(m.Groups["v"].Value, System.Globalization.CultureInfo.InvariantCulture) % 4 == 0, "Off the 4/8 dip grid: " + m.Value);
         Assert.Matches(@"ColumnSpacing=""\{StaticResource Workspace\.Space\.24\}""", markup);
-        Assert.Equal("280", MeowChan.Desktop.SettingsRowFactory.ControlColumnWidth);
+        Assert.Equal("340", MeowChan.Desktop.SettingsRowFactory.ControlColumnWidth);
     }
 
     private static bool IsHelp(XElement e) => e.Name.LocalName == "HelpButton";

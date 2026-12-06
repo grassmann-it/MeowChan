@@ -4,6 +4,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Notifications;
 using Avalonia.Media;
+using MeowChan.Desktop.Theming;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.Desktop.Controls;
@@ -139,6 +140,7 @@ internal sealed class WorkspaceBanner : Border
             IsHitTestVisible = false;
             Focusable = false;
             AutomationProperties.SetAccessibilityView(this, AccessibilityView.Raw);
+            IconRuntime.Follow(this, InvalidateVisual);
         }
 
         protected override Size MeasureOverride(Size availableSize) => new(IconSize, IconSize);
@@ -147,8 +149,16 @@ internal sealed class WorkspaceBanner : Border
         {
             base.Render(context);
             if (_owner.BorderBrush is not { } brush) return;
+            string role = IconFor(_owner._type);
+            Rect target = new(new Size(IconSize, IconSize));
+            if (IconRuntime.Replacement(role) is { } mask)
+            {
+                using (context.PushOpacityMask(new ImageBrush(mask), target))
+                    context.DrawRectangle(brush, null, target);
+                return;
+            }
             Pen pen = new(brush, 1.5, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
-            context.DrawGeometry(null, pen, WorkspaceIcons.GeometryOf(IconFor(_owner._type)));
+            context.DrawGeometry(null, pen, WorkspaceIcons.GeometryOf(role));
         }
     }
 }

@@ -36,6 +36,7 @@ namespace MeowChan
                 if (container is Avalonia.Controls.ContentControl { Presenter.Child: Desktop.MediaLibraryTileView tile })
                     tile.RefreshThumbnailTreatment();
             RefreshPanelBooruTreatment();
+            RefreshMediaDockPolicy();
         }
 
         internal void RefreshContentBoundary(bool localRatingsChanged = false)
@@ -45,6 +46,7 @@ namespace MeowChan
             if (MediaContentBoundary.SameRules(_contentProfile, profile) && !localRatingsChanged) return;
             _tileHoverPreview.Clear();
             _contentProfile = profile;
+            UnbindMediaDock();
             _stampBoundaryVersion++;
             RevokeSelectionComparisonForContentBoundary();
             RevokeContactSheetForContentBoundary();
@@ -56,15 +58,18 @@ namespace MeowChan
             _selectionTag?.CloseForLifetime();
             _selectionTableDialog?.Close();
             _presentIndex = null;
+            RefreshRejectBadges();
             // Source and board choices carry provider identities; rebuild them for the new boundary before they are read.
             _optionsFor = null;
             if (_providerEntries > 0)
             {
                 _sourceTagCache.Clear();
+                _sourceArtistCache.Clear();
                 InvalidateSizeOverview();
                 RefreshAudioProbeForContentBoundary();
                 Present(keepView: true, boundaryChanged: true);
             }
+            else SyncMediaDock();
         }
 
         private MediaContentBoundary? ContentBoundaryForPresentation() =>
@@ -79,16 +84,22 @@ namespace MeowChan
             return boundary is null ? entries : entries.Where(boundary.Allows).ToArray();
         }
 
+        private static bool IsProviderThumbnail(MediaLibraryEntry entry) =>
+            entry.BooruPostId != null || BooruMediaIdentity.IsProviderNamespace(entry.Thread);
+
         private bool? AllowsThumbnail(MediaLibraryTile tile, bool waitForProfile)
         {
             if (_lifetime.IsCancellationRequested) return false;
-            if (!tile.Occurrences.Any(entry => entry.BooruPostId != null)) return true;
+            if (!tile.Occurrences.Any(IsProviderThumbnail)) return true;
             return !waitForProfile && TryReadThumbnailBoundary is { } tryRead ? tryRead(Check) : Check();
 
             bool Check()
             {
                 MediaContentBoundary boundary = new(ReadContentProfile?.Invoke()?.Filter, ReadBooruCatalog);
-                return tile.Occurrences.All(boundary.Allows);
+                return tile.Occurrences.All(entry => !BooruMediaIdentity.IsProviderNamespace(entry.Thread)
+                    ? boundary.Allows(entry)
+                    : BooruMediaIdentity.TryGetPostKey(entry.Thread, out BooruPostKey post)
+                        && boundary.ReasonFor(post) == BooruContentReason.Allowed && boundary.Allows(entry));
             }
         }
     }

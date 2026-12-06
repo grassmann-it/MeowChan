@@ -1,44 +1,76 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Controls.Notifications;
 using Avalonia.Media.Imaging;
+using Avalonia.Threading;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 using MeowChan.Import;
+using MeowChan.Persistence;
 using MeowChan.Storage;
+using SkiaSharp;
 
 namespace MeowChan;
 
 public partial class MainWindow
 {
+    private const int MaxSimilarDimensionsCacheEntries = 4096;
+
+    private sealed record SimilarComparisonSource(
+        MediaLibraryEntry DisplayEntry,
+        GalleryEntry? FixedEntry,
+        Func<bool> AllowsSource);
+
+    private readonly ConcurrentDictionary<(string Sha256, long Length), PixelSize> _similarPhotoDimensions = new();
     private SimilarPhotosWindow? _similarPhotosWindow;
+    [SuppressMessage("Usage", "CA2213", Justification = "Non-owning reference to the active using scope in CompareSimilarMatchAsync; closed on boundary revocation and window close.")]
+    private MediaComparisonDialog? _similarComparisonDialog;
 
     internal SimilarPhotosWindow? SimilarPhotosWindowForTests => _similarPhotosWindow;
+    internal Func<MediaLibraryEntry, CancellationToken, Task>? AfterSimilarPhotoManifestForTests { get; set; }
 
     private void OpenSimilarPhotos(MediaLibraryEntry source)
     {
         if (_isClosing || !IsSimilarEntryAllowed(source)) return;
+        SimilarComparisonSource comparisonSource = new(
+            DisplayEntry: source,
+            FixedEntry: null,
+            AllowsSource: () => IsSimilarEntryAllowed(source));
         OpenSimilarPhotosWindow(
             sourceName: source.Name ?? source.MediaId ?? source.AssetId,
-            searchAsync: token => _session.FindSimilarPhotosAsync(source, token));
+            sourceIsVideo: source.Kind == SavedMediaKind.Video,
+            searchAsync: token => _session.FindSimilarPhotosAsync(source, token),
+            comparisonSource: comparisonSource);
     }
 
     private void OpenSimilarPhotos(GalleryEntry source)
     {
         if (_isClosing || !_session.AllowsLocalMediaThread(source.Key.Thread)) return;
+        SimilarComparisonSource comparisonSource = new(
+            DisplayEntry: DisplayEntryForSimilarSource(source),
+            FixedEntry: source,
+            AllowsSource: () => _session.AllowsLocalMediaThread(source.Key.Thread));
         OpenSimilarPhotosWindow(
             sourceName: source.Asset.OriginalFileName ?? source.Asset.RequestedFileName ?? source.Asset.AssetId,
-            searchAsync: token => _session.FindSimilarPhotosAsync(source, token));
+            sourceIsVideo: source.Kind == SavedMediaKind.Video,
+            searchAsync: token => _session.FindSimilarPhotosAsync(source, token),
+            comparisonSource: comparisonSource);
     }
 
-    private void OpenSimilarPhotosWindow(string? sourceName, Func<CancellationToken, Task<PhotoHashSearchResult>> searchAsync)
+    private void OpenSimilarPhotosWindow(string? sourceName, bool sourceIsVideo,
+        Func<CancellationToken, Task<PhotoHashSearchResult>> searchAsync, SimilarComparisonSource comparisonSource)
     {
         if (_isClosing) return;
         CloseSimilarPhotosWindow();
@@ -47,13 +79,19 @@ public partial class MainWindow
             ReadContentGeneration: () => _session.PhotoHashContentGeneration,
             SubscribeContentChanged: SubscribePhotoHashContentChanged,
             AllowsEntry: IsSimilarEntryAllowed,
-            PreviewTreatment: SimilarPreviewTreatment,
+            PreviewTreatment: null,
             DecodeThumbnailAsync: DecodeSimilarPhotoThumbnailAsync,
             ReleaseThumbnail: MediaTileThumbnails.Release,
             OpenEntryAsync: OpenSimilarMatchInGalleryAsync,
             ShowInThreadAsync: ShowSimilarMatchInThreadAsync,
-            OpenSettings: OpenPhotoHashSettings,
-            SourceName: sourceName);
+            OpenSettings: () => OpenPhotoHashSettings(sourceIsVideo && _session.Config.PhotoHashEnabled),
+            SourceName: sourceName,
+            SourceIsVideo: sourceIsVideo,
+            CreatePresentationPolicy: CreateSimilarPresentationPolicy,
+            ReadDimensionsAsync: ReadSimilarPhotoDimensionsAsync,
+            PreviewParallelism: _config.GetPhotoHashOptions().Clamped().PreviewParallelism,
+            CompareEntryAsync: (match, expectedGeneration, token) =>
+                CompareSimilarMatchAsync(comparisonSource, match, expectedGeneration, token));
 
         SimilarPhotosWindow? created = new(services);
         try
@@ -73,17 +111,28 @@ public partial class MainWindow
         }
     }
 
-    private void RefreshSimilarPhotosContentBoundary() => _similarPhotosWindow?.RefreshContentBoundary();
+    private void RefreshSimilarPhotosContentBoundary()
+    {
+        CloseSimilarComparisonDialog();
+        _similarPhotosWindow?.RefreshContentBoundary();
+    }
 
     private void RefreshSimilarPhotosPreviewPresentation() => _similarPhotosWindow?.RefreshPreviewPresentation();
 
+    private void CloseSimilarComparisonDialog()
+    {
+        if (_similarComparisonDialog is { IsVisible: true } active)
+            active.Close();
+    }
+
     private void CloseSimilarPhotosWindow()
     {
+        CloseSimilarComparisonDialog();
         if (_similarPhotosWindow is not { } existing) return;
         _similarPhotosWindow = null;
         try
         {
-            if (existing.IsVisible) existing.Close();
+            existing.Close();
         }
         finally
         {
@@ -101,50 +150,65 @@ public partial class MainWindow
 
     private bool IsSimilarEntryAllowed(MediaLibraryEntry entry)
     {
+        if (_isClosing) return false;
         if (entry.BooruPostId == null && !BooruMediaIdentity.IsBooruThread(entry.Thread)) return true;
-        return _session.ReadLocalMediaBoundary().Allows(entry);
+        return entry.Kind == SavedMediaKind.Video ? _session.AllowsCurrentPhotoBooruOccurrence(entry) : _session.ReadLocalMediaBoundary().Allows(entry);
     }
 
-    private BooruPreviewTreatment SimilarPreviewTreatment(MediaLibraryEntry entry)
+    private SimilarPhotoPresentationPolicy CreateSimilarPresentationPolicy()
     {
-        if (entry.BooruPostId == null && !BooruMediaIdentity.IsBooruThread(entry.Thread))
-            return BooruPreviewTreatment.Show;
-        BooruPostKey? identity = entry.BooruIdentity;
-        if (identity == null && BooruMediaIdentity.TryGetPostKey(entry.Thread, out BooruPostKey key))
-            identity = key;
-        if (identity == null) return BooruPreviewTreatment.Hide;
-        return _session.CreateLocalBooruPreviewPolicy().For(identity);
+        var inputs = new Lazy<(DesktopSessionHost.PhotoPreviewContent? Content, BooruContentProfileSnapshot? Profile, BooruCatalogSnapshot? Catalog)>(() =>
+        {
+            if (_session.ReadPhotoPreviewContent() is not { } content) return default;
+            var profile = _session.ReadLocalMediaContentProfile();
+            if (profile.State != BooruContentProfileState.Ready) return default;
+            var catalog = _session.ReadBooruCatalog();
+            return catalog != null && _session.ReadPhotoPreviewContent() == content ? (content, profile, catalog) : default;
+        });
+
+        bool IsCurrent() => inputs.IsValueCreated && inputs.Value.Content is { } content
+            && _session.ReadPhotoPreviewContent() == content;
+
+        BooruPreviewTreatment? ReadTreatment(MediaLibraryEntry entry)
+        {
+            if (!SimilarPhotoPresentationPolicy.IsBooru(entry)) return BooruPreviewTreatment.Show;
+            var (_, profile, catalog) = inputs.Value;
+            if (entry.BooruIdentity is not { } identity || profile == null || catalog?.TryGetPost(identity) is not { } post
+                || post.LocalAssetId != entry.AssetId || BooruMediaProjection.DirectoryOf(post) != entry.Directory
+                || !catalog.CheckContent(post.Post, profile.Filter).IsAllowed) return null;
+
+            BooruPreviewTreatment treatment = post.Post.Rating == BooruPostClaimRating.General
+                ? BooruPreviewTreatment.Show : profile.Settings.SensitivePreviewTreatment;
+            return _session.LocalMediaContent.PreviewPrivacyEnabled && treatment == BooruPreviewTreatment.Show
+                ? BooruPreviewTreatment.Blur : treatment;
+        }
+
+        return new(ReadTreatment, IsCurrent);
     }
 
-    private bool IsSimilarPreviewPermitted(MediaLibraryEntry entry, long expectedGeneration) =>
-        !_isClosing
-        && _session.PhotoHashContentGeneration == expectedGeneration
-        && IsSimilarEntryAllowed(entry)
-        && SimilarPreviewTreatment(entry) != BooruPreviewTreatment.Hide;
-
-    private async Task<Bitmap?> DecodeSimilarPhotoThumbnailAsync(MediaLibraryEntry entry, long expectedGeneration, CancellationToken token)
+    private Task<Bitmap?> DecodeSimilarPhotoThumbnailAsync(MediaLibraryEntry entry, long expectedGeneration, CancellationToken token) => Task.Run(async () =>
     {
         token.ThrowIfCancellationRequested();
         if (_isClosing || entry.Directory == null || entry.AssetId == null) return null;
-        bool Permitted() => !token.IsCancellationRequested && IsSimilarPreviewPermitted(entry, expectedGeneration);
+        var policy = CreateSimilarPresentationPolicy();
+        bool Permitted() => !token.IsCancellationRequested && IsSimilarPreviewPermitted(entry, expectedGeneration, policy);
         if (!Permitted()) return null;
 
         Bitmap? bitmap = null;
         try
         {
-            bitmap = await Task.Run(() => MediaTileThumbnails.LoadAuthorizedImageAsync(
+            bitmap = await MediaTileThumbnails.LoadAuthorizedImageAsync(
                 entry,
                 async (directory, innerToken) =>
                 {
-                    innerToken.ThrowIfCancellationRequested();
-                    if (!Permitted()) throw new OperationCanceledException(innerToken);
                     MediaAssetSnapshot snapshot = await _session.OpenMediaManifestAsync(directory, innerToken).ConfigureAwait(false);
+                    if (AfterSimilarPhotoManifestForTests is { } afterManifest)
+                        await afterManifest(entry, innerToken).ConfigureAwait(false);
                     innerToken.ThrowIfCancellationRequested();
-                    if (!Permitted()) throw new OperationCanceledException(innerToken);
                     return snapshot;
                 },
                 Permitted,
-                token), token);
+                token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             if (bitmap == null || !Permitted()) return null;
             Bitmap leased = bitmap;
@@ -155,6 +219,206 @@ public partial class MainWindow
         {
             if (bitmap != null) MediaTileThumbnails.Release(bitmap);
         }
+    }, token);
+
+    private bool IsSimilarPreviewPermitted(MediaLibraryEntry entry, long expectedGeneration, SimilarPhotoPresentationPolicy policy) =>
+        !_isClosing && _session.PhotoHashContentGeneration == expectedGeneration
+        && (!SimilarPhotoPresentationPolicy.IsBooru(entry) || policy.IsCurrent?.Invoke() == true)
+        && policy.ReadTreatment(entry) is BooruPreviewTreatment.Show or BooruPreviewTreatment.Blur;
+
+    private Task<PixelSize?> ReadSimilarPhotoDimensionsAsync(MediaLibraryEntry entry, long expectedGeneration, CancellationToken token)
+    {
+        if (_isClosing || token.IsCancellationRequested || entry.Directory == null || entry.AssetId == null)
+            return Task.FromResult<PixelSize?>(null);
+        SimilarPhotoPresentationPolicy policy = CreateSimilarPresentationPolicy();
+        bool Permitted() => !token.IsCancellationRequested && IsSimilarPreviewPermitted(entry, expectedGeneration, policy);
+        if (!Permitted()) return Task.FromResult<PixelSize?>(null);
+        if (TryGetCachedSimilarDimensions(entry, _similarPhotoDimensions, out PixelSize cached))
+            return Task.FromResult<PixelSize?>(Permitted() ? cached : null);
+        return Task.Run(
+            () => ReadSimilarPhotoDimensionsCoreAsync(entry, _session.OpenMediaManifestAsync, Permitted, _similarPhotoDimensions, token),
+            token);
+    }
+
+    private static bool TryGetCachedSimilarDimensions(
+        MediaLibraryEntry entry,
+        ConcurrentDictionary<(string Sha256, long Length), PixelSize>? cache,
+        out PixelSize dimensions)
+    {
+        if (cache != null
+            && !string.IsNullOrEmpty(entry.Sha256)
+            && entry.Length is > 0 and long byteLength
+            && cache.TryGetValue((entry.Sha256.ToLowerInvariant(), byteLength), out dimensions))
+            return true;
+        dimensions = default;
+        return false;
+    }
+
+    internal static async Task<PixelSize?> ReadSimilarPhotoDimensionsCoreAsync(
+        MediaLibraryEntry entry,
+        Func<string, CancellationToken, Task<MediaAssetSnapshot>> openManifest,
+        Func<bool> permitted,
+        ConcurrentDictionary<(string Sha256, long Length), PixelSize>? cache,
+        CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        ArgumentNullException.ThrowIfNull(openManifest);
+        ArgumentNullException.ThrowIfNull(permitted);
+
+        if (token.IsCancellationRequested || entry.Directory == null || entry.AssetId == null || !permitted())
+            return null;
+
+        if (TryGetCachedSimilarDimensions(entry, cache, out PixelSize cached))
+            return permitted() && !token.IsCancellationRequested ? cached : null;
+
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            if (!permitted()) return null;
+
+            MediaAssetSnapshot manifest = await openManifest(entry.Directory, token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            if (!permitted() || manifest.Status != MediaManifestStatus.Available)
+                return null;
+
+            MediaAssetReference? asset = MediaTileThumbnails.Matching(manifest, entry);
+            if (asset == null || asset.PreviewOnly
+                || SavedMediaTypes.Classify(asset.PreviewFileName) != SavedMediaKind.Image
+                || ((entry.BooruPostId != null || BooruMediaIdentity.IsBooruThread(entry.Thread))
+                    && (entry.BooruIdentity is not { } booruIdentity
+                        || !BooruMediaProjection.IsTheOriginalOf(asset, booruIdentity)
+                        || asset.IsCurrent == entry.Historical)))
+                return null;
+
+            if (!permitted()) return null;
+            manifest.RequireReadableOriginal(asset.Path);
+            using FileStream stream = RegularProfileFile.OpenRead(asset.Path);
+            manifest.RequireReadableOriginal(asset.Path);
+            if (stream.Length != asset.Length || !permitted() || token.IsCancellationRequested)
+                return null;
+
+            using ReaderPreviewHeaderProbe.HeaderWindowStream header = new(stream, ReaderPreviewReservation.HeaderReadCeilingBytes);
+            using SKManagedStream managed = new(header, disposeManagedStream: false);
+            using SKCodec? codec = SKCodec.Create(managed);
+            if (codec == null || codec.Info.Width <= 0 || codec.Info.Height <= 0)
+                return null;
+
+            PixelSize size = ImageOrientation.DisplaySize(codec);
+            if (size.Width <= 0 || size.Height <= 0 || !permitted() || token.IsCancellationRequested)
+                return null;
+
+            if (cache != null && !string.IsNullOrEmpty(entry.Sha256) && entry.Length is > 0 and long byteLength)
+            {
+                if (cache.Count >= MaxSimilarDimensionsCacheEntries)
+                    cache.Clear();
+                cache[(entry.Sha256.ToLowerInvariant(), byteLength)] = size;
+            }
+            return size;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            return null;
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            return null;
+        }
+    }
+
+    internal static MediaLibraryEntry DisplayEntryForSimilarSource(GalleryEntry source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        string? booruPostId = BooruMediaIdentity.TryGetPostKey(source.Key.Thread, out BooruPostKey booruPost)
+            ? booruPost.PostId
+            : null;
+        return new MediaLibraryEntry(
+            source.Key.Thread,
+            string.Empty,
+            0,
+            DateTimeOffset.MinValue,
+            null,
+            source.Post?.PostId,
+            null,
+            null,
+            source.Attachment?.Position,
+            source.AttachmentResolution?.Binding?.Reference.RevisionKey,
+            source.Manifest.Directory,
+            source.Asset.AssetId,
+            source.Asset.Sha256,
+            source.Asset.Length,
+            source.Attachment?.MediaId,
+            source.Asset.Variant,
+            source.Asset.OriginalFileName ?? source.Asset.RequestedFileName ?? source.Asset.AssetId,
+            SavedMediaKind.Image,
+            MediaLibraryPresence.Present,
+            source.Post == null,
+            !source.Asset.IsCurrent)
+        {
+            BooruPostId = booruPostId
+        };
+    }
+
+    internal static MediaLibraryEntry[] BuildSimilarComparisonPair(MediaLibraryEntry source, MediaLibraryEntry match)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(match);
+        return [source, match];
+    }
+
+    internal static IReadOnlyList<GalleryEntry> BuildSimilarComparisonGalleryPair(GalleryEntry? source, GalleryEntry? match) =>
+        source != null && match != null ? [source, match] : Array.Empty<GalleryEntry>();
+
+    internal static async Task<IReadOnlyList<GalleryEntry>> ResolveSimilarComparisonPairAsync(
+        MediaLibraryEntry sourceEntry,
+        GalleryEntry? fixedSourceEntry,
+        MediaLibraryEntry matchEntry,
+        Func<bool> allowsPair,
+        Func<CancellationToken, Task<ArchiveReader>> openReader,
+        Func<string, CancellationToken, Task<MediaAssetSnapshot>> openManifest,
+        Func<BooruCatalogSnapshot?> readBooruCatalog,
+        Func<ManualImportCatalogSnapshot?> readImportCatalog,
+        CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(sourceEntry);
+        ArgumentNullException.ThrowIfNull(matchEntry);
+        ArgumentNullException.ThrowIfNull(allowsPair);
+
+        if (!allowsPair() || token.IsCancellationRequested)
+            return Array.Empty<GalleryEntry>();
+
+        GalleryEntry? leftEntry = fixedSourceEntry;
+        if (leftEntry == null)
+        {
+            IReadOnlyList<GalleryEntry> leftEntries = await ResolveSimilarMatchGalleryAsync(
+                sourceEntry,
+                allowsPair,
+                openReader,
+                openManifest,
+                readBooruCatalog,
+                readImportCatalog,
+                token).ConfigureAwait(false);
+            if (!allowsPair() || token.IsCancellationRequested)
+                return Array.Empty<GalleryEntry>();
+            leftEntry = leftEntries.FirstOrDefault(candidate => MediaMenuIdentity.Matches(sourceEntry, candidate));
+        }
+        if (leftEntry == null || !allowsPair() || token.IsCancellationRequested)
+            return Array.Empty<GalleryEntry>();
+
+        IReadOnlyList<GalleryEntry> rightEntries = await ResolveSimilarMatchGalleryAsync(
+            matchEntry,
+            allowsPair,
+            openReader,
+            openManifest,
+            readBooruCatalog,
+            readImportCatalog,
+            token).ConfigureAwait(false);
+        if (!allowsPair() || token.IsCancellationRequested)
+            return Array.Empty<GalleryEntry>();
+        GalleryEntry? rightEntry = rightEntries.FirstOrDefault(candidate => MediaMenuIdentity.Matches(matchEntry, candidate));
+        if (rightEntry == null || !allowsPair() || token.IsCancellationRequested)
+            return Array.Empty<GalleryEntry>();
+
+        return BuildSimilarComparisonGalleryPair(leftEntry, rightEntry);
     }
 
     internal static async Task<IReadOnlyList<GalleryEntry>> ResolveSimilarMatchGalleryAsync(
@@ -240,9 +504,9 @@ public partial class MainWindow
             && !token.IsCancellationRequested
             && _session.PhotoHashContentGeneration == expectedGeneration
             && IsSimilarEntryAllowed(entry);
-        if (!Current()) return;
         try
         {
+            if (!Current()) throw new OperationCanceledException(token);
             IReadOnlyList<GalleryEntry> entries = await ResolveSimilarMatchGalleryAsync(
                 entry,
                 Current,
@@ -251,23 +515,84 @@ public partial class MainWindow
                 _session.ReadBooruCatalog,
                 _session.ReadManualImportCatalog,
                 token);
-            if (!Current()) return;
+            if (!Current()) throw new OperationCanceledException(token);
             GalleryEntry? first = entries.FirstOrDefault(candidate => MediaMenuIdentity.Matches(entry, candidate));
             if (first == null)
             {
                 ShowNotification(Texts.T("notification.error"), Texts.T("media.galleryFailed"), NotificationType.Warning, operation: "phash.gallery");
                 return;
             }
-            if (await OpenMediaGalleryAsync(entries, first.EntryKey, origin: _similarPhotosWindow, stillRequested: Current) != null
-                && !_isClosing)
-                Activate();
+            var gallery = await OpenMediaGalleryAsync(entries, first.EntryKey, origin: _similarPhotosWindow, stillRequested: Current);
+            if (!Current()) throw new OperationCanceledException(token);
+            if (gallery != null) Activate();
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested || _isClosing)
         {
         }
+        catch (ObjectDisposedException) when (_isClosing)
+        {
+        }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
         {
-            if (Current()) ShowNotification(Texts.T("notification.error"), Texts.T("media.galleryFailed"), NotificationType.Error, operation: "phash.gallery");
+            if (!Current()) throw new OperationCanceledException(token);
+            ShowNotification(Texts.T("notification.error"), Texts.T("media.galleryFailed"), NotificationType.Error, operation: "phash.gallery");
+        }
+    }
+
+    private async Task CompareSimilarMatchAsync(
+        SimilarComparisonSource source,
+        MediaLibraryEntry match,
+        long expectedGeneration,
+        CancellationToken token)
+    {
+        if (_isClosing || token.IsCancellationRequested || _similarComparisonDialog != null)
+            return;
+
+        bool Current() => !_isClosing
+            && !token.IsCancellationRequested
+            && _session.PhotoHashContentGeneration == expectedGeneration
+            && source.AllowsSource()
+            && IsSimilarEntryAllowed(match);
+        if (!Current()) return;
+
+        MediaLibraryEntry[] pair = BuildSimilarComparisonPair(source.DisplayEntry, match);
+
+        async Task<IReadOnlyList<GalleryEntry>> ResolvePairAsync(CancellationToken dialogToken)
+        {
+            using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(token, dialogToken);
+            CancellationToken resolveToken = linked.Token;
+            try
+            {
+                return await ResolveSimilarComparisonPairAsync(
+                    source.DisplayEntry,
+                    source.FixedEntry,
+                    match,
+                    Current,
+                    _session.OpenArchiveReaderAsync,
+                    _session.OpenMediaManifestAsync,
+                    _session.ReadBooruCatalog,
+                    _session.ReadManualImportCatalog,
+                    resolveToken);
+            }
+            catch (OperationCanceledException) when (!dialogToken.IsCancellationRequested)
+            {
+                return Array.Empty<GalleryEntry>();
+            }
+        }
+
+        Window owner = _similarPhotosWindow is { IsVisible: true } sim ? sim : this;
+        using MediaComparisonDialog dialog = new(pair, ResolvePairAsync, Current);
+        _similarComparisonDialog = dialog;
+        try
+        {
+            using CancellationTokenRegistration cancelClose = token.Register(() =>
+                Dispatcher.UIThread.Post(() => { if (dialog.IsVisible) dialog.Close(); }, DispatcherPriority.Send));
+            await DialogWindow.ShowActiveDialogAsync<object?>(dialog, owner);
+        }
+        finally
+        {
+            if (ReferenceEquals(_similarComparisonDialog, dialog))
+                _similarComparisonDialog = null;
         }
     }
 
@@ -295,11 +620,11 @@ public partial class MainWindow
         if (!_isClosing) Activate();
     }
 
-    private void OpenPhotoHashSettings()
+    private void OpenPhotoHashSettings(bool video)
     {
         if (_isClosing) return;
         if (_gallery != null) CloseGallery(restoreOrigin: false);
-        ShowSettingsAt(SettingsFieldId.PhotoHashEnabled);
+        ShowSettingsAt(video ? SettingsFieldId.PhotoHashVideoPostersEnabled : SettingsFieldId.PhotoHashEnabled);
         Activate();
     }
 

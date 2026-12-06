@@ -6,6 +6,26 @@ namespace MeowChan.DesktopTests;
 public sealed class MediaAlbumStoreTests
 {
     [Fact]
+    public async Task DropMovesPastATargetInOneRevisionAndRejectsAStaleAlbum()
+    {
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        MediaAlbumStore store = new(lease);
+        var (a, b, c, d) = (Key('a'), Key('b'), Key('c'), Key('d'));
+        MediaAlbumSnapshot initial = await store.CreateAsync(await store.ReadAsync(), "Drag", [a, b, c, d]);
+        Guid id = Assert.Single(initial.Albums).Id;
+
+        MediaAlbumSnapshot down = await store.MovePastAsync(initial, id, a, d);
+        Assert.Equal(new[] { b, c, d, a }, Assert.Single(down.Albums).Members);
+        Assert.Equal(initial.Revision + 1, down.Revision);
+        await Assert.ThrowsAsync<MediaAlbumRevisionException>(() => store.MovePastAsync(initial, id, a, b));
+        Assert.Equal(down.Identity, (await store.MovePastAsync(down, id, a, Key('e'))).Identity);
+
+        MediaAlbumSnapshot up = await store.MovePastAsync(down, id, a, b);
+        Assert.Equal(new[] { a, b, c, d }, Assert.Single(up.Albums).Members);
+    }
+
+    [Fact]
     public async Task OrderAndNamesSurviveReopeningAndRemovingAMemberOnlyWritesAlbumMetadata()
     {
         using TempDirectory profile = new();

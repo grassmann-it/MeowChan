@@ -5,11 +5,13 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Input;
+using Avalonia.LogicalTree;
 using Avalonia.Media.TextFormatting;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Feedback;
 using MeowChan.Desktop.Localization;
 using MeowChan.Interfaces;
 
@@ -33,6 +35,8 @@ internal static class UrlTextExportWorkflowChecks
             throw new InvalidOperationException("No archive reader allowed in synthetic URLtext smoke.");
         }, (_, _) => throw new InvalidOperationException("No capture mutation allowed."),
             _ => throw new InvalidOperationException("No folder launch allowed.")) { IsAvailable = true };
+        List<SystemNotificationRequest> notifications = [];
+        page.BackgroundNotification = notifications.Add;
         var nativeWindow = new Window
         {
             Title = "URLtext synthetic offline workflow", Width = 1000, Height = 750, Content = page
@@ -69,7 +73,7 @@ internal static class UrlTextExportWorkflowChecks
                 };
                 foreach (bool confirm in new[] { false, true })
                 {
-                    int beforeChoose = choosers, beforeWrite = writes, beforeShow = shows;
+                    int beforeChoose = choosers, beforeWrite = writes, beforeShow = shows, beforeNotify = notifications.Count;
                     Exception? driverFailure = null;
                     page.UrlTextShowForTests = async (dialog, actualOwner) =>
                     {
@@ -100,7 +104,7 @@ internal static class UrlTextExportWorkflowChecks
                                     await WaitAsync(() => dialog.Title == Texts.T("urltext.export.title")
                                         && Equals(save.Content, Texts.T("urltext.export.save")), "live " + code);
                                     await SettleAsync(dialog);
-                                    string[] consent = Named<StackPanel>(dialog, "UrlTextExportConsent").Children
+                                    string[] consent = Named<StackPanel>(dialog, "UrlTextExportConsent").GetLogicalDescendants()
                                         .OfType<TextBlock>().Select(text => text.Text ?? "").ToArray();
                                     string[] expectedConsent =
                                     [
@@ -176,12 +180,17 @@ internal static class UrlTextExportWorkflowChecks
                     Require(shows == beforeShow + 1, "Workflow did not show an actual dialog.");
                     Require(choosers == beforeChoose + (confirm ? 1 : 0)
                         && writes == beforeWrite + (confirm ? 1 : 0), "Chooser/write confirmation boundary violated.");
+                    Require(notifications.Count == beforeNotify + (confirm ? 1 : 0), "Expected one notification only after a saved export.");
+                    if (confirm)
+                        Require(notifications[^1] is { Kind: SystemNotificationKind.Export, Tag: "export:links",
+                            Message: "Экспорт списка ссылок завершён" }, "Link export notification should report success without a count.");
                     Require(confirm || !File.Exists(target), "Pre-confirm cancellation created output.");
                     Console.WriteLine("SMOKE URLTEXT_NATIVE_GP53 " + fixture.Id.Source + " "
                         + (confirm ? "SAVE_REAL_WRITER_BYTES_OK" : "CANCEL_CHOOSER0_WRITE0") + " LIVE_ES_FR_RU_OK GEOMETRY_CHECKED");
                 }
             }
             Require(readers == 0 && shows == 4 && choosers == 2 && writes == 2, "Unexpected boundary totals.");
+            await CheckCancellationFaultsAsync(nativeWindow);
             Console.WriteLine("SMOKE URLTEXT_NATIVE_GP53 COMPLETE injected-chooser; NOT OS-savepicker; retained=" + root);
         }
         finally
@@ -190,6 +199,68 @@ internal static class UrlTextExportWorkflowChecks
             await page.UrlTextExportTask;
             nativeWindow.Close();
             Texts.SetLanguage(language);
+        }
+    }
+
+    private static async Task CheckCancellationFaultsAsync(Window owner)
+    {
+        ResourceId id = new("4chan", "g", "123");
+        var summary = new ArchiveThreadSummary(id, "https://boards.4chan.org/g/thread/123", "Synthetic offline summary",
+            "", ThreadSourceState.Archived, false, DateTimeOffset.UnixEpoch, null, 1, 1);
+        var plan = ArchiveUrlTextExportPlan.TryCreate(id, summary, out _)!;
+        foreach (bool failWriter in new[] { true, false })
+        {
+            string phase = failWriter ? "writer" : "picker";
+            var picker = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var writer = new TaskCompletionSource<UrlTextExportFileWriteResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+            int writes = 0;
+            CancellationToken writeToken = default;
+            var dialog = new UrlTextExportDialog(plan,
+                () => failWriter ? Task.FromResult<string?>("synthetic-target") : picker.Task,
+                (_, _, token) => { writes++; writeToken = token; return writer.Task; }, default);
+            Task? shown = null;
+            try
+            {
+                shown = dialog.ShowDialog(owner);
+                await WaitAsync(() => dialog.IsVisible && owner.OwnedWindows.Contains(dialog), "cancel " + phase);
+                var save = Named<Button>(dialog, "UrlTextExportSave");
+                var close = Named<Button>(dialog, "UrlTextExportClose");
+                var status = Named<TextBlock>(dialog, "UrlTextExportStatus");
+                Require(save.IsEffectivelyVisible && save.IsEffectivelyEnabled, phase + ": Save not actionable.");
+                SmokeActionClick.Execute(save);
+                Require(writes == (failWriter ? 1 : 0) && !dialog.Operation.Completion.IsCompleted
+                    && close.IsEffectivelyVisible && close.IsEffectivelyEnabled
+                    && Equals(close.Content, Texts.T("urltext.export.cancel")), phase + ": not waiting with Cancel available.");
+                SmokeActionClick.Execute(close);
+                Require(dialog.IsVisible && !close.IsEffectivelyEnabled && !dialog.Operation.Completion.IsCompleted
+                    && (!failWriter || writeToken.IsCancellationRequested), phase + ": cancellation did not wait for the pending operation.");
+                string? pendingText = status.Text;
+
+                var failure = new IOException("Synthetic fault after cancellation");
+                if (failWriter) writer.SetException(failure);
+                else picker.SetException(failure);
+                await dialog.Operation.Completion.WaitAsync(TimeSpan.FromSeconds(20));
+
+                string outcomeKey = failWriter ? "urltext.export.partialRetained" : "urltext.export.canceled";
+                Require(dialog.IsVisible && status.IsEffectivelyVisible && status.Text == Texts.T(outcomeKey),
+                    phase + ": wrong visible outcome.");
+                Require(close.IsEffectivelyVisible && close.IsEffectivelyEnabled && Equals(close.Content, Texts.T("action.close")),
+                    phase + ": Close not actionable after the outcome.");
+                Require(pendingText == Texts.T(failWriter ? "urltext.export.canceling" : "urltext.export.cancelingPicker")
+                    && writes == (failWriter ? 1 : 0), phase + ": wrong pending message or unexpected write.");
+                SmokeActionClick.Execute(close);
+                await shown.WaitAsync(TimeSpan.FromSeconds(20));
+                Require(!dialog.IsVisible, phase + ": Close did not dismiss the dialog.");
+            }
+            finally
+            {
+                picker.TrySetResult(null);
+                writer.TrySetResult(new(UrlTextExportFileWriteStatus.Canceled, UrlTextExportFileWriteError.Canceled));
+                await dialog.DisposeAsync();
+                if (dialog.IsVisible) dialog.Close();
+                if (shown != null) await shown;
+            }
+            Console.WriteLine("SMOKE URLTEXT_NATIVE_GP53 CANCEL_IO_FAULT " + phase + " OUTCOME_AND_CLOSE_OK");
         }
     }
 
@@ -204,10 +275,10 @@ internal static class UrlTextExportWorkflowChecks
             scene + ": actual native client differs from requested scene; no layout PASS");
         WindowChromeBar chrome = Named<WindowChromeBar>(dialog, "UrlTextExportChrome");
         Require(dialog.WindowDecorations == WindowDecorations.BorderOnly && dialog.ExtendClientAreaToDecorationsHint
-            && Math.Abs(dialog.ExtendClientAreaTitleBarHeightHint - 48) <= 0.01,
-            scene + ": own 48-DIP chrome policy changed");
+            && Math.Abs(dialog.ExtendClientAreaTitleBarHeightHint - 40) <= 0.01,
+            scene + ": own 40-DIP chrome policy changed");
         Require(chrome.IsEffectivelyVisible && TopLevel.GetTopLevel(chrome) == dialog
-            && Math.Abs(chrome.Bounds.Height - 48) <= 1 && Fits(chrome, dialog, default),
+            && Math.Abs(chrome.Bounds.Height - 40) <= 1 && Fits(chrome, dialog, default),
             scene + ": own chrome is detached, hidden or clipped");
         Point chromeOrigin = chrome.TranslatePoint(default, dialog)
             ?? throw new InvalidOperationException(scene + ": detached chrome");

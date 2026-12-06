@@ -102,14 +102,20 @@ internal static partial class DialogFrameChecks
             await TransferWaitAsync(() => dialog.IsVisible);
             await VerifyFrameAsync(dialog, "interrupted transfers", "interrupted-transfers");
             Button discard = dialog.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "InterruptedTransfersDiscard");
+            Button confirmDiscard = dialog.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "InterruptedTransfersConfirmDiscard");
+            string expectedConfirm = Texts.T("transfer.interrupted.confirmWithSize", operations.Length, SizeText.Format(2048L * operations.Length));
+            Require(!confirmDiscard.IsEffectivelyVisible, "interrupted transfers: confirmation was visible before Discard was clicked.");
             discard.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await TransferWaitAsync(() => Equals(discard.Content, Texts.T("transfer.interrupted.confirmWithSize", operations.Length, SizeText.Format(2048L * operations.Length))));
+            await TransferWaitAsync(() => confirmDiscard.IsEffectivelyVisible && Equals(confirmDiscard.Content, expectedConfirm));
+            Require(!discard.IsEnabled && Equals(discard.Content, Texts.T("transfer.interrupted.discard")),
+                "interrupted transfers: Discard was not disabled while confirming.");
             await TransferAtMinimumAsync(dialog, "interrupted transfers confirm minimum", "interrupted-transfers-min");
             Require(!dialog.Decision.IsCompleted, "interrupted transfers: the first press already decided.");
             // Escape first only withdraws the confirmation, the second Escape keeps everything.
             dialog.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
             await Settle();
-            Require(dialog.IsVisible && Equals(discard.Content, Texts.T("transfer.interrupted.discard")),
+            Require(dialog.IsVisible && discard.IsEnabled && !confirmDiscard.IsEffectivelyVisible
+                && Equals(discard.Content, Texts.T("transfer.interrupted.discard")),
                 "interrupted transfers: Escape did not only withdraw the confirmation.");
             dialog.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
             Require(!await dialog.Decision.WaitAsync(TransferDeadline), "interrupted transfers: Escape did not keep.");

@@ -550,7 +550,7 @@ public sealed class DanbooruSourceTests
         // Search and Read validate each result internally; run every fixture through both entry points.
         string[] bodies = Directory.EnumerateFiles(Path.Combine(AppContext.BaseDirectory, "Fixtures", "danbooru"))
             .Where(path => !path.EndsWith(".md", StringComparison.Ordinal)).Select(File.ReadAllText).ToArray();
-        Assert.Equal(17, bodies.Length);
+        Assert.Equal(18, bodies.Length);
         foreach (string body in bodies)
         {
             await Search(Json(body), "q", 1, 3);

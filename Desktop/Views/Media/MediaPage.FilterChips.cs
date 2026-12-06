@@ -126,6 +126,8 @@ public sealed partial class MediaPage
     private List<FilterChip> ActiveFilterChips()
     {
         List<FilterChip> chips = new();
+        if (_collectionMembers is not null)
+            chips.Add(new FilterChip("collectionMembers", Texts.T("drop.collection.scope"), ClearCollectionMembers));
         bool modeShown = false;
         void AddMode()
         {
@@ -143,6 +145,8 @@ public sealed partial class MediaPage
             if (TermLabel(term) is { } text) Add(text.Label, text.ValueName);
         }
         AddMode();
+        if (_rejectsOnly)
+            chips.Add(new FilterChip("rejectsOnly", Texts.T("gallery.deleteMark.filter.only"), () => SetRejectsOnly(false)));
         return chips;
     }
 
@@ -205,6 +209,15 @@ public sealed partial class MediaPage
             case MediaFilterField.SourceTag:
                 // MP4: a tag of the provider (Danbooru), as the tag list of the Booru mode adds it.
                 return (Texts.T(term.Exclude ? "media.filter.sourceTagExcludeChip" : "media.filter.sourceTagChip", term.Value), term.Value);
+            case MediaFilterField.SourceCategory when MediaFilterTerm.SourceCategoryOf(term.Scope) is { } category:
+                // TA-01: a source tag of one reported kind, the kind named in the user's language (the term itself stays neutral).
+                string categoryName = Texts.T("booru.tagCategory." + category);
+                return (Texts.T(term.Exclude ? "media.filter.sourceCategoryExcludeChip" : "media.filter.sourceCategoryChip", categoryName, term.Value), term.Value);
+            case MediaFilterField.Kind:
+                // TA-06: private tags of a given kind.
+                string kindLabel = PrivateTagKind.TryParse(term.Value, out PrivateTagKind tagKind) && _userData.TagSnapshot is { } tags
+                    ? PrivateTagKindCatalog.Present(tagKind, tags).Label : term.Value;
+                return (Texts.T(term.Exclude ? "media.filter.tagKindExcludeChip" : "media.filter.tagKindChip", kindLabel), kindLabel);
             default:
                 return null;
         }

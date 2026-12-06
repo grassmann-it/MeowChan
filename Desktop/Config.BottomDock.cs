@@ -16,9 +16,9 @@ namespace MeowChan;
 /// value copy shares the instance.
 /// </summary>
 /// <param name="Mode">The persisted name of the dock state: Pinned (half), Rail, Hidden or Full.</param>
-/// <param name="Height">The remembered height of the half-size dock in DIP; 0 when none was remembered (the default height applies).</param>
+/// <param name="Height">The remembered height of the half-size dock in DIP, or null to use the configured default.</param>
 /// <param name="TabId">The id of the active tab, or null.</param>
-internal sealed record BottomDockViewPreference(string Mode, double Height, string? TabId)
+public sealed record BottomDockViewPreference(string Mode, double? Height, string? TabId)
 {
     /// <summary>Four views in 1.2.0 (the Reader follows in 1.3); the bound only keeps a hand-written document small.</summary>
     internal const int MaximumViews = 16;
@@ -27,7 +27,7 @@ internal sealed record BottomDockViewPreference(string Mode, double Height, stri
     internal const string ModeProperty = "Mode", HeightProperty = "Height", TabProperty = "TabId";
 
     /// <summary>Whether the entry may be saved as it is; the loader, the setter and Validate agree on this.</summary>
-    internal bool IsValid => IsMode(Mode) && IsHeight(Height) && IsTabId(TabId);
+    internal bool IsValid => IsMode(Mode) && (Height is null || IsHeight(Height.Value)) && IsTabId(TabId);
 
     internal static bool IsValidEntry(string? key, BottomDockViewPreference? preference) =>
         preference != null && IsKey(key) && preference.IsValid;
@@ -62,9 +62,9 @@ internal sealed record BottomDockViewPreference(string Mode, double Height, stri
     /// <summary>Tab ids are short identifiers of the view that hosts the dock; anything else is forgotten rather than saved.</summary>
     internal static string? NormalizeTabId(string? tabId) => IsTabId(tabId) ? tabId : null;
 
-    /// <summary>The state as the dock host applies it: the height is the person's wish (0 stands for the default height).</summary>
+    /// <summary>The state as the dock host applies it, using the current settings when no height was remembered.</summary>
     internal BottomDockViewState ToState(BottomDockLimits limits) =>
-        new(ParseMode(Mode), BottomDockPlan.NormalizeExtent(Height, limits), TabId);
+        new(ParseMode(Mode), BottomDockPlan.NormalizeExtent(Height ?? 0, limits), TabId);
 
     /// <summary>
     /// Reads one entry of a saved document. Null when it is not an object or names no remembered state, so the view starts in its
@@ -78,7 +78,7 @@ internal sealed record BottomDockViewPreference(string Mode, double Height, stri
             || mode.GetString() is not { } modeName
             || !IsMode(modeName)) return null;
 
-        double height = 0;
+        double? height = null;
         if (element.TryGetProperty(HeightProperty, out JsonElement heightElement) && heightElement.ValueKind == JsonValueKind.Number
             && heightElement.TryGetDouble(out double stored) && double.IsFinite(stored) && stored > 0)
             height = Math.Min(stored, BottomDockPlan.MaxStoredExtent);
@@ -186,10 +186,10 @@ public partial class Config
             throw new ArgumentOutOfRangeException(nameof(BottomDockMinHeight), $"Supported range is {BottomDockMinHeightMinimum} to {BottomDockMinHeightMaximum}.");
         if (BottomDockMaxHeightPercent is < BottomDockMaxHeightPercentMinimum or > BottomDockMaxHeightPercentMaximum)
             throw new ArgumentOutOfRangeException(nameof(BottomDockMaxHeightPercent), $"Supported range is {BottomDockMaxHeightPercentMinimum} to {BottomDockMaxHeightPercentMaximum}.");
-        // The default height is what Enter, a double-click on the grip and a new profile use; it must be a height the dock can have.
         if (GalleryMinPictureHeight is < GalleryMinPictureHeightMinimum or > GalleryMinPictureHeightMaximum)
             throw new ArgumentOutOfRangeException(nameof(GalleryMinPictureHeight), $"Supported range is {GalleryMinPictureHeightMinimum} to {GalleryMinPictureHeightMaximum}.");
 
+        // The default height is what Enter, a double-click on the grip and a new profile use; it must be a height the dock can have.
         if (BottomDockDefaultHeight < BottomDockMinHeight)
             throw new ArgumentOutOfRangeException(nameof(BottomDockDefaultHeight), "The default height of the bottom dock must be at least its minimum height.");
         if (BottomDockViews == null || BottomDockViews.Count > BottomDockViewPreference.MaximumViews)
@@ -255,7 +255,8 @@ internal sealed class BottomDockViewsConverter : JsonConverter<Dictionary<string
                 writer.WritePropertyName(key);
                 writer.WriteStartObject();
                 writer.WriteString(BottomDockViewPreference.ModeProperty, preference.Mode);
-                writer.WriteNumber(BottomDockViewPreference.HeightProperty, preference.Height);
+                if (preference.Height is { } height)
+                    writer.WriteNumber(BottomDockViewPreference.HeightProperty, height);
                 writer.WriteString(BottomDockViewPreference.TabProperty, preference.TabId);
                 writer.WriteEndObject();
             }

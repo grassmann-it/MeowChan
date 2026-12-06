@@ -2,7 +2,32 @@
 
 ## 1.2.0
 
+- Customize the toolbars of the reader, the archive results, Downloads, the media library header and the gallery: right-click a bar (or press the menu
+  key) and choose **Customize toolbar…**. Choose which actions stand on the bar and which always sit under **More (⋯)**, pin actions so they leave the
+  bar last when the window is narrow, reorder them by dragging the handle or with Alt+↑/↓ (⌥ on macOS), and show icons only or icons with text.
+  **Restore defaults** brings back the work view's layout. The choice is saved per profile and included in the settings export.
+- Archive, Media, Plugins and Status share one page header: the title, one primary
+  action and a "More" menu on a single row. Under Interface, set how much room the
+  title keeps before the actions move below it.
+- The status line and the footer buttons now share one slim 40 px bottom band. Under
+  **Settings → Appearance** you can show the footer buttons as icons only (names and
+  shortcuts stay in the tooltips) and set how much width the status text keeps
+  before the buttons shrink (default 144, from 80 to 480).
 - Open What's new from the About window to read the installed version's changes offline.
+- The Light and Dark themes have a new surface ladder: page, panels, fields and
+  popups are told apart by lightness instead of outlines, Dark no longer uses pure
+  black, and fields are lighter than the page in Light. The earlier look stays
+  available as **Classic (dark)** and **Classic (light)** under **Settings →
+  Interface → Theme**.
+- Icon buttons no longer carry an outline, and panels, sections and the title and
+  footer bars are set apart by their surface instead of a frame. Buttons that
+  say something keep their outline.
+- The accent colour is used more sparingly: the empty-state buttons in
+  Downloads, Boards, Archive, Sources and Plugins are normal buttons, so a view
+  has one filled primary action, and "Chan" in the title bar is no longer
+  accent-coloured.
+- Typography now follows one scale: only the regular and semi-bold weights, tabular
+  figures on counters and tables, and the title-bar tagline is no longer italic.
 - Choose which bundled sources to enable during setup. If a bundled plugin needs
   repair, review it from the startup warning and confirm it for the next start.
 - Search and filter sources and plugins in one place, and open their details
@@ -44,11 +69,42 @@
   background check schedule.
 - Background rechecks of saved files are capped by a read budget in MiB per
   minute in addition to the files-per-minute rate (default 64 MiB/min, range
-  1–256). Receipt checks and the storage check share this budget, and it applies
-  within large files too. Background folder hashing of media folders has its
-  own budget (default 64 MiB/min, range 1–4096); gallery and manual folder
-  requests read at full speed. Downloads, repairs and retries are not limited
-  by either budget.
+  1–256). Receipt checks, archive local file checks and the storage check share
+  this budget, and it applies within large files too. Background folder hashing
+  of media folders and optional local photo similarity indexing share their own
+  budget (default 64 MiB/min, range 1–4096); gallery and manual folder requests
+  read at full speed. Downloads, repairs and retries are not limited by either
+  budget.
+- Find visually similar photos offline with **Find similar…** from the context
+  menu of any locally saved static original photo in **Media** or the
+  **Gallery** (excluding videos, animations, preview-only entries, missing files
+  and multi-selections). The non-modal **Similar photos** window ranks verified
+  matches by 64-bit perceptual DCT Hamming distance, shows distance, similarity
+  percentage, grouped occurrence counts and live indexing progress, and opens
+  matches in the Gallery or their thread. The **Local photo similarity index**
+  starts off under **Settings → Storage and limits** alongside eight tuning
+  limits (bit distance 0–64 / default 8, max results 1–500 / default 100,
+  background CPU target 5–100% / default 50%, concurrent jobs 1–2 / default 1,
+  max file size 1–64 MiB / default 32 MiB, max resolution 1–40 MP / default
+  24 MP, decoder buffer budget 8–128 MiB / default 32 MiB, and disposable
+  `media-phash.db` cache limit 8–512 MiB / default 64 MiB). Indexing shares the
+  media-folder background read budget, respects the tray pause profile, yields
+  to user activity and foreground gallery decodes, and enforces Booru content
+  rules and preview privacy at every step (immediately cancelling and
+  withdrawing displayed results and titles when rules change).
+- **Status → Performance** pairs comprehensive app-side disk-read accounting
+  (across storage, manifests, media library, archive exports, native transfers
+  and plugins) with operating-system process read counters (Linux `/proc/self/io`,
+  Windows `GetProcessIoCounters`, macOS `proc_pid_rusage`), showing app reads,
+  total process disk reads and unattributed reads in binary units. A diagnostic
+  note appears after two consecutive completed minutes at or above
+  **Unattributed read warning threshold (MiB/min)** under
+  **Settings → Session and window → Statistics** (default 64 MiB/min, range
+  1–16384). Performance TSV exports and `MEOWCHAN_PERF_MINUTES_FILE` now write
+  66 columns (`proc_disk_read_mib`, `disk_read_unattributed_mib`,
+  `proc_disk_read_source`), keep existing 63-column log files intact by
+  continuing in a `.schema-66` sibling file, and preserve sub-minute `final`
+  rows separately across Performance tab switches.
 - Threads whose saved files MeowChan cannot yet match to the confirmed download
   folder show **Confirm storage location**. Choose **Confirm storage location
   (n)** in the **⋯** menu next to **Add** in Downloads, or in a thread's context
@@ -59,8 +115,12 @@
   **Cancel storage check** stops between two threads. Adding threads, saving
   settings, the Tagging queue, retry and pause keep working during the check.
   On restart, matching files at their expected path are adopted from file
-  metadata and a valid receipt. Diagnostics groups entries of the same kind and
-  keeps its table size next to long messages.
+  metadata and a valid receipt. Moving a download folder on the same volume
+  also unbinds legacy journal rows whose stored SHA-256 cannot be verified
+  against a matching copy so they properly offer **Confirm storage location**.
+  Diagnostics groups entries of the same kind — including known classified
+  failures such as HTTP 429 or 404 — under localized summaries while keeping
+  individual details, text filtering and table sizing intact.
 - Restored watches spread their first automatic check over a configurable
   start window (default 120 seconds, range 0–900; 0 starts all first checks at
   once), so a large profile no longer checks everything in the first seconds.
@@ -77,6 +137,33 @@
   share one worker (default 8, range 1–32; 1 gives every source plugin its own
   process). Own builds, marketplace packages, filters and taggers always run
   in their own process. The change applies after a restart.
+- Plugin workers recover automatically in the background after an unexpected
+  exit or lost channel using shared backoff (1/5/30 s) and restart limits,
+  instead of leaving an active source stalled until the next call. Regular
+  disable/unload and shutdown never trigger restarts; when consecutive failures
+  exhaust the budget, **Plugins** offers an explicit **Retry** action. When
+  repeated crashes in a shared worker can be attributed unambiguously to one
+  active plugin slot, that plugin build runs in its own process for the rest of
+  the session while sibling plugins remain in the shared worker (conservative
+  attribution excludes idle slots, concurrent calls and load/unload errors).
+  Configure the threshold via **Shared worker crashes before isolation** under
+  **Settings → Storage and limits → Advanced: plugin processes** (default 2,
+  range 2–10; applies after restart). The Plugins page distinguishes live
+  isolation from pending isolation for the next start.
+- The plugin marketplace is not part of 1.2.0 and arrives with 1.4.0. Local
+  plugin installation and existing plugins are unchanged; saved marketplace
+  settings are kept.
+- Repeated HTTP 429 responses without `Retry-After` now keep escalating across
+  host cooldown expirations until the host has stayed quiet for **Quiet period
+  for resetting the HTTP 429 counter** (default 10 min, range 1–60 min),
+  alongside **Initial download pause after HTTP 429** (default 15 s, range
+  1–60 s) and **Maximum download pause after repeated HTTP 429** (default 300 s,
+  range 60–3600 s) under **Settings → Storage and limits → Advanced: background,
+  tray & pacing**. Marked Cloudflare and browser-challenge pages (including
+  CAPTCHA responses on 429/503/200) are identified as browser checks, honor
+  `Retry-After` and host cooldowns, and avoid blind immediate retries. Chan
+  download workers reject non-media HTTP successes and validate media
+  signatures before publishing files.
 - 2ch / Двач accepts archive thread pages on 2ch.su, 2ch.hk, 2ch.life and
   2ch.org, such as `https://2ch.life/media/arch/2022-09-23/res/471209.html`,
   and Wizchan accepts its archived thread pages. An archive thread is captured
@@ -114,6 +201,43 @@
   open-post and new-window actions while the bar has room.
 - The ten preview languages are stored compressed in the app and load only when
   you choose them.
+- Watch-removal **Undo** notifications use a dedicated stack so regular toasts
+  cannot push the 10-second Undo card out early, even when info popups are off.
+  Hidden or minimized Media panels cleanly cancel pending decodes, timers and
+  video autoplay.
+- Reliability and everyday workflow fixes: retrying available originals from
+  metadata-only Booru search rows; stricter Booru content boundaries across
+  restored tabs, ratings, audio probes, manual import deduplication, tag
+  suggestions and Danbooru posts with incomplete tags; batch-only cancel in
+  **Download link collection** (even during pending native clipboard reads);
+  confirmed counts when stopping batch imports or trash purges in **Managed
+  images**; localized error feedback in folder pickers, archive media tiles
+  (separating checksum errors from decode errors) and **About → Licenses** (with
+  in-place **Retry**); immediate offer refresh when clipboard limits change
+  while preserving dismissals; preserving commas in dropped `file:` URIs without
+  blocking on UNC shares; clearing bookmark-note validation banners as soon as
+  notes become valid; dismissing the Reader changes dialog directly on Escape;
+  clearing stuck `"Loading…"` backlink headers on error; and preventing future
+  clock timestamps from delaying automatic 24-hour update checks after clock
+  correction.
+- Cross-app usability and accessibility polish: non-secret Booru account fields
+  (usernames and Gelbooru numeric user ID) display in plain text with undo and
+  Danbooru user-agent input trims spaces and submits on Enter; live search and
+  filtered empty states in **Manage own tags** and **Reading history**; calmer
+  footer progress and clipboard paste button in the **yt-dlp** import dialog;
+  `Ctrl/Cmd+F` (search) and `Ctrl/Cmd+S` (save) plus clean button gating in
+  **Keyboard shortcuts**; aligned compact headers and `Ctrl/Cmd+C` copy support
+  in **Statistics**; version-copy confirmation and link tooltips in **About**;
+  two-stage Escape and focus handoff in **First-run setup**; keyboard-selectable
+  paths, SHA-256 hashes and occurrences in **Download storage**, **Profiles**,
+  **Media occurrences** and **Media size overview**; filter previews and
+  double-click activation in **Media collections**; IME-safe Enter in the
+  **Person editor**; selection count and progress in the **Contact sheet**;
+  consistent Sparkline axes and disabled-button tooltips on **Performance** and
+  across dialogs; safer destructive-button placement away from Close/Cancel; and
+  platform- and locale-aware shortcut tooltips (`⎋` on macOS).
+- See the [1.2.0 release notes](docs/releases/v1.2.0.md) for upgrade details
+  and downloads.
 
 ## 1.1.3 — 2026-11-26
 

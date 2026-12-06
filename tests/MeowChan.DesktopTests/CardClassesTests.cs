@@ -20,7 +20,7 @@ public sealed class CardClassesTests
         XElement root = XDocument.Load(Root("Desktop/WorkspaceStyles.axaml")).Root!;
         XElement shared = Assert.Single(root.Elements(A + "Style"), style => ((string?)style.Attribute("Selector"))!.StartsWith("Border.workspace-section,"));
         Assert.Contains("Border.workspace-section-flush", (string)shared.Attribute("Selector")!);
-        Assert.Equal("{StaticResource Workspace.Radius.Control}", Value(shared, "CornerRadius"));
+        Assert.Equal("{DynamicResource Workspace.Shape.Radius.Control}", Value(shared, "CornerRadius"));
         Assert.Equal("{DynamicResource Workspace.Panel}", Value(shared, "Background"));
         XElement flush = Assert.Single(root.Elements(A + "Style"), style => (string?)style.Attribute("Selector") == "Border.workspace-section-flush");
         Assert.Equal("0", Value(flush, "Padding"));

@@ -9,6 +9,7 @@ using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Stats;
+using MeowChan.Desktop.Theming;
 
 namespace MeowChan;
 
@@ -22,6 +23,8 @@ public partial class MainWindow
     private IoStatsDisplay.HeaderLayout _headerLayout = IoStatsDisplay.ResolveHeaderLayout(null);
     private bool _headerLayoutApplied;
     private bool _headerIcons;
+    private HeaderRateTypography _headerRateType;
+    private bool _headerTypeRefreshPending;
 
     /// <summary>The claim this window currently holds on the statistics hub (None while nothing needs samples).</summary>
     internal IoStatsVisibility IoStatsClaim => _ioClaim?.Visibility ?? IoStatsVisibility.None;
@@ -32,6 +35,7 @@ public partial class MainWindow
         _ioUpdate = new CoalescedUiUpdate(ApplyIoSnapshot);
         _ioClaim = _ioStats.Subscribe(IoStatsVisibility.None);
         PropertyChanged += OnSpeedWindowPropertyChanged;
+        TransferSpeedLabel.PropertyChanged += OnHeaderTypeChanged;
         ApplyHeaderGraphMode();
         RefreshSpeedLabel();
         UpdateSpeedSamplingState();
@@ -53,8 +57,11 @@ public partial class MainWindow
     private void ApplyHeaderGraphMode()
     {
         IoStatsDisplay.HeaderLayout layout = IoStatsDisplay.ResolveHeaderLayout(_config.StatsHeaderGraph, Bounds.Width <= 0 ? double.PositiveInfinity : Bounds.Width);
-        if (_headerLayoutApplied && _headerIcons == _config.StatsHeaderIcons && layout == _headerLayout && TransferDiskText.IsVisible == layout.DiskValue && TransferSpeedText.IsVisible == layout.NetValue) return;
+        HeaderRateTypography type = HeaderRateTypography.Resolve(DesignTokenRuntime.Current(ActualThemeVariant).Typography, layout);
+        if (_headerLayoutApplied && _headerIcons == _config.StatsHeaderIcons && layout == _headerLayout && type == _headerRateType
+            && TransferDiskText.IsVisible == layout.DiskValue && TransferSpeedText.IsVisible == layout.NetValue) return;
         _headerLayout = layout;
+        _headerRateType = type;
         _headerLayoutApplied = true;
         _headerIcons = _config.StatsHeaderIcons;
         SetHeaderMarkerMode(TransferDownMark, TransferDownMarker, _headerIcons);
@@ -62,7 +69,6 @@ public partial class MainWindow
         SetHeaderMarkerMode(TransferReadMark, TransferReadMarker, _headerIcons);
         SetHeaderMarkerMode(TransferWriteMark, TransferWriteMarker, _headerIcons);
         if (!layout.Hidden) _lastShownHeaderGraph = _config.StatsHeaderGraph;
-        ApplyHeaderMonitorVisibility();
         bool blocks = layout.Arrangement == IoStatsDisplay.HeaderArrangement.GraphBlocks;
         bool twoLine = layout.TwoLineLabels;
         bool diskGraphShown = layout.DiskGraph;
@@ -73,16 +79,17 @@ public partial class MainWindow
         double graphHeight = blocks ? BlockGraphHeight : RowGraphHeight;
         TransferSpeedGraph.Width = TransferDiskGraph.Width = blocks ? BlockGraphWidth : RowGraphWidth;
         TransferSpeedGraph.Height = TransferDiskGraph.Height = graphHeight;
-        TransferNetworkTitle.IsVisible = twoLine && layout.NetValue;
-        TransferDiskTitle.IsVisible = twoLine && layout.DiskValue;
+        TransferNetworkTitle.IsVisible = type.ShowTitle && layout.NetValue;
+        TransferDiskTitle.IsVisible = type.ShowTitle && layout.DiskValue;
         ArrangeHeaderRates(TransferSpeedText, TransferNetworkTitle, TransferDownCell, TransferSpeedLabel,
-            TransferUpCell, TransferUploadLabel, twoLine);
+            TransferUpCell, TransferUploadLabel, twoLine, type);
         ArrangeHeaderRates(TransferDiskText, TransferDiskTitle, TransferReadCell, TransferDiskReadLabel,
-            TransferWriteCell, TransferDiskLabel, twoLine);
+            TransferWriteCell, TransferDiskLabel, twoLine, type);
         // Solid series first, dashed second: Down over Up / Read over Write in blocks,
         // Down above Read / Up above Write in compact rows. Remove unused tracks so
         // their spacing cannot survive a layout switch or enlarge a single block.
         TransferLayoutGrid.RowDefinitions = new RowDefinitions(twoLine ? "Auto" : "Auto,Auto");
+        TransferLayoutGrid.RowSpacing = type.RowSpacing;
         Grid.SetRow(TransferSpeedGraph, 0); Grid.SetColumn(TransferSpeedGraph, 0);
         Grid.SetRow(TransferSpeedText, 0); Grid.SetColumn(TransferSpeedText, 1);
         Grid.SetRow(TransferDiskGraph, twoLine ? 0 : 1); Grid.SetColumn(TransferDiskGraph, twoLine ? 2 : 0);
@@ -91,6 +98,7 @@ public partial class MainWindow
         TransferDiskGraph.Margin = new Thickness(twoLine && layout.NetValue ? BlockGap : 0, 0, 0, 0);
         TransferDiskText.Margin = new Thickness(layout.DiskGraph ? TextGap : twoLine && layout.NetValue ? BlockGap : 0, 0, 0, 0);
         _graphDescription = null; // the sentence names only the values that are shown
+        ApplyHeaderMonitorVisibility();
         if (_ioStats != null) ApplyIoSnapshot(force: true);
     }
 
@@ -124,31 +132,37 @@ public partial class MainWindow
     /// stacked/wide form; in compact rows it is hidden and the legacy one-line matrix remains unchanged.
     /// </summary>
     internal static void ArrangeHeaderRates(Grid grid, TextBlock title, Control firstWord, TextBlock firstValue,
-        Control secondWord, TextBlock secondValue, bool stacked)
+        Control secondWord, TextBlock secondValue, bool stacked, HeaderRateTypography type)
     {
         ArrangeHeaderRates(grid, firstWord, firstValue, secondWord, secondValue, stacked);
-        if (!stacked)
-        {
-            SetRateLineHeight(RateLineHeight, firstWord, firstValue, secondWord, secondValue);
-            Grid.SetRow(title, 0);
-            Grid.SetColumn(title, 0);
-            Grid.SetColumnSpan(title, 2);
-            return;
-        }
-
-        // Title plus two rates must fit the title bar: the stacked block sets its rate lines tighter so the title is not clipped.
-        grid.RowDefinitions = new RowDefinitions("Auto,Auto,Auto");
-        SetRateLineHeight(StackedRateLineHeight, firstWord, firstValue, secondWord, secondValue);
+        title.LineHeight = type.TitleLineHeight;
+        SetRateLineHeight(type.RateLineHeight, firstWord, firstValue, secondWord, secondValue);
         Grid.SetRow(title, 0);
         Grid.SetColumn(title, 0);
         Grid.SetColumnSpan(title, 2);
+        if (!type.ShowTitle) return;
+
+        grid.RowDefinitions = new RowDefinitions("Auto,Auto,Auto");
         Grid.SetRow(firstWord, 1);
         Grid.SetRow(firstValue, 1);
         Grid.SetRow(secondWord, 2);
         Grid.SetRow(secondValue, 2);
     }
 
-    internal const double RateLineHeight = 14, StackedRateLineHeight = 12;
+    internal readonly record struct HeaderRateTypography(double RateLineHeight, double TitleLineHeight, double RowSpacing, bool ShowTitle)
+    {
+        internal static HeaderRateTypography Resolve(TypographyTokens type, IoStatsDisplay.HeaderLayout layout)
+        {
+            // The button uses 2 DIP padding on each side inside the fixed title band.
+            const double room = WorkspaceMetrics.TitleBarHeight - 4;
+            double compact = type.HeaderCompactLineHeightDip;
+            double normal = type.Caption.LineHeightDip;
+            bool both = layout.NetValue && layout.DiskValue;
+            if (layout.TwoLineLabels) return new(compact, compact, 0, 3 * compact <= room);
+            if (both && 2 * normal + 2 > room) return new(compact, compact, 0, false);
+            return new(normal, compact, 2, false);
+        }
+    }
 
     private static void SetRateLineHeight(double height, Control firstWord, TextBlock firstValue, Control secondWord, TextBlock secondValue)
     {
@@ -236,8 +250,8 @@ public partial class MainWindow
             HeaderWordWidth(TransferDownMark, TransferDownMarker), HeaderWordWidth(TransferUpMark, TransferUpMarker),
             HeaderWordWidth(TransferReadMark, TransferReadMarker), HeaderWordWidth(TransferWriteMark, TransferWriteMarker),
             HeaderTextWidth(HeaderMonitorFit.WidestRateText(), TransferSpeedLabel),
-            HeaderTextWidth(TransferNetworkTitle.Text ?? string.Empty, TransferNetworkTitle),
-            HeaderTextWidth(TransferDiskTitle.Text ?? string.Empty, TransferDiskTitle));
+            _headerRateType.ShowTitle ? HeaderTextWidth(TransferNetworkTitle.Text ?? string.Empty, TransferNetworkTitle) : 0,
+            _headerRateType.ShowTitle ? HeaderTextWidth(TransferDiskTitle.Text ?? string.Empty, TransferDiskTitle) : 0);
         return HeaderMonitorFit.Fits(room, fixedParts, monitor, toolCount > 0 ? WorkspaceHeaderTools.Spacing : 0);
     }
 
@@ -266,6 +280,7 @@ public partial class MainWindow
     private void StopSpeedSampling()
     {
         PropertyChanged -= OnSpeedWindowPropertyChanged;
+        TransferSpeedLabel.PropertyChanged -= OnHeaderTypeChanged;
         StopHeaderTagline();
         if (_ioStats != null) _ioStats.Sampled -= OnIoStatsSampled;
         _ioClaim?.Dispose();
@@ -274,6 +289,20 @@ public partial class MainWindow
         _ioUpdate = null;
         _ioStats = null;
         StopPerformanceSampling();
+    }
+
+    private void OnHeaderTypeChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (_headerTypeRefreshPending || (e.Property != TextBlock.FontFamilyProperty && e.Property != TextBlock.FontSizeProperty)) return;
+        _headerTypeRefreshPending = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            _headerTypeRefreshPending = false;
+            if (_isClosing) return;
+            UpdatePageNavigation();
+            ApplyHeaderGraphMode();
+            ApplyHeaderMonitorVisibility();
+        }, DispatcherPriority.Loaded);
     }
 
     private bool SpeedSamplingWanted => !_isClosing && IsVisible && WindowState != WindowState.Minimized;

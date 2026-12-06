@@ -86,10 +86,9 @@ internal sealed partial class GalleryViewer
     private bool PostOverlayEffective => EffectiveOverlayPlacement.PostContext;
     private Panel OverlayHost => _nativeOverlayActive ? _nativeVideoOverlay : _visualRoot;
     // F1: the floating footer and bottom edge handle share _body's Col 0 when in the managed root,
-    // so they end cleanly before a full-height docked side panel in Col 1.
+    // so they end cleanly before a full-height docked side panel in Col 2.
     private Panel FooterOverlayHost => _nativeOverlayActive ? _nativeVideoOverlay : (Panel?)_body ?? _visualRoot;
-    // True while the bottom dock / floating footer sits in _body Col 0 alongside a visible docked side panel in Col 1;
-    // _body.ColumnSpacing supplies the shared GalleryChromeGap between them so dock children drop their own right margin.
+    // The splitter column supplies the shared gap when the dock and side panel sit alongside each other.
     private bool ContextInOwnColumn => !ContextOverPicture || BottomDock != null && _nativeOverlayFallback;
     private bool DockSharesColumnWithPanel => _contextOpen && ContextInOwnColumn && !IsPictureOnlySlideshow
         && !(OverlayControlsEffective && _nativeOverlayActive);
@@ -501,12 +500,17 @@ internal sealed partial class GalleryViewer
         }
         bool overlayOption = PostOverlayEffective;
         if (overlay != _contextOverPicture) { _contextOverPicture = overlay; ApplyOverlayBackgrounds(); }
+        else if (_footerSurfaceOpaque != FooterSurfaceOpaque) ApplyOverlayBackgrounds(); // the docked panel came or went under the footer
         bool alongside = ContextInOwnColumn;
         MoveOverlayControl(_contextPanel, alongside ? _body : OverlayHost);
-        bool panelVisible = _contextOpen && !IsPictureOnlySlideshow;
-        _contextPanel.IsVisible = panelVisible;
+        bool wasContextVisible = _contextPanel.IsVisible;
+        bool nextContextVisible = _contextOpen && !IsPictureOnlySlideshow;
+        _contextPanel.IsVisible = nextContextVisible;
+        if (nextContextVisible && !wasContextVisible)
+            Motion.CompositionMotion.RevealDock(_contextPanel, Motion.DockEdge.Right);
+        else if (!nextContextVisible && wasContextVisible)
+            Motion.CompositionMotion.ResetDock(_contextPanel);
         double gap = WorkspaceMetrics.GalleryChromeGap;
-        _body.ColumnSpacing = panelVisible && alongside ? gap : 0;
         if (!alongside)
         {
             _contextPanel.Width = ContextOverlayWidth;
@@ -524,19 +528,28 @@ internal sealed partial class GalleryViewer
             _contextPanel.Margin = new Thickness(gap, PostPanelTopInset(ContextOverlayWidth, gap, gap), gap, bottomMargin);
             Grid.SetColumn(_contextPanel, 0); Grid.SetColumnSpan(_contextPanel, 1);
             Grid.SetRow(_contextPanel, _nativeOverlayFallback && !overlayOption ? 1 : 0); Grid.SetRowSpan(_contextPanel, 1);
+            ApplyPanelColumns(docked: false, top: 0, bottom: 0);
+            // The handle at the panel's left edge: the splitter has no column to sit in while the panel lies over the picture.
+            MoveOverlayControl(_overlayGrip, OverlayHost);
+            _overlayGrip.Margin = new Thickness(0, _contextPanel.Margin.Top, _contextPanel.Margin.Right + ContextOverlayWidth, _contextPanel.Margin.Bottom);
+            _overlayGrip.IsVisible = _contextPanel.IsVisible;
+            Grid.SetRow(_overlayGrip, Grid.GetRow(_contextPanel)); Grid.SetColumn(_overlayGrip, 0);
         }
         else
         {
             double width = overlay ? ContextOverlayWidth : DockedContextWidth;
-            _contextPanel.Width = width;
+            _contextPanel.Width = double.NaN;
             _contextPanel.HorizontalAlignment = HorizontalAlignment.Stretch;
             _contextPanel.VerticalAlignment = VerticalAlignment.Stretch;
-            // F1: full-height docked side panel spans all rows of _body (Col 1) and keeps the shared GalleryChromeGap
-            // on top, right, and bottom; _body.ColumnSpacing supplies the same gap between picture/dock and panel,
+            // F1: full-height docked side panel spans all rows of _body (Col 2) and keeps the shared GalleryChromeGap
+            // on top, right, and bottom; the splitter column supplies the same gap between picture/dock and panel,
             // so the panel bottom stays flush with the dock regardless of footer visibility or external native roots.
             _contextPanel.Margin = new Thickness(0, PostPanelTopInset(width, gap, gap), gap, gap);
-            Grid.SetColumn(_contextPanel, 1); Grid.SetColumnSpan(_contextPanel, 1);
+            Grid.SetColumn(_contextPanel, 2); Grid.SetColumnSpan(_contextPanel, 1);
             Grid.SetRow(_contextPanel, 0); Grid.SetRowSpan(_contextPanel, 3);
+            ApplyPanelColumns(docked: _contextPanel.IsVisible, _contextPanel.Margin.Top, _contextPanel.Margin.Bottom,
+                overlay ? width : null);
+            _overlayGrip.IsVisible = false;
         }
         _viewport.IsVisible = true; // The picture is never replaced by the panel.
         ApplyDockMargin();
@@ -551,7 +564,8 @@ internal sealed partial class GalleryViewer
         // the former literals; the literal Light value was a cool white that did not match the warm palette.
         Color tone = this.TryFindResource("Workspace.Overlay", ActualThemeVariant, out object? resource) && resource is ISolidColorBrush brush
             ? brush.Color : light ? Color.FromRgb(239, 236, 230) : Color.FromRgb(27, 30, 34);
-        var background = new SolidColorBrush(Color.FromArgb(light ? (byte)238 : (byte)232, tone.R, tone.G, tone.B));
+        _footerSurfaceOpaque = FooterSurfaceOpaque;
+        var background = new SolidColorBrush(Color.FromArgb(OverlaySurfaceAlpha(light, _footerSurfaceOpaque), tone.R, tone.G, tone.B));
         SetOverlayBackground(_chrome, OverlayControlsEffective, background);
         // V2: docked, the info line stands on the dock without a plate of its own; over the picture it keeps the translucent plate.
         _infoOverlay.Background = InfoLineBackground(OverlayControlsEffective, background);
@@ -565,6 +579,20 @@ internal sealed partial class GalleryViewer
         }
         // Deliberately never set parent Opacity: text and controls remain fully opaque.
     }
+
+    /// <summary>
+    /// Alpha of the overlay footer's surface (toolbar and info line). Translucent over the picture; opaque while the side panel stands docked
+    /// beside the picture, because the picture ends at the panel's edge and a translucent footer would show two different grounds
+    /// (the picture left of the edge, the window right of it: a seam under the panel, Tom's review 06.12.2026).
+    /// </summary>
+    internal static byte OverlaySurfaceAlpha(bool light, bool panelDocked) => panelDocked ? (byte)255 : light ? (byte)238 : (byte)232;
+
+    private bool _footerSurfaceOpaque;
+
+    /// <summary>The footer is an overlay and the side panel is docked beside the picture (open, not laid over it).</summary>
+    private bool FooterSurfaceOpaque => OverlayControlsEffective && _contextOpen && !_contextOverPicture && !IsPictureOnlySlideshow;
+
+    internal bool IsFooterSurfaceOpaque => _footerSurfaceOpaque;
 
     internal static IBrush InfoLineBackground(bool overlay, IBrush overlayBackground) => overlay ? overlayBackground : Brushes.Transparent;
 
@@ -613,6 +641,7 @@ internal sealed partial class GalleryViewer
     private void OnHostWindowActivated(object? sender, EventArgs e)
     {
         _lastOverlayActivity = Stopwatch.GetTimestamp();
+        RefreshBlurredBackdropEnvironment();
         UpdateViewerInteractionTimer();
     }
 

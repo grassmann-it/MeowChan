@@ -42,7 +42,8 @@ internal static class DownloadSearchStartupTruthChecks
             .With(new X11PlatformOptions { RenderingMode = [X11RenderingMode.Software] })
             .AfterSetup(_ => Dispatcher.UIThread.Post(async () =>
             {
-                var desktop = (IClassicDesktopStyleApplicationLifetime)Application.Current!.ApplicationLifetime!;
+                var desktop = Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime
+                    ?? throw new InvalidOperationException("Desktop smoke requires a classic desktop lifetime.");
                 try
                 {
                     await RunAsync((MainWindow)desktop.MainWindow!);
@@ -259,7 +260,7 @@ internal static class DownloadSearchStartupTruthChecks
             "Ready search count is not authoritative.");
         if (live) Require(window.VisibleThreads[0].ThreadId == "710001" && window.SelectedThreadsForTests().Length == 0,
             "Historical selection leaked into restored rows.");
-        else Require(C<TextBlock>(window, "ThreadsEmptyState").Text == Texts.T("downloads.searchEmpty"),
+        else Require(C<TextBlock>(window, "ThreadsEmptyState").Text == Texts.T("emptyState.downloads.searchDescription"),
             "True Ready zero lacks no-match presentation.");
         Console.WriteLine("CX03 Ready PASS: retained query/focus/input selection, historical retirement; actual matching threads=" + window.VisibleThreads.Count);
     }

@@ -1,4 +1,6 @@
+using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using MeowChan.Desktop.Theming;
 
 namespace MeowChan.DesktopTests;
@@ -6,6 +8,15 @@ namespace MeowChan.DesktopTests;
 [Collection("Theme runtime")]
 public sealed class ExternalThemeFileTests
 {
+    private const string ThemeFixturesPrefix = "MeowChan.DesktopTests.Fixtures.Themes.";
+    private const string ThemeManifestResource = ThemeFixturesPrefix + "manifest.json";
+
+    private static readonly string[] AllBase16Slots =
+        Enumerable.Range(0, 16).Select(index => $"base{index:X2}").ToArray();
+
+    private static readonly string[] AllBase24Slots =
+        Enumerable.Range(0, 24).Select(index => $"base{index:X2}").ToArray();
+
     // Five RGB values from BreezeDark.colors v6.7.5. The fixture uses an independent display name.
     private const string Kde = """
         [Colors:Window]
@@ -23,7 +34,7 @@ public sealed class ExternalThemeFileTests
         Color=1,2,3
         """;
 
-    // Five mapped colors from the Ayu Dark palette. Other slots use fixture values.
+    // Palette values from pinned tinted-theming/schemes base16/ayu-dark.yaml (commit 6f92e2d4).
     private const string Base16 = """
         system: "base16"
         name: "Example Base16 Dark"
@@ -32,20 +43,82 @@ public sealed class ExternalThemeFileTests
         palette:
           base00: "#0b0e14"
           base01: "#131721"
-          base02: "#010102"
-          base03: "#010103"
+          base02: "#202229"
+          base03: "#3e4b59"
           base04: "#bfbdb6"
           base05: "#e6e1cf"
-          base06: "#010106"
-          base07: "#010107"
-          base08: "#010108"
-          base09: "#010109"
-          base0A: "#01010A"
-          base0B: "#01010B"
-          base0C: "#01010C"
+          base06: "#ece8db"
+          base07: "#f2f0e7"
+          base08: "#f07178"
+          base09: "#ff8f40"
+          base0A: "#ffb454"
+          base0B: "#aad94c"
+          base0C: "#95e6cb"
           base0D: "#59c2ff"
-          base0E: "#01010E"
-          base0F: "#01010F"
+          base0E: "#d2a6ff"
+          base0F: "#e6b450"
+        """;
+
+    // Palette values from pinned tinted-theming/schemes base24/ayu-dark.yaml (commit 6f92e2d4).
+    private const string Base24 = """
+        system: "base24"
+        name: "Example Base24 Dark"
+        author: "Fixture #2"
+        variant: "dark"
+        palette:
+          base00: "#0b0e14"
+          base01: "#131721"
+          base02: "#202229"
+          base03: "#3e4b59"
+          base04: "#bfbdb6"
+          base05: "#e6e1cf"
+          base06: "#ece8db"
+          base07: "#f2f0e7"
+          base08: "#f07178"
+          base09: "#ff8f40"
+          base0A: "#ffb454"
+          base0B: "#aad94c"
+          base0C: "#95e6cb"
+          base0D: "#59c2ff"
+          base0E: "#d2a6ff"
+          base0F: "#e6b450"
+          base10: "#0a0d13"
+          base11: "#06070A"
+          base12: "#f26d78"
+          base13: "#e6b673"
+          base14: "#7fd962"
+          base15: "#39bae6"
+          base16: "#73b8ff"
+          base17: "#ddbcff"
+        """;
+
+    // Breeze Dark with the optional semantic roles (values from BreezeDark.colors v6.7.5).
+    private const string KdeFull = """
+        [Colors:Button]
+        BackgroundNormal=49,54,59
+        [Colors:Window]
+        BackgroundNormal=32,35,38
+        [Colors:View]
+        BackgroundNormal=20,22,24
+        BackgroundAlternate=27,30,32
+        ForegroundNormal=252,252,252
+        ForegroundInactive=161,169,177
+        ForegroundActive=61,174,233
+        ForegroundLink=29,153,243
+        ForegroundVisited=155,89,182
+        ForegroundNegative=218,68,83
+        ForegroundNeutral=246,116,0
+        ForegroundPositive=39,174,96
+        DecorationFocus=61,174,233
+        [Colors:Selection]
+        BackgroundNormal=61,174,233
+        ForegroundNormal=252,252,252
+        [Colors:Tooltip]
+        BackgroundNormal=49,54,59
+        [General]
+        Name=Example Breeze Dark
+        [WM]
+        activeBackground=71,80,87
         """;
 
     [Fact]
@@ -57,8 +130,10 @@ public sealed class ExternalThemeFileTests
         Assert.Equal(ThemeTokenTheme.Dark, imported.BaseTheme);
         Assert.Equal(["#3DAEE9", "#141618", "#A1A9B1", "#202326", "#FCFCFC"], MappedColors(imported));
         ThemePreview preview = Preview(imported);
-        Assert.True(preview.Accepted);
-        Assert.Contains(preview.Contrast.Warnings, warning => warning.Foreground == "Workspace.ProgressTrack");
+        Assert.Empty(preview.Contrast.Errors);
+        Assert.Equal(
+            ["Workspace.ProgressTrack on Workspace.Hover", "Workspace.ProgressTrack on Workspace.Panel"],
+            WarningPairs(preview));
     }
 
     [Fact]
@@ -74,13 +149,21 @@ public sealed class ExternalThemeFileTests
     }
 
     [Fact]
-    public async Task Base16MapsFiveRolesAndRoundTripsThroughNativeJson()
+    public async Task Base16MapsEveryRoleSlotAndRoundTripsThroughNativeJson()
     {
         ThemeFileData imported = await ReadAsync(Base16, "test.yml");
         Assert.Equal("Example Base16 Dark", imported.Name);
         Assert.Equal(ThemeImportOrigin.Base16, imported.Origin);
         Assert.Equal(ThemeTokenTheme.Dark, imported.BaseTheme);
-        Assert.Equal(["#59C2FF", "#0B0E14", "#BFBDB6", "#131721", "#E6E1CF"], MappedColors(imported));
+        IReadOnlyDictionary<string, string> dark = imported.Overrides.Dark;
+        Assert.Equal(["#0B0E14", "#131721", "#BFBDB6", "#E6E1CF", "#59C2FF"],
+            new[] { "Workspace.Background", "Workspace.Panel", "Workspace.Muted", "Workspace.Text", "Workspace.Accent" }.Select(seed => dark[seed]));
+        Assert.Equal(22, dark.Count);
+        Assert.Equal("#202229", dark["Workspace.Raised"], ignoreCase: true);
+        Assert.Equal("#ECE8DB", dark["Workspace.TagCategory.General"], ignoreCase: true);
+        Assert.Equal("#F2F0E7", dark["Workspace.AccentHoverText"], ignoreCase: true);
+        Assert.Equal("#F07178", dark["Workspace.Error"], ignoreCase: true);
+        Assert.Equal("#AAD94C", dark["Workspace.Success"], ignoreCase: true);
         Assert.Empty(Preview(imported).Contrast.All);
 
         Assert.Equal(UserThemeError.None, UserThemeLibrary.Empty.TryAdd(imported.Name, imported.BaseTheme,
@@ -120,7 +203,7 @@ public sealed class ExternalThemeFileTests
         string described = Base16.Replace("palette:", description + "\npalette:", StringComparison.Ordinal);
         ThemeFileData imported = await ReadAsync(described, "test.yaml");
         Assert.Equal("#0B0E14", imported.Overrides.Dark["Workspace.Background"]);
-        Assert.Equal(5, imported.Overrides.Dark.Count);
+        Assert.Equal(22, imported.Overrides.Dark.Count);
     }
 
     [Theory]
@@ -182,32 +265,24 @@ public sealed class ExternalThemeFileTests
     }
 
     [Theory]
-    [InlineData("dark", "#1f2430", "#242936", "#707a8c", "#cccac2", "#73d0ff")]
-    [InlineData("light", "#f8f9fa", "#edeff1", "#8A9199", "#5c6166", "#399ee6")]
-    public async Task AyuMirageAndLightAdaptTheirBlockingImportedAndDerivedRoles(string variant,
-        string background, string panel, string muted, string text, string accent)
+    [InlineData("base16/ayu-mirage.yaml", "Dark", "#1F2430", "#242936", "#CCCAC2")]
+    [InlineData("base16/ayu-light.yaml", "Light", "#F8F9FA", "#EDEFF1", "#5C6166")]
+    public async Task AyuMirageAndLightAdaptTheirBlockingImportedAndDerivedRoles(string referencePath,
+        string expectedVariant, string background, string panel, string text)
     {
-        // Mapped values from the Tinted Theming snapshots of ayu-mirage.yaml and ayu-light.yaml.
-        string source = Base16.Replace("\"dark\"", "\"" + variant + "\"", StringComparison.Ordinal)
-            .Replace("#0b0e14", background, StringComparison.Ordinal)
-            .Replace("#131721", panel, StringComparison.Ordinal)
-            .Replace("#bfbdb6", muted, StringComparison.Ordinal)
-            .Replace("#e6e1cf", text, StringComparison.Ordinal)
-            .Replace("#59c2ff", accent, StringComparison.Ordinal);
-        ThemeFileData imported = await ReadAsync(source, "test.yaml");
+        ThemeFileData imported = await ReadReferenceAsync(referencePath);
+        Assert.Equal(Enum.Parse<ThemeTokenTheme>(expectedVariant), imported.BaseTheme);
         ThemePreview raw = Preview(imported);
         Assert.Contains(raw.Contrast.Errors, issue => issue.Foreground == "Workspace.Muted");
 
         ThemeFileData fitted = ExternalThemeContrast.Fit(imported, ThemePaletteTests.Base(imported.BaseTheme));
         ThemePreview preview = Preview(fitted);
         Assert.True(fitted.AdjustedForContrast);
-        Assert.True(preview.Contrast.Errors.Count < raw.Contrast.Errors.Count);
-        Assert.DoesNotContain(preview.Contrast.Errors, issue => issue.Foreground == "Workspace.Muted"
-            || issue.Foreground == "Workspace.Accent"
-            || (issue.Foreground == "Workspace.Text" && (issue.Background is "Workspace.Hover" or "Workspace.ReaderSpoiler")));
-        Assert.Equal(background.ToUpperInvariant(), fitted.Overrides.For(fitted.BaseTheme)["Workspace.Background"]);
-        Assert.Equal(panel.ToUpperInvariant(), fitted.Overrides.For(fitted.BaseTheme)["Workspace.Panel"]);
-        Assert.Equal(text.ToUpperInvariant(), fitted.Overrides.For(fitted.BaseTheme)["Workspace.Text"]);
+        Assert.Empty(preview.Contrast.Errors);
+        Assert.Equal(background, fitted.Overrides.For(fitted.BaseTheme)["Workspace.Background"]);
+        Assert.Equal(panel, fitted.Overrides.For(fitted.BaseTheme)["Workspace.Panel"]);
+        Assert.Equal(text, fitted.Overrides.For(fitted.BaseTheme)["Workspace.Text"]);
+        AssertReportMatchesFit(imported, fitted);
     }
 
     [Fact]
@@ -240,6 +315,341 @@ public sealed class ExternalThemeFileTests
         ThemeFileData imported = await ReadAsync(Base16.Replace("#e6e1cf", "#0b0e14", StringComparison.Ordinal), "test.yaml");
         ThemeFileData fitted = ExternalThemeContrast.Fit(imported, ThemePaletteTests.Base(imported.BaseTheme));
         Assert.False(Preview(fitted).Accepted);
+    }
+
+    [Fact]
+    public async Task Base16ReportMapsAllSixteenSlotsWithoutOmissionsAndKeepsDerivedRoles()
+    {
+        ThemeFileData imported = await ReadAsync(Base16, "test.yaml");
+        ThemeImportReport report = Assert.IsType<ThemeImportReport>(imported.ImportReport);
+        Assert.Equal(ThemeImportOrigin.Base16, report.Origin);
+        Assert.Equal(22, report.DirectCount);
+        Assert.Empty(report.ByOutcome(ThemeImportOutcome.Omitted));
+        Assert.Equal(0, report.AdjustedCount);
+        Assert.Equal(AllBase16Slots,
+            report.ByOutcome(ThemeImportOutcome.Direct)
+                .Select(entry => entry.SourceKey!)
+                .Distinct(StringComparer.Ordinal)
+                .Order(StringComparer.Ordinal));
+
+        ThemeImportEntry raised = Assert.IsType<ThemeImportEntry>(report.ForSeed("Workspace.Raised"));
+        Assert.Equal(ThemeImportOutcome.Direct, raised.Outcome);
+        Assert.Equal("base02", raised.SourceKey);
+        ThemeImportEntry generalTag = Assert.IsType<ThemeImportEntry>(report.ForSeed("Workspace.TagCategory.General"));
+        Assert.Equal(ThemeImportOutcome.Direct, generalTag.Outcome);
+        Assert.Equal("base06", generalTag.SourceKey);
+        ThemeImportEntry hoverText = Assert.IsType<ThemeImportEntry>(report.ForSeed("Workspace.AccentHoverText"));
+        Assert.Equal(ThemeImportOutcome.Direct, hoverText.Outcome);
+        Assert.Equal("base07", hoverText.SourceKey);
+        // Never imported, built from the base or from an imported role.
+        Assert.Equal(ThemeImportOutcome.Derived, report.ForSeed("Workspace.OnAccent")?.Outcome);
+        Assert.Equal(ThemeImportOutcome.Derived, report.ForSeed("Workspace.ChipSurface")?.Outcome);
+        // Every seed appears in at most one entry, so the four categories never double count a role.
+        Assert.Equal(report.Entries.Where(entry => entry.TargetSeed != null).Count(),
+            report.Entries.Where(entry => entry.TargetSeed != null).Select(entry => entry.TargetSeed).Distinct().Count());
+    }
+
+    [Fact]
+    public async Task Base24MapsAllTwentyFourSlotsInDarkAndLightWithoutOmissions()
+    {
+        ThemeFileData imported = await ReadAsync(Base24, "test.yml");
+        Assert.Equal(ThemeImportOrigin.Base24, imported.Origin);
+        Assert.Equal(ThemeTokenTheme.Dark, imported.BaseTheme);
+        Assert.Equal(26, imported.Overrides.Dark.Count);
+        Assert.Equal("#ECE8DB", imported.Overrides.Dark["Workspace.TagCategory.General"], ignoreCase: true);
+        Assert.Equal("#F2F0E7", imported.Overrides.Dark["Workspace.AccentHoverText"], ignoreCase: true);
+        Assert.Equal("#95E6CB", imported.Overrides.Dark["Workspace.Stats.Disk"], ignoreCase: true);
+        Assert.Equal("#0A0D13", imported.Overrides.Dark["Workspace.Card"], ignoreCase: true);
+        Assert.Equal("#06070A", imported.Overrides.Dark["Workspace.Overlay"], ignoreCase: true);
+        Assert.Equal("#39BAE6", imported.Overrides.Dark["Workspace.ChipSelectedBorder"], ignoreCase: true);
+        Assert.Equal("#73B8FF", imported.Overrides.Dark["Workspace.AccentHover"], ignoreCase: true);
+        Assert.Empty(Preview(imported).Contrast.All);
+
+        ThemeImportReport report = Assert.IsType<ThemeImportReport>(imported.ImportReport);
+        Assert.Equal(26, report.DirectCount);
+        Assert.Empty(report.ByOutcome(ThemeImportOutcome.Omitted));
+        Assert.Equal(AllBase24Slots,
+            report.ByOutcome(ThemeImportOutcome.Direct)
+                .Select(entry => entry.SourceKey!)
+                .Distinct(StringComparer.Ordinal)
+                .Order(StringComparer.Ordinal));
+
+        ThemeFileData inferred = await ReadAsync(Base24.Replace("variant: \"dark\"", "# inferred", StringComparison.Ordinal), "test.yaml");
+        Assert.Equal(ThemeImportOrigin.Base24Inferred, inferred.Origin);
+        Assert.Equal(ThemeTokenTheme.Dark, inferred.BaseTheme);
+
+        ThemeFileData light = await ReadAsync(Base24.Replace("\"dark\"", "\"light\"", StringComparison.Ordinal), "test.yaml");
+        Assert.Equal(ThemeTokenTheme.Light, light.BaseTheme);
+        Assert.Empty(light.Overrides.Dark);
+        Assert.Equal(26, light.Overrides.Light.Count);
+        ThemeImportReport lightReport = Assert.IsType<ThemeImportReport>(light.ImportReport);
+        Assert.Empty(lightReport.ByOutcome(ThemeImportOutcome.Omitted));
+        Assert.Equal(AllBase24Slots,
+            lightReport.ByOutcome(ThemeImportOutcome.Direct)
+                .Select(entry => entry.SourceKey!)
+                .Distinct(StringComparer.Ordinal)
+                .Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task Base24ContrastFittingAdjustsAnUnreadableAccentHoverSlot()
+    {
+        ThemeFileData imported = await ReadAsync(
+            Base24.Replace("base16: \"#73b8ff\"", "base16: \"#1e3a8a\"", StringComparison.Ordinal), "test.yaml");
+        ThemePreview raw = Preview(imported);
+        Assert.NotEmpty(raw.Contrast.Errors);
+        Assert.All(raw.Contrast.Errors, issue =>
+            Assert.Contains("Workspace.AccentHover", ThemeCustomization.SeedsOf(imported.BaseTheme, issue.Background)));
+
+        ThemeFileData fitted = ExternalThemeContrast.Fit(imported, ThemePaletteTests.Base(imported.BaseTheme));
+        Assert.True(fitted.AdjustedForContrast);
+        Assert.Empty(Preview(fitted).Contrast.Errors);
+        ThemeImportEntry entry = Assert.IsType<ThemeImportEntry>(fitted.ImportReport!.ForSeed("Workspace.AccentHover"));
+        Assert.Equal(ThemeImportOutcome.AdjustedForContrast, entry.Outcome);
+        Assert.Equal("base16", entry.SourceKey);
+        Assert.Equal("#1E3A8A", entry.OriginalHex, ignoreCase: true);
+        Assert.NotEqual(entry.OriginalHex, entry.FinalHex);
+        AssertReportMatchesFit(imported, fitted);
+    }
+
+    [Theory]
+    [InlineData("  base17: \"#ddbcff\"", "  # missing slot")]
+    [InlineData("base17", "base18")]
+    [InlineData("base10: \"#0a0d13\"", "base10: \"#0a0d13\"\n  base10: \"#0a0d13\"")]
+    public async Task Base24RejectsMissingUnknownOrDuplicateSlots(string before, string after) =>
+        await Assert.ThrowsAsync<ThemeFileException>(() => ReadAsync(Base24.Replace(before, after, StringComparison.Ordinal), "test.yaml"));
+
+    [Fact]
+    public async Task Base16RejectsASlotThatOnlyBase24Defines() =>
+        await Assert.ThrowsAsync<ThemeFileException>(() => ReadAsync(
+            Base16.Replace("  base0F: \"#e6b450\"", "  base0F: \"#e6b450\"\n  base10: \"#0a0d13\"", StringComparison.Ordinal), "test.yaml"));
+
+    [Fact]
+    public async Task KdeMapsFourteenRolesAndTheReportNamesWhatItLeftOut()
+    {
+        ThemeFileData imported = await ReadAsync(KdeFull, "test.colors");
+        IReadOnlyDictionary<string, string> dark = imported.Overrides.Dark;
+        Assert.Equal("#31363B", dark["Workspace.Raised"], ignoreCase: true);
+        Assert.Equal("#1B1E20", dark["Workspace.Card"], ignoreCase: true);
+        Assert.Equal("#31363B", dark["Workspace.Overlay"], ignoreCase: true);
+        Assert.Equal("#DA4453", dark["Workspace.Error"], ignoreCase: true);
+        Assert.Equal("#F67400", dark["Workspace.Warning"], ignoreCase: true);
+        Assert.Equal("#27AE60", dark["Workspace.Success"], ignoreCase: true);
+        Assert.Equal("#27AE60", dark["Workspace.ReaderGreentext"], ignoreCase: true);
+        Assert.Equal("#9B59B6", dark["Workspace.TagCategory.Copyright"], ignoreCase: true);
+
+        ThemeImportReport report = Assert.IsType<ThemeImportReport>(imported.ImportReport);
+        Assert.Equal(ThemeImportOutcome.Direct, report.ForSeed("Workspace.Error")?.Outcome);
+        Assert.Equal("Colors:View/ForegroundNegative", report.ForSeed("Workspace.Error")?.SourceKey);
+        // Window decoration colors are never imported; link and focus colors that did not become the accent are listed, not hidden.
+        Assert.Contains(report.ByOutcome(ThemeImportOutcome.Omitted), entry => entry.SourceKey == "WM");
+        Assert.Contains(report.ByOutcome(ThemeImportOutcome.Omitted), entry => entry.SourceKey == "Colors:View/ForegroundLink");
+        Assert.Equal(ThemeImportOutcome.Derived, report.ForSeed("Workspace.ChipSurface")?.Outcome);
+    }
+
+    [Fact]
+    public async Task KdeRejectsAMalformedOptionalRoleInsteadOfDroppingItSilently() =>
+        await Assert.ThrowsAsync<ThemeFileException>(() => ReadAsync(
+            KdeFull.Replace("ForegroundNegative=218,68,83", "ForegroundNegative=218,68", StringComparison.Ordinal), "test.colors"));
+
+    [Fact]
+    public async Task FittingBreezeDarkWithItsLightOnAccentLeavesATextSafeThemeAndReportsTheChange()
+    {
+        ThemeFileData imported = await ReadAsync(KdeFull, "test.colors");
+        ThemeFileData fitted = ExternalThemeContrast.Fit(imported, ThemePaletteTests.Base(imported.BaseTheme));
+        ThemePreview preview = Preview(fitted);
+        Assert.Empty(preview.Contrast.Errors);
+        Assert.Equal(
+            [
+                "Workspace.ProgressTrack on Workspace.Hover",
+                "Workspace.ProgressTrack on Workspace.Panel",
+                "Workspace.ProgressTrack on Workspace.Raised"
+            ],
+            WarningPairs(preview));
+        ThemeImportEntry onAccent = Assert.IsType<ThemeImportEntry>(fitted.ImportReport!.ForSeed("Workspace.OnAccent"));
+        Assert.Equal(ThemeImportOutcome.AdjustedForContrast, onAccent.Outcome);
+        Assert.Equal("#FCFCFC", onAccent.OriginalHex, ignoreCase: true);
+        Assert.Equal("#000000", onAccent.FinalHex, ignoreCase: true);
+        AssertReportMatchesFit(imported, fitted);
+    }
+
+    [Fact]
+    public void VersionedReferenceThemeManifestMatchesEmbeddedFilesAndHashes()
+    {
+        ReferenceManifest manifest = LoadReferenceManifest();
+        Assert.Equal("https://github.com/tinted-theming/schemes", manifest.Repository);
+        Assert.Equal("spec-0.11", manifest.Branch);
+        Assert.Matches("^[0-9a-f]{40}$", manifest.Commit);
+        Assert.Equal("MIT", manifest.License);
+
+        byte[] licenseBytes = ReadEmbeddedBytes(ThemeFixturesPrefix + manifest.LicenseFile);
+        Assert.Equal(manifest.LicenseSha256, Sha256Hex(licenseBytes));
+
+        Assert.True(manifest.Schemes.Count(scheme => scheme.System == "base16") >= 12);
+        Assert.Contains(manifest.Schemes, scheme => scheme.System == "base24" && scheme.Variant == "dark");
+        Assert.Contains(manifest.Schemes, scheme => scheme.System == "base24" && scheme.Variant == "light");
+
+        foreach (ReferenceScheme scheme in manifest.Schemes)
+        {
+            byte[] bytes = ReadEmbeddedBytes(scheme.Resource);
+            Assert.Equal(scheme.Sha256, Sha256Hex(bytes));
+        }
+
+        string[] embeddedSchemes = typeof(ExternalThemeFileTests).Assembly.GetManifestResourceNames()
+            .Where(name => name.StartsWith(ThemeFixturesPrefix + "base16.", StringComparison.Ordinal)
+                || name.StartsWith(ThemeFixturesPrefix + "base24.", StringComparison.Ordinal))
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+        Assert.Equal(
+            manifest.Schemes.Select(scheme => scheme.Resource).Order(StringComparer.Ordinal),
+            embeddedSchemes);
+    }
+
+    public static TheoryData<string, string, string, string> VersionedReferenceSchemes()
+    {
+        var data = new TheoryData<string, string, string, string>();
+        foreach (ReferenceScheme scheme in LoadReferenceManifest().Schemes)
+            data.Add(scheme.Path, scheme.System, scheme.Variant, scheme.Name);
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(VersionedReferenceSchemes))]
+    public async Task VersionedReferenceSchemesMapEverySlotAndFitWithoutTextContrastErrors(
+        string path, string system, string variant, string expectedName)
+    {
+        ThemeFileData imported = await ReadReferenceAsync(path);
+        bool isBase24 = system == "base24";
+        Assert.Equal(expectedName, imported.Name);
+        Assert.Equal(variant == "light" ? ThemeTokenTheme.Light : ThemeTokenTheme.Dark, imported.BaseTheme);
+        Assert.Equal(isBase24 ? ThemeImportOrigin.Base24 : ThemeImportOrigin.Base16, imported.Origin);
+
+        ThemeImportReport report = Assert.IsType<ThemeImportReport>(imported.ImportReport);
+        Assert.Equal(isBase24 ? 26 : 22, report.DirectCount);
+        Assert.Empty(report.ByOutcome(ThemeImportOutcome.Omitted));
+        Assert.Equal(isBase24 ? AllBase24Slots : AllBase16Slots,
+            report.ByOutcome(ThemeImportOutcome.Direct)
+                .Select(entry => entry.SourceKey!)
+                .Distinct(StringComparer.Ordinal)
+                .Order(StringComparer.Ordinal));
+
+        ThemeFileData fitted = ExternalThemeContrast.Fit(imported, ThemePaletteTests.Base(imported.BaseTheme));
+        ThemePreview preview = Preview(fitted);
+        Assert.Empty(preview.Contrast.Errors);
+        IReadOnlyDictionary<string, string> before = imported.Overrides.For(imported.BaseTheme);
+        IReadOnlyDictionary<string, string> after = fitted.Overrides.For(fitted.BaseTheme);
+        Assert.Equal(before["Workspace.Background"], after["Workspace.Background"]);
+        Assert.Equal(before["Workspace.Text"], after["Workspace.Text"]);
+        AssertReportMatchesFit(imported, fitted);
+    }
+
+    [Theory]
+    [InlineData("base16/ayu-dark.yaml", false, new string[0])]
+    [InlineData("base24/ayu-dark.yaml", false, new string[0])]
+    [InlineData("base16/catppuccin-mocha.yaml", true, new string[]
+    {
+        "Workspace.Panel on Workspace.Scrim",
+        "Workspace.ProgressTrack on Workspace.Raised"
+    })]
+    [InlineData("base16/ayu-mirage.yaml", true, new string[]
+    {
+        "Workspace.ProgressTrack on Workspace.Hover",
+        "Workspace.ProgressTrack on Workspace.Panel",
+        "Workspace.ProgressTrack on Workspace.Raised"
+    })]
+    public async Task SampledReferenceSchemesReportOnlyTheirExpectedContrastWarnings(
+        string path, bool shouldFit, string[] expectedWarnings)
+    {
+        ThemeFileData imported = await ReadReferenceAsync(path);
+        ThemeFileData checkedTheme = shouldFit
+            ? ExternalThemeContrast.Fit(imported, ThemePaletteTests.Base(imported.BaseTheme))
+            : imported;
+        ThemePreview preview = Preview(checkedTheme);
+        Assert.Empty(preview.Contrast.Errors);
+        Assert.Equal(expectedWarnings, WarningPairs(preview));
+    }
+
+    private sealed record ReferenceScheme(string Path, string Resource, string System, string Variant, string Name, string Sha256);
+
+    private sealed record ReferenceManifest(
+        string Repository,
+        string Branch,
+        string Commit,
+        string License,
+        string LicenseFile,
+        string LicenseSha256,
+        IReadOnlyList<ReferenceScheme> Schemes);
+
+    private static ReferenceManifest LoadReferenceManifest()
+    {
+        byte[] bytes = ReadEmbeddedBytes(ThemeManifestResource);
+        using JsonDocument doc = JsonDocument.Parse(bytes, new JsonDocumentOptions { AllowDuplicateProperties = false });
+        JsonElement root = doc.RootElement;
+        var schemes = new List<ReferenceScheme>();
+        foreach (JsonElement item in root.GetProperty("schemes").EnumerateArray())
+        {
+            schemes.Add(new ReferenceScheme(
+                item.GetProperty("path").GetString()!,
+                item.GetProperty("resource").GetString()!,
+                item.GetProperty("system").GetString()!,
+                item.GetProperty("variant").GetString()!,
+                item.GetProperty("name").GetString()!,
+                item.GetProperty("sha256").GetString()!));
+        }
+        return new ReferenceManifest(
+            root.GetProperty("repository").GetString()!,
+            root.GetProperty("branch").GetString()!,
+            root.GetProperty("commit").GetString()!,
+            root.GetProperty("license").GetString()!,
+            root.GetProperty("licenseFile").GetString()!,
+            root.GetProperty("licenseSha256").GetString()!,
+            schemes);
+    }
+
+    private static byte[] ReadEmbeddedBytes(string resourceName)
+    {
+        using Stream? stream = typeof(ExternalThemeFileTests).Assembly.GetManifestResourceStream(resourceName);
+        Assert.True(stream is not null, $"Missing embedded theme fixture resource: {resourceName}");
+        using var copy = new MemoryStream();
+        stream!.CopyTo(copy);
+        return copy.ToArray();
+    }
+
+    private static async Task<ThemeFileData> ReadReferenceAsync(string relativePath)
+    {
+        string resourceName = ThemeFixturesPrefix + relativePath.Replace('/', '.');
+        byte[] bytes = ReadEmbeddedBytes(resourceName);
+        using var stream = new MemoryStream(bytes, writable: false);
+        return await ThemeFile.ReadAsync(stream, Path.GetFileName(relativePath));
+    }
+
+    private static string Sha256Hex(byte[] bytes) =>
+        Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+
+    private static string[] WarningPairs(ThemePreview preview) =>
+        preview.Contrast.Warnings
+            .Select(warning => $"{warning.Foreground} on {warning.Background}")
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+
+    private static void AssertReportMatchesFit(ThemeFileData imported, ThemeFileData fitted)
+    {
+        ThemeImportReport report = Assert.IsType<ThemeImportReport>(fitted.ImportReport);
+        Assert.Equal(imported.ImportReport!.Origin, report.Origin);
+        IReadOnlyDictionary<string, string> overrides = fitted.Overrides.For(fitted.BaseTheme);
+        ThemePreview fittedPreview = Preview(fitted);
+        foreach (ThemeImportEntry entry in report.ByOutcome(ThemeImportOutcome.AdjustedForContrast))
+        {
+            Assert.NotNull(entry.TargetSeed);
+            Assert.NotEqual(entry.OriginalHex, entry.FinalHex);
+            string resolvedHex = ThemeColorMath.Format(fittedPreview.Palette.Colors[entry.TargetSeed!]);
+            Assert.Equal(resolvedHex, entry.FinalHex, ignoreCase: true);
+            if (overrides.TryGetValue(entry.TargetSeed!, out string? overrideHex))
+                Assert.Equal(overrideHex, entry.FinalHex, ignoreCase: true);
+        }
+        if (report.HasContrastAdjustments) Assert.True(fitted.AdjustedForContrast);
+        // Fitting never changes how many roles the foreign file defined.
+        Assert.Equal(imported.ImportReport.ByOutcome(ThemeImportOutcome.Omitted).Count, report.OmittedCount);
     }
 
     private static string[] MappedColors(ThemeFileData data) =>
