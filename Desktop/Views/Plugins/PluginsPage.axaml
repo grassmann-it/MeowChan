@@ -17,20 +17,23 @@
           <TextBlock x:Name="PluginsSubtitle" TextWrapping="Wrap" Classes="muted" />
         </StackPanel>
         <pluginsPage:PluginHeaderActions x:Name="PluginsHeaderActions" controls:PageHeader.Role="Actions" VerticalAlignment="Top" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.8}">
-          <Button x:Name="PluginsReviewRepairs" wv:WorkViewElement.Id="plugins.header.review-repairs" Click="OnReviewBundledRepairsClick" />
-          <Button x:Name="PluginsAdd" Classes="primary" wv:WorkViewElement.Id="plugins.header.add" Click="OnAddClick" />
-          <Button x:Name="PluginsMarketplace" Click="OnMarketplaceClick" IsVisible="False" />
-          <Button x:Name="PluginsLocalTagger" Click="OnLocalTaggerClick" IsVisible="False" />
-          <Border x:Name="PluginsRefreshSlot"><Button x:Name="PluginsRefresh" wv:WorkViewElement.Id="plugins.header.refresh" Click="OnRefreshClick" /></Border>
-          <Border x:Name="PluginsFolderSlot"><Button x:Name="PluginsFolder" wv:WorkViewElement.Id="plugins.header.folder" Click="OnFolderClick" /></Border>
-          <!-- Shown only for the commands that are not inline. -->
-          <Button x:Name="PluginsMoreButton" Classes="icon-square" IsVisible="False" Click="OnPluginsMoreClick" />
+          <Button x:Name="PluginsAdd" wv:WorkViewElement.Id="plugins.header.add" Click="OnAddClick" />
+          <Button x:Name="PluginsMoreButton" Classes="icon-square" Click="OnPluginsMoreClick" />
         </pluginsPage:PluginHeaderActions>
         <!-- HB2: trust, when a change applies and what an image filter may access. -->
         <controls:HelpButton x:Name="PluginsHelpButton" controls:PageHeader.Role="Help" HelpKey="help.plugins" IsEnabled="{Binding #PluginsHeaderActions.IsEnabled}" />
         <!-- The count is a statement about the list, not an action: muted, outside the button row (as the Status line). -->
         <TextBlock x:Name="PluginsCount" controls:PageHeader.Role="Aside" AutomationProperties.LiveSetting="Polite" Classes="muted tnum" TextWrapping="Wrap" Margin="0,4,0,0" />
       </controls:PageHeader>
+      <StackPanel IsVisible="False">
+        <Button x:Name="PluginsReviewRepairs" wv:WorkViewElement.Id="plugins.header.review-repairs" Click="OnReviewBundledRepairsClick" />
+        <Button x:Name="PluginsMarketplace" Click="OnMarketplaceClick" IsVisible="False" />
+        <Button x:Name="PluginsLocalTagger" Click="OnLocalTaggerClick" IsVisible="False" />
+      </StackPanel>
+      <StackPanel>
+        <Button x:Name="PluginsRefresh" wv:WorkViewElement.Id="plugins.header.refresh" Click="OnRefreshClick" />
+        <Button x:Name="PluginsFolder" wv:WorkViewElement.Id="plugins.header.folder" Click="OnFolderClick" />
+      </StackPanel>
       <WrapPanel x:Name="PluginListTools" Classes="workspace-toolbar" Margin="0,12,0,0">
           <StackPanel x:Name="PluginsShowGroup" Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.8}">
             <TextBlock x:Name="SourcesShowLabel" Classes="workspace-field-label" VerticalAlignment="Center" />
@@ -41,9 +44,18 @@
         <Button x:Name="PluginListReset" Click="OnListReset" />
         <Button x:Name="PluginListSelect" Click="OnListSelectMode" wv:WorkViewElement.Id="plugins.list.selection" />
         <Button x:Name="PluginListMatch" Click="OnListSelectMatches" IsVisible="False" />
+        <Button x:Name="PluginListMoreButton" Classes="icon-square" IsVisible="False" Click="OnPluginListMoreClick" />
+      </WrapPanel>
+      <DockPanel x:Name="PluginBulkActions" HorizontalSpacing="{StaticResource Workspace.Space.BarGap}" IsVisible="False" Margin="0,8,0,0">
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.4}">
+          <TextBlock x:Name="PluginBulkCount" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+          <Button x:Name="PluginBulkClear" Classes="bar-flat icon-square" Click="OnListClearSelection" />
+        </StackPanel>
+        <WrapPanel Classes="workspace-toolbar">
         <Button x:Name="PluginListEnable" Click="OnListEnable" IsVisible="False" />
         <Button x:Name="PluginListDisable" Click="OnListDisable" IsVisible="False" />
-      </WrapPanel>
+        </WrapPanel>
+      </DockPanel>
       <!-- The status row stays in the tree (its live region keeps announcing) but takes no height while it is empty. A DockPanel, not a
            horizontal StackPanel: the stack measured the line at infinite width, so a long status never wrapped and ran out of a narrow page. -->
       <!-- Cancel stays on the operation's status line; FitStatusRow reserves space while it is visible. -->
@@ -102,6 +114,11 @@
                   <!-- One status card for the selected build: state, current build facts and at most one next action. A normal
                        update is information, not an error surface. The lifecycle step projection stays in the tree for its
                        spoken step names; the card states the same state on one line. -->
+                  <WrapPanel x:Name="PluginPrimaryActions" Classes="workspace-toolbar">
+                    <Button x:Name="PluginEnabled" Click="OnEnabledClick" />
+                    <Button x:Name="PluginWatches" wv:WorkViewElement.Id="plugins.detail.watches" Click="OnWatchesClick" IsVisible="False" />
+                    <Button x:Name="PluginMoreActions" Classes="icon-square" Click="OnPluginMoreActionsClick" />
+                  </WrapPanel>
                   <Border x:Name="PluginStatusCard" Classes="workspace-status plugin-status-card">
                     <Grid RowDefinitions="Auto,Auto" RowSpacing="{StaticResource Workspace.Space.4}">
                       <StackPanel Spacing="{StaticResource Workspace.Space.4}">
@@ -116,7 +133,7 @@
                         <TextBlock x:Name="PluginLifecycleNext" Classes="workspace-help plugin-prose" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                         <WrapPanel x:Name="PluginStatusActions" Classes="workspace-toolbar" IsVisible="False">
                           <Button x:Name="PluginApproveSdkTransition" Classes="primary" wv:WorkViewElement.Id="plugins.detail.sdk-transition" Click="OnApproveSdkTransitionClick" IsVisible="False" />
-                          <Button x:Name="PluginReviewRepair" Classes="primary" Click="OnReviewBundledRepairsClick" IsVisible="False" />
+                          <Button x:Name="PluginReviewRepair" Classes="primary" Click="OnPluginReviewRepairClick" IsVisible="False" />
                           <Button x:Name="PluginSelectCandidate" Classes="primary" Click="OnSelectCandidateClick" IsVisible="False" />
                         </WrapPanel>
                       </StackPanel>
@@ -138,11 +155,6 @@
                       </Expander>
                     </StackPanel>
                   </Border>
-                  <WrapPanel x:Name="PluginPrimaryActions" Classes="workspace-toolbar">
-                    <Button x:Name="PluginEnabled" Click="OnEnabledClick" />
-                    <Button x:Name="PluginWatches" wv:WorkViewElement.Id="plugins.detail.watches" Click="OnWatchesClick" />
-                    <Button x:Name="PluginMoreActions" Classes="icon-square" Click="OnPluginMoreActionsClick" />
-                  </WrapPanel>
                   <WrapPanel x:Name="PluginAccounts" Classes="workspace-toolbar" />
                   <WrapPanel x:Name="PluginCompactIdentity" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.4}">
                     <Border x:Name="PluginTypeChip" Classes="chip chip-badge chip-neutral"><TextBlock x:Name="PluginType" Classes="chip-label" /></Border>

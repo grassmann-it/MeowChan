@@ -96,16 +96,14 @@ public partial class PluginsPage : UserControl, IDisposable
         _headerStackBelowWidth = C<PageHeader>("PluginsPageHeader").StackBelowWidth;
         InitializePluginDetails();
         InitializePluginActions();
-        PluginHeaderActions headerActions = C<PluginHeaderActions>("PluginsHeaderActions");
-        headerActions.ApplyFit = ApplyHeaderFit;
-        headerActions.MoreAlwaysNeeded = () => _workView == WorkView.Barebones
-            && (!C<ComboBox>("PluginListFilter").IsVisible || !_bulkMode);
+        WorkViewGate.Apply(C<Button>("PluginsRefresh"), _workView);
+        WorkViewGate.Apply(C<Button>("PluginsFolder"), _workView);
         CommandBindings.EnsureIconBeforeText(C<Button>("PluginsMarketplace"), CommandCatalog.Get("navigation.sources").Icon);
         CommandBindings.EnsureIconBeforeText(C<Button>("PluginsLocalTagger"), CommandCatalog.Get("navigation.tagging").Icon);
         C<Grid>("PluginDetailLayout").LayoutUpdated += FitPluginDraftFooter;
         KeyDown += (_, args) =>
         {
-            if (!args.Handled && args.Key == Key.Escape && args.KeyModifiers == KeyModifiers.None)
+            if (!args.Handled && !ShortcutService.IsCapturing && args.Key == Key.Escape && args.KeyModifiers == KeyModifiers.None)
                 args.Handled = TryDismissMergedLayer();
         };
         InitializeLists();
@@ -206,7 +204,7 @@ public partial class PluginsPage : UserControl, IDisposable
             // Texts.Changed also reloads catalogs without changing Texts.Language.
             // The menu contains materialized labels/reasons, so its language-code
             // guard alone cannot invalidate that old catalog snapshot.
-            ClosePluginActionMenu();
+            ClosePluginMenus();
             _listPresentations.Clear();
             _pluginRows = null;
             _pluginOverviewWorkersSignature = null;
@@ -250,8 +248,10 @@ public partial class PluginsPage : UserControl, IDisposable
         add.Content = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8, Children = { CommandBindings.NamedIcon("plus"), new TextBlock { Text = Texts.T("plugins.add") } } }; AutomationProperties.SetName(add, Texts.T("plugins.add")); ToolTip.SetTip(add, addHelp); AutomationProperties.SetHelpText(add, addHelp);
         Button emptyAdd = C<Button>("PluginsEmptyAdd");
         emptyAdd.Content = IconAndLabel("plus", Texts.T("plugins.add")); AutomationProperties.SetName(emptyAdd, Texts.T("plugins.add")); ToolTip.SetTip(emptyAdd, addHelp); AutomationProperties.SetHelpText(emptyAdd, addHelp);
+        AutomationProperties.SetName(C<Button>("PluginsReviewRepairs"), Texts.T("plugins.repair.review"));
         C<Button>("PluginsReviewRepairs").Content = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8, Children = { CommandBindings.NamedIcon("check"), new TextBlock { Text = Texts.T("plugins.repair.review") } } };
         C<TextBlock>("PluginInventoryHeader").Text = Texts.T("plugins.inventoryProblems");
+        PresentPluginSurfaceMenu(C<Button>("PluginsMoreButton"), Texts.T("nav.sources"));
         AutomationProperties.SetName(PluginList, Texts.T("nav.plugins"));
         C<Expander>("PluginInfoExpander").Header = Texts.T("plugins.information");
         C<Expander>("PluginGrantExpander").Header = Texts.T("plugins.grants");
@@ -459,7 +459,6 @@ public partial class PluginsPage : UserControl, IDisposable
     {
         bool hasSelection = Selected != null && Included(Selected);
         bool sources = SourceContent != null && Filter == SourcesPluginsFilter.Sources;
-        FitListTools();
         Grid list = C<Grid>("PluginListPane");
         list.IsVisible = !sources && (!_narrow || !_showDetails || !hasSelection);
         bool showingSourcePlugin = ShowingSourcePluginDetails;
@@ -467,6 +466,7 @@ public partial class PluginsPage : UserControl, IDisposable
         Border detail = C<Border>("PluginDetailCard");
         detail.IsVisible = hasSelection && _showDetails;
         UpdateListEmptySpan();
+        FitListTools();
         FitHeaderActions();
         C<Button>("PluginBack").IsVisible = detail.IsVisible && !list.IsVisible;
         if (showingSourcePlugin) CommandBindings.ApplyLabeled(C<Button>("PluginBack"), "sources.back", Texts.T("sources.backToSource"));
@@ -486,13 +486,19 @@ public partial class PluginsPage : UserControl, IDisposable
         bool detailsHadFocus = ContainsFocus(C<Border>("PluginDetailCard"));
         // Shared breakpoint for both list/detail surfaces.
         bool narrow = Bounds.Width <= NarrowPaneWidth;
-        if (narrow && !_narrow && listHadFocus) _showDetails = false;
+        bool layoutChanged = narrow != _narrow;
+        if (layoutChanged)
+        {
+            ClosePluginMenus();
+            if (narrow && listHadFocus) _showDetails = false;
+        }
         _narrow = narrow;
         // The page head places itself (PageHeader): actions beside the title while they fit, under it otherwise and below 900 dip.
         C<Grid>("PluginSplit").ColumnDefinitions[0].Width = new GridLength(_narrow ? 0 : ListPaneWidth);
         C<Grid>("PluginSplit").ColumnDefinitions[1].MaxWidth = _narrow ? double.PositiveInfinity : DetailPaneMaxWidth;
         C<Grid>("PluginSplit").ColumnSpacing = _narrow ? 0 : 16;
         Grid.SetColumn(C<Grid>("PluginListPane"), _narrow ? 1 : 0); ApplyPaneVisibility();
+        if (layoutChanged) RefreshPluginActions();
         // Handoff is limited to focus that belonged to a pane that became unavailable.
         if ((listHadFocus || detailsHadFocus) && focused?.IsEffectivelyVisible != true)
         {
@@ -512,7 +518,8 @@ public partial class PluginsPage : UserControl, IDisposable
 
     private bool TryNavigateBack()
     {
-        if (!C<Button>("PluginBack").IsEffectivelyVisible || IsDiscardConfirmationOpen) return false;
+        if (!C<Border>("PluginDetailCard").IsEffectivelyVisible || !CanUseLists()) return false;
+        ClosePluginMenus();
         if (ShowingSourcePluginDetails) return ReturnToSourceOverview();
         _showDetails = false;
         _olderBuildsGroup = null;
@@ -524,7 +531,7 @@ public partial class PluginsPage : UserControl, IDisposable
     private void OnCategoryChanged(object? sender, SelectionChangedEventArgs e)
     {
         if (_refreshing) return;
-        ClosePluginActionMenu(); CancelDiscardConfirmation(); _showDetails = false; _olderBuildsGroup = null;
+        ClosePluginActionMenu(); ClosePluginSurfaceMenu(); CancelDiscardConfirmation(); _showDetails = false; _olderBuildsGroup = null;
         _bulkMarks.Clear();
         _pluginRows = null;
         RenderList();
@@ -597,6 +604,7 @@ public partial class PluginsPage : UserControl, IDisposable
     private (long Generation, CancellationToken Token) BeginOperation()
     {
         ClosePluginActionMenu();
+        ClosePluginSurfaceMenu();
         CancelDiscardConfirmation();
         CancelOperation(); _operation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         _operationKey = _selectedKey;
@@ -628,7 +636,7 @@ public partial class PluginsPage : UserControl, IDisposable
         _statusTimer.Stop(); _catalogRefreshTimer.Stop();
         StopCatalogWatchers(); // P-090
         _catalogWatchersParked = _services != null;
-        CloseBundledRepairPreview(); ClosePluginActionMenu(); CancelDiscardConfirmation();
+        CloseBundledRepairPreview(); ClosePluginActionMenu(); ClosePluginSurfaceMenu(); CancelDiscardConfirmation();
         CancelOperation();
         if (!_ended) RenderDetails();
     }
@@ -645,6 +653,7 @@ public partial class PluginsPage : UserControl, IDisposable
         if (!disposing || _ended) return;
         CloseBundledRepairPreview();
         ClosePluginActionMenu();
+        ClosePluginSurfaceMenu();
         CancelDiscardConfirmation();
         _ended = true;
         IsEnabled = false;

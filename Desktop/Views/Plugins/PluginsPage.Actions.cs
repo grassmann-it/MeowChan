@@ -50,14 +50,10 @@ public partial class PluginsPage
         var list = PluginList;
         list.AddHandler(PointerPressedEvent, OnPluginActionPointerPressed, RoutingStrategies.Tunnel);
         list.AddHandler(ContextRequestedEvent, OnPluginActionContextRequested, RoutingStrategies.Tunnel);
-        // Both menu buttons are the "⋯" overflow of the shell header: the catalog's more-horizontal icon, the label
-        // "Actions" as tooltip and (with the plugin's name) as accessible name. The menus and their commands are unchanged.
         Button more = C<Button>("PluginMoreActions");
         WorkViewMoreSurface.PrepareKeyboardToggle(more);
         PopupToggle.Prepare(C<Button>("PluginWatches"));
-        Button headerMore = C<Button>("PluginsMoreButton");
-        PopupToggle.Prepare(headerMore);
-        headerMore.Focusable = true;
+        WorkViewMoreSurface.PrepareKeyboardToggle(C<Button>("PluginsMoreButton"));
         CommandBindings.Apply(more, "plugins.actions", iconOnly: true);
     }
 
@@ -86,7 +82,8 @@ public partial class PluginsPage
             return CapturePluginActionInvocation(id, PluginActionTarget.Capture(entry, _catalog.Profile.Revision))
                 with { ListContext = new(list, row.Id) };
         }
-        bool detail = IsFocusInPluginDetail() || FocusedSourcePluginKey?.Invoke() is { } sourceKey && sourceKey == _selectedKey;
+        bool detail = IsFocusInPluginDetail() || FocusedSourcePluginKey?.Invoke() is { } sourceKey
+            && _entries.GetValueOrDefault(sourceKey) is { } source && RepresentativeOrSelf(source).Key == _selectedKey;
         return detail && CaptureSelectedPluginActionTarget() is { } target ? CapturePluginActionInvocation(id, target) : null;
     }
 
@@ -119,21 +116,30 @@ public partial class PluginsPage
         return action.CommandId switch
         {
             "plugins.enable" => _services == null || entry.PluginId == null || entry.Activation == null ? "plugins.reason.noActivation" :
-                entry.Activation.Enabled ? "plugins.reason.alreadyEnabled" : null,
+                entry.Activation.Enabled ? "plugins.reason.alreadyEnabled" : EnableReviewBlockReason(entry),
             "plugins.disable" => _services == null || entry.PluginId == null || entry.Activation == null ? "plugins.reason.noActivation" :
                 !entry.Activation.Enabled ? "plugins.reason.alreadyDisabled" : null,
             "plugins.select-candidate" => _services == null || entry.PluginId == null || !presentation.CanSelectCandidate ? "plugins.reason.noCandidate" :
-                !presentation.CandidateChoiceRequired ? "plugins.reason.alreadySelected" : null,
+                !presentation.CandidateChoiceRequired ? "plugins.reason.alreadySelected" : ReviewBlockReason(presentation),
             "plugins.rollback" => _services == null || entry.PluginId == null || entry.Activation?.LastGood == null ? "plugins.reason.noRollback" : null,
             "plugins.show-settings" => HasPluginSettings(entry) ? null : "plugins.reason.noSettings",
             "plugins.watches" => OpenSourceWatches == null || presentation.Sources.Count == 0
                 || action.SourceId != null && !presentation.Sources.Any(source => source.SourceId == action.SourceId)
                     ? "plugins.reason.noWatches" : null,
             "plugins.show-grants" => presentation.Filters.Count > 0 ? null : "plugins.reason.noGrants",
+            "plugins.copyPluginId" => entry.PluginId == null && entry.Description?.PluginId == null ? "plugins.reason.noActivation" : null,
+            "plugins.repair.review" => presentation.NeedsRepairReview ? BundledReviewBlockReasonKey() : "plugins.reason.targetChanged",
             "plugins.show-developer-tools" or "plugins.details" => null,
             _ => "plugins.unavailable"
         };
     }
+
+    private string? EnableReviewBlockReason(PluginCatalogEntry entry) =>
+        ReviewBlockReason(ListPresentation(RepresentativeOrSelf(entry)));
+
+    private static string? ReviewBlockReason(PluginEntryPresentation presentation) =>
+        presentation.NeedsRepairReview ? "sources.inline.needsRepair"
+        : presentation.HasAutomaticSdkTransition ? "plugins.sdkTransition.action" : null;
 
     private static bool HasPluginSettings(PluginCatalogEntry entry) =>
         PluginEntryPresentation.Create(entry).DescriptionMetadata is { } description &&
@@ -156,23 +162,19 @@ public partial class PluginsPage
         if (PluginActionMenu != null && (_pluginMenuTarget == null || _catalog == null
             || PluginActionEntry(_pluginMenuTarget) is not { } menuEntry || !Included(menuEntry)
             || !_pluginMenuTarget.Matches(menuEntry, _catalog.Profile.Revision)
-            || _pluginMenuWasBusy != _busy || _pluginMenuLanguage != Texts.Language || !IsEffectivelyEnabled
+            || _pluginMenuWasBusy != _busy || _pluginMenuLanguage != Texts.Language || !IsEffectivelyEnabled || _sourceOperationBusy
             || !_busy && !IsCurrentActionTarget(_pluginMenuTarget, _pluginMenuListContext)))
             ClosePluginActionMenu();
 
-        // One primary action in the page head (UIX-11): a pending repair review outranks "Add plugin".
-        bool repairsPending = HasPendingBundledRepairs();
-        C<Button>("PluginsReviewRepairs").Classes.Set("primary", repairsPending);
-        C<Button>("PluginsAdd").Classes.Set("primary", !repairsPending);
+        FitHeaderActions();
         UpdateAddAction();
         PluginActionTarget? target = CaptureSelectedPluginActionTarget();
-        foreach (string name in new[] { "PluginMoreActions" })
-        {
-            if (this.FindControl<Button>(name) is not { } button) continue;
-            AutomationProperties.SetName(button, target == null ? Texts.T("plugins.actions") : Texts.T("plugins.actionsFor", Selected!.Name));
-            CommandBindings.BindExisting(button, "plugins.actions");
-            button.IsEnabled = target != null && !IsDiscardConfirmationOpen && !_ended;
-        }
+        Button more = C<Button>("PluginMoreActions");
+        CommandBindings.BindExisting(more, "plugins.actions");
+        string moreLabel = target == null ? Texts.T("plugins.actions") : Texts.T("plugins.actionsFor", Selected!.Name);
+        AutomationProperties.SetName(more, moreLabel);
+        ToolTip.SetTip(more, moreLabel);
+        more.IsEnabled = target != null && !IsDiscardConfirmationOpen && !_ended;
         if (target == null) return;
         PluginCatalogEntry entry = Selected!;
         BindAction("PluginEnabled", entry.Activation?.Enabled == true ? "plugins.disable" : "plugins.enable");
@@ -190,7 +192,7 @@ public partial class PluginsPage
         sdkTransition.Content = Texts.T("plugins.sdkTransition.action");
         CommandBindings.EnsureIconBeforeText(sdkTransition, "check"); // The same icon the Sources page gives its copy of this action.
         sdkTransition.IsVisible = view.HasAutomaticSdkTransition && !view.NeedsRepairReview;
-        sdkTransition.IsEnabled = view.HasAutomaticSdkTransition && !_busy && !IsDiscardConfirmationOpen;
+        sdkTransition.IsEnabled = view.HasAutomaticSdkTransition && CanUseLists();
         AutomationProperties.SetName(sdkTransition, Texts.T("plugins.sdkTransition.action"));
         AutomationProperties.SetHelpText(sdkTransition, view.HasAutomaticSdkTransition && view.AutomaticSdkTransition is { } transition
             ? Texts.T("plugins.sdkTransition.automaticHint", transition.FromSdkVersion, transition.ToSdkVersion, transition.ExecutionRevision)
@@ -208,12 +210,14 @@ public partial class PluginsPage
             : view.HasBundledChangeReview ? Texts.T("plugins.step.next.review", Texts.T("plugins.repair.review"))
             : view.HasSdkMismatch ? PluginContentPresentation.SdkMismatchHint() : view.ActivationProblem ?? string.Empty);
         bool saveIsPrimary = C<Border>("PluginDraftFooter").IsVisible && C<Button>("PluginSave").Classes.Contains("primary");
-        selectCandidate.Classes.Set("primary", !saveIsPrimary);
-        sdkTransition.Classes.Set("primary", !saveIsPrimary);
-        reviewRepair.Classes.Set("primary", !saveIsPrimary);
+        selectCandidate.Classes.Set("primary", !saveIsPrimary && selectCandidate.IsEnabled);
+        sdkTransition.Classes.Set("primary", !saveIsPrimary && sdkTransition.IsEnabled);
+        reviewRepair.Classes.Set("primary", !saveIsPrimary && reviewRepair.IsEnabled);
         C<WrapPanel>("PluginStatusActions").IsVisible = reviewRepair.IsVisible || sdkTransition.IsVisible || selectCandidate.IsVisible;
-        // Watches: under the plugin's More actions in Barebones (the menu lists them in every view).
-        WorkViewGate.Apply(C<Button>("PluginWatches"), _workView, view.Sources.Count > 0);
+        // The object menu lists Watches with its source chooser in every view.
+        WorkViewGate.Apply(C<Button>("PluginWatches"), _workView, view.Sources.Count > 0 && !_narrow);
+        C<Button>("PluginEnabled").Classes.Set("primary", !saveIsPrimary && !C<WrapPanel>("PluginStatusActions").IsVisible
+            && !_busy && entry.Activation?.Enabled == false && C<Button>("PluginEnabled").IsEnabled);
         if (selectCandidate.IsVisible) ShowReasons("PluginActivationReasons", "PluginEnabled", "PluginSelectCandidate");
         else ShowReasons("PluginActivationReasons", "PluginEnabled");
         if (this.FindControl<SelectableTextBlock>("PluginRecoveryReasons") != null)
@@ -258,7 +262,11 @@ public partial class PluginsPage
         // Do not let a detached popup or a background window invoke a stale command.
         if (!CommandRouter.IsRoutingContextActive(this, this)) return;
         if (action.CommandId == "plugins.actions")
-        { OpenPluginActionMenu(action.Target.Key, origin, details: action.ListContext == null && _showDetails); return; }
+        {
+            if (Filter != SourcesPluginsFilter.Sources || OpenFocusedSourceActions?.Invoke() != true)
+                OpenPluginActionMenu(action.Target.Key, origin, details: action.ListContext == null && _showDetails);
+            return;
+        }
         if (action.CommandId == "plugins.watches" && action.SourceId == null
             && PluginActionEntry(action.Target) is { } sourceEntry && PluginEntryPresentation.Create(sourceEntry).Sources.Count > 1)
         { OpenPluginSourcesMenu(action, origin); return; }
@@ -288,6 +296,15 @@ public partial class PluginsPage
                 RestorePluginActionFocus(action, origin);
                 break;
             case "plugins.details": Select(action.Target.Key); FocusPluginHeading(); break;
+            case "plugins.copyPluginId":
+                await CopyPluginActionIdAsync(action, origin);
+                break;
+            case "plugins.repair.review":
+                if (action.ListContext?.List == _sourceList && action.ListContext is { RowId: var sourceRowId })
+                    OpenSourceWatches?.Invoke(sourceRowId);
+                Select(action.Target.Key);
+                await RunRepairReviewAsync(PluginActionEntry(action.Target)?.ChangeReview, C<Button>("PluginReviewRepair"));
+                break;
             case "plugins.show-settings":
                 Select(action.Target.Key);
                 RevealPluginActionSection(action.Target, C<Expander>("PluginSettingsExpander"));
@@ -303,6 +320,49 @@ public partial class PluginsPage
                 if (sourceId != null) OpenSourceWatches?.Invoke(sourceId);
                 break;
         }
+    }
+
+    private async Task CopyPluginActionIdAsync(PluginActionInvocation action, Control origin)
+    {
+        if (PluginActionEntry(action.Target) is not { } entry || (entry.PluginId ?? entry.Description?.PluginId) is not { } pluginId) return;
+        if (Selected?.Key == entry.Key && _copyablePluginId == pluginId && C<Button>("PluginIdChip").IsEffectivelyVisible)
+        {
+            OnCopyPluginIdClick(C<Button>("PluginIdChip"), new RoutedEventArgs());
+            RestorePluginActionFocus(action, origin);
+            return;
+        }
+        try
+        {
+            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard
+                ?? throw new InvalidOperationException(Texts.T("plugins.clipboardUnavailable"));
+            await clipboard.SetTextAsync(pluginId);
+            if (!_ended && IsCurrentActionTarget(action.Target, action.ListContext))
+                SetTestStatus("plugins.pluginIdCopied");
+        }
+        catch (Exception exception)
+        {
+            if (!_ended && IsCurrentActionTarget(action.Target, action.ListContext))
+                ErrorLocalized("plugins.technicalDetailsCopyFailed", exception.Message);
+        }
+        RestorePluginActionFocus(action, origin);
+    }
+
+    private async Task RunRepairReviewAsync(BundledChangeOffer? offer, Button origin)
+    {
+        var services = _services;
+        string? selectedKey = _selectedKey;
+        await OpenActions.RunAsync(() => ReviewBundledBuildsCoreAsync(offer), "plugins.bundled.review");
+        if (!_ended && ReferenceEquals(services, _services) && selectedKey == _selectedKey && IsEffectivelyVisible)
+        {
+            if (origin.IsEffectivelyVisible && origin.IsEffectivelyEnabled && origin.Focus()) return;
+            if (C<Button>("PluginMoreActions").IsEffectivelyVisible && C<Button>("PluginMoreActions").Focus()) return;
+            if (!C<Button>("PluginsMoreButton").Focus()) FocusListOrFilter();
+        }
+    }
+
+    private void OnPluginReviewRepairClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button origin) OpenActions.Start(() => RunRepairReviewAsync(origin.Tag as BundledChangeOffer, origin), "plugins.bundled.review");
     }
 
     private void RevealPluginActionSection(PluginActionTarget target, Control section)
@@ -358,12 +418,14 @@ public partial class PluginsPage
         return false;
     }
 
-    internal void OpenPluginActionMenu(string key, Control origin, bool details = false, Point? anchor = null, string openerCommand = "plugins.actions")
+    internal void OpenPluginActionMenu(string key, Control origin, bool details = false, Point? anchor = null, string openerCommand = "plugins.actions",
+        Action<ContextMenuBuilder>? appendSourceActions = null)
     {
-        if (_ended || IsDiscardConfirmationOpen || !IsEffectivelyVisible || _catalog == null
+        if (_ended || IsDiscardConfirmationOpen || _sourceOperationBusy || !IsEffectivelyVisible || _catalog == null
             || _entries.GetValueOrDefault(key) is not { } entry || !Included(entry)) return;
         if (anchor == null && TryClosePluginMenu(origin, key, openerCommand)) return;
         ClosePluginActionMenu();
+        ClosePluginSurfaceMenu();
         // A row menu carries its own target while the current detail stays open.
         var list = ActiveList;
         ListActionContext? listContext = origin is ListBoxItem { DataContext: PluginListRow { IsGroup: false } row } item
@@ -371,26 +433,25 @@ public partial class PluginsPage
         if (!_busy && listContext == null && _selectedKey != key) SelectCore(key, openDetails: false);
         var target = PluginActionTarget.Capture(entry, _catalog.Profile.Revision);
         var reasons = new List<string>();
-        ContextMenuBuilder builder = new ContextMenuBuilder().Named(Texts.T("plugins.actions"));
-        if (!details) Add("plugins.details");
+        string menuName = appendSourceActions != null && AutomationProperties.GetName(origin) is { Length: > 0 } sourceName
+            ? sourceName : Texts.T("plugins.actionsFor", entry.Name);
+        ContextMenuBuilder builder = new ContextMenuBuilder().Named(menuName);
+        if (!details || appendSourceActions != null) Add("plugins.details");
         Add(entry.Activation?.Enabled == true ? "plugins.disable" : "plugins.enable");
         builder.Section();
         if (HasPluginSettings(entry)) Add("plugins.show-settings");
         PluginEntryPresentation view = PluginEntryPresentation.Create(entry);
         IReadOnlyList<SourceDescription> sources = view.Sources;
         if (sources.Count > 0) Add("plugins.watches");
-        if (view.CandidateChoiceRequired || details)
-        {
-            builder.Section();
-            if (view.CandidateChoiceRequired) Add("plugins.select-candidate");
-        }
-        if (details)
-        {
-            Add("plugins.rollback");
-            builder.Section();
-            if (view.Filters.Count > 0) Add("plugins.show-grants");
-            Add("plugins.show-developer-tools");
-        }
+        if (entry.PluginId != null || entry.Description?.PluginId != null)
+            Add("plugins.copyPluginId");
+        var state = ListPresentation(entry);
+        builder.Section();
+        if (state.NeedsRepairReview) Add("plugins.repair.review");
+        else if (view.CandidateChoiceRequired && !state.HasAutomaticSdkTransition) Add("plugins.select-candidate");
+        if (details && view.Filters.Count > 0) Add("plugins.show-grants");
+        if (details) Add("plugins.show-developer-tools");
+        appendSourceActions?.Invoke(builder);
         // Information and reasons are appended through the builder: Build makes the menu one ItemsSource, so menu.Items.Add afterwards would throw.
         if (_drafts.Values.Any(draft => draft.Dirty)) builder.Append(PluginMenuInformation(Texts.T("plugins.actionsDirtyHint")));
         builder.Append(PluginMenuReasons(reasons));
@@ -408,18 +469,35 @@ public partial class PluginsPage
             PluginActionInvocation action = CapturePluginActionInvocation(id, target) with { ListContext = listContext };
             bool CanExecute() => PluginActionUnavailableReason(action) == null;
             string? Reason() => PluginActionUnavailableReason(action);
-            bool available = CanExecute();
             string? why = Reason();
-            string label = CommandCatalog.Label(id);
-            if (id is "plugins.select-candidate" or "plugins.rollback")
-            {
-                string? version = id == "plugins.select-candidate" ? entry.Candidate?.Description?.PluginVersion : entry.Activation?.LastGood?.Description.PluginVersion;
-                if (!string.IsNullOrEmpty(version)) label += " · " + version;
-            }
-            builder.Command(id, () => _ = ExecutePluginActionAsync(action, origin), available, why, label,
-                availableWhen: CanExecute, reasonWhen: Reason);
+            string label = AddPluginMenuItem(builder, action, origin, CanExecute, Reason);
             if (why != null) reasons.Add(label + ": " + why);
         }
+    }
+
+    private string AddPluginMenuItem(ContextMenuBuilder menu, PluginActionInvocation action, Control origin,
+        Func<bool> canExecute, Func<string?> reason)
+    {
+        string id = action.CommandId;
+        void Execute()
+        {
+            if (origin is ListBoxItem row) row.ContextMenu?.Close();
+            OpenActions.Start(() => ExecutePluginActionAsync(action, origin), id);
+        }
+
+        string label;
+        if (id is "plugins.copyPluginId" or "plugins.repair.review")
+        {
+            label = Texts.T(id);
+            menu.Item(id, label, Execute, canExecute(), reason(), canExecute, reason, icon: id == "plugins.copyPluginId" ? "copy" : "check");
+        }
+        else
+        {
+            label = CommandCatalog.Label(id);
+            menu.Command(id, Execute, canExecute(), reason(), label, showShortcut: action.SourceId == null,
+                availableWhen: canExecute, reasonWhen: reason, keyContext: "plugins");
+        }
+        return label;
     }
 
     private ContextMenuBuilder BuildPluginSourcesMenu(PluginActionInvocation invocation, Control origin, IReadOnlyList<SourceDescription> sources)
@@ -528,7 +606,8 @@ public partial class PluginsPage
         {
             if (!PopupToggle.CanToggleMenuFromKey(menu, args)) return;
             using var context = EffectiveShortcutBindings.EnterKeyContext("plugins");
-            if (ShortcutService.Current.Matches(args, command))
+            if ((args.Key == Key.Escape && args.KeyModifiers == KeyModifiers.None)
+                || ShortcutService.Current.Matches(args, command))
             {
                 args.Handled = true;
                 ClosePluginActionMenu(restoreFocus: true);
