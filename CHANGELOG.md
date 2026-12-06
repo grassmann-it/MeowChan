@@ -2,6 +2,10 @@
 
 ## 1.2.0
 
+- The status line and the footer buttons now share one slim 40 px bottom band. Under
+  **Settings → Appearance** you can show the footer buttons as icons only (names and
+  shortcuts stay in the tooltips) and set how much width the status text keeps
+  before the buttons shrink (default 144, from 80 to 480).
 - Open What's new from the About window to read the installed version's changes offline.
 - Choose which bundled sources to enable during setup. If a bundled plugin needs
   repair, review it from the startup warning and confirm it for the next start.

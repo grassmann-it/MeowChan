@@ -14,8 +14,7 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="{x:Static desktop:WorkspaceMetrics.TitleBarRow}" />
             <RowDefinition Height="*" />
-            <RowDefinition Height="26" />
-            <RowDefinition Height="52" />
+            <RowDefinition Height="{x:Static desktop:WorkspaceMetrics.FooterBandRow}" />
         </Grid.RowDefinitions>
         <Border x:Name="WorkspaceTitleBarFrame" Classes="shell-bar" BorderThickness="0,0,0,1">
             <Grid x:Name="WorkspaceTitleBar" ColumnDefinitions="*,Auto" Background="Transparent"
@@ -755,29 +754,32 @@
         <ContentControl Grid.Row="2" x:Name="SourcesPageHost" IsVisible="False" />
         <ContentControl Grid.Row="2" x:Name="TaggingPageHost" IsVisible="False" />
         </Grid>
-        <Border x:Name="WorkspaceStatusBar" Grid.Row="2" Background="Transparent" BorderBrush="{DynamicResource Workspace.Border}" BorderThickness="0,1,0,0" Padding="16,0">
-            <!-- Narrow-window sweep (16.11.2026): one row that never runs past the window. The state stays at the left and takes the room left
-                 over (FillFirst), the update notice, the limit warning and the counters stand at the right; when the row is too wide the
-                 widest of them shortens first and ends in an ellipsis with its full text as tooltip (ShrinkRowPanel). A grid with Auto columns
-                 let a long counter line push the state to zero and run past the window edge. MainWindow.Updates inserts the update notice
-                 as the second item. -->
-            <controls:ShrinkRowPanel x:Name="WorkspaceStatusRow" FillFirst="True" Spacing="{StaticResource Workspace.Space.12}" VerticalAlignment="Center">
-                <TextBlock x:Name="WorkspaceStatus" Classes="muted" FontSize="{StaticResource Workspace.Text.Meta}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                <!-- Warns from 75 percent of the favorites, thread favorites and ratings limits and names the setting. -->
-                <!-- A link button (dead-affordance audit): a click opens the setting that raises the limit, Settings > Storage and limits. The text keeps its name. -->
-                <Button x:Name="WorkspaceStoreWarningButton" Classes="link" IsVisible="False" MaxWidth="560" Padding="0" MinHeight="0" VerticalAlignment="Center"
-                        Click="OnStoreWarningClick">
-                    <TextBlock x:Name="WorkspaceStoreWarning" FontSize="{StaticResource Workspace.Text.Meta}" TextTrimming="CharacterEllipsis"
-                               Foreground="{DynamicResource Workspace.Warning}" AutomationProperties.LiveSetting="Polite" />
-                </Button>
-                <TextBlock x:Name="WorkspaceCounts" Classes="muted tnum" FontSize="{StaticResource Workspace.Text.Meta}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                <TextBlock x:Name="FooterNetworkRate" Classes="muted tnum" FontSize="{StaticResource Workspace.Text.Meta}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" IsVisible="False" />
-                <TextBlock x:Name="FooterDiskRate" Classes="muted tnum" FontSize="{StaticResource Workspace.Text.Meta}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" IsVisible="False" />
-            </controls:ShrinkRowPanel>
-        </Border>
-        <Border x:Name="WorkspaceNavigation" Grid.Row="3" Classes="shell-bar" BorderThickness="0,1,0,0" Padding="12,4" Focusable="True">
-            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
-            <StackPanel x:Name="WorkspaceNavigationButtons" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}">
+        <Border x:Name="WorkspaceNavigation" Grid.Row="2" Classes="shell-bar footer-band" BorderThickness="0,1,0,0" Padding="12,0" Focusable="True">
+            <!-- UIX-12 (Resolve-style single bottom band): status strip at the left, page navigation in the middle, work view selector at the right.
+                 UpdatePageNavigation reserves Config.FooterStatusMinWidth for the status strip before navigation compacts (FooterBandLayout) and
+                 switches the third column between Auto and Star so navigation is centered whenever both wings have room. -->
+            <Grid x:Name="WorkspaceBandGrid" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
+            <Border x:Name="WorkspaceStatusBar" Grid.Column="0" Background="Transparent" BorderThickness="0" Padding="0" VerticalAlignment="Stretch" ClipToBounds="True">
+                <!-- Narrow-window sweep (16.11.2026): one row that never runs past the window. The state stays at the left and takes the room left
+                     over (FillFirst), the update notice, the limit warning and the counters stand at the right; when the row is too wide the
+                     widest of them shortens first and ends in an ellipsis with its full text as tooltip (ShrinkRowPanel). A grid with Auto columns
+                     let a long counter line push the state to zero and run past the window edge. MainWindow.Updates inserts the update notice
+                     as the second item. -->
+                <controls:ShrinkRowPanel x:Name="WorkspaceStatusRow" FillFirst="True" Spacing="{StaticResource Workspace.Space.12}" VerticalAlignment="Center">
+                    <TextBlock x:Name="WorkspaceStatus" Classes="muted" FontSize="{StaticResource Workspace.Text.Meta}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    <!-- Warns from 75 percent of the favorites, thread favorites and ratings limits and names the setting. -->
+                    <!-- A link button (dead-affordance audit): a click opens the setting that raises the limit, Settings > Storage and limits. The text keeps its name. -->
+                    <Button x:Name="WorkspaceStoreWarningButton" Classes="link" IsVisible="False" MaxWidth="560" Padding="0" MinHeight="0" VerticalAlignment="Center"
+                            Click="OnStoreWarningClick">
+                        <TextBlock x:Name="WorkspaceStoreWarning" FontSize="{StaticResource Workspace.Text.Meta}" TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource Workspace.Warning}" AutomationProperties.LiveSetting="Polite" />
+                    </Button>
+                    <TextBlock x:Name="WorkspaceCounts" Classes="muted tnum" FontSize="{StaticResource Workspace.Text.Meta}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    <TextBlock x:Name="FooterNetworkRate" Classes="muted tnum" FontSize="{StaticResource Workspace.Text.Meta}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" IsVisible="False" />
+                    <TextBlock x:Name="FooterDiskRate" Classes="muted tnum" FontSize="{StaticResource Workspace.Text.Meta}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" IsVisible="False" />
+                </controls:ShrinkRowPanel>
+            </Border>
+            <StackPanel x:Name="WorkspaceNavigationButtons" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}">
                 <Button x:Name="DownloadsNavigationButton" Classes="nav selected" Click="OnDownloadsNavigationClick">
                     <StackPanel Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.8}">
                         <Path Data="M 9,1 L 9,12 M 5,8 L 9,12 L 13,8 M 2,13 L 2,17 L 16,17 L 16,13" Width="17" Height="17" StrokeThickness="1.5" Stretch="Uniform" />
@@ -824,19 +826,19 @@
                     </StackPanel>
                 </Button>
             </StackPanel>
-            <ComboBox x:Name="WorkspaceModeComboBox" Grid.Column="1" Classes="footer-mode" Width="140" VerticalAlignment="Center">
+            <ComboBox x:Name="WorkspaceModeComboBox" Grid.Column="2" Classes="footer-mode" Width="140" HorizontalAlignment="Right" VerticalAlignment="Center">
                 <ComboBoxItem x:Name="BarebonesModeItem" Tag="Barebones" Content="Barebones" />
                 <ComboBoxItem x:Name="SimpleModeItem" Tag="Simple" Content="Simple" />
                 <ComboBoxItem x:Name="AdvancedModeItem" Tag="Advanced" Content="Advanced" />
             </ComboBox>
             </Grid>
         </Border>
-        <ContentControl x:Name="ReaderHost" Grid.Row="1" Grid.RowSpan="3" IsVisible="False" Background="{DynamicResource Workspace.Background}" />
-        <ContentControl x:Name="GalleryHost" Grid.Row="1" Grid.RowSpan="3" IsVisible="False"
+        <ContentControl x:Name="ReaderHost" Grid.Row="1" Grid.RowSpan="2" IsVisible="False" Background="{DynamicResource Workspace.Background}" />
+        <ContentControl x:Name="GalleryHost" Grid.Row="1" Grid.RowSpan="2" IsVisible="False"
                         Background="{DynamicResource Workspace.Background}" />
         <!-- Drop feedback only (MainWindow.DragDrop.cs). It is not hit-testable, so the control below
              stays the drop target and the routed drag events still bubble to WorkspaceRoot. -->
-        <Grid x:Name="DropOverlay" Grid.RowSpan="4" ZIndex="150" IsVisible="False" IsHitTestVisible="False">
+        <Grid x:Name="DropOverlay" Grid.RowSpan="3" ZIndex="150" IsVisible="False" IsHitTestVisible="False">
             <Border Background="{DynamicResource Workspace.Background}" Opacity="0.82" />
             <Border x:Name="DropOverlayCard" Classes="workspace-overlay" BorderThickness="2" BorderBrush="{DynamicResource Workspace.Accent}"
                     Padding="24,24" Margin="16" MaxWidth="520" HorizontalAlignment="Center" VerticalAlignment="Center">
@@ -847,7 +849,7 @@
                 </StackPanel>
             </Border>
         </Grid>
-        <Border x:Name="ShellHelpOverlay" Grid.RowSpan="4" IsVisible="False" ZIndex="200"
+        <Border x:Name="ShellHelpOverlay" Grid.RowSpan="3" IsVisible="False" ZIndex="200"
                 Classes="workspace-overlay" Margin="16" MaxWidth="620"
                 HorizontalAlignment="Stretch" VerticalAlignment="Center">
             <!-- Modal header bar: the title, then the close cross at the right edge like a dialog (HeaderBar end slot). The footer held

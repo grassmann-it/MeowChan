@@ -202,6 +202,7 @@ public partial class SettingsEditor
         NotifyQuickTagHelpChanged();
         NotifyLimitsHelpChanged();
         NotifyWorkViewNoticeHelpChanged();
+        Raise(new[] { nameof(FooterStatusMinWidthHelp) });
         NotifySystemNotificationsHelpChanged();
         NotifyShutdownLimitHelpChanged();
         NotifyBulkRetryHelpChanged();
@@ -231,6 +232,7 @@ public partial class SettingsEditor
     private IEnumerable<(NumericUpDown Input, decimal? Value, string Label, string Unit, decimal Min, decimal Max, bool Integer)> NumericFields()
     {
         foreach (var field in WorkViewNoticeNumericFields()) yield return field;
+        foreach (var field in FooterNumericFields()) yield return field;
         foreach (var field in SystemNotificationNumericFields()) yield return field;
         foreach (var field in ShutdownLimitNumericFields()) yield return field;
         foreach (var field in BulkRetryNumericFields()) yield return field;

@@ -697,9 +697,10 @@ public partial class MainWindow
             double separatorWidth = separatorAfter["navigation.status"].Width + separatorAfter["navigation.status"].Margin.Left + separatorAfter["navigation.status"].Margin.Right;
             double width = ClientSize.Width > 0 ? ClientSize.Width : Width;
             Grid layoutGrid = (Grid)panel.Parent!;
-            // The work view selector is the only fixed item next to the buttons (the former "Show Booru" check box moved to Settings, F1).
-            double fixedFooterWidth = modes.Width + 2 * layoutGrid.ColumnSpacing;
-            double available = width - footer.Padding.Left - footer.Padding.Right - fixedFooterWidth;
+            // UIX-12: status strip (left), navigation (middle) and the work view selector (right) share one band. The selector is fixed and the
+            // status strip keeps its configured minimum (FooterStatusMinWidth) before the navigation compacts (FooterBandLayout).
+            double bandInner = width - footer.Padding.Left - footer.Padding.Right;
+            bool statusVisible = WorkspaceStatusBar.IsVisible;
             // A page the layout or work view moved to More needs the More button; one that is unavailable does not.
             bool NeedsMore() => destinations.Where((destination, index) => destination.Available && !direct[index]).Any();
             // QW-A (review 15.11.2026, item 6): every page button is icon and text; when that does not fit the page buttons become icons (tooltip
@@ -710,10 +711,18 @@ public partial class MainWindow
                 + button.BorderThickness.Left + button.BorderThickness.Right);
             FooterFitButton[] fitPages = destinations.Select((destination, index) => new FooterFitButton(destination.Id,
                 destination.IsDownloads ? downloadsWidth : destinationWidths[index], IconOnlyWidth(destination.Button), direct[index], destination.Available)).ToArray();
+            FooterFitButton settingsFit = new("navigation.settings", settingsWidth, IconOnlyWidth(settings));
+            FooterFitButton toolsFit = new("navigation.tools-menu", toolsWidth, IconOnlyWidth(tools));
+            Func<bool[], int> separatorCount = flags => SeparatorFlags(flags).Count(flag => flag);
+            double minimumNavigation = FooterBandLayout.MinimumNavigationWidth(panel.Spacing, separatorWidth, fitPages, "navigation.downloads",
+                settingsFit, toolsFit, separatorCount);
+            double available = FooterBandLayout.AvailableNavigationWidth(bandInner, modes.Width, layoutGrid.ColumnSpacing, statusVisible,
+                _config.FooterStatusMinWidth, minimumNavigation);
             FooterFitResult fit = FooterFitPlanner.Plan(available, panel.Spacing, separatorWidth, fitPages, "navigation.downloads",
-                new FooterFitButton("navigation.settings", settingsWidth, IconOnlyWidth(settings)),
-                new FooterFitButton("navigation.tools-menu", toolsWidth, IconOnlyWidth(tools)),
-                flags => SeparatorFlags(flags).Count(flag => flag));
+                settingsFit, toolsFit, separatorCount, _config.FooterIconsOnly);
+            // Centered navigation (*,Auto,*) only while both wings have room; otherwise the status column takes what the navigation leaves.
+            layoutGrid.ColumnDefinitions[2].Width = FooterBandLayout.ShouldCenter(bandInner, fit.RequiredWidth, modes.Width,
+                layoutGrid.ColumnSpacing, statusVisible, _config.FooterStatusMinWidth) ? GridLength.Star : GridLength.Auto;
             for (int index = 0; index < destinations.Length; index++)
                 if (fit.MovedToMore.Contains(destinations[index].Id)) direct[index] = false;
             foreach (var destination in destinations.Where(destination => !destination.IsDownloads))

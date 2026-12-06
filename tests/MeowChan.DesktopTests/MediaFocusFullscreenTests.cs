@@ -667,8 +667,9 @@ public sealed class MediaFocusFullscreenTests : IDisposable
         Grid root = window.FindControl<Grid>("WorkspaceRoot")!;
         Assert.Equal(visible, window.FindControl<Border>("WorkspaceStatusBar")!.IsEffectivelyVisible);
         Assert.Equal(visible, window.FindControl<Border>("WorkspaceNavigation")!.IsEffectivelyVisible);
-        Assert.Equal(new GridLength(visible ? 26 : 0), root.RowDefinitions[2].Height);
-        Assert.Equal(new GridLength(visible ? 52 : 0), root.RowDefinitions[3].Height);
+        // UIX-12: status strip and navigation share the one footer band row.
+        Assert.Equal(3, root.RowDefinitions.Count);
+        Assert.Equal(visible ? WorkspaceMetrics.FooterBandRow : new GridLength(0), root.RowDefinitions[2].Height);
     }
 
     private static bool Press(Control target, Key key, KeyModifiers modifiers = KeyModifiers.None)

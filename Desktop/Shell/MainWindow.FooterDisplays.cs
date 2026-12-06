@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -21,6 +22,7 @@ public partial class MainWindow
     private ContextMenuHost? _footerStatusMenu;
     private bool _footerDisplaySavePending;
     private FooterDisplayPreferences? _appliedFooterDisplays;
+    private int _appliedFooterStatusMinWidth = -1;
 
     internal bool UseMacFooterContextClick { get; set; } = OperatingSystem.IsMacOS();
 
@@ -33,7 +35,8 @@ public partial class MainWindow
     private void InitializeFooterDisplays()
     {
         _footerNavigationMenu = new ContextMenuHost(WorkspaceNavigation, ComposeFooterDisplayMenu,
-            acceptSource: source => IsFooterMenuSource(source, WorkspaceNavigation));
+            // UIX-12: the status strip now sits inside the band; its own menu host owns clicks on it.
+            acceptSource: source => IsFooterMenuSource(source, WorkspaceNavigation) && !IsInside(source, WorkspaceStatusBar));
         _footerStatusMenu = new ContextMenuHost(WorkspaceStatusBar, ComposeFooterDisplayMenu,
             fallbackFocus: () => WorkspaceNavigation.Focus(),
             acceptSource: source => IsFooterMenuSource(source, WorkspaceStatusBar));
@@ -53,6 +56,9 @@ public partial class MainWindow
         ReaderHost.PropertyChanged -= OnFooterCoverChanged;
     }
 
+    private static bool IsInside(object? source, Control surface) =>
+        source is Visual visual && visual.GetSelfAndVisualAncestors().Contains(surface);
+
     private static bool IsFooterMenuSource(object? source, Control surface)
     {
         if (source is not Visual visual) return false;
@@ -71,7 +77,8 @@ public partial class MainWindow
     {
         if (!UseMacFooterContextClick || e.Pointer.Type != PointerType.Mouse || e.KeyModifiers != KeyModifiers.Control
             || e.InitialPressMouseButton != MouseButton.Left || sender is not Control surface
-            || !IsFooterMenuSource(e.Source, surface) || !CanChangeFooterDisplays) return;
+            || !IsFooterMenuSource(e.Source, surface) || !CanChangeFooterDisplays
+            || surface == WorkspaceNavigation && IsInside(e.Source, WorkspaceStatusBar)) return;
         e.Handled = true;
         ContextMenuHost? host = surface == WorkspaceNavigation ? _footerNavigationMenu : _footerStatusMenu;
         if (host?.OpenMenu == null) host?.Show(atPointer: true);
@@ -80,14 +87,16 @@ public partial class MainWindow
     private ContextMenuBuilder? ComposeFooterDisplayMenu()
     {
         if (!CanChangeFooterDisplays) return null;
-        bool network = _config.ShowFooterNetwork, disk = _config.ShowFooterDisk, status = _config.ShowFooterStatus;
+        bool network = _config.ShowFooterNetwork, disk = _config.ShowFooterDisk, status = _config.ShowFooterStatus, iconsOnly = _config.FooterIconsOnly;
         return new ContextMenuBuilder().Named(Texts.T(FooterDisplaysKey))
             .Check("footer.network", IoStatsDisplay.NetworkTitle(), network,
                 () => SaveFooterDisplay(config => config.ShowFooterNetwork = !network), icon: "activity")
             .Check("footer.disk", IoStatsDisplay.DiskTitle(), disk,
                 () => SaveFooterDisplay(config => config.ShowFooterDisk = !disk), icon: "hard-drive")
             .Check("footer.status", Texts.T("settings.footer.statusLines"), status,
-                () => SaveFooterDisplay(config => config.ShowFooterStatus = !status), icon: "info");
+                () => SaveFooterDisplay(config => config.ShowFooterStatus = !status), icon: "info")
+            .Check("footer.iconsOnly", Texts.T("settings.footer.iconsOnly"), iconsOnly,
+                () => SaveFooterDisplay(config => config.FooterIconsOnly = !iconsOnly), icon: "grid");
     }
 
     private async void SaveFooterDisplay(Action<Config> change)
@@ -113,13 +122,16 @@ public partial class MainWindow
     private void ApplyFooterDisplayPreferences()
     {
         FooterDisplayPreferences displays = FooterDisplayPreferences.FromConfig(_config);
-        if (_appliedFooterDisplays == displays) return;
+        int statusMinWidth = _config.FooterStatusMinWidth;
+        if (_appliedFooterDisplays == displays && _appliedFooterStatusMinWidth == statusMinWidth) return;
         _appliedFooterDisplays = displays;
+        _appliedFooterStatusMinWidth = statusMinWidth;
         WorkspaceStatus.IsVisible = WorkspaceCounts.IsVisible = displays.Status;
         FooterNetworkRate.IsVisible = displays.Network;
         FooterDiskRate.IsVisible = displays.Disk;
         WorkspaceStatusRow.FillFirst = displays.Status;
         UpdateFooterStatusStrip();
+        UpdatePageNavigation(); // icons-only and the status reserve change the planned navigation width
         ApplyIoSnapshot(force: true);
         _settingsEditor?.RefreshConfirmedFooterDisplays();
     }
@@ -129,8 +141,10 @@ public partial class MainWindow
         bool show = WorkspaceNavigation.IsVisible && (WorkspaceStatus.IsVisible || FooterNetworkRate.IsVisible
             || FooterDiskRate.IsVisible || WorkspaceStoreWarningButton.IsVisible || _updateNotice?.IsVisible == true);
         if (!show) _footerStatusMenu?.Close();
+        bool changed = WorkspaceStatusBar.IsVisible != show;
         WorkspaceStatusBar.IsVisible = show;
-        WorkspaceRoot.RowDefinitions[2].Height = new GridLength(show ? StatusStripHeight : 0);
+        // UIX-12: the status strip lives inside the one footer band, so its visibility changes the width reserved next to the navigation.
+        if (changed && IsInitialized) UpdatePageNavigation();
         UpdateSpeedSamplingState();
     }
 
