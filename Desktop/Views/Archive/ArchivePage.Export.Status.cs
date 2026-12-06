@@ -58,17 +58,41 @@ public partial class ArchivePage
                     result.Omissions.Count, result.Warnings.Count),
                 Line.Raw(result.Directory)
             };
+            // One linear pass over the omissions; per-member counts and (thread, reason) groups
+            // (in first-occurrence order, like GroupBy) come from these maps instead of rescanning.
+            Dictionary<ResourceId, int>? omissionsByThread = null;
+            List<(ResourceId Thread, ArchiveExportOmissionReason Reason)>? omissionOrder = null;
+            Dictionary<(ResourceId Thread, ArchiveExportOmissionReason Reason), int>? omissionGroupCounts = null;
+            if (result.Omissions.Count > 0)
+            {
+                omissionsByThread = new Dictionary<ResourceId, int>();
+                omissionOrder = new List<(ResourceId Thread, ArchiveExportOmissionReason Reason)>();
+                omissionGroupCounts = new Dictionary<(ResourceId Thread, ArchiveExportOmissionReason Reason), int>();
+                foreach (ArchiveCollectionExportOmission item in result.Omissions)
+                {
+                    omissionsByThread[item.Thread] = omissionsByThread.GetValueOrDefault(item.Thread) + 1;
+                    var key = (item.Thread, item.Reason);
+                    if (omissionGroupCounts.TryGetValue(key, out int count))
+                        omissionGroupCounts[key] = count + 1;
+                    else
+                    {
+                        omissionGroupCounts[key] = 1;
+                        omissionOrder.Add(key);
+                    }
+                }
+            }
             if (result.Metadata != null)
                 foreach (ArchiveCollectionMember member in result.Metadata.Members)
                     lines.Add(Line.Localized("export.collectionMemberDone", ExportMemberLabel(member.Thread), member.PostCount,
-                        result.Omissions.Count(item => item.Thread == member.Thread)));
-            foreach (var omissions in result.Omissions.GroupBy(item => (item.Thread, item.Reason)))
-                lines.Add(new Line(new[]
-                {
-                    Segment.Raw(ExportMemberLabel(omissions.Key.Thread) + ": "),
-                    Segment.Localized("export.omission." + omissions.Key.Reason, Array.Empty<object?>()),
-                    Segment.Raw(" × " + omissions.Count())
-                }));
+                        omissionsByThread != null ? omissionsByThread.GetValueOrDefault(member.Thread) : 0));
+            if (omissionOrder != null && omissionGroupCounts != null)
+                foreach (var key in omissionOrder)
+                    lines.Add(new Line(new[]
+                    {
+                        Segment.Raw(ExportMemberLabel(key.Thread) + ": "),
+                        Segment.Localized("export.omission." + key.Reason, Array.Empty<object?>()),
+                        Segment.Raw(" × " + omissionGroupCounts[key])
+                    }));
             foreach (string warning in result.Warnings)
                 lines.Add(Line.Raw(warning));
             if (result.BackupDirectory != null)

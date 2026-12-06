@@ -55,4 +55,47 @@ public sealed class ArchiveCollectionExportPresentationTests
         Assert.Contains(Texts.T("export.omission.VerificationFailed"), text);
         Assert.DoesNotContain("export.collection", text);
     }
+
+    [Fact]
+    public void ResultEnumeratesOmissionsOnceAndKeepsCountsAndGroupOrder()
+    {
+        ResourceId a = new("4chan", "g", "1");
+        ResourceId b = new("4chan", "g", "2");
+        ResourceId c = new("4chan", "g", "3");
+        CountingList<ArchiveCollectionExportOmission> omissions = new(new[]
+        {
+            new ArchiveCollectionExportOmission(b, "1", "m1", ArchiveExportOmissionReason.VerificationFailed),
+            new ArchiveCollectionExportOmission(c, "2", "m2", ArchiveExportOmissionReason.VerificationFailed),
+            new ArchiveCollectionExportOmission(b, "3", "m3", ArchiveExportOmissionReason.Unavailable),
+            new ArchiveCollectionExportOmission(b, "4", "m4", ArchiveExportOmissionReason.VerificationFailed)
+        });
+        ArchiveCollectionHtmlExportResult result = new("/published", "/published/index.html", 3, 6, 1, omissions)
+        {
+            Metadata = new ArchiveCollectionExportMetadata(1, Guid.NewGuid(), 3,
+                new[] { new ArchiveCollectionMember(a, "https://a.test", "threads/a.html", null, 1, 2),
+                    new ArchiveCollectionMember(b, "https://b.test", "threads/b.html", null, 2, 1),
+                    new ArchiveCollectionMember(c, "https://c.test", "threads/c.html", null, 3, 1) },
+                DateTimeOffset.UtcNow, new ArchiveHtmlExportOptions(), Array.Empty<ArchiveExportFile>())
+        };
+        string[] lines = ArchivePage.CollectionExportResultText(result).Split('\n');
+        Assert.Equal(1, omissions.EnumerationCount);
+        Assert.Equal(2 + 3 + 3, lines.Length);
+        Assert.Equal(Texts.T("export.collectionMemberDone", "4chan /g/ 1", 1, 0), lines[2]);
+        Assert.Equal(Texts.T("export.collectionMemberDone", "4chan /g/ 2", 2, 3), lines[3]);
+        Assert.Equal(Texts.T("export.collectionMemberDone", "4chan /g/ 3", 3, 1), lines[4]);
+        Assert.Equal("4chan /g/ 2: " + Texts.T("export.omission.VerificationFailed") + " × 2", lines[5]);
+        Assert.Equal("4chan /g/ 3: " + Texts.T("export.omission.VerificationFailed") + " × 1", lines[6]);
+        Assert.Equal("4chan /g/ 2: " + Texts.T("export.omission.Unavailable") + " × 1", lines[7]);
+    }
+
+    private sealed class CountingList<T> : IReadOnlyList<T>
+    {
+        private readonly IReadOnlyList<T> _items;
+        public CountingList(IReadOnlyList<T> items) => _items = items;
+        public int EnumerationCount { get; private set; }
+        public int Count => _items.Count;
+        public T this[int index] => _items[index];
+        public IEnumerator<T> GetEnumerator() { EnumerationCount++; return _items.GetEnumerator(); }
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
 }
