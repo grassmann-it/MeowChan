@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Specialized;
 using System.Linq;
-using System.Reflection;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -56,9 +55,6 @@ public partial class MainWindow
         WorkspaceHeader.SizeChanged += OnWorkspaceHeaderSizeChanged;
         InitializeInspectorMedia();
         WorkspaceInspector.SizeChanged += OnInspectorSizeChanged;
-        WorkspaceVersion.Text = "v" + (typeof(MainWindow).Assembly
-            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0]
-            ?? typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? string.Empty);
         ApplyWorkspacePreferences();
         InitializeWindowPreferences();
         InstallMacMenu();

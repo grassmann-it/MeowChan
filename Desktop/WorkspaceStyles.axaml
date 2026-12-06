@@ -919,7 +919,7 @@
                Control 5 (buttons, inputs, sections, cards, tiles), Group 8 (overlays, dialog body),
                Chip 12 (pill at 24 dip), ChipCompact 9 (pill at 18 dip). Circles use Width/2 locally.
              Size: Control 30 (button), Input 32 (text box, combo box, column head), InputProminent 36 (Downloads URL entry), Nav 36, Chip 24, ChipCompact 18,
-               TitleBar 48 (code mirror WorkspaceMetrics.TitleBarHeight), Caption 44 (caption-button width),
+               TitleBar 40 (code mirror WorkspaceMetrics.TitleBarHeight), Caption 44 (caption-button width),
                Icon 16, IconCaption 10. Row heights stay in code (WorkspaceMetrics, density setting).
              Space: 2/4/8/12/16/24/32. Inset: Section, Message, Footer, Chip, ChipCompact, Card, Overlay, Page (12, page margin).
              Text: Caption 11, Meta 12, Body 13, Section 14, Subtitle 16, Title 20 (the brand's 19 is a special case).
@@ -1012,7 +1012,7 @@
         <x:Double x:Key="Workspace.Size.TagPill">28</x:Double>
         <x:Double x:Key="Workspace.Size.TagKey">16</x:Double>
         <x:Double x:Key="Workspace.Space.TagKey">6</x:Double>
-        <x:Double x:Key="Workspace.Size.TitleBar">48</x:Double>
+        <x:Double x:Key="Workspace.Size.TitleBar">40</x:Double>
         <x:Double x:Key="Workspace.Size.Caption">44</x:Double>
         <x:Double x:Key="Workspace.Size.Icon">16</x:Double>
         <x:Double x:Key="Workspace.Size.IconCaption">10</x:Double>

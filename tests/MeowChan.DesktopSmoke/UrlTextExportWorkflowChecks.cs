@@ -267,10 +267,10 @@ internal static class UrlTextExportWorkflowChecks
             scene + ": actual native client differs from requested scene; no layout PASS");
         WindowChromeBar chrome = Named<WindowChromeBar>(dialog, "UrlTextExportChrome");
         Require(dialog.WindowDecorations == WindowDecorations.BorderOnly && dialog.ExtendClientAreaToDecorationsHint
-            && Math.Abs(dialog.ExtendClientAreaTitleBarHeightHint - 48) <= 0.01,
-            scene + ": own 48-DIP chrome policy changed");
+            && Math.Abs(dialog.ExtendClientAreaTitleBarHeightHint - 40) <= 0.01,
+            scene + ": own 40-DIP chrome policy changed");
         Require(chrome.IsEffectivelyVisible && TopLevel.GetTopLevel(chrome) == dialog
-            && Math.Abs(chrome.Bounds.Height - 48) <= 1 && Fits(chrome, dialog, default),
+            && Math.Abs(chrome.Bounds.Height - 40) <= 1 && Fits(chrome, dialog, default),
             scene + ": own chrome is detached, hidden or clipped");
         Point chromeOrigin = chrome.TranslatePoint(default, dialog)
             ?? throw new InvalidOperationException(scene + ": detached chrome");

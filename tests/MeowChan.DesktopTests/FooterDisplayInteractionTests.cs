@@ -66,7 +66,8 @@ public sealed class FooterDisplayInteractionTests
         TextBlock status = Find<TextBlock>(window, "WorkspaceStatus");
         TextBlock counts = Find<TextBlock>(window, "WorkspaceCounts");
         TextBlock warning = Find<TextBlock>(window, "WorkspaceStoreWarning");
-        ShrinkRowPanel row = Assert.IsType<ShrinkRowPanel>(strip.Child);
+        Grid footerGrid = Assert.IsType<Grid>(strip.Child);
+        ShrinkRowPanel row = Assert.Single(footerGrid.Children.OfType<ShrinkRowPanel>());
         Assert.Collection(row.Children,
             item => Assert.Same(status, item),
             item => Assert.Equal("UpdateNoticeButton", Assert.IsType<Button>(item).Name),

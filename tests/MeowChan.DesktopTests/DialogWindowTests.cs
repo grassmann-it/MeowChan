@@ -38,7 +38,7 @@ public sealed class DialogWindowTests
         {
             Size preferred = WorkspaceMetrics.DialogPreferredSize(steps[index]), minimum = WorkspaceMetrics.DialogMinimumSize(steps[index]);
             Assert.True(minimum.Width <= preferred.Width && minimum.Height <= preferred.Height, steps[index] + " minimum exceeds its size");
-            // DialogMinimumHeightTests: title bar 48 + heading + footer + a usable body need 260 dip.
+            // DialogMinimumHeightTests: title bar 40 + heading + footer + a usable body need 260 dip.
             Assert.True(minimum.Height >= 260, steps[index] + " minimum is too low for a framed window");
             if (index == 0) continue;
             Size smaller = WorkspaceMetrics.DialogPreferredSize(steps[index - 1]), smallerMinimum = WorkspaceMetrics.DialogMinimumSize(steps[index - 1]);

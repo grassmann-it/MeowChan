@@ -70,7 +70,7 @@ public sealed class WorkspaceTokenTests
     [InlineData("Workspace.Size.Nav", "36")]
     [InlineData("Workspace.Size.Chip", "24")]
     [InlineData("Workspace.Size.ChipCompact", "18")]
-    [InlineData("Workspace.Size.TitleBar", "48")]
+    [InlineData("Workspace.Size.TitleBar", "40")]
     [InlineData("Workspace.Size.Caption", "44")]
     [InlineData("Workspace.Size.Icon", "16")]
     [InlineData("Workspace.Size.IconCaption", "10")]

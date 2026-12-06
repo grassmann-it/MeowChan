@@ -43,7 +43,7 @@ public static class WorkspaceMetrics
 
     /// <summary>Height of the app-owned title bar in every window. Code mirror of the Workspace.Size.TitleBar
     /// resource; a test keeps both equal.</summary>
-    public const double TitleBarHeight = 48;
+    public const double TitleBarHeight = 40;
 
     /// <summary>The title bar as a grid row, for <c>RowDefinition Height="{x:Static desktop:WorkspaceMetrics.TitleBarRow}"</c>.</summary>
     public static readonly GridLength TitleBarRow = new(TitleBarHeight);

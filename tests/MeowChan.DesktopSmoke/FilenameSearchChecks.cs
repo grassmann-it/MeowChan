@@ -193,7 +193,7 @@ internal static class FilenameSearchChecks
             ListBox list = C<ListBox>(dialog, "FilenameSearchResults");
             Require(query.IsFocused, "Opened did not focus actual query box.");
             Require(query.MaxLength == 0, "TextBox must not truncate UTF16 before contract validation.");
-            Require(C<WindowChromeBar>(dialog, "FilenameSearchChrome").Bounds.Height == 48
+            Require(C<WindowChromeBar>(dialog, "FilenameSearchChrome").Bounds.Height == 40
                 && dialog.WindowDecorations == WindowDecorations.BorderOnly, "Not app-owned chrome.");
             query.Text = Needle;
             await SmokeDispatcher.SettleAsync();
