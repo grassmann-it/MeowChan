@@ -8,11 +8,15 @@ internal static class SmokeActionClick
 {
     internal static MenuItem ArchiveViewChoice(ArchivePage page, string layout)
     {
-        Button menu = page.FindControl<Button>("ArchivePageMenu")!;
+        Button menu = ArchiveMenu(page);
         if (menu.ContextMenu is not { IsOpen: true }) Execute(menu);
         string id = "archive.view." + layout.ToLowerInvariant();
         return menu.ContextMenu!.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, id));
     }
+
+    internal static Button ArchiveMenu(ArchivePage page) =>
+        new[] { page.FindControl<Button>("ArchivePageMenu")!, page.FindControl<Button>("ArchiveReaderPageMenu")! }
+            .Single(button => button.IsEffectivelyVisible);
 
     internal static void SetArchiveView(ArchivePage page, string layout) => Execute(ArchiveViewChoice(page, layout));
 

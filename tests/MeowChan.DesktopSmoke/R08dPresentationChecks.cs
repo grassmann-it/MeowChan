@@ -161,7 +161,7 @@ internal static class R08dPresentationChecks
                 await fixture.ActivateAsync();
                 ListBox threads = fixture.FindControl<ListBox>("ArchiveThreads")!;
                 await Program.WaitUntilAsync(() => !fixture.IsBusy && threads.ItemCount == 1);
-                Button pageMenu = fixture.FindControl<Button>("ArchivePageMenu")!;
+                Button pageMenu = SmokeActionClick.ArchiveMenu(fixture);
                 MenuItem list = SmokeActionClick.ArchiveViewChoice(fixture, "List");
                 MenuItem table = SmokeActionClick.ArchiveViewChoice(fixture, "Table");
                 ContextMenu menu = pageMenu.ContextMenu!;

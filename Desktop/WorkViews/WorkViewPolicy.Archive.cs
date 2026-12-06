@@ -18,6 +18,7 @@ public static partial class WorkViewPolicy
         new("archive.header.cleanup", WorkViewPage.Archive, WorkViewKind.Action, Overflow, Overflow, Overflow, "archive.cleanup", OverflowOrder: 20),
         new("archive.header.refresh", WorkViewPage.Archive, WorkViewKind.Action, Direct, Direct, Direct, "archive.refresh", OverflowOrder: 30),
         Same("archive.header.menu", WorkViewPage.Archive, WorkViewKind.Action, Required),
+        Same("archive.header.reader-menu", WorkViewPage.Archive, WorkViewKind.Action, Required),
         // The search field is the core task; the scope chip is only needed once the scope is not Text (R6 shows it then).
         // Without the chip the field still opens the scope menu with Alt+Down / F4.
         Same("archive.search.field", WorkViewPage.Archive, WorkViewKind.Element, Required),

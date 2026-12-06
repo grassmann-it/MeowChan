@@ -159,7 +159,7 @@ internal static class ActionToolBarPresentationChecks
                 host.Width = 1380; host.Height = 850;
                 await WaitForRequestedSize(owner, host, 1380, 850, expectedScale,
                     $"{item.Language}/{item.Theme}/{item.Mode}/results-menu");
-                Button pageMenu = page.FindControl<Button>("ArchivePageMenu")!;
+                Button pageMenu = SmokeActionClick.ArchiveMenu(page);
                 SmokeActionClick.Execute(pageMenu);
                 ContextMenu menu = pageMenu.ContextMenu!;
                 MenuItem gallery = menu.Items.OfType<MenuItem>().Single(entry => Equals(entry.Tag, "gallery.open-results"));

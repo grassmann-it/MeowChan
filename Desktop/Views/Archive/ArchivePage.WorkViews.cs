@@ -64,33 +64,27 @@ public partial class ArchivePage
         return changed;
     }
 
-    // ---- Header tools: one toolbar, so a reduced tool sits under the same "More" ----
+    private ChangeGate<string> _archiveActionLanguage;
 
-    private ChangeGate<(WorkView View, string Language, int LayoutRevision)> _headerActionsGate;
+    private Button[] ArchivePageActions =>
+        [ArchivePostLinkOpen, ArchiveTransferPreview, ArchiveTransferExport, ArchiveCleanupOpen, RefreshArchiveButton];
 
-    private void InitializeArchiveHeaderLabelTiers() => ArchiveHeaderActions.UseLabelTiers(
-        (ArchiveTransferPreview, 1), (ArchiveTransferExport, 1), (ArchiveCleanupOpen, 1),
-        (ArchivePostLinkOpen, 3), (RefreshArchiveButton, 3));
-
-    private void ApplyArchiveHeaderActions()
+    private void ApplyArchivePageActions()
     {
-        if (_headerActionsGate.Changed((ArchiveWorkView, Texts.Language, ToolbarCustomization.Revision)))
+        if (_archiveActionLanguage.Changed(Texts.Language))
         {
-            ActionToolBar toolbar = ArchiveHeaderActions;
-            ArchivePageHeader.PageName = Texts.T("nav.archive");
-            CommandBindings.Apply(ArchivePostLinkOpen, "archive.post-link", iconWithLabel: true);
-            CommandBindings.Apply(RefreshArchiveButton, "archive.refresh", iconWithLabel: true);
+            ArchiveAccessibleHeading.Text = ArchivePageName;
+            AutomationProperties.SetName(ArchiveAccessibleHeading, ArchivePageName);
+            AutomationProperties.SetName(ArchiveRoot, ArchivePageName);
+            CommandBindings.Apply(ArchivePostLinkOpen, "archive.post-link", iconWithLabel: true, keyContext: "archive");
+            CommandBindings.Apply(RefreshArchiveButton, "archive.refresh", iconWithLabel: true, keyContext: "archive");
+            CommandBindings.Apply(ReaderCopyPostLink, "post.copy-link", iconWithLabel: true, keyContext: "reader");
             ApplyArchivePageMenu();
-            AutomationProperties.SetName(toolbar, Texts.T("archive.header.actions"));
-            // The dedicated More slot owns the menu. Omit its actions from the bar's
-            // projection while retaining the original buttons for saved layouts.
-            foreach (Button button in toolbar.Items.OfType<Button>())
-                ActionToolBar.SetOmitted(button, InPageMenu(WorkViewElement.GetId(button)!));
-            ToolbarBarPresenter.Apply(toolbar);
-            toolbar.InvalidateLabelWidths();
+            ReaderToolbar.InvalidateLabelWidths();
         }
-        foreach (Button button in ArchiveHeaderActions.Items.OfType<Button>())
+        foreach (Button button in ArchivePageActions)
             CommandBindings.Refresh(button);
+        CommandBindings.Refresh(ReaderCopyPostLink);
     }
 
     // ---- Search scope chip (R6: any scope other than Text is shown, whatever the view) ----
@@ -191,7 +185,7 @@ public partial class ArchivePage
             problems.Add("The More filters section is visible without fields, or hidden with fields.");
         bool chipExpected = WorkViewGate.Visible(ArchiveSearchScope, view, ArchiveScope != SearchScope.Text);
         if (ArchiveSearchScope.IsVisible != chipExpected) problems.Add($"archive.search.scope is {(ArchiveSearchScope.IsVisible ? "shown" : "hidden")} but the view says {chipExpected}.");
-        foreach (Control item in ArchiveHeaderActions.Items.OfType<Control>())
+        foreach (Control item in ArchivePageActions)
         {
             string id = WorkViewElement.GetId(item)!;
             if (ActionToolBar.GetOmitted(item) != InPageMenu(id))

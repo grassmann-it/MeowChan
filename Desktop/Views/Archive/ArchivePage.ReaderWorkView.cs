@@ -31,6 +31,8 @@ public partial class ArchivePage
         CloseReaderThreadMenu();
         LocalizeReaderFindOptions();
         WorkViewPresenter.ApplyToolBar(ReaderToolbar, view, menuOnly: true, usePolicyOrder: true);
+        foreach (Button action in ArchivePageActions)
+            ActionToolBar.SetOmitted(action, InPageMenu(WorkViewElement.GetId(action)!));
         foreach (Button button in new Button[] { ReaderThreadInfoOpen, ReaderThreadDayOpen, ReaderTagsOpen, ArchiveCurrentThreadFavorite, ExportArchiveButton })
             ActionToolBar.SetOmitted(button, InReaderThreadMenu(button));
         ReaderToolbar.InvalidateLabelWidths();
@@ -51,6 +53,7 @@ public partial class ArchivePage
 
     private void InitializeReaderLabelTiers() => ReaderToolbar.UseLabelTiers(
         (ArchiveReadPosts, 1), (ArchiveOpenGallery, 1), (ReaderSettingsOpen, 1),
+        (ArchiveTransferPreview, 1), (ArchiveTransferExport, 1), (ArchiveCleanupOpen, 1),
         (ReaderLeadingSidebarToggles, 2), (ReaderSidebarToggles, 2), (ReaderFindOpen, 3), (ReaderThreadOpen, 3));
 
     private Button _readerSearchOptions = null!;

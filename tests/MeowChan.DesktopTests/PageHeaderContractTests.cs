@@ -275,20 +275,21 @@ public sealed class PageHeaderContractTests
     }
 
     [Fact]
-    public void TheArchiveHeaderHasContextActionsAndOneMoreSlot()
+    public void TheArchiveSplitOccupiesTheFirstRowWithReaderActionsAndAListMenu()
     {
-        XElement header = Assert.Single(XDocument.Load(Root("Desktop/Views/Archive/ArchivePage.axaml")).Descendants(),
-            e => (string?)e.Attribute(X + "Name") == "ArchivePageHeader");
-        Assert.Equal(XName.Get("PageHeader", ControlsNs), header.Name);
-        Assert.Equal(new[] { "Context", "Actions", "More" }, header.Elements()
-            .Select(child => child.Attributes().Single(attribute => attribute.Name.LocalName == "PageHeader.Role").Value));
-        Assert.DoesNotContain(header.Descendants(), child => (string?)child.Attribute("Tag") is "nav.archive" or "archive.description");
-        XElement bar = Assert.Single(header.Elements(), e => (string?)e.Attribute(X + "Name") == "ArchiveHeaderActions");
-        Assert.Equal("ActionToolBar", bar.Name.LocalName);
-        Assert.Null(bar.Attribute("HorizontalAlignment"));
-        Assert.Equal(["ArchivePostLinkOpen", "ArchiveTransferPreview", "ArchiveTransferExport", "ArchiveCleanupOpen", "RefreshArchiveButton"],
-            bar.Elements().Select(e => (string?)e.Attribute(X + "Name") ?? "").ToArray());
-        Assert.Equal("ArchivePageMenu", (string?)header.Elements().Last().Attribute(X + "Name"));
+        XElement page = XDocument.Load(Root("Desktop/Views/Archive/ArchivePage.axaml")).Root!;
+        XElement Named(string name) => Assert.Single(page.Descendants(), e => (string?)e.Attribute(X + "Name") == name);
+        XElement root = Named("ArchiveRoot");
+        Assert.Equal("*,Auto", (string?)root.Attribute("RowDefinitions"));
+        XElement split = Named("ArchiveSplit");
+        Assert.Same(root, split.Parent);
+        Assert.Null(split.Attribute("Grid.Row"));
+        Assert.DoesNotContain(root.Descendants(), child => child.Name == XName.Get("PageHeader", ControlsNs));
+        Assert.Contains(Named("ArchiveListPane"), Named("ArchivePageMenu").Ancestors());
+        XElement toolbar = Named("ReaderToolbar");
+        foreach (string action in new[] { "ArchivePostLinkOpen", "RefreshArchiveButton", "ReaderCopyPostLink", "ArchiveReaderPageMenu" })
+            Assert.Same(toolbar, Named(action).Parent);
+        Assert.Single(page.Descendants().Where(e => (string?)e.Attribute(X + "Name") == "ArchiveReaderTitle"));
     }
 
     [Theory]

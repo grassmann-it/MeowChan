@@ -80,35 +80,11 @@
             </StackPanel>
         </DataTemplate>
     </UserControl.Resources>
-    <Grid x:Name="ArchiveRoot" Margin="{DynamicResource Workspace.Inset.Page}" RowDefinitions="Auto,*,Auto" RowSpacing="{StaticResource Workspace.Space.8}"
-          AutomationProperties.Name="{Binding #ArchivePageHeader.PageName}">
+    <Grid x:Name="ArchiveRoot" Margin="{DynamicResource Workspace.Inset.Page}" RowDefinitions="*,Auto" RowSpacing="{StaticResource Workspace.Space.8}">
         <TextBlock x:Name="ArchiveAccessibleHeading" Classes="page-title" Height="0" Opacity="0" IsHitTestVisible="False"
-                   AutomationProperties.AccessibilityView="Content" AutomationProperties.HeadingLevel="1"
-                   AutomationProperties.Name="{Binding #ArchivePageHeader.PageName}"
-                   Text="{Binding #ArchivePageHeader.PageName}" />
-        <controls:PageHeader x:Name="ArchivePageHeader" Classes="page-header-toolbar" MaxHeight="36">
-            <controls:TrimTipTextBlock x:Name="ArchiveHeaderContext" controls:PageHeader.Role="Context"
-                                       Classes="workspace-meta tnum" VerticalAlignment="Center" />
-            <desktop:ActionToolBar x:Name="ArchiveHeaderActions" AutomationProperties.AutomationId="ArchiveHeaderActions"
-                                   controls:PageHeader.Role="Actions" VerticalAlignment="Center">
-                <Button x:Name="ArchivePostLinkOpen" AutomationProperties.AutomationId="ArchivePostLinkOpen" wv:WorkViewElement.Id="archive.header.post-link"
-                        MaxHeight="36" Click="OnArchivePostLinkClick" ursa:ToolBar.OverflowMode="Never" />
-                <Button x:Name="ArchiveTransferPreview" wv:WorkViewElement.Id="archive.header.transfer-preview" MaxHeight="36"
-                        Click="OnTransferPreviewClick" ursa:ToolBar.OverflowMode="Never" />
-                <Button x:Name="ArchiveTransferExport" wv:WorkViewElement.Id="archive.header.transfer-export" MaxHeight="36"
-                        Click="OnTransferExportClick" ursa:ToolBar.OverflowMode="Never" />
-                <Button x:Name="ArchiveCleanupOpen" wv:WorkViewElement.Id="archive.header.cleanup" MaxHeight="36"
-                        Click="OnArchiveCleanupClick" ursa:ToolBar.OverflowMode="Never" />
-                <Button x:Name="RefreshArchiveButton" wv:WorkViewElement.Id="archive.header.refresh" Classes="primary" MaxHeight="36"
-                        Click="OnRefreshClick" ursa:ToolBar.OverflowMode="Never" />
-            </desktop:ActionToolBar>
-            <Button x:Name="ArchivePageMenu" AutomationProperties.AutomationId="ArchivePageMenu" wv:WorkViewElement.Id="archive.header.menu"
-                    controls:PageHeader.Role="More" Classes="bar-flat icon-square" MaxHeight="36"
-                    VerticalAlignment="Center" Click="OnArchivePageMenuClick" />
-        </controls:PageHeader>
-        <!-- ARCH-DENSE-01: while no error banner is shown the split also spans the empty
-             status row, so both boxes end at the page margin. -->
-        <Grid x:Name="ArchiveSplit" Grid.Row="1" Grid.RowSpan="2" ColumnDefinitions="330,6,*" ColumnSpacing="{StaticResource Workspace.Space.8}">
+                   AutomationProperties.AccessibilityView="Content" AutomationProperties.HeadingLevel="1" />
+        <!-- Without an error banner the split spans the empty status row. -->
+        <Grid x:Name="ArchiveSplit" Grid.RowSpan="2" ColumnDefinitions="330,6,*" ColumnSpacing="{StaticResource Workspace.Space.8}">
             <Grid x:Name="ArchiveListPane" RowSpacing="{StaticResource Workspace.Space.8}">
                 <Grid.RowDefinitions>
                     <!-- Collapsed search tools use only their content height;
@@ -129,7 +105,12 @@
                     </Grid>
                     <!-- P2/S2: the filter toggle is a ToggleButton with the active-filter count (IsChecked, command, draft marker);
                          its fields open as ArchiveFilterSurface over the results instead of pushing them down inside this capped search area. -->
-                    <controls:FilterToggleButton x:Name="ArchiveFilters" wv:WorkViewElement.Id="archive.filters.expander" Grid.Row="1" HorizontalAlignment="Stretch" Margin="0,8,0,0" />
+                    <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" Margin="0,8,0,0">
+                        <controls:FilterToggleButton x:Name="ArchiveFilters" wv:WorkViewElement.Id="archive.filters.expander" HorizontalAlignment="Stretch" />
+                        <Button x:Name="ArchivePageMenu" Grid.Column="1" AutomationProperties.AutomationId="ArchivePageMenu"
+                                wv:WorkViewElement.Id="archive.header.menu" Classes="bar-flat icon-square"
+                                VerticalAlignment="Center" Click="OnArchivePageMenuClick" />
+                    </Grid>
                     <WrapPanel x:Name="ArchiveAppliedFilters" wv:WorkViewElement.Id="archive.filters.applied" Grid.Row="2" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.8}" />
                     <StackPanel x:Name="ArchiveSearchErrorHost" Grid.Row="3" Spacing="{StaticResource Workspace.Space.8}">
                         <controls:SearchCarryOffer x:Name="ArchiveSearchCarryOffer" />
@@ -908,7 +889,15 @@
                     </controls:HeaderBar>
                     <!-- The panel switches stay on the edge where their panels open. -->
                     <desktop:ActionToolBar x:Name="ReaderToolbar" AutomationProperties.AutomationId="ReaderToolbar" PrioritizedOverflow="True">
-                        <desktop:ActionToolBar.Styles><Style Selector="ursa|ToolBar#ReaderToolbar > :is(Button), ursa|ToolBar#ReaderToolbar > controls|SidebarToggleGroup > :is(ToggleButton)"><Setter Property="MinWidth" Value="{DynamicResource Workspace.Size.Input}" /><Setter Property="Height" Value="{DynamicResource Workspace.Size.Input}" /></Style></desktop:ActionToolBar.Styles>
+                        <desktop:ActionToolBar.Styles>
+                            <Style Selector="ursa|ToolBar#ReaderToolbar > :is(Button), ursa|ToolBar#ReaderToolbar > controls|SidebarToggleGroup > :is(ToggleButton)">
+                                <Setter Property="MinWidth" Value="{DynamicResource Workspace.Size.Input}" />
+                                <Setter Property="Height" Value="{DynamicResource Workspace.Size.Input}" />
+                            </Style>
+                            <Style Selector="Button.reader-icon-action:not(:in-overflow) TextBlock">
+                                <Setter Property="IsVisible" Value="False" />
+                            </Style>
+                        </desktop:ActionToolBar.Styles>
                     <controls:SidebarToggleGroup x:Name="ReaderLeadingSidebarToggles" desktop:ActionToolBar.PanelSlot="Left">
                         <ToggleButton x:Name="ArchiveThreadListToggle" wv:WorkViewElement.Id="reader.toolbar.thread-list" IsVisible="False" />
                     </controls:SidebarToggleGroup>
@@ -928,6 +917,22 @@
                     <Button x:Name="ReaderThreadOpen" desktop:ActionToolBar.Group="3" wv:WorkViewElement.Id="reader.toolbar.thread" Click="OnReaderThreadMenuClick" />
                     <!-- RL1: the former "View" menu and the quick settings popover in one popover (session view switches, media, text and layout, thread). -->
                     <Button x:Name="ReaderSettingsOpen" desktop:ActionToolBar.Group="3" wv:WorkViewElement.Id="reader.toolbar.settings" Click="OnReaderSettingsClick" />
+                    <Button x:Name="ArchivePostLinkOpen" Classes="reader-icon-action" AutomationProperties.AutomationId="ArchivePostLinkOpen" wv:WorkViewElement.Id="archive.header.post-link"
+                            desktop:ActionToolBar.Group="4" Click="OnArchivePostLinkClick" />
+                    <Button x:Name="ArchiveTransferPreview" wv:WorkViewElement.Id="archive.header.transfer-preview" desktop:ActionToolBar.Group="4"
+                            Click="OnTransferPreviewClick" />
+                    <Button x:Name="ArchiveTransferExport" wv:WorkViewElement.Id="archive.header.transfer-export" desktop:ActionToolBar.Group="4"
+                            Click="OnTransferExportClick" />
+                    <Button x:Name="ArchiveCleanupOpen" wv:WorkViewElement.Id="archive.header.cleanup" desktop:ActionToolBar.Group="4"
+                            Click="OnArchiveCleanupClick" />
+                    <Button x:Name="RefreshArchiveButton" Classes="reader-icon-action" wv:WorkViewElement.Id="archive.header.refresh" desktop:ActionToolBar.Group="4"
+                            Click="OnRefreshClick" />
+                    <Button x:Name="ReaderCopyPostLink" Classes="reader-icon-action" desktop:ActionToolBar.Group="4" wv:WorkViewElement.Id="reader.toolbar.copy-post-link"
+                            IsVisible="False" Click="OnReaderCopyPostLinkClick" />
+                    <Button x:Name="ArchiveReaderPageMenu" AutomationProperties.AutomationId="ArchiveReaderPageMenu"
+                            wv:WorkViewElement.Id="archive.header.reader-menu"
+                            desktop:ActionToolBar.Group="4" desktop:ActionToolBar.End="True" Classes="bar-flat icon-square"
+                            ursa:ToolBar.OverflowMode="Never" IsVisible="False" Click="OnArchivePageMenuClick" />
                     <Button x:Name="ReaderUnreadReturn" desktop:ActionToolBar.Group="4" desktop:ActionToolBar.End="True" wv:WorkViewElement.Id="reader.toolbar.unread-return" IsVisible="False" Click="OnReaderUnreadReturnClick" />
                     <Button x:Name="ArchiveHistoryBack" desktop:ActionToolBar.Group="4" desktop:ActionToolBar.End="True" wv:WorkViewElement.Id="reader.toolbar.history-back" Click="OnHistoryBack" IsVisible="False" />
                     <Button x:Name="ArchiveHistoryForward" desktop:ActionToolBar.Group="4" desktop:ActionToolBar.End="True" wv:WorkViewElement.Id="reader.toolbar.history-forward" Click="OnHistoryForward" IsVisible="False" />
@@ -1161,12 +1166,12 @@
         <!-- ARCH-DENSE-01: the error banner stays in layout flow (it can be long and is
              important); its row takes space only while an error is shown. Status and
              loading messages are an overlay inside ArchiveSplit instead. -->
-        <StackPanel x:Name="ArchiveStatusStrip" Grid.Row="2" Spacing="{StaticResource Workspace.Space.8}" IsVisible="False">
+        <StackPanel x:Name="ArchiveStatusStrip" Grid.Row="1" Spacing="{StaticResource Workspace.Space.8}" IsVisible="False">
             <controls:WorkspaceBanner x:Name="ArchiveErrorBanner" Type="Error" IsVisible="False">
                 <ScrollViewer MaxHeight="104" HorizontalScrollBarVisibility="Disabled"><TextBlock x:Name="ArchiveErrorText" TextWrapping="Wrap" Classes="workspace-error" AutomationProperties.LiveSetting="Assertive" /></ScrollViewer>
             </controls:WorkspaceBanner>
         </StackPanel>
-        <Border x:Name="ArchivePreview" Grid.RowSpan="3" Classes="workspace-section" IsVisible="False">
+        <Border x:Name="ArchivePreview" Grid.RowSpan="2" Classes="workspace-section" IsVisible="False">
             <Grid RowDefinitions="Auto,*,Auto" RowSpacing="{StaticResource Workspace.Space.8}">
                 <controls:HeaderBar>
                     <controls:TrimTipTextBlock x:Name="PreviewTitle" Classes="section-title" VerticalAlignment="Center" />
@@ -1182,6 +1187,6 @@
                 </Grid>
             </Grid>
         </Border>
-        <Border x:Name="ArchiveExportDialog" IsVisible="False" Background="{DynamicResource Workspace.Scrim}" Grid.RowSpan="3" ZIndex="20" />
+        <Border x:Name="ArchiveExportDialog" IsVisible="False" Background="{DynamicResource Workspace.Scrim}" Grid.RowSpan="2" ZIndex="20" />
     </Grid>
 </UserControl>

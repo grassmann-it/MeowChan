@@ -189,12 +189,20 @@ public sealed class ToolbarVisualIconAuditTests
             tabs.IsVisible = true;
             tabs.SelectedItem = page.FindControl<TabItem>("ArchiveMediaTab");
             Settle(window);
-            Audit(Bar(page, "ArchiveHeaderActions"), "ArchiveTransferPreview", "ArchiveTransferExport", "ArchiveCleanupOpen", "RefreshArchiveButton");
-            AssertRenderedMask(Bar(page, "ArchiveTransferPreview"), "package");
-            AssertRenderedMask(Bar(page, "ArchiveTransferExport"), "upload");
-            AssertRenderedMask(Bar(page, "ArchiveCleanupOpen"), "trash-2");
+            Control toolbar = Bar(page, "ReaderToolbar");
+            Audit(toolbar, "RefreshArchiveButton", "ArchivePostLinkOpen", "ArchiveOpenGallery", "ReaderFindOpen");
+            AssertRenderedMask(Bar(toolbar, "RefreshArchiveButton"), "refresh-cw");
+            AssertRenderedMask(Bar(toolbar, "ArchivePostLinkOpen"), "clipboard");
+            var menu = page.BuildArchivePageMenu()!;
+            foreach (var (command, key) in new[] { ("archive.transfer-preview", "package"),
+                ("archive.transfer-export", "upload"), ("archive.cleanup", "trash-2") })
+            {
+                MenuItem item = Assert.Single(menu.Items.OfType<MenuItem>(), entry => Equals(entry.Tag, command));
+                Assert.Equal(key, MenuIcons.KeyOf(Assert.IsAssignableFrom<Control>(item.Icon)));
+            }
+            MenuItem tags = Assert.Single(page.BuildReaderThreadMenu().Items.OfType<MenuItem>(), entry => Equals(entry.Tag, "thread.tags"));
+            Assert.Equal(CommandCatalog.Get("thread.tags").Icon, MenuIcons.KeyOf(Assert.IsAssignableFrom<Control>(tags.Icon)));
             Audit(Bar(page, "ArchiveResultActions"), "ArchiveThreadColumnsButton");
-            Audit(Bar(page, "ReaderToolbar"), "ArchiveOpenGallery", "ReaderFindOpen", "ReaderTagsOpen");
             ActionToolBar mediaTools = Bar<ActionToolBar>(page, "ReaderMediaTools");
             Audit(mediaTools, "ArchiveMediaLayoutTiles", "ArchiveMediaLayoutTable");
             Button rate = page.FindControl<Button>("ArchiveEditRatingButton")!;

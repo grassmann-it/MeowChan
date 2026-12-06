@@ -60,13 +60,20 @@ internal static class ReaderToolbarChecks
             foreach (int width in new[] { 800, 1280, 1920 })
             {
                 await SizeAsync(page, window, "Advanced", width);
-                var header = ArchiveHeaderState(page);
-                var context = page.FindControl<TrimTipTextBlock>("ArchiveHeaderContext")!;
-                Require(header.Height is > 0 and <= 36 && header.PostLink.Width > 0 && header.Refresh.Width > 0
-                    && header.More.Width > 0 && !header.SecondMore, $"Archive toolbar is incomplete at {width} DIP.");
-                Require(context.IsEffectivelyVisible && context.Bounds.Width > 0
-                    && context.Text?.StartsWith(page.CurrentThread!.DisplayTitle + " · ", StringComparison.Ordinal) == true,
-                    $"Archive toolbar has no thread context at {width} DIP.");
+                Grid root = page.FindControl<Grid>("ArchiveRoot")!;
+                Grid reader = page.FindControl<Grid>("ArchiveReaderPane")!;
+                Grid list = page.FindControl<Grid>("ArchiveListPane")!;
+                ActionToolBar toolbar = Bar(page);
+                Require(toolbar.Items.Contains(Named(page, "ArchivePostLinkOpen"))
+                    && toolbar.Items.Contains(Named(page, "RefreshArchiveButton")),
+                    $"The archive commands are missing from the reader at {width} DIP.");
+                Require((!list.IsEffectivelyVisible || list.TranslatePoint(default, root)?.Y == 0)
+                    && reader.TranslatePoint(default, root)?.Y == 0,
+                    $"The archive panes do not start at the content top at {width} DIP.");
+                Require(Named(page, "ArchivePageMenu").IsEffectivelyVisible != Named(page, "ArchiveReaderPageMenu").IsEffectivelyVisible,
+                    $"The archive needs one page menu at {width} DIP.");
+                Require(page.FindControl<TrimTipTextBlock>("ArchiveReaderTitle")?.Text == page.CurrentThread!.DisplayTitle,
+                    $"The reader has no thread title at {width} DIP.");
             }
             await SizeAsync(page, window, "Advanced", 1380);
             if (OperatingSystem.IsLinux() && Environment.GetEnvironmentVariable("MEOWCHAN_DESKTOP_SMOKE_XVFB") == "1")
@@ -822,7 +829,7 @@ internal static class ReaderToolbarChecks
             });
             await SizeAsync(page, window, "Advanced", 1280);
             string closed = ToolbarState(bar);
-            var archiveHeader = ArchiveHeaderState(page);
+            var archiveList = ArchiveListState(page);
             var readerHeader = ReaderHeaderRowsState(page);
             string? open = null;
             for (int toggle = 0; toggle < 40; toggle++)
@@ -832,7 +839,7 @@ internal static class ReaderToolbarChecks
                 var states = new List<string> { initial };
                 void Observe(object? sender, EventArgs e)
                 {
-                    Require(ArchiveHeaderState(page) == archiveHeader, "Toggling the media panel changed the Archive toolbar.");
+                    Require(ArchiveListState(page) == archiveList, "Toggling the media panel changed the thread list geometry.");
                     Require(ReaderHeaderRowsState(page) == readerHeader, "Toggling the media panel changed the Reader header rows.");
                     string state = ToolbarState(bar);
                     if (states[^1] != state) states.Add(state);
@@ -873,20 +880,10 @@ internal static class ReaderToolbarChecks
         }
     }
 
-    private static (double Height, Rect PostLink, Rect Refresh, Rect More, bool SecondMore) ArchiveHeaderState(ArchivePage page)
-    {
-        PageHeader header = page.FindControl<PageHeader>("ArchivePageHeader")!;
-        ActionToolBar bar = page.FindControl<ActionToolBar>("ArchiveHeaderActions")!;
-        return (header.Bounds.Height, Place("ArchivePostLinkOpen"), Place("RefreshArchiveButton"), Place("ArchivePageMenu"),
-            bar.More?.IsEffectivelyVisible == true);
-
-        Rect Place(string name)
-        {
-            Button button = Named(page, name);
-            return button.IsEffectivelyVisible && button.TranslatePoint(default, header) is Point position
-                ? new Rect(position, button.Bounds.Size) : default;
-        }
-    }
+    private static (Rect List, Rect Search, Rect Menu) ArchiveListState(ArchivePage page) =>
+        (page.FindControl<Grid>("ArchiveListPane")!.Bounds,
+            page.FindControl<Grid>("ArchiveSearchRow")!.Bounds,
+            Named(page, "ArchivePageMenu").Bounds);
 
     private static async Task CheckResizeStabilityAsync(ArchivePage page, Window window)
     {

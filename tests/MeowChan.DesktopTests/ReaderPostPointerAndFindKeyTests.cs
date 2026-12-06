@@ -2,6 +2,7 @@ using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Platform;
 using MeowChan.Archive;
 using MeowChan.Desktop;
@@ -67,6 +68,38 @@ public sealed class ReaderPostPointerAndFindKeyTests : IDisposable
 
             copy.Command!.Execute(null);
             Assert.Equal("stored", Assert.Single(copied)); // the selection, not the post text
+        });
+    }
+
+    [Theory]
+    [InlineData("4chan", "https://boards.4chan.org/g/thread/123", "#p456")]
+    [InlineData("endchan", "https://endchan.net/g/res/123.html", "#456")]
+    [InlineData("8kun", "https://8kun.top/g/res/123.html", "#456")]
+    public void TheReaderToolbarCopiesTheSelectedPostsSourceUrl(string source, string threadUrl, string fragment)
+    {
+        ResourceId id = new(source, "g", "123");
+        ArchivedThreadView view = new(new(id, threadUrl, "Thread", "", ThreadSourceState.Archived, true,
+                DateTimeOffset.UnixEpoch, null, 2, 1),
+            [new CapturedPost("123", 0, PostFieldPresence.All, Html: "Opening post"),
+                new CapturedPost("456", 1, PostFieldPresence.All, Html: "Reply")], decimalPostOrder: false);
+        WithPage(page =>
+        {
+            ReaderArchiveTestFixture.Load(page, view);
+            var posts = page.FindControl<ListBox>("ArchivePosts")!;
+            Button copy = page.FindControl<Button>("ReaderCopyPostLink")!;
+            List<string> writes = [];
+            page.CopyTextForTests = text => { writes.Add(text); return Task.CompletedTask; };
+
+            posts.SelectedItem = Rows(posts).Single(post => post.Id == "456");
+            Assert.True(copy.IsVisible && copy.IsEnabled);
+            copy.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(threadUrl + fragment, Assert.Single(writes));
+
+            var tabs = page.FindControl<TabControl>("ArchiveContentTabs")!;
+            tabs.SelectedItem = page.FindControl<TabItem>("ArchiveMediaTab");
+            Assert.False(copy.IsVisible);
+            copy.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Single(writes);
         });
     }
 

@@ -243,11 +243,11 @@ public sealed class ToolbarLayoutTests : IDisposable
     }
 
     [Fact]
-    public async Task ReopeningKeepsAllEightBarKeysAndRetrySavesAnUnchangedLayout()
+    public async Task ReopeningKeepsAllCurrentBarKeysAndRetrySavesAnUnchangedLayout()
     {
         (string Key, string Id)[] bars =
         [
-            ("WorkspaceListActions", "downloads.toolbar.copy-urls"), ("ArchiveHeaderActions", "archive.header.refresh"),
+            ("WorkspaceListActions", "downloads.toolbar.copy-urls"),
             ("ArchiveResultActions", "archive.results.columns"), ("ReaderToolbar", "reader.toolbar.find"),
             ("ReaderMediaTools", "reader.media.sort"), ("ReaderMediaActions", "reader.media.edit-rating"),
             ("MediaToolbar", "media.toolbar.collections"), ("GalleryToolbar", "gallery.toolbar.tags")
@@ -302,7 +302,7 @@ public sealed class ToolbarLayoutTests : IDisposable
     public void PersonalPlacementSurvivesResizeAndTheToolbarMenuReturnsFocusToMore() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
-        const string barKey = "ArchiveHeaderActions";
+        const string barKey = "ReaderToolbar";
         const string pinId = "archive.header.refresh", menuId = "archive.header.transfer-export";
         ToolbarLayoutSet saved = ToolbarCustomization.Current;
         ActionToolBar bar = new() { Name = barKey };
@@ -354,7 +354,7 @@ public sealed class ToolbarLayoutTests : IDisposable
 
     // ---- Texts ----
 
-    private static readonly string[] BarNames = ["ReaderToolbar", "ReaderMediaTools", "ReaderMediaActions", "ArchiveResultActions", "ArchiveHeaderActions", "WorkspaceListActions", "MediaToolbar", "GalleryToolbar"];
+    private static readonly string[] BarNames = ["ReaderToolbar", "ReaderMediaTools", "ReaderMediaActions", "ArchiveResultActions", "WorkspaceListActions", "MediaToolbar", "GalleryToolbar"];
 
     [Fact]
     public void EveryBarHasANameAndEveryTextExistsInEveryLanguage()
@@ -565,7 +565,7 @@ public sealed class ToolbarLayoutTests : IDisposable
     public void EveryCustomizableBarIsAttachedAndTheLayoutIsLoadedSavedAndSharedWithTheSettings()
     {
         string archive = Read("Desktop/Views/Archive/ArchivePage.ActionToolBar.cs");
-        foreach (string bar in new[] { "ReaderToolbar", "ReaderMediaTools", "ReaderMediaActions", "ArchiveResultActions", "ArchiveHeaderActions" })
+        foreach (string bar in new[] { "ReaderToolbar", "ReaderMediaTools", "ReaderMediaActions", "ArchiveResultActions" })
             Assert.Contains(bar, archive[archive.IndexOf("InitializeToolbarCustomization()", StringComparison.Ordinal)..]);
         Assert.Contains("ToolbarCustomizer.Attach(WorkspaceListActions", Read("Desktop/Shell/MainWindow.DownloadsHeader.cs"));
         Assert.Contains("ToolbarCustomizer.MediaBarKey", Read("Desktop/Views/Media/MediaPage.Toolbar.cs"));

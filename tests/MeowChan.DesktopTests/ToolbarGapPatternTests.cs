@@ -104,7 +104,6 @@ public sealed class ToolbarGapPatternTests
     [InlineData("ReaderMediaTools")]
     [InlineData("ReaderMediaActions")]
     [InlineData("ArchiveResultActions")]
-    [InlineData("ArchiveHeaderActions")]
     public void NoArchiveBarPatchesTheGapWithALocalMargin(string name)
     {
         XElement toolbar = Toolbar("Desktop/Views/Archive/ArchivePage.axaml", name);
@@ -116,7 +115,9 @@ public sealed class ToolbarGapPatternTests
     public void TheReaderBarKeepsItsControlSizeWithoutTheMargin()
     {
         XElement[] setters = Toolbar("Desktop/Views/Archive/ArchivePage.axaml", "ReaderToolbar").Descendants().Where(element => element.Name.LocalName == "Setter").ToArray();
-        Assert.Equal(["MinWidth", "Height"], setters.Select(setter => (string)setter.Attribute("Property")!));
+        Assert.Equal(["MinWidth", "Height"], setters.Where(setter =>
+            (string?)setter.Parent?.Attribute("Selector") is string selector && selector.StartsWith("ursa|ToolBar#ReaderToolbar", StringComparison.Ordinal))
+            .Select(setter => (string)setter.Attribute("Property")!));
     }
 
     [Fact]
