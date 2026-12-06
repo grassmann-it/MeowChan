@@ -1,5 +1,11 @@
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
+using Avalonia.Threading;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 using MeowChan.Persistence;
 using MeowChan.Storage;
@@ -7,6 +13,7 @@ using MeowChan.Tags;
 
 namespace MeowChan.DesktopTests;
 
+[Collection("Localization")]
 public sealed class MediaSelectionTagSessionTests
 {
     private static readonly DateTimeOffset Day = new(2026, 11, 1, 0, 0, 0, TimeSpan.Zero);
@@ -31,6 +38,87 @@ public sealed class MediaSelectionTagSessionTests
         IReadOnlyList<MediaLibraryTile> tiles = MediaLibraryGrouping.Build(all, all, MediaLibrarySort.ByThread, includeMissing: true);
         return (MediaLibraryTagging.Candidates(tiles), [a, b, c]);
     }
+
+    [Fact]
+    public void OccurrenceRowsAreLazyAndUseTheCurrentSessionOnEveryExpansion() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory temp = new();
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        PrivateTagStore store = new(temp.Path, lease);
+        (IReadOnlyList<MediaTagCandidate> candidates, MediaLibraryEntry[] group) = Selection();
+        TaskCompletionSource allowWrite = new();
+        int writes = 0;
+        MediaSelectionTagSession session = new(candidates, () => new(PrivateTagLoadState.Ready, store.ReadSnapshot(), null),
+            async (name, subjects, revision, token) =>
+            {
+                writes++;
+                await allowWrite.Task;
+                return store.DefineAndSetMediaSubjects(name, subjects.ToArray(), revision, token);
+            },
+            (tag, subjects, assigned, revision, token) => Task.FromResult(store.SetMediaSubjects(tag, subjects.ToArray(), assigned, revision, token)));
+        using MediaSelectionTagDialog dialog = new(session, tiles: 2);
+        Expander frame = Assert.Single(dialog.GetLogicalDescendants().OfType<Expander>(), item => item.Name == "MediaSelectionOccurrencesExpander");
+        int[] indices = Enumerable.Range(0, candidates.Count).ToArray();
+        int blocked = indices.Single(index => candidates[index].Subject == null);
+        int[] initiallyChosen = indices.Where(session.IsChosen).ToArray();
+        int first = initiallyChosen[0], second = initiallyChosen[1];
+
+        Assert.False(frame.IsExpanded);
+        Assert.Empty(dialog.OccurrenceBoxes); // The eager dialog already has four CheckBoxes here.
+        Assert.Equal(Texts.T("media.selection.tag.occurrences", 3, 4), frame.Header);
+        Assert.True(dialog.AddButton.IsEnabled);
+        try
+        {
+            dialog.Input.Text = "picked";
+            dialog.AddButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(session.Busy);
+            Assert.False(dialog.AddButton.IsEnabled);
+            Assert.Equal(1, writes);
+            Assert.Empty(dialog.OccurrenceBoxes);
+
+            frame.IsExpanded = true;
+            IReadOnlyList<CheckBox> rows = dialog.OccurrenceBoxes;
+            Assert.Equal(candidates.Count, rows.Count);
+            for (int index = 0; index < rows.Count; index++) Assert.Equal(index != blocked, rows[index].IsChecked == true);
+            Assert.All(rows, box => Assert.False(box.IsEnabled));
+
+            frame.IsExpanded = false;
+            allowWrite.SetResult();
+            await BooruTestSupport.WaitAsync(() => dialog.AddButton.IsEnabled, "the batch tag write to finish");
+            PrivateTagStoreSnapshot stored = store.ReadSnapshot();
+            Assert.Equal(3, stored.MediaAssignments.Count);
+            Assert.All(group, entry => Assert.Equal("picked", Assert.Single(stored.TagsOf(MediaLibraryFilterEngine.TagTarget(entry)!)).Name.Display));
+            Assert.Empty(stored.ThreadAssignments);
+            Assert.All(rows, box => Assert.False(box.IsEnabled)); // Hidden rows were not refreshed.
+
+            frame.IsExpanded = true;
+            Assert.False(rows[blocked].IsEnabled);
+            Assert.True(rows[first].IsEnabled);
+            rows[first].IsChecked = false;
+            frame.IsExpanded = false;
+            session.Choose(second, false);
+            Texts.SetLanguage("de");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(Texts.T("media.selection.tag.occurrences", 1, 4), frame.Header);
+            Assert.True(rows[second].IsChecked == true); // The session changed, but its hidden checkbox did not.
+
+            frame.IsExpanded = true;
+            IReadOnlyList<CheckBox> reopened = dialog.OccurrenceBoxes;
+            Assert.Equal(rows.Count, reopened.Count);
+            for (int index = 0; index < rows.Count; index++)
+            {
+                Assert.Same(rows[index], reopened[index]);
+                Assert.Equal(index != blocked && index != first && index != second, rows[index].IsChecked == true);
+                Assert.Equal(index != blocked, rows[index].IsEnabled);
+                Assert.Equal(MediaSelectionTagDialog.Describe(candidates[index]), AutomationProperties.GetName(rows[index]));
+            }
+            Assert.Single(session.Chosen);
+            Assert.Equal(1, writes);
+        }
+        finally { allowWrite.TrySetCanceled(); }
+    });
 
     [Fact]
     public async Task EveryTaggableOccurrenceIsChosenByDefaultAndADeselectedOneIsLeftAlone()
