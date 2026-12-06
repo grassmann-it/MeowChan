@@ -22,6 +22,7 @@ internal sealed record ThemeFileData(string Name, ThemeTokenTheme BaseTheme, The
 {
     internal ThemeImportOrigin? Origin { get; init; }
     internal bool AdjustedForContrast { get; init; }
+    internal ThemeImportReport? ImportReport { get; init; }
 }
 
 internal static class ThemeFile

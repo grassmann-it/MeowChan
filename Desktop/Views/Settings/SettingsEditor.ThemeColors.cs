@@ -376,13 +376,13 @@ public partial class SettingsEditor
         if (GetThemeDialogOwner() is not { } owner) return;
         if (SelectedUserTheme is { } theme)
         {
-            var edit = new ThemeColorsDialog.NamedTheme(UserThemeText + "editTitle", theme.Name);
+            var edit = new ThemeColorsDialog.NamedTheme(UserThemeText + "editTitle", theme.Name, ReaderPaletteName: ActiveReaderPresetName());
             await ShowNamedThemeDialogAsync(owner, theme.BaseTheme, theme.Overrides, edit, (_, draft) => SaveEditedThemeAsync(theme, draft));
             return;
         }
 
         ThemeConfiguratorModel model = new(_config.ThemeOverrides, BuiltInPalette);
-        ThemeColorsDialog dialog = new(model, SelectedBase(owner), CommitThemeColorsAsync, ApplyTrialOverrides, ApplyTrialVariant);
+        ThemeColorsDialog dialog = new(model, SelectedBase(owner), CommitThemeColorsAsync, ApplyTrialOverrides, ApplyTrialVariant, ActiveReaderPresetName());
         await ShowThemeDialogAsync(owner, dialog);
     }
 
@@ -415,7 +415,7 @@ public partial class SettingsEditor
             {
                 if (file.Origin != null)
                     file = ExternalThemeContrast.Fit(file, BuiltInPalette(file.BaseTheme));
-                await ShowNewThemeAsync(owner, file.BaseTheme, file.Overrides, "importTitle", file.Name, file.Origin, file.AdjustedForContrast);
+                await ShowNewThemeAsync(owner, file.BaseTheme, file.Overrides, "importTitle", file.Name, file.Origin, file.AdjustedForContrast, file.ImportReport);
             }
         }
         catch (OperationCanceledException) { }
@@ -503,10 +503,18 @@ public partial class SettingsEditor
     private static ThemePaletteBase BuiltInPalette(ThemeTokenTheme theme) => ThemeRuntime.BaseOf(ThemeRuntime.Variant(theme))
         ?? throw new InvalidOperationException("The runtime theme palette is unavailable.");
 
-    private Task ShowNewThemeAsync(Window owner, ThemeTokenTheme baseTheme, ThemeColorOverrides colors, string title,
-        string? name = null, ThemeImportOrigin? importOrigin = null, bool adjustedForContrast = false)
+    private string? ActiveReaderPresetName()
     {
-        var entry = new ThemeColorsDialog.NamedTheme(UserThemeText + title, name, NameError, importOrigin, adjustedForContrast);
+        string current = ReaderPalette.Normalize(SelectedReaderColorScheme?.Value ?? _config.ReaderColorScheme);
+        return current == ReaderPalette.AppTheme ? null : current;
+    }
+
+    private Task ShowNewThemeAsync(Window owner, ThemeTokenTheme baseTheme, ThemeColorOverrides colors, string title,
+        string? name = null, ThemeImportOrigin? importOrigin = null, bool adjustedForContrast = false,
+        ThemeImportReport? importReport = null)
+    {
+        var entry = new ThemeColorsDialog.NamedTheme(UserThemeText + title, name, NameError, importOrigin,
+            adjustedForContrast, importReport, ActiveReaderPresetName());
         return ShowNamedThemeDialogAsync(owner, baseTheme, colors, entry, (draftName, draft) => SaveNewThemeAsync(draftName, baseTheme, draft));
     }
 
