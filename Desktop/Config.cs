@@ -2963,6 +2963,7 @@ namespace MeowChan
                 UserThemes = UserThemes,
                 ThemeOverrides = ThemeOverrides,
                 PersonalAppearance = PersonalAppearance,
+                SettingsBaselineAppearance = PersonalAppearance,
                 ThemeManifestKiB = ThemeManifestKiB,
                 ThemeTokenEntries = ThemeTokenEntries,
                 ThemePackMiB = ThemePackMiB,
@@ -3745,7 +3746,11 @@ namespace MeowChan
             DisableEffectsOnBatteryOrRemoteDesktop = source.DisableEffectsOnBatteryOrRemoteDesktop;
             UserThemes = source.UserThemes;
             ThemeOverrides = source.ThemeOverrides;
-            PersonalAppearance = source.PersonalAppearance;
+            // A reader zoom can be confirmed while a settings draft is open. An unchanged size in that draft leaves the zoom in place.
+            PersonalAppearance = source.SettingsBaselineAppearance is { } appearanceBaseline
+                && source.PersonalAppearance.ReaderFontDip == appearanceBaseline.ReaderFontDip
+                ? source.PersonalAppearance with { ReaderFontDip = PersonalAppearance.ReaderFontDip }
+                : source.PersonalAppearance;
             ThemeManifestKiB = source.ThemeManifestKiB;
             ThemeTokenEntries = source.ThemeTokenEntries;
             ThemePackMiB = source.ThemePackMiB;

@@ -505,6 +505,34 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="ReaderFontDipFieldLabel" Text="{Binding ReaderFontDipLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding ReaderFontDipHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <desktop:SettingsNumberInput x:Name="ReaderFontDipInput" Value="{Binding ReaderFontDip, Mode=TwoWay}"
+                                    Minimum="{x:Static local:SettingsEditor.ReaderFontDipMin}" Maximum="{x:Static local:SettingsEditor.ReaderFontDipMax}" Increment="1"
+                                    AutomationProperties.LabeledBy="{Binding ElementName=ReaderFontDipFieldLabel}" AutomationProperties.Name="{Binding ReaderFontDipLabel}" AutomationProperties.HelpText="{Binding ReaderFontDipHelp}" />
+                                <TextBlock x:Name="ReaderFontDipInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="ReaderLineHeightPercentFieldLabel" Text="{Binding ReaderLineHeightPercentLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding ReaderLineHeightPercentHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <desktop:SettingsNumberInput x:Name="ReaderLineHeightPercentInput" Value="{Binding ReaderLineHeightPercent, Mode=TwoWay}"
+                                    Minimum="{x:Static local:SettingsEditor.ReaderLineHeightPercentMin}" Maximum="{x:Static local:SettingsEditor.ReaderLineHeightPercentMax}" Increment="1"
+                                    AutomationProperties.LabeledBy="{Binding ElementName=ReaderLineHeightPercentFieldLabel}" AutomationProperties.Name="{Binding ReaderLineHeightPercentLabel}" AutomationProperties.HelpText="{Binding ReaderLineHeightPercentHelp}" />
+                                <TextBlock x:Name="ReaderLineHeightPercentInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}" Classes="settings-label">
                                 <TextBlock x:Name="ReaderPostWidthFieldLabel" Text="{Binding ReaderPostWidthLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />

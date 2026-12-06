@@ -76,7 +76,7 @@ internal static class DesignTokenRuntime
         resources["Workspace.Size.TagPill"] = tagHeight;
         WriteShapeRoles(resources, shape);
 
-        resources[DesignTokenKeys.TypeTabularFontFeatures] = FontFeatureCollection.Parse(tokens.Typography.TabularFeatures);
+        WriteTypography(resources, tokens.Typography);
         MotionTokens motion = tokens.Motion;
         var curve = motion.Easing;
         var easing = new SplineEasing { X1 = curve.X1, Y1 = curve.Y1, X2 = curve.X2, Y2 = curve.Y2 };
@@ -106,5 +106,28 @@ internal static class DesignTokenRuntime
         {
             new DoubleTransition { Property = Visual.OpacityProperty, Duration = motion.Normal, Easing = easing }
         };
+    }
+
+    private static void WriteTypography(ResourceDictionary resources, TypographyTokens type)
+    {
+        // The UIX-04 role names used by older views mirror the resolved catalog in the same dictionary.
+        resources["Workspace.Text.Caption"] = type.Caption.SizeDip;
+        resources["Workspace.Text.Small"] = resources["Workspace.Text.Meta"] = type.Small.SizeDip;
+        resources["Workspace.Text.Body"] = type.Body.SizeDip;
+        resources["Workspace.Text.BodyStrong"] = type.BodyStrong.SizeDip;
+        resources["Workspace.Text.Subtitle"] = type.Subtitle.SizeDip;
+        resources["Workspace.Text.Title"] = type.Title.SizeDip;
+        resources["Workspace.Text.Display"] = type.Display.SizeDip;
+        resources["Workspace.Text.Section"] = type.SectionDip;
+        resources["Workspace.Text.HeaderMetricTitle"] = type.HeaderMetricTitleDip;
+        resources["Workspace.LineHeight.Caption"] = type.Caption.LineHeightDip;
+        resources["Workspace.LineHeight.Small"] = type.Small.LineHeightDip;
+        resources["Workspace.LineHeight.Body"] = type.Body.LineHeightDip;
+        resources["Workspace.LineHeight.Subtitle"] = type.Subtitle.LineHeightDip;
+        resources["Workspace.LineHeight.Title"] = type.Title.LineHeightDip;
+        resources["Workspace.LineHeight.Display"] = type.Display.LineHeightDip;
+        resources["Workspace.LineHeight.HelpBulletInset"] = new Thickness(0, (type.Body.LineHeightDip - 4) / 2, 0, 0);
+        resources[DesignTokenKeys.TypeTabularFontFeatures] = FontFeatureCollection.Parse(type.TabularFeatures);
+        ReaderFonts.WriteThemeFamilies(resources, type, Localization.Texts.Language);
     }
 }

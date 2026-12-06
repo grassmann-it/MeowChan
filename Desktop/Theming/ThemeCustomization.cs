@@ -178,10 +178,10 @@ internal static class ThemeCustomization
     /// </summary>
     internal static double EffectiveReaderFontDip(string? legacy, int? personalDip) => personalDip is { } dip
         ? Math.Clamp(dip, PersonalAppearance.ReaderFontDipMinimum, PersonalAppearance.ReaderFontDipMaximum)
-        : legacy switch { "Small" => 13, "Large" => 18, _ => 15 };
+        : legacy switch { "Small" => 13, "Large" => 18, _ => PersonalAppearance.ReaderFontDipDefault };
 
     /// <summary>
-    /// The personal part of the resolution order for shape and density: a personal value replaces the one in <paramref name="overrides"/>;
+    /// The personal part of the resolution order for shape, density and font families. A personal value replaces the one in <paramref name="overrides"/>;
     /// nothing personal leaves it untouched. Never reads the theme, so the result is the same for every theme.
     /// </summary>
     internal static PersonalDesignOverrides WithAppearance(PersonalDesignOverrides overrides, PersonalAppearance appearance)
@@ -192,6 +192,9 @@ internal static class ThemeCustomization
         {
             ShapeScale = appearance.ShapePercent / 100d ?? overrides.ShapeScale,
             DensityScale = appearance.DensityPercent / 100d ?? overrides.DensityScale,
+            UiFontFamily = appearance.UiFontFamily ?? overrides.UiFontFamily,
+            ReadingFontFamily = appearance.ReadingFontFamily ?? overrides.ReadingFontFamily,
+            MonoFontFamily = appearance.MonoFontFamily ?? overrides.MonoFontFamily,
         };
     }
 

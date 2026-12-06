@@ -246,6 +246,8 @@ public partial class SettingsEditor
             Choice(OverlayDepthInput, () => SelectedOverlayDepth?.Value, value => SelectedOverlayDepth = Choice(OverlayDepthChoices, value), config => config.OverlayDepth.ToString(System.Globalization.CultureInfo.InvariantCulture)),
             Choice(WorkspaceModeInput, () => SelectedWorkspaceMode?.Value, value => SelectedWorkspaceMode = WorkspaceChoices.FirstOrDefault(item => item.Value == value) ?? SelectedWorkspaceMode, config => config.WorkspaceMode),
             Choice(ReadingFontSizeInput, () => SelectedReadingFontSize?.Value, value => SelectedReadingFontSize = ReadingFontSizeChoices.FirstOrDefault(item => item.Value == value) ?? SelectedReadingFontSize, config => config.ReadingFontSize),
+            Number(ReaderFontDipInput, () => ReaderFontDip, value => ReaderFontDip = value, config => (decimal)config.EffectiveReaderFontDip),
+            Number(ReaderLineHeightPercentInput, () => ReaderLineHeightPercent, value => ReaderLineHeightPercent = value, config => config.EffectiveReaderLineHeightPercent),
             Choice(ReaderColorSchemeInput, () => SelectedReaderColorScheme?.Value, value => SelectedReaderColorScheme = Choice(ReaderColorSchemeChoices, value), config => config.ReaderColorScheme),
             Choice(ReaderPostWidthInput, () => SelectedReaderPostWidth?.Value, value => SelectedReaderPostWidth = ReaderPostWidthChoices.FirstOrDefault(item => item.Value == value) ?? SelectedReaderPostWidth, config => config.ReaderPostWidth),
             Choice(StatsHeaderGraphInput, () => SelectedStatsHeaderGraph?.Value, value => SelectedStatsHeaderGraph = StatsHeaderGraphChoices.FirstOrDefault(item => item.Value == value) ?? SelectedStatsHeaderGraph, config => config.StatsHeaderGraph),

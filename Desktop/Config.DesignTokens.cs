@@ -57,6 +57,18 @@ public partial class Config
     [JsonIgnore]
     internal double EffectiveReaderFontDip => ThemeCustomization.EffectiveReaderFontDip(ReadingFontSize, PersonalAppearance.ReaderFontDip);
 
+    [JsonIgnore]
+    internal int EffectiveReaderLineHeightPercent => PersonalAppearance.ReaderLineHeightPercent ?? PersonalAppearance.ReaderLineHeightPercentDefault;
+
+    internal PersonalAppearance? SettingsBaselineAppearance { get; set; }
+
+    internal void ChooseReaderFontPreset(string preset)
+    {
+        ReadingFontSize = preset;
+        if (PersonalAppearance.ReaderFontDip != null)
+            PersonalAppearance = PersonalAppearance with { ReaderFontDip = null };
+    }
+
     /// <summary>Resets one area to "the theme decides". The legacy settings of the area (compact flag, Small/Normal/Large, reader palette) go with it.</summary>
     internal void ResetPersonalAppearance(PersonalAppearanceArea area)
     {

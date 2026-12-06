@@ -508,6 +508,19 @@ internal sealed record TypographyTokens(
     TypographyRoleTokens Display,
     string TabularFeatures)
 {
+    internal string? UiFamilyHead { get; init; }
+    internal string? ReadingFamilyHead { get; init; }
+    internal string? MonoFamilyHead { get; init; }
+
+    // UIX-04 also uses two sizes between the catalog roles and compact lines in the fixed title band.
+    internal double SectionDip => ScaleDip(14);
+    internal double HeaderMetricTitleDip => ScaleDip(10);
+    internal double HeaderCompactLineHeightDip => Small.SizeDip;
+
+    internal double ScaleDip(double dip) => ScaleDip(dip, EffectiveScale);
+
+    internal static double ScaleDip(double dip, double scale) => Math.Round(dip * scale, 1, MidpointRounding.AwayFromZero);
+
     internal TypographyRoleTokens For(TypographyRole role) => role switch
     {
         TypographyRole.Caption => Caption,

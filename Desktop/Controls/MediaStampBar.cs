@@ -6,9 +6,11 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Theming;
 
 namespace MeowChan.Desktop.Controls;
 
@@ -105,7 +107,8 @@ internal sealed class MediaStampBar : StackPanel
             {
                 Text = content?.ToString(), Classes = { "panel-action-label", "compact-action-label" },
                 TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 2,
-                LineHeight = 15, VerticalAlignment = VerticalAlignment.Center
+                VerticalAlignment = VerticalAlignment.Center,
+                [!TextBlock.LineHeightProperty] = new DynamicResourceExtension(DesignTokenKeys.TypeSmallLineHeight)
             };
             Control mark = CommandBindings.ButtonIcon(icon, 16, label, byKey: true);
             mark.VerticalAlignment = VerticalAlignment.Center;

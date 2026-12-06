@@ -26,7 +26,7 @@
                 <Image x:Name="CatLogoDark" Width="72" Height="72" Stretch="Uniform" AutomationProperties.AccessibilityView="Raw"/>
             </StackPanel>
             <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}">
-                <TextBlock FontSize="{StaticResource Workspace.Text.Title}" FontWeight="SemiBold"><Run Text="Meow" Foreground="{DynamicResource Workspace.Text}"/><Run Text="Chan" Foreground="{DynamicResource Workspace.Accent}"/></TextBlock>
+                <TextBlock FontSize="{DynamicResource Workspace.Text.Title}" FontWeight="SemiBold"><Run Text="Meow" Foreground="{DynamicResource Workspace.Text}"/><Run Text="Chan" Foreground="{DynamicResource Workspace.Accent}"/></TextBlock>
                 <WrapPanel ItemSpacing="{StaticResource Workspace.Space.12}" LineSpacing="{StaticResource Workspace.Space.4}">
                     <SelectableTextBlock x:Name="VersionText" Classes="workspace-meta" VerticalAlignment="Center"/>
                     <Button x:Name="CopyVersionButton" Classes="link" Click="OnCopyVersionClick"/>

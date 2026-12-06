@@ -16,6 +16,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Theming;
 using MeowChan.Desktop.Updates;
 
 namespace MeowChan
@@ -316,6 +317,7 @@ namespace MeowChan
 
             LoadStatisticsDraft(config);
             LoadReaderDraft(config);
+            LoadReaderTypographyDraft(config);
             LoadBooruSearchDraft(config);
             LoadTagQueueDraft(config);
             LoadBooruGalleryDraft(config);
@@ -633,7 +635,13 @@ namespace MeowChan
         public SettingsChoice? SelectedReadingFontSize
         {
             get => _selectedReadingFontSize;
-            set => SetField(ref _selectedReadingFontSize, value, nameof(SelectedReadingFontSize));
+            set
+            {
+                string? previous = _selectedReadingFontSize?.Value;
+                SetField(ref _selectedReadingFontSize, value, nameof(SelectedReadingFontSize));
+                if (!_refreshingLanguageLabels && value != null && previous != value.Value)
+                    SetReaderFontDip((int)ThemeCustomization.EffectiveReaderFontDip(value.Value, null));
+            }
         }
         public SettingsChoice? SelectedReaderPostWidth
         {
@@ -963,6 +971,7 @@ namespace MeowChan
 
             LoadStatisticsDraft(_config);
             LoadReaderDraft(_config);
+            LoadReaderTypographyDraft(_config);
             LoadBooruSearchDraft(_config);
             LoadTagQueueDraft(_config);
             LoadBooruGalleryDraft(_config);
@@ -1289,7 +1298,7 @@ namespace MeowChan
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(WorkspaceChoices)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(LanguageChoices)));
             SelectedAnimations = AnimationsChoices.First(item => item.Value == (animations ?? _config.Animations));
-            SelectedReadingFontSize = ReadingFontSizeChoices.First(item => item.Value == (readingFontSize ?? _config.ReadingFontSize));
+            SetField(ref _selectedReadingFontSize, ReadingFontSizeChoices.First(item => item.Value == (readingFontSize ?? _config.ReadingFontSize)), nameof(SelectedReadingFontSize));
             SelectedReaderPostWidth = ReaderPostWidthChoices.First(item => item.Value == (readerPostWidth ?? _config.ReaderPostWidth));
             SelectedWorkspaceMode = WorkspaceChoices.First(item => item.Value == mode);
             SelectedLanguage = LanguageChoices.First(item => string.Equals(item.Code, language, StringComparison.OrdinalIgnoreCase));
@@ -1435,6 +1444,7 @@ namespace MeowChan
                 string selectedReadingFontSize = SelectedReadingFontSize?.Value ?? _config.ReadingFontSize;
                 if (selectedReadingFontSize != _initialReadingFontSize)
                     candidate.ReadingFontSize = selectedReadingFontSize;
+                ApplyReaderTypographyDraft(candidate);
                 candidate.SettingsBaselineReadingFontSize = _initialReadingFontSize;
                 candidate.SettingsBaselineWorkspaceMode = _initialWorkspaceMode;
                 candidate.ReaderPostWidth = SelectedReaderPostWidth?.Value ?? _config.ReaderPostWidth;
@@ -1614,6 +1624,7 @@ namespace MeowChan
 
             LoadStatisticsDraft(_config);
             LoadReaderDraft(_config);
+            LoadReaderTypographyDraft(_config);
             LoadBooruSearchDraft(_config);
             LoadTagQueueDraft(_config);
             LoadBooruGalleryDraft(_config);

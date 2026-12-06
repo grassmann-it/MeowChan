@@ -30,8 +30,6 @@ public partial class MainWindow
     private Task _galleryPreferenceSave = Task.CompletedTask;
     private Task _galleryPreferenceWrite = Task.CompletedTask;
 
-    private double ReadingFontSize() => _config.EffectiveReaderFontDip;
-
     private void ApplyGalleryPreferences()
     {
         // A saved zero must discard recent tags immediately, even when the tag panel is closed.
@@ -60,7 +58,6 @@ public partial class MainWindow
         ConfigureGalleryFilmstrip();
         if (_archivePage != null)
         {
-            _archivePage.ReadingFontSizePreference = ReadingFontSize();
             _archivePage.ReaderPostWidthPreference = _config.ReaderPostWidth;
             ReaderSettingsPreferences.Apply(_archivePage, _config);
             _archivePage.ReaderNavigationIdleDelayMs = _config.ControlsIdleHideMs;

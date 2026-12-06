@@ -16,7 +16,10 @@ internal sealed record PersonalDesignOverrides(
     MotionEasingPreset? MotionEasing = null,
     double? ShapeScale = null,
     DensityPreset? DensityPreset = null,
-    double? DensityScale = null)
+    double? DensityScale = null,
+    string? UiFontFamily = null,
+    string? ReadingFontFamily = null,
+    string? MonoFontFamily = null)
 {
     internal static PersonalDesignOverrides Empty { get; } = new();
 }
@@ -166,8 +169,8 @@ internal static class ThemeTokenResolver
 
         TypographyRoleTokens ScaleRole(TypographyRoleTokens role) => role with
         {
-            SizeDip = Math.Round(role.SizeDip * effective, 1, MidpointRounding.AwayFromZero),
-            LineHeightDip = Math.Round(role.LineHeightDip * effective, 1, MidpointRounding.AwayFromZero),
+            SizeDip = TypographyTokens.ScaleDip(role.SizeDip, effective),
+            LineHeightDip = TypographyTokens.ScaleDip(role.LineHeightDip, effective),
         };
 
         return builtIn with
@@ -182,6 +185,9 @@ internal static class ThemeTokenResolver
             Subtitle = ScaleRole(builtIn.Subtitle),
             Title = ScaleRole(builtIn.Title),
             Display = ScaleRole(builtIn.Display),
+            UiFamilyHead = ReaderFonts.ResolveFamilyHead(personal.UiFontFamily, themeSection?.Ui, themeSection?.UiFontFamily),
+            ReadingFamilyHead = ReaderFonts.ResolveFamilyHead(personal.ReadingFontFamily, themeSection?.Reading, themeSection?.ReadingFontFamily),
+            MonoFamilyHead = ReaderFonts.ResolveFamilyHead(personal.MonoFontFamily, themeSection?.Mono, themeSection?.MonoFontFamily),
         };
     }
 

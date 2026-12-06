@@ -180,7 +180,7 @@
                                         <Button x:Name="ArchiveAddBoard" Grid.Column="1" Click="OnAddBoard" />
                                     </Grid>
                                     <WrapPanel x:Name="ArchiveDraftBoards" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.8}" AutomationProperties.LiveSetting="Polite" />
-                                    <TextBlock x:Name="ArchiveSuggestionsHint" TextWrapping="Wrap" Classes="muted" FontSize="{StaticResource Workspace.Text.Caption}" />
+                                    <TextBlock x:Name="ArchiveSuggestionsHint" TextWrapping="Wrap" Classes="muted" FontSize="{DynamicResource Workspace.Text.Caption}" />
                                     <Button x:Name="ArchiveRetrySuggestions" HorizontalAlignment="Left" IsVisible="False" />
                                 </StackPanel>
                                 <!-- Choosing a state adds it at once; no separate Add step. -->
@@ -230,7 +230,7 @@
                                     <desktop:ArchiveDateEditor x:Name="ArchiveStartDate" />
                                     <TextBlock x:Name="ArchiveDateToLabel" TextWrapping="Wrap" />
                                     <desktop:ArchiveDateEditor x:Name="ArchiveEndDate" />
-                                    <TextBlock x:Name="ArchiveDateHint" TextWrapping="Wrap" Classes="muted" FontSize="{StaticResource Workspace.Text.Caption}" />
+                                    <TextBlock x:Name="ArchiveDateHint" TextWrapping="Wrap" Classes="muted" FontSize="{DynamicResource Workspace.Text.Caption}" />
                                 </StackPanel>
                                 <!-- The device time zone the dates are read in; shown with any date value. -->
                                 <StackPanel x:Name="ArchiveFilterGroupZone" wv:WorkViewElement.Id="archive.filters.zone" Spacing="{StaticResource Workspace.Space.8}">
@@ -615,7 +615,7 @@
                                                         <Setter Property="BorderThickness" Value="0" />
                                                         <Setter Property="Padding" Value="4,2" />
                                                         <Setter Property="MinHeight" Value="{StaticResource Workspace.Size.ControlCompact}" />
-                                                        <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Meta}" />
+                                                        <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Meta}" />
                                                     </Style>
                                                     <Style Selector="ItemsControl.reader-quote-keys:not(:focus-within):not(.reader-quotes-visible)">
                                                         <Setter Property="MaxHeight" Value="0" />

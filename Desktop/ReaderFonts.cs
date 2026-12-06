@@ -5,6 +5,7 @@ using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using MeowChan.Desktop.Theming;
 
 namespace MeowChan.Desktop;
 
@@ -144,6 +145,38 @@ internal static class ReaderFonts
     internal static string ReadingFamily(string? uiLanguage = null) =>
         NotoSansFamily + ", " + InterFamily + ", " + string.Join(", ", CjkFallbackFamilies(uiLanguage));
 
+    // Installed family names are data. Avalonia also accepts URI and collection references in this slot.
+    private static bool IsInstalledFamilyName(string? name) => !string.IsNullOrWhiteSpace(name)
+        && name.IndexOfAny(['/', '\\', ':', '#', ',', '\u2028', '\u2029']) < 0 && !name.Any(char.IsControl);
+
+    internal static string? ResolveFamilyHead(string? personal, ThemeFontReference? theme, string? legacyFamily)
+    {
+        if (IsInstalledFamilyName(personal)) return personal;
+        if (theme == null) return IsInstalledFamilyName(legacyFamily) ? legacyFamily : null;
+        if (theme is not { Source: "family", Family: { } family } || !IsInstalledFamilyName(family)) return null;
+        return string.Join(", ", theme.Fallback.Where(IsInstalledFamilyName).Prepend(family));
+    }
+
+    private sealed record LocalizedFamilies(CjkScript Script, FontFamily Ui, FontFamily Reading, FontFamily Mono);
+    private static LocalizedFamilies? s_families;
+
+    private static LocalizedFamilies Families(string? uiLanguage)
+    {
+        CjkScript script = PreferredScript(uiLanguage);
+        if (s_families is { } cached && cached.Script == script) return cached;
+        return s_families = new(script, new FontFamily(UiFamily(uiLanguage)), new FontFamily(ReadingFamily(uiLanguage)), new FontFamily(MonoFamily()));
+    }
+
+    internal static void WriteThemeFamilies(ResourceDictionary resources, TypographyTokens type, string? uiLanguage)
+    {
+        LocalizedFamilies builtIn = Families(uiLanguage);
+        resources[UiFamilyResource] = type.UiFamilyHead is { } ui ? new FontFamily(ui + ", " + UiFamily(uiLanguage)) : builtIn.Ui;
+        resources[ReadingFamilyResource] = type.ReadingFamilyHead is { } reading
+            ? new FontFamily(reading + ", " + ReadingFamily(uiLanguage)) : builtIn.Reading;
+        resources[MonoFamilyResource] = type.MonoFamilyHead is { } mono
+            ? new FontFamily(mono + ", " + MonoFamily() + ", " + UiFamily(uiLanguage)) : builtIn.Mono;
+    }
+
     /// <summary>
     /// The FontManager's global CJK and emoji fallbacks. Avalonia consults FontManagerOptions.FontFallbacks before a
     /// family's own fallback names and keeps the list instance it was given, so this one live list is
@@ -186,7 +219,16 @@ internal static class ReaderFonts
     /// Window, reader-body and mono styles bind them dynamically, so a language change re-orders the CJK fallback live.
     /// Call on the UI thread.
     /// </summary>
-    internal static void Apply(Application application, string? uiLanguage) => Apply(application.Resources, uiLanguage);
+    internal static void Apply(Application application, string? uiLanguage)
+    {
+        if (!ThemeRuntime.IsInstalled)
+        {
+            Apply(application.Resources, uiLanguage);
+            return;
+        }
+        SharedFallbacks.Reorder(uiLanguage);
+        ThemeRuntime.RefreshLocaleFonts(uiLanguage);
+    }
 
     internal static void Apply(IResourceDictionary resources, string? uiLanguage)
     {

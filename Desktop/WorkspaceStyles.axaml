@@ -980,6 +980,7 @@
         <x:Double x:Key="Workspace.LineHeight.Caption">14</x:Double>
         <x:Double x:Key="Workspace.LineHeight.Small">16</x:Double>
         <x:Double x:Key="Workspace.LineHeight.Body">18</x:Double>
+        <Thickness x:Key="Workspace.LineHeight.HelpBulletInset">0,7,0,0</Thickness>
         <x:Double x:Key="Workspace.LineHeight.Subtitle">20</x:Double>
         <x:Double x:Key="Workspace.LineHeight.Title">24</x:Double>
         <x:Double x:Key="Workspace.LineHeight.Display">32</x:Double>
@@ -1131,7 +1132,7 @@
     <!-- A page title wraps when its column runs out (narrow-window sweep 16.11.2026): a long title in a narrow window or a long language
          takes a second line instead of being cut at the edge. No page title trims; a local TextWrapping still wins. -->
     <Style Selector="TextBlock.page-title"><Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Title.Size}" /><Setter Property="FontWeight" Value="{DynamicResource Workspace.Type.Title.Weight}" /><Setter Property="TextWrapping" Value="Wrap" /></Style>
-    <Style Selector="TextBlock.section-title"><Setter Property="FontSize" Value="{StaticResource Workspace.Text.Section}" /><Setter Property="FontWeight" Value="SemiBold" /></Style>
+    <Style Selector="TextBlock.section-title"><Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Section}" /><Setter Property="FontWeight" Value="SemiBold" /></Style>
     <Style Selector="TextBlock.mono"><Setter Property="FontFamily" Value="{DynamicResource Workspace.Font.Mono}" /></Style>
     <Style Selector="SelectableTextBlock.reader-body"><Setter Property="FontFamily" Value="{DynamicResource Workspace.Font.Reading}" /></Style>
     <Style Selector="Window.workspace-advanced TextBlock.inline-thread-id"><Setter Property="IsVisible" Value="False" /></Style>
@@ -1441,12 +1442,12 @@
         <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
     <Style Selector="TextBlock.workspace-help, SelectableTextBlock.workspace-help, TextBlock.workspace-meta, SelectableTextBlock.workspace-meta">
-        <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Meta}" /><Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Meta}" /><Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
         <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
     <!-- A class setter beats a DynamicResource set inside a data template. Keep reader text on reader tokens. -->
     <Style Selector="TextBlock.reader-author, TextBlock.reader-meta">
-        <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Meta}" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Meta}" />
         <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
     <Style Selector="TextBlock.reader-author">
@@ -1456,7 +1457,7 @@
         <Setter Property="Foreground" Value="{DynamicResource Reader.Muted}" />
     </Style>
     <Style Selector="TextBlock.workspace-body-text, SelectableTextBlock.workspace-post-body, TextBlock.panel-action-label">
-        <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Body}" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Body}" />
     </Style>
     <Style Selector="TextBlock.workspace-panel-title, SelectableTextBlock.workspace-panel-title">
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
@@ -1464,7 +1465,7 @@
         <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
     <Style Selector="SelectableTextBlock.media-fact-value">
-        <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Meta}" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Meta}" />
         <Setter Property="FontWeight" Value="Normal" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
     </Style>
@@ -1486,15 +1487,15 @@
     <!-- Typography pass: a hint under a label (several lines in Settings) reads with 2 dip between its lines; see workspace-empty-text. -->
     <Style Selector="TextBlock.workspace-help, SelectableTextBlock.workspace-help"><Setter Property="LineSpacing" Value="{StaticResource Workspace.Space.2}" /></Style>
     <Style Selector="TextBlock.workspace-error, SelectableTextBlock.workspace-error">
-        <Setter Property="Foreground" Value="{DynamicResource Workspace.Error}" /><Setter Property="FontSize" Value="{StaticResource Workspace.Text.Body}" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Error}" /><Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Body}" />
         <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
     <Style Selector="TextBlock.workspace-warning, SelectableTextBlock.workspace-warning">
-        <Setter Property="Foreground" Value="{DynamicResource Workspace.Warning}" /><Setter Property="FontSize" Value="{StaticResource Workspace.Text.Body}" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Warning}" /><Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Body}" />
         <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
     <Style Selector="TextBlock.workspace-status, SelectableTextBlock.workspace-status">
-        <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Meta}" /><Setter Property="TextWrapping" Value="Wrap" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Meta}" /><Setter Property="TextWrapping" Value="Wrap" />
     </Style>
     <!-- workspace-page-header: the title and its one-line subtitle of a page (4 apart); the page stack puts 8 between this header
          and the content. workspace-section-header: the title row of a card, 8 above its content. -->
@@ -1563,7 +1564,7 @@
         <Setter Property="Padding" Value="8,2" />
     </Style>
     <Style Selector="Border.workspace-status-chip SelectableTextBlock">
-        <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Meta}" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Meta}" />
     </Style>
     <Style Selector="Border.workspace-status-chip.workspace-status-accent">
         <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
@@ -1667,7 +1668,7 @@
         <Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Input}" />
         <Setter Property="Padding" Value="10,0" />
         <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
-        <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Body}" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Body}" />
         <Setter Property="FontWeight" Value="Normal" />
     </Style>
     <Style Selector="ToggleButton.filter-toggle:pointerover /template/ ContentPresenter#PART_ContentPresenter">
@@ -1723,7 +1724,7 @@
         <Setter Property="MinHeight" Value="{DynamicResource Workspace.Layout.ControlHeight.Active}" />
         <Setter Property="Padding" Value="12,0" />
         <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.None}" />
-        <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Body}" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Body}" />
         <Setter Property="FontWeight" Value="Normal" />
         <Setter Property="HorizontalContentAlignment" Value="Center" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
@@ -1768,7 +1769,7 @@
         <Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Chip}" />
         <Setter Property="Padding" Value="10,0" />
         <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.Chip}" />
-        <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Body}" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Body}" />
         <Setter Property="FontWeight" Value="Normal" />
         <Setter Property="HorizontalContentAlignment" Value="Center" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
@@ -1824,7 +1825,7 @@
         <Setter Property="Height" Value="{StaticResource Workspace.Size.Control}" /><Setter Property="MinHeight" Value="0" />
         <Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="HorizontalContentAlignment" Value="Center" /><Setter Property="VerticalContentAlignment" Value="Center" />
-        <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Body}" /><Setter Property="FontWeight" Value="Normal" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Body}" /><Setter Property="FontWeight" Value="Normal" />
     </Style>
     <Style Selector="Button.split-main, ToggleButton.split-main"><Setter Property="Padding" Value="10,0" /><Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.ControlStart}" /></Style>
     <Style Selector="Button.split-menu">
@@ -1981,7 +1982,7 @@
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
     </Style>
     <Style Selector="TextBlock.panel-action-label.compact-action-label">
-        <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Meta}" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Meta}" />
     </Style>
     <Style Selector="TextBlock.panel-action-label">
         <Setter Property="FontWeight" Value="Normal" />
@@ -2157,7 +2158,7 @@
         <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.Chip}" />
         <Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Chip}" />
         <Setter Property="Padding" Value="{StaticResource Workspace.Inset.Chip}" />
-        <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Body}" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Body}" />
         <Setter Property="HorizontalAlignment" Value="Left" /><Setter Property="VerticalAlignment" Value="Center" />
     </Style>
     <Style Selector="Button.chip.chip-available"><Setter Property="Background" Value="Transparent" /></Style>
@@ -2165,7 +2166,7 @@
         <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.ChipCompact}" />
         <Setter Property="MinHeight" Value="{StaticResource Workspace.Size.ChipCompact}" />
         <Setter Property="Padding" Value="{StaticResource Workspace.Inset.ChipCompact}" />
-        <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Caption}" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Caption}" />
     </Style>
     <Style Selector="Button.chip:pointerover /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
@@ -2199,7 +2200,7 @@
         <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.Chip}" />
         <Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Chip}" />
         <Setter Property="Padding" Value="{StaticResource Workspace.Inset.Chip}" />
-        <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Body}" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Body}" />
         <Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="FocusAdorner" Value="{StaticResource Workspace.FocusAdorner}" />
     </Style>
@@ -2227,7 +2228,7 @@
     </Style>
     <Style Selector="Border.chip-position TextBlock">
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
-        <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Meta}" /><Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Meta}" /><Setter Property="FontWeight" Value="SemiBold" />
     </Style>
 
     <Style Selector="Border.chip-badge">
@@ -2241,10 +2242,10 @@
         <Setter Property="Padding" Value="{StaticResource Workspace.Inset.ChipCompact}" /><Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.ChipCompact}" />
     </Style>
     <Style Selector="Border.chip-badge TextBlock.chip-label">
-        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" /><Setter Property="FontSize" Value="{StaticResource Workspace.Text.Meta}" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" /><Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Meta}" />
     </Style>
     <Style Selector="Border.chip-badge.chip-compact TextBlock.chip-label">
-        <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Caption}" /><Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Caption}" /><Setter Property="FontWeight" Value="SemiBold" />
     </Style>
 
     <!-- A key of a shortcut (KeyCapText, shortcuts window): one cap per key, 22 high, control radius, light and dark from tokens. -->
@@ -2255,7 +2256,7 @@
         <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" />
     </Style>
     <Style Selector="Border.keycap > TextBlock">
-        <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Meta}" /><Setter Property="FontFeatures" Value="tnum" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Meta}" /><Setter Property="FontFeatures" Value="tnum" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
         <Setter Property="VerticalAlignment" Value="Center" /><Setter Property="HorizontalAlignment" Value="Center" />
     </Style>
@@ -2365,11 +2366,11 @@
         <Setter Property="TextElement.Foreground" Value="{DynamicResource Workspace.Muted}" />
     </Style>
     <Style Selector="controls|StatSegmentView TextBlock.stat-value">
-        <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Meta}" /><Setter Property="FontFeatures" Value="tnum" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Meta}" /><Setter Property="FontFeatures" Value="tnum" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
     </Style>
     <Style Selector="controls|StatSegmentView TextBlock.stat-label">
-        <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Caption}" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Caption}" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
     </Style>
     <!-- icon-square (P6): the one icon-only button. Input height in both directions, the icon centred, no text; every use gives it a
@@ -2624,7 +2625,7 @@
         <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" /><Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
     </Style>
     <Style Selector="ToggleButton.disclosure TextBlock">
-        <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Meta}" /><Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Meta}" /><Setter Property="FontWeight" Value="SemiBold" />
     </Style>
     <Style Selector="ToggleButton.disclosure TextBlock.muted">
         <Setter Property="FontWeight" Value="Normal" />
@@ -2679,13 +2680,13 @@
     <Style Selector="StackPanel.help-text-list"><Setter Property="Spacing" Value="{StaticResource Workspace.Space.4}" /></Style>
     <Style Selector="Grid.help-text-bullet-row"><Setter Property="ColumnSpacing" Value="{StaticResource Workspace.Space.8}" /></Style>
     <Style Selector="TextBlock.help-text-paragraph, TextBlock.help-text-bullet">
-        <Setter Property="LineHeight" Value="{StaticResource Workspace.LineHeight.Body}" /><Setter Property="TextWrapping" Value="Wrap" />
+        <Setter Property="LineHeight" Value="{DynamicResource Workspace.LineHeight.Body}" /><Setter Property="TextWrapping" Value="Wrap" />
     </Style>
-    <!-- The dot is centred on the first line: (LineHeight.Body 18 - 4) / 2 = 7 from the top. -->
+    <!-- The dot stays centred on the first line as the line height changes. -->
     <Style Selector="Border.help-popover-dot">
         <Setter Property="Width" Value="4" /><Setter Property="Height" Value="4" /><Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.Micro}" />
         <Setter Property="Background" Value="{DynamicResource Workspace.Muted}" /><Setter Property="VerticalAlignment" Value="Top" />
-        <Setter Property="Margin" Value="0,7,0,0" /><Setter Property="IsHitTestVisible" Value="False" />
+        <Setter Property="Margin" Value="{DynamicResource Workspace.LineHeight.HelpBulletInset}" /><Setter Property="IsHitTestVisible" Value="False" />
     </Style>
     <!-- Drawn glyph icons (WorkspaceIcons.cs): 16 dip grid, stroke weight 1.5 (glyph-thin 1, glyph-heavy 2; no other weights), round
          caps. The stroke follows the foreground of the owner in code, so a disabled button greys its icon like its text. -->
@@ -2738,7 +2739,7 @@
     </Style>
     <Style Selector="Border.chip-badge.chip-key TextBlock.chip-label">
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
-        <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Caption}" /><Setter Property="FontWeight" Value="SemiBold" /><Setter Property="FontFeatures" Value="tnum" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Caption}" /><Setter Property="FontWeight" Value="SemiBold" /><Setter Property="FontFeatures" Value="tnum" />
         <Setter Property="HorizontalAlignment" Value="Center" /><Setter Property="VerticalAlignment" Value="Center" />
     </Style>
     <Style Selector="Button.chip.chip-keyed"><Setter Property="Padding" Value="3,2,8,2" /></Style>
@@ -2757,10 +2758,10 @@
         <Setter Property="Padding" Value="{StaticResource Workspace.Inset.ChipCompact}" />
     </Style>
     <Style Selector="controls|ChipOutline.chip-source TextBlock.chip-label">
-        <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" /><Setter Property="FontSize" Value="{StaticResource Workspace.Text.Body}" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" /><Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Body}" />
     </Style>
     <Style Selector="controls|ChipOutline.chip-source.chip-compact TextBlock.chip-label">
-        <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Caption}" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Caption}" />
     </Style>
     <!-- Quick tag surface: a source suggestion with a key badge (see chip-key above). -->
     <Style Selector="controls|ChipOutline.chip-source.chip-keyed"><Setter Property="Padding" Value="3,2,8,2" /></Style>
@@ -2858,7 +2859,7 @@
         <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" />
         <Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
-        <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Body}" /><Setter Property="FontWeight" Value="Normal" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Body}" /><Setter Property="FontWeight" Value="Normal" />
         <Setter Property="Height" Value="{StaticResource Workspace.Size.Input}" />
         <Setter Property="MinWidth" Value="0" /><Setter Property="MinHeight" Value="0" />
         <Setter Property="HorizontalContentAlignment" Value="Center" /><Setter Property="VerticalContentAlignment" Value="Center" />
@@ -2998,7 +2999,7 @@
         <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.ChipCompact}" />
         <Setter Property="MinHeight" Value="{StaticResource Workspace.Size.ChipCompact}" />
         <Setter Property="Padding" Value="{StaticResource Workspace.Inset.ChipCompact}" />
-        <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Caption}" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Caption}" />
     </Style>
     <Style Selector="Button.chip.tag-pill:pointerover /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
@@ -3098,7 +3099,7 @@
     <Style Selector="controls|ChipOutline.chip-source.tag-pill TextBlock.chip-label"><Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" /></Style>
     <!-- ... but the key hint inside it keeps its own quiet look (the rule above and chip-source's body size would otherwise reach its digit). -->
     <Style Selector="controls|ChipOutline.chip-source.tag-pill Border.chip-key TextBlock.chip-label">
-        <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" /><Setter Property="FontSize" Value="{StaticResource Workspace.Text.Caption}" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" /><Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Caption}" />
     </Style>
 
     <!-- D4 (T3): a selected tile carries a check mark in the preview corner besides the list's tint and bar, so the selection
@@ -3117,13 +3118,13 @@
          section-title 14 before) and the title of a content card (Booru hit, watcher). tnum: tabular figures for counters, tables
          and transfer numbers, so a changing number does not make its neighbours jump (Inter ships the feature). -->
     <Style Selector="Border#DialogFrameHeader TextBlock.page-title, Border#DialogFrameHeader TextBlock.section-title, TextBlock.card-title, SelectableTextBlock.card-title">
-        <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Subtitle}" /><Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Subtitle}" /><Setter Property="FontWeight" Value="SemiBold" />
     </Style>
     <Style Selector="TextBlock.tnum, SelectableTextBlock.tnum, DataGrid TextBlock"><Setter Property="FontFeatures" Value="tnum" /></Style>
     <!-- Figures (D5 / P5): figure columns line up (right-aligned, tabular figures); a headline figure (statistics value tiles,
          counters, transfer numbers) is one Subtitle step, SemiBold, tabular. -->
     <Style Selector="TextBlock.stats-num"><Setter Property="TextAlignment" Value="Right" /><Setter Property="HorizontalAlignment" Value="Right" /><Setter Property="FontFeatures" Value="tnum" /></Style>
-    <Style Selector="TextBlock.stats-value"><Setter Property="FontSize" Value="{StaticResource Workspace.Text.Subtitle}" /><Setter Property="FontWeight" Value="SemiBold" /><Setter Property="FontFeatures" Value="tnum" /></Style>
+    <Style Selector="TextBlock.stats-value"><Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Subtitle}" /><Setter Property="FontWeight" Value="SemiBold" /><Setter Property="FontFeatures" Value="tnum" /></Style>
 
     <!-- D3 surfaces (design language 5, 6.2). workspace-card: content card on Panel or Background (Booru hit, watcher, reader post
          through the same tokens): Card + CardEdge 1 px, radius 5, no shadow, never a card inside a card. workspace-card-active: the

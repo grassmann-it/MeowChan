@@ -10,6 +10,7 @@ using Avalonia.Media;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Theming;
 
 namespace MeowChan;
 
@@ -316,6 +317,8 @@ public partial class SettingsEditor
     {
         Config defaults = ResetDefaults.Values;
         SelectedReadingFontSize = Choice(ReadingFontSizeChoices, defaults.ReadingFontSize);
+        SetReaderFontDip(PersonalAppearance.ReaderFontDipDefault);
+        SetReaderLineHeightPercent(PersonalAppearance.ReaderLineHeightPercentDefault);
         SelectedReaderPostWidth = Choice(ReaderPostWidthChoices, defaults.ReaderPostWidth);
         SelectVideoDecoding(defaults.VideoHardwareDecoding);
         VideoAutoplay = defaults.VideoAutoplay;

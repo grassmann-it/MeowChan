@@ -37,6 +37,7 @@ internal sealed class ThemeRuntimeHost
     private PersonalDesignOverrides _personal = PersonalDesignOverrides.Empty;
     private SystemDesignSignals _system = SystemDesignSignals.None;
     private ThemeColorOverrides _legacy = ThemeColorOverrides.Empty;
+    private CjkScript _fontScript;
 
     internal ThemeRuntimeHost(IResourceDictionary target, ThemePaletteBase dark, ThemePaletteBase light)
     {
@@ -111,6 +112,13 @@ internal sealed class ThemeRuntimeHost
     internal void RefreshSystemSignals(SystemDesignSignals system)
     {
         if (system != _system) TryApplyConfiguration(_document, _legacy, _personal, system, out _);
+    }
+
+    internal bool RefreshLocaleFonts(string? language)
+    {
+        if (_fontScript == ReaderFonts.PreferredScript(language)) return false;
+        Publish();
+        return true;
     }
 
     /// <summary>The built-in base of a theme as read at startup.</summary>
@@ -192,6 +200,7 @@ internal sealed class ThemeRuntimeHost
 
     private void Publish()
     {
+        _fontScript = ReaderFonts.PreferredScript(Localization.Texts.Language);
         var next = new ResourceDictionary();
         foreach (var (key, palette) in _palettes)
             next.ThemeDictionaries[ThemeRuntime.Variant(key)] = WithTokens(palette);
@@ -324,6 +333,11 @@ internal static class ThemeRuntime
 
     internal static bool PersonalMotionOff => s_host?.PersonalMotionOff == true;
     internal static ResolvedDesignTokens? CurrentTokens(ThemeTokenTheme theme) => s_host?.CurrentTokens(theme);
+
+    internal static void RefreshLocaleFonts(string? language)
+    {
+        if (s_host?.RefreshLocaleFonts(language) == true) Applied?.Invoke();
+    }
 
     private static SystemDesignSignals ReadSystemSignals(string setting) => new(
         ReducedMotion: MotionPolicy.Resolve(MotionPolicy.FromEnvironment(Environment.GetEnvironmentVariable), setting, MotionPolicy.OsReduced),

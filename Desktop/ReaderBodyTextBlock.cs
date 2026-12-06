@@ -15,6 +15,7 @@ using Avalonia.Media;
 using Avalonia.Media.Immutable;
 using Avalonia.Media.TextFormatting;
 using MeowChan.Archive;
+using MeowChan.Desktop.Theming;
 
 namespace MeowChan.Desktop;
 
@@ -90,6 +91,11 @@ internal sealed class ReaderBodyTextBlock : SelectableTextBlock
     public static readonly AttachedProperty<int> FoldThresholdLinesProperty =
         AvaloniaProperty.RegisterAttached<ReaderBodyTextBlock, Control, int>("FoldThresholdLines", ReaderDisplayLimits.FoldLinesDefault,
             inherits: true, coerce: (_, value) => ReaderDisplayLimits.ClampFoldLines(value));
+
+    internal static readonly AttachedProperty<int> LineHeightPercentProperty =
+        AvaloniaProperty.RegisterAttached<ReaderBodyTextBlock, Control, int>("LineHeightPercent", PersonalAppearance.ReaderLineHeightPercentDefault,
+            inherits: true, coerce: (_, value) => Math.Clamp(value, PersonalAppearance.ReaderLineHeightPercentMinimum,
+                PersonalAppearance.ReaderLineHeightPercentMaximum));
 
     /// <summary>
     /// The outline of a hidden spoiler: the interactive outline colour of the theme (Light/Dark review 2026-11-13, item 8).
@@ -256,8 +262,9 @@ internal sealed class ReaderBodyTextBlock : SelectableTextBlock
         }
     }
 
-    // Reading line height follows the reading size (13/15/18 px -> 19/22/26 px), never a fixed gap.
-    internal static double ReadingLineHeight(double fontSize) => Math.Round(fontSize * 1.45);
+    // At 145%, the original 13/15/18 DIP sizes still have 19/22/26 DIP lines.
+    internal static double ReadingLineHeight(double fontSize, int percent = PersonalAppearance.ReaderLineHeightPercentDefault) =>
+        Math.Round(fontSize * (percent / 100d));
 
     private ReaderBodySegment? _pressedQuote;
     private ArchiveQuoteRow? _hoverQuote;
@@ -325,6 +332,7 @@ internal sealed class ReaderBodyTextBlock : SelectableTextBlock
     {
         base.OnPropertyChanged(change);
         if (change.Property == IsTextOnlyProperty || change.Property == FontSizeProperty) UpdateReadingMetrics();
+        else if (change.Property == LineHeightPercentProperty) LineHeight = ReadingLineHeight(FontSize, change.GetNewValue<int>());
         if (change.Property == SpoilerOutlineBrushProperty)
             _spoilerOutlinePen = change.GetNewValue<IBrush?>() is { } outline ? new ImmutablePen(outline.ToImmutable(), 1) : null;
         if (change.Property == DocumentProperty) ShowDocument(change.GetNewValue<ReaderBodyDocument?>());
@@ -341,7 +349,7 @@ internal sealed class ReaderBodyTextBlock : SelectableTextBlock
         // Roughly 80 typical Latin characters at the configured reading size.
         MaxWidth = IsTextOnly ? FontSize * 44 : double.PositiveInfinity;
         HorizontalAlignment = IsTextOnly ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
-        LineHeight = ReadingLineHeight(FontSize);
+        LineHeight = ReadingLineHeight(FontSize, GetValue(LineHeightPercentProperty));
     }
 
     private void ShowDocument(ReaderBodyDocument? document)
