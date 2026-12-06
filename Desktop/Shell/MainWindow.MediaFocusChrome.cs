@@ -17,8 +17,6 @@ namespace MeowChan;
 // the footer and can opt into the same floating title bar.
 public partial class MainWindow
 {
-    private const double StatusStripHeight = 26, NavigationHeight = 52;
-
     // What the media page last reported; the shell does not read the page's own state.
     private bool _mediaFocusActive;
     private bool _mediaFocusFooterHidden, _mediaFocusHeaderHidden, _titleBarRevealed;
@@ -127,7 +125,6 @@ public partial class MainWindow
         }
         WorkspaceNavigation.IsVisible = !hideFooter;
         UpdateFooterStatusStrip();
-        WorkspaceRoot.RowDefinitions[3].Height = new GridLength(hideFooter ? 0 : NavigationHeight);
         ApplyTitleBarPresentation();
         UpdateWindowMaterial();
         if (moveFooterFocus) FocusWorkspaceContent();

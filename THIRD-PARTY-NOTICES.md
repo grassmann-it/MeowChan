@@ -508,6 +508,9 @@ Source: [LICENSE in Semi.Avalonia 12.1.0.2](https://api.nuget.org/v3-flatcontain
 The byte-identical LICENSE is also included in Semi.Avalonia.ColorPicker 12.1.0.2 and Semi.Avalonia.DataGrid 12.1.0.2.
 Original SHA-256: `ed829fc24561e453700d3b617321a1af37c5000d64ba4ae0085955eb87d6b688`.
 The NuSpec records [upstream commit b9b91a69](https://github.com/irihitech/Semi.Avalonia/tree/b9b91a69778afb2ea152a8a9da45a83c4f63fc66).
+MeowChan adapts the Button, ComboBox, ListBoxItem and TabItem themes in
+`Desktop/Theming/Controls` and the MenuItem theme in `Desktop/MenuItemTemplate.axaml`
+from this revision.
 
 ````text
 MIT License

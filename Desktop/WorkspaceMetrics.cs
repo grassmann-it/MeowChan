@@ -49,7 +49,7 @@ public static class WorkspaceMetrics
 
     /// <summary>Height of the app-owned title bar in every window. Code mirror of the Workspace.Size.TitleBar
     /// resource; a test keeps both equal.</summary>
-    public const double TitleBarHeight = 48;
+    public const double TitleBarHeight = 40;
 
     /// <summary>Minimum width of popup menus in dip (28 steps of 8). Code mirror of the MenuFlyoutMinWidth
     /// resource in WorkspaceStyles.axaml; a test keeps both equal.</summary>

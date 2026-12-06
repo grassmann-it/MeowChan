@@ -3,12 +3,12 @@ using System.Text.RegularExpressions;
 
 namespace MeowChan.DesktopTests;
 
-// Source seam only. The shared 48 px title bar (WorkspaceMetrics.TitleBarHeight) takes client height, so a
+// Source seam only. The shared 40 px title bar (WorkspaceMetrics.TitleBarHeight) takes client height, so a
 // framed window needs room for title bar + heading + footer + a usable body at its MinHeight. The pixel
 // check at the minimum size is the dialog-frame smoke (MEOWCHAN_DIALOG_FRAME_ONLY=1).
 public sealed class DialogMinimumHeightTests
 {
-    /// <summary>Title bar 48 + heading ~50 + footer ~64 + about 100 px of body.</summary>
+    /// <summary>Title bar 40 + heading ~50 + footer ~64 + about 100 px of body.</summary>
     private const int MinimumFramedHeight = 260;
 
     private static readonly Regex WindowMinimum = new(

@@ -184,7 +184,7 @@ public sealed class WindowChromeCoverageTests
         Assert.Equal(2, Regex.Matches(chrome, @"window\.WindowDecorations = WindowDecorations\.Full;").Count);
         Assert.Contains("new RowDefinitions(\"Auto,*\")", chrome);
         Assert.Contains("root[!Panel.BackgroundProperty] = new DynamicResourceExtension(\"Workspace.Background\");", chrome);
-        Assert.Equal(48, WindowChrome.TitleBarHeight);
+        Assert.Equal(40, WindowChrome.TitleBarHeight);
         string main = File.ReadAllText(Source("Desktop/Shell/MainWindow.Chrome.cs"));
         Assert.Contains("WindowChrome.Apply(this);", main);
         Assert.Contains("WindowCaptionButtons.IsVisible = WindowChrome.ShowsOwnCaptionButtons(WindowChrome.Mode);", main);

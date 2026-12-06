@@ -17,6 +17,7 @@ namespace MeowChan;
 public partial class MainWindow
 {
     private const string FooterDisplaysKey = "settings.footer.displays";
+    private const double FooterHeight = 40;
     private ContextMenuHost? _footerNavigationMenu;
     private ContextMenuHost? _footerStatusMenu;
     private bool _footerDisplaySavePending;
@@ -126,12 +127,13 @@ public partial class MainWindow
 
     private void UpdateFooterStatusStrip()
     {
-        bool show = WorkspaceNavigation.IsVisible && (WorkspaceStatus.IsVisible || FooterNetworkRate.IsVisible
-            || FooterDiskRate.IsVisible || WorkspaceStoreWarningButton.IsVisible || _updateNotice?.IsVisible == true);
-        if (!show) _footerStatusMenu?.Close();
-        bool visibilityChanged = WorkspaceStatusBar.IsVisible != show;
-        WorkspaceStatusBar.IsVisible = show;
-        WorkspaceRoot.RowDefinitions[2].Height = new GridLength(show ? StatusStripHeight : 0);
+        bool showStatus = WorkspaceStatus.IsVisible || FooterNetworkRate.IsVisible
+            || FooterDiskRate.IsVisible || WorkspaceStoreWarningButton.IsVisible || _updateNotice?.IsVisible == true;
+        if (!showStatus) _footerStatusMenu?.Close();
+        // The status row shares the footer bar with the navigation, so the bar follows the navigation.
+        bool visibilityChanged = WorkspaceStatusBar.IsVisible != WorkspaceNavigation.IsVisible;
+        WorkspaceStatusBar.IsVisible = WorkspaceNavigation.IsVisible;
+        WorkspaceRoot.RowDefinitions[2].Height = new GridLength(WorkspaceNavigation.IsVisible ? FooterHeight : 0);
         if (visibilityChanged) UpdateWindowMaterial();
         UpdateSpeedSamplingState();
     }

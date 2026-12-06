@@ -7,6 +7,20 @@
   bar last when the window is narrow, reorder them by dragging the handle or with Alt+↑/↓ (⌥ on macOS), and show icons only or icons with text.
   **Restore defaults** brings back the work view's layout. The choice is saved per profile and included in the settings export.
 - Open What's new from the About window to read the installed version's changes offline.
+- The Light and Dark themes have a new surface ladder: page, panels, fields and
+  popups are told apart by lightness instead of outlines, Dark no longer uses pure
+  black, and fields are lighter than the page in Light. The earlier look stays
+  available as **Classic (dark)** and **Classic (light)** under **Settings →
+  Interface → Theme**.
+- Icon buttons no longer carry an outline, and panels, sections and the title and
+  footer bars are set apart by their surface instead of a frame. Buttons that
+  say something keep their outline.
+- The accent colour is used more sparingly: the empty-state buttons in
+  Downloads, Boards, Archive, Sources and Plugins are normal buttons, so a view
+  has one filled primary action, and "Chan" in the title bar is no longer
+  accent-coloured.
+- Typography now follows one scale: only the regular and semi-bold weights, tabular
+  figures on counters and tables, and the title-bar tagline is no longer italic.
 - Choose which bundled sources to enable during setup. If a bundled plugin needs
   repair, review it from the startup warning and confirm it for the next start.
 - Search and filter sources and plugins in one place, and open their details

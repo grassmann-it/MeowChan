@@ -114,7 +114,7 @@ public sealed class GalleryDecisionRowDesignTests : IDisposable
         Assert.Equal("{StaticResource Workspace.Size.Control}", Setting("ToggleButton.rating-star", "Height"));
         Assert.Equal("{StaticResource Workspace.Size.ControlCompact}", Setting("ToggleButton.rating-star", "MinWidth"));
         Assert.Equal("Stretch", Setting("ToggleButton.rating-star", "HorizontalAlignment"));
-        Assert.Equal("{StaticResource Workspace.Radius.Control}", Setting("ToggleButton.rating-star", "CornerRadius"));
+        Assert.Equal("{DynamicResource Workspace.Shape.Radius.Control}", Setting("ToggleButton.rating-star", "CornerRadius"));
         Assert.Equal("{StaticResource Workspace.FocusAdorner}", Setting("ToggleButton.rating-star", "FocusAdorner"));
         Assert.Equal("Transparent", Setting("ToggleButton.rating-star", "Background"));
         Assert.Equal("Transparent", Setting("ToggleButton.rating-star", "BorderBrush"));

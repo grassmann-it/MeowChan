@@ -27,6 +27,8 @@ internal sealed class ThemeRuntimeHost
     private readonly IResourceDictionary _target;
     private readonly FrozenDictionary<ThemeTokenTheme, ThemePaletteBase> _bases;
     private readonly ThemePalette _sepia;
+    private readonly ThemePalette _classicDark;
+    private readonly ThemePalette _classicLight;
     private readonly Dictionary<ThemeTokenTheme, ThemePalette> _palettes = new();
     private readonly Dictionary<ThemeTokenTheme, ThemePalette> _baseApplied = new();
     // The stored overrides last handled per base (applied or refused), so an unchanged settings save does not rebuild the palette.
@@ -48,6 +50,8 @@ internal sealed class ThemeRuntimeHost
             throw new ArgumentException("The Dark and Light bases must be the Dark and Light palettes.");
         _bases = new Dictionary<ThemeTokenTheme, ThemePaletteBase> { [ThemeTokenTheme.Dark] = dark, [ThemeTokenTheme.Light] = light }.ToFrozenDictionary();
         _sepia = WorkspaceThemePresets.BuildSepia(light);
+        _classicDark = WorkspaceThemePresets.BuildClassic(dark, ThemePreference.ClassicDark);
+        _classicLight = WorkspaceThemePresets.BuildClassic(light, ThemePreference.ClassicLight);
     }
 
     /// <summary>The merged dictionary that currently carries the generated palettes; null before the first apply.</summary>
@@ -57,7 +61,10 @@ internal sealed class ThemeRuntimeHost
     internal ThemePalette? Current(ThemeTokenTheme theme) => _palettes.GetValueOrDefault(theme);
 
     internal ThemePalette? Current(ThemeVariant variant) =>
-        variant == ThemePreference.SepiaVariant ? _sepia : Current(ThemeRuntime.Base(variant));
+        variant == ThemePreference.SepiaVariant ? _sepia
+        : variant == ThemePreference.ClassicDarkVariant ? _classicDark
+        : variant == ThemePreference.ClassicLightVariant ? _classicLight
+        : Current(ThemeRuntime.Base(variant));
 
     /// <summary>The last saved/base palette applied through <see cref="Use"/> (before any transient dynamic accent).</summary>
     internal ThemePalette? BaseApplied(ThemeTokenTheme theme) => _baseApplied.GetValueOrDefault(theme);
@@ -217,14 +224,11 @@ internal sealed class ThemeRuntimeHost
     {
         var next = new ResourceDictionary();
         foreach (var (key, palette) in _palettes)
-        {
-            ResourceDictionary resources = ToDictionary(palette);
-            if (CurrentTokens(key) is { } tokens) DesignTokenRuntime.WriteResources(resources, tokens);
-            next.ThemeDictionaries[ThemeRuntime.Variant(key)] = resources;
-        }
-        ResourceDictionary sepia = ToDictionary(_sepia);
-        if (_lightTokens != null) DesignTokenRuntime.WriteResources(sepia, _lightTokens);
-        next.ThemeDictionaries[ThemePreference.SepiaVariant] = sepia;
+            next.ThemeDictionaries[ThemeRuntime.Variant(key)] = WithTokens(palette);
+
+        next.ThemeDictionaries[ThemePreference.SepiaVariant] = WithTokens(_sepia);
+        next.ThemeDictionaries[ThemePreference.ClassicDarkVariant] = WithTokens(_classicDark);
+        next.ThemeDictionaries[ThemePreference.ClassicLightVariant] = WithTokens(_classicLight);
 
         int previous = _generated == null ? -1 : _target.MergedDictionaries.IndexOf(_generated);
         _generated = next;
@@ -257,6 +261,13 @@ internal sealed class ThemeRuntimeHost
         return changed;
     }
 
+    private ResourceDictionary WithTokens(ThemePalette palette)
+    {
+        ResourceDictionary resources = ToDictionary(palette);
+        if (CurrentTokens(palette.Theme) is { } tokens) DesignTokenRuntime.WriteResources(resources, tokens);
+        return resources;
+    }
+
     /// <summary>One theme dictionary: a new SolidColorBrush per colour key (brushes are not shared between keys) and the shadows.</summary>
     internal static ResourceDictionary ToDictionary(ThemePalette palette)
     {
@@ -268,7 +279,7 @@ internal sealed class ThemeRuntimeHost
     }
 }
 
-/// <summary>Reads the built-in palettes at installation and publishes the selected theme and typed tokens together.</summary>
+/// <summary>Reads the built-in palettes and publishes colours and typed tokens together, with separate fixed palettes for Sepia and Klassisch.</summary>
 internal static class ThemeRuntime
 {
     private static ThemeRuntimeHost? s_host;

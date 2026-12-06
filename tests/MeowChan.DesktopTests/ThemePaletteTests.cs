@@ -119,8 +119,8 @@ public sealed class ThemePaletteTests
         Color outline = Color.Parse("#8090A0");
         ThemePalette dark = ThemePalette.Build(Base(ThemeTokenTheme.Dark), new Dictionary<string, Color> { ["Workspace.ControlBorder"] = outline });
         Assert.Empty(dark.Pinned);
-        // The disabled outline rounds the midpoint between #8090A0 and #101014 away from zero.
-        Assert.Equal("#48505A", ThemePalette.Hex(dark.Colors["ButtonDefaultDisabledBorderBrush"]));
+        // The disabled outline rounds the midpoint between #8090A0 and #212125 away from zero.
+        Assert.Equal("#515963", ThemePalette.Hex(dark.Colors["ButtonDefaultDisabledBorderBrush"]));
         Assert.Equal(outline, dark.Colors["TextBoxDefaultBorderBrush"]);
 
         ThemePalette light = ThemePalette.Build(Base(ThemeTokenTheme.Light), new Dictionary<string, Color> { ["Workspace.ControlBorder"] = outline });
@@ -192,7 +192,7 @@ public sealed class ThemePaletteTests
         Assert.Equal("#2E7D32", ThemePalette.Hex(Green));
         Assert.Equal("#662E7D32", ThemePalette.Hex(ThemePalette.WithAlpha(Green, ThemePalette.PreviewAlpha)));
         Assert.Equal(102, ThemePalette.PreviewAlpha); // 40 %
-        Assert.Equal("#66000000", ThemePalette.Hex(Base(ThemeTokenTheme.Dark).Colors["Workspace.Scrim"]));
+        Assert.Equal("#73000000", ThemePalette.Hex(Base(ThemeTokenTheme.Dark).Colors["Workspace.Scrim"]));
     }
 
     [Fact]

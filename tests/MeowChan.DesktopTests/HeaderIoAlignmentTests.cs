@@ -122,7 +122,7 @@ public sealed class HeaderIoAlignmentTests
     }
 
     // Screenshot 18.11.2026: the stacked Network/Disk titles were clipped at the top of the title bar. Title, gaps and two rate lines
-    // must leave room inside the 48 dip title bar; returning to one line restores the regular rate line height.
+    // must leave room inside the 40 dip title bar; returning to one line restores the regular rate line height.
     [Fact]
     public void StackedMetricBlocksSetTheirRateLinesTightSoTheTitleFitsTheTitleBar()
     {

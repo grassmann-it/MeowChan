@@ -41,7 +41,7 @@ internal sealed class ManagedMediaDialog : Window
     private bool _languageSubscribed;
     private readonly Button _import = IconButtons.WithText(ActionButton("ManagedMediaImport", "media.managed.import"), "download-cloud");
     private readonly Button _open = IconButtons.WithText(ActionButton("ManagedMediaOpen", "media.managed.view"), "image");
-    private readonly Button _export = IconButtons.WithText(ActionButton("ManagedMediaExport", "media.managed.export"), "download");
+    private readonly Button _export = IconButtons.WithText(ActionButton("ManagedMediaExport", "media.managed.export"), "upload");
     private readonly Button _park = IconButtons.WithText(ActionButton("ManagedMediaPark", "media.managed.park"), "archive");
     private readonly Button _restore = IconButtons.WithText(ActionButton("ManagedMediaRestore", "media.managed.restore"), "rotate-ccw");
     private readonly Button _purge = IconButtons.WithText(ActionButton("ManagedMediaPurge", "media.managed.purge"), "x-circle");

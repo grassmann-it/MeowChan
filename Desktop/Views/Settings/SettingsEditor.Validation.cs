@@ -216,7 +216,7 @@ public partial class SettingsEditor
         NotifyAdaptiveRecheckHelpChanged();
         NotifyViewerBackdropHelpChanged();
         NotifyAccentEffectsHelpChanged();
-        Raise([nameof(UiTextPercentHelp), nameof(MotionDurationPercentHelp)]);
+        Raise([nameof(UiTextPercentHelp), nameof(MotionDurationPercentHelp), nameof(ShapePercentHelp), nameof(DensityPercentHelp)]);
     }
 
     private void SetFieldErrorHelp(Control input, Func<string> message)

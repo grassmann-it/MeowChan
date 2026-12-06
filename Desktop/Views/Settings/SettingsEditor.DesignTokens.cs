@@ -13,7 +13,10 @@ public partial class SettingsEditor
     public const decimal UiTextPercentMin = Config.UiTextPercentMinimum, UiTextPercentMax = Config.UiTextPercentMaximum;
     public const decimal MotionDurationPercentMin = Config.MotionDurationPercentMinimum, MotionDurationPercentMax = Config.MotionDurationPercentMaximum;
 
-    private decimal? _uiTextPercent, _motionDurationPercent;
+    public const decimal ShapePercentMin = PersonalAppearance.ShapePercentMinimum, ShapePercentMax = PersonalAppearance.ShapePercentMaximum;
+    public const decimal DensityPercentMin = PersonalAppearance.DensityPercentMinimum, DensityPercentMax = PersonalAppearance.DensityPercentMaximum;
+
+    private decimal? _uiTextPercent, _motionDurationPercent, _shapePercent, _densityPercent;
     private SettingsChoice? _selectedOverlayDepth;
     private PersonalAppearance? _personalAppearanceDraft;
     private PersonalAppearance? _personalAppearanceBaseline;
@@ -34,6 +37,25 @@ public partial class SettingsEditor
         get => _motionDurationPercent;
         set => SetField(ref _motionDurationPercent, value, nameof(MotionDurationPercent));
     }
+
+    public decimal? ShapePercent
+    {
+        get => _shapePercent;
+        set => SetField(ref _shapePercent, value, nameof(ShapePercent));
+    }
+
+    public decimal? DensityPercent
+    {
+        get => _densityPercent;
+        set => SetField(ref _densityPercent, value, nameof(DensityPercent));
+    }
+
+    public string ShapePercentLabel => Texts.T("settings.designTokens.shape");
+    public string ShapePercentHint => Texts.T("settings.designTokens.shapeHint", PersonalAppearance.ShapePercentDefault, ShapePercentMin, ShapePercentMax);
+    public string ShapePercentHelp => FieldHelp(nameof(ShapePercentInput), ShapePercentHint);
+    public string DensityPercentLabel => Texts.T("settings.designTokens.density");
+    public string DensityPercentHint => Texts.T("settings.designTokens.densityHint", PersonalAppearance.DensityPercentDefault, DensityPercentMin, DensityPercentMax);
+    public string DensityPercentHelp => FieldHelp(nameof(DensityPercentInput), DensityPercentHint);
 
     public SettingsChoice? SelectedOverlayDepth
     {
@@ -73,6 +95,10 @@ public partial class SettingsEditor
         }
         UiTextPercent = config.UiTextPercent;
         MotionDurationPercent = config.MotionDurationPercent;
+        ShapePercent = config.PersonalAppearance.ShapePercent ?? PersonalAppearance.ShapePercentDefault;
+        DensityPercent = config.PersonalAppearance.DensityPercent ?? PersonalAppearance.DensityPercentDefault;
+        ResetNumber(ShapePercentInput, config.PersonalAppearance.ShapePercent ?? PersonalAppearance.ShapePercentDefault);
+        ResetNumber(DensityPercentInput, config.PersonalAppearance.DensityPercent ?? PersonalAppearance.DensityPercentDefault);
         ResetNumber(UiTextPercentInput, config.UiTextPercent);
         ResetNumber(MotionDurationPercentInput, config.MotionDurationPercent);
         string depth = config.OverlayDepth.ToString(CultureInfo.InvariantCulture);
@@ -96,6 +122,9 @@ public partial class SettingsEditor
             nameof(PersonalAppearanceResetLabel), nameof(PersonalAppearanceResetHint),
             nameof(PersonalAppearanceResetShapeLabel), nameof(PersonalAppearanceResetDensityLabel),
             nameof(PersonalAppearanceResetFontLabel), nameof(PersonalAppearanceResetReaderLabel)]);
+            nameof(UiTextPercentHelp), nameof(MotionDurationPercentHelp),
+            nameof(ShapePercentLabel), nameof(ShapePercentHint), nameof(ShapePercentHelp),
+            nameof(DensityPercentLabel), nameof(DensityPercentHint), nameof(DensityPercentHelp)]);
         SelectedOverlayDepth = Choice(OverlayDepthChoices, depth ?? Config.OverlayDepthDefault.ToString(CultureInfo.InvariantCulture));
     }
 
@@ -104,6 +133,13 @@ public partial class SettingsEditor
         candidate.UiTextPercent = GetInteger(UiTextPercent, UiTextPercentLabel, Config.UiTextPercentMinimum, Config.UiTextPercentMaximum);
         candidate.MotionDurationPercent = GetInteger(MotionDurationPercent, MotionDurationPercentLabel,
             Config.MotionDurationPercentMinimum, Config.MotionDurationPercentMaximum);
+        int shape = GetInteger(ShapePercent, ShapePercentLabel, PersonalAppearance.ShapePercentMinimum, PersonalAppearance.ShapePercentMaximum);
+        int density = GetInteger(DensityPercent, DensityPercentLabel, PersonalAppearance.DensityPercentMinimum, PersonalAppearance.DensityPercentMaximum);
+        candidate.PersonalAppearance = candidate.PersonalAppearance with
+        {
+            ShapePercent = AppearanceOverride(shape, candidate.PersonalAppearance.ShapePercent, PersonalAppearance.ShapePercentDefault),
+            DensityPercent = AppearanceOverride(density, candidate.PersonalAppearance.DensityPercent, PersonalAppearance.DensityPercentDefault)
+        };
         if (int.TryParse(SelectedOverlayDepth?.Value, CultureInfo.InvariantCulture, out int depth))
             candidate.OverlayDepth = depth;
         candidate.PersonalAppearance = PersonalAppearanceDraft;
@@ -222,8 +258,14 @@ public partial class SettingsEditor
         nameof(CanResetPersonalFont), nameof(CanResetPersonalReader)
     ]);
 
+    // Keep an explicit default written by another settings surface when this editor did not change it.
+    private static int? AppearanceOverride(int draft, int? saved, int defaultValue) =>
+        draft == (saved ?? defaultValue) ? saved : draft == defaultValue ? null : draft;
+
     private IEnumerable<(NumericUpDown Input, decimal? Value, string Label, string Unit, decimal Min, decimal Max, bool Integer)> DesignTokenNumericFields()
     {
+        yield return (ShapePercentInput, ShapePercent, ShapePercentLabel, "%", ShapePercentMin, ShapePercentMax, true);
+        yield return (DensityPercentInput, DensityPercent, DensityPercentLabel, "%", DensityPercentMin, DensityPercentMax, true);
         yield return (UiTextPercentInput, UiTextPercent, UiTextPercentLabel, "%", Config.UiTextPercentMinimum, Config.UiTextPercentMaximum, true);
         yield return (MotionDurationPercentInput, MotionDurationPercent, MotionDurationPercentLabel, "%",
             Config.MotionDurationPercentMinimum, Config.MotionDurationPercentMaximum, true);

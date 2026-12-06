@@ -99,7 +99,7 @@ internal sealed partial class BooruWorkbenchView
             notices.Children.Add(new TextBlock
             {
                 Text = BooruText.Original(post.OriginalAccess, withdrawn, post.SourceId), TextWrapping = TextWrapping.Wrap,
-                FontWeight = FontWeight.Medium, Classes = { "workspace-warning" }
+                FontWeight = FontWeight.SemiBold, Classes = { "workspace-warning" }
             });
 
         BooruListTagFlow tags = CreateTags(post, result, card);

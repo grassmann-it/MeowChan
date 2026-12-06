@@ -280,8 +280,7 @@ internal static class StatisticsChecks
         Control header = Cell("WorkspaceHeader");
         Require(speed.Bounds.Height <= header.Bounds.Height + 0.5 && origin.Y >= -0.5, $"{value}{tag}: the header button is taller than the title bar ({speed.Bounds.Height} vs {header.Bounds.Height}).");
         Rect logo = new(Cell("WorkspaceLogo").TranslatePoint(default, window)!.Value, Cell("WorkspaceLogo").Bounds.Size);
-        Rect version = new(Cell("WorkspaceVersion").TranslatePoint(default, window)!.Value, Cell("WorkspaceVersion").Bounds.Size);
-        Require(origin.X >= Math.Max(logo.Right, version.Right) + 11, value + tag + ": the header metrics overlap the brand.");
+        Require(origin.X >= logo.Right + 11, value + tag + ": the header metrics overlap the brand.");
         if (layout.TwoLineLabels)
         {
             if (layout.NetValue && layout.DiskValue)

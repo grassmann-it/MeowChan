@@ -38,8 +38,8 @@ public partial class SettingsEditor
         Button origin = SettingsMoreButton;
         if (_isClosed || !IsEditable || !origin.IsEffectivelyVisible) return;
         if (PopupToggle.ConsumeActivation(origin)) return;
-        // The head's More menu: portable export/import and the rare, destructive "Reset all", set apart by a separator.
-        var export = new MenuItem { Header = Texts.T("settings.transfer.export"), Icon = CommandBindings.NamedIcon("download") };
+        // Separate exporting settings from the destructive reset action.
+        var export = new MenuItem { Header = Texts.T("settings.transfer.export"), Icon = CommandBindings.NamedIcon("upload") };
         AutomationProperties.SetAutomationId(export, "settings.transfer.export");
         AutomationProperties.SetName(export, Texts.T("settings.transfer.export"));
         if (_config.UserThemes.Themes.Any(theme => theme.PackageId.HasValue))

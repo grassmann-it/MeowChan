@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Specialized;
 using System.Linq;
-using System.Reflection;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -56,9 +55,6 @@ public partial class MainWindow
         WorkspaceHeader.SizeChanged += OnWorkspaceHeaderSizeChanged;
         InitializeInspectorMedia();
         WorkspaceInspector.SizeChanged += OnInspectorSizeChanged;
-        WorkspaceVersion.Text = "v" + (typeof(MainWindow).Assembly
-            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0]
-            ?? typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? string.Empty);
         ApplyWorkspacePreferences();
         InitializeWindowPreferences();
         InstallMacMenu();
@@ -281,9 +277,8 @@ public partial class MainWindow
             }
             }
             finally { _applyingColumnProfile = false; }
-            double rowHeight = barebones || _config.CompactDensity ? WorkspaceMetrics.CompactRowHeight : WorkspaceMetrics.NormalRowHeight;
-            threads.RowHeight = rowHeight;
-            BoardsDataGrid.RowHeight = rowHeight;
+            threads.Classes.Set("workspace-compact-table", barebones);
+            BoardsDataGrid.Classes.Set("workspace-compact-table", barebones);
             LocalizeWorkspace();
             UpdateWorkspaceLayout();
             RefreshWorkspace();
@@ -714,7 +709,7 @@ public partial class MainWindow
                 : new Thickness(WorkspacePageInset);
             UpdateDownloadsIntakeLayout();
             ArrangeDownloadsTabsHeader();
-            double rowHeight = barebones || _config.CompactDensity ? 32 : 44;
+            double rowHeight = ThreadsDataGrid.RowHeight;
             content.MinHeight = retainedErrorLayout ? Math.Max(40, DownloadsListHeader.Bounds.Height) + 32 + rowHeight + 2 : 0;
             ColumnDefinition inspectorColumn = content.ColumnDefinitions[2];
             _workspaceNarrowLayout = narrow;

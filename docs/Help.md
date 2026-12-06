@@ -2701,10 +2701,13 @@ exact diagnostic text; changed error details can represent a separate occurrence
 ### App themes and colors
 
 Open **Settings → Interface**. Under **Theme**, choose **Light**, **Dark**,
-**System** or **Sepia**, then select **Save**. **Dark** starts with the OLED-black
-palette. **System** uses your Light or Dark colors according to the system
-setting. Profiles that previously used **OLED Black** now use **Dark**.
-**Sepia** uses fixed colors.
+**System**, **Sepia**, **Classic (dark)** or **Classic (light)**, then select
+**Save**. **Dark** starts with the soft surface-step palette (no pure black): page,
+panels, fields and popups are told apart by lightness instead of outlines, and
+fields are lighter than the page in **Light**. **System** uses your Light or Dark
+colors according to the system setting. Profiles that previously used **OLED
+Black** now use **Dark**. **Sepia** and the two **Classic** themes use fixed
+colors; **Classic** keeps the earlier look (pure black page in the dark variant).
 
 To edit the built-in palettes, select **Customize colors…**. Choose **Light** or
 **Dark** in the editor and change the accent or individual colors. **Apply**
@@ -2772,10 +2775,15 @@ If it was active, MeowChan uses its built-in Light or Dark base afterward.
 ### App-Farbschemata und eigene Themes
 
 Öffne **Einstellungen → Oberfläche**. Wähle unter **Farbschema** **Hell**,
-**Dunkel**, **System** oder **Sepia** und klicke auf **Speichern**. **Dunkel**
-verwendet standardmäßig die OLED-schwarze Palette. **System** wählt je nach
-Systemeinstellung deine Farben für Hell oder Dunkel. Profile, die bisher
-**OLED-Schwarz** verwendeten, nutzen jetzt **Dunkel**. **Sepia** hat feste Farben.
+**Dunkel**, **System**, **Sepia**, **Klassisch (dunkel)** oder **Klassisch (hell)**
+und klicke auf **Speichern**. **Dunkel** verwendet standardmäßig die weiche
+Flächenleiter-Palette (kein reines Schwarz): Seite, Panels, Felder und Popups
+unterscheiden sich durch Helligkeit statt durch Rahmen, und in **Hell** sind
+Felder heller als die Seite. **System** wählt je nach Systemeinstellung deine
+Farben für Hell oder Dunkel. Profile, die bisher **OLED-Schwarz** verwendeten,
+nutzen jetzt **Dunkel**. **Sepia** und die beiden **Klassisch**-Themes haben feste
+Farben; **Klassisch** behält den früheren Look (reines Schwarz in der dunklen
+Variante).
 
 Mit **Farben anpassen…** bearbeitest du die eingebauten Paletten. Wähle im
 Editor **Hell** oder **Dunkel** und ändere den Akzent oder einzelne Farben.

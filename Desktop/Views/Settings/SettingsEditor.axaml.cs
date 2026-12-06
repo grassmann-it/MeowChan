@@ -263,12 +263,12 @@ namespace MeowChan
             SettingsLocalTaggerLimits.IsVisible = _localTaggerEnabled;
             InitializeBooruListFields();
             InitializeResetIcons();
-            CommandBindings.EnsureIconBeforeText(ThemeColorsButton, "sliders", wrapLabel: true);
+            CommandBindings.EnsureIconBeforeText(ThemeColorsButton, "droplet", wrapLabel: true);
             CommandBindings.EnsureIconBeforeText(SettingsReaderReturn, "arrow-left");
             CommandBindings.ShowIconBeforeText(CreateThemeButton, "plus");
             CommandBindings.ShowIconBeforeText(ImportThemeButton, "download-cloud");
-            CommandBindings.ShowIconBeforeText(ExportThemeButton, "download");
-            CommandBindings.ShowIconBeforeText(ExportThemePackButton, "download");
+            CommandBindings.ShowIconBeforeText(ExportThemeButton, "upload");
+            CommandBindings.ShowIconBeforeText(ExportThemePackButton, "upload");
             CommandBindings.ShowIconBeforeText(RemoveThemeButton, "minus");
             CommandBindings.EnsureIconBeforeText(ManageDownloadStorageButton, "hard-drive");
             CommandBindings.EnsureIconBeforeText(MarketplaceSettingsButton, CommandCatalog.Get("navigation.sources").Icon);

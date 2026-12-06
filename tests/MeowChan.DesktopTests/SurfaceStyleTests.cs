@@ -14,7 +14,7 @@ public sealed class SurfaceStyleTests
         Assert.Equal("{DynamicResource Workspace.Card}", Setting("Border.workspace-card", "Background"));
         Assert.Equal("{DynamicResource Workspace.CardEdge}", Setting("Border.workspace-card", "BorderBrush"));
         Assert.Equal("1", Setting("Border.workspace-card", "BorderThickness"));
-        Assert.Equal("{StaticResource Workspace.Radius.Control}", Setting("Border.workspace-card", "CornerRadius"));
+        Assert.Equal("{DynamicResource Workspace.Shape.Radius.Card}", Setting("Border.workspace-card", "CornerRadius"));
         Assert.Null(Style("Border.workspace-card").Elements(A + "Setter").FirstOrDefault(setter => (string?)setter.Attribute("Property") == "BoxShadow"));
     }
 
@@ -31,7 +31,7 @@ public sealed class SurfaceStyleTests
     {
         Assert.Equal("{DynamicResource Workspace.Overlay}", Setting("Border.workspace-overlay", "Background"));
         Assert.Equal("{DynamicResource Workspace.ControlBorder}", Setting("Border.workspace-overlay", "BorderBrush"));
-        Assert.Equal("{StaticResource Workspace.Radius.Group}", Setting("Border.workspace-overlay", "CornerRadius"));
+        Assert.Equal("{DynamicResource Workspace.Shape.Radius.Overlay}", Setting("Border.workspace-overlay", "CornerRadius"));
     }
 
     [Theory]

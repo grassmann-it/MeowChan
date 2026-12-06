@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Media;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Booru;
@@ -509,7 +510,8 @@ internal static partial class BooruWorkbenchChecks
                 + $"markers (original, copy)=({Marker(original)}, {Marker(copy)}).");
 
         static bool Marker(TabItem item) => item.GetVisualDescendants().OfType<Border>()
-            .Any(border => border.Name == "BooruTabSelection" && border.IsEffectivelyVisible);
+            .Any(border => border.Name == "PART_RootBorder" && border.IsEffectivelyVisible
+                && border.BorderThickness.Bottom == 2 && border.BorderBrush is ISolidColorBrush brush && brush.Color.A == 255);
     }
 
     internal static async Task CaptureForDialogGalleryAsync(MainWindow owner)

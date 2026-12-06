@@ -5,6 +5,10 @@
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
                 <ResourceInclude Source="avares://MeowChan/Desktop/MenuItemTemplate.axaml" />
+                <ResourceInclude Source="avares://MeowChan/Desktop/Theming/Controls/Button.axaml" />
+                <ResourceInclude Source="avares://MeowChan/Desktop/Theming/Controls/ComboBox.axaml" />
+                <ResourceInclude Source="avares://MeowChan/Desktop/Theming/Controls/ListBoxItem.axaml" />
+                <ResourceInclude Source="avares://MeowChan/Desktop/Theming/Controls/TabItem.axaml" />
                 <ResourceInclude Source="avares://MeowChan/Desktop/Theming/DesignTokens.axaml" />
             </ResourceDictionary.MergedDictionaries>
             <!-- Fixed palette seeds, also available before application styles are installed. -->
@@ -134,6 +138,103 @@
                     <Color x:Key="ReaderCodeSurface">#EDDCB9</Color>
                     <Color x:Key="ReaderSpoiler">#E3CC9F</Color>
                 </ResourceDictionary>
+                <!-- Klassisch: the look before the surface ladder (1.2.0 design direction), kept as selectable themes. All seeds of the former Dark and Light dictionaries; every other key follows from them by the ThemePalette rules, so the palettes are exact copies. -->
+                <ResourceDictionary x:Key="ClassicDark">
+                    <Color x:Key="Background">#000000</Color>
+                    <Color x:Key="Panel">#101014</Color>
+                    <Color x:Key="Raised">#161619</Color>
+                    <Color x:Key="Border">#303037</Color>
+                    <Color x:Key="ControlBorder">#858596</Color>
+                    <Color x:Key="Text">#F2F1F6</Color>
+                    <Color x:Key="Muted">#AAA9B7</Color>
+                    <Color x:Key="Accent">#82B3FF</Color>
+                    <Color x:Key="AccentSurface">#202B41</Color>
+                    <Color x:Key="Card">#101013</Color>
+                    <Color x:Key="CardEdge">#666676</Color>
+                    <Color x:Key="Overlay">#17171B</Color>
+                    <Color x:Key="Scrim">#66000000</Color>
+                    <Color x:Key="ReaderGreentext">#9CCB6A</Color>
+                    <Color x:Key="ReaderCodeSurface">#1D1D23</Color>
+                    <Color x:Key="ReaderSpoiler">#32323E</Color>
+                    <Color x:Key="Hover">#272730</Color>
+                    <Color x:Key="OnAccent">#07070A</Color>
+                    <Color x:Key="AccentHover">#A2C7FF</Color>
+                    <Color x:Key="AccentHoverText">#A2C7FF</Color>
+                    <Color x:Key="Error">#F39B90</Color>
+                    <Color x:Key="ErrorSurface">#32191A</Color>
+                    <Color x:Key="Warning">#F3C77A</Color>
+                    <Color x:Key="WarningSurface">#2B2112</Color>
+                    <Color x:Key="Success">#A7EFCB</Color>
+                    <Color x:Key="SuccessSurface">#13291F</Color>
+                    <Color x:Key="Progress">#82B3FF</Color>
+                    <Color x:Key="ProgressTrack">#474754</Color>
+                    <Color x:Key="Stats.Disk">#7FD6C2</Color>
+                    <Color x:Key="Stats.DiskSurface">#1F4540</Color>
+                    <Color x:Key="Stats.Read">#C3A6FF</Color>
+                    <Color x:Key="Stats.ReadSurface">#3A2D5C</Color>
+                    <Color x:Key="ChipSurface">#161619</Color>
+                    <Color x:Key="ChipBorder">#858596</Color>
+                    <Color x:Key="ChipSourceBorder">#858596</Color>
+                    <Color x:Key="ChipExcludeBorder">#F39B90</Color>
+                    <Color x:Key="ChipSelectedSurface">#202B41</Color>
+                    <Color x:Key="ChipSelectedBorder">#82B3FF</Color>
+                    <Color x:Key="TagCategory.Artist">#E88A8A</Color>
+                    <Color x:Key="TagCategory.Copyright">#C79BF0</Color>
+                    <Color x:Key="TagCategory.Character">#8FD3A0</Color>
+                    <Color x:Key="TagCategory.Meta">#E8BE72</Color>
+                    <Color x:Key="TagCategory.General">#AAA9B7</Color>
+                    <Color x:Key="CaptionCloseEdge">#EEF1F4</Color>
+                    <Color x:Key="Favorite">#FF5C6C</Color>
+                    <Color x:Key="Rating">#FFD700</Color>
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="ClassicLight">
+                    <Color x:Key="Background">#E3DFD8</Color>
+                    <Color x:Key="Panel">#EFECE6</Color>
+                    <Color x:Key="Raised">#DBD5CB</Color>
+                    <Color x:Key="Border">#948A7D</Color>
+                    <Color x:Key="ControlBorder">#726858</Color>
+                    <Color x:Key="Text">#1A1A1A</Color>
+                    <Color x:Key="Muted">#575148</Color>
+                    <Color x:Key="Accent">#803B06</Color>
+                    <Color x:Key="AccentSurface">#E7D4BE</Color>
+                    <Color x:Key="Card">#FAF7F1</Color>
+                    <Color x:Key="CardEdge">#726858</Color>
+                    <Color x:Key="Overlay">#EFECE6</Color>
+                    <Color x:Key="Scrim">#66000000</Color>
+                    <Color x:Key="ReaderGreentext">#386217</Color>
+                    <Color x:Key="ReaderCodeSurface">#ECE7DD</Color>
+                    <Color x:Key="ReaderSpoiler">#D3CDC2</Color>
+                    <Color x:Key="Hover">#D2CABE</Color>
+                    <Color x:Key="OnAccent">#FFFFFF</Color>
+                    <Color x:Key="AccentHover">#9A4B0B</Color>
+                    <Color x:Key="AccentHoverText">#6E3305</Color>
+                    <Color x:Key="Error">#A52736</Color>
+                    <Color x:Key="ErrorSurface">#F4E0E3</Color>
+                    <Color x:Key="Warning">#795100</Color>
+                    <Color x:Key="WarningSurface">#F2E5C4</Color>
+                    <Color x:Key="Success">#1D6941</Color>
+                    <Color x:Key="SuccessSurface">#E8F0E4</Color>
+                    <Color x:Key="Progress">#4A2203</Color>
+                    <Color x:Key="ProgressTrack">#857D74</Color>
+                    <Color x:Key="Stats.Disk">#1F6B5C</Color>
+                    <Color x:Key="Stats.DiskSurface">#C5DDD5</Color>
+                    <Color x:Key="Stats.Read">#5B3E96</Color>
+                    <Color x:Key="Stats.ReadSurface">#D9CFEC</Color>
+                    <Color x:Key="ChipSurface">#DBD5CB</Color>
+                    <Color x:Key="ChipBorder">#726858</Color>
+                    <Color x:Key="ChipSourceBorder">#726858</Color>
+                    <Color x:Key="ChipExcludeBorder">#A52736</Color>
+                    <Color x:Key="ChipSelectedSurface">#E7D4BE</Color>
+                    <Color x:Key="ChipSelectedBorder">#803B06</Color>
+                    <Color x:Key="TagCategory.Artist">#9E2B2B</Color>
+                    <Color x:Key="TagCategory.Copyright">#6B3BA3</Color>
+                    <Color x:Key="TagCategory.Character">#275D33</Color>
+                    <Color x:Key="TagCategory.Meta">#795100</Color>
+                    <Color x:Key="TagCategory.General">#575148</Color>
+                    <Color x:Key="CaptionCloseEdge">#C42B1C</Color>
+                    <Color x:Key="Favorite">#C62838</Color>
+                    <Color x:Key="Rating">#8A5F00</Color>
+                </ResourceDictionary>
             </ResourceDictionary>
             <SolidColorBrush x:Key="Workspace.MediaScrim">#D2181A1F</SolidColorBrush>
             <SolidColorBrush x:Key="Workspace.MediaScrimPressed">#EE262A33</SolidColorBrush>
@@ -164,46 +265,50 @@
             </DrawingBrush>
             <ResourceDictionary.ThemeDictionaries>
                 <ResourceDictionary x:Key="Dark">
-                    <SolidColorBrush x:Key="Workspace.Background">#000000</SolidColorBrush>
-                    <SolidColorBrush x:Key="Workspace.Panel">#101014</SolidColorBrush>
-                    <SolidColorBrush x:Key="Workspace.Raised">#161619</SolidColorBrush>
+                    <!-- UIX-01 surface ladder (design direction 1.2.0), lightness instead of lines: Background = E1 content (pages, lists, the viewer around an image),
+                         Panel = E2 chrome (title bar, docks, sidebar, sections), Raised and Card = E3 (fields, buttons, cards), Overlay = E4 (menus, popups, tooltips,
+                         with the one overlay shadow), Hover above E3. No pure black; depth comes from the step, shadows start at the overlay. The measured contrast
+                         ratios in the comments below were taken on the Klassisch surfaces (ClassicDark and ClassicLight in Workspace.PresetColors); ContrastRules is the
+                         current contract and the tests run it on this ladder. Text #ECECEE and Muted #A9A9B2 (secondary). -->
+                    <SolidColorBrush x:Key="Workspace.Background">#1A1A1D</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Panel">#212125</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Raised">#2A2A2F</SolidColorBrush>
                     <!-- MR-07: E3 (elevated card, field). Lighter than Panel in Dark, brighter than Panel in Light; no outline needed. -->
                     <SolidColorBrush x:Key="Workspace.Elevated">#2A2A2F</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.Border">#303037</SolidColorBrush>
                     <!-- Interactive outlines use ControlBorder. Decorative lines use Border. -->
                     <SolidColorBrush x:Key="Workspace.ControlBorder">#858596</SolidColorBrush>
-                    <SolidColorBrush x:Key="Workspace.Text">#F2F1F6</SolidColorBrush>
-                    <SolidColorBrush x:Key="Workspace.Muted">#AAA9B7</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Text">#ECECEE</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Muted">#A9A9B2</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.Accent">#82B3FF</SolidColorBrush>
-                    <SolidColorBrush x:Key="Workspace.AccentSurface">#202B41</SolidColorBrush>
-                    <SolidColorBrush x:Key="Workspace.ToolbarToggleSurface">#202B41</SolidColorBrush>
-                    <SolidColorBrush x:Key="Workspace.SegmentPressed">#2F2F38</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.AccentSurface">#2D3549</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.ToolbarToggleSurface">#2D3549</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.SegmentPressed">#3E3E46</SolidColorBrush>
                     <!-- Cards have a 1-px CardEdge. Menus, flyouts, filter surfaces and toasts use Overlay with the shared shadow. -->
-                    <SolidColorBrush x:Key="Workspace.Card">#101013</SolidColorBrush>
-                    <SolidColorBrush x:Key="Workspace.MediaBarScrim">#E6080608</SolidColorBrush>
-                    <SolidColorBrush x:Key="Workspace.CardEdge">#666676</SolidColorBrush>
-                    <SolidColorBrush x:Key="Workspace.Overlay">#17171B</SolidColorBrush>
-                    <BoxShadows x:Key="Workspace.Shadow.Overlay">0 4 16 0 #66000000</BoxShadows>
+                    <SolidColorBrush x:Key="Workspace.Card">#2A2A2F</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.MediaBarScrim">#E6222024</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.CardEdge">#707080</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Overlay">#323238</SolidColorBrush>
+                    <BoxShadows x:Key="Workspace.Shadow.Overlay">0 8 24 0 #66000000</BoxShadows>
                     <!-- D6: Semi's own menu, flyout, drop-down, suggestion and toast shadows carry the one overlay shadow (same value as Workspace.Shadow.Overlay). -->
-                    <BoxShadows x:Key="MenuFlyoutBorderBoxShadow">0 4 16 0 #66000000</BoxShadows>
-                    <BoxShadows x:Key="FlyoutBorderBoxShadow">0 4 16 0 #66000000</BoxShadows>
-                    <BoxShadows x:Key="ComboBoxPopupBoxShadow">0 4 16 0 #66000000</BoxShadows>
-                    <BoxShadows x:Key="AutoCompleteBoxPopupBoxShadow">0 4 16 0 #66000000</BoxShadows>
-                    <BoxShadows x:Key="NotificationCardBoxShadows">0 4 16 0 #66000000</BoxShadows>
-                    <!-- FX-11: three elevation levels (Dock < Popup < Dialog) and focus/hover glow as theme tokens. -->
+                    <BoxShadows x:Key="MenuFlyoutBorderBoxShadow">0 8 24 0 #66000000</BoxShadows>
+                    <BoxShadows x:Key="FlyoutBorderBoxShadow">0 8 24 0 #66000000</BoxShadows>
+                    <BoxShadows x:Key="ComboBoxPopupBoxShadow">0 8 24 0 #66000000</BoxShadows>
+                    <BoxShadows x:Key="AutoCompleteBoxPopupBoxShadow">0 8 24 0 #66000000</BoxShadows>
+                    <BoxShadows x:Key="NotificationCardBoxShadows">0 8 24 0 #66000000</BoxShadows>
                     <BoxShadows x:Key="Workspace.Shadow.Dock">0 2 8 0 #4D000000</BoxShadows>
                     <BoxShadows x:Key="Workspace.Shadow.Popup">0 4 16 0 #66000000</BoxShadows>
                     <BoxShadows x:Key="Workspace.Shadow.Dialog">0 8 24 0 #80000000</BoxShadows>
                     <BoxShadows x:Key="Workspace.Shadow.FocusGlow">0 0 6 2 #4D82B3FF</BoxShadows>
                     <BoxShadows x:Key="Workspace.Shadow.HoverGlow">0 0 4 1 #3382B3FF</BoxShadows>
-                    <SolidColorBrush x:Key="Workspace.Scrim">#66000000</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Scrim">#73000000</SolidColorBrush>
                     <!-- The reader uses Card over Background and AccentSurface with the accent edge for the active card. -->
                     <!-- Greentext ('>' lines) is used in post bodies. -->
                     <SolidColorBrush x:Key="Workspace.ReaderGreentext">#9CCB6A</SolidColorBrush>
                     <!-- Code runs stay distinct from both the reader card and its hover surface. -->
-                    <SolidColorBrush x:Key="Workspace.ReaderCodeSurface">#1D1D23</SolidColorBrush>
-                    <SolidColorBrush x:Key="Workspace.ReaderSpoiler">#32323E</SolidColorBrush>
-                    <SolidColorBrush x:Key="Workspace.Hover">#272730</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.ReaderCodeSurface">#202024</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.ReaderSpoiler">#101013</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Hover">#38383F</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.OnAccent">#07070A</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.AccentHover">#A2C7FF</SolidColorBrush>
                     <!-- The checked media toggle uses AccentHoverText on hover. -->
@@ -217,7 +322,7 @@
                     <SolidColorBrush x:Key="Workspace.SuccessSurface">#13291F</SolidColorBrush>
                     <!-- The progress track remains visible on hovered and selected rows. -->
                     <SolidColorBrush x:Key="Workspace.Progress">#82B3FF</SolidColorBrush>
-                    <SolidColorBrush x:Key="Workspace.ProgressTrack">#474754</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.ProgressTrack">#50505A</SolidColorBrush>
                     <!-- Rows of the header and page graphs, each opaque with its own area colour, drawn as separate rows (own scale, own
                          value label), so no row is told apart by colour alone. Disk write (what MeowChan archives) is teal, disk read
                          violet; strokes are at least 3:1 on Panel, Background and Card (the tests measure it). -->
@@ -225,12 +330,12 @@
                     <SolidColorBrush x:Key="Workspace.Stats.DiskSurface">#1F4540</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.Stats.Read">#C3A6FF</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.Stats.ReadSurface">#3A2D5C</SolidColorBrush>
-                    <SolidColorBrush x:Key="ButtonDefaultPrimaryForeground">#F2F1F6</SolidColorBrush>
-                    <SolidColorBrush x:Key="ButtonDefaultPointeroverBackground">#272730</SolidColorBrush>
-                    <SolidColorBrush x:Key="ButtonDefaultPressedBackground">#202B41</SolidColorBrush>
-                    <SolidColorBrush x:Key="ButtonDefaultDisabledForeground">#AAA9B7</SolidColorBrush>
+                    <SolidColorBrush x:Key="ButtonDefaultPrimaryForeground">#ECECEE</SolidColorBrush>
+                    <SolidColorBrush x:Key="ButtonDefaultPointeroverBackground">#38383F</SolidColorBrush>
+                    <SolidColorBrush x:Key="ButtonDefaultPressedBackground">#2D3549</SolidColorBrush>
+                    <SolidColorBrush x:Key="ButtonDefaultDisabledForeground">#A9A9B2</SolidColorBrush>
                     <!-- Disabled outline one step below the interactive one (Light: Border under ControlBorder); hover keeps it. -->
-                    <SolidColorBrush x:Key="ButtonDefaultDisabledBorderBrush">#4B4B55</SolidColorBrush>
+                    <SolidColorBrush x:Key="ButtonDefaultDisabledBorderBrush">#53535E</SolidColorBrush>
                     <SolidColorBrush x:Key="ButtonDefaultPointeroverBorderBrush">#858596</SolidColorBrush>
                     <SolidColorBrush x:Key="ButtonDefaultPressedBorderBrush">#82B3FF</SolidColorBrush>
                     <SolidColorBrush x:Key="ButtonSolidForeground">#07070A</SolidColorBrush>
@@ -241,12 +346,12 @@
                     <SolidColorBrush x:Key="ButtonSolidPrimaryPressedBackground">#688FCC</SolidColorBrush>
                     <SolidColorBrush x:Key="ButtonSolidPrimaryPressedForeground">#07070A</SolidColorBrush>
                     <SolidColorBrush x:Key="ButtonSolidPrimaryPressedBorderBrush">#688FCC</SolidColorBrush>
-                    <SolidColorBrush x:Key="ButtonSolidDisabledBackground">#161619</SolidColorBrush>
-                    <SolidColorBrush x:Key="ButtonSolidDisabledForeground">#AAA9B7</SolidColorBrush>
-                    <SolidColorBrush x:Key="ButtonSolidDisabledBorderBrush">#4B4B55</SolidColorBrush>
-                    <SolidColorBrush x:Key="DataGridRowPointeroverBackground">#272730</SolidColorBrush>
-                    <SolidColorBrush x:Key="DataGridRowSelectedBackground">#202B41</SolidColorBrush>
-                    <SolidColorBrush x:Key="DataGridRowSelectedPointeroverBackground">#202B41</SolidColorBrush>
+                    <SolidColorBrush x:Key="ButtonSolidDisabledBackground">#2A2A2F</SolidColorBrush>
+                    <SolidColorBrush x:Key="ButtonSolidDisabledForeground">#A9A9B2</SolidColorBrush>
+                    <SolidColorBrush x:Key="ButtonSolidDisabledBorderBrush">#53535E</SolidColorBrush>
+                    <SolidColorBrush x:Key="DataGridRowPointeroverBackground">#38383F</SolidColorBrush>
+                    <SolidColorBrush x:Key="DataGridRowSelectedBackground">#2D3549</SolidColorBrush>
+                    <SolidColorBrush x:Key="DataGridRowSelectedPointeroverBackground">#2D3549</SolidColorBrush>
                     <SolidColorBrush x:Key="DataGridCellFocusBorderBrush">#82B3FF</SolidColorBrush>
                     <SolidColorBrush x:Key="DataGridLineBrush">#303037</SolidColorBrush>
                     <!-- Text boxes and combo boxes use ControlBorder for their outline. -->
@@ -255,33 +360,33 @@
                     <SolidColorBrush x:Key="ComboBoxSelectorBorderBrush">#858596</SolidColorBrush>
                     <SolidColorBrush x:Key="ComboBoxSelectorPointeroverBorderBrush">#858596</SolidColorBrush>
                     <!-- Chips use the same outline tone as interactive controls. -->
-                    <SolidColorBrush x:Key="Workspace.ChipSurface">#161619</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.ChipSurface">#2A2A2F</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.ChipBorder">#858596</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.ChipSourceBorder">#858596</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.ChipExcludeBorder">#F39B90</SolidColorBrush>
-                    <SolidColorBrush x:Key="Workspace.ChipSelectedSurface">#202B41</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.ChipSelectedSurface">#2D3549</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.ChipSelectedBorder">#82B3FF</SolidColorBrush>
                     <!-- Danbooru category marks: an addition to the named category, never the only carrier. -->
                     <SolidColorBrush x:Key="Workspace.TagCategory.Artist">#E88A8A</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.TagCategory.Copyright">#C79BF0</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.TagCategory.Character">#8FD3A0</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.TagCategory.Meta">#E8BE72</SolidColorBrush>
-                    <SolidColorBrush x:Key="Workspace.TagCategory.General">#AAA9B7</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.TagCategory.General">#A9A9B2</SolidColorBrush>
                     <!-- Ursa ClosableTag (filter and extension chips) in the chip palette. -->
-                    <SolidColorBrush x:Key="ClosableTagForeground">#F2F1F6</SolidColorBrush>
-                    <SolidColorBrush x:Key="ClosableTagBackground">#161619</SolidColorBrush>
+                    <SolidColorBrush x:Key="ClosableTagForeground">#ECECEE</SolidColorBrush>
+                    <SolidColorBrush x:Key="ClosableTagBackground">#2A2A2F</SolidColorBrush>
                     <SolidColorBrush x:Key="ClosableTagBorder">#858596</SolidColorBrush>
-                    <SolidColorBrush x:Key="ClosableTagCloseButtonForeground">#AAA9B7</SolidColorBrush>
-                    <SolidColorBrush x:Key="ClosableTagCloseButtonPointeroverForeground">#F2F1F6</SolidColorBrush>
+                    <SolidColorBrush x:Key="ClosableTagCloseButtonForeground">#A9A9B2</SolidColorBrush>
+                    <SolidColorBrush x:Key="ClosableTagCloseButtonPointeroverForeground">#ECECEE</SolidColorBrush>
                     <SolidColorBrush x:Key="ClosableTagCloseButtonPressedForeground">#82B3FF</SolidColorBrush>
                     <!-- Popups share Overlay, a ControlBorder edge and the overlay shadow. Hover uses Hover and pressed and selected rows use AccentSurface. -->
-                    <SolidColorBrush x:Key="MenuFlyoutBackground">#17171B</SolidColorBrush>
-                    <SolidColorBrush x:Key="ComboBoxPopupBackground">#17171B</SolidColorBrush>
-                    <SolidColorBrush x:Key="AutoCompleteBoxPopupBackground">#17171B</SolidColorBrush>
-                    <SolidColorBrush x:Key="PopConfirmBackground">#17171B</SolidColorBrush>
-                    <SolidColorBrush x:Key="NotificationCardBackground">#17171B</SolidColorBrush>
-                    <SolidColorBrush x:Key="FlyoutBackground">#17171B</SolidColorBrush>
-                    <SolidColorBrush x:Key="ToolTipBackground">#17171B</SolidColorBrush>
+                    <SolidColorBrush x:Key="MenuFlyoutBackground">#323238</SolidColorBrush>
+                    <SolidColorBrush x:Key="ComboBoxPopupBackground">#323238</SolidColorBrush>
+                    <SolidColorBrush x:Key="AutoCompleteBoxPopupBackground">#323238</SolidColorBrush>
+                    <SolidColorBrush x:Key="PopConfirmBackground">#323238</SolidColorBrush>
+                    <SolidColorBrush x:Key="NotificationCardBackground">#323238</SolidColorBrush>
+                    <SolidColorBrush x:Key="FlyoutBackground">#323238</SolidColorBrush>
+                    <SolidColorBrush x:Key="ToolTipBackground">#323238</SolidColorBrush>
                     <SolidColorBrush x:Key="MenuFlyoutBorderBrush">#858596</SolidColorBrush>
                     <SolidColorBrush x:Key="ComboBoxPopupBorderBrush">#858596</SolidColorBrush>
                     <SolidColorBrush x:Key="AutoCompleteBoxPopupBorderBrush">#858596</SolidColorBrush>
@@ -289,51 +394,51 @@
                     <SolidColorBrush x:Key="NotificationCardBorderBrush">#858596</SolidColorBrush>
                     <SolidColorBrush x:Key="FlyoutBorderBrush">#858596</SolidColorBrush>
                     <SolidColorBrush x:Key="ToolTipBorderBrush">#858596</SolidColorBrush>
-                    <SolidColorBrush x:Key="ToolTipForeground">#F2F1F6</SolidColorBrush>
-                    <SolidColorBrush x:Key="FlyoutForeground">#F2F1F6</SolidColorBrush>
-                    <SolidColorBrush x:Key="PopConfirmContentForeground">#AAA9B7</SolidColorBrush>
-                    <SolidColorBrush x:Key="MenuItemPointeroverBackground">#272730</SolidColorBrush>
-                    <SolidColorBrush x:Key="ComboBoxItemPointeroverBackground">#272730</SolidColorBrush>
-                    <SolidColorBrush x:Key="ComboBoxItemFocusBackground">#272730</SolidColorBrush>
-                    <SolidColorBrush x:Key="ListBoxItemPointeroverBackground">#272730</SolidColorBrush>
-                    <SolidColorBrush x:Key="TabItemLineHeaderPointeroverBackground">#272730</SolidColorBrush>
-                    <SolidColorBrush x:Key="ComboBoxSelectorPointeroverBackground">#272730</SolidColorBrush>
-                    <SolidColorBrush x:Key="MenuItemPressedBackground">#202B41</SolidColorBrush>
-                    <SolidColorBrush x:Key="ComboBoxItemPressedBackground">#202B41</SolidColorBrush>
-                    <SolidColorBrush x:Key="ListBoxItemPressedBackground">#202B41</SolidColorBrush>
-                    <SolidColorBrush x:Key="TabItemLineHeaderPressedBackground">#202B41</SolidColorBrush>
-                    <SolidColorBrush x:Key="ComboBoxSelectorPressedBackground">#202B41</SolidColorBrush>
-                    <SolidColorBrush x:Key="ComboBoxItemSelectedBackground">#202B41</SolidColorBrush>
-                    <SolidColorBrush x:Key="ComboBoxItemSelectedPointeroverBackground">#202B41</SolidColorBrush>
-                    <SolidColorBrush x:Key="ListBoxItemSelectedBackground">#202B41</SolidColorBrush>
-                    <SolidColorBrush x:Key="ListBoxItemSelectedPointeroverBackground">#202B41</SolidColorBrush>
-                    <SolidColorBrush x:Key="MenuItemForeground">#F2F1F6</SolidColorBrush>
-                    <SolidColorBrush x:Key="MenuItemPointeroverForeground">#F2F1F6</SolidColorBrush>
-                    <SolidColorBrush x:Key="ComboBoxItemForeground">#F2F1F6</SolidColorBrush>
-                    <SolidColorBrush x:Key="ComboBoxItemPointeroverForeground">#F2F1F6</SolidColorBrush>
-                    <SolidColorBrush x:Key="ComboBoxItemFocusForeground">#F2F1F6</SolidColorBrush>
-                    <SolidColorBrush x:Key="ComboBoxItemPressedForeground">#F2F1F6</SolidColorBrush>
-                    <SolidColorBrush x:Key="ComboBoxItemSelectedForeground">#F2F1F6</SolidColorBrush>
-                    <SolidColorBrush x:Key="ListBoxItemPointeroverForeground">#F2F1F6</SolidColorBrush>
-                    <SolidColorBrush x:Key="ListBoxItemPressedForeground">#F2F1F6</SolidColorBrush>
-                    <SolidColorBrush x:Key="ListBoxItemSelectedForeground">#F2F1F6</SolidColorBrush>
-                    <SolidColorBrush x:Key="MenuItemInputGestureTextForeground">#AAA9B7</SolidColorBrush>
-                    <SolidColorBrush x:Key="MenuItemDisabledForeground">#AAA9B7</SolidColorBrush>
-                    <SolidColorBrush x:Key="MenuItemDisabledInputGestureTextForeground">#AAA9B7</SolidColorBrush>
-                    <SolidColorBrush x:Key="ListBoxItemDisabledForeground">#AAA9B7</SolidColorBrush>
-                    <SolidColorBrush x:Key="TabItemHeaderDisabledForeground">#AAA9B7</SolidColorBrush>
+                    <SolidColorBrush x:Key="ToolTipForeground">#ECECEE</SolidColorBrush>
+                    <SolidColorBrush x:Key="FlyoutForeground">#ECECEE</SolidColorBrush>
+                    <SolidColorBrush x:Key="PopConfirmContentForeground">#A9A9B2</SolidColorBrush>
+                    <SolidColorBrush x:Key="MenuItemPointeroverBackground">#38383F</SolidColorBrush>
+                    <SolidColorBrush x:Key="ComboBoxItemPointeroverBackground">#38383F</SolidColorBrush>
+                    <SolidColorBrush x:Key="ComboBoxItemFocusBackground">#38383F</SolidColorBrush>
+                    <SolidColorBrush x:Key="ListBoxItemPointeroverBackground">#38383F</SolidColorBrush>
+                    <SolidColorBrush x:Key="TabItemLineHeaderPointeroverBackground">#38383F</SolidColorBrush>
+                    <SolidColorBrush x:Key="ComboBoxSelectorPointeroverBackground">#38383F</SolidColorBrush>
+                    <SolidColorBrush x:Key="MenuItemPressedBackground">#2D3549</SolidColorBrush>
+                    <SolidColorBrush x:Key="ComboBoxItemPressedBackground">#2D3549</SolidColorBrush>
+                    <SolidColorBrush x:Key="ListBoxItemPressedBackground">#2D3549</SolidColorBrush>
+                    <SolidColorBrush x:Key="TabItemLineHeaderPressedBackground">#2D3549</SolidColorBrush>
+                    <SolidColorBrush x:Key="ComboBoxSelectorPressedBackground">#2D3549</SolidColorBrush>
+                    <SolidColorBrush x:Key="ComboBoxItemSelectedBackground">#2D3549</SolidColorBrush>
+                    <SolidColorBrush x:Key="ComboBoxItemSelectedPointeroverBackground">#2D3549</SolidColorBrush>
+                    <SolidColorBrush x:Key="ListBoxItemSelectedBackground">#2D3549</SolidColorBrush>
+                    <SolidColorBrush x:Key="ListBoxItemSelectedPointeroverBackground">#2D3549</SolidColorBrush>
+                    <SolidColorBrush x:Key="MenuItemForeground">#ECECEE</SolidColorBrush>
+                    <SolidColorBrush x:Key="MenuItemPointeroverForeground">#ECECEE</SolidColorBrush>
+                    <SolidColorBrush x:Key="ComboBoxItemForeground">#ECECEE</SolidColorBrush>
+                    <SolidColorBrush x:Key="ComboBoxItemPointeroverForeground">#ECECEE</SolidColorBrush>
+                    <SolidColorBrush x:Key="ComboBoxItemFocusForeground">#ECECEE</SolidColorBrush>
+                    <SolidColorBrush x:Key="ComboBoxItemPressedForeground">#ECECEE</SolidColorBrush>
+                    <SolidColorBrush x:Key="ComboBoxItemSelectedForeground">#ECECEE</SolidColorBrush>
+                    <SolidColorBrush x:Key="ListBoxItemPointeroverForeground">#ECECEE</SolidColorBrush>
+                    <SolidColorBrush x:Key="ListBoxItemPressedForeground">#ECECEE</SolidColorBrush>
+                    <SolidColorBrush x:Key="ListBoxItemSelectedForeground">#ECECEE</SolidColorBrush>
+                    <SolidColorBrush x:Key="MenuItemInputGestureTextForeground">#A9A9B2</SolidColorBrush>
+                    <SolidColorBrush x:Key="MenuItemDisabledForeground">#A9A9B2</SolidColorBrush>
+                    <SolidColorBrush x:Key="MenuItemDisabledInputGestureTextForeground">#A9A9B2</SolidColorBrush>
+                    <SolidColorBrush x:Key="ListBoxItemDisabledForeground">#A9A9B2</SolidColorBrush>
+                    <SolidColorBrush x:Key="TabItemHeaderDisabledForeground">#A9A9B2</SolidColorBrush>
                     <SolidColorBrush x:Key="TextBlockDisabledForeground">#AAA9B7</SolidColorBrush>
                     <!-- Line tabs use Muted at rest and Text when hovered or selected. The pipe follows ControlBorder on hover and Accent on press or selection. -->
-                    <SolidColorBrush x:Key="TabItemLineHeaderForeground">#AAA9B7</SolidColorBrush>
-                    <SolidColorBrush x:Key="TabItemLineHeaderPointeroverForeground">#F2F1F6</SolidColorBrush>
-                    <SolidColorBrush x:Key="TabItemLineHeaderSelectedForeground">#F2F1F6</SolidColorBrush>
+                    <SolidColorBrush x:Key="TabItemLineHeaderForeground">#A9A9B2</SolidColorBrush>
+                    <SolidColorBrush x:Key="TabItemLineHeaderPointeroverForeground">#ECECEE</SolidColorBrush>
+                    <SolidColorBrush x:Key="TabItemLineHeaderSelectedForeground">#ECECEE</SolidColorBrush>
                     <SolidColorBrush x:Key="TabItemLinePipePointeroverBorderBrush">#858596</SolidColorBrush>
                     <SolidColorBrush x:Key="TabItemLinePipePressedBorderBrush">#82B3FF</SolidColorBrush>
                     <SolidColorBrush x:Key="TabItemLinePipeSelectedBackground">#82B3FF</SolidColorBrush>
                     <SolidColorBrush x:Key="TabItemIconSelectedForeground">#82B3FF</SolidColorBrush>
                     <!-- Selectors are Raised like buttons (outline ControlBorder); hover Hover, pressed AccentSurface with the accent edge. -->
-                    <SolidColorBrush x:Key="ComboBoxSelectorBackground">#161619</SolidColorBrush>
-                    <SolidColorBrush x:Key="ComboBoxSelectorFocusBackground">#161619</SolidColorBrush>
+                    <SolidColorBrush x:Key="ComboBoxSelectorBackground">#2A2A2F</SolidColorBrush>
+                    <SolidColorBrush x:Key="ComboBoxSelectorFocusBackground">#2A2A2F</SolidColorBrush>
                     <SolidColorBrush x:Key="ComboBoxSelectorFocusBorderBrush">#82B3FF</SolidColorBrush>
                     <SolidColorBrush x:Key="ComboBoxSelectorPressedBorderBrush">#82B3FF</SolidColorBrush>
                     <!-- The caption close button uses an edge around its red hover fill. -->
@@ -361,17 +466,17 @@
                     <SolidColorBrush x:Key="CheckBoxCheckedPointeroverBorderBrush">#A2C7FF</SolidColorBrush>
                     <SolidColorBrush x:Key="CheckBoxCheckedPressedBackground">#82B3FF</SolidColorBrush>
                     <SolidColorBrush x:Key="CheckBoxCheckedPressedBorderBrush">#82B3FF</SolidColorBrush>
-                    <SolidColorBrush x:Key="CheckBoxCheckedDisabledBackground">#4B4B55</SolidColorBrush>
-                    <SolidColorBrush x:Key="CheckBoxCheckedDisabledBorderBrush">#4B4B55</SolidColorBrush>
+                    <SolidColorBrush x:Key="CheckBoxCheckedDisabledBackground">#53535E</SolidColorBrush>
+                    <SolidColorBrush x:Key="CheckBoxCheckedDisabledBorderBrush">#53535E</SolidColorBrush>
                     <SolidColorBrush x:Key="CheckBoxDefaultBorderBrush">#858596</SolidColorBrush>
                     <SolidColorBrush x:Key="CheckBoxPointeroverBorderBrush">#82B3FF</SolidColorBrush>
                     <SolidColorBrush x:Key="CheckBoxPressedBorderBrush">#A2C7FF</SolidColorBrush>
                     <SolidColorBrush x:Key="CheckBoxGlyphFill">#07070A</SolidColorBrush>
-                    <SolidColorBrush x:Key="CheckBoxCardCheckedBackground">#202B41</SolidColorBrush>
+                    <SolidColorBrush x:Key="CheckBoxCardCheckedBackground">#2D3549</SolidColorBrush>
                     <SolidColorBrush x:Key="CheckBoxCardCheckedBorderBrush">#82B3FF</SolidColorBrush>
                     <SolidColorBrush x:Key="CheckBoxCardCheckedPointeroverBorderBrush">#A2C7FF</SolidColorBrush>
                     <SolidColorBrush x:Key="CheckBoxCardCheckedPressedBorderBrush">#A2C7FF</SolidColorBrush>
-                    <SolidColorBrush x:Key="CheckBoxCardCheckedDisabledBorderBrush">#4B4B55</SolidColorBrush>
+                    <SolidColorBrush x:Key="CheckBoxCardCheckedDisabledBorderBrush">#53535E</SolidColorBrush>
                     <!-- Radio button: same scheme as the check box. -->
                     <SolidColorBrush x:Key="RadioButtonCheckIconDefaultBackground">#82B3FF</SolidColorBrush>
                     <SolidColorBrush x:Key="RadioButtonCheckIconDefaultBorderBrush">#82B3FF</SolidColorBrush>
@@ -379,15 +484,15 @@
                     <SolidColorBrush x:Key="RadioButtonCheckIconPointeroverBorderBrush">#A2C7FF</SolidColorBrush>
                     <SolidColorBrush x:Key="RadioButtonCheckIconPressedBackground">#82B3FF</SolidColorBrush>
                     <SolidColorBrush x:Key="RadioButtonCheckIconPressedBorderBrush">#82B3FF</SolidColorBrush>
-                    <SolidColorBrush x:Key="RadioButtonCheckIconDisabledBackground">#4B4B55</SolidColorBrush>
-                    <SolidColorBrush x:Key="RadioButtonCheckIconDisabledBorderBrush">#4B4B55</SolidColorBrush>
+                    <SolidColorBrush x:Key="RadioButtonCheckIconDisabledBackground">#53535E</SolidColorBrush>
+                    <SolidColorBrush x:Key="RadioButtonCheckIconDisabledBorderBrush">#53535E</SolidColorBrush>
                     <SolidColorBrush x:Key="RadioButtonUncheckIconDefaultBorderBrush">#858596</SolidColorBrush>
                     <SolidColorBrush x:Key="RadioButtonUncheckIconPointeroverBorderBrush">#82B3FF</SolidColorBrush>
                     <SolidColorBrush x:Key="RadioButtonUncheckIconPressedBorderBrush">#A2C7FF</SolidColorBrush>
                     <SolidColorBrush x:Key="RadioButtonCheckGlyphFill">#07070A</SolidColorBrush>
                     <SolidColorBrush x:Key="RadioButtonButtonCheckedForeground">#82B3FF</SolidColorBrush>
-                    <SolidColorBrush x:Key="RadioButtonButtonCheckedBackground">#202B41</SolidColorBrush>
-                    <SolidColorBrush x:Key="RadioButtonCardCheckedBackground">#202B41</SolidColorBrush>
+                    <SolidColorBrush x:Key="RadioButtonButtonCheckedBackground">#2D3549</SolidColorBrush>
+                    <SolidColorBrush x:Key="RadioButtonCardCheckedBackground">#2D3549</SolidColorBrush>
                     <SolidColorBrush x:Key="RadioButtonCardCheckDefaultBorderBrush">#82B3FF</SolidColorBrush>
                     <SolidColorBrush x:Key="RadioButtonCardCheckPointeroverBorderBrush">#A2C7FF</SolidColorBrush>
                     <SolidColorBrush x:Key="RadioButtonCardCheckPressedBorderBrush">#A2C7FF</SolidColorBrush>
@@ -396,28 +501,28 @@
                     <SolidColorBrush x:Key="SliderThumbBorderBrush">#82B3FF</SolidColorBrush>
                     <SolidColorBrush x:Key="SliderThumbPointeroverBorderBrush">#A2C7FF</SolidColorBrush>
                     <SolidColorBrush x:Key="SliderThumbPressedBorderBrush">#82B3FF</SolidColorBrush>
-                    <SolidColorBrush x:Key="SliderThumbDisabledBorderBrush">#4B4B55</SolidColorBrush>
+                    <SolidColorBrush x:Key="SliderThumbDisabledBorderBrush">#53535E</SolidColorBrush>
                     <SolidColorBrush x:Key="ProgressBarIndicatorBrush">#82B3FF</SolidColorBrush>
                     <SolidColorBrush x:Key="ProgressBarPrimaryForeground">#82B3FF</SolidColorBrush>
                     <!-- Pagination, line and button tabs, breadcrumb: selected = AccentSurface fill with the accent label; hover/pressed breadcrumb labels use AccentHover and the pressed accent. -->
                     <SolidColorBrush x:Key="PaginationButtonSelectedForeground">#82B3FF</SolidColorBrush>
-                    <SolidColorBrush x:Key="PaginationButtonSelectedBackground">#202B41</SolidColorBrush>
-                    <SolidColorBrush x:Key="TabItemLineHeaderSelectedBackground">#202B41</SolidColorBrush>
-                    <SolidColorBrush x:Key="TabItemButtonHeaderSelectedBackground">#202B41</SolidColorBrush>
+                    <SolidColorBrush x:Key="PaginationButtonSelectedBackground">#2D3549</SolidColorBrush>
+                    <SolidColorBrush x:Key="TabItemLineHeaderSelectedBackground">#2D3549</SolidColorBrush>
+                    <SolidColorBrush x:Key="TabItemButtonHeaderSelectedBackground">#2D3549</SolidColorBrush>
                     <SolidColorBrush x:Key="TabItemButtonHeaderSelectedForeground">#82B3FF</SolidColorBrush>
                     <SolidColorBrush x:Key="BreadcrumbItemPointeroverForeground">#82B3FF</SolidColorBrush>
                     <SolidColorBrush x:Key="BreadcrumbItemPressedForeground">#A2C7FF</SolidColorBrush>
                     <!-- Information banner and toast, loading icon, primary badge, grid-splitter and column-drag previews (the two previews keep Semi's 40 % alpha on the accent). -->
-                    <SolidColorBrush x:Key="BannerInformationBackground">#202B41</SolidColorBrush>
+                    <SolidColorBrush x:Key="BannerInformationBackground">#2D3549</SolidColorBrush>
                     <SolidColorBrush x:Key="BannerInformationBorderBrush">#82B3FF</SolidColorBrush>
                     <SolidColorBrush x:Key="NotificationCardInformationIconForeground">#82B3FF</SolidColorBrush>
-                    <SolidColorBrush x:Key="NotificationCardLightInformationBackground">#202B41</SolidColorBrush>
+                    <SolidColorBrush x:Key="NotificationCardLightInformationBackground">#2D3549</SolidColorBrush>
                     <SolidColorBrush x:Key="NotificationCardLightInformationBorderBrush">#82B3FF</SolidColorBrush>
                     <SolidColorBrush x:Key="LoadingIconForeground">#82B3FF</SolidColorBrush>
                     <SolidColorBrush x:Key="BadgePrimaryBadgeBackground">#82B3FF</SolidColorBrush>
                     <SolidColorBrush x:Key="BadgeForeground">#07070A</SolidColorBrush>
                     <SolidColorBrush x:Key="BadgeInvertedPrimaryBadgeForeground">#82B3FF</SolidColorBrush>
-                    <SolidColorBrush x:Key="BadgeLightPrimaryBadgeBackground">#202B41</SolidColorBrush>
+                    <SolidColorBrush x:Key="BadgeLightPrimaryBadgeBackground">#2D3549</SolidColorBrush>
                     <SolidColorBrush x:Key="BadgeLightPrimaryBadgeForeground">#82B3FF</SolidColorBrush>
                     <SolidColorBrush x:Key="GridSplitterPreviewBackground">#6682B3FF</SolidColorBrush>
                     <SolidColorBrush x:Key="DataGridDropLocationIndicatorBackground">#6682B3FF</SolidColorBrush>
@@ -430,22 +535,22 @@
                     <SolidColorBrush x:Key="ToggleSwitchContainerCheckedDefaultBackground">#82B3FF</SolidColorBrush>
                     <SolidColorBrush x:Key="ToggleSwitchContainerCheckedPointeroverBackground">#A2C7FF</SolidColorBrush>
                     <SolidColorBrush x:Key="ToggleSwitchContainerCheckedPressedBackground">#82B3FF</SolidColorBrush>
-                    <SolidColorBrush x:Key="ToggleSwitchContainerCheckedDisabledBackground">#4B4B55</SolidColorBrush>
+                    <SolidColorBrush x:Key="ToggleSwitchContainerCheckedDisabledBackground">#53535E</SolidColorBrush>
                     <SolidColorBrush x:Key="ToggleSwitchIndicatorBackground">#07070A</SolidColorBrush>
                     <!-- Reader aliases follow the app palette until the post area supplies a classic scheme. -->
-                    <SolidColorBrush x:Key="Reader.Canvas">#000000</SolidColorBrush>
-                    <SolidColorBrush x:Key="Reader.Card">#101013</SolidColorBrush>
-                    <SolidColorBrush x:Key="Reader.Selected">#202B41</SolidColorBrush>
-                    <SolidColorBrush x:Key="Reader.Hover">#272730</SolidColorBrush>
-                    <SolidColorBrush x:Key="Reader.HoverCard">#101013</SolidColorBrush>
-                    <SolidColorBrush x:Key="Reader.Edge">#666676</SolidColorBrush>
-                    <SolidColorBrush x:Key="Reader.Text">#F2F1F6</SolidColorBrush>
-                    <SolidColorBrush x:Key="Reader.Muted">#AAA9B7</SolidColorBrush>
-                    <SolidColorBrush x:Key="Reader.Author">#AAA9B7</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Canvas">#1A1A1D</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Card">#2A2A2F</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Selected">#2D3549</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Hover">#38383F</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.HoverCard">#2A2A2F</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Edge">#707080</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Text">#ECECEE</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Muted">#A9A9B2</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Author">#A9A9B2</SolidColorBrush>
                     <SolidColorBrush x:Key="Reader.Link">#82B3FF</SolidColorBrush>
                     <SolidColorBrush x:Key="Reader.Greentext">#9CCB6A</SolidColorBrush>
-                    <SolidColorBrush x:Key="Reader.Code">#1D1D23</SolidColorBrush>
-                    <SolidColorBrush x:Key="Reader.Spoiler">#32323E</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Code">#202024</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Spoiler">#101013</SolidColorBrush>
                     <SolidColorBrush x:Key="Reader.Border">#858596</SolidColorBrush>
                     <SolidColorBrush x:Key="Reader.OnLink">#07070A</SolidColorBrush>
                     <SolidColorBrush x:Key="Reader.Warning">#F3C77A</SolidColorBrush>
@@ -453,11 +558,12 @@
                     <SolidColorBrush x:Key="Reader.Favorite">#FF5C6C</SolidColorBrush>
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="Light">
-                    <SolidColorBrush x:Key="Workspace.Background">#E3DFD8</SolidColorBrush>
-                    <SolidColorBrush x:Key="Workspace.Panel">#EFECE6</SolidColorBrush>
-                     <SolidColorBrush x:Key="Workspace.Raised">#DBD5CB</SolidColorBrush>
-                     <!-- MR-07: E3 (elevated card, field). Lighter than Panel in Light. -->
-                     <SolidColorBrush x:Key="Workspace.Elevated">#FFFFFF</SolidColorBrush>
+                    <!-- UIX-01 surface ladder, see Dark: Background = E1 content #F6F5F2, Panel = E2 chrome #EEECE8, Raised/Card/Overlay = E3/E4 white (fields are lighter than the
+                         page, no longer darker), Hover below Panel. Text #1D1C1A, Muted #5C5A55. Ratios in the comments below were measured on the Klassisch surfaces. -->
+                    <SolidColorBrush x:Key="Workspace.Background">#F6F5F2</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Panel">#EEECE8</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Raised">#FFFFFF</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Elevated">#FFFFFF</SolidColorBrush>
                                         <!-- UX review 2026-11-13: decorative lines (grid lines, section and panel edges, dividers, disabled outlines) were #A89F92, 2.22:1 on
                          Panel and 1.79:1 on Raised, so on the column head and the selected row the line vanished. #948A7D: 2.88:1 on Panel, 2.55:1 on
                          Background, 2.32:1 on Raised, 2.35:1 on AccentSurface, 3.17:1 on Card; still decorative (below 3:1), but visible. -->
@@ -467,39 +573,38 @@
                          #726858 is 3.37:1 on Hover, 3.75:1 on Raised, 3.79:1 on AccentSurface, 4.12:1 on Background, 4.64:1 on Panel/Overlay
                          and 5.12:1 on Card; every Light key that mirrors it below carries the same value. -->
                     <SolidColorBrush x:Key="Workspace.ControlBorder">#726858</SolidColorBrush>
-                    <SolidColorBrush x:Key="Workspace.Text">#1A1A1A</SolidColorBrush>
-                    <SolidColorBrush x:Key="Workspace.Muted">#575148</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Text">#1D1C1A</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Muted">#5C5A55</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.Accent">#803B06</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.AccentSurface">#E7D4BE</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.ToolbarToggleSurface">#7D7367</SolidColorBrush>
-                    <SolidColorBrush x:Key="Workspace.SegmentPressed">#CAC2B6</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.SegmentPressed">#DAD6D0</SolidColorBrush>
                     <!-- D0 surface tokens (see the Dark block). Light CardEdge equals ControlBorder; Overlay equals Panel. -->
-                    <SolidColorBrush x:Key="Workspace.Card">#FAF7F1</SolidColorBrush>
-                    <SolidColorBrush x:Key="Workspace.MediaBarScrim">#E6FAF7F1</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Card">#FFFFFF</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.MediaBarScrim">#E6FFFFFF</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.CardEdge">#726858</SolidColorBrush>
-                    <SolidColorBrush x:Key="Workspace.Overlay">#EFECE6</SolidColorBrush>
-                    <BoxShadows x:Key="Workspace.Shadow.Overlay">0 4 16 0 #26000000</BoxShadows>
+                    <SolidColorBrush x:Key="Workspace.Overlay">#FFFFFF</SolidColorBrush>
+                    <BoxShadows x:Key="Workspace.Shadow.Overlay">0 8 24 0 #26000000</BoxShadows>
                     <!-- D6: see Dark. -->
-                    <BoxShadows x:Key="MenuFlyoutBorderBoxShadow">0 4 16 0 #26000000</BoxShadows>
-                    <BoxShadows x:Key="FlyoutBorderBoxShadow">0 4 16 0 #26000000</BoxShadows>
-                    <BoxShadows x:Key="ComboBoxPopupBoxShadow">0 4 16 0 #26000000</BoxShadows>
-                    <BoxShadows x:Key="AutoCompleteBoxPopupBoxShadow">0 4 16 0 #26000000</BoxShadows>
-                    <BoxShadows x:Key="NotificationCardBoxShadows">0 4 16 0 #26000000</BoxShadows>
-                    <!-- FX-11: three elevation levels (Dock < Popup < Dialog) and focus/hover glow as theme tokens. -->
+                    <BoxShadows x:Key="MenuFlyoutBorderBoxShadow">0 8 24 0 #26000000</BoxShadows>
+                    <BoxShadows x:Key="FlyoutBorderBoxShadow">0 8 24 0 #26000000</BoxShadows>
+                    <BoxShadows x:Key="ComboBoxPopupBoxShadow">0 8 24 0 #26000000</BoxShadows>
+                    <BoxShadows x:Key="AutoCompleteBoxPopupBoxShadow">0 8 24 0 #26000000</BoxShadows>
+                    <BoxShadows x:Key="NotificationCardBoxShadows">0 8 24 0 #26000000</BoxShadows>
                     <BoxShadows x:Key="Workspace.Shadow.Dock">0 2 8 0 #1A000000</BoxShadows>
                     <BoxShadows x:Key="Workspace.Shadow.Popup">0 4 16 0 #26000000</BoxShadows>
                     <BoxShadows x:Key="Workspace.Shadow.Dialog">0 8 24 0 #33000000</BoxShadows>
                     <BoxShadows x:Key="Workspace.Shadow.FocusGlow">0 0 6 2 #40803B06</BoxShadows>
                     <BoxShadows x:Key="Workspace.Shadow.HoverGlow">0 0 4 1 #26803B06</BoxShadows>
-                    <SolidColorBrush x:Key="Workspace.Scrim">#66000000</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Scrim">#73000000</SolidColorBrush>
                     <!-- Reader post cards are workspace cards (D3): warm near-white Card on the Background page. Edge = ControlBorder
                          (= CardEdge), 4.12:1 against the page; card 1.24:1 above it. Active card: AccentSurface + accent edge. -->
                     <!-- Greentext: the study's #3F6D1A fell to 4.26:1 on the active card (AccentSurface); #386217
                          is 6.71:1 on the card, 4.97:1 on the active card and 5.40:1 on the page (opening post). -->
                     <SolidColorBrush x:Key="Workspace.ReaderGreentext">#386217</SolidColorBrush>
-                    <SolidColorBrush x:Key="Workspace.ReaderCodeSurface">#ECE7DD</SolidColorBrush>
-                    <SolidColorBrush x:Key="Workspace.ReaderSpoiler">#D3CDC2</SolidColorBrush>
-                    <SolidColorBrush x:Key="Workspace.Hover">#D2CABE</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.ReaderCodeSurface">#EFEDE8</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.ReaderSpoiler">#D9D5CC</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Hover">#E3E0DA</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.OnAccent">#FFFFFF</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.AccentHover">#9A4B0B</SolidColorBrush>
                     <!-- UX review 2026-11-13: AccentHover (#9A4B0B) is a solid-button surface (white text 6.20:1) but as a text colour it is 4.30:1 on
@@ -526,10 +631,10 @@
                     <SolidColorBrush x:Key="Workspace.Stats.DiskSurface">#C5DDD5</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.Stats.Read">#5B3E96</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.Stats.ReadSurface">#D9CFEC</SolidColorBrush>
-                    <SolidColorBrush x:Key="ButtonDefaultPrimaryForeground">#1A1A1A</SolidColorBrush>
-                    <SolidColorBrush x:Key="ButtonDefaultPointeroverBackground">#D2CABE</SolidColorBrush>
+                    <SolidColorBrush x:Key="ButtonDefaultPrimaryForeground">#1D1C1A</SolidColorBrush>
+                    <SolidColorBrush x:Key="ButtonDefaultPointeroverBackground">#E3E0DA</SolidColorBrush>
                     <SolidColorBrush x:Key="ButtonDefaultPressedBackground">#E7D4BE</SolidColorBrush>
-                    <SolidColorBrush x:Key="ButtonDefaultDisabledForeground">#575148</SolidColorBrush>
+                    <SolidColorBrush x:Key="ButtonDefaultDisabledForeground">#5C5A55</SolidColorBrush>
                     <SolidColorBrush x:Key="ButtonDefaultDisabledBorderBrush">#948A7D</SolidColorBrush>
                     <SolidColorBrush x:Key="ButtonDefaultPointeroverBorderBrush">#726858</SolidColorBrush>
                     <SolidColorBrush x:Key="ButtonDefaultPressedBorderBrush">#803B06</SolidColorBrush>
@@ -541,10 +646,10 @@
                     <SolidColorBrush x:Key="ButtonSolidPrimaryPressedBackground">#662F05</SolidColorBrush>
                     <SolidColorBrush x:Key="ButtonSolidPrimaryPressedForeground">#FFFFFF</SolidColorBrush>
                     <SolidColorBrush x:Key="ButtonSolidPrimaryPressedBorderBrush">#662F05</SolidColorBrush>
-                    <SolidColorBrush x:Key="ButtonSolidDisabledBackground">#DBD5CB</SolidColorBrush>
-                    <SolidColorBrush x:Key="ButtonSolidDisabledForeground">#575148</SolidColorBrush>
+                    <SolidColorBrush x:Key="ButtonSolidDisabledBackground">#FFFFFF</SolidColorBrush>
+                    <SolidColorBrush x:Key="ButtonSolidDisabledForeground">#5C5A55</SolidColorBrush>
                     <SolidColorBrush x:Key="ButtonSolidDisabledBorderBrush">#948A7D</SolidColorBrush>
-                    <SolidColorBrush x:Key="DataGridRowPointeroverBackground">#D2CABE</SolidColorBrush>
+                    <SolidColorBrush x:Key="DataGridRowPointeroverBackground">#E3E0DA</SolidColorBrush>
                     <SolidColorBrush x:Key="DataGridRowSelectedBackground">#E7D4BE</SolidColorBrush>
                     <SolidColorBrush x:Key="DataGridRowSelectedPointeroverBackground">#E7D4BE</SolidColorBrush>
                     <SolidColorBrush x:Key="DataGridCellFocusBorderBrush">#803B06</SolidColorBrush>
@@ -583,12 +688,12 @@
                     <SolidColorBrush x:Key="TextBlockSelectionBackground">#803B06</SolidColorBrush>
                     <SolidColorBrush x:Key="TextBlockSelectionForeground">#FFFFFF</SolidColorBrush>
                     <!-- LW-06 N6b/N9: Semi's 62 % black is 4.28:1 on fields and 4.31:1 in menus; use Workspace.Muted. -->
-                    <SolidColorBrush x:Key="TextBoxPlaceholderForeground">#575148</SolidColorBrush>
-                    <SolidColorBrush x:Key="ComboBoxSelectorPlaceHolderForeground">#575148</SolidColorBrush>
-                    <SolidColorBrush x:Key="MenuItemInputGestureTextForeground">#575148</SolidColorBrush>
+                    <SolidColorBrush x:Key="TextBoxPlaceholderForeground">#5C5A55</SolidColorBrush>
+                    <SolidColorBrush x:Key="ComboBoxSelectorPlaceHolderForeground">#5C5A55</SolidColorBrush>
+                    <SolidColorBrush x:Key="MenuItemInputGestureTextForeground">#5C5A55</SolidColorBrush>
                     <!-- C1 chips: the outline is LW-06 Workspace.ControlBorder (#726858, 3.3:1 or more on Background, Panel,
                          Raised, Hover and AccentSurface). -->
-                    <SolidColorBrush x:Key="Workspace.ChipSurface">#DBD5CB</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.ChipSurface">#FFFFFF</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.ChipBorder">#726858</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.ChipSourceBorder">#726858</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.ChipExcludeBorder">#A52736</SolidColorBrush>
@@ -599,23 +704,23 @@
                     <!-- #2E6B3A was 4.39:1 on ChipSurface; #275D33 is 5.33:1 on ChipSurface and 6.60:1 on Panel. -->
                     <SolidColorBrush x:Key="Workspace.TagCategory.Character">#275D33</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.TagCategory.Meta">#795100</SolidColorBrush>
-                    <SolidColorBrush x:Key="Workspace.TagCategory.General">#575148</SolidColorBrush>
-                    <SolidColorBrush x:Key="ClosableTagForeground">#1A1A1A</SolidColorBrush>
-                    <SolidColorBrush x:Key="ClosableTagBackground">#DBD5CB</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.TagCategory.General">#5C5A55</SolidColorBrush>
+                    <SolidColorBrush x:Key="ClosableTagForeground">#1D1C1A</SolidColorBrush>
+                    <SolidColorBrush x:Key="ClosableTagBackground">#FFFFFF</SolidColorBrush>
                     <SolidColorBrush x:Key="ClosableTagBorder">#726858</SolidColorBrush>
-                    <SolidColorBrush x:Key="ClosableTagCloseButtonForeground">#575148</SolidColorBrush>
-                    <SolidColorBrush x:Key="ClosableTagCloseButtonPointeroverForeground">#1A1A1A</SolidColorBrush>
+                    <SolidColorBrush x:Key="ClosableTagCloseButtonForeground">#5C5A55</SolidColorBrush>
+                    <SolidColorBrush x:Key="ClosableTagCloseButtonPointeroverForeground">#1D1C1A</SolidColorBrush>
                     <SolidColorBrush x:Key="ClosableTagCloseButtonPressedForeground">#803B06</SolidColorBrush>
                     <!-- UX review 2026-11-13: see the Dark block. Light overlays were pure white (#FFFFFF, cold against the warm palette) with a
                          5 % hover row (1.09:1) and an 8 % edge (1.15:1); the resting line tab label was 4.40:1. Overlay #EFECE6 with a
                          ControlBorder edge (4.64:1 on Panel), Text 14.76:1 and Muted 6.66:1 on it, Text 10.72:1 on Hover. -->
-                    <SolidColorBrush x:Key="MenuFlyoutBackground">#EFECE6</SolidColorBrush>
-                    <SolidColorBrush x:Key="ComboBoxPopupBackground">#EFECE6</SolidColorBrush>
-                    <SolidColorBrush x:Key="AutoCompleteBoxPopupBackground">#EFECE6</SolidColorBrush>
-                    <SolidColorBrush x:Key="PopConfirmBackground">#EFECE6</SolidColorBrush>
-                    <SolidColorBrush x:Key="NotificationCardBackground">#EFECE6</SolidColorBrush>
-                    <SolidColorBrush x:Key="FlyoutBackground">#EFECE6</SolidColorBrush>
-                    <SolidColorBrush x:Key="ToolTipBackground">#EFECE6</SolidColorBrush>
+                    <SolidColorBrush x:Key="MenuFlyoutBackground">#FFFFFF</SolidColorBrush>
+                    <SolidColorBrush x:Key="ComboBoxPopupBackground">#FFFFFF</SolidColorBrush>
+                    <SolidColorBrush x:Key="AutoCompleteBoxPopupBackground">#FFFFFF</SolidColorBrush>
+                    <SolidColorBrush x:Key="PopConfirmBackground">#FFFFFF</SolidColorBrush>
+                    <SolidColorBrush x:Key="NotificationCardBackground">#FFFFFF</SolidColorBrush>
+                    <SolidColorBrush x:Key="FlyoutBackground">#FFFFFF</SolidColorBrush>
+                    <SolidColorBrush x:Key="ToolTipBackground">#FFFFFF</SolidColorBrush>
                     <SolidColorBrush x:Key="MenuFlyoutBorderBrush">#726858</SolidColorBrush>
                     <SolidColorBrush x:Key="ComboBoxPopupBorderBrush">#726858</SolidColorBrush>
                     <SolidColorBrush x:Key="AutoCompleteBoxPopupBorderBrush">#726858</SolidColorBrush>
@@ -623,45 +728,45 @@
                     <SolidColorBrush x:Key="NotificationCardBorderBrush">#726858</SolidColorBrush>
                     <SolidColorBrush x:Key="FlyoutBorderBrush">#726858</SolidColorBrush>
                     <SolidColorBrush x:Key="ToolTipBorderBrush">#726858</SolidColorBrush>
-                    <SolidColorBrush x:Key="ToolTipForeground">#1A1A1A</SolidColorBrush>
-                    <SolidColorBrush x:Key="FlyoutForeground">#1A1A1A</SolidColorBrush>
-                    <SolidColorBrush x:Key="PopConfirmContentForeground">#575148</SolidColorBrush>
-                    <SolidColorBrush x:Key="MenuItemPointeroverBackground">#D2CABE</SolidColorBrush>
-                    <SolidColorBrush x:Key="ComboBoxItemPointeroverBackground">#D2CABE</SolidColorBrush>
-                    <SolidColorBrush x:Key="ComboBoxItemFocusBackground">#D2CABE</SolidColorBrush>
-                    <SolidColorBrush x:Key="ListBoxItemPointeroverBackground">#D2CABE</SolidColorBrush>
-                    <SolidColorBrush x:Key="TabItemLineHeaderPointeroverBackground">#D2CABE</SolidColorBrush>
-                    <SolidColorBrush x:Key="ComboBoxSelectorPointeroverBackground">#D2CABE</SolidColorBrush>
+                    <SolidColorBrush x:Key="ToolTipForeground">#1D1C1A</SolidColorBrush>
+                    <SolidColorBrush x:Key="FlyoutForeground">#1D1C1A</SolidColorBrush>
+                    <SolidColorBrush x:Key="PopConfirmContentForeground">#5C5A55</SolidColorBrush>
+                    <SolidColorBrush x:Key="MenuItemPointeroverBackground">#E3E0DA</SolidColorBrush>
+                    <SolidColorBrush x:Key="ComboBoxItemPointeroverBackground">#E3E0DA</SolidColorBrush>
+                    <SolidColorBrush x:Key="ComboBoxItemFocusBackground">#E3E0DA</SolidColorBrush>
+                    <SolidColorBrush x:Key="ListBoxItemPointeroverBackground">#E3E0DA</SolidColorBrush>
+                    <SolidColorBrush x:Key="TabItemLineHeaderPointeroverBackground">#E3E0DA</SolidColorBrush>
+                    <SolidColorBrush x:Key="ComboBoxSelectorPointeroverBackground">#E3E0DA</SolidColorBrush>
                     <SolidColorBrush x:Key="MenuItemPressedBackground">#E7D4BE</SolidColorBrush>
                     <SolidColorBrush x:Key="ComboBoxItemPressedBackground">#E7D4BE</SolidColorBrush>
                     <SolidColorBrush x:Key="ListBoxItemPressedBackground">#E7D4BE</SolidColorBrush>
                     <SolidColorBrush x:Key="TabItemLineHeaderPressedBackground">#E7D4BE</SolidColorBrush>
                     <SolidColorBrush x:Key="ComboBoxSelectorPressedBackground">#E7D4BE</SolidColorBrush>
-                    <SolidColorBrush x:Key="MenuItemForeground">#1A1A1A</SolidColorBrush>
-                    <SolidColorBrush x:Key="MenuItemPointeroverForeground">#1A1A1A</SolidColorBrush>
-                    <SolidColorBrush x:Key="ComboBoxItemForeground">#1A1A1A</SolidColorBrush>
-                    <SolidColorBrush x:Key="ComboBoxItemPointeroverForeground">#1A1A1A</SolidColorBrush>
-                    <SolidColorBrush x:Key="ComboBoxItemFocusForeground">#1A1A1A</SolidColorBrush>
-                    <SolidColorBrush x:Key="ComboBoxItemPressedForeground">#1A1A1A</SolidColorBrush>
-                    <SolidColorBrush x:Key="ComboBoxItemSelectedForeground">#1A1A1A</SolidColorBrush>
-                    <SolidColorBrush x:Key="ListBoxItemPointeroverForeground">#1A1A1A</SolidColorBrush>
-                    <SolidColorBrush x:Key="ListBoxItemPressedForeground">#1A1A1A</SolidColorBrush>
-                    <SolidColorBrush x:Key="ListBoxItemSelectedForeground">#1A1A1A</SolidColorBrush>
-                    <SolidColorBrush x:Key="MenuItemDisabledForeground">#575148</SolidColorBrush>
-                    <SolidColorBrush x:Key="MenuItemDisabledInputGestureTextForeground">#575148</SolidColorBrush>
-                    <SolidColorBrush x:Key="ListBoxItemDisabledForeground">#575148</SolidColorBrush>
-                    <SolidColorBrush x:Key="TabItemHeaderDisabledForeground">#575148</SolidColorBrush>
+                    <SolidColorBrush x:Key="MenuItemForeground">#1D1C1A</SolidColorBrush>
+                    <SolidColorBrush x:Key="MenuItemPointeroverForeground">#1D1C1A</SolidColorBrush>
+                    <SolidColorBrush x:Key="ComboBoxItemForeground">#1D1C1A</SolidColorBrush>
+                    <SolidColorBrush x:Key="ComboBoxItemPointeroverForeground">#1D1C1A</SolidColorBrush>
+                    <SolidColorBrush x:Key="ComboBoxItemFocusForeground">#1D1C1A</SolidColorBrush>
+                    <SolidColorBrush x:Key="ComboBoxItemPressedForeground">#1D1C1A</SolidColorBrush>
+                    <SolidColorBrush x:Key="ComboBoxItemSelectedForeground">#1D1C1A</SolidColorBrush>
+                    <SolidColorBrush x:Key="ListBoxItemPointeroverForeground">#1D1C1A</SolidColorBrush>
+                    <SolidColorBrush x:Key="ListBoxItemPressedForeground">#1D1C1A</SolidColorBrush>
+                    <SolidColorBrush x:Key="ListBoxItemSelectedForeground">#1D1C1A</SolidColorBrush>
+                    <SolidColorBrush x:Key="MenuItemDisabledForeground">#5C5A55</SolidColorBrush>
+                    <SolidColorBrush x:Key="MenuItemDisabledInputGestureTextForeground">#5C5A55</SolidColorBrush>
+                    <SolidColorBrush x:Key="ListBoxItemDisabledForeground">#5C5A55</SolidColorBrush>
+                    <SolidColorBrush x:Key="TabItemHeaderDisabledForeground">#5C5A55</SolidColorBrush>
                     <SolidColorBrush x:Key="TextBlockDisabledForeground">#575148</SolidColorBrush>
                     <!-- Line tabs (Threads/Boards): resting label Muted, hover/selected label Text; the 2-px pipe is ControlBorder on hover,
                          the accent when pressed or selected (7.00:1 on Panel). -->
-                    <SolidColorBrush x:Key="TabItemLineHeaderForeground">#575148</SolidColorBrush>
-                    <SolidColorBrush x:Key="TabItemLineHeaderPointeroverForeground">#1A1A1A</SolidColorBrush>
-                    <SolidColorBrush x:Key="TabItemLineHeaderSelectedForeground">#1A1A1A</SolidColorBrush>
+                    <SolidColorBrush x:Key="TabItemLineHeaderForeground">#5C5A55</SolidColorBrush>
+                    <SolidColorBrush x:Key="TabItemLineHeaderPointeroverForeground">#1D1C1A</SolidColorBrush>
+                    <SolidColorBrush x:Key="TabItemLineHeaderSelectedForeground">#1D1C1A</SolidColorBrush>
                     <SolidColorBrush x:Key="TabItemLinePipePointeroverBorderBrush">#726858</SolidColorBrush>
                     <SolidColorBrush x:Key="TabItemLinePipePressedBorderBrush">#803B06</SolidColorBrush>
                     <!-- Selectors are Raised like buttons (outline ControlBorder); hover Hover, pressed AccentSurface with the accent edge. -->
-                    <SolidColorBrush x:Key="ComboBoxSelectorBackground">#DBD5CB</SolidColorBrush>
-                    <SolidColorBrush x:Key="ComboBoxSelectorFocusBackground">#DBD5CB</SolidColorBrush>
+                    <SolidColorBrush x:Key="ComboBoxSelectorBackground">#FFFFFF</SolidColorBrush>
+                    <SolidColorBrush x:Key="ComboBoxSelectorFocusBackground">#FFFFFF</SolidColorBrush>
                     <!-- In Light the red close hover itself is 4.80:1 on Panel; its edge is the same red. -->
                     <SolidColorBrush x:Key="Workspace.CaptionCloseEdge">#C42B1C</SolidColorBrush>
                     <!-- UX review 2026-11-13 (Light list 4, 7, 12, 13, 14, 15): Semi's translucent greys and its blue left in Light.
@@ -670,10 +775,10 @@
                          on Panel, the Workspace.ControlBorder value of the hover-contrast pass), checked and hover states in the accent tones.
                          Expander text, chevron and rule, the menu/command/date separators (8 % black, 1.16:1) and the one settings slider use palette
                          values; separators and the slider ticks are the decorative border (#948A7D, 2.88:1), the slider track is ProgressTrack. -->
-                    <SolidColorBrush x:Key="CheckBoxDisabledForeground">#575148</SolidColorBrush>
-                    <SolidColorBrush x:Key="RadioButtonDisabledForeground">#575148</SolidColorBrush>
-                    <SolidColorBrush x:Key="ExpanderHeaderDisabledForeground">#575148</SolidColorBrush>
-                    <SolidColorBrush x:Key="TextBoxDisabledForeground">#575148</SolidColorBrush>
+                    <SolidColorBrush x:Key="CheckBoxDisabledForeground">#5C5A55</SolidColorBrush>
+                    <SolidColorBrush x:Key="RadioButtonDisabledForeground">#5C5A55</SolidColorBrush>
+                    <SolidColorBrush x:Key="ExpanderHeaderDisabledForeground">#5C5A55</SolidColorBrush>
+                    <SolidColorBrush x:Key="TextBoxDisabledForeground">#5C5A55</SolidColorBrush>
                     <SolidColorBrush x:Key="RadioButtonUncheckIconDefaultBorderBrush">#726858</SolidColorBrush>
                     <SolidColorBrush x:Key="RadioButtonUncheckIconPointeroverBorderBrush">#803B06</SolidColorBrush>
                     <SolidColorBrush x:Key="RadioButtonUncheckIconPressedBorderBrush">#662F05</SolidColorBrush>
@@ -683,9 +788,9 @@
                     <SolidColorBrush x:Key="RadioButtonCheckIconPointeroverBorderBrush">#9A4B0B</SolidColorBrush>
                     <SolidColorBrush x:Key="RadioButtonCheckIconPressedBackground">#662F05</SolidColorBrush>
                     <SolidColorBrush x:Key="RadioButtonCheckIconPressedBorderBrush">#662F05</SolidColorBrush>
-                    <SolidColorBrush x:Key="ExpanderIconForeground">#575148</SolidColorBrush>
-                    <SolidColorBrush x:Key="ExpanderContentForeground">#1A1A1A</SolidColorBrush>
-                    <SolidColorBrush x:Key="ExpanderHeaderForeground">#1A1A1A</SolidColorBrush>
+                    <SolidColorBrush x:Key="ExpanderIconForeground">#5C5A55</SolidColorBrush>
+                    <SolidColorBrush x:Key="ExpanderContentForeground">#1D1C1A</SolidColorBrush>
+                    <SolidColorBrush x:Key="ExpanderHeaderForeground">#1D1C1A</SolidColorBrush>
                     <SolidColorBrush x:Key="ExpanderSeparatorBorderBrush">#948A7D</SolidColorBrush>
                     <SolidColorBrush x:Key="MenuItemSeparatorBackground">#948A7D</SolidColorBrush>
                     <SolidColorBrush x:Key="CommandBarSeparatorBackground">#948A7D</SolidColorBrush>
@@ -768,19 +873,19 @@
                     <SolidColorBrush x:Key="ToggleSwitchContainerCheckedDisabledBackground">#948A7D</SolidColorBrush>
                     <SolidColorBrush x:Key="ToggleSwitchIndicatorBackground">#FFFFFF</SolidColorBrush>
                     <!-- Reader aliases follow the app palette until the post area supplies a classic scheme. -->
-                    <SolidColorBrush x:Key="Reader.Canvas">#E3DFD8</SolidColorBrush>
-                    <SolidColorBrush x:Key="Reader.Card">#FAF7F1</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Canvas">#F6F5F2</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Card">#FFFFFF</SolidColorBrush>
                     <SolidColorBrush x:Key="Reader.Selected">#E7D4BE</SolidColorBrush>
-                    <SolidColorBrush x:Key="Reader.Hover">#D2CABE</SolidColorBrush>
-                    <SolidColorBrush x:Key="Reader.HoverCard">#FAF7F1</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Hover">#E3E0DA</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.HoverCard">#FFFFFF</SolidColorBrush>
                     <SolidColorBrush x:Key="Reader.Edge">#726858</SolidColorBrush>
-                    <SolidColorBrush x:Key="Reader.Text">#1A1A1A</SolidColorBrush>
-                    <SolidColorBrush x:Key="Reader.Muted">#575148</SolidColorBrush>
-                    <SolidColorBrush x:Key="Reader.Author">#575148</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Text">#1D1C1A</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Muted">#5C5A55</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Author">#5C5A55</SolidColorBrush>
                     <SolidColorBrush x:Key="Reader.Link">#803B06</SolidColorBrush>
                     <SolidColorBrush x:Key="Reader.Greentext">#386217</SolidColorBrush>
-                    <SolidColorBrush x:Key="Reader.Code">#ECE7DD</SolidColorBrush>
-                    <SolidColorBrush x:Key="Reader.Spoiler">#D3CDC2</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Code">#EFEDE8</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Spoiler">#D9D5CC</SolidColorBrush>
                     <SolidColorBrush x:Key="Reader.Border">#726858</SolidColorBrush>
                     <SolidColorBrush x:Key="Reader.OnLink">#FFFFFF</SolidColorBrush>
                     <SolidColorBrush x:Key="Reader.Warning">#795100</SolidColorBrush>
@@ -830,17 +935,16 @@
                (Overlay + ControlBorder, radius 8: an in-window overlay), plus workspace-section-flush (a section with inset 0 for
                content that runs to the edge: tables, media grids, reader content, a frame that brings its own insets).
                Border.panel and Border.raised are retired.
-             Radius: None 0 (window, title bar, caption, tab/nav bars, transport), Badge 3 (marks under 20 dip),
-               Control 5 (buttons, inputs, sections, cards, tiles), Group 8 (overlays, dialog body),
+             Radius: None 0 (window, title bar, caption, tab/nav bars, transport), Badge 2 (marks under 24 dip),
+               Control 4 (buttons, inputs, sections, cards, tiles), Group 8 (overlays, dialog body),
                Chip 12 (pill at 24 dip), ChipCompact 9 (pill at 18 dip). Circles use Width/2 locally.
              Size: Control 30 (button), Input 32 (text box, combo box, column head), InputProminent 36 (Downloads URL entry), Nav 36, Chip 24, ChipCompact 18,
-               TitleBar 48 (code mirror WorkspaceMetrics.TitleBarHeight), Caption 44 (caption-button width),
+               TitleBar 40 (code mirror WorkspaceMetrics.TitleBarHeight), Caption 44 (caption-button width),
                Icon 16, IconCaption 10. Row heights stay in code (WorkspaceMetrics, density setting).
              Space: 2/4/8/12/16/24/32. Inset: Section, Message, Footer, Chip, ChipCompact, Card, Overlay, Page (12, page margin).
              Text: Caption 11, Meta 12, Body 13, Section 14, Subtitle 16, Title 20 (the brand's 19 is a special case).
              From code bind a resource, e.g. control[!Border.CornerRadiusProperty] = new DynamicResourceExtension(key). -->
-        <!-- Shared composition values. Density remains the existing preference,
-             not a new setting and not an instruction to compact every surface. -->
+        <!-- Shared composition values and fallbacks for dynamic appearance resources. -->
         <x:Double x:Key="Workspace.Space.2">2</x:Double>
         <x:Double x:Key="Workspace.Space.4">4</x:Double>
         <x:Double x:Key="Workspace.Space.8">8</x:Double>
@@ -871,6 +975,7 @@
         </ResourceDictionary>
         <x:Double x:Key="Workspace.Text.HeaderMetricTitle">10</x:Double>
         <x:Double x:Key="Workspace.Text.Caption">11</x:Double>
+        <x:Double x:Key="Workspace.Text.Small">12</x:Double>
         <!-- UI font (Inter) and reading font of post bodies only (bundled Noto Sans subset, Inter for missing glyphs).
              These are the static defaults; ReaderFonts.Apply republishes both keys in Application.Resources with the
              platform's installed CJK families appended, the active UI language's regional variant first. -->
@@ -878,20 +983,29 @@
         <FontFamily x:Key="Workspace.Font.Reading">avares://MeowChan/Assets/Fonts#Noto Sans, avares://Avalonia.Fonts.Inter/Assets#Inter</FontFamily>
         <FontFamily x:Key="Workspace.Font.Mono">monospace</FontFamily>
         <x:Double x:Key="Workspace.Text.Body">13</x:Double>
+        <x:Double x:Key="Workspace.Text.BodyStrong">13</x:Double>
         <x:Double x:Key="Workspace.Text.Meta">12</x:Double>
         <x:Double x:Key="Workspace.Text.Section">14</x:Double>
-        <x:Double x:Key="Workspace.Text.Subtitle">16</x:Double>
-        <x:Double x:Key="Workspace.Text.Title">20</x:Double>
+        <x:Double x:Key="Workspace.Text.Subtitle">15</x:Double>
+        <x:Double x:Key="Workspace.Text.Title">18</x:Double>
+        <x:Double x:Key="Workspace.Text.Display">24</x:Double>
         <!-- Typography pass (15.11.): the reading line height, 1.4 x the body size, for running text of several lines (help popovers).
              Not a Workspace.Text.* key: those are the type scale. Single-line labels and table cells keep the font's own line height. -->
+        <x:Double x:Key="Workspace.LineHeight.Caption">14</x:Double>
+        <x:Double x:Key="Workspace.LineHeight.Small">16</x:Double>
         <x:Double x:Key="Workspace.LineHeight.Body">18</x:Double>
+        <x:Double x:Key="Workspace.LineHeight.Subtitle">20</x:Double>
+        <x:Double x:Key="Workspace.LineHeight.Title">24</x:Double>
+        <x:Double x:Key="Workspace.LineHeight.Display">32</x:Double>
         <!-- The widest a column of running text gets (HelpPopover.MaxContentWidth): about 60 to 65 characters of body text. -->
         <x:Double x:Key="Workspace.Size.ReadingWidth">400</x:Double>
         <x:Double x:Key="Workspace.Size.ToastWidth">420</x:Double>
         <x:Double x:Key="Workspace.Size.ToastTextHeight">160</x:Double>
         <CornerRadius x:Key="Workspace.Radius.None">0</CornerRadius>
-        <CornerRadius x:Key="Workspace.Radius.Badge">3</CornerRadius>
-        <CornerRadius x:Key="Workspace.Radius.Control">5</CornerRadius>
+        <CornerRadius x:Key="Workspace.Radius.Badge">2</CornerRadius>
+        <CornerRadius x:Key="Workspace.Radius.Control">4</CornerRadius>
+        <CornerRadius x:Key="Workspace.Radius.ControlStart">4,0,0,4</CornerRadius>
+        <CornerRadius x:Key="Workspace.Radius.ControlEnd">0,4,4,0</CornerRadius>
         <CornerRadius x:Key="Workspace.Radius.Group">8</CornerRadius>
         <CornerRadius x:Key="Workspace.Radius.Chip">12</CornerRadius>
         <CornerRadius x:Key="Workspace.Radius.ChipCompact">9</CornerRadius>
@@ -920,7 +1034,7 @@
         <x:Double x:Key="Workspace.Size.TagPill">28</x:Double>
         <x:Double x:Key="Workspace.Size.TagKey">16</x:Double>
         <x:Double x:Key="Workspace.Space.TagKey">6</x:Double>
-        <x:Double x:Key="Workspace.Size.TitleBar">48</x:Double>
+        <x:Double x:Key="Workspace.Size.TitleBar">40</x:Double>
         <x:Double x:Key="Workspace.Size.Caption">44</x:Double>
         <x:Double x:Key="Workspace.Size.Icon">16</x:Double>
         <x:Double x:Key="Workspace.Size.IconCaption">10</x:Double>
@@ -974,7 +1088,7 @@
              cut by 8 dip (the clip rectangle is the control's own, measured from the ring's shifted origin). -->
         <Template x:Key="Workspace.FocusAdorner">
             <Border Classes="workspace-focus-ring" BorderBrush="{DynamicResource Workspace.Accent}" BorderThickness="2"
-                    CornerRadius="{StaticResource Workspace.Radius.Control}" Margin="-4"
+                    CornerRadius="{DynamicResource Workspace.Shape.Radius.Control}" Margin="-4"
                     AdornerLayer.IsClipEnabled="False" IsHitTestVisible="False">
                 <Border BorderBrush="{DynamicResource Workspace.Background}" BorderThickness="1"
                         CornerRadius="{StaticResource Workspace.Radius.Badge}" IsHitTestVisible="False" />
@@ -985,7 +1099,7 @@
         <Template x:Key="Workspace.ViewportFocusAdorner">
             <Panel AdornerLayer.IsClipEnabled="True" IsHitTestVisible="False">
                 <Border BorderBrush="{DynamicResource Workspace.Accent}" BorderThickness="2"
-                        CornerRadius="{StaticResource Workspace.Radius.Control}" Margin="-4">
+                        CornerRadius="{DynamicResource Workspace.Shape.Radius.Control}" Margin="-4">
                     <Border BorderBrush="{DynamicResource Workspace.Background}" BorderThickness="1"
                             CornerRadius="{StaticResource Workspace.Radius.Badge}" />
                 </Border>
@@ -994,7 +1108,7 @@
         <!-- Templated controls also clip at their own bounds. Keep both strokes inside those bounds. -->
         <Template x:Key="Workspace.InsetViewportFocusAdorner">
             <Border BorderBrush="{DynamicResource Workspace.Accent}" BorderThickness="2"
-                    CornerRadius="{StaticResource Workspace.Radius.Control}" AdornerLayer.IsClipEnabled="True" IsHitTestVisible="False">
+                    CornerRadius="{DynamicResource Workspace.Shape.Radius.Control}" AdornerLayer.IsClipEnabled="True" IsHitTestVisible="False">
                 <Border BorderBrush="{DynamicResource Workspace.Background}" BorderThickness="1"
                         CornerRadius="{StaticResource Workspace.Radius.Badge}" />
             </Border>
@@ -1031,8 +1145,8 @@
     <Style Selector="Window.workspace-advanced TextBlock.inline-thread-id"><Setter Property="IsVisible" Value="False" /></Style>
     <Style Selector="Border.shell-bar">
         <Setter Property="Background" Value="{DynamicResource Workspace.Panel}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Border}" />
-        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
     </Style>
     <Style Selector="Border.settings-divider"><Setter Property="Padding" Value="0,8" /><Setter Property="BorderThickness" Value="0,0,0,1" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Border}" /></Style>
     <Style Selector="Grid.settings-actions">
@@ -1050,19 +1164,7 @@
             </DataTemplate>
         </Setter>
     </Style>
-    <Style Selector="Button">
-        <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" />
-        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
-        <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="HorizontalAlignment" Value="Stretch" />
-        <Setter Property="VerticalAlignment" Value="Stretch" />
-        <Setter Property="FontWeight" Value="Normal" />
-        <Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Control}" /><Setter Property="Padding" Value="{StaticResource Workspace.Inset.Button}" />
-        <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Control}" /><Setter Property="FontSize" Value="{StaticResource Workspace.Text.Body}" />
-    </Style>
     <Style Selector="Button.primary">
-        <Setter Property="Theme" Value="{DynamicResource SolidButton}" />
         <Setter Property="Background" Value="{DynamicResource Workspace.Accent}" /><Setter Property="Foreground" Value="{DynamicResource Workspace.OnAccent}" />
         <Setter Property="FontWeight" Value="SemiBold" /><Setter Property="BorderThickness" Value="0" />
     </Style>
@@ -1170,7 +1272,7 @@
     </Style>
     <Style Selector="Button.nav:disabled TextBlock, Button.nav:disabled:pointerover TextBlock, Button.nav.selected:disabled TextBlock"><Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" /></Style>
     <Style Selector="Button.nav:disabled Path, Button.nav:disabled:pointerover Path, Button.nav.selected:disabled Path"><Setter Property="Stroke" Value="{DynamicResource Workspace.Muted}" /></Style>
-    <Style Selector="TextBox, ComboBox, NumericUpDown"><Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Input}" /><Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Body.Size}" /></Style>
+    <Style Selector="TextBox, NumericUpDown"><Setter Property="MinHeight" Value="{DynamicResource Workspace.Layout.ControlHeight.Active}" /><Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Body.Size}" /></Style>
     <!-- Semi's translucent dark-blue selection has little contrast on dark fields.
          Keep its native presenter and retained-selection behavior with an opaque pair. -->
     <Style Selector="TextBox">
@@ -1185,14 +1287,17 @@
     <Style Selector="ComboBox.footer-mode"><Setter Property="MinHeight" Value="28" /><Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Small.Size}" /></Style>
     <Style Selector="DataGrid">
         <Setter Property="Background" Value="{DynamicResource Workspace.Panel}" /><Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
-        <Setter Property="BorderThickness" Value="0" /><Setter Property="RowHeight" Value="{x:Static desktop:WorkspaceMetrics.NormalRowHeight}" /><Setter Property="ColumnHeaderHeight" Value="{StaticResource Workspace.Size.Input}" /><Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Body.Size}" />
+        <Setter Property="BorderThickness" Value="0" /><Setter Property="RowHeight" Value="{DynamicResource Workspace.Layout.RowHeight.Active}" /><Setter Property="ColumnHeaderHeight" Value="{DynamicResource Workspace.Layout.ControlHeight.Active}" /><Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Body.Size}" />
         <Setter Property="GridLinesVisibility" Value="Horizontal" /><Setter Property="HorizontalGridLinesBrush" Value="{DynamicResource Workspace.Border}" />
     </Style>
     <!-- A populated table draws keyboard focus on its current cell or row inside the rows presenter. -->
     <Style Selector="DataGrid:not(:empty-rows):not(:empty-columns)">
         <Setter Property="FocusAdorner" Value="{x:Null}" />
     </Style>
-    <!-- Polish 05.12.: the head's text starts on the same line as the cell text below it (DataGridCell Padding 12,0), not 2 dip left of it. -->
+    <Style Selector="DataGrid.workspace-compact-table">
+        <Setter Property="RowHeight" Value="{DynamicResource Workspace.Layout.RowHeight.Compact}" />
+    </Style>
+    <!-- Align column headings with the text below them. -->
     <Style Selector="DataGridColumnHeader">
         <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" /><Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
         <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Small.Size}" /><Setter Property="Padding" Value="12,7" />
@@ -1243,30 +1348,14 @@
     <Style Selector="ListBox.workspace-selection-bar ListBoxItem:selected /template/ ContentPresenter">
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" /><Setter Property="BorderThickness" Value="3,0,0,0" />
     </Style>
-    <!-- Rows of menus, drop-downs and plain lists (UX review 2026-11-13). Semi's rows had a translucent hover (1.09:1 to 1.42:1) and no edge.
-         Each row reserves a 1-px edge, transparent at rest; the padding gives it back (Semi's 16,8 menu and 12,8 drop-down/list insets), so
-         rows keep their size. Hover (menus: the highlighted row, :selected, also by keyboard) shows it in ControlBorder (3.34:1 / 3.37:1 on
-         Hover, 4.59:1 / 4.64:1 on Overlay), pressed in the accent. A chosen drop-down or list row is AccentSurface with a 3-px accent bar at its
-         start edge (5.14:1 / 5.72:1), never the tint alone. Lists with their own row design (reader posts, tile grids, chip lists, the
-         selection-bar lists above) keep it. The list selectors use the child combinator (a row's logical parent is its ListBox): a row of an inner
-         list never matches through an outer list, and rows do not collect one class activator per ListBox ancestor. Template parts checked against Semi 12.1.0.1: MenuItem Border#PART_LayoutRoot, ComboBoxItem and
-         ListBoxItem ContentPresenter#PART_ContentPresenter, each binding BorderBrush, BorderThickness and Padding from the row. -->
-    <!-- Rule 2.11: a menu item's tip (a disabled entry's reason) opens beside the menu, not over the entries below it. -->
-    <Style Selector="MenuItem"><Setter Property="BorderBrush" Value="Transparent" /><Setter Property="BorderThickness" Value="1" /><Setter Property="Padding" Value="{StaticResource Workspace.Inset.MenuItem}" /></Style>
-    <Style Selector="ContextMenu MenuItem, MenuFlyoutPresenter MenuItem, Menu MenuItem MenuItem"><Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Control}" />
-        <Setter Property="ToolTip.Placement" Value="Right" /><Setter Property="ToolTip.HorizontalOffset" Value="8" /></Style>
-    <Style Selector="ContextMenu MenuItem:not(:separator), MenuFlyoutPresenter MenuItem:not(:separator), Menu MenuItem MenuItem:not(:separator)">
-        <Setter Property="Template" Value="{StaticResource Workspace.PopupMenuItemTemplate}" />
+    <!-- A disabled menu entry's reason opens beside the menu so adjacent entries stay readable. -->
+    <Style Selector="ContextMenu MenuItem, MenuFlyoutPresenter MenuItem, Menu MenuItem MenuItem">
+        <Setter Property="ToolTip.Placement" Value="Right" /><Setter Property="ToolTip.HorizontalOffset" Value="8" />
     </Style>
+    <Style Selector="Menu"><Setter Property="ItemContainerTheme" Value="{DynamicResource Workspace.TopLevelMenuItem}" /></Style>
     <!-- CM1: every popup menu measures to its widest row (MenuLayout); both kinds of popup menu, from code and from XAML, take part. -->
     <Style Selector="ContextMenu, MenuFlyoutPresenter"><Setter Property="controls:MenuLayout.IsManaged" Value="True" /></Style>
     <Style Selector="Menu > MenuItem"><Setter Property="Padding" Value="15,0" /></Style>
-    <Style Selector="MenuItem:selected"><Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" /></Style>
-    <Style Selector="MenuItem:pressed"><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" /></Style>
-    <Style Selector="MenuItem:pressed /template/ Border#PART_LayoutRoot:pointerover">
-        <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
-    </Style>
     <!-- Group labels of the header menu (Reading, Collection, App): a small disabled line, not focusable, that names the entries below it. -->
     <Style Selector="MenuItem.menu-group-label">
         <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Caption.Size}" /><Setter Property="FontWeight" Value="SemiBold" />
@@ -1285,17 +1374,19 @@
     <Style Selector="Grid.gallery-menu-setting > :is(Control).gallery-menu-input">
         <Setter Property="Height" Value="{StaticResource Workspace.Size.Control}" />
     </Style>
-    <Style Selector="ComboBoxItem, ListBox:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table) > ListBoxItem:not(.chip-item)">
-        <Setter Property="BorderBrush" Value="Transparent" /><Setter Property="BorderThickness" Value="1" /><Setter Property="Padding" Value="11,7" />
+    <!-- Reserve the selection edge in every state so the label holds its position. Special-purpose lists own their row geometry. -->
+    <Style Selector="ComboBoxItem, ListBox:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table):not(.inspector-media-grid) > ListBoxItem:not(.chip-item)">
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="{DynamicResource Workspace.Accent.SelectionBar.LeftThickness}" />
+        <Setter Property="Padding" Value="10,4,12,4" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
-    <Style Selector="ComboBoxItem:pointerover, ListBox:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table) > ListBoxItem:not(.chip-item):pointerover">
-        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
-    </Style>
-    <Style Selector="ComboBoxItem:pressed, ListBox:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table) > ListBoxItem:not(.chip-item):pressed">
-        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
+    <Style Selector="ComboBoxItem">
+        <Setter Property="MinHeight" Value="{DynamicResource Workspace.Layout.RowHeight.Active}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
     </Style>
     <Style Selector="ComboBoxItem:selected, ListBox:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table):not(.inspector-media-grid):not(.inspector-recent-posts) > ListBoxItem:not(.chip-item):selected">
-        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" /><Setter Property="BorderThickness" Value="3,0,0,0" /><Setter Property="Padding" Value="9,8,12,8" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
     </Style>
 
     <!-- Tagging table heights are COMPLETE container heights, including the invariant selection edge.
@@ -1346,7 +1437,7 @@
         <Setter Property="FocusAdorner">
             <Template>
                 <Border BorderBrush="{DynamicResource Workspace.Accent}" BorderThickness="2"
-                        CornerRadius="{StaticResource Workspace.Radius.Control}" IsHitTestVisible="False">
+                        CornerRadius="{DynamicResource Workspace.Shape.Radius.Control}" IsHitTestVisible="False">
                     <Border BorderBrush="{DynamicResource Workspace.Background}" BorderThickness="1"
                             CornerRadius="{StaticResource Workspace.Radius.Badge}" IsHitTestVisible="False" />
                 </Border>
@@ -1362,7 +1453,7 @@
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Error}" />
     </Style>
     <Style Selector="TextBlock.workspace-field-label, SelectableTextBlock.workspace-field-label">
-        <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Body.Size}" /><Setter Property="FontWeight" Value="Medium" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Body.Size}" /><Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
     <Style Selector="TextBlock.workspace-help, SelectableTextBlock.workspace-help, TextBlock.workspace-meta, SelectableTextBlock.workspace-meta">
@@ -1435,8 +1526,14 @@
     <Style Selector="StackPanel.workspace-field"><Setter Property="Spacing" Value="{StaticResource Workspace.Space.4}" /></Style>
     <Style Selector="Border.workspace-section, Border.workspace-section-flush, Border.workspace-error, Border.workspace-warning, Border.workspace-info, Border.workspace-success, Border.workspace-status, Border.workspace-media-tools, Border.workspace-media-caption, Border.workspace-media-transport">
         <Setter Property="Background" Value="{DynamicResource Workspace.Panel}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Border}" />
-        <Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Control}" />
+        <Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
         <Setter Property="Padding" Value="{StaticResource Workspace.Inset.Section}" />
+    </Style>
+    <!-- UIX-02 (frame diet): a container is told apart by its surface step (Panel on Background, E2 on E1), not by an outline. Only the
+         semantic boxes above (error, warning, info, success, status) keep their coloured edge; the layout reads the real BorderThickness,
+         so nothing else moves. Lists and tables inside keep their hairline rows. -->
+    <Style Selector="Border.workspace-section, Border.workspace-section-flush, Border.workspace-media-tools, Border.workspace-media-caption, Border.workspace-media-transport">
+        <Setter Property="BorderThickness" Value="0" />
     </Style>
     <!-- DS-P4: the same surface with no inset, for content that runs to the edge (declared after the shared rule so the inset wins). -->
     <Style Selector="Border.workspace-section-flush"><Setter Property="Padding" Value="0" /></Style>
@@ -1453,7 +1550,7 @@
         <Setter Property="Background" Value="{DynamicResource Workspace.Panel}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
         <Setter Property="BorderThickness" Value="2,0,0,0" />
-        <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Control}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
         <Setter Property="Padding" Value="12,4" />
     </Style>
     <Style Selector="MenuItem.danger">
@@ -1478,7 +1575,7 @@
         <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.ChipCompact}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.ChipCompact}" />
         <Setter Property="Padding" Value="8,2" />
     </Style>
     <Style Selector="Border.workspace-status-chip SelectableTextBlock">
@@ -1501,22 +1598,15 @@
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" /><Setter Property="BorderThickness" Value="1" />
     </Style>
     <Style Selector="Border.inspector-preview-tile">
-        <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" />
-        <Setter Property="BorderThickness" Value="0" /><Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Control}" />
-    </Style>
-    <Style Selector="Border.inspector-preview-tile.inspector-opening-post">
-        <Setter Property="Background" Value="{DynamicResource Workspace.Elevated}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Border}" />
+        <Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
     </Style>
     <Style Selector="Border.inspector-video-badge">
         <Setter Property="Background" Value="{DynamicResource Workspace.Panel}" /><Setter Property="Padding" Value="4,2" />
         <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Badge}" />
     </Style>
-    <!-- MR-01: the Post/Media header is one raised surface (InspectorPreviewHeader), so Semi's own rule under the tab strip is hidden. -->
-    <Style Selector="TabControl.inspector-preview-tabs /template/ Border#PART_BorderSeparator"><Setter Property="IsVisible" Value="False" /></Style>
-    <Style Selector="TabControl.inspector-preview-tabs TabItem">
-        <Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Control}" />
-        <Setter Property="Padding" Value="8,4" />
-        <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Meta}" />
+    <Style Selector="TabControl.workspace-tab-headers /template/ Border#PART_BorderSeparator">
+        <Setter Property="IsVisible" Value="False" />
     </Style>
     <Style Selector="ListBox.inspector-recent-posts">
         <Setter Property="Background" Value="Transparent" /><Setter Property="BorderThickness" Value="0" /><Setter Property="Padding" Value="0" />
@@ -1561,11 +1651,24 @@
          dock's own padding is the only inset); the overlay footer and the Windows fallback keep the padding above. -->
     <Style Selector="Border.workspace-media-transport.in-dock"><Setter Property="Padding" Value="0,4" /></Style>
     <!-- S2: an icon-only toolbar button: a square of the input height with the catalog icon centred (IconButtons.Apply). -->
+    <!-- UIX-02: borderless tier of the three button tiers (primary, normal, borderless). At rest only the icon shows (the tooltip and the
+         accessible name carry the meaning); a Hover fill appears under the pointer, the tinted accent surface when pressed or toggled on.
+         Keyboard focus keeps the shared 2 dip focus ring. Disabled: no fill. -->
     <Style Selector="Button.icon-only, ToggleButton.icon-only">
+        <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" />
         <Setter Property="Width" Value="{StaticResource Workspace.Size.Input}" /><Setter Property="Height" Value="{StaticResource Workspace.Size.Input}" />
         <Setter Property="MinWidth" Value="0" /><Setter Property="MinHeight" Value="0" /><Setter Property="Padding" Value="0" />
         <Setter Property="HorizontalAlignment" Value="Left" />
         <Setter Property="HorizontalContentAlignment" Value="Center" /><Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.icon-only:pointerover /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.icon-only:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" /><Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+    <Style Selector="Button.icon-only:pressed /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.icon-only:pressed /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.icon-only:checked /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.icon-only:checked:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" /><Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+    <Style Selector="Button.icon-only:disabled /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.icon-only:disabled /template/ ContentPresenter#PART_ContentPresenter, Button.icon-only:disabled:pointerover /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.icon-only:disabled:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" />
     </Style>
     <!-- S2: the filter toggle of Archive and Media has the frame, height and corners of the combo box beside it; open = accent surface. -->
     <Style Selector="ToggleButton.filter-toggle">
@@ -1575,7 +1678,7 @@
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Input}" />
         <Setter Property="Padding" Value="10,0" />
-        <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Control}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
         <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Body}" />
         <Setter Property="FontWeight" Value="Normal" />
     </Style>
@@ -1608,7 +1711,7 @@
     <Style Selector="ToggleButton.status-toggle">
         <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" /><Setter Property="BorderThickness" Value="1" />
         <Setter Property="MinHeight" Value="0" /><Setter Property="MinWidth" Value="0" /><Setter Property="Padding" Value="2" />
-        <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Control}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
     </Style>
     <Style Selector="ToggleButton.status-toggle:pointerover /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" /><Setter Property="BorderBrush" Value="Transparent" />
@@ -1623,13 +1726,13 @@
     <Style Selector="ToggleButton.status-toggle:checked:disabled /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.status-toggle:checked:pointerover:disabled /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.status-toggle:checked:pressed:disabled /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" /><Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
     </Style>
-    <!-- M5: the two-way switch (TwoWayToggle, "all | any"): two touching buttons with the frame, height and corners of the combo box; on = accent surface. -->
+    <!-- Workspace segments share geometry and selection feedback across toolbar and sidebar groups. -->
     <Style Selector="ToggleButton.segment">
         <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
-        <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Input}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Border}" />
+        <Setter Property="BorderThickness" Value="{DynamicResource Workspace.Accent.SelectionBar.SegmentThickness}" />
+        <Setter Property="MinHeight" Value="{DynamicResource Workspace.Layout.ControlHeight.Active}" />
         <Setter Property="Padding" Value="12,0" />
         <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.None}" />
         <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Body}" />
@@ -1637,9 +1740,11 @@
         <Setter Property="HorizontalContentAlignment" Value="Center" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
-    <Style Selector="ToggleButton.segment-first"><Setter Property="CornerRadius" Value="5,0,0,5" /></Style>
-    <Style Selector="ToggleButton.segment-last"><Setter Property="CornerRadius" Value="0,5,5,0" /><Setter Property="Margin" Value="-1,0,0,0" /></Style>
-    <Style Selector="ToggleButton.segment:checked"><Setter Property="ZIndex" Value="1" /></Style>
+    <Style Selector="ToggleButton.segment-first"><Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.ControlStart}" /></Style>
+    <Style Selector="ToggleButton.segment-last"><Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.ControlEnd}" /><Setter Property="Margin" Value="-1,0,0,0" /></Style>
+    <Style Selector="ToggleButton.segment:checked">
+        <Setter Property="ZIndex" Value="1" /><Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
     <Style Selector="ToggleButton.segment:pointerover /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
@@ -1674,7 +1779,7 @@
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Chip}" />
         <Setter Property="Padding" Value="10,0" />
-        <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Chip}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.Chip}" />
         <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Body}" />
         <Setter Property="FontWeight" Value="Normal" />
         <Setter Property="HorizontalContentAlignment" Value="Center" />
@@ -1759,7 +1864,7 @@
     <Style Selector="Button.media-control, ToggleButton.media-control">
         <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" /><Setter Property="BorderThickness" Value="1" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
-        <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Control}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
         <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
     <Style Selector="Button.media-control"><Setter Property="Padding" Value="9,4" /></Style>
@@ -1819,7 +1924,7 @@
     <Style Selector="Button.gallery-overflow-item, ToggleButton.gallery-overflow-item">
         <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" /><Setter Property="BorderThickness" Value="1" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
-        <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Control}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
         <Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Control}" /><Setter Property="Padding" Value="{StaticResource Workspace.Inset.MenuItem}" /><Setter Property="FontWeight" Value="Normal" />
     </Style>
     <Style Selector="Button.gallery-overflow-item:pointerover /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.gallery-overflow-item:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.gallery-overflow-item:focus-visible /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.gallery-overflow-item:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
@@ -1866,7 +1971,7 @@
         <Setter Property="Background" Value="Transparent" /><Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
         <Setter Property="Padding" Value="12,0" /><Setter Property="BorderThickness" Value="1" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
-        <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Control}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
         <Setter Property="HorizontalContentAlignment" Value="Center" /><Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="FocusAdorner" Value="{StaticResource Workspace.FocusAdorner}" />
     </Style>
@@ -1899,7 +2004,7 @@
     <Style Selector="ToggleButton.rating-star">
         <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" /><Setter Property="BorderThickness" Value="1" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
-        <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Control}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
         <Setter Property="Height" Value="{StaticResource Workspace.Size.Control}" /><Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Control}" />
         <Setter Property="MinWidth" Value="{StaticResource Workspace.Size.ControlCompact}" /><Setter Property="Padding" Value="0" />
         <Setter Property="HorizontalAlignment" Value="Stretch" /><Setter Property="VerticalAlignment" Value="Center" />
@@ -2027,40 +2132,6 @@
             </ControlTemplate>
         </Setter>
     </Style>
-    <Style Selector="TabItem.booru-tab">
-        <Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Nav}" />
-        <Setter Property="Padding" Value="12,0" />
-        <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" />
-        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Border}" />
-        <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="8,8,0,0" />
-        <Setter Property="Template">
-            <ControlTemplate>
-                <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                        BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}"
-                        Padding="{TemplateBinding Padding}">
-                    <Grid>
-                        <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Header}"
-                                          ContentTemplate="{TemplateBinding HeaderTemplate}" VerticalContentAlignment="Center" />
-                        <Border Name="BooruTabSelection" Height="4" VerticalAlignment="Top" IsHitTestVisible="False"
-                                Background="{DynamicResource Workspace.Accent}" IsVisible="False" />
-                    </Grid>
-                </Border>
-            </ControlTemplate>
-        </Setter>
-    </Style>
-    <Style Selector="TabItem.booru-tab:pointerover:not(:selected)">
-        <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
-    </Style>
-    <Style Selector="TabItem.booru-tab:selected">
-        <Setter Property="Background" Value="{DynamicResource Workspace.Panel}" />
-        <Setter Property="BorderThickness" Value="1,1,1,0" />
-    </Style>
-    <Style Selector="TabItem.booru-tab:selected /template/ Border#BooruTabSelection">
-        <Setter Property="IsVisible" Value="True" />
-    </Style>
     <Style Selector="TabItem.booru-add-tab">
         <Setter Property="Template">
             <ControlTemplate>
@@ -2095,7 +2166,7 @@
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipBorder}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Chip}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.Chip}" />
         <Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Chip}" />
         <Setter Property="Padding" Value="{StaticResource Workspace.Inset.Chip}" />
         <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Body}" />
@@ -2103,7 +2174,7 @@
     </Style>
     <Style Selector="Button.chip.chip-available"><Setter Property="Background" Value="Transparent" /></Style>
     <Style Selector="Button.chip.chip-compact">
-        <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.ChipCompact}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.ChipCompact}" />
         <Setter Property="MinHeight" Value="{StaticResource Workspace.Size.ChipCompact}" />
         <Setter Property="Padding" Value="{StaticResource Workspace.Inset.ChipCompact}" />
         <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Caption}" />
@@ -2138,7 +2209,7 @@
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipBorder}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Chip}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.Chip}" />
         <Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Chip}" />
         <Setter Property="Padding" Value="{StaticResource Workspace.Inset.Chip}" />
         <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Body}" />
@@ -2161,7 +2232,7 @@
         <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Border}" />
         <Setter Property="BorderThickness" Value="1" /><Setter Property="Padding" Value="8,0" />
-        <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Chip}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.Chip}" />
     </Style>
     <Style Selector="Border.chip-position.marked">
         <Setter Property="Background" Value="{DynamicResource Workspace.ChipSelectedSurface}" />
@@ -2169,18 +2240,18 @@
     </Style>
     <Style Selector="Border.chip-position TextBlock">
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
-        <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Meta}" /><Setter Property="FontWeight" Value="Medium" />
+        <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Meta}" /><Setter Property="FontWeight" Value="SemiBold" />
     </Style>
 
     <Style Selector="Border.chip-badge">
         <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipBorder}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Chip}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.Chip}" />
         <Setter Property="Padding" Value="{StaticResource Workspace.Inset.Chip}" />
     </Style>
     <Style Selector="Border.chip-badge.chip-compact">
-        <Setter Property="Padding" Value="{StaticResource Workspace.Inset.ChipCompact}" /><Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.ChipCompact}" />
+        <Setter Property="Padding" Value="{StaticResource Workspace.Inset.ChipCompact}" /><Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.ChipCompact}" />
     </Style>
     <Style Selector="Border.chip-badge TextBlock.chip-label">
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" /><Setter Property="FontSize" Value="{StaticResource Workspace.Text.Meta}" />
@@ -2192,7 +2263,7 @@
     <!-- A key of a shortcut (KeyCapText, shortcuts window): one cap per key, 22 high, control radius, light and dark from tokens. -->
     <Style Selector="Border.keycap">
         <Setter Property="Height" Value="22" /><Setter Property="MinWidth" Value="22" /><Setter Property="Padding" Value="4,0" />
-        <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Control}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
         <Setter Property="BorderThickness" Value="1" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
         <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" />
     </Style>
@@ -2275,7 +2346,7 @@
         <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" />
         <Setter Property="BorderBrush" Value="Transparent" />
         <Setter Property="BorderThickness" Value="{StaticResource Workspace.ListCard.SelectionBar}" />
-        <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Control}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
     </Style>
     <Style Selector="ursa|SelectionListItem.workspace-list-card:pointerover /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource ButtonDefaultPointeroverBackground}" />
@@ -2386,7 +2457,7 @@
         <Setter Property="MinWidth" Value="0" /><Setter Property="MinHeight" Value="0" /><Setter Property="Padding" Value="0" />
         <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" /><Setter Property="BorderThickness" Value="1" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
-        <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Control}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
         <Setter Property="HorizontalContentAlignment" Value="Center" /><Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="VerticalAlignment" Value="Center" />
         <!-- Also inside a toolbar: Ursa's ToolBar gives its buttons the borderless theme, which has no hover pill and no focus ring of this
@@ -2437,7 +2508,7 @@
     <Style Selector="ursa|ToolBar > Button:not(.bar-button):not(.primary):not(.help-round):not(.segment):not(.media-control):not(:in-overflow), ursa|ToolBar > ToggleButton:not(.filter-toggle):not(.bar-button):not(.primary):not(.help-round):not(.segment):not(.media-control):not(:in-overflow), :is(Button).bar-flat:not(:in-overflow)">
         <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" /><Setter Property="BorderThickness" Value="1" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
-        <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Control}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
         <Setter Property="Padding" Value="8,4" /><Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Control}" />
         <Setter Property="VerticalAlignment" Value="Center" /><Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
@@ -2454,7 +2525,7 @@
     <Style Selector="ursa|ToolBar > SplitButton:not(:in-overflow)">
         <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" /><Setter Property="FontWeight" Value="Normal" />
-        <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Control}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
         <Setter Property="Padding" Value="8,4" /><Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Control}" />
         <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
@@ -2481,9 +2552,8 @@
     <Style Selector="Button.bar-icons-only:not(:in-overflow) StackPanel > TextBlock, ToggleButton.bar-icons-only:not(:in-overflow) StackPanel > TextBlock">
         <Setter Property="IsVisible" Value="False" />
     </Style>
-    <!-- Segmented switches and filter controls keep their frame. Standalone toolbar switches share the flat action styles
-         until checked. The checked tint tracks the visible surface or selected mode. -->
-    <Style Selector="ToggleButton.toolbar-toggle.segment, ToggleButton.toolbar-toggle.filter-toggle">
+    <!-- Toolbar switches share the flat action styles until checked. Segments use the shared segment states. -->
+    <Style Selector="ToggleButton.toolbar-toggle.filter-toggle">
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
         <Setter Property="BorderThickness" Value="1" />
@@ -2494,14 +2564,14 @@
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
     </Style>
-    <Style Selector="ToggleButton.toolbar-toggle:checked:not(:disabled):not(:in-overflow) /template/ ContentPresenter#PART_ContentPresenter,
-                     ToggleButton.toolbar-toggle:checked:not(:disabled):not(:in-overflow):pointerover /template/ ContentPresenter#PART_ContentPresenter,
-                     ToggleButton.toolbar-toggle:checked:not(:disabled):not(:in-overflow):pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Style Selector="ToggleButton.toolbar-toggle:checked:not(.segment):not(:disabled):not(:in-overflow) /template/ ContentPresenter#PART_ContentPresenter,
+                     ToggleButton.toolbar-toggle:checked:not(.segment):not(:disabled):not(:in-overflow):pointerover /template/ ContentPresenter#PART_ContentPresenter,
+                     ToggleButton.toolbar-toggle:checked:not(.segment):not(:disabled):not(:in-overflow):pressed /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource Workspace.ToolbarToggleSurface}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
         <Setter Property="Foreground" Value="White" />
     </Style>
-    <Style Selector="ToggleButton.toolbar-toggle:checked:not(:disabled):not(:in-overflow) TextBlock:not(.chip-label)">
+    <Style Selector="ToggleButton.toolbar-toggle:checked:not(.segment):not(:disabled):not(:in-overflow) TextBlock:not(.chip-label)">
         <Setter Property="Foreground" Value="White" />
     </Style>
     <Style Selector="ToggleButton.toolbar-toggle.surface-toggle:checked:not(:disabled):not(:in-overflow) /template/ ContentPresenter#PART_ContentPresenter">
@@ -2528,13 +2598,6 @@
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
         <Setter Property="Opacity" Value="0.75" />
     </Style>
-    <Style Selector="ToggleButton.toolbar-toggle.segment:checked:pressed:not(:disabled):not(:in-overflow) /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="{DynamicResource Workspace.SegmentPressed}" />
-        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
-    </Style>
-    <Style Selector="ToggleButton.toolbar-toggle.segment:checked:pressed:not(:disabled):not(:in-overflow) TextBlock:not(.chip-label)">
-        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
-    </Style>
     <Style Selector="ToggleButton.toolbar-toggle:disabled">
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
         <Setter Property="Opacity" Value="0.75" />
@@ -2544,17 +2607,16 @@
         <Setter Property="BorderBrush" Value="Transparent" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
     </Style>
-    <Style Selector="ToggleButton.toolbar-toggle.segment:disabled:not(:checked) /template/ ContentPresenter#PART_ContentPresenter,
-                     ToggleButton.toolbar-toggle.filter-toggle:disabled:not(:checked) /template/ ContentPresenter#PART_ContentPresenter">
+    <Style Selector="ToggleButton.toolbar-toggle.filter-toggle:disabled:not(:checked) /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
     </Style>
     <Style Selector="ToggleButton.segment-single">
-        <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Control}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
     </Style>
     <Style Selector=":is(Panel).compact-sidebar > ToggleButton.segment">
-        <Setter Property="Width" Value="{StaticResource Workspace.Size.Input}" />
+        <Setter Property="Width" Value="{DynamicResource Workspace.Layout.ControlHeight.Active}" />
         <Setter Property="Padding" Value="0" />
     </Style>
     <Style Selector=":is(Panel).compact-sidebar > ToggleButton.segment TextBlock">
@@ -2567,7 +2629,7 @@
         <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" /><Setter Property="BorderThickness" Value="1" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
         <Setter Property="Padding" Value="4,5" /><Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Control}" />
-        <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Control}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
     </Style>
     <Style Selector="ToggleButton.disclosure /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.disclosure:checked /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" />
@@ -2708,12 +2770,12 @@
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="Stroke" Value="{DynamicResource Workspace.ChipSourceBorder}" />
         <Setter Property="StrokeThickness" Value="1" /><Setter Property="IsDashed" Value="True" />
-        <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Chip}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.Chip}" />
         <Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Chip}" />
         <Setter Property="Padding" Value="{StaticResource Workspace.Inset.Chip}" />
     </Style>
     <Style Selector="controls|ChipOutline.chip-source.chip-compact">
-        <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.ChipCompact}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.ChipCompact}" />
         <Setter Property="MinHeight" Value="{StaticResource Workspace.Size.ChipCompact}" />
         <Setter Property="Padding" Value="{StaticResource Workspace.Inset.ChipCompact}" />
     </Style>
@@ -2736,7 +2798,7 @@
     <!-- A marked source tag (A11Y M7): tint plus a solid 2-px accent outline, so the mark is a change of line, not only of colour. -->
     <Style Selector="ListBoxItem.chip-item">
         <Setter Property="Padding" Value="0" /><Setter Property="Background" Value="Transparent" /><Setter Property="MinHeight" Value="0" />
-        <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Chip}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.Chip}" />
     </Style>
     <Style Selector="ListBoxItem.chip-item /template/ ContentPresenter"><Setter Property="Background" Value="Transparent" /></Style>
     <Style Selector="ListBoxItem.chip-item:pointerover /template/ ContentPresenter"><Setter Property="Background" Value="Transparent" /></Style>
@@ -2751,7 +2813,7 @@
     <Style Selector="Button.chip-source-button">
         <Setter Property="Background" Value="Transparent" /><Setter Property="BorderThickness" Value="0" />
         <Setter Property="Padding" Value="0" /><Setter Property="MinHeight" Value="0" />
-        <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.ChipCompact}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.ChipCompact}" />
         <Setter Property="HorizontalAlignment" Value="Left" /><Setter Property="VerticalAlignment" Value="Center" />
     </Style>
     <Style Selector="Button.chip-source-button /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="Transparent" /></Style>
@@ -2786,7 +2848,7 @@
         <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" /><Setter Property="BorderThickness" Value="1" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
         <Setter Property="MinWidth" Value="0" /><Setter Property="MinHeight" Value="0" />
-        <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Control}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
     </Style>
     <Style Selector="ToggleButton.favorite-star /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.favorite-star:checked /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" />
@@ -2817,7 +2879,7 @@
 
     <Style Selector="Button.media-header-action, ToggleButton.media-header-action">
         <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" />
-        <Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Control}" />
+        <Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
         <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Body}" /><Setter Property="FontWeight" Value="Normal" />
         <Setter Property="Height" Value="{StaticResource Workspace.Size.Input}" />
@@ -2948,15 +3010,15 @@
         <Setter Property="Background" Value="{DynamicResource Workspace.ChipSurface}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Border}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.TagPill}" />
-        <Setter Property="MinHeight" Value="{StaticResource Workspace.Size.TagPill}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.TagPill}" />
+        <Setter Property="MinHeight" Value="{DynamicResource Workspace.Size.TagPill}" />
         <Setter Property="Padding" Value="{StaticResource Workspace.Inset.TagPill}" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="FocusAdorner" Value="{StaticResource Workspace.FocusAdorner}" />
     </Style>
     <Style Selector="Button.chip.tag-pill.chip-keyed"><Setter Property="Padding" Value="{StaticResource Workspace.Inset.TagPillKeyed}" /></Style>
     <Style Selector="Button.chip.tag-pill.chip-compact">
-        <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.ChipCompact}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.ChipCompact}" />
         <Setter Property="MinHeight" Value="{StaticResource Workspace.Size.ChipCompact}" />
         <Setter Property="Padding" Value="{StaticResource Workspace.Inset.ChipCompact}" />
         <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Caption}" />
@@ -3004,15 +3066,15 @@
          removes too). No comma lists and no animations in a tag-pill selector (ChipStyleTests). Declared after icon-square so its 28 replaces the 32. -->
     <Style Selector="Button.chip.tag-pill.tag-pill-joined">
         <Setter Property="BorderThickness" Value="1,1,0,1" />
-        <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.TagPillStart}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.TagPillStart}" />
         <Setter Property="Padding" Value="{StaticResource Workspace.Inset.TagPillJoined}" />
     </Style>
     <Style Selector="Button.icon-square.tag-pill-remove">
-        <Setter Property="Width" Value="{StaticResource Workspace.Size.TagPill}" /><Setter Property="Height" Value="{StaticResource Workspace.Size.TagPill}" />
+        <Setter Property="Width" Value="{DynamicResource Workspace.Size.TagPill}" /><Setter Property="Height" Value="{DynamicResource Workspace.Size.TagPill}" />
         <Setter Property="Background" Value="{DynamicResource Workspace.ChipSurface}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Border}" />
         <Setter Property="BorderThickness" Value="0,1,1,1" />
-        <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.TagPillEnd}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.TagPillEnd}" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
         <Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="FocusAdorner" Value="{StaticResource Workspace.FocusAdorner}" />
@@ -3051,8 +3113,8 @@
     <!-- A source suggestion (dashed, no fill) in the same geometry: ChipOutline draws its edge inside its bounds, so its inset is the pill's plus
          the 1-px edge (13 and 9). The label is Workspace.Text like the other pills; the dash and the missing fill say "from a provider". -->
     <Style Selector="controls|ChipOutline.chip-source.tag-pill">
-        <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.TagPill}" />
-        <Setter Property="MinHeight" Value="{StaticResource Workspace.Size.TagPill}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.TagPill}" />
+        <Setter Property="MinHeight" Value="{DynamicResource Workspace.Size.TagPill}" />
         <Setter Property="Padding" Value="13,0" />
     </Style>
     <Style Selector="controls|ChipOutline.chip-source.tag-pill.chip-keyed"><Setter Property="Padding" Value="9,0,13,0" /></Style>
@@ -3132,7 +3194,7 @@
          static slot behind a thumbnail that has not arrived (no box once the image is there). -->
     <Style Selector="Border.workspace-card">
         <Setter Property="Background" Value="{DynamicResource Workspace.Card}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.CardEdge}" />
-        <Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Control}" />
+        <Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Card}" />
         <Setter Property="Padding" Value="{StaticResource Workspace.Inset.Card}" />
     </Style>
     <!-- MV2 Booru result tile: the media page's tile look without the list host. No card: transparent at rest, with the 1-px edge reserved
@@ -3193,7 +3255,7 @@
         <Setter Property="Background" Value="{DynamicResource Workspace.Overlay}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Control}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
         <Setter Property="Padding" Value="8,4" />
         <Setter Property="Margin" Value="4" />
     </Style>
@@ -3206,10 +3268,10 @@
     </Style>
     <Style Selector="Border.workspace-overlay">
         <Setter Property="Background" Value="{DynamicResource Workspace.Overlay}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
-        <Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Group}" />
+        <Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Overlay}" />
     </Style>
     <Style Selector="Border.workspace-thumb-placeholder">
-        <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" /><Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Control}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" /><Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Micro}" />
     </Style>
 
     <!-- D1 motion (design language 4.5, E4/E5). Every rule below applies only under a TopLevel WITHOUT the class motion-off
@@ -3346,7 +3408,7 @@
     <!-- The plugin detail's one status card: a quiet raised surface, its state and build facts, one next action at most. -->
     <Style Selector="Border.plugin-status-card">
         <Setter Property="Padding" Value="{StaticResource Workspace.Inset.Message}" />
-        <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Control}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
     </Style>
     <!-- Reading measure inside wide plugin/source cards: cards and expanders fill the window width, prose stays readable. -->
     <Style Selector="TextBlock.plugin-prose, SelectableTextBlock.plugin-prose">

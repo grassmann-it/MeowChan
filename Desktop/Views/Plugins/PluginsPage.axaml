@@ -69,8 +69,8 @@
         <plugins:PluginSelectionList x:Name="PluginCards" />
         <controls:WorkspaceEmptyState x:Name="PluginsEmptyState" IsVisible="False">
           <TextBlock x:Name="PluginsEmpty" Classes="workspace-empty-text" />
-          <Button x:Name="PluginsEmptyAdd" Classes="primary" HorizontalAlignment="Center" Click="OnAddClick" />
-          <Button x:Name="PluginsEmptyReset" Classes="primary" HorizontalAlignment="Center" Click="OnListReset" />
+          <Button x:Name="PluginsEmptyAdd" HorizontalAlignment="Center" Click="OnAddClick" />
+          <Button x:Name="PluginsEmptyReset" HorizontalAlignment="Center" Click="OnListReset" />
         </controls:WorkspaceEmptyState>
       </Grid>
       <ContentControl x:Name="SourceContentHost" Grid.ColumnSpan="2" />

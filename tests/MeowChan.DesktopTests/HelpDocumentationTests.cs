@@ -1540,8 +1540,13 @@ public sealed class HelpDocumentationTests
             Assert.Contains(BuiltInCatalog.German[key], german, StringComparison.Ordinal);
         }
 
-        Assert.Contains("Dark starts with the OLED-black palette", english, StringComparison.Ordinal);
-        Assert.Contains("Dunkel verwendet standardmäßig die OLED-schwarze Palette", german, StringComparison.Ordinal);
+        Assert.Contains("Dark starts with the soft surface-step palette", english, StringComparison.Ordinal);
+        Assert.Contains("Dunkel verwendet standardmäßig die weiche Flächenleiter-Palette", german, StringComparison.Ordinal);
+        foreach (string key in new[] { "theme.classicDark", "theme.classicLight" })
+        {
+            Assert.Contains(BuiltInCatalog.English[key], english, StringComparison.Ordinal);
+            Assert.Contains(BuiltInCatalog.German[key], german, StringComparison.Ordinal);
+        }
         Assert.Contains(".theme.json", english, StringComparison.Ordinal);
         Assert.Contains(".theme.json", german, StringComparison.Ordinal);
     }
