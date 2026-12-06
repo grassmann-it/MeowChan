@@ -648,6 +648,70 @@ public sealed class PhotoHashSessionTests
     }
 
     [Fact]
+    public async Task BackgroundPassRetriesAfterATransientLibraryReadFailure()
+    {
+        using TempDirectory profile = new();
+        using TempDirectory source = new();
+        ConfigureImportProfile(profile.Path, maxResults: 100, startupSeconds: 0);
+        await using DesktopSessionHost host = Open(profile.Path);
+        host.SetWindowHiddenInTray(true);
+        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(30));
+        MediaLibraryEntry[] entries = await ImportPhotosAsync(host, source.Path, count: 2, deadline.Token);
+
+        int builds = 0, passes = 0;
+        TaskCompletionSource retried = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        host.PhotoSnapshotBuildingForTests = () =>
+        {
+            if (Interlocked.Increment(ref builds) == 1) throw new IOException("Temporary library read failure.");
+        };
+        host.PhotoBackgroundPassFinishedForTests = () =>
+        {
+            if (Interlocked.Increment(ref passes) == 2) retried.TrySetResult();
+        };
+
+        host.SetWindowHiddenInTray(false);
+        await retried.Task.WaitAsync(deadline.Token);
+        Assert.True(Volatile.Read(ref builds) >= 2);
+        PhotoHashSearchResult result = await host.FindSimilarPhotosAsync(entries[0], deadline.Token);
+        Assert.Equal(PhotoHashSearchStatus.Ready, result.Status);
+        Assert.Equal(entries[1].AssetId, Assert.Single(result.Matches).Entry.AssetId);
+    }
+
+    [Fact]
+    public async Task RefreshWithMissingHashesRetriesAnUnchangedOccurrenceAfterAReadError()
+    {
+        using TempDirectory profile = new();
+        using TempDirectory source = new();
+        ConfigureImportProfile(profile.Path, maxResults: 100, startupSeconds: 0);
+        await using DesktopSessionHost host = Open(profile.Path);
+        host.SetWindowHiddenInTray(true);
+        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(30));
+        MediaLibraryEntry[] entries = await ImportPhotosAsync(host, source.Path, count: 2, deadline.Token);
+
+        int opens = 0;
+        host.PhotoOriginalOpenedForTests = entry =>
+        {
+            if (entry.AssetId == entries[1].AssetId && Interlocked.Increment(ref opens) == 1)
+                throw new IOException("Temporary original read failure.");
+        };
+        TaskCompletionSource pass = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        host.PhotoBackgroundPassFinishedForTests = () => Volatile.Read(ref pass).TrySetResult();
+        host.SetWindowHiddenInTray(false);
+        await pass.Task.WaitAsync(deadline.Token);
+        Assert.Equal(1, Volatile.Read(ref opens));
+
+        Volatile.Write(ref pass, new(TaskCreationOptions.RunContinuationsAsynchronously));
+        PhotoHashSearchResult partial = await host.FindSimilarPhotosAsync(entries[0], deadline.Token);
+        Assert.Equal(PhotoHashSearchStatus.Indexing, partial.Status);
+        Assert.Empty(partial.Matches);
+        await pass.Task.WaitAsync(deadline.Token);
+        PhotoHashSearchResult complete = await host.FindSimilarPhotosAsync(entries[0], deadline.Token);
+        Assert.Equal(PhotoHashSearchStatus.Ready, complete.Status);
+        Assert.Equal(entries[1].AssetId, Assert.Single(complete.Matches).Entry.AssetId);
+        Assert.True(Volatile.Read(ref opens) >= 2);
+    }
+
+    [Fact]
     public async Task ASharedImportManifestIsParsedOnceAndAChangedIdentityCannotVerifyAnOldView()
     {
         using TempDirectory profile = new();

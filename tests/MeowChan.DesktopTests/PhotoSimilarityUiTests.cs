@@ -19,6 +19,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
+using MeowChan.Diagnostics;
 using MeowChan.Gallery;
 using MeowChan.Persistence;
 using MeowChan.Storage;
@@ -144,7 +145,7 @@ public sealed class PhotoSimilarityUiTests : IDisposable
                     [new(denied, 0, 2), new(allowed, 1, 1)], 42, 100)),
                 ReadContentGeneration: () => 1, SubscribeContentChanged: null, AllowsEntry: null, PreviewTreatment: null,
                 DecodeThumbnailAsync: null, ReleaseThumbnail: null, OpenEntryAsync: null, ShowInThreadAsync: null, OpenSettings: null,
-                CreatePresentationPolicy: () => entry => entry == denied ? null : BooruPreviewTreatment.Show));
+                CreatePresentationPolicy: () => new(entry => entry == denied ? null : BooruPreviewTreatment.Show)));
             try
             {
                 window.Show();
@@ -451,11 +452,11 @@ public sealed class PhotoSimilarityUiTests : IDisposable
                 CreatePresentationPolicy: () =>
                 {
                     Interlocked.Increment(ref policySnapshots);
-                    return _ =>
+                    return new(_ =>
                     {
                         if (Dispatcher.UIThread.CheckAccess()) Interlocked.Increment(ref checkedOnDispatcher);
                         return BooruPreviewTreatment.Show;
-                    };
+                    });
                 }));
             try
             {
@@ -736,6 +737,140 @@ public sealed class PhotoSimilarityUiTests : IDisposable
                 MediaTileThumbnails.Release(loaded);
             }
         });
+
+    [Fact]
+    public void ExternalBooruProfileReplacementStopsAThumbnailAfterItsManifestWasRead() =>
+        WithShellBooruPhoto(async (host, shell, photo, replaceProfile) =>
+        {
+            using var diagnostics = PerformanceDiagnostics.BeginRun("phash-profile-revocation", "", "", countEveryEvent: true);
+            TaskCompletionSource manifestRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            shell.AfterSimilarPhotoManifestForTests = async (_, token) =>
+            {
+                manifestRead.TrySetResult();
+                await release.Task.WaitAsync(token);
+            };
+            using SimilarPhotosWindow window = OpenShellSimilarPhotos(host, shell, photo);
+            try
+            {
+                await manifestRead.Task.WaitAsync(BooruComponentDispatcher.Cancellation);
+                Assert.Equal(1, window.DisplayedRowCount);
+                Assert.Equal(0, window.DecodedPreviewCount);
+                Task thumbnail = window.ActiveThumbnailTasks;
+                replaceProfile(false);
+                release.TrySetResult();
+                await thumbnail.WaitAsync(BooruComponentDispatcher.Cancellation);
+                await BooruTestSupport.WaitAsync(() => window.ViewState == SimilarPhotosViewState.Withdrawn, "external profile revocation");
+                AssertWithdrawn(window);
+                Assert.DoesNotContain(diagnostics.Snapshot().Events,
+                    item => item.Phase == "media.original.verify" && item.Asset == photo.Asset.AssetId);
+                Assert.Null(MediaTileThumbnails.Cache.TryAcquire(MediaLibraryGrouping.ByteKey(photo.Entry)!));
+                string diskCache = ImageTileDiskCache.DirectoryFor(photo.Manifest);
+                Assert.True(!Directory.Exists(diskCache) || Directory.GetFiles(diskCache).Length == 0);
+            }
+            finally
+            {
+                release.TrySetResult();
+                window.Close();
+            }
+        });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ExternalBooruProfileReplacementBeforePublicationNeverShowsDecodedPixels(bool unreadable) =>
+        WithShellBooruPhoto(async (host, shell, photo, replaceProfile) =>
+        {
+            using SimilarPhotosWindow window = OpenShellSimilarPhotos(host, shell, photo);
+            Image? preview = null;
+            bool published = false;
+            int reachedPublication = 0;
+            window.BeforeThumbnailPublicationForTests = entry =>
+            {
+                Assert.Equal(photo.Entry, entry);
+                reachedPublication++;
+                Image image = ShellPhotoPreview(window);
+                preview = image;
+                image.PropertyChanged += (_, change) =>
+                {
+                    if (change.Property == Image.SourceProperty && image.Source != null) published = true;
+                };
+                replaceProfile(unreadable);
+            };
+            try
+            {
+                await BooruTestSupport.WaitAsync(() => reachedPublication != 0, "decoded production thumbnail");
+                await BooruTestSupport.WaitAsync(() => window.ViewState == SimilarPhotosViewState.Withdrawn, "external profile revocation");
+                Assert.Equal(1, reachedPublication);
+                Assert.False(published);
+                Assert.Null(preview!.Source);
+                AssertWithdrawn(window);
+            }
+            finally { window.Close(); }
+        });
+
+    [Fact]
+    public void ExternalBooruProfileReplacementWithdrawsAnAlreadyVisibleProductionThumbnail() =>
+        WithShellBooruPhoto(async (host, shell, photo, replaceProfile) =>
+        {
+            using SimilarPhotosWindow window = OpenShellSimilarPhotos(host, shell, photo);
+            try
+            {
+                await BooruTestSupport.WaitAsync(() => window.DecodedPreviewCount == 1, "visible production thumbnail");
+                Image preview = ShellPhotoPreview(window);
+                Assert.NotNull(preview.Source);
+                replaceProfile(false);
+                await BooruTestSupport.WaitAsync(() => window.ViewState == SimilarPhotosViewState.Withdrawn, "external profile revocation");
+                Assert.Null(preview.Source);
+                AssertWithdrawn(window);
+            }
+            finally { window.Close(); }
+        });
+
+    private static Image ShellPhotoPreview(SimilarPhotosWindow window) =>
+        Assert.Single(Assert.Single(window.GetVisualDescendants().OfType<BooruPreviewPresentation>())
+            .GetVisualDescendants().OfType<Image>());
+
+    private static void WithShellBooruPhoto(
+        Func<DesktopSessionHost, MainWindow, DiskPhotoFixture, Action<bool>, Task> test) =>
+        HiddenShellAndPreferenceFlushTests.RunWithShell(async (host, shell) =>
+        {
+            var store = new BooruContentProfileStore(host.ProfileLeaseForTests);
+            BooruContentProfileSnapshot profile;
+            using (var writer = host.ProfileLeaseForTests.Admission.EnterOrdinaryWriter())
+                profile = store.SaveAdmitted(new(BooruPostClaimRating.Explicit, string.Empty, []), store.Load().Revision, writer);
+            host.LocalMediaContent.Publish(profile);
+
+            var photo = await SeedDiskBooruPhotoAsync(host.ProfileDirectory, "downloads/401", "401", "private.png", UniquePngBytes());
+            BooruCatalogStore catalog = Assert.IsType<BooruCatalogStore>(host.LocalMediaCatalog);
+            catalog.UpsertPost(new("danbooru", "401", BooruPostClaimPresence.Rating, Rating: BooruPostClaimRating.Explicit,
+                RawRating: "e"), DateTimeOffset.UtcNow);
+            catalog.LinkLocalAsset("danbooru", "401", photo.Asset.AssetId, photo.FilePath);
+
+            await test(host, shell, photo, unreadable =>
+            {
+                // Simulate an external editor: replace the actual file without calling Publish or changing its declared revision.
+                string path = Path.Combine(host.ProfileDirectory, BooruContentProfileStore.FileName);
+                string replacement = path + ".replacement";
+                File.WriteAllText(replacement, unreadable ? "{" : JsonSerializer.Serialize(new
+                {
+                    schemaVersion = 1,
+                    revision = profile.Revision,
+                    settings = new { maximumRating = "general", globalBlacklist = "", sourceBlacklists = Array.Empty<object>() }
+                }));
+                File.Move(replacement, path, overwrite: true);
+            });
+        });
+
+    private static SimilarPhotosWindow OpenShellSimilarPhotos(DesktopSessionHost host, MainWindow shell, DiskPhotoFixture photo)
+    {
+        Task<PhotoHashSearchResult> Search(CancellationToken _) => Task.FromResult(new PhotoHashSearchResult(
+            PhotoHashSearchStatus.Ready, host.PhotoHashContentGeneration, [new PhotoHashMatch(photo.Entry, 0, 1)], 1, 1));
+
+        typeof(MainWindow).GetMethod("OpenSimilarPhotosWindow", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(shell, [photo.Entry.Name, (Func<CancellationToken, Task<PhotoHashSearchResult>>)Search]);
+        return Assert.IsType<SimilarPhotosWindow>(shell.SimilarPhotosWindowForTests);
+    }
 
     [Fact]
     public void DialogTokenCancellationStopsOccurrenceDecodeEvenWhileSecondViewWaitsOnIdenticalBytes() =>

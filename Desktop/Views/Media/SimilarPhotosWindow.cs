@@ -54,7 +54,14 @@ internal sealed record SimilarPhotosServices(
     Action? OpenSettings,
     string? SourceName = null,
     bool SourceIsVideo = false,
-    Func<Func<MediaLibraryEntry, BooruPreviewTreatment?>>? CreatePresentationPolicy = null);
+    Func<SimilarPhotoPresentationPolicy>? CreatePresentationPolicy = null);
+
+internal sealed record SimilarPhotoPresentationPolicy(Func<MediaLibraryEntry, BooruPreviewTreatment?> ReadTreatment,
+    Func<bool>? IsCurrent = null)
+{
+    internal static bool IsBooru(MediaLibraryEntry entry) =>
+        entry.BooruPostId != null || BooruMediaIdentity.IsBooruThread(entry.Thread);
+}
 
 /// <summary>Pure display helpers for perceptual-hash distance, similarity percentage, index coverage and locations.</summary>
 internal static class SimilarPhotoFormatting
@@ -221,14 +228,16 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
     internal IReadOnlyList<MediaLibraryEntry> DisplayedEntries => _items.Select(item => item.Match.Entry).ToArray();
     internal Task ActiveSearchTask => _activeSearchTask;
     internal Task ActiveThumbnailTasks => Task.WhenAll(_rows.Values.Select(row => row.DecodeTask).ToArray());
+    internal Action<MediaLibraryEntry>? BeforeThumbnailPublicationForTests { get; set; }
 
     internal BooruPreviewTreatment? RowPreviewTreatmentForTests(int index) =>
         index >= 0 && index < _items.Length ? _items[index].Treatment : null;
 
     private sealed record PresentationRun(long Generation, long Revision, long Revocation, CancellationToken Token);
-    private sealed record PresentedMatch(PhotoHashMatch Match, BooruPreviewTreatment InitialTreatment)
+    private sealed record PresentedMatch(PhotoHashMatch Match, BooruPreviewTreatment InitialTreatment, Func<bool>? InitialCheckContent)
     {
         internal BooruPreviewTreatment Treatment { get; set; } = InitialTreatment;
+        internal Func<bool>? CheckContent { get; set; } = InitialCheckContent;
     }
 
     internal SimilarPhotosWindow(SimilarPhotosServices services)
@@ -379,12 +388,16 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
             {
                 var updated = await PresentMatchesAsync(existing.Select(item => item.Match), run.Token);
                 if (!Current()) return;
-                if (updated.Length != existing.Length)
+                if (updated.Length != existing.Length || !PresentationIsCurrent(updated))
                 {
                     WithdrawDisplayedResults();
                     return;
                 }
-                for (int i = 0; i < existing.Length; i++) existing[i].Treatment = updated[i].Treatment;
+                for (int i = 0; i < existing.Length; i++)
+                {
+                    existing[i].Treatment = updated[i].Treatment;
+                    existing[i].CheckContent = updated[i].CheckContent;
+                }
                 foreach (var (container, row) in _rows)
                     if (container.DataContext is PresentedMatch match) ApplyRowPreview(row, match, run);
             }
@@ -403,13 +416,18 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         foreach (var match in matches)
         {
             token.ThrowIfCancellationRequested();
-            if (ReadTreatment(match.Entry, policy) is { } visible) result.Add(new(match, visible));
+            if (ReadTreatment(match.Entry, policy) is { } visible)
+                result.Add(new(match, visible, SimilarPhotoPresentationPolicy.IsBooru(match.Entry) ? policy?.IsCurrent : null));
         }
         return result.ToArray();
     }, token);
 
-    private BooruPreviewTreatment? ReadTreatment(MediaLibraryEntry entry, Func<MediaLibraryEntry, BooruPreviewTreatment?>? policy) =>
-        policy != null ? policy(entry)
+    // All Booru rows in one projection use the same profile/catalog read.
+    private static bool PresentationIsCurrent(PresentedMatch[] items) =>
+        items.FirstOrDefault(item => item.CheckContent != null)?.CheckContent?.Invoke() != false;
+
+    private BooruPreviewTreatment? ReadTreatment(MediaLibraryEntry entry, SimilarPhotoPresentationPolicy? policy) =>
+        policy != null ? policy.ReadTreatment(entry)
             : _services.AllowsEntry?.Invoke(entry) == false ? null : _services.PreviewTreatment?.Invoke(entry) ?? BooruPreviewTreatment.Show;
 
     private void OnContentChanged()
@@ -487,8 +505,9 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
                 {
                     previewRevision = _previewRevision;
                     items = await PresentMatchesAsync(result.Matches, token);
-                    if (!IsRunActive(revision, revocation, token)) return;
-                    if (expectedGeneration != _services.ReadContentGeneration() || items.Length != result.Matches.Count)
+                    if (!OwnsRun(revision)) return;
+                    if (!IsRunCurrent(revision, revocation, expectedGeneration, token)
+                        || items.Length != result.Matches.Count || !PresentationIsCurrent(items))
                     {
                         // A presentation policy can see revocation before the window's event is delivered.
                         // Counts cannot be repaired from just the ranked subset.
@@ -556,9 +575,13 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
             canShowInThread: !entry.IsCatalogMedium && entry.PostId != null && _services.ShowInThreadAsync != null,
             open: () => OpenMatchAsync(entry, run.Generation, run.Revision, run.Revocation, run.Token),
             showInThread: () => ShowMatchInThreadAsync(entry, run.Generation, run.Revision, run.Revocation, run.Token),
-            canRevealPreview: () => Current() && item.Treatment == BooruPreviewTreatment.Blur,
-            authorizeReveal: () => Task.Run(() => !run.Token.IsCancellationRequested
-                && ReadTreatment(entry, _services.CreatePresentationPolicy?.Invoke()) == BooruPreviewTreatment.Blur));
+            canRevealPreview: () => Current() && item.Treatment == BooruPreviewTreatment.Blur && item.CheckContent?.Invoke() != false,
+            authorizeReveal: () => Task.Run(() =>
+            {
+                var policy = _services.CreatePresentationPolicy?.Invoke();
+                return !run.Token.IsCancellationRequested && ReadTreatment(entry, policy) == BooruPreviewTreatment.Blur
+                    && policy?.IsCurrent?.Invoke() != false;
+            }));
         container.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         _rows.Add(container, row);
         container.Content = row;
@@ -569,24 +592,24 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
     {
         row.ApplyPreviewTreatment(item.Treatment, resetReveal: true);
         if (item.Treatment != BooruPreviewTreatment.Hide && !row.HasBitmap && !row.IsDecoding)
-            StartRowThumbnailLoad(row, run.Generation, run.Revision, run.Revocation, run.Token);
+            StartRowThumbnailLoad(row, item, run);
     }
 
-    private void StartRowThumbnailLoad(SimilarPhotoRowView row, long expectedGeneration, long revision, long revocation, CancellationToken runToken)
+    private void StartRowThumbnailLoad(SimilarPhotoRowView row, PresentedMatch item, PresentationRun run)
     {
         // No thumbnail fallback for video matches: the Gallery's thumbnail path can generate a poster on a miss.
         if (row.Match.Entry.Kind == SavedMediaKind.Video || _services.DecodeThumbnailAsync == null || Volatile.Read(ref _disposed) != 0) return;
-        CancellationToken decodeToken = row.BeginDecode(runToken);
+        CancellationToken decodeToken = row.BeginDecode(run.Token);
         row.SetDecodeTask(OpenActions.StartObserved(
-            () => LoadRowThumbnailAsync(row, expectedGeneration, revision, revocation, decodeToken),
+            () => LoadRowThumbnailAsync(row, item, run, decodeToken),
             "phash.thumbnail"));
     }
 
-    private async Task LoadRowThumbnailAsync(SimilarPhotoRowView row, long expectedGeneration, long revision, long revocation, CancellationToken token)
+    private async Task LoadRowThumbnailAsync(SimilarPhotoRowView row, PresentedMatch item, PresentationRun run, CancellationToken token)
     {
         MediaLibraryEntry entry = row.Match.Entry;
         if (_services.DecodeThumbnailAsync is not { } decode) return;
-        bool Current() => !row.IsDisposed && IsRunCurrent(revision, revocation, expectedGeneration, token)
+        bool Current() => !row.IsDisposed && IsRunCurrent(run.Revision, run.Revocation, run.Generation, token)
             && row.PresentedTreatment != BooruPreviewTreatment.Hide;
 
         bool acquired = false;
@@ -597,18 +620,24 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
             acquired = true;
             if (!Current()) return;
 
-            bitmap = await decode(entry, expectedGeneration, token);
+            bitmap = await decode(entry, run.Generation, token);
+            if (bitmap != null) BeforeThumbnailPublicationForTests?.Invoke(entry);
+            if (!Current()) return;
+            if (item.CheckContent?.Invoke() == false)
+            {
+                WithdrawDisplayedResults();
+                return;
+            }
             if (bitmap == null)
             {
-                if (Current()) row.ShowPreviewUnavailable();
+                row.ShowPreviewUnavailable();
                 return;
             }
 
-            if (!Current()) return;
             row.SetBitmap(bitmap, row.PresentedTreatment);
             bitmap = null;
         }
-        catch (OperationCanceledException) when (token.IsCancellationRequested || Volatile.Read(ref _disposed) != 0)
+        catch (OperationCanceledException) when (!Current())
         {
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ObjectDisposedException)
