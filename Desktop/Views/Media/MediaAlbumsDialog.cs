@@ -555,8 +555,45 @@ internal sealed class MediaAlbumsDialog : Window
         _up.IsEnabled = member && _members.SelectedIndex > 0;
         _down.IsEnabled = member && _members.SelectedIndex < _shown.Count - 1;
         _remove.IsEnabled = member;
-        _open.IsVisible = _filterInMedia.IsVisible = _close.IsVisible = browsing;
-        _filterInMedia.IsEnabled = album;
-        _open.IsEnabled = album && _resolution is null && _canOpen;
+        _close.IsVisible = browsing;
+        _open.IsVisible = _filterInMedia.IsVisible = browsing && !_membershipOnly;
+        _filterInMedia.IsEnabled = album && !_membershipOnly;
+        _open.IsEnabled = album && _resolution is null && _canOpen && !_membershipOnly;
         _reload.IsVisible = showReload;
         _reload.IsEnabled = showReload && !_busy && !_closed;
+        _close.IsEnabled = !_busy;
+        _cancel.IsVisible = _confirm.IsVisible = !browsing;
+        _cancel.IsEnabled = !_busy;
+        _confirm.IsEnabled = ready && !browsing && (_edit == Edit.Delete || ValidName())
+            && (_edit == Edit.Create || _snapshot!.Albums.Any(item => item.Id == _editAlbum?.Id));
+        _confirm.IsDefault = _name.IsVisible;
+    }
+
+    private bool ValidName()
+    {
+        try { _ = SavedArchiveSearchStore.ValidateName(_name.Text ?? string.Empty); return true; }
+        catch (ArgumentException) { return false; }
+    }
+
+    private void FocusAlbums()
+    {
+        if (_albums.IsEnabled && _albums.ItemCount > 0) _albums.Focus();
+        else if (_reload.IsVisible && _reload.IsEnabled) _reload.Focus();
+        else if (_create.IsEnabled) _create.Focus();
+        else if (_close.IsEnabled) _close.Focus();
+    }
+
+    private void SetStatus(string? text)
+    {
+        _status.Text = text;
+        AutomationProperties.SetName(_status, text);
+        _status.IsVisible = !string.IsNullOrEmpty(text);
+    }
+
+    private void SetMemberStatus(string? text)
+    {
+        _memberStatus.Text = text;
+        AutomationProperties.SetName(_memberStatus, text);
+        _memberStatus.IsVisible = !string.IsNullOrEmpty(text);
+    }
+}
