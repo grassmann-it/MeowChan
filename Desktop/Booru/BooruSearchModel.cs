@@ -558,6 +558,8 @@ internal sealed partial class BooruSearchModel : IDisposable
                     BooruLocalState.RefusalPending => (BooruRowLoad.RefusalPending, null),
                     BooruLocalState.Cancelled => (BooruRowLoad.Failed, BooruCodes.Cancelled),
                     BooruLocalState.NotAdmitted => (BooruRowLoad.Failed, BooruCodes.NotAdmitted),
+                    BooruLocalState.RetryableOriginal when row.Load is not (BooruRowLoad.Offline or BooruRowLoad.Failed)
+                        => (BooruRowLoad.Idle, null),
                     BooruLocalState.Unavailable => (UnavailableLoad(row.Post), row.LoadCode),
                     // A missing projection invalidates a previous read. Explicit action feedback has its own lifetime.
                     BooruLocalState.Unknown when row.LocalState != BooruLocalState.Unknown => (BooruRowLoad.Idle, null),
@@ -708,7 +710,7 @@ internal sealed partial class BooruSearchModel : IDisposable
         CompleteOriginalAction(target, actionVersion, BooruRowLoad.Failed, code);
     }
 
-    /// <summary>Saves an outstanding refusal or retries a stored claim after a failed or cancelled request.</summary>
+    /// <summary>Saves an outstanding refusal or retries an original after a failed or cancelled request.</summary>
     internal async Task RetryOriginalAsync(string postId, BooruResultTarget? target = null)
     {
         BooruPostView post;

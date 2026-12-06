@@ -302,8 +302,14 @@ public sealed class BooruAmbiguousNotFoundTests
         Assert.Equal(0, queuePort.ActiveHolds);
     }
 
-    [Fact]
-    public async Task RetryOriginalAdmitsDirectlyWhenFirstAttemptFailedBeforeStoringPost()
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("g", false)]
+    [InlineData("g", true)]
+    [InlineData("e", false)]
+    [InlineData("media-without-original", false)]
+    public async Task RetryOriginalUsesResultForMissingOrMetadataOnlyRecordSubjectToContentBoundary(
+        string? storedEvidence, bool previousStoredRetry)
     {
         using TempDirectory root = new();
         using ProfileLease lease = ProfileLease.Acquire(root.Path);
@@ -319,26 +325,89 @@ public sealed class BooruAmbiguousNotFoundTests
             using HttpClient client = new(handler, disposeHandler: false);
             string mediaRoot = Path.Combine(root.Path, "media");
             Directory.CreateDirectory(mediaRoot);
-            BooruOriginalQueue originals = new(queue, catalog, mediaRoot, client);
+            BooruContentFilter filter = new(1, new(BooruPostClaimRating.General, "", []));
+            BooruOriginalQueue originals = new(queue, catalog, mediaRoot, client,
+                allowsContent: post => filter.Evaluate(post).IsAllowed);
             using BooruOriginalQueuePort queuePort = new(originals, catalog, "danbooru");
             BooruPost full = new(new("danbooru", "42"), BooruFieldPresence.Media | BooruFieldPresence.Rating,
                 new("https://danbooru.donmai.us/posts/42"), Rating: BooruRating.General, RawRating: "g",
                 Media: [new(BooruMediaRole.Original, new("https://cdn.donmai.us/data/42.jpg"), ".jpg",
                     Image.Length, 10, 10, Convert.ToBase64String(MD5.HashData(Image)))]);
-            BooruPostView view = BooruPostView.From(full);
+            BooruPostView view = BooruPostView.From(full, BooruPostKey.DefaultInstance, cached: storedEvidence == "e");
 
-            // Post 42 has no catalog record yet (simulating an earlier failed/offline initial LoadOriginalAsync).
-            Assert.Null(catalog.TryGetPost(view.Identity));
-            BooruLoadResult retried = await ((IBooruQueuePort)queuePort).RetryOriginalAsync(view, BooruLoadOrigin.Search, "cat", default);
-            Assert.Equal(BooruLoadStatus.Queued, retried.Status);
-            Assert.Equal(BooruOriginalIntent.Requested, catalog.TryGetPost(view.Identity)!.OriginalIntent);
+            if (storedEvidence is null)
+                Assert.Null(catalog.TryGetPost(view.Identity));
+            else
+            {
+                var fields = BooruPostClaimPresence.Rating;
+                if (storedEvidence == "media-without-original") fields |= BooruPostClaimPresence.Media;
+                catalog.UpsertPost(new("danbooru", "42", fields, RawRating: storedEvidence == "e" ? "e" : "g",
+                    Rating: storedEvidence == "e" ? BooruPostClaimRating.Explicit : BooruPostClaimRating.General), DateTimeOffset.UnixEpoch);
+            }
+            if (previousStoredRetry)
+            {
+                Assert.Equal(BooruLoadStatus.NoOriginal, (await queuePort.RetryOriginalAsync("42", default)).Status);
+                BooruPostRecord metadata = catalog.TryGetPost(view.Identity)!;
+                Assert.Equal(BooruOriginalIntent.Unavailable, metadata.OriginalIntent);
+                Assert.False(metadata.OriginalWasWithdrawn);
+
+                BooruUiHarness offline = new();
+                using BooruSearchModel search = new(offline.Search, queuePort, offline.Previews, offline.Clock);
+                BooruSearchTabs tabs = new(search);
+                tabs.RestoreTargets(new(0, [new("danbooru", BooruPostKey.DefaultInstance, null, "cat", Rows: [new(full, null)])]));
+                await search.RefreshLocalStatesAsync().WaitAsync(Deadline);
+                await BooruTestSupport.WaitAsync(() => search.View.Rows is [{ LocalState: not BooruLocalState.Unknown }],
+                    "the restored row's local state");
+                BooruSearchView result = search.View;
+                BooruResultRowView row = Assert.Single(result.Rows);
+                Assert.Equal(0L, row.Post.ObservationStamp);
+                Assert.False(row.CanLoad);
+                Assert.True(row.CanRetry);
+                await search.RetryOriginalAsync("42", BooruResultTarget.From(result, row)).WaitAsync(Deadline);
+                Assert.Equal(BooruRowLoad.Queued, Assert.Single(search.View.Rows).Load);
+                Assert.Equal(0, offline.Search.Requests);
+            }
+            else
+            {
+                BooruLoadResult retried = await ((IBooruQueuePort)queuePort).RetryOriginalAsync(view, BooruLoadOrigin.Search, "cat", default);
+                if (storedEvidence == "e")
+                {
+                    Assert.Equal((BooruLoadStatus.Failed, BooruCodes.ContentBlocked), (retried.Status, retried.Code));
+                    BooruPostRecord blocked = catalog.TryGetPost(view.Identity)!;
+                    Assert.Equal(BooruPostClaimRating.Explicit, blocked.Post.Rating);
+                    Assert.Equal(BooruOriginalIntent.None, blocked.OriginalIntent);
+                    Assert.Empty(blocked.Post.Media);
+                    Assert.Empty(blocked.Findings);
+                    return;
+                }
+                if (storedEvidence == "media-without-original")
+                {
+                    Assert.Equal(BooruLoadStatus.NoOriginal, retried.Status);
+                    BooruPostRecord withoutOriginal = catalog.TryGetPost(view.Identity)!;
+                    Assert.Equal(BooruOriginalIntent.Unavailable, withoutOriginal.OriginalIntent);
+                    Assert.Empty(withoutOriginal.Post.Media);
+                    Assert.Empty(withoutOriginal.Findings);
+                    return;
+                }
+                Assert.Equal(BooruLoadStatus.Queued, retried.Status);
+            }
+            BooruPostRecord admitted = catalog.TryGetPost(view.Identity)!;
+            Assert.Equal(BooruOriginalIntent.Requested, admitted.OriginalIntent);
+            Assert.Equal("cat", Assert.Single(admitted.Findings).Query);
 
             // After cancelling the now-stored post, RetryOriginalAsync re-admits the stored claim cleanly.
             Assert.True(await queuePort.CancelOriginalAsync("42", default));
             Assert.Equal(BooruOriginalIntent.Cancelled, catalog.TryGetPost(view.Identity)!.OriginalIntent);
-            BooruLoadResult retriedStored = await ((IBooruQueuePort)queuePort).RetryOriginalAsync(view, BooruLoadOrigin.Search, "cat", default);
+            BooruPostView otherRow = BooruPostView.From(full with
+            {
+                Media = [Assert.Single(full.Media!) with { Url = new("https://cdn.donmai.us/data/other.jpg") }]
+            });
+            BooruLoadResult retriedStored = await ((IBooruQueuePort)queuePort).RetryOriginalAsync(otherRow, BooruLoadOrigin.Search, "dog", default);
             Assert.Equal(BooruLoadStatus.Queued, retriedStored.Status);
-            Assert.Equal(BooruOriginalIntent.Requested, catalog.TryGetPost(view.Identity)!.OriginalIntent);
+            BooruPostRecord stored = catalog.TryGetPost(view.Identity)!;
+            Assert.Equal(BooruOriginalIntent.Requested, stored.OriginalIntent);
+            Assert.Equal("cat", Assert.Single(stored.Findings).Query);
+            Assert.Equal(Assert.Single(admitted.Post.Media).Url, Assert.Single(stored.Post.Media).Url);
         }
         finally
         {

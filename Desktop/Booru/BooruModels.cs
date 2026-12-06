@@ -132,7 +132,7 @@ internal enum BooruRowLoad
 internal enum BooruLocalState
 {
     Unknown, NotLoaded, Queued, Loaded, DownloadFailed, LinkFailed, Interrupted, Cancelled,
-    NotAdmitted, RefusalPending, ContentBlocked, Unavailable
+    NotAdmitted, RefusalPending, ContentBlocked, Unavailable, RetryableOriginal
 }
 
 internal readonly record struct BooruResultLocalState(BooruLocalState State, long? SavedLength = null);
@@ -168,10 +168,11 @@ internal sealed record BooruResultRowView(
         && Load is BooruRowLoad.Handing or BooruRowLoad.Queued or BooruRowLoad.AlreadyQueued
             or BooruRowLoad.DownloadFailed or BooruRowLoad.LinkFailed or BooruRowLoad.Interrupted;
 
-    /// <summary>True when the stored claim may be explicitly re-admitted after a visible failure.</summary>
+    /// <summary>True when the stored or result claim may be explicitly re-admitted after a failed attempt.</summary>
     internal bool CanRetry => Load == BooruRowLoad.RefusalPending || Post.OriginalAccess == BooruOriginalAccess.Available
-        && Load is BooruRowLoad.Offline or BooruRowLoad.Failed or BooruRowLoad.DownloadFailed
-            or BooruRowLoad.LinkFailed or BooruRowLoad.Interrupted;
+        && (Load is BooruRowLoad.Offline or BooruRowLoad.Failed or BooruRowLoad.DownloadFailed
+            or BooruRowLoad.LinkFailed or BooruRowLoad.Interrupted
+            || Load == BooruRowLoad.Idle && LocalState == BooruLocalState.RetryableOriginal);
 }
 
 internal enum BooruNoticeKind { Info, Success, Warning, Error }

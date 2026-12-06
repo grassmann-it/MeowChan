@@ -12,6 +12,7 @@ using Avalonia.Threading;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
+using Serilog;
 
 namespace MeowChan.Desktop.Booru;
 
@@ -21,10 +22,11 @@ internal sealed class BooruMd5BatchWindow : Window
     private readonly BooruMd5Batch _batch;
     private readonly Func<bool, Task> _saveOptIn;
     private readonly CancellationToken _lifetime;
-    private readonly bool _contentReady;
+    private bool _contentReady;
     private readonly ObservableCollection<BooruMd5Match> _matches = [];
     private readonly CheckBox _optIn;
     private readonly ListBox _results;
+    private readonly TextBox _details = new() { IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap };
     private readonly Button _close = new();
     private readonly Button _runButton;
     private readonly Button _stopButton;
@@ -39,15 +41,14 @@ internal sealed class BooruMd5BatchWindow : Window
     private string? _statusKey;
     private DateTimeOffset? _retryAt;
 
-    internal BooruMd5BatchWindow(BooruMd5Batch batch, bool contentReady, bool enabled, Func<bool, Task> saveOptIn,
+    internal BooruMd5BatchWindow(BooruMd5Batch batch, bool enabled, Func<bool, Task> saveOptIn,
         CancellationToken lifetime)
     {
         _batch = batch;
         _lifetime = lifetime;
-        _contentReady = contentReady;
+        _contentReady = batch.ContentReady;
         _saveOptIn = saveOptIn;
         _enabled = enabled;
-        _statusKey = contentReady ? null : Key + "contentRequired";
         DialogWindow.Configure(this, DialogSize.M, modal: true);
         TextBlock optInLabel = new() { TextWrapping = TextWrapping.Wrap };
         _optIn = new CheckBox { Content = optInLabel, IsChecked = enabled };
@@ -74,18 +75,15 @@ internal sealed class BooruMd5BatchWindow : Window
 
         _results = new ListBox { ItemsSource = _matches };
         AutomationProperties.SetAutomationId(_results, Key + "matches");
-        TextBox details = new() { IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap };
-        AutomationProperties.SetAutomationId(details, Key + "details");
-        _results.SelectionChanged += (_, _) => details.Text = _results.SelectedItem is BooruMd5Match match
-            && _batch.Current(match.Post) is { } current && BooruPostLinks.TryCanonical(current, out string url)
-                ? url + Environment.NewLine + MediaSourceMenu.TagText(current.Tags.Select(tag => tag.Name)) : string.Empty;
+        AutomationProperties.SetAutomationId(_details, Key + "details");
+        _results.SelectionChanged += (_, _) => UpdateDetails();
         Grid body = new() { RowDefinitions = new RowDefinitions("*,Auto,*"), RowSpacing = 8 };
         body.Children.Add(_results);
         TextBlock tagsLabel = new() { Classes = { "section-title" } };
         Grid.SetRow(tagsLabel, 1);
         body.Children.Add(tagsLabel);
-        Grid.SetRow(details, 2);
-        body.Children.Add(details);
+        Grid.SetRow(_details, 2);
+        body.Children.Add(_details);
         StackPanel header = new() { Spacing = 8, Children = { _optIn, _progress } };
         DialogWindow.Frame(this, DialogFrame.Build(header, body,
             DialogFooter.Build(_runButton, [_close, _stopButton], _status), fillBody: true), modal: true);
@@ -120,7 +118,7 @@ internal sealed class BooruMd5BatchWindow : Window
             _close.Content = Texts.T("action.close");
             AutomationProperties.SetName(_results, Texts.T(Key + "matches"));
             tagsLabel.Text = Texts.T("booru.ui.tags.label");
-            AutomationProperties.SetName(details, tagsLabel.Text);
+            AutomationProperties.SetName(_details, tagsLabel.Text);
             Render();
         }
     }
@@ -132,18 +130,35 @@ internal sealed class BooruMd5BatchWindow : Window
         {
             _revoked = true;
             _matches.Clear();
+            _details.Text = string.Empty;
             Close();
             return;
         }
+        _contentReady = _batch.ContentReady;
+        if (!_contentReady) _run?.Cancel();
+        BooruMd5Match? selected = _results.SelectedItem as BooruMd5Match;
+        BooruMd5Match? replacement = null;
         for (int i = _matches.Count - 1; i >= 0; i--)
         {
             var match = _matches[i];
-            var current = _batch.Current(match.Post);
+            var current = _contentReady ? _batch.Current(match.Post) : null;
             if (current is null) _matches.RemoveAt(i);
-            else if (!ReferenceEquals(current, match.Post)) _matches[i] = match with { Post = current };
+            else if (!ReferenceEquals(current, match.Post))
+            {
+                var updated = match with { Post = current };
+                _matches[i] = updated;
+                if (ReferenceEquals(match, selected)) replacement = updated;
+            }
         }
+        if (replacement is not null) _results.SelectedItem = replacement;
+        UpdateDetails();
         Render();
     }
+
+    private void UpdateDetails() =>
+        _details.Text = _contentReady && _results.SelectedItem is BooruMd5Match match
+            && _batch.Current(match.Post) is { } current && BooruPostLinks.TryCanonical(current, out string url)
+                ? url + Environment.NewLine + MediaSourceMenu.TagText(current.Tags.Select(tag => tag.Name)) : string.Empty;
 
     private async Task SaveOptInAsync(bool enabled)
     {
@@ -155,7 +170,7 @@ internal sealed class BooruMd5BatchWindow : Window
         {
             await _saveOptIn(enabled);
             _enabled = enabled;
-            _statusKey = _contentReady ? null : Key + "contentRequired";
+            _statusKey = null;
             _retryAt = null;
         }
         catch (Exception error) when (error is InvalidOperationException or IOException or UnauthorizedAccessException)
@@ -192,14 +207,20 @@ internal sealed class BooruMd5BatchWindow : Window
         {
             _statusKey = Key + "paused";
         }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            Log.Warning(error, "Booru MD5 batch lookup failed");
+            _statusKey = Key + "interrupted";
+        }
         finally
         {
             _run = null;
             if (!_closed)
             {
                 bool restore = _stopButton.IsFocused;
-                Render();
-                if (restore) (_runButton.IsEnabled ? _runButton : _close).Focus();
+                if (_contentReady && !_batch.ContentReady) RefreshContentBoundary();
+                else Render();
+                if (restore && !_closed) (_runButton.IsEnabled ? _runButton : _close).Focus();
             }
         }
     }
@@ -220,7 +241,8 @@ internal sealed class BooruMd5BatchWindow : Window
         _runButton.Content = Texts.T(Key + (_started ? "resume" : "start"));
         _runButton.IsEnabled = _enabled && _contentReady && !running && !_saving && _batch.Completed < _batch.Total;
         _stopButton.IsEnabled = running;
-        _status.Text = _statusKey == null ? string.Empty
+        _status.Text = !_contentReady && _statusKey != Key + "saveFailed" ? Texts.T(Key + "contentRequired")
+            : _statusKey == null ? string.Empty
             : _retryAt is { } until ? Texts.T(_statusKey, BooruText.Time(until), Texts.T("booru.ui.title")) : Texts.T(_statusKey);
         _progress.Text = Texts.T(Key + "progress", _batch.Completed, _batch.Total, _matches.Count, _batch.MissingHash);
     }
