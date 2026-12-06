@@ -100,10 +100,7 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
             {
                 token = recovery!.Token;
                 token.ThrowIfCancellationRequested();
-                DateTimeOffset now = DateTimeOffset.UtcNow;
-                TimeSpan window = TimeSpan.FromMinutes(_options.RestartWindowMinutes);
-                while (_restarts.TryPeek(out DateTimeOffset first) && now - first > window) _restarts.Dequeue();
-                if (_state == "intervention-required" || _restarts.Count >= _options.MaximumAutomaticRestarts)
+                if (_state == "intervention-required" || IsRestartWindowExhausted())
                 {
                     RequireIntervention();
                     throw new PluginWorkerException("restart-limit", "Automatic worker restart limit reached. Explicit retry is required.");
@@ -136,10 +133,11 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
         {
             if (_state == "waiting-for-worker" && _hadFailure && _lastSnapshot != null && exception is PluginWorkerException failure)
                 _lastSnapshot = _lastSnapshot with { FailureCode = failure.Code, FailureMessage = failure.Message };
-            // Independent of the sliding rate limit: a broken startup must stop even
-            // when the backoff ages earlier attempts out of that window.
+            // The failed-start series and the rolling restart budget are independent limits:
+            // the series also stops a broken startup once slow attempts age out of the window,
+            // and an exhausted window stops the series without either limit raising the other.
             if (_automaticAttempts != attemptsBefore && !token.IsCancellationRequested && exception is not OperationCanceledException
-                && ++_consecutiveFailedStarts >= Math.Min(_options.MaximumConsecutiveFailedStarts, _options.MaximumAutomaticRestarts))
+                && (++_consecutiveFailedStarts >= _options.MaximumConsecutiveFailedStarts || IsRestartWindowExhausted()))
                 RequireIntervention();
             if (!_disposed && _state != "intervention-required") _state = "unavailable";
             throw;
@@ -151,6 +149,15 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
         if (_state == "intervention-required") return;
         _state = "intervention-required";
         _manager.NotifyRecoveryChanged(this);
+    }
+
+    // Callers hold _connectionGate, which serializes every access to _restarts.
+    private bool IsRestartWindowExhausted()
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        TimeSpan window = TimeSpan.FromMinutes(_options.RestartWindowMinutes);
+        while (_restarts.TryPeek(out DateTimeOffset first) && now - first > window) _restarts.Dequeue();
+        return _restarts.Count >= _options.MaximumAutomaticRestarts;
     }
 
     private void CountAutomaticAttempt()

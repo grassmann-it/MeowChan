@@ -134,7 +134,8 @@ internal sealed partial class PluginSession : IAsyncDisposable
             MaximumProductionWorkers = config.PluginMaximumProductionWorkers,
             MaximumSharedPluginsPerWorker = SharedPluginsPerWorkerLimit,
             SharedCrashIsolationThreshold = Config.ClampPluginCrashIsolationThreshold(config.PluginSharedCrashIsolationThreshold),
-            MaximumAutomaticRestarts = Math.Max(PluginWorkerOptions.AutomaticRestartsDefault, consecutiveFailedStarts),
+            // Only the failed-start series is configurable. The rolling restart budget keeps its
+            // default so a higher series limit cannot allow more crash restarts after successful starts.
             MaximumConsecutiveFailedStarts = consecutiveFailedStarts,
             ExitDrainGraceSeconds = Config.ClampPluginExitDrainGraceSeconds(config.PluginExitDrainGraceSeconds),
             // Startup describes use the test-worker admission; the runtime contract allows two.
