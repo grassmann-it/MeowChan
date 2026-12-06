@@ -19,7 +19,7 @@ public sealed class DefaultsRevision19Tests : IDisposable
     /// have bound to that key before revision 19 (it keeps the key; the new default is left unbound).</summary>
     public static readonly (string Id, string Gesture, string Display, string Mac, string Owner)[] NewDefaults =
     {
-        ("tagging.mark-done", "D", "D", "D", "tagging.mark-open"),
+        ("tagging.mark-done", "D", "D", "D", "tagging.clear"),
         ("tagging.mark-skipped", "S", "S", "S", "tagging.clear-done"),
         ("tagging.show-in-media", "Alt+M", "Alt+M", "⌥M", "tagging.add"),
         ("thread.show-in-media", "Alt+M", "Alt+M", "⌥M", "archive.refresh"),
