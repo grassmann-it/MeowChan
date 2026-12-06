@@ -43,9 +43,9 @@ internal sealed partial class GalleryViewer
         [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Scrim")
     };
     private readonly Button _favoriteConfirmClose = new() { Name = "GalleryFavoriteConfirmClose" };
-    private readonly TextBlock _favoriteConfirmTitle = new() { Classes = { "section-title" }, TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+    private readonly TextBlock _favoriteConfirmTitle = new() { Classes = { "dialog-title" }, TextWrapping = Avalonia.Media.TextWrapping.Wrap };
     private readonly TextBlock _favoriteConfirmHint = new() { Classes = { "workspace-help" }, TextWrapping = Avalonia.Media.TextWrapping.Wrap };
-    private readonly Button _favoriteConfirmKeep = new() { Name = "GalleryFavoriteConfirmKeep", IsDefault = true };
+    private readonly Button _favoriteConfirmKeep = new() { Name = "GalleryFavoriteConfirmKeep", Classes = { "primary" }, IsDefault = true };
     private readonly Button _favoriteConfirmRemove = new() { Name = "GalleryFavoriteConfirmRemove" };
     // The confirmation belongs to one exact medium in one viewer generation (_request + session token).
     // It holds no writer token: nothing is queued until the user explicitly confirms.
@@ -63,15 +63,23 @@ internal sealed partial class GalleryViewer
         _favoriteConfirmScrim.PointerPressed += (_, e) => { e.Handled = true; KeepFavoriteFromConfirm(); };
         _favoriteConfirmRemove.Classes.Add("danger");
         _favoriteConfirmRemove.Click += (_, _) => ConfirmFavoriteRemove();
-        // Right-aligned like a dialog's buttons: the safe choice (Keep) first, the destructive one at the end.
-        StackPanel actions = new() { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
-        actions.Children.Add(_favoriteConfirmKeep);
-        actions.Children.Add(_favoriteConfirmRemove);
+        // Right-aligned and platform-ordered like a dialog footer: GNOME/macOS put the safe default last, Windows/KDE first.
+        WrapPanel actions = new()
+        {
+            Orientation = Orientation.Horizontal,
+            ItemSpacing = WorkspaceMetrics.Space8,
+            LineSpacing = WorkspaceMetrics.Space8,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(0, WorkspaceMetrics.Space4, 0, 0)
+        };
+        foreach (Control action in DialogFooter.Order(_favoriteConfirmKeep, [_favoriteConfirmRemove]))
+            actions.Children.Add(action);
         _favoriteConfirmPanel.Child = new StackPanel
         {
             Spacing = WorkspaceMetrics.Space8,
             Children = { OverlayFrame.Header(_favoriteConfirmTitle, _favoriteConfirmClose, Texts.T("viewer.favorite.confirm.keep")), _favoriteConfirmHint, actions }
         };
+        KeyboardNavigation.SetTabNavigation(_favoriteConfirmPanel, KeyboardNavigationMode.Cycle);
         _favoriteConfirmPanel.ZIndex = 40;
         _visualRoot.Children.Add(_favoriteConfirmScrim);
         _visualRoot.Children.Add(_favoriteConfirmPanel);
