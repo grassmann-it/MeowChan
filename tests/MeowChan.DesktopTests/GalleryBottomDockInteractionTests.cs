@@ -184,21 +184,21 @@ public sealed class GalleryBottomDockInteractionTests
             BottomDockTab postsTab = FindTab(dock, "post");
             try
             {
-                // Rebind dock.bottom.toggle to Primary+Shift+Y.
+                // Rebind dock.bottom.toggle to Primary+Shift+F12.
                 ShortcutService.Publish(originalBindings.Set("dock.bottom.toggle",
-                    [ShortcutGesture.Parse("Primary+Shift+Y")]));
+                    [ShortcutGesture.Parse("Primary+Shift+F12")]));
                 Settle(main);
 
                 viewer.FocusGallerySurface();
                 Settle(main);
                 Assert.True(dock.Plan.IsRail);
 
-                // Old default Ctrl+Shift+B must no longer toggle the dock.
-                Press(main, Key.B, PhysicalKey.B, RawInputModifiers.Control | RawInputModifiers.Shift);
+                // The default must no longer toggle the dock after rebinding.
+                Press(main, Key.Y, PhysicalKey.Y, RawInputModifiers.Control | RawInputModifiers.Shift);
                 Assert.True(dock.Plan.IsRail);
 
-                // Rebound Ctrl+Shift+Y opens and focuses dock ONCE (never double-toggled by tunnel + bubble).
-                Press(main, Key.Y, PhysicalKey.Y, RawInputModifiers.Control | RawInputModifiers.Shift);
+                // The rebound gesture opens and focuses dock ONCE (never double-toggled by tunnel + bubble).
+                Press(main, Key.F12, PhysicalKey.F12, RawInputModifiers.Control | RawInputModifiers.Shift);
                 Assert.True(dock.Plan.IsPinned, "Rebound dock.bottom.toggle did not open dock on single press.");
                 Assert.True(dock.IsFocusWithinDock, "Rebound dock.bottom.toggle did not focus inside dock.");
 
@@ -231,16 +231,16 @@ public sealed class GalleryBottomDockInteractionTests
                 Assert.Equal(tabBefore, dock.ActiveTabId);
 
                 // Rebound shortcut from picture focuses dock; pressing again while focused collapses to Rail once.
-                Press(main, Key.Y, PhysicalKey.Y, RawInputModifiers.Control | RawInputModifiers.Shift);
+                Press(main, Key.F12, PhysicalKey.F12, RawInputModifiers.Control | RawInputModifiers.Shift);
                 Assert.True(dock.IsFocusWithinDock);
-                Press(main, Key.Y, PhysicalKey.Y, RawInputModifiers.Control | RawInputModifiers.Shift);
+                Press(main, Key.F12, PhysicalKey.F12, RawInputModifiers.Control | RawInputModifiers.Shift);
                 Assert.True(dock.Plan.IsRail);
                 Assert.False(dock.IsFocusWithinDock);
                 Assert.True(galleryHost.IsVisible);
 
                 // Compact overlay Esc at 800x600: dismisses overlay to rail and restores focus without closing gallery.
                 Resize(main, 800, 600);
-                Press(main, Key.Y, PhysicalKey.Y, RawInputModifiers.Control | RawInputModifiers.Shift);
+                Press(main, Key.F12, PhysicalKey.F12, RawInputModifiers.Control | RawInputModifiers.Shift);
                 Assert.True(dock.Plan.IsOverlay);
                 Assert.True(dock.IsFocusWithinDock);
 
@@ -356,7 +356,7 @@ public sealed class GalleryBottomDockInteractionTests
         // 2. Open bottom dock overlay via mouse click or keyboard shortcut.
         if (useKeyboard)
         {
-            Press(main, Key.B, PhysicalKey.B, RawInputModifiers.Control | RawInputModifiers.Shift);
+            Press(main, Key.Y, PhysicalKey.Y, RawInputModifiers.Control | RawInputModifiers.Shift);
         }
         else
         {

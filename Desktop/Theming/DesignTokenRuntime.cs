@@ -16,9 +16,9 @@ internal static class DesignTokenRuntime
 {
     internal static bool PersonalMotionOff => ThemeRuntime.PersonalMotionOff;
 
-    internal static ResolvedDesignTokens Current(ThemeVariant variant)
+    internal static ResolvedDesignTokens Current(ThemeVariant? variant)
     {
-        if (variant == ThemeVariant.Default)
+        if (variant is null || variant == ThemeVariant.Default)
             variant = Application.Current?.ActualThemeVariant is { } actual && actual != ThemeVariant.Default ? actual : ThemeVariant.Light;
         ThemeTokenTheme theme = ThemeRuntime.Base(variant);
         return ThemeRuntime.CurrentTokens(theme) ?? DesignTokenCatalog.BuiltIn(theme);
@@ -54,6 +54,12 @@ internal static class DesignTokenRuntime
 
     internal static void WriteResources(ResourceDictionary resources, ResolvedDesignTokens tokens)
     {
+        WriteStructuralResources(resources, tokens);
+        WriteMotionResources(resources, tokens.Motion);
+    }
+
+    internal static void WriteStructuralResources(ResourceDictionary resources, ResolvedDesignTokens tokens)
+    {
         tokens.WriteThemeResources(resources);
         tokens.WriteSharedResources(resources);
 
@@ -79,7 +85,10 @@ internal static class DesignTokenRuntime
 
         WriteLayoutRoles(resources, tokens.Layout, tokens.Typography);
         WriteTypography(resources, tokens.Typography);
-        MotionTokens motion = tokens.Motion;
+    }
+
+    private static void WriteMotionResources(ResourceDictionary resources, MotionTokens motion)
+    {
         var curve = motion.Easing;
         var easing = new SplineEasing { X1 = curve.X1, Y1 = curve.Y1, X2 = curve.X2, Y2 = curve.Y2 };
         resources[DesignTokenKeys.MotionEnterEasing] = easing;

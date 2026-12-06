@@ -56,7 +56,7 @@ public sealed partial class PluginSourceContentAdmissionTests
         await afterRestart.Entered.Task.WaitAsync(Deadline);
         if (OperatingSystem.IsLinux() && hasNativeProof && removeReceipt)
         {
-            var bootstrapped = await WaitForMediaAsync(queue, reopened, generation, rows =>
+            var bootstrapped = await WaitForMediaAsync(reopened, generation, rows =>
                 Property(Assert.Single(rows), "VerificationReceipt") is { } receipt && Property(receipt, "ProvisionalUntil") != null);
             object provisional = Property(Assert.Single(bootstrapped), "VerificationReceipt")!;
             DateTimeOffset due = Assert.IsType<DateTimeOffset>(Property(provisional, "ProvisionalUntil"));
@@ -66,7 +66,7 @@ public sealed partial class PluginSourceContentAdmissionTests
         }
         await WaitForHashesAsync(queue, run, 1);
         if (hasNativeProof)
-            await WaitForMediaAsync(queue, reopened, generation, rows =>
+            await WaitForMediaAsync(reopened, generation, rows =>
                 Property(Assert.Single(rows), "VerificationReceipt") is { } current
                 && Property(current, "ProvisionalUntil") == null && !Equals(current, oldReceipt));
 

@@ -140,7 +140,6 @@ discarded-task	Desktop/Motion/OsMotionSignal.cs	1
 discarded-task	Desktop/NativeTransferPreviewSession.cs	1
 discarded-task	Desktop/ReaderHoverEnlarge.cs	1
 discarded-task	Desktop/ReaderInlineVideoSlot.cs	4
-discarded-task	Desktop/Shell/MainWindow.ArchiveDeletion.cs	1
 discarded-task	Desktop/Shell/MainWindow.ArchiveHint.cs	1
 discarded-task	Desktop/Shell/MainWindow.Columns.cs	1
 discarded-task	Desktop/Shell/MainWindow.FolderSources.cs	1
@@ -215,9 +214,8 @@ discarded-task	Desktop/Views/Media/MediaPage.Panel.cs	4
 discarded-task	Desktop/Views/Media/MediaPage.Queue.cs	1
 discarded-task	Desktop/Views/Media/MediaPage.TileAffordances.cs	1
 discarded-task	Desktop/Views/Plugins/PluginMultiApproval.cs	1
-discarded-task	Desktop/Views/Plugins/PluginsPage.Actions.cs	2
+discarded-task	Desktop/Views/Plugins/PluginsPage.Actions.cs	1
 discarded-task	Desktop/Views/Plugins/PluginsPage.Discard.cs	1
-discarded-task	Desktop/Views/Plugins/PluginsPage.Sources.cs	1
 discarded-task	Desktop/Views/Plugins/PluginsPage.axaml.cs	1
 discarded-task	Desktop/Views/Rules/RulesPage.Overview.cs	1
 discarded-task	Desktop/Views/Rules/RulesPage.RowMenu.cs	2
@@ -229,7 +227,6 @@ discarded-task	Desktop/Views/Settings/SettingsEditor.RowMenu.cs	1
 discarded-task	Desktop/Views/Settings/ThemeColorsDialog.cs	1
 discarded-task	Desktop/Views/Shortcuts/ShortcutBindingsEditor.cs	2
 discarded-task	Desktop/Views/Sources/FolderSourceDialog.cs	1
-discarded-task	Desktop/Views/Sources/SourcesPage.ContextMenus.cs	1
 discarded-task	Desktop/Views/Statistics/StatisticsPage.RowMenu.cs	3
 discarded-task	Desktop/Views/Tagging/TaggingPage.Commands.cs	1
 discarded-task	Desktop/Views/Tagging/TaggingQueueController.cs	1

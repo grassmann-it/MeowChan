@@ -428,7 +428,7 @@
                     <SolidColorBrush x:Key="MenuItemDisabledInputGestureTextForeground">#A9A9B2</SolidColorBrush>
                     <SolidColorBrush x:Key="ListBoxItemDisabledForeground">#A9A9B2</SolidColorBrush>
                     <SolidColorBrush x:Key="TabItemHeaderDisabledForeground">#A9A9B2</SolidColorBrush>
-                    <SolidColorBrush x:Key="TextBlockDisabledForeground">#AAA9B7</SolidColorBrush>
+                    <SolidColorBrush x:Key="TextBlockDisabledForeground">#A9A9B2</SolidColorBrush>
                     <!-- Line tabs use Muted at rest and Text when hovered or selected. The pipe follows ControlBorder on hover and Accent on press or selection. -->
                     <SolidColorBrush x:Key="TabItemLineHeaderForeground">#A9A9B2</SolidColorBrush>
                     <SolidColorBrush x:Key="TabItemLineHeaderPointeroverForeground">#ECECEE</SolidColorBrush>
@@ -758,7 +758,7 @@
                     <SolidColorBrush x:Key="MenuItemDisabledInputGestureTextForeground">#5C5A55</SolidColorBrush>
                     <SolidColorBrush x:Key="ListBoxItemDisabledForeground">#5C5A55</SolidColorBrush>
                     <SolidColorBrush x:Key="TabItemHeaderDisabledForeground">#5C5A55</SolidColorBrush>
-                    <SolidColorBrush x:Key="TextBlockDisabledForeground">#575148</SolidColorBrush>
+                    <SolidColorBrush x:Key="TextBlockDisabledForeground">#5C5A55</SolidColorBrush>
                     <!-- Line tabs (Threads/Boards): resting label Muted, hover/selected label Text; the 2-px pipe is ControlBorder on hover,
                          the accent when pressed or selected (7.00:1 on Panel). -->
                     <SolidColorBrush x:Key="TabItemLineHeaderForeground">#5C5A55</SolidColorBrush>
@@ -1262,6 +1262,9 @@
         <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
     <Style Selector="Button.subtle"><Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" /></Style>
+    <Style Selector="Button.link:pointerover:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter TextBlock, Button.link:pointerover:not(:disabled) TextBlock">
+        <Setter Property="TextDecorations" Value="Underline" />
+    </Style>
     <Style Selector="Button.danger"><Setter Property="Foreground" Value="{DynamicResource Workspace.Error}" /></Style>
     <!-- UX round 3 (Dark outlines made every action row a row of boxes): a ghost button is the quiet secondary action inside
          cards, rows and inspector panels. At rest it is only its label (Text 11:1 or more on every surface, so the label, not an
@@ -1571,6 +1574,9 @@
     <Style Selector="Button.link">
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />
         <Setter Property="Background" Value="Transparent" /><Setter Property="BorderThickness" Value="0" /><Setter Property="Padding" Value="0,6" />
+    </Style>
+    <Style Selector="Button.link:pointerover:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter TextBlock, Button.link:pointerover:not(:disabled) TextBlock">
+        <Setter Property="TextDecorations" Value="Underline" />
     </Style>
     <Style Selector="Button.danger">
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Error}" />

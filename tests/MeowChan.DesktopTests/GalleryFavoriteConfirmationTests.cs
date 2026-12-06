@@ -31,6 +31,7 @@ public sealed class GalleryFavoriteConfirmationTests
             Set("_favoriteConfirmPanel", new Border());
             Set("_favoriteConfirmTitle", new TextBlock());
             Set("_favoriteConfirmHint", new TextBlock());
+            Set("_favoriteConfirmClose", new Button());
             Set("_favoriteConfirmKeep", new Button { IsDefault = true });
             Set("_favoriteConfirmRemove", new Button());
             Set("_playbackPreferences", new GalleryPlaybackPreferences());

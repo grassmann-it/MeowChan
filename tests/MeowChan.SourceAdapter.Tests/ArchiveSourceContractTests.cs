@@ -231,7 +231,7 @@ public sealed class ArchiveSourceContractTests
 
     private sealed class StaticMediaHandler : HttpMessageHandler
     {
-        private static readonly byte[] Payload = [1, 2, 3, 4];
+        private static readonly byte[] Payload = MeowChan.Tests.ChanImageFixture.Png;
         internal ConcurrentQueue<string> Requests { get; } = new();
         internal bool LiveOriginalUnavailable { get; set; }
 

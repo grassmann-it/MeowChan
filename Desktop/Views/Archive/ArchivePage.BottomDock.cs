@@ -426,20 +426,18 @@ public partial class ArchivePage
         }
     }
 
-    private async void OnDockMediaOpen(object? sender, TappedEventArgs e)
+    private void OnDockMediaOpen(object? sender, TappedEventArgs e)
     {
         if (sender is not ListBox list || list.SelectedItem is not ArchiveAssetRow row) return;
         e.Handled = true;
-        await OpenDockMediumAsync(row, list);
+        OpenDockMedium(row, list);
     }
 
-    private void OpenDockMedium(ArchiveAssetRow row, Control origin) => _ = OpenDockMediumAsync(row, origin);
-
-    private async System.Threading.Tasks.Task OpenDockMediumAsync(ArchiveAssetRow row, Control origin)
+    private void OpenDockMedium(ArchiveAssetRow row, Control origin)
     {
         if (!_available || _ended || _lifetime.IsCancellationRequested || _busy || IsReaderDialogOpen) return;
         if (!DockAllowsArchiveThumbnail() || _dockMediaBound is not { } allowed || !allowed.Contains(row)) return;
-        await OpenActions.RunAsync(() => OpenAssetGalleryAsync(row, origin, allowed,
+        OpenActions.Start(() => OpenAssetGalleryAsync(row, origin, allowed,
             () => DockAllowsArchiveThumbnail() && ReferenceEquals(_dockMediaBound, allowed)), "archive.dock.media.open");
     }
 }

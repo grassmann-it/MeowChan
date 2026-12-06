@@ -66,9 +66,6 @@
             <Setter Property="BorderBrush" Value="Transparent" />
             <Setter Property="Foreground" Value="{DynamicResource Workspace.AccentHoverText}" />
         </Style>
-        <Style Selector="^.link:pointerover:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter TextBlock, ^.link:pointerover:not(:disabled) TextBlock">
-            <Setter Property="TextDecorations" Value="Underline" />
-        </Style>
         <Style Selector="^.link:pressed /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderBrush" Value="Transparent" />

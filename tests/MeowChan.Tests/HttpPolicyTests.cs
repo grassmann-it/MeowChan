@@ -488,15 +488,20 @@ public sealed class HttpPolicyTests
         clock.Advance(TimeSpan.FromMilliseconds(19999));
         Assert.Equal(1, handler.Count);
         clock.Advance(TimeSpan.FromMilliseconds(1));
+        await TestWait.UntilAsync(() => handler.Count == 2);
+        await clock.WaitForTimerAtAsync(TimeSpan.FromSeconds(121));
+        clock.Advance(TimeSpan.FromSeconds(1));
+        await TestWait.UntilAsync(() => handler.Count == 3);
+        await clock.WaitForTimerAtAsync(TimeSpan.FromSeconds(122));
+        clock.Advance(TimeSpan.FromSeconds(1));
+
         HttpResponseMessage[] responses = await Task.WhenAll(later).WaitAsync(TestWait.Timeout);
         foreach (HttpResponseMessage response in responses)
         {
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             response.Dispose();
         }
-        // Retry-After (120 s) already exceeds the default 60 s recovery quiet period (P-075),
-        // so once the shared cooldown expires at 120 s the waiting media requests dispatch immediately.
-        Assert.Equal(new[] { 0d, 120d, 120d, 120d }, handler.Starts.Select(start => start.TotalSeconds));
+        Assert.Equal(new[] { 0d, 120d, 121d, 122d }, handler.Starts.Select(start => start.TotalSeconds));
     }
 
     [Theory]

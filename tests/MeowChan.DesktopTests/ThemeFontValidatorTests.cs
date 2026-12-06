@@ -130,5 +130,5 @@ public sealed class ThemeFontValidatorTests
     }
 
     private static byte[] Font(string relative, [CallerFilePath] string source = "") =>
-        File.ReadAllBytes(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(source)!, "../..", "Assets", relative)));
+        File.ReadAllBytes(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(source)!, "../../Assets/Fonts", Path.GetFileName(relative))));
 }

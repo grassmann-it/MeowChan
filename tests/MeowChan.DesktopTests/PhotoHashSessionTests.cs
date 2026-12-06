@@ -1,4 +1,3 @@
-using System.Collections.Immutable;
 using System.Globalization;
 using System.Reflection;
 using System.Security.Cryptography;
@@ -862,14 +861,15 @@ public sealed class PhotoHashSessionTests
             side: fillDatabase ? 32 : 1024));
         if (!fillDatabase)
         {
-            // Fill the negative cache after its policy has been initialized, without decoding 131,072 files.
+            // Fill the negative cache after its policy has been initialized, without decoding files.
             host.BeforePhotoOriginalForTests = (_, _) =>
             {
                 var field = typeof(DesktopSessionHost).GetField("_photoSkipped", BindingFlags.Instance | BindingFlags.NonPublic)!;
-                var entries = ImmutableHashSet.CreateBuilder<PhotoHashKey>();
-                for (int i = 0; i < 131_072; ++i) entries.Add(new(i.ToString("x64", CultureInfo.InvariantCulture), origin.Length!.Value));
-                Assert.False(entries.Contains(new(origin.Sha256!, origin.Length!.Value)));
-                field.SetValue(host, entries.ToImmutable());
+                var memo = Assert.IsType<BoundedPhotoSkipMemo>(field.GetValue(host));
+                for (int i = 0; i < memo.Capacity; ++i)
+                    memo.Add(new(i.ToString("x64", CultureInfo.InvariantCulture), origin.Length!.Value));
+                Assert.Equal(memo.Capacity, memo.Count);
+                Assert.False(memo.Contains(new(origin.Sha256!, origin.Length!.Value)));
                 return Task.CompletedTask;
             };
         }

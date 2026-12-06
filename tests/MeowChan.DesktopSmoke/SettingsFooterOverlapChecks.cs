@@ -284,7 +284,7 @@ internal static class SettingsFooterOverlapChecks
             SearchBox searchBox = editor.GetLogicalDescendants().OfType<SearchBox>().Single(box => box.Name == "SettingsSearchBox");
             Button themeColorsButton = editor.FindControl<Button>("ThemeColorsButton")!;
             saveButton.Focus();
-            editor.RaiseEvent(new KeyEventArgs
+            saveButton.RaiseEvent(new KeyEventArgs
             {
                 RoutedEvent = InputElement.KeyDownEvent,
                 Key = Key.F,
@@ -394,7 +394,7 @@ internal static class SettingsFooterOverlapChecks
                 "Import did not load strictly into the draft without mutating saved Config.");
 
             saveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await WaitUntilAsync(() => commits == 1 && !window.IsVisible);
+            await WaitUntilAsync(() => commits == 1 && dialog.IsCompleted);
             Require(committed != null && committed.RecheckTimer == 165,
                 "Saving after import did not persist the imported draft.");
 

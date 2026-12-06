@@ -197,10 +197,10 @@ public sealed partial class PluginSourceContentAdmissionTests(Xunit.Abstractions
         second.Release.TrySetResult();
         await thread.checkThreadAsync(queue).WaitAsync(Deadline);
         if (canProve)
-            await WaitForMediaAsync(queue, store, generation, rows =>
+            await WaitForMediaAsync(store, generation, rows =>
                 Property(Assert.Single(rows), "VerificationReceipt") is { } receipt && !Equals(receipt, beforeReceipt));
         else if (change is "missing" or "missingExpired")
-            await WaitForMediaAsync(queue, store, generation, _ => File.Exists(path));
+            await WaitForMediaAsync(store, generation, _ => File.Exists(path));
         else
             await WaitForHashesAsync(queue, run, 1);
         await queue.WaitForIdleAsync().WaitAsync(Deadline);
@@ -338,7 +338,7 @@ public sealed partial class PluginSourceContentAdmissionTests(Xunit.Abstractions
         await restored.Entered.Task.WaitAsync(Deadline);
         if (OperatingSystem.IsLinux() && canProve)
         {
-            var bootstrapped = await WaitForMediaAsync(queue, reopened, generation, media =>
+            var bootstrapped = await WaitForMediaAsync(reopened, generation, media =>
                 media.All(row => Property(row, "VerificationReceipt") is { } receipt && Property(receipt, "ProvisionalUntil") != null));
             Assert.DoesNotContain(DiagnosticEvents(run), item => Equals(Property(item, "Phase"), "media.file.hash"));
             DateTimeOffset[] due = bootstrapped.Select(row =>
@@ -347,7 +347,7 @@ public sealed partial class PluginSourceContentAdmissionTests(Xunit.Abstractions
             clock.Advance(due[0] - clock.GetUtcNow());
             WakeStorageLane(queue);
             await WaitForHashesAsync(queue, run, 1);
-            await WaitForMediaAsync(queue, reopened, generation, media =>
+            await WaitForMediaAsync(reopened, generation, media =>
                 media.Count(row => Property(row, "VerificationReceipt") is { } receipt && Property(receipt, "ProvisionalUntil") == null) == 1);
             Assert.Single(DiagnosticEvents(run).Where(item => Equals(Property(item, "Phase"), "media.file.hash")));
             clock.Advance(due[1] - clock.GetUtcNow() + TimeSpan.FromMilliseconds(500));
@@ -362,7 +362,7 @@ public sealed partial class PluginSourceContentAdmissionTests(Xunit.Abstractions
         }
         await WaitForHashesAsync(queue, run, 2);
         if (canProve)
-            await WaitForMediaAsync(queue, reopened, generation, media =>
+            await WaitForMediaAsync(reopened, generation, media =>
                 media.All(row => Property(row, "VerificationReceipt") is { } receipt && Property(receipt, "ProvisionalUntil") == null));
         restored.Release.TrySetResult();
         await queue.WaitForIdleAsync().WaitAsync(Deadline);
@@ -416,25 +416,17 @@ public sealed partial class PluginSourceContentAdmissionTests(Xunit.Abstractions
     private static int ReceiptCount(IEnumerable<MediaWork> media) =>
         media.Count(item => Property(item, "VerificationReceipt") != null);
 
-    private static async Task<IReadOnlyList<MediaWork>> WaitForMediaAsync(DownloadQueue queue, WorkStateStore store,
+    private static async Task<IReadOnlyList<MediaWork>> WaitForMediaAsync(WorkStateStore store,
         long generation, Func<IReadOnlyList<MediaWork>, bool> condition)
     {
         using CancellationTokenSource deadline = new(Deadline);
-        TaskCompletionSource changed = Signal();
-        void OnChanged() => Volatile.Read(ref changed).TrySetResult();
-        queue.StateChanged += OnChanged;
-        try
+        // A receipt-only journal update need not change the queue presentation.
+        while (true)
         {
-            while (true)
-            {
-                TaskCompletionSource next = Signal();
-                Volatile.Write(ref changed, next);
-                IReadOnlyList<MediaWork> rows = store.LoadMedia(Url, generation);
-                if (condition(rows)) return rows;
-                await next.Task.WaitAsync(deadline.Token);
-            }
+            IReadOnlyList<MediaWork> rows = store.LoadMedia(Url, generation);
+            if (condition(rows)) return rows;
+            await Task.Delay(10, deadline.Token);
         }
-        finally { queue.StateChanged -= OnChanged; }
     }
 
     private static IEnumerable<object> DiagnosticEvents(IDisposable run) =>

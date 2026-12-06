@@ -484,6 +484,8 @@ public static class SettingsTransfer
             YtDlpExecutablePath = source.YtDlpExecutablePath,
             YtDlpSocketTimeoutSeconds = source.YtDlpSocketTimeoutSeconds,
             GtkCssImportLimitKiB = source.GtkCssImportLimitKiB,
+            MascotFileLimitKiB = source.MascotFileLimitKiB,
+            MascotSourceEdgePx = source.MascotSourceEdgePx,
             ReaderThumbnailWidth = source.ReaderThumbnailWidth,
             ReaderFoldLines = source.ReaderFoldLines,
             ReaderPreviewLines = source.ReaderPreviewLines,
@@ -904,6 +906,10 @@ public static class SettingsTransfer
         nameof(Config.GalleryPostTagChipLimit) => rawValue is >= Config.GalleryPostTagChipLimitMinimum and <= Config.GalleryPostTagChipLimitMaximum
             ? SettingsImportError.None : SettingsImportError.OutOfRange,
         nameof(Config.GalleryFilmstripTileGap) => rawValue is >= Config.GalleryFilmstripTileGapMinimum and <= Config.GalleryFilmstripTileGapMaximum
+            ? SettingsImportError.None : SettingsImportError.OutOfRange,
+        nameof(Config.MascotFileLimitKiB) => rawValue is >= Config.MascotFileLimitKiBMinimum and <= Config.MascotFileLimitKiBMaximum
+            ? SettingsImportError.None : SettingsImportError.OutOfRange,
+        nameof(Config.MascotSourceEdgePx) => rawValue is >= Config.MascotSourceEdgePxMinimum and <= Config.MascotSourceEdgePxMaximum
             ? SettingsImportError.None : SettingsImportError.OutOfRange,
         // BooruSearchTabCapacityConverter persists the count of additional tabs (total - 1).
         nameof(Config.BooruSearchTabs) => rawValue is >= Config.BooruSearchTabsMinimum - 1 and <= Config.BooruSearchTabsMaximum - 1

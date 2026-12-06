@@ -308,12 +308,16 @@ public sealed class WorkStateSqliteSessionTests
             Assert.True(store.CommitMedia(Media(temp.Path, "media-" + (index % 20), attempts: index)));
             Assert.NotEmpty(store.LoadMedia(Url, 1));
         }
-        WorkStateStore second = new(temp.Path, lease); // a second store of the same lease shares the session
-        Assert.Equal(20, second.LoadMedia(Url, 1).Count);
+        var beforeReopen = store.DatabaseSession.Counters;
+        Assert.Equal((1L, 1L, 0L), (beforeReopen.WriterOpens, beforeReopen.ReaderOpens, beforeReopen.TransientOpens));
 
-        var counters = store.DatabaseSession.Counters;
+        // Reopening on the same lease quiesces its connections and keeps the shared session.
+        WorkStateStore second = new(temp.Path, lease);
+        Assert.Equal(20, second.LoadMedia(Url, 1).Count);
         Assert.Same(store.DatabaseSession, second.DatabaseSession);
-        Assert.Equal((1L, 1L, 0L), (counters.WriterOpens, counters.ReaderOpens, counters.TransientOpens));
+        var counters = store.DatabaseSession.Counters;
+        Assert.Equal((2L, 2L, 0L), (counters.WriterOpens, counters.ReaderOpens, counters.TransientOpens));
+        Assert.Equal(beforeReopen.Quiesces + 1, counters.Quiesces);
         Assert.Equal("wal", store.DatabaseSession.JournalMode);
         Assert.Equal(2L, store.DatabaseSession.Synchronous);
     }

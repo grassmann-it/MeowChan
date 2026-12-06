@@ -5,6 +5,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.DesktopTests;
@@ -293,6 +294,7 @@ public sealed class FirstRunEffectiveLimitInteractionRegressionTests : IDisposab
             Set(Window, "SetupEffectiveParallelLimit", Summary);
             Set(Window, "SetupNormalizedPath", new TextBlock());
             Set(Window, "SetupBandwidthUnlimited", new TextBlock());
+            Set(Window, "SetupEmptyState", new WorkspaceEmptyState());
             Set(Window, "SetupFolderStatus", new TextBlock());
             Set(Window, "SetupPathError", new TextBlock());
             Set(Window, "SetupLimitsError", LimitsError);

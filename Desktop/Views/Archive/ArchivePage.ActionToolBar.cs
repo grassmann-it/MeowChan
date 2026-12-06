@@ -156,14 +156,14 @@ public partial class ArchivePage
         ArchiveResultsCount.IsVisible = _listLoaded;
     }
 
-    private async void OnArchiveViewSelectionChanged(object? sender, SelectionChangedEventArgs e)
+    private void OnArchiveViewSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
         if (_viewSelectorUpdating || _ended || ArchiveViewSelector.SelectedIndex is not (0 or 1)) return;
         string layout = ArchiveViewSelector.SelectedIndex == 1 ? "Table" : "List";
         if (_archiveLayout == layout) return;
         ArchiveLayoutPreference = layout;
         RestoreArchiveSelection(ArchiveVisibleRows);
-        await PersistArchiveViewAsync();
+        OpenActions.Start(PersistArchiveViewAsync, "archive.view.persist");
     }
 
     private void OnArchivePageMenuClick(object? sender, RoutedEventArgs e)
@@ -198,17 +198,17 @@ public partial class ArchivePage
                 () => OnArchivePostLinkClick(ArchivePageMenu, new RoutedEventArgs()));
         if (InPageMenu("archive.header.transfer-preview"))
             AddPageCommand(builder, "archive.transfer-preview", () => CanOpenTransferPreview,
-                () => _ = OpenTransferPreviewAsync());
+                () => OpenActions.Start(() => OpenTransferPreviewAsync(), "archive.transfer.preview"));
         if (InPageMenu("archive.header.transfer-export"))
             AddPageCommand(builder, "archive.transfer-export", CanOpenTransferExport,
-                () => _ = OpenTransferExportAsync());
+                () => OpenActions.Start(() => OpenTransferExportAsync(), "archive.transfer.export"));
         builder.Section();
         if (InPageMenu("archive.header.refresh"))
             AddPageCommand(builder, "archive.refresh", () => CanRead && !_busy && !_ended && !IsFilenameSearchOpen,
-                () => _ = ActivateAsync());
+                () => OpenActions.Start(() => ActivateAsync(), "archive.refresh"));
         if (InPageMenu("archive.header.cleanup"))
             AddPageCommand(builder, "archive.cleanup", CanOpenArchiveCleanup,
-                () => _ = OpenArchiveCleanupAsync());
+                () => OpenActions.Start(() => OpenArchiveCleanupAsync(), "archive.cleanup"));
         return builder.Build();
     }
 
@@ -235,13 +235,13 @@ public partial class ArchivePage
         ContextMenuBuilder builder = new ContextMenuBuilder().Named(Texts.T("export.scope.results"));
         if (InResultsMenu("archive.results.gallery"))
             AddResultsCommand(builder, "gallery.open-results", () => ResultActionsReady && _listTotal > 0,
-                () => _ = OpenResultsGalleryAsync(ArchiveResultsMenu));
+                () => OpenActions.Start(() => OpenResultsGalleryAsync(ArchiveResultsMenu), "archive.results.gallery"));
         if (InResultsMenu("archive.results.open-in-media"))
             AddResultsCommand(builder, "archive.open-results-in-media", () => CanOpenResultsInMedia,
-                () => _ = OpenResultsInMediaAsync());
+                () => OpenActions.Start(() => OpenResultsInMediaAsync(), "archive.results.open-in-media"));
         if (InResultsMenu("archive.results.export"))
             AddResultsCommand(builder, "export.open-all-results-html-dialog", () => CanExportResults,
-                () => _ = OpenExportForAllResultsAsync(ArchiveResultsMenu),
+                () => OpenActions.Start(() => OpenExportForAllResultsAsync(ArchiveResultsMenu), "archive.results.export"),
                 () => Texts.Count("export.resultsAction", _listTotal));
         if (InResultsMenu("archive.results.saved-searches"))
             AddResultsCommand(builder, "archive.saved-searches.save-current",
@@ -266,7 +266,7 @@ public partial class ArchivePage
                     () => { if (!IsFilenameSearchOpen) OpenPostBookmarks?.Invoke(); });
             if (InResultsMenu("archive.results.favorites"))
                 AddResultsCommand(builder, "favorites.open", () => ResultActionsReady,
-                    () => _ = OpenFavoritesOverviewAsync());
+                    () => OpenActions.Start(() => OpenFavoritesOverviewAsync(), "archive.favorites.overview"));
         }
         if (_archiveLayout == "Table" && CanShowArchivePreviewBesideList && InResultsMenu("archive.results.columns"))
         {

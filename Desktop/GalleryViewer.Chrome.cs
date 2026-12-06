@@ -506,7 +506,7 @@ internal sealed partial class GalleryViewer
     private void ApplyToolbarLabels()
     {
         foreach (Button button in new[] { _fit, _actual, _contextToggle, _favorite, _tagsButton, _helpButton, _readPosts, _slideshowToggle })
-            if (button.Content is GalleryToolbarActionContent content)
+            if (button?.Content is GalleryToolbarActionContent content)
                 content.AllowLabel = !_compactToolbar;
     }
 

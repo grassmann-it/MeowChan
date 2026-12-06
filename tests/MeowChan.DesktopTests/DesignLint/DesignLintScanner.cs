@@ -238,10 +238,10 @@ internal static class DesignLintScanner
 
     private static readonly Lazy<HashSet<string>> LiveStructuralKeys = new(() =>
     {
-        // The set comes from what the runtime actually publishes, so a new live token is covered without editing this list.
+        // The set comes from the structural resources the runtime publishes, so a new live token is covered without editing this list.
         MeowChan.Desktop.Theming.ResolvedDesignTokens tokens = MeowChan.Desktop.Theming.ThemeTokenResolver.Resolve(null, MeowChan.Desktop.Theming.ThemeTokenTheme.Dark, new Config().PersonalDesignTokens).Tokens!;
         Avalonia.Controls.ResourceDictionary resources = new();
-        MeowChan.Desktop.Theming.DesignTokenRuntime.WriteResources(resources, tokens);
+        MeowChan.Desktop.Theming.DesignTokenRuntime.WriteStructuralResources(resources, tokens);
         return resources.Keys.OfType<string>()
             .Where(k => k.StartsWith("Workspace.Type.", StringComparison.Ordinal)
                 || (k.StartsWith("Workspace.Shape.Radius.", StringComparison.Ordinal)

@@ -2141,7 +2141,7 @@ und Aktionen.
 
 ### Bottom dock / Unteres Dock
 
-Press **Ctrl+Shift+B** (**⌘⇧B** on macOS) to open the bottom dock and move
+Press **Ctrl+Shift+Y** (**⌘⇧Y** on macOS) to open the bottom dock and move
 focus into it. Press it again while focus is inside the dock to collapse it to
 its rail and return focus. The close button hides the dock. The separate
 half/full height command has no default shortcut.
@@ -2168,7 +2168,7 @@ is too little room for both, the dock stays on its rail. You can still open it
 at full height. Full height hides the video surface and its companion window
 together and restores both on return.
 
-**Deutsch.** Drücke **Strg+Umschalt+B** (**⌘⇧B** auf macOS), um das untere Dock
+**Deutsch.** Drücke **Strg+Umschalt+Y** (**⌘⇧Y** auf macOS), um das untere Dock
 zu öffnen und den Fokus hineinzusetzen. Liegt der Fokus schon im Dock, klappt
 dieselbe Tastenkombination das Dock auf die Schiene zurück und gibt den Fokus
 zurück. Die Schließen-Schaltfläche blendet das Dock aus. Der separate Befehl für

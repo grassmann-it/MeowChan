@@ -56,8 +56,9 @@ public sealed class ThemeTokenMapTests
         Dictionary<string, XElement> resources = Resources(theme);
         var workspaceColours = resources.Where(pair => pair.Value.Name == A + "SolidColorBrush" &&
             pair.Key.StartsWith("Workspace.", StringComparison.Ordinal)).Select(pair => pair.Key);
-        var expectedColours = ThemeTokens.Seeds.Concat(["Workspace.ToolbarToggleSurface", "Workspace.SegmentPressed", "Workspace.MediaBarScrim"]);
+        var expectedColours = ThemeTokens.Seeds.Concat(["Workspace.Elevated", "Workspace.ToolbarToggleSurface", "Workspace.SegmentPressed", "Workspace.MediaBarScrim"]);
         Assert.Equal(expectedColours.Order(StringComparer.Ordinal), workspaceColours.Order(StringComparer.Ordinal));
+        Assert.Equal("Workspace.Raised", ThemeTokens.ForTheme(theme).Mirrors["Workspace.Elevated"]);
         Assert.Equal(ThemeTokenClassification.Variation, ThemeTokens.ForTheme(theme).Classify("Workspace.ToolbarToggleSurface"));
         foreach (string seed in ThemeTokens.Seeds)
             Assert.Equal(ThemeTokenClassification.Seed, ThemeTokens.ForTheme(theme).Classify(seed));

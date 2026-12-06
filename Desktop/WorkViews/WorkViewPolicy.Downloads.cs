@@ -29,7 +29,7 @@ public static partial class WorkViewPolicy
         // The inspector keeps the same sections and actions across all work views.
         Same("downloads.inspector.error", WorkViewPage.Downloads, WorkViewKind.Element, Required, safety: true),
         Same("downloads.inspector.next-step", WorkViewPage.Downloads, WorkViewKind.Element, Required),
-        Same("downloads.inspector.check", WorkViewPage.Downloads, WorkViewKind.Action, Direct, "watch.check", safety: true),
+        Same("downloads.inspector.check", WorkViewPage.Downloads, WorkViewKind.Action, Required, "watch.check", safety: true),
         Same("downloads.inspector.retry-media", WorkViewPage.Downloads, WorkViewKind.Action, Required, "watch.retry-media", safety: true),
         Same("downloads.inspector.local-actions", WorkViewPage.Downloads, WorkViewKind.Element, Direct),
         Same("downloads.inspector.folder", WorkViewPage.Downloads, WorkViewKind.Action, Overflow, "location.open-folder"),
