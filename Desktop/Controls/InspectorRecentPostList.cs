@@ -624,6 +624,7 @@ internal sealed class InspectorRecentPostList : ListBox
             header.Tapped += OnSummaryTapped;
             header.DoubleTapped += OnSummaryDoubleTapped;
             AutomationProperties.SetAccessibilityView(_thumbnail, AccessibilityView.Raw);
+            AutomationProperties.SetAccessibilityView(_thumbnailFrame, AccessibilityView.Raw);
             AutomationProperties.SetAccessibilityView(disclosure, AccessibilityView.Raw);
             AutomationProperties.SetLabeledBy(_body, _metadata);
 
