@@ -31,7 +31,7 @@ internal sealed class WindowsShellBorderColor
         }
         if (window.TryGetPlatformHandle() is not { HandleDescriptor: "HWND", Handle: not 0 } handle) return;
         (_running ??= new()).GetValue(window, shell => new WindowsShellBorderColor(shell, handle.Handle))
-            .Update(config.WindowBorderColor, config.DisableEffectsOnBatteryOrRemoteDesktop);
+            .Update(config.WindowBorderColor, config.DisableEffectsOnBatteryOrRdp);
     }
 
     private readonly Window _window;

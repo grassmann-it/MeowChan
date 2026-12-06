@@ -681,7 +681,6 @@ public static class SettingsTransfer
             Theme = source.Theme,
             FollowSystemAccent = source.FollowSystemAccent,
             WindowBorderColor = source.WindowBorderColor,
-            DisableEffectsOnBatteryOrRemoteDesktop = source.DisableEffectsOnBatteryOrRemoteDesktop,
             UserThemes = source.UserThemes.ForPortableSettings(),
             ThemeOverrides = source.ThemeOverrides, // immutable: sharing the instance is a detached value copy
             PersonalAppearance = source.PersonalAppearance,
@@ -802,6 +801,7 @@ public static class SettingsTransfer
         keys.Remove(nameof(Config.SchemaVersion));
         keys.Remove("ExportedBy");
         keys.Add(nameof(Config.MinimizeToTray));
+        keys.Add(nameof(Config.DisableEffectsOnBatteryOrRemoteDesktop));
         return keys;
     }
 
@@ -816,7 +816,7 @@ public static class SettingsTransfer
     private static SettingsImportError ValidateJsonPropertyValue(JsonPropertyInfo property, JsonElement value)
     {
         Type type = property.PropertyType;
-        if (type == typeof(bool))
+        if (type == typeof(bool) || property.Name == nameof(Config.DisableEffectsOnBatteryOrRemoteDesktop))
             return value.ValueKind is JsonValueKind.True or JsonValueKind.False
                 ? SettingsImportError.None
                 : SettingsImportError.InvalidJson;

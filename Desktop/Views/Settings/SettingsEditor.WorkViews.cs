@@ -54,7 +54,6 @@ public partial class SettingsEditor
         _downloadRootReselected || !string.Equals(DownloadPath, _config.DownloadPath, StringComparison.Ordinal)
         || (SelectedTheme is { } theme && theme.Value != _config.Theme)
         || (SelectedWindowBorderColor is { } border && border.Value != _config.WindowBorderColor)
-        || DisableEffectsOnBatteryOrRemoteDesktop != _config.DisableEffectsOnBatteryOrRemoteDesktop
         || WindowMaterialDraft != Desktop.WindowMaterialPreferences.FromConfig(_config)
         || UseSystemAccent != _config.UseSystemAccent || UseSystemFont != _config.UseSystemFont
         || NumberDraftChanged(BandwidthInput, BandwidthLimiterMB, _config.BandwidthLimiter / (1024m * 1024m))

@@ -241,7 +241,6 @@ public partial class SettingsEditor
             Choice(MediaSidebarInfoInput, () => SelectedMediaSidebarInfo?.Value, value => SelectedMediaSidebarInfo = MediaSidebarInfoChoices.First(item => item.Value == value), config => config.SidebarFactsVisible ? "Always" : "Off"),
             Choice(ThemeInput, () => SelectedTheme?.Value, value => SelectedTheme = ThemeChoices.FirstOrDefault(item => item.Value == value) ?? SelectedTheme, config => config.Theme),
             Choice(WindowBorderColorInput, () => SelectedWindowBorderColor?.Value, value => SelectedWindowBorderColor = Choice(WindowBorderColorChoices, value), config => config.WindowBorderColor),
-            Flag(DisableEffectsOnBatteryOrRemoteDesktopInput, () => DisableEffectsOnBatteryOrRemoteDesktop, value => DisableEffectsOnBatteryOrRemoteDesktop = value, config => config.DisableEffectsOnBatteryOrRemoteDesktop),
             Choice(WindowMaterialInput, () => SelectedWindowMaterial?.Value, value => SelectWindowMaterial(WindowMaterialChoices.First(item => item.Value == value)), config => config.WindowMaterial),
             Flag(WindowMaterialTitleBarInput, () => WindowMaterialTitleBar, value => WindowMaterialTitleBar = value,
                 config => (config.WindowMaterialZoneMask & WindowMaterialZones.TitleBar) != 0),

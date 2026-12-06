@@ -8,7 +8,6 @@ namespace MeowChan;
 public partial class SettingsEditor
 {
     private SettingsChoice? _selectedWindowBorderColor;
-    private bool _disableEffectsOnBatteryOrRemoteDesktop = true;
 
     public string AppearanceLabel => Texts.T("settings.appearance");
     public string EffectsLabel => Texts.T("settings.effects.title");
@@ -16,8 +15,6 @@ public partial class SettingsEditor
     public string WindowBorderColorHint => Texts.T(WindowBorderColorAvailable
         ? "settings.effects.borderHint" : "settings.effects.borderUnavailable");
     public bool WindowBorderColorAvailable => WindowsShellBorderColor.IsSupported;
-    public string DisableEffectsOnBatteryOrRemoteDesktopLabel => Texts.T("settings.effects.suppress");
-    public string DisableEffectsOnBatteryOrRemoteDesktopHint => Texts.T("settings.effects.suppressHint");
 
     public IReadOnlyList<SettingsChoice> WindowBorderColorChoices { get; private set; } = Array.Empty<SettingsChoice>();
 
@@ -27,19 +24,12 @@ public partial class SettingsEditor
         set => SetField(ref _selectedWindowBorderColor, value, nameof(SelectedWindowBorderColor));
     }
 
-    public bool DisableEffectsOnBatteryOrRemoteDesktop
-    {
-        get => _disableEffectsOnBatteryOrRemoteDesktop;
-        set => SetField(ref _disableEffectsOnBatteryOrRemoteDesktop, value, nameof(DisableEffectsOnBatteryOrRemoteDesktop));
-    }
-
     private void LoadEffectsDraft(Config config, bool captureBaseline = true)
     {
         LoadDesignTokenDraft(config, captureBaseline);
         LoadFontPickerDraft(config);
         if (WindowBorderColorChoices.Count == 0) RefreshWindowBorderColorChoices(config.WindowBorderColor);
         else SelectedWindowBorderColor = Choice(WindowBorderColorChoices, config.WindowBorderColor);
-        DisableEffectsOnBatteryOrRemoteDesktop = config.DisableEffectsOnBatteryOrRemoteDesktop;
     }
 
     private void RefreshEffectsTexts()
@@ -47,8 +37,7 @@ public partial class SettingsEditor
         RefreshDesignTokenLabels();
         RefreshFontPickerTexts();
         RefreshWindowBorderColorChoices(SelectedWindowBorderColor?.Value ?? _config.WindowBorderColor);
-        Raise([nameof(AppearanceLabel), nameof(EffectsLabel), nameof(WindowBorderColorLabel), nameof(WindowBorderColorHint),
-            nameof(DisableEffectsOnBatteryOrRemoteDesktopLabel), nameof(DisableEffectsOnBatteryOrRemoteDesktopHint)]);
+        Raise([nameof(AppearanceLabel), nameof(EffectsLabel), nameof(WindowBorderColorLabel), nameof(WindowBorderColorHint)]);
     }
 
     private void RefreshWindowBorderColorChoices(string selected)

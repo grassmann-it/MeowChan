@@ -46,7 +46,7 @@ public sealed class WindowBorderColorTests
     {
         Config config = JsonSerializer.Deserialize("{}", ConfigJsonContext.Default.Config)!;
         Assert.Equal("Standard", config.WindowBorderColor);
-        Assert.True(config.DisableEffectsOnBatteryOrRemoteDesktop);
+        Assert.True(config.DisableEffectsOnBatteryOrRdp);
         config.WindowBorderColor = "unknown";
         Assert.Equal("Standard", config.WindowBorderColor);
     }
@@ -65,7 +65,21 @@ public sealed class WindowBorderColorTests
         saved.CopySettingsFieldsFrom(copy);
         Config portable = JsonSerializer.Deserialize(SettingsTransfer.Export(saved).ToJsonString(), ConfigJsonContext.Default.Config)!;
         Assert.Equal(expected, portable.WindowBorderColor);
-        Assert.False(portable.DisableEffectsOnBatteryOrRemoteDesktop);
+        Assert.False(portable.DisableEffectsOnBatteryOrRdp);
+    }
+
+    [Theory]
+    [InlineData("""{"DisableEffectsOnBatteryOrRemoteDesktop":false}""", false)]
+    [InlineData("""{"DisableEffectsOnBatteryOrRemoteDesktop":false,"DisableEffectsOnBatteryOrRdp":true}""", true)]
+    [InlineData("""{"DisableEffectsOnBatteryOrRdp":true,"DisableEffectsOnBatteryOrRemoteDesktop":false}""", true)]
+    public void TheSharedSettingTakesPrecedenceAndTheLegacyKeyIsReadOnly(string json, bool expected)
+    {
+        Config profile = JsonSerializer.Deserialize(json, ConfigJsonContext.Default.Config)!;
+        Config imported = Assert.IsType<Config>(SettingsTransfer.TryImport(json).Settings);
+        Assert.Equal(expected, profile.DisableEffectsOnBatteryOrRdp);
+        Assert.Equal(expected, imported.DisableEffectsOnBatteryOrRdp);
+        Assert.DoesNotContain("DisableEffectsOnBatteryOrRemoteDesktop", JsonSerializer.Serialize(profile, ConfigJsonContext.Default.Config));
+        Assert.False(SettingsTransfer.Export(imported).ContainsKey("DisableEffectsOnBatteryOrRemoteDesktop"));
     }
 
     [Theory]
@@ -108,16 +122,16 @@ public sealed class WindowBorderColorTests
             Assert.Equal("Accent", editor.SelectedWindowBorderColor?.Value);
 
             input.SelectedItem = editor.WindowBorderColorChoices.Single(choice => choice.Value == "None");
-            editor.DisableEffectsOnBatteryOrRemoteDesktop = false;
+            editor.DisableEffectsOnBatteryOrRdp = false;
             Texts.SetLanguage("de");
             Dispatcher.UIThread.RunJobs();
             Assert.Equal("None", editor.SelectedWindowBorderColor?.Value);
             Assert.Equal("Keine", editor.SelectedWindowBorderColor?.Label);
-            Assert.False(editor.DisableEffectsOnBatteryOrRemoteDesktop);
+            Assert.False(editor.DisableEffectsOnBatteryOrRdp);
 
             editor.ResetDraft(SettingsEditor.SettingsResetScope.Interface);
             Assert.Equal("Standard", editor.SelectedWindowBorderColor?.Value);
-            Assert.True(editor.DisableEffectsOnBatteryOrRemoteDesktop);
+            Assert.True(editor.DisableEffectsOnBatteryOrRdp);
             Assert.Equal("Accent", config.WindowBorderColor);
         }
         finally

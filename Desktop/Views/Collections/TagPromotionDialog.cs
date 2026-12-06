@@ -88,12 +88,14 @@ internal static class TagPromotionDialog
             Border headerRule = new() { Height = 1, Margin = new Thickness(0, WorkspaceMetrics.Space8) };
             headerRule.Bind(Border.BackgroundProperty, headerRule.GetResourceObservable("Workspace.Border"));
 
-            StackPanel tableContent = new() { Spacing = 0 };
+            Grid tableContent = new() { RowDefinitions = new RowDefinitions("Auto,Auto,*") };
+            Grid.SetRow(headerRule, 1);
+            Grid.SetRow(scroll, 2);
             tableContent.Children.Add(headerRow);
             tableContent.Children.Add(headerRule);
             tableContent.Children.Add(scroll);
 
-            body = DialogFrame.Body(DialogSections.Section(null, tableContent));
+            body = DialogFrame.Body(new Border { Classes = { "dialog-section-card" }, Child = tableContent });
         }
 
         DialogWindow.Frame(dialog, DialogFrame.Build(null, body, DialogFooter.Build(confirm, [cancel]), fillBody: true), modal: true);

@@ -80,15 +80,15 @@ public partial class SettingsEditor
 
     private void RebuildFontChoices(string ui, string reading, string mono)
     {
-        UiFontChoices = BuildFontChoices(ui);
-        ReadingFontChoices = BuildFontChoices(reading);
-        MonoFontChoices = BuildFontChoices(mono);
-        Raise([nameof(UiFontChoices), nameof(ReadingFontChoices), nameof(MonoFontChoices)]);
         // Rebuilding the lists re-selects the same values as new items; that is not a user edit and must not mark the draft dirty.
         bool wasRefreshing = _refreshingLanguageLabels;
         _refreshingLanguageLabels = true;
         try
         {
+            UiFontChoices = BuildFontChoices(ui);
+            ReadingFontChoices = BuildFontChoices(reading);
+            MonoFontChoices = BuildFontChoices(mono);
+            Raise([nameof(UiFontChoices), nameof(ReadingFontChoices), nameof(MonoFontChoices)]);
             SelectedUiFont = Choice(UiFontChoices, ui);
             SelectedReadingFont = Choice(ReadingFontChoices, reading);
             SelectedMonoFont = Choice(MonoFontChoices, mono);

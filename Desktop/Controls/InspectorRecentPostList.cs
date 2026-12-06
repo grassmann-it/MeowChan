@@ -755,7 +755,6 @@ internal sealed class InspectorRecentPostList : ListBox
         private void RefreshPost()
         {
             ReadButton.Content = Texts.T("detail.openRecentPost");
-            CommandBindings.EnsureIconBeforeText(ReadButton, "book-open");
             InspectorRecentPost? post = DataContext as InspectorRecentPost;
             _metadata.Text = post == null ? null : post.Metadata + " · " + post.MediaCount;
             _excerpt.Text = post?.Excerpt;

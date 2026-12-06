@@ -3194,7 +3194,6 @@ namespace MeowChan
                 Theme = Theme,
                 FollowSystemAccent = FollowSystemAccent,
                 WindowBorderColor = WindowBorderColor,
-                DisableEffectsOnBatteryOrRemoteDesktop = DisableEffectsOnBatteryOrRemoteDesktop,
                 UserThemes = UserThemes,
                 ThemeOverrides = ThemeOverrides,
                 PersonalAppearance = PersonalAppearance,
@@ -3664,7 +3663,6 @@ namespace MeowChan
             Theme = source.Theme;
             FollowSystemAccent = source.FollowSystemAccent;
             WindowBorderColor = source.WindowBorderColor;
-            DisableEffectsOnBatteryOrRemoteDesktop = source.DisableEffectsOnBatteryOrRemoteDesktop;
             UserThemes = source.UserThemes;
             ThemeOverrides = source.ThemeOverrides;
             ThemeManifestKiB = source.ThemeManifestKiB;
@@ -4089,7 +4087,6 @@ namespace MeowChan
             Theme = source.Theme;
             FollowSystemAccent = source.FollowSystemAccent;
             WindowBorderColor = source.WindowBorderColor;
-            DisableEffectsOnBatteryOrRemoteDesktop = source.DisableEffectsOnBatteryOrRemoteDesktop;
             UserThemes = source.UserThemes;
             ThemeOverrides = source.ThemeOverrides;
             if (source.SettingsBaselinePersonalAppearance is { } baselineAppearance)
