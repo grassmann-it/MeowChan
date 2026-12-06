@@ -922,6 +922,9 @@
         <CornerRadius x:Key="ComboBoxPopupBoxCornerRadius">8</CornerRadius>
         <CornerRadius x:Key="AutoCompleteBoxPopupCornerRadius">8</CornerRadius>
         <x:Double x:Key="DataGridColumnHeaderMinHeight">28</x:Double>
+        <x:Double x:Key="ScrollBarThickness">10</x:Double>
+        <x:Double x:Key="ScrollBarThumbThickness">6</x:Double>
+        <CornerRadius x:Key="ScrollBarThumbCornerRadius">3</CornerRadius>
         <!-- ===== Workspace design tokens (D0) =====
              Colour tokens live in the theme dictionaries above; the tokens below are theme-neutral.
              Use them instead of literals. Nothing here changes a Semi template.
@@ -1153,6 +1156,19 @@
         <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Body.Size}" />
     </Style>
     <Style Selector="ProgressBar"><Setter Property="Background" Value="{DynamicResource Workspace.ProgressTrack}" /><Setter Property="Foreground" Value="{DynamicResource Workspace.Progress}" /></Style>
+    <Style Selector="ScrollBar">
+        <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="ScrollBar /template/ Thumb">
+        <Setter Property="Background" Value="{DynamicResource Workspace.ControlBorder}" />
+        <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="ScrollBar /template/ Thumb:pointerover">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Muted}" />
+    </Style>
+    <Style Selector="ScrollBar /template/ Thumb:pressed">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Text}" />
+    </Style>
     <Style Selector="TextBlock.muted, SelectableTextBlock.muted"><Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" /></Style>
     <!-- DS-P3/UIX-15: the empty state of a list or grid (controls:WorkspaceEmptyState): centred, one muted sentence and at most one normal action. -->
     <Style Selector="controls|WorkspaceEmptyState">
@@ -1368,6 +1384,21 @@
              decorative line colour (2.32:1 on Raised in Light) closes the head. -->
         <Setter Property="BorderThickness" Value="0,0,0,1" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Border}" />
     </Style>
+    <Style Selector="DataGridColumnHeader:pointerover">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
+        <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="DataGridColumnHeader:pointerover /template/ Border#HeaderBackground">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
+    </Style>
+    <Style Selector="DataGridColumnHeader:pressed">
+        <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
+    </Style>
+    <Style Selector="DataGridColumnHeader:pressed /template/ Border#HeaderBackground">
+        <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
+    </Style>
     <!-- Custom queue tables share the DataGrid header's Input height, Raised fill and lower rule. -->
     <Style Selector="Border.workspace-table-header">
         <Setter Property="MinHeight" Value="{DynamicResource Workspace.Size.TableHeader}" />
@@ -1414,6 +1445,11 @@
     <!-- A disabled menu entry's reason opens beside the menu so adjacent entries stay readable. -->
     <Style Selector="ContextMenu MenuItem, MenuFlyoutPresenter MenuItem, Menu MenuItem MenuItem">
         <Setter Property="ToolTip.Placement" Value="Right" /><Setter Property="ToolTip.HorizontalOffset" Value="8" />
+    </Style>
+    <Style Selector="ContextMenu Separator, MenuFlyoutPresenter Separator, Menu MenuItem Separator">
+        <Setter Property="Height" Value="1" />
+        <Setter Property="Margin" Value="{StaticResource Workspace.Inset.MenuSeparator}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.Line.Strong}" />
     </Style>
     <Style Selector="Menu"><Setter Property="ItemContainerTheme" Value="{DynamicResource Workspace.TopLevelMenuItem}" /></Style>
     <!-- CM1: every popup menu measures to its widest row (MenuLayout); both kinds of popup menu, from code and from XAML, take part. -->
@@ -1487,7 +1523,7 @@
     <!-- Opt-in composition roles; native templates, selection and automation stay
          with Semi/Ursa and the existing controls. Do not nest sections for decoration. -->
     <!-- AX-05 (a11y package): ToggleSwitch, TabItem and GridSplitter are listed explicitly; a type selector does not match derived types, so the ToggleButton entry never reached ToggleSwitch, and TabItem/GridSplitter were never listed. -->
-    <Style Selector="Button, ToggleButton, ToggleSwitch, TabItem, TextBox, ComboBox, NumericUpDown, CheckBox, RadioButton, Slider, ListBoxItem, SelectableTextBlock, GridSplitter">
+    <Style Selector="Button, ToggleButton, ToggleSwitch, TabItem, TextBox, ComboBox, NumericUpDown, CheckBox, RadioButton, Slider, ListBoxItem, SelectableTextBlock, GridSplitter, SplitButton, Menu > MenuItem">
         <Setter Property="FocusAdorner" Value="{StaticResource Workspace.FocusAdorner}" />
     </Style>
     <!-- MR-06: the inspector dock grip is a surface, not a line. Invisible at rest, the neutral hover
@@ -2915,9 +2951,37 @@
     <Style Selector="ContentControl#AdmissionStatusChevron Path.glyph-icon.disclosure-chevron">
         <Setter Property="RenderTransform" Value="translateY(2.5px)" />
     </Style>
+    <Style Selector="Expander">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
+    </Style>
+    <Style Selector="Expander /template/ ToggleButton#ExpanderHeader">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
+    </Style>
+    <Style Selector="Expander /template/ ToggleButton#ExpanderHeader:pointerover">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
+    </Style>
+    <Style Selector="Expander /template/ ToggleButton#ExpanderHeader:disabled, Expander:disabled /template/ ToggleButton#ExpanderHeader">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+    </Style>
     <Style Selector="Expander /template/ PathIcon#PART_PathIcon">
         <Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="Margin" Value="0" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+    </Style>
+    <Style Selector="Expander:not(:pointerover) /template/ PathIcon#PART_PathIcon">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+    </Style>
+    <Style Selector="Expander:pointerover /template/ PathIcon#PART_PathIcon">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
+    </Style>
+    <Style Selector="Expander:disabled">
+        <Setter Property="Opacity" Value="0.75" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+    </Style>
+    <Style Selector="Expander:disabled /template/ PathIcon#PART_PathIcon">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
     </Style>
     <!-- Polish 05.12.: a ToggleSwitch without on/off text is as wide as its 40-dip track (as the plugin list's switch already was). Semi's
          template keeps 16 dip for the empty on/off presenters, so every switch in a value column ended 16 dip before the drop-downs and number
