@@ -16,7 +16,7 @@
             <!-- One line for both segments: active, waiting, problems and, while the hub samples, the current rates.
                  Set only when it changes; no live region, so nothing is read out every second. Trimmed lines keep the full text as tooltip. -->
             <TextBlock x:Name="StatusStrip" wv:WorkViewElement.Id="status.strip" controls:PageHeader.Role="Actions" Classes="muted tnum"
-                       TextTrimming="CharacterEllipsis" MaxWidth="560" VerticalAlignment="Top" />
+                       TextTrimming="CharacterEllipsis" MaxWidth="560" VerticalAlignment="Center" />
         </controls:PageHeader>
         <TabControl x:Name="StatusSegments" wv:WorkViewElement.Id="status.segments" Grid.Row="1" Margin="12,8,12,0" MinHeight="38" Padding="0"
                     SelectionChanged="OnSegmentSelectionChanged">
