@@ -3070,6 +3070,7 @@
     "about.licenseSearch": "Buscar componentes, versiones, derechos de autor y textos de licencias…",
     "about.licenseHint": "Textos locales completos y referencias al código fuente y a su sustitución procedentes de los avisos incluidos. Seleccione un componente para leerlo sin conexión.",
     "about.licenseReadFailed": "No se pudo leer el inventario de licencias incluido: {0}",
+    "about.licenseIncompleteRuntimeRow": "La fila del entorno de ejecución de .NET en THIRD-PARTY-NOTICES.md está incompleta.",
     "about.sources": "Código fuente y sustitución",
     "about.licenseList": "Componentes con licencia",
     "about.licenseText": "Texto de la licencia",

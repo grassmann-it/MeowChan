@@ -2566,6 +2566,7 @@
     "about.licenseSearch": "Szukaj komponentów, wersji, praw autorskich i treści licencji…",
     "about.licenseHint": "Pełne lokalne teksty oraz odnośniki do źródeł/zamienników z dołączonych informacji. Wybierz komponent, aby przeczytać go offline.",
     "about.licenseReadFailed": "Nie udało się odczytać dołączonego spisu licencji: {0}",
+    "about.licenseIncompleteRuntimeRow": "Wiersz dotyczący środowiska uruchomieniowego .NET w pliku THIRD-PARTY-NOTICES.md jest niekompletny.",
     "about.sources": "Kod źródłowy i zamiana",
     "about.licenseList": "Licencjonowane komponenty",
     "about.licenseText": "Tekst licencji",

@@ -2542,6 +2542,7 @@
     "about.licenseSearch": "Cerca componenti, versioni, copyright e testi delle licenze…",
     "about.licenseHint": "Testi locali completi e riferimenti a sorgenti/sostituzioni dalle note incluse nel pacchetto. Seleziona un componente per leggerlo offline.",
     "about.licenseReadFailed": "Impossibile leggere l’inventario delle licenze incluso nel pacchetto: {0}",
+    "about.licenseIncompleteRuntimeRow": "La riga relativa al runtime .NET in THIRD-PARTY-NOTICES.md è incompleta.",
     "about.sources": "Sorgenti e sostituzione",
     "about.licenseList": "Componenti con licenza",
     "about.licenseText": "Testo della licenza",
