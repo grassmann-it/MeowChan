@@ -34,6 +34,7 @@ public sealed class HeaderThemeMenuTests : IDisposable
 
     [Theory]
     [InlineData(" oled ", "Dark"), InlineData("OLED", "Dark"), InlineData("SEPIA", "Sepia")]
+    [InlineData("classicdark", "ClassicDark"), InlineData(" CLASSICLIGHT ", "ClassicLight"), InlineData("ClassicDark", "ClassicDark")]
     [InlineData("Light", "Light"), InlineData("SYSTEM", "System"), InlineData("Dark", "Dark"), InlineData(null, "Dark"), InlineData("", "Dark")]
     public void PreferencesReadLikeTheConfig(string? stored, string expected)
     {

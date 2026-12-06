@@ -69,6 +69,8 @@ public sealed class SettingsTransferTests
     [InlineData("OLED", "Dark")]
     [InlineData("light", "Light")]
     [InlineData("sepia", "Sepia")]
+    [InlineData("classicdark", "ClassicDark")]
+    [InlineData("ClassicLight", "ClassicLight")]
     [InlineData("system", "System")]
     public void ColorPreferencesSurviveProfileLoadCloneSettingsCopyAndPortableJson(string storedTheme, string expectedTheme)
     {

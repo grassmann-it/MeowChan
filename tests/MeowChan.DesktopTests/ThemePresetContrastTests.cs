@@ -8,16 +8,19 @@ namespace MeowChan.DesktopTests;
 public sealed class ThemePresetContrastTests
 {
     [Theory]
-    [InlineData("Dark", "Dark", "#000000")]
-    [InlineData("Oled", "Dark", "#000000")]
+    [InlineData("Dark", "Dark", "#1A1A1D")]
+    [InlineData("Oled", "Dark", "#1A1A1D")]
     [InlineData("Sepia", "Light", "#EBD8AE")]
+    [InlineData("ClassicDark", "Dark", "#000000")]
+    [InlineData("ClassicLight", "Light", "#E3DFD8")]
     public void WorkspaceStatesUseReadableTextAndBoundaries(string preference, string baseTheme, string canvas)
     {
         ThemeTokenTheme theme = Enum.Parse<ThemeTokenTheme>(baseTheme);
         ThemeVariant variant = ThemePreference.Variant(preference);
         Assert.Equal(theme, ThemeRuntime.Base(variant));
         ThemePaletteBase basis = ThemePaletteTests.Base(theme);
-        ThemePalette palette = variant == ThemePreference.SepiaVariant ? WorkspaceThemePresets.BuildSepia(basis) : ThemePalette.Build(basis);
+        ThemePalette palette = ThemePreference.IsFixedPalette(preference)
+            ? WorkspaceThemePresets.BuildFixed(basis, ThemePreference.Normalize(preference)) : ThemePalette.Build(basis);
         Assert.Empty(ThemeCustomization.CheckContrast(palette).Errors);
         IReadOnlyDictionary<string, string> colors = palette.ToContrastPalette().Values;
         Assert.Equal(canvas, colors["Workspace.Background"]);
@@ -113,7 +116,7 @@ public sealed class ThemePresetContrastTests
         ThemeVariant migrated = ThemePreference.Variant("OLED");
         Assert.Equal(ThemeVariant.Dark, migrated);
         Assert.Equal(ThemeVariant.Default, ThemePreference.Variant("System"));
-        Assert.Equal(Color.Parse("#000000"), Lookup("Workspace.Background", migrated));
+        Assert.Equal(Color.Parse("#1A1A1D"), Lookup("Workspace.Background", migrated));
         Assert.Equal(Color.Parse("#82B3FF"), Lookup("Workspace.Accent", migrated));
         Color sepia = Lookup("Workspace.Accent", ThemePreference.SepiaVariant);
         Color custom = Color.Parse("#5EC793");
@@ -128,6 +131,67 @@ public sealed class ThemePresetContrastTests
         Assert.Equal(Color.Parse("#F283A8"), Lookup("Reader.Favorite", migrated));
         Assert.Equal(sepia, Lookup("Reader.Link", ThemePreference.SepiaVariant));
         Assert.NotEqual(Lookup("Workspace.Card", ThemeVariant.Light), Lookup("Workspace.Card", ThemePreference.SepiaVariant));
+    }
+
+    // Klassisch is the look from before the UIX-01 surface ladder, kept as two fixed themes: every colour of the former Dark and Light
+    // dictionaries comes back, including the derived states, and only the one reviewed pinned scroll-thumb hover differs from its rule.
+    [Theory]
+    [InlineData(ThemePreference.ClassicDark, "Dark")]
+    [InlineData(ThemePreference.ClassicLight, "Light")]
+    public void KlassischKeepsTheFormerLookExactly(string preference, string baseTheme)
+    {
+        ThemeTokenTheme theme = Enum.Parse<ThemeTokenTheme>(baseTheme);
+        ThemePalette classic = WorkspaceThemePresets.BuildClassic(ThemePaletteTests.Base(theme), preference);
+        ThemePalette ladder = ThemePalette.Build(ThemePaletteTests.Base(theme));
+        Assert.Equal(ladder.Colors.Keys.Order(StringComparer.Ordinal), classic.Colors.Keys.Order(StringComparer.Ordinal));
+        string[] expected = theme == ThemeTokenTheme.Dark
+            ? ["Workspace.Background=#000000", "Workspace.Panel=#101014", "Workspace.Raised=#161619", "Workspace.Card=#101013", "Workspace.Overlay=#17171B",
+               "Workspace.Hover=#272730", "Workspace.Text=#F2F1F6", "Workspace.Muted=#AAA9B7", "Workspace.AccentSurface=#202B41", "Workspace.CardEdge=#666676",
+               "Workspace.Scrim=#66000000", "Workspace.ProgressTrack=#474754", "Workspace.SegmentPressed=#2F2F38", "ButtonDefaultDisabledBorderBrush=#4B4B55",
+               "Workspace.MediaBarScrim=#E6080608", "Workspace.ToolbarToggleSurface=#202B41"]
+            : ["Workspace.Background=#E3DFD8", "Workspace.Panel=#EFECE6", "Workspace.Raised=#DBD5CB", "Workspace.Card=#FAF7F1", "Workspace.Overlay=#EFECE6",
+               "Workspace.Hover=#D2CABE", "Workspace.Text=#1A1A1A", "Workspace.Muted=#575148", "Workspace.AccentSurface=#E7D4BE", "Workspace.CardEdge=#726858",
+               "Workspace.Scrim=#66000000", "Workspace.SegmentPressed=#CAC2B6", "ScrollBarThumbPointeroverForeground=#575148",
+               "Workspace.MediaBarScrim=#E6FAF7F1", "Workspace.ToolbarToggleSurface=#7D7367"];
+        foreach (string pair in expected)
+        {
+            string[] parts = pair.Split('=');
+            Assert.Equal(parts[1], ThemePalette.Hex(classic.Colors[parts[0]]));
+        }
+        Assert.Empty(ThemeCustomization.CheckContrast(classic).Errors);
+        Assert.Empty(ContrastRules.Check(classic.ToContrastPalette()));
+    }
+
+    [Fact]
+    public void TheKlassischThemesAreBuiltInVariantsOfTheirBaseAndNeverEditable()
+    {
+        Assert.Equal(ThemeTokenTheme.Dark, ThemeRuntime.Base(ThemePreference.Variant(ThemePreference.ClassicDark)));
+        Assert.Equal(ThemeTokenTheme.Light, ThemeRuntime.Base(ThemePreference.Variant(ThemePreference.ClassicLight)));
+        Assert.True(ThemePreference.IsDark(ThemePreference.Variant("classicdark")));
+        Assert.False(ThemePreference.IsDark(ThemePreference.Variant("CLASSICLIGHT")));
+        Assert.All(new[] { ThemePreference.Sepia, ThemePreference.ClassicDark, ThemePreference.ClassicLight }, preference => Assert.True(ThemePreference.IsFixedPalette(preference)));
+        Assert.All(new[] { ThemePreference.Light, ThemePreference.Dark, ThemePreference.System, "OLED" }, preference => Assert.False(ThemePreference.IsFixedPalette(preference)));
+
+        var resources = new ResourceDictionary();
+        var host = new ThemeRuntimeHost(resources, ThemePaletteTests.Base(ThemeTokenTheme.Dark), ThemePaletteTests.Base(ThemeTokenTheme.Light));
+        host.Apply(ThemeTokenTheme.Dark, null);
+        host.Apply(ThemeTokenTheme.Light, null);
+        Color Lookup(string key, ThemeVariant variant)
+        {
+            Assert.True(resources.TryGetResource(key, variant, out object? value));
+            return Assert.IsAssignableFrom<ISolidColorBrush>(value).Color;
+        }
+        Assert.Equal(Color.Parse("#1A1A1D"), Lookup("Workspace.Background", ThemeVariant.Dark));
+        Assert.Equal(Color.Parse("#000000"), Lookup("Workspace.Background", ThemePreference.ClassicDarkVariant));
+        Assert.Equal(Color.Parse("#E3DFD8"), Lookup("Workspace.Background", ThemePreference.ClassicLightVariant));
+        Assert.Equal(Color.Parse("#F6F5F2"), Lookup("Workspace.Background", ThemeVariant.Light));
+        // Colour overrides recolour Light and Dark, not the fixed themes.
+        ThemeColorOverrides colors = ThemeColorOverrides.Empty.WithRole(ThemeTokenTheme.Dark, ThemeUserColors.Accent, Color.Parse("#5EC793"));
+        Assert.True(host.ApplyOverrides(colors).Accepted);
+        Assert.Equal(Color.Parse("#5EC793"), Lookup("Workspace.Accent", ThemeVariant.Dark));
+        Assert.Equal(Color.Parse("#82B3FF"), Lookup("Workspace.Accent", ThemePreference.ClassicDarkVariant));
+        Assert.Same(host.Current(ThemePreference.ClassicDarkVariant), host.Current(ThemePreference.ClassicDarkVariant));
+        Assert.NotSame(host.Current(ThemeVariant.Dark), host.Current(ThemePreference.ClassicDarkVariant));
     }
 
     private static void Check(IReadOnlyDictionary<string, string> colors, string foreground, string background, double minimum, string? scheme = null)

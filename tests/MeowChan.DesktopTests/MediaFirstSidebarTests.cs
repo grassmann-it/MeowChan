@@ -349,7 +349,7 @@ public sealed class MediaFirstSidebarTests
                 Assert.Equal(theme, editTags.ActualThemeVariant);
                 Assert.Equal(theme, close.ActualThemeVariant);
                 object? scrim = window.FindResource(theme, "Workspace.MediaBarScrim");
-                Assert.Equal(Color.Parse(theme == ThemeVariant.Light ? "#E6FAF7F1" : "#E6080608"),
+                Assert.Equal(Color.Parse(theme == ThemeVariant.Light ? "#E6FFFFFF" : "#E6222024"),
                     Assert.IsAssignableFrom<ISolidColorBrush>(scrim).Color);
                 Assert.Equal(scrim, headBar.Background);
                 Assert.Equal(scrim, details.Background);

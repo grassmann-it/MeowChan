@@ -95,7 +95,7 @@ internal static class ThemePresetChecks
             WorkViewCaptures.Click(window.FindControl<Button>("DownloadsNavigationButton")!);
             await Program.WaitUntilAsync(() => window.SelectedPage == MainWindow.WorkspacePage.Downloads);
             await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
-            Color expected = Color.Parse(theme == "Dark" ? "#000000" : "#EBD8AE");
+            Color expected = Color.Parse(theme == "Dark" ? "#1A1A1D" : "#EBD8AE");
             Grid canvas = window.FindControl<Grid>("WorkspaceRoot")!;
             if (Solid(canvas.Background) != expected)
                 throw new InvalidOperationException($"The live Downloads window did not use {theme}'s canvas.");

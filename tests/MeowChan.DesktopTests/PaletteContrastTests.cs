@@ -145,7 +145,7 @@ public sealed class PaletteContrastTests
     [InlineData("Workspace.Panel", 1.8), InlineData("Workspace.Raised", 1.6), InlineData("Workspace.Hover", 1.3), InlineData("Workspace.AccentSurface", 1.35)]
     public void DarkProgressTrackIsNotTheHoverFillAndStaysVisibleOnTheRowStates(string surface, double minimum)
     {
-        Assert.Equal("#474754", Color("Dark", "Workspace.ProgressTrack"));
+        Assert.Equal("#50505A", Color("Dark", "Workspace.ProgressTrack"));
         Assert.NotEqual(Color("Dark", "Workspace.Hover"), Color("Dark", "Workspace.ProgressTrack"));
         AssertContrast("Dark", "Workspace.ProgressTrack", surface, minimum);
     }
