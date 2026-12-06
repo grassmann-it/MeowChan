@@ -107,12 +107,13 @@ public sealed class SystemNotificationsTests
     }
 
     [Theory]
-    [InlineData(SystemNotificationKind.Download, false, true, true)]
-    [InlineData(SystemNotificationKind.Import, true, false, true)]
-    [InlineData(SystemNotificationKind.Export, true, true, false)]
+    [InlineData(nameof(SystemNotificationKind.Download), false, true, true)]
+    [InlineData(nameof(SystemNotificationKind.Import), true, false, true)]
+    [InlineData(nameof(SystemNotificationKind.Export), true, true, false)]
     public void PerEventSwitchesIndependentlyDisableMatchingEventKind(
-        SystemNotificationKind disabledKind, bool downloads, bool imports, bool exports)
+        string disabledKindName, bool downloads, bool imports, bool exports)
     {
+        SystemNotificationKind disabledKind = Enum.Parse<SystemNotificationKind>(disabledKindName);
         FakeTimeProvider clock = CreateUtcClock(2026, 12, 6, 12, 0, 0);
         using FakeBackend backend = new() { IsAvailable = true };
         SystemNotificationSettings settings = SystemNotificationSettings.Default with
