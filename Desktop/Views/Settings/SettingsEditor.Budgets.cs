@@ -27,6 +27,7 @@ public partial class SettingsEditor
         BooruRetryAfterCooldownHours = config.BooruRetryAfterCooldownHours;
         PrivateTagLimit = config.PrivateTagLimit;
         PrivateTagFileMiB = config.PrivateTagFileLimitMiB;
+        PrivateTagCustomKindLimit = config.PrivateTagCustomKindLimit;
         MediaIndexCacheMiB = config.MediaIndexCacheLimitMiB;
         JournalStartupCacheMiB = config.JournalStartupCacheMiB;
         FavoriteEntryLimit = config.FavoriteEntryLimit;
@@ -80,6 +81,7 @@ public partial class SettingsEditor
         ResetNumber(BooruRetryAfterCooldownHoursInput, config.BooruRetryAfterCooldownHours);
         ResetNumber(PrivateTagLimitInput, config.PrivateTagLimit);
         ResetNumber(PrivateTagFileMiBInput, config.PrivateTagFileLimitMiB);
+        ResetNumber(PrivateTagCustomKindLimitInput, config.PrivateTagCustomKindLimit);
         ResetNumber(MediaIndexCacheMiBInput, config.MediaIndexCacheLimitMiB);
         ResetNumber(JournalStartupCacheMiBInput, config.JournalStartupCacheMiB);
         ResetNumber(FavoriteEntryLimitInput, config.FavoriteEntryLimit);

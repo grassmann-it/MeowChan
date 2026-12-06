@@ -57,7 +57,7 @@ internal sealed partial class PrivateTagStore
             if (ApplyRuleChanges(model, changes, token))
             {
                 if (model.Revision == long.MaxValue) throw new PrivateTagStoreException(PrivateTagStoreError.RevisionOverflow);
-                PrepareWrite(model, bytes.Length, out _);
+                PrepareWrite(model, bytes.Length);
             }
             return new TagRulePreview(_lease, expectedRevision, Fingerprint(bytes), projections, changes);
         });

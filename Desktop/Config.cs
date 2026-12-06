@@ -514,6 +514,9 @@ namespace MeowChan
         internal const int PrivateTagFileDefaultLimitMiB = Tags.PrivateTagLimits.DefaultDocumentLimitBytes / (1024 * 1024);
         internal const int PrivateTagFileMinimumLimitMiB = Tags.PrivateTagLimits.MinimumDocumentLimitBytes / (1024 * 1024);
         internal const int PrivateTagFileMaximumLimitMiB = Tags.PrivateTagLimits.MaximumDocumentLimitBytes / (1024 * 1024);
+        public int PrivateTagCustomKindLimit { get; set; } = Tags.PrivateTagLimits.DefaultCustomKindLimit;
+        internal const int PrivateTagCustomKindMinimum = Tags.PrivateTagLimits.MinimumCustomKindLimit;
+        internal const int PrivateTagCustomKindMaximum = Tags.PrivateTagLimits.MaximumCustomKindLimit;
         /// <summary>
         /// Write limit of the saved media page index (cache/media-index-v1.json) in MiB. A larger index is not saved and the
         /// page says so; lowering the limit deletes nothing and a larger saved index stays readable up to the fixed ceiling.
@@ -2283,6 +2286,8 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(PrivateTagLimit), "The own tag limit must be between " + PrivateTagMinimumLimit + " and " + PrivateTagMaximumLimit + ".");
             if (PrivateTagFileLimitMiB is < PrivateTagFileMinimumLimitMiB or > PrivateTagFileMaximumLimitMiB)
                 throw new ArgumentOutOfRangeException(nameof(PrivateTagFileLimitMiB), "The own tag file limit must be between 8 and 128 MiB.");
+            if (PrivateTagCustomKindLimit is < PrivateTagCustomKindMinimum or > PrivateTagCustomKindMaximum)
+                throw new ArgumentOutOfRangeException(nameof(PrivateTagCustomKindLimit));
             if (WriterManifestCacheMiB is < Storage.MediaStore.WriterManifestCacheMinMiB or > Storage.MediaStore.WriterManifestCacheMaxMiB)
                 throw new ArgumentOutOfRangeException(nameof(WriterManifestCacheMiB));
             if (JournalStartupCacheMiB is < WorkStateStore.JournalStartupCacheMinMiB or > WorkStateStore.JournalStartupCacheMaxMiB)
@@ -2667,6 +2672,7 @@ namespace MeowChan
                 ShrinkWindowForBarebones = ShrinkWindowForBarebones,
                 PrivateTagLimit = PrivateTagLimit,
                 PrivateTagFileLimitMiB = PrivateTagFileLimitMiB,
+                PrivateTagCustomKindLimit = PrivateTagCustomKindLimit,
                 MediaIndexCacheLimitMiB = MediaIndexCacheLimitMiB,
                 WriterManifestCacheMiB = WriterManifestCacheMiB,
                 JournalStartupCacheMiB = JournalStartupCacheMiB,
@@ -3061,6 +3067,7 @@ namespace MeowChan
             ShrinkWindowForBarebones = source.ShrinkWindowForBarebones;
             PrivateTagLimit = source.PrivateTagLimit;
             PrivateTagFileLimitMiB = source.PrivateTagFileLimitMiB;
+            PrivateTagCustomKindLimit = source.PrivateTagCustomKindLimit;
             MediaIndexCacheLimitMiB = source.MediaIndexCacheLimitMiB;
             WriterManifestCacheMiB = source.WriterManifestCacheMiB;
             JournalStartupCacheMiB = source.JournalStartupCacheMiB;
@@ -3393,6 +3400,7 @@ namespace MeowChan
             ShrinkWindowForBarebones = source.ShrinkWindowForBarebones;
             PrivateTagLimit = source.PrivateTagLimit;
             PrivateTagFileLimitMiB = source.PrivateTagFileLimitMiB;
+            PrivateTagCustomKindLimit = source.PrivateTagCustomKindLimit;
             MediaIndexCacheLimitMiB = source.MediaIndexCacheLimitMiB;
             WriterManifestCacheMiB = source.WriterManifestCacheMiB;
             JournalStartupCacheMiB = source.JournalStartupCacheMiB;

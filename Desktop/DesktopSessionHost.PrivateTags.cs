@@ -37,6 +37,7 @@ internal sealed partial class DesktopSessionHost
     {
         _privateTagLimits.TagLimit = Config.PrivateTagLimit;
         _privateTagLimits.DocumentLimitBytes = (long)Config.PrivateTagFileLimitMiB * 1024 * 1024;
+        _privateTagLimits.CustomKindLimit = Config.PrivateTagCustomKindLimit;
     }
 
     /// <summary>The own-tag write limits the profile's tag store currently enforces (diagnostics, tests).</summary>
@@ -87,6 +88,35 @@ internal sealed partial class DesktopSessionHost
     internal Task<PrivateTagCommit> DefinePrivateTagAsync(string name, CancellationToken token = default)
         => RunInteractiveWithAdmissionAsync(nameof(DefinePrivateTagAsync), "definition",
             admission => MutatePrivateTagsAsync(store => store.DefineAdmitted(name, admission, null, token), token));
+
+    internal Task<PrivateTagCommit> DefinePrivateTagWithKindAsync(string name, PrivateTagKind kind, long expectedRevision,
+        CancellationToken token = default)
+        => RunInteractiveWithAdmissionAsync(nameof(DefinePrivateTagWithKindAsync), "definition",
+            admission => MutatePrivateTagsAsync(store => store.DefineWithKindAdmitted(name, kind, admission, expectedRevision, token), token));
+
+    internal Task<PrivateTagCommit> SetPrivateTagKindAsync(TagId tag, PrivateTagKind kind, long expectedRevision,
+        CancellationToken token = default)
+        => RunInteractiveWithAdmissionAsync(nameof(SetPrivateTagKindAsync), "tag kind",
+            admission => MutatePrivateTagsAsync(store => store.SetKindAdmitted(tag, kind, admission, expectedRevision, token), token));
+
+    internal async Task<(PrivateTagKind Id, PrivateTagStoreSnapshot Snapshot)> CreatePrivateTagKindAsync(string name,
+        long expectedRevision, CancellationToken token = default)
+    {
+        PrivateTagKind id = default;
+        PrivateTagCommit commit = await RunInteractiveWithAdmissionAsync(nameof(CreatePrivateTagKindAsync), "custom kind",
+            admission => MutatePrivateTagsAsync(store =>
+            {
+                var created = store.CreateCustomKindAdmitted(name, admission, expectedRevision, token);
+                id = created.Id;
+                return created.Commit;
+            }, token)).ConfigureAwait(false);
+        return (id, commit.Snapshot);
+    }
+
+    internal Task<PrivateTagCommit> RenamePrivateTagKindAsync(PrivateTagKind kind, string name, long expectedRevision,
+        CancellationToken token = default)
+        => RunInteractiveWithAdmissionAsync(nameof(RenamePrivateTagKindAsync), "custom kind",
+            admission => MutatePrivateTagsAsync(store => store.RenameCustomKindAdmitted(kind, name, admission, expectedRevision, token), token));
 
     internal Task<PrivateTagCommit> RenamePrivateTagAsync(TagId tag, string name, long expectedRevision,
         CancellationToken token = default)

@@ -389,6 +389,7 @@ public partial class SettingsEditor
         BooruRetryAfterCooldownHours = defaults.BooruRetryAfterCooldownHours;
         PrivateTagLimit = defaults.PrivateTagLimit;
         PrivateTagFileMiB = defaults.PrivateTagFileLimitMiB;
+        PrivateTagCustomKindLimit = defaults.PrivateTagCustomKindLimit;
         MediaIndexCacheMiB = defaults.MediaIndexCacheLimitMiB;
         JournalStartupCacheMiB = defaults.JournalStartupCacheMiB;
         ClipboardUrlLimit = defaults.ClipboardUrlLimit;
@@ -397,6 +398,7 @@ public partial class SettingsEditor
         ResetGroupNumber(BooruRetryAfterCooldownHoursInput, defaults.BooruRetryAfterCooldownHours);
         ResetGroupNumber(PrivateTagLimitInput, defaults.PrivateTagLimit);
         ResetGroupNumber(PrivateTagFileMiBInput, defaults.PrivateTagFileLimitMiB);
+        ResetGroupNumber(PrivateTagCustomKindLimitInput, defaults.PrivateTagCustomKindLimit);
         ResetGroupNumber(MediaIndexCacheMiBInput, defaults.MediaIndexCacheLimitMiB);
         ResetGroupNumber(JournalStartupCacheMiBInput, defaults.JournalStartupCacheMiB);
         ResetGroupNumber(ClipboardUrlLimitInput, defaults.ClipboardUrlLimit);

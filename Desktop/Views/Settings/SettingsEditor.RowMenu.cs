@@ -146,6 +146,7 @@ public partial class SettingsEditor
             Number(BooruGalleryTimeoutSecondsInput, () => BooruGalleryTimeoutSeconds, value => BooruGalleryTimeoutSeconds = value, config => config.BooruGalleryTimeoutSeconds),
             Number(PrivateTagLimitInput, () => PrivateTagLimit, value => PrivateTagLimit = value, config => config.PrivateTagLimit),
             Number(PrivateTagFileMiBInput, () => PrivateTagFileMiB, value => PrivateTagFileMiB = value, config => config.PrivateTagFileLimitMiB),
+            Number(PrivateTagCustomKindLimitInput, () => PrivateTagCustomKindLimit, value => PrivateTagCustomKindLimit = value, config => config.PrivateTagCustomKindLimit),
             Number(MediaIndexCacheMiBInput, () => MediaIndexCacheMiB, value => MediaIndexCacheMiB = value, config => config.MediaIndexCacheLimitMiB),
             Number(WriterManifestCacheMiBInput, () => WriterManifestCacheMiB, value => WriterManifestCacheMiB = value, config => config.WriterManifestCacheMiB),
             Number(JournalStartupCacheMiBInput, () => JournalStartupCacheMiB, value => JournalStartupCacheMiB = value, config => config.JournalStartupCacheMiB),

@@ -46,7 +46,7 @@ internal sealed record ProfileManifest(int Version, Guid ProfileId, Guid Generat
             ["work-state.sqlite"] = (0, 1, 1),
             ["work-state.before-prune.sqlite"] = (0, 1, 1),
             ["saved_urls.json"] = (1, 1, 1),
-            ["private-tags.json"] = (1, 4, 3),
+            [PrivateTagStore.FileName] = (1, PrivateTagStore.MaximumReadableVersion, 3),
             ["tag-queue.json"] = (1, TagQueueStore.MaximumReadableVersion, 3),
             ["tag-suggestions.json"] = (1, 2, 2),
             ["post-bookmarks.json"] = (1, 4, 2),

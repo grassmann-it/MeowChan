@@ -232,6 +232,7 @@ internal sealed class StorageRelocationReferences(ProfileLease lease, ArchiveCat
             return "A local tag or tagging job still references this directory.";
         if (HasDocumentReference(source, ManualImportCatalogStore.FileName, "Batches", "Directory", token, backupOnly: true)
             || HasDocumentReference(source, BooruCatalogStore.FileName, "posts", "localPath", token, backupOnly: true)
+            || HasDocumentReference(source, PrivateTagStore.PreKindBackupFileName, "LocalOccurrences", "Directory", token)
             || HasWorkBackupReference(source, token))
             return "A profile recovery copy still references this directory.";
         foreach (ProfileSnapshotEntry entry in ProfileSnapshotRequest.ReadStatus(lease.ProfileDirectory).Entries)
@@ -333,6 +334,7 @@ internal sealed class StorageRelocationReferences(ProfileLease lease, ArchiveCat
         if (HasDocumentReference(source, BooruCatalogStore.FileName, "posts", "localPath", token, profile: profile)
             || HasDocumentReference(source, ManualImportCatalogStore.FileName, "Batches", "Directory", token, profile: profile)
             || HasDocumentReference(source, PrivateTagStore.FileName, "LocalOccurrences", "Directory", token, profile: profile)
+            || HasDocumentReference(source, PrivateTagStore.PreKindBackupFileName, "LocalOccurrences", "Directory", token, profile: profile)
             || HasDocumentReference(source, MediaPersonStore.FileName, "LocalOccurrences", "Directory", token, profile: profile)
             || HasDocumentReference(source, TagQueueStore.FileName, "Items", "Directory", token, profile: profile)
             || HasWorkBackupReference(source, token, profile, "work-state.sqlite")
