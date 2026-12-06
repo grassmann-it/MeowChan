@@ -210,8 +210,8 @@ public sealed partial class MediaPage
                 return (Texts.T(term.Exclude ? "media.filter.sourceArtistExcludeChip" : "media.filter.sourceArtistChip", term.Value), term.Value);
             case MediaFilterField.Kind:
                 // TA-06: private tags of a given kind.
-                string kindLabel = PrivateTagKind.TryParse(term.Value, out PrivateTagKind kind) && _userData.TagSnapshot is { } tags
-                    ? PrivateTagKindCatalog.Present(kind, tags).Label : term.Value;
+                string kindLabel = PrivateTagKind.TryParse(term.Value, out PrivateTagKind tagKind) && _userData.TagSnapshot is { } tags
+                    ? PrivateTagKindCatalog.Present(tagKind, tags).Label : term.Value;
                 return (Texts.T(term.Exclude ? "media.filter.tagKindExcludeChip" : "media.filter.tagKindChip", kindLabel), kindLabel);
             default:
                 return null;

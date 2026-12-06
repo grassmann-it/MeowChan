@@ -327,7 +327,7 @@ internal static class MediaFilterQuery
                 return MediaFilterTerm.IsSourceTagName(value) ? Term(raw.Text, MediaFilterTerm.SourceArtist(value, exclude)) : Problem(raw.Text, MediaFilterQueryProblem.UnknownValue);
             // TA-06: "kind:artist" - private tags of a given kind.
             case MediaFilterField.Kind:
-                return vocabulary.FindKind(value) is { } kind ? Term(raw.Text, MediaFilterTerm.Kind(kind.Key, exclude)) : Problem(raw.Text, MediaFilterQueryProblem.UnknownValue);
+                return vocabulary.FindKind(value) is { } tagKind ? Term(raw.Text, MediaFilterTerm.Kind(tagKind.Key, exclude)) : Problem(raw.Text, MediaFilterQueryProblem.UnknownValue);
             default: // Name: the file name text, written as a field
                 return new MediaFilterQueryToken(MediaFilterQueryTokenKind.Text, raw.Text, value);
         }
