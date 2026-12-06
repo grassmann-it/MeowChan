@@ -1,4 +1,5 @@
 {
+  "footer.statistics.progress": {"text": "{0:N0}/{1:N0}", "reason": "Progress template consisting of numeric placeholders and punctuation."},
   "diagnostics.overviewCount": {"text": "× {0}", "reason": "Multiplication sign and a count placeholder."},
   "archive.datePattern": {"text": "YYYY-MM-DD", "reason": "ISO-style date input hint."},
   "booru.media.badge": {"text": "Danbooru", "reason": "Provider name."},

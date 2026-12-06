@@ -1,4 +1,5 @@
 {
+  "footer.statistics.progress": {"text": "{0:N0}/{1:N0}", "reason": "Progress template consisting of numeric placeholders and punctuation."},
   "diagnostics.overviewCount": {"text": "× {0}", "reason": "Multiplication sign and a count placeholder."},
   "archive.boardChip": {"text": "Board: {0}", "reason": "Imageboard term retained alongside a board identifier."},
   "archive.columns.tags": {"text": "Tags", "reason": "Established tagging term in Brazilian Portuguese."},

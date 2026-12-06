@@ -2104,6 +2104,36 @@ to the same post in the Archive preview.
 **Im großen Reader weiterlesen** den aktuellen Thread. Mit **Esc** kehrst du
 zum selben Beitrag in der Archivvorschau zurück.
 
+Back and **Back to …** for pages and overlays stand at the far left of their
+header row, before the title, separated by a gap and thin divider, and come first
+in the Tab order. The other buttons are right-aligned. This holds for the Archive
+reader's header (**Back to thread list**, **Back to gallery**, **Back to media** and
+**Close reader**; German: **Zurück zur Threadliste**, **Zurück zur Galerie**,
+**Zurück zu Medien**, **Reader schließen**). Inline rows keep their × close action
+at the far right, after the row's own actions, in the details panel (**Hide
+details**, German **Details ausblenden**) and Archive preview (**Close preview**,
+**Vorschau schließen**). The **Search** button or **Ctrl/⌘+F** toggles the Downloads
+search bar. Closing it with the button, shortcut or **Esc** keeps the query and
+result count on screen. Use **Clear** to remove the filter. In the Reader toolbar,
+**Find** and **Tags** show a small × while their bar is open. Click the button
+again, or press **Esc** from that bar to dismiss it. An open tag suggestion list
+takes the first press.
+
+The gallery keeps **Back to {target}** at the far left, followed by the favorite
+heart and, when there is room, the rating stars. Tooltips and screen-reader names
+keep the full action and target, including in narrow rows. **Esc** first dismisses
+open controls such as a menu or help, then leaves fullscreen, and only then
+closes the gallery or the large Reader. In the Downloads details panel, **Esc**
+closes the gallery, then folds the opened reply, and closes the panel only when no
+reply is open (see [Replies in the details panel](#replies-in-the-details-panel)).
+
+Dialogs keep their title-bar × at the right; information windows such as media
+details and About have no extra Close button. Esc first ends a local edit, recording
+or question; it does not close while saving or deleting. Settings asks about unsaved
+changes before closing. In the HTML export overlay, the top-right × and **Esc**
+close the overlay when idle. They request cancellation instead of closing it
+while an export is running. A separate folder picker handles its own Escape.
+
 ### Downloads mini reader
 
 **English:** The details panel of **Downloads** shows the recent posts of the
@@ -2149,36 +2179,6 @@ der Galerie lässt er sich oben oder unten platzieren. **Im Thread anzeigen**
 öffnet den Post des aktuellen Mediums im Reader. **Strg+Umschalt+T** (**⌘⇧T**
 auf macOS) öffnet nach dem Einklappen des Tag-Panels wieder die Tag-Eingabe für
 das aktuelle Medium.
-
-Back and **Back to …** for pages and overlays stand at the far left of their
-header row, before the title, separated by a gap and thin divider, and come first
-in the Tab order. The other buttons are right-aligned. This holds for the Archive
-reader's header (**Back to thread list**, **Back to gallery**, **Back to media** and
-**Close reader**; German: **Zurück zur Threadliste**, **Zurück zur Galerie**,
-**Zurück zu Medien**, **Reader schließen**). Inline rows keep their × close action
-at the far right, after the row's own actions, in the details panel (**Hide
-details**, German **Details ausblenden**) and Archive preview (**Close preview**,
-**Vorschau schließen**). The **Search** button or **Ctrl/⌘+F** toggles the Downloads
-search bar. Closing it with the button, shortcut or **Esc** keeps the query and
-result count on screen. Use **Clear** to remove the filter. In the Reader toolbar,
-**Find** and **Tags** show a small × while their bar is open. Click the button
-again, or press **Esc** from that bar to dismiss it. An open tag suggestion list
-takes the first press.
-
-The gallery keeps **Back to {target}** at the far left, followed by the favorite
-heart and, when there is room, the rating stars. Tooltips and screen-reader names
-keep the full action and target, including in narrow rows. **Esc** first dismisses
-open controls such as a menu or help, then leaves fullscreen, and only then
-closes the gallery or the large Reader. In the Downloads details panel, **Esc**
-closes the gallery, then folds the opened reply, and closes the panel only when no
-reply is open (see [Replies in the details panel](#replies-in-the-details-panel)).
-
-Dialogs keep their title-bar × at the right; information windows such as media
-details and About have no extra Close button. Esc first ends a local edit, recording
-or question; it does not close while saving or deleting. Settings asks about unsaved
-changes before closing. In the HTML export overlay, the top-right × and **Esc**
-close the overlay when idle. They request cancellation instead of closing it
-while an export is running. A separate folder picker handles its own Escape.
 
 ### Rule templates
 
