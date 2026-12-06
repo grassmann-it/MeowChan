@@ -128,6 +128,11 @@ internal sealed partial class GalleryViewer
             _status.IsVisible = false;
             _image.IsVisible = true;
             player.Adopt();
+            if (_imageSwitchTransitionRequest == request)
+            {
+                _imageSwitchTransitionRequest = -1;
+                Motion.CompositionMotion.AnimateImageSwitch(_image, isVideo: false, isSpreadVisible: _spreadStage.IsVisible, hasSource: _image.Source != null);
+            }
             AdoptVerifiedImageRotation();
             SetImageCommands(true);
             FitIfAutomatic(); ApplyRestoredState(); MarkVisibleImageReady(); UpdateGifPresentation();

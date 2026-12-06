@@ -377,6 +377,7 @@ public static class SettingsTransfer
             UserThemes = source.UserThemes, // immutable like the built-in overrides
             ThemeOverrides = source.ThemeOverrides, // immutable: sharing the instance is a detached value copy
             Animations = source.Animations,
+            DisableEffectsOnBatteryOrRdp = source.DisableEffectsOnBatteryOrRdp,
             Language = source.Language,
             WorkspaceMode = source.WorkspaceMode,
             WorkViewSwitchNoticeSeconds = source.WorkViewSwitchNoticeSeconds,

@@ -276,7 +276,7 @@ public sealed class ArchiveMediaTileView : UserControl
             if (request != _request || !_visible || !IsEffectivelyVisible || !ReferenceEquals(DataContext, row) || loading.IsCancellationRequested)
             { if (bitmap != null) MediaTileThumbnails.Release(bitmap); return; }
             _bitmap = bitmap; _missing = false;
-            _tile.Thumbnail = bitmap;
+            _tile.ShowThumbnail(bitmap, arrivedAsync: true);
             // The tile has no path line below it, unlike the preview pane, so name only what is missing.
             _message.Text = bitmap == null ? Texts.T(UnavailableKey(row)) : string.Empty;
             UpdateBadges(row);

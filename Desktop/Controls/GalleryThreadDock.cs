@@ -70,9 +70,14 @@ internal sealed class GalleryThreadDock : StackPanel
     internal void SetExpanded(bool expanded)
     {
         _restoringExpanded = false;
+        bool wasVisible = _body.IsVisible;
         _body.IsVisible = expanded;
         Header.IsChecked = expanded;
         Header.Classes.Set("popup-open", expanded);
+        if (expanded && !wasVisible)
+            MeowChan.Desktop.Motion.CompositionMotion.RevealDock(_body, MeowChan.Desktop.Motion.DockEdge.Bottom);
+        else if (!expanded && wasVisible)
+            MeowChan.Desktop.Motion.CompositionMotion.ResetDock(_body);
     }
 
     internal void RestoreExpanded(bool expanded) => _restoringExpanded = expanded;

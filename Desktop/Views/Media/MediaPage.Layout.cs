@@ -332,10 +332,15 @@ public sealed partial class MediaPage
         if (panelShown) { ReaderMediaSidebar created = EnsurePanel(); if (!content.Children.Contains(created)) content.Children.Add(created); }
         if (_panel is { } panel)
         {
+            bool wasVisible = panel.IsVisible;
             Avalonia.Controls.Grid.SetColumn(panel, panelColumn);
             Avalonia.Controls.Grid.SetRowSpan(panel, 2);
             panel.BorderThickness = new Thickness(panelRight ? 1 : 0, 0, panelRight ? 0 : 1, 0);
             panel.IsVisible = panelShown;
+            if (panelShown && !wasVisible)
+                MeowChan.Desktop.Motion.CompositionMotion.RevealDock(panel, panelRight ? MeowChan.Desktop.Motion.DockEdge.Right : MeowChan.Desktop.Motion.DockEdge.Left);
+            else if (!panelShown && wasVisible)
+                MeowChan.Desktop.Motion.CompositionMotion.ResetDock(panel);
         }
         if (panelShown != _panelShown)
         {

@@ -7285,6 +7285,15 @@
     "budgets.photoHashDecodeMiB": "Podobnost fotografií: limit vyrovnávací paměti dekodéru (MiB)",
     "budgets.photoHashDecodeMiBHint": "Maximální odhadovaná nativní vyrovnávací paměť dekodéru vyhrazená napříč běžícími úlohami podobnosti fotografií. Výchozí: {0} MiB. Rozsah: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Podobnost fotografií: limit mezipaměti indexu (MiB)",
-    "budgets.photoHashCacheMiBHint": "Maximální velikost odvozené místní databáze podobnosti fotografií na disku v tomto profilu; původní mediální soubory zůstávají nedotčeny. Výchozí: {0} MiB. Rozsah: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Maximální velikost odvozené místní databáze podobnosti fotografií na disku v tomto profilu; původní mediální soubory zůstávají nedotčeny. Výchozí: {0} MiB. Rozsah: {1}–{2} MiB.",
+    "settings.effects.title": "Efekty",
+    "settings.effects.motion": "Pohyb",
+    "settings.effects.motion.hint": "Řídí kompoziční přechody pro miniatury, najetí na dlaždice, doky a přepínání obrázků. „Automaticky“ sleduje nastavení systému. „Omezený“ zachová krátké prolínání bez zvětšování a posouvání. Ukazatele průběhu a indikátory načítání zůstávají vždy.",
+    "settings.effects.motion.auto": "Automaticky",
+    "settings.effects.motion.full": "Plný",
+    "settings.effects.motion.reduced": "Omezený",
+    "settings.effects.motion.off": "Vypnuto",
+    "settings.effects.batteryRdp": "Vypnout efekty na baterii nebo při RDP",
+    "settings.effects.batteryRdp.hint": "Automaticky vypne pohybové a vizuální efekty při napájení z baterie, v úsporném režimu nebo v relaci Vzdálené plochy (RDP). Vysoký kontrast efekty vypíná vždy."
   }
 }

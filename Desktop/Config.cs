@@ -1346,8 +1346,10 @@ namespace MeowChan
         private Desktop.Theming.ThemeColorOverrides _themeOverrides = Desktop.Theming.ThemeColorOverrides.Empty;
 
         /// <summary>
-        /// D1: "System" follows the operating system's reduced-motion setting, "On" always animates, "Off" never does.
-        /// The environment (MEOWCHAN_MOTION, MEOWCHAN_REDUCED_MOTION) still wins over this setting; see <see cref="Desktop.Motion.MotionPolicy"/>.
+        /// D1 / FX-09: "System" (Auto, default) follows the operating system's reduced-motion setting, "On" (Full) always animates,
+        /// "Reduced" keeps short opacity fades without spatial scaling or sliding, and "Off" disables animations completely.
+        /// The environment (MEOWCHAN_MOTION, MEOWCHAN_REDUCED_MOTION), high contrast, and battery/RDP suppression still apply;
+        /// see <see cref="Desktop.Motion.MotionPolicy"/>.
         /// </summary>
         [JsonConverter(typeof(DesktopPreferenceStringConverter))]
         public string Animations
@@ -1355,6 +1357,13 @@ namespace MeowChan
             get => _animations;
             set => _animations = Desktop.Motion.MotionPolicy.NormalizeSetting(value);
         }
+
+        /// <summary>
+        /// FX-09 / Section 5: disables motion and visual effects while running on battery, in power-saver mode,
+        /// or inside a Remote Desktop (RDP) session. Default true.
+        /// </summary>
+        [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
+        public bool DisableEffectsOnBatteryOrRdp { get; set; } = true;
 
         [JsonConverter(typeof(DesktopPreferenceStringConverter))]
         public string Language
@@ -2876,6 +2885,7 @@ namespace MeowChan
                 ThemeOverrides = ThemeOverrides,
                 SettingsBaselineTheme = new(Theme, UserThemes, ThemeOverrides),
                 Animations = Animations,
+                DisableEffectsOnBatteryOrRdp = DisableEffectsOnBatteryOrRdp,
                 Language = Language,
                 WorkspaceMode = WorkspaceMode,
                 CompactDensity = CompactDensity,
@@ -3252,6 +3262,7 @@ namespace MeowChan
             UserThemes = source.UserThemes;
             ThemeOverrides = source.ThemeOverrides;
             Animations = source.Animations;
+            DisableEffectsOnBatteryOrRdp = source.DisableEffectsOnBatteryOrRdp;
             Language = source.Language;
             WorkspaceMode = source.WorkspaceMode;
             CompactDensity = source.CompactDensity;
@@ -3592,6 +3603,7 @@ namespace MeowChan
             UserThemes = source.UserThemes;
             ThemeOverrides = source.ThemeOverrides;
             Animations = source.Animations;
+            DisableEffectsOnBatteryOrRdp = source.DisableEffectsOnBatteryOrRdp;
             Language = source.Language;
             foreach (string mode in new[] { "Barebones", "Simple", "Advanced" })
             {

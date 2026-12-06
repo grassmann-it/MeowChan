@@ -207,6 +207,7 @@ internal sealed partial class GalleryViewer
     {
         bool show = _spreadBitmap != null || _spreadNeighborUnavailable;
         _spreadStage.IsVisible = show;
+        if (show) Motion.CompositionMotion.ClearImageSwitch(_image, preserveOpacity: true);
         _image.Opacity = show ? 0 : 1;
         _spreadCurrent.Source = show ? _image.Source : null;
         _spreadNeighbor.Source = _spreadBitmap;

@@ -7219,6 +7219,15 @@
     "budgets.photoHashDecodeMiB": "Somiglianza foto: budget buffer decodificatore (MiB)",
     "budgets.photoHashDecodeMiBHint": "Memoria stimata massima dei buffer nativi del decodificatore riservata complessivamente dai lavori attivi di somiglianza foto. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Somiglianza foto: limite cache indice (MiB)",
-    "budgets.photoHashCacheMiBHint": "Dimensione massima su disco del database locale derivato di somiglianza fotografica in questo profilo; i file multimediali originali non vengono modificati. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Dimensione massima su disco del database locale derivato di somiglianza fotografica in questo profilo; i file multimediali originali non vengono modificati. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB.",
+    "settings.effects.title": "Effetti",
+    "settings.effects.motion": "Movimento",
+    "settings.effects.motion.hint": "Controlla le transizioni di composizione per miniature, passaggio del mouse sui riquadri, pannelli ancorati e cambi d’immagine. «Automatico» segue il sistema operativo. «Ridotto» mantiene brevi dissolvenze senza ridimensionamento o scorrimento. Barre di avanzamento e indicatori di caricamento restano sempre.",
+    "settings.effects.motion.auto": "Automatico",
+    "settings.effects.motion.full": "Completo",
+    "settings.effects.motion.reduced": "Ridotto",
+    "settings.effects.motion.off": "Disattivato",
+    "settings.effects.batteryRdp": "Disattiva effetti a batteria o Desktop remoto",
+    "settings.effects.batteryRdp.hint": "Disattiva automaticamente gli effetti visivi e di movimento con alimentazione a batteria, in modalità risparmio energetico o in una sessione Desktop remoto (RDP). Il contrasto elevato disattiva sempre gli effetti."
   }
 }

@@ -7213,6 +7213,15 @@
     "budgets.photoHashDecodeMiB": "Similitud de fotos: límite de búfer del decodificador (MiB)",
     "budgets.photoHashDecodeMiBHint": "Memoria estimada máxima de búfer nativo del decodificador reservada entre los trabajos activos de similitud de fotos. Predeterminado: {0} MiB. Rango: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Similitud de fotos: límite de caché del índice (MiB)",
-    "budgets.photoHashCacheMiBHint": "Tamaño máximo en disco de la base de datos local derivada de similitud de fotos en este perfil; los archivos multimedia originales no se ven afectados. Predeterminado: {0} MiB. Rango: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Tamaño máximo en disco de la base de datos local derivada de similitud de fotos en este perfil; los archivos multimedia originales no se ven afectados. Predeterminado: {0} MiB. Rango: {1}–{2} MiB.",
+    "settings.effects.title": "Efectos",
+    "settings.effects.motion": "Movimiento",
+    "settings.effects.motion.hint": "Controla las transiciones de composición para miniaturas, resaltado de mosaicos, paneles acoplados y cambios de imagen. «Automático» sigue al sistema operativo. «Reducido» mantiene fundidos breves sin escalado ni desplazamiento. Las barras de progreso y los indicadores de carga se mantienen siempre.",
+    "settings.effects.motion.auto": "Automático",
+    "settings.effects.motion.full": "Completo",
+    "settings.effects.motion.reduced": "Reducido",
+    "settings.effects.motion.off": "Desactivado",
+    "settings.effects.batteryRdp": "Desactivar efectos con batería o Escritorio remoto",
+    "settings.effects.batteryRdp.hint": "Desactiva automáticamente los efectos visuales y de movimiento al usar batería, en modo de ahorro de energía o en una sesión de Escritorio remoto (RDP). El contraste alto desactiva siempre los efectos."
   }
 }

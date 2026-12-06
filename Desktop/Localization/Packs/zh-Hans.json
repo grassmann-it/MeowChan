@@ -7080,6 +7080,15 @@
     "budgets.photoHashDecodeMiB": "照片相似度：解码器缓冲预算 (MiB)",
     "budgets.photoHashDecodeMiBHint": "运行中的照片相似度任务合计可预留的最大估算原生解码器缓冲内存。默认：{0} MiB。范围：{1}–{2} MiB。",
     "budgets.photoHashCacheMiB": "照片相似度：索引缓存上限 (MiB)",
-    "budgets.photoHashCacheMiBHint": "此配置文件中派生的本地照片相似度数据库的最大磁盘大小；原始媒体文件不受影响。默认：{0} MiB。范围：{1}–{2} MiB。"
+    "budgets.photoHashCacheMiBHint": "此配置文件中派生的本地照片相似度数据库的最大磁盘大小；原始媒体文件不受影响。默认：{0} MiB。范围：{1}–{2} MiB。",
+    "settings.effects.title": "效果",
+    "settings.effects.motion": "动态效果",
+    "settings.effects.motion.hint": "控制缩略图、磁贴悬停、停靠面板和图片切换的合成过渡效果。“自动”跟随操作系统设置。“减弱”仅保留简短淡入淡出，不进行缩放或滑动。进度条和加载指示器始终保留。",
+    "settings.effects.motion.auto": "自动",
+    "settings.effects.motion.full": "完整",
+    "settings.effects.motion.reduced": "减弱",
+    "settings.effects.motion.off": "关闭",
+    "settings.effects.batteryRdp": "电池供电或远程桌面时关闭效果",
+    "settings.effects.batteryRdp.hint": "在使用电池供电、节能模式或远程桌面（RDP）会话时自动关闭动态与视觉效果。高对比度模式下效果始终关闭。"
   }
 }

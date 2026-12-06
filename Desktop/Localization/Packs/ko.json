@@ -7080,6 +7080,15 @@
     "budgets.photoHashDecodeMiB": "사진 유사도: 디코더 버퍼 한도(MiB)",
     "budgets.photoHashDecodeMiBHint": "실행 중인 사진 유사도 작업 전체에 예약되는 추정 네이티브 디코더 버퍼 메모리 상한입니다. 기본값: {0} MiB. 범위: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "사진 유사도: 색인 캐시 한도(MiB)",
-    "budgets.photoHashCacheMiBHint": "이 프로필에 저장되는 파생 로컬 사진 유사도 데이터베이스의 최대 디스크 크기입니다. 원본 미디어 파일에는 영향을 주지 않습니다. 기본값: {0} MiB. 범위: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "이 프로필에 저장되는 파생 로컬 사진 유사도 데이터베이스의 최대 디스크 크기입니다. 원본 미디어 파일에는 영향을 주지 않습니다. 기본값: {0} MiB. 범위: {1}–{2} MiB.",
+    "settings.effects.title": "효과",
+    "settings.effects.motion": "동작",
+    "settings.effects.motion.hint": "썸네일, 타일 호버, 도크, 이미지 전환의 컴포지션 전환 효과를 제어합니다. “자동”은 운영 체제 설정을 따릅니다. “줄이기”는 크기 조절이나 슬라이드 없이 짧은 페이드만 유지합니다. 진행률 표시줄과 로딩 표시기는 항상 유지됩니다.",
+    "settings.effects.motion.auto": "자동",
+    "settings.effects.motion.full": "전체",
+    "settings.effects.motion.reduced": "줄이기",
+    "settings.effects.motion.off": "끄기",
+    "settings.effects.batteryRdp": "배터리 사용 또는 원격 데스크톱에서 효과 끄기",
+    "settings.effects.batteryRdp.hint": "배터리 전원, 절전 모드 또는 원격 데스크톱(RDP) 세션에서는 동작 및 시각 효과를 자동으로 끕니다. 고대비 모드에서는 항상 꺼집니다."
   }
 }

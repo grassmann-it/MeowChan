@@ -7080,6 +7080,15 @@
     "budgets.photoHashDecodeMiB": "写真の類似度: デコーダーバッファ上限 (MiB)",
     "budgets.photoHashDecodeMiBHint": "実行中の写真類似ジョブ全体で確保できるネイティブデコーダーバッファの推定上限です。既定: {0} MiB。範囲: {1}〜{2} MiB。",
     "budgets.photoHashCacheMiB": "写真の類似度: インデックスキャッシュ上限 (MiB)",
-    "budgets.photoHashCacheMiBHint": "このプロファイル内の派生ローカル写真類似データベースの最大ディスクサイズです。元のメディアファイルには影響しません。既定: {0} MiB。範囲: {1}〜{2} MiB。"
+    "budgets.photoHashCacheMiBHint": "このプロファイル内の派生ローカル写真類似データベースの最大ディスクサイズです。元のメディアファイルには影響しません。既定: {0} MiB。範囲: {1}〜{2} MiB。",
+    "settings.effects.title": "エフェクト",
+    "settings.effects.motion": "モーション",
+    "settings.effects.motion.hint": "サムネイル、タイルのホバー、ドック、画像切り替えのコンポジション遷移を制御します。「自動」はOSの設定に従います。「軽減」は拡大縮小やスライドを行わず短いフェードのみを残します。プログレスバーとスピナーは常に表示されます。",
+    "settings.effects.motion.auto": "自動",
+    "settings.effects.motion.full": "フル",
+    "settings.effects.motion.reduced": "軽減",
+    "settings.effects.motion.off": "オフ",
+    "settings.effects.batteryRdp": "バッテリー駆動時・リモートデスクトップ時はエフェクトをオフ",
+    "settings.effects.batteryRdp.hint": "バッテリー駆動時、省電力モード時、またはリモートデスクトップ（RDP）セッション中はモーションと視覚エフェクトを自動的にオフにします。ハイコントラスト時は常にオフになります。"
   }
 }

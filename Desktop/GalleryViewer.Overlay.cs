@@ -464,7 +464,13 @@ internal sealed partial class GalleryViewer
         bool overlayOption = PostOverlayEffective;
         if (overlay != _contextOverPicture) { _contextOverPicture = overlay; ApplyOverlayBackgrounds(); }
         MoveOverlayControl(_contextPanel, overlay ? OverlayHost : _body);
-        _contextPanel.IsVisible = _contextOpen && !IsPictureOnlySlideshow;
+        bool wasContextVisible = _contextPanel.IsVisible;
+        bool nextContextVisible = _contextOpen && !IsPictureOnlySlideshow;
+        _contextPanel.IsVisible = nextContextVisible;
+        if (nextContextVisible && !wasContextVisible)
+            Motion.CompositionMotion.RevealDock(_contextPanel, Motion.DockEdge.Right);
+        else if (!nextContextVisible && wasContextVisible)
+            Motion.CompositionMotion.ResetDock(_contextPanel);
         if (overlay)
         {
             _contextPanel.Width = ContextOverlayWidth;

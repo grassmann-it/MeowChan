@@ -42,7 +42,10 @@ public sealed class MediaTilePanel : VirtualizingUniformGrid
         AddHandler(KeyDownEvent, OnPageKeyDown, RoutingStrategies.Bubble);
         EffectiveViewportChanged += (_, e) =>
         {
+            Rect previous = _viewport;
             _viewport = e.EffectiveViewport;
+            if (previous != default && (Math.Abs(previous.Top - _viewport.Top) > 0.5 || Math.Abs(previous.Left - _viewport.Left) > 0.5))
+                Motion.CompositionMotion.NotifyGalleryScroll();
             ViewportChanged?.Invoke(this, EventArgs.Empty);
         };
     }

@@ -225,6 +225,7 @@
                             <ToggleSwitch x:Name="ShrinkWindowForBarebonesInput" IsChecked="{Binding ShrinkWindowForBarebones, Mode=TwoWay}" AutomationProperties.Name="{Binding ShrinkWindowForBarebonesLabel}" AutomationProperties.HelpText="{Binding ShrinkWindowForBarebonesHint}" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="{x:Null}" OffContent="{x:Null}" AutomationProperties.LabeledBy="{Binding ElementName=ShrinkWindowForBarebonesFieldLabel}" />
                         </Grid>
                     </Border>
+                    <TextBlock x:Name="EffectsHeading" Text="{Binding EffectsTitleLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" TextWrapping="Wrap" />
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}" Classes="settings-label">
@@ -234,6 +235,15 @@
                             <ComboBox x:Name="AnimationsInput" VerticalAlignment="Center" AutomationProperties.LabeledBy="{Binding ElementName=AnimationsFieldLabel}" AutomationProperties.Name="{Binding AnimationsLabel}" AutomationProperties.HelpText="{Binding AnimationsHint}" Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding AnimationsChoices}" SelectedItem="{Binding SelectedAnimations, Mode=TwoWay}">
                                 <ComboBox.ItemTemplate><DataTemplate x:DataType="local:SettingsChoice"><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
                             </ComboBox>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}" Classes="settings-label">
+                                <TextBlock x:Name="DisableEffectsOnBatteryOrRdpFieldLabel" Text="{Binding DisableEffectsOnBatteryOrRdpLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding DisableEffectsOnBatteryOrRdpHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ToggleSwitch x:Name="DisableEffectsOnBatteryOrRdpInput" IsChecked="{Binding DisableEffectsOnBatteryOrRdp, Mode=TwoWay}" AutomationProperties.LabeledBy="{Binding ElementName=DisableEffectsOnBatteryOrRdpFieldLabel}" AutomationProperties.Name="{Binding DisableEffectsOnBatteryOrRdpLabel}" AutomationProperties.HelpText="{Binding DisableEffectsOnBatteryOrRdpHint}" ToolTip.Tip="{Binding DisableEffectsOnBatteryOrRdpHint}" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="{x:Null}" OffContent="{x:Null}" />
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">

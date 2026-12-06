@@ -465,7 +465,7 @@ internal sealed partial class GalleryViewer
 
     /// <summary>The rule a running slideshow applies to videos now: the chosen one, or "play once" while the
     /// operating system or the Animations setting asks for reduced motion (no automatic repetition then).</summary>
-    internal SlideshowVideoRule EffectiveSlideshowVideoRule => Motion.MotionPolicy.IsOff ? SlideshowVideoRule.PlayOnce : _playbackPreferences.VideoRule;
+    internal SlideshowVideoRule EffectiveSlideshowVideoRule => Motion.MotionPolicy.Reduced ? SlideshowVideoRule.PlayOnce : _playbackPreferences.VideoRule;
 
     private void ApplySlideshowVideoRule() => _slideshow?.SetVideoRule(EffectiveSlideshowVideoRule,
         TimeSpan.FromSeconds(_playbackPreferences.VideoSeconds), _playbackPreferences.VideoRepeats);
@@ -528,7 +528,7 @@ internal sealed partial class GalleryViewer
         SetSettingLabel(_videoSecondsCaption, secondsName);
         SetSettingLabel(_videoRepeatsCaption, repeatsName);
         _reducedMotionNote.Text = GalleryPlaybackCatalog.Get("viewer.playback.reducedMotion");
-        _reducedMotionNote.IsVisible = slideshow && Motion.MotionPolicy.IsOff && _playbackPreferences.VideoRule != SlideshowVideoRule.PlayOnce;
+        _reducedMotionNote.IsVisible = slideshow && Motion.MotionPolicy.Reduced && _playbackPreferences.VideoRule != SlideshowVideoRule.PlayOnce;
         _pauseOnFocusLossToggle.IsChecked = _playbackPreferences.PauseOnFocusLoss;
         _pauseOnFocusLossToggle.IsVisible = slideshow;
         string focusName = GalleryPlaybackCatalog.Get("viewer.playback.pauseOnFocusLoss");

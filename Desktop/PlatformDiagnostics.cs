@@ -19,9 +19,20 @@ internal static class PlatformDiagnostics
     {
         OsMotionStatus motion = OsMotionSignal.Status;
         string summary = "OS reduce-motion signal: " + MotionSummary(motion);
+        string effectiveLevel = MotionPolicy.Level switch
+        {
+            MotionLevel.Off => "OFF",
+            MotionLevel.Reduced => "REDUCED",
+            _ => "ON"
+        };
+        string envText = MotionPolicy.LevelFromEnvironment(Environment.GetEnvironmentVariable) is { } env
+            ? env.ToString().ToLowerInvariant() : "unset";
         string details = summary + Environment.NewLine
-            + "Effective: animations " + (MotionPolicy.IsOff ? "OFF" : "ON") + " (setting " + MotionPolicy.Setting
-            + ", environment " + (MotionPolicy.FromEnvironment(Environment.GetEnvironmentVariable) is { } env ? (env ? "off" : "on") : "unset") + ")"
+            + "Effective: animations " + effectiveLevel + " (setting " + MotionPolicy.Setting
+            + ", environment " + envText
+            + ", highContrast " + (MotionPolicy.HighContrast ? "on" : "off")
+            + ", batteryOrRdp " + (MotionPolicy.BatteryOrRdpConstrained ? "constrained" : "normal")
+            + ", disableOnBatteryOrRdp " + (MotionPolicy.DisableEffectsOnBatteryOrRdp ? "on" : "off") + ")"
             + Environment.NewLine + "Detail: " + motion;
         List<DiagnosticEntry> entries = new();
         if (PlatformSummary.Line is { } line)

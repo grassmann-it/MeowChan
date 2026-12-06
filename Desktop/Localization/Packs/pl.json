@@ -7285,6 +7285,15 @@
     "budgets.photoHashDecodeMiB": "Podobieństwo zdjęć: limit buforów dekodera (MiB)",
     "budgets.photoHashDecodeMiBHint": "Maksymalna szacowana natywna pamięć bufora dekodera zarezerwowana łącznie dla uruchomionych zadań podobieństwa zdjęć. Domyślnie: {0} MiB. Zakres: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Podobieństwo zdjęć: limit pamięci podręcznej indeksu (MiB)",
-    "budgets.photoHashCacheMiBHint": "Maksymalny rozmiar na dysku pochodnej lokalnej bazy podobieństwa zdjęć w tym profilu; oryginalne pliki multimediów pozostają nienaruszone. Domyślnie: {0} MiB. Zakres: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Maksymalny rozmiar na dysku pochodnej lokalnej bazy podobieństwa zdjęć w tym profilu; oryginalne pliki multimediów pozostają nienaruszone. Domyślnie: {0} MiB. Zakres: {1}–{2} MiB.",
+    "settings.effects.title": "Efekty",
+    "settings.effects.motion": "Ruch",
+    "settings.effects.motion.hint": "Steruje przejściami kompozycji dla miniatur, najechania na kafelki, doków i zmian obrazów. „Automatycznie” podąża za systemem operacyjnym. „Ograniczony” zachowuje krótkie zanikanie bez skalowania i przesuwania. Paski postępu i wskaźniki ładowania pozostają zawsze.",
+    "settings.effects.motion.auto": "Automatycznie",
+    "settings.effects.motion.full": "Pełny",
+    "settings.effects.motion.reduced": "Ograniczony",
+    "settings.effects.motion.off": "Wyłączony",
+    "settings.effects.batteryRdp": "Wyłącz efekty na baterii lub w pulpicie zdalnym",
+    "settings.effects.batteryRdp.hint": "Automatycznie wyłącza efekty wizualne i ruchu przy zasilaniu bateryjnym, w trybie oszczędzania energii lub podczas sesji pulpitu zdalnego (RDP). Wysoki kontrast zawsze wyłącza efekty."
   }
 }
