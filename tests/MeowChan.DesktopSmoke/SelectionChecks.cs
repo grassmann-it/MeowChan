@@ -279,7 +279,7 @@ internal static class SelectionChecks
         {
             "thread.favorite-toggle", "thread.read", "gallery.open", "thread.details", "thread.show-in-media", "post-bookmarks.open-manager", "export.open-html-dialog",
             "selection.copy-links", "location.open-folder", "location.open-source", "location.open-third-party-archive", "watch.check", "watch.retry-media",
-            "rules.edit-scope", "watch.remove", "archive.delete-permanently"
+            "rules.edit-scope", "watch.remove"
         };
         const string localFileCheck = "archive.check-local-files";
         if (single)

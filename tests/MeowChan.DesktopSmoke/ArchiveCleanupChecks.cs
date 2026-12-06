@@ -109,27 +109,29 @@ internal static class ArchiveCleanupChecks
         Require(preview.Complete && !preview.IsStale && preview.Rows.Count == 8, "Real fixture inventory is incomplete.");
         Require(preview.Rows.Count(row => row.Eligibility == ArchiveCleanupEligibility.Candidate) == 3, "Expected only real 0/1/2 candidates.");
         await ControlledChecksAsync(owner, preview);
-        await RealDeletionAsync(owner);
+        await RealPreviewAsync(owner, preview);
         await File.WriteAllTextAsync(Path.Combine(AppContext.BaseDirectory, "smoke-archive-cleanup-evidence.json"),
             JsonSerializer.Serialize(Evidence, new JsonSerializerOptions { WriteIndented = true }));
-        Console.WriteLine("SMOKE archive cleanup: real private inventory/deletion/reopen and controlled stale/cancel/failure/partial/frozen-selection/focus checks passed.");
+        Console.WriteLine("SMOKE archive cleanup: private inventory, unchanged archive on reopen, and stale/cancel/failure/selection/focus checks passed.");
     }
 
     private static async Task ControlledChecksAsync(Window owner, ArchiveCleanupPreview preview)
     {
-        int executionCalls = 0; List<ResourceId[]> preparations = [];
-        Func<ArchiveCleanupPreview, IReadOnlyCollection<ResourceId>, CancellationToken, Task<ArchiveCleanupExecutionPlan>> prepare = (p, ids, _) =>
-        { preparations.Add(ids.ToArray()); return Task.FromResult(Plan(p, ids)); };
-        Func<ArchiveCleanupExecutionPlan, CancellationToken, Task<ArchiveCleanupExecutionResult>> execute = (_, _) =>
-        { executionCalls++; throw new InvalidOperationException("Unexpected test execution"); };
-        TaskCompletionSource<ArchiveCleanupPreview>? pendingPreview = null; int previewCalls = 0;
-        ArchiveCleanupDialog dialog = new((_, _) => { Interlocked.Increment(ref previewCalls); return pendingPreview?.Task ?? Task.FromResult(preview); },
-            (p, ids, token) => prepare(p, ids, token), (p, token) => execute(p, token), () => []);
+        int prepareCalls = 0, executionCalls = 0, previewCalls = 0;
+        TaskCompletionSource<ArchiveCleanupPreview>? pendingPreview = null;
+        TaskCompletionSource<CancellationToken> started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        ArchiveCleanupDialog dialog = new((_, token) =>
+            {
+                Interlocked.Increment(ref previewCalls);
+                started.TrySetResult(token);
+                return pendingPreview?.Task ?? Task.FromResult(preview);
+            },
+            (_, _, _) => { prepareCalls++; throw new InvalidOperationException("Unexpected execution preparation"); },
+            (_, _) => { executionCalls++; throw new InvalidOperationException("Unexpected execution"); }, () => []);
         Task closed = Show(dialog, owner);
         await Ready(dialog); await CheckFocusAsync(dialog, "Refresh", "open");
         await CheckSelectionSummaryAsync(dialog, 0, 0);
-        Require(!C<Button>(dialog, "Review").IsEnabled && !C<Button>(dialog, "InspectSelection").IsEnabled,
-            "Empty selection opened an inspection or deletion preview.");
+        RequirePreviewOnlyControls(dialog);
         Capture(dialog, "initial-controlled");
         await SearchAsync(dialog, "100", [Id("100")]); Click(dialog, "SelectShown");
         await SearchAsync(dialog, "102", [Id("102")]); Click(dialog, "SelectShown");
@@ -149,23 +151,21 @@ internal static class ArchiveCleanupChecks
         Click(dialog, "Back"); await CheckFocusAsync(dialog, "InspectSelection", "selection-back");
         Require(C<ComboBox>(dialog, "Filter").SelectedIndex == 2 && ListedIds(dialog).SequenceEqual([Id("104")]),
             "Returning from selection inspection lost the eligibility filter.");
-        Require(preparations.Count == 0 && executionCalls == 0, "Inspecting the selection started a deletion step.");
-        Click(dialog, "Review"); await Confirmation(dialog);
-        Require(preparations.Single().SequenceEqual([Id("100"), Id("102")]), "Filters changed the explicit selection.");
-        Require(!C<Button>(dialog, "Confirm").IsEnabled, "Permanent confirm lacks separate acknowledgement.");
-        await CheckFocusAsync(dialog, "Back", "review"); Capture(dialog, "review-controlled");
-        Click(dialog, "Back"); await CheckFocusAsync(dialog, "Review", "back");
         pendingPreview = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        started = new(TaskCreationOptions.RunContinuationsAsynchronously);
         Click(dialog, "Refresh");
-        Require(!C<Button>(dialog, "Review").IsEnabled && !C<ListBox>(dialog, "List").IsEnabled, "Refresh retained usable selection.");
-        await Program.WaitUntilAsync(() => previewCalls == 2);
-        Click(dialog, "Cancel"); pendingPreview.SetResult(preview); await Ready(dialog);
+        Require(!C<Button>(dialog, "InspectSelection").IsEnabled && !C<ListBox>(dialog, "List").IsEnabled,
+            "Refresh retained a usable selection.");
+        await Program.WaitUntilAsync(() => started.Task.IsCompletedSuccessfully);
+        Require(previewCalls == 2, "Refresh did not request a new inventory.");
+        Click(dialog, "Cancel");
+        Require(started.Task.Result.IsCancellationRequested, "Cancel did not reach the preview token.");
+        pendingPreview.SetResult(preview); await Ready(dialog);
         await CheckSelectionSummaryAsync(dialog, 0, 0);
-        Require(!C<Button>(dialog, "InspectSelection").IsEnabled, "Canceled refresh retained an inspectable selection.");
-        Require(!C<Button>(dialog, "Review").IsEnabled && !C<Button>(dialog, "SelectShown").IsEnabled, "Canceled late preview was adopted.");
-        string canceledStatus = Texts.Language == "de" ? "Prüfung abgebrochen. Vor der Auswahl neu prüfen." : "Check canceled. Check again before selecting.";
-        Require(C<TextBlock>(dialog, "Status").Text == canceledStatus && !C<Button>(dialog, "Cancel").IsVisible,
-            "Finished preview cancellation retained an in-progress status or busy action.");
+        Require(!C<Button>(dialog, "InspectSelection").IsEnabled && !C<Button>(dialog, "SelectShown").IsEnabled,
+            "Canceled late preview was adopted.");
+        Require(C<TextBlock>(dialog, "Status").Text == Texts.T("archive.cleanup.status.checkCanceled")
+            && !C<Button>(dialog, "Cancel").IsVisible, "Canceled inventory retained an in-progress status or busy action.");
         await CheckFocusAsync(dialog, "Refresh", "preview-cancel"); Capture(dialog, "preview-canceled");
         pendingPreview = null; Click(dialog, "Refresh"); await Ready(dialog);
         C<ComboBox>(dialog, "Filter").SelectedIndex = 0; await SearchAsync(dialog, "100", [Id("100")]); Click(dialog, "SelectShown");
@@ -177,60 +177,46 @@ internal static class ArchiveCleanupChecks
         dialog.InvalidatePreview();
         await CheckFocusAsync(dialog, "Refresh", "selection-invalidated");
         await CheckSelectionSummaryAsync(dialog, 0, 0);
-        Require(!C<Button>(dialog, "InspectSelection").IsEnabled && !C<Button>(dialog, "Review").IsEnabled,
-            "Invalidating an inspected selection left stale actions available.");
-        Click(dialog, "Refresh"); await Ready(dialog); await SearchAsync(dialog, "100", [Id("100")]); Click(dialog, "SelectShown");
-        TaskCompletionSource<ArchiveCleanupExecutionPlan> pendingPlan = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        bool preparing = false; prepare = (_, _, _) => { preparing = true; return pendingPlan.Task; };
-        Click(dialog, "Review"); await Program.WaitUntilAsync(() => C<Button>(dialog, "Cancel").IsVisible);
-        await Program.WaitUntilAsync(() => preparing);
-        dialog.InvalidatePreview(); pendingPlan.SetResult(Plan(preview, [Id("100")])); await Ready(dialog);
-        Require(!C<Button>(dialog, "Confirm").IsVisible && !C<Button>(dialog, "Review").IsEnabled, "Profile/stale invalidation adopted a late confirmation plan.");
-        await CheckFocusAsync(dialog, "Refresh", "profile-stale"); Capture(dialog, "stale");
-        Click(dialog, "Refresh"); await Ready(dialog); await SearchAsync(dialog, "100", [Id("100")]); Click(dialog, "SelectShown");
-        prepare = (p, _, _) => Task.FromResult(Plan(p, [Id("102")]));
-        Click(dialog, "Review"); await Ready(dialog);
-        Require(!C<Button>(dialog, "Confirm").IsVisible && !C<Button>(dialog, "Review").IsEnabled, "Changed plan identity was accepted.");
-        Require(executionCalls == 0, "Preview, back, cancel or stale review triggered deletion.");
-        Click(dialog, "Refresh"); await Ready(dialog); await SearchAsync(dialog, "100", [Id("100")]); Click(dialog, "SelectShown");
-        prepare = (_, _, _) => Task.FromException<ArchiveCleanupExecutionPlan>(new IOException("fixture review failure"));
-        Click(dialog, "Review"); await Ready(dialog);
-        Require(C<TextBlock>(dialog, "Error").Text?.Contains("fixture review failure") == true, "Prepare failure was hidden.");
-        await CheckOutcomeVisibleAsync(dialog, "review-failure", hasError: true);
-        Capture(dialog, "review-failure");
-        Click(dialog, "Close"); await closed;
+        Require(!C<Button>(dialog, "InspectSelection").IsEnabled, "Invalidating an inspected selection left stale actions available.");
 
-        // A controlled partial result demonstrates presentation only. Real deletion is checked separately below.
-        TaskCompletionSource<ArchiveCleanupExecutionResult> result = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        CancellationToken executionToken = default; int calls = 0;
-        dialog = new((_, _) => Task.FromResult(preview), (p, ids, _) => Task.FromResult(Plan(p, ids)),
-            (_, token) => { calls++; executionToken = token; return result.Task; }, () => []);
-        closed = Show(dialog, owner); await Ready(dialog);
-        await SearchAsync(dialog, "100", [Id("100")]); Click(dialog, "SelectShown"); await SearchAsync(dialog, "102", [Id("102")]); Click(dialog, "SelectShown");
-        Click(dialog, "Review"); await Confirmation(dialog);
-        C<CheckBox>(dialog, "ConfirmAcknowledgement").IsChecked = true;
-        Click(dialog, "Confirm"); await Program.WaitUntilAsync(() => calls == 1);
-        Require(!C<ListBox>(dialog, "List").IsEnabled && !C<Button>(dialog, "Refresh").IsEnabled, "Execution leaves selection editable.");
-        Click(dialog, "Cancel"); Require(executionToken.IsCancellationRequested, "Cancel did not reach execution token.");
-        result.SetResult(new([Id("100")], [Id("102")], true, true, ["fixture second-thread failure"], 1, 4));
-        await Ready(dialog);
-        Require(dialog.ArchiveChanged && calls == 1 && !C<Button>(dialog, "Review").IsEnabled, "Partial result allowed a second execution or lost committed state.");
-        Require(C<TextBlock>(dialog, "Status").Text?.Contains("1") == true
-            && C<TextBlock>(dialog, "Error").Text?.Contains("fixture second-thread failure") == true, "Partial result omitted remaining selection or failure.");
-        await CheckFocusAsync(dialog, "Refresh", "partial-cancel");
-        await CheckOutcomeVisibleAsync(dialog, "partial-canceled", hasError: true);
-        Capture(dialog, "partial-canceled-controlled");
+        pendingPreview = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Click(dialog, "Refresh");
+        await Program.WaitUntilAsync(() => started.Task.IsCompletedSuccessfully);
+        dialog.InvalidatePreview();
+        Require(started.Task.Result.IsCancellationRequested, "Invalidation left the inventory running.");
+        pendingPreview.SetResult(preview); await Ready(dialog);
+        await CheckSelectionSummaryAsync(dialog, 0, 0);
+        Require(!C<Button>(dialog, "SelectShown").IsEnabled, "Invalidation adopted a late inventory.");
+        await CheckFocusAsync(dialog, "Refresh", "profile-stale"); Capture(dialog, "stale");
+
+        pendingPreview = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        pendingPreview.SetException(new IOException("fixture inventory failure"));
+        Click(dialog, "Refresh"); await Ready(dialog);
+        Require(!C<Button>(dialog, "InspectSelection").IsEnabled, "A failed refresh offered selection inspection.");
+        await CheckOutcomeVisibleAsync(dialog, "inventory-failure");
+        Capture(dialog, "inventory-failure");
+
+        pendingPreview = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Click(dialog, "Refresh");
+        await Program.WaitUntilAsync(() => started.Task.IsCompletedSuccessfully);
+        dialog.CancelForShutdown();
+        Require(started.Task.Result.IsCancellationRequested, "Shutdown did not cancel the inventory.");
+        pendingPreview.SetResult(preview); await Ready(dialog);
+        Require(dialog.IsVisible && !dialog.ArchiveChanged && prepareCalls == 0 && executionCalls == 0,
+            "The preview flow changed the archive, attempted deletion, or closed during shutdown cancellation.");
+        RequirePreviewOnlyControls(dialog);
         Click(dialog, "Close"); await closed;
     }
 
-    private static async Task RealDeletionAsync(MainWindow owner)
+    private static async Task RealPreviewAsync(MainWindow owner, ArchiveCleanupPreview baseline)
     {
         DesktopSessionHost host = owner.SessionHost; string profile = host.ProfileDirectory;
         var before = host.GetView(); bool paused = host.IsPaused;
-        string keep = Path.Combine(Media(profile, "104"), "asset0.bin"); byte[] keepBytes = await File.ReadAllBytesAsync(keep);
-        Dictionary<string, byte[]> annotationOriginals = new();
-        foreach (var (thread, _) in Annotated)
-            annotationOriginals.Add(thread, await File.ReadAllBytesAsync(Path.Combine(Media(profile, thread), AnnotatedOriginal)));
+        string root = MediaRoot(profile);
+        Dictionary<string, byte[]> mediaBefore = Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
+            .ToDictionary(path => path, File.ReadAllBytes, StringComparer.Ordinal);
         Click(owner.FindControl<Button>("ArchiveNavigationButton")!);
         await Program.WaitUntilAsync(() => !owner.ArchivePage.IsBusy);
         // Visiting the Archive answers the one-time Archive hint and stores that preference (4b79032e, AP1): it is the visit, not
@@ -244,8 +230,7 @@ internal static class ArchiveCleanupChecks
         await Program.WaitUntilAsync(() => owner.OwnedWindows.OfType<ArchiveCleanupDialog>().Any());
         ArchiveCleanupDialog dialog = owner.OwnedWindows.OfType<ArchiveCleanupDialog>().Single(); await Ready(dialog);
         await CheckSelectionSummaryAsync(dialog, 0, 0);
-        Require(!C<Button>(dialog, "InspectSelection").IsEnabled && !C<Button>(dialog, "Review").IsEnabled,
-            "The real empty selection enabled a review.");
+        RequirePreviewOnlyControls(dialog);
         Capture(dialog, "real-preview"); Click(dialog, "Close");
         await Program.WaitUntilAsync(() => !owner.OwnedWindows.Contains(dialog));
         Require(File.Exists(Path.Combine(Media(profile, "102"), "asset0.bin")), "Closing preview deleted real media.");
@@ -269,49 +254,28 @@ internal static class ArchiveCleanupChecks
         await CheckSelectionSummaryAsync(dialog, 2, 1);
         await InspectSelectionAsync(dialog, [Id("100"), Id("102")]);
         Click(dialog, "Back"); await CheckFocusAsync(dialog, "InspectSelection", "real-selection-back");
-        Click(dialog, "Review"); await Confirmation(dialog);
-        Require(!C<Button>(dialog, "Confirm").IsEnabled, "Real confirmation enabled before acknowledgement.");
-        string loss = C<TextBlock>(dialog, "LossSummary").Text ?? "";
-        Require(loss.Split('\n').Where(line => line.StartsWith("4chan /g/ ", StringComparison.Ordinal))
-            .SequenceEqual(new[] { Id("100"), Id("102") }.Select(ArchiveCleanupText.Identity)), "The loss preview showed different IDs.");
-        string[] selectedFiles = ["asset0.bin", "asset1.bin", ".meowchan-manifest.json"];
-        foreach (string name in selectedFiles)
-            Require(File.Exists(Path.Combine(Media(profile, "102"), name)), "Inspection or loss preview removed " + name);
-        await CheckFocusAsync(dialog, "Back", "real-review"); Capture(dialog, "real-confirmation");
-        C<CheckBox>(dialog, "ConfirmAcknowledgement").IsChecked = true; Click(dialog, "Confirm"); await Ready(dialog);
-        Require(dialog.ArchiveChanged && string.IsNullOrEmpty(C<TextBlock>(dialog, "Error").Text), "Real cleanup did not complete cleanly.");
-        foreach (string name in selectedFiles)
-            Require(!File.Exists(Path.Combine(Media(profile, "102"), name)), "Real cleanup left " + name);
-        Require(File.Exists(Path.Combine(Media(profile, "101"), "asset0.bin")) && File.Exists(Path.Combine(Media(profile, "103"), "asset2.bin")), "Unselected sibling media was deleted.");
-        byte[] retainedBytes = await File.ReadAllBytesAsync(keep);
-        Require(keepBytes.SequenceEqual(retainedBytes), "Protected media changed.");
-        foreach (var (thread, _) in Annotated)
-        {
-            byte[] current = await File.ReadAllBytesAsync(Path.Combine(Media(profile, thread), AnnotatedOriginal));
-            Require(annotationOriginals[thread].SequenceEqual(current), "Protected original bytes changed for " + thread);
-        }
-        Require(await File.ReadAllTextAsync(Path.Combine(MediaRoot(profile), "export", "index.html")) == "retained export", "Export changed.");
-        Require(host.IsPaused == paused && before.Threads.SequenceEqual(host.GetView().Threads) && before.Boards.SequenceEqual(host.GetView().Boards), "Cleanup changed global pause or watches.");
+        Capture(dialog, "real-selection");
+        Require(!dialog.ArchiveChanged, "Selection inspection changed the archive.");
+        Require(host.IsPaused == paused && before.Threads.SequenceEqual(host.GetView().Threads) && before.Boards.SequenceEqual(host.GetView().Boards),
+            "Preview changed global pause or watches.");
+        Click(dialog, "Close"); await Program.WaitUntilAsync(() => !owner.OwnedWindows.Contains(dialog));
+        string[] mediaAfter = Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal).ToArray();
+        Require(mediaBefore.Keys.Order(StringComparer.Ordinal).SequenceEqual(mediaAfter), "Preview changed the media file inventory.");
+        foreach (string path in mediaAfter)
+            Require(mediaBefore[path].SequenceEqual(await File.ReadAllBytesAsync(path)), "Preview changed " + Path.GetRelativePath(root, path));
         var after = Durable(profile);
         Require(protectedBefore.Keys.Order().SequenceEqual(after.Keys.Order()) && protectedBefore.All(pair => pair.Value.SequenceEqual(after[pair.Key])),
             "Cleanup changed durable watches/suppression/protection/settings: " + string.Join(", ", protectedBefore.Keys.Union(after.Keys)
                 .Where(key => !protectedBefore.TryGetValue(key, out byte[]? old) || !after.TryGetValue(key, out byte[]? now) || !old.SequenceEqual(now))));
         await using (ArchiveReader reopened = await ArchiveReader.OpenAsync(profile))
         {
-            Require(await reopened.ReadThreadAsync(Id("100")) == null && await reopened.ReadThreadAsync(Id("102")) == null, "Fresh reader retained deleted catalog rows.");
-            foreach (string id in new[] { "101", "103", "104", "105", "106", "107" }) Require(await reopened.ReadThreadAsync(Id(id)) != null, "Fresh reader lost retained " + id);
+            foreach (ArchiveCleanupPreviewRow row in baseline.Rows)
+                Require((await reopened.ReadThreadAsync(row.Id))?.Summary == row.Summary,
+                    "Fresh reader returned a changed or missing catalog row for " + row.Id.Thread);
         }
-        await CheckFocusAsync(dialog, "Refresh", "real-complete");
-        await CheckOutcomeVisibleAsync(dialog, "real-result", hasError: false);
-        Capture(dialog, "real-result");
-        Evidence.Add(new { stage = "real-private-deletion", deleted = new[] { "100", "102" }, retained = new[] { "101", "103", "104", "105", "106", "107" }, globalPause = host.IsPaused,
-            unchangedFiles = after.Keys.Order().ToArray(), freshCatalogReader = true, retainedExport = true, protectedMediaSha256 = Convert.ToHexString(SHA256.HashData(keepBytes)),
-            protectedAnnotations = Annotated.Select(item => new { thread = ArchiveCleanupText.Identity(Id(item.Thread)),
-                reason = item.Reason.ToString(), original = AnnotatedOriginal, bytes = annotationOriginals[item.Thread].Length,
-                sha256 = Convert.ToHexString(SHA256.HashData(annotationOriginals[item.Thread])),
-                originalUnchanged = true, catalogRetained = true }).ToArray() });
-        Click(dialog, "Close"); await Program.WaitUntilAsync(() => !owner.OwnedWindows.Contains(dialog));
-        // The completed cleanup reloads the list; the return target is the same rule as above, read again for the new layout.
+        Evidence.Add(new { stage = "real-private-preview", retained = baseline.Rows.Select(row => row.Id.Thread).ToArray(),
+            unchangedMedia = mediaAfter.Select(path => Path.GetRelativePath(root, path)).ToArray(), freshCatalogReader = true,
+            unchangedFiles = after.Keys.Order().ToArray(), globalPause = host.IsPaused });
         Control resultTarget = owner.ArchivePage.ActionOriginFocusTarget(entry) ?? entry;
         await Program.WaitUntilAsync(() => entry.IsEnabled && ReferenceEquals(owner.FocusManager?.GetFocusedElement(), resultTarget),
             () => "expected " + resultTarget.Name + ", focused " + ((owner.FocusManager?.GetFocusedElement() as Control)?.Name ?? "none"));
@@ -337,7 +301,7 @@ internal static class ArchiveCleanupChecks
             return reasonLabel is not null && VisibilityOf(reasonLabel, dialog).FullyVisible
                 && checkbox is { IsEffectivelyEnabled: false, IsChecked: false } && VisibilityOf(checkbox, dialog).FullyVisible;
         }, () => "Protection label or disabled checkbox not visible for " + thread);
-        Require(!C<Button>(dialog, "Review").IsEnabled, "Protected row enabled deletion review for " + thread);
+        Require(!C<Button>(dialog, "InspectSelection").IsEnabled, "Protected row enabled selection inspection for " + thread);
         await CheckSelectionSummaryAsync(dialog, 0, 0);
         TextBlock displayedReason = reasonLabel ?? throw new InvalidOperationException("The protection reason disappeared.");
         CheckBox displayedChoice = checkbox ?? throw new InvalidOperationException("The protected checkbox disappeared.");
@@ -355,9 +319,11 @@ internal static class ArchiveCleanupChecks
         return dialog.ShowDialog(owner);
     }
 
-    private static ArchiveCleanupExecutionPlan Plan(ArchiveCleanupPreview preview, IReadOnlyCollection<ResourceId> ids)
-        => new(preview, ids.ToArray(), preview.Rows.Where(row => ids.Contains(row.Id)).ToArray(),
-            new Dictionary<ResourceId, IReadOnlyList<ArchiveCleanupDirectoryFiles>>(), []);
+    private static void RequirePreviewOnlyControls(Window dialog)
+    {
+        foreach (string suffix in new[] { "Review", "Confirm", "ConfirmAcknowledgement", "LossSummary" })
+            Require(dialog.FindControl<Control>("ArchiveCleanup" + suffix) == null, "Preview contains a deletion control: " + suffix);
+    }
     // Read-only: the stored settings file, not Config.LoadConfig (which may repair or rewrite it while the host owns the profile).
     private static bool HintSeenStored(string profile)
     {
@@ -399,8 +365,9 @@ internal static class ArchiveCleanupChecks
         TextBlock summary = C<TextBlock>(dialog, "SelectionSummary");
         Button inspect = C<Button>(dialog, "InspectSelection");
         string expected = Texts.T("archive.cleanup.selection.visibility", selected, hidden);
-        await Program.WaitUntilAsync(() => summary.Text == expected && VisibilityOf(summary, dialog).FullyVisible
-            && VisibilityOf(inspect, dialog).FullyVisible,
+        await Program.WaitUntilAsync(() => summary.Text == expected && (selected == 0
+            ? !inspect.IsEffectivelyVisible && !inspect.IsEnabled
+            : VisibilityOf(summary, dialog).FullyVisible && VisibilityOf(inspect, dialog).FullyVisible),
             () => $"Selection count or action is out of view for {expected}; actual count: {summary.Text}");
     }
     private static async Task InspectSelectionAsync(Window dialog, ResourceId[] expected)
@@ -417,8 +384,7 @@ internal static class ArchiveCleanupChecks
             () => $"Selection list bounds: {list.Bounds}; visible: {list.IsEffectivelyVisible}; name: {AutomationProperties.GetName(list)}");
         Require(ListedIds(dialog).SequenceEqual(expected), "Inspection showed different IDs.");
         Require(!list.GetVisualDescendants().OfType<CheckBox>().Any(), "Inspection allowed changing the selection.");
-        Require(!C<Button>(dialog, "Review").IsVisible && !C<Button>(dialog, "Confirm").IsVisible,
-            "Inspection displayed a deletion action.");
+        RequirePreviewOnlyControls(dialog);
     }
     private static async Task SearchAsync(Window dialog, string text, ResourceId[] expectedIds, bool selectShownEnabled = true)
     {
@@ -444,22 +410,6 @@ internal static class ArchiveCleanupChecks
     private static void Click(Button button)
     { Require(button.IsEnabled, "Cannot click disabled " + button.Name); button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); }
     private static Task Ready(Window dialog) => Program.WaitUntilAsync(() => dialog.IsVisible && C<Button>(dialog, "Refresh").IsEnabled);
-    private static async Task Confirmation(Window dialog)
-    {
-        Control[] required = [C<CheckBox>(dialog, "ConfirmAcknowledgement"), C<Button>(dialog, "Back"), C<Button>(dialog, "Confirm")];
-        try
-        {
-            await Program.WaitUntilAsync(() => C<Button>(dialog, "Back").IsEnabled
-                && required.All(control => VisibilityOf(control, dialog).FullyVisible));
-        }
-        catch (TimeoutException error)
-        {
-            throw new InvalidOperationException("Confirmation controls are outside the visible scroll viewport: "
-                + JsonSerializer.Serialize(required.Select(control => new { control.Name, geometry = VisibilityOf(control, dialog) })), error);
-        }
-        Evidence.Add(new { stage = "confirmation-visible-controls", controls = required.Select(control =>
-            new { control.Name, geometry = VisibilityOf(control, dialog) }).ToArray() });
-    }
     private static Task CheckFocusAsync(Window dialog, string suffix, string stage) => CheckFocusAsync(dialog, C<Control>(dialog, suffix), stage);
     private static async Task CheckFocusAsync(Window dialog, Control expected, string stage)
     {
@@ -483,17 +433,16 @@ internal static class ArchiveCleanupChecks
         Require(ReferenceEquals(dialog.FocusManager?.GetFocusedElement(), expected) && geometry.FullyVisible,
             stage + " focus expected visible " + expected.Name + ", got " + actual);
     }
-    private static async Task CheckOutcomeVisibleAsync(Window dialog, string stage, bool hasError)
+    private static async Task CheckOutcomeVisibleAsync(Window dialog, string stage)
     {
         TextBlock status = C<TextBlock>(dialog, "Status");
         TextBlock errorText = C<TextBlock>(dialog, "Error");
         Button refresh = C<Button>(dialog, "Refresh");
-        Control[] required = hasError ? [status, errorText, refresh] : [status, refresh];
+        Control[] required = [errorText, refresh];
         // No test-side scrolling: result/error text and the focused next action must be visible together.
         try
         {
-            await Program.WaitUntilAsync(() => !string.IsNullOrWhiteSpace(status.Text)
-                && (!hasError || !string.IsNullOrWhiteSpace(errorText.Text))
+            await Program.WaitUntilAsync(() => !string.IsNullOrWhiteSpace(errorText.Text)
                 && ReferenceEquals(dialog.FocusManager?.GetFocusedElement(), refresh) && refresh.IsEnabled
                 && required.All(control => VisibilityOf(control, dialog).FullyVisible));
         }
@@ -535,7 +484,7 @@ internal static class ArchiveCleanupChecks
         Evidence.Add(new { stage, image = name, focus = (dialog.FocusManager?.GetFocusedElement() as Control)?.Name,
             width = dialog.Bounds.Width, height = dialog.Bounds.Height, scale = dialog.RenderScaling, language = Texts.Language,
             status = C<TextBlock>(dialog, "Status").Text, error = C<TextBlock>(dialog, "Error").Text,
-            selection = C<TextBlock>(dialog, "SelectionSummary").Text, loss = C<TextBlock>(dialog, "LossSummary").Text });
+            selection = C<TextBlock>(dialog, "SelectionSummary").Text });
     }
     private static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
 }

@@ -21,13 +21,10 @@ internal static class ArchiveCommandChecks
         var oldRemove = page.CanRemoveWatch;
         var oldChecks = page.CheckSelectedWatches;
         var oldCopy = page.CopySelectedUrls;
-        var oldDelete = page.DeletePermanentlyRequested;
         try
         {
             ResourceId[] checkedIds = Array.Empty<ResourceId>();
             string[] copied = Array.Empty<string>();
-            ResourceId[] deleted = Array.Empty<ResourceId>();
-            page.DeletePermanentlyRequested = (ids, _) => { deleted = ids.ToArray(); return Task.CompletedTask; };
             page.CanCheckWatch = id => id == rows[0].Summary.Id;
             page.CanRetryWatch = id => id == rows[1].Summary.Id;
             page.CanRemoveWatch = _ => false;
@@ -51,7 +48,7 @@ internal static class ArchiveCommandChecks
                 "thread.favorite-toggle", "thread.read", "gallery.open", "thread.details", "thread.show-in-media",
                 "post-bookmarks.open-manager", "export.open-html-dialog", "selection.copy-links",
                 "location.open-folder", "location.open-source", "location.open-third-party-archive",
-                "watch.check", "watch.retry-media", "rules.edit-scope", "watch.remove", "archive.delete-permanently"
+                "watch.check", "watch.retry-media", "rules.edit-scope", "watch.remove"
             }), "Archive context menu action order differs from the common thread menu: " + string.Join(", ", items.Select(item => item.Tag)));
             MenuItem Find(string id) => items.Single(item => (string)item.Tag! == id);
             Require(Find("thread.read").Command?.CanExecute(null) == false, "Archive batch selection offered the single-thread reader action.");
@@ -92,8 +89,8 @@ internal static class ArchiveCommandChecks
             await ArchiveMenuLayoutChecks.CheckBoundsAsync(menu, "de-live-language-frozen-selection");
             Require(menu.IsOpen && Find("gallery.open").IsFocused && items.All(menu.Items.Contains),
                 "Resizing the open archive menu replaced its commands or lost keyboard focus.");
-            Find("archive.delete-permanently").Command!.Execute(null);
-            Require(deleted.SequenceEqual(rows.Take(2).Select(row => row.Summary.Id)), "Permanent deletion retargeted the open menu selection.");
+            Require(!menu.Items.OfType<MenuItem>().Any(item => Equals(item.Tag, "archive.delete-permanently")),
+                "The archive context menu offered permanent deletion.");
             Find("selection.copy-links").Command!.Execute(null);
             Require(copied.SequenceEqual(rows.Take(2).Select(row => row.Summary.Url)), "Open archive menu retargeted copied links after refresh.");
             Find("watch.retry-media").Command!.Execute(null);
@@ -106,7 +103,6 @@ internal static class ArchiveCommandChecks
         {
             page.CanCheckWatch = oldCheck; page.CanRetryWatch = oldRetry; page.CanRemoveWatch = oldRemove;
             page.CheckSelectedWatches = oldChecks; page.CopySelectedUrls = oldCopy;
-            page.DeletePermanentlyRequested = oldDelete;
             table.ContextMenu?.Close();
         }
         await CheckPaginationKeysAsync(page, table);

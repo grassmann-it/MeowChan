@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
-using System.Text.RegularExpressions;
 using MeowChan.Desktop;
 using Microsoft.Extensions.Time.Testing;
 using Serilog;
@@ -308,10 +307,9 @@ public sealed class BoundedShutdownTests
         Assert.Contains("_readerFontApplier?.FlushAsync()", pageFlush);
     }
 
-    // F4: long operations whose owners end only in ui-teardown (after session-stop) are cancelled before the session stops; the
-    // permanent deletion, which cannot stop half-way, is asked at the veto point instead of being cut by the time limit.
+    // F4: long operations whose owners end in UI teardown are cancelled before the session stops.
     [Fact]
-    public void LongOperationsAreCancelledBeforeTheSessionStopsAndARunningDeletionIsAskedAtTheVeto()
+    public void LongOperationsIncludingArchivePreviewAreCancelledBeforeTheSessionStops()
     {
         string source = Source("Desktop/Shell/MainWindow.Shutdown.cs");
         string close = CloseApplication();
@@ -322,29 +320,14 @@ public sealed class BoundedShutdownTests
         Assert.Contains("_archivePage?.CancelLongOperations();", operations);
         Assert.Contains("_cleanupDialog?.CancelForShutdown()", Source("Desktop/Views/Archive/ArchivePage.Cleanup.cs"));
 
-        // The deletion question is the first check of the veto, so the editors are asked with what they hold after the wait.
+        Assert.Contains("internal void CancelForShutdown() => CancelOperation();", Source("Desktop/ArchiveCleanupDialog.cs"));
+
         int veto = close.IndexOf("ShutdownPreparation.ConfirmAsync", StringComparison.Ordinal);
         string checks = close[veto..close.IndexOf("});", veto, StringComparison.Ordinal)];
-        Assert.True(checks.IndexOf("ConfirmCloseDuringArchiveDeletionAsync,", StringComparison.Ordinal)
-            < checks.IndexOf("_postBookmarkEditor?.PrepareToCloseAsync()", StringComparison.Ordinal));
-        // Every step the deletion dialog runs without a way to stop half-way marks the run, and every end clears it.
+        Assert.Contains("ConfirmCloseDuringArchiveDeletionAsync,", checks);
+        Assert.Contains("_postBookmarkEditor?.PrepareToCloseAsync()", checks);
         string deletion = Source("Desktop/Shell/MainWindow.ArchiveDeletion.cs");
-        int starts = Occurrences(deletion, "executing = true;").Count();
-        Assert.Equal(4, starts);
-        Assert.Equal(starts, Regex.Matches(deletion, @"executing = true;\s*BeginArchiveDeletionRun\(\);").Count);
-        Assert.Equal(starts, Regex.Matches(deletion, @"finally\s*\{\s*executing = false;\s*EndArchiveDeletionRun\(\);").Count);
-        int marked = deletion.IndexOf("executing = true; BeginArchiveDeletionRun(); delete.IsEnabled", StringComparison.Ordinal);
-        Assert.True(marked > 0 && marked < deletion.IndexOf("await _session.DeleteArchivePermanentlyAsync(plan)", StringComparison.Ordinal));
-        string ask = deletion[deletion.IndexOf("private async Task<bool> ConfirmCloseDuringArchiveDeletionAsync()", StringComparison.Ordinal)..];
-        ask = ask[..ask.IndexOf("\n    }\n", StringComparison.Ordinal)];
-        Assert.Contains("if (_archiveDeletionRun == null) return true;", ask);
-        Assert.Contains("if (!quitAfter) return false;", ask);
-        Assert.Contains("await run.Task;", ask);
-        foreach (string key in new[] { "shutdown.deletion.running", "shutdown.deletion.quitAfter", "shutdown.deletion.keepOpen" })
-        {
-            Assert.Contains("Texts.T(\"" + key + "\")", ask);
-            Assert.Contains("(\"" + key + "\", ", Source("Desktop/Localization/BuiltInCatalog.cs"));
-        }
+        Assert.Contains("ConfirmCloseDuringArchiveDeletionAsync() => Task.FromResult(true);", deletion);
         // The data-safety note no longer claims that ending the process loses at most one write.
         Assert.DoesNotContain("loses at most the write still in flight", Source("Desktop/BoundedShutdown.cs"));
     }
