@@ -2041,6 +2041,19 @@ public sealed class HelpDocumentationTests
         Assert.Contains(fileName, codeSpans);
     }
 
+    [Fact]
+    public void SystemProxyHelpMatchesDisabledMarketplaceIn120()
+    {
+        Assert.False(DesktopFeatureFlags.MarketplaceEnabled);
+        string proxy = Plain(Section(Read(Help), "System proxy / Systemproxy"));
+        Assert.DoesNotContain("marketplace", proxy, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("marktplatz", proxy, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Booru requests that carry account credentials", proxy, StringComparison.Ordinal);
+        Assert.Contains("Booru-Anfragen mit Kontozugangsdaten", proxy, StringComparison.Ordinal);
+        Assert.Contains("Proxy tunnel failed", proxy, StringComparison.Ordinal);
+        Assert.Contains("Proxy-Tunnel fehlgeschlagen", proxy, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData(Help)]
     [InlineData(DanbooruGuide)]
