@@ -33,7 +33,7 @@ public partial class ArchivePage
 
     internal async Task OpenTagManagerAsync(Control? origin = null)
     {
-        if (!CanOpenTagManager || TopLevel.GetTopLevel(this) is not Window owner
+        if (!CanOpenTagManager || ResolveTagManagerOwner(origin) is not { } owner
             || owner.OwnedWindows.Any(child => child.IsVisible)) return;
         _tagManagerOpen = true;
         UpdateTagManagerActions(); UpdateHashSearchAction();
@@ -63,6 +63,18 @@ public partial class ArchivePage
                 if (origin is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true }) origin.Focus();
             }
         }
+    }
+
+    // The large reader hosts the reader pane in the main window's reader host; the page itself is then hidden or
+    // detached and has no window of its own. The window is the one that shows the clicked control (or the pane).
+    internal Window? ResolveTagManagerOwner(Control? origin)
+    {
+        Control surface = _largeReader ? ArchiveReaderPane : this;
+        Window? window = (origin == null ? null : TopLevel.GetTopLevel(origin) as Window)
+            ?? TopLevel.GetTopLevel(surface) as Window
+            ?? TopLevel.GetTopLevel(ArchiveReaderPane) as Window
+            ?? TopLevel.GetTopLevel(this) as Window;
+        return window is { IsVisible: true } ? window : null;
     }
 
     private void UpdateTagManagerActions()
