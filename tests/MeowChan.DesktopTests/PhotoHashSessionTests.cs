@@ -464,7 +464,7 @@ public sealed class PhotoHashSessionTests
 
         TaskCompletionSource<CancellationToken> admitted = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        host.AfterBackgroundPhotoPixelAdmissionForTests = token =>
+        host.AfterBackgroundPhotoPixelAdmissionForTests = (_, token) =>
         {
             admitted.TrySetResult(token);
             return release.Task.WaitAsync(token);
@@ -557,6 +557,47 @@ public sealed class PhotoHashSessionTests
     }
 
     [Fact]
+    public async Task UnhashedForegroundSourceWaitsForTheBackgroundPixelReservation()
+    {
+        using TempDirectory profile = new();
+        using TempDirectory source = new();
+        new Config
+        {
+            DownloadPath = Path.Combine(profile.Path, "downloads"), SaveUrlsOnExit = false,
+            PhotoHashEnabled = true, BackgroundProfileEnabled = true, PhotoHashStartupSeconds = 0, PhotoHashDecodeMiB = 8
+        }.SaveConfig(profile.Path);
+        await using DesktopSessionHost host = Open(profile.Path);
+        host.SetWindowHiddenInTray(true);
+        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(30));
+        // PNG needs a source-sized buffer. Each original fits in 8 MiB, but two decoded buffers do not.
+        MediaLibraryEntry[] entries = await ImportPhotosAsync(host, source.Path, count: 2, deadline.Token, side: 1100);
+        TaskCompletionSource<MediaLibraryEntry> background = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<bool> foreground = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        host.AfterBackgroundPhotoPixelAdmissionForTests = (entry, token) =>
+        {
+            background.TrySetResult(entry);
+            return release.Task.WaitAsync(token);
+        };
+        host.PhotoForegroundPixelAdmissionForTests = immediate => foreground.TrySetResult(immediate);
+        host.SetWindowHiddenInTray(false);
+
+        try
+        {
+            MediaLibraryEntry active = await background.Task.WaitAsync(deadline.Token);
+            MediaLibraryEntry unhashed = Assert.Single(entries, entry => entry.AssetId != active.AssetId);
+            Task<PhotoHashSearchResult> search = host.FindSimilarPhotosAsync(unhashed, deadline.Token);
+            Assert.False(await foreground.Task.WaitAsync(deadline.Token));
+            Assert.False(search.IsCompleted);
+            release.TrySetResult();
+            PhotoHashSearchResult result = await search;
+            Assert.True(result.Status is PhotoHashSearchStatus.Indexing or PhotoHashSearchStatus.Ready);
+            Assert.Equal(1, result.EligibleCount);
+        }
+        finally { release.TrySetResult(); }
+    }
+
+    [Fact]
     public async Task WarmSourceChangesFinishWhileTheIndexerKeepsItsPassAndCommitsProgress()
     {
         using TempDirectory profile = new();
@@ -572,7 +613,7 @@ public sealed class PhotoHashSessionTests
         TaskCompletionSource<CancellationToken> background = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource finished = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        host.AfterBackgroundPhotoPixelAdmissionForTests = token =>
+        host.AfterBackgroundPhotoPixelAdmissionForTests = (_, token) =>
         {
             background.TrySetResult(token);
             return release.Task.WaitAsync(token);

@@ -117,7 +117,8 @@ internal sealed partial class DesktopSessionHost
     internal Action? PhotoPosterProbingForTests { get; set; }
     internal Func<CancellationToken, Task>? AfterPhotoBackgroundPassForTests { get; set; }
     internal Action<int>? PhotoReadReservedForTests { get; set; }
-    internal Func<CancellationToken, Task>? AfterBackgroundPhotoPixelAdmissionForTests { get; set; }
+    internal Func<MediaLibraryEntry, CancellationToken, Task>? AfterBackgroundPhotoPixelAdmissionForTests { get; set; }
+    internal Action<bool>? PhotoForegroundPixelAdmissionForTests { get; set; }
     internal Action? PhotoSnapshotBuildingForTests { get; set; }
     internal Func<CancellationToken, Task>? BeforePhotoSnapshotBuildForTests { get; set; }
     internal Action? PhotoManifestParsingForTests { get; set; }
@@ -1158,6 +1159,8 @@ internal sealed partial class DesktopSessionHost
             return true;
         }
         var reserve = (int bytes, CancellationToken cancellation) => ReservePhotoReadAsync(bytes, background, cancellation);
+        Func<CancellationToken, Task>? afterPixelAdmission = background && AfterBackgroundPhotoPixelAdmissionForTests is { } afterAdmission
+            ? cancellation => afterAdmission(entry, cancellation) : null;
         FileStream GuardOpen(Func<FileStream> open) => GuardFile(open, poster: false);
         FileStream GuardFile(Func<FileStream> open, bool poster)
         {
@@ -1210,8 +1213,7 @@ internal sealed partial class DesktopSessionHost
                     if (decode && input.Poster == null)
                     {
                         using BudgetedMediaReadStream image = new(verified, reserve, token, nativeCallbacks: true);
-                        hash = await PhotoHashDecoder.DecodeAsync(image, options.MaxPixels, options.DecodeBytes, _photoPixels.AcquireAsync, token,
-                            background ? AfterBackgroundPhotoPixelAdmissionForTests : null)
+                        hash = await PhotoHashDecoder.DecodeAsync(image, options.MaxPixels, options.DecodeBytes, AcquirePixels, token, afterPixelAdmission)
                             .ConfigureAwait(false);
                         image.CheckRead();
                         attemptedDecode = true;
@@ -1246,8 +1248,8 @@ internal sealed partial class DesktopSessionHost
                             // The immutable bytes have already been charged once at the file read.
                             using MemoryStream memory = new(png, writable: false);
                             using BudgetedMediaReadStream image = new(memory, static (_, _) => Task.CompletedTask, token, nativeCallbacks: true);
-                            hash = await PhotoHashDecoder.DecodeAsync(image, options.MaxPixels, options.DecodeBytes, _photoPixels.AcquireAsync, token,
-                                background ? AfterBackgroundPhotoPixelAdmissionForTests : null).ConfigureAwait(false);
+                            hash = await PhotoHashDecoder.DecodeAsync(image, options.MaxPixels, options.DecodeBytes, AcquirePixels, token, afterPixelAdmission)
+                                .ConfigureAwait(false);
                             image.CheckRead();
                         }
                     }
@@ -1291,6 +1293,13 @@ internal sealed partial class DesktopSessionHost
         if (input.Poster is { } saved && key.PosterSha256 is { } sha)
             _posterVerified.Remember(saved.FilePath, saved.Identity, sha);
         return true;
+
+        Task<IDisposable> AcquirePixels(long bytes, CancellationToken cancellation)
+        {
+            var admission = _photoPixels.AcquireAsync(bytes, cancellation);
+            if (!background) PhotoForegroundPixelAdmissionForTests?.Invoke(admission.IsCompleted);
+            return admission;
+        }
     }
 
     private async Task<bool> CommitPhotoHashesAsync(PerceptualHashStore store, IReadOnlyList<(PhotoHashKey Key, ulong Hash)> batch,
