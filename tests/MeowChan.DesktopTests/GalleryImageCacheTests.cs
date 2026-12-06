@@ -246,7 +246,7 @@ public sealed class GalleryImageCacheTests
         GalleryPreloadWindow window = GalleryPreloadWindow.Capture(live, index: 3, ahead: 2, behind: 1);
         live.Clear();
         List<string> decoded = new();
-        GalleryPreloader<Img> preloader = new(Cache(Hundred * 20), (entry, _, _) =>
+        GalleryPreloader<Img> preloader = new(Cache(Hundred * 20), (entry, _, _, _) =>
         {
             decoded.Add(Path.GetFileName(entry.Asset.Path));
             return Task.FromResult((new Img(100, 100), Info()));
@@ -284,7 +284,7 @@ public sealed class GalleryImageCacheTests
         IReadOnlyList<GalleryEntry> entries = await EntriesAsync(temp.Path, "a.png", "b.png", "c.gif", "d.png", "e.png", "f.webm", "g.png", "h.png");
         GalleryImageCache<Img> cache = Cache(Hundred * 20);
         List<string> decoded = new();
-        GalleryPreloader<Img> preloader = new(cache, (entry, request, token) =>
+        GalleryPreloader<Img> preloader = new(cache, (entry, _, request, token) =>
         {
             decoded.Add(Path.GetFileName(entry.Asset.Path));
             return Task.FromResult((new Img(100, 100), Info()));
@@ -306,7 +306,7 @@ public sealed class GalleryImageCacheTests
         IReadOnlyList<GalleryEntry> entries = await EntriesAsync(temp.Path, "a.png", "b.png", "c.png", "d.png", "e.png", "f.png");
         GalleryImageCache<Img> cache = Cache(Hundred * 2 + 100);
         int calls = 0;
-        GalleryPreloader<Img> preloader = new(cache, (_, _, _) => { calls++; return Task.FromResult((new Img(100, 100), Info())); }, TimeSpan.Zero);
+        GalleryPreloader<Img> preloader = new(cache, (_, _, _, _) => { calls++; return Task.FromResult((new Img(100, 100), Info())); }, TimeSpan.Zero);
         await preloader.Schedule(entries, 2, Fit(), ahead: 3, behind: 3);
         Assert.Equal(2, calls); // two fit; a third would push out the nearer ones
         Assert.Equal(2, cache.Count);
@@ -319,7 +319,7 @@ public sealed class GalleryImageCacheTests
         IReadOnlyList<GalleryEntry> entries = await EntriesAsync(temp.Path, "a.png", "b.png", "c.png");
         int calls = 0;
         GalleryImageCache<Img> off = Cache(0), on = Cache(Hundred * 10);
-        Task<(Img, GalleryImageInfo)> Decode(GalleryEntry _, GalleryDecodeRequest __, CancellationToken ___) { calls++; return Task.FromResult((new Img(100, 100), Info())); }
+        Task<(Img, GalleryImageInfo)> Decode(GalleryEntry _, Stream __, GalleryDecodeRequest ___, CancellationToken ____) { calls++; return Task.FromResult((new Img(100, 100), Info())); }
         await new GalleryPreloader<Img>(off, Decode, TimeSpan.Zero).Schedule(entries, 1, Fit(), 2, 2);
         await new GalleryPreloader<Img>(on, Decode, TimeSpan.Zero).Schedule(entries, 1, Fit(), 0, 0);
         await new GalleryPreloader<Img>(on, Decode, TimeSpan.Zero).Schedule(entries, 9, Fit(), 2, 2);
@@ -334,7 +334,7 @@ public sealed class GalleryImageCacheTests
         GalleryImageCache<Img> cache = Cache(Hundred * 10);
         List<string> started = new();
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        GalleryPreloader<Img> preloader = new(cache, async (entry, _, token) =>
+        GalleryPreloader<Img> preloader = new(cache, async (entry, _, _, token) =>
         {
             started.Add(Path.GetFileName(entry.Asset.Path));
             if (entry.Asset.Path.EndsWith("b.png")) throw new InvalidDataException("broken");
@@ -357,7 +357,7 @@ public sealed class GalleryImageCacheTests
         using TempDirectory temp = new();
         IReadOnlyList<GalleryEntry> entries = await EntriesAsync(temp.Path, "a.png", "b.png", "c.png");
         int calls = 0;
-        GalleryPreloader<Img> preloader = new(Cache(Hundred * 10), (_, _, _) => { calls++; return Task.FromResult((new Img(100, 100), Info())); }, TimeSpan.FromMinutes(5));
+        GalleryPreloader<Img> preloader = new(Cache(Hundred * 10), (_, _, _, _) => { calls++; return Task.FromResult((new Img(100, 100), Info())); }, TimeSpan.FromMinutes(5));
         Task first = preloader.Schedule(entries, 1, Fit(), 1, 1);
         Task second = preloader.Schedule(entries, 2, Fit(), 1, 1); // the user moved on: the first one is replaced
         await first.WaitAsync(TimeSpan.FromSeconds(10));

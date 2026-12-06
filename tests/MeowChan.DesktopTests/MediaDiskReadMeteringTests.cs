@@ -21,7 +21,7 @@ namespace MeowChan.DesktopTests;
 public sealed class MediaDiskReadMeteringTests
 {
     [Fact]
-    public async Task GalleryPreloadBudgetsVerificationAndDecoderInputWithoutHoldingTheForegroundGate()
+    public async Task GalleryPreloadReadsAndBudgetsTheEncodedBytesOnceWithoutHoldingTheForegroundGate()
     {
         using IDisposable platform = AvaloniaTestPlatform.EnterSkia();
         using TempDirectory temp = new();
@@ -46,11 +46,10 @@ public sealed class MediaDiskReadMeteringTests
 
         try
         {
-            await AssertBudgetPauseAsync(1, png.LongLength); // full verification hash
-            await AssertBudgetPauseAsync(2, 2 * png.LongLength); // separately read the verified input for Skia
+            await AssertBudgetPauseAsync(1, png.LongLength); // verification and decoder input share the same bytes
             await preload.WaitAsync(timeout.Token);
             Assert.Equal(1, preloader.Decoded);
-            Assert.Equal(2 * png.LongLength, counted!());
+            Assert.Equal(png.LongLength, counted!());
         }
         finally
         {

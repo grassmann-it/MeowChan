@@ -395,7 +395,7 @@ public sealed class MediaAssetReaderTests
     }
 
     [Fact]
-    public async Task BudgetedReadChargesVerificationAndEveryDecoderReadAndRejectsSameLengthReplacement()
+    public async Task BudgetedReadChargesVerificationAndDecoderRefillsAndRejectsSameLengthReplacement()
     {
         using TempDirectory directory = new();
         using StubImageBoard board = new();
@@ -420,7 +420,7 @@ public sealed class MediaAssetReaderTests
             Assert.Equal(FirstBytes, copy);
             decoder.Seek(0, SeekOrigin.Begin);
             decoder.ReadExactly(copy);
-            Assert.Equal(3 * FirstBytes.Length, bytes);
+            Assert.Equal(2 * FirstBytes.Length, bytes);
         }
 
         DateTime time = File.GetLastWriteTimeUtc(asset.Path);
@@ -430,7 +430,7 @@ public sealed class MediaAssetReaderTests
         File.Move(replacement, asset.Path, overwrite: true);
         await Assert.ThrowsAsync<InvalidDataException>(
             () => manifest.OpenSessionVerifiedReadAsync(asset.AssetId, memo, Reserve, open => open(), CancellationToken.None));
-        Assert.Equal(4 * FirstBytes.Length, bytes);
+        Assert.Equal(3 * FirstBytes.Length, bytes);
     }
 
     [Fact]
