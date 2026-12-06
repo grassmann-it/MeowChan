@@ -94,6 +94,62 @@ public sealed class DiskReadMeteringAuditTests
     }
 
     [Fact]
+    public async Task ColdRestoreManifestWaitDoesNotBlockCommitAndRechecksThePublishedGeneration()
+    {
+        using TempDirectory directory = new();
+        using StubImageBoard board = new();
+        using CancellationTokenSource stop = new(TestWait.Timeout);
+        MediaStore store = new();
+        store.SetWriterManifestCacheMiB(0);
+        byte[] payload = [1, 2, 3, 4];
+        DownloadItem first = CreateItem(board, directory.Path, "first", payload);
+        using (MemoryStream source = new(payload))
+            await store.CommitAsync(first, source, stop.Token);
+
+        string manifest = Path.Combine(directory.Path, MediaStore.ManifestFileName);
+        await File.AppendAllTextAsync(manifest, new string(' ', 512 * 1024), stop.Token);
+        long oldLength = new FileInfo(manifest).Length;
+
+        DownloadItem second = CreateItem(board, directory.Path, "second", payload);
+        // Without independent size/MD5, restore can only find this file in the winning manifest.
+        DownloadItem lookup = new(second.DownloadUri, second.DestinationPath, board, second.Thread, second.MediaIdentifier);
+        BudgetTime clock = new();
+        using IntegrityReadMeter.Scope scope = IntegrityReadMeter.Measure(new BandwidthLimiter(MiB / 60, clock));
+        Task<MediaCommitResult?> restore = store.TryRestoreAsync(lookup, stop.Token);
+        try
+        {
+            await TestWait.UntilAsync(() => clock.TimerCount > 0 || restore.IsCompleted);
+            Assert.False(restore.IsCompleted);
+            Assert.InRange(scope.Bytes, 1, oldLength - 1);
+
+            MediaCommitResult published;
+            using (IntegrityReadMeter.Measure()) // A foreground commit does not share the background scope.
+            using (MemoryStream source = new(payload))
+                published = await store.CommitAsync(second, source, stop.Token).WaitAsync(stop.Token);
+            Assert.False(restore.IsCompleted);
+
+            while (!restore.IsCompleted)
+            {
+                stop.Token.ThrowIfCancellationRequested();
+                clock.Advance(TimeSpan.FromMinutes(1));
+                await Task.WhenAny(restore, Task.Delay(5, stop.Token));
+            }
+            MediaCommitResult? restored = await restore;
+            Assert.NotNull(restored);
+            Assert.True(restored.Reused);
+            Assert.Equal(published.AssetId, restored.AssetId);
+            Assert.Equal(published.Path, restored.Path);
+            Assert.True(scope.Bytes >= oldLength + new FileInfo(manifest).Length);
+        }
+        finally
+        {
+            stop.Cancel();
+            try { await restore.WaitAsync(TestWait.Timeout); }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+        }
+    }
+
+    [Fact]
     public async Task OpenVerifiedReadCountsLocalDiskReadAndThrottlesUnderIntegrityReadMeter()
     {
         using TempDirectory directory = new();

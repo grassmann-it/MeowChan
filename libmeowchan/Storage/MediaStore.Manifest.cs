@@ -67,9 +67,21 @@ public sealed partial class MediaStore
 
     // The directory lease covers these reads and later edits. A caller detaches the
     // object before mutation and returns it to the cache only after a successful save.
-    private async Task<ManifestRead> ReadCachedWriterManifestAsync(string directory, CancellationToken token, bool durable, bool throttle = false)
+    private async Task<ManifestRead> ReadCachedWriterManifestAsync(string directory, CancellationToken token, bool durable,
+        RestoreManifestPreflight? preflight = null)
     {
         token.ThrowIfCancellationRequested();
+        if (FindCurrentWriterManifest(directory, durable) is { } cached) return cached;
+
+        ManifestRead read = CheckPreparedManifest(directory, ManifestFileName, preflight?.Current, preflight != null, durable)
+            ?? await ReadManifestAsync(directory, ManifestFileName, token,
+                readHandleIdentity: _readWriterManifestHandleIdentity, durable: durable).ConfigureAwait(false);
+        if (!read.Corrupt) RememberWriterManifest(directory, read);
+        return read;
+    }
+
+    private ManifestRead? FindCurrentWriterManifest(string directory, bool durable)
+    {
         string path = Path.Combine(directory, ManifestFileName);
         RegularProfileFileIdentity? identity = RegularProfileFile.TryGetIdentity(path);
         ManifestRead? cached = FindWriterManifest(directory, identity);
@@ -80,11 +92,65 @@ public sealed partial class MediaStore
                 // guard, as before. Only a version that could now be captured is worth the reread.
                 : !OperatingSystem.IsWindows() && MediaReceiptFile.Read(path) == null)))
             return cached;
+        return null;
+    }
 
-        ManifestRead read = await ReadManifestAsync(directory, ManifestFileName, token,
-            readHandleIdentity: _readWriterManifestHandleIdentity, durable: durable, throttle: throttle).ConfigureAwait(false);
-        if (!read.Corrupt) RememberWriterManifest(directory, read);
-        return read;
+    private sealed class RetryRestoreManifestException : Exception { }
+    private sealed record PreparedManifest(ManifestRead Read, RegularProfileFileIdentity? Before);
+    private sealed record RestoreManifestPreflight(PreparedManifest? Current, PreparedManifest? Legacy);
+
+    private async Task<RestoreManifestPreflight> ReadRestoreManifestPreflightAsync(string directory, DownloadItem item,
+        CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        RequireTargetVolume(directory, item);
+        bool durable = item.WorkResourceUrl != null;
+        // A cache hit is only a hint here. The mutable writer cache is consulted again under the lease.
+        if (FindCurrentWriterManifest(directory, durable) != null) return new(null, null);
+        PreparedManifest current = await ReadAsync(ManifestFileName, durable, _readWriterManifestHandleIdentity).ConfigureAwait(false);
+        PreparedManifest? legacy = current.Read.Missing && HasRegularLegacyManifest(directory)
+            ? await ReadAsync(LegacyManifestFileName, false, null).ConfigureAwait(false) : null;
+        return new(current, legacy);
+
+        async Task<PreparedManifest> ReadAsync(string name, bool captureReceipt,
+            Func<FileStream, RegularProfileFileIdentity?>? readHandleIdentity)
+        {
+            var before = RegularProfileFile.TryGetIdentity(Path.Combine(directory, name));
+            var read = await ReadManifestAsync(directory, name, token, readHandleIdentity: readHandleIdentity,
+                durable: captureReceipt, throttle: true).ConfigureAwait(false);
+            return new(read, before);
+        }
+    }
+
+    // Called with the corresponding writer lease held, after recovery of a possibly claimed current name.
+    private static ManifestRead? CheckPreparedManifest(string directory, string name, PreparedManifest? prepared, bool required,
+        bool durable = false)
+    {
+        if (!required) return null;
+        if (prepared == null) throw new RetryRestoreManifestException();
+        string path = Path.Combine(directory, name);
+        var current = RegularProfileFile.TryGetIdentity(path);
+        if (prepared.Read.Missing)
+        {
+            try { _ = File.GetAttributes(path); }
+            catch (FileNotFoundException) { return prepared.Read; }
+            throw new RetryRestoreManifestException();
+        }
+        if (prepared.Read.Identity is { } expected && (expected.Inode != 0 || expected.InodeHigh != 0) && current == expected)
+        {
+            if (prepared.Read.ReceiptIdentity is { } receipt && MediaReceiptFile.Read(path) != receipt)
+                throw new RetryRestoreManifestException();
+            if (durable && OperatingSystem.IsWindows() && prepared.Read.ReceiptIdentity == null)
+                return null; // A durable Windows read without USN proof must still run under the lease.
+            return prepared.Read;
+        }
+
+        // Filesystems without a dependable identity cannot reuse an unlocked parse. Preserve the
+        // locked read in this exceptional case, but never wait for the background limiter there.
+        if (current == prepared.Before && (prepared.Read.Identity == null
+            || current is not { } named || named.Inode == 0 && named.InodeHigh == 0))
+            return null;
+        throw new RetryRestoreManifestException();
     }
 
     private ManifestRead? FindWriterManifest(string directory, RegularProfileFileIdentity? identity)
@@ -153,30 +219,17 @@ public sealed partial class MediaStore
     // adoption, including a failed publish, so an old owner cannot change the source mid-copy.
     private async Task<ManifestRead> ReadWriterManifestAsync(string directory, CancellationToken cancellationToken,
         LocalImportTargetVolume? localImportTarget = null, DownloadItem? item = null, SafeFileHandle? localTargetRoot = null,
-        bool throttle = false)
+        RestoreManifestPreflight? preflight = null)
     {
         RequireTargetVolume(directory, item, localImportTarget);
         RecoverClaimedManifest(directory);
         ManifestRead current = localTargetRoot == null
-            ? await ReadCachedWriterManifestAsync(directory, cancellationToken, item?.WorkResourceUrl != null, throttle).ConfigureAwait(false)
+            ? await ReadCachedWriterManifestAsync(directory, cancellationToken, item?.WorkResourceUrl != null, preflight).ConfigureAwait(false)
             : await ReadLocalWriterManifestAsync(directory, localTargetRoot, cancellationToken).ConfigureAwait(false);
         if (current.Corrupt && (current.SourceVersion >= 3 || current.HasRepresentationFields || current.HasStructuredCorruption))
             throw new InvalidDataException("The media manifest has invalid attachment evidence and cannot be replaced.");
         if (!current.Missing) return current;
-        string legacyPath = Path.Combine(directory, LegacyManifestFileName);
-        FileAttributes legacyAttributes;
-        try
-        {
-            legacyAttributes = File.GetAttributes(legacyPath);
-        }
-        catch (FileNotFoundException)
-        {
-            return current;
-        }
-        catch (DirectoryNotFoundException)
-        {
-            return current;
-        }
+        if (!TryGetLegacyManifestAttributes(directory, out FileAttributes legacyAttributes)) return current;
         if (localTargetRoot != null) throw new LocalOriginalUnavailableException(targetChanged: true);
         if ((legacyAttributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
             throw new InvalidDataException("The legacy media manifest path is not a regular file.");
@@ -184,7 +237,8 @@ public sealed partial class MediaStore
         using FileStream legacyLease = await AcquireDirectoryLeaseAsync(directory,
             LegacyDirectoryLeaseFileName, cancellationToken, item, localImportTarget).ConfigureAwait(false);
         // Recheck after acquiring the old lease; only a valid old manifest may be adopted.
-        ManifestRead legacy = await ReadManifestAsync(directory, LegacyManifestFileName, cancellationToken, throttle: throttle).ConfigureAwait(false);
+        ManifestRead legacy = CheckPreparedManifest(directory, LegacyManifestFileName, preflight?.Legacy, preflight != null)
+            ?? await ReadManifestAsync(directory, LegacyManifestFileName, cancellationToken).ConfigureAwait(false);
         if (legacy.Missing) return current;
         if (legacy.Corrupt)
             throw new InvalidDataException("The legacy media manifest is invalid and cannot be migrated.");
@@ -204,9 +258,20 @@ public sealed partial class MediaStore
             await SaveManifestAsync(directory, legacy with { Missing = true }, CancellationToken.None, localImportTarget, item).ConfigureAwait(false);
         }
         catch (ManifestChangedException) { /* Another publisher supplied the current name during adoption. */ }
-        ManifestRead adopted = await ReadCachedWriterManifestAsync(directory, cancellationToken, item?.WorkResourceUrl != null, throttle).ConfigureAwait(false);
+        ManifestRead adopted = await ReadCachedWriterManifestAsync(directory, cancellationToken, item?.WorkResourceUrl != null).ConfigureAwait(false);
         if (adopted.Missing || adopted.Corrupt) throw new InvalidDataException("The migrated media manifest changed.");
         return adopted;
+    }
+
+    private static bool HasRegularLegacyManifest(string directory) =>
+        TryGetLegacyManifestAttributes(directory, out FileAttributes attributes)
+        && (attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) == 0;
+
+    private static bool TryGetLegacyManifestAttributes(string directory, out FileAttributes attributes)
+    {
+        try { attributes = File.GetAttributes(Path.Combine(directory, LegacyManifestFileName)); return true; }
+        catch (FileNotFoundException) { attributes = default; return false; }
+        catch (DirectoryNotFoundException) { attributes = default; return false; }
     }
 
     private static async Task<ManifestRead> ReadManifestAsync(string directory, string fileName,
@@ -234,8 +299,8 @@ public sealed partial class MediaStore
             // Storage checks bind this parsed metadata to its unchanged handle identity.
             // Only a writer needs the content generation for manifest publication.
             using IncrementalHash? hash = storageCheck ? null : IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            using ManifestReadStream reader = new(stream, hash, expectedLength,
-                storageCheck || throttle ? IntegrityReadMeter.ReadLimit : null, cancellationToken);
+            var limit = storageCheck || throttle ? IntegrityReadMeter.ReadLimit : null;
+            using ManifestReadStream reader = new(stream, hash, expectedLength, limit, cancellationToken);
             JsonException? jsonError = null;
             wire = null;
             try
@@ -261,7 +326,7 @@ public sealed partial class MediaStore
                 // Recover only the schema and corruption boundary on invalid input.
                 // Storage checks only consume intact manifests. No second diagnostic pass over damaged bytes is needed.
                 ManifestRead unreadable = storageCheck ? NewManifestRead(corrupt: true)
-                    : await ClassifyUnreadableManifestAsync(stream, cancellationToken).ConfigureAwait(false);
+                    : await ClassifyUnreadableManifestAsync(stream, expectedLength, limit, cancellationToken).ConfigureAwait(false);
                 return unreadable with { Generation = generation, Identity = identity };
             }
         }
@@ -339,13 +404,14 @@ public sealed partial class MediaStore
             { Identity = identity, ReceiptIdentity = receipt, Indented = indented };
     }
 
-    private static async Task<ManifestRead> ClassifyUnreadableManifestAsync(FileStream stream, CancellationToken token)
+    private static async Task<ManifestRead> ClassifyUnreadableManifestAsync(FileStream stream, long length,
+        BandwidthLimiter? limit, CancellationToken token)
     {
         stream.Position = 0;
-        SourceCounters counters = TransferMeter.For(TransferMeter.LocalKey);
         try
         {
-            using JsonDocument document = await ParseDocumentAsync().ConfigureAwait(false);
+            using ManifestReadStream reader = new(stream, null, length, limit, token);
+            using JsonDocument document = await JsonDocument.ParseAsync(reader, cancellationToken: token).ConfigureAwait(false);
             JsonElement root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object) return NewManifestRead(corrupt: true);
             int? version = null;
@@ -361,21 +427,14 @@ public sealed partial class MediaStore
                 SourceVersion = version,
                 HasRepresentationFields = root.TryGetProperty("OriginalEvidence", out _) || root.TryGetProperty("DerivedRepresentations", out _)
             };
-
-            async Task<JsonDocument> ParseDocumentAsync()
-            {
-                try { return await JsonDocument.ParseAsync(stream, cancellationToken: token).ConfigureAwait(false); }
-                finally
-                {
-                    long read = stream.Position;
-                    if (read > 0) Interlocked.Add(ref counters.DiskRead, read);
-                }
-            }
         }
         catch (JsonException)
         {
             stream.Position = 0;
-            byte[] bytes = await ReadManifestBytesAsync(stream, token).ConfigureAwait(false);
+            using ManifestReadStream reader = new(stream, null, length, limit, token);
+            byte[] bytes = GC.AllocateUninitializedArray<byte>((int)length);
+            await reader.ReadExactlyAsync(bytes, token).ConfigureAwait(false);
+            await reader.DrainAndVerifyLengthAsync(token).ConfigureAwait(false);
             // Syntactically damaged evidence must never be treated as replaceable legacy garbage.
             return NewManifestRead(corrupt: true) with
             {
