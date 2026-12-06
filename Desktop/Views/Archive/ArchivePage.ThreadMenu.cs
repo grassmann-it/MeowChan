@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
@@ -12,28 +13,25 @@ using MeowChan.Desktop.Localization;
 
 namespace MeowChan;
 
-// R2 (plan PLAN-READER-MEDIEN-UND-LEISTE, 14.11.2026): the "Thread" menu next to the settings gear holds what concerns the open thread as
-// a download and as a file on disk: post capture, check now, retry media, media rules, post bookmarks, details, folder, source, link and
-// removing the watch. The gear (RL1, formerly "View") stays the reader's own look. Every entry is the same command and the same shell callback the archive
-// list's context menu uses (target: the open thread), so the reader needs no download logic of its own. An entry that cannot run
-// is disabled with its reason in the tip. Deleting a thread permanently stays in the lists.
 public partial class ArchivePage
 {
     /// <summary>The unconditional catalog commands in the "Thread" menu, in order.</summary>
     internal static readonly string[] ReaderThreadMenuIds =
     {
+        "reader.thread-info", "reader.jump-to-day", "thread.tags", "thread.favorite-toggle", "export.open-html-dialog",
         "archive.capture-toggle", "watch.check", "watch.retry-media", "rules.edit-scope",
-        "reader.jump-to-day", "post-bookmarks.open-manager", "thread.details", "thread.show-in-media", "location.open-folder", "archive.check-local-files", "location.open-source", "selection.copy-links",
+        "post-bookmarks.open-manager", "thread.details", "thread.show-in-media", "location.open-folder", "archive.check-local-files", "location.open-source", "selection.copy-links",
         "watch.remove"
     };
 
     private void OnReaderThreadMenuClick(object? sender, RoutedEventArgs e)
     {
-        if (_ended || sender is not Button origin) return;
+        if (!ThreadMenuReady || sender is not Button origin) return;
         Button anchor = ToolbarPopupAnchor(origin, ReaderToolbar, origin) as Button ?? origin;
+        if (ReferenceEquals(_readerThreadInfo?.Target, anchor) && DismissReaderThreadInfo()) return;
         if (PopupToggle.ConsumeActivation(anchor)) return;
         if (ReferenceEquals(anchor, ReaderToolbar.More)) ReaderToolbar.More!.IsChecked = false;
-        ContextMenu menu = BuildReaderThreadMenu();
+        ContextMenu menu = BuildReaderThreadMenu(anchor);
         menu.AddHandler(KeyDownEvent, (_, key) =>
         {
             if (!PopupToggle.CanToggleMenuFromKey(menu, key) || !ShortcutService.Current.Matches(key, "reader.thread-menu", "reader")) return;
@@ -51,7 +49,7 @@ public partial class ArchivePage
         menu.Closed += (_, _) =>
         {
             if (ReferenceEquals(anchor.ContextMenu, menu)) anchor.ContextMenu = null;
-            ReturnFocusFromToolbarPopup(anchor, ReaderToolbar, ArchiveReaderPane, FocusSelectedPostOrList);
+            ReturnFocusFromToolbarPopup(anchor, ReaderToolbar, ArchiveReaderPane, () => FocusReaderThreadMenu(anchor));
         };
         ShowThreadMenu(menu, anchor);
     }
@@ -59,31 +57,73 @@ public partial class ArchivePage
     /// <summary>How the "Thread" menu is shown at its button (a test records it instead of opening a popup).</summary>
     internal Action<ContextMenu, Control> ShowThreadMenu { get; set; } = static (menu, origin) => menu.Open(origin);
 
-    private bool DismissReaderThreadMenu() => PopupToggle.Close(ReaderThreadOpen)
+    private bool DismissReaderThreadMenu() => CloseReaderThreadMenu() || CloseReaderFindOptions(restoreFocus: true);
+
+    private bool CloseReaderThreadMenu() => PopupToggle.Close(ReaderThreadOpen)
         || ReaderToolbar.More is { } more && PopupToggle.Close(more);
+
+    private void FocusReaderThreadMenu(Control anchor)
+    {
+        if (anchor.IsEffectivelyVisible && anchor.IsAttachedToVisualTree() && anchor.Focus()) return;
+        if (ReaderThreadOpen.IsEffectivelyVisible && ReaderThreadOpen.IsAttachedToVisualTree() && ReaderThreadOpen.Focus()) return;
+        FocusSelectedPostOrList();
+    }
 
     /// <summary>Nothing runs and no dialog is open: the open thread is shown and the page is idle.</summary>
     private bool ThreadMenuReady => !_ended && !IsFilenameSearchOpen && _available && !_busy && !IsReaderDialogOpen && _thread != null;
 
     private bool OpenThreadIsWatched => _thread != null && CanRemoveWatch?.Invoke(_thread.Summary.Id) == true;
 
-    internal ContextMenu BuildReaderThreadMenu()
+    internal ContextMenu BuildReaderThreadMenu() => BuildReaderThreadMenu(ReaderThreadOpen);
+
+    private ContextMenu BuildReaderThreadMenu(Control anchor)
     {
+        ArchivedThreadView? thread = _thread;
+        int tab = ArchiveContentTabs.SelectedIndex;
         ArchiveThreadSummary? summary = _thread?.Summary;
         // The row the shell callbacks resolve folder and source from when the thread is not (or no longer) in the lists.
         ArchiveThreadRow? row = summary == null ? null : new ArchiveThreadRow(summary);
         ResourceId? id = summary?.Id;
         ContextMenuBuilder builder = new ContextMenuBuilder().Named(Texts.T("reader.thread.menu"));
 
+        bool IsCurrent() => ThreadMenuReady && ReferenceEquals(thread, _thread) && tab == ArchiveContentTabs.SelectedIndex;
+
         void Add(string commandId, Action execute, Func<bool>? eligible = null, Func<string?>? whyNot = null,
             Func<string>? label = null, bool showShortcut = false)
         {
-            bool CanExecute() => ThreadMenuReady && (eligible?.Invoke() ?? true);
-            string? Reason() => !ThreadMenuReady ? ReaderThreadActionsReason ?? Texts.T("archive.command.busy")
+            bool CanExecute() => IsCurrent() && (eligible?.Invoke() ?? true);
+            string? Reason() => !IsCurrent() ? ReaderThreadActionsReason ?? Texts.T("archive.command.busy")
                 : eligible?.Invoke() == false ? whyNot?.Invoke() : null;
             builder.Command(commandId, execute, CanExecute(), Reason(), label?.Invoke(), showShortcut: showShortcut,
-                availableWhen: CanExecute, reasonWhen: Reason, labelWhen: label);
+                availableWhen: CanExecute, reasonWhen: Reason, labelWhen: label, keyContext: "reader");
         }
+
+        void OpenTool(Action action)
+        {
+            CloseReaderThreadMenu();
+            if (IsCurrent()) action();
+        }
+
+        string ProjectionReason() => Texts.T(IsProjectionPending ? "readerThreadInfo.loading" : "readerThreadInfo.empty");
+        if (InReaderThreadMenu(ReaderThreadInfoOpen))
+            Add("reader.thread-info", () => OpenTool(() => OpenReaderThreadInfo(ReaderThreadInfoOpen, ThreadInfoPage.Overview, anchor)),
+                () => VisibleThreadProjection != null, ProjectionReason, showShortcut: true);
+        if (InReaderThreadMenu(ReaderThreadDayOpen))
+            Add("reader.jump-to-day", () => OpenTool(() => OpenReaderThreadInfo(ReaderThreadDayOpen, ThreadInfoPage.Days, anchor)),
+                () => VisibleThreadProjection != null, ProjectionReason, showShortcut: true);
+        if (InReaderThreadMenu(ReaderTagsOpen))
+            Add("thread.tags", () => OpenTool(() => OnOpenThreadTags(ReaderTagsOpen, new RoutedEventArgs())), showShortcut: true);
+        if (InReaderThreadMenu(ArchiveCurrentThreadFavorite))
+            Add("thread.favorite-toggle", () => { if (id != null) _ = ToggleThreadFavoriteAsync(id); },
+                () => id != null && CanToggleThreadFavorite(id), () => Texts.T("media.selection.reason.unavailable"),
+                () => Texts.T(id != null && _threadFavoriteIds.Contains(id) ? "archive.threadFavorite.remove" : "archive.threadFavorite.add"), showShortcut: true);
+        if (InReaderThreadMenu(ExportArchiveButton))
+            Add("export.open-html-dialog", () => OpenTool(() =>
+            {
+                if (id != null) _ = OpenExportCoreAsync(id, anchor, null, () => FocusReaderThreadMenu(anchor));
+            }), () => id != null && _selectedThread == id && ExportArchiveButton.IsEnabled, () => Texts.T("archive.command.busy"),
+                () => Texts.T("archive.export"), showShortcut: true);
+        builder.Section();
 
         bool capturing = summary?.CaptureEnabled == true;
         Add("archive.capture-toggle", () => _ = ToggleThreadCaptureAsync(), () => _setCapture != null,
@@ -94,10 +134,6 @@ public partial class ArchivePage
             () => Texts.T("rules.thisThread"), showShortcut: true);
         builder.Section();
 
-        // R15: the day calendar of the thread-info popover; it opens at the toolbar's date button (or under More).
-        Add("reader.jump-to-day", () => OpenReaderThreadInfo(ReaderThreadDayOpen, ThreadInfoPage.Days), () => VisibleThreadProjection != null,
-            () => Texts.T(IsProjectionPending ? "readerThreadInfo.loading" : "readerThreadInfo.empty"), showShortcut: true);
-
         // RL1: the post bookmarks manager (the archive list's button and the app menu open the same dialog); not from the large reader,
         // where the shell does not open it.
         // QW-A #10 (glue wave8): one entry for RL1 and QW-A; RL1's place and large-reader guard, QW-A's menu label.
@@ -106,7 +142,7 @@ public partial class ArchivePage
         Add("thread.details", () => { if (row != null) _ = ShowArchiveDetailsAsync(row); });
         builder.Item("reader.review-changes", Texts.T("reader.changes.title"),
             () => OpenActions.Start(ReviewReaderChangesAsync, "reader.reviewChanges"),
-            CanReviewReaderChanges, availableWhen: () => CanReviewReaderChanges,
+            IsCurrent() && CanReviewReaderChanges, availableWhen: () => IsCurrent() && CanReviewReaderChanges,
             reasonWhen: () => ThreadMenuReady ? Texts.T("reader.changes.unavailable")
                 : ReaderThreadActionsReason ?? Texts.T("archive.command.busy"),
             icon: CommandCatalog.Get("navigation.reading-history").Icon);
@@ -126,7 +162,7 @@ public partial class ArchivePage
         Add("location.open-source", () => { if (row != null) RunArchiveLeadAction(row, "browser"); },
             () => SelectionLeadAction != null && !string.IsNullOrWhiteSpace(summary?.Url), () => Texts.T("archive.command.noSource"));
         Uri? thirdPartyArchive = OpenThirdPartyArchive is { } openArchive
-            ? ThirdPartyThreadArchiveMenu.Add(builder, id, openArchive, () => ThreadMenuReady && _thread?.Summary.Id == id)
+            ? ThirdPartyThreadArchiveMenu.Add(builder, id, openArchive, IsCurrent)
             : null;
         Add("selection.copy-links", () => { if (summary != null && CopySelectedUrls != null) _ = CopySelectedUrls(new[] { summary.Url }); },
             () => CopySelectedUrls != null && !string.IsNullOrWhiteSpace(summary?.Url), () => Texts.T("archive.command.noSource"),
@@ -157,6 +193,12 @@ public partial class ArchivePage
         ReaderThreadOpen.Focusable = true;
         CommandBindings.ObservePresentation(ReaderThreadOpen, UpdateReaderThreadActions);
         InitializeToolbarPopupAnchor(ReaderToolbar);
+        VisibleThreadProjectionChanged += (_, _) => CloseReaderThreadMenu();
+        ArchiveContentTabs.SelectionChanged += (_, e) =>
+        {
+            if (ReferenceEquals(e.Source, ArchiveContentTabs)) CloseReaderThreadMenu();
+        };
+        ArchiveReaderPane.DetachedFromVisualTree += (_, _) => CloseReaderThreadMenu();
         ArchiveReaderPane.AddHandler(KeyDownEvent, (_, e) => TryRouteReaderThreadKey(e), RoutingStrategies.Bubble);
     }
 
@@ -167,6 +209,13 @@ public partial class ArchivePage
     internal bool TryRouteReaderThreadKey(KeyEventArgs e)
     {
         if (e.Handled || ShortcutService.IsCapturing || CommandRouter.IsNativeInput(e.Source, e.Key) || IsReaderDialogOpen || _ended || _thread == null) return false;
+        if (ShortcutService.Current.Matches(e, "thread.tags", "reader") && ThreadMenuReady
+            && CommandRouter.IsRoutingContextActive(ArchiveReaderPane, e.Source))
+        {
+            e.Handled = true;
+            OnOpenThreadTags(ReaderTagsOpen, e);
+            return true;
+        }
         if (CommandBindings.Matches(e, "reader.thread-menu") && ReaderThreadOpen.IsEffectivelyEnabled
             && CommandRouter.IsRoutingContextActive(ArchiveReaderPane, e.Source))
         {
