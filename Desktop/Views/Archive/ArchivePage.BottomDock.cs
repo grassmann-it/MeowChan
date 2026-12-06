@@ -10,6 +10,7 @@ using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
@@ -23,8 +24,8 @@ namespace MeowChan;
 /// <summary>
 /// BD-05: the Archive reader's bottom dock, under the posts area (the thread header, the toolbar and the media sidebar keep their
 /// places). The dock shows the counterpart of what the main area shows: the Posts tab in front gives the dock the thread's media (a
-/// strip of small pictures), the Saved media tab in front gives it the thread's posts (one text line each). Both read what the page
-/// already holds in memory; a closed dock (rail or zu) binds nothing, so it builds no list and decodes no thumbnail. Each view
+/// strip of small pictures), the Saved media tab in front gives it the thread's posts. The Replies tab follows the selected post.
+/// The dock uses the reader's current projection and releases its rows and decodes when closed. Each view
 /// remembers the dock's state, height and tab (the shell writes them with the window preferences).
 /// </summary>
 public partial class ArchivePage
@@ -36,6 +37,9 @@ public partial class ArchivePage
     internal event Action<BottomDockViewState>? DockStateChanged;
 
     private ListBox? _dockMediaList, _dockPostList;
+    private DockReplyList? _dockRepliesList;
+    private (ReaderPostProjection Projection, string Target)? _dockRepliesBound;
+    private CancellationTokenSource? _dockRepliesRequest;
     private TextBlock? _dockMediaEmpty, _dockPostEmpty;
     private IReadOnlyList<ArchiveAssetRow>? _dockMediaBound;
     private (ReaderPostProjection Projection, IReadOnlyList<ArchiveAssetRow> Rows)? _dockMediaFilter;
@@ -85,7 +89,9 @@ public partial class ArchivePage
             new BottomDockTab(ArchiveDockRules.PostsTab, BuildDockPosts, titleKey: "bottomDock.tab.posts", isVisible: false,
                 onActivated: _ => SyncArchiveDock(), onDeactivated: () => UnbindDockLists()),
             new BottomDockTab(ArchiveDockRules.MediaTab, BuildDockMedia, titleKey: "bottomDock.tab.media",
-                onActivated: _ => SyncArchiveDock(), onDeactivated: () => UnbindDockLists())
+                onActivated: _ => SyncArchiveDock(), onDeactivated: UnbindDockLists),
+            new BottomDockTab(ArchiveDockRules.RepliesTab, BuildArchiveDockReplies, titleKey: "bottomDock.tab.replies",
+                onActivated: _ => SyncArchiveDock(), onDeactivated: UnbindDockLists)
         ]);
         dock.StateChanged += state =>
         {
@@ -102,6 +108,7 @@ public partial class ArchivePage
         });
         VisibleThreadProjectionChanged += (_, _) => SyncArchiveDock();
         _readerView.Changed += (_, _) => RefreshArchiveDockPresentation();
+        ArchivePosts.SelectionChanged += (_, _) => SyncArchiveDock();
         ArchiveContentTabs.SelectionChanged += (_, e) =>
         {
             if (ReferenceEquals(e.Source, ArchiveContentTabs)) SyncArchiveDock();
@@ -173,20 +180,25 @@ public partial class ArchivePage
         AutomationProperties.SetName(list, Texts.T("bottomDock.archive.postList"));
         list.DoubleTapped += (_, e) =>
         {
-            if (list.SelectedItem is not ArchiveDockPostLine line) return;
+            if (list.SelectedItem is not ArchiveDockPostLine line || !CurrentDockPost(line)) return;
             e.Handled = true;
-            ShowPost(line.PostId);
+            ShowPost(line.PostId, null, reveal: false);
         };
         list.KeyDown += (_, e) =>
         {
-            if (e.Key != Key.Enter || e.KeyModifiers != KeyModifiers.None || list.SelectedItem is not ArchiveDockPostLine line) return;
+            if (e.Key != Key.Enter || e.KeyModifiers != KeyModifiers.None || list.SelectedItem is not ArchiveDockPostLine line
+                || !CurrentDockPost(line)) return;
             e.Handled = true;
-            ShowPost(line.PostId);
+            ShowPost(line.PostId, null, reveal: false);
         };
         TextBlock empty = _dockPostEmpty = new TextBlock { Margin = new Thickness(12, 8), IsVisible = false, TextWrapping = TextWrapping.Wrap }.CaptionText();
         empty.Text = Texts.T("bottomDock.archive.noPosts");
         return new Grid { Name = "ArchiveDockPostsBody", Children = { list, empty } };
     }
+
+    private bool CurrentDockPost(ArchiveDockPostLine post) =>
+        _archiveDockVisible && _dockPostProjection is { } projection && ReferenceEquals(projection, VisibleThreadProjection)
+        && projection.PositionOf(post.PostId) == post.Position && ArchiveDockTreatment() != BooruPreviewTreatment.Hide;
 
     internal static Control BuildDockPostLine()
     {
@@ -224,6 +236,7 @@ public partial class ArchivePage
         Dock.SetTabBadge(ArchiveDockRules.PostsTab, postCount > 0 ? postCount.ToString(Texts.Culture) : null);
         bool read = _archiveDockVisible && Dock.HasPlan && ArchiveDockRules.MayRead(Dock.Plan.IsBodyOpen, Dock.Suppressed);
         BindDockLists(read);
+        BindArchiveDockReplies(read && Dock.ActiveTabId == ArchiveDockRules.RepliesTab);
         int media = _dockMediaBound?.Count ?? 0;
         Dock.SetTabBadge(ArchiveDockRules.MediaTab, media > 0 ? media.ToString(Texts.Culture) : null);
     }
@@ -323,7 +336,78 @@ public partial class ArchivePage
     }
 
     // A tab that is left (or a dock that closes) lets go of its rows: the strip's tiles give their bitmaps back and cancel their decodes.
-    private void UnbindDockLists() => BindDockLists(read: false);
+    private void UnbindDockLists()
+    {
+        BindDockLists(read: false);
+        BindArchiveDockReplies(false);
+    }
+
+    private DockReplyList BuildArchiveDockReplies() => _dockRepliesList = new("ArchiveDockReplies", (id, _) =>
+    {
+        if (ReferenceEquals(_dockRepliesBound?.Projection, VisibleThreadProjection)
+            && ArchiveDockTreatment() != BooruPreviewTreatment.Hide && VisibleThreadProjection?.IsConcealed(id) == false)
+            ShowPost(id, null, reveal: false);
+    });
+
+    private void BindArchiveDockReplies(bool wanted)
+    {
+        if (_dockRepliesList == null) return;
+        ReaderPostProjection? projection = wanted && ArchiveDockTreatment() != BooruPreviewTreatment.Hide ? VisibleThreadProjection : null;
+        string? target = projection == null ? null : (ArchivePosts.SelectedItem as ArchivePostRow)?.Id
+            ?? ArchivePresentation.OpeningPostId(projection.Thread);
+        if (projection != null && target != null && _dockRepliesBound == (projection, target)) return;
+        _dockRepliesRequest?.Cancel();
+        _dockRepliesRequest = null;
+        _dockRepliesBound = null;
+        if (projection == null || target == null || projection.IsConcealed(target))
+        {
+            _dockRepliesList.Show(null, null);
+            return;
+        }
+
+        _dockRepliesBound = (projection, target);
+        _dockRepliesList.Show(target, null);
+        var request = _dockRepliesRequest = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        _ = LoadArchiveDockRepliesAsync(projection, target, request);
+    }
+
+    private async Task LoadArchiveDockRepliesAsync(ReaderPostProjection projection, string target, CancellationTokenSource request)
+    {
+        CancellationToken token = request.Token;
+        try
+        {
+            ReaderQuoteGraph? cached = _quoteGraph;
+            var (graph, replies) = await Task.Run(() =>
+            {
+                ArchivedThreadView thread = projection.Thread;
+                ReaderQuoteGraph graph = cached?.Matches(thread) == true ? cached : ReaderQuoteGraph.Build(thread, token);
+                int targetIndex = thread.FindPostIndex(target);
+                List<InspectorReplyRef> refs = new();
+                if (targetIndex >= 0)
+                    foreach (int index in graph.RepliesTo(targetIndex))
+                    {
+                        token.ThrowIfCancellationRequested();
+                        string id = thread.Posts[index].PostId;
+                        if (!projection.IsConcealed(id)) refs.Add(new(id, ">>" + id));
+                    }
+                return (graph, new InspectorReplyList(refs, 0));
+            }, token);
+            if (token.IsCancellationRequested || !ReferenceEquals(_dockRepliesRequest, request)
+                || !ReferenceEquals(VisibleThreadProjection, projection) || ArchiveDockTreatment() == BooruPreviewTreatment.Hide) return;
+            _quoteGraph = graph;
+            _dockRepliesList?.Show(target, replies);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception error)
+        {
+            Serilog.Log.Debug("Could not read Archive dock replies ({FailureType}).", error.GetType().Name);
+        }
+        finally
+        {
+            if (ReferenceEquals(_dockRepliesRequest, request)) _dockRepliesRequest = null;
+            request.Dispose();
+        }
+    }
 
     private async void OnDockMediaOpen(object? sender, TappedEventArgs e)
     {

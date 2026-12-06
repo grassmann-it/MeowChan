@@ -51,6 +51,7 @@ public partial class MainWindow
         {
             InspectorMediaGrid.DismissLargePreview();
             InspectorOpeningMedia.DismissLargePreview();
+            RefreshInspectorContentBoundary();
         }
         _archivePage?.SetArchiveDockBooruPolicy(policy);
         _mediaPage?.SetBooruPreviewPolicy(policy);

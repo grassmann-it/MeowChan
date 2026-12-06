@@ -26,9 +26,6 @@ internal static class MediaDockRules
     /// <summary>The shown size of one picture of the strip and of the post picture (dip).</summary>
     internal const double StripSlot = 88, PostSlot = 72;
 
-    /// <summary>How much of the post text the Post tab reads (a bounded excerpt; the reader and the gallery show it in full).</summary>
-    internal const int PostMaxLines = 12, PostMaxCharacters = 1200;
-
     /// <summary>The dock belongs to a library that has tiles; an empty library, the focus mode and a hidden page have nothing to show around.</summary>
     internal static bool ShowsDock(bool hasTiles, bool focusMode) => hasTiles && !focusMode;
 

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Threading;
 using MeowChan.Archive;
 
 namespace MeowChan.Desktop;
@@ -39,7 +40,7 @@ internal static class InspectorQuoteTargets
     /// Empty when the graph is of another thread state or the post is unknown.
     /// </summary>
     internal static InspectorReplyList Replies(ArchivedThreadView thread, ReaderQuoteGraph graph, ReaderPostVerdict[]? verdicts,
-        string postId, int limit)
+        string postId, int limit, CancellationToken token = default)
     {
         int index = thread.FindPostIndex(postId);
         if (index < 0 || !graph.Matches(thread)) return InspectorReplyList.Empty;
@@ -47,6 +48,7 @@ internal static class InspectorQuoteTargets
         int more = 0;
         foreach (int source in graph.RepliesTo(index))
         {
+            token.ThrowIfCancellationRequested();
             if (!InspectorPostProjection.IsShown(verdicts, source)) continue;
             if (shown.Count < limit) shown.Add(new(thread.Posts[source].PostId, ">>" + thread.Posts[source].PostId));
             else more++;

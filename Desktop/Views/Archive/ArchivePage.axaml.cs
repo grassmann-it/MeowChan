@@ -1405,6 +1405,7 @@ public partial class ArchivePage : UserControl
         CloseQuotePreview();
         CloseQuickSettings();
         _ended = true;
+        UnbindDockLists();
         _sourceTagSuggestions.End();
         DismissReaderThreadInfo();
         _readerChangesDialog?.Close();

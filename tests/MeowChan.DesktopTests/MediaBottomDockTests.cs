@@ -90,12 +90,39 @@ public sealed class MediaBottomDockTests : IDisposable
             window.Show();
             await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
             allowed = indeterminate ? null : false;
-            using MemoryStream pixels = new(Convert.FromBase64String(
-                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAIAAAUAAen63NgAAAAASUVORK5CYII="));
+            using MemoryStream pixels = new(BooruUiFixtures.Png(42));
             decoder.SetResult(new Bitmap(pixels));
             await Dispatcher.UIThread.InvokeAsync(() => Assert.Null(thumb.GetVisualDescendants().OfType<Image>().Single().Source),
                 DispatcherPriority.Background);
             Assert.False(thumb.HasThumbnail);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public void AnAllowedSensitiveDockPreviewUsesTheBlurAndRevocationReleasesItsBitmap() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        bool allowed = true;
+        using MemoryStream pixels = new(BooruUiFixtures.Png(42));
+        MediaDockThumb thumb = new(72, withName: false)
+        {
+            Allowed = (_, _) => allowed,
+            Treatment = _ => BooruPreviewTreatment.Blur,
+            Loader = (_, _) => Task.FromResult<Avalonia.Media.Imaging.Bitmap?>(new(pixels))
+        };
+        Window window = new() { Content = thumb, Width = 200, Height = 200 };
+        try
+        {
+            thumb.Show(Entry("100", "1", 0, 1, booru: "42"));
+            window.Show();
+            await BooruTestSupport.WaitAsync(() => thumb.HasThumbnail, "the blurred dock bitmap");
+            BooruPreviewPresentation presentation = thumb.GetVisualDescendants().OfType<BooruPreviewPresentation>().Single();
+            Assert.Equal(BooruPreviewTreatment.Blur, presentation.Treatment);
+            allowed = false;
+            thumb.RefreshPolicy();
+            Assert.False(thumb.HasThumbnail);
+            Assert.Null(thumb.GetVisualDescendants().OfType<Image>().Single().Source);
         }
         finally { window.Close(); }
     });

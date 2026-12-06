@@ -1855,6 +1855,7 @@ public sealed partial class MediaPage : UserControl
         if (_lifetime.IsCancellationRequested) return;
         _tileHoverPreview.Configure(false);
         _lifetimeSource.Cancel();
+        UnbindMediaDock();
         _lifetimeSource.Dispose();
         _pageKeyContext.Dispose();
         InvalidateSharedMediaMenu();

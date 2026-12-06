@@ -1479,6 +1479,9 @@
         <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" />
         <Setter Property="BorderThickness" Value="0" /><Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Control}" />
     </Style>
+    <Style Selector="Border.inspector-preview-tile.inspector-opening-post">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Elevated}" />
+    </Style>
     <Style Selector="Border.inspector-video-badge">
         <Setter Property="Background" Value="{DynamicResource Workspace.Panel}" /><Setter Property="Padding" Value="4,2" />
         <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Badge}" />

@@ -18,6 +18,7 @@ public partial class MainWindow
 {
     internal const string DockPostsTab = "posts";
     internal const string DockMediaTab = "media";
+    internal const string DockRepliesTab = "replies";
 
     /// <summary>
     /// The least width of the table column at which the half-size dock stays pinned. The details panel sits beside the dock, so the
@@ -57,7 +58,8 @@ public partial class MainWindow
         dock.SetTabs(
         [
             new BottomDockTab(DockPostsTab, BuildDownloadsDockBody, titleKey: "bottomDock.tab.posts"),
-            new BottomDockTab(DockMediaTab, BuildDownloadsDockBody, titleKey: "bottomDock.tab.media")
+            new BottomDockTab(DockMediaTab, BuildDownloadsDockBody, titleKey: "bottomDock.tab.media"),
+            new BottomDockTab(DockRepliesTab, BuildDownloadsDockBody, titleKey: "bottomDock.tab.replies")
         ]);
         ApplyRememberedDownloadsDock();
         // Esc inside the dock: the picture preview, then the open post (the host adds full -> half and the focus back; it never closes).
@@ -86,6 +88,7 @@ public partial class MainWindow
         Grid lists = new();
         lists.Children.Add(InspectorPostBody);
         lists.Children.Add(InspectorMediaBody);
+        lists.Children.Add(BuildInspectorReplies());
         Grid body = new() { Name = "DownloadsDockBody", ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         Grid.SetColumn(InspectorMediaSettings, 1);
         body.Children.Add(lists);
@@ -198,8 +201,13 @@ public partial class MainWindow
     /// The details panel keeps the opening post's short form (its own tile, filled by the same read as the post list) and the way to the
     /// dock, which carries the rest of the thread. Both belong to a selected thread and an open panel.
     /// </summary>
-    private void UpdateInspectorOpSummary() =>
+    private void UpdateInspectorOpSummary()
+    {
         InspectorDockSummary.IsVisible = WorkspaceInspector.IsVisible && GetWorkspaceSelection() is ThreadRow;
+        InspectorOpeningPost.IsVisible = InspectorDockSummary.IsVisible && _inspectorPostResult is { Projection.Opening: not null } result
+            && result.Stamp.Capture.Watch == _inspectorSelectionWatch && result.Stamp.Capture.Thread == _inspectorSelectionThread
+            && InspectorPostSettingsCurrent(result.Stamp) && AllowsInspectorThread(result.Stamp.Capture.Thread);
+    }
 
     private void OnInspectorDockLinkClick(object? sender, RoutedEventArgs e) => DownloadsDock.Open(focusDock: true);
 
@@ -211,28 +219,29 @@ public partial class MainWindow
         UpdateWorkspaceLayout();
     }
 
-    /// <summary>
-    /// The toggle command (⌘⇧B / Strg+Umschalt+B unless rebound): opens the dock and moves the focus into it; with the focus already
-    /// inside it the dock folds back to its rail and the focus returns. The window routes it through the saved bindings, so the host's
-    /// own fixed gesture is off.
-    /// </summary>
+    private BottomDockHost? ActiveBottomDock()
+    {
+        if (_gallery != null || _largeReaderOpen || HasVisibleShellDialog()) return null;
+        BottomDockHost? dock = _selectedPage switch
+        {
+            WorkspacePage.Downloads => DownloadsDock,
+            WorkspacePage.Archive => _archivePage?.Dock,
+            WorkspacePage.Media => _mediaPage?.Dock,
+            _ => null
+        };
+        return dock is { HasPlan: true, Suppressed: false, IsEffectivelyVisible: true } ? dock : null;
+    }
+
     private bool TryToggleDownloadsDockFromOutside(KeyEventArgs e)
     {
-        bool downloads = _selectedPage == WorkspacePage.Downloads;
-        bool archive = _selectedPage == WorkspacePage.Archive && _archivePage?.Dock is { Suppressed: false, IsEffectivelyVisible: true };
-        bool media = _selectedPage == WorkspacePage.Media && _mediaPage?.Dock is { Suppressed: false, IsEffectivelyVisible: true };
-        if (e.Handled || DownloadsDock == null || !(downloads || archive || media) || _gallery != null || _largeReaderOpen || (downloads && DownloadsDock.Suppressed)
-            || (downloads && !DownloadsDock.IsEffectivelyVisible) || HasVisibleShellDialog()) return false;
-        if (ShellKeyContext(e) is { } context)
-        {
-            using var scope = EffectiveShortcutBindings.EnterKeyContext(context);
-            if (!CommandBindings.Matches(e, "dock.bottom.toggle")) return false;
-        }
-        else if (!CommandBindings.Matches(e, "dock.bottom.toggle")) return false;
+        if (e.Handled || ActiveBottomDock() is not { } dock) return false;
+        using EffectiveShortcutBindings.KeyContextScope? scope = ShellKeyContext(e) is { } context ? EffectiveShortcutBindings.EnterKeyContext(context) : null;
+        if (CommandBindings.Matches(e, "dock.bottom.toggle"))
+            dock.ToggleFocusOrCollapse();
+        else if (dock.Plan.IsBodyOpen && CommandBindings.Matches(e, "dock.bottom.toggle-full"))
+            dock.ToggleFull();
+        else return false;
         e.Handled = true;
-        if (archive) _archivePage!.ToggleDockFromShortcut();
-        else if (media) _mediaPage!.ToggleDockFromShortcut();
-        else DownloadsDock.ToggleFocusOrCollapse();
         return true;
     }
 }

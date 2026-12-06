@@ -71,6 +71,8 @@ internal sealed class InspectorMediaGrid : ListBox
 
     internal void DismissLargePreview() => _largePreview.Clear();
 
+    internal Func<GalleryEntry, bool>? PreviewAllowed { get; set; }
+
     internal bool AllowsLargePreview => _allowsLargePreview?.Invoke() == true;
 
     internal bool TryDismissKeyboardPreview(object? source)
@@ -301,7 +303,7 @@ internal sealed class InspectorMediaGrid : ListBox
             Release();
             if (DataContext is not GalleryEntry entry) return;
             _video.IsVisible = entry.Kind == SavedMediaKind.Video;
-            if (_owner._paused || _owner._gate is not { } gate) return;
+            if (_owner._paused || _owner._gate is not { } gate || _owner.PreviewAllowed?.Invoke(entry) == false) return;
             _pending = new CancellationTokenSource();
             CancellationToken token = _pending.Token;
             OpenActions.Start(() => LoadAsync(entry, gate, token), "inspector.thumbnail");
@@ -313,9 +315,14 @@ internal sealed class InspectorMediaGrid : ListBox
             {
                 Bitmap? bitmap = await Task.Run(() => ArchiveListThumbnails.LoadAsync(
                     new ArchiveAssetRow(entry.Manifest, entry.Asset),
-                    posterCacheDirectory: null, token, gate, lowPriority: true), token);
+                    posterCacheDirectory: null, token, gate, lowPriority: false), token);
                 if (bitmap == null) return;
-                if (token.IsCancellationRequested) { MediaTileThumbnails.Release(bitmap); return; }
+                if (token.IsCancellationRequested || _owner._paused || !ReferenceEquals(DataContext, entry)
+                    || _owner.PreviewAllowed?.Invoke(entry) == false)
+                {
+                    MediaTileThumbnails.Release(bitmap);
+                    return;
+                }
                 _lease = bitmap;
                 _image.Source = bitmap;
                 _placeholder.IsVisible = false;

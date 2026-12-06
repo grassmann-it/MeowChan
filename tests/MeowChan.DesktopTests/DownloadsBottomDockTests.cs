@@ -1,7 +1,10 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.VisualTree;
+using MeowChan.Archive;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Controls.Docking;
+using MeowChan.Interfaces;
 using MeowChan.Desktop.Localization;
 using Semi.Avalonia.DataGrid;
 using static MeowChan.DesktopTests.DownloadWindowFixture;
@@ -74,7 +77,7 @@ public sealed class DownloadsBottomDockTests : IDisposable
         BottomDockHost dock = window.DownloadsDock;
         fixture.Layout();
 
-        Assert.Equal(new[] { MainWindow.DockPostsTab, MainWindow.DockMediaTab }, dock.Tabs.Select(tab => tab.Id));
+        Assert.Equal(new[] { MainWindow.DockPostsTab, MainWindow.DockMediaTab, MainWindow.DockRepliesTab }, dock.Tabs.Select(tab => tab.Id));
         // The thread table is the dock's main area, so the dock sits under it and beside the details panel.
         Assert.Same(fixture.Find<Border>("DownloadsPanel"), dock.MainContent);
         Assert.Same(fixture.Find<Grid>("WorkspaceContentGrid"), dock.GetVisualParent());
@@ -111,10 +114,48 @@ public sealed class DownloadsBottomDockTests : IDisposable
         dock.Open();
         fixture.Layout();
         Assert.True(window.DownloadsDockShowsPreviews);
-        Assert.Equal(new[] { "Posts", "Media" }, dock.Tabs.Select(tab => tab.ResolvedTitle()));
+        Assert.Equal(new[] { "Posts", "Media", "Replies" }, dock.Tabs.Select(tab => tab.ResolvedTitle()));
         Texts.SetLanguage("de");
-        Assert.Equal(new[] { "Posts", "Medien" }, dock.Tabs.Select(tab => tab.ResolvedTitle()));
+        Assert.Equal(new[] { "Posts", "Medien", "Antworten" }, dock.Tabs.Select(tab => tab.ResolvedTitle()));
         return Task.CompletedTask;
+    });
+
+    [Fact]
+    public void ChangingSelectionOnTheRailClearsTheOldOpeningPostWithoutReading() => RunWithGrid(async fixture =>
+    {
+        MainWindow window = fixture.Window;
+        DesktopThreadEntry[] rows =
+        [
+            Thread(1, "https://boards.4chan.org/g/thread/101"),
+            Thread(2, "https://boards.4chan.org/g/thread/102")
+        ];
+        for (int i = 0; i < rows.Length; i++)
+            rows[i] = rows[i] with { Snapshot = rows[i].Snapshot with { Id = new("4chan", "g", (101 + i).ToString()) } };
+        ArchivedThreadExcerpt Excerpt(ResourceId id)
+        {
+            CapturedPost post = new(id.Thread!, 0, PostFieldPresence.All, Html: "Opening " + id.Thread);
+            ArchiveThreadSummary summary = new(id, "https://boards.4chan.org/g/thread/" + id.Thread, "", "",
+                ThreadSourceState.Archived, true, DateTimeOffset.UnixEpoch, null, 1, 1);
+            return new(summary, [], true, true, null, 1, id.Thread, [0], [post]);
+        }
+
+        using InspectorThreadReads reads = new((id, _) => Task.FromResult<ArchivedThreadView?>(Excerpt(id).ToView()),
+            (id, _, _) => Task.FromResult<ArchivedThreadExcerpt?>(Excerpt(id)));
+        typeof(MainWindow).GetField("_inspectorThreadReads", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .SetValue(window, reads);
+        fixture.ShowThreads(rows);
+        fixture.Select(1);
+        if (!fixture.Find<Border>("WorkspaceInspector").IsVisible) fixture.CallWindow("OpenWorkspaceDetails");
+        ReaderBodyTextBlock op = fixture.Find<ReaderBodyTextBlock>("InspectorPostText");
+        await BooruTestSupport.WaitAsync(() => op.Document?.Text == "Opening 101", "the opening post of the first thread");
+        Assert.True(window.DownloadsDock.Plan.IsBodyOpen);
+        window.DownloadsDock.CollapseToRail();
+        fixture.Layout();
+        long started = reads.FullReads + reads.ExcerptReads + reads.ManifestReads;
+        fixture.Select(2);
+        Assert.Null(op.Document);
+        Assert.False(fixture.Find<Border>("InspectorOpeningPost").IsVisible);
+        Assert.Equal(started, reads.FullReads + reads.ExcerptReads + reads.ManifestReads);
     });
 
     [Fact]
@@ -174,7 +215,7 @@ public sealed class DownloadsBottomDockTests : IDisposable
         foreach (string code in new[] { "cs", "es", "fr", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans" })
         {
             Texts.SetLanguage(code);
-            foreach (string key in new[] { "bottomDock.tab.posts", "bottomDock.tab.media", "bottomDock.openPostsMedia" })
+            foreach (string key in new[] { "bottomDock.tab.posts", "bottomDock.tab.media", "bottomDock.tab.replies", "bottomDock.noReplies", "bottomDock.openPostsMedia" })
                 Assert.NotEqual(key, Texts.T(key));
         }
     }

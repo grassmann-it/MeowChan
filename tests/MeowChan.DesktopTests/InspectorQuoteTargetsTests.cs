@@ -42,6 +42,21 @@ public sealed class InspectorQuoteTargetsTests
     }
 
     [Fact]
+    public void AQuoteOutsideThePointReadStaysNavigableUntilTheFullReadDecides()
+    {
+        ArchivedThreadView excerpt = View(("100", "opening"), ("103", Quote("102")));
+        InspectorPostProjection partial = InspectorPostProjection.Build(excerpt, null, 1, ReaderDateStyle.System,
+            ReaderSpoilerMode.Hide, CancellationToken.None, complete: false);
+        ArchiveQuoteRow pending = partial.Recent.Single().Body!.Value.Segments.Select(segment => segment.Quote)
+            .Single(quote => quote != null)!;
+        Assert.Equal(InspectorQuoteRoute.Inline, InspectorQuoteTargets.Route(pending));
+
+        ArchivedThreadView thread = View(("100", "opening"), ("102", "older reply"), ("103", Quote("102")));
+        Assert.Equal("102", InspectorPostProjection.BuildNested(thread, null, pending.Quote.Target!.PostId, ReaderDateStyle.System)?.Id);
+        Assert.Equal(InspectorQuoteRoute.Dead, InspectorQuoteTargets.Route(QuoteOf(excerpt, "103", "102")));
+    }
+
+    [Fact]
     public void ACitedPostHiddenByAFilterIsADeadQuote()
     {
         ArchivedThreadView view = View(("100", "opening"), ("101", "hidden"), ("102", Quote("101")));

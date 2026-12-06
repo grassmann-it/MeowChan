@@ -12,7 +12,7 @@ namespace MeowChan;
 /// </summary>
 internal static class ArchiveDockRules
 {
-    internal const string PostsTab = "posts", MediaTab = "media";
+    internal const string PostsTab = "posts", MediaTab = "media", RepliesTab = "replies";
 
     /// <summary>
     /// The least width of the reader column at which the half-size dock stays pinned. The reader sits beside the 330 DIP thread list, so

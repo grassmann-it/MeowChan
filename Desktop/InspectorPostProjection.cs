@@ -8,7 +8,7 @@ using MeowChan.Desktop.Localization;
 
 namespace MeowChan.Desktop;
 
-internal sealed record InspectorOpeningPost(CapturedPost Post, ReaderBodyDocument Body, string Metadata, string PostedFull);
+internal sealed record InspectorOpeningPost(CapturedPost Post, ReaderBodyDocument Body, string Metadata, string PostedFull, InspectorRecentPost Row);
 
 internal sealed record InspectorRecentPost(string Id, string Metadata, string PostedFull, string Excerpt, string ExpandedText, string MediaCount,
     Lazy<ReaderBodyDocument>? Body = null)
@@ -18,16 +18,18 @@ internal sealed record InspectorRecentPost(string Id, string Metadata, string Po
 
 internal sealed record InspectorPostProjection(InspectorOpeningPost? Opening, IReadOnlyList<InspectorRecentPost> Recent)
 {
+    internal IReadOnlyList<InspectorRecentPost> DockPosts => Opening is { } op ? [op.Row, .. Recent] : Recent;
+
     private const int PostTextLimit = 65536;
 
-    internal static ReaderPostVerdict[]? Classify(ArchivedThreadView thread, CompiledPostFilters filters, CancellationToken token, bool mediaOnly = false)
+    internal static ReaderPostVerdict[]? Classify(ArchivedThreadView thread, CompiledPostFilters filters, CancellationToken token, bool mediaOnly = false, ReaderQuoteGraph? graph = null)
     {
         bool applyFilters = filters.AppliesTo(thread.Summary.Id);
         if (!applyFilters && !mediaOnly) return null;
         ReaderPostVerdict[] verdicts = new ReaderPostVerdict[thread.PostCount];
         if (applyFilters)
         {
-            ReaderQuoteGraph? graph = filters.SpreadsToReplies ? ReaderQuoteGraph.Build(thread, token) : null;
+            if (filters.SpreadsToReplies && graph == null) graph = ReaderQuoteGraph.Build(thread, token);
             filters.Classify(thread, graph, verdicts, token);
         }
         if (mediaOnly) ReaderMediaOnlyClassifier.Apply(thread, verdicts, token);
@@ -38,7 +40,7 @@ internal sealed record InspectorPostProjection(InspectorOpeningPost? Opening, IR
         index >= 0 && (verdicts == null || verdicts[index].Visibility == ReaderPostVisibility.Shown);
 
     internal static InspectorPostProjection Build(ArchivedThreadView thread, ReaderPostVerdict[]? verdicts, int limit,
-        ReaderDateStyle dateStyle, ReaderSpoilerMode spoilers, CancellationToken token)
+        ReaderDateStyle dateStyle, ReaderSpoilerMode spoilers, CancellationToken token, bool complete = true)
     {
         string? openingId = ArchivePresentation.OpeningPostId(thread);
         int openingIndex = openingId == null ? -1 : thread.FindPostIndex(openingId);
@@ -49,12 +51,14 @@ internal sealed record InspectorPostProjection(InspectorOpeningPost? Opening, IR
         if (IsShown(verdicts, openingIndex))
         {
             CapturedPost post = thread.Posts[openingIndex];
-            ReaderBodyDocument body = BodyDocument(thread, verdicts, post);
+            ReaderBodyDocument body = BodyDocument(thread, verdicts, post, complete);
             string metadata = string.Join(" · ", new[]
             {
                 Texts.T("reader.postNumber", post.PostId), post.Author ?? string.Empty, Posted(post)
             }.Where(part => part.Length != 0));
-            opening = new InspectorOpeningPost(post, body, metadata, ReaderDateText.PostedFull(post.PostedAt));
+            string postedFull = ReaderDateText.PostedFull(post.PostedAt);
+            opening = new InspectorOpeningPost(post, body, metadata, postedFull,
+                DockRow(post, metadata, () => body));
         }
 
         List<InspectorRecentPost> recent = new(limit);
@@ -65,14 +69,20 @@ internal sealed record InspectorPostProjection(InspectorOpeningPost? Opening, IR
             CapturedPost post = thread.Posts[index];
             string number = Texts.T("reader.postNumber", post.PostId);
             string date = Posted(post);
-            int mediaCount = post.Attachments?.Count(ThreadMediaPositions.Includes) ?? 0;
-            string text = LimitText(VisibleText(post.Html, spoilers)).Trim();
-            recent.Add(new InspectorRecentPost(post.PostId, date.Length == 0 ? number : number + " · " + date,
-                ReaderDateText.PostedFull(post.PostedAt), ArchivePage.ShortenText(text, 2, 160), text,
-                Texts.T("detail.mediaCount", mediaCount), new Lazy<ReaderBodyDocument>(() => BodyDocument(thread, verdicts, post))));
+            recent.Add(DockRow(post, date.Length == 0 ? number : number + " · " + date,
+                () => BodyDocument(thread, verdicts, post, complete)));
         }
 
         return new InspectorPostProjection(opening, recent);
+
+        InspectorRecentPost DockRow(CapturedPost post, string metadata, Func<ReaderBodyDocument> body)
+        {
+            int mediaCount = post.Attachments?.Count(ThreadMediaPositions.Includes) ?? 0;
+            string text = LimitText(VisibleText(post.Html, spoilers)).Trim();
+            return new InspectorRecentPost(post.PostId, metadata, ReaderDateText.PostedFull(post.PostedAt),
+                ArchivePage.ShortenText(text, 2, 160), text, Texts.T("detail.mediaCount", mediaCount),
+                new Lazy<ReaderBodyDocument>(body));
+        }
 
         string Posted(CapturedPost post) => ReaderDateText.Posted(post.PostedAt, dateStyle, openingAt, now);
     }
@@ -101,17 +111,23 @@ internal sealed record InspectorPostProjection(InspectorOpeningPost? Opening, IR
 
     // The same document the opening post and the reader show: quotes resolve to links, spoiler marks stay for the display mode.
     // A reply builds it only when it opens, so a long list costs nothing for rows nobody expands.
-    private static ReaderBodyDocument BodyDocument(ArchivedThreadView thread, ReaderPostVerdict[]? verdicts, CapturedPost post)
+    private static ReaderBodyDocument BodyDocument(ArchivedThreadView thread, ReaderPostVerdict[]? verdicts, CapturedPost post, bool complete = true)
     {
         (string text, IReadOnlyList<ArchiveTextMark> marks) = ArchiveText.PlainTextWithMarks(post.Html);
         ResourceId id = thread.Summary.Id;
         ArchiveQuoteRow[] quotes = ArchiveQuoteParser.Parse(id, thread.Summary.Url, post, text)
             .Select(quote => new ArchiveQuoteRow(quote)
             {
-                IsDead = ArchiveQuoteRow.IsUnavailable(thread, quote) || quote.Target is { } target && target.Thread == id
-                    && !IsShown(verdicts, thread.FindPostIndex(target.PostId))
+                IsDead = IsDead(quote)
             }).ToArray();
         return ReaderBodyFormatting.Format(LimitText(text), quotes, marks, " " + Texts.T("reader.quoteNotCaptured"));
+
+        bool IsDead(ArchiveQuote quote)
+        {
+            if (quote.Target is not { } target || target.Thread != id) return ArchiveQuoteRow.IsUnavailable(thread, quote);
+            int index = thread.FindPostIndex(target.PostId);
+            return index < 0 ? complete : !IsShown(verdicts, index);
+        }
     }
 
     private static string LimitText(string text)

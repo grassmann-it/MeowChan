@@ -240,7 +240,8 @@ internal sealed class BottomDockHost : Decorator
         tab.IsVisible = visible;
         string? previous = _activeTabId;
         _activeTabId = ResolveActiveTabId(_activeTabId);
-        _tabStrip.UpdateState(Plan.Placement.Mode, _activeTabId);
+        if (string.Equals(previous, _activeTabId, StringComparison.Ordinal)) _tabStrip.UpdateTabs();
+        else _tabStrip.UpdateState(Plan.Placement.Mode, _activeTabId);
         SyncActiveTab();
         if (!string.Equals(previous, _activeTabId, StringComparison.Ordinal) && _activeTabId != null)
             ActiveTabChanged?.Invoke(_activeTabId);
@@ -599,40 +600,31 @@ internal sealed class BottomDockHost : Decorator
         }
     }
 
+    private bool _overlayFrameStyle;
+
     private void PositionDockFrame(BottomDockPlan plan)
     {
         _dockFrame.IsVisible = plan.IsVisible;
-        _dockFrame.Classes.Set("bottom-dock-overlay", plan.IsOverlay);
         _dockFrame.Classes.Set("bottom-dock-rail", plan.IsRail);
         _dockFrame.Classes.Set("bottom-dock-full", plan.IsFull);
-
-        if (plan.IsOverlay)
+        if (_overlayFrameStyle != plan.IsOverlay)
         {
-            Grid.SetRow(_dockFrame, MainRow);
-            Grid.SetRowSpan(_dockFrame, 2);
-            _dockFrame.VerticalAlignment = VerticalAlignment.Bottom;
-            _dockFrame.Height = plan.Placement.Extent;
-            _dockFrame.ZIndex = 3;
-            _dockFrame.CornerRadius = new CornerRadius(WorkspaceMetrics.Space8, WorkspaceMetrics.Space8, 0, 0);
-            _dockFrame.BorderThickness = new Thickness(1, 1, 1, 0);
-            _dockFrame[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Overlay");
-            _dockFrame[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.CardEdge");
-            _dockFrame[!Border.BoxShadowProperty] = new DynamicResourceExtension("Workspace.Shadow.Overlay");
+            _overlayFrameStyle = plan.IsOverlay;
+            _dockFrame.Classes.Set("bottom-dock-overlay", plan.IsOverlay);
+            Grid.SetRow(_dockFrame, plan.IsOverlay ? MainRow : DockRow);
+            Grid.SetRowSpan(_dockFrame, plan.IsOverlay ? 2 : 1);
+            _dockFrame.VerticalAlignment = plan.IsOverlay ? VerticalAlignment.Bottom : VerticalAlignment.Stretch;
+            _dockFrame.ZIndex = plan.IsOverlay ? 3 : 0;
+            _dockFrame.CornerRadius = plan.IsOverlay
+                ? new CornerRadius(WorkspaceMetrics.Space8, WorkspaceMetrics.Space8, 0, 0) : default;
+            _dockFrame[!Border.BackgroundProperty] = new DynamicResourceExtension(plan.IsOverlay ? "Workspace.Overlay" : "Workspace.Panel");
+            _dockFrame[!Border.BorderBrushProperty] = new DynamicResourceExtension(plan.IsOverlay ? "Workspace.CardEdge" : "Workspace.Border");
+            if (plan.IsOverlay) _dockFrame[!Border.BoxShadowProperty] = new DynamicResourceExtension("Workspace.Shadow.Overlay");
+            else _dockFrame.ClearValue(Border.BoxShadowProperty);
         }
-        else
-        {
-            Grid.SetRow(_dockFrame, DockRow);
-            Grid.SetRowSpan(_dockFrame, 1);
-            _dockFrame.VerticalAlignment = VerticalAlignment.Stretch;
-            _dockFrame.Height = double.NaN;
-            _dockFrame.ZIndex = 0;
-            _dockFrame.CornerRadius = default;
-            _dockFrame.BorderThickness = plan.IsFull || plan.ShowsGrip ? default : new Thickness(0, 1, 0, 0);
-            _dockFrame[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Panel");
-            _dockFrame[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.Border");
-            _dockFrame.ClearValue(Border.BoxShadowProperty);
-        }
-
+        _dockFrame.Height = plan.IsOverlay ? plan.Placement.Extent : double.NaN;
+        _dockFrame.BorderThickness = plan.IsOverlay ? new Thickness(1, 1, 1, 0)
+            : plan.IsFull || plan.ShowsGrip ? default : new Thickness(0, 1, 0, 0);
         SyncOverlayReveal(plan.IsOverlay);
     }
 

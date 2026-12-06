@@ -38,6 +38,16 @@ internal sealed class InspectorPostMediaView : Panel
     private int _current;
     private bool _paused = true;
 
+    private int _maximumPreviewPixels = Config.SidebarPreviewMaximumPixelsDefault;
+    internal Func<GalleryEntry, bool>? PreviewAllowed { get; set; }
+
+    internal void SetMaximumPreviewPixels(int maximumPixels)
+    {
+        if (_maximumPreviewPixels == maximumPixels) return;
+        _maximumPreviewPixels = maximumPixels;
+        foreach (Slot slot in _slots) slot.ResetLargePreview();
+    }
+
     /// <summary>A click on an image: the owner opens the gallery at exactly this image.</summary>
     internal event Action<GalleryEntry>? OpenRequested;
     /// <summary>The current image changed (Left and Right).</summary>
@@ -283,7 +293,7 @@ internal sealed class InspectorPostMediaView : Panel
             _owner = owner;
             Entry = entry;
             Index = index;
-            _decodePreview = decodePreview;
+            _decodePreview = decodePreview && entry.Kind == SavedMediaKind.Image;
             ClipToBounds = true;
             Cursor = PointerCursors.Hand;
             this[!BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Background");
@@ -293,8 +303,20 @@ internal sealed class InspectorPostMediaView : Panel
             _more[!BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.MediaScrim");
             ((TextBlock)_more.Child)[!TextBlock.ForegroundProperty] =
                 new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Media.PlaceholderText");
-            Child = new Panel { Children = { _image, _more, _mark } };
-            AutomationProperties.SetName(this, Texts.T("detail.postImage", index + 1, total));
+            Panel frame = new() { Children = { _image, _more, _mark } };
+            if (entry.Kind == SavedMediaKind.Video)
+            {
+                Border badge = new()
+                {
+                    Classes = { "inspector-video-badge" }, IsHitTestVisible = false,
+                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                    Child = CommandBindings.NamedIcon("play", 18)
+                };
+                frame.Children.Add(badge);
+            }
+            Child = frame;
+            AutomationProperties.SetName(this, entry.Kind == SavedMediaKind.Video ? Texts.T("reader.video")
+                : Texts.T("detail.postImage", index + 1, total));
             AutomationProperties.SetHelpText(this, InspectorPostKeys.ImageHelp(total));
         }
 
@@ -304,7 +326,7 @@ internal sealed class InspectorPostMediaView : Panel
         internal void Refresh(bool paused)
         {
             if (_disposed) return;
-            if (paused)
+            if (paused || _owner.PreviewAllowed?.Invoke(Entry) == false)
             {
                 CancelPlaceholder();
                 CancelPreview();
@@ -334,9 +356,18 @@ internal sealed class InspectorPostMediaView : Panel
             }, DispatcherPriority.Loaded);
         }
 
+        internal void ResetLargePreview()
+        {
+            CancelPreview();
+            _image.Source = _placeholder.Value;
+            _previewInfo = null;
+            _preview.Clear();
+            RefreshPreview();
+        }
+
         private void RefreshPreview()
         {
-            if (!_decodePreview || _disposed || _owner._paused || _owner._previewGate is not { } gate
+            if (!_decodePreview || _disposed || _owner._paused || _owner.PreviewAllowed?.Invoke(Entry) == false || _owner._previewGate is not { } gate
                 || _cellSize.Width <= 0 || _cellSize.Height <= 0 || _previewPending != null) return;
             if (_preview.Value is { } shown && _previewInfo is { } info
                 && InspectorPostMedia.Covers(shown.PixelSize, info, _cellSize, _scaling))
@@ -364,7 +395,7 @@ internal sealed class InspectorPostMediaView : Panel
                     posterCacheDirectory: null, token, gate, lowPriority: true), token);
                 if (bitmap == null) return;
                 handled = true;
-                if (token.IsCancellationRequested || _disposed || _preview.Value != null)
+                if (token.IsCancellationRequested || _disposed || _preview.Value != null || _owner.PreviewAllowed?.Invoke(Entry) == false)
                 {
                     MediaTileThumbnails.Release(bitmap);
                     return;
@@ -400,9 +431,9 @@ internal sealed class InspectorPostMediaView : Panel
             {
                 GalleryDecodeRequest.Fit fit = InspectorPostMedia.Request(_cellSize, _scaling);
                 (Bitmap bitmap, GalleryImageInfo info) = await gate.RunAsync(ThumbnailDecodePriority.Image,
-                    () => GalleryImageDecoder.DecodePreviewAsync(Entry, fit, (int)ImageOrientation.MaximumPixels,
+                    () => GalleryImageDecoder.DecodePreviewAsync(Entry, fit, _owner._maximumPreviewPixels,
                         static () => { }, token), token);
-                if (token.IsCancellationRequested || _disposed)
+                if (token.IsCancellationRequested || _disposed || _owner.PreviewAllowed?.Invoke(Entry) == false)
                 {
                     GalleryImageCache.Shared.Release(bitmap);
                     return;

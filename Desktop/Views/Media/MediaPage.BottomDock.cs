@@ -41,6 +41,7 @@ public sealed partial class MediaPage
     private MediaDockThumb? _dockPostThumb;
     private object? _dockStripBound;
     private MediaLibraryEntry? _dockPostFor;
+    private MediaLibraryTile? _dockPostTileFor;
     private MediaDockThreadIndex? _dockThreadIndex;
     private MediaLibrarySnapshot? _dockThreadIndexFor;
     private (ResourceId Thread, CompiledPostFilters Filters, bool MediaOnly)? _dockStripFilter;
@@ -233,14 +234,17 @@ public sealed partial class MediaPage
         {
             CancelDockPost();
             _dockPostFor = null;
+            _dockPostTileFor = null;
             _dockPostThumb.Show(null);
             _dockPostHeader!.Text = string.Empty;
             _dockPostText!.Text = string.Empty;
             _dockPostEmpty!.IsVisible = false;
             return;
         }
-        if (entry != null && Equals(_dockPostFor, entry)) return;
+        MediaLibraryTile? tile = SelectedRow?.Tile;
+        if (entry != null && Equals(_dockPostFor, entry) && ReferenceEquals(_dockPostTileFor, tile)) return;
         _dockPostFor = entry;
+        _dockPostTileFor = tile;
         CancelDockPost();
         _dockPostThumb.Show(null);
         _dockPostHeader!.Text = string.Empty;
@@ -249,8 +253,8 @@ public sealed partial class MediaPage
         _dockPostEmpty!.Text = empty == null ? string.Empty : Texts.T(empty);
         _dockPostEmpty.IsVisible = empty != null;
         if (empty != null || entry == null) return;
-        if (CurrentDockFilters is not { } filters || SelectedRow is not { } row
-            || AllowsThumbnail(row.Tile, waitForProfile: false) != true)
+        if (CurrentDockFilters is not { } filters || tile == null
+            || AllowsThumbnail(tile, waitForProfile: false) != true)
         {
             ShowDockPostUnavailable();
             return;
@@ -285,10 +289,13 @@ public sealed partial class MediaPage
             var excerpt = DockExcerptSettings?.Invoke()
                 ?? (ReaderDisplayLimits.PreviewLinesDefault, ReaderDisplayLimits.PreviewCharacters(ReaderDisplayLimits.PreviewLinesDefault),
                     ReaderSpoilerMode.Hide);
+            bool hideMedia = DockHidesMedia?.Invoke() == true;
+            CapturedPost post = classified.View.Posts[index];
+            if (hideMedia) post = post with { Attachments = null };
             (_dockPostHeader!.Text, _dockPostText!.Text) = ArchivePresentation.PostExcerpt(
-                classified.View.Posts[index], excerpt.Item1, excerpt.Item2, spoilers: excerpt.Item3);
+                post, excerpt.Item1, excerpt.Item2, spoilers: excerpt.Item3);
             _dockPostEmpty!.IsVisible = false;
-            if (DockHidesMedia?.Invoke() != true) _dockPostThumb!.Show(entry);
+            if (!hideMedia) _dockPostThumb!.Show(entry);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         finally
@@ -316,7 +323,7 @@ public sealed partial class MediaPage
             return (view, verdicts);
         }
         catch (Exception error) when (error is System.IO.IOException or System.IO.InvalidDataException or UnauthorizedAccessException
-            or InvalidOperationException or Microsoft.Data.Sqlite.SqliteException or ObjectDisposedException)
+            or InvalidOperationException or Microsoft.Data.Sqlite.SqliteException)
         {
             return default;
         }

@@ -123,7 +123,7 @@ public sealed class ArchiveBottomDockTests : IDisposable
     }
 
     [Fact]
-    public void ThePageHasTheDockAroundItsReaderContentAndOffersOneTabAtATime() => BooruComponentDispatcher.Run(() =>
+    public void ThePageOffersTheCounterpartAndRepliesInTheDock() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         ArchivePage page = Page();
@@ -134,15 +134,15 @@ public sealed class ArchiveBottomDockTests : IDisposable
         // The dock sits in the reader's content box (header, toolbar and sidebar columns stay as they were) and carries the tabs.
         Assert.Same(dock, content.Child);
         Assert.Contains(tabs, dock.MainContent!.GetLogicalDescendants());
-        Assert.Equal(new[] { ArchiveDockRules.PostsTab, ArchiveDockRules.MediaTab }, dock.Tabs.Select(tab => tab.Id));
+        Assert.Equal(new[] { ArchiveDockRules.PostsTab, ArchiveDockRules.MediaTab, ArchiveDockRules.RepliesTab }, dock.Tabs.Select(tab => tab.Id));
 
         // Posts in front: the dock offers the media; Saved media in front: the posts.
-        Assert.Equal(new[] { ArchiveDockRules.MediaTab }, dock.Tabs.Where(tab => tab.IsVisible).Select(tab => tab.Id));
+        Assert.Equal(new[] { ArchiveDockRules.MediaTab, ArchiveDockRules.RepliesTab }, dock.Tabs.Where(tab => tab.IsVisible).Select(tab => tab.Id));
         tabs.SelectedIndex = ArchiveDockRules.MediaTabIndex;
-        Assert.Equal(new[] { ArchiveDockRules.PostsTab }, dock.Tabs.Where(tab => tab.IsVisible).Select(tab => tab.Id));
+        Assert.Equal(new[] { ArchiveDockRules.PostsTab, ArchiveDockRules.RepliesTab }, dock.Tabs.Where(tab => tab.IsVisible).Select(tab => tab.Id));
         Assert.Equal(ArchiveDockRules.PostsTab, dock.ActiveTabId);
         tabs.SelectedIndex = ArchiveDockRules.PostsTabIndex;
-        Assert.Equal(new[] { ArchiveDockRules.MediaTab }, dock.Tabs.Where(tab => tab.IsVisible).Select(tab => tab.Id));
+        Assert.Equal(new[] { ArchiveDockRules.MediaTab, ArchiveDockRules.RepliesTab }, dock.Tabs.Where(tab => tab.IsVisible).Select(tab => tab.Id));
         Assert.Equal(ArchiveDockRules.MediaTab, dock.ActiveTabId);
 
         // No thread open: no dock to show, and a closed dock built nothing.
@@ -177,7 +177,7 @@ public sealed class ArchiveBottomDockTests : IDisposable
     [Fact]
     public void TheNewTextsExistInEveryLanguage()
     {
-        string[] keys = ["bottomDock.archive.mediaList", "bottomDock.archive.postList", "bottomDock.archive.noMedia", "bottomDock.archive.noPosts"];
+        string[] keys = ["bottomDock.archive.mediaList", "bottomDock.archive.postList", "bottomDock.archive.noMedia", "bottomDock.archive.noPosts", "bottomDock.tab.replies", "bottomDock.noReplies"];
         foreach (string code in new[] { "en", "de", "cs", "es", "fr", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans" })
         {
             Texts.SetLanguage(code);

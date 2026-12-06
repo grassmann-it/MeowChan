@@ -41,10 +41,7 @@ public partial class MainWindow
     {
         if (!_workspaceInitialized || _isClosing) return;
         _mediaPage?.RefreshMediaDockPolicy();
-        ClearInspectorMedia();
-        ClearInspectorPosts();
-        _inspectorCountStamp = null;
-        if (CanShowInspectorPreviews()) RefreshWorkspaceInspector();
+        InvalidateInspectorPreviews();
     }
 
     private void OnPostFiltersChanged(object? sender, EventArgs e)

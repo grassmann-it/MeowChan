@@ -8,6 +8,23 @@ namespace MeowChan.DesktopTests;
 public sealed class InspectorPostProjectionTests
 {
     [Fact]
+    public void AThreadContainingOnlyItsOpeningPostStillHasAnActionableDockRow()
+    {
+        ResourceId thread = new("4chan", "g", "100");
+        CapturedPost only = new("100", 0, PostFieldPresence.All, Html: "Opening post");
+        ArchivedThreadView view = new(new ArchiveThreadSummary(thread, "https://boards.4chan.org/g/thread/100",
+            "", "", ThreadSourceState.Archived, true, DateTimeOffset.UnixEpoch, null, 1, 1), [only], decimalPostOrder: true);
+        InspectorPostProjection projection = InspectorPostProjection.Build(view, null, 24, ReaderDateStyle.System,
+            ReaderSpoilerMode.Hide, CancellationToken.None);
+
+        Assert.Equal("100", Assert.Single(projection.DockPosts).Id);
+        Assert.Contains("Opening post", Assert.Single(projection.DockPosts).Body!.Value.Text);
+        ReaderPostVerdict[] hidden = [new(ReaderPostVisibility.Stub, ReaderPostMarks.None, null)];
+        Assert.Empty(InspectorPostProjection.Build(view, hidden, 24, ReaderDateStyle.System,
+            ReaderSpoilerMode.Hide, CancellationToken.None).DockPosts);
+    }
+
+    [Fact]
     public void OpeningPostUsesReaderFormattingAndRecentLimitSkipsConcealedPosts()
     {
         ArchivedThreadView thread = Thread("100",

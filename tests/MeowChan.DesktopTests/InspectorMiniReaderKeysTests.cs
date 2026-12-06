@@ -112,6 +112,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Border panel = downloads.Find<Border>("WorkspaceInspector");
         ContentControl gallery = downloads.Find<ContentControl>("GalleryHost");
         await OpenByKeyboardAsync(window, downloads, recent, panel);
+        Assert.True(Row(recent, "43").IsFocused);
+        Press(window, Key.Down);
         ListBoxItem row = Row(recent, "105");
         Assert.True(row.IsFocused);
         // Rows carry no tooltip; screen readers get the keys as help text.
@@ -166,9 +168,10 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.True(panel.IsVisible);
         Assert.True(recent.FocusPosts());
 
-        // No reply is open: the list's own navigation selects the next reply.
+        // No reply is open: pass the opening post and the latest reply on the way to 104.
         Press(window, Key.Down);
-        Assert.Equal(1, recent.SelectedIndex);
+        Press(window, Key.Down);
+        Assert.Equal(2, recent.SelectedIndex);
         ListBoxItem row = Row(recent, "104");
         Assert.True(row.IsFocused);
         Press(window, Key.Space);
@@ -203,7 +206,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         // Follow mode: the arrows move the selection and the opening moves with it.
         Press(window, Key.Down);
         ListBoxItem below = Row(recent, "103");
-        Assert.Equal(2, recent.SelectedIndex);
+        Assert.Equal(3, recent.SelectedIndex);
         Assert.Equal("103", ((InspectorRecentPost)recent.SelectedItem!).Id);
         Assert.True(below.IsFocused);
         Assert.False(Details(row).IsVisible);
@@ -322,7 +325,9 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.True(DockTabFocused(window));
         Press(window, Key.Space);
         Assert.True(panel.IsVisible);
-        await UntilAsync(downloads, () => recent.ItemCount == 5 && recent.IsKeyboardFocusWithin, "the focus in the post list");
+        await UntilAsync(downloads, () => recent.ItemCount == 6 && recent.IsKeyboardFocusWithin, "the focus in the post list");
+        Assert.True(Row(recent, "43").IsFocused);
+        Press(window, Key.Down);
         ListBoxItem row = Row(recent, "105");
         Assert.True(row.IsFocused);
         Press(window, Key.Space);
@@ -355,7 +360,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.True(downloads.Threads.Focus());
         Press(window, details.Key, details.KeyModifiers);
         Assert.True(panel.IsVisible);
-        await UntilAsync(downloads, () => recent.ItemCount == 5, "the recent posts");
+        await UntilAsync(downloads, () => recent.ItemCount == 6, "the recent posts");
         await UntilAsync(downloads, () => recent.IsKeyboardFocusWithin, "the keyboard focus in the post list");
         Assert.False(downloads.Threads.IsKeyboardFocusWithin);
     }

@@ -111,6 +111,18 @@ internal sealed class InspectorRecentPostList : ListBox
     private (double MaxHeight, int Strip) MediaLimits() =>
         (InspectorPostMediaLayout.MaximumHeight(ScrollViewport, _mediaHeightPercent), _mediaStrip);
 
+    internal Func<GalleryEntry, bool>? PreviewAllowed { get; set; }
+    private int _maximumPreviewPixels = Config.SidebarPreviewMaximumPixelsDefault;
+
+    internal void SetMaximumPreviewPixels(int maximumPixels)
+    {
+        if (_maximumPreviewPixels == maximumPixels) return;
+        _maximumPreviewPixels = maximumPixels;
+        CancelPreload();
+        foreach (Row row in _realized) row.Media.SetMaximumPreviewPixels(maximumPixels);
+        UpdatePreload();
+    }
+
     internal void SetMediaLimits(int heightPercent, int strip)
     {
         heightPercent = Math.Clamp(heightPercent, Config.InspectorMediaHeightPercentMinimum, Config.InspectorMediaHeightPercentMaximum);
@@ -226,16 +238,20 @@ internal sealed class InspectorRecentPostList : ListBox
         if (index < 0 || index + 1 >= posts.Count) return;
         InspectorRecentPost next = posts[index + 1];
         if (_thumbnails?.GetValueOrDefault(next.Id) is not { Count: > 0 } entries) return;
-        (Size box, double scaling) = PreloadBox(entries);
+        if (entries[0].Kind != SavedMediaKind.Image || PreviewAllowed?.Invoke(entries[0]) == false) return;
+        (Size box, double scaling) = PreloadBox(entries, next.ExpandedText.Length != 0);
         CancellationTokenSource request = new();
         _preload = request;
         OpenActions.Start(() => PreloadNextAsync(entries[0], box, scaling, request), "inspector.post-media-preload");
     }
 
-    private (Size Box, double Scaling) PreloadBox(IReadOnlyList<GalleryEntry> entries)
+    private static bool MediaBesideText(double width, bool hasBoth) => hasBoth && width >= 440 && double.IsFinite(width);
+
+    private (Size Box, double Scaling) PreloadBox(IReadOnlyList<GalleryEntry> entries, bool hasText)
     {
         (double maxHeight, int strip) = MediaLimits();
         double width = Bounds.Width > 0 && double.IsFinite(Bounds.Width) ? Bounds.Width : Config.DownloadsInspectorDockWidthDefault;
+        if (MediaBesideText(width, hasText)) width = (width - 12) / 2;
         double?[] aspects = entries.Select(entry => InspectorPostMediaLayout.Aspect(entry.Attachment?.Width, entry.Attachment?.Height)).ToArray();
         IReadOnlyList<InspectorMediaCell> cells = InspectorPostMediaLayout.Arrange(aspects, width, maxHeight, strip);
         Size box = cells.Count > 0 ? cells[0].Bounds.Size : new Size(width, maxHeight);
@@ -249,8 +265,8 @@ internal sealed class InspectorRecentPostList : ListBox
         {
             GalleryDecodeRequest.Fit fit = InspectorPostMedia.Request(box, scaling);
             (Bitmap bitmap, GalleryImageInfo info) = await _previewGate.RunAsync(ThumbnailDecodePriority.Prefetch,
-                () => GalleryImageDecoder.DecodeBackgroundPreviewAsync(entry, fit, (int)ImageOrientation.MaximumPixels, token), token);
-            if (token.IsCancellationRequested || !ReferenceEquals(_preload, request))
+                () => GalleryImageDecoder.DecodeBackgroundPreviewAsync(entry, fit, _maximumPreviewPixels, token), token);
+            if (token.IsCancellationRequested || !ReferenceEquals(_preload, request) || PreviewAllowed?.Invoke(entry) == false)
             {
                 GalleryImageCache.Shared.Release(bitmap);
                 return;
@@ -574,6 +590,7 @@ internal sealed class InspectorRecentPostList : ListBox
         internal Button NestedClose { get; } = new() { Name = "RecentPostNestedClose", Classes = { "ghost", "icon-only" }, Content = CommandBindings.NamedIcon("x", 14) };
         private InspectorQuotePreview? _preview;
         private readonly StackPanel _details;
+        private readonly Grid _mediaAndBody;
         private CancellationTokenSource? _pending;
         private GalleryEntry? _entry;
         private Bitmap? _lease;
@@ -648,10 +665,12 @@ internal sealed class InspectorRecentPostList : ListBox
             SetColumn(NestedClose, 2);
             _nested.Child = new StackPanel { Spacing = 4, Children = { nestedHeader, _nestedBody } };
             AutomationProperties.SetLabeledBy(_nestedBody, _nestedMeta);
+            _mediaAndBody = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto"), RowSpacing = 8, Children = { _media, _body } };
+            SetRow(_body, 1);
             _details = new StackPanel
             {
                 Name = "RecentPostDetails", Margin = new Thickness(0, 8, 0, 2), Spacing = 8, IsVisible = false,
-                Children = { _media, _body, _nested, _replies, ReadButton }
+                Children = { _mediaAndBody, _nested, _replies, ReadButton }
             };
             ReadButton.Click += OnReadClicked;
             SetRow(_details, 1);
@@ -679,6 +698,19 @@ internal sealed class InspectorRecentPostList : ListBox
         {
             base.OnDataContextChanged(e);
             if (_owner._realized.Contains(this)) RefreshPost();
+        }
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            bool sideBySide = MediaBesideText(availableSize.Width, _media.IsVisible && _body.IsVisible);
+            if (sideBySide != (GetColumn(_body) == 1))
+            {
+                _mediaAndBody.ColumnDefinitions = new ColumnDefinitions(sideBySide ? "*,*" : "*");
+                _mediaAndBody.ColumnSpacing = sideBySide ? 12 : 0;
+                SetRow(_body, sideBySide ? 0 : 1);
+                SetColumn(_body, sideBySide ? 1 : 0);
+            }
+            return base.MeasureOverride(availableSize);
         }
 
         private ListBoxItem? Item => this.FindAncestorOfType<ListBoxItem>();
@@ -821,6 +853,8 @@ internal sealed class InspectorRecentPostList : ListBox
             bool expanded = post != null && _owner._expandedPost == post.Id;
             IReadOnlyList<GalleryEntry>? images = post == null ? null : _owner._thumbnails?.GetValueOrDefault(post.Id);
             // An opened post shows its images in the media area; only a closed row keeps the 44 px thumbnail of its first image.
+            _media.PreviewAllowed = _owner.PreviewAllowed;
+            _media.SetMaximumPreviewPixels(_owner._maximumPreviewPixels);
             _media.Configure(_owner._gate, _owner._previewGate, _owner.MediaLimits, _owner.TakePreloaded);
             _media.SetDecodePaused(_owner._paused);
             _media.SetEntries(expanded && !_owner._paused ? images : null);
@@ -829,7 +863,7 @@ internal sealed class InspectorRecentPostList : ListBox
             GalleryEntry? next = !_owner._paused && !expanded ? images?.FirstOrDefault() : null;
             if (next?.EntryKey == _entry?.EntryKey && next?.Asset == _entry?.Asset) return;
             ReleaseImage();
-            if (next == null || _owner._gate is not { } gate) return;
+            if (next == null || _owner._gate is not { } gate || _owner.PreviewAllowed?.Invoke(next) == false) return;
             _entry = next;
             _pending = new CancellationTokenSource();
             CancellationToken token = _pending.Token;
@@ -843,7 +877,11 @@ internal sealed class InspectorRecentPostList : ListBox
                 Bitmap? bitmap = await Task.Run(() => ArchiveListThumbnails.LoadAsync(new(entry.Manifest, entry.Asset),
                     posterCacheDirectory: null, token, gate, lowPriority: true), token);
                 if (bitmap == null) return;
-                if (token.IsCancellationRequested) { MediaTileThumbnails.Release(bitmap); return; }
+                if (token.IsCancellationRequested || _owner.PreviewAllowed?.Invoke(entry) == false)
+                {
+                    MediaTileThumbnails.Release(bitmap);
+                    return;
+                }
                 _lease = bitmap;
                 _thumbnail.Source = bitmap;
                 _thumbnail.IsVisible = true;

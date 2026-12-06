@@ -67,6 +67,7 @@ namespace MeowChan
                 RefreshAudioProbeForContentBoundary();
                 Present(keepView: true, boundaryChanged: true);
             }
+            else SyncMediaDock();
         }
 
         private MediaContentBoundary? ContentBoundaryForPresentation() =>
