@@ -116,6 +116,8 @@ internal static class CountCatalog
         ("settings.parallelEffective.one", "Effective: {0} simultaneous media transfer (the smaller of the two values)", "Wirksam: {0} gleichzeitiger Mediendateitransfer (der kleinere der beiden Werte)"),
         ("stats.col.retained.one", "Network, {0} day", "Netz, {0} Tag"),
         ("media.tile.ownTags.one", "{0} own tag", "{0} eigener Tag"),
-        ("media.tags.itemName.one", "{0}, {1} medium", "{0}, {1} Medium")
+        ("media.tags.itemName.one", "{0}, {1} medium", "{0}, {1} Medium"),
+        ("downloads.targetWait.more.one", "{0} more waiting target", "{0} weiteres wartendes Ziel"),
+        ("downloads.completed.notice.one", "{0} thread finished", "{0} Thread fertig")
     };
 }

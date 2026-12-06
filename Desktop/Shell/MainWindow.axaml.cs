@@ -377,8 +377,10 @@ public partial class MainWindow : Window
         _booruPage?.View.SetWatcherSessionPaused(projection.IsPaused);
         RefreshTray();
         NotifyNewWarnings(projection.View);
+        RefreshDownloadTargetWaitBanner(projection.TargetWaitStates);
         // P-008: hidden in the tray or minimized only the tray and urgent notices stay current; restore applies once.
         if (DeferSessionWhileHidden()) return;
+        NotifyCompletedThreads(projection);
         RefreshWorkspaceStatusText();
         if (_galleryCoversWorkspace)
         {
@@ -1464,6 +1466,7 @@ public partial class MainWindow : Window
         RefreshAdmissionStatus();
         RefreshClipboardMonitor();
         RefreshTrayMenuIcons();
+        RefreshDownloadTargetWaitBanner(_session.Projection.TargetWaitStates);
     }
 
     private bool? _lastPauseIcon;
