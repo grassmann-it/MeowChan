@@ -1059,7 +1059,7 @@
     "readerFind.invalid": "Use como máximo 512 unidades de código UTF-16; el carácter NUL no es compatible.",
     "readerFind.searching": "Buscando en las publicaciones guardadas…",
     "readerFind.count": "Seleccionado {0} · {1} coincidencias",
-    "readerFind.truncated": "Se alcanzó el límite de búsqueda; los resultados están incompletos",
+    "readerFind.truncated": "Se alcanzó el límite de búsqueda; los resultados están incompletos. Puedes aumentar los límites de búsqueda del lector en Configuración → Almacenamiento y límites.",
     "readerFind.body": "cuerpo",
     "readerFind.subject": "asunto",
     "readerFind.list": "Lista de coincidencias",
@@ -7538,6 +7538,14 @@
     "tags.manage.confirmAliasesMany": "También se eliminarán los alias de estas etiquetas.",
     "tags.manage.confirmDeleteMany": "Eliminar {0} etiquetas",
     "tags.manage.keepMany": "Conservar etiquetas",
-    "tags.manage.deletedMany": "{0} etiquetas eliminadas."
+    "tags.manage.deletedMany": "{0} etiquetas eliminadas.",
+    "budgets.archivePageSize": "Lista del archivo: hilos por página",
+    "budgets.archivePageSizeHint": "Número de hilos cargados por página en la lista de resultados del archivo. Predeterminado: {0}. Rango: {1}–{2}.",
+    "budgets.readerFindMaxPosts": "Búsqueda del lector: máximo de publicaciones revisadas",
+    "budgets.readerFindMaxPostsHint": "Número máximo de publicaciones visibles que examina «Buscar en el hilo» antes de detenerse. Predeterminado: {0}. Rango: {1}–{2}.",
+    "budgets.readerFindMaxHits": "Búsqueda del lector: máximo de coincidencias",
+    "budgets.readerFindMaxHitsHint": "Número máximo de coincidencias recopiladas por «Buscar en el hilo» antes de detenerse. Predeterminado: {0}. Rango: {1}–{2}.",
+    "budgets.readerFindMaxTextMiB": "Búsqueda del lector: máximo de texto analizado (MiB)",
+    "budgets.readerFindMaxTextMiBHint": "Presupuesto máximo de texto UTF-16 analizado por «Buscar en el hilo» en cada búsqueda. Predeterminado: {0} MiB. Rango: {1}–{2} MiB."
   }
 }

@@ -9,8 +9,21 @@ namespace MeowChan.Desktop;
 internal enum ReaderFindField { Subject, Body }
 [Flags]
 internal enum ReaderFindTruncation { None = 0, Posts = 1, TextBytes = 2, Hits = 4 }
-internal sealed record ReaderFindLimits(int MaxPosts = 10000, int MaxHits = 10000,
-    long MaxTextBytes = 16 * 1024 * 1024);
+internal sealed record ReaderFindLimits(
+    int MaxPosts = Config.ReaderFindMaxPostsDefault,
+    int MaxHits = Config.ReaderFindMaxHitsDefault,
+    long MaxTextBytes = Config.ReaderFindMaxTextMiBDefault * 1024L * 1024L)
+{
+    internal const int DefaultMaxPosts = Config.ReaderFindMaxPostsDefault;
+    internal const int MinimumMaxPosts = Config.ReaderFindMaxPostsMinimum;
+    internal const int MaximumMaxPosts = Config.ReaderFindMaxPostsMaximum;
+    internal const int DefaultMaxHits = Config.ReaderFindMaxHitsDefault;
+    internal const int MinimumMaxHits = Config.ReaderFindMaxHitsMinimum;
+    internal const int MaximumMaxHits = Config.ReaderFindMaxHitsMaximum;
+    internal const long DefaultMaxTextBytes = Config.ReaderFindMaxTextMiBDefault * 1024L * 1024L;
+    internal const long MinimumMaxTextBytes = 1L;
+    internal const long MaximumMaxTextBytes = Config.ReaderFindMaxTextMiBMaximum * 1024L * 1024L;
+}
 internal sealed record ReaderFindText(string PostId, int PostIndex, ReaderFindField Field, string Text);
 internal sealed record ReaderFindHit(int TextIndex, int Offset, int Length);
 
@@ -49,8 +62,9 @@ internal sealed class ReaderThreadFindIndex
         ArgumentNullException.ThrowIfNull(query);
         if (query.Length > 512) throw new ArgumentOutOfRangeException(nameof(query));
         limits ??= new();
-        if (limits.MaxPosts is < 1 or > 100000 || limits.MaxHits is < 1 or > 100000
-            || limits.MaxTextBytes is < 1 or > 64 * 1024 * 1024)
+        if (limits.MaxPosts is < ReaderFindLimits.MinimumMaxPosts or > ReaderFindLimits.MaximumMaxPosts
+            || limits.MaxHits is < ReaderFindLimits.MinimumMaxHits or > ReaderFindLimits.MaximumMaxHits
+            || limits.MaxTextBytes is < ReaderFindLimits.MinimumMaxTextBytes or > ReaderFindLimits.MaximumMaxTextBytes)
             throw new ArgumentOutOfRangeException(nameof(limits));
         if (visiblePosts != null && !visiblePosts.Matches(thread))
             throw new ArgumentException("The post projection must match the thread revision.", nameof(visiblePosts));

@@ -1045,7 +1045,7 @@
     "readerFind.invalid": "UTF-16で512コード単位以内にしてください。NULは使用できません。",
     "readerFind.searching": "保存済みの投稿を検索しています…",
     "readerFind.count": "選択 {0} · {1}件の一致",
-    "readerFind.truncated": "検索上限に達しました。結果は不完全です",
+    "readerFind.truncated": "検索上限に達しました。結果は不完全です。リーダー検索の上限は「設定 → 保存容量と上限」で引き上げられます。",
     "readerFind.body": "本文",
     "readerFind.subject": "件名",
     "readerFind.list": "一致箇所の一覧",
@@ -7401,6 +7401,14 @@
     "tags.manage.confirmAliasesMany": "これらのタグの別名も削除されます。",
     "tags.manage.confirmDeleteMany": "{0}件のタグを削除",
     "tags.manage.keepMany": "タグを残す",
-    "tags.manage.deletedMany": "{0}件のタグを削除しました。"
+    "tags.manage.deletedMany": "{0}件のタグを削除しました。",
+    "budgets.archivePageSize": "アーカイブ一覧: 1ページあたりのスレッド数",
+    "budgets.archivePageSizeHint": "アーカイブの結果一覧で1ページごとに読み込むスレッド数です。既定: {0}。範囲: {1}〜{2}。",
+    "budgets.readerFindMaxPosts": "リーダー検索: 検索対象の最大投稿数",
+    "budgets.readerFindMaxPostsHint": "「スレッド内を検索」が停止するまでに走査する表示中の投稿数の上限です。既定: {0}。範囲: {1}〜{2}。",
+    "budgets.readerFindMaxHits": "リーダー検索: 最大一致件数",
+    "budgets.readerFindMaxHitsHint": "「スレッド内を検索」が停止するまでに収集する一致件数の上限です。既定: {0}。範囲: {1}〜{2}。",
+    "budgets.readerFindMaxTextMiB": "リーダー検索: 最大テキスト量 (MiB)",
+    "budgets.readerFindMaxTextMiBHint": "「スレッド内を検索」が1回の検索で走査する UTF-16 テキスト量の上限です。既定: {0} MiB。範囲: {1}〜{2} MiB。"
   }
 }

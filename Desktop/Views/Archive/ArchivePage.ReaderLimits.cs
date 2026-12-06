@@ -14,6 +14,8 @@ public partial class ArchivePage
     private int _replyCardMaxLines = ReaderDisplayLimits.ReplyLinesDefault;
     private int _readerFoldLines = ReaderDisplayLimits.FoldLinesDefault;
     private ReaderSpoilerMode _readerSpoilerMode = ReaderSpoilerMode.Hide;
+    private int _archivePageSize = Config.ArchivePageSizeDefault;
+    private ReaderFindLimits _readerFindLimits = new();
 
     /// <summary>Lines of the quoted post in the hover preview.</summary>
     internal int QuotePreviewMaxLines
@@ -78,6 +80,66 @@ public partial class ArchivePage
             _readerSpoilerMode = next;
             ArchivePosts.SetValue(ReaderBodyTextBlock.SpoilerModeProperty, _readerSpoilerMode);
             ReaderReferenceBody.SetValue(ReaderBodyTextBlock.SpoilerModeProperty, _readerSpoilerMode);
+            RefreshThreadFindVisibility();
+        }
+    }
+
+    internal static int AlignListOffset(int offset, int total, int pageSize)
+    {
+        if (total <= 0 || offset <= 0) return 0;
+        int effective = Math.Max(1, pageSize);
+        int clamped = Math.Min(offset, total - 1);
+        return clamped / effective * effective;
+    }
+
+    private int CurrentListAnchorOffset()
+    {
+        if ((_selectedThread ?? _archiveLeadId) is { } target)
+        {
+            ArchiveThreadRow[] rows = ArchiveVisibleRows;
+            for (int i = 0; i < rows.Length; i++)
+                if (rows[i].Summary.Id == target)
+                    return _listOffset + i;
+        }
+        return _listOffset;
+    }
+
+    /// <summary>Number of archive threads loaded per result page.</summary>
+    internal int ArchivePageSizePreference
+    {
+        get => _archivePageSize;
+        set
+        {
+            int next = Math.Clamp(value, Config.ArchivePageSizeMinimum, Config.ArchivePageSizeMaximum);
+            if (_archivePageSize == next) return;
+            _archivePageSize = next;
+            if (_ended) return;
+            bool readReady = CanRead && !_busy && !_ended && !IsFilenameSearchOpen;
+            UpdateSearchActions(readReady);
+            NextThreadsButton.IsEnabled = readReady && _listOffset + _archivePageSize < _listTotal;
+            if (_listLoaded && _appliedSearch != null && readReady && _openReader != null)
+            {
+                int aligned = AlignListOffset(CurrentListAnchorOffset(), _listTotal, next);
+                _ = LoadListAsync(new ListLoad(_appliedSearch, aligned, _appliedWork, ReloadShownThread: false));
+            }
+        }
+    }
+
+    /// <summary>Maximum posts, hits and UTF-16 text budget scanned by Find in thread.</summary>
+    internal ReaderFindLimits ReaderFindLimitsPreference
+    {
+        get => _readerFindLimits;
+        set
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            ReaderFindLimits next = new(
+                Math.Clamp(value.MaxPosts, Config.ReaderFindMaxPostsMinimum, Config.ReaderFindMaxPostsMaximum),
+                Math.Clamp(value.MaxHits, Config.ReaderFindMaxHitsMinimum, Config.ReaderFindMaxHitsMaximum),
+                Math.Clamp(value.MaxTextBytes,
+                    Config.ReaderFindMaxTextMiBMinimum * 1024L * 1024L,
+                    Config.ReaderFindMaxTextMiBMaximum * 1024L * 1024L));
+            if (_readerFindLimits == next) return;
+            _readerFindLimits = next;
             RefreshThreadFindVisibility();
         }
     }

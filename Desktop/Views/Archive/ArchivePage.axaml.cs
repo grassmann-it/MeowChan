@@ -29,7 +29,8 @@ namespace MeowChan;
 
 public partial class ArchivePage : UserControl
 {
-    private const int PageSize = 50;
+    internal const int DefaultPageSize = Config.ArchivePageSizeDefault;
+    private const int BacklinksPageSize = 50;
     private readonly Func<CancellationToken, Task<ArchiveReader>>? _openReader;
     private readonly Func<ResourceId, bool, Task>? _setCapture;
     private readonly Action<string>? _openFolder;
@@ -241,6 +242,7 @@ public partial class ArchivePage : UserControl
         CancelReaderMediaActivation(); ClosePreview();
         _busy = true;
         ResourceId? selected = _selectedThread;
+        int pageSize = _archivePageSize;
         bool committed = false;
         // Everything after _busy is set runs inside the try: a failure here must reach the finally that clears it,
         // or every reader and list action would stay disabled.
@@ -250,15 +252,15 @@ public partial class ArchivePage : UserControl
             Message(string.Empty);
             UpdateActions();
             await using ArchiveReader reader = await _openReader(token);
-            int offset = pending.Offset;
+            int offset = pending.Offset <= 0 ? 0 : pending.Offset / pageSize * pageSize;
             int workFilter = WorkIndex(pending.Request.Spec.WorkFilter);
             async Task<ArchiveThreadPage> ReadPage(int target)
             {
                 if (workFilter == 0)
-                    return await reader.SearchThreadsBySpecAsync(pending.Request, target, PageSize, token);
+                    return await reader.SearchThreadsBySpecAsync(pending.Request, target, pageSize, token);
                 IReadOnlyList<ArchiveRankedThread> all = await reader.SelectRankedThreadSummariesBySpecAsync(pending.Request, token);
                 ArchiveRankedThread[] matches = all.Where(item => WorkMatches(pending.Work.GetValueOrDefault(item.Summary.Url), workFilter)).ToArray();
-                return MeowChan.Archive.ArchiveThreadPage.FromRanked(matches, target, PageSize, pending.Request.Spec.RanksByMatchTier);
+                return MeowChan.Archive.ArchiveThreadPage.FromRanked(matches, target, pageSize, pending.Request.Spec.RanksByMatchTier);
             }
             ArchiveThreadPage result = await ReadPage(offset);
             if (offset > 0 && (result.TotalCount <= offset || result.Items.Count == 0))
@@ -325,6 +327,8 @@ public partial class ArchivePage : UserControl
         }
         if (committed && pending.ReloadShownThread && _showReader && selected != null && !_ended && generation == _contentRequest)
             await LoadThreadAsync(selected, resetPage: false);
+        if (committed && !_ended && generation == _contentRequest && pageSize != _archivePageSize && CanRead && !_busy && !IsFilenameSearchOpen && _appliedSearch != null)
+            return await LoadListAsync(new ListLoad(_appliedSearch, AlignListOffset(CurrentListAnchorOffset(), _listTotal, _archivePageSize), _appliedWork, ReloadShownThread: false), applicationToken);
         return committed;
     }
 
@@ -807,7 +811,7 @@ public partial class ArchivePage : UserControl
         UpdateQuoteHistoryActions();
         RefreshArchiveButton.IsEnabled = readReady;
         PreviousThreadsButton.IsEnabled = readReady && _listOffset > 0;
-        NextThreadsButton.IsEnabled = readReady && _listOffset + PageSize < _listTotal;
+        NextThreadsButton.IsEnabled = readReady && _listOffset + _archivePageSize < _listTotal;
         PreviewArchiveMediaButton.IsEnabled = ready && SelectedMediaRow() != null;
         ArchiveOpenGallery.IsEnabled = ready && _selectedThread != null;
         ArchiveReadPosts.IsEnabled = CanExpandReader;
@@ -815,7 +819,8 @@ public partial class ArchivePage : UserControl
         RefreshArchiveResultActions();
         ApplyReaderWorkView();
     }
-    private static string PageLabel(int offset, int total) => Texts.T("archive.itemRange", total == 0 ? 0 : offset + 1, Math.Min(offset + PageSize, total), total);
+    private static string PageLabel(int offset, int total, int pageSize = BacklinksPageSize) =>
+        Texts.T("archive.itemRange", total == 0 ? 0 : offset + 1, Math.Min(offset + Math.Max(1, pageSize), total), total);
 
     /// <summary>Starts or stops post capture for the open thread (the "Thread" menu's capture entry).</summary>
     internal async Task ToggleThreadCaptureAsync()
@@ -1163,8 +1168,8 @@ public partial class ArchivePage : UserControl
         if (!_ended && _previewPath is string path && System.IO.Path.GetDirectoryName(path) is string directory) _openFolder?.Invoke(directory);
     }
     private async void OnRefreshClick(object? sender, RoutedEventArgs e) => await ActivateAsync();
-    private async void OnPreviousThreads(object? sender, RoutedEventArgs e) => await NavigateResultsPage(_listOffset / PageSize);
-    private async void OnNextThreads(object? sender, RoutedEventArgs e) => await NavigateResultsPage(_listOffset / PageSize + 2);
+    private async void OnPreviousThreads(object? sender, RoutedEventArgs e) => await NavigateResultsPage(_listOffset / _archivePageSize);
+    private async void OnNextThreads(object? sender, RoutedEventArgs e) => await NavigateResultsPage(_listOffset / _archivePageSize + 2);
     private void OnBackClick(object? sender, RoutedEventArgs e) { if (IsFilenameSearchOpen) return; CloseThreadFind(); _showReader = false; UpdateLayoutMode(); }
     private void OnMediaSelected(object? sender, SelectionChangedEventArgs e)
     {

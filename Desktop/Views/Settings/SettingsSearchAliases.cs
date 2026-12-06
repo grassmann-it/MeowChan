@@ -171,6 +171,10 @@ internal static class SettingsSearchAliases
         ["PhotoHashFailureEntries"] = "phash similar photos failed files memo failure cache fehler dateien",
         ["DroppedLinkFileMaxKiB"] = "drop link file url webloc desktop txt kib drag ziehen linkdatei",
         ["ContactSheetMaxTiles"] = "contact sheet png export tiles grid limit count kontaktbogen kacheln raster grenze anzahl",
+        ["ArchivePageSize"] = "archive list page size threads per page pagination pager results archiv archivliste seitengröße seite threads pro seite blättern",
+        ["ReaderFindMaxPosts"] = "reader find search in thread max posts limit scanned truncated suche im thread maximale posts geprüfte suchgrenze",
+        ["ReaderFindMaxHits"] = "reader find search in thread max hits matches results limit truncated suche im thread maximale treffer ergebnisse suchgrenze",
+        ["ReaderFindMaxTextMiB"] = "reader find search in thread max text budget size mib megabytes truncated suche im thread textbudget textmenge größe suchgrenze",
     };
 
     public static IReadOnlyList<string> For(string? key, string categoryId)

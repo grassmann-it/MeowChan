@@ -1059,7 +1059,7 @@
     "readerFind.invalid": "Utilisez au maximum 512 unités de code UTF-16 ; le caractère NUL n’est pas pris en charge.",
     "readerFind.searching": "Recherche dans les messages enregistrés…",
     "readerFind.count": "Sélectionné {0} · {1} occurrences",
-    "readerFind.truncated": "Limite de recherche atteinte ; les résultats sont incomplets.",
+    "readerFind.truncated": "Limite de recherche atteinte ; les résultats sont incomplets. Vous pouvez relever les limites de recherche du lecteur dans Paramètres → Stockage et limites.",
     "readerFind.body": "corps",
     "readerFind.subject": "sujet",
     "readerFind.list": "Liste des occurrences",
@@ -7538,6 +7538,14 @@
     "tags.manage.confirmAliasesMany": "Les alias de ces étiquettes seront également supprimés.",
     "tags.manage.confirmDeleteMany": "Supprimer {0} étiquettes",
     "tags.manage.keepMany": "Conserver les étiquettes",
-    "tags.manage.deletedMany": "{0} étiquettes supprimées."
+    "tags.manage.deletedMany": "{0} étiquettes supprimées.",
+    "budgets.archivePageSize": "Liste de l’archive : fils par page",
+    "budgets.archivePageSizeHint": "Nombre de fils chargés par page dans la liste des résultats de l’archive. Défaut : {0}. Plage : {1}–{2}.",
+    "budgets.readerFindMaxPosts": "Recherche du lecteur : nombre maximal de messages parcourus",
+    "budgets.readerFindMaxPostsHint": "Nombre maximal de messages visibles parcourus par « Rechercher dans le fil » avant l’arrêt. Défaut : {0}. Plage : {1}–{2}.",
+    "budgets.readerFindMaxHits": "Recherche du lecteur : nombre maximal d’occurrences",
+    "budgets.readerFindMaxHitsHint": "Nombre maximal d’occurrences recueillies par « Rechercher dans le fil » avant l’arrêt. Défaut : {0}. Plage : {1}–{2}.",
+    "budgets.readerFindMaxTextMiB": "Recherche du lecteur : volume maximal de texte analysé (MiB)",
+    "budgets.readerFindMaxTextMiBHint": "Budget maximal de texte UTF-16 analysé par « Rechercher dans le fil » pour chaque recherche. Défaut : {0} MiB. Plage : {1}–{2} MiB."
   }
 }

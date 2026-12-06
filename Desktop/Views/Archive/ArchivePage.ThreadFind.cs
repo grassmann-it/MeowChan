@@ -215,8 +215,9 @@ public partial class ArchivePage
         try
         {
             var factory = ThreadFindIndexFactory;
+            ReaderFindLimits limits = _readerFindLimits;
             var result = await Task.Run(() => factory != null ? factory(thread, query, cancellation.Token)
-                : ReaderThreadFindIndex.Create(thread, query, cancellationToken: cancellation.Token,
+                : ReaderThreadFindIndex.Create(thread, query, limits: limits, cancellationToken: cancellation.Token,
                     visiblePosts: projection, hideSpoilers: hideSpoilers, revealedSpoilers: revealedSpoilers), cancellation.Token);
             if (!AcceptThreadFind(request, result) || cancellation.IsCancellationRequested
                 || !ReferenceEquals(VisibleThreadProjection, projection)) return;

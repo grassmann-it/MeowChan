@@ -1045,7 +1045,7 @@
     "readerFind.invalid": "UTF-16 코드 단위 기준 최대 512자까지 입력할 수 있으며 NUL은 지원되지 않습니다.",
     "readerFind.searching": "저장된 게시물을 검색하는 중…",
     "readerFind.count": "선택 {0} · 결과 {1}개",
-    "readerFind.truncated": "검색 한도에 도달하여 결과가 불완전합니다",
+    "readerFind.truncated": "검색 한도에 도달하여 결과가 불완전합니다. 설정 → 저장 공간 및 한도에서 리더 검색 한도를 높일 수 있습니다.",
     "readerFind.body": "본문",
     "readerFind.subject": "제목",
     "readerFind.list": "일치 항목 목록",
@@ -7401,6 +7401,14 @@
     "tags.manage.confirmAliasesMany": "이 태그들의 별칭도 삭제됩니다.",
     "tags.manage.confirmDeleteMany": "태그 {0}개 삭제",
     "tags.manage.keepMany": "태그 유지",
-    "tags.manage.deletedMany": "태그 {0}개를 삭제했습니다."
+    "tags.manage.deletedMany": "태그 {0}개를 삭제했습니다.",
+    "budgets.archivePageSize": "아카이브 목록: 페이지당 스레드 수",
+    "budgets.archivePageSizeHint": "아카이브 결과 목록에서 한 페이지에 불러오는 스레드 수입니다. 기본값: {0}. 범위: {1}–{2}.",
+    "budgets.readerFindMaxPosts": "리더 검색: 최대 검사 게시물 수",
+    "budgets.readerFindMaxPostsHint": "‘스레드에서 찾기’가 중단하기 전에 검사하는 표시된 게시물의 최대 수입니다. 기본값: {0}. 범위: {1}–{2}.",
+    "budgets.readerFindMaxHits": "리더 검색: 최대 일치 항목 수",
+    "budgets.readerFindMaxHitsHint": "‘스레드에서 찾기’가 중단하기 전에 수집하는 일치 항목의 최대 수입니다. 기본값: {0}. 범위: {1}–{2}.",
+    "budgets.readerFindMaxTextMiB": "리더 검색: 최대 텍스트 검사량 (MiB)",
+    "budgets.readerFindMaxTextMiBHint": "‘스레드에서 찾기’가 검색당 검사하는 최대 UTF-16 텍스트 한도입니다. 기본값: {0} MiB. 범위: {1}–{2} MiB."
   }
 }

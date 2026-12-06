@@ -164,7 +164,7 @@ public partial class ArchivePage
         ArchiveSearchRequest? appliedSearch = _appliedSearch;
         var appliedWork = _appliedWork;
         Action restoreDraft = CaptureSearchDraft();
-        int listOffset = _listOffset, listTotal = _listTotal, workFilter = _workFilter;
+        int listOffset = _listOffset, listTotal = _listTotal, listPageSize = _archivePageSize, workFilter = _workFilter;
         int mediaSort = _mediaSort;
         bool allVersions = _allVersions;
         var listRows = (ArchiveThreads.ItemsSource as IEnumerable<ArchiveThreadRow>)?.ToArray() ?? Array.Empty<ArchiveThreadRow>();
@@ -200,7 +200,16 @@ public partial class ArchivePage
             bool sameMediaRead = ReferenceEquals(media, _mediaRead) && ReferenceEquals(thread, _thread);
             if (!sameMediaRead) CancelMediaLoad();
             _busy = false;
-            _query = query; _appliedSearch = appliedSearch; _appliedWork = appliedWork; UpdateAppliedFilters(); _listOffset = listOffset; _listTotal = listTotal; _workFilter = workFilter;
+            int anchor = listOffset;
+            if ((selected ?? listLead) is { } anchorId)
+            {
+                int anchorIndex = Array.FindIndex(listRows, row => row.Summary.Id == anchorId);
+                if (anchorIndex >= 0) anchor = listOffset + anchorIndex;
+            }
+            int restoredOffset = listPageSize == _archivePageSize
+                ? AlignListOffset(listOffset, listTotal, _archivePageSize)
+                : AlignListOffset(anchor, listTotal, _archivePageSize);
+            _query = query; _appliedSearch = appliedSearch; _appliedWork = appliedWork; UpdateAppliedFilters(); _listOffset = restoredOffset; _listTotal = listTotal; _workFilter = workFilter;
             _mediaSort = mediaSort; _allVersions = allVersions;
             restoreDraft();
             ClearQuoteHistory();
@@ -216,7 +225,7 @@ public partial class ArchivePage
             ArchiveReferencesPage.Text = referencePage;
             ShowReferencesTab(referencesCount, present: backlinkPost != null && referencesCount == null);
             PreviousReferences.IsEnabled = backlinkPost != null && referenceOffset > 0;
-            NextReferences.IsEnabled = backlinkPost != null && referenceOffset + PageSize < referenceTotal;
+            NextReferences.IsEnabled = backlinkPost != null && referenceOffset + BacklinksPageSize < referenceTotal;
             CloseThreadFind();
             _thread = thread; _selectedThread = selected;
             ReaderSnapshotLoaded();
@@ -265,6 +274,8 @@ public partial class ArchivePage
                 FollowSavedMediaSelection();
             }
             if (readerAnchor != null) _ = RestoreReaderAnchorAsync(readerAnchor, restoreReaderFocus, preserveTab: true);
+            if (listPageSize != _archivePageSize && _listLoaded && appliedSearch != null && !_ended && !_busy && CanRead && _openReader != null && !IsFilenameSearchOpen)
+                _ = LoadListAsync(new ListLoad(appliedSearch, restoredOffset, appliedWork, ReloadShownThread: false));
         };
     }
 

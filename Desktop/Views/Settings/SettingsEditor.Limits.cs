@@ -146,6 +146,22 @@ public partial class SettingsEditor
             Config.ContactSheetMaxTilesDefault, Config.ContactSheetMaxTilesMinimum, Config.ContactSheetMaxTilesMaximum,
             config => config.ContactSheetMaxTiles, (config, value) => config.ContactSheetMaxTiles = value,
             "settings.unitCount", host: LimitsArchiveIndexDynamicRows, scope: SettingsResetScope.LimitsArchiveIndex);
+        AddCatalogLimitRow(nameof(Config.ArchivePageSize), "budgets.archivePageSize",
+            Config.ArchivePageSizeDefault, Config.ArchivePageSizeMinimum, Config.ArchivePageSizeMaximum,
+            config => config.ArchivePageSize, (config, value) => config.ArchivePageSize = value,
+            "settings.unitCount", host: LimitsArchiveIndexDynamicRows, scope: SettingsResetScope.LimitsArchiveIndex);
+        AddCatalogLimitRow(nameof(Config.ReaderFindMaxPosts), "budgets.readerFindMaxPosts",
+            Config.ReaderFindMaxPostsDefault, Config.ReaderFindMaxPostsMinimum, Config.ReaderFindMaxPostsMaximum,
+            config => config.ReaderFindMaxPosts, (config, value) => config.ReaderFindMaxPosts = value,
+            "settings.unitCount", host: LimitsArchiveIndexDynamicRows, scope: SettingsResetScope.LimitsArchiveIndex);
+        AddCatalogLimitRow(nameof(Config.ReaderFindMaxHits), "budgets.readerFindMaxHits",
+            Config.ReaderFindMaxHitsDefault, Config.ReaderFindMaxHitsMinimum, Config.ReaderFindMaxHitsMaximum,
+            config => config.ReaderFindMaxHits, (config, value) => config.ReaderFindMaxHits = value,
+            "settings.unitCount", host: LimitsArchiveIndexDynamicRows, scope: SettingsResetScope.LimitsArchiveIndex);
+        AddCatalogLimitRow(nameof(Config.ReaderFindMaxTextMiB), "budgets.readerFindMaxTextMiB",
+            Config.ReaderFindMaxTextMiBDefault, Config.ReaderFindMaxTextMiBMinimum, Config.ReaderFindMaxTextMiBMaximum,
+            config => config.ReaderFindMaxTextMiB, (config, value) => config.ReaderFindMaxTextMiB = value,
+            "settings.unitMiB", host: LimitsArchiveIndexDynamicRows, scope: SettingsResetScope.LimitsArchiveIndex);
         AddCatalogLimitRow(nameof(Config.PluginSourcesPerWorker), "budgets.pluginSourcesPerWorker",
             Config.PluginSourcesPerWorkerDefault, Config.PluginSourcesPerWorkerMinimum, Config.PluginSourcesPerWorkerMaximum,
             config => config.PluginSourcesPerWorker, (config, value) => config.PluginSourcesPerWorker = value,

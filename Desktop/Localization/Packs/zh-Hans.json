@@ -1045,7 +1045,7 @@
     "readerFind.invalid": "最多使用 512 个 UTF-16 码元；不支持 NUL。",
     "readerFind.searching": "正在搜索已保存的帖子…",
     "readerFind.count": "已选 {0} · 共 {1} 个匹配",
-    "readerFind.truncated": "已达到搜索上限；结果不完整",
+    "readerFind.truncated": "已达到搜索上限；结果不完整。可在“设置 → 存储和限制”中提高阅读器查找上限。",
     "readerFind.body": "正文",
     "readerFind.subject": "标题",
     "readerFind.list": "匹配列表",
@@ -7401,6 +7401,14 @@
     "tags.manage.confirmAliasesMany": "这些标签的别名也会被删除。",
     "tags.manage.confirmDeleteMany": "删除 {0} 个标签",
     "tags.manage.keepMany": "保留标签",
-    "tags.manage.deletedMany": "已删除 {0} 个标签。"
+    "tags.manage.deletedMany": "已删除 {0} 个标签。",
+    "budgets.archivePageSize": "归档列表：每页串数",
+    "budgets.archivePageSizeHint": "归档结果列表中每页加载的串数量。默认：{0}。范围：{1}–{2}。",
+    "budgets.readerFindMaxPosts": "阅读器查找：最多扫描的帖子数",
+    "budgets.readerFindMaxPostsHint": "“在串中查找”停止前最多扫描的可见帖子数量。默认：{0}。范围：{1}–{2}。",
+    "budgets.readerFindMaxHits": "阅读器查找：最多匹配数",
+    "budgets.readerFindMaxHitsHint": "“在串中查找”停止前最多收集的匹配结果数量。默认：{0}。范围：{1}–{2}。",
+    "budgets.readerFindMaxTextMiB": "阅读器查找：最多扫描的文本量 (MiB)",
+    "budgets.readerFindMaxTextMiBHint": "“在串中查找”每次搜索最多扫描的 UTF-16 文本预算。默认：{0} MiB。范围：{1}–{2} MiB。"
   }
 }
