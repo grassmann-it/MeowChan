@@ -14,6 +14,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Desktop.Theming;
 using Ursa.Controls;
 
 namespace MeowChan.Desktop;
@@ -884,9 +885,12 @@ public sealed class ActionToolBarPanel : StackPanel
         }
     }
 
-    // The token of the app's decorative lines (as the header row's); without the application resources (unit tests) nothing is drawn.
-    private IBrush? SeparatorBrush() =>
-        this.TryFindResource("Workspace.Border", ActualThemeVariant, out object? found) ? found as IBrush : null;
+    private IBrush? SeparatorBrush()
+    {
+        if (this.TryFindResource(DesignTokenKeys.LineStrong, ActualThemeVariant, out object? found) && found is IBrush line)
+            return line;
+        return this.TryFindResource("Workspace.Border", ActualThemeVariant, out found) ? found as IBrush : null;
+    }
 
     private void RefreshSeparatorBrush()
     {
@@ -897,18 +901,54 @@ public sealed class ActionToolBarPanel : StackPanel
     /// <summary>One line between two groups: a filled rectangle that is never hit, focused or announced.</summary>
     private sealed class GroupSeparatorMark : Control
     {
+        private TopLevel? _scaleOwner;
+
         public static readonly StyledProperty<IBrush?> FillProperty = AvaloniaProperty.Register<GroupSeparatorMark, IBrush?>(nameof(Fill));
         static GroupSeparatorMark() => AffectsRender<GroupSeparatorMark>(FillProperty);
         public GroupSeparatorMark() { IsHitTestVisible = false; Focusable = false; }
         public IBrush? Fill { get => GetValue(FillProperty); set => SetValue(FillProperty, value); }
+
+        protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+        {
+            base.OnAttachedToVisualTree(e);
+            _scaleOwner = TopLevel.GetTopLevel(this);
+            if (_scaleOwner != null) _scaleOwner.ScalingChanged += OnScalingChanged;
+            InvalidateVisual();
+        }
+
+        protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+        {
+            if (_scaleOwner != null) _scaleOwner.ScalingChanged -= OnScalingChanged;
+            _scaleOwner = null;
+            base.OnDetachedFromVisualTree(e);
+        }
+
+        private void OnScalingChanged(object? sender, EventArgs e) => InvalidateVisual();
+
         public override void Render(DrawingContext context)
         {
-            if (Fill is { } brush) context.FillRectangle(brush, new Rect(Bounds.Size));
+            if (Fill is not { } brush) return;
+            double hairline = DesignTokenContract.PhysicalHairlineDip(TopLevel.GetTopLevel(this)?.RenderScaling ?? 1.0);
+            double width = Math.Min(Bounds.Width, hairline);
+            double offset = (Bounds.Width - width) / 2;
+            // The centered rectangle can fall between pixel edges at fractional scaling.
+            using (context.PushRenderOptions(new RenderOptions { EdgeMode = EdgeMode.Aliased }))
+                context.FillRectangle(brush, new Rect(offset, 0, width, Bounds.Height));
         }
     }
 
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        ActualThemeVariantChanged += OnThemeChanged;
+        RefreshSeparatorBrush();
+    }
+
+    private void OnThemeChanged(object? sender, EventArgs e) => RefreshSeparatorBrush();
+
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        ActualThemeVariantChanged -= OnThemeChanged;
         // Return popup children before a template or host is discarded.
         if (Owner?.OverflowHost is Panel popup)
             foreach (Control item in popup.Children.ToArray()) { popup.Children.Remove(item); Children.Add(item); MarkReduced(item, false); }
