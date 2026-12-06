@@ -41,8 +41,15 @@ public partial class MainWindow
     private async Task ShowCompletedThreadsInArchiveAsync(CompletedThreadNotice[] completed)
     {
         if (_isClosing) return;
-        if (!NavigateWorkspace(WorkspacePage.Archive)) return;
-        if (completed.Length == 1)
-            await ArchivePage.RevealThreadInListAsync(completed[0].Id);
+        if (completed.Length != 1)
+        {
+            NavigateWorkspace(WorkspacePage.Archive);
+            return;
+        }
+        if (!NavigateWorkspace(WorkspacePage.Archive, activateArchive: false)) return;
+        await ArchivePage.ActivateAsync();
+        if (_isClosing || _selectedPage != WorkspacePage.Archive) return;
+        ArchivePage.ThreadReveal reveal = await ArchivePage.RevealThreadInListAsync(completed[0].Id);
+        if (reveal.RestoreSearch is { } restore && !_isClosing) ShowRevealedSearchToast(completed[0].Id, restore);
     }
 }
