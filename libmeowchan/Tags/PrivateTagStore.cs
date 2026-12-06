@@ -35,7 +35,10 @@ internal enum PrivateTagStoreError
     /// <summary>The write would grow the file past its configured size limit (<see cref="PrivateTagLimits.DocumentLimitBytes"/>).</summary>
     DocumentLimitReached,
     /// <summary>A merge named no other tag, named the target among the merged tags, or an undo did not fit this store.</summary>
-    InvalidMerge
+    InvalidMerge,
+    UnknownKind,
+    KindNameCollision,
+    CustomKindLimitReached
 }
 
 /// <summary>
@@ -66,14 +69,15 @@ internal sealed class PrivateTagStoreException : Exception
 /// separate thread and media assignments. There is no inheritance between the two target kinds.
 /// Membership does not assert that a thread or media occurrence exists in the archive.
 /// </summary>
-internal sealed class PrivateTagStoreSnapshot
+internal sealed partial class PrivateTagStoreSnapshot
 {
     private Dictionary<LocalMediaTagTarget, HashSet<TagId>>? _localIndex;
 
     internal PrivateTagStoreSnapshot(long revision, string fingerprint, IEnumerable<PrivateTagDefinition> tags,
         IEnumerable<PrivateThreadTagAssignment> threads, IEnumerable<PrivateMediaTagAssignment> media,
         LocalMediaRegistry? localRegistry = null, IEnumerable<PrivateLocalMediaTagAssignment>? local = null, int formatVersion = 1,
-        IEnumerable<PrivateTagAlias>? aliases = null, IEnumerable<PrivateTagFormerId>? formers = null)
+        IEnumerable<PrivateTagAlias>? aliases = null, IEnumerable<PrivateTagFormerId>? formers = null,
+        List<PrivateTagKindDefinition>? customKinds = null)
     {
         Revision = revision;
         Fingerprint = fingerprint;
@@ -85,6 +89,7 @@ internal sealed class PrivateTagStoreSnapshot
         FormatVersion = formatVersion;
         Aliases = Array.AsReadOnly((aliases ?? Array.Empty<PrivateTagAlias>()).ToArray());
         Formers = Array.AsReadOnly((formers ?? Array.Empty<PrivateTagFormerId>()).ToArray());
+        CustomKinds = customKinds is { Count: > 0 } ? Array.AsReadOnly(customKinds.ToArray()) : Array.Empty<PrivateTagKindDefinition>();
     }
 
     internal long Revision { get; }
@@ -135,9 +140,10 @@ internal sealed class PrivateTagStoreSnapshot
     private Dictionary<string, PrivateTagDefinition>? _byKey;
     /// <summary>SHA-256 of the committed file bytes; the empty store hashes zero bytes.</summary>
     internal string Fingerprint { get; }
-    /// <summary>1 for a v1 (or missing) document, 2 once a local write upgraded it. v2 stays v2.</summary>
+    /// <summary>Committed document format (1 for a missing document); upgrades are sticky.</summary>
     internal int FormatVersion { get; }
     internal IReadOnlyList<PrivateTagDefinition> Tags { get; }
+    internal IReadOnlyList<PrivateTagKindDefinition> CustomKinds { get; }
     internal IReadOnlyList<PrivateThreadTagAssignment> ThreadAssignments { get; }
     /// <summary>Exact bound attachment-version assignments only. Local assignments are in <see cref="LocalAssignments"/>.</summary>
     internal IReadOnlyList<PrivateMediaTagAssignment> MediaAssignments { get; }
@@ -273,7 +279,7 @@ internal enum PrivateTagWritePhase { BeforeBackupCheck, BeforeReplace, AfterRepl
 
 /// <summary>
 /// Profile-owned persistence for own tags (contracts: private-tag-store-v1, private-tag-store-v2 with the
-/// local-media-occurrence-v1 registry, v3 with aliases and tag merging, v4 with review ownership). One JSON document,
+/// local-media-occurrence-v1 registry, v3 with aliases and tag merging, v4 with review ownership, v5 with kinds). One JSON document,
 /// rewritten atomically with a backup, guarded by the profile lease and store-writer admission.
 /// Invalid or newer documents are never overwritten. No transfer, no source tags and no
 /// archive-existence checks live here.
@@ -284,6 +290,7 @@ internal sealed partial class PrivateTagStore
     // Permanent copy of the v1 bytes taken by the first write that upgrades v1 to v2 (the way back to 1.0.2).
     // Created once, never rewritten, rotated or deleted by this store; unlike ".bak" it survives every later write.
     internal const string V1BackupFileName = "private-tags.v1.bak";
+    internal const string PreKindBackupFileName = "private-tags.before-v5.bak";
     // Defensive work bounds, not promised product quotas. Tags and bytes are read ceilings; the write limits below them
     // are settings (PrivateTagLimits). The per-item and assignment bounds stay fixed technical limits: a tag name has at
     // most 128 scalars / 512 UTF-8 bytes (PrivateTagName), and there are at most 50,000 thread, 50,000 bound media and
@@ -304,6 +311,8 @@ internal sealed partial class PrivateTagStore
     // v3 adds "Aliases" (other names of tags; merges keep the merged-away names there). Written only once an alias exists, then sticky.
     private const int AliasVersion = 3;
     private const int ReviewVersion = 4;
+    internal const int KindVersion = 5;
+    internal const int MaximumReadableVersion = KindVersion;
     /// <summary>Read ceiling of aliases, a fixed technical bound like the assignment counts; the document size limit governs growth.</summary>
     internal const int MaximumAliases = PrivateTagCatalog.MaximumDefinitions;
     private const string Invalid = "The private tag index is invalid.";
@@ -421,6 +430,8 @@ internal sealed partial class PrivateTagStore
         internal int Version = BoundOnlyVersion;
         internal long Revision;
         internal PrivateTagCatalog Catalog = new();
+        internal List<PrivateTagKindDefinition>? CustomKinds;
+        internal bool KindChanged;
         internal readonly List<PrivateThreadTagAssignment> Threads = new();
         internal readonly HashSet<PrivateThreadTagAssignment> ThreadSet = new();
         internal readonly List<PrivateMediaTagAssignment> Media = new();
@@ -459,7 +470,7 @@ internal sealed partial class PrivateTagStore
 
         internal PrivateTagStoreSnapshot Snapshot(byte[] bytes) =>
             new(Revision, Convert.ToHexString(SHA256.HashData(bytes)), Catalog.Definitions, Threads, Media,
-                new LocalMediaRegistry(Occurrences), Local, Version, Aliases, Formers);
+                new LocalMediaRegistry(Occurrences), Local, Version, Aliases, Formers, CustomKinds);
 
         /// <summary>The tag a typed name stands for: by name, else through an alias (exact, then fold). Null: none.</summary>
         internal PrivateTagDefinition? Resolve(PrivateTagName name) =>
@@ -470,6 +481,7 @@ internal sealed partial class PrivateTagStore
         internal void ReplaceContent(Model other)
         {
             Catalog = other.Catalog;
+            CustomKinds = other.CustomKinds;
             Threads.Clear(); Threads.AddRange(other.Threads);
             ThreadSet.Clear(); ThreadSet.UnionWith(other.ThreadSet);
             Media.Clear(); Media.AddRange(other.Media);
@@ -534,16 +546,17 @@ internal sealed partial class PrivateTagStore
         return Mutate(admission, expectedRevision, token, model => Define(model, parsed));
     }
 
-    private (bool Changed, TagId Tag) Define(Model model, PrivateTagName name)
+    private (bool Changed, TagId Tag) Define(Model model, PrivateTagName name, PrivateTagKind kind = default)
     {
         // A merged-away name resolves to the tag it was merged into.
         if (model.Resolve(name) is { } existing) return (false, existing.Id);
         RequireTagRoom(model);
         TagId id = new(Guid.NewGuid());
         if (!model.Catalog.TryDefine(id, name, model.Catalog.Revision, out PrivateTagCatalog next,
-            out PrivateTagCatalogError error))
+            out PrivateTagCatalogError error, kind))
             throw new PrivateTagStoreException(Map(error));
         model.Catalog = next;
+        if (kind != PrivateTagKind.Unassigned) model.KindChanged = true;
         return (true, id);
     }
 
@@ -1169,8 +1182,8 @@ internal sealed partial class PrivateTagStore
     {
         (Model model, byte[] bytes) = Read();
         if (!model.RelocateOccurrences(threads, source, destination, allowedNames)) return null;
-        byte[] next = PrepareMutation(model, bytes.Length, out bool upgradesV1, ignoreConfiguredLimit: true);
-        return () => PublishMutation(model, bytes, next, upgradesV1, CancellationToken.None);
+        byte[] next = PrepareMutation(model, bytes.Length, out int priorVersion, ignoreConfiguredLimit: true);
+        return () => PublishMutation(model, bytes, next, priorVersion, CancellationToken.None);
     }
 
     private PrivateTagCommit Mutate(ProfileAdmissionToken admission, long? expectedRevision, CancellationToken token,
@@ -1190,13 +1203,13 @@ internal sealed partial class PrivateTagStore
                 throw new PrivateTagStoreException(PrivateTagStoreError.StaleRevision);
             (bool changed, TagId tag) = change(model, bytes);
             if (!changed) return new PrivateTagCommit(false, tag, model.Snapshot(bytes));
-            byte[] next = PrepareMutation(model, bytes.Length, out bool upgradesV1);
+            byte[] next = PrepareMutation(model, bytes.Length, out int priorVersion);
             beforePublish?.Invoke();
-            return new PrivateTagCommit(true, tag, PublishMutation(model, bytes, next, upgradesV1, token));
+            return new PrivateTagCommit(true, tag, PublishMutation(model, bytes, next, priorVersion, token));
         });
     }
 
-    private byte[] PrepareMutation(Model model, int priorLength, out bool upgradesV1, bool ignoreConfiguredLimit = false)
+    private byte[] PrepareMutation(Model model, int priorLength, out int priorVersion, bool ignoreConfiguredLimit = false)
     {
         if (model.Revision == long.MaxValue)
             throw new PrivateTagStoreException(PrivateTagStoreError.RevisionOverflow);
@@ -1204,13 +1217,19 @@ internal sealed partial class PrivateTagStore
         // A newer or damaged backup must never be rotated away by this writer.
         try { CheckBackup(); }
         catch (FileNotFoundException) { }
-        return PrepareWrite(model, priorLength, out upgradesV1, ignoreConfiguredLimit);
+        priorVersion = model.Version;
+        return PrepareWrite(model, priorLength, ignoreConfiguredLimit);
     }
 
-    private PrivateTagStoreSnapshot PublishMutation(Model model, byte[] prior, byte[] next, bool upgradesV1, CancellationToken token)
+    private PrivateTagStoreSnapshot PublishMutation(Model model, byte[] prior, byte[] next, int priorVersion, CancellationToken token)
     {
         // The exact v1 bytes are secured before the replace; ".bak" alone would lose them at the next write.
-        if (upgradesV1) KeepV1Backup(prior, token);
+        if (prior.Length > 0 && model.Version > priorVersion)
+        {
+            // Keep the established v1 recovery path as well as the immediate predecessor of v5.
+            if (priorVersion == BoundOnlyVersion) KeepV1Backup(prior, token);
+            if (model.Version == KindVersion) KeepPreKindBackup(prior, token);
+        }
         WritePhaseForTests?.Invoke(PrivateTagWritePhase.BeforeReplace);
         // One atomic replace publishes registrations together with the assignments that name them.
         // The serialized bytes are written as UTF-8 directly, without a string round trip (P-062).
@@ -1225,14 +1244,14 @@ internal sealed partial class PrivateTagStore
         return model.Snapshot(next);
     }
 
-    private byte[] PrepareWrite(Model model, int priorLength, out bool upgradesV1, bool ignoreConfiguredLimit = false)
+    private byte[] PrepareWrite(Model model, int priorLength, bool ignoreConfiguredLimit = false)
     {
         model.PruneReviewOwnership();
         model.Revision++;
         // The first committed local data upgrades to v2, the first alias to v3. Versions stay sticky.
         int needed = model.Aliases.Count > 0 || model.Formers.Count > 0 ? AliasVersion : model.HasLocalData ? LocalVersion : BoundOnlyVersion;
         if (model.LastReview is not null) needed = ReviewVersion;
-        upgradesV1 = needed > BoundOnlyVersion && model.Version == BoundOnlyVersion && priorLength > 0;
+        if (model.KindChanged) needed = KindVersion;
         model.Version = Math.Max(model.Version, needed);
         byte[] next = Serialize(model);
         // Only growth past the configured limit is refused, so removals still work after the limit was lowered.
@@ -1408,16 +1427,26 @@ internal sealed partial class PrivateTagStore
                 LocalVersion => ["Version", "Revision", "Tags", "Threads", "Media", "LocalOccurrences", "LocalMedia"],
                 AliasVersion => ["Version", "Revision", "Tags", "Threads", "Media", "LocalOccurrences", "LocalMedia", "Aliases"],
                 ReviewVersion => ["Version", "Revision", "Tags", "Threads", "Media", "LocalOccurrences", "LocalMedia", "Aliases", "LastReview"],
+                KindVersion => ["Version", "Revision", "Tags", "Threads", "Media", "LocalOccurrences", "LocalMedia", "Aliases", "LastReview", "CustomKinds"],
                 _ => throw new InvalidDataException(Invalid)
             });
             Model model = new() { Version = version, Revision = root.GetProperty("Revision").GetInt64() };
             if (model.Revision < 0) throw new InvalidDataException(Invalid);
+            if (version == KindVersion) model.CustomKinds = ReadCustomKinds(root);
+            var customIds = model.CustomKinds is { Count: > 0 } kinds ? kinds.Select(item => item.Id).ToHashSet() : null;
 
             List<PrivateTagDefinition> tags = new();
             HashSet<TagId> ids = new();
             foreach (JsonElement item in Items(root.GetProperty("Tags"), MaximumTags))
             {
-                CheckObject(item, ["Id", "Name"]);
+                PrivateTagKind kind = default;
+                if (version == KindVersion && item.ValueKind == JsonValueKind.Object && item.TryGetProperty("Kind", out JsonElement value))
+                {
+                    CheckObject(item, ["Id", "Name", "Kind"]);
+                    if (!PrivateTagKind.TryParse(Text(value), out kind) || kind.IsCustom && customIds?.Contains(kind) != true)
+                        throw new InvalidDataException(Invalid);
+                }
+                else CheckObject(item, ["Id", "Name"]);
                 TagId id = ReadTagId(item.GetProperty("Id"));
                 string text = Text(item.GetProperty("Name"));
                 // Stored names are canonical: they must round-trip through the name rule unchanged.
@@ -1425,7 +1454,7 @@ internal sealed partial class PrivateTagStore
                     || !string.Equals(name!.Display, text, StringComparison.Ordinal)
                     || !ids.Add(id))
                     throw new InvalidDataException(Invalid);
-                tags.Add(new(id, name));
+                tags.Add(new(id, name) { Kind = kind });
             }
             // One linear build with the catalog's own rules (name collisions, capacity) instead of a copy per tag.
             if (!PrivateTagCatalog.TryCreate(tags, out PrivateTagCatalog? catalog, out _)) throw new InvalidDataException(Invalid);
@@ -1467,7 +1496,8 @@ internal sealed partial class PrivateTagStore
             }
             if (version >= LocalVersion) ParseLocal(root, model);
             if (version >= AliasVersion) ParseAliases(root, model);
-            if (version >= ReviewVersion) model.LastReview = ReadReviewReceipt(root, model.Revision);
+            if (version == ReviewVersion || version == KindVersion && root.GetProperty("LastReview").ValueKind != JsonValueKind.Null)
+                model.LastReview = ReadReviewReceipt(root, model.Revision);
             return model;
         }
         catch (Exception error) when (error is JsonException or DecoderFallbackException or ArgumentException
@@ -1559,7 +1589,7 @@ internal sealed partial class PrivateTagStore
     }
 
     /// <summary>
-    /// Validates complete document bytes with the canonical parser (v1, v2 or v3), for protection inventories that must
+    /// Validates complete document bytes with the canonical parser, for protection inventories that must
     /// not accept what the store itself would reject. Throws <see cref="InvalidDataException"/>; returns the version.
     /// </summary>
     internal static int ValidateDocumentBytes(byte[] bytes)
@@ -1626,6 +1656,7 @@ internal sealed partial class PrivateTagStore
                 writer.WriteStartObject();
                 writer.WriteString("Id", tag.Id.Value.ToString("D"));
                 writer.WriteString("Name", tag.Name.Display);
+                if (tag.Kind != PrivateTagKind.Unassigned) writer.WriteString("Kind", tag.Kind.Key);
                 writer.WriteEndObject();
             }
             writer.WriteEndArray();
@@ -1700,6 +1731,8 @@ internal sealed partial class PrivateTagStore
                 writer.WriteNumber("Revision", receipt.Revision);
                 writer.WriteEndObject();
             }
+            else if (model.Version == KindVersion) writer.WriteNull("LastReview");
+            if (model.Version == KindVersion) WriteCustomKinds(writer, model.CustomKinds);
             writer.WriteEndObject();
         }
         return buffer.WrittenSpan.ToArray();

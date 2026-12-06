@@ -57,7 +57,7 @@ public sealed partial class TaggingPage
     {
         tiles = taggable.Select(row => TaggingThumbnails.TileOf(Effective(row.Item))).ToArray();
         if (TagServices is not { } services || tiles.Count == 0) return null;
-        return new MediaSelectionTagSession(MediaLibraryTagging.Candidates(tiles), services.Load, services.DefineAndSetMany, services.SetMany);
+        return new MediaSelectionTagSession(MediaLibraryTagging.Candidates(tiles), services);
     }
 
     private TagContext TagContextFor(TaggingQueueRow lead, bool selection)

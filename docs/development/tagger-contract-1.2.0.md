@@ -181,7 +181,7 @@ tagging-page package and must then follow the settings checklist: EN/DE texts,
 - Acceptance and undo of an acceptance first persist a `Prepared` operation
   in `tag-suggestions.json`. A second atomic write publishes the private
   assignments and a receipt with the operation ID and new private revision in
-  `private-tags.json` (version 4, with versions 1–3 still readable). Finalization
+  `private-tags.json` (version 4 or later; [v5](private-tag-kinds.md) preserves the receipt and ownership fields). Finalization
   records `Completed` and the review event in one suggestion-store write.
   Each terminal operation advances the suggestion revision once. Review
   preflight checks both possible terminal documents against the existing

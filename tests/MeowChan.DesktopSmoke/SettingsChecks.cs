@@ -317,7 +317,7 @@ internal static class SettingsChecks
                 Texts.SetLanguage(language);
                 foreach (string name in new[] { "RecheckTimerInput", "BandwidthInput", "ParallelDownloadsInput", "ReserveInput",
                     "ProductionWorkersInput", "WorkerIdleMinutesInput", "SourceHeapMiBInput", "FilterHeapMiBInput",
-                    "PrivateTagLimitInput", "PrivateTagFileMiBInput", "MediaIndexCacheMiBInput", "JournalStartupCacheMiBInput",
+                    "PrivateTagLimitInput", "PrivateTagFileMiBInput", "PrivateTagCustomKindLimitInput", "MediaIndexCacheMiBInput", "JournalStartupCacheMiBInput",
                     "FavoriteEntryLimitInput", "FavoriteFileLimitMiBInput", "PostBookmarkLimitInput", "SavedSearchLimitInput", "ReaderGroupLimitInput", "ProfileRegistryLimitInput", "SourcesWatchPreviewRowsInput", "ExportConfirmFilesInput", "ExportConfirmGiBInput", "PosterCacheLimitMiBInput", "PosterCacheFileLimitInput", "AudioProbeCacheLimitMiBInput", "AudioProbeCacheEntriesInput", "ThumbnailCacheTilesInput", "GalleryImageCacheMiBInput", "GalleryPreloadAheadInput", "GalleryPreloadBehindInput", "ImageTileDiskCacheMiBInput", "PixelBufferReleaseSecondsInput", "ClipboardUrlLimitInput", "ClipboardTextLimitKiBInput", "ImportMaxFilesPerBatchInput", "ImportMaxBatchGiBInput", "ImportMaxFileMiBInput", "ImportMaxTotalFilesInput", "ImportCatalogLimitMiBInput", "ImportMaxTagsPerBatchInput", "ImportMaxBatchesInput", "MediaIndexMaxEntriesInput", "MediaIndexMaxThreadsInput" })
                 {
                     Console.WriteLine($"SMOKE settings field begin: language={language}; field={name}; window={window.Bounds}; state={window.WindowState}.");

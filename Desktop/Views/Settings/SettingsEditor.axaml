@@ -1888,6 +1888,18 @@
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="PrivateTagCustomKindLimitFieldLabel" Text="{Binding PrivateTagCustomKindLimitLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding PrivateTagCustomKindLimitHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <desktop:SettingsNumberInput x:Name="PrivateTagCustomKindLimitInput" Value="{Binding PrivateTagCustomKindLimit, Mode=TwoWay}" Minimum="1" Maximum="128" Increment="1" AutomationProperties.LabeledBy="{Binding ElementName=PrivateTagCustomKindLimitFieldLabel}" AutomationProperties.Name="{Binding PrivateTagCustomKindLimitLabel}" AutomationProperties.HelpText="{Binding PrivateTagCustomKindLimitHelp}" />
+                                <TextBlock x:Name="PrivateTagCustomKindLimitInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="MediaIndexCacheMiBFieldLabel" Text="{Binding MediaIndexCacheMiBLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding MediaIndexCacheMiBHint}" Classes="workspace-help" TextWrapping="Wrap" />
                             </StackPanel>

@@ -23,6 +23,7 @@ using MeowChan.Favorites;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Gallery;
+using MeowChan.Tags;
 
 namespace MeowChan;
 
@@ -477,6 +478,23 @@ public partial class MainWindow
             MediaProvenanceText.LocalSize(entry.Asset.Length),
             "SHA-256: " + entry.Asset.Sha256
         };
+        string provider = BooruText.ProviderDisplayName(identity, openedServices?.Search.ProviderName ?? disabledServices?.Source.Name);
+        bool PromotionAllowed() => Allowed() && generation == GalleryContentGeneration();
+        MediaTagSubject? subject = MediaTagSubjects.Of(entry);
+        async Task<Func<CancellationToken, Task>?> Promote(Window owner, IReadOnlyList<BooruPostClaimTag> tags, CancellationToken token)
+        {
+            if (subject is null || !PromotionAllowed() || tags.Count == 0) return null;
+            PrivateTagStoreSnapshot snapshot = _session.GetPublishedPrivateTagSnapshot().Snapshot
+                ?? throw new PrivateTagStoreException(PrivateTagStoreError.TargetUnavailable);
+            var inputs = tags.Select(tag => new TagRuleInput(tag.Name, subject,
+                new TagRuleOrigin.Booru(tag.Category, DesktopSessionHost.HasExplicitBooruGeneral(identity)))).ToArray();
+            TagRulePreview preview = await _session.PreviewTagPromotionAsync(inputs, snapshot.Revision, PromotionAllowed, token);
+            if (!PromotionAllowed() || !owner.IsVisible || !await TagPromotionDialog.ConfirmAsync(owner, preview, snapshot,
+                row => ($"{provider} · {identity.InstanceId}", row.Input.OriginalName + " · "
+                    + BooruMessages.TagCategory(((TagRuleOrigin.Booru)row.Input.Origin).Category)), token)) return null;
+            var result = await _session.ApplyTagPromotionAsync(preview, PromotionAllowed, token);
+            return result.Undo is { } undo ? async ct => { await _session.UndoTagPromotionAsync(undo, PromotionAllowed, ct); } : null;
+        }
         BooruMediaDetailsDialog dialog = new(identity.PostId, file, details,
             url => OpenProviderPageForTests?.Invoke(url) ?? ExternalLauncher.OpenAsync(url.AbsoluteUri),
             async url =>
@@ -507,7 +525,7 @@ public partial class MainWindow
                 if (!EnsureBooruPage(openDisabledBooru: disabledServices is not null) || _booruPage is not { } page) return false;
                 await page.SearchTabsReady;
                 return !_isClosing && ReferenceEquals(_booruPage, page) && owner.IsVisible;
-            }, BooruText.ProviderDisplayName(identity, openedServices?.Search.ProviderName ?? disabledServices?.Source.Name), Allowed);
+             }, provider, Allowed, subject is null ? null : Promote);
         BooruDetailsWindow = dialog;
         try { await dialog.ShowDialog(this); }
         finally

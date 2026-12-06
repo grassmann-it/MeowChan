@@ -155,6 +155,7 @@ internal sealed partial class TagSuggestionStore
     internal const string Format = "meowchan-tag-suggestions";
     internal const int FormatVersion = 1;
     private const int JournalVersion = 2;
+    internal const int BatchJournalVersion = 3;
     internal const string TaggedOutcome = "Tagged";
     /// <summary>Fixed read ceiling (the maximum of <see cref="TagSuggestionSettings.StoreLimitMiBRange"/>).</summary>
     internal const long MaximumBytes = 256L * 1024 * 1024;
@@ -352,7 +353,7 @@ internal sealed partial class TagSuggestionStore
             Document? document = JsonSerializer.Deserialize<Document>(bytes, JsonOptions);
             if (document is null || document.Format != Format || document.Version is null)
                 return _current = Failed("The tag suggestion file has an unknown format.");
-            if (document.Version is not (FormatVersion or JournalVersion))
+            if (document.Version is not (FormatVersion or JournalVersion or BatchJournalVersion))
                 return _current = Failed("The tag suggestion file was written by a newer version.", TagSuggestionStoreState.Unsupported);
             document.Check();
             return _current = document.ToSnapshot();
@@ -434,7 +435,8 @@ internal sealed partial class TagSuggestionStore
         internal static Document From(TagSuggestionSnapshot snapshot) => new()
         {
             Format = TagSuggestionStore.Format,
-            Version = snapshot.Reviews.Count == 0 ? FormatVersion : JournalVersion,
+            Version = snapshot.Reviews.Count == 0 ? FormatVersion
+                : snapshot.Reviews.Any(review => review.AdditionalSuggestionIds is not null) ? BatchJournalVersion : JournalVersion,
             Revision = snapshot.Revision,
             NextId = snapshot.NextId,
             NextSequence = snapshot.NextSequence,

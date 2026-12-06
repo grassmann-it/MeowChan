@@ -86,8 +86,10 @@ public sealed class TagReviewJournalTests
         }
     }
 
-    [Fact]
-    public void RestartedUndoRemovesOnlySurvivingOwnedAssignments()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RestartedUndoRemovesOnlySurvivingOwnedAssignments(bool upgradeKinds)
     {
         using TempDirectory temp = new();
         Guid accept = Guid.NewGuid(), undo = Guid.NewGuid();
@@ -114,6 +116,15 @@ public sealed class TagReviewJournalTests
             tags.DefineAndSetMediaSubjects("claimed", [subject]);
             tags.DefineAndSetMediaSubjects("canonical", [other, handedOver]);
             tags.DefineAndSetMediaSubjects("manual", [subject]);
+            if (upgradeKinds)
+            {
+                var snapshot = tags.ReadSnapshot();
+                Assert.Equal(4, snapshot.FormatVersion);
+                TagId canonical = snapshot.Resolve("canonical", out _)!.Id;
+                var receipt = tags.LastReviewReceipt();
+                Assert.Equal(5, tags.SetKind(canonical, PrivateTagKind.Artist, snapshot.Revision).Snapshot.FormatVersion);
+                Assert.Equal(receipt, tags.LastReviewReceipt());
+            }
         }
 
         using (ProfileLease lease = ProfileLease.Acquire(temp.Path))
@@ -131,6 +142,8 @@ public sealed class TagReviewJournalTests
             Assert.Equal(["claimed", "existing", "manual", "reassigned"], Names(tags.ReadSnapshot(), subject));
             Assert.Equal(["canonical"], Names(tags.ReadSnapshot(), other));
             Assert.Equal(["canonical"], Names(tags.ReadSnapshot(), handedOver));
+            if (upgradeKinds)
+                Assert.Equal(PrivateTagKind.Artist, tags.ReadSnapshot().Resolve("canonical", out _)!.Kind);
             long revision = tags.ReadSnapshot().Revision;
             Assert.Equal(TagReviewStatus.Completed, suggestions.UndoReview(undo, accept, accepted.Revision).Operation.Status);
             Assert.Equal(revision, tags.ReadSnapshot().Revision);

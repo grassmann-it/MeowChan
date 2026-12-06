@@ -41,7 +41,7 @@ internal static class BooruMediaCatalog
         ("booru.media.finding.watcherRemoved", "watcher removed", "Suchbeobachtung entfernt"),
         ("booru.media.finding.watcherState", "watcher: {0}", "Suchbeobachtung: {0}"),
         ("booru.media.findings.note", "Removing a watcher or the provider does not remove saved media or this information.", "Das Entfernen einer Suchbeobachtung oder des Anbieters entfernt weder gespeicherte Medien noch diese Angaben."),
-        ("booru.media.sourceTags.note", "Read-only data from the provider. These are not your own tags and are never saved as your tags.", "Nur lesbare Angaben des Anbieters. Das sind keine eigenen Tags und sie werden nie als eigene Tags gespeichert."),
+        ("booru.media.sourceTags.note", "Read-only provider data, separate from your private tags.", "Nur lesbare Angaben des Anbieters, getrennt von deinen privaten Tags."),
         ("booru.media.tags.none", "The provider lists no tags for this post.", "Der Anbieter nennt für diesen Post keine Tags."),
         ("booru.media.ownTags.heading", "Own tags", "Eigene Tags"),
         ("booru.media.ownTags.unavailable", "Own tags cannot be added to downloaded provider media yet.", "Eigene Tags lassen sich für heruntergeladene Anbieter-Medien noch nicht vergeben."),

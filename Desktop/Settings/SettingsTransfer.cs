@@ -187,6 +187,7 @@ public static class SettingsTransfer
             ShrinkWindowForBarebones = source.ShrinkWindowForBarebones,
             PrivateTagLimit = source.PrivateTagLimit,
             PrivateTagFileLimitMiB = source.PrivateTagFileLimitMiB,
+            PrivateTagCustomKindLimit = source.PrivateTagCustomKindLimit,
             MediaIndexCacheLimitMiB = source.MediaIndexCacheLimitMiB,
             WriterManifestCacheMiB = source.WriterManifestCacheMiB,
             JournalStartupCacheMiB = source.JournalStartupCacheMiB,

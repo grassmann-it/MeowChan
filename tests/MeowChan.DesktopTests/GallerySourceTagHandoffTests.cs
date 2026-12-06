@@ -11,6 +11,7 @@ using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Updates;
 using MeowChan.Gallery;
 using MeowChan.Persistence;
+using MeowChan.Tags;
 
 namespace MeowChan.DesktopTests;
 
@@ -20,6 +21,32 @@ public sealed class GallerySourceTagHandoffTests
     private const string Source = "konachan";
     private const string Owner = "meowchan.official.moebooru";
     private const string Tag = "blue_sky";
+
+    [Fact]
+    public void MarkedSourceTagIsNotPrivateUntilItsSeparatePreviewIsConfirmed() =>
+        WithGalleryDetails(BooruPostKey.DefaultInstance, active: true, async (host, _, dialog) =>
+        {
+            Button promote = Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), button => button.Name == "BooruPromoteTags");
+            Assert.True(promote.IsEnabled);
+            Click(promote);
+            await BooruTestSupport.WaitAsync(() => dialog.OwnedWindows.Any(child => child.IsVisible), "source tag preview");
+            Window preview = Assert.Single(dialog.OwnedWindows.Where(child => child.IsVisible));
+            preview.UpdateLayout();
+            var labels = preview.GetVisualDescendants().OfType<TextBlock>().Select(block => block.Text).OfType<string>().ToArray();
+            Assert.Contains(labels, label => label.Contains(BooruPostKey.DefaultInstance, StringComparison.Ordinal));
+            Assert.Contains(Texts.T("tags.entry.new", Tag) + " · " + Texts.T("privateTagKind.general"), labels);
+            Assert.Empty(host.GetPublishedPrivateTagSnapshot().Snapshot!.Tags);
+
+            Click(Assert.Single(preview.GetVisualDescendants().OfType<Button>(), button => button.Name == "ConfirmTagPromotion"));
+            var undo = Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), button => button.Name == "BooruUndoPromotion");
+            await BooruTestSupport.WaitAsync(() => undo.IsVisible && undo.IsEnabled, "confirmed private tag");
+            var written = host.GetPublishedPrivateTagSnapshot().Snapshot!;
+            Assert.Equal(PrivateTagKind.General, Assert.Single(written.Tags).Kind);
+            Assert.Single(written.LocalAssignments);
+            Click(undo);
+            await BooruTestSupport.WaitAsync(() => !undo.IsVisible, "undo of source adoption");
+            Assert.Empty(host.GetPublishedPrivateTagSnapshot().Snapshot!.LocalAssignments);
+        });
 
     [Fact]
     public void InstalledSourceBecomingActiveBeforeClickKeepsGalleryDetailsOpen()

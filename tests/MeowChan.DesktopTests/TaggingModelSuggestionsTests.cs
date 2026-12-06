@@ -3,6 +3,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
+using MeowChan.Gallery;
 using MeowChan.Interfaces;
 using MeowChan.Tags;
 
@@ -43,6 +44,49 @@ public sealed class TaggingModelSuggestionsTests
         store.Decide([review.Rows[0].Id], TagSuggestionState.Rejected, snapshot.Revision);
         Assert.True(availability.Contains(hash, 100, 95)); // Decided history remains visible above the current threshold.
         Assert.Same(availability, await host.LoadTagSuggestionAvailabilityAsync(CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task ModelBatchRechecksTheBoundaryAfterLocalVerificationAndUndoReopensTheBatch()
+    {
+        using TempDirectory directory = new();
+        await using DesktopSessionHost host = new(directory.Path, Array.Empty<IImageBoard>());
+        await host.StartAsync();
+        string hash = new('a', 64);
+        var entry = new MediaLibraryEntry(new ResourceId("source", "board", "42"), "42", 1, DateTimeOffset.UnixEpoch, null,
+            null, null, null, null, null, directory.Path, new string('b', 64), hash, 100, "media", "original", "file.png",
+            SavedMediaKind.Image, MediaLibraryPresence.Present, true, false, LocalSlot: "file.png");
+        var subject = Assert.IsType<MediaTagSubject.Local>(MediaTagSubjects.Of(entry));
+        var suggestions = new TagSuggestionStore(host.ProfileLeaseForTests);
+        var origin = new TagSuggestionProvenance("test-adapter", "test-tagger", "1", "test-model", "r1");
+        var pending = suggestions.CommitRuns([new(hash, 100, origin, TagSuggestionStore.TaggedOutcome,
+            [new("author", "Artist", .9), new("series", "Copyright", .8)])]);
+        byte[] journal = File.ReadAllBytes(suggestions.FilePath);
+        bool allowed = true;
+        bool Current() => allowed;
+        host.LocalMediaChecksForTests = (observations, _) =>
+        {
+            Assert.Single(observations); // One verification for both selected names.
+            allowed = false;
+            return Task.FromResult<IReadOnlyList<LocalMediaCheck>>([LocalMediaCheck.Verified]);
+        };
+        var token = CancellationToken.None;
+        var preview = await host.PreviewTagPromotionAsync(pending.PendingFor(subject, 100, .35), 0, Current, token);
+
+        var refusal = await Assert.ThrowsAsync<PrivateTagStoreException>(() => host.AcceptTagPromotionAsync(preview, entry, Current, token));
+        Assert.Equal(PrivateTagStoreError.TargetUnavailable, refusal.Error);
+        Assert.Equal(journal, File.ReadAllBytes(suggestions.FilePath));
+        Assert.False(File.Exists(Path.Combine(directory.Path, PrivateTagStore.FileName)));
+
+        allowed = true;
+        host.LocalMediaChecksForTests = (_, _) => Task.FromResult<IReadOnlyList<LocalMediaCheck>>([LocalMediaCheck.Verified]);
+        var accepted = await host.AcceptTagPromotionAsync(preview, entry, Current, token);
+        var reopened = await host.LoadTagSuggestionsAsync(hash, 100, token, subject);
+        Assert.Equal(accepted.Operation.OperationId, reopened.Undo);
+        Assert.Equal(2, host.GetPublishedPrivateTagSnapshot().Snapshot!.TagsOf(subject).Count);
+        await host.UndoTagReviewAsync(reopened.Undo!.Value, reopened.Revision, Current, token);
+        Assert.Empty(host.GetPublishedPrivateTagSnapshot().Snapshot!.TagsOf(subject));
+        Assert.All(suggestions.Load().Suggestions, row => Assert.Equal(TagSuggestionState.Pending, row.State));
     }
 
     [Fact]
