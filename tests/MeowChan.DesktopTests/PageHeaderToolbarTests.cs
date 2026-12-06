@@ -3,9 +3,14 @@ using System.Text.Json;
 using System.Xml.Linq;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
+using Avalonia.Threading;
+using MeowChan.Archive;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.WorkViews;
+using Ursa.Controls;
 
 namespace MeowChan.DesktopTests;
 
@@ -81,6 +86,69 @@ public sealed class PageHeaderToolbarTests
         Assert.True(bar.Bounds.Right <= 600 + 0.5);
         Assert.True(bar.Bounds.Left >= inline.Children[0].Bounds.Right - 0.5, "the bar never overlaps the title");
     }
+
+    [Theory]
+    [InlineData("en")]
+    [InlineData("de")]
+    public void TheRealArchiveHeaderKeepsRefreshInlineUntilTheWorkViewMovesIt(string language) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        string previousLanguage = Texts.Language;
+        ArchivePage? page = null;
+        Window? window = null;
+        try
+        {
+            Texts.SetLanguage(language);
+            page = new ArchivePage(_ => Task.FromResult<ArchiveReader>(null!), (_, _) => Task.CompletedTask, _ => { })
+            {
+                IsAvailable = true,
+                ArchiveColumnModePreference = WorkViewSetting.AdvancedName
+            };
+            window = new Window { Width = 1400, Height = 800, Content = page };
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            Layout();
+
+            PageHeader header = Assert.IsType<PageHeader>(page.FindControl<Control>("ArchivePageHeader"));
+            ActionToolBar bar = Assert.IsType<ActionToolBar>(page.FindControl<Control>("ArchiveHeaderActions"));
+            Button refresh = Assert.IsType<Button>(page.FindControl<Control>("RefreshArchiveButton"));
+            Button secondary = Assert.IsType<Button>(page.FindControl<Control>("ArchiveTransferPreview"));
+            StackPanel title = Assert.Single(header.Children.OfType<StackPanel>(), panel => panel.Classes.Contains("workspace-page-header"));
+            double minimum = bar.MeasureMinimumInlineWidth();
+            double insets = page.Bounds.Width - header.Bounds.Width;
+            // Leave enough room for the natural title and the measured primary+More slot, plus one secondary action.
+            // The old planner spent that extra slot on the earlier action and pushed the last primary into More.
+            double width = insets + title.DesiredSize.Width + PageHeader.DefaultSpacing + minimum + secondary.DesiredSize.Width - 0.5;
+            BooruReviewTestPlatform.Resize(window, width);
+            Layout();
+            Layout();
+
+            Assert.False(header.IsStacked);
+            Assert.True(bar.More!.IsVisible);
+            Assert.Contains(refresh, bar.DirectHost!.Children);
+            Assert.DoesNotContain(refresh, bar.OverflowHost!.Children);
+            Assert.True(refresh.Bounds.Width > 0 && refresh.Bounds.Height > 0);
+            Assert.True(refresh.Bounds.Left >= header.Bounds.Left - 0.5 && refresh.Bounds.Right <= header.Bounds.Right + 0.5);
+
+            page.ArchiveColumnModePreference = WorkViewSetting.SimpleName;
+            Layout();
+            Assert.Contains(refresh, bar.OverflowHost.Children);
+        }
+        finally
+        {
+            window?.Close();
+            page?.EndLifetime();
+            Texts.SetLanguage(previousLanguage);
+        }
+
+        void Layout()
+        {
+            Window target = window!;
+            target.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            target.UpdateLayout();
+        }
+    });
 
     [Fact]
     public void WhenEvenTheMinimumBarDoesNotFitTheHeaderStacksAsBefore()
@@ -160,14 +228,46 @@ public sealed class PageHeaderToolbarTests
     }
 
     [Fact]
-    public void TheMediaTitleRowSharesTheToolbarHeaderClassAndTheStyleCoversIt()
+    public void TheMediaTitleRowUsesTheSharedPageHeaderAndActionToolbar() => BooruComponentDispatcher.Run(() =>
     {
-        Assert.Contains("PageHeader.ToolbarHeaderClass", File.ReadAllText(Root("Desktop/Views/Media/MediaPage.ManagedImages.cs")));
-        string styles = File.ReadAllText(Root("Desktop/WorkspaceStyles.axaml"));
-        Assert.Contains("controls|HeaderBar.page-header-toolbar TextBlock.page-title", styles);
-        Assert.Contains("controls|PageHeader.page-header-toolbar TextBlock.page-title", styles);
-        Assert.Contains("Workspace.Text.HeaderTitle", styles);
-    }
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        MediaPage page = new(_ => throw new InvalidOperationException("The header does not need archive data."));
+        try
+        {
+            page.AttachManagedImages(() => Task.CompletedTask,
+                (_, _, _) => throw new InvalidOperationException("This test only inspects the header."));
+            page.IsAvailable = true;
+            PageHeader header = Assert.IsType<PageHeader>(page.FindControl<Control>("MediaTitleBar"));
+            Assert.Contains(PageHeader.ToolbarHeaderClass, header.Classes);
+            Assert.True(header.InlineOverflow);
+            StackPanel title = Assert.Single(header.Children.OfType<StackPanel>(), panel => panel.Classes.Contains("workspace-page-header"));
+            Assert.Equal(PageHeaderRole.Title, PageHeader.GetRole(title));
+            Assert.Contains(title.Children.OfType<TextBlock>(), text => text.Text == Texts.T("media.title"));
+            Assert.Contains(title.Children.OfType<TextBlock>(), text => text.Text == Texts.T("media.subtitle"));
+
+            ActionToolBar actions = Assert.IsType<ActionToolBar>(page.FindControl<Control>("MediaHeaderActions"));
+            Assert.Equal(PageHeaderRole.Actions, PageHeader.GetRole(actions));
+            Button managed = page.FindControl<Button>("MediaManagedImages")!;
+            Assert.Same(managed, Assert.Single(actions.Items.OfType<Button>()));
+            Assert.Contains("primary", managed.Classes);
+            Assert.Equal(OverflowMode.AsNeeded, ToolBar.GetOverflowMode(managed));
+        }
+        finally { page.EndLifetime(); }
+    });
+
+    [Fact]
+    public void TheStatusStripIsAnAsideRatherThanTheHeaderAction() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        StatusPage page = new();
+        try
+        {
+            PageHeader header = Assert.IsType<PageHeader>(page.FindControl<Control>("StatusPageHeader"));
+            TextBlock strip = Assert.IsType<TextBlock>(page.FindControl<Control>("StatusStrip"));
+            Assert.Equal(PageHeaderRole.Aside, PageHeader.GetRole(strip));
+        }
+        finally { page.EndLifetime(); }
+    });
 
     [Fact]
     public void TheTitleRoomSettingIsInEveryLanguagePackAndReachesTheSettingsAndTheSession()
@@ -180,8 +280,12 @@ public sealed class PageHeaderToolbarTests
             foreach ((string key, string english, string german) in PageHeaderCatalog.Entries)
             {
                 Assert.True(strings.TryGetProperty(key, out JsonElement value), $"{code} lacks {key}");
-                Assert.False(string.IsNullOrWhiteSpace(value.GetString()));
+                string translated = value.GetString() ?? string.Empty;
+                Assert.False(string.IsNullOrWhiteSpace(translated));
                 Assert.False(string.IsNullOrWhiteSpace(english) || string.IsNullOrWhiteSpace(german));
+                Assert.NotEqual(english, translated);
+                foreach (string placeholder in new[] { "{0}", "{1}", "{2}" })
+                    if (english.Contains(placeholder, StringComparison.Ordinal)) Assert.Contains(placeholder, translated);
             }
         }
         Assert.Contains("PageHeaderTitleMinWidth", File.ReadAllText(Root("Desktop/Settings/SettingsTransfer.cs")));

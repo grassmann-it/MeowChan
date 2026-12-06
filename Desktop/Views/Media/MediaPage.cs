@@ -210,7 +210,7 @@ public sealed partial class MediaPage : UserControl
         _pageHeader.Children.Add(BuildMediaTitleBar()); _pageHeader.Children.Add(_headerBody);
         // Navigation feedback must survive an empty selection and the fully hidden empty-library header.
         _pageHeader.Children.Add(_selectionNote);
-        _headerBody.Children.Add(_subtitle); _headerBody.Children.Add(tools); _headerBody.Children.Add(_searchCarryOffer);
+        _headerBody.Children.Add(tools); _headerBody.Children.Add(_searchCarryOffer);
         // The filter fields open as an inline section under the status line that pushes the grid down (S1, MediaPage.FilterSurface.cs);
         // what is applied stays in the header above it.
         Border filterSurface = BuildFilterSurface(BuildFilterRow());

@@ -159,8 +159,8 @@ public sealed class MediaFocusFullscreenTests : IDisposable
         RateAndTagWindowFixture.RunMediaPage(async (window, page) =>
     {
         page.ApplyLayout(page.PageLayout with { Subtitle = showSubtitle, StatusLine = true }, save: false);
-        HeaderBar titleBar = InMedia<HeaderBar>(page, "MediaTitleBar");
-        TextBlock title = Assert.Single(titleBar.Children.OfType<TextBlock>(), text => text.Text == Texts.T("media.title"));
+        PageHeader titleBar = InMedia<PageHeader>(page, "MediaTitleBar");
+        TextBlock title = Assert.Single(titleBar.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == Texts.T("media.title"));
         TextBlock subtitle = Assert.Single(page.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == Texts.T("media.subtitle"));
         Button managed = InMedia<Button>(page, "MediaManagedImages");
         TextBlock counts = InMedia<TextBlock>(page, "MediaStatus"), focusText = InMedia<TextBlock>(page, "MediaFocusText");
@@ -254,7 +254,7 @@ public sealed class MediaFocusFullscreenTests : IDisposable
             Assert.Null(page.AddFilterTerm(MediaFilterTerm.Type(MediaLibraryKindFilter.Image)));
             await page.PresentTask;
             Border header = window.FindControl<Border>("WorkspaceTitleBarFrame")!;
-            HeaderBar titleBar = InMedia<HeaderBar>(page, "MediaTitleBar");
+            PageHeader titleBar = InMedia<PageHeader>(page, "MediaTitleBar");
             Button managed = InMedia<Button>(page, "MediaManagedImages");
             AssertFooter(window, visible: true);
             Assert.True(header.IsEffectivelyVisible);

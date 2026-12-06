@@ -12,7 +12,7 @@ public enum PageHeaderRole
 {
     /// <summary>The page's title and subtitle (normally one <c>workspace-page-header</c> stack). Always at the start edge.</summary>
     Title,
-    /// <summary>The page's actions (a toolbar or WrapPanel of buttons, a status line): top right beside the title, or under it when they do not fit.</summary>
+    /// <summary>The page's actions (a toolbar or WrapPanel of buttons): top right beside the title, or under it when they do not fit.</summary>
     Actions,
     /// <summary>A short statement about the page (a count or status strip): right-aligned under the actions, or between the title and the actions when stacked.</summary>
     Aside,

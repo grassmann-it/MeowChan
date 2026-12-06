@@ -326,9 +326,20 @@ public sealed class ActionToolBar : ToolBar, Controls.IPageHeaderOverflowActions
         Math.Max(minWidth, toggleWidth) + margin.Left + margin.Right;
 
     /// <summary>
+    /// The one keep-inline rule shared by the header's natural-width probe and the panel's overflow placement: a
+    /// <see cref="OverflowMode.Never"/> item, or an <see cref="OverflowMode.AsNeeded"/> primary action. An explicit
+    /// <see cref="OverflowMode.Always"/> from a reduced work view still wins, and hidden/omitted items are filtered by the caller.
+    /// </summary>
+    internal static bool IsRequiredInline(Control item)
+    {
+        OverflowMode mode = ToolBar.GetOverflowMode(item);
+        return mode == OverflowMode.Never
+            || (mode == OverflowMode.AsNeeded && item.Classes.Contains("primary"));
+    }
+
+    /// <summary>
     /// UIX-11: minimum single-row width needed beside a <see cref="Controls.PageHeader"/> title without mutating overflow state:
-    /// non-overflowable (<see cref="OverflowMode.Never"/>) and primary (<c>primary</c>, unless fixed in overflow) visible items plus
-    /// the "More" slot whenever another visible item can overflow.
+    /// required-inline visible items plus the "More" slot whenever another visible item can overflow.
     /// </summary>
     double Controls.IPageHeaderOverflowActions.MeasureMinimumInlineWidth() => MeasureMinimumInlineWidth();
 
@@ -348,10 +359,7 @@ public sealed class ActionToolBar : ToolBar, Controls.IPageHeaderOverflowActions
             Control item = items[i];
             if (!item.IsVisible || GetOmitted(item)) continue;
             hasVisible = true;
-            OverflowMode mode = ToolBar.GetOverflowMode(item);
-            bool keepInline = mode == OverflowMode.Never
-                || (mode != OverflowMode.Always && item.Classes.Contains("primary"));
-            if (keepInline)
+            if (IsRequiredInline(item))
             {
                 item.Measure(unbounded);
                 width += ActionToolBarPanel.LeadingGap(previous, item) + ActionToolBarPanel.DecisionWidth(item);
@@ -684,7 +692,9 @@ public sealed class ActionToolBarPanel : StackPanel
             _visible[i] = visible;
             if (visible) height = Math.Max(height, item.DesiredSize.Height);
             _itemWidths[i] = visible ? DecisionWidth(item) : 0;
-            _modes[i] = ToolBar.GetOverflowMode(item);
+            // The header probe and the real placement must agree. Treat a required-inline primary like Never for this
+            // layout pass only; its attached mode stays AsNeeded so a later work-view reduction can still set Always.
+            _modes[i] = IsRequiredInline(item) ? OverflowMode.Never : ToolBar.GetOverflowMode(item);
             _preferred[i] = visible && _modes[i] == OverflowMode.Always && item.GetValue(ActionToolBar.PreferOverflowProperty);
             _hasPreferredOverflow |= _preferred[i];
             _groups[i] = ActionToolBar.GetGroup(item);
