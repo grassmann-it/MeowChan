@@ -365,7 +365,7 @@ public partial class StatisticsPage : UserControl, IDisposable
             .FirstOrDefault(button => button.Name == "ExpanderHeader" && button.IsEffectivelyVisible && button.Focusable)
             ?? expander.GetVisualDescendants().OfType<ToggleButton>()
                 .FirstOrDefault(button => button.IsEffectivelyVisible && button.Focusable)
-            ?? (expander.Focusable ? expander : null);
+            ?? (Control?)(expander.Focusable ? expander : null);
         return target?.Focus() == true;
     }
 

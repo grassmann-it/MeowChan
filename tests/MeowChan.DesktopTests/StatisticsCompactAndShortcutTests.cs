@@ -269,4 +269,37 @@ public sealed class StatisticsCompactAndShortcutTests
             Texts.SetLanguage("en");
         }
     });
+
+    [Fact]
+    public void FocusContentFallsBackToFocusableExpanderWhenHeaderToggleIsNotFocusable() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Application.Current!.Styles.Insert(1, new DataGridSemiTheme());
+        Texts.Initialize();
+        Texts.SetLanguage("en");
+        using StatisticsPage page = new();
+        Window window = new() { Width = 640, Height = 760, Content = page };
+        try
+        {
+            page.Apply(TwoRowSnapshot());
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            ContextGestures.Settle(window);
+
+            ItemsControl compactList = page.FindControl<ItemsControl>("StatisticsCompactList")!;
+            Expander firstExpander = compactList.GetVisualDescendants().OfType<Expander>().First();
+            foreach (ToggleButton toggle in firstExpander.GetVisualDescendants().OfType<ToggleButton>())
+                toggle.Focusable = false;
+            firstExpander.Focusable = true;
+
+            page.FocusContent();
+            ContextGestures.Settle(window);
+            Assert.Same(firstExpander, window.FocusManager?.GetFocusedElement());
+        }
+        finally
+        {
+            window.Close();
+            Texts.SetLanguage("en");
+        }
+    });
 }
