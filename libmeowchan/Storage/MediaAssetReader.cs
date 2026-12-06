@@ -322,7 +322,8 @@ public static class MediaAssetReader
         Open(threadDirectory, preview: true, cancellationToken);
 
     internal static async Task<MediaAssetSnapshot> OpenLocalForPhotoHashAsync(string directory, string profile, CancellationToken token,
-        Func<Func<FileStream>, FileStream> guardedOpen, bool includeReservations = true)
+        Func<Func<FileStream>, FileStream> guardedOpen, bool includeReservations = true,
+        Action<string, RegularProfileFileIdentity>? onManifestRead = null)
     {
         string full = Path.GetFullPath(directory);
         MediaAssetSnapshot snapshot;
@@ -335,7 +336,7 @@ public static class MediaAssetReader
                 return new(full, MediaManifestStatus.Missing, null, null, Array.Empty<MediaAssetReference>());
             using var root = ProfileDirectoryIdentity.OpenDirectory(full);
             snapshot = await MediaStore.ReadAssetSnapshotAsync(full, token, root, allowRecall: false,
-                guardedOpen: guardedOpen).ConfigureAwait(false);
+                onManifestRead: onManifestRead, guardedOpen: guardedOpen).ConfigureAwait(false);
         }
         return snapshot.ForProfile(profile, includeReservations ? LegacyTrashService.ReadReservedPaths(profile, snapshot.OriginalDirectory) : null);
     }

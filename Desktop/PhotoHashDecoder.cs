@@ -14,7 +14,8 @@ internal static class PhotoHashDecoder
     private static readonly PixelSize Target = new(PerceptualHash.Side, PerceptualHash.Side);
 
     internal static async Task<ulong?> DecodeAsync(BudgetedMediaReadStream source, long maxPixels, long maxBytes,
-        Func<long, CancellationToken, Task<IDisposable>> acquire, CancellationToken token)
+        Func<long, CancellationToken, Task<IDisposable>> acquire, CancellationToken token,
+        Func<CancellationToken, Task>? afterPixelAdmission = null)
     {
         if (ApngAnimation.HasAnimationControl(source, token, includeSingleFrame: true)) return null;
         source.CheckRead();
@@ -29,9 +30,11 @@ internal static class PhotoHashDecoder
         if (bytes <= 0 || bytes > maxBytes) return null;
         using IDisposable admission = await acquire(bytes, token).ConfigureAwait(false);
         using IDisposable shared = await PixelDecodeAdmission.Shared.AcquireAsync(bytes, token).ConfigureAwait(false);
+        if (afterPixelAdmission != null) await afterPixelAdmission(token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
-        if (codec.FrameCount > 1) return null;
+        int frames = codec.FrameCount;
         source.CheckRead();
+        if (frames > 1) return null;
         ulong? hash = Decode(codec, token);
         source.CheckRead();
         token.ThrowIfCancellationRequested();

@@ -105,4 +105,29 @@ internal static class PerceptualHash
         for (int i = ordered.Length - 1; i >= 0; i--) ordered[i] = best.Dequeue();
         return Array.AsReadOnly(ordered);
     }
+
+    // The usual search selects just top-K. Only if one of those fails verification do we
+    // heapify the tail in linear time and pop additional matches, without rescanning per miss.
+    internal static IEnumerable<PhotoHashMatch> RankAfter(ulong source, int threshold, (int, PhotoHashKey) after,
+        IEnumerable<(PhotoHashKey Key, ulong Hash, MediaLibraryEntry Entry, int Count)> candidates, CancellationToken token)
+    {
+        IEnumerable<(PhotoHashMatch Element, (int, PhotoHashKey) Priority)> Tail()
+        {
+            foreach (var candidate in candidates)
+            {
+                token.ThrowIfCancellationRequested();
+                int distance = BitOperations.PopCount(source ^ candidate.Hash);
+                var priority = (distance, candidate.Key);
+                if (distance <= threshold && priority.CompareTo(after) > 0)
+                    yield return (new(candidate.Entry, distance, candidate.Count), priority);
+            }
+        }
+
+        var remaining = new PriorityQueue<PhotoHashMatch, (int, PhotoHashKey)>(Tail());
+        while (remaining.TryDequeue(out var match, out _))
+        {
+            token.ThrowIfCancellationRequested();
+            yield return match;
+        }
+    }
 }
