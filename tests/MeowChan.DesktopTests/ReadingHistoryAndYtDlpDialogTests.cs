@@ -194,11 +194,22 @@ public sealed class ReadingHistoryAndYtDlpDialogTests : IDisposable
                 return await importGate.Task;
             },
             () => Task.FromResult(clipboardText));
+        void SettleLayout()
+        {
+            dialog.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            dialog.UpdateLayout();
+        }
         try
         {
             dialog.Show();
-            dialog.UpdateLayout();
-            Dispatcher.UIThread.RunJobs();
+            SettleLayout();
+
+            double initialWindowHeight = dialog.Bounds.Height;
+            double initialClientHeight = dialog.ClientSize.Height;
+            Assert.InRange(initialWindowHeight, WorkspaceMetrics.DialogContentMinimumHeight + 1,
+                WorkspaceMetrics.DialogPreferredSize(DialogSize.M).Height - 1);
+            Assert.Equal(initialClientHeight, initialWindowHeight, precision: 1);
 
             TextBox url = Assert.Single(dialog.GetVisualDescendants().OfType<TextBox>());
             Assert.Equal("VideoImportUrl", url.Name);
@@ -216,15 +227,22 @@ public sealed class ReadingHistoryAndYtDlpDialogTests : IDisposable
             Assert.True(ToolTip.GetShowOnDisabled(primary));
             Assert.Equal(Texts.T("ytdlp.error.url"), ToolTip.GetTip(primary));
 
-            // Progress and status sit in the footer status slot, not inside the scrolling body.
+            // Progress and status sit in a height-reserved footer status slot, not inside the scrolling body.
             ScrollViewer body = Assert.Single(dialog.GetVisualDescendants().OfType<ScrollViewer>(), s => s.Name == DialogFrame.BodyName);
             Assert.Empty(body.GetVisualDescendants().OfType<ProgressBar>());
             Border footer = Assert.Single(dialog.GetVisualDescendants().OfType<Border>(), b => b.Name == DialogFrame.FooterName);
             StackPanel statusPanel = Assert.Single(footer.GetVisualDescendants().OfType<StackPanel>(), s => s.Name == DialogFooter.StatusName);
-            ProgressBar progressBar = Assert.Single(statusPanel.Children.OfType<ProgressBar>());
-            TextBlock statusText = Assert.Single(statusPanel.Children.OfType<TextBlock>());
-            Assert.False(statusPanel.IsVisible);
-            Assert.False(progressBar.IsVisible);
+            ProgressBar progressBar = Assert.Single(statusPanel.GetVisualDescendants().OfType<ProgressBar>(), p => p.Name == YtDlpImportDialog.ProgressName);
+            TextBlock statusText = Assert.Single(statusPanel.GetVisualDescendants().OfType<TextBlock>(), t => t.Name == YtDlpImportDialog.StatusName);
+            Assert.True(statusPanel.IsVisible);
+            Assert.True(statusPanel.Bounds.Height > 0);
+            Assert.False(statusText.IsVisible);
+            Assert.True(progressBar.IsVisible);
+            Assert.True(progressBar.Bounds.Height > 0);
+            Assert.Equal(0d, progressBar.Opacity);
+            Assert.False(progressBar.IsIndeterminate);
+            Assert.Equal(AccessibilityView.Raw, AutomationProperties.GetAccessibilityView(progressBar));
+            double initialFooterHeight = footer.Bounds.Height;
 
             // Empty clipboard reports a localized error and keeps primary disabled.
             Border errorStrip = Assert.Single(dialog.GetVisualDescendants().OfType<Border>(), b => b.Name == DialogFrame.ErrorStripName);
@@ -240,33 +258,57 @@ public sealed class ReadingHistoryAndYtDlpDialogTests : IDisposable
             // Valid clipboard text populates the URL, clears the error and enables the primary button.
             clipboardText = "  " + validUrl + "\r\n";
             paste.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Dispatcher.UIThread.RunJobs();
+            SettleLayout();
             Assert.Equal(validUrl, url.Text);
             Assert.Equal(string.Empty, errorText.Text);
             Assert.False(errorStrip.IsVisible);
             Assert.True(primary.IsEnabled);
             Assert.Null(ToolTip.GetTip(primary));
 
-            // Starting import displays status and progress in the footer and locks paste.
+            double idleWindowHeight = dialog.Bounds.Height;
+            double idleClientHeight = dialog.ClientSize.Height;
+            double idleFooterHeight = footer.Bounds.Height;
+            Assert.Equal(initialWindowHeight, idleWindowHeight, precision: 1);
+            Assert.Equal(initialClientHeight, idleClientHeight, precision: 1);
+            Assert.Equal(initialFooterHeight, idleFooterHeight, precision: 1);
+
+            // Starting import displays status and progress in the footer without changing the window or footer height.
             primary.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await BooruTestSupport.WaitAsync(() => statusPanel.IsVisible && progressBar.IsVisible && !progressBar.IsIndeterminate,
+            await BooruTestSupport.WaitAsync(() => statusText.IsVisible && progressBar.Opacity == 1d && !progressBar.IsIndeterminate,
                 "video import progress in the footer");
+            SettleLayout();
+            Assert.Equal(idleWindowHeight, dialog.Bounds.Height, precision: 1);
+            Assert.Equal(idleClientHeight, dialog.ClientSize.Height, precision: 1);
+            Assert.Equal(idleFooterHeight, footer.Bounds.Height, precision: 1);
+            Assert.Equal(AccessibilityView.Default, AutomationProperties.GetAccessibilityView(progressBar));
+            Assert.Equal(42d, progressBar.Value, precision: 1);
+            Assert.Equal(Texts.T("ytdlp.downloading.percent", (42d / 100).ToString("P0", Texts.Culture)), statusText.Text);
             Assert.False(paste.IsEnabled);
             Assert.False(primary.IsEnabled);
             Assert.Null(ToolTip.GetTip(primary));
 
             // Live language change refreshes dialog chrome, footer progress and labels.
             Texts.SetLanguage("de");
-            Dispatcher.UIThread.RunJobs();
+            SettleLayout();
+            double runningGermanWindowHeight = dialog.Bounds.Height;
+            double runningGermanClientHeight = dialog.ClientSize.Height;
+            double runningGermanFooterHeight = footer.Bounds.Height;
             Assert.Equal(Texts.T("ytdlp.title"), dialog.Title);
             Assert.Equal(Texts.T("clipboard.title"), ToolTip.GetTip(paste));
             Assert.Equal(Texts.T("ytdlp.downloading.percent", (42d / 100).ToString("P0", Texts.Culture)), statusText.Text);
 
-            // Cancelling settles progress, shows cancelled status in the footer and re-enables paste.
+            // Cancelling settles progress, shows cancelled status in the footer and keeps the window height steady.
             Assert.True(dialog.CancelRun());
-            await BooruTestSupport.WaitAsync(() => !progressBar.IsVisible && paste.IsEnabled, "video import cancellation to finish");
+            await BooruTestSupport.WaitAsync(() => progressBar.Opacity == 0d && paste.IsEnabled, "video import cancellation to finish");
+            SettleLayout();
             Assert.True(statusPanel.IsVisible);
+            Assert.True(statusText.IsVisible);
             Assert.Equal(Texts.T("ytdlp.cancelled"), statusText.Text);
+            Assert.False(progressBar.IsIndeterminate);
+            Assert.Equal(AccessibilityView.Raw, AutomationProperties.GetAccessibilityView(progressBar));
+            Assert.Equal(runningGermanWindowHeight, dialog.Bounds.Height, precision: 1);
+            Assert.Equal(runningGermanClientHeight, dialog.ClientSize.Height, precision: 1);
+            Assert.Equal(runningGermanFooterHeight, footer.Bounds.Height, precision: 1);
 
             // Clearing URL refreshes the disabled tooltip in the active language.
             url.Text = string.Empty;
