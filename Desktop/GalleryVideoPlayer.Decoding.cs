@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Avalonia.Threading;
 using LibVLCSharp.Shared;
 using MeowChan.Diagnostics;
+using MeowChan.Gallery;
 using SkiaSharp;
 
 namespace MeowChan.Desktop;
@@ -181,7 +182,9 @@ internal sealed partial class GalleryVideoPlayer
             directory = Directory.CreateTempSubdirectory("meowchan-vlc-frame-");
             string path = Path.Combine(directory.FullName, "frame.png");
             if (!player.TakeSnapshot(0, path, 64, 0) || !File.Exists(path)) return null;
-            using SKBitmap? bitmap = SKBitmap.Decode(path);
+            byte[] snapshot = File.ReadAllBytes(path);
+            GalleryDiskReadStream.Count(snapshot.Length);
+            using SKBitmap? bitmap = SKBitmap.Decode(snapshot);
             if (bitmap == null) return null;
             for (int row = 0; row < bitmap.Height; row += Math.Max(1, bitmap.Height / 16))
                 for (int column = 0; column < bitmap.Width; column += Math.Max(1, bitmap.Width / 16))

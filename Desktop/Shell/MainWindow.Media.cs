@@ -171,6 +171,7 @@ public partial class MainWindow
             RemoveFromTagQueue = keys => TagQueueActions.RemoveAsync(_session, keys),
             TagQueueConfirmAboveSource = () => _session.Config.TagQueueConfirmAbove,
             OrientationProbeParallelismSource = () => _session.Config.FolderSourceHashParallelism,
+            MeasureBackgroundReads = _session.MeasureBackgroundMediaReads,
             HasFooterNavigation = true,
             // The queue feeds the tiles, the status line and the queue term.
             ReadTagQueue = () => _session.GetTagQueue() is { } stored ? _session.VisibleTagQueue(stored) : null,

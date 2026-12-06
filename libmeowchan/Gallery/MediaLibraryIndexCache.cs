@@ -11,6 +11,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Archive;
 using MeowChan.Booru;
+using MeowChan.Http;
 using MeowChan.Persistence;
 using MeowChan.Transfer;
 
@@ -125,7 +126,7 @@ internal static class MediaLibraryIndexCache
             if (length > MaximumBytes) return null;
             RegularProfileFileIdentity? before = RegularProfileFile.TryGetIdentity(file);
             if (expected.HasValue && before.HasValue && before != expected) return null;
-            using BoundedReadStream disk = new(file, length);
+            using BoundedReadStream disk = new(file, length, diskReadCounters: TransferMeter.For(TransferMeter.LocalKey));
             Reader reader = new(token);
             JsonSerializerOptions options = CreateOptions(reader);
             Document? document = packed
@@ -156,7 +157,9 @@ internal static class MediaLibraryIndexCache
         if (length < 20) return null; // gzip header, a minimal deflate stream and its trailer
         byte[] trailer = new byte[GzipTrailerBytes];
         file.Position = length - trailer.Length;
-        await file.ReadExactlyAsync(trailer, token).ConfigureAwait(false);
+        int trailerRead = await file.ReadAtLeastAsync(trailer, trailer.Length, throwOnEndOfStream: false, token).ConfigureAwait(false);
+        GalleryDiskReadStream.Count(trailerRead);
+        if (trailerRead < trailer.Length) throw new EndOfStreamException();
         uint expectedBytes = BinaryPrimitives.ReadUInt32LittleEndian(trailer.AsSpan(4));
         if (expectedBytes > expandedLimit) return null;
         file.Position = 0;
@@ -692,7 +695,7 @@ internal static class MediaLibraryIndexCache
         internal long Limit => limit;
     }
 
-    private sealed class BoundedReadStream(Stream inner, long limit, TransferCrc32? crc = null) : Stream
+    private sealed class BoundedReadStream(Stream inner, long limit, TransferCrc32? crc = null, SourceCounters? diskReadCounters = null) : Stream
     {
         internal long BytesRead { get; private set; }
         public override bool CanRead => true;
@@ -710,6 +713,7 @@ internal static class MediaLibraryIndexCache
 
         private int Count(ReadOnlySpan<byte> buffer)
         {
+            if (buffer.Length > 0 && diskReadCounters != null) Interlocked.Add(ref diskReadCounters.DiskRead, buffer.Length);
             BytesRead += buffer.Length;
             if (BytesRead > limit) throw new LimitExceededException(BytesRead, limit);
             crc?.Add(buffer);

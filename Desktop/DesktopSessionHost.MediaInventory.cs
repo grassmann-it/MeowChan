@@ -24,6 +24,9 @@ internal sealed partial class DesktopSessionHost
         && _downloadQueue.CanRunMediaInventory
         && _profileLease.Admission.Phase == ProfileAdmissionPhase.Ready;
 
+    /// <summary>Shares the configured background verification read budget with background media scans.</summary>
+    internal IntegrityReadMeter.Scope MeasureBackgroundMediaReads() => _downloadQueue.MeasureVerificationReads();
+
     private void StartMediaInventory() => _mediaInventoryTask = Task.Run(RunMediaInventoryAsync);
 
     private async Task RunMediaInventoryAsync()

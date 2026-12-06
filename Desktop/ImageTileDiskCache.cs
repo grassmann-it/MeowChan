@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Media.Imaging;
+using MeowChan.Gallery;
 using MeowChan.Persistence;
 using MeowChan.Storage;
 using Serilog;
@@ -75,6 +76,7 @@ internal static class ImageTileDiskCache
             if ((file.Attributes & FileAttributes.ReparsePoint) == 0 && length is > 0 and <= MaximumPngBytes)
             {
                 byte[] bytes = await File.ReadAllBytesAsync(path, token).ConfigureAwait(false);
+                GalleryDiskReadStream.Count(bytes.Length);
                 if (PreviewPngIntegrity.IsIntactStored(bytes, MaximumPngBytes, maximumWidth, maximumHeight))
                 {
                     TouchIfStale(path, length, written);

@@ -150,7 +150,7 @@ internal sealed class MediaAlbumStore(ProfileLease lease)
     private MediaAlbumSnapshot Read()
     {
         lease.EnsureDirectoryIdentity();
-        string? text = RegularProfileFile.ReadBoundedText(_path, MaximumFileBytes);
+        string? text = GalleryDiskReadStream.ReadBoundedText(_path, MaximumFileBytes);
         if (text is null) return new(0, [], string.Empty);
         byte[] bytes = Encoding.UTF8.GetBytes(text);
         return Snapshot(ParseDocument(bytes), bytes);

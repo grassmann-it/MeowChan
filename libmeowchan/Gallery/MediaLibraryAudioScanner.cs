@@ -138,9 +138,21 @@ internal static class MediaLibraryAudioScanner
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                using Stream? stream = await open(entry, cancellationToken).ConfigureAwait(false);
-                if (stream == null) continue;
-                return MediaAudioProbe.Probe(stream);
+                MediaAudio result;
+                int bytesRead = 0;
+                try
+                {
+                    using Stream? stream = await open(entry, cancellationToken).ConfigureAwait(false);
+                    if (stream == null) continue;
+                    result = MediaAudioProbe.Probe(stream, out bytesRead);
+                }
+                finally
+                {
+                    if (bytesRead > 0) IntegrityReadMeter.Add(bytesRead);
+                }
+                if (bytesRead > 0 && IntegrityReadMeter.ReadLimit is { } readLimit)
+                    await readLimit.ThrottleAsync(bytesRead, cancellationToken).ConfigureAwait(false);
+                return result;
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException) { }
         }

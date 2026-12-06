@@ -1,0 +1,414 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using MeowChan.Archive;
+using MeowChan.Desktop;
+using MeowChan.Downloader;
+using MeowChan.Gallery;
+using MeowChan.Http;
+using MeowChan.Interfaces;
+using MeowChan.Lifecycle;
+using MeowChan.Storage;
+using Microsoft.Extensions.Time.Testing;
+using SkiaSharp;
+
+namespace MeowChan.DesktopTests;
+
+public sealed class MediaDiskReadMeteringTests
+{
+    [Fact]
+    public async Task ReaderPreviewHeaderProbeAndOrientationFilterCountAndThrottleDiskReads()
+    {
+        using TempDirectory temp = new();
+        byte[] landscapeBytes = EncodePng(40, 20);
+        byte[] portraitBytes = EncodePng(20, 40);
+        string landscapePath = Path.Combine(temp.Path, "landscape.png");
+        string portraitPath = Path.Combine(temp.Path, "portrait.png");
+        await File.WriteAllBytesAsync(landscapePath, landscapeBytes);
+        await File.WriteAllBytesAsync(portraitPath, portraitBytes);
+
+        SourceCounters local = TransferMeter.For(TransferMeter.LocalKey);
+        long beforeProbe = Volatile.Read(ref local.DiskRead);
+        double? aspect = ReaderPreviewHeaderProbe.TryReadAspect(landscapePath, landscapeBytes.Length);
+        Assert.NotNull(aspect);
+        Assert.Equal(2.0, aspect!.Value, precision: 3);
+        Assert.True(Volatile.Read(ref local.DiskRead) - beforeProbe > 0);
+
+        string landscapeSha = Convert.ToHexStringLower(SHA256.HashData(landscapeBytes));
+        string portraitSha = Convert.ToHexStringLower(SHA256.HashData(portraitBytes));
+        DateTimeOffset day = new(2026, 12, 6, 0, 0, 0, TimeSpan.Zero);
+        MediaLibraryEntry first = new(new ResourceId("s", "b", "1"), "T1", 1, day, day, "1", 1, null, 0, "rev1",
+            temp.Path, "a1", landscapeSha, landscapeBytes.Length, "m1", "original", "landscape.png",
+            SavedMediaKind.Image, MediaLibraryPresence.Present, false, false);
+        MediaLibraryEntry second = new(new ResourceId("s", "b", "2"), "T2", 1, day, day, "1", 1, null, 0, "rev2",
+            temp.Path, "a2", portraitSha, portraitBytes.Length, "m2", "original", "portrait.png",
+            SavedMediaKind.Image, MediaLibraryPresence.Present, false, false);
+
+        CountingClock clock = new();
+        BandwidthLimiter limiter = new(1, clock);
+        Func<long>? readScopeBytes = null;
+        int opened = 0;
+        ImageShapeMemo memo = new();
+        MediaOrientationFilter filter = new("landscape", memo, (entry, _, _) =>
+        {
+            string path = entry == first ? landscapePath : portraitPath;
+            long len = entry == first ? landscapeBytes.Length : portraitBytes.Length;
+            string sha = entry == first ? landscapeSha : portraitSha;
+            return Task.FromResult<MediaOrientationSource?>(new MediaOrientationSource(path, len, sha, _ =>
+            {
+                Interlocked.Increment(ref opened);
+                return Task.FromResult<Stream>(File.OpenRead(path));
+            }));
+        }, parallelism: 1, measureBackgroundReads: () =>
+        {
+            IntegrityReadMeter.Scope created = IntegrityReadMeter.Measure(limiter);
+            readScopeBytes = () => created.Bytes;
+            return created;
+        });
+
+        using CancellationTokenSource cancel = new(TimeSpan.FromSeconds(10));
+        long beforeFilter = Volatile.Read(ref local.DiskRead);
+        Task prefetch = Task.Run(() => filter.Prefetch([first, second], cancel.Token));
+
+        await clock.WaitForTimerCountAsync(1, cancel.Token);
+        Assert.Equal(1, Volatile.Read(ref opened));
+        Assert.NotNull(readScopeBytes);
+        long afterFirst = readScopeBytes!();
+        Assert.True(afterFirst > 0);
+
+        clock.Advance(TimeSpan.FromSeconds(afterFirst + 1));
+        await clock.WaitForTimerCountAsync(2, cancel.Token);
+        Assert.Equal(2, Volatile.Read(ref opened));
+        long afterSecond = readScopeBytes();
+        Assert.True(afterSecond > afterFirst);
+
+        clock.Advance(TimeSpan.FromSeconds(afterSecond + 1));
+        await prefetch.WaitAsync(cancel.Token);
+
+        Assert.True(filter.Matches(first, cancel.Token));
+        Assert.False(filter.Matches(second, cancel.Token));
+        Assert.True(Volatile.Read(ref local.DiskRead) - beforeFilter >= afterSecond);
+    }
+
+    [Fact]
+    public async Task BooruBatchMd5HashCountsAndThrottlesDiskReads()
+    {
+        using TempDirectory temp = new();
+        const int chunk = 64 * 1024;
+        byte[] payload = new byte[2 * chunk + chunk / 2];
+        for (int i = 0; i < payload.Length; i++) payload[i] = (byte)(i * 29 + 7);
+        string path = Path.Combine(temp.Path, "original.bin");
+        await File.WriteAllBytesAsync(path, payload);
+
+        CountingClock clock = new();
+        BandwidthLimiter limiter = new(chunk, clock);
+        SourceCounters local = TransferMeter.For(TransferMeter.LocalKey);
+        long before = Volatile.Read(ref local.DiskRead);
+        using CancellationTokenSource cancel = new(TimeSpan.FromSeconds(10));
+        using IntegrityReadMeter.Scope scope = IntegrityReadMeter.Measure(limiter);
+        await using FileStream file = File.OpenRead(path);
+
+        Task<byte[]> hashing = MediaPage.HashBatchMd5Async(file, cancel.Token);
+
+        await clock.WaitForTimerCountAsync(1, cancel.Token);
+        Assert.True(Volatile.Read(ref local.DiskRead) - before >= chunk);
+        Assert.False(hashing.IsCompleted);
+
+        clock.Advance(TimeSpan.FromSeconds(1));
+        await clock.WaitForTimerCountAsync(2, cancel.Token);
+        clock.Advance(TimeSpan.FromSeconds(1));
+        await clock.WaitForTimerCountAsync(3, cancel.Token);
+        clock.Advance(TimeSpan.FromSeconds(1));
+
+        byte[] digest = await hashing.WaitAsync(cancel.Token);
+        Assert.Equal(MD5.HashData(payload), digest);
+        Assert.Equal(payload.Length, scope.Bytes);
+        Assert.True(Volatile.Read(ref local.DiskRead) - before >= payload.Length);
+    }
+
+    [Fact]
+    public async Task VideoPosterAndScrubDiskCacheReadsCountBytesInTransferMeter()
+    {
+        using TempDirectory temp = new();
+        byte[] video = [1, 2, 3, 4, 5, 6, 7, 8];
+        string videoPath = Path.Combine(temp.Path, "clip.webm");
+        await File.WriteAllBytesAsync(videoPath, video);
+        string sha256 = Convert.ToHexStringLower(SHA256.HashData(video));
+        await File.WriteAllTextAsync(Path.Combine(temp.Path, MediaStore.ManifestFileName), JsonSerializer.Serialize(new
+        {
+            Version = 1,
+            Entries = new Dictionary<string, object>
+            {
+                ["clip.webm"] = new
+                {
+                    MediaIdentifier = "vid-1",
+                    Variant = "original",
+                    SourceUrl = "https://cdn.example.test/clip.webm",
+                    FileName = "clip.webm",
+                    Length = video.Length,
+                    Sha256 = sha256,
+                    Md5 = Convert.ToBase64String(MD5.HashData(video))
+                }
+            }
+        }));
+        MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(temp.Path);
+        MediaAssetReference asset = Assert.Single(manifest.GetPage());
+
+        string posterDir = Directory.CreateDirectory(Path.Combine(temp.Path, "posters")).FullName;
+        byte[] posterPng = EncodePng(160, 90);
+        await File.WriteAllBytesAsync(Path.Combine(posterDir, sha256 + ".png"), posterPng);
+
+        SourceCounters local = TransferMeter.For(TransferMeter.LocalKey);
+        long beforePoster = Volatile.Read(ref local.DiskRead);
+        byte[]? loadedPoster = await VideoPosterCache.GetPngAsync(manifest, asset, posterDir, CancellationToken.None);
+        Assert.Equal(posterPng, loadedPoster);
+        Assert.True(Volatile.Read(ref local.DiskRead) - beforePoster >= posterPng.Length);
+
+        string scrubDir = Directory.CreateDirectory(Path.Combine(temp.Path, "scrub")).FullName;
+        VideoScrubPreviewCache scrubCache = new(scrubDir, VideoScrubPreviewOptions.Default);
+        VideoScrubFrameKey key = VideoScrubFrameKey.For(asset, 3);
+        byte[] scrubPng = EncodePng(160, 90);
+        await File.WriteAllBytesAsync(scrubCache.PathOf(key), scrubPng);
+
+        long beforeScrub = Volatile.Read(ref local.DiskRead);
+        byte[]? loadedScrub = await scrubCache.ReadAsync(key, CancellationToken.None);
+        Assert.Equal(scrubPng, loadedScrub);
+        Assert.True(Volatile.Read(ref local.DiskRead) - beforeScrub >= scrubPng.Length);
+    }
+
+    [Fact]
+    public async Task GalleryInspectGifFrameDecoderAndSidecarImportCountDiskReads()
+    {
+        using TempDirectory temp = new();
+        SourceCounters local = TransferMeter.For(TransferMeter.LocalKey);
+
+        byte[] png = EncodePng(80, 50);
+        string pngPath = Path.Combine(temp.Path, "photo.png");
+        await File.WriteAllBytesAsync(pngPath, png);
+        long beforeInspect = Volatile.Read(ref local.DiskRead);
+        await using (FileStream file = File.OpenRead(pngPath))
+        {
+            GalleryImageInfo info = GalleryImageDecoder.Inspect(file);
+            Assert.Equal((80, 50), (info.Width, info.Height));
+        }
+        Assert.True(Volatile.Read(ref local.DiskRead) - beforeInspect > 0);
+
+        byte[] gif = BuildGif(2);
+        string gifDir = Directory.CreateDirectory(Path.Combine(temp.Path, "gif")).FullName;
+        string gifPath = Path.Combine(gifDir, "loop.gif");
+        await File.WriteAllBytesAsync(gifPath, gif);
+        await File.WriteAllTextAsync(Path.Combine(gifDir, MediaStore.ManifestFileName), JsonSerializer.Serialize(new
+        {
+            Version = 1,
+            Entries = new Dictionary<string, object>
+            {
+                ["loop.gif"] = new
+                {
+                    MediaIdentifier = "gif-1",
+                    Variant = "original",
+                    SourceUrl = "https://cdn.example.test/loop.gif",
+                    FileName = "loop.gif",
+                    Length = gif.Length,
+                    Sha256 = Convert.ToHexStringLower(SHA256.HashData(gif)),
+                    Md5 = Convert.ToBase64String(MD5.HashData(gif))
+                }
+            }
+        }));
+        MediaAssetSnapshot gifManifest = await MediaAssetReader.OpenAsync(gifDir);
+        MediaAssetReference gifAsset = Assert.Single(gifManifest.GetPage());
+        GalleryEntry gifEntry = new(new GalleryAssetKey(new ResourceId("s", "b", "gif"), gifDir, gifAsset.AssetId),
+            gifManifest, gifAsset, null, null, false, false);
+
+        long beforeGif = Volatile.Read(ref local.DiskRead);
+        await using (GifFrameDecoder? decoder = await GifFrameDecoder.OpenAsync(gifEntry, CancellationToken.None))
+        {
+            Assert.NotNull(decoder);
+            Assert.Equal(2, decoder!.FrameCount);
+        }
+        Assert.True(Volatile.Read(ref local.DiskRead) - beforeGif >= gif.Length);
+
+        string sidecarPath = Path.Combine(temp.Path, "tags.png.json");
+        byte[] sidecarBytes = Encoding.UTF8.GetBytes("""{"metadata":{"tags":["landscape","night"]}}""");
+        await File.WriteAllBytesAsync(sidecarPath, sidecarBytes);
+        long beforeSidecar = Volatile.Read(ref local.DiskRead);
+        MediaSidecarImport importedSidecar = await MediaSidecarImport.ReadAsync(sidecarPath, CancellationToken.None);
+        Assert.Equal(new[] { "landscape", "night" }, importedSidecar.Tags);
+        Assert.True(Volatile.Read(ref local.DiskRead) - beforeSidecar >= sidecarBytes.Length);
+    }
+
+    [Fact]
+    public async Task ManagedImageImportAndExportCountDiskReads()
+    {
+        using TempDirectory folder = new();
+        string profile = Path.Combine(folder.Path, "profile");
+        string downloads = Path.Combine(folder.Path, "downloads");
+        Directory.CreateDirectory(profile);
+        Directory.CreateDirectory(downloads);
+        new Config
+        {
+            DownloadPath = downloads,
+            DownloadsPaused = true,
+            AutomaticUpdateChecks = false,
+            SaveUrlsOnExit = false,
+            MinimumFreeSpaceGiB = 0
+        }.SaveConfig(profile);
+
+        byte[] image = EncodePng(64, 64);
+        string selected = Path.Combine(folder.Path, "selected.png");
+        string exported = Path.Combine(folder.Path, "exported.png");
+        await File.WriteAllBytesAsync(selected, image);
+
+        await using DesktopSessionHost host = new(profile, Array.Empty<IImageBoard>());
+        await host.StartAsync();
+
+        SourceCounters local = TransferMeter.For(TransferMeter.LocalKey);
+        long beforeImport = Volatile.Read(ref local.DiskRead);
+        ManagedMediaEntry imported = await host.ImportManagedImagePathAsync(selected, CancellationToken.None);
+        Assert.True(Volatile.Read(ref local.DiskRead) - beforeImport >= image.Length);
+
+        long beforeExport = Volatile.Read(ref local.DiskRead);
+        await host.ExportManagedImagePathAsync(imported, exported, CancellationToken.None);
+        Assert.True(Volatile.Read(ref local.DiskRead) - beforeExport >= image.Length);
+    }
+
+    [Fact]
+    public async Task VerifiedVideoFileMaterializationCountsFileStreamReadsOnce()
+    {
+        using TempDirectory temp = new();
+        byte[] payload = new byte[48 * 1024];
+        for (int i = 0; i < payload.Length; i++) payload[i] = (byte)(i * 19 + 3);
+        string path = Path.Combine(temp.Path, "clip.webm");
+        await File.WriteAllBytesAsync(path, payload);
+
+        SourceCounters local = TransferMeter.For(TransferMeter.LocalKey);
+        long beforeRaw = Volatile.Read(ref local.DiskRead);
+        await using (FileStream raw = File.OpenRead(path))
+        using (VerifiedVideoFile copy = await VideoNativeInput.MaterializeAsync(raw, "clip.webm", CancellationToken.None))
+        {
+            Assert.Equal(0, raw.Position);
+            Assert.True(File.Exists(copy.Path));
+        }
+        Assert.True(Volatile.Read(ref local.DiskRead) - beforeRaw >= payload.Length);
+
+        // An already-metered stream (such as GalleryVideoPlayer's stream) must not be double-counted.
+        SourceCounters isolated = new();
+        await using FileStream second = File.OpenRead(path);
+        await using GalleryDiskReadStream metered = new(second, isolated, leaveOpen: true);
+        using VerifiedVideoFile secondCopy = await VideoNativeInput.MaterializeAsync(metered, "clip.webm", CancellationToken.None);
+        Assert.Equal(payload.Length, Volatile.Read(ref isolated.DiskRead));
+        Assert.Equal(0, metered.Position);
+    }
+
+    [Fact]
+    public void LinuxVideoRuntimePolicyReadAndBundleValidationCountDiskReads()
+    {
+        using TempDirectory temp = new();
+        string bundle = Path.Combine(temp.Path, "libvlc", "linux-x64");
+        Directory.CreateDirectory(Path.Combine(bundle, "lib", "vlc", "plugins"));
+        Directory.CreateDirectory(Path.Combine(bundle, "lib", "vlc", "share"));
+
+        Dictionary<string, string> files = new(StringComparer.Ordinal);
+        long payloadBytes = 0;
+        foreach (string relative in new[] { "lib/libvlc.so.5", "lib/libvlccore.so.9", "lib/vlc/plugins/codec.so", "lib/vlc/share/data.dat" })
+        {
+            byte[] content = new byte[4096];
+            Encoding.UTF8.GetBytes(relative).CopyTo(content, 0);
+            File.WriteAllBytes(Path.Combine(bundle, relative), content);
+            files[relative] = Convert.ToHexString(SHA256.HashData(content));
+            payloadBytes += content.Length;
+        }
+
+        string markerPath = Path.Combine(temp.Path, "linux-video-runtime.json");
+        string markerJson = JsonSerializer.Serialize(new
+        {
+            SchemaVersion = 1,
+            Mode = "bundled",
+            RuntimeIdentifier = "linux-x64",
+            Files = files
+        });
+        File.WriteAllText(markerPath, markerJson);
+        long markerBytes = new FileInfo(markerPath).Length;
+
+        SourceCounters local = TransferMeter.For(TransferMeter.LocalKey);
+        long beforeRead = Volatile.Read(ref local.DiskRead);
+        LinuxVideoRuntimePolicy policy = LinuxVideoRuntimePolicy.Read(temp.Path, "linux-x64");
+        Assert.True(policy.Bundled);
+        Assert.True(Volatile.Read(ref local.DiskRead) - beforeRead >= markerBytes);
+
+        long beforeValidate = Volatile.Read(ref local.DiskRead);
+        policy.ValidateBundle();
+        Assert.True(Volatile.Read(ref local.DiskRead) - beforeValidate >= payloadBytes);
+    }
+
+    private static byte[] BuildGif(int frames)
+    {
+        using MemoryStream bytes = new();
+        bytes.Write(Encoding.ASCII.GetBytes("GIF89a"));
+        bytes.Write([1, 0, 1, 0, 128, 0, 0, 0, 0, 0, 255, 0, 0]);
+        byte[] frame = [33, 249, 4, 4, 10, 0, 0, 0, 44, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 68, 1, 0];
+        for (int index = 0; index < frames; index++) bytes.Write(frame);
+        bytes.WriteByte(59);
+        return bytes.ToArray();
+    }
+
+    private static byte[] EncodePng(int width, int height)
+    {
+        using SKBitmap bitmap = new(width, height);
+        bitmap.Erase(new SKColor(40, 120, 200, 255));
+        using SKImage image = SKImage.FromBitmap(bitmap);
+        using SKData data = image.Encode(SKEncodedImageFormat.Png, 100);
+        return data.ToArray();
+    }
+
+    private sealed class CountingClock : TimeProvider
+    {
+        private readonly FakeTimeProvider _inner = new();
+        private readonly object _gate = new();
+        private int _timers;
+        private TaskCompletionSource? _nextTimer;
+
+        public override long TimestampFrequency => _inner.TimestampFrequency;
+        public override long GetTimestamp() => _inner.GetTimestamp();
+        public void Advance(TimeSpan delta) => _inner.Advance(delta);
+
+        public Task WaitForTimerCountAsync(int expected, CancellationToken token)
+        {
+            TaskCompletionSource waiter;
+            lock (_gate)
+            {
+                if (_timers >= expected) return Task.CompletedTask;
+                waiter = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                _nextTimer = waiter;
+            }
+            return WaitLoopAsync(expected, waiter, token);
+        }
+
+        private async Task WaitLoopAsync(int expected, TaskCompletionSource waiter, CancellationToken token)
+        {
+            while (Volatile.Read(ref _timers) < expected)
+            {
+                await waiter.Task.WaitAsync(token);
+                lock (_gate)
+                {
+                    if (_timers >= expected) return;
+                    waiter = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                    _nextTimer = waiter;
+                }
+            }
+        }
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            ITimer timer = _inner.CreateTimer(callback, state, dueTime, period);
+            TaskCompletionSource? signal;
+            lock (_gate)
+            {
+                _timers++;
+                signal = _nextTimer;
+                _nextTimer = null;
+            }
+            signal?.TrySetResult();
+            return timer;
+        }
+    }
+}

@@ -162,6 +162,8 @@ public sealed partial class MediaPage : UserControl
     internal Func<(int Entries, int Threads)>? CacheCountLimits { get; set; }
     /// <summary>The configured write limits of the saved sound check of videos (settings); the shell reads them each time. Null: the default limits.</summary>
     internal Func<MediaAudioCacheLimits>? AudioCacheLimits { get; set; }
+    /// <summary>Opens a scope sharing the configured background disk-read budget for audio, orientation and batch MD5 scans.</summary>
+    internal Func<IntegrityReadMeter.Scope>? MeasureBackgroundReads { get; set; }
     /// <summary>Reads the saved index; tests replace it to hold the load open.</summary>
     internal Func<MediaLibraryIndexCacheFile, CancellationToken, Task<MediaLibrarySnapshot?>> LoadCache { get; set; } =
         (file, token) => file.LoadAsync(token);

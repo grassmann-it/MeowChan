@@ -2,6 +2,7 @@ using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
+using MeowChan.Http;
 using MeowChan.Persistence;
 
 namespace MeowChan.DesktopTests;
@@ -167,5 +168,23 @@ public sealed class MediaCollectionTests
         File.WriteAllText(path, future);
         await Assert.ThrowsAsync<InvalidDataException>(() => new MediaCollectionStore(lease).ReadAsync());
         Assert.Equal(future, File.ReadAllText(path));
+    }
+
+    [Fact]
+    public async Task ReadCountsDiskBytesInTransferMeter()
+    {
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        MediaCollectionStore store = new(lease);
+        MediaCollectionSnapshot empty = await store.ReadAsync();
+        MediaCollectionDefinition definition = MediaCollectionDefinition.Capture([MediaFilterTerm.Rating(4)], ArchiveTagMatch.All);
+        await store.CreateAsync(empty, "Rated", definition, CancellationToken.None);
+        long fileBytes = new FileInfo(Path.Combine(profile.Path, SavedArchiveSearchStore.MediaCollectionsFileName)).Length;
+
+        SourceCounters local = TransferMeter.For(TransferMeter.LocalKey);
+        long before = Volatile.Read(ref local.DiskRead);
+        MediaCollectionSnapshot loaded = await store.ReadAsync();
+        Assert.Single(loaded.Searches);
+        Assert.True(Volatile.Read(ref local.DiskRead) - before >= fileBytes);
     }
 }

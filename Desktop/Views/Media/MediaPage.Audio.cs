@@ -153,6 +153,7 @@ public sealed partial class MediaPage
             scan.Token.ThrowIfCancellationRequested();
             bool waited = false;
             RecentManifestViews manifests = new(_manifests);
+            using IntegrityReadMeter.Scope? readBudget = MeasureBackgroundReads?.Invoke();
             MediaAudioMap result = await MediaLibraryAudioScanner.ScanAsync(snapshot, current, async (entry, token) =>
             {
                 if (!waited) { waited = true; await WaitForFirstThumbnailWaveAsync(token).ConfigureAwait(false); }

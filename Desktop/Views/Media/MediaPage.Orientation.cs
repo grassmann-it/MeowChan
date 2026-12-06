@@ -27,7 +27,7 @@ public sealed partial class MediaPage
     {
         if (Included(MediaFilterField.Orientation) is not { Value: string wanted }) return null;
         int parallelism = OrientationProbeParallelismSource?.Invoke() ?? FolderSourceHasher.DefaultParallelism;
-        return new MediaOrientationFilter(wanted, _orientationShapes, ResolveOrientationSourceAsync, parallelism);
+        return new MediaOrientationFilter(wanted, _orientationShapes, ResolveOrientationSourceAsync, parallelism, MeasureBackgroundReads);
     }
 
     // Only the background presentation calls this, after projecting the current content boundary.
@@ -59,14 +59,17 @@ internal sealed class MediaOrientationFilter
     private readonly string _wanted;
     private readonly ImageShapeMemo _shapes;
     private readonly Func<MediaLibraryEntry, string, CancellationToken, Task<MediaOrientationSource?>> _resolve;
+    private readonly Func<IntegrityReadMeter.Scope>? _measureBackgroundReads;
     private readonly ConcurrentDictionary<AssetKey, string?> _orientations = new();
 
     internal MediaOrientationFilter(string wanted, ImageShapeMemo shapes,
-        Func<MediaLibraryEntry, string, CancellationToken, Task<MediaOrientationSource?>> resolve, int parallelism)
+        Func<MediaLibraryEntry, string, CancellationToken, Task<MediaOrientationSource?>> resolve, int parallelism,
+        Func<IntegrityReadMeter.Scope>? measureBackgroundReads = null)
     {
         _wanted = wanted ?? throw new ArgumentNullException(nameof(wanted));
         _shapes = shapes ?? throw new ArgumentNullException(nameof(shapes));
         _resolve = resolve ?? throw new ArgumentNullException(nameof(resolve));
+        _measureBackgroundReads = measureBackgroundReads;
         Parallelism = Math.Clamp(parallelism, FolderSourceHasher.MinimumParallelism, FolderSourceHasher.ParallelismCeiling);
     }
 
@@ -87,6 +90,7 @@ internal sealed class MediaOrientationFilter
             if (Probed(entry, out AssetKey key) && !_orientations.ContainsKey(key) && seen.Add(key)) missing.Add((key, entry));
         }
         if (missing.Count == 0) return;
+        using IntegrityReadMeter.Scope? readBudget = _measureBackgroundReads?.Invoke();
         ParallelOptions options = new() { MaxDegreeOfParallelism = Parallelism, CancellationToken = token };
         Parallel.ForEachAsync(missing, options, async (item, cancel) =>
         {

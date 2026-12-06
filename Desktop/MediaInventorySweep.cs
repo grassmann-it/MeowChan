@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Archive;
 using MeowChan.FolderSources;
+using MeowChan.Http;
 using MeowChan.Persistence;
 using MeowChan.Storage;
 
@@ -237,8 +238,10 @@ internal sealed class MediaInventorySweep(string profile, Action<string, string>
         if (matches)
         {
             using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            SourceCounters counters = TransferMeter.For(TransferMeter.LocalKey);
             var readLimit = IntegrityReadMeter.ReadLimit;
             byte[] buffer = ArrayPool<byte>.Shared.Rent(128 * 1024);
+            long total = 0;
             try
             {
                 int untilPolicyCheck = 0;
@@ -252,6 +255,8 @@ internal sealed class MediaInventorySweep(string profile, Action<string, string>
                     }
                     int read = await file.ReadAsync(buffer.AsMemory(0, 128 * 1024), token).ConfigureAwait(false);
                     if (read == 0) break;
+                    Interlocked.Add(ref counters.DiskRead, read);
+                    total += read;
                     hash.AppendData(buffer, 0, read);
                     untilPolicyCheck -= read;
                     if (readLimit != null)
@@ -263,7 +268,12 @@ internal sealed class MediaInventorySweep(string profile, Action<string, string>
                 }
                 matches = string.Equals(Convert.ToHexString(hash.GetHashAndReset()), asset.Sha256, StringComparison.OrdinalIgnoreCase);
             }
-            finally { ArrayPool<byte>.Shared.Return(buffer); }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(buffer);
+                PageCacheAdvice.ReleaseRead(file);
+                IntegrityReadMeter.Add(total);
+            }
         }
         if (RegularProfileFile.TryGetIdentity(file) != before || RegularProfileFile.TryGetIdentity(asset.Path) != before)
             return Deferred;

@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using MeowChan.Desktop;
 using MeowChan.Gallery;
+using MeowChan.Http;
 using MeowChan.Storage;
 using SkiaSharp;
 
@@ -329,6 +330,22 @@ public sealed class PreviewCacheAndDecodeLifetimeTests
             Assert.False(File.Exists(path)); // nothing is written while off
         }
         finally { ImageTileDiskCache.Configure(Config.ImageTileDiskCacheMiBDefault); }
+    }
+
+    [Fact]
+    public async Task TileDiskCacheReadCountsBytesInTransferMeter()
+    {
+        using TempDirectory temp = new();
+        ImageTileDiskCache.Configure(Config.ImageTileDiskCacheMiBDefault);
+        string path = ImageTileDiskCache.PathFor(temp.Path, Asset(new string('d', 64)), 160, 120)!;
+        byte[] png = Png(64, 48);
+        ImageTileDiskCache.Publish(path, png);
+
+        SourceCounters local = TransferMeter.For(TransferMeter.LocalKey);
+        long before = Volatile.Read(ref local.DiskRead);
+        byte[]? read = await ImageTileDiskCache.ReadAsync(path, 160, 120, CancellationToken.None);
+        Assert.Equal(png, read);
+        Assert.True(Volatile.Read(ref local.DiskRead) - before >= png.Length);
     }
 
     // ---- P-064: warm poster path ----

@@ -180,6 +180,7 @@ internal sealed partial class DesktopSessionHost
     private static async Task<string> ReadManagedImageDigestAsync(Stream input, long length, CancellationToken token)
     {
         if (input.Length != length) throw new InvalidDataException("The image changed length while opening it.");
+        bool countDisk = input is FileStream;
         using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         byte[] buffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
         try
@@ -187,11 +188,15 @@ internal sealed partial class DesktopSessionHost
             for (long remaining = length; remaining > 0;)
             {
                 int count = (int)Math.Min(buffer.Length, remaining);
-                await input.ReadExactlyAsync(buffer.AsMemory(0, count), token).ConfigureAwait(false);
+                int read = await input.ReadAtLeastAsync(buffer.AsMemory(0, count), count, throwOnEndOfStream: false, token).ConfigureAwait(false);
+                if (countDisk) GalleryDiskReadStream.Count(read);
+                if (read < count) throw new EndOfStreamException();
                 hash.AppendData(buffer.AsSpan(0, count));
                 remaining -= count;
             }
-            if (await input.ReadAsync(buffer.AsMemory(0, 1), token).ConfigureAwait(false) != 0)
+            int extra = await input.ReadAsync(buffer.AsMemory(0, 1), token).ConfigureAwait(false);
+            if (countDisk) GalleryDiskReadStream.Count(extra);
+            if (extra != 0)
                 throw new InvalidDataException("The image grew while checking it.");
             input.Position = 0;
             return Convert.ToHexStringLower(hash.GetHashAndReset());
@@ -203,7 +208,9 @@ internal sealed partial class DesktopSessionHost
     {
         RequireManagedImageLength(length);
         byte[] header = new byte[(int)Math.Min(length, 12)];
-        await input.ReadExactlyAsync(header, token).ConfigureAwait(false);
+        int read = await input.ReadAtLeastAsync(header, header.Length, throwOnEndOfStream: false, token).ConfigureAwait(false);
+        if (input is FileStream) GalleryDiskReadStream.Count(read);
+        if (read < header.Length) throw new EndOfStreamException();
         input.Position = 0;
         if (header.AsSpan().StartsWith(ManagedPngSignature)) return "image/png";
         if (header.AsSpan().StartsWith(ManagedJpegSignature)) return "image/jpeg";

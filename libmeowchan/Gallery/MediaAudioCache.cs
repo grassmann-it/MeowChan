@@ -117,8 +117,9 @@ internal static class MediaAudioCache
         {
             using FileStream stream = RegularProfileFile.OpenRead(path);
             if (stream.Length > MaximumBytes) return null;
+            using GalleryDiskReadStream metered = new(stream, leaveOpen: true);
             // Read straight from the stream: the serializer buffers and validates UTF-8 itself, so the file is never held as bytes and text.
-            Document? document = JsonSerializer.Deserialize<Document>(stream, Options);
+            Document? document = JsonSerializer.Deserialize<Document>(metered, Options);
             if (document is not { Version: CurrentVersion } || document.Entries == null || document.Entries.Count > EntryCeiling) return null;
             HashSet<string> seen = new(StringComparer.Ordinal);
             List<KeyValuePair<string, MediaAudio>> current = new();
