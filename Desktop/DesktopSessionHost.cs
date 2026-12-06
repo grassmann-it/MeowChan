@@ -813,6 +813,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         frozen.SettingsBaselineAppearance = settings.SettingsBaselineAppearance;
         frozen.SettingsBaselineReaderColorScheme = settings.SettingsBaselineReaderColorScheme;
         frozen.SettingsBaselineTheme = settings.SettingsBaselineTheme;
+        frozen.PendingThemePack = settings.PendingThemePack;
         frozen.SettingsBaselineWorkspaceMode = settings.SettingsBaselineWorkspaceMode;
         frozen.SettingsBaselineVideoVolume = settings.SettingsBaselineVideoVolume;
         frozen.SettingsBaselineGalleryPlayback = settings.SettingsBaselineGalleryPlayback;
@@ -846,6 +847,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             Config candidate = Config.Clone();
             candidate.CopySettingsFieldsFrom(settings);
             candidate.MergeThemeSettings(Config, settings.SettingsBaselineTheme);
+            candidate.PendingThemePack = settings.PendingThemePack;
             // Use the settings check's evidence even if the mount changes before the write.
             // A direct path change can only establish a binding for a directory that exists now.
             if (settings.PendingDownloadRootBinding is { } verifiedRoot)
