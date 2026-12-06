@@ -2079,26 +2079,62 @@ zum selben Beitrag in der Archivvorschau zurück.
 
 ### Bottom dock / Unteres Dock
 
-Press **Ctrl+Shift+B** (**⌘⇧B** on macOS) to open the bottom dock and move focus into it. When focus is already inside an open dock, the same key collapses it back to its rail and returns focus to the previous element. Use the close button to hide the dock. **Toggle bottom dock** and **Switch bottom dock between half and full height** are available in the Command Palette for the active view. You can change both bindings in Settings. The height command starts without a shortcut.
+Press **Ctrl+Shift+B** (**⌘⇧B** on macOS) to open the bottom dock and move
+focus into it. Press it again while focus is inside the dock to collapse it to
+its rail and return focus. The close button hides the dock. The separate
+half/full height command has no default shortcut.
 
-**Deutsch.** Drücke **Strg+Umschalt+B** (**⌘⇧B** auf macOS), um das untere Dock zu öffnen und den Fokus hineinzubewegen. Befindet sich der Fokus bereits im geöffneten Dock, klappt dieselbe Tastenkombination das Dock auf die Schiene zurück und setzt den Fokus auf das vorherige Element. Mit der Schließen-Schaltfläche blendest du das Dock aus. **Unteres Dock umschalten** und **Unteres Dock zwischen halber und voller Höhe umschalten** sind in der Befehlspalette für die aktive Ansicht verfügbar. Beide Kürzel lassen sich in den Einstellungen ändern. Der Befehl für die Dockhöhe hat standardmäßig kein Kürzel.
+In the gallery, **Ctrl+Tab** switches tabs while focus is inside the dock.
+**Esc** goes from full to half height, collapses a temporary overlay to the
+rail, or returns focus to the gallery. A new profile starts with **Media**
+and **Posts** on the 32 px rail. From 1000 px of gallery width, the dock opens
+at half height in the left column if there is enough room for the **Minimum
+picture height in the gallery (px)** (Settings → Interface, default 240 px,
+range 160–480 px). With less room it opens as an overlay and keeps the saved
+height. From 900 to 999 px the right inspector stays docked and the bottom dock
+opens as an overlay in the left column. Below 900 px one overlay can be open at
+a time. If the tag panel collapses, **Ctrl+Shift+T** (**⌘⇧T** on macOS) reopens
+tag input for the current medium.
 
-In the gallery, **Ctrl+Tab** switches tabs while focus is inside the dock. **Esc** steps back from full to half height, collapses a temporary overlay to the rail, or returns focus to the main area. A new profile starts on the 32 px rail with **Media** and **Posts** tabs. At a gallery width of **1000 px** or more, opening the dock pins it at half height inside the left gallery column whenever enough picture height remains above **Minimum picture height in the gallery (px)** (Settings → Interface; default 240 px, range 160–480 px); otherwise the dock opens as an overlay without altering your saved height. Between 900 and 999 px the right inspector stays docked while the bottom dock opens as an overlay in the left column; below 900 px only one overlay stays open at a time, and collapsing the right tag panel keeps Tag mode active so **Ctrl+Shift+T** (**⌘⇧T** on macOS) reopens tag input on the current medium. The filmstrip keeps its own band on the rail (or at the top if configured) and moves into the open **Media** tab; **Shift+L** still toggles filmstrip visibility independently. **Posts** loads the current archived thread only when opened and shows compact rows while keeping full post text in the right inspector (**Show in thread** jumps to the Reader). During native video playback on Windows, an open bottom dock reserves its own row under the scaled video so playback continues in the same player without overlap. When the row cannot fit, the dock stays on its rail. **Full height** hides the video surface and its overlay together and restores both when leaving full height.
+The filmstrip stays in its own band while the dock is on the rail and moves
+into the open **Media** tab. **Shift+L** toggles the filmstrip. **Posts** loads
+the archived thread when opened. Selecting a row shows the full post in the
+right inspector. **Show in thread** jumps to the Reader.
 
-**Deutsch – Galerie.** **Strg+Tab** wechselt Tabs bei Fokus im Dock. **Esc** wechselt von voller auf halbe Höhe, klappt ein temporäres Overlay auf die Schiene oder gibt den Fokus an die Hauptfläche zurück. Ein neues Profil startet auf der 32-px-Schiene mit den Tabs **Medien** und **Posts**. Ab **1000 px** Galeriebreite heftet das Dock beim Öffnen halb in der linken Galeriespalte an, solange oberhalb der Einstellung **Mindestbildhöhe in der Galerie (px)** (Einstellungen → Oberfläche; Standard 240 px, Bereich 160–480 px) genug Bildhöhe bleibt; andernfalls öffnet es als Overlay, ohne die gespeicherte Wunschhöhe zu verändern. Zwischen 900 und 999 px bleibt der rechte Inspector angeheftet, während das untere Dock als Overlay in der linken Spalte öffnet; unter 900 px bleibt jeweils höchstens ein temporäres Overlay offen, und beim Einklappen des rechten Tag-Panels bleibt der Tag-Modus aktiv, sodass **Strg+Umschalt+T** (**⌘⇧T** auf macOS) die Tag-Eingabe am aktuell gezeigten Medium wieder öffnet. Der Filmstreifen behält im Ruhezustand sein eigenes Band (oder seine obere Position) und wandert in den geöffneten Tab **Medien**; **Umschalt+L** schaltet den Filmstreifen weiterhin unabhängig um. **Posts** lädt den aktuellen archivierten Thread erst beim Öffnen und zeigt kompakte Zeilen, während der Volltext rechts im Post-Inspector bleibt (**Im Thread anzeigen** wechselt zum Reader). Bei nativer Videowiedergabe unter Windows reserviert ein geöffnetes unteres Dock eine eigene Zeile unter dem verkleinerten Videofenster, sodass die Wiedergabe überschneidungsfrei in derselben Instanz weiterläuft. Fehlt der Platz für die Zeile, bleibt das Dock auf der Schiene. **Volle Höhe** blendet Videooberfläche und Begleitfenster gemeinsam aus und stellt sie beim Zurückwechseln wieder her.
+On Windows, the expanded dock has its own row under the native video. If there
+is too little room for both, the dock stays on its rail. You can still open it
+at full height. Full height hides the video surface and its companion window
+together and restores both on return.
 
-**Downloads:** Posts and Media of the selected thread are the tabs of the bottom dock under the thread table (half open by default); the details panel keeps the facts, the actions and the opening post's short form, with a link to the dock. The dock remembers its state, height and tab for this view. A closed dock (rail or closed) reads nothing; in a narrow window it opens as an overlay, and the details panel and the dock overlay never open together. **Esc** inside the dock first closes the picture preview, then the open post, then returns from full to half, then moves the focus back to the table; it never closes the dock. The default, minimum and maximum height are settings (Interface).
+**Deutsch.** Drücke **Strg+Umschalt+B** (**⌘⇧B** auf macOS), um das untere Dock
+zu öffnen und den Fokus hineinzusetzen. Liegt der Fokus schon im Dock, klappt
+dieselbe Tastenkombination das Dock auf die Schiene zurück und gibt den Fokus
+zurück. Die Schließen-Schaltfläche blendet das Dock aus. Der separate Befehl für
+halbe und volle Höhe hat standardmäßig kein Kürzel.
 
-**Deutsch – Downloads:** Posts und Medien des ausgewählten Threads sind die Tabs des unteren Docks unter der Thread-Tabelle (standardmäßig halb geöffnet); das Detailpanel behält die Fakten, die Aktionen und die Kurzfassung des Eröffnungsposts samt Link zum Dock. Das Dock merkt sich Zustand, Höhe und Tab je Ansicht. Ein geschlossenes Dock (Schiene oder zu) liest nichts; in einem schmalen Fenster öffnet es als Overlay, Detailpanel und Dock-Overlay öffnen nie zugleich. **Esc** im Dock schließt zuerst die Bildvorschau, dann den offenen Post, dann geht es von voll zurück auf halb, dann wandert der Fokus zurück zur Tabelle; das Dock schließt Esc nie. Standard-, Mindest- und Maximalhöhe sind Einstellungen (Oberfläche).
+In der Galerie wechselt **Strg+Tab** bei Fokus im Dock zwischen den Tabs.
+**Esc** wechselt von voller auf halbe Höhe, klappt ein temporäres Overlay auf
+die Schiene zurück oder gibt der Galerie den Fokus zurück. Ein neues Profil
+startet mit **Medien** und **Posts** auf der 32-px-Schiene. Ab 1000 px
+Galeriebreite öffnet das Dock auf halber Höhe in der linken Spalte, wenn genug
+Platz für die **Mindestbildhöhe in der Galerie (px)** bleibt (Einstellungen →
+Oberfläche, Standard 240 px, Bereich 160–480 px). Bei weniger Platz öffnet es als
+Overlay und behält die gespeicherte Höhe. Zwischen 900 und 999 px bleibt der
+rechte Inspector angeheftet und das untere Dock öffnet als Overlay in der linken
+Spalte. Unter 900 px kann jeweils ein Overlay offen sein. Wenn das Tag-Panel
+eingeklappt wird, öffnet **Strg+Umschalt+T** (**⌘⇧T** auf macOS) die Tag-Eingabe
+für das aktuelle Medium erneut.
 
-**Archive:** the reader has a bottom dock under its posts area. It shows the counterpart of what the reader shows: with the **Posts** tab in front the dock lists the thread's **Media** as a strip of small pictures; with **Saved media** in front it lists the thread's **Posts**, one line each. **Enter** or a double-click opens the medium in the gallery, or the post in the reader. The dock starts on its rail, remembers its state, height and tab for this view, and reads nothing while it is closed; in a narrow reader it opens as an overlay. The shortcut (⌘⇧B / Ctrl+Shift+B), Esc and the three heights work as in Downloads. A new profile shows the media sidebar on the right, beside the posts; a saved choice stays.
+Der Filmstreifen behält sein eigenes Band, solange das Dock auf der Schiene
+liegt, und wandert in den geöffneten Tab **Medien**. **Umschalt+L** schaltet ihn
+ein oder aus. **Posts** lädt den archivierten Thread beim Öffnen. Wählst du eine
+Zeile, erscheint der vollständige Post rechts im Inspector. **Im Thread
+anzeigen** wechselt zum Reader.
 
-**Deutsch – Archiv:** Der Reader hat unter dem Posts-Bereich ein unteres Dock. Es zeigt das Gegenstück zu dem, was der Reader zeigt: Steht der Tab **Posts** vorn, listet das Dock die **Medien** des Threads als Streifen kleiner Bilder; steht **Gespeicherte Medien** vorn, listet es die **Posts** des Threads, eine Zeile je Post. **Eingabetaste** oder Doppelklick öffnet das Medium in der Galerie oder den Post im Reader. Das Dock startet auf der Schiene, merkt sich Zustand, Höhe und Tab je Ansicht und liest nichts, solange es geschlossen ist; in einem schmalen Reader öffnet es als Overlay. Kürzel (⌘⇧B / Strg+Umschalt+B), Esc und die drei Höhen gelten wie bei Downloads. Ein neues Profil zeigt die Medienleiste rechts neben den Posts; eine gespeicherte Wahl bleibt.
-
-**Media library:** the page has a bottom dock under the tag list, the grid and the side panel. The grid is the main area, so the dock shows what lies around the selected medium: the **Post** tab the post it came from (a small picture and the text), the **From this thread** tab the thread's other media as a strip of small pictures, the selected one marked. **Enter** or a double-click on a picture selects that medium in the grid, or narrows the page to the thread when the grid does not show it. A downloaded provider medium or an imported file has no post and no thread; the tabs say so. The dock starts on its rail, remembers its state, height and tab for this view, and reads nothing while it is closed (no post is read, no picture decoded); in a narrow window it opens as an overlay. It is off in the focus mode and in an empty library. The shortcut (⌘⇧B / Ctrl+Shift+B), Esc and the three heights work as in Downloads.
-
-**Deutsch – Medienbibliothek:** Die Seite hat unter Tag-Liste, Raster und Seitenpanel ein unteres Dock. Das Raster ist die Hauptfläche, deshalb zeigt das Dock, was um das gewählte Medium liegt: der Tab **Post** den Post, aus dem es stammt (kleines Bild und Text), der Tab **Aus diesem Thread** die übrigen Medien des Threads als Streifen kleiner Bilder, das gewählte markiert. **Eingabetaste** oder Doppelklick auf ein Bild wählt dieses Medium im Raster aus oder schränkt die Seite auf den Thread ein, wenn das Raster es nicht zeigt. Ein geladenes Provider-Medium oder eine importierte Datei hat keinen Post und keinen Thread; die Tabs sagen das. Das Dock startet auf der Schiene, merkt sich Zustand, Höhe und Tab je Ansicht und liest nichts, solange es geschlossen ist (kein Post gelesen, kein Bild dekodiert); in einem schmalen Fenster öffnet es als Overlay. Im Fokusmodus und bei leerer Bibliothek ist es aus. Kürzel (⌘⇧B / Strg+Umschalt+B), Esc und die drei Höhen gelten wie bei Downloads.
-
+Unter Windows liegt das aufgeklappte Dock in einer eigenen Zeile unter dem
+nativen Video. Fehlt der Platz für beide, bleibt das Dock auf der Schiene. Du
+kannst es weiterhin auf voller Höhe öffnen. Volle Höhe blendet Videooberfläche
+und Begleitfenster gemeinsam aus und stellt beide beim Zurückwechseln wieder her.
 
 Back and **Back to …** for pages and overlays stand at the far left of their
 header row, before the title, separated by a gap and thin divider, and come first
