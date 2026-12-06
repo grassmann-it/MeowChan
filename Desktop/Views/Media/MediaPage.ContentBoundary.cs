@@ -61,6 +61,7 @@ namespace MeowChan
             if (_providerEntries > 0)
             {
                 _sourceTagCache.Clear();
+                _sourceArtistCache.Clear();
                 InvalidateSizeOverview();
                 RefreshAudioProbeForContentBoundary();
                 Present(keepView: true, boundaryChanged: true);

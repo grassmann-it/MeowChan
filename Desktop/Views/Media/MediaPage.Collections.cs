@@ -116,7 +116,11 @@ public sealed partial class MediaPage
     internal void ApplyCollection(MediaCollectionDefinition collection)
     {
         if (_lifetime.IsCancellationRequested) return;
-        MediaFilterTerm[] terms = collection.FilterTerms();
+        ApplyFilterTerms(collection.FilterTerms(), collection.TagMatch);
+    }
+
+    private void ApplyFilterTerms(IReadOnlyList<MediaFilterTerm> terms, ArchiveTagMatch tagMatch)
+    {
         SetAlbumScope(null);
         string text = terms.FirstOrDefault(term => term.Field == MediaFilterField.Name)?.Value ?? string.Empty;
         string? scope = terms.FirstOrDefault(term => term.Field == MediaFilterField.In)?.Value;
@@ -126,7 +130,7 @@ public sealed partial class MediaPage
         {
             _nameFilter.SetTextSilently(text);
             _textScope = scope is null ? MediaTextFields.All : MediaFilterTerm.TextFieldsOf(scope)!.Value;
-            _tagMode.SelectedIndex = collection.TagMatch == ArchiveTagMatch.Any ? 1 : 0;
+            _tagMode.SelectedIndex = tagMatch == ArchiveTagMatch.Any ? 1 : 0;
             _terms.Clear();
             _terms.AddRange(terms.Where(term => term.Field is not (MediaFilterField.Name or MediaFilterField.In)));
             _threadTitle = thread is null ? null : _snapshot?.Entries.FirstOrDefault(entry => entry.Thread == thread)?.ThreadTitle

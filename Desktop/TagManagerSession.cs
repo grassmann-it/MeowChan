@@ -28,6 +28,10 @@ internal sealed record TagMergeCommands(
     Func<TagId, string, long, CancellationToken, Task<PrivateTagCommit>> AddAlias,
     Func<string, long, CancellationToken, Task<PrivateTagCommit>> RemoveAlias);
 
+internal sealed record TagParentCommands(
+    Func<TagId, TagId, long, CancellationToken, Task<PrivateTagCommit>> AddParent,
+    Func<TagId, TagId, long, CancellationToken, Task<PrivateTagCommit>> RemoveParent);
+
 /// <summary>
 /// What a merge would do, counted on the shown snapshot: the media files and threads that newly get the target (an item that
 /// already carries it is not counted), and the tags that go away (their names stay as aliases of the target).
@@ -49,6 +53,7 @@ internal sealed class TagManagerSession
     private readonly Func<TagId, long, CancellationToken, Task<PrivateTagCommit>> _delete;
     private readonly Func<CancellationToken, Task<LocalMediaTagInspection?>>? _inspectOrphans;
     private readonly Func<IReadOnlyCollection<PrivateLocalMediaTagAssignment>, long, CancellationToken, Task<PrivateTagCommit>>? _removeOrphans;
+    private readonly TagParentCommands? _parents;
     private PrivateTagStoreSnapshot? _duplicatesSnapshot;
     private IReadOnlyList<TagDuplicateGroup>? _duplicates;
 
@@ -57,7 +62,8 @@ internal sealed class TagManagerSession
         Func<TagId, long, CancellationToken, Task<PrivateTagCommit>> delete,
         Func<CancellationToken, Task<LocalMediaTagInspection?>>? inspectOrphans = null,
         Func<IReadOnlyCollection<PrivateLocalMediaTagAssignment>, long, CancellationToken, Task<PrivateTagCommit>>? removeOrphans = null,
-        TagMergeCommands? merge = null)
+        TagMergeCommands? merge = null,
+        TagParentCommands? parents = null)
     {
         _load = load ?? throw new ArgumentNullException(nameof(load));
         _rename = rename ?? throw new ArgumentNullException(nameof(rename));
@@ -65,6 +71,7 @@ internal sealed class TagManagerSession
         _inspectOrphans = inspectOrphans;
         _removeOrphans = removeOrphans;
         _merge = merge;
+        _parents = parents;
         Reload();
     }
 
@@ -72,6 +79,8 @@ internal sealed class TagManagerSession
 
     /// <summary>True when the host can merge tags and edit aliases.</summary>
     internal bool CanMerge => _merge != null;
+    /// <summary>True when the host can edit tag parent relationships.</summary>
+    internal bool CanEditParents => _parents != null;
     /// <summary>The way back from the last merge of this session; null before one or after its undo.</summary>
     internal PrivateTagMergeUndo? LastMerge { get; private set; }
     /// <summary>True while the tags are still exactly as the last merge left them, so it can be taken back as one step.</summary>
@@ -159,6 +168,18 @@ internal sealed class TagManagerSession
     /// <summary>Removes an alias.</summary>
     internal Task RemoveAliasAsync(string name, CancellationToken token = default) => _merge == null ? Task.CompletedTask
         : RunAsync(revision => _merge.RemoveAlias(name, revision, token), "tags.alias.removed");
+
+    /// <summary>Adds a parent relationship to the selected tag.</summary>
+    internal Task AddParentAsync(TagId child, TagId parent, CancellationToken token = default) => _parents == null ? Task.CompletedTask
+        : RunAsync(revision => _parents.AddParent(child, parent, revision, token), "tags.parents.added");
+
+    /// <summary>Removes a parent relationship from the selected tag.</summary>
+    internal Task RemoveParentAsync(TagId child, TagId parent, CancellationToken token = default) => _parents == null ? Task.CompletedTask
+        : RunAsync(revision => _parents.RemoveParent(child, parent, revision, token), "tags.parents.removed");
+
+    /// <summary>Direct parents of the tag, as rows.</summary>
+    internal IReadOnlyList<TagManagerRow> ParentsOf(TagId tag) =>
+        Snapshot?.ParentsOf(tag).Select(id => Rows.FirstOrDefault(row => row.Id == id)).OfType<TagManagerRow>().ToArray() ?? [];
 
     /// <summary>True when the host can inspect and remove orphaned local media tag assignments.</summary>
     internal bool CanInspectOrphans => _inspectOrphans != null && _removeOrphans != null;
@@ -287,6 +308,8 @@ internal sealed class TagManagerSession
                 PrivateTagStoreError.CapacityExceeded => "tags.error.capacity",
                 PrivateTagStoreError.TagLimitReached => "tags.error.tagLimit",
                 PrivateTagStoreError.DocumentLimitReached => "tags.error.fileLimit",
+                PrivateTagStoreError.ParentCycle => "tags.parents.error.cycle",
+                PrivateTagStoreError.ParentLimitReached => "tags.parents.error.limit",
                 _ => "tags.error.other"
             };
             // A stale or vanished target means this view is old: show the current state before a retry.

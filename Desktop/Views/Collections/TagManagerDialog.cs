@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -47,6 +50,7 @@ internal sealed class TagManagerDialog : Window
     private readonly TextBlock _status = new() { Name = "TagManagerStatus", TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _error = new() { Name = "TagManagerError", TextWrapping = TextWrapping.Wrap };
     private readonly Button _close = new() { Name = "TagManagerClose" };
+    private readonly Button _artistOverview = new() { Name = "TagManagerArtistOverview" };
     // Orphaned local media tag assignments: shown and removable explicitly, never retargeted.
     private readonly StackPanel _orphans = new() { Name = "TagManagerOrphans", Spacing = 8 };
     private readonly TextBlock _orphanText = new() { Name = "TagManagerOrphanText", TextWrapping = TextWrapping.Wrap };
@@ -63,6 +67,13 @@ internal sealed class TagManagerDialog : Window
     private readonly Button _mergeConfirm = new() { Name = "TagManagerMergeConfirm" };
     private readonly Button _mergeCancel = new() { Name = "TagManagerMergeCancel" };
     private readonly Button _undoMerge = new() { Name = "TagManagerUndoMerge", IsVisible = false };
+    // Other names of the one selected tag.
+    private readonly StackPanel _parents = new() { Name = "TagManagerParents", Spacing = 8 };
+    private readonly TextBlock _parentTitle = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly ListBox _parentList = new() { Name = "TagManagerParentList", MaxHeight = 120 };
+    private readonly ComboBox _parentPicker = new() { Name = "TagManagerParentPicker", MinWidth = 160 };
+    private readonly Button _parentAdd = new() { Name = "TagManagerParentAdd" };
+    private readonly Button _parentRemove = new() { Name = "TagManagerParentRemove" };
     // Other names of the one selected tag.
     private readonly StackPanel _aliases = new() { Name = "TagManagerAliases", Spacing = 8 };
     private readonly TextBlock _aliasTitle = new() { TextWrapping = TextWrapping.Wrap };
@@ -118,9 +129,18 @@ internal sealed class TagManagerDialog : Window
     internal StackPanel DuplicatePanel => _duplicates;
     internal ListBox DuplicateList => _duplicateList;
     internal Button DuplicateMergeButton => _duplicateMerge;
-    internal TagManagerDialog(TagManagerSession session)
+    private readonly Func<CancellationToken, Task<IReadOnlyList<ArtistOverviewRow>>>? _readArtists;
+    private readonly CancellationToken _lifetime;
+    private CancellationTokenSource? _artistLoading;
+    private ArtistOverviewDialog? _artistWindow;
+    internal MediaFilterTerm? ArtistFilter { get; private set; }
+
+    internal TagManagerDialog(TagManagerSession session, Func<CancellationToken, Task<IReadOnlyList<ArtistOverviewRow>>>? readArtists = null,
+        CancellationToken lifetime = default)
     {
         _session = session ?? throw new ArgumentNullException(nameof(session));
+        _readArtists = readArtists;
+        _lifetime = lifetime;
         Name = "TagManagerDialog";
         // Modals plan MD2: a modal form-step dialog; the title stands in the title bar only (the intro stays as the header).
         DialogWindow.Configure(this, DialogSize.M, modal: true);
@@ -150,6 +170,18 @@ internal sealed class TagManagerDialog : Window
         mergeActions.Children.Add(_mergeCancel); mergeActions.Children.Add(_mergeConfirm);
         _mergePanel.Children.Add(mergeTargetRow); _mergePanel.Children.Add(_mergeTargetName); _mergePanel.Children.Add(_mergePreview);
         _mergePanel.Children.Add(_mergeNote); _mergePanel.Children.Add(mergeActions);
+        _parentList.ItemTemplate = new FuncDataTemplate<TagManagerRow>((row, _) => new TextBlock
+        {
+            Text = row?.Name ?? string.Empty, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(4)
+        });
+        _parentPicker.ItemTemplate = new FuncDataTemplate<TagManagerRow>((row, _) => new TextBlock
+        {
+            Text = row?.Name ?? string.Empty, TextWrapping = TextWrapping.Wrap
+        });
+        var parentEdit = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
+        parentEdit.Children.Add(_parentPicker); parentEdit.Children.Add(_parentAdd); Grid.SetColumn(_parentAdd, 1);
+        _parentRemove.HorizontalAlignment = HorizontalAlignment.Left;
+        _parents.Children.Add(_parentTitle); _parents.Children.Add(_parentList); _parents.Children.Add(parentEdit); _parents.Children.Add(_parentRemove);
         _aliasList.ItemTemplate = new FuncDataTemplate<PrivateTagAlias>((alias, _) => new TextBlock
         {
             Text = alias?.Name.Display ?? string.Empty, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(4)
@@ -185,13 +217,13 @@ internal sealed class TagManagerDialog : Window
         actions.Children.Add(_delete); actions.Children.Add(_merge); actions.Children.Add(_undoMerge);
         _populated.Children.Add(listArea); _populated.Children.Add(_selectHint); _populated.Children.Add(edit); _populated.Children.Add(actions);
         _populated.Children.Add(_confirm); _populated.Children.Add(_mergePanel);
-        _populated.Children.Add(_aliases); _populated.Children.Add(_duplicates);
+        _populated.Children.Add(_parents); _populated.Children.Add(_aliases); _populated.Children.Add(_duplicates);
         body.Children.Add(_populated);
         var orphanActions = new WrapPanel { Classes = { "workspace-tool-group" } };
         orphanActions.Children.Add(_orphanCheck); orphanActions.Children.Add(_orphanRemove);
         _orphans.Children.Add(_orphanText); _orphans.Children.Add(orphanActions);
         body.Children.Add(_orphans);
-        var footer = DialogFooter.Build(_close, status: _status, statusAbove: true);
+        var footer = DialogFooter.Build(_close, secondary: new[] { _artistOverview }, status: _status, statusAbove: true);
         DialogWindow.Frame(this, DialogFrame.Build(_intro, body, footer, DialogFrame.ErrorStrip(_error)), modal: true, captionName: "TagManagerChrome");
 
         _search.QueryChanged += OnSearchQueryChanged;
@@ -213,12 +245,15 @@ internal sealed class TagManagerDialog : Window
         IconButtons.WithText(_merge, "layers");
         IconButtons.WithText(_duplicateMerge, "layers");
         IconButtons.WithText(_undoMerge, "corner-up-left");
+        IconButtons.WithText(_parentAdd, "plus");
+        IconButtons.WithText(_parentRemove, "minus");
         IconButtons.WithText(_aliasAdd, "plus");
         IconButtons.WithText(_aliasRemove, "minus");
         IconButtons.WithText(_orphanCheck, "search");
         IconButtons.WithText(_orphanRemove, "minus");
         _rename.Click += OnRename; _delete.Click += OnDelete; _confirmDelete.Click += OnConfirmDelete;
-        _keep.Click += OnKeep; _close.Click += OnClose;
+        _keep.Click += OnKeep; _close.Click += OnClose; _artistOverview.Click += OnArtistOverview;
+        _parentAdd.Click += OnParentAdd; _parentRemove.Click += OnParentRemove; _parentList.SelectionChanged += OnParentSelection; _parentPicker.SelectionChanged += OnParentSelection;
         _orphanCheck.Click += OnOrphanCheck; _orphanRemove.Click += OnOrphanRemove;
         _merge.Click += OnMerge; _mergeConfirm.Click += OnConfirmMerge; _mergeCancel.Click += OnCancelMerge; _undoMerge.Click += OnUndoMerge;
         _mergeTarget.SelectionChanged += OnMergeTargetChanged;
@@ -342,6 +377,35 @@ internal sealed class TagManagerDialog : Window
 
     private void OnClose(object? sender, RoutedEventArgs e) => Close();
 
+    private async void OnArtistOverview(object? sender, RoutedEventArgs e)
+    {
+        if (_readArtists is null || _artistLoading is not null) return;
+        using CancellationTokenSource loading = CancellationTokenSource.CreateLinkedTokenSource(_lifetime);
+        _artistLoading = loading;
+        UpdateActionStates();
+        _status.Text = Texts.T("tags.artist.loading");
+        try
+        {
+            IReadOnlyList<ArtistOverviewRow> rows = await _readArtists(loading.Token);
+            if (_closed || loading.IsCancellationRequested) return;
+            _status.Text = null;
+            _artistWindow = new ArtistOverviewDialog(rows);
+            ArtistFilter = await DialogWindow.ShowActiveDialogAsync<MediaFilterTerm?>(_artistWindow, this);
+            if (!_closed && ArtistFilter is not null) Close();
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            if (!_closed) _status.Text = Texts.T("tags.artist.loadFailed");
+        }
+        finally
+        {
+            _artistWindow = null;
+            _artistLoading = null;
+            if (!_closed) UpdateActionStates();
+        }
+    }
+
     private void OnMerge(object? sender, RoutedEventArgs e) => AskMerge(SelectedRows.Select(row => row.Id).ToArray());
 
     /// <summary>Opens the merge question for these tags (two or more), with the most used one as the proposed target.</summary>
@@ -427,6 +491,20 @@ internal sealed class TagManagerDialog : Window
     }
 
     private void OnAliasSelection(object? sender, SelectionChangedEventArgs e) { if (!_refreshing) Refresh(); }
+
+    private async void OnParentAdd(object? sender, RoutedEventArgs e)
+    {
+        if (Selected is not { } row || _parentPicker.SelectedItem is not TagManagerRow parent || parent.Id == row.Id) return;
+        await _session.AddParentAsync(row.Id, parent.Id, _lifetime);
+    }
+
+    private async void OnParentRemove(object? sender, RoutedEventArgs e)
+    {
+        if (Selected is not { } row || _parentList.SelectedItem is not TagManagerRow parent) return;
+        await _session.RemoveParentAsync(row.Id, parent.Id, _lifetime);
+    }
+
+    private void OnParentSelection(object? sender, SelectionChangedEventArgs e) { if (!_refreshing) UpdateActionStates(); }
     private void OnDuplicateSelection(object? sender, SelectionChangedEventArgs e) { if (!_refreshing) Refresh(); }
 
     /// <summary>Selects the tags of the chosen suggestion in the list and asks the merge question for them; nothing is merged yet.</summary>
@@ -464,7 +542,11 @@ internal sealed class TagManagerDialog : Window
     private async void OnOrphanRemove(object? sender, RoutedEventArgs e) => await _session.RemoveOrphansAsync();
 
     /// <summary>Called when the owning page ends; never leaves a modal behind.</summary>
-    internal void CloseForLifetime() { if (!_closed) Close(); }
+    internal void CloseForLifetime()
+    {
+        _artistWindow?.Close();
+        if (!_closed) Close();
+    }
 
     private void Refresh()
     {
@@ -484,6 +566,8 @@ internal sealed class TagManagerDialog : Window
         Label(_merge, "tags.merge.open"); Label(_mergeConfirm, "tags.merge.confirm"); Label(_mergeCancel, "action.cancel");
         Label(_undoMerge, "tags.merge.undo"); Label(_aliasAdd, "tags.alias.add"); Label(_aliasRemove, "tags.alias.remove");
         Label(_duplicateMerge, "tags.duplicates.merge");
+        Label(_artistOverview, "tags.manage.artistOverview");
+        _artistOverview.IsVisible = _readArtists is not null;
         _selectHint.Text = Texts.T("tags.merge.selectHint");
         _mergeTargetLabel.Text = Texts.T("tags.merge.target");
         string targetName = (_mergeTarget.SelectedItem as TagManagerRow)?.Name ?? string.Empty;
@@ -493,6 +577,9 @@ internal sealed class TagManagerDialog : Window
         _aliasName.PlaceholderText = Texts.T("tags.alias.name");
         AutomationProperties.SetName(_aliasName, Texts.T("tags.alias.name"));
         AutomationProperties.SetName(_aliasList, Texts.T("tags.alias.list"));
+        AutomationProperties.SetName(_parentList, Texts.T("tags.parents.list"));
+        AutomationProperties.SetName(_parentPicker, Texts.T("tags.parents.picker"));
+        Label(_parentAdd, "tags.parents.add"); Label(_parentRemove, "tags.parents.remove");
         _duplicateTitle.Text = Texts.T("tags.duplicates.title");
         AutomationProperties.SetName(_duplicateList, Texts.T("tags.duplicates.title"));
 
@@ -580,6 +667,21 @@ internal sealed class TagManagerDialog : Window
         _mergeCancel.IsEnabled = ready;
         _undoMerge.IsVisible = _session.CanUndoMerge;
         _undoMerge.IsEnabled = ready && !asking;
+        _parents.IsVisible = _session.CanEditParents && current != null;
+        if (current != null)
+        {
+            TagId? selectedParent = (_parentList.SelectedItem as TagManagerRow)?.Id;
+            TagId? pendingParent = (_parentPicker.SelectedItem as TagManagerRow)?.Id;
+            IReadOnlyList<TagManagerRow> parents = _session.ParentsOf(current.Id);
+            _parentTitle.Text = Texts.T(parents.Count == 0 ? "tags.parents.titleNone" : "tags.parents.title", current.Name);
+            _parentList.ItemsSource = parents;
+            _parentList.SelectedItem = parents.FirstOrDefault(row => row.Id == selectedParent);
+            _parentList.IsVisible = parents.Count > 0;
+            _parentRemove.IsVisible = parents.Count > 0;
+            TagManagerRow[] choices = _session.Rows.Where(row => row.Id != current.Id && !parents.Any(parent => parent.Id == row.Id)).ToArray();
+            _parentPicker.ItemsSource = choices;
+            _parentPicker.SelectedItem = choices.FirstOrDefault(row => row.Id == pendingParent);
+        }
         _aliases.IsVisible = _session.CanMerge && current != null;
         if (current != null)
             _aliasTitle.Text = Texts.T(_aliasList.ItemCount == 0 ? "tags.alias.titleNone" : "tags.alias.title", current.Name);
@@ -663,6 +765,9 @@ internal sealed class TagManagerDialog : Window
         _aliasName.IsEnabled = ready && current != null;
         _aliasAdd.IsEnabled = ready && current != null && !string.IsNullOrWhiteSpace(_aliasName.Text);
         _aliasRemove.IsEnabled = ready && _aliasList.SelectedItem != null;
+        _artistOverview.IsEnabled = _artistLoading is null && !_session.Busy && !asking;
+        _parentAdd.IsEnabled = ready && !asking && current != null && _parentPicker.SelectedItem is TagManagerRow;
+        _parentRemove.IsEnabled = ready && !asking && current != null && _parentList.SelectedItem is TagManagerRow;
         _duplicateMerge.IsEnabled = ready && _duplicateList.SelectedItem != null && !asking;
 
         ToolTip.SetTip(_rename, _rename.IsEnabled ? null
@@ -683,6 +788,7 @@ internal sealed class TagManagerDialog : Window
     {
         if (_closed) return;
         _closed = true;
+        _artistLoading?.Cancel();
         _search.CancelPendingQuery();
         _session.Updated -= OnSessionUpdated; Texts.Changed -= OnLanguageChanged;
         _search.QueryChanged -= OnSearchQueryChanged;
@@ -698,7 +804,8 @@ internal sealed class TagManagerDialog : Window
         _name.PropertyChanged -= OnDraftTextPropertyChanged;
         _aliasName.PropertyChanged -= OnDraftTextPropertyChanged;
         _rename.Click -= OnRename; _delete.Click -= OnDelete; _confirmDelete.Click -= OnConfirmDelete;
-        _keep.Click -= OnKeep; _close.Click -= OnClose;
+        _keep.Click -= OnKeep; _close.Click -= OnClose; _artistOverview.Click -= OnArtistOverview;
+        _parentAdd.Click -= OnParentAdd; _parentRemove.Click -= OnParentRemove; _parentList.SelectionChanged -= OnParentSelection; _parentPicker.SelectionChanged -= OnParentSelection;
         _orphanCheck.Click -= OnOrphanCheck; _orphanRemove.Click -= OnOrphanRemove;
         _merge.Click -= OnMerge; _mergeConfirm.Click -= OnConfirmMerge; _mergeCancel.Click -= OnCancelMerge; _undoMerge.Click -= OnUndoMerge;
         _mergeTarget.SelectionChanged -= OnMergeTargetChanged;

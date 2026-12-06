@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Gallery;
@@ -61,10 +62,10 @@ internal sealed class MediaSourceTagIndex
     internal int PostCount => _byPost.Count;
     internal int UniqueTagCount => _tagTable.Length;
 
-    internal static MediaSourceTagIndex From(BooruCatalogSnapshot catalog)
+    internal static MediaSourceTagIndex From(BooruCatalogSnapshot catalog, bool artistsOnly = false)
     {
         ArgumentNullException.ThrowIfNull(catalog);
-        Dictionary<BooruPostKey, TagSlice> byPost = new(catalog.Posts.Count);
+        Dictionary<BooruPostKey, TagSlice> byPost = new(artistsOnly ? 0 : catalog.Posts.Count);
         Dictionary<string, int> normalizedIds = new(StringComparer.Ordinal);
         Dictionary<string, int> rawToNormalizedId = new(StringComparer.Ordinal);
         List<string> tagTable = new();
@@ -80,6 +81,7 @@ internal sealed class MediaSourceTagIndex
             IReadOnlyList<BooruPostClaimTag> tags = record.Post.Tags;
             for (int i = 0; i < tags.Count; i++)
             {
+                if (artistsOnly && tags[i].Category != BooruPostClaimTagCategory.Artist) continue;
                 string raw = tags[i].Name ?? string.Empty;
                 if (!rawToNormalizedId.TryGetValue(raw, out int tagId))
                 {
@@ -99,7 +101,8 @@ internal sealed class MediaSourceTagIndex
                 }
                 if (tagId >= 0 && postSeen.Add(tagId)) flatIndices.Add(tagId);
             }
-            byPost[record.Identity] = new TagSlice(start, flatIndices.Count - start);
+            if (!artistsOnly || start != flatIndices.Count)
+                byPost[record.Identity] = new TagSlice(start, flatIndices.Count - start);
         }
 
         return Pack(catalog, byPost, tagTable, flatIndices);
@@ -201,7 +204,7 @@ internal sealed class MediaSourceTagIndex
 }
 
 /// <summary>Keeps the source tag index of the last catalog snapshot, so a filter change does not read the catalog's tags again. Thread-safe.</summary>
-internal sealed class MediaSourceTagIndexCache
+internal sealed class MediaSourceTagIndexCache(bool artistsOnly = false)
 {
     private readonly object _sync = new();
     private MediaSourceTagIndex? _last;
@@ -213,13 +216,13 @@ internal sealed class MediaSourceTagIndexCache
         if (catalog.SourceStore is { HasObservationsInProgress: true })
         {
             lock (_sync) _last = null;
-            return MediaSourceTagIndex.From(catalog);
+            return MediaSourceTagIndex.From(catalog, artistsOnly);
         }
         lock (_sync)
         {
             if (_last != null && _last.IsFor(catalog)) return _last;
             // The filter and tag count can request the same snapshot on different workers.
-            return _last = MediaSourceTagIndex.From(catalog);
+            return _last = MediaSourceTagIndex.From(catalog, artistsOnly);
         }
     }
 
@@ -239,63 +242,88 @@ internal sealed class MediaPageTermException(string textKey) : Exception(textKey
     internal string TextKey { get; } = textKey;
 }
 
-/// <summary>
-/// The terms of the media filter that the page applies after the core filter (<see cref="MediaFilterTerms.IsPageTerm"/>): membership in
-/// the tagging queue (MP1) and the provider's source tags of downloaded Booru media (MP4). Pure: the queue keys and the source tags are
-/// handed in. Every included source tag must be carried (like a booru search: the tags narrow), no excluded one may be; a medium that is
-/// no provider medium carries no source tags. Unreadable data refuses the filter (it never silently shows more).
-/// </summary>
+/// <summary>Applies queue, provider and private kind terms to the occurrences that pass the library filter.</summary>
 internal sealed class MediaPageTermFilter
 {
-    private readonly bool? _inQueue;
-    private readonly string[] _include;
-    private readonly string[] _exclude;
-
-    private MediaPageTermFilter(bool? inQueue, string[] include, string[] exclude)
+    private readonly record struct SourceTerms(string[] Include, string[] Exclude)
     {
-        _inQueue = inQueue;
-        _include = include;
-        _exclude = exclude;
+        internal bool Active => Include.Length > 0 || Exclude.Length > 0;
+        internal bool Keeps(MediaLibraryEntry entry, MediaSourceTagIndex? index) =>
+            !Active || index!.MatchesSourceTags(entry, Include, Exclude);
     }
 
-    /// <summary>The page-side part of the terms; null when there is none (the core filter is all).</summary>
+    private readonly bool? _inQueue;
+    private readonly SourceTerms _tags;
+    private readonly SourceTerms _artists;
+    private readonly (PrivateTagKind Kind, bool Exclude)[] _kinds;
+
+    private MediaPageTermFilter(bool? inQueue, SourceTerms tags, SourceTerms artists,
+        (PrivateTagKind Kind, bool Exclude)[] kinds)
+    {
+        _inQueue = inQueue;
+        _tags = tags;
+        _artists = artists;
+        _kinds = kinds;
+    }
+
     internal static MediaPageTermFilter? From(IEnumerable<MediaFilterTerm> terms)
     {
         ArgumentNullException.ThrowIfNull(terms);
         bool? inQueue = null;
         List<string> include = [], exclude = [];
+        List<string>? includeArtists = null, excludeArtists = null;
+        List<(PrivateTagKind Kind, bool Exclude)>? kinds = null;
         foreach (MediaFilterTerm term in terms)
             switch (term.Field)
             {
                 case MediaFilterField.Queue: inQueue = !term.Exclude; break;
                 case MediaFilterField.SourceTag: (term.Exclude ? exclude : include).Add(MediaFilterTerm.SourceTagValue(term.Value)); break;
+                case MediaFilterField.SourceArtist:
+                    var artists = term.Exclude ? (excludeArtists ??= []) : (includeArtists ??= []);
+                    artists.Add(MediaFilterTerm.SourceTagValue(term.Value));
+                    break;
+                case MediaFilterField.Kind:
+                    if (PrivateTagKind.TryParse(term.Value, out PrivateTagKind kind)) (kinds ??= []).Add((kind, term.Exclude));
+                    break;
             }
-        return inQueue == null && include.Count == 0 && exclude.Count == 0 ? null
-            : new MediaPageTermFilter(inQueue, include.Distinct(StringComparer.Ordinal).ToArray(), exclude.Distinct(StringComparer.Ordinal).ToArray());
+        if (inQueue is null && include.Count == 0 && exclude.Count == 0
+            && includeArtists is null && excludeArtists is null && kinds is null) return null;
+        return new MediaPageTermFilter(inQueue, new SourceTerms([.. include], [.. exclude]),
+            new SourceTerms(includeArtists?.ToArray() ?? [], excludeArtists?.ToArray() ?? []), kinds?.ToArray() ?? []);
     }
 
     internal bool NeedsQueue => _inQueue != null;
-    internal bool NeedsSourceTags => _include.Length > 0 || _exclude.Length > 0;
+    internal bool NeedsSourceTags => _tags.Active;
+    internal bool NeedsSourceArtists => _artists.Active;
+    internal bool NeedsBooruCatalog => NeedsSourceTags || NeedsSourceArtists;
 
-    /// <summary>
-    /// The entries of <paramref name="passing"/> (in order) the page-side terms keep. <paramref name="queue"/> null with a queue term, or
-    /// <paramref name="sourceTags"/> null with a source tag term, throws <see cref="MediaPageTermException"/>.
-    /// </summary>
-    internal IReadOnlyList<MediaLibraryEntry> Apply(IReadOnlyList<MediaLibraryEntry> passing, IReadOnlySet<TagQueueKey>? queue, MediaSourceTagIndex? sourceTags)
+    internal IReadOnlyList<MediaLibraryEntry> Apply(IReadOnlyList<MediaLibraryEntry> passing, IReadOnlySet<TagQueueKey>? queue,
+        MediaSourceTagIndex? sourceTags, MediaSourceTagIndex? sourceArtists = null, MediaLibraryUserData? userData = null,
+        CancellationToken token = default)
     {
         ArgumentNullException.ThrowIfNull(passing);
         if (NeedsQueue && queue == null) throw new MediaPageTermException("media.filter.error.queue");
-        if (NeedsSourceTags && sourceTags == null) throw new MediaPageTermException("media.filter.error.sourceTags");
+        if ((NeedsSourceTags && sourceTags == null) || (NeedsSourceArtists && sourceArtists == null))
+            throw new MediaPageTermException("media.filter.error.sourceTags");
+        if (_kinds.Length != 0 && userData?.TagSnapshot == null)
+            throw new MediaLibraryFilterException(MediaLibraryFilterError.TagsUnavailable);
+        (IReadOnlySet<Guid> Ids, bool Exclude)[] kinds = _kinds.Length == 0 ? [] : _kinds.Select(term =>
+            (userData!.TagSnapshot!.TagIdsOfKind(term.Kind), term.Exclude)).ToArray();
         List<MediaLibraryEntry> kept = new(passing.Count);
         foreach (MediaLibraryEntry entry in passing)
-            if (Keeps(entry, queue, sourceTags)) kept.Add(entry);
+        {
+            token.ThrowIfCancellationRequested();
+            if (_inQueue is bool wanted && (TagQueueKeys.Of(entry) is { } key && queue!.Contains(key)) != wanted) continue;
+            if (!_tags.Keeps(entry, sourceTags) || !_artists.Keeps(entry, sourceArtists)) continue;
+            bool matches = true;
+            foreach (var (ids, exclude) in kinds)
+            {
+                if (userData!.CarriesAnyTag(entry, ids) != exclude) continue;
+                matches = false;
+                break;
+            }
+            if (matches) kept.Add(entry);
+        }
         return kept;
-    }
-
-    private bool Keeps(MediaLibraryEntry entry, IReadOnlySet<TagQueueKey>? queue, MediaSourceTagIndex? sourceTags)
-    {
-        if (_inQueue is bool wanted && (TagQueueKeys.Of(entry) is { } key && queue!.Contains(key)) != wanted) return false;
-        if (!NeedsSourceTags) return true;
-        return sourceTags!.MatchesSourceTags(entry, _include, _exclude);
     }
 }

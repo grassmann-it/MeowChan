@@ -205,6 +205,14 @@ public sealed partial class MediaPage
             case MediaFilterField.SourceTag:
                 // MP4: a tag of the provider (Danbooru), as the tag list of the Booru mode adds it.
                 return (Texts.T(term.Exclude ? "media.filter.sourceTagExcludeChip" : "media.filter.sourceTagChip", term.Value), term.Value);
+            case MediaFilterField.SourceArtist:
+                // TA-06: a provider artist tag.
+                return (Texts.T(term.Exclude ? "media.filter.sourceArtistExcludeChip" : "media.filter.sourceArtistChip", term.Value), term.Value);
+            case MediaFilterField.Kind:
+                // TA-06: private tags of a given kind.
+                string kindLabel = PrivateTagKind.TryParse(term.Value, out PrivateTagKind kind) && _userData.TagSnapshot is { } tags
+                    ? PrivateTagKindCatalog.Present(kind, tags).Label : term.Value;
+                return (Texts.T(term.Exclude ? "media.filter.tagKindExcludeChip" : "media.filter.tagKindChip", kindLabel), kindLabel);
             default:
                 return null;
         }

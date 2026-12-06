@@ -69,6 +69,7 @@ public partial class ArchivePage
         _removeLocalTagOrphans = host.RemoveLocalMediaTagAssignmentsAsync;
         _tagMergeCommands = new TagMergeCommands(host.MergePrivateTagsAsync, host.UndoPrivateTagMergeAsync,
             host.AddPrivateTagAliasAsync, host.RemovePrivateTagAliasAsync);
+        _tagParentCommands = new TagParentCommands(host.AddPrivateTagParentAsync, host.RemovePrivateTagParentAsync);
         ReloadPrivateTags();
     }
 

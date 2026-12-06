@@ -142,6 +142,8 @@ public partial class SettingsEditor
     public string PrivateTagLimitHelp => FieldHelp(nameof(PrivateTagLimitInput), Texts.T("settings.unitCount") + ". " + PrivateTagLimitHint);
     public string PrivateTagFileMiBHelp => FieldHelp(nameof(PrivateTagFileMiBInput), Texts.T("settings.unitMiB") + ". " + PrivateTagFileMiBHint);
     public string PrivateTagCustomKindLimitHelp => FieldHelp(nameof(PrivateTagCustomKindLimitInput), PrivateTagCustomKindLimitHint);
+    public string PrivateTagParentLimitHelp => FieldHelp(nameof(PrivateTagParentLimitInput), PrivateTagParentLimitHint);
+    public string SavedMediaFilterLimitHelp => FieldHelp(nameof(SavedMediaFilterLimitInput), SavedMediaFilterLimitHint);
     public string MediaIndexCacheMiBHelp => FieldHelp(nameof(MediaIndexCacheMiBInput), Texts.T("settings.unitMiB") + ". " + MediaIndexCacheMiBHint);
     public string WriterManifestCacheMiBHelp => FieldHelp(nameof(WriterManifestCacheMiBInput), Texts.T("settings.unitMiB") + ". " + WriterManifestCacheMiBHint);
     public string JournalStartupCacheMiBHelp => FieldHelp(nameof(JournalStartupCacheMiBInput), Texts.T("settings.unitMiB") + ". " + JournalStartupCacheMiBHint);
@@ -188,6 +190,8 @@ public partial class SettingsEditor
             nameof(BooruRetryAfterCooldownHoursHelp),
             nameof(PrivateTagLimitHelp), nameof(PrivateTagFileMiBHelp), nameof(MediaIndexCacheMiBHelp), nameof(WriterManifestCacheMiBHelp), nameof(JournalStartupCacheMiBHelp),
             nameof(PrivateTagCustomKindLimitHelp),
+            nameof(PrivateTagParentLimitHelp),
+            nameof(SavedMediaFilterLimitHelp),
             nameof(ProfileRegistryLimitHelp),
             nameof(FavoriteEntryLimitHelp), nameof(FavoriteFileLimitMiBHelp), nameof(PostBookmarkLimitHelp), nameof(SavedSearchLimitHelp), nameof(ReaderGroupLimitHelp), nameof(SourcesWatchPreviewRowsHelp), nameof(ExportConfirmFilesHelp), nameof(ExportConfirmGiBHelp), nameof(PosterCacheLimitMiBHelp), nameof(PosterCacheFileLimitHelp), nameof(AudioProbeCacheLimitMiBHelp), nameof(AudioProbeCacheEntriesHelp), nameof(ThumbnailCacheTilesHelp), nameof(GalleryImageCacheMiBHelp), nameof(GalleryPreloadAheadHelp), nameof(GalleryPreloadBehindHelp), nameof(ImageTileDiskCacheMiBHelp), nameof(PixelBufferReleaseSecondsHelp), nameof(ClipboardUrlLimitHelp), nameof(ClipboardTextLimitKiBHelp), nameof(ImportMaxFilesPerBatchHelp), nameof(ImportMaxBatchGiBHelp), nameof(ImportMaxFileMiBHelp), nameof(ImportMaxTotalFilesHelp), nameof(ImportCatalogLimitMiBHelp), nameof(ImportMaxTagsPerBatchHelp), nameof(ImportMaxBatchesHelp), nameof(FolderSourceMaxFilesHelp), nameof(FolderSourceMaxRootsHelp), nameof(FolderSourceHashParallelismHelp), nameof(FolderSourceHashMaxFileGiBHelp), nameof(FolderSourceRescanMinutesHelp), nameof(FolderSourceCatalogLimitMiBHelp), nameof(FolderSourceGalleryHashWindowHelp), nameof(MediaIndexMaxEntriesHelp), nameof(MediaIndexMaxThreadsHelp) })
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(property));
@@ -262,6 +266,10 @@ public partial class SettingsEditor
             Config.PrivateTagFileMinimumLimitMiB, Config.PrivateTagFileMaximumLimitMiB, true);
         yield return (PrivateTagCustomKindLimitInput, PrivateTagCustomKindLimit, PrivateTagCustomKindLimitLabel, Texts.T("settings.unitCount"),
             Config.PrivateTagCustomKindMinimum, Config.PrivateTagCustomKindMaximum, true);
+        yield return (PrivateTagParentLimitInput, PrivateTagParentLimit, PrivateTagParentLimitLabel, Texts.T("settings.unitCount"),
+            Config.PrivateTagParentMinimum, Config.PrivateTagParentMaximum, true);
+        yield return (SavedMediaFilterLimitInput, SavedMediaFilterLimit, SavedMediaFilterLimitLabel, Texts.T("settings.unitCount"),
+            Config.SavedMediaFilterMinimum, Config.SavedMediaFilterMaximum, true);
         yield return (MediaIndexCacheMiBInput, MediaIndexCacheMiB, MediaIndexCacheMiBLabel, Texts.T("settings.unitMiB"),
             Config.MediaIndexCacheMinimumLimitMiB, Config.MediaIndexCacheMaximumLimitMiB, true);
         yield return (JournalStartupCacheMiBInput, JournalStartupCacheMiB, JournalStartupCacheMiBLabel, Texts.T("settings.unitMiB"),

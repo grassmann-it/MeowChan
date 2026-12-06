@@ -1815,6 +1815,30 @@
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="PrivateTagParentLimitFieldLabel" Text="{Binding PrivateTagParentLimitLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding PrivateTagParentLimitHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <desktop:SettingsNumberInput x:Name="PrivateTagParentLimitInput" Value="{Binding PrivateTagParentLimit, Mode=TwoWay}" Minimum="1" Maximum="64" Increment="1" AutomationProperties.LabeledBy="{Binding ElementName=PrivateTagParentLimitFieldLabel}" AutomationProperties.Name="{Binding PrivateTagParentLimitLabel}" AutomationProperties.HelpText="{Binding PrivateTagParentLimitHelp}" />
+                                <TextBlock x:Name="PrivateTagParentLimitInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="SavedMediaFilterLimitFieldLabel" Text="{Binding SavedMediaFilterLimitLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding SavedMediaFilterLimitHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <desktop:SettingsNumberInput x:Name="SavedMediaFilterLimitInput" Value="{Binding SavedMediaFilterLimit, Mode=TwoWay}" Minimum="8" Maximum="1024" Increment="1" AutomationProperties.LabeledBy="{Binding ElementName=SavedMediaFilterLimitFieldLabel}" AutomationProperties.Name="{Binding SavedMediaFilterLimitLabel}" AutomationProperties.HelpText="{Binding SavedMediaFilterLimitHelp}" />
+                                <TextBlock x:Name="SavedMediaFilterLimitInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="MediaIndexCacheMiBFieldLabel" Text="{Binding MediaIndexCacheMiBLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding MediaIndexCacheMiBHint}" Classes="workspace-help" TextWrapping="Wrap" />
                             </StackPanel>

@@ -411,9 +411,16 @@ internal sealed class MediaLibraryUserData
     internal bool CarriesAnyTag(MediaLibraryEntry entry, IReadOnlySet<Guid> wanted)
     {
         (HashSet<Guid>? threadTags, HashSet<Guid>? ownTags, _) = Carried(entry);
-        foreach (Guid tag in wanted)
-            if (threadTags?.Contains(tag) == true || ownTags?.Contains(tag) == true) return true;
-        return false;
+        return Overlaps(threadTags) || Overlaps(ownTags);
+
+        bool Overlaps(HashSet<Guid>? carried)
+        {
+            if (carried is null) return false;
+            if (wanted.Count <= carried.Count) return carried.Overlaps(wanted);
+            foreach (Guid tag in carried)
+                if (wanted.Contains(tag)) return true;
+            return false;
+        }
     }
 
     /// <summary>The number of tags <see cref="TagsOf"/> would hold, counted without building the set (the tag count sort asks for every entry).</summary>

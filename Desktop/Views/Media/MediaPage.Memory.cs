@@ -42,6 +42,7 @@ public sealed partial class MediaPage
         TagCounts = null;
         _tagSidebar.SetCounts(null, counting: false);
         _sourceTagCache.Clear();
+        _sourceArtistCache.Clear();
         _booruCatalogWarm = false;
         ReleaseHandover();
         _shown = Array.Empty<MediaLibraryEntry>();
@@ -75,7 +76,7 @@ public sealed partial class MediaPage
     }
 
     internal bool HasRetainedPresentationCacheForTests =>
-        _lastPresent != null || _tagCountIndex != null || TagCounts != null || _sourceTagCache.HasCachedIndex;
+        _lastPresent != null || _tagCountIndex != null || TagCounts != null || (_sourceTagCache.HasCachedIndex || _sourceArtistCache.HasCachedIndex);
 
     internal bool IsBooruCatalogWarmForTests => _booruCatalogWarm;
 }

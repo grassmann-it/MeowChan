@@ -5,11 +5,12 @@ using System.Linq;
 using MeowChan.Archive;
 using MeowChan.Gallery;
 using MeowChan.Ratings;
+using MeowChan.Tags;
 
 namespace MeowChan.Desktop;
 
 /// <summary>The fields a media filter term can be about (M2): every filter of the media page is one of these.</summary>
-internal enum MediaFilterField { Tag, Type, Sound, Source, Board, Rating, Favorite, Missing, Untagged, Thread, Name, Queue, SourceTag, In, Threads, Label, Orientation, Person }
+internal enum MediaFilterField { Tag, Type, Sound, Source, Board, Rating, Favorite, Missing, Untagged, Thread, Name, Queue, SourceTag, In, Threads, Label, Orientation, Person, Kind, SourceArtist }
 
 /// <summary>
 /// One filter of the media page as data: a field, its value and whether it excludes (M2 groundwork). A set of terms is what the chips of
@@ -30,15 +31,15 @@ internal enum MediaFilterField { Tag, Type, Sound, Source, Board, Rating, Favori
 /// Runtime state handed over by another page: it has no query text (<see cref="HasQueryText"/>), so a typed <c>threadset:</c> is ordinary
 /// text and "Copy filters as text" leaves it out. One per set.</item>
 /// </list>
-/// Only Tag, Type, Source, Board, Queue and SourceTag can be excluded (<see cref="CanExclude"/>); the other fields have no meaningful "not".
-/// Queue and SourceTag are page-side terms: the core filter does not know them (<see cref="MediaFilterTerms.ToFilter"/> skips them) and
+/// Tag, Type, Source, Board, Queue, SourceTag, SourceArtist and Kind can be excluded (<see cref="CanExclude"/>); the other fields have no meaningful "not".
+/// Queue, SourceTag, SourceArtist and Kind are page-side terms: the core filter does not know them (<see cref="MediaFilterTerms.ToFilter"/> skips them) and
 /// the media page applies them after it (<see cref="MediaPageTermFilter"/>).
 /// </summary>
 internal sealed record MediaFilterTerm(MediaFilterField Field, string Value = "", bool Exclude = false, string? Scope = null, ResourceId? Resource = null, MediaThreadSet? ThreadSet = null)
 {
     /// <summary>Whether a term of this field may exclude (the chips of these fields get the include/exclude switch).</summary>
     internal static bool CanExclude(MediaFilterField field) => field is MediaFilterField.Tag or MediaFilterField.Type or MediaFilterField.Source or MediaFilterField.Board
-        or MediaFilterField.Queue or MediaFilterField.SourceTag;
+        or MediaFilterField.Queue or MediaFilterField.SourceTag or MediaFilterField.Kind or MediaFilterField.SourceArtist;
 
     /// <summary>Whether a field can be written in a query. Only <see cref="MediaFilterField.Threads"/> cannot: its value is a set handed over at runtime.</summary>
     internal static bool HasQueryText(MediaFilterField field) => field != MediaFilterField.Threads;
@@ -73,7 +74,9 @@ internal sealed record MediaFilterTerm(MediaFilterField Field, string Value = ""
         MediaFilterField.Thread => "thread",
         MediaFilterField.Queue => "queue",
         MediaFilterField.SourceTag => "booru",
+        MediaFilterField.SourceArtist => "booru-artist",
         MediaFilterField.In => "in",
+        MediaFilterField.Kind => "kind",
         MediaFilterField.Threads => "threadset", // not "threads": that is the English alias of the thread: token
         _ => "name"
     };
@@ -168,6 +171,16 @@ internal sealed record MediaFilterTerm(MediaFilterField Field, string Value = ""
         IsSourceTagName(name?.Trim()) ? new(MediaFilterField.SourceTag, SourceTagValue(name!), exclude) : throw new ArgumentException("A source tag needs a name without spaces.", nameof(name));
     internal static MediaFilterTerm Flag(MediaFilterField field) => field is MediaFilterField.Favorite or MediaFilterField.Missing or MediaFilterField.Untagged
         ? new(field) : throw new ArgumentOutOfRangeException(nameof(field), "Only favorites, missing and untagged are flags.");
+
+    /// <summary>TA-06: private tags of this kind (artist, character, ...) or a profile-local custom kind GUID.</summary>
+    internal static MediaFilterTerm Kind(string key, bool exclude = false) => string.IsNullOrWhiteSpace(key)
+        ? throw new ArgumentException("A kind term needs a key.", nameof(key))
+        : new(MediaFilterField.Kind, key.Trim().ToLowerInvariant(), exclude);
+
+    /// <summary>TA-06: source tags reported by a provider in the artist category.</summary>
+    internal static MediaFilterTerm SourceArtist(string name, bool exclude = false) =>
+        IsSourceTagName(name?.Trim()) ? new(MediaFilterField.SourceArtist, SourceTagValue(name!), exclude)
+        : throw new ArgumentException("A source artist term needs a tag name without spaces.", nameof(name));
 }
 
 /// <summary>Turns a set of <see cref="MediaFilterTerm"/>s into the filter the core runs, and back. Pure; no controls.</summary>
@@ -292,6 +305,12 @@ internal static class MediaFilterTerms
                 case MediaFilterField.SourceTag:
                     if (!MediaFilterTerm.IsSourceTagName(term.Value)) throw new ArgumentException("A source tag term needs a tag name.", nameof(terms));
                     break;
+                case MediaFilterField.SourceArtist:
+                    if (!MediaFilterTerm.IsSourceTagName(term.Value)) throw new ArgumentException("A source artist term needs a tag name.", nameof(terms));
+                    break;
+                case MediaFilterField.Kind:
+                    if (!PrivateTagKind.TryParse(term.Value, out _)) throw new ArgumentException("A kind term needs a kind key.", nameof(terms));
+                    break;
                 default: throw new ArgumentOutOfRangeException(nameof(terms), term.Field, "Unknown field.");
             }
         }
@@ -318,7 +337,8 @@ internal static class MediaFilterTerms
     internal static bool IncludesMissing(IEnumerable<MediaFilterTerm> terms) => terms.Any(term => term.Field == MediaFilterField.Missing);
 
     /// <summary>Whether a term is applied by the page after the core filter (queue membership, source tags) rather than by the core filter.</summary>
-    internal static bool IsPageTerm(MediaFilterTerm term) => term.Field is MediaFilterField.Queue or MediaFilterField.SourceTag or MediaFilterField.Orientation;
+    internal static bool IsPageTerm(MediaFilterTerm term) => term.Field is MediaFilterField.Queue or MediaFilterField.SourceTag
+        or MediaFilterField.Orientation or MediaFilterField.SourceArtist or MediaFilterField.Kind;
 
     /// <summary>
     /// The terms of a filter, in the order of <see cref="MediaFilterField"/> (tags: included before excluded). A type set of up to two
@@ -495,7 +515,7 @@ internal static class MediaFilterTermSet
     internal static int DisplayRank(MediaFilterTerm term) => term.Field switch
     {
         MediaFilterField.Tag => term.Exclude ? 1 : 0,
-        MediaFilterField.SourceTag => 2,
+        MediaFilterField.SourceTag or MediaFilterField.SourceArtist or MediaFilterField.Kind => 2,
         MediaFilterField.Thread or MediaFilterField.Threads => 3,
         MediaFilterField.Untagged => 4,
         MediaFilterField.Name or MediaFilterField.In => 5, // the scope stands before its text (a stable sort keeps the set's order)

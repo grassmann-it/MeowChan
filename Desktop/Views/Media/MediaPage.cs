@@ -465,7 +465,7 @@ public sealed partial class MediaPage : UserControl
         internal Func<IReadOnlyList<MediaLibraryEntry>, int, CancellationToken, Task<ScopedAlbumMembers>>? ResolveAlbum { get; init; }
         internal MediaOrientationFilter? OrientationMatches { get; init; }
         internal IReadOnlySet<TagQueueKey>? Queue { get; init; }
-        internal Func<MediaSourceTagIndex?>? SourceTags { get; init; }
+        internal Func<(MediaSourceTagIndex? Tags, MediaSourceTagIndex? Artists)>? SourceTags { get; init; }
         /// <summary>The search text this presentation was made for; the row where it was found names it.</summary>
         internal string? SearchText { get; init; }
         /// <summary>
@@ -513,7 +513,8 @@ public sealed partial class MediaPage : UserControl
         // Source tags read the Booru catalog: its first read (tens of MiB) never happens on the UI thread (see WarmBooruCatalog).
         if (inputs.ResolveAlbum is null && inputs.All.Count < BackgroundPresentEntries && inputs.Holder?.NeedsBoundaryRead != true
             && inputs.OrientationMatches == null
-            && !(inputs.PageTerms?.NeedsSourceTags == true && ReadBooruCatalog != null && !_booruCatalogWarm))
+            && !(inputs.PageTerms?.NeedsSourceArtists == true && !_sourceArtistCache.HasCachedIndex)
+            && !(inputs.PageTerms?.NeedsBooruCatalog == true && ReadBooruCatalog != null && !_booruCatalogWarm))
         {
             _presentPending = false;
             PresentTask = Task.CompletedTask;
@@ -591,7 +592,7 @@ public sealed partial class MediaPage : UserControl
         // Selected tiles that are still shown stay selected; the others drop out (see MediaPage.Selection.cs).
         MediaPageTermFilter? pageTerms = MediaPageTermFilter.From(_terms);
         Func<BooruCatalogSnapshot?>? readBooru = ReadBooruCatalog;
-        MediaSourceTagIndexCache sourceTagCache = _sourceTagCache;
+        MediaSourceTagIndexCache sourceTagCache = _sourceTagCache, sourceArtistCache = _sourceArtistCache;
         return new PresentInputs(snapshot?.Entries ?? Array.Empty<MediaLibraryEntry>(), snapshot == null ? null : _presentIndex, filter, invalid,
             Sort, SortDirection, HasField(MediaFilterField.Missing), _seed, _userData, snapshot == null ? null : _userOrder,
             _audio, _untagged, _tiles, _grid.Selection.SelectedIndexes.ToArray(), _selectionStamp)
@@ -604,10 +605,19 @@ public sealed partial class MediaPage : UserControl
             PreviousRows = _grid.ItemsSource as MediaLibraryTileRow[],
             PreviousRowData = _rowsUserData,
             RowStates = _rowStates,
-            SourceTags = pageTerms?.NeedsSourceTags != true ? null : () =>
+            SourceTags = pageTerms?.NeedsBooruCatalog != true ? null : () =>
             {
-                try { return readBooru == null ? null : sourceTagCache.For(readBooru()); }
-                catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ObjectDisposedException) { return null; }
+                try
+                {
+                    if (readBooru is null) return default;
+                    BooruCatalogSnapshot? catalog = readBooru();
+                    return (pageTerms.NeedsSourceTags ? sourceTagCache.For(catalog) : null,
+                        pageTerms.NeedsSourceArtists && catalog is not null ? sourceArtistCache.For(catalog) : null);
+                }
+                catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ObjectDisposedException)
+                {
+                    return default;
+                }
             }
         };
     }
@@ -650,12 +660,12 @@ public sealed partial class MediaPage : UserControl
                 passing = result.Passing;
                 // MP1/MP4: the tagging queue and the source tags narrow what the core filter let through.
                 tally = result.TextTally;
+                var (sourceTags, sourceArtists) = input.SourceTags?.Invoke() ?? default;
                 if (input.PageTerms is { } pageTerms)
                 {
-                    MediaSourceTagIndex? sourceTags = input.SourceTags?.Invoke();
-                    passing = pageTerms.Apply(passing, input.Queue, sourceTags);
-                    // The row counts after the page-side terms too, so its numbers are exact with a queue or source tag term active.
-                    if (tally != null) tally = KeepTallied(tally, pageTerms.Apply(tally.Select(item => item.Entry).ToArray(), input.Queue, sourceTags));
+                    passing = pageTerms.Apply(passing, input.Queue, sourceTags, sourceArtists, input.UserData, token);
+                    if (tally != null) tally = KeepTallied(tally,
+                        pageTerms.Apply(tally.Select(item => item.Entry).ToArray(), input.Queue, sourceTags, sourceArtists, input.UserData, token));
                 }
                 if (input.OrientationMatches is { } orientationMatches)
                 {
@@ -669,7 +679,7 @@ public sealed partial class MediaPage : UserControl
                     // Count the same query before the content cap, while retaining only the admitted projection for actions.
                     IReadOnlyList<MediaLibraryEntry> beforeCap = filterActive
                         ? MediaLibraryFilterEngine.Evaluate(input.All, filter, input.UserData, input.Audio, token).Passing : input.All;
-                    if (input.PageTerms is { } terms) beforeCap = terms.Apply(beforeCap, input.Queue, input.SourceTags?.Invoke());
+                    if (input.PageTerms is { } terms) beforeCap = terms.Apply(beforeCap, input.Queue, sourceTags, sourceArtists, input.UserData, token);
                     if (input.OrientationMatches != null)
                     {
                         // Only the admitted files have been inspected. Keep the withheld candidates in the action's

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -12,6 +13,10 @@ internal sealed partial class PrivateTagStoreSnapshot
 {
     private Dictionary<PrivateTagKind, IReadOnlyList<PrivateTagDefinition>>? _byKind;
     private object? _kindIndexLock;
+    private ConcurrentDictionary<PrivateTagKind, IReadOnlySet<Guid>>? _idsByKind;
+
+    internal IReadOnlySet<Guid> TagIdsOfKind(PrivateTagKind kind) =>
+        LazyInitializer.EnsureInitialized(ref _idsByKind).GetOrAdd(kind, key => TagsOfKind(key).Select(tag => tag.Id.Value).ToHashSet());
 
     /// <summary>Definitions of this kind, in vocabulary order; does not enumerate or resolve media.</summary>
     internal IReadOnlyList<PrivateTagDefinition> TagsOfKind(PrivateTagKind kind)

@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using MeowChan.Gallery;
 using MeowChan.Ratings;
+using MeowChan.Tags;
 
 namespace MeowChan.Desktop;
 
@@ -58,6 +59,8 @@ internal sealed class MediaFilterQueryVocabulary
     /// <summary>The own tag with this name (compared the way tag names are), or null.</summary>
     internal Func<string, Guid?> FindTag { get; init; } = _ => null;
     internal Func<string, IReadOnlyList<Guid>?> FindPeople { get; init; } = _ => [];
+    /// <summary>The private tag kind for this key (built-in name or custom GUID), or null.</summary>
+    internal Func<string, PrivateTagKind?> FindKind { get; init; } = key => PrivateTagKind.TryParse(key.ToLowerInvariant(), out PrivateTagKind kind) ? kind : null;
     /// <summary>The display name of an own tag, or null when it is unknown (the query then carries the id).</summary>
     internal Func<Guid, string?> TagName { get; init; } = _ => null;
     /// <summary>The source an identifier or display name stands for (ignoring case), or null.</summary>
@@ -253,7 +256,9 @@ internal static class MediaFilterQuery
             return decoded.StartsWith('-') ? Problem(raw.Text, MediaFilterQueryProblem.CannotExclude) : Term(raw.Text, MediaFilterTerm.Flag(flag));
         }
         if (key.StartsWith('-')) { exclude = true; key = key[1..]; }
-        if (!IsFieldWord(key)) return Plain(raw, vocabulary, nested); // "12:30", "http://x", "--tag:x": ordinary text
+        // The compound provider artist key is explicit. Other hyphenated words keep their existing text behavior.
+        if (!IsFieldWord(key) && !string.Equals(key, MediaFilterTerm.KeyOf(MediaFilterField.SourceArtist), StringComparison.OrdinalIgnoreCase))
+            return Plain(raw, vocabulary, nested);
         if (vocabulary.FieldOf(key) is not { } field) return Problem(raw.Text, MediaFilterQueryProblem.UnknownField);
         // A thread set is handed over by another page and has no query text: "threadset:x" is ordinary text.
         if (!MediaFilterTerm.HasQueryText(field)) return Plain(raw, vocabulary, nested);
@@ -317,6 +322,12 @@ internal static class MediaFilterQuery
             // MP4: "booru:cat_ears", "-booru:comic" - the provider's tag name as written (compared without case).
             case MediaFilterField.SourceTag:
                 return MediaFilterTerm.IsSourceTagName(value) ? Term(raw.Text, MediaFilterTerm.SourceTag(value, exclude)) : Problem(raw.Text, MediaFilterQueryProblem.UnknownValue);
+            // TA-06: "booru-artist:name" - provider tag in the artist category.
+            case MediaFilterField.SourceArtist:
+                return MediaFilterTerm.IsSourceTagName(value) ? Term(raw.Text, MediaFilterTerm.SourceArtist(value, exclude)) : Problem(raw.Text, MediaFilterQueryProblem.UnknownValue);
+            // TA-06: "kind:artist" - private tags of a given kind.
+            case MediaFilterField.Kind:
+                return vocabulary.FindKind(value) is { } kind ? Term(raw.Text, MediaFilterTerm.Kind(kind.Key, exclude)) : Problem(raw.Text, MediaFilterQueryProblem.UnknownValue);
             default: // Name: the file name text, written as a field
                 return new MediaFilterQueryToken(MediaFilterQueryTokenKind.Text, raw.Text, value);
         }
@@ -466,7 +477,7 @@ internal static class MediaFilterQuery
                 case MediaFilterField.Queue:
                     parts.Add(key + (term.Exclude ? ":no" : ":yes"));
                     break;
-                case MediaFilterField.SourceTag:
+                case MediaFilterField.SourceTag or MediaFilterField.SourceArtist or MediaFilterField.Kind:
                     parts.Add(minus + key + ":" + Quote(term.Value));
                     break;
                 case MediaFilterField.Name:

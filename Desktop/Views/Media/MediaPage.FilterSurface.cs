@@ -31,7 +31,8 @@ public sealed partial class MediaPage
     private Border BuildFilterSurface(Control fields)
     {
         ScrollViewer.SetHorizontalScrollBarVisibility(_filterScroll, ScrollBarVisibility.Disabled);
-        _filterScroll.Content = new Border { Padding = new Thickness(0, 0, 12, 0), Child = fields };
+        StackPanel body = new() { Spacing = 8, Children = { fields, _savedFilters } };
+        _filterScroll.Content = new Border { Padding = new Thickness(0, 0, 12, 0), Child = body };
         Border surface = new()
         {
             Name = "MediaFilterSurface", Child = _filterScroll, Padding = new Thickness(12, 8), Margin = new Thickness(0, 4, 0, 4),
@@ -64,6 +65,7 @@ public sealed partial class MediaPage
 
     private void LocalizeFilterSurface()
     {
+        _savedFilters.Content = Texts.T("media.savedFilters.title");
         AutomationProperties.SetName(_filterSurface!, Texts.T("media.filters"));
         UpdateFilterToggle();
     }

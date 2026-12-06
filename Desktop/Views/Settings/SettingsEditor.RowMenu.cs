@@ -147,6 +147,8 @@ public partial class SettingsEditor
             Number(PrivateTagLimitInput, () => PrivateTagLimit, value => PrivateTagLimit = value, config => config.PrivateTagLimit),
             Number(PrivateTagFileMiBInput, () => PrivateTagFileMiB, value => PrivateTagFileMiB = value, config => config.PrivateTagFileLimitMiB),
             Number(PrivateTagCustomKindLimitInput, () => PrivateTagCustomKindLimit, value => PrivateTagCustomKindLimit = value, config => config.PrivateTagCustomKindLimit),
+            Number(PrivateTagParentLimitInput, () => PrivateTagParentLimit, value => PrivateTagParentLimit = value, config => config.PrivateTagParentLimit),
+            Number(SavedMediaFilterLimitInput, () => SavedMediaFilterLimit, value => SavedMediaFilterLimit = value, config => config.SavedMediaFilterLimit),
             Number(MediaIndexCacheMiBInput, () => MediaIndexCacheMiB, value => MediaIndexCacheMiB = value, config => config.MediaIndexCacheLimitMiB),
             Number(WriterManifestCacheMiBInput, () => WriterManifestCacheMiB, value => WriterManifestCacheMiB = value, config => config.WriterManifestCacheMiB),
             Number(JournalStartupCacheMiBInput, () => JournalStartupCacheMiB, value => JournalStartupCacheMiB = value, config => config.JournalStartupCacheMiB),

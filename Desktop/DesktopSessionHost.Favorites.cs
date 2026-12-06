@@ -3,9 +3,11 @@ using System.Collections.Generic;
 using System.Collections.Frozen;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Archive;
+using MeowChan.Booru;
 using MeowChan.Desktop.Localization;
 using MeowChan.Favorites;
 using MeowChan.Gallery;
@@ -38,6 +40,14 @@ internal sealed partial class DesktopSessionHost
         Volatile.Write(ref _passiveFavorites, new(entries, entries.Select(entry => entry.Key).ToFrozenSet()));
     }
 
+    private readonly ConditionalWeakTable<BooruCatalogSnapshot, BooruPresentationView> _booruPresentationViews = new();
+
+    private sealed class BooruPresentationView
+    {
+        internal BooruContentProfileSnapshot? Profile;
+        internal BooruCatalogSnapshot? Catalog;
+    }
+
     private int _booruCatalogReads;
 
     /// <summary>Number of catalog reads so far; lets tests prove that one resolution reads the document once.</summary>
@@ -51,7 +61,18 @@ internal sealed partial class DesktopSessionHost
     {
         Interlocked.Increment(ref _booruCatalogReads);
         if (_disposed || _registry.BooruCatalog is not { } store) return null;
-        try { return store.Read() with { PresentationFilter = ReadLocalMediaContentProfile().Filter }; }
+        try
+        {
+            BooruCatalogSnapshot catalog = store.Read();
+            BooruContentProfileSnapshot profile = ReadLocalMediaContentProfile();
+            BooruPresentationView view = _booruPresentationViews.GetValue(catalog, static _ => new BooruPresentationView());
+            lock (view)
+            {
+                if (view.Catalog is { } cached && MediaContentBoundary.SameRules(view.Profile, profile)) return cached;
+                view.Profile = profile;
+                return view.Catalog = catalog with { PresentationFilter = profile.Filter };
+            }
+        }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ObjectDisposedException)
         { return null; }
     }
