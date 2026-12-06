@@ -283,8 +283,108 @@ public sealed class StatisticsReadabilityTests : IDisposable
         Assert.DoesNotContain("io-stats.json", Texts.T("stats.reset.question"));
     }
 
+    [Theory]
+    [InlineData("en", "−60\u00A0s")]
+    [InlineData("de", "−60\u00A0s")]
+    [InlineData("ru", "−60\u00A0с")]
+    [InlineData("cs", "−60\u00A0s")]
+    [InlineData("pl", "−60\u00A0s")]
+    [InlineData("fr", "−60\u00A0s")]
+    [InlineData("es", "−60\u00A0s")]
+    [InlineData("it", "−60\u00A0s")]
+    [InlineData("pt-BR", "−60\u00A0s")]
+    [InlineData("ja", "−60秒")]
+    [InlineData("ko", "−60초")]
+    [InlineData("zh-Hans", "−60秒")]
+    public void StatisticsPageXAxisUsesLocalizedSpanAcrossAllLanguages(string language, string expected)
+    {
+        Texts.SetLanguage(language);
+        Assert.Equal(expected, Texts.T("perf.span.seconds", 60.ToString(Texts.Culture)));
+        string code = File.ReadAllText(RepoPath("Desktop/Views/Statistics/StatisticsPage.axaml.cs"));
+        Assert.Contains("Texts.T(\"perf.span.seconds\",", code);
+        Assert.DoesNotContain("\"−\" + seconds + \" s\"", code);
+    }
+
+    [Fact]
+    public void StatisticsPageGraphsUseConsistentSwatchesMetaTabularAxesAndCalmEmptyState()
+    {
+        XDocument page = Markup("Desktop/Views/Statistics/StatisticsPage.axaml");
+        foreach (string titleName in new[] { "NetTitle", "DiskWriteTitle", "DiskReadTitle" })
+        {
+            XElement title = Named(page, titleName);
+            Assert.Equal("SemiBold", (string?)title.Attribute("FontWeight"));
+            XElement swatch = Assert.Single(title.Parent!.Elements(), element => element.Name.LocalName == "Panel");
+            Assert.Equal("24", (string?)swatch.Attribute("Width"));
+            Assert.Equal("12", (string?)swatch.Attribute("Height"));
+        }
+
+        foreach (string axisName in new[]
+        {
+            "ScaleTop", "ScaleHalf", "HistoryStart", "HistoryEnd",
+            "WriteScaleTop", "WriteScaleHalf", "WriteHistoryStart", "WriteHistoryEnd",
+            "ReadScaleTop", "ReadScaleHalf", "ReadHistoryStart", "ReadHistoryEnd"
+        })
+        {
+            string[] classes = ClassesOf(Named(page, axisName));
+            Assert.Contains("workspace-meta", classes);
+            Assert.Contains("tnum", classes);
+        }
+
+        foreach (string halfName in new[] { "ScaleHalf", "WriteScaleHalf", "ReadScaleHalf" })
+            Assert.Equal("Center", (string?)Named(page, halfName).Attribute("VerticalAlignment"));
+
+        XElement empty = Named(page, "HistoryEmpty");
+        XElement emptySurface = empty.Parent!;
+        Assert.Equal("Border", emptySurface.Name.LocalName);
+        Assert.Equal("{DynamicResource Workspace.Panel}", (string?)emptySurface.Attribute("Background"));
+        Assert.Equal("{DynamicResource Workspace.Shape.Radius.Control}", (string?)emptySurface.Attribute("CornerRadius"));
+        Assert.Equal("{StaticResource Workspace.Inset.Chip}", (string?)emptySurface.Attribute("Padding"));
+        Assert.Equal("False", (string?)emptySurface.Attribute("IsHitTestVisible"));
+        Assert.Equal("{Binding #HistoryEmpty.IsVisible}", (string?)emptySurface.Attribute("IsVisible"));
+
+        XElement resetStatus = Named(page, "ResetStatusPanel");
+        Assert.Equal("{StaticResource Workspace.Inset.Overlay}", (string?)resetStatus.Attribute("Padding"));
+        Assert.Equal("{DynamicResource Workspace.Inset.Page}", (string?)resetStatus.Attribute("Margin"));
+    }
+
+    [Fact]
+    public void DiagnosticsPageUsesMonospaceDetailsCalmEmptyStateAndTabularOverviewCounts()
+    {
+        XDocument page = Markup("Desktop/Views/Diagnostics/DiagnosticsPage.axaml");
+        Assert.Contains("mono", ClassesOf(Named(page, "DiagnosticDetails")));
+        Assert.Contains("mono", ClassesOf(Named(page, "SessionFeedbackDetails")));
+
+        XElement empty = Named(page, "DiagnosticsEmpty");
+        Assert.Contains("workspace-empty-text", ClassesOf(empty));
+        Assert.Equal("{StaticResource Workspace.Inset.EmptyState}", (string?)empty.Attribute("Margin"));
+
+        Assert.Equal("Top", (string?)Named(page, "DiagnosticListPane").Attribute("VerticalAlignment"));
+        Assert.Equal("Top", (string?)Named(page, "DiagnosticDetailPane").Attribute("VerticalAlignment"));
+
+        XElement countLabel = Assert.Single(Named(page, "DiagnosticOverview").Descendants(),
+            element => (string?)element.Attribute("Text") == "{Binding CountLabel}");
+        string[] countClasses = ClassesOf(countLabel);
+        Assert.Contains("workspace-meta", countClasses);
+        Assert.Contains("tnum", countClasses);
+        Assert.Equal("Right", (string?)countLabel.Attribute("TextAlignment"));
+
+        XElement feedbackActions = Assert.Single(Named(page, "SessionFeedbackSection").Descendants(),
+            element => element.Name.LocalName == "WrapPanel");
+        Assert.Contains("workspace-toolbar", ClassesOf(feedbackActions));
+
+        XNamespace avalonia = "https://github.com/avaloniaui";
+        XDocument styles = Markup("Desktop/WorkspaceStyles.axaml");
+        XElement textBoxMono = Assert.Single(styles.Root!.Elements(avalonia + "Style"),
+            style => (string?)style.Attribute("Selector") == "TextBox.mono");
+        Assert.Equal("{DynamicResource Workspace.Font.Mono}", (string?)textBoxMono.Element(avalonia + "Setter")!.Attribute("Value"));
+    }
+
+    private static string[] ClassesOf(XElement element) =>
+        ((string?)element.Attribute("Classes") ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries);
     private static XElement Named(XDocument document, string name) =>
         Assert.Single(document.Descendants(), e => (string?)e.Attribute(X + "Name") == name);
     private static XDocument Markup(string path, [CallerFilePath] string sourcePath = "") =>
-        XDocument.Load(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(sourcePath)!, "../..", path)));
+        XDocument.Load(RepoPath(path, sourcePath));
+    private static string RepoPath(string path, [CallerFilePath] string sourcePath = "") =>
+        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(sourcePath)!, "../..", path));
 }
