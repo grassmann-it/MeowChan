@@ -5,9 +5,8 @@ namespace MeowChan.Desktop.WorkViews;
 
 /// <summary>
 /// Work-view contract for the hosted Danbooru workbench. The page keeps its complete search,
-/// result, watcher and local-catalog surface in every mode; only non-essential result actions move
-/// into the workbench's existing More surfaces. This is policy only: the hosted view remains the
-/// owner of all provider, queue and watcher actions.
+/// result, watcher and local-catalog surface in every mode. Result links and watcher controls live
+/// in their object menus, where they retain the target and availability of the visible card.
 /// </summary>
 public static partial class WorkViewPolicy
 {
@@ -23,14 +22,14 @@ public static partial class WorkViewPolicy
         new("booru.result.load", WorkViewPage.Booru, WorkViewKind.Action, Direct, Direct, Direct),
         new("booru.result.cancel", WorkViewPage.Booru, WorkViewKind.Action, Direct, Direct, Direct),
         new("booru.result.retry", WorkViewPage.Booru, WorkViewKind.Action, Direct, Direct, Direct),
-        new("booru.result.open", WorkViewPage.Booru, WorkViewKind.Action, Overflow, Direct, Direct),
-        new("booru.result.copy-link", WorkViewPage.Booru, WorkViewKind.Action, Overflow, Direct, Direct),
+        Same("booru.result.open", WorkViewPage.Booru, WorkViewKind.Action, Overflow),
+        Same("booru.result.copy-link", WorkViewPage.Booru, WorkViewKind.Action, Overflow),
         Same("booru.result.details", WorkViewPage.Booru, WorkViewKind.Element, Direct),
         Same("booru.watchers.list", WorkViewPage.Booru, WorkViewKind.Element, Required, safety: true),
-        Same("booru.watcher.check-now", WorkViewPage.Booru, WorkViewKind.Action, Direct),
-        Same("booru.watcher.pause", WorkViewPage.Booru, WorkViewKind.Action, Direct),
-        Same("booru.watcher.remove", WorkViewPage.Booru, WorkViewKind.Action, Direct),
-        new("booru.watcher.restart", WorkViewPage.Booru, WorkViewKind.Action, Overflow, Overflow, Direct),
+        Same("booru.watcher.check-now", WorkViewPage.Booru, WorkViewKind.Action, Overflow),
+        Same("booru.watcher.pause", WorkViewPage.Booru, WorkViewKind.Action, Overflow),
+        Same("booru.watcher.remove", WorkViewPage.Booru, WorkViewKind.Action, Overflow),
+        Same("booru.watcher.restart", WorkViewPage.Booru, WorkViewKind.Action, Overflow),
         new("booru.catalog.usage", WorkViewPage.Booru, WorkViewKind.Element, Overflow, Overflow, Direct),
         Same("booru.notice", WorkViewPage.Booru, WorkViewKind.Element, Required, safety: true),
     ];

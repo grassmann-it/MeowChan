@@ -36,26 +36,40 @@ internal sealed partial class BooruWorkbenchView
 
     /// <summary>Gives a card its context menu; <paramref name="compose"/> is called at every opening, so the entries are current. <paramref name="fallbackFocus"/>
     /// takes the focus when an entry rebuilt the cards (the hit's own card again).</summary>
-    private static void AttachCardMenu(Border card, Func<ContextMenuBuilder?> compose, Action? fallbackFocus = null)
+    private static void AttachCardMenu(Border card, Func<ContextMenuBuilder?> compose, Action? fallbackFocus = null, Button? trigger = null)
     {
+        if (trigger is not null)
+        {
+            PopupToggle.Prepare(trigger);
+            trigger.Focusable = true;
+            ContextMenuHost menu = new(card, compose, fallbackFocus, toggle: true);
+            trigger.Click += (_, _) =>
+            {
+                if (PopupToggle.ConsumeActivation(trigger)) return;
+                menu.Activate();
+                if (menu.OpenMenu is { } open) PopupToggle.Track(trigger, open);
+            };
+            return;
+        }
+
         ContextMenuHost.Install(card, compose, fallbackFocus);
         card.AttachedToVisualTree += (_, _) => ContextMenuHost.Install(card, compose, fallbackFocus);
     }
 
-    private static ContextMenuBuilder? ComposeResultMenu(ResultActions result, Func<bool>? current = null)
+    private ContextMenuBuilder? ComposeResultMenu(ResultActions result, Func<bool>? current = null)
     {
         if (!result.IsCurrent() || result.CurrentRow() is not { } row) return null;
+        bool IsTargetCurrent() => result.IsCurrent() && current?.Invoke() != false;
         ContextMenuBuilder menu = new ContextMenuBuilder().Named(Texts.T("booru.ui.post.title", result.PostId));
         ResultCommand[] commands = result.Commands(row).ToArray();
         foreach (ResultCommand command in commands.Where(command => command.Action is ResultAction.Load or ResultAction.Cancel or ResultAction.Retry))
         {
             string id = command.Action == ResultAction.Cancel && row.CanRetry ? "booru.menu.cancel-original" : MenuLoad;
-            AddResultItem(menu, result, command, id);
+            AddResultItem(menu, result, command, id, IsTargetCurrent);
         }
-        bool IsTargetCurrent() => result.IsCurrent() && current?.Invoke() != false;
         if (commands.Any(command => command.Action == ResultAction.ShowInMedia))
             menu.Command("thread.show-in-media", () => result.Run(ResultAction.ShowInMedia), entryId: MenuShowInMedia,
-                showShortcut: false, availableWhen: () => result.IsCurrent() && result.CanRun(ResultAction.ShowInMedia));
+                label: Texts.T("booru.ui.result.showInMedia"), showShortcut: false, availableWhen: () => IsTargetCurrent() && result.CanRun(ResultAction.ShowInMedia));
         if (result.HasFindSimilarHost)
         {
             (bool similarAvailable, string? similarReason) = result.EvaluateFindSimilar(row);
@@ -65,7 +79,7 @@ internal sealed partial class BooruWorkbenchView
         }
         menu.Section();
         foreach (ResultCommand link in commands.Where(command => command.Action is ResultAction.Open or ResultAction.Copy))
-            AddResultItem(menu, result, link, link.Action == ResultAction.Open ? MenuOpenPost : MenuCopyLink);
+            AddResultItem(menu, result, link, link.Action == ResultAction.Open ? MenuOpenPost : MenuCopyLink, IsTargetCurrent);
         if (result.AttributionText(row) is not null)
             menu.Item(MenuCopyAttribution, Texts.T("booru.ui.attribution.copy"),
                 () => { if (IsTargetCurrent()) result.CopyAttribution(); },
@@ -75,25 +89,25 @@ internal sealed partial class BooruWorkbenchView
         return menu;
     }
 
-    private static void AddResultItem(ContextMenuBuilder menu, ResultActions result, ResultCommand command, string id) =>
+    private static void AddResultItem(ContextMenuBuilder menu, ResultActions result, ResultCommand command, string id, Func<bool>? current = null) =>
         menu.Item(id, command.Label, () => result.Run(command.Action), reason: command.Reason,
-            availableWhen: () => result.IsCurrent() && result.CanRun(command.Action), icon: command.Icon);
+            availableWhen: () => current?.Invoke() != false && result.IsCurrent() && result.CanRun(command.Action), icon: command.Icon);
 
-    private ContextMenuBuilder? ComposeWatcherMenu(Border card, string watcherId, string query)
+    private ContextMenuBuilder? ComposeWatcherMenu(Border card, string watcherId, string name, Func<bool> current)
     {
         if (_closed) return null;
-        ContextMenuBuilder menu = new ContextMenuBuilder().Named(query);
-        AddButtonItem(menu, ButtonOf(card, CheckPrefix + watcherId), MenuCheck, CommandCatalog.Get("watch.check").Icon);
-        if (ButtonOf(card, ResumePrefix + watcherId) is { } resume) AddButtonItem(menu, resume, MenuResume, CardMenuIcons.Resume);
-        else AddButtonItem(menu, ButtonOf(card, PausePrefix + watcherId), MenuPause, CardMenuIcons.Pause);
-        AddButtonItem(menu, ButtonOf(card, RestartPrefix + watcherId), MenuRestart, CardMenuIcons.Restart);
+        ContextMenuBuilder menu = new ContextMenuBuilder().Named(name);
+        AddButtonItem(menu, ButtonOf(card, CheckPrefix + watcherId), MenuCheck, CommandCatalog.Get("watch.check").Icon, current);
+        if (ButtonOf(card, ResumePrefix + watcherId) is { } resume) AddButtonItem(menu, resume, MenuResume, CardMenuIcons.Resume, current);
+        else AddButtonItem(menu, ButtonOf(card, PausePrefix + watcherId), MenuPause, CardMenuIcons.Pause, current);
+        AddButtonItem(menu, ButtonOf(card, RestartPrefix + watcherId), MenuRestart, CardMenuIcons.Restart, current);
         menu.Section();
-        AddButtonItem(menu, ButtonOf(card, WatcherAccountPrefix + watcherId), "booru.accounts.title", "settings");
-        AddShowInMedia(menu, ButtonOf(card, WatcherShowInMediaPrefix + watcherId));
-        AddLinkItems(menu, ButtonOf(card, WatcherOpenPrefix + watcherId), ButtonOf(card, WatcherCopyPrefix + watcherId));
-        // Removing a watcher is the last entry and asks inline first, like its button; it never touches local media.
+        AddButtonItem(menu, ButtonOf(card, WatcherAccountPrefix + watcherId), "booru.accounts.title", "settings", current);
+        AddShowInMedia(menu, ButtonOf(card, WatcherShowInMediaPrefix + watcherId), current);
+        AddLinkItems(menu, ButtonOf(card, WatcherOpenPrefix + watcherId), ButtonOf(card, WatcherCopyPrefix + watcherId), current);
+        // Ending a watch asks inline and leaves the associated files in place.
         menu.Section();
-        AddButtonItem(menu, ButtonOf(card, RemovePrefix + watcherId), MenuRemove, CommandCatalog.Get("watch.remove").Icon);
+        AddButtonItem(menu, ButtonOf(card, RemovePrefix + watcherId), MenuRemove, CommandCatalog.Get("watch.remove").Icon, current);
         return menu;
     }
 
@@ -101,30 +115,31 @@ internal sealed partial class BooruWorkbenchView
         card.GetVisualDescendants().OfType<Button>().FirstOrDefault(button => button.Name == name);
 
     // The entry for a button the card shows; nothing for a button it does not have (a watcher that cannot restart, a post without a saved copy).
-    private static void AddButtonItem(ContextMenuBuilder menu, Button? button, string id, string icon)
+    private static void AddButtonItem(ContextMenuBuilder menu, Button? button, string id, string icon, Func<bool> current)
     {
         if (button == null) return;
-        bool available = button.IsEffectivelyEnabled;
-        menu.Item(id, button.Content as string ?? AutomationName(button), () => Press(button), available, available ? null : ReasonOf(button), icon: icon);
+        bool CanRun() => current() && button.IsEffectivelyEnabled;
+        menu.Item(id, button.Content as string ?? AutomationName(button), () => Press(button),
+            reason: CanRun() ? null : ReasonOf(button), availableWhen: CanRun, icon: icon);
     }
 
     // "Show in Media" is the catalog command's label and icon; the key of the command acts on another page, so none is shown.
-    private static void AddShowInMedia(ContextMenuBuilder menu, Button? button)
+    private static void AddShowInMedia(ContextMenuBuilder menu, Button? button, Func<bool> current)
     {
         if (button == null) return;
-        bool available = button.IsEffectivelyEnabled;
-        menu.Command("thread.show-in-media", () => Press(button), available, available ? null : ReasonOf(button), entryId: MenuShowInMedia, showShortcut: false);
+        menu.Command("thread.show-in-media", () => Press(button), reason: button.IsEffectivelyEnabled ? null : ReasonOf(button),
+            entryId: MenuShowInMedia, showShortcut: false, availableWhen: () => current() && button.IsEffectivelyEnabled);
     }
 
     // The words and icons of the media menu's provider post entries.
-    private static void AddLinkItems(ContextMenuBuilder menu, Button? open, Button? copy)
+    private static void AddLinkItems(ContextMenuBuilder menu, Button? open, Button? copy, Func<bool> current)
     {
         if (open != null)
-            menu.Item(MenuOpenPost, Texts.T("booru.media.openPost"), () => Press(open), open.IsEffectivelyEnabled,
-                open.IsEffectivelyEnabled ? null : ReasonOf(open), icon: CommandCatalog.Get("post.open-source").Icon);
+            menu.Item(MenuOpenPost, Texts.T("booru.media.openPost"), () => Press(open), reason: open.IsEffectivelyEnabled ? null : ReasonOf(open),
+                availableWhen: () => current() && open.IsEffectivelyEnabled, icon: CommandCatalog.Get("post.open-source").Icon);
         if (copy != null)
-            menu.Item(MenuCopyLink, Texts.T("booru.media.copyPost"), () => Press(copy), copy.IsEffectivelyEnabled,
-                copy.IsEffectivelyEnabled ? null : ReasonOf(copy), icon: CommandCatalog.Get("post.copy-link").Icon);
+            menu.Item(MenuCopyLink, Texts.T("booru.media.copyPost"), () => Press(copy), reason: copy.IsEffectivelyEnabled ? null : ReasonOf(copy),
+                availableWhen: () => current() && copy.IsEffectivelyEnabled, icon: CommandCatalog.Get("post.copy-link").Icon);
     }
 
     private static string AutomationName(Button button) => Avalonia.Automation.AutomationProperties.GetName(button) ?? button.Name ?? string.Empty;

@@ -13,7 +13,6 @@ using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
-using MeowChan.Desktop.MediaActions;
 
 namespace MeowChan.Desktop.Booru;
 
@@ -26,8 +25,11 @@ internal sealed partial class BooruWorkbenchView
         string postId = result.PostId;
         BooruResultActionRow actions = new(postId, _listActionWidths, CreateListStatus(row), () => card.Focus(NavigationMethod.Tab));
         bool primary = true;
-        foreach (ResultCommand command in result.Commands(row))
+        var commands = result.Commands(row).ToArray();
+        bool saved = commands.Any(command => command.Action == ResultAction.ShowInMedia);
+        foreach (ResultCommand command in commands)
         {
+            if (command.Action == ResultAction.FindSimilar || (saved && command.Action == ResultAction.Load)) continue;
             string label = command.Action switch
             {
                 ResultAction.Load => BooruResultActionRow.ShortLabel("load"),
@@ -36,14 +38,14 @@ internal sealed partial class BooruWorkbenchView
                 ResultAction.Cancel => BooruResultActionRow.ShortLabel("cancel"),
                 ResultAction.Open => BooruResultActionRow.ShortLabel("open"),
                 ResultAction.Copy => BooruResultActionRow.ShortLabel("copy"),
-                ResultAction.FindSimilar => command.Label,
                 _ => BooruResultActionRow.ShortLabel("media")
             };
-            string icon = command.Action == ResultAction.Copy ? "copy" : command.Icon;
-            bool extra = command.Action is ResultAction.ShowInMedia or ResultAction.FindSimilar || (command.Action == ResultAction.Cancel && !primary);
+            string icon = command.Icon;
+            bool extra = command.Action == ResultAction.Cancel && !primary;
+            bool mainAction = primary && command.Action is ResultAction.Load or ResultAction.Retry or ResultAction.Cancel or ResultAction.ShowInMedia;
             Button button = new()
             {
-                Name = command.Prefix + postId, Classes = { primary ? "primary" : "ghost" },
+                Name = command.Prefix + postId, Classes = { mainAction ? "primary" : "ghost" },
                 IsEnabled = result.IsAvailable(command.Action, row)
             };
             AutomationProperties.SetAutomationId(button, button.Name);
@@ -53,18 +55,13 @@ internal sealed partial class BooruWorkbenchView
             if (command.Reason != null) AutomationProperties.SetHelpText(button, command.Reason);
             button.Click += (_, _) => { if (result.IsCurrent()) result.Run(command.Action); };
             if (command.WorkViewId is { } id) RegisterWorkViewAction(button, id, _resultWorkViewButtons);
-            actions.Add(button, label, icon, primary, extra, menu =>
-            {
-                if (command.Action == ResultAction.FindSimilar)
-                    menu.Command(PhotoSimilarityMenu.CommandId, () => result.Run(command.Action), keyContext: "booru",
-                        availableWhen: () => result.IsCurrent() && result.CanRun(command.Action));
-                else AddResultItem(menu, result, command, command.Prefix);
-            });
-            primary = false;
+            actions.Add(button, label, icon, mainAction, extra, menu => AddResultItem(menu, result, command, command.Prefix));
+            if (mainAction) primary = false;
         }
 
-        actions.Add(gallery, Texts.T("booru.gallery.name"), CommandCatalog.Get("gallery.open").Icon, primary: false, extra: false,
-            menu => menu.Command("gallery.open", () => { if (result.IsCurrent()) OpenGallery(postId); }, showShortcut: false));
+        actions.Add(gallery, CommandCatalog.Label("gallery.open"), CommandCatalog.Get("gallery.open").Icon, primary: false, extra: false,
+            menu => menu.Command("gallery.open", () => OpenGallery(postId), showShortcut: false,
+                availableWhen: result.IsCurrent));
         actions.Finish();
         return actions;
     }
@@ -162,11 +159,13 @@ internal sealed class BooruResultActionRow : Panel
     private readonly List<Entry> _entries = [];
     private readonly TextBlock _status;
     private readonly Button _more;
+    private readonly string _postId;
     private Entry[] _overflow = [];
     private Rect[] _slots = [];
 
     internal BooruResultActionRow(string postId, LabelWidths labels, TextBlock status, Action returnFocus)
     {
+        _postId = postId;
         Name = "BooruResultActions:" + postId;
         AutomationProperties.SetAutomationId(this, Name);
         _labels = labels;
@@ -175,6 +174,8 @@ internal sealed class BooruResultActionRow : Panel
         AutomationProperties.SetAutomationId(_more, _more.Name);
         PrepareButton(_more);
         ShowIcon(_more, "more-horizontal");
+        PopupToggle.Prepare(_more);
+        _more.Focusable = _more.IsTabStop = true;
         _more.Click += (_, _) => ToggleOverflow(returnFocus);
         _more.DetachedFromVisualTree += (_, _) => _more.ContextMenu?.Close();
     }
@@ -278,8 +279,9 @@ internal sealed class BooruResultActionRow : Panel
         _more.IsVisible = _overflow.Length > 0;
         if (_more.IsVisible)
         {
-            ToolTip.SetTip(_more, Texts.T("workview.more"));
-            AutomationProperties.SetName(_more, Texts.Count("workview.moreCount", _overflow.Length));
+            string name = Texts.T("booru.ui.post.title", _postId) + " · " + Texts.T("plugins.actions");
+            ToolTip.SetTip(_more, name);
+            AutomationProperties.SetName(_more, name);
         }
         Place(_entries.Count, _more.IsVisible ? Math.Min(HeightDip, Math.Max(0, width - x)) : 0);
         x += StatusGap - Gap;
@@ -316,19 +318,17 @@ internal sealed class BooruResultActionRow : Panel
 
     private void ToggleOverflow(Action returnFocus)
     {
-        if (_more.ContextMenu is { } current)
-        {
-            current.Close();
-            return;
-        }
-        ContextMenuBuilder builder = new();
+        if (PopupToggle.ConsumeActivation(_more)) return;
+        ContextMenuBuilder builder = new ContextMenuBuilder().Named(AutomationProperties.GetName(_more) ?? string.Empty);
         foreach (Entry entry in _overflow) entry.AddToMenu(builder);
         if (builder.Build() is not { } menu) return;
         _more.ContextMenu = menu;
+        PopupToggle.Track(_more, menu);
         menu.Closed += (_, _) =>
         {
             if (ReferenceEquals(_more.ContextMenu, menu)) _more.ContextMenu = null;
-            if (_more.IsAttachedToVisualTree()) returnFocus();
+            if (_more.IsAttachedToVisualTree() && (!_more.IsEffectivelyVisible || !_more.Focus(NavigationMethod.Tab)))
+                returnFocus();
         };
         menu.Open(_more);
     }

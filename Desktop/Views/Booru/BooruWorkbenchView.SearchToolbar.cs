@@ -10,6 +10,8 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Input;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
+using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
@@ -59,6 +61,7 @@ internal sealed partial class BooruWorkbenchView
         _sourcePicker.SelectionChanged += (_, _) =>
         {
             if (_applying || _sourcePicker.SelectedItem is not ComboBoxItem selected) return;
+            DismissSearchPopups();
             DismissResultViewer();
             ReleaseGallery();
             _cursorPostId = null;
@@ -118,26 +121,22 @@ internal sealed partial class BooruWorkbenchView
     private readonly Button _openSearch = new() { Name = OpenSearchName, Classes = { "icon-square" } };
     private readonly MenuItem _openSearchItem = new();
     private StackPanel _ratingButtons = null!;
-    private SearchAction _bulkDownloadAction = null!;
-    private SearchToolbar _searchToolbar = null!;
+    private readonly TextBlock _contentLimit = new()
+    {
+        Name = "BooruSearchContentLimit", Classes = { "workspace-meta" },
+        TextWrapping = Avalonia.Media.TextWrapping.Wrap, IsVisible = false
+    };
+    private SearchAction[] _searchOptions = [];
+    private SearchMenuTarget? _searchOptionsTarget;
+    private readonly MenuItem[] _inputModes = [new(), new()];
     private readonly RatingSwitch[] _ratings = BooruRatingDraft.Codes.Select(code => new RatingSwitch(code)).ToArray();
 
     private SearchToolbar BuildSearchToolbar()
     {
-        foreach (Button action in new[] { _alternateSubmit, _createWatcher, _downloadAll, _cancel })
-        {
-            action.Classes.Add("booru-search-action");
-        }
         AutomationProperties.SetAutomationId(_alternateSubmit, AlternateSubmitName);
-        CommandBindings.EnsureIconBeforeText(_alternateSubmit, "plus");
+        AutomationProperties.SetAutomationId(_contentLimit, _contentLimit.Name);
+        CommandBindings.EnsureIconBeforeText(_alternateSubmit, CommandCatalog.Get(AlternateSubmitCommand).Icon);
         _alternateSubmit.Click += async (_, _) => await SubmitSearchAsync(alternate: true);
-        _downloadAll.Click += async (_, _) =>
-        {
-            if (_model.Search.Bulk.IsRunning && !_model.Search.Bulk.PageOnly) _model.Search.CancelBulk();
-            else await _model.Search.DownloadAllAsync();
-        };
-        _bulkHost.Child = _bulkText;
-        AutomationProperties.SetLiveSetting(_bulkText, AutomationLiveSetting.Polite);
 
         _searchOverflow.Content = CommandBindings.ButtonIcon("sliders", 16, byKey: true);
         MenuFlyout menu = new() { Placement = PlacementMode.BottomEdgeAlignedRight, OverlayInputPassThroughElement = _searchOverflow };
@@ -145,7 +144,7 @@ internal sealed partial class BooruWorkbenchView
         _searchOverflow.Focusable = true;
         bool pointerActivation = false;
         bool restoreOverflowFocus = false;
-        int? overflowTabId = null;
+        object? overflowTab = null;
         _searchOverflow.AddHandler(PointerPressedEvent, (_, _) => pointerActivation = true,
             RoutingStrategies.Tunnel, handledEventsToo: true);
         _searchOverflow.AddHandler(KeyDownEvent, (_, _) => pointerActivation = false,
@@ -154,7 +153,7 @@ internal sealed partial class BooruWorkbenchView
         IconButtons.Record(_openSearch, OpenSearchIcon);
         _openSearch.Content = CommandBindings.ButtonIcon(OpenSearchIcon, 16, byKey: true);
         _openSearchItem.Icon = CommandBindings.IconFromKey(OpenSearchIcon, deferMask: true);
-        SearchAction.ConnectItem(_openSearch, _openSearchItem);
+        SearchAction.ConnectItem(_openSearch, _openSearchItem, SearchOptionsCurrent);
         _openSearch.Click += (_, _) =>
         {
             if (BooruSearchLinks.ForSearch(_model.Search.View) is { } url)
@@ -164,50 +163,69 @@ internal sealed partial class BooruWorkbenchView
         foreach (RatingSwitch rating in _ratings)
         {
             _ratingButtons.Children.Add(rating.Button);
+            rating.CanInvoke = SearchOptionsCurrent;
             rating.Button.Click += (_, _) => ToggleRating(rating.Code);
         }
         BuildSearchMemoryActions();
-        _bulkDownloadAction = SearchAction.ForCommand(_downloadAll, DownloadAllCommand);
-        SearchAction[] actions =
+        for (int i = 0; i < _inputModes.Length; i++)
+        {
+            int index = i;
+            MenuItem item = _inputModes[i];
+            item.ToggleType = MenuItemToggleType.Radio;
+            item.GroupName = "BooruInputMode";
+            item.Click += (_, _) => { if (SearchOptionsCurrent()) _mode.SelectedIndex = index; };
+            menu.Items.Add(item);
+        }
+        menu.Items.Add(new Separator());
+        _searchOptions =
         [
             new(_searchHistory, _searchHistoryItem),
             new(_pinnedSearchTags, _pinnedSearchTagsItem),
-            SearchAction.ForCommand(_alternateSubmit, AlternateSubmitCommand),
-            SearchAction.ForCommand(_createWatcher, WatchSearchCommand),
-            _bulkDownloadAction,
+            SearchAction.ForCommand(_alternateSubmit, AlternateSubmitCommand, SearchOptionsCurrent),
             new(_openSearch, _openSearchItem),
             new(_ratingButtons, _ratings.Select(rating => rating.Item).ToArray())
         ];
         menu.Opening += (_, _) =>
         {
-            overflowTabId = SearchTabs.ActiveId;
+            overflowTab = _tabs.SelectedItem;
+            _searchOptionsTarget = CaptureSearchMenuTarget();
+            RenderSearchToolbar(_searchOptionsTarget.View);
             restoreOverflowFocus = _searchOverflow.IsFocused && !pointerActivation;
             pointerActivation = false;
             EffectiveShortcutBindings bindings = ShortcutService.Current;
-            foreach (SearchAction action in actions) action.RefreshGesture(bindings);
+            foreach (SearchAction action in _searchOptions) action.RefreshGesture(bindings);
         };
         menu.Closed += (_, _) =>
         {
-            int? closedTabId = overflowTabId;
+            object? closedTab = overflowTab;
+            bool returnToOptions = restoreOverflowFocus;
+            _searchOptionsTarget = null;
             Dispatcher.UIThread.Post(() =>
             {
-                if (_closed || menu.IsOpen || SearchTabs.ActiveId != closedTabId || !_input.IsEffectivelyVisible) return;
-                if (!restoreOverflowFocus || !_searchOverflow.IsEffectivelyVisible || !_searchOverflow.Focus())
+                if (_closed || menu.IsOpen || !ReferenceEquals(_tabs.SelectedItem, closedTab) || !_input.IsEffectivelyVisible) return;
+                if (TopLevel.GetTopLevel(this) is Window window && window.OwnedWindows.Any(child => child.IsVisible)) return;
+                if (!returnToOptions || !_searchOverflow.IsEffectivelyVisible || !_searchOverflow.Focus())
                     FocusSearchInput();
             }, DispatcherPriority.Input);
         };
 
-        SearchToolbar toolbar = new(BuildSourcePicker(), _mode, _input, _submit, _cancel, _searchOverflow, menu, actions);
+        SearchToolbar toolbar = new(BuildSourcePicker(), _mode, _input, _submit, _cancel, _searchOverflow, menu, _searchOptions);
         AutomationProperties.SetAutomationId(toolbar, "BooruSearchToolbar");
         return toolbar;
     }
 
     private void RenderSearchToolbar(BooruSearchView view)
     {
+        if (_searchOptionsTarget is { } target && !IsCurrentSearchMenuTarget(target))
+            _searchOverflow.Flyout?.Hide();
         RenderSearchMemoryActions(view);
         string label = Texts.T("booru.search.options");
         ToolTip.SetTip(_searchOverflow, label);
         AutomationProperties.SetName(_searchOverflow, label);
+        _inputModes[0].Header = Texts.T("booru.ui.mode.tags");
+        _inputModes[1].Header = Texts.T("booru.ui.mode.post");
+        _inputModes[0].IsChecked = view.Mode == BooruInputMode.Tags;
+        _inputModes[1].IsChecked = view.Mode == BooruInputMode.Post;
 
         string open = Texts.T("booru.tabs.openSearch");
         bool canOpen = BooruSearchLinks.CanOpen(view);
@@ -229,7 +247,24 @@ internal sealed partial class BooruWorkbenchView
         foreach (RatingSwitch rating in _ratings)
             rating.Render(danbooru ? selected.Contains(rating.Code) : familyRating == rating.Code,
                 SupportsRating(view, rating.Code), CanRate(view), safeRating: !danbooru && !sensitive);
+        foreach (SearchAction action in _searchOptions) action.RefreshVisibility();
+
+        string? ceiling = _model.Search.PreviewContent?.Snapshot.Settings.MaximumRating switch
+        {
+            BooruPostClaimRating.General => Texts.T("booru.content.general"),
+            BooruPostClaimRating.Sensitive => Texts.T("booru.content.sensitive"),
+            BooruPostClaimRating.Questionable => Texts.T("booru.content.questionable"),
+            BooruPostClaimRating.Explicit => Texts.T("booru.content.explicit"),
+            _ => null
+        };
+        string limits = string.Join(" · ", _ratings.Where(rating => rating.Button.IsVisible && rating.Button.IsChecked == true)
+            .Select(rating => AutomationProperties.GetName(rating.Button)).Prepend(ceiling).Where(label => !string.IsNullOrEmpty(label)));
+        _contentLimit.Text = limits;
+        _contentLimit.IsVisible = limits.Length > 0;
     }
+
+    private bool SearchOptionsCurrent() =>
+        _searchOptionsTarget is { } target && IsCurrentSearchMenuTarget(target);
 
     private static bool UsesSensitiveRating(BooruSearchView view) => view.ProviderId is AIBooruSource.Id or "gelbooru";
 
@@ -318,9 +353,10 @@ internal sealed partial class BooruWorkbenchView
             Button = new ToggleButton { Name = RatingSwitchPrefix + code, Content = code.ToString(), Classes = { "breakdown-chip" } };
             Item = new MenuItem { ToggleType = MenuItemToggleType.CheckBox };
             AutomationProperties.SetAutomationId(Button, Button.Name);
-            SearchAction.ConnectItem(Button, Item);
+            SearchAction.ConnectItem(Button, Item, () => CanInvoke?.Invoke() == true);
         }
 
+        internal Func<bool>? CanInvoke { get; set; }
         internal char Code { get; }
         internal ToggleButton Button { get; }
         internal MenuItem Item { get; }
@@ -341,17 +377,18 @@ internal sealed partial class BooruWorkbenchView
 
     private sealed class SearchAction(Control control, params MenuItem[] items)
     {
-        internal static SearchAction ForCommand(Button button, string command)
+        internal static SearchAction ForCommand(Button button, string command, Func<bool> current)
         {
             MenuItem item = new();
             item.Bind(MenuItem.HeaderProperty, button.GetObservable(Button.ContentProperty));
-            ConnectItem(button, item);
+            ConnectItem(button, item, current);
             return new SearchAction(button, item) { Command = command };
         }
 
-        internal static void ConnectItem(Button button, MenuItem item)
+        internal static void ConnectItem(Button button, MenuItem item, Func<bool>? current = null)
         {
             item.Tag = button;
+            item.Bind(AutomationProperties.NameProperty, button.GetObservable(AutomationProperties.NameProperty));
             item.Bind(IsEnabledProperty, button.GetObservable(IsEnabledProperty));
             item.Bind(AutomationProperties.HelpTextProperty, button.GetObservable(AutomationProperties.HelpTextProperty));
             item.Bind(ToolTip.TipProperty, button.GetObservable(ToolTip.TipProperty));
@@ -359,16 +396,14 @@ internal sealed partial class BooruWorkbenchView
             AutomationProperties.SetAutomationId(item, button.Name + "Overflow");
             item.Click += (_, _) =>
             {
-                if (button.IsEffectivelyEnabled) CommandBindings.InvokeAction(button);
+                if (button.IsVisible && button.IsEffectivelyEnabled && (current?.Invoke() ?? item.IsAttachedToVisualTree()))
+                    CommandBindings.InvokeAction(button);
             };
         }
 
         private string? Command { get; init; }
         internal Control Control { get; } = control;
-        internal Border Slot { get; } = new() { Child = control };
         internal MenuItem[] Items { get; } = items;
-        internal bool KeepInline { get; set; }
-        internal double Width => Control.IsVisible ? Control.DesiredSize.Width + SearchToolbar.Gap : 0;
 
         internal void RefreshGesture(EffectiveShortcutBindings bindings)
         {
@@ -379,11 +414,10 @@ internal sealed partial class BooruWorkbenchView
                 .FirstOrDefault(gesture => ShortcutHelp.ActsHere(command, gesture, "booru", bindings)), bindings.Platform);
         }
 
-        internal void SetInline(bool inline)
+        internal void RefreshVisibility()
         {
-            Slot.IsVisible = inline && Control.IsVisible;
             foreach (MenuItem item in Items)
-                item.IsVisible = !inline && item.Tag is Button { IsVisible: true };
+                item.IsVisible = Control.IsVisible && item.Tag is Button { IsVisible: true };
         }
     }
 
@@ -394,24 +428,20 @@ internal sealed partial class BooruWorkbenchView
         private const double PreferredInputWidth = 320;
         private const double MaximumInputWidth = 512;
 
-        private readonly Control _source, _mode, _input, _cancel, _overflow;
+        private readonly Control _source, _mode, _input;
         private readonly Button _submit;
-        private readonly SearchAction[] _optional;
-        private readonly MenuFlyout _menu;
-        private readonly Separator _ratingDivider = new() { IsVisible = false };
         private bool _splitSources, _splitActions;
         private readonly StackPanel _actions = new() { Name = "BooruSearchActions", Orientation = Orientation.Horizontal, Spacing = Gap };
 
         internal SearchToolbar(Control source, Control mode, Control input, Button submit, Control cancel, Control overflow,
             MenuFlyout menu, SearchAction[] optional)
         {
-            (_source, _mode, _input, _submit, _cancel, _overflow, _menu, _optional) =
-                (source, mode, input, submit, cancel, overflow, menu, optional);
+            (_source, _mode, _input, _submit) = (source, mode, input, submit);
             AutomationProperties.SetAutomationId(_actions, _actions.Name);
             foreach (SearchAction action in optional)
             {
-                _actions.Children.Add(action.Slot);
-                if (ReferenceEquals(action, optional[^1])) menu.Items.Add(_ratingDivider);
+                // Keep the command controls attached for their shared action and automation state.
+                _actions.Children.Add(new Border { Child = action.Control, IsVisible = false });
                 foreach (MenuItem item in action.Items) menu.Items.Add(item);
             }
             _actions.Children.Add(cancel);
@@ -426,8 +456,7 @@ internal sealed partial class BooruWorkbenchView
             // When the mode and input must split, a tighter Search button leaves more room beside the input.
             _submit.Classes.Set("booru-search-compact", availableSize.Width < _mode.MinWidth + Gap + MinimumInputWidth);
             _submit.Measure(Avalonia.Size.Infinity);
-            _cancel.Measure(Avalonia.Size.Infinity);
-            FitActions(availableSize.Width);
+            _actions.Measure(Avalonia.Size.Infinity);
 
             double width = double.IsPositiveInfinity(availableSize.Width)
                 ? SourceRowWidth + PreferredInputWidth + ActionRowWidth : availableSize.Width;
@@ -451,56 +480,6 @@ internal sealed partial class BooruWorkbenchView
             if (!_splitSources) height = Math.Max(height, SourceRowHeight);
             return new Size(width, height);
         }
-
-        private void FitActions(double width)
-        {
-            // Measure the controls inside their slots so hidden actions can move back as soon as they fit.
-            foreach (SearchAction action in _optional) action.Control.Measure(Avalonia.Size.Infinity);
-            double budget = width - SourceRowWidth - PreferredInputWidth - WidthWithGap(_submit) - WidthWithGap(_cancel);
-            double actionWidth = _optional.Sum(action => action.Width);
-            int inline = _optional.Length;
-            bool needsOverflow = actionWidth > budget && _optional.Any(action => !action.KeepInline && action.Width > 0);
-            Control? displacedFocus = null;
-            if (needsOverflow)
-            {
-                _overflow.IsVisible = true;
-                _overflow.Measure(Avalonia.Size.Infinity);
-                budget -= WidthWithGap(_overflow);
-                while (inline > 0 && actionWidth > budget)
-                {
-                    SearchAction action = _optional[--inline];
-                    if (!action.KeepInline) actionWidth -= action.Width;
-                }
-            }
-            else
-            {
-                if (_overflow.IsFocused) displacedFocus = _overflow;
-                if (_menu.IsOpen) _menu.Hide();
-                _overflow.IsVisible = false;
-            }
-            for (int i = 0; i < _optional.Length; i++)
-            {
-                SearchAction action = _optional[i];
-                bool showInline = i < inline || action.KeepInline;
-                if (!showInline && action.Slot.IsKeyboardFocusWithin && TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is Control focused)
-                    displacedFocus = focused;
-                action.SetInline(showInline);
-            }
-            _ratingDivider.IsVisible = _optional[^1].Items.Any(item => item.IsVisible)
-                && _optional.Take(_optional.Length - 1).Any(action => action.Items.Any(item => item.IsVisible));
-            _actions.Measure(Avalonia.Size.Infinity);
-
-            if (displacedFocus != null) RestoreDisplacedFocus(displacedFocus);
-        }
-
-        private void RestoreDisplacedFocus(Control previous) => Dispatcher.UIThread.Post(() =>
-        {
-            if (previous.IsEffectivelyVisible || !_input.IsEffectivelyVisible) return;
-            IInputElement? focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
-            if (focused != null && !ReferenceEquals(focused, previous)) return;
-            if (!_overflow.IsEffectivelyVisible || !_overflow.Focus(NavigationMethod.Tab))
-                _input.Focus(NavigationMethod.Tab);
-        }, DispatcherPriority.Input);
 
         private static double WidthWithGap(Control control) => control.IsVisible ? control.DesiredSize.Width + Gap : 0;
         // Include the gap to the input for each group when it shares the input's row.

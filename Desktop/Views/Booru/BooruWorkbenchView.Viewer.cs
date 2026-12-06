@@ -38,7 +38,8 @@ internal sealed partial class BooruWorkbenchView : IAsyncDisposable
 
     private bool OpenResultViewer(BooruResultTarget target)
     {
-        if (_closed || TopLevel.GetTopLevel(this) is not Window owner || _model.Search.ResultRow(target) is null) return false;
+        if (!IsCurrentSearchSurface() || TopLevel.GetTopLevel(this) is not Window owner
+            || _model.Search.ResultRow(target) is not { } row || PreviewTreatment(row.Post) == BooruPreviewTreatment.Hide) return false;
         int? tab = SearchTabs.ActiveId;
         _resultViewer?.Close();
         BooruResultViewerWindow viewer = new(_model.Search, target, _selectedResults, () => Render(force: true),
@@ -92,7 +93,20 @@ internal sealed partial class BooruWorkbenchView : IAsyncDisposable
         else CommandBindings.ShowIconBeforeText(open, icon);
         AutomationProperties.SetName(open, CommandCatalog.Label("gallery.open") + ": " + Texts.T("booru.ui.post.title", postId));
         if (compact) ToolTip.SetTip(open, AutomationProperties.GetName(open));
-        open.Click += (_, _) => { if (result.IsCurrent()) OpenGallery(postId); };
+        bool canPreview = result.CurrentRow() is { } row && PreviewTreatment(row.Post) != BooruPreviewTreatment.Hide;
+        open.IsEnabled = canPreview;
+        if (!canPreview)
+        {
+            string reason = Texts.T("booru.previewPrivacy.hidden");
+            ToolTip.SetTip(open, reason);
+            ToolTip.SetShowOnDisabled(open, true);
+            AutomationProperties.SetHelpText(open, reason);
+        }
+        open.Click += (_, _) =>
+        {
+            if (result.IsCurrent() && result.CurrentRow() is { } current && PreviewTreatment(current.Post) != BooruPreviewTreatment.Hide)
+                OpenGallery(postId);
+        };
         CheckBox select = new() { Name = "BooruSelect:" + postId, Content = Texts.T("media.tile.selected"), IsChecked = _selectedResults.Contains(postId) };
         AutomationProperties.SetAutomationId(open, open.Name);
         AutomationProperties.SetAutomationId(select, select.Name);
