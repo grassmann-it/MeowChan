@@ -13,6 +13,7 @@ using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Booru;
+using MeowChan.Http;
 using MeowChan.Persistence;
 using MeowChan.Tags;
 
@@ -2781,6 +2782,7 @@ internal sealed class BooruCatalogStore
         ProfileBooruCatalogReadStream.CheckLength(length);
         byte[] bytes = GC.AllocateUninitializedArray<byte>((int)length);
         stream.ReadExactly(bytes);
+        if (bytes.Length > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, bytes.Length);
         if (stream.ReadByte() != -1) throw new InvalidDataException("The Booru catalog grew during the read.");
         identity = before is { } stable && BooruCatalogJsonInspection.FileIdentity(stream) == stable ? stable : null;
         return bytes;

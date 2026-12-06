@@ -8,6 +8,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using MeowChan.Booru;
+using MeowChan.Http;
 using MeowChan.Persistence;
 
 namespace MeowChan.Archive;
@@ -295,7 +296,7 @@ internal sealed class BooruPendingContentStore(ProfileLease lease)
 
     private static bool HasLegacyProcessingFile(string path)
     {
-        try { return RegularProfileFile.ReadBoundedText(path, 64) is not null; }
+        try { return ReadMeteredBytes(path, 64) is not null; }
         catch (ProfileDocumentTooLargeException) { return true; }
     }
 
@@ -352,10 +353,14 @@ internal sealed class BooruPendingContentStore(ProfileLease lease)
 
     private static MarkerScope ReadMarker(string path)
     {
-        string? text;
-        try { text = RegularProfileFile.ReadBoundedText(path, MarkerMaximumBytes); }
+        byte[]? bytes;
+        try { bytes = ReadMeteredBytes(path, MarkerMaximumBytes); }
         catch (ProfileDocumentTooLargeException) { return MarkerScope.All; }
-        if (text is null) return MarkerScope.None;
+        if (bytes is null) return MarkerScope.None;
+        string text;
+        using (MemoryStream input = new(bytes, writable: false))
+        using (StreamReader reader = new(input, Encoding.UTF8))
+            text = reader.ReadToEnd();
         if (string.Equals(text, "open", StringComparison.Ordinal)) return MarkerScope.All;
         try
         {
@@ -454,7 +459,7 @@ internal sealed class BooruPendingContentStore(ProfileLease lease)
 
     private static Dictionary<BooruPostKey, BooruPostClaimPresence> Read(string path)
     {
-        byte[]? bytes = RegularProfileFile.ReadBoundedBytes(path, MaximumBytes);
+        byte[]? bytes = ReadMeteredBytes(path, MaximumBytes);
         if (bytes is null) return EmptyPending;
         try
         {
@@ -480,6 +485,14 @@ internal sealed class BooruPendingContentStore(ProfileLease lease)
             return result;
         }
         catch (JsonException error) { throw new InvalidDataException("Invalid pending Booru content observations.", error); }
+    }
+
+    private static byte[]? ReadMeteredBytes(string path, int maximumBytes)
+    {
+        byte[]? bytes = RegularProfileFile.ReadBoundedBytes(path, maximumBytes);
+        if (bytes is { Length: > 0 })
+            Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, bytes.Length);
+        return bytes;
     }
 
     private static BooruPostKey InternKey(BooruPostKey key, HashSet<string> interned) =>
