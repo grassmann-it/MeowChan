@@ -46,8 +46,10 @@ public sealed partial class MediaPage : UserControl
     private readonly CancellationToken _lifetime;
     // Manifest views of this page (thumbnails, sound check) that the index build may reuse; see MediaManifestCache.
     private readonly MediaManifestCache _manifests;
-    private readonly TextBlock _title = new() { Classes = { "page-title" } };
-    private readonly TextBlock _subtitle = new() { TextWrapping = Avalonia.Media.TextWrapping.Wrap, Classes = { "muted" } };
+    private readonly TextBlock _mediaAccessibleHeading = new()
+    {
+        Name = "MediaAccessibleHeading", Height = 0, Opacity = 0, IsHitTestVisible = false, Classes = { "page-title" }
+    };
     // The criterion with its "Sort" prefix inside the box (MediaPage.Sorting.cs); its minimum width follows the toolbar stage (MediaPage.Toolbar.cs).
     private readonly PrefixedComboBox _sort = new() { Name = "MediaSort", MinWidth = MediaToolbarLayout.SortMinWidth };
     private readonly Button _shuffle = new() { Name = "MediaShuffle", IsVisible = false };
@@ -210,9 +212,7 @@ public sealed partial class MediaPage : UserControl
         InitializeLayoutButton(); // MP5: the "Layout" button of the toolbar (MediaPage.Layout.cs)
         InitializePanelToggle(); // S-4: keep the media sidebar switch beside the layout action in the right toolbar cluster
         Grid tools = BuildToolbar(); // search and filters left, the order right (MediaPage.Toolbar.cs)
-        // The page grid (M1): the head follows the other pages (workspace-page-header owns the 4 dip between title and the first line,
-        // margin 12/8/12/8); the lines under it (search row, chips, status, filter section) are 8 apart.
-        // The title uses the shared page inset, and the page has no margin of its own.
+        // Search, active filters and status details keep their own rows below the page actions.
         _pageHeader.Children.Add(BuildMediaTitleBar()); _pageHeader.Children.Add(_headerBody);
         // Navigation feedback must survive an empty selection and the fully hidden empty-library header.
         _pageHeader.Children.Add(_selectionNote);
@@ -263,6 +263,9 @@ public sealed partial class MediaPage : UserControl
         _empty.Classes.Add(WorkspaceEmptyState.TextClass);
         _emptyHelp.Classes.Add("muted");
         _emptyState.Children.Add(_empty); _emptyState.Children.Add(_emptyHelp); _emptyState.Children.Add(_emptyActions);
+        body.Children.Add(_mediaAccessibleHeading);
+        AutomationProperties.SetAccessibilityView(_mediaAccessibleHeading, AccessibilityView.Content);
+        AutomationProperties.SetHeadingLevel(_mediaAccessibleHeading, 1);
         body.Children.Add(_grid); body.Children.Add(_emptyState);
         InstallFocus(body); // M4: the rows the focus mode hides are grouped, its row takes their place (MediaPage.Focus.cs)
         Border surface = new() { Name = "MediaGridSurface", Child = body, Margin = new Thickness(WorkspaceMetrics.Space12, 0, WorkspaceMetrics.Space12, WorkspaceMetrics.Space8), Classes = { "workspace-section-flush" } };
@@ -996,6 +999,7 @@ public sealed partial class MediaPage : UserControl
         if (CacheLimitNote() is { } note) parts.Add(note);
         _status.Text = string.Join(" · ", parts);
         ToolTip.SetTip(_status, _status.Text);
+        UpdateMediaHeaderContext();
         UpdateStatusAttention(); // MP5: a status line the layout left out still shows what is not a count
         RefreshFocusRow();
     }
@@ -1926,9 +1930,12 @@ public sealed partial class MediaPage : UserControl
             UpdateAlbumScope();
         }
         finally { _localizing = false; }
-        _title.Text = Texts.T("media.title");
+        string pageName = Texts.T("nav.media");
+        _mediaTitleBar.PageName = pageName;
+        _mediaAccessibleHeading.Text = pageName;
+        AutomationProperties.SetName(_mediaAccessibleHeading, pageName);
+        AutomationProperties.SetName(this, pageName);
         LocalizeManagedImages();
-        _subtitle.Text = Texts.T("media.subtitle");
         // The tools of the row beside the order are icons (M1); the name is the tooltip and the accessible name.
         IconButtons.Apply(_shuffle, "shuffle", Texts.T("media.shuffle"));
         _missing.Content = Texts.T("media.showMissing");

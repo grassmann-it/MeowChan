@@ -69,7 +69,7 @@ public sealed class WorkViewPresenterTests
     public void GateCombinesStateAndViewAndRemembersTheState()
     {
         TextBlock hint = new();
-        WorkViewElement.SetId(hint, "downloads.header.heading"); // Hidden, Direct, Direct
+        WorkViewElement.SetId(hint, "media.status.untagged"); // Hidden, Direct, Direct
         WorkViewGate.Apply(hint, WorkView.Advanced);
         Assert.True(hint.IsVisible);
         WorkViewGate.Apply(hint, WorkView.Barebones);
@@ -100,7 +100,7 @@ public sealed class WorkViewPresenterTests
     public void ExpandersResetOnlyWhenTheViewChanges()
     {
         Expander section = new();
-        WorkViewElement.SetId(section, "downloads.header.heading"); // any row: Hidden counts as not collapsed
+        WorkViewElement.SetId(section, "media.status.untagged"); // any row: Hidden counts as not collapsed
         section.IsExpanded = false;
         WorkViewPresenter.ApplyExpander(section, WorkView.Simple, viewChanged: false);
         Assert.False(section.IsExpanded); // the user's choice stays for the session (R13)

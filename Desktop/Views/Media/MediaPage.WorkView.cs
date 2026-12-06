@@ -268,9 +268,9 @@ public sealed partial class MediaPage
 
     private void UpdateMore(Button more, List<Control> items)
     {
-        more.IsVisible = items.Count > 0;
-        string label = Texts.T(more == _selMore ? "media.selection.menu" : "media.toolbar.pageMenu");
-        string name = label + " · " + Texts.Count("workview.moreCount", items.Count);
+        more.IsVisible = more == _more || items.Count > 0;
+        string label = more == _selMore ? Texts.T("media.selection.menu") : Texts.T("workview.pageActions", _mediaTitleBar.PageName);
+        string name = items.Count > 0 ? label + " · " + Texts.Count("workview.moreCount", items.Count) : label;
         WorkViewMoreSurface.Apply(more, name);
         ToolTip.SetTip(more, label);
         AutomationProperties.SetHelpText(more, more == _more && _selectionShown && _stampScope.Text is { Length: > 0 } scope
@@ -303,6 +303,16 @@ public sealed partial class MediaPage
         bool groupHeader = ReferenceEquals(flyout, _more.Flyout);
         Dictionary<MenuItem, Control> sources = groupHeader ? _headerMenuSources : _selectionMenuSources;
         sources.Clear();
+        if (groupHeader && items.Count == 0)
+        {
+            flyout.Items.Add(new MenuItem
+            {
+                Header = Texts.T("toolbar.customize.menu"),
+                Command = new DelegateCommand(() => Dispatcher.UIThread.Post(() =>
+                    _ = ToolbarCustomizer.OpenAsync(_mediaTitleBar, _more, ToolbarCustomizer.MediaBarKey, _workView, HeaderCustomizationActions()),
+                    DispatcherPriority.Background))
+            });
+        }
         void AddItem(MenuItem item, Control source)
         {
             sources.Add(item, source);

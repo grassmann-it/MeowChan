@@ -23,7 +23,7 @@ public static partial class WorkViewPolicy
         // Page management and focus live in the page menu unless placed on the bar.
         new("media.toolbar.focus", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, "media.focus-mode", OverflowOrder: 61),
         new("media.toolbar.refresh", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 42),
-        new("media.toolbar.managed-images", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 43),
+        new("media.toolbar.managed-images", WorkViewPage.Media, WorkViewKind.Action, Direct, Direct, Direct, OverflowOrder: 43),
         new("media.toolbar.trash", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 45),
         new("media.toolbar.shuffle", WorkViewPage.Media, WorkViewKind.Action, Overflow, Direct, Direct, OverflowOrder: 62),
         // Tag list and Media sidebar share one group. Layout becomes a submenu when the row runs short.

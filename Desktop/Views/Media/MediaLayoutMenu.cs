@@ -21,7 +21,7 @@ internal static class MediaLayoutMenu
     internal const string IdPrefix = "media.layout.";
     internal const string TagListId = IdPrefix + "tagList", SideLeftId = IdPrefix + "side.left", SideRightId = IdPrefix + "side.right",
         PanelId = IdPrefix + "panel", PanelSideLeftId = IdPrefix + "panelSide.left", PanelSideRightId = IdPrefix + "panelSide.right",
-        ChipsId = IdPrefix + "chips", StatusId = IdPrefix + "status", SubtitleId = IdPrefix + "subtitle",
+        ChipsId = IdPrefix + "chips", StatusId = IdPrefix + "status",
         CaptionNameId = IdPrefix + "caption.name", CaptionTagsId = IdPrefix + "caption.tags", CaptionQueueId = IdPrefix + "caption.queue",
         CaptionSourceId = IdPrefix + "caption.source", CaptionDetailsId = IdPrefix + "caption.details",
         SizeSmallId = IdPrefix + "size.small", SizeMediumId = IdPrefix + "size.medium",
@@ -92,7 +92,6 @@ internal static class MediaLayoutMenu
         Heading("media.layout.group.meta");
         Toggle(ChipsId, Texts.T(ChipsId), now.FilterChips, "filter");
         Toggle(StatusId, Texts.T(StatusId), now.StatusLine, "info");
-        Toggle(SubtitleId, Texts.T(SubtitleId), now.Subtitle, "file-text");
         Separator();
         Heading("media.layout.group.cards");
         foreach ((string id, MediaTileCaption part, string icon) in Captions) Toggle(id, Texts.T(id), now.Caption.HasFlag(part), icon);
@@ -123,7 +122,6 @@ internal static class MediaLayoutMenu
             case PanelSideRightId: return now with { PanelSide = MediaPanelSide.Right };
             case ChipsId: return now with { FilterChips = !now.FilterChips };
             case StatusId: return now with { StatusLine = !now.StatusLine };
-            case SubtitleId: return now with { Subtitle = !now.Subtitle };
             case ResetId: return MediaPageLayout.Reset;
         }
         foreach ((string id, MediaTileCaption part, _) in Captions)

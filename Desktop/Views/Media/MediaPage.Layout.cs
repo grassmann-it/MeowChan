@@ -249,7 +249,6 @@ public sealed partial class MediaPage
         bool chips = ChipRowShown(plan), status = plan.StatusLine && (_grid.Selection.Count == 0 || _statusAttention);
         // A row that goes away takes the keyboard focus with it: it continues on the grid.
         bool focusLost = (!chips && _chipRow!.IsVisible && FocusWithin(_chipRow)) || (!status && _statusContext.IsVisible && FocusWithin(_statusContext));
-        _subtitle.IsVisible = plan.Subtitle;
         _chipRow!.IsVisible = chips;
         _statusContext.IsVisible = status;
         LayoutBody(plan);

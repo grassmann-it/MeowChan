@@ -22,10 +22,6 @@ public sealed partial class RulesPage : UserControl, INotifyPropertyChanged, IAs
 {
     // The limit is typed in MiB, like every other size of the app (1 MiB = 1024 * 1024 bytes); the rule stores whole bytes.
     private const decimal BytesPerMebibyte = 1_048_576m;
-    // Layout threshold, not a user limit: below this window height (dip) the one-sentence subtitle gives way to the form
-    // and moves into the title's tooltip and help text. The minimum window (500 dip) otherwise keeps barely 150 dip of form.
-    internal const double SubtitleMinWindowHeight = 600;
-    private bool _subtitleHidden;
     private readonly Func<MediaRuleSet> _getRules;
     private readonly Func<IEnumerable<MediaRule>, string, Task<MediaRuleSet>> _saveRules;
     private readonly Dictionary<MediaRuleScope, RuleDraft> _drafts = new Dictionary<MediaRuleScope, RuleDraft>();
@@ -238,7 +234,7 @@ public sealed partial class RulesPage : UserControl, INotifyPropertyChanged, IAs
     public bool HasSizeLimit => _draft.SizeMode == MediaSizeLimitMode.Limited;
 
     public string Title => Texts.T("nav.rules");
-    public string Subtitle => Texts.T("rules.subtitle");
+    public string PrecedenceHint => Texts.T("rules.precedence.hint");
     public string SavedScopesLabel => Texts.T("rules.savedScopes");
     public string ScopeCountLabel => Texts.Count("rules.changedScopes", _confirmed.Rules.Count);
     public string OpenLabel => Texts.T("rules.open");
@@ -688,10 +684,9 @@ public sealed partial class RulesPage : UserControl, INotifyPropertyChanged, IAs
         double width = Math.Min(880, Math.Max(0, e.NewSize.Width - 60));
         RulesContent.Width = width;
         RulesHeader.Width = width;
+        RulesHeaderRow.Width = width;
         // The footer content shares the 880 dip column of the body: status starts and the buttons end on its edges.
         RulesFooter.Width = width;
-        _subtitleHidden = (TopLevel.GetTopLevel(this)?.ClientSize.Height ?? e.NewSize.Height) < SubtitleMinWindowHeight;
-        RefreshSubtitlePresentation();
         bool narrowChanged = _narrowRules != width < 700;
         _narrowRules = width < 700;
         ApplyRuleRowLayout();
@@ -771,7 +766,6 @@ public sealed partial class RulesPage : UserControl, INotifyPropertyChanged, IAs
         RuleMegabytesInput.Classes.Set("workspace-invalid", HasMegabytesError);
         RuleExtensionsInput.Classes.Set("workspace-invalid", HasExtensionsError);
         RefreshOriginActionLabels();
-        RefreshSubtitlePresentation();
         RefreshFilterEditor();
         RuleExtensionsInput.Bind(_draft.ExtensionInput);
         RefreshBreadcrumb();
@@ -779,14 +773,6 @@ public sealed partial class RulesPage : UserControl, INotifyPropertyChanged, IAs
         RefreshWizardPresentation();
         RefreshWorkViewPresentation();
         RefreshOverview();
-    }
-    private void RefreshSubtitlePresentation()
-    {
-        if (_ended) return;
-        RulesSubtitle.IsVisible = !_subtitleHidden;
-        // A hidden element leaves the accessibility tree, so the sentence stays reachable at the title.
-        ToolTip.SetTip(RulesTitle, _subtitleHidden ? Subtitle : null);
-        Avalonia.Automation.AutomationProperties.SetHelpText(RulesTitle, _subtitleHidden ? Subtitle : string.Empty);
     }
     private void RefreshOriginActionLabels()
     {

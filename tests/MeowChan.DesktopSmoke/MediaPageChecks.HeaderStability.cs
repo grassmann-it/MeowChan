@@ -130,10 +130,10 @@ internal static partial class MediaPageChecks
                         failures.Add("(b) " + info.Code + " row " + F(bounds.Row) + " (" + bounds.Level + "): the sort direction misses the raster edge at " + F(bounds.SortRight));
                     if (!tags.IsEffectivelyVisible || !media.IsEffectivelyVisible || !more.IsEffectivelyVisible
                         || tags.Parent is not SidebarToggleGroup group || !ReferenceEquals(media.Parent, group)
-                        || !ReferenceEquals(group.Parent, order.Parent) || !ReferenceEquals(more.Parent?.Parent, C<Control>(page, "MediaTitleBar"))
+                        || !ReferenceEquals(group.Parent, order.Parent) || !ReferenceEquals(more.Parent, C<Control>(page, "MediaTitleBar"))
                         || !Same(X(media, row), X(tags, row) + tags.Bounds.Width + group.Spacing)
                         || X(group, row) + group.Bounds.Width > X(order, row))
-                        failures.Add(info.Code + " row " + F(bounds.Row) + ": the panel toggles must precede sorting and the page menu must stay in the title.");
+                        failures.Add(info.Code + " row " + F(bounds.Row) + ": the panel toggles must precede sorting and the page menu must stay in the page header.");
 
                 }
             }

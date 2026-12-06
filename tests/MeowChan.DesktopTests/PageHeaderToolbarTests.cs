@@ -325,11 +325,12 @@ public sealed class PageHeaderToolbarTests
     [Theory]
     [InlineData("Desktop/Views/Plugins/PluginsPage.axaml", "PluginsPageHeader")]
     [InlineData("Desktop/Views/Status/StatusPage.axaml", "StatusPageHeader")]
-    public void PluginsAndStatusUseTheToolbarHeaderPattern(string file, string name)
+    [InlineData("Desktop/Shell/MainWindow.axaml", "DownloadsPageHeader")]
+    public void WorkspacePagesUseTheToolbarHeaderPattern(string file, string name)
     {
         XElement header = Assert.Single(XDocument.Load(Root(file)).Descendants(), e => (string?)e.Attribute(X + "Name") == name);
         Assert.Contains(PageHeader.ToolbarHeaderClass, ((string?)header.Attribute("Classes") ?? "").Split(' '));
-        Assert.Equal("True", (string?)header.Attribute("InlineOverflow"));
+        Assert.Equal("36", (string?)header.Attribute("MaxHeight"));
     }
 
     [Fact]
@@ -343,7 +344,6 @@ public sealed class PageHeaderToolbarTests
         string plugins = File.ReadAllText(Root("Desktop/Views/Plugins/PluginsPage.Actions.cs"));
         Assert.Contains("C<Button>(\"PluginsReviewRepairs\").Classes.Set(\"primary\", repairsPending);", plugins);
         Assert.Contains("C<Button>(\"PluginsAdd\").Classes.Set(\"primary\", !repairsPending);", plugins);
-        Assert.Contains("IPageHeaderOverflowActions", File.ReadAllText(Root("Desktop/Views/Plugins/PluginHeaderActions.cs")));
         Assert.Contains("IPageHeaderOverflowActions", File.ReadAllText(Root("Desktop/ActionToolBar.cs")));
     }
 
@@ -360,18 +360,16 @@ public sealed class PageHeaderToolbarTests
             page.IsAvailable = true;
             PageHeader header = Assert.IsType<PageHeader>(page.FindControl<Control>("MediaTitleBar"));
             Assert.Contains(PageHeader.ToolbarHeaderClass, header.Classes);
-            StackPanel title = Assert.Single(header.Children.OfType<StackPanel>(), panel => panel.Classes.Contains("workspace-page-header"));
-            Assert.Equal(PageHeaderRole.Title, PageHeader.GetRole(title));
-            Assert.Contains(title.Children.OfType<TextBlock>(), text => text.Text == Texts.T("media.title"));
-            Assert.Contains(title.Children.OfType<TextBlock>(), text => text.Text == Texts.T("media.subtitle"));
+            Assert.Equal(PageHeaderRole.Context, PageHeader.GetRole(Assert.Single(header.Children.OfType<TrimTipTextBlock>())));
+            Assert.Equal("MediaMore", Assert.Single(header.Children.Where(control => PageHeader.GetRole(control) == PageHeaderRole.More)).Name);
 
             StackPanel actions = Assert.IsType<StackPanel>(page.FindControl<Control>("MediaHeaderActions"));
             Assert.Equal(PageHeaderRole.Actions, PageHeader.GetRole(actions));
-            Assert.Equal("MediaMore", Assert.Single(actions.Children.Where(control => control.IsVisible)).Name);
+            Assert.Equal("MediaManagedImages", Assert.Single(actions.Children.Where(control => control.IsVisible)).Name);
             Button managed = page.FindControl<Button>("MediaManagedImages")!;
             Assert.Contains(managed, actions.Children);
-            Assert.False(managed.IsVisible);
-            Assert.Contains("media.toolbar.managed-images", page.HeaderMoreIds);
+            Assert.True(managed.IsVisible);
+            Assert.DoesNotContain("media.toolbar.managed-images", page.HeaderMoreIds);
             Button trash = page.FindControl<Button>("OpenMediaTrash")!;
             Assert.Contains(trash, actions.Children);
             Assert.False(trash.IsVisible);
@@ -381,19 +379,73 @@ public sealed class PageHeaderToolbarTests
         finally { page.EndLifetime(); }
     });
 
-    [Fact]
-    public void TheStatusStripIsAnAsideRatherThanTheHeaderAction() => BooruComponentDispatcher.Run(() =>
+    [Theory]
+    [InlineData(800)]
+    [InlineData(1280)]
+    [InlineData(1920)]
+    public void StatusKeepsItsSegmentsAndOneMoreBesideTheTrimmableStrip(double width) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         StatusPage page = new();
+        Window window = new() { Width = width, Height = 760, Content = page };
         try
         {
-            PageHeader header = Assert.IsType<PageHeader>(page.FindControl<Control>("StatusPageHeader"));
-            TextBlock strip = Assert.IsType<TextBlock>(page.FindControl<Control>("StatusStrip"));
-            Assert.Equal(PageHeaderRole.Aside, PageHeader.GetRole(strip));
+            string? copied = null;
+            page.CopySummaryRequested += text => copied = text;
+            page.ApplyCounts(12, 812, 3);
+            window.Show();
+            BooruReviewTestPlatform.Resize(window, width);
+
+            PageHeader header = page.FindControl<PageHeader>("StatusPageHeader")!;
+            TrimTipTextBlock strip = page.FindControl<TrimTipTextBlock>("StatusStrip")!;
+            Button more = page.FindControl<Button>("StatusMoreButton")!;
+            Assert.Equal(PageHeaderRole.Context, PageHeader.GetRole(strip));
+            Assert.Equal(PageHeaderRole.Actions, PageHeader.GetRole(page.Segments));
+            Assert.Equal(PageHeaderRole.More, PageHeader.GetRole(more));
+            Assert.False(header.IsStacked);
+            Assert.InRange(header.Bounds.Height, 1, 36);
+            Assert.Equal(header.Bounds.Width, more.Bounds.Right, precision: 0);
+            Assert.True(strip.Bounds.Width > 0 && strip.Bounds.Right <= page.Segments.Bounds.Left);
+            Assert.True(page.Segments.Bounds.Right <= more.Bounds.Left);
+            Assert.Equal(0, page.Segments.SelectedIndex);
+            Assert.Contains(Texts.T("nav.status"), AutomationProperties.GetName(more));
+            Assert.True(more.Focusable && more.IsTabStop);
+            Assert.DoesNotContain(header.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == Texts.T("nav.status"));
+            Assert.Equal(page.StripText, ToolTip.GetTip(strip));
+            MenuFlyout menu = Assert.IsType<MenuFlyout>(more.Flyout);
+            MenuItem copy = Assert.Single(menu.Items.OfType<MenuItem>());
+            Assert.Equal(Texts.T("status.copySummary"), copy.Header);
+            copy.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.Equal(page.StripText, copied);
         }
-        finally { page.EndLifetime(); }
+        finally { window.Close(); page.EndLifetime(); }
     });
+
+    [Fact]
+    public void MigratedDescriptionsAndPageActionsExistInEveryPack()
+    {
+        string previousLanguage = Texts.Language;
+        Texts.Initialize();
+        try
+        {
+            foreach (var language in Texts.Languages)
+            {
+                Texts.SetLanguage(language.Code);
+                Assert.Equal(language.Code, Texts.Language);
+                foreach (string key in new[] { "media.subtitle", "sources.subtitle", "status.hint", "rules.subtitle", "settings.subtitle",
+                             "media.layout.subtitle", "media.toolbar.pageMenu" })
+                    Assert.Null(Texts.Own(key));
+                foreach (string key in new[] { "nav.media.hint", "nav.sources.hint", "nav.status.hint", "rules.precedence.hint", "settings.save.hint",
+                             "workview.pageActions", "status.copySummary" })
+                    Assert.False(string.IsNullOrWhiteSpace(Texts.Own(key)), $"{language.Code}: {key}");
+                Assert.Contains(Texts.T("nav.media.hint"), CommandBindings.Tooltip("navigation.media"));
+                Assert.Contains(Texts.T("nav.sources.hint"), CommandBindings.Tooltip("navigation.sources"));
+                Assert.Contains(Texts.T("nav.status.hint"), CommandBindings.Tooltip("navigation.status"));
+                Assert.Contains("PAGE", Texts.T("workview.pageActions", "PAGE"));
+            }
+        }
+        finally { Texts.SetLanguage(previousLanguage); }
+    }
 
     [Fact]
     public void TheTitleRoomSettingIsInEveryLanguagePackAndReachesTheSettingsAndTheSession()

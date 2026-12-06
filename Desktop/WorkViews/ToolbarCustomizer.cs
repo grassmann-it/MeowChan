@@ -150,6 +150,9 @@ internal static class ToolbarCustomizer
 
     internal static string BarName(string key) => Array.IndexOf(BarKeys, key) >= 0 ? Texts.T("toolbar.name." + key) : key;
 
+    internal static Task OpenAsync(Control owner, Control returnTo, string key, WorkView view, IEnumerable<(string Id, Control Control)> actions) =>
+        OpenAsync(owner, returnTo, key, view, actions, null, labelsOffered: false, pinsOffered: false);
+
     private static async Task OpenAsync(Control owner, Control? previousFocus, string key, WorkView view, IEnumerable<(string Id, Control Control)> actions,
         IReadOnlyList<string>? baselineIds, bool labelsOffered, bool pinsOffered)
     {

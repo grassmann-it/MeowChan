@@ -1,10 +1,12 @@
 using System;
 using System.Linq;
 using Avalonia.Controls;
+using Avalonia.Controls.Notifications;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Stats;
 using Serilog;
 
@@ -80,6 +82,8 @@ public partial class MainWindow
     {
         _statusPage = new StatusPage();
         _statusPage.SegmentRequested += segment => SelectStatusSegment(segment, focusContent: false);
+        _statusPage.CopySummaryRequested += summary => OpenActions.Start(() => CopyUrlsAsync([summary], message =>
+            ShowNotification(Texts.T("nav.status"), message, NotificationType.Warning)), "status.copySummary");
         _statusPage.ShowSegment(CurrentStatusSegment);
         StatusPageHost.Content = _statusPage;
     }

@@ -170,9 +170,9 @@ public sealed class WorkViewDiffTests
     public void RawRowsKeepAlternativesCommandsSectionsAndDerivedDefaults()
     {
         DiffSummary diff = WorkViewPolicy.Diff(WorkView.Advanced, WorkView.Barebones);
-        WorkViewDiffChange hidden = Change(diff, "downloads.header.heading");
+        WorkViewDiffChange hidden = Change(diff, "media.status.untagged");
         Assert.Equal(WorkViewDiffPlacement.Hidden, hidden.ToPlacement);
-        Assert.Equal("shell.footer.downloads", hidden.Entry.Alternative);
+        Assert.Equal("media.filter.without-media-tags", hidden.Entry.Alternative);
         Assert.Equal(Direct, WorkViewPolicy.Resolve("downloads.toolbar.search", WorkView.Barebones));
         Assert.DoesNotContain(diff.Changes, change => change.Entry.Id == "downloads.toolbar.search");
         WorkViewDiffChange action = Change(diff, "gallery.toolbar.slideshow");

@@ -17,6 +17,7 @@ internal static class WorkViewCatalog
         ("workview.collapsedChanged", "{0} changed", "{0} geändert"),
         ("workview.activeCount.one", "{0} active", "{0} aktiv"),
         ("workview.activeCount", "{0} active", "{0} aktiv"),
+        ("workview.pageActions", "Actions for {0}", "Aktionen für {0}"),
         ("workview.moreSettings", "More settings", "Weitere Einstellungen"),
         ("workview.moreFilters", "More filters", "Weitere Filter"),
         ("workview.moreOptions", "More options", "Weitere Optionen"),

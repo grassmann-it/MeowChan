@@ -441,7 +441,7 @@ public sealed class PerformancePageTests
         try
         {
             TextBlock strip = status.FindControl<TextBlock>("StatusStrip")!;
-            Assert.Equal(PageHeaderRole.Aside, PageHeader.GetRole(strip));
+            Assert.Equal(PageHeaderRole.Context, PageHeader.GetRole(strip));
             Assert.Equal(VerticalAlignment.Center, strip.VerticalAlignment);
             Assert.Equal(default, strip.Margin);
 

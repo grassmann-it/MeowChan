@@ -40,7 +40,7 @@ internal enum MediaLayoutPreset { Standard, BooruView, GridWithSidebar }
 
 /// <summary>
 /// MP5: how the user composed the media page, as plain data (no control): the tag list (on or off, side, width), the rows above the grid
-/// (filter chips, status line, page subtitle), the parts of a tile's caption, the tile size and the gap between tiles. The toolbar is not a block: it is the way to
+/// (filter chips, status line), the parts of a tile's caption, the tile size and the gap between tiles. The toolbar is not a block: it is the way to
 /// change the layout and never goes away. The layout is kept per profile: the tag list switch in its old key
 /// (<see cref="MeowChan.Config.MediaBooruMode"/>, so earlier profiles keep their choice), everything else as one short text
 /// (<see cref="Format"/> / <see cref="Parse"/>, <see cref="MeowChan.Config.MediaLayout"/>) that reads whatever it can from a damaged value
@@ -60,8 +60,6 @@ internal sealed record MediaPageLayout
     internal bool FilterChips { get; init; } = true;
     /// <summary>The counts line under the filters.</summary>
     internal bool StatusLine { get; init; } = true;
-    /// <summary>The sentence under the page title.</summary>
-    internal bool Subtitle { get; init; } = true;
     internal MediaTileCaption Caption { get; init; } = MediaTileCaption.Default;
     internal MediaTileSize TileSize { get; init; } = MediaTileSize.Medium;
     /// <summary>The visual gap between two media tiles in dip (<see cref="MeowChan.Config.MediaTileGapDefault"/> by default).</summary>
@@ -91,7 +89,7 @@ internal sealed record MediaPageLayout
     /// <summary>
     /// The layout a preset makes. The width of the tag list and the media panel (shown or not, its side and width) are the user's measures and stay (only "Reset" takes the defaults back).
     /// Standard is today's page; the Booru view puts the tag list on the left with compact tiles that show the tag count (and the queue
-    /// mark), the chips and the status line on and the subtitle off; the grid-with-sidebar view keeps the toolbar and tiles while showing
+    /// mark), the chips and the status line on; the grid-with-sidebar view keeps the toolbar and tiles while showing
     /// the selected medium in the existing media sidebar.
     /// </summary>
     internal static MediaPageLayout For(MediaLayoutPreset preset, MediaPageLayout current)
@@ -102,13 +100,13 @@ internal sealed record MediaPageLayout
             MediaLayoutPreset.BooruView => new MediaPageLayout
             {
                 TagList = true, TagListSide = MediaTagListSide.Left, TagListWidth = own.TagListWidth, FilterChips = true, StatusLine = true,
-                Subtitle = false, Caption = MediaTileCaption.TagCount | MediaTileCaption.QueueMark, TileSize = MediaTileSize.Small, TileGap = own.TileGap,
+                Caption = MediaTileCaption.TagCount | MediaTileCaption.QueueMark, TileSize = MediaTileSize.Small, TileGap = own.TileGap,
                 Panel = own.Panel, PanelSide = own.PanelSide, PanelWidth = own.PanelWidth
             },
             MediaLayoutPreset.GridWithSidebar => new MediaPageLayout
             {
                 TagList = false, TagListSide = own.TagListSide, TagListWidth = own.TagListWidth, FilterChips = false,
-                StatusLine = false, Subtitle = false, Caption = MediaTileCaption.None, TileSize = MediaTileSize.Medium, TileGap = own.TileGap,
+                StatusLine = false, Caption = MediaTileCaption.None, TileSize = MediaTileSize.Medium, TileGap = own.TileGap,
                 Panel = true, PanelSide = own.PanelSide, PanelWidth = own.PanelWidth
             },
             _ => Standard with
@@ -135,13 +133,13 @@ internal sealed record MediaPageLayout
     }
 
     private static bool SameBlocks(MediaPageLayout a, MediaPageLayout b) =>
-        a.TagList == b.TagList && a.FilterChips == b.FilterChips && a.StatusLine == b.StatusLine && a.Subtitle == b.Subtitle
+        a.TagList == b.TagList && a.FilterChips == b.FilterChips && a.StatusLine == b.StatusLine
         && a.Panel == b.Panel
         && a.Caption == b.Caption && a.TileSize == b.TileSize && (!a.TagList || a.TagListSide == b.TagListSide);
 
     // ---- The saved text ----
 
-    private const string SideKey = "side", WidthKey = "width", ChipsKey = "chips", StatusKey = "status", SubtitleKey = "subtitle", CaptionKey = "caption", SizeKey = "size",
+    private const string SideKey = "side", WidthKey = "width", ChipsKey = "chips", StatusKey = "status", CaptionKey = "caption", SizeKey = "size",
         PanelKey = "panel", PanelSideKey = "pside", PanelWidthKey = "pwidth", GapKey = "gap";
     private static readonly (MediaTileCaption Part, string Name)[] CaptionNames =
     [
@@ -151,7 +149,7 @@ internal sealed record MediaPageLayout
 
     /// <summary>
     /// The saved text of everything but the tag list switch (that one lives in <see cref="MeowChan.Config.MediaBooruMode"/>):
-    /// <c>side=left;width=256;chips=1;status=1;subtitle=1;caption=name,tags,queue,source;size=m</c>. A caption without parts is <c>caption=none</c>.
+    /// <c>side=left;width=256;chips=1;status=1;caption=name,tags,queue,source;size=m</c>. A caption without parts is <c>caption=none</c>.
     /// The media panel's three parts follow only where they differ from their defaults (<c>panel=0;pside=left;pwidth=420</c>), so a profile that never
     /// touched the panel keeps exactly the text it had. The tile gap follows the same rule (<c>gap=12</c>); the dense default omits it.
     /// </summary>
@@ -165,7 +163,6 @@ internal sealed record MediaPageLayout
             WidthKey + "=" + self.TagListWidth.ToString(CultureInfo.InvariantCulture),
             ChipsKey + "=" + Bit(self.FilterChips),
             StatusKey + "=" + Bit(self.StatusLine),
-            SubtitleKey + "=" + Bit(self.Subtitle),
             CaptionKey + "=" + caption,
             SizeKey + "=" + self.TileSize switch { MediaTileSize.Small => "s", MediaTileSize.Large => "l", _ => "m" }
         };
@@ -202,7 +199,6 @@ internal sealed record MediaPageLayout
                     break;
                 case ChipsKey when TryBit(value, out bool chips): layout = layout with { FilterChips = chips }; break;
                 case StatusKey when TryBit(value, out bool status): layout = layout with { StatusLine = status }; break;
-                case SubtitleKey when TryBit(value, out bool subtitle): layout = layout with { Subtitle = subtitle }; break;
                 case CaptionKey when TryCaption(value, out MediaTileCaption caption): layout = layout with { Caption = caption }; break;
                 case SizeKey when value is "s" or "m" or "l":
                     layout = layout with { TileSize = value == "s" ? MediaTileSize.Small : value == "l" ? MediaTileSize.Large : MediaTileSize.Medium };
@@ -311,12 +307,12 @@ internal readonly record struct MediaPageLayoutState(bool FocusMode, bool Status
 
 /// <summary>
 /// MP5: the layout turned into what the page shows now (pure, no control): state in, visible blocks out. The focus mode keeps working as
-/// before (it takes the title, the subtitle, the toolbar, the chips and the status line away and brings them back as chosen); the tag list
+/// before (it takes the page actions, toolbar, chips and status line away and brings them back as chosen); the tag list
 /// and the tiles stay as chosen in it. A status line the user left out still shows while it carries a problem (the archive could not be
 /// read, threads are missing, the saved index is over its limit) or while there is nothing to count yet, because those sentences are not
 /// information the user can do without. Applying a plan only changes visibility, side, width and the tile appearance; it never presents the grid again.
 /// </summary>
-internal sealed record MediaPageLayoutPlan(bool Title, bool Subtitle, bool Toolbar, bool FilterChips, bool StatusLine, bool TagList,
+internal sealed record MediaPageLayoutPlan(bool Toolbar, bool FilterChips, bool StatusLine, bool TagList,
     MediaTagListSide TagListSide, double TagListWidth, bool Panel, MediaPanelSide PanelSide, double PanelWidth, MediaTileAppearance Tiles)
 {
     internal static MediaPageLayoutPlan Of(MediaPageLayout layout, MediaPageLayoutState state)
@@ -325,8 +321,6 @@ internal sealed record MediaPageLayoutPlan(bool Title, bool Subtitle, bool Toolb
         MediaPageLayout self = layout.Normalized();
         bool header = !state.FocusMode;
         return new MediaPageLayoutPlan(
-            Title: header,
-            Subtitle: header && self.Subtitle,
             Toolbar: header,
             FilterChips: header && self.FilterChips,
             StatusLine: header && (self.StatusLine || state.StatusNeedsAttention),

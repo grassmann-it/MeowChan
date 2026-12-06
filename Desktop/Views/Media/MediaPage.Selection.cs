@@ -309,6 +309,7 @@ public sealed partial class MediaPage
         // The status line needs the selection count, unsaved count and total saved size in one pass over the selected positions
         // (no tile list is built, which for a selected library of 200,000 tiles would be copied and sorted on every update).
         int count = _grid.Selection.Count;
+        UpdateMediaHeaderContext();
         (int notSaved, long savedBytes) = count == 0 ? (0, 0L) : SummarizeSelection();
         bool building = _building != null;
         string? reason = count == 0 ? Texts.T("media.selection.reason.none") : building ? Texts.T("media.selection.reason.building") : null;

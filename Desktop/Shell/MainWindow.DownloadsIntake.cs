@@ -104,8 +104,9 @@ public partial class MainWindow
         AutomationProperties.SetHelpText(_submitOnPasteItem, pasteHint);
         RefreshSubmitOnPaste();
         WorkspaceIcons.MakeSquare(DownloadsIntakeMenuButton, WorkspaceIcons.More, Texts.T("downloads.intakeMenu"));
+        DownloadsPageHeader.PageName = Texts.T("nav.downloads");
         WorkspaceIcons.MakeSquare(DownloadsPageMenuButton, WorkspaceIcons.More,
-            Texts.T("downloads.title") + " · " + Texts.T("workview.moreSettings"));
+            Texts.T("workview.pageActions", DownloadsPageHeader.PageName));
         _monitorClipboardItem.Header = Texts.T("settings.monitorClipboard");
         CommandBindings.Apply(_importClipboardItem, "watch.import-clipboard");
         _collectDownloadLinksItem.Header = Texts.T("downloads.collectLinks.menu");

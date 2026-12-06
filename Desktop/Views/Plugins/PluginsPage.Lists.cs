@@ -113,9 +113,7 @@ public partial class PluginsPage
         bool singlePaneDetail = sourceOverview ? _sourceListHidden : _narrow && _showDetails;
         C<WrapPanel>("PluginListTools").IsVisible = !singlePaneDetail;
         C<DockPanel>("PluginBulkActions").IsVisible = !singlePaneDetail && _bulkMode && ActiveList.Matches.Any(row => row.Marked);
-        // Keep room for the focused detail field when an error and the fixed footer are visible together.
-        C<TextBlock>("PluginsSubtitle").IsVisible = !singlePaneDetail;
-        C<TextBlock>("PluginsCount").IsVisible = !singlePaneDetail && (_catalog != null || ActiveList == _sourceList && _sourceRows.Count > 0);
+        C<TextBlock>("PluginsCount").IsVisible = _catalog != null || ActiveList == _sourceList && _sourceRows.Count > 0;
     }
 
     private bool CanUseLists() => !_ended && !_busy && !_sourceOperationBusy && !IsDiscardConfirmationOpen;

@@ -15,7 +15,7 @@ namespace MeowChan.DesktopSmoke;
 // filter section are hidden; one 32 dip row shows the live counter and the filter count on the left and "Exit focus ×" alone at the right
 // end; the grid and the selection bar stay. Escape ends the mode first, the selection next. Starting and ending are announced through a
 // polite live region. A narrow page moves the toolbar button under More. Keyboard input is routed, not OS input.
-// Full screen: the page title and subtitle go with the toolbar (the counts stay in the focus row, whole as its tooltip) and the page tells the
+// Full screen: the page actions go with the toolbar (the counts stay in the focus row, whole as its tooltip) and the page tells the
 // shell (FocusModeChanged) so it can hide the footer and the app header (the shell half is pinned by MediaFocusFullscreenTests and looked at in the central capture of the real window).
 // The order box carries a visible muted "Sort" prefix inside it (UX review 17.11.2026), with the same accessible name.
 internal static partial class MediaPageChecks
@@ -56,11 +56,11 @@ internal static partial class MediaPageChecks
             && LabelX(sortBox) <= LabelX(sortPrefix) && LabelX(sortPrefix) + sortPrefix.Bounds.Width <= LabelX(sortValue) + 0.5
             && Math.Abs(LabelMid(sortPrefix) - LabelMid(sortValue)) < 3 && Math.Abs(sortBox.Bounds.Height - 32) < 0.6,
             state + ": the order box must show its muted Sort prefix inside, before the value: " + sortPrefix.Text + " / " + sortPrefix.Bounds + " / " + sortValue.Bounds + " / " + sortBox.Bounds);
-        Control pageTitle = page.FocusHiddenRows[2], pageSubtitle = page.FocusHiddenRows[3];
+        Control pageActions = page.FocusHiddenRows[2];
         List<bool> modeChanges = new();
         Action<bool> hook = modeChanges.Add;
         page.FocusModeChanged += hook;
-        Require(pageTitle.IsEffectivelyVisible && pageSubtitle.IsEffectivelyVisible, state + ": the page title and subtitle must show before the mode.");
+        Require(pageActions.IsEffectivelyVisible, state + ": the page actions must show before the mode.");
 
         // Start with something selected: the selection bar must stay usable.
         page.Grid.Selection.Clear();
@@ -75,8 +75,8 @@ internal static partial class MediaPageChecks
         Require(page.FocusHiddenRows.All(row => !row.IsVisible) && !toolbar.IsEffectivelyVisible && !chipRow.IsEffectivelyVisible && !status.IsEffectivelyVisible
             && !hint.IsEffectivelyVisible && !surface.IsEffectivelyVisible && !page.FilterAdd.IsEffectivelyVisible && !page.NameFilter.IsEffectivelyVisible,
             state + ": the toolbar, chips, hint, status and filter section must be hidden.");
-        Require(!pageTitle.IsEffectivelyVisible && !pageSubtitle.IsEffectivelyVisible && modeChanges.SequenceEqual([true]),
-            state + ": the page title and subtitle must be hidden and the shell told once: " + string.Join(",", modeChanges));
+        Require(!pageActions.IsEffectivelyVisible && modeChanges.SequenceEqual([true]),
+            state + ": the page actions must be hidden and the shell told once: " + string.Join(",", modeChanges));
         // The counts line is gone from the page; it lives on in the focus row, whole as its tooltip.
         Require(!status.IsEffectivelyVisible && ToolTip.GetTip(C<TextBlock>(page, "MediaFocusText"))?.ToString() == C<TextBlock>(page, "MediaStatus").Text,
             state + ": the counts must stay in the focus row's tooltip.");
@@ -113,7 +113,7 @@ internal static partial class MediaPageChecks
         // The two selected tiles keep the one context line: the selection actions are on it, the summary line is back with the second Escape.
         Require(!page.IsFocusMode && !page.FocusRow.IsVisible && toolbar.IsEffectivelyVisible && chipRow.IsEffectivelyVisible && !status.IsEffectivelyVisible && selectionRow.IsEffectivelyVisible
             && page.SelectedTiles.Count == 2 && page.FocusAnnouncement == Texts.T("media.focus.off")
-            && pageTitle.IsEffectivelyVisible && pageSubtitle.IsEffectivelyVisible && modeChanges.SequenceEqual([true, false]),
+            && pageActions.IsEffectivelyVisible && modeChanges.SequenceEqual([true, false]),
             state + ": the first Escape must end the focus mode, give the title back, tell the shell and keep the selection: " + page.SelectedTiles.Count);
         page.Grid.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
         Require(page.SelectedTiles.Count == 0 && !page.IsFocusMode && status.IsEffectivelyVisible && !selectionRow.IsEffectivelyVisible, state + ": the second Escape must clear the selection and give the summary line back.");
@@ -150,6 +150,6 @@ internal static partial class MediaPageChecks
             await UntilAsync(() => page.ToolbarLevel == MediaToolbarLayout.Level.Wide && page.HeaderMoreIds.Contains("media.toolbar.focus"));
         }
         page.FocusModeChanged -= hook;
-        Require(!page.IsFocusMode && pageTitle.IsEffectivelyVisible && pageSubtitle.IsEffectivelyVisible, state + ": the mode must be off at the end.");
+        Require(!page.IsFocusMode && pageActions.IsEffectivelyVisible, state + ": the mode must be off at the end.");
     }
 }

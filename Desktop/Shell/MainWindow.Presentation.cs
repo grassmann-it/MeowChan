@@ -232,7 +232,6 @@ public partial class MainWindow
                 ApplyArchiveModePreferences();
             }
 
-            WorkspaceHeading.IsVisible = WorkViewGate.Visible(WorkspaceHeading, view);
             UpdatePageNavigation();
             DataGrid threads = ThreadsDataGrid;
             _applyingColumnProfile = true;
@@ -709,7 +708,6 @@ public partial class MainWindow
             feedbackLayout.ColumnSpacing = feedbackBeside ? 8 : 0;
             shellError.MaxHeight = retainedErrorLayout ? 32 : 64;
             ShellActionErrorBanner.Padding = retainedErrorLayout ? new Thickness(8, 4) : new Thickness(12);
-            WorkspaceHeading.IsVisible = !shortWindow && WorkViewGate.Visible(WorkspaceHeading, view);
             UpdatePageNavigation();
             // All pages and the mode selector remain reachable in compact windows.
             WorkspaceNavigationButtons.IsVisible = true;

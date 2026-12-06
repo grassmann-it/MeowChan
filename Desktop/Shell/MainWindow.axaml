@@ -200,12 +200,16 @@
             </Grid>
         </controls:WorkspaceBanner>
         </StackPanel>
-        <Grid Grid.Row="2" x:Name="WorkspaceBody" RowDefinitions="Auto,Auto,*" Margin="{DynamicResource Workspace.Inset.Page}" RowSpacing="{StaticResource Workspace.Space.8}">
-            <controls:PageHeader Classes="page-header-toolbar">
-                <TextBlock x:Name="WorkspaceHeading" wv:WorkViewElement.Id="downloads.header.heading"
-                           Tag="downloads.title" Classes="localized page-title" Text="Downloads" />
+        <Grid Grid.Row="2" x:Name="WorkspaceBody" RowDefinitions="Auto,Auto,*" Margin="{DynamicResource Workspace.Inset.Page}" RowSpacing="{StaticResource Workspace.Space.8}"
+              AutomationProperties.Name="{Binding #DownloadsPageHeader.PageName}">
+            <TextBlock x:Name="DownloadsAccessibleHeading" Classes="page-title" Height="0" Opacity="0" IsHitTestVisible="False"
+                       AutomationProperties.AccessibilityView="Content" AutomationProperties.HeadingLevel="1"
+                       AutomationProperties.Name="{Binding #DownloadsPageHeader.PageName}" Text="{Binding #DownloadsPageHeader.PageName}" />
+            <controls:PageHeader x:Name="DownloadsPageHeader" Classes="page-header-toolbar" MaxHeight="36">
+                <controls:TrimTipTextBlock x:Name="DownloadsHeaderContext" controls:PageHeader.Role="Context"
+                                           Classes="workspace-meta tnum" VerticalAlignment="Center" />
                 <Button x:Name="DownloadsPageMenuButton" AutomationProperties.AutomationId="DownloadsPageMenuButton"
-                        controls:PageHeader.Role="Actions" Classes="bar-flat icon-square" />
+                        controls:PageHeader.Role="More" Classes="bar-flat icon-square" MaxHeight="36" VerticalAlignment="Center" />
             </controls:PageHeader>
             <StackPanel Grid.Row="1" Spacing="{StaticResource Workspace.Space.8}">
                 <Border x:Name="StartupPreviewPanel" Classes="workspace-section" Padding="12,8" IsVisible="False">

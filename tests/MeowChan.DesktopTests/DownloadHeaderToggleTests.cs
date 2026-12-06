@@ -15,6 +15,7 @@ using MeowChan.Archive;
 using MeowChan.Boards.FourChan;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Updates;
@@ -248,6 +249,40 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         Assert.InRange(((Control)flyout.Content!).Bounds.Height, 1, 240);
         Assert.Equal(table, fixture.Threads.Bounds);
         flyout.Hide();
+    });
+
+    [Theory]
+    [InlineData(800)]
+    [InlineData(1280)]
+    [InlineData(1920)]
+    public void DownloadsShowResultContextAndOnePageMenu(double width) => RunWithGrid(fixture =>
+    {
+        fixture.ShowThreads([Thread(1)]);
+        BooruReviewTestPlatform.Resize(fixture.Window, width);
+        fixture.Layout();
+        PageHeader header = fixture.Find<PageHeader>("DownloadsPageHeader");
+        TrimTipTextBlock context = fixture.Find<TrimTipTextBlock>("DownloadsHeaderContext");
+        TextBlock heading = fixture.Find<TextBlock>("DownloadsAccessibleHeading");
+        Button more = fixture.Find<Button>("DownloadsPageMenuButton");
+        string pageName = Texts.T("nav.downloads");
+
+        Assert.False(header.IsStacked);
+        Assert.InRange(header.Bounds.Height, 1, 36);
+        Assert.Same(more, Assert.Single(header.Children.OfType<Button>()));
+        Assert.Equal(header.Bounds.Width, more.Bounds.Right, precision: 0);
+        Assert.Equal(Texts.Count("downloads.searchCount", 1), context.Text);
+        Assert.Contains(pageName, AutomationProperties.GetName(more));
+        Assert.DoesNotContain(header.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == pageName);
+        Assert.Equal(pageName, ControlAutomationPeer.CreatePeerForElement(heading).GetName());
+        Assert.Equal(1, AutomationProperties.GetHeadingLevel(heading));
+        Assert.Equal(0, heading.Bounds.Height);
+
+        string full = string.Join(" · ", Enumerable.Repeat("812 results", 80));
+        context.Text = full;
+        fixture.Layout();
+        Assert.True(context.IsTrimmed);
+        Assert.Equal(full, ToolTip.GetTip(context));
+        return Task.CompletedTask;
     });
 
     [Fact]

@@ -18,7 +18,6 @@ public partial class PluginsPage
 {
     private const double CompactDetailPageHeight = 400;
 
-    private readonly double _headerStackBelowWidth;
 
     // A page without a main window (fixtures, tests) shows everything, as before work views; the window sets its own view.
     private WorkView _workView = WorkView.Advanced;
@@ -117,8 +116,8 @@ public partial class PluginsPage
 
     private void FitHeaderActions()
     {
-        // The list toolbar can take several rows. On a short single-pane Minimal detail,
-        // Back returns to those actions while the detail keeps room for its form and fixed footer.
+        // In a short Minimal detail view, keep the page menu and help reachable.
+        // Back returns to Add in the inventory.
         bool compactDetail = _workView == WorkView.Barebones && _narrow && Bounds.Height <= CompactDetailPageHeight
             && C<Border>("PluginDetailCard").IsVisible;
         WrapPanel actions = C<WrapPanel>("PluginsHeaderActions");
@@ -137,7 +136,6 @@ public partial class PluginsPage
         bool hadFocus = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is Visual focused
             && actions.IsVisualAncestorOf(focused);
         actions.IsVisible = !compactDetail;
-        C<PageHeader>("PluginsPageHeader").StackBelowWidth = compactDetail ? 0 : _headerStackBelowWidth;
         C<WorkspaceBanner>("PluginErrorBanner").Classes.Set("compact-detail", compactDetail);
         if (compactDetail && hadFocus) FocusPluginHeading();
     }

@@ -93,7 +93,6 @@ public partial class PluginsPage : UserControl, IDisposable
         // yield) stays active here (EffectiveShortcutBindings.EnterKeyContext). Inside the Sources page this host is the nearer one and wins.
         _keyContext = MeowChan.Desktop.Controls.KeyContextHost.Install(this, _ => "plugins");
         InitializeComponent();
-        _headerStackBelowWidth = C<PageHeader>("PluginsPageHeader").StackBelowWidth;
         InitializePluginDetails();
         InitializePluginActions();
         WorkViewGate.Apply(C<Button>("PluginsRefresh"), _workView);
@@ -214,9 +213,12 @@ public partial class PluginsPage : UserControl, IDisposable
     }
     private void Localize()
     {
+        string pageName = Texts.T("nav.sources");
+        C<PageHeader>("PluginsPageHeader").PageName = pageName;
+        AutomationProperties.SetName(this, pageName);
         foreach ((string name, string key) in new[]
         {
-            ("PluginsTitle","nav.sources"),("PluginsSubtitle","sources.subtitle"),("PluginsEmpty","plugins.empty"),
+            ("PluginsEmpty","plugins.empty"),
             ("PluginOverviewWorkersTitle","plugins.workerHost.title"),("PluginOverviewHint","plugins.choosePlugin"),
             ("PluginTestHint","plugins.testHint"),("PluginEditorHint","plugins.editorHint"),
             ("PluginSourceToolsHeading","plugins.sourceTools")
@@ -251,7 +253,7 @@ public partial class PluginsPage : UserControl, IDisposable
         AutomationProperties.SetName(C<Button>("PluginsReviewRepairs"), Texts.T("plugins.repair.review"));
         C<Button>("PluginsReviewRepairs").Content = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8, Children = { CommandBindings.NamedIcon("check"), new TextBlock { Text = Texts.T("plugins.repair.review") } } };
         C<TextBlock>("PluginInventoryHeader").Text = Texts.T("plugins.inventoryProblems");
-        PresentPluginSurfaceMenu(C<Button>("PluginsMoreButton"), Texts.T("nav.sources"));
+        PresentPluginSurfaceMenu(C<Button>("PluginsMoreButton"), pageName);
         AutomationProperties.SetName(PluginList, Texts.T("nav.plugins"));
         C<Expander>("PluginInfoExpander").Header = Texts.T("plugins.information");
         C<Expander>("PluginGrantExpander").Header = Texts.T("plugins.grants");
@@ -493,7 +495,6 @@ public partial class PluginsPage : UserControl, IDisposable
             if (narrow && listHadFocus) _showDetails = false;
         }
         _narrow = narrow;
-        // The page head places itself (PageHeader): actions beside the title while they fit, under it otherwise and below 900 dip.
         C<Grid>("PluginSplit").ColumnDefinitions[0].Width = new GridLength(_narrow ? 0 : ListPaneWidth);
         C<Grid>("PluginSplit").ColumnDefinitions[1].MaxWidth = _narrow ? double.PositiveInfinity : DetailPaneMaxWidth;
         C<Grid>("PluginSplit").ColumnSpacing = _narrow ? 0 : 16;

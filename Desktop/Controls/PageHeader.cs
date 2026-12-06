@@ -26,7 +26,7 @@ public enum PageHeaderRole
 
 /// <summary>
 /// Implemented by overflow-capable action bars hosted in a <see cref="PageHeader"/> with <see cref="PageHeader.InlineOverflow"/> enabled
-/// (UIX-11: <see cref="ActionToolBar"/> and <see cref="PluginHeaderActions"/>). Reports the minimum single-row width needed to keep the
+/// (UIX-11: <see cref="ActionToolBar"/>). Reports the minimum single-row width needed to keep the
 /// primary action and the overflow button visible beside the title without mutating overflow state during the probe.
 /// </summary>
 internal interface IPageHeaderOverflowActions
@@ -62,7 +62,7 @@ public sealed class PageHeader : Grid
     /// </summary>
     public const double PageTopOffset = 12;
 
-    /// <summary>Style class for the UIX-11 unified single-row toolbar page header (Archive, Media, Plugins, Status).</summary>
+    /// <summary>Style class for the shared single-row page toolbar.</summary>
     public const string ToolbarHeaderClass = "page-header-toolbar";
 
     /// <summary>The least room the title block keeps beside the actions before the header stacks, in dip (Config.PageHeaderTitleMinWidthDefault).</summary>
@@ -204,8 +204,7 @@ public sealed class PageHeader : Grid
 
         double helpGap = actionsWidth > 0 && helpWidth > 0 ? HelpGap : 0;
         double actionsReach = actionsWidth + helpGap + helpWidth;
-        // In inline-overflow toolbar mode, a trimmable aside (such as the Status strip) shares the trailing span below the toolbar
-        // instead of forcing the toolbar onto a second line while the primary action and overflow button fit beside the title.
+        // A trimmable aside shares the trailing span while the primary action and overflow fit beside the title.
         double endWidth = inlineOverflow && hasOverflowActions ? actionsReach : Math.Max(asideWidth, actionsReach);
         bool stacked = ShouldStack(constraint.Width, endWidth, titleWidth, EffectiveTitleMinWidth, Spacing, StackBelowWidth, _stackedAtFiniteWidth);
         // A parent's unbounded natural-width probe must leave the preceding finite decision intact.
@@ -234,13 +233,20 @@ public sealed class PageHeader : Grid
         double room = Math.Max(0, constraint.Width - moreSize.Width - gaps);
         // Reserve room from the parent's width before measuring actions. Neither
         // the trimmed context nor the toolbar's own overflow can change this slot.
-        double contextRoom = context == null ? 0 : Math.Min(ToolbarContextRoom, room / 6);
-        actions?.Measure(new Size(room - contextRoom, constraint.Height));
+        actions?.Measure(new Size(ToolbarActionsRoom(constraint.Width, moreSize.Width, context != null, more != null), constraint.Height));
         Size actionsSize = actions?.DesiredSize ?? default;
         context?.Measure(new Size(Math.Max(0, room - actionsSize.Width), constraint.Height));
         Size contextSize = context?.DesiredSize ?? default;
         return new Size(contextSize.Width + actionsSize.Width + moreSize.Width + gaps,
             Math.Max(contextSize.Height, Math.Max(actionsSize.Height, moreSize.Height)));
+    }
+
+    internal double ToolbarActionsRoom(double width, double moreWidth, bool hasContext = true, bool hasMore = true)
+    {
+        double gaps = (hasContext ? Spacing : 0) + (hasMore ? ActionToolBarPanel.ItemGap : 0);
+        double room = Math.Max(0, width - moreWidth - gaps);
+        double context = hasContext ? Math.Min(ToolbarContextRoom, room / 6) : 0;
+        return room - context;
     }
 
     protected override Size ArrangeOverride(Size finalSize)

@@ -55,6 +55,10 @@ public sealed class SettingsUniformLayoutTests
         Assert.Same(actions, search.Parent);
         Assert.Same(actions, more.Parent);
         Assert.Same(Named("SettingsHeader"), title.Parent);
+        XElement plainHeading = Assert.Single(title.Elements());
+        Assert.Contains("page-title", ((string?)plainHeading.Attribute("Classes") ?? "").Split(' '));
+        Assert.Equal("{Binding SettingsSaveHint}", (string?)plainHeading.Attribute("ToolTip.Tip"));
+        Assert.Equal("{Binding SettingsSaveHint}", (string?)Named("SaveSettingsButton").Attribute("AutomationProperties.HelpText"));
         Assert.Equal("176,*", (string?)form.Attribute("ColumnDefinitions"));
         Assert.Equal("1", (string?)column.Attribute("Grid.Column"));
         Assert.Equal("Auto,*", (string?)column.Attribute("RowDefinitions"));

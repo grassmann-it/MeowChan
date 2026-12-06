@@ -328,7 +328,7 @@ public sealed class ToolbarVisualIconAuditTests
         try
         {
             Audit(media.ToolbarRow, "MediaSortDirection");
-            Audit(Bar(media, "MediaHeaderActions"), "MediaMore");
+            Audit(Bar(media, "MediaTitleBar"), "MediaMore");
             AssertRenderedMask(Bar(media, "MediaFilters"), "filter");
             window.ShowPage(plugins);
             Audit(Bar(plugins, "PluginsHeaderActions"), "PluginsAdd", "PluginsRefresh", "PluginsFolder");

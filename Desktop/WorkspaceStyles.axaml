@@ -1640,12 +1640,11 @@
     <Style Selector="StackPanel.workspace-page-header">
         <Setter Property="Spacing" Value="{StaticResource Workspace.Space.Header}" />
     </Style>
-    <!-- UIX-11: shared single-row page-header toolbar (Archive, Media, Plugins, Status): 18/24 SemiBold title in the toolbar row,
-         consistent 32-dip toolbar band height, one primary action + frameless secondary actions + overflow. -->
+    <!-- A consistent toolbar height for workspace page actions, and 18/24 semibold for compact headings. -->
     <Style Selector="controls|PageHeader.page-header-toolbar, controls|HeaderBar.page-header-toolbar">
         <Setter Property="MinHeight" Value="{DynamicResource Workspace.Size.Control}" />
     </Style>
-    <Style Selector="controls|PageHeader.page-header-toolbar TextBlock.page-title, controls|HeaderBar.page-header-toolbar TextBlock.page-title">
+    <Style Selector="controls|PageHeader.page-header-toolbar TextBlock.page-title, controls|HeaderBar.page-header-toolbar TextBlock.page-title, TextBlock.workspace-plain-page-title">
         <Setter Property="FontSize" Value="{StaticResource Workspace.Text.HeaderTitle}" />
         <Setter Property="LineHeight" Value="{StaticResource Workspace.LineHeight.HeaderTitle}" />
         <Setter Property="FontWeight" Value="SemiBold" />

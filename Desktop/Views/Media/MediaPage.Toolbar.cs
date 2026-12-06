@@ -129,8 +129,10 @@ public sealed partial class MediaPage
     }
 
     private void AttachToolbarCustomizer(Control host) =>
-        ToolbarCustomizer.Attach(host, ToolbarCustomizer.MediaBarKey, () => _workView, () => CustomizableHeaderTools()
-            .Select(control => (Id: WorkViewElement.GetId(control)!, Control: control)));
+        ToolbarCustomizer.Attach(host, ToolbarCustomizer.MediaBarKey, () => _workView, HeaderCustomizationActions);
+
+    private IEnumerable<(string Id, Control Control)> HeaderCustomizationActions() =>
+        CustomizableHeaderTools().Select(control => (WorkViewElement.GetId(control)!, control));
 
     private void ApplyToolbarWidth(double width)
     {
@@ -192,13 +194,17 @@ public sealed partial class MediaPage
     {
         double width = _mediaTitleBar.Bounds.Width;
         if (!double.IsFinite(width) || width <= 0) return;
-        double room = width - _mediaTitleBar.Spacing - Math.Min(NaturalWidth(_mediaTitleText), _mediaTitleBar.EffectiveTitleMinWidth);
-        double available = room - MenuButtonWidth(_more);
+        double available = _mediaTitleBar.ToolbarActionsRoom(width, MenuButtonWidth(_more));
+        double gap = 0;
         foreach (Control tool in PageHeaderTools().Where(tool => tool.IsVisible)
             .OrderBy(tool => ToolbarCustomization.OrderOf(WorkViewElement.GetId(tool)!)))
         {
-            double cost = NaturalWidth(tool) + ToolbarGap;
-            if (cost <= available) available -= cost;
+            double cost = NaturalWidth(tool) + gap;
+            if (cost <= available)
+            {
+                available -= cost;
+                gap = ToolbarGap;
+            }
             else tool.IsVisible = false;
         }
     }

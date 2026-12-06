@@ -84,7 +84,7 @@ public sealed class MediaHeaderResizeTests
                 Assert.DoesNotContain(id, page.HeaderMoreIds);
                 Assert.True(tool.IsEffectivelyVisible);
                 Assert.Same(tool, window.FocusManager.GetFocusedElement());
-                Assert.Equal(page.HeaderMoreIds.Count > 0, more.IsVisible);
+                Assert.True(more.IsVisible);
 
                 Layout(boundary - 1);
                 Assert.True(page.NameFilter.Focus(NavigationMethod.Tab));

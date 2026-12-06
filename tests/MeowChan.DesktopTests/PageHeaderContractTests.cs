@@ -257,22 +257,21 @@ public sealed class PageHeaderContractTests
     }
 
     [Theory]
-    [InlineData("Desktop/Views/Plugins/PluginsPage.axaml", "PluginsPageHeader")]
-    [InlineData("Desktop/Views/Status/StatusPage.axaml", "StatusPageHeader")]
-    [InlineData("Desktop/Views/Rules/RulesPage.axaml", "RulesHeaderRow")]
-    public void ThePageHeadsWithActionsUseTheSharedPageHeaderAndLeavePlacementToIt(string file, string name)
+    [InlineData("Desktop/Views/Plugins/PluginsPage.axaml", "PluginsPageHeader", true)]
+    [InlineData("Desktop/Views/Status/StatusPage.axaml", "StatusPageHeader", true)]
+    [InlineData("Desktop/Shell/MainWindow.axaml", "DownloadsPageHeader", false)]
+    public void WorkspaceToolbarHeadersOwnPlacementAndHaveOneMoreSlot(string file, string name, bool hasActions)
     {
-        XDocument markup = XDocument.Load(Root(file));
-        XElement header = Assert.Single(markup.Descendants(), e => (string?)e.Attribute(X + "Name") == name);
+        XElement header = Assert.Single(XDocument.Load(Root(file)).Descendants(), e => (string?)e.Attribute(X + "Name") == name);
         Assert.Equal(XName.Get("PageHeader", ControlsNs), header.Name);
-        XElement[] children = header.Elements().ToArray();
-        // The title block first (tab and reading order), then the actions; the header owns row, column, span and the actions' alignment.
-        Assert.Contains("workspace-page-header", ((string?)children[0].Attribute("Classes") ?? "").Split(' '));
-        Assert.Null(children[0].Attribute("MinWidth")); // a minimum width centred the block out of the page
-        Assert.Contains(children.Skip(1), child => child.Attributes().Any(a => a.Name.LocalName == "PageHeader.Role" && a.Value == "Actions"));
-        foreach (XElement child in children)
-            Assert.DoesNotContain(child.Attributes(), a => a.Name.LocalName is "Grid.Row" or "Grid.Column" or "Grid.RowSpan" or "Grid.ColumnSpan");
+        Assert.Equal("36", (string?)header.Attribute("MaxHeight"));
+        Assert.Null(header.Attribute("StackBelowWidth"));
         Assert.Null(header.Attribute("ColumnDefinitions"));
+        Assert.Equal(hasActions ? new[] { "Context", "Actions", "More" } : new[] { "Context", "More" },
+            header.Elements().Select(child => (string?)child.Attribute(XName.Get("PageHeader.Role", ControlsNs))).ToArray());
+        foreach (XElement child in header.Elements())
+            Assert.DoesNotContain(child.Attributes(), a => a.Name.LocalName is "Grid.Row" or "Grid.Column" or "Grid.RowSpan" or "Grid.ColumnSpan");
+        Assert.DoesNotContain(header.Descendants(), e => ((string?)e.Attribute("Classes") ?? "").Split(' ').Contains("page-title"));
     }
 
     [Fact]
@@ -315,26 +314,20 @@ public sealed class PageHeaderContractTests
             StackPanel header = Assert.Single(toolbar.GetVisualAncestors().OfType<StackPanel>(), panel => panel.Classes.Contains("workspace-page-header"));
             Assert.Equal(Orientation.Vertical, header.Orientation);
             PageHeader titleBar = Assert.Single(header.GetVisualDescendants().OfType<PageHeader>(), item => item.Name == "MediaTitleBar");
-            StackPanel titleStack = Assert.Single(titleBar.Children.OfType<StackPanel>(), panel => panel.Classes.Contains("workspace-page-header"));
-            Visual[] contents = header.GetVisualDescendants().ToArray();
-            TextBlock title = Assert.Single(contents.OfType<TextBlock>(), text => text.Classes.Contains("page-title"));
-            TextBlock subtitle = Assert.Single(contents.OfType<TextBlock>(), text => text.Text == Texts.T("media.subtitle"));
-            Button more = Assert.Single(contents.OfType<Button>(), button => AutomationProperties.GetAutomationId(button) == "MediaMore");
-            Assert.Equal(new Visual[] { title, subtitle, more, toolbar },
-                contents.Where(item => item == title || item == more || item == subtitle || item == toolbar));
-            Assert.Equal(Texts.T("media.title"), title.Text);
-            Assert.StartsWith(Texts.T("media.toolbar.pageMenu"), AutomationProperties.GetName(more));
+            TrimTipTextBlock context = Assert.Single(titleBar.Children.OfType<TrimTipTextBlock>());
+            string longContext = string.Join(" · ", Enumerable.Repeat("812 results", 80));
+            context.Text = longContext;
+            LayoutAtWidth(window, page, width);
 
-            BoundsWithin(header, page);
+            Button more = Assert.Single(titleBar.Children.OfType<Button>(), button => AutomationProperties.GetAutomationId(button) == "MediaMore");
+            Assert.StartsWith(Texts.T("workview.pageActions", Texts.T("nav.media")), AutomationProperties.GetName(more));
             Assert.False(titleBar.IsStacked);
-            Rect titleBounds = BoundsWithin(title, header), menuBounds = BoundsWithin(more, header);
-            Assert.InRange(titleBounds.Left, 0, 1);
-            AssertTextFits(title, titleBounds);
-            Assert.True(BoundsWithin(titleStack, header).Right <= menuBounds.Left + 0.5);
-            Assert.InRange(menuBounds.Right, header.Bounds.Width - 1, header.Bounds.Width + 1);
-            Rect subtitleBounds = BoundsWithin(subtitle, header);
-            AssertTextFits(subtitle, subtitleBounds);
-            Assert.True(subtitleBounds.Top >= titleBounds.Bottom - 0.5);
+            Assert.InRange(titleBar.Bounds.Height, 1, 36);
+            Assert.InRange(BoundsWithin(more, titleBar).Right, titleBar.Bounds.Width - 1, titleBar.Bounds.Width + 1);
+            Assert.True(context.IsTrimmed);
+            Assert.Equal(longContext, ToolTip.GetTip(context));
+            Assert.DoesNotContain(titleBar.GetVisualDescendants().OfType<TextBlock>(), text =>
+                text.IsEffectivelyVisible && text.Text == Texts.T("nav.media"));
             Assert.True(BoundsWithin(toolbar, header).Top >= titleBar.Bounds.Bottom - 0.5);
             Assert.Equal(MediaToolbarLayout.For(toolbar.Bounds.Width), page.ToolbarLevel);
             Control[] tools = new[] { "MediaNameFilter", "MediaFilters", "MediaBooruMode", "MediaLayout", "MediaSort", "MediaSortDirection" }
@@ -344,13 +337,11 @@ public sealed class PageHeaderContractTests
                 Assert.True(before.Right <= after.Left + 0.5, $"Media toolbar controls overlap at {width} DIP: {before}, {after}.");
             Assert.InRange(slots[^1].Right, toolbar.Bounds.Width - 1, toolbar.Bounds.Width + 1);
 
-            window.Activate();
-            Assert.True(more.Focus(NavigationMethod.Tab));
-            MenuFlyout menu = Assert.IsAssignableFrom<MenuFlyout>(more.Flyout);
-            menu.ShowAt(more);
-            window.UpdateLayout();
-            MenuItem open = Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Name == "MediaManagedImages");
+            Button open = Assert.Single(titleBar.GetVisualDescendants().OfType<Button>(), item => item.Name == "MediaManagedImages");
+            Assert.True(open.IsEffectivelyVisible);
             Assert.Equal("Verwaltete Bilder…", AutomationProperties.GetName(open));
+            Assert.DoesNotContain("media.toolbar.managed-images", page.HeaderMoreIds);
+            window.Activate();
             Assert.True(open.Focus(NavigationMethod.Tab));
             window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
             window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
@@ -383,6 +374,7 @@ public sealed class PageHeaderContractTests
             Assert.Equal(1, page.Queue.Open);
             Assert.True(page.StartButton.IsEffectivelyEnabled);
 
+            Assert.DoesNotContain(page.GetVisualDescendants().OfType<Control>(), child => child.IsSet(PageHeader.RoleProperty));
             TaggingHeader header = page.Header;
             BoundsWithin(header, page);
             Grid walk = Assert.IsType<Grid>(header.Children[0]);
@@ -466,7 +458,7 @@ public sealed class PageHeaderContractTests
         Dispatcher.UIThread.RunJobs();
         window.UpdateLayout();
         Assert.InRange(page.Bounds.Width, width - 0.5, width + 0.5);
-        Assert.DoesNotContain(page.GetVisualDescendants().OfType<Control>(), child => child.IsSet(PageHeader.RoleProperty));
+
     }
 
     private static Rect BoundsWithin(Control control, Control parent)
@@ -501,13 +493,13 @@ public sealed class PageHeaderContractTests
     }
 
     [Theory]
-    [InlineData("de", 900)]
-    [InlineData("de", 1100)]
-    [InlineData("de", 1414)]
-    [InlineData("ru", 900)]
-    [InlineData("ru", 1100)]
-    [InlineData("ru", 1414)]
-    public void PluginsPageSearchStartsAfterTheCompleteSubtitle(string language, double width) =>
+    [InlineData("de", 800)]
+    [InlineData("de", 1280)]
+    [InlineData("de", 1920)]
+    [InlineData("ru", 800)]
+    [InlineData("ru", 1280)]
+    [InlineData("ru", 1920)]
+    public void PluginsSearchStartsBelowTheSingleRowHeader(string language, double width) =>
         BooruComponentDispatcher.Run(() =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -518,32 +510,24 @@ public sealed class PageHeaderContractTests
             try
             {
                 window.Show();
-                LayoutPluginHeader();
-                var subtitle = page.FindControl<TextBlock>("PluginsSubtitle")!;
+                LayoutAtWidth(window, page, width);
+                var header = page.FindControl<PageHeader>("PluginsPageHeader")!;
+                var context = page.FindControl<TrimTipTextBlock>("PluginsCount")!;
                 var search = page.FindControl<TextBox>("PluginListSearch")!;
-                Assert.Equal(Texts.T("sources.subtitle"), subtitle.Text);
-                Assert.Single(subtitle.TextLayout.TextLines);
-                CheckGap();
+                var more = page.FindControl<Button>("PluginsMoreButton")!;
+                string full = string.Join(" · ", Enumerable.Repeat("812 results", 80));
+                context.IsVisible = true;
+                context.Text = full;
+                LayoutAtWidth(window, page, width);
 
-                // Exercise PageHeader's finite-width measure both beside the actions and in the stacked layout.
-                subtitle.Text = string.Join(" ", Enumerable.Repeat(subtitle.Text, 5));
-                LayoutPluginHeader();
-                Assert.True(subtitle.TextLayout.TextLines.Count > 1);
-                CheckGap();
-
-                void LayoutPluginHeader()
-                {
-                    Dispatcher.UIThread.RunJobs();
-                    window.UpdateLayout();
-                    Assert.InRange(page.Bounds.Width, width - 0.5, width + 0.5);
-                }
-
-                void CheckGap()
-                {
-                    Rect textBounds = BoundsWithin(subtitle, page);
-                    Assert.True(subtitle.TextLayout.Height <= textBounds.Height + 1);
-                    Assert.True(BoundsWithin(search, page).Top >= textBounds.Bottom + 11);
-                }
+                Assert.False(header.IsStacked);
+                Assert.InRange(header.Bounds.Height, 1, 36);
+                Assert.Equal(header.Bounds.Width, BoundsWithin(more, header).Right, precision: 0);
+                Assert.True(context.IsTrimmed);
+                Assert.Equal(full, ToolTip.GetTip(context));
+                Assert.True(BoundsWithin(search, page).Top >= BoundsWithin(header, page).Bottom + 7);
+                Assert.Contains(Texts.T("nav.sources"), AutomationProperties.GetName(more));
+                Assert.DoesNotContain(header.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == Texts.T("nav.sources"));
             }
             finally
             {
@@ -551,15 +535,6 @@ public sealed class PageHeaderContractTests
                 Texts.SetLanguage(previousLanguage);
             }
         });
-
-    [Fact]
-    public void ThePluginsHeaderNoLongerMovesItsPartsFromCode()
-    {
-        string code = File.ReadAllText(Root("Desktop/Views/Plugins/PluginsPage.axaml.cs"));
-        Assert.DoesNotContain("stackedHeader", code);
-        Assert.DoesNotContain("Grid.SetRow(headerActions", code);
-        Assert.Contains("StackBelowWidth=\"876\"", File.ReadAllText(Root("Desktop/Views/Plugins/PluginsPage.axaml")));
-    }
 
     // A horizontal StackPanel measures its children at infinite width, so a wrapping text inside it never wraps and is cut at the edge of a
     // narrow window (the Plugins status line, the Rules and Settings footer status). In the pages of this sweep such a line sits in a DockPanel.

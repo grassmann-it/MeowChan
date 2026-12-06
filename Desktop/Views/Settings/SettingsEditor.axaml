@@ -83,13 +83,13 @@
             </Setter>
         </Style>
     </UserControl.Styles>
-    <Grid x:Name="SettingsRoot" RowDefinitions="Auto,*,Auto">
+    <Grid x:Name="SettingsRoot" RowDefinitions="Auto,*,Auto" AutomationProperties.Name="{Binding SettingsTitle}">
         <StackPanel x:Name="SettingsHeader" Classes="workspace-page-header" Margin="{DynamicResource Workspace.Inset.SettingsHeading}" MaxWidth="1088" HorizontalAlignment="Center">
             <Button x:Name="SettingsReaderReturn" Classes="subtle" IsVisible="False" IsEnabled="{Binding IsEditable}"
                     Content="{Binding SettingsReturnLabel}" HorizontalAlignment="Left" Click="OnSettingsReturnClick" />
             <StackPanel x:Name="SettingsTitleBlock" Classes="workspace-page-header">
-                <TextBlock Text="{Binding SettingsTitle}" Classes="page-title" />
-                <TextBlock Text="{Binding SettingsSubtitle}" Classes="muted" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding SettingsTitle}" Classes="page-title workspace-plain-page-title"
+                           ToolTip.Tip="{Binding SettingsSaveHint}" AutomationProperties.HelpText="{Binding SettingsSaveHint}" />
             </StackPanel>
             <!-- The polite line that reads out a row which appeared under its parent (its own label; see SettingsConditional). -->
             <TextBlock x:Name="SettingsConditionalAnnouncement" Height="0" Opacity="0" IsHitTestVisible="False" Focusable="False" AutomationProperties.LiveSetting="Polite" />
@@ -4162,7 +4162,8 @@
                 </DockPanel>
                 <Grid x:Name="SettingsFooterActions" Classes="settings-actions" ColumnDefinitions="*,*" wv:WorkViewElement.Id="settings.footer.actions" Grid.Column="1" Margin="0,0,8,0" IsEnabled="{Binding IsEditable}" HorizontalAlignment="Right">
                     <Button x:Name="CancelSettingsButton" Click="OnCancelButtonClick" />
-                    <Button x:Name="SaveSettingsButton" Classes="primary" Grid.Column="1" Click="OnSaveButtonClick" />
+                    <Button x:Name="SaveSettingsButton" Classes="primary" Grid.Column="1" Click="OnSaveButtonClick"
+                            ToolTip.Tip="{Binding SettingsSaveHint}" AutomationProperties.HelpText="{Binding SettingsSaveHint}" />
                 </Grid>
             </Grid>
         </Border>
