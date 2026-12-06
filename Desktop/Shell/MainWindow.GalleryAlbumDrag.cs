@@ -16,8 +16,7 @@ public partial class MainWindow
     {
         if (_galleryAlbumOpen || _isClosing || !ReferenceEquals(_gallery, viewer) || !ReferenceEquals(viewer.CurrentEntry, entry)
             || _galleryCancellation is not { IsCancellationRequested: false } navigation || _session.State != DesktopSessionState.Ready
-            || BooruMediaIdentity.IsProviderNamespace(entry.Key.Thread) || entry.Asset.PreviewOnly || entry.Asset.Variant != "original"
-            || MediaAlbumMemberKey.BytesOf(entry.Asset.Sha256, entry.Asset.Length) is not { } member) return;
+            || GalleryViewer.AlbumDragKey(entry) is not { } member) return;
 
         EnsureMediaPage();
         if (_mediaPage is not { } page) return;

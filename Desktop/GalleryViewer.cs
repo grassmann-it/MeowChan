@@ -1403,6 +1403,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         ReleaseTransientOverlays();
         TrackFocusTagTransfer(entry, _entry);
         _entry = entry; _manualZoom = _actualZoom = false; _panX = _panY = 0;
+        UpdateAlbumDragControls();
         RefreshSpread();
         RefreshFitModeRows();
         UpdatePictureBackground();
@@ -1718,7 +1719,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             selector.SelectionChanged += (_, _) =>
             {
                 if (generation != _contextGeneration || !_contextOpen || selector.SelectedIndex < 0 || selector.SelectedIndex >= associations.Count) return;
-                InvalidateMediaMenu(); _entry = associations[selector.SelectedIndex]; UpdateContext(); AssociationRequested?.Invoke(_entry);
+                InvalidateMediaMenu(); _entry = associations[selector.SelectedIndex];
+                UpdateAlbumDragControls(); UpdateContext(); AssociationRequested?.Invoke(_entry);
             };
             info.Children.Add(selector);
         }
@@ -2202,6 +2204,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         await RetireGifAsync();
         InvalidateMediaMenu();
         ClearBitmaps(); _entry = null; _info = null; _restore = null;
+        UpdateAlbumDragControls();
         _provenance.Text = string.Empty; _provenance.IsVisible = false;
         _exportOriginal.IsEnabled = _importSidecar.IsEnabled = false; _saveFrame.IsEnabled = false;
         _associationIndex = null; ClearPostSections(); _contextDirty = false; ++_contextGeneration;

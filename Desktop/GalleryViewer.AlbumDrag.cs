@@ -16,9 +16,16 @@ internal sealed partial class GalleryViewer
     internal Func<GalleryEntry, Task>? AddGalleryEntryToAlbum
     {
         get => _addGalleryEntryToAlbum;
-        set { _addGalleryEntryToAlbum = value; _albumDragControls.IsVisible = value != null; }
+        set { _addGalleryEntryToAlbum = value; UpdateAlbumDragControls(); }
     }
     private Func<GalleryEntry, Task>? _addGalleryEntryToAlbum;
+
+    internal static MediaAlbumMemberKey? AlbumDragKey(GalleryEntry? entry) => entry != null
+        && !BooruMediaIdentity.IsProviderNamespace(entry.Key.Thread) && !entry.Asset.PreviewOnly && entry.Asset.Variant == "original"
+        ? MediaAlbumMemberKey.BytesOf(entry.Asset.Sha256, entry.Asset.Length) : null;
+
+    private void UpdateAlbumDragControls() =>
+        _albumDragControls.IsVisible = AddGalleryEntryToAlbum != null && AlbumDragKey(_entry) != null;
 
     private Control BuildAlbumDragControls()
     {
@@ -37,8 +44,7 @@ internal sealed partial class GalleryViewer
         _albumDragControls.DetachedFromVisualTree += (_, _) => Texts.Changed -= LanguageChanged;
 
         bool Current(GalleryEntry entry) => !_terminalRetirement && !_viewerInteractionStopped && IsEffectivelyVisible
-            && ReferenceEquals(_entry, entry) && AddGalleryEntryToAlbum != null && !BooruMediaIdentity.IsProviderNamespace(entry.Key.Thread)
-            && !entry.Asset.PreviewOnly && entry.Asset.Variant == "original" && MediaAlbumMemberKey.BytesOf(entry.Asset.Sha256, entry.Asset.Length) != null;
+            && ReferenceEquals(_entry, entry) && AddGalleryEntryToAlbum != null && AlbumDragKey(entry) != null;
         void Add(GalleryEntry entry)
         {
             if (Current(entry) && AddGalleryEntryToAlbum is { } add)
