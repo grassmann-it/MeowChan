@@ -215,7 +215,7 @@ public partial class ArchivePage
 
     private Control BuildThreadFindRow(int index)
     {
-        Grid row = new() { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*"), ColumnSpacing = 8 };
+        Grid row = new() { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*"), ColumnSpacing = WorkspaceMetrics.Space8 };
         if (_threadFindResult is not { } result || !CanUseThreadFind(result) || (uint)index >= (uint)result.Hits.Count)
             return row;
         var hit = result.Hits[index];
@@ -223,7 +223,7 @@ public partial class ArchivePage
         bool filter = hit.Kind == ReaderFindHitKind.Filter;
         string badge = Texts.T(filter ? "readerFind.badgeFilter"
             : text.Field == ReaderFindField.Body ? "readerFind.badgeBody" : "readerFind.badgeSubject");
-        TextBlock id = new() { Text = "#" + text.PostId, FontWeight = FontWeight.SemiBold, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top };
+        TextBlock id = new() { Text = "#" + text.PostId, MinWidth = 72, FontWeight = FontWeight.SemiBold, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top };
         id.Classes.Add("tnum");
         TextBlock label = new() { Text = badge };
         label.Classes.Add("chip-label");
