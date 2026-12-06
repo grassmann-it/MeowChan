@@ -115,7 +115,8 @@ internal static class DiagnosticFailurePresentation
                 : failure.Kind == FailureKind.Storage ? Next("diagnostics.observed.checkStorage", retry)
                 : IsWaiting(progress) ? Next("diagnostics.observed.wait")
                 : failure.Kind == FailureKind.InvalidData
-                    || failure.HttpStatusCode is System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.NotFound
+                    || (failure.DiagnosticCode != FailureDiagnostics.ProxyTunnelCode
+                        && failure.HttpStatusCode is System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.NotFound)
                     ? Next("diagnostics.observed.checkSourceRetry", retry)
                 : Next("diagnostics.observed.retry", retry));
         return Redact(string.Join(Environment.NewLine, lines));
