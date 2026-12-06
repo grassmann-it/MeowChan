@@ -250,12 +250,17 @@ internal sealed partial class GalleryViewer
         _filmstrip.SetDock(plan.FilmstripDock == GalleryFilmstripDock.Bottom);
         _filmstrip.Configure(tile, _filmstripPreload, _filmstripGap);
         ApplyFilmstripBackground(overlay);
-        WorkViewGate.Apply(_filmstrip, _workView, stateVisible: show, nonDefaultState: FilmstripForced);
         // The top band, docked, pushes the picture down; the overlay floats over it. The bottom band never touches the picture.
         if (_viewport.Margin.Top != place.PictureTopInset) _viewport.Margin = new Thickness(0, place.PictureTopInset, 0, 0);
         _filmstrip.Refresh();
-        RefreshFilmstripPosition();
+        UpdateFilmstripVisibility(plan);
         RefreshFilmstripToggle();
+    }
+
+    private void UpdateFilmstripVisibility(GalleryChromePlan plan)
+    {
+        WorkViewGate.Apply(_filmstrip, _workView, stateVisible: FilmstripShownFor(plan), nonDefaultState: FilmstripForced);
+        RefreshFilmstripPosition();
     }
 
     private void ApplyFilmstripBackground(bool overlay)

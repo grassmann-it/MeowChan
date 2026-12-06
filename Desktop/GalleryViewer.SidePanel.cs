@@ -283,6 +283,7 @@ internal sealed partial class GalleryViewer
     private void ShowPostSegment()
     {
         ReleaseTagPanel();
+        OnFooterWorkChanged();
         EnsureContextCurrent();
         LayoutContext();
         UpdateContextButton();

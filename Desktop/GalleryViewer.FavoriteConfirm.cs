@@ -202,7 +202,9 @@ internal sealed partial class GalleryViewer
     private void OnHostWindowDeactivated(object? sender, EventArgs e)
     {
         _favoriteGestureKey = null;
-        if (!_terminalRetirement && !_viewerInteractionStopped) ReleaseTransientOverlays();
+        if (_terminalRetirement || _viewerInteractionStopped) return;
+        if (!IsGalleryWindowActive) ReleaseTransientOverlays();
+        UpdateViewerInteractionTimer();
     }
 
     /// <summary>Whether the held-key latch of the favourite keys is set (tests).</summary>

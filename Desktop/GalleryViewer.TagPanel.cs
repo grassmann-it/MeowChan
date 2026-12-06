@@ -163,6 +163,7 @@ internal sealed partial class GalleryViewer
         _sidePanel.Segment = GallerySidePanelSegment.Tags;
         if (_contextOpen)
         {
+            OnFooterWorkChanged();
             LayoutContext();
             UpdateContextButton();
             RefreshPlaybackControls();

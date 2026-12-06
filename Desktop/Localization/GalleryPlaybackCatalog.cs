@@ -55,7 +55,7 @@ internal static class GalleryPlaybackCatalog
         ("viewer.playback.start", "Start slideshow", "Diashow starten"),
         ("viewer.playback.controlsOverlay", "Auto-hide controls overlay", "Overlay-Bedienelemente automatisch ausblenden"),
         ("viewer.playback.autoHide", "Auto-hide", "Auto-Hide"),
-        ("viewer.playback.autoHideHelp", "Reveal controls at the bottom edge; leave the panel to hide it. Keyboard access remains available.", "Controls am unteren Rand einblenden; beim Verlassen einklappen. Tastaturzugriff bleibt verfügbar."),
+        ("viewer.playback.autoHideHelp", "Controls hide after idle time in View. They stay visible while tagging or while the side panel is open. Move the pointer, press Tab or use the bottom edge to show them.", "In der Ansicht blendet die Steuerung nach der eingestellten Ruhezeit aus. Beim Taggen oder mit offenem Seitenpanel bleibt sie sichtbar. Mausbewegung, Tab oder der untere Rand blenden sie wieder ein."),
         ("viewer.playback.postOverlay", "Post overlay", "Post-Overlay"),
         ("viewer.playback.overlayUnavailable", "Overlay unavailable for this native video surface. Controls remain docked.", "Overlay für diese native Videofläche nicht verfügbar. Die Bedienelemente bleiben angedockt."),
         ("viewer.playback.enableOverlay", "Enable a supported controls overlay first", "Zuerst unterstützte Overlay-Bedienelemente aktivieren"),
