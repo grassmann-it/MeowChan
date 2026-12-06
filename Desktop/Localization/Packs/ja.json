@@ -7199,6 +7199,7 @@
     "work.guidance.expired": "スレッドがソースから消えたため自動再試行は終了しました。保存済みファイルはアーカイブに残ります。手動での再試行は引き続き可能です。",
     "diagnostics.mediaWaiting": "メディア待機中",
     "detail.panel.resize": "ドラッグして詳細パネルの幅を変更します。この端にフォーカスがあるときは矢印キーでも変更できます",
+    "detail.panel.resizeToggle": "ダブルクリックで {0} px と {1} px を切り替えます",
     "plugins.probeResult": "テスト取得の結果",
     "settings.reset.group": "グループをリセット…",
     "settings.unitMiBPerMinute": "メビバイト毎分 (MiB/min)",

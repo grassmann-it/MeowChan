@@ -667,7 +667,9 @@ and the screen-reader name. When space runs out, optional actions such as
 **Export** and **Retry missing media** (German: **Exportieren** and
 **Fehlende Medien laden**) move into **More** first; after that the labels give
 way from right to left. The action icons themselves always stay on the row, and
-the details column can be widened up to 600 pixels.
+the details column can be widened up to 720 pixels. Drag the edge to resize it;
+double-click the edge to switch between 320 and 560 pixels. The width is kept
+for the next start.
 
 Die Detailleiste der ausgewählten Beobachtung zeigt neben jedem Aktionssymbol
 eine Beschriftung, solange die Zeile Platz hat. **Prüfen** startet die nächste
@@ -676,7 +678,9 @@ Bezeichnung bleibt im Tooltip und im Screenreader-Namen. Wird der Platz knapp,
 wandern optionale Aktionen wie **Exportieren** und **Fehlende Medien laden**
 zuerst in **Mehr**; danach weichen die Beschriftungen von rechts nach links.
 Die Symbole selbst bleiben immer in der Zeile, und die Detailspalte lässt sich
-bis 600 Pixel breit ziehen.
+bis 720 Pixel breit ziehen. Ziehe am Rand, um die Breite zu ändern; ein
+Doppelklick auf den Rand wechselt zwischen 320 und 560 Pixeln. Die Breite
+bleibt für den nächsten Start erhalten.
 
 To save a single thread as it stands, enter its address in **Downloads**, open
 **⋯** beside the URL field and choose **Archive thread once**. If the field is

@@ -7330,6 +7330,7 @@
     "work.guidance.expired": "Los reintentos automáticos terminaron al desaparecer el hilo de la fuente. Los archivos guardados siguen en tu archivo; aún es posible un reintento manual.",
     "diagnostics.mediaWaiting": "Medios en espera",
     "detail.panel.resize": "Arrastre para cambiar el ancho del panel de detalles, o use las teclas de flecha cuando este borde tenga el foco",
+    "detail.panel.resizeToggle": "Doble clic para alternar entre {0} y {1} px",
     "plugins.probeResult": "Resultado de la prueba",
     "settings.reset.group": "Restablecer grupo…",
     "settings.unitMiBPerMinute": "Mebibytes por minuto (MiB/min)",

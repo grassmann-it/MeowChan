@@ -7336,6 +7336,7 @@
     "work.guidance.expired": "As tentativas automáticas terminaram depois que o tópico saiu da fonte. Os arquivos salvos permanecem no acervo; uma tentativa manual continua possível.",
     "diagnostics.mediaWaiting": "Mídia aguardando",
     "detail.panel.resize": "Arraste para mudar a largura do painel de detalhes, ou use as setas quando esta borda estiver com o foco",
+    "detail.panel.resizeToggle": "Clique duplo para alternar entre {0} e {1} px",
     "plugins.probeResult": "Resultado do teste",
     "settings.reset.group": "Redefinir grupo…",
     "settings.unitMiBPerMinute": "Mebibytes por minuto (MiB/min)",

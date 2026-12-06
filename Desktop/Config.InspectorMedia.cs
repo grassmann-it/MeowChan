@@ -17,8 +17,9 @@ public partial class Config
     // MR-05: lines of a quoted post shown inside an opened post, and how many answering posts its "Replies" line lists before "+n more".
     internal const int InspectorQuoteLinesDefault = 6, InspectorQuoteLinesMinimum = 2, InspectorQuoteLinesMaximum = 20;
     internal const int InspectorReplyRefsDefault = 12, InspectorReplyRefsMinimum = 4, InspectorReplyRefsMaximum = 48;
+    // MR-06 (Tom 06.12.2026): the dock reads up to 720; the splitter's double-click alternates Default and Wide.
     internal const double DownloadsInspectorDockWidthDefault = 320, DownloadsInspectorDockWidthMinimum = 288,
-        DownloadsInspectorDockWidthMaximum = 600;
+        DownloadsInspectorDockWidthMaximum = 720, DownloadsInspectorDockWidthWide = 560;
     private double _downloadsInspectorDockWidth = DownloadsInspectorDockWidthDefault;
     private int _inspectorPostLimit = InspectorPostLimitDefault;
     private int _inspectorHeaderPercent = InspectorHeaderPercentDefault;

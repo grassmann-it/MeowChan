@@ -501,7 +501,8 @@
                     </Grid>
                 </Border>
                 <GridSplitter x:Name="WorkspaceInspectorSplitter" Grid.Column="1" Width="6" HorizontalAlignment="Stretch"
-                              ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" Background="Transparent" />
+                              Classes="inspector-dock" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext"
+                              DoubleTapped="OnInspectorSplitterDoubleTapped" />
                 <Border x:Name="WorkspaceInspector" Grid.Column="2" Classes="workspace-section-flush" ClipToBounds="True">
                     <Grid RowDefinitions="Auto,*,Auto,Auto,Auto">
                         <controls:HeaderBar Margin="12,8,8,4">

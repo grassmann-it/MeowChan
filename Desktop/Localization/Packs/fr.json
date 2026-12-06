@@ -7330,6 +7330,7 @@
     "work.guidance.expired": "Les tentatives automatiques ont pris fin après la disparition du fil sur la source. Les fichiers enregistrés restent dans votre archive ; une tentative manuelle reste possible.",
     "diagnostics.mediaWaiting": "Médias en attente",
     "detail.panel.resize": "Faites glisser pour modifier la largeur du panneau de détails, ou utilisez les flèches quand ce bord a le focus",
+    "detail.panel.resizeToggle": "Double-cliquez pour alterner entre {0} et {1} px",
     "plugins.probeResult": "Résultat du test",
     "settings.reset.group": "Réinitialiser le groupe…",
     "settings.unitMiBPerMinute": "Mébioctets par minute (MiB/min)",

@@ -7199,6 +7199,7 @@
     "work.guidance.expired": "主题从来源消失后自动重试已结束。已保存的文件会留在归档中；仍可手动再试一次。",
     "diagnostics.mediaWaiting": "媒体等待中",
     "detail.panel.resize": "拖动可调整详情面板的宽度；焦点在此边缘时也可使用方向键",
+    "detail.panel.resizeToggle": "双击在 {0} px 和 {1} px 之间切换",
     "plugins.probeResult": "探测结果",
     "settings.reset.group": "重置此组…",
     "settings.unitMiBPerMinute": "每分钟兆二进制字节 (MiB/min)",
