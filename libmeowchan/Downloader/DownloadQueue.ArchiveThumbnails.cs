@@ -24,14 +24,20 @@ public partial class DownloadQueue
 
     internal const int HostBackoffStartDefaultSeconds = 15, HostBackoffStartMinSeconds = 1, HostBackoffStartMaxSeconds = 60;
     internal const int HostBackoffCapDefaultSeconds = 300, HostBackoffCapMinSeconds = 60, HostBackoffCapMaxSeconds = 3600;
-    internal static readonly TimeSpan HostBackoffQuietPeriod = TimeSpan.FromMinutes(10);
-    private (int Start, int Cap) _hostBackoffBounds = (HostBackoffStartDefaultSeconds, HostBackoffCapDefaultSeconds);
+    internal const int HostBackoffQuietDefaultMinutes = 10, HostBackoffQuietMinMinutes = 1, HostBackoffQuietMaxMinutes = 60;
+    private (int Start, int Cap, TimeSpan QuietPeriod) _hostBackoffSettings =
+        (HostBackoffStartDefaultSeconds, HostBackoffCapDefaultSeconds, TimeSpan.FromMinutes(HostBackoffQuietDefaultMinutes));
 
-    internal void UpdateHostBackoffBounds(int startSeconds, int capSeconds)
+    internal void UpdateHostBackoffSettings(int startSeconds, int capSeconds, int quietMinutes)
     {
+        TimeSpan quietPeriod = TimeSpan.FromMinutes(Math.Clamp(quietMinutes, HostBackoffQuietMinMinutes, HostBackoffQuietMaxMinutes));
         lock (_stateLock)
-            _hostBackoffBounds = (Math.Clamp(startSeconds, HostBackoffStartMinSeconds, HostBackoffStartMaxSeconds),
-                Math.Clamp(capSeconds, HostBackoffCapMinSeconds, HostBackoffCapMaxSeconds));
+        {
+            bool reschedule = quietPeriod != _hostBackoffSettings.QuietPeriod && _hostBackoffs.Count != 0;
+            _hostBackoffSettings = (Math.Clamp(startSeconds, HostBackoffStartMinSeconds, HostBackoffStartMaxSeconds),
+                Math.Clamp(capSeconds, HostBackoffCapMinSeconds, HostBackoffCapMaxSeconds), quietPeriod);
+            if (reschedule) SignalScheduleLocked();
+        }
     }
 
     private sealed record HostRateLimitState(DateTimeOffset BackoffUntil, int ConsecutiveRateLimits)
@@ -55,10 +61,10 @@ public partial class DownloadQueue
     {
         // Even a 1s start reaches the largest allowed cap (3600s) within 13 strikes.
         int consecutive = _hostBackoffs.TryGetValue(host, out HostRateLimitState? existing)
-            && now - existing.BackoffUntil < HostBackoffQuietPeriod
+            && now - existing.BackoffUntil < _hostBackoffSettings.QuietPeriod
             ? Math.Min(13, existing.ConsecutiveRateLimits + 1) : 1;
         TimeSpan delay = retryAfter is TimeSpan explicitDelay && explicitDelay > TimeSpan.Zero
-            ? explicitDelay : TimeSpan.FromSeconds(Math.Min(_hostBackoffBounds.Cap, _hostBackoffBounds.Start * (1 << (consecutive - 1))));
+            ? explicitDelay : TimeSpan.FromSeconds(Math.Min(_hostBackoffSettings.Cap, _hostBackoffSettings.Start * (1 << (consecutive - 1))));
         DateTimeOffset until = now + (delay > DateTimeOffset.MaxValue - now ? DateTimeOffset.MaxValue - now : delay);
         return new(existing != null && existing.BackoffUntil > until ? existing.BackoffUntil : until, consecutive);
     }
@@ -105,7 +111,7 @@ public partial class DownloadQueue
                     entry.Value.ExpiryScanned = true;
                     released = true;
                 }
-                remaining += HostBackoffQuietPeriod;
+                remaining += _hostBackoffSettings.QuietPeriod;
                 if (remaining <= TimeSpan.Zero)
                 {
                     (forgotten ??= new List<string>()).Add(entry.Key);

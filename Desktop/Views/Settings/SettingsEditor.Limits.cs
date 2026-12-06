@@ -113,6 +113,10 @@ public partial class SettingsEditor
             Downloader.DownloadQueue.HostBackoffCapDefaultSeconds, Downloader.DownloadQueue.HostBackoffCapMinSeconds,
             Downloader.DownloadQueue.HostBackoffCapMaxSeconds, config => config.HostBackoffCapSeconds,
             (config, value) => config.HostBackoffCapSeconds = value, "settings.unitSeconds");
+        AddCatalogLimitRow(nameof(Config.HostBackoffQuietMinutes), "budgets.hostBackoffQuiet",
+            Downloader.DownloadQueue.HostBackoffQuietDefaultMinutes, Downloader.DownloadQueue.HostBackoffQuietMinMinutes,
+            Downloader.DownloadQueue.HostBackoffQuietMaxMinutes, config => config.HostBackoffQuietMinutes,
+            (config, value) => config.HostBackoffQuietMinutes = value, "settings.unitMinutes");
         AddCatalogLimitRow(nameof(Config.FollowUpJitterSeconds), "budgets.followUpJitterSeconds",
             Config.FollowUpJitterSecondsDefault, Config.FollowUpJitterSecondsMinimum, Config.FollowUpJitterSecondsMaximum,
             config => config.FollowUpJitterSeconds, (config, value) => config.FollowUpJitterSeconds = value, "settings.unitSeconds");

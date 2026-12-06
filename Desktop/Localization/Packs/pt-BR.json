@@ -1970,6 +1970,8 @@
     "budgets.hostBackoffStartHint": "Por servidor, caso ele não informe um tempo de espera. Padrão: {0} s; intervalo: {1}–{2} s.",
     "budgets.hostBackoffCap": "Pausa máxima nos downloads após respostas HTTP 429 repetidas",
     "budgets.hostBackoffCapHint": "Limita só a pausa calculada, não o tempo de Retry-After. Padrão: {0} s; intervalo: {1}–{2} s.",
+    "budgets.hostBackoffQuiet": "Tempo até zerar o contador de HTTP 429",
+    "budgets.hostBackoffQuietHint": "Por quanto tempo o contador de HTTP 429 é mantido após o fim da pausa para o servidor. Padrão: {0} min; intervalo: {1}–{2} min.",
     "work.browserChallenge": "O site exige uma verificação no navegador. Tente novamente mais tarde.",
     "work.responseEnded": "a transferência terminou prematuramente",
     "work.nextDue": "Próxima tentativa automática a partir de {0} (nenhuma ação necessária; a fila e os limites da fonte continuam valendo).",

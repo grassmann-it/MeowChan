@@ -1992,6 +1992,8 @@
     "budgets.hostBackoffStartHint": "Dla każdego serwera, który nie podał czasu oczekiwania. Domyślnie: {0} s; zakres: {1}–{2} s.",
     "budgets.hostBackoffCap": "Najdłuższa przerwa w pobieraniu po powtarzającym się HTTP 429",
     "budgets.hostBackoffCapHint": "Ogranicza tylko wyliczoną przerwę, a nie czas Retry-After. Domyślnie: {0} s; zakres: {1}–{2} s.",
+    "budgets.hostBackoffQuiet": "Czas do wyzerowania licznika HTTP 429",
+    "budgets.hostBackoffQuietHint": "Czas przechowywania licznika HTTP 429 po zakończeniu przerwy dla danego serwera. Domyślnie: {0} min; zakres: {1}–{2} min.",
     "work.browserChallenge": "Witryna wymaga weryfikacji w przeglądarce. Spróbuj ponownie później.",
     "work.responseEnded": "transfer zakończył się przedwcześnie",
     "work.nextDue": "Następna automatyczna próba od {0} (nie trzeba nic robić; obowiązują kolejka i limity źródła).",

@@ -9,6 +9,8 @@ internal static class SettingsLimitsCatalog
         ("budgets.hostBackoffStartHint", "Per host when the server does not give a retry time. Default: {0} s; range: {1}–{2} s.", "Je Host, wenn der Server keine Wartezeit vorgibt. Standard: {0} s; Bereich: {1}–{2} s."),
         ("budgets.hostBackoffCap", "Maximum download pause after repeated HTTP 429", "Maximale Downloadpause nach wiederholtem HTTP 429"),
         ("budgets.hostBackoffCapHint", "Caps the calculated pause only, not Retry-After. Default: {0} s; range: {1}–{2} s.", "Begrenzt nur die berechnete Pause, nicht Retry-After. Standard: {0} s; Bereich: {1}–{2} s."),
+        ("budgets.hostBackoffQuiet", "Quiet period for resetting the HTTP 429 counter", "Ruhezeit zum Zurücksetzen des HTTP-429-Zählers"),
+        ("budgets.hostBackoffQuietHint", "How long the HTTP 429 history is kept after the host pause ends. Default: {0} min; range: {1}–{2} min.", "So lange bleibt der HTTP-429-Zähler nach Ablauf der Host-Sperre erhalten. Standard: {0} Min.; Bereich: {1}–{2} Min."),
         ("budgets.archiveTagFilterTagsPerList", "Archive tag filters per list", "Archiv-Tagfilter: Tags je Liste"),
         ("budgets.archiveTagFilterTagsPerListHint", "Maximum tags in each include/exclude filter list. Default: {0}; allowed: {1}–{2}. Lowering this does not truncate stored filters.", "Höchstzahl der Tags je Einschluss-/Ausschlussliste. Standard: {0}; erlaubt: {1}–{2}. Ein niedrigerer Wert kürzt gespeicherte Filter nicht."),
         ("budgets.urlTextExportLimitMiB", "URL text export size (MiB)", "Größe des URL-Textexports (MiB)"),

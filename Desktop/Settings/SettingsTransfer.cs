@@ -149,6 +149,7 @@ public static class SettingsTransfer
             HostRecoverySeconds = source.HostRecoverySeconds,
             HostBackoffStartSeconds = source.HostBackoffStartSeconds,
             HostBackoffCapSeconds = source.HostBackoffCapSeconds,
+            HostBackoffQuietMinutes = source.HostBackoffQuietMinutes,
             DirtyResourceBudget = source.DirtyResourceBudget,
             CompletedMediaVerificationBacklog = source.CompletedMediaVerificationBacklog,
             SessionVerifiedMediaHours = source.SessionVerifiedMediaHours,

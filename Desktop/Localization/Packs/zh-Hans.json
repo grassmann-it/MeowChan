@@ -2308,6 +2308,8 @@
     "budgets.hostBackoffStartHint": "服务器未指定等待时间时，按主机应用。默认值：{0} 秒；范围：{1}–{2} 秒。",
     "budgets.hostBackoffCap": "反复收到 HTTP 429 后的最长下载暂停时间",
     "budgets.hostBackoffCapHint": "只限制计算出的暂停时间，不限制 Retry-After。默认值：{0} 秒；范围：{1}–{2} 秒。",
+    "budgets.hostBackoffQuiet": "重置 HTTP 429 计数前的静默时间",
+    "budgets.hostBackoffQuietHint": "主机暂停期结束后，保留 HTTP 429 计数的时长。默认值：{0} 分钟；范围：{1}–{2} 分钟。",
     "work.browserChallenge": "网站要求进行浏览器验证，请稍后重试。",
     "work.responseEnded": "传输提前结束",
     "work.nextDue": "下次自动重试时间：{0} 起（无需操作；仍受队列与来源限制约束）。",

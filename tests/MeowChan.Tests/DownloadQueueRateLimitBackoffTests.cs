@@ -13,9 +13,11 @@ public sealed class DownloadQueueRateLimitBackoffTests
     private const string ThreadUrl = "https://stub.test/g/thread/4290";
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Repeated429EscalatesAcrossExpiryAndResetsAfterNetworkSuccessOrQuietPeriod(bool recoverWithSuccess)
+    [InlineData(true, 10)]
+    [InlineData(false, 10)]
+    [InlineData(false, 2)]
+    [InlineData(false, 12)]
+    public async Task Repeated429EscalatesAcrossExpiryAndResetsAfterNetworkSuccessOrQuietPeriod(bool recoverWithSuccess, int quietMinutes)
     {
         using TempDirectory directory = new();
         BudgetTime clock = new();
@@ -47,7 +49,7 @@ public sealed class DownloadQueueRateLimitBackoffTests
         ProbeThread thread = new(board.Board, new Uri(ThreadUrl));
         await using DownloadQueue queue = new(1, UnthrottledBandwidth, timeProvider: clock);
         queue.UpdateMinimumFreeSpaceBytes(0);
-        queue.UpdateHostBackoffBounds(25, 65);
+        queue.UpdateHostBackoffSettings(25, 65, quietMinutes);
         DateTimeOffset start = clock.GetUtcNow();
         DownloadItem Item(string id) => new(new Uri($"https://burst.test/{id}.jpg"),
             Path.Combine(directory.Path, $"{id}.jpg"), board, thread, id);
@@ -82,7 +84,14 @@ public sealed class DownloadQueueRateLimitBackoffTests
             else
             {
                 clock.Advance(until - clock.GetUtcNow());
-                DateTimeOffset forgetAt = until + DownloadQueue.HostBackoffQuietPeriod;
+                DateTimeOffset forgetAt = until.AddMinutes(quietMinutes);
+                await clock.WaitForTimerAtAsync(forgetAt - start);
+                DateTimeOffset beforeReset = forgetAt.AddSeconds(-1);
+                clock.Advance(beforeReset - clock.GetUtcNow());
+                until = await ExpectBackoff("still-escalating", beforeReset, 65);
+
+                clock.Advance(until - clock.GetUtcNow());
+                forgetAt = until.AddMinutes(quietMinutes);
                 await clock.WaitForTimerAtAsync(forgetAt - start);
                 clock.Advance(forgetAt - clock.GetUtcNow());
             }

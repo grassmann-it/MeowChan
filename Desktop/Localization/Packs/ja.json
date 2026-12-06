@@ -2308,6 +2308,8 @@
     "budgets.hostBackoffStartHint": "サーバーから待機時間の指定がない場合にホストごとに適用します。既定値: {0} 秒、範囲: {1}～{2} 秒。",
     "budgets.hostBackoffCap": "HTTP 429 が繰り返された場合のダウンロードの最大待機時間",
     "budgets.hostBackoffCapHint": "計算した待機時間のみを制限します。Retry-After には適用されません。既定値: {0} 秒、範囲: {1}～{2} 秒。",
+    "budgets.hostBackoffQuiet": "HTTP 429 のカウンターをリセットするまでの時間",
+    "budgets.hostBackoffQuietHint": "ホストへのリクエスト停止が解除されてから、HTTP 429 のカウントを保持する時間です。既定値: {0} 分、範囲: {1}～{2} 分。",
     "work.browserChallenge": "サイトがブラウザーでの確認を要求しています。しばらくしてからもう一度お試しください。",
     "work.responseEnded": "転送が途中で終了しました",
     "work.nextDue": "次の自動再試行は {0} 以降です（操作不要。キューとソースの上限が適用されます）。",
