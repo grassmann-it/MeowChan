@@ -53,8 +53,7 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
     private string _title = string.Empty;
     private string _openingTitle = string.Empty;
     private string? _providerTitleSnapshot;
-    private string DisplayTitleLocked => !string.IsNullOrWhiteSpace(_title) ? _title
-        : _openingTitle.Length > 0 ? _openingTitle : $"{Board.ImageBoard.Name} /{Board.BoardCode}/ {ThreadId}";
+    private string DisplayTitleLocked => ThreadTitleText.Display(new ResourceId(Board.ImageBoard.Name, Board.BoardCode, ThreadId), _title, _openingTitle);
     // Preserve the public virtual Title extension point without mistaking the base
     // getter's display fallback for provider metadata. Title is synchronous: this
     // thread-local, instance-specific scope cannot change another thread's UI read.

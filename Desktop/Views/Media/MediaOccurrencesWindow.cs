@@ -81,7 +81,7 @@ internal sealed class MediaOccurrencesWindow : Window
             // A folder file is told apart by its folder's name; it has no board or thread.
             bool folderFile = entry.FolderItemId != null;
             bool threadOccurrence = !folderFile && entry.BooruPostId == null;
-            string thread = string.IsNullOrWhiteSpace(entry.ThreadTitle) ? "#" + entry.Thread.Thread : entry.ThreadTitle;
+            string thread = ThreadTitleText.Display(entry.Thread, entry.ThreadTitle, null);
             SelectableTextBlock where = new()
             {
                 Name = "MediaOccurrenceWhere",

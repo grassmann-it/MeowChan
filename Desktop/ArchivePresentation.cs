@@ -19,7 +19,7 @@ internal sealed partial record ArchiveThreadRow(ArchiveThreadSummary Summary, Th
     public ArchiveAttachmentRow? PreviewAttachment { get; init; }
     public bool HasPreviewAttachment => PreviewAttachment != null;
     public string Title => Summary.Title;
-    public string TitleOrId => string.IsNullOrWhiteSpace(Title) ? "#" + Summary.Id.Thread : Title;
+    public string TitleOrId => ThreadTitleText.Display(Summary.Id, Title, PreviewText);
     public string Identity => Summary.Id.Source + " /" + Summary.Id.Board + "/ · " + Summary.Id.Thread;
     public string Status => Summary.LastCapturedAt == null ? Texts.T("archive.mediaOnly")
         : Texts.Count("archive.postsCount", Summary.PostCount);

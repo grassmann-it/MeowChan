@@ -589,7 +589,7 @@ public partial class ArchivePage : UserControl
         UpdateReaderThreadActions();
         UpdateArchiveSelectHint();
         ArchiveContentTabs.IsVisible = _thread != null;
-        ArchiveReaderTitle.Text = _thread?.Summary.Title ?? string.Empty;
+        ArchiveReaderTitle.Text = _thread?.DisplayTitle ?? string.Empty;
         string status = _thread?.Summary.LastCapturedAt is DateTimeOffset captured
             ? Texts.Count("archive.captured", _thread.PostCount, TimestampText.List(captured), _thread.PostCount)
             : _thread != null ? Texts.T("archive.mediaOnly") : string.Empty;

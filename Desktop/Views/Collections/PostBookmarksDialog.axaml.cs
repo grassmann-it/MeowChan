@@ -196,7 +196,7 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
                 if (!_closed && !request.IsCancellationRequested && ownGeneration == generation)
                 {
                     if (target == null) SetRowStatus("bookmarks.missing");
-                    else SetRowStatus("bookmarks.available", target.View.Summary.Title);
+                    else SetRowStatus("bookmarks.available", target.View.DisplayTitle);
                 }
             }
             catch (OperationCanceledException) when (request.IsCancellationRequested) { }
@@ -429,7 +429,7 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
             PostBookmarkTarget? target = await PostBookmarkTarget.ResolveAsync(reader, key, _lifetimeToken);
             if (!IsCurrent()) return;
             _targetAvailable = target != null;
-            if (_targetAvailable) SetAvailabilityStatus("bookmarks.available", target!.View.Summary.Title);
+            if (_targetAvailable) SetAvailabilityStatus("bookmarks.available", target!.View.DisplayTitle);
             else SetAvailabilityStatus("bookmarks.missing");
         }
         catch (FileNotFoundException) { if (IsCurrent()) SetAvailabilityStatus("bookmarks.missing"); }
