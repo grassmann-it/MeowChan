@@ -122,6 +122,10 @@
                                        IsVisible="{Binding #SetupSourcesSection.IsVisible}" />
                         </StackPanel>
                     </Expander>
+                    <controls:WorkspaceEmptyState x:Name="SetupEmptyState">
+                        <TextBlock x:Name="SetupEmptyDescription" Classes="workspace-empty-text" />
+                        <Button x:Name="SetupEmptyAction" HorizontalAlignment="Left" Click="OnEmptyStateFolderFocus" />
+                    </controls:WorkspaceEmptyState>
                 </StackPanel>
             </ScrollViewer>
             <Border x:Name="DialogFrameFooter" Grid.Row="3" Classes="workspace-dialog-footer">

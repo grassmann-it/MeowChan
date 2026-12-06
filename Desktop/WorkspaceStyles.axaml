@@ -923,6 +923,11 @@
         <Thickness x:Key="Workspace.Inset.EmptyState">28</Thickness>
         <!-- Typography pass: the reading width (400, about 60 to 65 characters) instead of 360, which left one-word last lines. -->
         <x:Double x:Key="Workspace.Size.EmptyStateWidth">400</x:Double>
+        <!-- UIX-15: the display role is reserved for empty states and first run; the mascot uses the shared 64 dip runtime size. -->
+        <x:Double x:Key="Workspace.Text.Display">24</x:Double>
+        <x:Double x:Key="Workspace.LineHeight.Display">32</x:Double>
+        <x:Double x:Key="Workspace.Size.EmptyStateMascot">64</x:Double>
+        <x:Double x:Key="Workspace.Size.EmptyStateCompactWidth">560</x:Double>
         <Thickness x:Key="Workspace.Inset.Footer">16,12</Thickness>
         <Thickness x:Key="Workspace.Inset.Button">10,5</Thickness>
         <Thickness x:Key="Workspace.Inset.Chip">8,4</Thickness>
@@ -988,18 +993,46 @@
     </Style>
     <Style Selector="ProgressBar"><Setter Property="Background" Value="{DynamicResource Workspace.ProgressTrack}" /><Setter Property="Foreground" Value="{DynamicResource Workspace.Progress}" /></Style>
     <Style Selector="TextBlock.muted, SelectableTextBlock.muted"><Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" /></Style>
-    <!-- DS-P3: the empty state of a list or grid (controls:WorkspaceEmptyState): centred, one muted sentence, at most one primary action. -->
+    <!-- DS-P3/UIX-15: the empty state of a list or grid (controls:WorkspaceEmptyState): centred, one muted sentence and at most one normal action. -->
     <Style Selector="controls|WorkspaceEmptyState">
         <Setter Property="HorizontalAlignment" Value="Center" /><Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="MaxWidth" Value="{StaticResource Workspace.Size.EmptyStateWidth}" />
         <Setter Property="Margin" Value="{StaticResource Workspace.Inset.EmptyState}" />
         <Setter Property="Spacing" Value="{StaticResource Workspace.Space.12}" />
     </Style>
+    <Style Selector="Image.workspace-empty-mascot">
+        <Setter Property="Width" Value="{StaticResource Workspace.Size.EmptyStateMascot}" />
+        <Setter Property="Height" Value="{StaticResource Workspace.Size.EmptyStateMascot}" />
+        <Setter Property="HorizontalAlignment" Value="Center" /><Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBlock.workspace-empty-title">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
+        <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Display}" />
+        <Setter Property="LineHeight" Value="{StaticResource Workspace.LineHeight.Display}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="HorizontalAlignment" Value="Center" /><Setter Property="TextAlignment" Value="Center" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
     <!-- Typography pass: running text that wraps (empty states, hints under labels) gets 2 dip between its lines (about 1.4 x the
          size); LineSpacing only adds between lines, so a one-line hint keeps its height and its row does not move. -->
     <Style Selector="TextBlock.workspace-empty-text, SelectableTextBlock.workspace-empty-text">
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" /><Setter Property="LineSpacing" Value="{StaticResource Workspace.Space.2}" />
         <Setter Property="HorizontalAlignment" Value="Center" /><Setter Property="TextAlignment" Value="Center" /><Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <!-- First run uses the same state as a compact band under Details, so the source choices keep their initial viewport position. -->
+    <Style Selector="controls|WorkspaceEmptyState.workspace-empty-compact">
+        <Setter Property="Orientation" Value="Horizontal" />
+        <Setter Property="HorizontalAlignment" Value="Left" /><Setter Property="VerticalAlignment" Value="Top" />
+        <Setter Property="MaxWidth" Value="{StaticResource Workspace.Size.EmptyStateCompactWidth}" />
+        <Setter Property="Margin" Value="0" />
+        <Setter Property="Spacing" Value="{StaticResource Workspace.Space.12}" />
+    </Style>
+    <Style Selector="controls|WorkspaceEmptyState.workspace-empty-compact > StackPanel.workspace-empty-compact-content">
+        <Setter Property="Spacing" Value="{StaticResource Workspace.Space.4}" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="controls|WorkspaceEmptyState.workspace-empty-compact TextBlock.workspace-empty-title, controls|WorkspaceEmptyState.workspace-empty-compact TextBlock.workspace-empty-text">
+        <Setter Property="HorizontalAlignment" Value="Left" /><Setter Property="TextAlignment" Value="Left" />
     </Style>
     <Style Selector="TextBlock.brand"><Setter Property="FontSize" Value="19" /><Setter Property="FontWeight" Value="SemiBold" /></Style>
     <!-- A page title wraps when its column runs out (narrow-window sweep 16.11.2026): a long title in a narrow window or a long language

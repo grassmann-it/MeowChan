@@ -868,6 +868,7 @@ public sealed partial class MediaPage : UserControl
         _sizeIncludesMissing = input.IncludeMissing;
         _presentedQueryVersion = _queryVersion;
         _shown = result.Shown;
+        UpdatePanelEmptyAction();
         _mediaViewRanks = null;
         PresentPositions = result.PresentPositions;
         _shownMissing = result.ShownMissing;

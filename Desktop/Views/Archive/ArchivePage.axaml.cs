@@ -754,9 +754,15 @@ public partial class ArchivePage : UserControl
             _retainedMediaPosition = _mediaProjectionPending || _mediaLoading || _busy ? position : null;
         }
         TextBlock empty = ArchiveNoMedia;
-        empty.Text = Texts.T(_mediaLoading ? "archive.loadingMedia"
-            : _archiveFavoritesOnly ? "archive.noFavorites" : "archive.noMedia");
+        string emptyKey = _mediaLoading ? "archive.loadingMedia"
+            : _archiveFavoritesOnly ? "archive.noFavorites"
+            : (_thread?.MediaPositions.Count ?? 0) > 0 ? "archive.noMedia" : "emptyState.archive.noMediaDescription";
+        empty.Tag = emptyKey;
+        empty.Text = Texts.T(emptyKey);
+        ArchiveNoMediaState.RefreshAutomation();
         empty.IsVisible = shown.Count == 0;
+        ArchiveNoMediaState.IsVisible = shown.Count == 0;
+        LocalizeArchiveMediaEmptyState();
         int total = _thread?.MediaPositions.Count ?? 0;
         ArchiveThreadMediaTotal.IsVisible = total > 0;
         if (total > 0) ArchiveThreadMediaTotal.Text = Texts.T("thread.media.total", total);
@@ -814,6 +820,7 @@ public partial class ArchivePage : UserControl
         ArchiveResultsGallery.IsEnabled = ready && _listTotal > 0;
         RefreshArchiveResultActions();
         ApplyReaderWorkView();
+        UpdateArchiveSelectHint();
     }
     private static string PageLabel(int offset, int total) => Texts.T("archive.itemRange", total == 0 ? 0 : offset + 1, Math.Min(offset + PageSize, total), total);
 

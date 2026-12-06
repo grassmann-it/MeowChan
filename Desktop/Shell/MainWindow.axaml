@@ -402,11 +402,10 @@
                         <DataGrid.ContextMenu><ContextMenu /></DataGrid.ContextMenu>
                     </controls:RowFocusDataGrid>
                                     <controls:WorkspaceEmptyState x:Name="ThreadsEmptyPanel">
-                                        <TextBlock x:Name="ThreadsEmptyState" Tag="downloads.empty" Classes="localized workspace-empty-text"
-                                                   IsHitTestVisible="False" />
-                                        <Button x:Name="ThreadsEmptyImportButton" Classes="primary" HorizontalAlignment="Center"
+                                        <TextBlock x:Name="ThreadsEmptyState" Classes="workspace-empty-text" IsHitTestVisible="False" />
+                                        <Button x:Name="ThreadsEmptyImportButton" HorizontalAlignment="Center"
                                                 Click="OnEmptyStateImportClick" />
-                                        <Button x:Name="ThreadsEmptySearchButton" Classes="primary" HorizontalAlignment="Center"
+                                        <Button x:Name="ThreadsEmptySearchButton" HorizontalAlignment="Center"
                                                 IsVisible="False" Click="OnDownloadSearchEmptyAction" />
                                     </controls:WorkspaceEmptyState>
                                 </Grid>
@@ -448,11 +447,10 @@
                         <DataGrid.ContextMenu><ContextMenu /></DataGrid.ContextMenu>
                     </controls:RowFocusDataGrid>
                                     <controls:WorkspaceEmptyState x:Name="BoardsEmptyPanel">
-                                        <TextBlock x:Name="BoardsEmptyState" Tag="downloads.boardsEmpty" Classes="localized workspace-empty-text"
-                                                   IsHitTestVisible="False" />
-                                        <Button x:Name="BoardsEmptyImportButton" Classes="primary" HorizontalAlignment="Center"
+                                        <TextBlock x:Name="BoardsEmptyState" Classes="workspace-empty-text" IsHitTestVisible="False" />
+                                        <Button x:Name="BoardsEmptyImportButton" HorizontalAlignment="Center"
                                                 Click="OnEmptyStateImportClick" />
-                                        <Button x:Name="BoardsEmptySearchButton" Classes="primary" HorizontalAlignment="Center"
+                                        <Button x:Name="BoardsEmptySearchButton" HorizontalAlignment="Center"
                                                 IsVisible="False" Click="OnDownloadSearchEmptyAction" />
                                     </controls:WorkspaceEmptyState>
                                 </Grid>

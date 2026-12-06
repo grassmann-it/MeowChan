@@ -468,10 +468,11 @@
                 <Border x:Name="ArchiveReaderContent" Grid.Row="1" Classes="workspace-section-flush">
                     <Grid RowDefinitions="*,Auto">
                         <Grid x:Name="ReaderContentSurface">
-                            <!-- A1 (polish plan 04.12.2026, rule 2.6): the dependent reader area shows its hint centred like an empty state, without an
-                                 action; while the archive has no thread at all the list's own empty state is the only one, so this stays hidden. -->
+                            <!-- A1/UIX-15: the dependent reader area shows the themed empty state with one next step; while the archive has no
+                                 thread at all the list's own empty state is the only one, so this stays hidden. -->
                             <controls:WorkspaceEmptyState x:Name="ArchiveSelectHintState">
-                                <TextBlock x:Name="ArchiveSelectHint" Tag="archive.select" Classes="workspace-empty-text localized" />
+                                <TextBlock x:Name="ArchiveSelectHint" Classes="workspace-empty-text localized" />
+                                <Button x:Name="ArchiveSelectHintAction" HorizontalAlignment="Center" Click="OnArchiveSelectHintActionClick" />
                             </controls:WorkspaceEmptyState>
                             <TabControl x:Name="ArchiveContentTabs" AutomationProperties.AutomationId="ArchiveContentTabs" IsVisible="False">
                                 <TabItem x:Name="ArchivePostsTab" AutomationProperties.AutomationId="ArchivePostsTab" wv:WorkViewElement.Id="reader.tabs.posts" Header="Posts">
@@ -889,7 +890,10 @@
                                                     <desktop:ArchiveMediaTileView />
                                                 </DataTemplate></ListBox.ItemTemplate>
                                             </ListBox>
-                                            <TextBlock x:Name="ArchiveNoMedia" Tag="archive.noMedia" Classes="muted localized" TextWrapping="Wrap" Margin="8,32,8,8" />
+                                            <controls:WorkspaceEmptyState x:Name="ArchiveNoMediaState" IsVisible="False">
+                                                <TextBlock x:Name="ArchiveNoMedia" Classes="workspace-empty-text localized" />
+                                                <Button x:Name="ArchiveNoMediaAction" HorizontalAlignment="Center" Click="OnArchiveNoMediaActionClick" />
+                                            </controls:WorkspaceEmptyState>
                                         </Grid>
                                         <StackPanel x:Name="ArchiveMediaFooter" AutomationProperties.AutomationId="ArchiveMediaFooter" Grid.Row="2" Spacing="{StaticResource Workspace.Space.8}">
                                             <TextBlock x:Name="ArchiveRatingStatus" wv:WorkViewElement.Id="reader.media.rating-error" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" />
