@@ -27,12 +27,12 @@ internal sealed class MediaCollectionsDialog : Window
     private readonly MediaCollectionDefinition? _currentFilters;
     private readonly string? _saveDisabledReason;
     private readonly CancellationToken _lifetime;
+    private readonly bool _checkingDrop;
     private readonly Func<MediaCollectionDefinition, string> _describe;
     private readonly ListBox _list = new();
     private readonly ContextMenuHost _rowMenu;
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap };
-    private readonly WorkspaceEmptyState _empty = WorkspaceEmptyState.Create("MediaCollectionsEmpty", Texts.T("media.collections.empty"),
-        sentenceName: "MediaCollectionsEmptyText");
+    private readonly WorkspaceEmptyState _empty;
     private readonly TextBlock _prompt = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBox _name = new() { MaxLength = 240 };
     private readonly StackPanel _editor = new() { Spacing = 8, IsVisible = false };
@@ -52,10 +52,13 @@ internal sealed class MediaCollectionsDialog : Window
     private bool _closed;
 
     internal MediaCollectionsDialog(MediaCollectionStore store, MediaCollectionDefinition? currentFilters, string? saveDisabledReason,
-        CancellationToken lifetime, Func<MediaCollectionDefinition, string> describe)
+        CancellationToken lifetime, Func<MediaCollectionDefinition, string> describe, bool checkingDrop = false)
     {
         (_store, _currentFilters, _saveDisabledReason, _lifetime, _describe) = (store, currentFilters, saveDisabledReason, lifetime, describe);
-        Title = Texts.T("media.collections.title");
+        _checkingDrop = checkingDrop;
+        Title = Texts.T(checkingDrop ? "drop.collection.check" : "media.collections.title");
+        _empty = WorkspaceEmptyState.Create("MediaCollectionsEmpty",
+            Texts.T(checkingDrop ? "drop.collection.empty" : "media.collections.empty"), sentenceName: "MediaCollectionsEmptyText");
         Identify(this, "Dialog", Title);
         DialogWindow.Configure(this, DialogSize.M, modal: true);
         Identify(_list, "List", Title);
@@ -123,11 +126,12 @@ internal sealed class MediaCollectionsDialog : Window
     {
         if (_closed || _busy || _edit != Edit.None || _snapshot is null || Selected is null || _lifetime.IsCancellationRequested)
             return null;
-        return new ContextMenuBuilder()
+        var menu = new ContextMenuBuilder()
             .Named(Title ?? string.Empty)
             .Item("media.collections.open", Texts.T("media.collections.open"), OpenSelected,
-                available: _open.IsEnabled, icon: "search")
-            .Section()
+                available: _open.IsEnabled, icon: "search");
+        if (_checkingDrop) return menu;
+        return menu.Section()
             .Item("media.collections.rename", Texts.T("media.collections.rename"), () => BeginEdit(Edit.Rename),
                 available: _rename.IsEnabled, icon: "edit-2")
             .Item("media.collections.replace", Texts.T("media.collections.replace"), () => BeginEdit(Edit.Replace),
@@ -189,7 +193,7 @@ internal sealed class MediaCollectionsDialog : Window
 
     private void BeginEdit(Edit edit)
     {
-        if (_snapshot is null || _busy || _edit != Edit.None || _lifetime.IsCancellationRequested) return;
+        if (_checkingDrop || _snapshot is null || _busy || _edit != Edit.None || _lifetime.IsCancellationRequested) return;
         SavedMediaCollection? selected = Selected;
         if (edit == Edit.Save ? _currentFilters is null : selected is null) return;
         if (edit == Edit.Replace && _currentFilters is null) return;
@@ -339,13 +343,15 @@ internal sealed class MediaCollectionsDialog : Window
         _empty.IsVisible = empty;
         _list.IsVisible = !_comparison.IsVisible && !empty;
         _list.IsEnabled = list && ready;
-        _save.IsVisible = _open.IsVisible = _rename.IsVisible = _replace.IsVisible = _delete.IsVisible = _close.IsVisible = list;
+        _open.IsVisible = _close.IsVisible = list;
+        _save.IsVisible = _rename.IsVisible = _replace.IsVisible = _delete.IsVisible = list && !_checkingDrop;
         _cancel.IsVisible = _confirm.IsVisible = !list;
         _name.IsVisible = _edit is Edit.Save or Edit.Rename;
         _name.IsEnabled = ready;
         _save.IsEnabled = list && ready && _currentFilters is not null;
-        _open.IsEnabled = _rename.IsEnabled = _delete.IsEnabled = list && ready && Selected is not null;
-        _replace.IsEnabled = _open.IsEnabled && _currentFilters is not null;
+        _open.IsEnabled = list && ready && Selected is not null;
+        _rename.IsEnabled = _delete.IsEnabled = !_checkingDrop && _open.IsEnabled;
+        _replace.IsEnabled = !_checkingDrop && _open.IsEnabled && _currentFilters is not null;
         _cancel.IsEnabled = !_busy;
         _confirm.IsEnabled = ready && !list && (!_name.IsVisible || ValidName())
             && (_editId is not { } id || _snapshot!.Searches.Any(search => search.Id == id));

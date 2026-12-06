@@ -126,6 +126,8 @@ public sealed partial class MediaPage
     private List<FilterChip> ActiveFilterChips()
     {
         List<FilterChip> chips = new();
+        if (_collectionMembers is not null)
+            chips.Add(new FilterChip("collectionMembers", Texts.T("drop.collection.scope"), ClearCollectionMembers));
         bool modeShown = false;
         void AddMode()
         {

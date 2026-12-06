@@ -39,8 +39,8 @@ public partial class MainWindow
         try
         {
             if ((indexed.BooruPostId != null || BooruMediaIdentity.IsProviderNamespace(indexed.Thread))
-                && (indexed.BooruIdentity is not { } post
-                    || !await Task.Run(() => session.ReadLocalMediaBoundary().ReasonFor(post) == BooruContentReason.Allowed, token))) return;
+                && (indexed.BooruIdentity is not { } booruIdentity
+                    || !await Task.Run(() => session.ReadLocalMediaBoundary().ReasonFor(booruIdentity) == BooruContentReason.Allowed, token))) return;
             if (!Current()) return;
             MediaOriginalDragFile? verified = null;
             bool WorkerCurrent() => !token.IsCancellationRequested && contentGeneration == GalleryContentGeneration();
@@ -59,11 +59,11 @@ public partial class MainWindow
                 return;
             }
 
-            IStorageProvider provider = StorageProvider;
+            IStorageProvider storageProvider = StorageProvider;
             // The Linux window's Avalonia fallback lazily chooses its provider on the UI context.
             using IStorageFile? file = OperatingSystem.IsLinux()
-                ? await provider.TryGetFileFromPathAsync(offer.Path)
-                : await Task.Run(() => provider.TryGetFileFromPathAsync(offer.Path), token);
+                ? await storageProvider.TryGetFileFromPathAsync(offer.Path)
+                : await Task.Run(() => storageProvider.TryGetFileFromPathAsync(offer.Path), token);
             if (!Current()) return;
             Task<bool> RegistrationCurrent(CancellationToken cancellation) =>
                 MediaOriginalDragFile.IsRegistrationCurrentAsync(session, indexed, original.Asset, cancellation);

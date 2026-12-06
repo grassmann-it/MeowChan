@@ -218,7 +218,7 @@ public sealed partial class MediaPage : UserControl
         _albumScope.HorizontalAlignment = HorizontalAlignment.Left;
         _albumScope.Click += (_, _) => ChangeAlbumScope(null);
         _headerBody.Children.Add(_albumScope);
-        _pageHeader.Children.Add(_albumDrop);
+        _pageHeader.Children.Add(_dropDestinations);
         _headerBody.Children.Add(BuildFilterChipRow()); _headerBody.Children.Add(_filterError); _headerBody.Children.Add(_filterRetry); _headerBody.Children.Add(BuildQueryHint()); _headerBody.Children.Add(BuildStatusRow(_status));
         _headerBody.Children.Add(filterSurface);
         _headerBody.Children.Add(BuildExportAllAsk());
@@ -468,6 +468,7 @@ public sealed partial class MediaPage : UserControl
         // the Booru catalog, so a presentation with source tags always runs off the UI thread).
         internal MediaPageTermFilter? PageTerms { get; init; }
         internal Func<IReadOnlyList<MediaLibraryEntry>, int, CancellationToken, Task<ScopedAlbumMembers>>? ResolveAlbum { get; init; }
+        internal IReadOnlySet<MediaAlbumMemberKey>? CollectionMembers { get; init; }
         internal MediaOrientationFilter? OrientationMatches { get; init; }
         internal IReadOnlySet<TagQueueKey>? Queue { get; init; }
         internal Func<MediaSourceTagIndex?>? SourceTags { get; init; }
@@ -519,7 +520,7 @@ public sealed partial class MediaPage : UserControl
         long revision = NextFilterRevision();
         PresentInputs inputs = CapturePresentInputs() with { KeepView = keepView };
         inputs = inputs with { TagBase = CaptureTagBase(inputs) };
-        RefreshThreadMedia(inputs.Filter);
+        RefreshThreadMedia(inputs.CollectionMembers is null ? inputs.Filter : null);
         // Source tags read the Booru catalog: its first read (tens of MiB) never happens on the UI thread (see WarmBooruCatalog).
         if (inputs.ResolveAlbum is null && inputs.All.Count < BackgroundPresentEntries && inputs.Holder?.NeedsBoundaryRead != true
             && inputs.OrientationMatches == null
@@ -538,7 +539,9 @@ public sealed partial class MediaPage : UserControl
         _presentPendingKeepsView = keepView;
         UpdateSizeOverview();
         UpdateSelectionBar();
-        if (boundaryChanged && _tiles.Count != 0)
+        bool newCollectionCheck = inputs.CollectionMembers is not null
+            && !ReferenceEquals(inputs.CollectionMembers, _lastPresent?.Inputs.CollectionMembers);
+        if ((boundaryChanged || newCollectionCheck) && _tiles.Count != 0)
         {
             // Retire the old rows and sidebar before the worker reads the newly restricted catalog or album.
             PresentInputs cleared = inputs with { All = [], Holder = null, KeepView = false, TagBase = null, RejectsOnly = inputs.RejectsOnly && inputs.RejectRevision != null, LoadRejects = null };
@@ -625,6 +628,7 @@ public sealed partial class MediaPage : UserControl
         {
             PageTerms = pageTerms,
             ResolveAlbum = CaptureAlbumScope(snapshot?.Complete != true || _contentProfile?.Filter is not null),
+            CollectionMembers = _collectionMembers,
             OrientationMatches = CaptureOrientationFilter(),
             SearchText = _nameFilter.Text,
             Queue = pageTerms?.NeedsQueue == true ? _queueKeys : null,
@@ -651,6 +655,18 @@ public sealed partial class MediaPage : UserControl
         // P-058: a change of the own tags alone is patched onto the published presentation when that is exact (MediaPage.RasterRows.cs).
         if (album is null && TryPatchTagDelta(input, input.RowStates, token) is { } patched) return patched;
         (IReadOnlyList<MediaLibraryEntry> all, int boundaryHidden) = input.Holder?.Visible ?? (input.All, 0);
+        if (input.CollectionMembers is { } members)
+        {
+            List<MediaLibraryEntry> scoped = [];
+            foreach (MediaLibraryEntry entry in all)
+            {
+                token.ThrowIfCancellationRequested();
+                if (MatchesCollectionMember(entry, members)) scoped.Add(entry);
+            }
+            all = scoped;
+            boundaryHidden = 0;
+            input = input with { Holder = null, UserOrder = null };
+        }
         if (album is not null)
         {
             all = album.Members.Where(member => member.Tile is not null).SelectMany(member => member.Tile!.Occurrences)
@@ -676,7 +692,8 @@ public sealed partial class MediaPage : UserControl
             try
             {
                 MediaLibraryFilter filter = input.Filter!;
-                filterActive = album is not null || !filter.IsEmpty || input.PageTerms != null || input.OrientationMatches != null || input.RejectsOnly;
+                filterActive = album is not null || input.CollectionMembers is not null || !filter.IsEmpty
+                    || input.PageTerms != null || input.OrientationMatches != null || input.RejectsOnly;
                 // P-058: the scan itself looks at the token, so a replaced filter revision stops inside the loop.
                 MediaLibraryFilterResult result = MediaLibraryFilterEngine.Evaluate(all, filter, input.UserData, input.Audio, token);
                 passing = result.Passing;
@@ -948,7 +965,7 @@ public sealed partial class MediaPage : UserControl
             : CountPhrases.MediaSummary(_shown.Count, threads, missing));
         if (_unavailableAlbumMembers > 0)
             parts.Add(Texts.T("media.albums.scopeUnavailable", _unavailableAlbumMembers.ToString("N0", Texts.Culture)));
-        if (_scopedAlbum is null)
+        if (_scopedAlbum is null && _collectionMembers is null)
         {
             if (ThreadMediaSummary() is { } threadMedia) parts.Add(threadMedia);
             if (_snapshot != null && _providerEntries - _boundaryHidden is > 0 and int provider)
