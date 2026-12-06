@@ -23,7 +23,7 @@ public partial class MainWindow
     private void InitializeSystemNotifications()
     {
         DisposeSystemNotifications();
-        _systemNotifications = SystemNotificationCoordinator.CreateDefault(
+        _systemNotifications = new SystemNotificationCoordinator(
             readSettings: () => SystemNotificationSettings.From(_config),
             isInForeground: IsApplicationInForeground,
             showFallback: ShowSystemNotificationFallback);
