@@ -2860,18 +2860,17 @@ sind davon getrennt; der Schalter pausiert keine Suchbeobachtungen.
 
 Normal HTTP traffic, including source requests, downloads and update checks,
 uses the system proxy settings. Booru requests that carry
-account credentials (including account verification) and requests to the
-plugin marketplace connect directly, without using the system proxy. If the
-HTTP client cannot establish a proxy tunnel, **Status → Diagnostics** shows
-**Proxy tunnel failed**. Any HTTP status shown for this error comes from the proxy.
+account credentials (including account verification) connect directly, without
+using the system proxy. If the HTTP client cannot establish a proxy tunnel,
+**Status → Diagnostics** shows **Proxy tunnel failed**. Any HTTP status shown
+for this error comes from the proxy.
 
 Normale HTTP-Anfragen, etwa Quellenanfragen, Downloads und Updateprüfungen,
 folgen den Systemproxy-Einstellungen. Booru-Anfragen mit
-Kontozugangsdaten (einschließlich Kontoprüfungen) und Anfragen an den
-Plugin-Marktplatz gehen direkt und nutzen den Systemproxy nicht. Kann der
-HTTP-Client keinen Proxy-Tunnel aufbauen, zeigt **Status → Diagnose**
-**Proxy-Tunnel fehlgeschlagen** an. Ein dabei angezeigter HTTP-Status stammt
-vom Proxy.
+Kontozugangsdaten (einschließlich Kontoprüfungen) gehen direkt und nutzen den
+Systemproxy nicht. Kann der HTTP-Client keinen Proxy-Tunnel aufbauen, zeigt
+**Status → Diagnose** **Proxy-Tunnel fehlgeschlagen** an. Ein dabei
+angezeigter HTTP-Status stammt vom Proxy.
 
 <!-- RELEASE-GALLERY-1.2.0:START:help-status -->
 <!--
