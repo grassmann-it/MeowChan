@@ -33,7 +33,10 @@ public static class Texts
 
     // Bound the uncompressed input before parsing, and bound the number of entries even for small files.
     internal const int MaximumPackBytes = 2 * 1024 * 1024;
-    internal const int MaximumPackKeys = 10000;
+    // Raised from 10000 for TS-30: the cs and pl packs already held 7512 entries at 10000, which is above the three-quarter
+    // guard of BundledLanguagePackTests, and the mascot texts of every pack added 40 more. 12000 leaves headroom for the
+    // remaining 1.2.0 packages; the byte ceiling is unchanged and still the tighter bound.
+    internal const int MaximumPackKeys = 12000;
     internal const string BundledPackResourcePrefix = "MeowChan.Desktop.Localization.Packs.";
     private static readonly CultureInfo EnglishCulture = CultureInfo.GetCultureInfo("en");
     private static readonly object Gate = new object();
