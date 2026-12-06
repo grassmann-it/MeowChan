@@ -30,6 +30,8 @@ internal sealed partial class BooruWorkbenchView : IAsyncDisposable
 
     private void DismissResultViewer() => _resultViewer?.Close();
 
+    private void RefreshResultViewerSampleSettings() => _resultViewer?.RefreshSampleSettings();
+
     internal bool OpenResultViewer(string postId)
     {
         BooruSearchView view = _model.Search.View;

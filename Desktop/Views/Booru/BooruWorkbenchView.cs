@@ -1056,8 +1056,10 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
 
         int decodeEdge = _resultView == BooruResultView.List ? ListDecodeEdge : 0;
         BooruGallerySampleLimits previews = ReadGallerySampleSettings();
+        // The layout key governs thumbnail rebuilding. Both gallery hosts refresh their own display limits.
+        bool hasThumbnails = _resultView != BooruResultView.Gallery;
         var layout = (Texts.Language, view.Status, view.Page, view.ExecutedPostId, ListLayout, TagsShown(),
-            HiddenTagTooltipLimit, decodeEdge, previews.Bytes, previews.MaximumPixels);
+            HiddenTagTooltipLimit, decodeEdge, hasThumbnails ? previews.Bytes : 0, hasThumbnails ? previews.MaximumPixels : 0);
         bool rebuild = force || layout != _resultsLayout || _renderedResultRevision != view.ResultRevision
             || ResultActionsChanged(shown);
         if (rebuild)

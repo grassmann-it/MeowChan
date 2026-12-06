@@ -50,6 +50,9 @@ public sealed class ReaderMediaSidebarLayoutTests
                 long now = System.Diagnostics.Stopwatch.GetTimestamp();
                 long expiry = now + 60 * System.Diagnostics.Stopwatch.Frequency;
                 panel.ObserveIdle(expiry);
+                // Complete an optional surface fade using the same clock as the idle observation.
+                expiry += 10 * System.Diagnostics.Stopwatch.Frequency;
+                panel.ObserveIdle(expiry);
                 window.UpdateLayout();
                 bool footerVisible = pinned || !autoHide;
                 Assert.Equal(!autoHide, panel.HeaderRow.IsEffectivelyVisible);
