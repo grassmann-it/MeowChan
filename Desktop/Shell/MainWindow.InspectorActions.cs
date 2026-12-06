@@ -50,79 +50,75 @@ public partial class MainWindow
 
     private void ApplyInspectorReadAndGallery()
     {
-        LocalizeInspectorRead();
-        LocalizeInspectorGallery();
-    }
-
-    private string? InspectorLocalActionReason(bool thread, bool single)
-    {
-        if (!thread || !single) return null;
-        if (!_restoreCompleted) return Texts.T("menu.unavailable.restoring");
-        if (WorkspaceCommandBusy || _selectionCommandRunning) return Texts.T("menu.unavailable.busy");
-        return InspectorReadReason();
-    }
-
-    private void RefreshInspectorGalleryAction(bool thread, bool single)
-    {
-        string? reason = InspectorLocalActionReason(thread, single);
-        bool ready = thread && single && _restoreCompleted && !WorkspaceCommandBusy && !_selectionCommandRunning;
-        InspectorGallery.IsEnabled = ready && reason == null;
-        string readTip = CommandBindings.Tooltip("thread.read", reason);
-        ToolTip.SetTip(InspectorReadPosts, readTip);
-        ToolTip.SetShowOnDisabled(InspectorReadPosts, true);
-        AutomationProperties.SetHelpText(InspectorReadPosts, readTip);
-        string galleryTip = CommandBindings.Tooltip("gallery.open", reason);
-        ToolTip.SetTip(InspectorGallery, galleryTip);
-        ToolTip.SetShowOnDisabled(InspectorGallery, true);
-        AutomationProperties.SetHelpText(InspectorGallery, galleryTip);
+        if (_isClosing) return;
+        // Keep any disabled-reason tooltip ("Nothing captured yet" / busy / restoring) when localization runs independently of RefreshWorkspaceInspector.
+        string? reason = InspectorLocalActionReason(SingleSelectedThread());
+        PresentInspectorRead(reason);
+        PresentInspectorGallery(reason);
     }
 
     private void LocalizeInspectorRead()
     {
         if (_isClosing) return;
-        // Keep any disabled-reason tooltip ("Nothing captured yet" / busy / restoring) when localization runs independently of RefreshWorkspaceInspector.
-        bool isSingleThread = GetWorkspaceSelection() is ThreadRow && SelectedThreads().Length == 1;
-        string? reason = InspectorLocalActionReason(isSingleThread, isSingleThread);
+        PresentInspectorRead(InspectorLocalActionReason(SingleSelectedThread()));
+    }
+
+    private void LocalizeInspectorGallery()
+    {
+        if (_isClosing) return;
+        PresentInspectorGallery(InspectorLocalActionReason(SingleSelectedThread()));
+    }
+
+    private void PresentInspectorRead(string? reason)
+    {
         PresentInspectorAction(InspectorReadPosts, "thread.read", Texts.T("detail.read"),
             tip: CommandBindings.Tooltip("thread.read", reason));
         ToolTip.SetShowOnDisabled(InspectorReadPosts, true);
         CommandBindings.ObservePresentation(InspectorReadPosts, LocalizeInspectorRead);
     }
 
-    private void LocalizeInspectorGallery()
+    private void PresentInspectorGallery(string? reason)
     {
-        if (_isClosing) return;
-        bool isSingleThread = GetWorkspaceSelection() is ThreadRow && SelectedThreads().Length == 1;
-        string? reason = InspectorLocalActionReason(isSingleThread, isSingleThread);
         PresentInspectorAction(InspectorGallery, "gallery.open", Texts.T("command.gallery.open.compact"),
             tip: CommandBindings.Tooltip("gallery.open", reason));
         ToolTip.SetShowOnDisabled(InspectorGallery, true);
         CommandBindings.ObservePresentation(InspectorGallery, LocalizeInspectorGallery);
     }
 
-    private string? InspectorCheckReason(bool? canCheckOverride = null)
+    private string? InspectorCheckReason(bool hasSelection, bool canCheck)
+    {
+        if (!hasSelection) return null;
+        if (!_restoreCompleted) return Texts.T("menu.unavailable.restoring");
+        if (WorkspaceCommandBusy) return Texts.T("menu.unavailable.busy");
+        if (canCheck) return null;
+        return Texts.T(_session.Projection.IsPaused ? "check.paused" : "menu.unavailable.nothingToCheck");
+    }
+
+    private string? InspectorCheckReason()
     {
         object? selected = GetWorkspaceSelection();
         if (selected == null) return null;
         if (!_restoreCompleted) return Texts.T("menu.unavailable.restoring");
         if (WorkspaceCommandBusy) return Texts.T("menu.unavailable.busy");
-        bool canCheck = canCheckOverride ?? (selected is ThreadRow
+        bool canCheck = selected is ThreadRow
             ? SelectedThreads().Any(row => _session.CanRequestCheck(new(DiagnosticTargetKind.Thread, row.WatchId)))
-            : SelectedBoards().Any(row => _session.CanRequestCheck(new(DiagnosticTargetKind.Board, row.WatchId))));
-        if (canCheck) return null;
-        return Texts.T(_session.Projection.IsPaused ? "check.paused" : "menu.unavailable.nothingToCheck");
+            : SelectedBoards().Any(row => _session.CanRequestCheck(new(DiagnosticTargetKind.Board, row.WatchId)));
+        return InspectorCheckReason(hasSelection: true, canCheck);
     }
 
-    private void LocalizeInspectorCheck() => ApplyInspectorCheck(canCheck: null);
+    private void LocalizeInspectorCheck() => PresentInspectorCheck(InspectorCheckReason());
 
-    private void ApplyInspectorCheck(bool? canCheck)
+    private void ApplyInspectorCheck(bool canCheck) =>
+        PresentInspectorCheck(InspectorCheckReason(hasSelection: true, canCheck));
+
+    private void PresentInspectorCheck(string? reason)
     {
         if (_isClosing) return;
         // The full label names the action in the accessible name and the tooltip (it also says why a board checks differently);
         // the row itself shows the short form, which buys a label in the languages whose full label does not fit.
         string label = Texts.T(_inspectorCheckIsThread ? "check.action" : "check.boardAction");
         PresentInspectorAction(InspectorCheckButton, "watch.check", Texts.T("detail.check"), name: label,
-            tip: CommandBindings.Tooltip("watch.check", InspectorCheckReason(canCheck), visibleLabel: label));
+            tip: CommandBindings.Tooltip("watch.check", reason, visibleLabel: label));
         ToolTip.SetShowOnDisabled(InspectorCheckButton, true);
         CommandBindings.ObservePresentation(InspectorCheckButton, LocalizeInspectorCheck);
     }

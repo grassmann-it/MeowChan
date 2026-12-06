@@ -528,8 +528,7 @@ public partial class MainWindow
         }
 
         bool isThread = selected is ThreadRow;
-        RefreshInspectorLocalActions(isThread, single);
-        RefreshInspectorGalleryAction(isThread, single);
+        RefreshInspectorLocalActions(single ? selected as ThreadRow : null);
         InspectorSourceDetails.IsVisible = single;
         InspectorMediaSection.IsVisible = isThread;
         InspectorStatusChip.IsVisible = single;
