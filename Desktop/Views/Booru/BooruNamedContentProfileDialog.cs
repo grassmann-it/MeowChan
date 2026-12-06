@@ -23,6 +23,35 @@ internal sealed class BooruNamedContentProfileDialog : Window
     internal static string DisplayName(BooruNamedContentProfile profile) =>
         profile.Name ?? Texts.T("booru.content.profiles.default");
 
+    internal static bool IsGlobalRule(BooruContentRuleLocation rule) =>
+        rule.SourceId is null && rule.InstanceId is null;
+
+    internal static (int Start, int Length)? LineSpan(string? text, int lineNumber)
+    {
+        if (string.IsNullOrEmpty(text) || lineNumber < 1)
+            return null;
+
+        int currentLine = 1;
+        int index = 0;
+        while (index < text.Length)
+        {
+            int start = index;
+            while (index < text.Length && text[index] is not '\r' and not '\n')
+                index++;
+            if (currentLine == lineNumber)
+                return (start, index - start);
+            if (index < text.Length)
+            {
+                if (text[index] == '\r' && index + 1 < text.Length && text[index + 1] == '\n')
+                    index += 2;
+                else
+                    index++;
+            }
+            currentLine++;
+        }
+        return null;
+    }
+
     internal BooruNamedContentProfileDialog(BooruContentProfileSnapshot snapshot, Func<BooruContentProfilesEdit, Task> save)
     {
         Title = Texts.T("booru.content.profiles.title");
@@ -171,14 +200,17 @@ internal sealed class BooruNamedContentProfileDialog : Window
             busy = true;
             body.IsEnabled = confirm.IsEnabled = cancel.IsEnabled = false;
             bool saved = false;
+            int? invalidGlobalLine = null;
             try { await save(new(snapshot, editing, profiles.ToArray())); saved = true; }
             catch (BooruContentRuleException error)
             {
-                if (error.ProfileId is { } id && editing != id)
+                if (error.ProfileId is { } id && editing != id && profiles.Any(profile => profile.Id == id))
                 {
                     editing = id;
                     ShowDraft();
                 }
+                if (IsGlobalRule(error.Rule) && (error.ProfileId is null || error.ProfileId == editing))
+                    invalidGlobalLine = error.Rule.Line;
                 SetStatus(Texts.T("booru.content.invalidRule", error.Rule.Line));
             }
             catch (BooruContentRevisionException) { SetStatus(Texts.T("booru.content.profiles.changed")); }
@@ -189,6 +221,16 @@ internal sealed class BooruNamedContentProfileDialog : Window
             }
             finally { busy = false; body.IsEnabled = confirm.IsEnabled = cancel.IsEnabled = true; }
             if (saved) Close(true);
+            else if (invalidGlobalLine is { } line)
+            {
+                blacklist.Focus();
+                if (LineSpan(blacklist.Text, line) is { } span)
+                {
+                    blacklist.CaretIndex = span.Start + span.Length;
+                    blacklist.SelectionStart = span.Start;
+                    blacklist.SelectionEnd = span.Start + span.Length;
+                }
+            }
         };
         cancel.Click += (_, _) => Close(false);
         Closing += (_, args) => args.Cancel = busy;
