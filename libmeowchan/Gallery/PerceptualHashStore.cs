@@ -2,6 +2,7 @@ using System;
 using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using Microsoft.Data.Sqlite;
 using MeowChan.Persistence;
@@ -13,6 +14,8 @@ internal sealed class PerceptualHashStore(string profile, int maxMiB)
 {
     internal const string FileName = "media-phash.db";
     private const int Version = 1;
+    // The v1 kind column is already part of the primary key. Old readers only load 'photo'.
+    private const string VideoPosterKindPrefix = "video-poster:";
     private readonly string _path = Path.Combine(profile, FileName);
     internal ConcurrentDictionary<PhotoHashKey, ulong> Hashes { get; } = new();
     private volatile bool _full;
@@ -79,14 +82,17 @@ internal sealed class PerceptualHashStore(string profile, int maxMiB)
             || (long)Scalar(db, "SELECT count(*) FROM sqlite_schema WHERE name='photo_hashes' AND type='table'")! != 1)
             throw new InvalidDataException("Invalid photo hash cache.");
         using SqliteCommand query = db.CreateCommand();
-        query.CommandText = "SELECT sha, length, hash FROM photo_hashes WHERE algorithm=$algorithm AND kind='photo'";
+        query.CommandText = "SELECT sha, length, hash, kind FROM photo_hashes WHERE algorithm=$algorithm AND (kind='photo' OR kind GLOB 'video-poster:*')";
         query.Parameters.AddWithValue("$algorithm", PerceptualHash.Algorithm);
         using SqliteDataReader rows = ReadRows(query);
         while (rows.Read())
         {
             token.ThrowIfCancellationRequested();
             if (rows.GetValue(2) is not byte[] { Length: 8 } hash) throw new InvalidDataException("Invalid photo hash.");
-            Hashes[new(rows.GetString(0), rows.GetInt64(1))] = BinaryPrimitives.ReadUInt64BigEndian(hash);
+            string kind = rows.GetString(3);
+            string? poster = kind == "photo" ? null : kind[VideoPosterKindPrefix.Length..];
+            if (poster != null && (poster.Length != 64 || !poster.All(char.IsAsciiHexDigit))) continue;
+            Hashes[new(rows.GetString(0), rows.GetInt64(1), poster)] = BinaryPrimitives.ReadUInt64BigEndian(hash);
         }
         return true;
     }
@@ -99,8 +105,9 @@ internal sealed class PerceptualHashStore(string profile, int maxMiB)
             throw new IOException("The photo hash cache version changed.");
         Scalar(db, $"PRAGMA max_page_count={PageLimit(db)}");
         using SqliteCommand write = db.CreateCommand();
-        write.CommandText = "INSERT OR IGNORE INTO photo_hashes VALUES ($algorithm,'photo',$sha,$length,$hash)";
+        write.CommandText = "INSERT OR IGNORE INTO photo_hashes VALUES ($algorithm,$kind,$sha,$length,$hash)";
         write.Parameters.AddWithValue("$algorithm", PerceptualHash.Algorithm);
+        write.Parameters.AddWithValue("$kind", key.PosterSha256 == null ? "photo" : VideoPosterKindPrefix + key.PosterSha256);
         write.Parameters.AddWithValue("$sha", key.Sha256);
         write.Parameters.AddWithValue("$length", key.Length);
         byte[] bytes = new byte[8];

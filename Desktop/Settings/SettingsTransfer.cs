@@ -259,6 +259,7 @@ public static class SettingsTransfer
             FolderSourceHashParallelism = source.FolderSourceHashParallelism,
             FolderSourceHashReadMiBPerMinute = source.FolderSourceHashReadMiBPerMinute,
             PhotoHashEnabled = source.PhotoHashEnabled,
+            PhotoHashVideoPostersEnabled = source.PhotoHashVideoPostersEnabled,
             PhotoHashDistance = source.PhotoHashDistance,
             PhotoHashMaxResults = source.PhotoHashMaxResults,
             PhotoHashCpuPercent = source.PhotoHashCpuPercent,

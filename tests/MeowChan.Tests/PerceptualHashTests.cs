@@ -87,6 +87,29 @@ public sealed class PerceptualHashTests
     }
 
     [Fact]
+    public void VideoPosterAndPhotoRowsCoexistInV1AndRequireBothExactDigests()
+    {
+        using TempDirectory profile = new();
+        string path = Path.Combine(profile.Path, PerceptualHashStore.FileName);
+        var original = new PhotoHashKey(new string('a', 64), 123);
+        var poster = original with { PosterSha256 = new string('b', 64) };
+        PerceptualHashStore v1 = new(profile.Path, 8);
+        Assert.True(v1.Initialize(CancellationToken.None));
+        v1.Remember(original, 17);
+        PerceptualHashStore writer = new(profile.Path, 8);
+        Assert.True(writer.Initialize(CancellationToken.None));
+        writer.Remember(poster, 23);
+        PerceptualHashStore reopened = new(profile.Path, 8);
+        Assert.True(reopened.Initialize(CancellationToken.None));
+        Assert.Equal(17UL, reopened.Hashes[original]);
+        Assert.Equal(23UL, reopened.Hashes[poster]);
+        Assert.False(reopened.Hashes.ContainsKey(poster with { Sha256 = new string('c', 64) }));
+        Assert.False(reopened.Hashes.ContainsKey(poster with { PosterSha256 = new string('c', 64) }));
+        Assert.Equal(1L, ExecuteSql(path, "SELECT count(*) FROM photo_hashes WHERE kind='photo'"));
+        Assert.Equal(1L, ExecuteSql(path, "PRAGMA user_version"));
+    }
+
+    [Fact]
     public void TwoConsumersCannotEachSpendTheSameReadCredit()
     {
         TestClock clock = new();

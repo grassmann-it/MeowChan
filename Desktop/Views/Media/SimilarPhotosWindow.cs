@@ -28,6 +28,8 @@ internal enum SimilarPhotosViewState
     Indexing,
     Disabled,
     SourceUnavailable,
+    NoPoster,
+    VideoPostersDisabled,
     IndexUnavailable,
     Withdrawn,
     Failed
@@ -48,7 +50,8 @@ internal sealed record SimilarPhotosServices(
     Func<MediaLibraryEntry, long, CancellationToken, Task>? OpenEntryAsync,
     Func<MediaLibraryEntry, long, CancellationToken, Task>? ShowInThreadAsync,
     Action? OpenSettings,
-    string? SourceName = null);
+    string? SourceName = null,
+    bool SourceIsVideo = false);
 
 /// <summary>Pure display helpers for perceptual-hash distance, similarity percentage, index coverage and locations.</summary>
 internal static class SimilarPhotoFormatting
@@ -73,6 +76,8 @@ internal static class SimilarPhotoFormatting
         PhotoHashSearchStatus.Indexing => Texts.T("phash.status.indexing", indexedCount, eligibleCount),
         PhotoHashSearchStatus.Disabled => Texts.T("phash.status.disabled"),
         PhotoHashSearchStatus.SourceUnavailable => Texts.T("phash.status.sourceUnavailable"),
+        PhotoHashSearchStatus.NoPoster => Texts.T("phash.status.noPoster"),
+        PhotoHashSearchStatus.VideoPostersDisabled => Texts.T("phash.status.videoPostersDisabled"),
         PhotoHashSearchStatus.IndexUnavailable => Texts.T("phash.status.indexUnavailable"),
         _ => Texts.T("phash.status.failed")
     };
@@ -113,7 +118,8 @@ internal static class SimilarPhotoFormatting
         return string.Join(" · ", new[]
         {
             entry.Name ?? entry.MediaId ?? entry.AssetId ?? string.Empty,
-            catalog ? string.Empty : entry.PostId == null ? Texts.T("media.tile.unassigned") : "#" + entry.PostId
+            catalog ? string.Empty : entry.PostId == null ? Texts.T("media.tile.unassigned") : "#" + entry.PostId,
+            entry.Kind == SavedMediaKind.Video ? Texts.T("phash.match.videoPoster") : string.Empty
         }.Where(part => part.Length > 0));
     }
 }
@@ -362,7 +368,6 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         _state = SimilarPhotosViewState.Withdrawn;
         _actionStatus.IsVisible = false;
         _actionStatus.Text = string.Empty;
-        UpdateWindowTitle();
         ApplyStateText();
     }
 
@@ -401,14 +406,13 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
                 PhotoHashSearchStatus.Indexing => SimilarPhotosViewState.Indexing,
                 PhotoHashSearchStatus.Disabled => SimilarPhotosViewState.Disabled,
                 PhotoHashSearchStatus.SourceUnavailable => SimilarPhotosViewState.SourceUnavailable,
+                PhotoHashSearchStatus.NoPoster => SimilarPhotosViewState.NoPoster,
+                PhotoHashSearchStatus.VideoPostersDisabled => SimilarPhotosViewState.VideoPostersDisabled,
                 PhotoHashSearchStatus.IndexUnavailable => SimilarPhotosViewState.IndexUnavailable,
                 _ => SimilarPhotosViewState.Failed
             };
             if (result.Status == PhotoHashSearchStatus.SourceUnavailable)
-            {
                 Volatile.Write(ref _sourceName, null);
-                UpdateWindowTitle();
-            }
 
             if (result.Status is PhotoHashSearchStatus.Ready or PhotoHashSearchStatus.Indexing && result.Matches.Count > 0)
             {
@@ -468,7 +472,8 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
 
     private void StartRowThumbnailLoad(SimilarPhotoRowView row, long expectedGeneration, long revision, long revocation, CancellationToken runToken)
     {
-        if (_services.DecodeThumbnailAsync == null || Volatile.Read(ref _disposed) != 0) return;
+        // No thumbnail fallback for video matches: the Gallery's thumbnail path can generate a poster on a miss.
+        if (row.Match.Entry.Kind == SavedMediaKind.Video || _services.DecodeThumbnailAsync == null || Volatile.Read(ref _disposed) != 0) return;
         CancellationToken decodeToken = row.BeginDecode(runToken);
         row.SetDecodeTask(OpenActions.StartObserved(
             () => LoadRowThumbnailAsync(row, expectedGeneration, revision, revocation, decodeToken),
@@ -593,6 +598,8 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
     private void UpdateWindowTitle()
     {
         string? sourceName = Volatile.Read(ref _sourceName);
+        if (_services.SourceIsVideo && _state is (SimilarPhotosViewState.Ready or SimilarPhotosViewState.Indexing) && !string.IsNullOrWhiteSpace(sourceName))
+            sourceName += " · " + Texts.T("phash.match.videoPoster");
         string title = string.IsNullOrWhiteSpace(sourceName)
             ? Texts.T("phash.window.titleUnnamed")
             : Texts.T("phash.window.title", sourceName);
@@ -603,8 +610,6 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
 
     private void Localize()
     {
-        UpdateWindowTitle();
-
         _refreshButton.Content = Texts.T("phash.action.refresh");
         AutomationProperties.SetName(_refreshButton, Texts.T("phash.action.refresh"));
         _settingsButton.Content = Texts.T("phash.action.openSettings");
@@ -620,6 +625,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
 
     private void ApplyStateText()
     {
+        UpdateWindowTitle();
         switch (_state)
         {
             case SimilarPhotosViewState.Searching:
@@ -645,9 +651,11 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
                 _indexStatus.Text = SimilarPhotoFormatting.IndexStatusText(PhotoHashSearchStatus.Indexing, indexing.IndexedCount, indexing.EligibleCount);
                 _summary.Text = SimilarPhotoFormatting.ResultSummaryText(PhotoHashSearchStatus.Indexing, _rows.Count);
                 _summary.IsVisible = !string.IsNullOrEmpty(_summary.Text);
-                _indexProgress.Maximum = Math.Max(1, indexing.EligibleCount);
-                _indexProgress.Value = Math.Clamp(indexing.IndexedCount, 0, Math.Max(1, indexing.EligibleCount));
-                _indexProgress.IsVisible = indexing.EligibleCount > 0;
+                int total = indexing.EligibleCount + (indexing.VideoPosters?.WithPoster ?? 0);
+                int indexed = indexing.IndexedCount + (indexing.VideoPosters?.Indexed ?? 0);
+                _indexProgress.Maximum = Math.Max(1, total);
+                _indexProgress.Value = Math.Clamp(indexed, 0, Math.Max(1, total));
+                _indexProgress.IsVisible = total > 0;
                 _emptyMessage.Text = Texts.T("phash.results.indexingEmpty");
                 _disabledSettingsButton.IsVisible = false;
                 _emptyPanel.IsVisible = _rows.Count == 0;
@@ -670,6 +678,17 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
                 _indexProgress.IsVisible = false;
                 _emptyMessage.Text = Texts.T("phash.status.sourceUnavailable");
                 _disabledSettingsButton.IsVisible = false;
+                _emptyPanel.IsVisible = true;
+                break;
+
+            case SimilarPhotosViewState.NoPoster:
+            case SimilarPhotosViewState.VideoPostersDisabled:
+                _indexStatus.Text = Texts.T(_state == SimilarPhotosViewState.NoPoster ? "phash.status.noPoster" : "phash.status.videoPostersDisabled");
+                _summary.Text = string.Empty;
+                _summary.IsVisible = false;
+                _indexProgress.IsVisible = false;
+                _emptyMessage.Text = _indexStatus.Text;
+                _disabledSettingsButton.IsVisible = _state == SimilarPhotosViewState.VideoPostersDisabled && _services.OpenSettings != null;
                 _emptyPanel.IsVisible = true;
                 break;
 
@@ -703,6 +722,8 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
                 _emptyPanel.IsVisible = true;
                 break;
         }
+        if (_lastResult?.VideoPosters is { } coverage)
+            _indexStatus.Text += "\n" + Texts.T("phash.status.videoCoverage", coverage.Indexed, coverage.WithPoster, coverage.WithoutPoster);
     }
 
     private void ClearRows()
@@ -843,6 +864,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
             _preview = new BooruPreviewPresentation(_image, canRevealPreview);
             Border thumbnailBox = new()
             {
+                IsVisible = match.Entry.Kind != SavedMediaKind.Video,
                 Width = ThumbnailSize,
                 Height = ThumbnailSize,
                 ClipToBounds = true,

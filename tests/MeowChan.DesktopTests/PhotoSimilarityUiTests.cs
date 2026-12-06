@@ -171,10 +171,57 @@ public sealed class PhotoSimilarityUiTests : IDisposable
             }
         });
 
+    [Fact]
+    public void VideoPosterResultShowsCoverageAndNeverRequestsANewThumbnail() =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            MediaLibraryEntry video = ChanPhoto("a1", "clip.webm", "42", "p10") with { Kind = SavedMediaKind.Video };
+            bool missing = false;
+            int decodes = 0;
+            SimilarPhotosServices services = new(
+                SearchAsync: _ => Task.FromResult(missing
+                    ? new PhotoHashSearchResult(PhotoHashSearchStatus.NoPoster, 1, [], 0, 0, new(0, 0, 4))
+                    : new PhotoHashSearchResult(PhotoHashSearchStatus.Indexing, 1, [new(video, 0, 1)], 2, 2, new(1, 2, 3))),
+                ReadContentGeneration: () => 1,
+                SubscribeContentChanged: null, AllowsEntry: null, PreviewTreatment: null,
+                DecodeThumbnailAsync: (_, _, _) => { Interlocked.Increment(ref decodes); return Task.FromResult<Bitmap?>(null); },
+                ReleaseThumbnail: null, OpenEntryAsync: null, ShowInThreadAsync: null, OpenSettings: null,
+                SourceName: "source.webm", SourceIsVideo: true);
+            using SimilarPhotosWindow window = new(services);
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                await window.ActiveSearchTask.WaitAsync(BooruComponentDispatcher.Cancellation);
+                window.RefreshPreviewPresentation();
+                Dispatcher.UIThread.RunJobs();
+                TextBlock status = ByName<TextBlock>(window, "SimilarPhotosIndexStatus");
+                Assert.Contains(Texts.T("phash.status.videoCoverage", 1, 2, 3), status.Text!, StringComparison.Ordinal);
+                var file = ByName<TextBlock>(window, "SimilarPhotoFile");
+                Assert.Contains(Texts.T("phash.match.videoPoster"), file.Text!, StringComparison.Ordinal);
+                Assert.Contains(Texts.T("phash.match.videoPoster"), window.Title!, StringComparison.Ordinal);
+                Assert.Equal(0, Volatile.Read(ref decodes));
+
+                missing = true;
+                await window.StartSearch().WaitAsync(BooruComponentDispatcher.Cancellation);
+                Assert.Equal(0, window.DisplayedRowCount);
+                Assert.StartsWith(Texts.T("phash.status.noPoster"), status.Text!, StringComparison.Ordinal);
+                Assert.Contains(Texts.T("phash.status.videoCoverage", 0, 0, 4), status.Text!, StringComparison.Ordinal);
+            }
+            finally
+            {
+                window.Close();
+                Dispatcher.UIThread.RunJobs();
+            }
+        });
+
     [Theory]
     [InlineData(nameof(PhotoHashSearchStatus.Disabled), nameof(SimilarPhotosViewState.Disabled))]
     [InlineData(nameof(PhotoHashSearchStatus.SourceUnavailable), nameof(SimilarPhotosViewState.SourceUnavailable))]
     [InlineData(nameof(PhotoHashSearchStatus.IndexUnavailable), nameof(SimilarPhotosViewState.IndexUnavailable))]
+    [InlineData(nameof(PhotoHashSearchStatus.NoPoster), nameof(SimilarPhotosViewState.NoPoster))]
+    [InlineData(nameof(PhotoHashSearchStatus.VideoPostersDisabled), nameof(SimilarPhotosViewState.VideoPostersDisabled))]
     public void NonSearchableStatesLoadZeroPreviewsAndDisabledOffersSettingsAction(
         string statusName, string expectedStateName) =>
         BooruComponentDispatcher.Run(async () =>
@@ -219,8 +266,8 @@ public sealed class PhotoSimilarityUiTests : IDisposable
                 Assert.Equal(0, Volatile.Read(ref decodeCalls));
 
                 Button openSettings = ByName<Button>(window, "SimilarPhotosOpenSettings");
-                Assert.Equal(status == PhotoHashSearchStatus.Disabled, openSettings.IsVisible);
-                if (status == PhotoHashSearchStatus.Disabled)
+                Assert.Equal(status is PhotoHashSearchStatus.Disabled or PhotoHashSearchStatus.VideoPostersDisabled, openSettings.IsVisible);
+                if (status is PhotoHashSearchStatus.Disabled or PhotoHashSearchStatus.VideoPostersDisabled)
                 {
                     openSettings.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     Assert.Equal(1, settingsOpened);
@@ -1052,7 +1099,7 @@ public sealed class PhotoSimilarityUiTests : IDisposable
 
                 Texts.SetLanguage("de");
                 await BooruTestSupport.WaitAsync(() => indexStatus.Text == "5 von 10 Fotos indiziert", "German live language refresh");
-                Assert.Equal("Ähnliche Fotos: origin.jpg", window.Title);
+                Assert.Equal("Ähnliche finden: origin.jpg", window.Title);
                 Assert.Contains("4 Bit", distance.Text, StringComparison.Ordinal);
                 Assert.Equal(1, Volatile.Read(ref searches));
             }
@@ -1075,7 +1122,7 @@ public sealed class PhotoSimilarityUiTests : IDisposable
         Assert.Equal((false, MediaMenuReasons.Unavailable), PhotoSimilarityMenu.Evaluate(photo, several: false, wired: false));
         Assert.Equal((false, MediaMenuReasons.SeveralSelected), PhotoSimilarityMenu.Evaluate(photo, several: true, wired: true));
         Assert.Equal((false, MediaMenuReasons.NotSaved), PhotoSimilarityMenu.Evaluate(missing, several: false, wired: true));
-        Assert.Equal((false, Texts.T("phash.menu.reason.notPhoto")), PhotoSimilarityMenu.Evaluate(video, several: false, wired: true));
+        Assert.Equal((true, (string?)null), PhotoSimilarityMenu.Evaluate(video, several: false, wired: true));
         Assert.Equal((false, Texts.T("phash.menu.reason.notPhoto")), PhotoSimilarityMenu.Evaluate(previewOnly, several: false, wired: true));
 
         GalleryEntry galleryPhoto = GalleryEntryFor("photo.jpg", variant: "original", previewOnly: false);
@@ -1085,7 +1132,9 @@ public sealed class PhotoSimilarityUiTests : IDisposable
 
         Assert.Equal((true, (string?)null), PhotoSimilarityMenu.Evaluate(galleryPhoto, wired: true));
         Assert.Equal((false, MediaMenuReasons.Unavailable), PhotoSimilarityMenu.Evaluate(galleryPhoto, wired: false));
-        Assert.Equal((false, Texts.T("phash.menu.reason.notPhoto")), PhotoSimilarityMenu.Evaluate(galleryVideo, wired: true));
+        Assert.Equal((true, (string?)null), PhotoSimilarityMenu.Evaluate(galleryVideo, wired: true));
+        Assert.Equal((false, Texts.T("phash.menu.reason.notPhoto")), PhotoSimilarityMenu.Evaluate(
+            GalleryEntryFor("clip.webm", variant: "original", previewOnly: true), wired: true));
         Assert.Equal((false, Texts.T("phash.menu.reason.notPhoto")), PhotoSimilarityMenu.Evaluate(galleryPreviewFlag, wired: true));
         Assert.Equal((false, Texts.T("phash.menu.reason.notPhoto")), PhotoSimilarityMenu.Evaluate(galleryPreviewVariant, wired: true));
     }
@@ -1156,8 +1205,10 @@ public sealed class PhotoSimilarityUiTests : IDisposable
             Assert.Equal((decimal?)defaultValue, input.Value);
         });
 
-    [Fact]
-    public void SettingsEditorTogglesSavesRevealsAndResetsPhotoHashEnabled() =>
+    [Theory]
+    [InlineData(SettingsFieldId.PhotoHashEnabled)]
+    [InlineData(SettingsFieldId.PhotoHashVideoPostersEnabled)]
+    public void SettingsEditorTogglesSavesRevealsAndResetsPhotoHashEnabled(string id) =>
         BooruComponentDispatcher.Run(() =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -1166,20 +1217,22 @@ public sealed class PhotoSimilarityUiTests : IDisposable
             Config config = new() { DownloadPath = Path.Combine(directory.Path, "media"), PhotoHashEnabled = false };
 
             using SettingsEditor editor = new(config, candidate => { saved = candidate; return Task.CompletedTask; }) { IsAvailable = true };
-            Assert.True(editor.HasSetting(SettingsFieldId.PhotoHashEnabled));
+            Assert.True(editor.HasSetting(id));
             Assert.True(editor.HasSetting(SettingsFieldId.FolderSourceHashReadMiBPerMinute));
-            Assert.True(editor.RevealSetting(SettingsFieldId.PhotoHashEnabled));
+            Assert.True(editor.RevealSetting(id));
 
             ToggleSwitch toggle = Assert.Single(editor.GetLogicalDescendants().OfType<ToggleSwitch>(),
-                control => AutomationProperties.GetAutomationId(control) == nameof(Config.PhotoHashEnabled) + "Input");
+                control => AutomationProperties.GetAutomationId(control) == id + "Input");
             Assert.False(toggle.IsChecked == true);
-            Assert.Contains(nameof(Config.PhotoHashEnabled) + "Input", editor.ResettableInputNames);
+            Assert.Contains(id + "Input", editor.ResettableInputNames);
 
             toggle.IsChecked = true;
             ClickSave(editor);
             BooruComponentDispatcher.Wait(BooruTestSupport.WaitAsync(() => !editor.IsBusy, "photo hash toggle save"));
             Assert.False(editor.HasError, editor.ErrorMessage);
-            Assert.True(Assert.IsType<Config>(saved).PhotoHashEnabled);
+            Config stored = Assert.IsType<Config>(saved);
+            Assert.Equal(id == SettingsFieldId.PhotoHashEnabled, stored.PhotoHashEnabled);
+            Assert.Equal(id == SettingsFieldId.PhotoHashVideoPostersEnabled, stored.PhotoHashVideoPostersEnabled);
 
             editor.ResetDraft(SettingsEditor.SettingsResetScope.LimitsArchiveIndex);
             Assert.False(toggle.IsChecked == true);

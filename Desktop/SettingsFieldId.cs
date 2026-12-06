@@ -60,6 +60,7 @@ internal static class SettingsFieldId
     internal const string MediaFolders = nameof(MediaFolders);
     /// <summary>The toggle of the local photo similarity index in Storage &amp; limits.</summary>
     internal const string PhotoHashEnabled = nameof(PhotoHashEnabled);
+    internal const string PhotoHashVideoPostersEnabled = nameof(PhotoHashVideoPostersEnabled);
     /// <summary>The shared background read budget for media folder hashing and photo similarity indexing.</summary>
     internal const string FolderSourceHashReadMiBPerMinute = nameof(FolderSourceHashReadMiBPerMinute);
 

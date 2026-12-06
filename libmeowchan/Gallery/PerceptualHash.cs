@@ -6,22 +6,28 @@ using System.Threading;
 
 namespace MeowChan.Gallery;
 
-internal enum PhotoHashSearchStatus { Ready, Indexing, Disabled, SourceUnavailable, IndexUnavailable }
-internal sealed record PhotoHashMatch(MediaLibraryEntry Entry, int Distance, int OccurrenceCount);
+internal enum PhotoHashSearchStatus { Ready, Indexing, Disabled, SourceUnavailable, IndexUnavailable, NoPoster, VideoPostersDisabled }
+internal sealed record PhotoHashMatch(MediaLibraryEntry Entry, int Distance, int OccurrenceCount)
+{
+    internal PhotoHashKey Key { get; init; }
+}
+internal sealed record VideoPosterCoverage(int Indexed, int WithPoster, int WithoutPoster);
 internal sealed record PhotoHashSearchResult(PhotoHashSearchStatus Status, long ContentGeneration,
-    IReadOnlyList<PhotoHashMatch> Matches, int IndexedCount, int EligibleCount);
+    IReadOnlyList<PhotoHashMatch> Matches, int IndexedCount, int EligibleCount, VideoPosterCoverage? VideoPosters = null);
 
-internal readonly record struct PhotoHashKey(string Sha256, long Length) : IComparable<PhotoHashKey>
+internal readonly record struct PhotoHashKey(string Sha256, long Length, string? PosterSha256 = null) : IComparable<PhotoHashKey>
 {
     public int CompareTo(PhotoHashKey other)
     {
         int sha = string.CompareOrdinal(Sha256, other.Sha256);
-        return sha != 0 ? sha : Length.CompareTo(other.Length);
+        if (sha != 0) return sha;
+        int length = Length.CompareTo(other.Length);
+        return length != 0 ? length : string.CompareOrdinal(PosterSha256, other.PosterSha256);
     }
 
-    internal static PhotoHashKey? Of(MediaLibraryEntry entry, long maxBytes) =>
+    internal static PhotoHashKey? Of(MediaLibraryEntry entry, long maxBytes, SavedMediaKind kind = SavedMediaKind.Image) =>
         !entry.Historical && entry.Presence == MediaLibraryPresence.Present && entry.Variant == "original"
-        && entry.Kind == SavedMediaKind.Image && entry.Directory != null && !string.IsNullOrEmpty(entry.AssetId)
+        && !entry.IsPreviewOnly && entry.Kind == kind && entry.Directory != null && !string.IsNullOrEmpty(entry.AssetId)
         && entry.Length is long length && length > 0 && length <= maxBytes
         && entry.Sha256 is { Length: 64 } sha && sha.All(Uri.IsHexDigit)
             ? new(sha.ToLowerInvariant(), length) : null;
@@ -99,7 +105,7 @@ internal static class PerceptualHash
                 if (best.TryPeek(out _, out var worst) && priority.CompareTo(worst) >= 0) continue;
                 best.Dequeue();
             }
-            best.Enqueue(new(candidate.Entry, distance, candidate.Count), priority);
+            best.Enqueue(new(candidate.Entry, distance, candidate.Count) { Key = candidate.Key }, priority);
         }
         PhotoHashMatch[] ordered = new PhotoHashMatch[best.Count];
         for (int i = ordered.Length - 1; i >= 0; i--) ordered[i] = best.Dequeue();
@@ -119,7 +125,7 @@ internal static class PerceptualHash
                 int distance = BitOperations.PopCount(source ^ candidate.Hash);
                 var priority = (distance, candidate.Key);
                 if (distance <= threshold && priority.CompareTo(after) > 0)
-                    yield return (new(candidate.Entry, distance, candidate.Count), priority);
+                    yield return (new(candidate.Entry, distance, candidate.Count) { Key = candidate.Key }, priority);
             }
         }
 

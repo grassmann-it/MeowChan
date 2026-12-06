@@ -24,7 +24,178 @@ public sealed class PhotoHashSessionTests
         await host.StartAsync().WaitAsync(TimeSpan.FromSeconds(15));
         Assert.Equal(DesktopSessionState.Ready, host.State);
         Assert.False(host.Config.PhotoHashEnabled);
+        Assert.False(host.Config.PhotoHashVideoPostersEnabled);
         Assert.False(File.Exists(Path.Combine(profile.Path, PerceptualHashStore.FileName)));
+    }
+
+    [Fact]
+    public async Task SavedVideoPosterRequiresItsOwnOptIn()
+    {
+        using TempDirectory profile = new();
+        await using DesktopSessionHost host = OpenVideoProfile(profile.Path, videoPosters: false);
+        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(30));
+        CancellationToken token = deadline.Token;
+        await host.StartAsync().WaitAsync(token);
+        MediaLibraryEntry video = await SeedBooruMediaAsync(host, "101", "clip.webm", "Verified video bytes"u8.ToArray(), token);
+        string poster = PosterPath(profile.Path, video);
+        Directory.CreateDirectory(Path.GetDirectoryName(poster)!);
+        await File.WriteAllBytesAsync(poster, Png, token);
+        int opened = 0;
+        host.PhotoPosterOpenedForTests = _ => Interlocked.Increment(ref opened);
+        PhotoHashSearchResult result = await host.FindSimilarPhotosAsync(video, token);
+        Assert.Equal(PhotoHashSearchStatus.VideoPostersDisabled, result.Status);
+        Assert.Null(result.VideoPosters);
+        Assert.Equal(0, Volatile.Read(ref opened));
+    }
+
+    [Fact]
+    public async Task OnlySavedPostersMatchPhotosAndReplacementOrEvictionInvalidatesOldHits()
+    {
+        using TempDirectory profile = new();
+        await using DesktopSessionHost host = OpenVideoProfile(profile.Path);
+        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(30));
+        CancellationToken token = deadline.Token;
+        await host.StartAsync().WaitAsync(token);
+        byte[] videoBytes = "A verified original, deliberately not decodable as video"u8.ToArray();
+        MediaLibraryEntry video = await SeedBooruMediaAsync(host, "101", "clip.webm", videoBytes, token);
+        MediaLibraryEntry photo = await SeedBooruMediaAsync(host, "102", "photo.png", Png, token);
+        await SeedBooruMediaAsync(host, "103", "other.mp4", "No cached poster"u8.ToArray(), token);
+
+        long reserved = 0;
+        host.PhotoReadReservedForTests = count => Interlocked.Add(ref reserved, count);
+        string poster = PosterPath(profile.Path, video);
+        PhotoHashSearchResult missing = await host.FindSimilarPhotosAsync(video, token);
+        Assert.Equal(PhotoHashSearchStatus.NoPoster, missing.Status);
+        Assert.Equal(new VideoPosterCoverage(0, 0, 2), missing.VideoPosters);
+        Assert.Equal(0L, Interlocked.Read(ref reserved));
+        Assert.False(Directory.Exists(Path.GetDirectoryName(poster)));
+
+        await host.FindSimilarPhotosAsync(photo, token);
+        Directory.CreateDirectory(Path.GetDirectoryName(poster)!);
+        await File.WriteAllBytesAsync(poster, Png, token);
+        long before = Interlocked.Read(ref reserved);
+        PhotoHashSearchResult cold = await host.FindSimilarPhotosAsync(video, token);
+        Assert.Equal(0, Assert.Single(cold.Matches).Distance);
+        Assert.Equal(new VideoPosterCoverage(1, 1, 1), cold.VideoPosters);
+        Assert.True(Interlocked.Read(ref reserved) - before >= videoBytes.Length + Png.Length);
+        PhotoHashMatch match = Assert.Single((await host.FindSimilarPhotosAsync(photo, token)).Matches);
+        Assert.Equal(SavedMediaKind.Video, match.Entry.Kind);
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(Png)), match.Key.PosterSha256);
+
+        using SKBitmap bitmap = new(16, 16);
+        bitmap.Erase(SKColors.Red);
+        using SKData encoded = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+        byte[] replacement = encoded.ToArray();
+        string temporary = poster + ".replacement";
+        await File.WriteAllBytesAsync(temporary, replacement, token);
+        File.Move(temporary, poster, overwrite: true);
+        PhotoHashSearchResult changed = await host.FindSimilarPhotosAsync(photo, token);
+        Assert.Empty(changed.Matches);
+        Assert.Equal(new VideoPosterCoverage(0, 1, 1), changed.VideoPosters);
+        await host.FindSimilarPhotosAsync(video, token);
+        match = Assert.Single((await host.FindSimilarPhotosAsync(photo, token)).Matches);
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(replacement)), match.Key.PosterSha256);
+
+        MediaLibraryEntry nextVideo = await SeedBooruMediaAsync(host, "101", "clip2.webm", "Different verified video bytes"u8.ToArray(), token);
+        Assert.NotEqual(video.Sha256, nextVideo.Sha256);
+        Assert.True(File.Exists(poster));
+        Assert.Equal(PhotoHashSearchStatus.SourceUnavailable, (await host.FindSimilarPhotosAsync(video, token)).Status);
+        Assert.Equal(PhotoHashSearchStatus.NoPoster, (await host.FindSimilarPhotosAsync(nextVideo, token)).Status);
+        Assert.Empty((await host.FindSimilarPhotosAsync(photo, token)).Matches);
+
+        string nextPoster = PosterPath(profile.Path, nextVideo);
+        await File.WriteAllBytesAsync(nextPoster, Png, token);
+        await host.FindSimilarPhotosAsync(nextVideo, token);
+        Assert.Single((await host.FindSimilarPhotosAsync(photo, token)).Matches);
+        File.Delete(nextPoster);
+        Assert.Equal(PhotoHashSearchStatus.NoPoster, (await host.FindSimilarPhotosAsync(nextVideo, token)).Status);
+        Assert.Empty((await host.FindSimilarPhotosAsync(photo, token)).Matches);
+        Assert.False(File.Exists(nextPoster));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task BooruPosterOpenFailsClosedAfterRatingOrAssetRelink(bool rating)
+    {
+        using TempDirectory profile = new();
+        await using DesktopSessionHost host = OpenVideoProfile(profile.Path);
+        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(30));
+        CancellationToken token = deadline.Token;
+        await host.StartAsync().WaitAsync(token);
+        ProfileLease lease = host.ProfileLeaseForTests;
+        BooruContentProfileStore content = new(lease);
+        using (ProfileAdmissionToken writer = lease.Admission.EnterOrdinaryWriter(token))
+            host.LocalMediaContent.Publish(content.SaveAdmitted(new(BooruPostClaimRating.General, string.Empty, []), content.Load().Revision, writer));
+        MediaLibraryEntry video = await SeedBooruMediaAsync(host, "101", "clip.webm", "Verified video bytes"u8.ToArray(), token);
+        string poster = PosterPath(profile.Path, video);
+        Directory.CreateDirectory(Path.GetDirectoryName(poster)!);
+        await File.WriteAllBytesAsync(poster, Png, token);
+
+        BooruCatalogStore catalog = Assert.IsType<BooruCatalogStore>(host.LocalMediaCatalog);
+        int opens = 0;
+        host.PhotoPosterOpenedForTests = _ => Interlocked.Increment(ref opens);
+        host.BeforePhotoPosterForTests = (_, _) =>
+        {
+            if (rating)
+                catalog.UpsertPost(new("danbooru", "101", BooruPostClaimPresence.Rating, Rating: BooruPostClaimRating.Explicit, RawRating: "e"),
+                    DateTimeOffset.UtcNow);
+            else
+                catalog.LinkLocalAsset("danbooru", "101", "different-asset", Path.Combine(profile.Path, "different.webm"));
+            return Task.CompletedTask;
+        };
+        if (rating) await Assert.ThrowsAnyAsync<OperationCanceledException>(() => host.FindSimilarPhotosAsync(video, token));
+        else Assert.Equal(PhotoHashSearchStatus.SourceUnavailable, (await host.FindSimilarPhotosAsync(video, token)).Status);
+        Assert.Equal(0, Volatile.Read(ref opens));
+        Assert.Equal(PhotoHashSearchStatus.SourceUnavailable, (await host.FindSimilarPhotosAsync(video, token)).Status);
+    }
+
+    private static DesktopSessionHost OpenVideoProfile(string profile, bool videoPosters = true)
+    {
+        new Config
+        {
+            DownloadPath = Path.Combine(profile, "downloads"), SaveUrlsOnExit = false, PhotoHashEnabled = true,
+            PhotoHashVideoPostersEnabled = videoPosters, PhotoHashDistance = 64, BackgroundProfileEnabled = true
+        }.SaveConfig(profile);
+        DesktopSessionHost host = Open(profile);
+        host.SetWindowHiddenInTray(true);
+        return host;
+    }
+
+    private static string PosterPath(string profile, MediaLibraryEntry video) =>
+        Path.Combine(profile, "cache", VideoPosterCache.DirectoryName, video.Sha256 + ".png");
+
+    [Fact]
+    public void PosterProbeRejectsLinkedFilesAndCacheDirectories()
+    {
+        if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS()) return;
+        using TempDirectory profile = new();
+        using TempDirectory elsewhere = new();
+        string sha = new('a', 64);
+        string name = sha + ".png";
+        string foreign = Path.Combine(elsewhere.Path, name);
+        File.WriteAllBytes(foreign, Png);
+        string cache = Path.Combine(profile.Path, "cache", VideoPosterCache.DirectoryName);
+        Directory.CreateDirectory(cache);
+        string poster = Path.Combine(cache, name);
+        File.CreateSymbolicLink(poster, foreign);
+        Assert.Null(SavedPhotoPoster.Probe(profile.Path, sha));
+        File.Delete(poster);
+        Directory.Delete(cache);
+        Directory.CreateSymbolicLink(cache, elsewhere.Path);
+        Assert.Null(SavedPhotoPoster.Probe(profile.Path, sha));
+    }
+
+    private static async Task<MediaLibraryEntry> SeedBooruMediaAsync(DesktopSessionHost host, string id, string name, byte[] bytes, CancellationToken token)
+    {
+        using MemoryStream input = new(bytes);
+        MediaCommitResult result = await new MediaStore().CommitLocalFileAsync(Path.Combine(host.Config.DownloadPath, id), name,
+            BooruMediaIdentity.MediaIdentifier(id), name, input, Convert.ToHexStringLower(SHA256.HashData(bytes)), bytes.Length, token);
+        BooruCatalogStore catalog = Assert.IsType<BooruCatalogStore>(host.LocalMediaCatalog);
+        catalog.UpsertPost(new("danbooru", id, BooruPostClaimPresence.Rating, Rating: BooruPostClaimRating.General, RawRating: "g"), DateTimeOffset.UtcNow);
+        catalog.LinkLocalAsset("danbooru", id, result.AssetId!, result.Path);
+        var (entries, _) = await BooruMediaProjection.EntriesAsync(host.ReadBooruCatalog()!, host.OpenMediaManifestAsync);
+        return Assert.Single(entries, entry => entry.BooruPostId == id);
     }
 
     [Theory]
