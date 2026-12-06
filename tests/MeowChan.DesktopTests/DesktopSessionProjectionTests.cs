@@ -1,5 +1,9 @@
 using System.Diagnostics;
+using Avalonia.Threading;
+using MeowChan.Boards.FourChan;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Feedback;
+using MeowChan.Downloader;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using Microsoft.Extensions.Time.Testing;
@@ -22,6 +26,74 @@ public sealed class DesktopSessionProjectionTests
         public Task<SessionLoadResult> LoadAsync(CancellationToken cancellationToken = default)
             => Task.FromResult(new SessionLoadResult(new SessionSnapshot(), null, false));
         public Task SaveAsync(SessionSnapshot snapshot, CancellationToken cancellationToken = default) => Task.CompletedTask;
+    }
+
+    [Fact]
+    public void HiddenProjectionPublishesOnlyNewDownloadCompletionsFromTheWorker() => OnDispatcher(async () =>
+    {
+        using TempDirectory directory = new();
+        new Config().SaveConfig(directory.Path);
+        using HttpClient client = new(new NoNetwork());
+        DownloadSource source = new(client);
+        await using DesktopSessionHost host = new(directory.Path, [source], (_, _) => new Store());
+        var delivered = new System.Collections.Concurrent.ConcurrentQueue<(DownloadCompletionTracker Tracker,
+            CompletedThreadDownload Completion, bool OnUiThread)>();
+        host.ThreadDownloadsCompleted += (tracker, completions) =>
+        {
+            foreach (CompletedThreadDownload completion in completions)
+                delivered.Enqueue((tracker, completion, Dispatcher.UIThread.CheckAccess()));
+        };
+
+        await host.StartAsync().WaitAsync(Timeout);
+        DesktopAdmissionResult admission = await host.AddAsync(source.Thread.Url).WaitAsync(Timeout);
+        long watchId = admission.WatchId ?? throw new InvalidOperationException("The fixture watch was not admitted.");
+        host.SetProjectionWindowVisible(false);
+        source.Thread.MarkMediaAsDownloaded("before-enable");
+        await host.CaptureProjectionAsync().WaitAsync(Timeout);
+        host.SetDownloadCompletionTracking(true);
+        await host.CaptureProjectionAsync().WaitAsync(Timeout);
+        Assert.Empty(delivered);
+
+        source.Thread.MarkMediaAsDownloaded("while-enabled");
+        await host.CaptureProjectionAsync().WaitAsync(Timeout);
+        var first = Assert.Single(delivered);
+        Assert.False(first.OnUiThread);
+        Assert.Equal((watchId, 2), (first.Completion.WatchId, first.Completion.CompletedMedia));
+
+        host.SetDownloadCompletionTracking(false);
+        Assert.False(host.IsCurrentDownloadCompletionTracking(first.Tracker));
+        source.Thread.MarkMediaAsDownloaded("while-disabled");
+        await host.CaptureProjectionAsync().WaitAsync(Timeout);
+        host.SetDownloadCompletionTracking(true);
+        await host.CaptureProjectionAsync().WaitAsync(Timeout);
+        Assert.Single(delivered);
+
+        source.Thread.MarkMediaAsDownloaded("after-reenable");
+        await host.CaptureProjectionAsync().WaitAsync(Timeout);
+        var second = Assert.Single(delivered.Where(item => item.Completion.CompletedMedia == 4));
+        Assert.Equal(2, delivered.Count);
+        Assert.True(host.IsCurrentDownloadCompletionTracking(second.Tracker));
+    });
+
+    private sealed class NoNetwork : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("The projection fixture does not send HTTP requests.");
+    }
+
+    private sealed class DownloadSource(HttpClient client) : FourChanImageBoard(client)
+    {
+        private FixtureThread? _thread;
+        internal FourChanThread Thread => _thread ??= new FixtureThread(GetBoard(new Uri("https://boards.4chan.org/g/")),
+            new Uri("https://boards.4chan.org/g/thread/123"));
+
+        public override IThread GetThread(Uri threadUri) => Thread;
+
+        private sealed class FixtureThread(IBoard board, Uri uri) : FourChanThread(board, uri)
+        {
+            public override Task checkThreadAsync(DownloadQueue queue, CancellationToken cancellationToken = default) =>
+                Task.Delay(System.Threading.Timeout.InfiniteTimeSpan, cancellationToken);
+        }
     }
 
     [Fact]

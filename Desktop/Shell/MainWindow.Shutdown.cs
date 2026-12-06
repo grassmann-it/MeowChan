@@ -352,6 +352,8 @@ public partial class MainWindow
     private void ReleaseShellForShutdown()
     {
         _session.ProjectionPublished -= OnSessionChanged;
+        _session.ThreadDownloadsCompleted -= OnThreadDownloadsCompleted;
+        _session.SetDownloadCompletionTracking(false);
         DisposeHiddenShell();
         DisposeSystemNotifications();
         _session.StartupPreviewChanged -= OnStartupPreviewChanged;
