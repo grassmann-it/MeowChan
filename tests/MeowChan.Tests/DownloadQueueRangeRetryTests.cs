@@ -162,6 +162,29 @@ public sealed class DownloadQueueRangeRetryTests
     }
 
     [Fact]
+    public async Task ChangedRetryPolicyAppliesAtNextFailureWithoutReschedulingJournaledDeadline()
+    {
+        await using Rig rig = new((_, _) => Task.FromResult(Response(new StreamContent(new InterruptedBody([])), 0)),
+            persistent: true);
+        rig.Queue.SetDownloadRetryPolicy(new(3, 2, 5));
+        Assert.True(rig.Queue.TryEnqueue(rig.Item));
+        await rig.WaitForAttemptAsync(1);
+        DateTimeOffset? originalDueAt = rig.Row.DueAt;
+        Assert.NotNull(originalDueAt);
+
+        rig.Queue.SetDownloadRetryPolicy(new(4, 7, 11));
+        Assert.Equal(originalDueAt, rig.Row.DueAt);
+        await rig.AdvanceToRetryAsync(TimeSpan.FromMinutes(2));
+        await rig.WaitForAttemptAsync(2);
+        await rig.AdvanceToRetryAsync(TimeSpan.FromMinutes(11));
+        await rig.WaitForAttemptAsync(3);
+        await rig.AdvanceToRetryAsync(TimeSpan.FromMinutes(11));
+        await rig.WaitForAttemptAsync(4);
+        Assert.Equal(MediaWorkStatus.NeedsIntervention, rig.Row.Status);
+        Assert.Null(rig.Row.DueAt);
+    }
+
+    [Fact]
     public async Task CancellingAWaitingRetryDiscardsItsPrivatePartial()
     {
         await using (Rig rig = new((_, _) => Task.FromResult(Response(new StreamContent(new InterruptedBody(Payload[..Offset])), 0))))

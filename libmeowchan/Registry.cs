@@ -690,6 +690,7 @@ public sealed partial class Registry : IAsyncDisposable
             bool checkTargets = options.ConfirmedDownloadRoot != null && (reconfirmedRoot || _confirmedDownloadRoot != options.ConfirmedDownloadRoot);
             _confirmedDownloadRoot = options.ConfirmedDownloadRoot;
             _queue.UpdateConcurrencyLimits(options.MaxParallelDownloads, options.ParallelDownloadsSafetyLimit, options.ParallelDownloadsPerSource);
+            _queue.SetDownloadRetryPolicy(options.GetDownloadRetryPolicy());
             _queue.UpdateMaxBandwidth(options.BandwidthBytesPerSecond);
             Watch[] active;
             lock (_state) { active = _watches.Values.Where(w => !w.Stopping).ToArray(); }

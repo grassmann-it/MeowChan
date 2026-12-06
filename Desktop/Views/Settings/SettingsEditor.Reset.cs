@@ -341,6 +341,7 @@ public partial class SettingsEditor
     private void ResetDownloadsDraft()
     {
         Config defaults = ResetDefaults.Values;
+        ResetCatalogRows(SettingsResetScope.DownloadsPerformance, defaults);
         DownloadPath = defaults.DownloadPath;
         ExportFilenameTemplate = defaults.ExportFilenameTemplate;
         RecheckTimer = defaults.RecheckTimer;
@@ -370,6 +371,7 @@ public partial class SettingsEditor
     private void ResetDownloadsPerformanceGroupDraft()
     {
         Config defaults = ResetDefaults.Values;
+        ResetCatalogRows(SettingsResetScope.DownloadsPerformance, defaults);
         ParallelDownloadsSafetyLimit = defaults.ParallelDownloadsSafetyLimit;
         ParallelDownloadsPerSource = defaults.ParallelDownloadsPerSource;
         LoadMediaVerificationDraft(defaults);
@@ -576,7 +578,7 @@ public partial class SettingsEditor
         ResetNumber(PostFilterRuleLimitInput, defaults.PostFilterRuleLimit);
         ResetNumber(HiddenPostLimitInput, defaults.HiddenPostLimit);
         LoadQuickTagDraft(defaults);
-        LoadLimitNumbersDraft(defaults);
+        LoadLimitNumbersDraft(defaults, includeDownloads: false);
         // The tagging queue limits and the media-page widths; the widths keep their loaded baseline (the merge on save compares with it).
         LoadTagQueueDraft(defaults, captureBaseline: false);
         LoadBooruGalleryDraft(defaults);

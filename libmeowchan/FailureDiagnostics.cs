@@ -22,6 +22,7 @@ public interface IFailureInfoProvider
 internal static class FailureDiagnostics
 {
     internal const string ResponseEndedCode = "http-response-ended";
+    internal const string ProxyTunnelCode = "http-proxy-tunnel";
 
     internal static FailureInfo FromException(Exception exception)
     {
@@ -97,14 +98,14 @@ internal static class FailureDiagnostics
         // These are explicit transport/protocol observations, but do not establish
         // DNS, connection establishment, TLS, or the party responsible for the failure.
         var kind = error is HttpRequestError.HttpProtocolError or HttpRequestError.InvalidResponse or
-            HttpRequestError.ResponseEnded ? FailureKind.Network : FailureKind.Unknown;
+            HttpRequestError.ResponseEnded or HttpRequestError.ProxyTunnelError ? FailureKind.Network : FailureKind.Unknown;
         return new FailureInfo(kind, exception.Message) { DiagnosticCode = HttpCode(error) };
     }
 
     // Keep the existing failure category and HTTP status for consumers; add only passive evidence.
     private static FailureInfo FromProxyTunnel(Exception exception, System.Net.HttpStatusCode? status = null) =>
         new(status.HasValue ? FailureKind.Http : FailureKind.Unknown, exception.Message, status)
-        { NetworkStage = FailureNetworkStage.ProxyTunnel, DiagnosticCode = "http-proxy-tunnel" };
+        { NetworkStage = FailureNetworkStage.ProxyTunnel, DiagnosticCode = ProxyTunnelCode };
 
     private static string? HttpCode(HttpRequestError error) => error switch
     {
@@ -114,6 +115,7 @@ internal static class FailureDiagnostics
         HttpRequestError.HttpProtocolError => "http-protocol",
         HttpRequestError.InvalidResponse => "http-invalid-response",
         HttpRequestError.ResponseEnded => ResponseEndedCode,
+        HttpRequestError.ProxyTunnelError => ProxyTunnelCode,
         _ => null
     };
 

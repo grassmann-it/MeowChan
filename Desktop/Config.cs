@@ -1448,6 +1448,7 @@ namespace MeowChan
             BooruWatcherIntervalMinutes = ClampedBooruWatcherIntervalMinutes();
             FollowUpJitterSeconds = Math.Clamp(FollowUpJitterSeconds, FollowUpJitterSecondsMinimum, FollowUpJitterSecondsMaximum);
             HostRecoverySeconds = Math.Clamp(HostRecoverySeconds, HostRecoverySecondsMinimum, HostRecoverySecondsMaximum);
+            ClampDownloadRetrySettings();
             HostBackoffStartSeconds = Math.Clamp(HostBackoffStartSeconds, Downloader.DownloadQueue.HostBackoffStartMinSeconds, Downloader.DownloadQueue.HostBackoffStartMaxSeconds);
             HostBackoffCapSeconds = Math.Clamp(HostBackoffCapSeconds, Downloader.DownloadQueue.HostBackoffCapMinSeconds, Downloader.DownloadQueue.HostBackoffCapMaxSeconds);
             HostBackoffQuietMinutes = Math.Clamp(HostBackoffQuietMinutes, Downloader.DownloadQueue.HostBackoffQuietMinMinutes, Downloader.DownloadQueue.HostBackoffQuietMaxMinutes);
@@ -2183,6 +2184,7 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(MaxParallelDownloads), "Parallel downloads must be between " + MaxParallelDownloadsMinimum + " and " + MaxParallelDownloadsMaximum + ".");
             if (ParallelDownloadsSafetyLimit is < 1 or > Downloader.DownloadQueue.MaximumParallelDownloadsSafetyLimit)
                 throw new ArgumentOutOfRangeException(nameof(ParallelDownloadsSafetyLimit), "The parallel download safety limit must be between 1 and 256.");
+            GetDownloadRetryPolicy().Validate();
             if (ParallelDownloadsPerSource is < 1 or > Downloader.DownloadQueue.MaximumParallelDownloadsSafetyLimit)
                 throw new ArgumentOutOfRangeException(nameof(ParallelDownloadsPerSource), "Parallel downloads per source must be between 1 and 256.");
             if (PluginMaximumProductionWorkers is < 1 or > 8)
@@ -2617,6 +2619,9 @@ namespace MeowChan
                 MaxParallelDownloads = MaxParallelDownloads,
                 ParallelDownloadsSafetyLimit = ParallelDownloadsSafetyLimit,
                 ParallelDownloadsPerSource = ParallelDownloadsPerSource,
+                DownloadAttemptsPerFile = DownloadAttemptsPerFile,
+                DownloadFirstRetryMinutes = DownloadFirstRetryMinutes,
+                DownloadLaterRetryMinutes = DownloadLaterRetryMinutes,
                 AutomaticUpdateChecks = AutomaticUpdateChecks,
                 ShowInformationNotifications = ShowInformationNotifications,
                 ShowWarningNotifications = ShowWarningNotifications,
@@ -3021,6 +3026,7 @@ namespace MeowChan
             MaxParallelDownloads = source.MaxParallelDownloads;
             ParallelDownloadsSafetyLimit = source.ParallelDownloadsSafetyLimit;
             ParallelDownloadsPerSource = source.ParallelDownloadsPerSource;
+            CopyDownloadRetrySettings(source);
             AutomaticUpdateChecks = source.AutomaticUpdateChecks;
             ShowInformationNotifications = source.ShowInformationNotifications;
             ShowWarningNotifications = source.ShowWarningNotifications;
@@ -3362,6 +3368,7 @@ namespace MeowChan
             MaxParallelDownloads = source.MaxParallelDownloads;
             ParallelDownloadsSafetyLimit = source.ParallelDownloadsSafetyLimit;
             ParallelDownloadsPerSource = source.ParallelDownloadsPerSource;
+            CopyDownloadRetrySettings(source);
             AutomaticUpdateChecks = source.AutomaticUpdateChecks;
             ShowInformationNotifications = source.ShowInformationNotifications;
             ShowWarningNotifications = source.ShowWarningNotifications;

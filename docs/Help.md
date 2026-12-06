@@ -2128,6 +2128,19 @@ füllt). Gesamtgrenze und
 Ressourcenobergrenze für Mediendownloads gelten weiterhin; beobachtete Threads
 und wartende Dateien begrenzt sie nicht.
 
+**Automatic media retries.** Under **Settings → Downloads**, set **Attempts per file**
+(default **3**, range **1–10**, including the initial attempt) and the waits before
+the first and later retries (defaults **1** and **5** minutes, each **1–1440**).
+Changes apply from the next failure and do not move an already scheduled retry.
+The special rules for HTTP 404 and 429 still apply.
+
+**Automatische Wiederholung von Mediendownloads.** Unter **Einstellungen → Downloads**
+lassen sich **Versuche pro Datei** (Standard **3**, Bereich **1–10**, einschließlich
+des ersten Versuchs) und die Wartezeiten für die erste und weitere Wiederholungen
+(Standard **1** und **5** Minuten, jeweils **1–1440**) einstellen. Änderungen gelten
+ab dem nächsten Fehler; bereits geplante Wiederholungen behalten ihren Termin.
+Die Sonderregeln für HTTP 404 und 429 gelten weiterhin.
+
 **Recheck of saved files.** The download queue keeps a verification receipt
 for a verified original in the work journal, so it can be reused after a restart.
 When the receipt is fresh and the file stamp (including size, modification time,
