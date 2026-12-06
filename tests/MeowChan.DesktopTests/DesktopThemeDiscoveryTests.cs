@@ -67,6 +67,26 @@ public sealed class DesktopThemeDiscoveryTests
     }
 
     [Fact]
+    public async Task LightDesktopFallsBackToTheOnlyAvailableGtkStylesheetAndReachesPreview()
+    {
+        if (!DesktopThemeDiscovery.IsAvailable) return;
+        using var sandbox = new ThemeSandbox();
+        sandbox.Write("themes/DarkOnly/gtk-4.0/gtk-dark.css", DarkColors);
+
+        var entry = Assert.Single(sandbox.Discover(gtkTheme: "DarkOnly"), item => item.Name == "DarkOnly");
+        Assert.True(entry.Active);
+        Assert.False(entry.PreferDark);
+        ThemeFileData theme = await sandbox.Read(entry);
+        Assert.Equal("#141618", Seed(theme, "Background"));
+        Assert.Equal(ThemeTokenTheme.Dark, theme.BaseTheme);
+
+        ThemePaletteBase basis = ThemePaletteTests.Base(theme.BaseTheme);
+        ThemeFileData fitted = ExternalThemeContrast.Fit(theme, basis);
+        var preview = new ThemeConfiguratorModel(fitted.Overrides, ThemePaletteTests.Base, theme.BaseTheme).Preview(theme.BaseTheme);
+        Assert.Empty(preview.Contrast.Errors);
+    }
+
+    [Fact]
     public async Task InstalledThemeCannotReadTraversalExternalUrlsOrSymlinks()
     {
         if (!DesktopThemeDiscovery.IsAvailable) return;

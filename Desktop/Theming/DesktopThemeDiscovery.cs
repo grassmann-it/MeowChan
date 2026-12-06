@@ -199,12 +199,11 @@ internal static class DesktopThemeDiscovery
             foreach (string version in GtkVersions)
             {
                 string directory = entry.RelativePath + "/" + version;
-                if (entry.PreferDark)
-                {
-                    await import.ReadAsync(entry.Root, directory + "/gtk-dark.css").ConfigureAwait(false);
-                    if (import.Extractor.HasPalette()) break;
-                }
-                await import.ReadAsync(entry.Root, directory + "/gtk.css").ConfigureAwait(false);
+                string primary = entry.PreferDark ? "gtk-dark.css" : "gtk.css";
+                string alternate = entry.PreferDark ? "gtk.css" : "gtk-dark.css";
+                await import.ReadAsync(entry.Root, directory + "/" + primary).ConfigureAwait(false);
+                if (!import.Extractor.HasPalette())
+                    await import.ReadAsync(entry.Root, directory + "/" + alternate).ConfigureAwait(false);
                 if (import.Extractor.HasPalette()) break;
             }
         }
