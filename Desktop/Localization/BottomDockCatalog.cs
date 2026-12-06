@@ -21,6 +21,8 @@ internal static class BottomDockCatalog
         // BD-04: the Downloads dock's tabs and the way to it from the details panel.
         ("bottomDock.tab.posts", "Posts", "Posts"),
         ("bottomDock.tab.media", "Media", "Medien"),
+        ("bottomDock.tab.replies", "Replies", "Antworten"),
+        ("bottomDock.noReplies", "No replies.", "Keine Antworten."),
         ("bottomDock.openPostsMedia", "Posts & media in the bottom dock", "Posts & Medien im unteren Dock"),
         // BD-05: the Archive dock (the counterpart of what the reader shows: media beside Posts, posts beside Saved media).
         ("bottomDock.archive.mediaList", "Media of this thread", "Medien dieses Threads"),
