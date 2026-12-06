@@ -24,7 +24,7 @@ internal sealed class InterruptedTransfersDialog : Window
 {
     private readonly IReadOnlyList<InterruptedNativeMediaOperation> _operations;
     private readonly TextBlock _explanation = new() { Name = "InterruptedTransfersExplanation", TextWrapping = Avalonia.Media.TextWrapping.Wrap };
-    private readonly StackPanel _rows = new() { Name = "InterruptedTransfersRows", Spacing = 8 };
+    private readonly StackPanel _rows = new() { Name = "InterruptedTransfersRows", Spacing = WorkspaceMetrics.Space8 };
     private readonly Button _discard = new() { Name = "InterruptedTransfersDiscard" };
     private readonly Button _keep = new() { Name = "InterruptedTransfersKeep" };
     private readonly TaskCompletionSource<bool> _decision = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -35,19 +35,17 @@ internal sealed class InterruptedTransfersDialog : Window
         _operations = operations ?? throw new ArgumentNullException(nameof(operations));
         Name = "InterruptedTransfersDialog";
         // Modals plan MD2: a modal form-step dialog; the title stands in the title bar only.
-        DialogWindow.Configure(this, DialogSize.M, modal: true);
+        DialogWindow.Configure(this, DialogSize.M, modal: true, maximize: false);
         this[!BackgroundProperty] = new DynamicResourceExtension("Workspace.Background");
         this[!ForegroundProperty] = new DynamicResourceExtension("Workspace.Text");
-        _explanation.Classes.Add("workspace-meta");
+        DialogSections.Subtitle(_explanation);
+        // One loud thing: Discard is the destructive action (danger); Keep is the safe way out in the primary slot and stays neutral.
+        _discard.Classes.Add("danger");
         AutomationProperties.SetLiveSetting(_discard, AutomationLiveSetting.Polite);
         _discard.Click += (_, _) => OnDiscard();
         _keep.Click += (_, _) => Close();
-        // Header: what is at stake; body: the interrupted operations; footer: Discard, then Keep (the safe way out) right-most.
-        StackPanel header = new() { Spacing = 12 };
-        header.Children.Add(_explanation);
-        StackPanel body = new() { Spacing = 12, Margin = new Thickness(16, 0, 16, 16) };
-        body.Children.Add(_rows);
-        DialogWindow.Frame(this, DialogFrame.Build(header, body, DialogFooter.Build(_keep, new Control[] { _discard })), modal: true);
+        // Header: what is at stake; body: the interrupted operations, one card each; footer: Discard, then Keep (the safe way out) right-most.
+        DialogWindow.Frame(this, DialogFrame.Build(_explanation, DialogFrame.Body(_rows), DialogFooter.Build(_keep, new Control[] { _discard })), modal: true);
         Opened += (_, _) => _keep.Focus();
         Closed += (_, _) => { Texts.Changed -= OnLanguageChanged; _decision.TrySetResult(false); };
         // Escape first withdraws the second press, then closes like Keep.
@@ -97,7 +95,7 @@ internal sealed class InterruptedTransfersDialog : Window
             };
             // Each entry is named by its own line (what, where, when, how much), never by the list.
             AutomationProperties.SetName(row, row.Text);
-            _rows.Children.Add(row);
+            _rows.Children.Add(DialogSections.Section(null, row));
         }
     }
 }
