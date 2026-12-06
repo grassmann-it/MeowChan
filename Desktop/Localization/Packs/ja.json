@@ -52,6 +52,7 @@
     "settings.windowMaterial.pause.PowerSaver": "システム省電力",
     "settings.windowMaterial.pause.Battery": "バッテリー駆動",
     "settings.windowMaterial.pause.RemoteSession": "リモート デスクトップ セッション",
+    "settings.windowMaterial.pause.Video": "動画を表示中",
     "work.confirmLocation": "保存先を確認",
     "work.unconfirmedFiles": "保存先が未確認のファイル数：{0}",
     "work.confirmLocationSummary": "ダウンロードフォルダーを確認すると、{0} 件のファイルをローカルで照合します。",

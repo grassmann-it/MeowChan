@@ -55,6 +55,7 @@ internal static class BuiltInCatalog
         ("settings.windowMaterial.pause.PowerSaver", "System power saving", "Energiesparmodus"),
         ("settings.windowMaterial.pause.Battery", "Battery power", "Akkubetrieb"),
         ("settings.windowMaterial.pause.RemoteSession", "Remote desktop session", "Remotedesktop-Sitzung"),
+        ("settings.windowMaterial.pause.Video", "Video visible", "Video sichtbar"),
         ("settings.windowMaterial.demo", "Material preview", "Material-Vorschau"),
         ("settings.windowMaterial.sidebar", "Sample sidebar", "Beispiel-Seitenleiste"),
         ("settings.windowMaterial.cards", "Sample cards", "Beispielkarten"),

@@ -52,6 +52,7 @@
     "settings.windowMaterial.pause.PowerSaver": "Энергосбережение системы",
     "settings.windowMaterial.pause.Battery": "Питание от батареи",
     "settings.windowMaterial.pause.RemoteSession": "Сеанс удалённого рабочего стола",
+    "settings.windowMaterial.pause.Video": "Видео на экране",
     "work.confirmLocation": "Подтвердить место сохранения",
     "work.unconfirmedFiles": "Файлов с неподтверждённым местом сохранения: {0}",
     "work.confirmLocationSummary": "Подтвердите папку загрузок для локальной проверки файлов ({0}).",

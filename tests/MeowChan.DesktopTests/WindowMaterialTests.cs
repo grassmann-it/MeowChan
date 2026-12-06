@@ -8,6 +8,8 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Motion;
+using MeowChan.Desktop.Updates;
 
 namespace MeowChan.DesktopTests;
 
@@ -275,7 +277,96 @@ public sealed class WindowMaterialEditorTests
     }
 
     [Fact]
-    public void MicaAltReappliesAfterAvaloniaChangesAndClearsWhenDisabled() => BooruComponentDispatcher.Run(() =>
+    public void MainWindowRestoresMaterialOnlyAfterTheLastVideoBecomesInvisible() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using var temp = new TempDirectory();
+        string profile = Path.Combine(temp.Path, "profile");
+        new Config
+        {
+            DownloadPath = Path.Combine(temp.Path, "downloads"), DownloadsPaused = true, FirstRunSetupVersion = 1,
+            Language = "en", AutomaticUpdateChecks = false, WorkspaceMode = "Advanced",
+            WindowMaterial = "Automatic", WindowMaterialZones = "TitleBar", WindowMaterialGrain = false,
+            DisableEffectsOnBatteryOrRdp = false,
+        }.SaveConfig(profile);
+        await using var host = new DesktopSessionHost(profile, [],
+            updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"));
+        await using var main = new MainWindow(host)
+        {
+            ProfileRegistryPath = Path.Combine(temp.Path, "profiles.json"), Classes = { MotionPolicy.OffClass },
+        };
+        main.Show();
+        main.PlatformImpl!.Activated?.Invoke();
+        await main.StartupTimingRestoreTask.WaitAsync(TimeSpan.FromSeconds(10));
+
+        main.Resources["Workspace.Background"] = Brushes.Black;
+        main.Resources["Workspace.Text"] = Brushes.White;
+        main.Resources["Workspace.Muted"] = Brushes.White;
+        main.Resources["Workspace.Accent"] = Brushes.White;
+        var title = main.FindControl<Border>("WorkspaceTitleBarFrame")!;
+        var root = main.FindControl<Grid>("WorkspaceRoot")!;
+        var image = new Image();
+        var inlineHost = new Grid { Children = { image } };
+        var galleryHost = new Grid { IsVisible = false };
+        Grid.SetRow(inlineHost, 1);
+        Grid.SetRow(galleryHost, 1);
+        root.Children.Add(inlineHost);
+        root.Children.Add(galleryHost);
+
+        await using var inlineVideo = new GalleryVideoPlayer();
+        await using var galleryVideo = new GalleryVideoPlayer();
+        try
+        {
+            AssertMaterial();
+            image.IsVisible = false;
+            inlineHost.Children.Add(inlineVideo);
+            AssertOpaque();
+
+            galleryHost.Children.Add(galleryVideo);
+            galleryHost.IsVisible = true;
+            inlineHost.Children.Remove(inlineVideo);
+            Dispatcher.UIThread.RunJobs();
+            AssertOpaque();
+
+            galleryHost.IsVisible = false;
+            image.IsVisible = true;
+            AssertOpaque();
+            AssertMaterial();
+
+            galleryHost.IsVisible = true;
+            AssertOpaque();
+            galleryVideo.IsVisible = false;
+            AssertMaterial();
+        }
+        finally
+        {
+            inlineHost.Children.Remove(inlineVideo);
+            galleryHost.Children.Remove(galleryVideo);
+            root.Children.Remove(inlineHost);
+            root.Children.Remove(galleryHost);
+        }
+
+        void AssertOpaque()
+        {
+            Assert.True(title.IsEffectivelyVisible);
+            Assert.Equal([WindowTransparencyLevel.None], main.TransparencyLevelHint);
+            Assert.Equal(byte.MaxValue, Assert.IsAssignableFrom<ISolidColorBrush>(root.Background).Color.A);
+        }
+
+        void AssertMaterial()
+        {
+            Dispatcher.UIThread.RunJobs();
+            main.PlatformImpl!.TransparencyLevelChanged!(WindowTransparencyLevel.AcrylicBlur);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(title.IsEffectivelyVisible);
+            Assert.Equal(WindowTransparencyLevel.Mica, main.TransparencyLevelHint[0]);
+            Assert.InRange(Assert.IsType<SolidColorBrush>(title.Background).Color.A, (byte)204, (byte)254);
+            Assert.Same(Brushes.Transparent, root.Background);
+        }
+    });
+
+    [Fact]
+    public void MicaAltReappliesAfterAvaloniaChangesAndClearsDuringVideoAndWhenDisabled() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         var opaque = new SolidColorBrush(Colors.Black);
@@ -319,8 +410,21 @@ public sealed class WindowMaterialEditorTests
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(new[] { false, false, false, false, false, true }, backdrop.DarkMode);
 
-            material.Update(settings with { Mode = WindowMaterialMode.Off });
+            material.Update(settings, videoVisible: true);
             Assert.Equal(1, backdrop.Clears);
+            Assert.Equal(new WindowMaterialState(WindowTransparencyLevel.None, Pause: WindowMaterialPause.Video), material.State);
+            Assert.Equal([WindowTransparencyLevel.None], window.TransparencyLevelHint);
+            Assert.Same(opaque, chrome.Background);
+            Assert.Same(opaque, root.Background);
+
+            material.Update(settings);
+            Assert.Equal(WindowTransparencyLevel.Transparent, window.TransparencyLevelHint[0]);
+            impl.TransparencyLevelChanged!(WindowTransparencyLevel.Transparent);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(material.State.MicaAlt);
+
+            material.Update(settings with { Mode = WindowMaterialMode.Off });
+            Assert.Equal(2, backdrop.Clears);
             Assert.Equal(WindowMaterialState.Opaque, material.State);
             Assert.Same(opaque, chrome.Background);
             Assert.Same(opaque, video.Background);
@@ -560,6 +664,8 @@ public sealed class WindowMaterialEditorTests
                 new(WindowTransparencyLevel.Transparent, MicaAlt: true)));
             Assert.Equal("Active: System Mica (fallback)", WindowMaterialTexts.Status(micaAltSettings,
                 new(WindowTransparencyLevel.Mica, Fallback: true)));
+            Assert.Equal("Opaque · Video visible", WindowMaterialTexts.Status(micaAltSettings,
+                new(WindowTransparencyLevel.None, Pause: WindowMaterialPause.Video)));
             editor.ShowWindowMaterialState(new WindowMaterialState(WindowTransparencyLevel.None, Pause: WindowMaterialPause.Battery));
             Assert.Equal("Opaque · Battery power", editor.WindowMaterialStatus);
 

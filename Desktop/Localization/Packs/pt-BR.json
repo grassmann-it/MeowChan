@@ -52,6 +52,7 @@
     "settings.windowMaterial.pause.PowerSaver": "Economia de energia do sistema",
     "settings.windowMaterial.pause.Battery": "Usando bateria",
     "settings.windowMaterial.pause.RemoteSession": "Sessão de área de trabalho remota",
+    "settings.windowMaterial.pause.Video": "Vídeo visível",
     "work.confirmLocation": "Confirmar local de armazenamento",
     "work.unconfirmedFiles": "Arquivos com local não confirmado: {0}",
     "work.confirmLocationSummary": "Confirme a pasta de downloads para verificar os arquivos locais ({0}).",

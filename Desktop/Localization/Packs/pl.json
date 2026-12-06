@@ -52,6 +52,7 @@
     "settings.windowMaterial.pause.PowerSaver": "Systemowe oszczędzanie energii",
     "settings.windowMaterial.pause.Battery": "Zasilanie z baterii",
     "settings.windowMaterial.pause.RemoteSession": "Sesja pulpitu zdalnego",
+    "settings.windowMaterial.pause.Video": "Widoczny film",
     "work.confirmLocation": "Potwierdź lokalizację zapisu",
     "work.unconfirmedFiles": "Pliki o niepotwierdzonej lokalizacji: {0}",
     "work.confirmLocationSummary": "Potwierdź folder pobierania, aby sprawdzić pliki lokalnie ({0}).",

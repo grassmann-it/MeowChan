@@ -52,6 +52,7 @@
     "settings.windowMaterial.pause.PowerSaver": "Systémové úsporné napájení",
     "settings.windowMaterial.pause.Battery": "Napájení z baterie",
     "settings.windowMaterial.pause.RemoteSession": "Relace vzdálené plochy",
+    "settings.windowMaterial.pause.Video": "Zobrazené video",
     "work.confirmLocation": "Potvrdit umístění úložiště",
     "work.unconfirmedFiles": "Soubory s nepotvrzeným umístěním: {0}",
     "work.confirmLocationSummary": "Potvrďte složku pro stahování a spusťte místní kontrolu souborů ({0}).",

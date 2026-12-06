@@ -38,6 +38,7 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
     private WindowMaterialZones _visibleZones;
     private WindowMaterialZones _windowZones;
     private WindowMaterialZones _paintedZones;
+    private bool _videoVisible;
     private WindowMaterialCapabilities _capabilities;
     private WindowMaterialPopups? _popups;
     private IReadOnlyList<WindowTransparencyLevel> _windowHints = WindowMaterialPolicy.Opaque;
@@ -60,9 +61,10 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
     internal Func<WindowMaterialCapabilities> ReadCapabilities { private get; init; } = WindowMaterialSystem.Capabilities;
     internal IWindowMaterialBackdrop Backdrop { private get; init; } = DwmWindowMaterialBackdrop.Instance;
 
-    internal void Update(WindowMaterialPreferences settings, WindowMaterialZones visibleZones = WindowMaterialPreferences.AllZones)
+    internal void Update(WindowMaterialPreferences settings, WindowMaterialZones visibleZones = WindowMaterialPreferences.AllZones,
+        bool videoVisible = false)
     {
-        if (window.PlatformImpl == null || (settings == _settings && visibleZones == _visibleZones)) return;
+        if (window.PlatformImpl == null || (settings == _settings && visibleZones == _visibleZones && videoVisible == _videoVisible)) return;
         bool settingsChanged = settings != _settings;
         if (settings.WantsBackdrop && (!_settings.WantsBackdrop || settings.Mode != _settings.Mode))
             _capabilities = settings.Mode == WindowMaterialMode.Automatic
@@ -71,6 +73,13 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
         if (settings.Mode != _settings.Mode) _micaAltFailed = false;
         _settings = settings;
         _visibleZones = visibleZones;
+        _videoVisible = videoVisible;
+        if (settings.WantsBackdrop && videoVisible)
+        {
+            Stop();
+            Publish(new(None, Pause: WindowMaterialPause.Video));
+            return;
+        }
         _windowZones = WindowMaterialZones.None;
         foreach (WindowMaterialSurface surface in surfaces)
             _windowZones |= surface.Zone & visibleZones & settings.Zones;

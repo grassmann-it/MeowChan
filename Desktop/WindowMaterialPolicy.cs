@@ -76,7 +76,7 @@ internal readonly record struct WindowMaterialPreferences(WindowMaterialMode Mod
 }
 
 internal enum WindowMaterialUnavailable { None, Windows11Build22621, Windows11, WindowsComposition, MacVibrancyOnly, NeedsKWin, NeedsCompositor, Platform }
-internal enum WindowMaterialPause { None, Fullscreen, HighContrast, PowerSaver, Battery, RemoteSession }
+internal enum WindowMaterialPause { None, Fullscreen, HighContrast, PowerSaver, Battery, RemoteSession, Video }
 
 internal readonly record struct WindowMaterialEnvironment(bool HighContrast, bool PowerSaver, bool Battery, bool RemoteSession)
 {

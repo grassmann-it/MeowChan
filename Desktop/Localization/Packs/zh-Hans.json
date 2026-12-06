@@ -52,6 +52,7 @@
     "settings.windowMaterial.pause.PowerSaver": "系统节能",
     "settings.windowMaterial.pause.Battery": "电池供电",
     "settings.windowMaterial.pause.RemoteSession": "远程桌面会话",
+    "settings.windowMaterial.pause.Video": "正在显示视频",
     "work.confirmLocation": "确认存储位置",
     "work.unconfirmedFiles": "存储位置待确认的文件数：{0}",
     "work.confirmLocationSummary": "请确认下载文件夹，以便在本地检查 {0} 个文件。",
