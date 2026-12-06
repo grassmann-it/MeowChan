@@ -109,7 +109,7 @@ public sealed partial class MediaPage : UserControl
     internal Action? OpenMediaFoldersRequested { get; set; }
     internal Func<MediaLibraryEntry, Task>? ShowInThread { get; set; }
     /// <summary>Opens the local photo similarity results for the chosen entry (supplied by the shell).</summary>
-    internal Action<MediaLibraryEntry>? FindSimilarPhotosRequested { get; set; }
+    internal Action<MediaLibraryEntry, Action?>? FindSimilarPhotosRequested { get; set; }
     /// <summary>Opens the Rules page on the thread of an archived medium (the shell supplies it; catalog media have no thread).</summary>
     internal Action<MediaLibraryEntry>? EditThreadRules { get; set; }
     internal static bool HasThreadRules(MediaLibraryEntry entry) => !entry.IsCatalogMedium && entry.Thread.Thread != null;
@@ -1557,7 +1557,7 @@ public sealed partial class MediaPage : UserControl
         if (row is not null)
         {
             if (!_grid.Selection.SelectedItems.Contains(row)) _grid.SelectedItem = row;
-            (_grid.ContainerFromItem(row) as Control ?? origin).Focus();
+            (_grid.ContainerFromItem(row) as Control ?? origin).Focus(NavigationMethod.Pointer);
         }
         // MP5: a right click on empty grid space (no tile under the pointer) opens the layout menu, also while a tile is selected.
         OpenSharedMediaMenu(row, origin);
@@ -1599,7 +1599,7 @@ public sealed partial class MediaPage : UserControl
         if (row is not null)
         {
             if (!_grid.Selection.SelectedItems.Contains(row)) _grid.SelectedItem = row;
-            (_grid.ContainerFromItem(row) as Control ?? origin).Focus();
+            (_grid.ContainerFromItem(row) as Control ?? origin).Focus(keyboard ? NavigationMethod.Tab : NavigationMethod.Pointer);
         }
         OpenSharedMediaMenu(row, origin, keyboard: keyboard);
         e.Handled = true;
@@ -1767,7 +1767,12 @@ public sealed partial class MediaPage : UserControl
             () => tile.IsGroup, Run, MediaMenuReasons.Unavailable, "list"));
         (bool similarAvailable, string? similarReason) = PhotoSimilarityMenu.Evaluate(entry, several, FindSimilarPhotosRequested != null);
         context.Add(MediaMenuBuilder.ContextCommandItem(session, PhotoSimilarityMenu.CommandId,
-            () => { FindSimilarPhotosRequested?.Invoke(entry); return Task.CompletedTask; },
+            () =>
+            {
+                var method = keyboard ? NavigationMethod.Tab : NavigationMethod.Pointer;
+                FindSimilarPhotosRequested?.Invoke(entry, CaptureFindSimilarTileFocus(row, method));
+                return Task.CompletedTask;
+            },
             () => similarAvailable && FindSimilarPhotosRequested != null, Run, similarReason,
             CommandCatalog.Label(PhotoSimilarityMenu.CommandId)));
         context.Add(MediaMenuBuilder.ContextCommandItem(session, "rules.edit-scope", () => { EditThreadRules?.Invoke(entry); return Task.CompletedTask; },
@@ -1906,6 +1911,21 @@ public sealed partial class MediaPage : UserControl
         catch (OperationCanceledException) when (!session.IsCurrent || _lifetime.IsCancellationRequested) { }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
         { if (session.IsCurrent) ShowSelectionNote(error.Message); }
+    }
+
+    private Action CaptureFindSimilarTileFocus(MediaLibraryTileRow row, NavigationMethod method)
+    {
+        var key = MediaLibraryTileKey.Of(row.Tile);
+        int visit = _workspaceFocusVisit;
+        bool wasSelected = _grid.Selection.IsSelected(row.Index);
+        return () =>
+        {
+            if (_lifetime.IsCancellationRequested || _panelObscured || !_grid.IsEffectivelyVisible
+                || visit != _workspaceFocusVisit || _mediaMenuPresenter.Menu?.IsOpen == true
+                || RowOfTile(key, row.Index) is not { } target || wasSelected && !_grid.Selection.IsSelected(target.Index)) return;
+            if (_grid.ContainerFromItem(target) is Control { IsEffectivelyVisible: true } tile)
+                tile.Focus(method);
+        };
     }
 
     private void OnLanguageChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(Localize);

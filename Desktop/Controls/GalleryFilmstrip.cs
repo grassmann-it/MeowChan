@@ -423,6 +423,9 @@ internal sealed class GalleryFilmstrip : Border
     /// <summary>The entry of a tile (null for the "more" tile or an index outside the list).</summary>
     internal GalleryEntry? EntryAt(int index) => _entries != null && index >= 0 && index < _count && index < _entries.Count ? _entries[index] : null;
 
+    internal bool FocusCurrentTile(NavigationMethod method) =>
+        IsEffectivelyVisible && _live.TryGetValue(_current, out FilmstripTile? tile) && tile.Focus(method);
+
     // ---- pointer ----
 
     private void OnContextRequested(object? sender, ContextRequestedEventArgs e)

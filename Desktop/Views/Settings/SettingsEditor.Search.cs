@@ -68,6 +68,7 @@ public partial class SettingsEditor
     private readonly SettingsConditionalReveal _conditionalReveal = new();
 
     private static readonly string[] HitClasses = { "settings-search-hit" };
+    private long _searchMarkRevision;
 
     private void InitializeSearch()
     {
@@ -266,7 +267,7 @@ public partial class SettingsEditor
     /// the row and moves the focus into it: what a quick settings popover's "All settings" link does. False when the page has no
     /// such setting (a work view does not show it, or the id is wrong).
     /// </summary>
-    internal bool RevealSetting(string id)
+    internal bool RevealSetting(string id, bool temporaryHighlight = false)
     {
         if (_isClosed || string.IsNullOrEmpty(id)) return false;
         EnsureSearchIndex();
@@ -275,6 +276,14 @@ public partial class SettingsEditor
         // Finish it before this explicit jump opens the new target's group.
         _searchBox?.FlushQuery();
         JumpToSearchTarget(target, focus: true, inputName: SettingsFieldId.InputName(id));
+        if (temporaryHighlight)
+        {
+            long revision = _searchMarkRevision;
+            DispatcherTimer.RunOnce(() =>
+            {
+                if (!_isClosed && _searchMarkRevision == revision) MarkSearchTarget(null);
+            }, TimeSpan.FromSeconds(2));
+        }
         return true;
     }
 
@@ -515,6 +524,7 @@ public partial class SettingsEditor
 
     private void MarkSearchTarget(Control? element)
     {
+        _searchMarkRevision++;
         if (ReferenceEquals(_searchMarked, element)) return;
         _searchMarked?.Classes.Remove(HitClasses[0]);
         _searchMarked = element;

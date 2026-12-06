@@ -62,7 +62,8 @@ public partial class MainWindow
         {
             if (_isClosing || _selectedPage != WorkspacePage.Settings || _settingsEditor is not { } editor) return;
             if (booruSourceKey != null) editor.SelectBooruTabSource(booruSourceKey);
-            editor.RevealSetting(fieldId);
+            editor.RevealSetting(fieldId,
+                temporaryHighlight: fieldId is SettingsFieldId.PhotoHashEnabled or SettingsFieldId.PhotoHashVideoPostersEnabled);
         }, DispatcherPriority.Loaded);
     }
 }

@@ -115,7 +115,7 @@ public sealed partial class MediaPage
 
         _selTag.Click += async (_, _) => await TagSelectionAsync();
         _selGallery.Click += (_, _) => OpenActions.Start(OpenSelectionGalleryAsync, "media.selection.gallery");
-        _selSimilar.Click += (_, _) => TryFindSimilarOnSelection(explain: true);
+        _selSimilar.Click += (_, _) => TryFindSimilarOnSelection(explain: true, method: NavigationMethod.Pointer);
         WireSelectionCompare();
         _selCopyTable.Click += (_, _) => OpenActions.Start(CopySelectionTableAsync, "media.selection.copyTable");
         _selInvert.Click += (_, _) => InvertSelection();
@@ -529,7 +529,7 @@ public sealed partial class MediaPage
         else TryFindSimilarOnSelection(explain: true);
     }
 
-    private void TryFindSimilarOnSelection(bool explain)
+    private void TryFindSimilarOnSelection(bool explain, NavigationMethod method = NavigationMethod.Tab)
     {
         if (_lifetime.IsCancellationRequested) return;
         if (_building != null) { if (explain) ShowSelectionNote(Texts.T("media.selection.reason.building")); return; }
@@ -538,15 +538,21 @@ public sealed partial class MediaPage
             if (explain) ShowSelectionNote(MediaMenuReasons.Unavailable);
             return;
         }
-        TryFindSimilarOnEntry(row.Entry, several: _grid.Selection.Count > 1, explain);
+        TryFindSimilarOnEntry(row.Entry, several: _grid.Selection.Count > 1, explain, method);
     }
 
-    private void TryFindSimilarOnEntry(MediaLibraryEntry entry, bool several, bool explain)
+    private void TryFindSimilarOnEntry(MediaLibraryEntry entry, bool several, bool explain, NavigationMethod method = NavigationMethod.Tab)
     {
         if (_lifetime.IsCancellationRequested) return;
         if (_building != null) { if (explain) ShowSelectionNote(Texts.T("media.selection.reason.building")); return; }
         (bool available, string? reason) = PhotoSimilarityMenu.Evaluate(entry, several, FindSimilarPhotosRequested != null);
-        if (available) FindSimilarPhotosRequested?.Invoke(entry);
+        if (available)
+        {
+            Action? restoreFocus = SelectedRow is { } row && row.Entry == entry
+                ? CaptureFindSimilarTileFocus(row, method)
+                : null;
+            FindSimilarPhotosRequested?.Invoke(entry, restoreFocus);
+        }
         else if (explain && !string.IsNullOrWhiteSpace(reason)) ShowSelectionNote(reason);
     }
 

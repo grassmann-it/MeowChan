@@ -32,6 +32,7 @@ internal static class PhotoHashCatalog
         ("phash.results.empty", "No matches found.", "Keine Treffer gefunden."),
         ("phash.results.indexingEmpty", "No matches yet — the index is still building.", "Noch keine Treffer – der Index wird noch aufgebaut."),
         ("phash.results.disabledHint", "Turn on the local photo similarity index in Settings to compare photos by visual similarity. Existing files are indexed gradually in the background.", "Schalte den lokalen Foto-Ähnlichkeitsindex in den Einstellungen ein, um Fotos nach visueller Ähnlichkeit zu vergleichen. Vorhandene Dateien werden schrittweise im Hintergrund indiziert."),
+        ("phash.results.enableIndexHint", "Compare photos by visual similarity. Existing files are indexed gradually in the background.", "Vergleiche Fotos nach visueller Ähnlichkeit. Vorhandene Dateien werden schrittweise im Hintergrund indiziert."),
 
         ("phash.match.distance", "Distance: {0} bits · {1}% similar", "Abstand: {0} Bit · {1} % ähnlich"),
         ("phash.match.distance.one", "Distance: {0} bit · {1}% similar", "Abstand: {0} Bit · {1} % ähnlich"),
@@ -42,6 +43,7 @@ internal static class PhotoHashCatalog
         ("phash.action.open", "Open in gallery", "In Galerie öffnen"),
         ("phash.action.compare", "Compare", "Vergleichen"),
         ("phash.action.refresh", "Refresh", "Aktualisieren"),
+        ("phash.action.enableIndex", "Enable the local photo similarity index", "Lokalen Foto-Ähnlichkeitsindex einschalten"),
         ("phash.action.openSettings", "Open settings…", "Einstellungen öffnen…"),
         ("phash.action.entryUnavailable", "This match is no longer available under the current rules or files.", "Dieser Treffer ist unter den aktuellen Regeln oder Dateien nicht mehr verfügbar."),
 

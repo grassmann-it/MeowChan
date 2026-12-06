@@ -27,7 +27,7 @@ public sealed class MediaPageSelectionLayoutTests
         page.TagServices = new(() => new(PrivateTagLoadState.Unavailable, null, null), (_, _, _, _) => throw new InvalidOperationException(),
             (_, _, _, _, _) => throw new InvalidOperationException());
         page.AddToTagQueue = _ => throw new InvalidOperationException("No queue action is invoked.");
-        page.FindSimilarPhotosRequested = _ => throw new InvalidOperationException("No similarity search is invoked.");
+        page.FindSimilarPhotosRequested = (_, _) => throw new InvalidOperationException("No similarity search is invoked.");
         page.ResolveComparisonAsync = (_, _) => throw new InvalidOperationException("No comparison is invoked.");
         page.ExportOriginals = (_, _, _) => throw new InvalidOperationException("No export is invoked.");
         page.AttachMediaTrash(() => Task.CompletedTask,
