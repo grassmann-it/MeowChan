@@ -7,6 +7,8 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
@@ -28,8 +30,12 @@ internal sealed class MediaPersonEditor : Window
     private readonly List<(MediaPersonEditorRow Row, CheckBox Box)> _occurrences = new();
     private readonly TextBox _search = new() { Name = "MediaPersonSearch" };
     private readonly ListBox _results = new() { Name = "MediaPersonResults" };
+    private readonly WorkspaceEmptyState _resultsEmpty = WorkspaceEmptyState.Create("MediaPersonResultsEmpty", string.Empty,
+        sentenceName: "MediaPersonResultsEmptyText");
+    private readonly Button _clearSearch = new() { Name = "MediaPersonClearSearch" };
     private readonly TextBlock _coverage = new() { Name = "MediaPersonCoverage", TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _status = new() { Name = "MediaPersonStatus", TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _footerStatus = new() { Name = "MediaPersonFooterStatus", Classes = { "muted" }, TextWrapping = TextWrapping.Wrap, IsVisible = false };
     private readonly Button _new = new() { Name = "MediaPersonNew" };
     private readonly Button _edit = new() { Name = "MediaPersonEdit" };
     private readonly Button _add = new() { Name = "MediaPersonAddMissing" };
@@ -79,7 +85,7 @@ internal sealed class MediaPersonEditor : Window
             candidate.Subject is { } subject ? new(subject, candidate.Entry.Directory, candidate.Entry.AssetId) : null,
             describe(candidate), session.IsChosen(index))).ToArray();
 
-    private MediaPersonEditor(DesktopSessionHost host, MediaPersonSnapshot? snapshot, IReadOnlyList<MediaPersonEditorRow> rows, Func<bool> current,
+    internal MediaPersonEditor(DesktopSessionHost host, MediaPersonSnapshot? snapshot, IReadOnlyList<MediaPersonEditorRow> rows, Func<bool> current,
         CancellationToken token, bool showOccurrences)
     {
         _host = host;
@@ -109,26 +115,38 @@ internal sealed class MediaPersonEditor : Window
         _occurrenceExpander.Content = new ScrollViewer { Content = choices, MaxHeight = 120 };
         _occurrenceExpander.IsVisible = showOccurrences;
 
+        _save.Classes.Add("primary");
+        AutomationProperties.SetLiveSetting(_footerStatus, AutomationLiveSetting.Polite);
         _form = new StackPanel
         {
             IsVisible = false,
             Spacing = 4,
-            Children = { _nameLabel, _name, _qualifierLabel, _qualifier, _aliasesLabel, _aliases, Actions(_save, _cancel) }
+            Children = { _nameLabel, _name, _qualifierLabel, _qualifier, _aliasesLabel, _aliases, Actions(_cancel, _save) }
         };
         Grid body = new() { RowDefinitions = new RowDefinitions("Auto,*,Auto,Auto,Auto"), RowSpacing = 8, Margin = new Thickness(16, 0, 16, 8) };
         body.Children.Add(_search);
         body.Children.Add(_results); Grid.SetRow(_results, 1);
+        _resultsEmpty.IsVisible = false;
+        body.Children.Add(_resultsEmpty); Grid.SetRow(_resultsEmpty, 1);
         StackPanel assignment = new() { Spacing = 4, Children = { _coverage, Actions(_add, _remove, _new, _edit) } };
         body.Children.Add(assignment); Grid.SetRow(assignment, 2);
         body.Children.Add(_form); Grid.SetRow(_form, 3);
         body.Children.Add(_occurrenceExpander); Grid.SetRow(_occurrenceExpander, 4);
         Control? header = showOccurrences || rows.Count == 0 ? null
             : new TextBlock { Text = rows[0].Label, TextWrapping = TextWrapping.Wrap };
-        var frame = DialogFrame.Build(header, body, DialogFooter.Build(_close, [_undo]), DialogFrame.ErrorStrip(_status), fillBody: true);
+        var frame = DialogFrame.Build(header, body, DialogFooter.Build(_close, status: _footerStatus, leading: [_undo]), DialogFrame.ErrorStrip(_status), fillBody: true);
         DialogWindow.Frame(this, frame, modal: true, captionName: "MediaPersonEditorChrome");
 
         _search.TextChanged += (_, _) => RefreshResults();
         _results.SelectionChanged += (_, _) => RefreshControls();
+        ListRowActions.OnActivate(_results, ActivateSelected);
+        _clearSearch.Click += (_, _) =>
+        {
+            _search.Text = string.Empty;
+            _search.Focus();
+        };
+        _name.AddHandler(KeyDownEvent, OnFormFieldKeyDown, RoutingStrategies.Tunnel);
+        _qualifier.AddHandler(KeyDownEvent, OnFormFieldKeyDown, RoutingStrategies.Tunnel);
         _new.Click += (_, _) => OpenForm(null);
         _edit.Click += (_, _) => { if (Selected is { } person) OpenForm(person); };
         _add.Click += async (_, _) => { if (Selected is { } person) await AssignAsync(person.PersonId, null, true); };
@@ -201,14 +219,40 @@ internal sealed class MediaPersonEditor : Window
         foreach (var item in _occurrences)
             item.Box.IsEnabled = ready && item.Row.Occurrence != null;
 
+        bool empty = _snapshot != null && _results.ItemCount == 0;
+        bool filteredEmpty = empty && !string.IsNullOrWhiteSpace(_search.Text);
+        if (empty)
+            _resultsEmpty.Show(Texts.T(filteredEmpty ? "archive.noResults" : "readerThreadInfo.empty"), filteredEmpty ? _clearSearch : null);
+        _resultsEmpty.IsVisible = empty;
+        _results.IsVisible = !empty;
+        _clearSearch.IsEnabled = browsing;
+
         _occurrenceExpander.Header = Texts.T("media.selection.tag.occurrences", included.Length, _occurrences.Count);
         _coverage.IsVisible = selected != null && included.Length > 0;
         _coverage.Text = Texts.T(carried == 0 ? "media.persons.none" : carried == included.Length ? "media.persons.all" : "media.persons.some");
-        _status.Text = _snapshot == null ? Texts.T("media.persons.unavailable")
-            : _message != null ? Texts.T(_message)
-            : included.Length == 0 ? Texts.T("media.persons.noTargets") : string.Empty;
-        _status.IsVisible = _status.Text.Length > 0;
+        string error = _snapshot == null ? Texts.T("media.persons.unavailable")
+            : _message != null ? Texts.T(_message) : string.Empty;
+        _status.Text = error;
+        _status.IsVisible = error.Length > 0;
+        string note = error.Length == 0 && included.Length == 0 ? Texts.T("media.persons.noTargets") : string.Empty;
+        _footerStatus.Text = note;
+        _footerStatus.IsVisible = note.Length > 0;
         _occurrenceExpander.IsEnabled = available > 0;
+    }
+
+    private void ActivateSelected()
+    {
+        if (Selected is not { } person) return;
+        if (_add.IsEnabled) OpenActions.Start(() => AssignAsync(person.PersonId, null, true), "media.persons.assign");
+        else if (_edit.IsEnabled) OpenForm(person);
+    }
+
+    private void OnFormFieldKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Handled || e.Key is not (Key.Enter or Key.Return) || e.KeyModifiers != KeyModifiers.None || !_form.IsVisible || !_save.IsEffectivelyEnabled)
+            return;
+        e.Handled = true;
+        OpenActions.Start(SaveAsync, "media.persons.save");
     }
 
     private void OpenForm(MediaPerson? person)
@@ -347,6 +391,9 @@ internal sealed class MediaPersonEditor : Window
         _undo.Content = Texts.T("media.persons.undo");
         _close.Content = Texts.T("action.close");
         _cancel.Content = Texts.T("action.cancel");
+        string clearSearch = Texts.T("search.clear");
+        _clearSearch.Content = clearSearch;
+        AutomationProperties.SetName(_clearSearch, clearSearch);
         Label(_name, _nameLabel, "media.persons.name");
         Label(_qualifier, _qualifierLabel, "media.persons.qualifier");
         Label(_aliases, _aliasesLabel, "media.persons.aliases");

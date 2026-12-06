@@ -64,7 +64,7 @@ public sealed partial class MediaPage
     }
 
     private async Task<(RenderTargetBitmap? Bitmap, int Missing)> RenderContactSheetAsync(
-        MediaLibraryTile[] tiles, bool includeNames, CancellationToken token)
+        MediaLibraryTile[] tiles, bool includeNames, CancellationToken token, Action<int, int>? progress = null)
     {
         Bitmap?[] previews = new Bitmap?[tiles.Length];
         string?[]? names = includeNames ? new string?[tiles.Length] : null;
@@ -74,6 +74,7 @@ public sealed partial class MediaPage
             for (int i = 0; i < tiles.Length; i++)
             {
                 token.ThrowIfCancellationRequested();
+                progress?.Invoke(i + 1, tiles.Length);
                 MediaLibraryTile tile = tiles[i];
                 if (BooruPreviewTreatmentForTile(tile) == BooruPreviewTreatment.Show)
                 {
@@ -114,17 +115,34 @@ public sealed partial class MediaPage
         }
     }
 
+    internal static string FormatContactSheetProgress(int current, int total) =>
+        $"{Texts.T("media.selection.contactSheet.preparing")} ({current.ToString("N0", Texts.Culture)} / {total.ToString("N0", Texts.Culture)})";
+
     private async Task ShowContactSheetDialogAsync(Window owner, MediaLibraryTile[] tiles, CancellationTokenSource cancellation)
     {
         Window dialog = DialogWindow.Create(Texts.T("media.selection.contactSheet.title"), DialogSize.S, modal: true, heightToContent: true);
         AutomationProperties.SetAutomationId(dialog, "MediaContactSheetOptions");
-        CheckBox names = new() { Content = Texts.T("media.selection.contactSheet.names"), Margin = new Thickness(16, 0, 16, 16) };
+        TextBlock count = new()
+        {
+            Name = "MediaContactSheetCount",
+            Text = MediaLibraryCatalog.SelectionCount(tiles.Length),
+            Classes = { "workspace-meta" },
+            TextWrapping = Avalonia.Media.TextWrapping.Wrap
+        };
+        AutomationProperties.SetAutomationId(count, count.Name);
+        CheckBox names = new() { Content = Texts.T("media.selection.contactSheet.names") };
         AutomationProperties.SetAutomationId(names, "MediaContactSheetNames");
-        TextBlock status = new() { TextWrapping = Avalonia.Media.TextWrapping.Wrap, IsVisible = false };
+        StackPanel body = new()
+        {
+            Spacing = WorkspaceMetrics.Space8,
+            Margin = new Thickness(WorkspaceMetrics.SectionInset, 0, WorkspaceMetrics.SectionInset, WorkspaceMetrics.SectionInset),
+            Children = { count, names }
+        };
+        TextBlock status = new() { Classes = { "tnum" }, TextWrapping = Avalonia.Media.TextWrapping.Wrap, IsVisible = false };
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
         Button cancel = new() { Content = Texts.T("action.cancel") };
-        Button choose = new() { Content = Texts.T("media.selection.contactSheet.choose"), Classes = { "primary" } };
-        DialogWindow.Frame(dialog, DialogFrame.Build(null, names, DialogFooter.Build(choose, [cancel], status, statusAbove: true)), modal: true);
+        Button choose = new() { Content = Texts.T("media.selection.contactSheet.choose"), Classes = { "primary" }, IsDefault = true };
+        DialogWindow.Frame(dialog, DialogFrame.Build(null, body, DialogFooter.Build(choose, [cancel], status, statusAbove: true)), modal: true);
 
         Task operation = Task.CompletedTask;
         string? saved = null;
@@ -178,7 +196,8 @@ public sealed partial class MediaPage
                 if (!Path.IsPathFullyQualified(path) || !string.Equals(Path.GetExtension(path), ".png", StringComparison.OrdinalIgnoreCase))
                     throw new IOException("The destination is not a local PNG file name.");
                 Report(Texts.T("media.selection.contactSheet.preparing"));
-                var (rendered, missing) = await RenderContactSheetAsync(tiles, includeNames, token);
+                var (rendered, missing) = await RenderContactSheetAsync(tiles, includeNames, token,
+                    (current, total) => { if (!closed) Report(FormatContactSheetProgress(current, total)); });
                 using RenderTargetBitmap? bitmap = rendered;
                 if (bitmap == null)
                 {

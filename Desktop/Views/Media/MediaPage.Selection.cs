@@ -333,6 +333,7 @@ public sealed partial class MediaPage
         string hint = enabled ? Texts.T(hintKey) + (moreHint == null ? string.Empty : "\n" + moreHint)
             : reason ?? (available ? string.Empty : Texts.T("media.selection.reason.unavailable"));
         ToolTip.SetTip(button, hint.Length == 0 ? null : hint);
+        ToolTip.SetShowOnDisabled(button, true);
         AutomationProperties.SetHelpText(button, hint);
     }
 
