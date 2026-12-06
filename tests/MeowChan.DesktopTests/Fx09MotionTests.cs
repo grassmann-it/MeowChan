@@ -60,52 +60,64 @@ public sealed class Fx09MotionTests : IDisposable
 
     [Theory]
     [InlineData(null, null, null)]
-    [InlineData("off", null, MotionLevel.Off)]
-    [InlineData("reduced", null, MotionLevel.Reduced)]
-    [InlineData("REDUCED", null, MotionLevel.Reduced)]
-    [InlineData("on", null, MotionLevel.Full)]
-    [InlineData("full", null, MotionLevel.Full)]
-    [InlineData(null, "1", MotionLevel.Off)]
-    [InlineData(null, "0", MotionLevel.Full)]
-    [InlineData("reduced", "1", MotionLevel.Off)] // Off wins when conflicting
-    [InlineData("full", "1", MotionLevel.Off)]    // Off wins when conflicting
+    [InlineData("off", null, "Off")]
+    [InlineData("reduced", null, "Reduced")]
+    [InlineData("REDUCED", null, "Reduced")]
+    [InlineData("on", null, "Full")]
+    [InlineData("full", null, "Full")]
+    [InlineData(null, "1", "Off")]
+    [InlineData(null, "0", "Full")]
+    [InlineData("reduced", "1", "Off")] // Off wins when conflicting
+    [InlineData("full", "1", "Off")]    // Off wins when conflicting
     [InlineData("junk", "junk", null)]
-    public void EnvironmentSupportsThreeTiersAndOffWinsConflicts(string? motion, string? reduced, MotionLevel? expected) =>
-        Assert.Equal(expected, MotionPolicy.LevelFromEnvironment(Env(motion, reduced)));
+    public void EnvironmentSupportsThreeTiersAndOffWinsConflicts(string? motion, string? reduced, string? expected) =>
+        Assert.Equal(ParseLevel(expected), MotionPolicy.LevelFromEnvironment(Env(motion, reduced)));
 
     [Theory]
     // environment, setting, osReduced, highContrast, batteryOrRdp, disableOnBatteryOrRdp -> expected level
-    [InlineData(null, "System", false, false, false, true, MotionLevel.Full)]
-    [InlineData(null, "System", true, false, false, true, MotionLevel.Off)]
-    [InlineData(null, "On", true, false, false, true, MotionLevel.Full)]
-    [InlineData(null, "Reduced", false, false, false, true, MotionLevel.Reduced)]
-    [InlineData(null, "Reduced", true, false, false, true, MotionLevel.Reduced)]
-    [InlineData(null, "Off", false, false, false, true, MotionLevel.Off)]
+    [InlineData(null, "System", false, false, false, true, "Full")]
+    [InlineData(null, "System", true, false, false, true, "Off")]
+    [InlineData(null, "On", true, false, false, true, "Full")]
+    [InlineData(null, "Reduced", false, false, false, true, "Reduced")]
+    [InlineData(null, "Reduced", true, false, false, true, "Reduced")]
+    [InlineData(null, "Off", false, false, false, true, "Off")]
     // High contrast always disables effects regardless of setting or battery/RDP toggle
-    [InlineData(null, "On", false, true, false, false, MotionLevel.Off)]
-    [InlineData(null, "Reduced", false, true, false, false, MotionLevel.Off)]
-    [InlineData(null, "System", false, true, false, false, MotionLevel.Off)]
+    [InlineData(null, "On", false, true, false, false, "Off")]
+    [InlineData(null, "Reduced", false, true, false, false, "Off")]
+    [InlineData(null, "System", false, true, false, false, "Off")]
     // Battery / power-saver / RDP suppresses effects when toggle is enabled (default true)
-    [InlineData(null, "System", false, false, true, true, MotionLevel.Off)]
-    [InlineData(null, "On", false, false, true, true, MotionLevel.Off)]
-    [InlineData(null, "Reduced", false, false, true, true, MotionLevel.Off)]
+    [InlineData(null, "System", false, false, true, true, "Off")]
+    [InlineData(null, "On", false, false, true, true, "Off")]
+    [InlineData(null, "Reduced", false, false, true, true, "Off")]
     // When battery/RDP toggle is off, the chosen setting decides
-    [InlineData(null, "System", false, false, true, false, MotionLevel.Full)]
-    [InlineData(null, "On", false, false, true, false, MotionLevel.Full)]
-    [InlineData(null, "Reduced", false, false, true, false, MotionLevel.Reduced)]
+    [InlineData(null, "System", false, false, true, false, "Full")]
+    [InlineData(null, "On", false, false, true, false, "Full")]
+    [InlineData(null, "Reduced", false, false, true, false, "Reduced")]
     // Explicit environment override wins over everything
-    [InlineData(MotionLevel.Full, "Off", true, true, true, true, MotionLevel.Full)]
-    [InlineData(MotionLevel.Reduced, "On", false, true, true, true, MotionLevel.Reduced)]
-    [InlineData(MotionLevel.Off, "On", false, false, false, false, MotionLevel.Off)]
+    [InlineData("Full", "Off", true, true, true, true, "Full")]
+    [InlineData("Reduced", "On", false, true, true, true, "Reduced")]
+    [InlineData("Off", "On", false, false, false, false, "Off")]
     public void ResolveLevelAppliesFallbackChainInOrder(
-        MotionLevel? environment,
+        string? environment,
         string setting,
         bool osReduced,
         bool highContrast,
         bool batteryOrRdp,
         bool disableOnBatteryOrRdp,
-        MotionLevel expected) =>
-        Assert.Equal(expected, MotionPolicy.ResolveLevel(environment, setting, osReduced, highContrast, batteryOrRdp, disableOnBatteryOrRdp));
+        string expected) =>
+        Assert.Equal(ParseLevel(expected), MotionPolicy.ResolveLevel(ParseLevel(environment), setting, osReduced, highContrast, batteryOrRdp, disableOnBatteryOrRdp));
+
+    [Fact]
+    public void PowerRefreshOnInputIsThrottledWithinSameWindowFocus()
+    {
+        TimeSpan interval = EffectsEnvironmentSignal.InputRefreshInterval;
+        Assert.True(EffectsEnvironmentSignal.ShouldRefreshOnInput(1, 0, interval));
+        Assert.False(EffectsEnvironmentSignal.ShouldRefreshOnInput(100, 1, interval));
+        Assert.True(EffectsEnvironmentSignal.ShouldRefreshOnInput(1 + interval.Ticks, 1, interval));
+    }
+
+    private static MotionLevel? ParseLevel(string? name) =>
+        name == null ? null : Enum.Parse<MotionLevel>(name);
 
     [Fact]
     public void ApplySetsOffAndReducedClassesForAllTiersAndSuppressions()

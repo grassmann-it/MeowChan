@@ -181,7 +181,8 @@ internal static class CompositionMotion
 
     private static void EnsureScaleImplicitAnimation(CompositionVisual visual)
     {
-        if (visual.ImplicitAnimations is { } existing && existing.ContainsKey("Scale"))
+        ImplicitAnimationCollection? existing = visual.ImplicitAnimations;
+        if (existing != null && existing.ContainsKey("Scale"))
             return;
 
         Compositor compositor = visual.Compositor;

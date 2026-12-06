@@ -7,6 +7,7 @@ using System.Threading;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Input;
 using Avalonia.Platform;
 
 namespace MeowChan.Desktop.Motion;
@@ -49,6 +50,8 @@ internal static class EffectsEnvironmentSignal
     private static readonly ConditionalWeakTable<Window, object> Activation = new();
     private static EffectsEnvironmentStatus _status = EffectsEnvironmentStatus.Normal;
     private static bool _started;
+    private static long _lastInputRefreshTicks;
+    internal static readonly TimeSpan InputRefreshInterval = TimeSpan.FromSeconds(3);
     private static Func<bool>? _shouldReadPowerOrRdp;
     private static Action<EffectsEnvironmentStatus>? _changed;
 
@@ -58,6 +61,7 @@ internal static class EffectsEnvironmentSignal
     {
         Volatile.Write(ref _status, EffectsEnvironmentStatus.Normal);
         _started = false;
+        _lastInputRefreshTicks = 0;
         _shouldReadPowerOrRdp = null;
         _changed = null;
     }
@@ -88,6 +92,13 @@ internal static class EffectsEnvironmentSignal
                 if (!Activation.TryAdd(window, window)) return;
                 window.Activated += (_, _) => RefreshNow();
             });
+
+            // Unplugging/plugging power while the same window stays focused raises no activation event.
+            // Re-read on real user input, throttled, so the change is picked up within seconds without any timer.
+            const RoutingStrategies routes = RoutingStrategies.Tunnel | RoutingStrategies.Bubble;
+            Window.PointerMovedEvent.AddClassHandler<Window>((_, _) => RefreshOnInput(), routes, handledEventsToo: true);
+            Window.PointerPressedEvent.AddClassHandler<Window>((_, _) => RefreshOnInput(), routes, handledEventsToo: true);
+            Window.KeyDownEvent.AddClassHandler<Window>((_, _) => RefreshOnInput(), routes, handledEventsToo: true);
         }
         catch (Exception)
         {
@@ -110,6 +121,20 @@ internal static class EffectsEnvironmentSignal
         {
             // Keep the last valid snapshot on best-effort failures.
         }
+    }
+
+    /// <summary>Pure throttle decision for input-driven power re-reads.</summary>
+    internal static bool ShouldRefreshOnInput(long nowTicks, long lastTicks, TimeSpan interval) =>
+        lastTicks == 0 || nowTicks - lastTicks >= interval.Ticks;
+
+    private static void RefreshOnInput()
+    {
+        if (!_started || _shouldReadPowerOrRdp is not { } shouldRead || !shouldRead()) return;
+        long now = System.Diagnostics.Stopwatch.GetTimestamp() * TimeSpan.TicksPerSecond / System.Diagnostics.Stopwatch.Frequency;
+        if (now == 0) now = 1;
+        if (!ShouldRefreshOnInput(now, _lastInputRefreshTicks, InputRefreshInterval)) return;
+        _lastInputRefreshTicks = now;
+        RefreshNow();
     }
 
     private static void Publish(EffectsEnvironmentStatus next)
