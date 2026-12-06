@@ -98,41 +98,25 @@ internal static class DownloadsInspectorChecks
             Control longDetails = Part<StackPanel>(longReply, "RecentPostDetails");
             Require(!reader.IsVisible && longReply.IsFocused && longDetails.IsVisible,
                 "Space did not expand the reply in place and keep focus on its row.");
-            ScrollViewer longScroll = Part<ScrollViewer>(longReply, "RecentPostTextScroll");
-            if (longScroll.Content is not SelectableTextBlock longText)
-                throw new InvalidOperationException("The reply's text was not assigned to its scroll viewer.");
-            // Expansion reveals the viewer synchronously. Its template places the text on the next layout pass.
-            await Program.WaitUntilAsync(() => longScroll.IsVisualAncestorOf(longText) && longText.IsEffectivelyVisible
-                && longScroll.Viewport.Height > 0 && longScroll.Extent.Height > longScroll.Viewport.Height,
-                () => $"long reply attached={longText.IsAttachedToVisualTree()}, viewport={longScroll.Viewport}, extent={longScroll.Extent}; {Details()}");
-            Require(longText.Text?.Contains(ShowcaseData.InspectorReplyTail, StringComparison.Ordinal) == true
+            // MR-02: the text is the reader's own block and shows in full; the row does not scroll it inside itself.
+            ReaderBodyTextBlock longText = Part<ReaderBodyTextBlock>(longReply, "RecentPostText");
+            await Program.WaitUntilAsync(() => longText.IsEffectivelyVisible && longText.Bounds.Height > 0,
+                () => $"long reply visible={longText.IsEffectivelyVisible}, bounds={longText.Bounds}; {Details()}");
+            Require(longText.PlainText.Contains(ShowcaseData.InspectorReplyTail, StringComparison.Ordinal)
                 && !Part<Grid>(longReply, "RecentPostSummary").GetVisualDescendants().OfType<TextBlock>()
                     .Any(text => text.IsVisible && text.Text == longPost.Excerpt),
                 "The expanded reply does not show the original longer text in place of its excerpt.");
             Button readLong = Part<Button>(longReply, "RecentPostRead");
             Press(longReply, Key.Tab);
-            Require(longScroll.IsFocused, "Tab from the expanded reply did not reach the overflowing text.");
-            Press(longScroll, Key.PageDown);
-            Require(longScroll.Offset.Y > 0 && longScroll.IsFocused, "Page Down moved the list instead of the reply text.");
-            Press(longScroll, Key.End);
-            Require(Math.Abs(longScroll.Offset.Y - (longScroll.Extent.Height - longScroll.Viewport.Height)) < 1,
-                "End did not reach the final line of the long reply.");
-            Press(longScroll, Key.Home);
-            Require(longScroll.Offset.Y < 1, "Home did not return to the start of the long reply.");
-            Press(longScroll, Key.End);
-            Press(longScroll, Key.Tab);
-            Require(readLong.IsFocused, "Tab from the reply text did not reach Open in reader.");
+            Require(readLong.IsFocused, "Tab from the expanded reply did not reach Open in reader.");
             Press(readLong, Key.Tab, KeyModifiers.Shift);
-            Require(longScroll.IsFocused, "Shift+Tab from Open in reader did not return to the reply text.");
-            Press(longScroll, Key.Tab, KeyModifiers.Shift);
-            Require(longReply.IsFocused, "Shift+Tab from the reply text did not return to its row.");
-            Press(longReply, Key.Tab);
-            Press(longScroll, Key.Enter);
+            Require(longReply.IsFocused, "Shift+Tab from Open in reader did not return to the reply's row.");
+            Press(longReply, Key.Enter);
             await Program.WaitUntilAsync(() => reader.IsVisible
                 && readerPosts.SelectedItem is ArchivePostRow { Id: ShowcaseData.InspectorLongReply }, Details);
             Press(window.FocusManager?.GetFocusedElement() as Control ?? readerPosts, Key.Escape);
             await Program.WaitUntilAsync(() => !reader.IsVisible && longReply.IsFocused, Details);
-            Require(longScroll.Offset.Y > 0 && longDetails.IsVisible, "Returning from the Reader lost the expanded text's place.");
+            Require(longDetails.IsVisible, "Returning from the Reader lost the expanded reply.");
             Tap(Part<Grid>(longReply, "RecentPostSummary"));
             Require(!longDetails.IsVisible && !reader.IsVisible, "A single click did not collapse in place.");
 
@@ -155,14 +139,16 @@ internal static class DownloadsInspectorChecks
                 () => $"image reply={(imageReply.DataContext as InspectorRecentPost)?.Id}, focused={imageReply.IsFocused}, "
                     + $"visible={imageReply.IsEffectivelyVisible}, header hit={ProbeRecentHeader(imageReply).Hit}, "
                     + $"bitmap={recentImage.Source is Bitmap}, arranged={recentImage.Bounds.Width}; {Details()}");
-            double collapsedWidth = recentImage.Bounds.Width;
             Tap(imageSummary);
             Require(!reader.IsVisible && recent.SelectedItem is InspectorRecentPost { Id: ShowcaseData.InspectorImageReply },
                 "Tapping the image reply did not select that reply without leaving the inspector.");
-            await Program.WaitUntilAsync(() => ReadyImageRow() && imageDetails.IsEffectivelyVisible && recentImage.IsEffectivelyVisible
-                && recentImage.Source is Bitmap && recentImage.Bounds.Width > collapsedWidth,
+            // MR-02: the opened reply shows its image across the panel, not as a 104 px thumbnail.
+            InspectorPostMediaView openMedia = Part<InspectorPostMediaView>(imageReply, "RecentPostMedia");
+            await Program.WaitUntilAsync(() => ReadyImageRow() && imageDetails.IsEffectivelyVisible && openMedia.IsEffectivelyVisible
+                && openMedia.GetVisualDescendants().OfType<Image>().Any(image => image.Source is Bitmap)
+                && openMedia.Bounds.Width >= imageReply.Bounds.Width * .8 - 1,
                 () => $"image reply={(imageReply.DataContext as InspectorRecentPost)?.Id}, expanded={imageDetails.IsVisible}, "
-                    + $"configured={recentImage.Width}, arranged={recentImage.Bounds.Width}, collapsed={collapsedWidth}; {Details()}");
+                    + $"media={openMedia.Bounds}, row={imageReply.Bounds}; {Details()}");
 
             bool ReadyImageRow() => imageReply.IsFocused && ReferenceEquals(recent.ContainerFromIndex(2), imageReply)
                 && imageReply.DataContext is InspectorRecentPost { Id: ShowcaseData.InspectorImageReply };

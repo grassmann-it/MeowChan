@@ -621,6 +621,10 @@
                                                 <desktop:SettingsNumberInput x:Name="InspectorTileCount" AutomationProperties.LabeledBy="{Binding ElementName=InspectorTileCountLabel}" />
                                                 <TextBlock x:Name="InspectorTileSizeLabel" Classes="localized workspace-meta" Tag="detail.tileSize" />
                                                 <desktop:SettingsNumberInput x:Name="InspectorTileSize" AutomationProperties.LabeledBy="{Binding ElementName=InspectorTileSizeLabel}" />
+                                                <TextBlock x:Name="InspectorMediaHeightLabel" Classes="localized workspace-meta" Tag="detail.mediaHeight" />
+                                                <desktop:SettingsNumberInput x:Name="InspectorMediaHeight" AutomationProperties.LabeledBy="{Binding ElementName=InspectorMediaHeightLabel}" />
+                                                <TextBlock x:Name="InspectorMediaStripLabel" Classes="localized workspace-meta" Tag="detail.mediaStrip" />
+                                                <desktop:SettingsNumberInput x:Name="InspectorMediaStrip" AutomationProperties.LabeledBy="{Binding ElementName=InspectorMediaStripLabel}" />
                                                 <Button x:Name="InspectorMediaApply" Classes="localized primary" Tag="settings.save" Click="OnInspectorMediaSettingsSave" />
                                             </StackPanel>
                                         </Flyout>

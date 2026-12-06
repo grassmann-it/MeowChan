@@ -82,6 +82,11 @@ public partial class MainWindow
         InspectorTileSize.Minimum = Config.InspectorTileSizeMinimum;
         InspectorTileSize.Maximum = Config.InspectorTileSizeMaximum;
         InspectorTileSize.Increment = 4;
+        InspectorMediaHeight.Minimum = Config.InspectorMediaHeightPercentMinimum;
+        InspectorMediaHeight.Maximum = Config.InspectorMediaHeightPercentMaximum;
+        InspectorMediaHeight.Increment = 5;
+        InspectorMediaStrip.Minimum = Config.InspectorMediaStripMinimum;
+        InspectorMediaStrip.Maximum = Config.InspectorMediaStripMaximum;
         InspectorMediaSkeleton.ItemsPanel = new FuncTemplate<Panel?>(() => new WrapPanel());
         InspectorMediaSkeleton.ItemTemplate = new FuncDataTemplate<int>((size, _) =>
             new Border { Classes = { "inspector-preview-tile" }, Width = size, Height = size, Margin = new Avalonia.Thickness(0, 0, 4, 4) });
@@ -221,6 +226,10 @@ public partial class MainWindow
         InspectorMediaApply.Content = Texts.T("settings.save");
         InspectorTileCount.Value = _config.InspectorTileCount;
         InspectorTileSize.Value = _config.InspectorTileSize;
+        InspectorMediaHeightLabel.Text = Texts.T("detail.mediaHeight");
+        InspectorMediaHeight.Value = _config.InspectorMediaHeightPercent;
+        InspectorMediaStripLabel.Text = Texts.T("detail.mediaStrip");
+        InspectorMediaStrip.Value = _config.InspectorMediaStrip;
     }
 
     private void OnInspectorMediaSettingsOpened(object? sender, EventArgs e) =>
@@ -242,6 +251,8 @@ public partial class MainWindow
     private async void OnInspectorMediaSettingsSave(object? sender, RoutedEventArgs e)
     {
         if (InspectorPostCount.Value is not decimal posts || InspectorTileCount.Value is not decimal count
+            || InspectorMediaHeight.Value is not decimal mediaHeight || InspectorMediaStrip.Value is not decimal mediaStrip
+            || mediaHeight != decimal.Truncate(mediaHeight) || mediaStrip != decimal.Truncate(mediaStrip)
             || InspectorTileSize.Value is not decimal size || posts != decimal.Truncate(posts) || count != decimal.Truncate(count)
             || size != decimal.Truncate(size) || !InspectorMediaApply.IsEnabled) return;
         InspectorMediaApply.IsEnabled = false;
@@ -252,6 +263,8 @@ public partial class MainWindow
                 config.InspectorPostLimit = (int)posts;
                 config.InspectorTileCount = (int)count;
                 config.InspectorTileSize = (int)size;
+                config.InspectorMediaHeightPercent = (int)mediaHeight;
+                config.InspectorMediaStrip = (int)mediaStrip;
             });
             if (_isClosing) return;
             InspectorMediaSettings.Flyout?.Hide();

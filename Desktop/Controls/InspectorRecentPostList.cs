@@ -24,7 +24,8 @@ namespace MeowChan.Desktop.Controls;
 internal sealed class InspectorRecentPostList : ListBox
 {
     private readonly HashSet<Row> _realized = new();
-    private IReadOnlyDictionary<string, GalleryEntry>? _thumbnails;
+    private IReadOnlyDictionary<string, IReadOnlyList<GalleryEntry>>? _thumbnails;
+    private int _mediaHeightPercent = Config.InspectorMediaHeightPercentDefault, _mediaStrip = Config.InspectorMediaStripDefault;
     private ThumbnailDecodeGate? _gate;
     // The row visual can be recycled while the same reply remains expanded.
     private string? _expandedPost;
@@ -34,7 +35,11 @@ internal sealed class InspectorRecentPostList : ListBox
     internal event Action<InspectorRecentPost, ListBoxItem>? OpenRequested;
     /// <summary>The list scrolled or a reply opened or closed (the details header shrinks accordingly).</summary>
     internal event Action? StateChanged;
+    /// <summary>A quote in an opened reply was clicked (the owner opens the reader there).</summary>
+    internal event Action<ReaderQuoteInvokedEventArgs, ListBoxItem>? QuoteInvoked;
+    internal event Action<ReaderLinkInvokedEventArgs, ListBoxItem>? LinkInvoked;
     private ScrollViewer? _outerScroll;
+    private ReaderSpoilerMode _spoilers = ReaderSpoilerMode.Hide;
 
     internal bool HasOpenPost => _expandedPost != null;
     internal double ScrollOffset => _outerScroll?.Offset.Y ?? 0;
@@ -49,7 +54,35 @@ internal sealed class InspectorRecentPostList : ListBox
         if (_outerScroll != null) _outerScroll.ScrollChanged += OnOuterScrollChanged;
     }
 
-    private void OnOuterScrollChanged(object? sender, ScrollChangedEventArgs e) => StateChanged?.Invoke();
+    private void OnOuterScrollChanged(object? sender, ScrollChangedEventArgs e)
+    {
+        // A taller or shorter visible list moves the share an opened image may take.
+        if (e.ViewportDelta.Y != 0 && _expandedPost != null)
+            foreach (Row row in _realized) row.RelayoutMedia();
+        StateChanged?.Invoke();
+    }
+
+    /// <summary>The height an opened post's large image may take (a share of the visible list) and the thumbnails in its strip.</summary>
+    private (double MaxHeight, int Strip) MediaLimits() =>
+        (InspectorPostMediaLayout.MaximumHeight(ScrollViewport, _mediaHeightPercent), _mediaStrip);
+
+    internal void SetMediaLimits(int heightPercent, int strip)
+    {
+        heightPercent = Math.Clamp(heightPercent, Config.InspectorMediaHeightPercentMinimum, Config.InspectorMediaHeightPercentMaximum);
+        strip = Math.Clamp(strip, Config.InspectorMediaStripMinimum, Config.InspectorMediaStripMaximum);
+        if (heightPercent == _mediaHeightPercent && strip == _mediaStrip) return;
+        _mediaHeightPercent = heightPercent;
+        _mediaStrip = strip;
+        foreach (Row row in _realized) row.RefreshExpansion();
+    }
+
+    internal void SetSpoilerMode(ReaderSpoilerMode spoilers)
+    {
+        if (_spoilers == spoilers) return;
+        _spoilers = spoilers;
+        foreach (Row row in _realized) row.RefreshExpansion();
+    }
+
 
     public InspectorRecentPostList()
     {
@@ -90,7 +123,7 @@ internal sealed class InspectorRecentPostList : ListBox
         }
     }
 
-    internal void SetThumbnails(IReadOnlyDictionary<string, GalleryEntry>? thumbnails)
+    internal void SetThumbnails(IReadOnlyDictionary<string, IReadOnlyList<GalleryEntry>>? thumbnails)
     {
         if (ReferenceEquals(_thumbnails, thumbnails)) return;
         _thumbnails = thumbnails;
@@ -119,8 +152,19 @@ internal sealed class InspectorRecentPostList : ListBox
         item.Focus();
         foreach (Row row in _realized)
             if (row.DataContext is InspectorRecentPost reply && (reply.Id == post.Id || reply.Id == previous)) row.RefreshExpansion();
+        if (_expandedPost != null) RevealOpenPost(item);
         StateChanged?.Invoke();
     }
+
+    /// <summary>The opened post scrolls to the top of the visible list, but only when it would otherwise reach past an edge.</summary>
+    private void RevealOpenPost(ListBoxItem item) =>
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_outerScroll is not { } scroll || item.DataContext is not InspectorRecentPost post || post.Id != _expandedPost
+                || item.GetVisualRoot() == null || item.TranslatePoint(default, scroll) is not { } top) return;
+            if (top.Y >= 0 && top.Y + item.Bounds.Height <= scroll.Viewport.Height) return;
+            scroll.Offset = new Vector(scroll.Offset.X, Math.Max(0, scroll.Offset.Y + top.Y));
+        }, DispatcherPriority.Loaded);
 
     private void OpenPost(InspectorRecentPost post, ListBoxItem item)
     {
@@ -144,7 +188,7 @@ internal sealed class InspectorRecentPostList : ListBox
                     return;
                 case (Key.Tab, KeyModifiers.None) when _expandedPost == post.Id:
                     if (item.GetVisualDescendants().OfType<Row>().FirstOrDefault() is { } current)
-                        e.Handled = (current.OverflowingText ?? (Control)current.ReadButton).Focus(NavigationMethod.Tab);
+                        e.Handled = current.ReadButton.Focus(NavigationMethod.Tab);
                     return;
             }
         }
@@ -158,19 +202,13 @@ internal sealed class InspectorRecentPostList : ListBox
             && button.FindAncestorOfType<ListBoxItem>() is { } parent && button.FindAncestorOfType<Row>() is { } row
             && button == row.ReadButton)
         {
-            e.Handled = (row.OverflowingText ?? (Control)parent).Focus(NavigationMethod.Tab, e.KeyModifiers);
-        }
-        else if (e.Source is ScrollViewer scroll && scroll.FindAncestorOfType<Row>() is { } reply
-            && scroll == reply.OverflowingText)
-        {
-            e.Handled = reply.HandleTextKey(e.Key, e.KeyModifiers);
+            e.Handled = parent.Focus(NavigationMethod.Tab, e.KeyModifiers);
         }
     }
 
     private sealed class Row : Grid, IDisposable
     {
         private const int ThumbnailSize = 44;
-        private const int ExpandedImageSize = 104;
         private readonly InspectorRecentPostList _owner;
         private readonly TextBlock _metadata = new() { Classes = { "workspace-meta" }, TextTrimming = TextTrimming.CharacterEllipsis };
         private readonly TextBlock _excerpt = new() { TextWrapping = TextWrapping.Wrap, MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis };
@@ -181,13 +219,10 @@ internal sealed class InspectorRecentPostList : ListBox
         };
         private readonly Control _expand = CommandBindings.NamedIcon("chevron-right", 14);
         private readonly Control _collapse = CommandBindings.NamedIcon("chevron-down", 14);
-        private readonly SelectableTextBlock _body = new() { TextWrapping = TextWrapping.Wrap, Focusable = false };
-        private readonly ScrollViewer _scroll = new()
-        {
-            Name = "RecentPostTextScroll", Classes = { "inspector-post-text" },
-            MaxHeight = 144, Focusable = true, IsTabStop = false,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto
-        };
+        // The text of an opened reply is the reader's own block: quotes are links, spoilers follow the display setting.
+        // It never scrolls inside the row (the list scrolls), so an opened post is complete.
+        private readonly ReaderBodyTextBlock _body = new() { Name = "RecentPostText", TextWrapping = TextWrapping.Wrap, Focusable = false };
+        private readonly InspectorPostMediaView _media = new() { Name = "RecentPostMedia", IsVisible = false };
         internal Button ReadButton { get; } = new()
         {
             Name = "RecentPostRead", Classes = { "ghost" }, HorizontalAlignment = HorizontalAlignment.Left
@@ -214,13 +249,21 @@ internal sealed class InspectorRecentPostList : ListBox
             header.DoubleTapped += OnSummaryDoubleTapped;
             AutomationProperties.SetAccessibilityView(_thumbnail, AccessibilityView.Raw);
             AutomationProperties.SetAccessibilityView(disclosure, AccessibilityView.Raw);
-            AutomationProperties.SetLabeledBy(_scroll, _metadata);
+            AutomationProperties.SetLabeledBy(_body, _metadata);
 
-            _scroll.Content = _body;
+            ReaderBodyTextBlock.SetFoldThresholdLines(_body, ReaderDisplayLimits.FoldLinesMaximum);
+            _body.QuoteInvoked += (_, e) =>
+            {
+                if (Item is { } item) _owner.QuoteInvoked?.Invoke(e, item);
+            };
+            _body.LinkInvoked += (_, e) =>
+            {
+                if (Item is { } item) _owner.LinkInvoked?.Invoke(e, item);
+            };
             _details = new StackPanel
             {
-                Name = "RecentPostDetails", Margin = new Thickness(0, 4, 0, 2), Spacing = 4, IsVisible = false,
-                Children = { _scroll, ReadButton }
+                Name = "RecentPostDetails", Margin = new Thickness(0, 6, 0, 2), Spacing = 6, IsVisible = false,
+                Children = { _media, _body, ReadButton }
             };
             ReadButton.Click += OnReadClicked;
             SetRow(_details, 1);
@@ -239,6 +282,7 @@ internal sealed class InspectorRecentPostList : ListBox
         {
             _owner._realized.Remove(this);
             ReleaseImage();
+            _media.Release();
             base.OnDetachedFromVisualTree(e);
         }
 
@@ -249,30 +293,8 @@ internal sealed class InspectorRecentPostList : ListBox
         }
 
         private ListBoxItem? Item => this.FindAncestorOfType<ListBoxItem>();
-        internal ScrollViewer? OverflowingText => _scroll.IsVisible && _scroll.Viewport.Height > 0
-            && _scroll.Extent.Height > _scroll.Viewport.Height ? _scroll : null;
-
-        internal bool HandleTextKey(Key key, KeyModifiers modifiers)
-        {
-            if (key == Key.Tab && modifiers == KeyModifiers.Shift)
-                return Item?.Focus(NavigationMethod.Tab, modifiers) == true;
-            if (modifiers != KeyModifiers.None) return false;
-            switch (key)
-            {
-                case Key.Tab: return ReadButton.Focus(NavigationMethod.Tab);
-                case Key.Enter:
-                    if (DataContext is not InspectorRecentPost post || Item is not { } item) return false;
-                    _owner.OpenPost(post, item);
-                    return true;
-                case Key.Up: _scroll.LineUp(); return true;
-                case Key.Down: _scroll.LineDown(); return true;
-                case Key.PageUp: _scroll.PageUp(); return true;
-                case Key.PageDown: _scroll.PageDown(); return true;
-                case Key.Home: _scroll.ScrollToHome(); return true;
-                case Key.End: _scroll.ScrollToEnd(); return true;
-                default: return false;
-            }
-        }
+        internal InspectorPostMediaView Media => _media;
+        internal void RelayoutMedia() => _media.Relayout();
 
         private void RefreshPost()
         {
@@ -280,7 +302,6 @@ internal sealed class InspectorRecentPostList : ListBox
             InspectorRecentPost? post = DataContext as InspectorRecentPost;
             _metadata.Text = post == null ? null : post.Metadata + " · " + post.MediaCount;
             _excerpt.Text = post?.Excerpt;
-            _scroll.Offset = default;
             RefreshExpansion();
             RefreshImage();
         }
@@ -292,13 +313,14 @@ internal sealed class InspectorRecentPostList : ListBox
             _details.IsVisible = _collapse.IsVisible = expanded;
             _expand.IsVisible = !expanded;
             _excerpt.IsVisible = !expanded && post?.Excerpt.Length > 0;
-            _body.Text = expanded ? post!.ExpandedText : null;
-            _scroll.IsVisible = _body.Text?.Length > 0;
-            if (!expanded) _scroll.Offset = default;
-            bool showLargerImage = expanded && !_scroll.IsVisible;
-            _thumbnail.Width = _thumbnail.Height = showLargerImage ? ExpandedImageSize : ThumbnailSize;
-            _thumbnail.Stretch = showLargerImage ? Stretch.Uniform : Stretch.UniformToFill;
+            bool hasText = expanded && post!.ExpandedText.Length > 0;
+            _body.IsVisible = hasText;
+            ReaderBodyTextBlock.SetSpoilerMode(_body, _owner._spoilers);
+            if (!hasText) { _body.Document = null; _body.Text = null; }
+            else if (post!.Body is { } document) _body.Document = document.Value;
+            else { _body.Document = null; _body.Text = post.ExpandedText; }
             if (post != null && Item is { } item) _owner.SetRowAutomation(item, post);
+            RefreshImage();
         }
 
         private void OnSummaryTapped(object? sender, TappedEventArgs e)
@@ -324,8 +346,14 @@ internal sealed class InspectorRecentPostList : ListBox
 
         internal void RefreshImage()
         {
-            GalleryEntry? next = !_owner._paused && DataContext is InspectorRecentPost post
-                ? _owner._thumbnails?.GetValueOrDefault(post.Id) : null;
+            InspectorRecentPost? post = DataContext as InspectorRecentPost;
+            bool expanded = post != null && _owner._expandedPost == post.Id;
+            IReadOnlyList<GalleryEntry>? images = post == null ? null : _owner._thumbnails?.GetValueOrDefault(post.Id);
+            // An opened post shows its images in the media area; only a closed row keeps the 44 px thumbnail of its first image.
+            _media.Configure(_owner._gate, _owner.MediaLimits);
+            _media.SetDecodePaused(_owner._paused);
+            _media.SetEntries(expanded && !_owner._paused ? images : null);
+            GalleryEntry? next = !_owner._paused && !expanded ? images?.FirstOrDefault() : null;
             if (next?.EntryKey == _entry?.EntryKey && next?.Asset == _entry?.Asset) return;
             ReleaseImage();
             if (next == null || _owner._gate is not { } gate) return;
@@ -363,7 +391,11 @@ internal sealed class InspectorRecentPostList : ListBox
             }
         }
 
-        public void Dispose() => ReleaseImage();
+        public void Dispose()
+        {
+            ReleaseImage();
+            _media.Release();
+        }
 
         private void ReleaseImage()
         {

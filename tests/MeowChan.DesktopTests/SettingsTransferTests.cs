@@ -487,6 +487,8 @@ public sealed class SettingsTransferTests
         source.GalleryFrameDirectory = "sensitive-frame-directory";
         source.GalleryThreadDockExpanded = true;
         source.InspectorHeaderPercent = 40;
+        source.InspectorMediaHeightPercent = 45;
+        source.InspectorMediaStrip = 6;
         JsonObject expected = Serialize(source); // All profiles already present, so this read is non-materializing.
         foreach (string key in ExcludedKeys) expected.Remove(key);
         expected["ExportedBy"] = "MeowChan 1.1.0";
@@ -503,6 +505,8 @@ public sealed class SettingsTransferTests
         Assert.Equal(source.InspectorTileSize, imported.InspectorTileSize);
         Assert.Equal(source.InspectorPostLimit, imported.InspectorPostLimit);
         Assert.Equal(source.InspectorHeaderPercent, imported.InspectorHeaderPercent);
+        Assert.Equal(source.InspectorMediaHeightPercent, imported.InspectorMediaHeightPercent);
+        Assert.Equal(source.InspectorMediaStrip, imported.InspectorMediaStrip);
         Assert.False(export[nameof(Config.GalleryOverlayControls)]!.GetValue<bool>());
         Assert.True(export[nameof(Config.GalleryAutoHideControls)]!.GetValue<bool>());
     }

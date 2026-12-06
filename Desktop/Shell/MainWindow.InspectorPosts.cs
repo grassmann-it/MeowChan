@@ -30,7 +30,7 @@ public partial class MainWindow
     private sealed record InspectorPostRead(InspectorPostStamp Stamp, ArchivedThreadView Thread, bool Complete,
         InspectorPostProjection Projection, ReaderPostVerdict[]? Verdicts);
 
-    private sealed record InspectorPostThumbnails(GalleryEntry? Opening, IReadOnlyDictionary<string, GalleryEntry> Recent,
+    private sealed record InspectorPostThumbnails(GalleryEntry? Opening, IReadOnlyDictionary<string, IReadOnlyList<GalleryEntry>> Recent,
         bool Complete);
 
     private InspectorThreadStamp? _inspectorPostMediaStamp;
@@ -60,6 +60,8 @@ public partial class MainWindow
         InspectorRecentList.UseDecodeGate(gate);
         InspectorRecentList.OpenRequested += (post, origin) =>
             OpenActions.Start(() => OpenInspectorPostAsync(post.Id, origin), "inspector.read-post");
+        InspectorRecentList.QuoteInvoked += OnInspectorReplyQuoteInvoked;
+        InspectorRecentList.LinkInvoked += OnInspectorReplyLinkInvoked;
     }
 
     private void LocalizeInspectorPosts()
@@ -255,18 +257,20 @@ public partial class MainWindow
         List<MediaAssetSnapshot> manifests = set.Manifests.ToList();
         bool unreadableDirectory = set.Failure != null;
         // Resolve only the posts the current reader verdicts admitted to the inspector.
-        GalleryEntry? opening = result.Projection.Opening is { } first ? ResolveImage(first.Post) : null;
-        Dictionary<string, GalleryEntry> recent = new(StringComparer.Ordinal);
+        GalleryEntry? opening = result.Projection.Opening is { } first ? ResolveImages(first.Post, 1).FirstOrDefault() : null;
+        // MR-02: an opened reply shows every image it has, so each reply resolves all of them (manifest lookups only; no decoding here).
+        Dictionary<string, IReadOnlyList<GalleryEntry>> recent = new(StringComparer.Ordinal);
         foreach (InspectorRecentPost reply in result.Projection.Recent)
         {
             token.ThrowIfCancellationRequested();
-            if (ResolveImage(thread.Posts[thread.FindPostIndex(reply.Id)]) is { } entry) recent.Add(reply.Id, entry);
+            if (ResolveImages(thread.Posts[thread.FindPostIndex(reply.Id)], int.MaxValue) is { Count: > 0 } entries) recent.Add(reply.Id, entries);
         }
         return new(opening, recent, set.Complete);
 
-        GalleryEntry? ResolveImage(CapturedPost post)
+        List<GalleryEntry> ResolveImages(CapturedPost post, int limit)
         {
-            if (post.Attachments is not { Count: > 0 } attachments) return null;
+            List<GalleryEntry> images = new();
+            if (post.Attachments is not { Count: > 0 } attachments) return images;
             foreach (CapturedAttachment attachment in attachments.Where(ThreadMediaPositions.Includes).OrderBy(item => item.Position))
             {
                 token.ThrowIfCancellationRequested();
@@ -279,9 +283,10 @@ public partial class MainWindow
                     ThreadUrl = thread.Summary.Url,
                     AttachmentResolution = match
                 };
-                if (entry.Kind == SavedMediaKind.Image) return entry;
+                if (entry.Kind == SavedMediaKind.Image && images.Count < limit) images.Add(entry);
+                if (images.Count >= limit) break;
             }
-            return null;
+            return images;
         }
     }
 
@@ -305,6 +310,8 @@ public partial class MainWindow
             ReaderBodyTextBlock.SetSpoilerMode(InspectorPostText, spoilers);
             InspectorPostText.Document = opening.Body;
         }
+        InspectorRecentList.SetSpoilerMode(spoilers);
+        InspectorRecentList.SetMediaLimits(_config.InspectorMediaHeightPercent, _config.InspectorMediaStrip);
         InspectorRecentList.SetPosts(result?.Projection.Recent);
         if (result is not null && _inspectorPostResult is not null)
             Dispatcher.UIThread.Post(() =>
@@ -456,6 +463,30 @@ public partial class MainWindow
                 if (await OpenInspectorPostAsync(opening.Post.PostId, InspectorPostText))
                     await ArchivePage.NavigateQuoteAsync(e.Quote, reveal: false);
             }, "inspector.read-quote");
+    }
+
+    // MR-02: a quote or link in an opened reply leads to the reader at that reply, like the opening post's own.
+    private void OnInspectorReplyQuoteInvoked(ReaderQuoteInvokedEventArgs e, ListBoxItem origin)
+    {
+        e.Handled = true;
+        if (e.Quote.IsDead || e.Quote.Quote.Target is not { } target || origin.DataContext is not InspectorRecentPost reply) return;
+        if (target.Thread == e.Quote.Quote.Origin.Thread)
+            OpenActions.Start(() => OpenInspectorPostAsync(target.PostId, origin), "inspector.read-quote");
+        else
+            OpenActions.Start(async () =>
+            {
+                if (await OpenInspectorPostAsync(reply.Id, origin)) await ArchivePage.NavigateQuoteAsync(e.Quote, reveal: false);
+            }, "inspector.read-quote");
+    }
+
+    private void OnInspectorReplyLinkInvoked(ReaderLinkInvokedEventArgs e, ListBoxItem origin)
+    {
+        e.Handled = true;
+        if (origin.DataContext is not InspectorRecentPost reply) return;
+        OpenActions.Start(async () =>
+        {
+            if (await OpenInspectorPostAsync(reply.Id, origin)) ArchivePage.RequestExternalLink(e.Uri);
+        }, "inspector.open-link");
     }
 
     private void OnInspectorLinkInvoked(object? sender, ReaderLinkInvokedEventArgs e)

@@ -11,11 +11,16 @@ public partial class Config
     internal const int InspectorPostLimitDefault = 24, InspectorPostLimitMinimum = 5, InspectorPostLimitMaximum = 100;
     // MR-01: share of the details panel height the header may take before the post list; the list keeps the rest.
     internal const int InspectorHeaderPercentDefault = 30, InspectorHeaderPercentMinimum = 20, InspectorHeaderPercentMaximum = 50;
+    // MR-02: an opened post's image may take this share of the visible list height; the strip beside a large image holds this many thumbnails.
+    internal const int InspectorMediaHeightPercentDefault = 60, InspectorMediaHeightPercentMinimum = 30, InspectorMediaHeightPercentMaximum = 90;
+    internal const int InspectorMediaStripDefault = 4, InspectorMediaStripMinimum = 2, InspectorMediaStripMaximum = 8;
     internal const double DownloadsInspectorDockWidthDefault = 320, DownloadsInspectorDockWidthMinimum = 288,
         DownloadsInspectorDockWidthMaximum = 600;
     private double _downloadsInspectorDockWidth = DownloadsInspectorDockWidthDefault;
     private int _inspectorPostLimit = InspectorPostLimitDefault;
     private int _inspectorHeaderPercent = InspectorHeaderPercentDefault;
+    private int _inspectorMediaHeightPercent = InspectorMediaHeightPercentDefault;
+    private int _inspectorMediaStrip = InspectorMediaStripDefault;
     private int _inspectorTileCount = InspectorTileCountDefault;
     private int _inspectorTileSize = InspectorTileSizeDefault;
 
@@ -38,6 +43,18 @@ public partial class Config
     {
         get => _inspectorHeaderPercent;
         set => _inspectorHeaderPercent = Math.Clamp(value, InspectorHeaderPercentMinimum, InspectorHeaderPercentMaximum);
+    }
+
+    public int InspectorMediaHeightPercent
+    {
+        get => _inspectorMediaHeightPercent;
+        set => _inspectorMediaHeightPercent = Math.Clamp(value, InspectorMediaHeightPercentMinimum, InspectorMediaHeightPercentMaximum);
+    }
+
+    public int InspectorMediaStrip
+    {
+        get => _inspectorMediaStrip;
+        set => _inspectorMediaStrip = Math.Clamp(value, InspectorMediaStripMinimum, InspectorMediaStripMaximum);
     }
 
     public int InspectorTileCount
