@@ -81,7 +81,7 @@ internal sealed class TagManagerDialog : Window
     private bool _rebindDuplicates;
     private bool _additiveSelection;
     private IReadOnlyList<TagId>? _merging;
-    private TagId? _confirming;
+    private IReadOnlyList<TagId>? _confirming;
     private bool _refreshing;
     private bool _closed;
 
@@ -239,7 +239,7 @@ internal sealed class TagManagerDialog : Window
         Refresh();
     }
 
-    /// <summary>The one selected tag; null when none or several are selected (rename, delete and aliases need exactly one).</summary>
+    /// <summary>The one selected tag; null when none or several are selected (rename and aliases need exactly one).</summary>
     private TagManagerRow? Selected => _selectedIds.Count == 1
         ? _session.Rows.FirstOrDefault(row => _selectedIds.Contains(row.Id))
         : null;
@@ -255,11 +255,36 @@ internal sealed class TagManagerDialog : Window
     private static bool IsMultiSelectModifier(KeyModifiers modifiers) =>
         (modifiers & (KeyModifiers.Control | KeyModifiers.Meta | KeyModifiers.Shift)) != 0;
 
+    internal static bool IsDeleteKey(Key key, KeyModifiers modifiers, bool isMacOS) =>
+        modifiers == KeyModifiers.None && (key == Key.Delete || (isMacOS && key == Key.Back));
+
     private void OnListPointerPressed(object? sender, PointerPressedEventArgs e) => _additiveSelection = IsMultiSelectModifier(e.KeyModifiers);
     private void OnListPointerPressedFinished(object? sender, PointerPressedEventArgs e) => _additiveSelection = false;
     private void OnListPointerReleased(object? sender, PointerReleasedEventArgs e) => _additiveSelection = IsMultiSelectModifier(e.KeyModifiers);
     private void OnListPointerReleasedFinished(object? sender, PointerReleasedEventArgs e) => _additiveSelection = false;
-    private void OnListKeyDown(object? sender, KeyEventArgs e) => _additiveSelection = IsMultiSelectModifier(e.KeyModifiers);
+    private void OnListKeyDown(object? sender, KeyEventArgs e)
+    {
+        _additiveSelection = IsMultiSelectModifier(e.KeyModifiers);
+        if (e.Handled || _closed) return;
+        if (IsDeleteKey(e.Key, e.KeyModifiers, OperatingSystem.IsMacOS()))
+        {
+            if (_delete.IsEnabled)
+            {
+                e.Handled = true;
+                OnDelete(_list, new RoutedEventArgs());
+            }
+            return;
+        }
+        if (e.Key == Key.F2 && e.KeyModifiers == KeyModifiers.None)
+        {
+            if (Selected != null && _name.IsEnabled && _confirming == null && _merging == null)
+            {
+                e.Handled = true;
+                _name.Focus();
+                _name.SelectAll();
+            }
+        }
+    }
     private void OnListKeyDownFinished(object? sender, KeyEventArgs e) => _additiveSelection = false;
     private void OnSearchQueryChanged(object? sender, EventArgs e) { if (!_closed && !_refreshing) Refresh(); }
     private void OnClearSearch(object? sender, RoutedEventArgs e) => _search.ClearAndFocus();
@@ -318,8 +343,10 @@ internal sealed class TagManagerDialog : Window
 
     private void OnDelete(object? sender, RoutedEventArgs e)
     {
-        if (Selected is not { } row) return;
-        _confirming = row.Id;
+        TagManagerRow[] rows = SelectedRows.ToArray();
+        if (rows.Length == 0 || (rows.Length > 1 && !_session.CanDeleteMany)) return;
+        _merging = null;
+        _confirming = rows.Select(row => row.Id).ToArray();
         _session.ClearMessage(); // An older outcome must not sit under a new question.
         Refresh();
         _keep.Focus(); // The safe answer is the default.
@@ -327,10 +354,12 @@ internal sealed class TagManagerDialog : Window
 
     private async void OnConfirmDelete(object? sender, RoutedEventArgs e)
     {
-        // Only the tag the question was asked about, and only while it is still the selected one.
-        if (_confirming is not { } id || Selected?.Id != id) { _confirming = null; Refresh(); return; }
+        // Only the tags the question was asked about, and only while they are still the selection.
+        if (_confirming is not { Count: > 0 } ids
+            || !SelectedRows.Select(row => row.Id).ToHashSet().SetEquals(ids)) { _confirming = null; Refresh(); return; }
         _confirming = null;
-        await _session.DeleteAsync(id);
+        if (ids.Count == 1) await _session.DeleteAsync(ids[0]);
+        else await _session.DeleteManyAsync(ids);
     }
 
     private void OnKeep(object? sender, RoutedEventArgs e)
@@ -476,10 +505,11 @@ internal sealed class TagManagerDialog : Window
         AutomationProperties.SetName(_list, Texts.T("tags.manage.list"));
         _name.PlaceholderText = Texts.T("tags.manage.name");
         AutomationProperties.SetName(_name, Texts.T("tags.manage.name"));
-        void Label(Button button, string key) { button.Content = Texts.T(key); AutomationProperties.SetName(button, Texts.T(key)); }
+        void LabelText(Button button, string text) { button.Content = text; AutomationProperties.SetName(button, text); }
+        void Label(Button button, string key) => LabelText(button, Texts.T(key));
         Label(_clearSearch, "search.clear");
-        Label(_rename, "tags.manage.rename"); Label(_delete, "tags.manage.delete");
-        Label(_confirmDelete, "tags.manage.confirmDelete"); Label(_keep, "tags.manage.keep"); _close.Content = Texts.T("action.close"); AutomationProperties.SetName(_close, Texts.T("action.close"));
+        Label(_rename, "tags.manage.rename");
+        _close.Content = Texts.T("action.close"); AutomationProperties.SetName(_close, Texts.T("action.close"));
         Label(_orphanCheck, "tags.manage.orphansCheck"); Label(_orphanRemove, "tags.manage.orphansRemove");
         Label(_merge, "tags.merge.open"); Label(_mergeConfirm, "tags.merge.confirm"); Label(_mergeCancel, "action.cancel");
         Label(_undoMerge, "tags.merge.undo"); Label(_aliasAdd, "tags.alias.add"); Label(_aliasRemove, "tags.alias.remove");
@@ -546,9 +576,9 @@ internal sealed class TagManagerDialog : Window
         }
         finally { _refreshing = false; }
         TagManagerRow? current = Selected;
-        // The selected tag vanished (deleted here or elsewhere): drop its question and its draft name.
-        if (current == null) { _confirming = null; if (selectedBefore == 1) _name.Text = string.Empty; }
-        else if (_confirming != null && _confirming != current.Id) _confirming = null;
+        // A selected tag vanished (deleted here or elsewhere): drop its draft name and any stale delete question.
+        if (current == null && selectedBefore == 1) _name.Text = string.Empty;
+        if (_confirming != null && !_selectedIds.SetEquals(_confirming)) _confirming = null;
         // A merge question only stands for exactly the tags it was asked about, all still there.
         if (_merging != null && !_selectedIds.SetEquals(_merging)) _merging = null;
 
@@ -562,12 +592,34 @@ internal sealed class TagManagerDialog : Window
         _filteredEmpty.IsVisible = filteredEmpty;
         if (focusLeavesList) _search.Focus(NavigationMethod.Tab);
 
-        _confirm.IsVisible = _confirming != null && current != null;
-        if (_confirm.IsVisible)
+        bool batchDeleteSelected = _selectedIds.Count >= 2 && _session.CanDeleteMany;
+        LabelText(_delete, batchDeleteSelected ? Texts.T("tags.manage.deleteMany", _selectedIds.Count) : Texts.T("tags.manage.delete"));
+
+        TagDeletePreview? deletePreview = _confirming is { Count: > 0 } ? _session.DeletePreview(_confirming) : null;
+        _confirm.IsVisible = deletePreview != null;
+        if (deletePreview != null)
         {
-            string message = Texts.T("tags.manage.confirm", current!.Name, current.Threads, current.Media);
-            if (_aliasList.ItemCount > 0) message += "\n" + Texts.T("tags.manage.confirmAliases");
-            _confirmText.Text = message;
+            if (_confirming!.Count == 1 && current != null)
+            {
+                string message = Texts.T("tags.manage.confirm", current.Name, current.Threads, current.Media);
+                if (deletePreview.HasAliases) message += "\n" + Texts.T("tags.manage.confirmAliases");
+                _confirmText.Text = message;
+                Label(_confirmDelete, "tags.manage.confirmDelete");
+                Label(_keep, "tags.manage.keep");
+            }
+            else
+            {
+                string message = Texts.T("tags.manage.confirmMany", deletePreview.Tags.Count, deletePreview.Threads, deletePreview.Media);
+                if (deletePreview.HasAliases) message += "\n" + Texts.T("tags.manage.confirmAliasesMany");
+                _confirmText.Text = message;
+                LabelText(_confirmDelete, Texts.T("tags.manage.confirmDeleteMany", deletePreview.Tags.Count));
+                Label(_keep, "tags.manage.keepMany");
+            }
+        }
+        else
+        {
+            Label(_confirmDelete, "tags.manage.confirmDelete");
+            Label(_keep, "tags.manage.keep");
         }
         _confirmDelete.IsEnabled = _keep.IsEnabled = ready;
         // Merging: two or more selected tags, then the question with target, preview and note.
@@ -613,6 +665,7 @@ internal sealed class TagManagerDialog : Window
 
         _status.Text = _session.Snapshot == null ? Texts.T("tags.unavailable")
             : _session.MessageKey == "tags.merge.done" ? Texts.T("tags.merge.done", _session.LastMergeTarget ?? string.Empty)
+            : _session.MessageKey == "tags.manage.deletedMany" ? Texts.T("tags.manage.deletedMany", _session.LastDeletedCount)
             : _session.MessageKey != null ? Texts.T(_session.MessageKey)
             : string.Empty;
         // Status keeps the outcome text for its readers; failures are shown in the local error strip.
@@ -658,7 +711,8 @@ internal sealed class TagManagerDialog : Window
         _rename.IsEnabled = ready && current != null
             && !string.IsNullOrWhiteSpace(_name.Text)
             && !string.Equals(_name.Text, current.Name, StringComparison.Ordinal);
-        _delete.IsEnabled = ready && current != null && !asking;
+        bool canDelete = current != null || (_session.CanDeleteMany && _selectedIds.Count >= 2);
+        _delete.IsEnabled = ready && canDelete && !asking;
         _merge.IsEnabled = ready && _selectedIds.Count >= 2 && !asking;
         _aliasName.IsEnabled = ready && current != null;
         _aliasAdd.IsEnabled = ready && current != null && !string.IsNullOrWhiteSpace(_aliasName.Text);

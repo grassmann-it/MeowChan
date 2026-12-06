@@ -282,6 +282,15 @@ internal sealed partial class DesktopSessionHost
         => RunInteractiveWithAdmissionAsync(nameof(DeletePrivateTagAsync), tag.Value.ToString("N"),
             admission => MutatePrivateTagsAsync(store => store.DeleteAdmitted(tag, admission, expectedRevision, token), token));
 
+    /// <summary>Deletes several tags and all of their assignments in one write, bound to the revision the caller confirmed against.</summary>
+    internal Task<PrivateTagCommit> DeletePrivateTagsAsync(IReadOnlyCollection<TagId> tags, long expectedRevision,
+        CancellationToken token = default)
+    {
+        TagId[] frozen = (tags ?? throw new ArgumentNullException(nameof(tags))).ToArray();
+        return RunInteractiveWithAdmissionAsync(nameof(DeletePrivateTagsAsync), frozen.Length + " tags",
+            admission => MutatePrivateTagsAsync(store => store.DeleteManyAdmitted(frozen, admission, expectedRevision, token), token));
+    }
+
     /// <summary>
     /// Merges tags into <paramref name="target"/> as ONE admitted write bound to the revision the caller looked at: assignments move,
     /// duplicates collapse, the merged names become aliases. Runs on a worker like every command, so a large library never blocks the UI.

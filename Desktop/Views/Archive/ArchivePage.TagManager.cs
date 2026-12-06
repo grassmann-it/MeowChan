@@ -18,6 +18,7 @@ public partial class ArchivePage
 {
     private Func<TagId, string, long, CancellationToken, Task<PrivateTagCommit>>? _renamePrivateTag;
     private Func<TagId, long, CancellationToken, Task<PrivateTagCommit>>? _deletePrivateTag;
+    private Func<IReadOnlyCollection<TagId>, long, CancellationToken, Task<PrivateTagCommit>>? _deletePrivateTags;
     private Func<CancellationToken, Task<LocalMediaTagInspection?>>? _inspectLocalTagOrphans;
     private Func<IReadOnlyCollection<PrivateLocalMediaTagAssignment>, long, CancellationToken, Task<PrivateTagCommit>>? _removeLocalTagOrphans;
     private TagMergeCommands? _tagMergeCommands;
@@ -40,7 +41,7 @@ public partial class ArchivePage
         try
         {
             TagManagerDialog dialog = new(new TagManagerSession(_loadPrivateTags!, _renamePrivateTag!, _deletePrivateTag!,
-                _inspectLocalTagOrphans, _removeLocalTagOrphans, _tagMergeCommands))
+                _inspectLocalTagOrphans, _removeLocalTagOrphans, _tagMergeCommands, deleteMany: _deletePrivateTags))
             {
                 Width = Math.Max(340, Math.Min(520, owner.ClientSize.Width - 32)),
                 Height = Math.Max(360, Math.Min(560, owner.ClientSize.Height - 32))

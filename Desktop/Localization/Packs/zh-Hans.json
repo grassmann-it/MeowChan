@@ -7080,6 +7080,12 @@
     "budgets.photoHashDecodeMiB": "照片相似度：解码器缓冲预算 (MiB)",
     "budgets.photoHashDecodeMiBHint": "运行中的照片相似度任务合计可预留的最大估算原生解码器缓冲内存。默认：{0} MiB。范围：{1}–{2} MiB。",
     "budgets.photoHashCacheMiB": "照片相似度：索引缓存上限 (MiB)",
-    "budgets.photoHashCacheMiBHint": "此配置文件中派生的本地照片相似度数据库的最大磁盘大小；原始媒体文件不受影响。默认：{0} MiB。范围：{1}–{2} MiB。"
+    "budgets.photoHashCacheMiBHint": "此配置文件中派生的本地照片相似度数据库的最大磁盘大小；原始媒体文件不受影响。默认：{0} MiB。范围：{1}–{2} MiB。",
+    "tags.manage.deleteMany": "删除 {0} 个标签…",
+    "tags.manage.confirmMany": "删除所选的 {0} 个标签？它们将从 {1} 个串和 {2} 个媒体中移除。此操作无法撤销。",
+    "tags.manage.confirmAliasesMany": "这些标签的别名也会被删除。",
+    "tags.manage.confirmDeleteMany": "删除 {0} 个标签",
+    "tags.manage.keepMany": "保留标签",
+    "tags.manage.deletedMany": "已删除 {0} 个标签。"
   }
 }

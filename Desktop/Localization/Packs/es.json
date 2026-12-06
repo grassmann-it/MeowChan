@@ -7213,6 +7213,12 @@
     "budgets.photoHashDecodeMiB": "Similitud de fotos: límite de búfer del decodificador (MiB)",
     "budgets.photoHashDecodeMiBHint": "Memoria estimada máxima de búfer nativo del decodificador reservada entre los trabajos activos de similitud de fotos. Predeterminado: {0} MiB. Rango: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Similitud de fotos: límite de caché del índice (MiB)",
-    "budgets.photoHashCacheMiBHint": "Tamaño máximo en disco de la base de datos local derivada de similitud de fotos en este perfil; los archivos multimedia originales no se ven afectados. Predeterminado: {0} MiB. Rango: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Tamaño máximo en disco de la base de datos local derivada de similitud de fotos en este perfil; los archivos multimedia originales no se ven afectados. Predeterminado: {0} MiB. Rango: {1}–{2} MiB.",
+    "tags.manage.deleteMany": "Eliminar {0} etiquetas…",
+    "tags.manage.confirmMany": "¿Eliminar las {0} etiquetas seleccionadas? Se quitarán de hilos ({1}) y medios ({2}). Esto no se puede deshacer.",
+    "tags.manage.confirmAliasesMany": "También se eliminarán los alias de estas etiquetas.",
+    "tags.manage.confirmDeleteMany": "Eliminar {0} etiquetas",
+    "tags.manage.keepMany": "Conservar etiquetas",
+    "tags.manage.deletedMany": "{0} etiquetas eliminadas."
   }
 }

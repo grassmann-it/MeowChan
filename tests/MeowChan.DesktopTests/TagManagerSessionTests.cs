@@ -30,6 +30,12 @@ public sealed class TagManagerSessionTests
         (id, name, revision, token) => Task.FromResult(store.Rename(id, name, revision, token)),
         (id, revision, token) => Task.FromResult(store.Delete(id, revision, token)));
 
+    private static TagManagerSession SessionWithBatch(PrivateTagStore store) => new(
+        () => new PrivateTagLoadSnapshot(PrivateTagLoadState.Ready, store.ReadSnapshot(), null),
+        (id, name, revision, token) => Task.FromResult(store.Rename(id, name, revision, token)),
+        (id, revision, token) => Task.FromResult(store.Delete(id, revision, token)),
+        deleteMany: (ids, revision, token) => Task.FromResult(store.DeleteMany(ids, revision, token)));
+
     [Fact]
     public async Task RowsCountUsesAndRenameKeepsThem()
     {
@@ -276,5 +282,85 @@ public sealed class TagManagerSessionTests
         Assert.True(session.MessageIsError);
         Assert.False(session.Changed);
         Assert.Equal(2, session.Rows.Count);
+    }
+
+    [Fact]
+    public async Task DeleteManyPreviewsDistinctCountsAndDeletesAllSelectedInOneWrite()
+    {
+        using TempDirectory temp = new();
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        PrivateTagStore store = new(temp.Path, lease);
+        TagId cat = store.Define("cat").Tag;
+        TagId dog = store.Define("dog").Tag;
+        TagId bird = store.Define("bird").Tag;
+        TagId keep = store.Define("keep").Tag;
+        store.SetThread(cat, Thread("1"), true);
+        store.SetThread(cat, Thread("2"), true);
+        store.SetThread(dog, Thread("2"), true);
+        store.SetThread(dog, Thread("3"), true);
+        store.SetThread(bird, Thread("1"), true);
+        store.SetThread(keep, Thread("1"), true);
+        store.SetMedia(cat, Media("1"), true);
+        store.SetMedia(dog, Media("1"), true);
+        store.SetMedia(dog, Media("2"), true);
+        store.SetMedia(bird, Media("2"), true);
+        store.SetMedia(keep, Media("1"), true);
+        store.AddAlias(cat, "kitten");
+        store.AddAlias(keep, "stay");
+
+        TagManagerSession session = SessionWithBatch(store);
+        Assert.True(session.CanDeleteMany);
+
+        TagDeletePreview? preview = session.DeletePreview([cat, dog, bird]);
+        Assert.NotNull(preview);
+        Assert.Equal(3, preview!.Tags.Count);
+        Assert.Equal(3, preview.Threads);
+        Assert.Equal(2, preview.Media);
+        Assert.True(preview.HasAliases);
+        Assert.False(session.DeletePreview([dog, bird])!.HasAliases);
+
+        long revisionBefore = store.ReadSnapshot().Revision;
+        await session.DeleteManyAsync([cat, dog, bird]);
+
+        Assert.Equal("tags.manage.deletedMany", session.MessageKey);
+        Assert.False(session.MessageIsError);
+        Assert.True(session.Changed);
+        Assert.Equal(3, session.LastDeletedCount);
+        Assert.Equal(new[] { new TagManagerRow(keep, "keep", 1, 1) }, session.Rows);
+
+        PrivateTagStoreSnapshot stored = store.ReadSnapshot();
+        Assert.Equal(revisionBefore + 1, stored.Revision);
+        Assert.Equal(keep, Assert.Single(stored.Tags).Id);
+        Assert.Equal(keep, Assert.Single(stored.TagsOf(Thread("1"))).Id);
+        Assert.Empty(stored.TagsOf(Thread("2")));
+        Assert.Empty(stored.TagsOf(Thread("3")));
+        Assert.Equal(keep, (TagId)Assert.Single(stored.MediaAssignments).TagId);
+        PrivateTagAlias remainingAlias = Assert.Single(stored.Aliases);
+        Assert.Equal(keep, remainingAlias.Tag);
+        Assert.Equal("stay", remainingAlias.Name.Display);
+    }
+
+    [Fact]
+    public async Task DeleteManyRejectsUnknownTagWithoutChangingAnything()
+    {
+        using TempDirectory temp = new();
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        PrivateTagStore store = new(temp.Path, lease);
+        TagId cat = store.Define("cat").Tag;
+        TagId dog = store.Define("dog").Tag;
+        TagManagerSession session = SessionWithBatch(store);
+        byte[] before = File.ReadAllBytes(Path.Combine(temp.Path, PrivateTagStore.FileName));
+        long revisionBefore = store.ReadSnapshot().Revision;
+
+        await session.DeleteManyAsync([cat, new TagId(Guid.NewGuid())]);
+
+        Assert.Equal("tags.manage.error.gone", session.MessageKey);
+        Assert.True(session.MessageIsError);
+        Assert.False(session.Changed);
+        Assert.Equal(0, session.LastDeletedCount);
+        Assert.Equal(revisionBefore, store.ReadSnapshot().Revision);
+        Assert.Equal(new[] { cat, dog }, store.ReadSnapshot().Tags.Select(tag => tag.Id));
+        Assert.Equal(before, File.ReadAllBytes(Path.Combine(temp.Path, PrivateTagStore.FileName)));
+        Assert.Throws<ArgumentException>(() => store.DeleteMany(Array.Empty<TagId>()));
     }
 }

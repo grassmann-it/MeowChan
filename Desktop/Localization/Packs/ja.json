@@ -7080,6 +7080,12 @@
     "budgets.photoHashDecodeMiB": "写真の類似度: デコーダーバッファ上限 (MiB)",
     "budgets.photoHashDecodeMiBHint": "実行中の写真類似ジョブ全体で確保できるネイティブデコーダーバッファの推定上限です。既定: {0} MiB。範囲: {1}〜{2} MiB。",
     "budgets.photoHashCacheMiB": "写真の類似度: インデックスキャッシュ上限 (MiB)",
-    "budgets.photoHashCacheMiBHint": "このプロファイル内の派生ローカル写真類似データベースの最大ディスクサイズです。元のメディアファイルには影響しません。既定: {0} MiB。範囲: {1}〜{2} MiB。"
+    "budgets.photoHashCacheMiBHint": "このプロファイル内の派生ローカル写真類似データベースの最大ディスクサイズです。元のメディアファイルには影響しません。既定: {0} MiB。範囲: {1}〜{2} MiB。",
+    "tags.manage.deleteMany": "{0}件のタグを削除…",
+    "tags.manage.confirmMany": "選択した{0}件のタグを削除しますか？スレッド{1}件とメディア{2}件から削除されます。この操作は元に戻せません。",
+    "tags.manage.confirmAliasesMany": "これらのタグの別名も削除されます。",
+    "tags.manage.confirmDeleteMany": "{0}件のタグを削除",
+    "tags.manage.keepMany": "タグを残す",
+    "tags.manage.deletedMany": "{0}件のタグを削除しました。"
   }
 }
