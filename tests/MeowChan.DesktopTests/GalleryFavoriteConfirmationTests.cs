@@ -1,7 +1,9 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Layout;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Gallery;
@@ -285,6 +287,46 @@ public sealed class GalleryFavoriteConfirmationTests
         }
         finally { SetBindings(original); }
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ConfirmationOverlayUsesDialogTitlePrimaryKeepPlatformOrderAndTabCycle(bool primaryRight) => BooruComponentDispatcher.Run(() =>
+    {
+        DialogButtonOrder order = primaryRight ? DialogButtonOrder.PrimaryRight : DialogButtonOrder.PrimaryLeft;
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using IDisposable orderScope = PlatformManners.Override(order);
+        BooruComponentDispatcher.Wait(VerifyAsync());
+
+        async Task<bool> VerifyAsync()
+        {
+            await using GalleryViewer viewer = new();
+            Border panel = (Border)typeof(GalleryViewer).GetField("_favoriteConfirmPanel", Fields)!.GetValue(viewer)!;
+            TextBlock title = (TextBlock)typeof(GalleryViewer).GetField("_favoriteConfirmTitle", Fields)!.GetValue(viewer)!;
+            Button keep = (Button)typeof(GalleryViewer).GetField("_favoriteConfirmKeep", Fields)!.GetValue(viewer)!;
+            Button remove = (Button)typeof(GalleryViewer).GetField("_favoriteConfirmRemove", Fields)!.GetValue(viewer)!;
+
+            Assert.Contains("dialog-title", title.Classes);
+            Assert.DoesNotContain("section-title", title.Classes);
+            Assert.Contains("primary", keep.Classes);
+            Assert.True(keep.IsDefault);
+            Assert.Contains("danger", remove.Classes);
+            Assert.False(remove.IsDefault);
+            Assert.Equal(KeyboardNavigationMode.Cycle, KeyboardNavigation.GetTabNavigation(panel));
+
+            StackPanel body = Assert.IsType<StackPanel>(panel.Child);
+            Assert.Equal(WorkspaceMetrics.Space8, body.Spacing);
+            WrapPanel actions = Assert.IsType<WrapPanel>(body.Children[^1]);
+            Assert.Equal(Orientation.Horizontal, actions.Orientation);
+            Assert.Equal(WorkspaceMetrics.Space8, actions.ItemSpacing);
+            Assert.Equal(WorkspaceMetrics.Space8, actions.LineSpacing);
+            Assert.Equal(HorizontalAlignment.Right, actions.HorizontalAlignment);
+            Assert.Equal(new Thickness(0, WorkspaceMetrics.Space4, 0, 0), actions.Margin);
+            Control[] expected = order == DialogButtonOrder.PrimaryRight ? [remove, keep] : [keep, remove];
+            Assert.Equal(expected, actions.Children);
+            return true;
+        }
+    });
 
     // Publish posts to the UI dispatcher, which does not run here; swap the snapshot directly.
     private static void SetBindings(EffectiveShortcutBindings value) =>
