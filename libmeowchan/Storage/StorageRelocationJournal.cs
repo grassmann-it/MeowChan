@@ -81,7 +81,9 @@ internal sealed class StorageRelocationJournal(ProfileLease lease, Action<string
             using FileStream stream = RegularProfileFile.OpenRead(path);
             if (legacy && !HasLegacyEnvelope(stream)) return null;
             if (stream.Length > MaximumJournalBytes) throw Invalid();
-            RelocationJournal journal = JsonSerializer.Deserialize<RelocationJournal>(stream, Json) ?? throw Invalid();
+            RelocationJournal journal;
+            try { journal = JsonSerializer.Deserialize<RelocationJournal>(stream, Json) ?? throw Invalid(); }
+            finally { RegularProfileFile.CountLocalDiskRead(stream.Position); }
             Validate(journal);
             return journal;
         }
@@ -100,6 +102,7 @@ internal sealed class StorageRelocationJournal(ProfileLease lease, Action<string
         const int GuidTextLength = 36;
         Span<byte> header = stackalloc byte[128];
         int length = stream.ReadAtLeast(header, header.Length, throwOnEndOfStream: false);
+        RegularProfileFile.CountLocalDiskRead(length);
         stream.Position = 0;
         ReadOnlySpan<byte> data = header[..length];
         int id = data.IndexOf(idField);

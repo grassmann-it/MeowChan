@@ -262,7 +262,7 @@ public sealed class ProfileLease : IDisposable
     // old app; missing lock files must not be created in the source.
     internal static FileStream? LockUpgradeSource(string directory, bool legacy = false)
     {
-        if (legacy && RegularProfileFile.ReadBoundedText(Path.Combine(directory, MarkerName), MarkerValue.Length) is { } marker)
+        if (legacy && RegularProfileFile.ReadBoundedText(Path.Combine(directory, MarkerName), MarkerValue.Length, countDiskRead: true) is { } marker)
         {
             if (marker != MarkerValue) throw new InvalidDataException("The MeowChan profile protocol marker is invalid.");
             return null;

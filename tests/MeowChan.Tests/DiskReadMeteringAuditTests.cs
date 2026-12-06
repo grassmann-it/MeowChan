@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using MeowChan.Downloader;
 using MeowChan.Http;
 using MeowChan.Interfaces;
+using MeowChan.Persistence;
 using MeowChan.Storage;
 
 namespace MeowChan.Tests;
@@ -271,6 +272,121 @@ public sealed class DiskReadMeteringAuditTests
         Assert.NotNull(opened);
         Assert.Equal(payload.Length, opened!.Evidence.Length);
         Assert.True(Volatile.Read(ref local.DiskRead) - before >= payload.Length);
+    }
+
+    [Fact]
+    public void ProfileCopyOperationCopyAndVerifyCountLocalDiskRead()
+    {
+        using TempDirectory directory = new();
+        byte[] payload = new byte[512 * 1024];
+        for (int i = 0; i < payload.Length; i++) payload[i] = (byte)(i * 23);
+        string source = Path.Combine(directory.Path, "source.bin");
+        string destination = Path.Combine(directory.Path, "copy.bin");
+        File.WriteAllBytes(source, payload);
+
+        ProfileCopyOperation operation = new(null, null, CancellationToken.None);
+        SourceCounters local = TransferMeter.For(TransferMeter.LocalKey);
+
+        long beforeCopy = Volatile.Read(ref local.DiskRead);
+        string sha256 = operation.Copy(source, destination, payload.Length);
+        // Copy reads source once during transfer and reads destination back once to verify its SHA-256.
+        Assert.True(Volatile.Read(ref local.DiskRead) - beforeCopy >= 2L * payload.Length);
+
+        long beforeVerify = Volatile.Read(ref local.DiskRead);
+        operation.Verify(destination, new ProfileSnapshotFile("copy.bin", payload.Length, sha256));
+        Assert.True(Volatile.Read(ref local.DiskRead) - beforeVerify >= payload.Length);
+    }
+
+    [Fact]
+    public async Task PersistenceDocumentsAndStoresCountLocalDiskRead()
+    {
+        using TempDirectory directory = new();
+        using ProfileLease lease = ProfileLease.Acquire(directory.Path);
+        string pad = new(' ', 256 * 1024);
+        SourceCounters local = TransferMeter.For(TransferMeter.LocalKey);
+
+        // RegularProfileFile opt-in read counts local disk bytes.
+        string rawDoc = Path.Combine(directory.Path, "bounded.txt");
+        File.WriteAllText(rawDoc, pad);
+        long rawLen = new FileInfo(rawDoc).Length;
+        long beforeBounded = Volatile.Read(ref local.DiskRead);
+        byte[]? bounded = RegularProfileFile.ReadBoundedBytes(rawDoc, 512 * 1024, countDiskRead: true);
+        Assert.NotNull(bounded);
+        Assert.Equal(rawLen, bounded!.Length);
+        Assert.True(Volatile.Read(ref local.DiskRead) - beforeBounded >= rawLen);
+
+        // SessionStore
+        string sessionPath = Path.Combine(directory.Path, "saved_urls.json");
+        File.WriteAllText(sessionPath, "{\"SchemaVersion\":1,\"ThreadUrls\":[],\"BoardUrls\":[],\"SuppressedThreadUrls\":[]}" + pad);
+        long sessionLen = new FileInfo(sessionPath).Length;
+        long beforeSession = Volatile.Read(ref local.DiskRead);
+        SessionLoadResult session = await new SessionStore(directory.Path, lease).LoadAsync();
+        Assert.False(session.Recovered);
+        Assert.Null(session.Warning);
+        Assert.True(Volatile.Read(ref local.DiskRead) - beforeSession >= sessionLen);
+
+        // ProfileManifest
+        string manifestPath = Path.Combine(directory.Path, ProfileManifest.FileName);
+        File.WriteAllText(manifestPath,
+            $"{{\"version\":1,\"profileId\":\"{Guid.NewGuid():D}\",\"generation\":\"{Guid.NewGuid():D}\",\"state\":\"ready\",\"parts\":{{}},\"externalMediaRoots\":[]}}" + pad);
+        long manifestLen = new FileInfo(manifestPath).Length;
+        long beforeManifest = Volatile.Read(ref local.DiskRead);
+        Assert.NotNull(ProfileManifest.Read(directory.Path));
+        Assert.True(Volatile.Read(ref local.DiskRead) - beforeManifest >= manifestLen);
+
+        // PostFilterStore
+        string filtersPath = Path.Combine(directory.Path, "post-filters.json");
+        File.WriteAllText(filtersPath, "{\"schemaVersion\":1,\"revision\":1,\"hiddenPostsAction\":\"stub\",\"rules\":[],\"hiddenPosts\":[]}" + pad);
+        long filtersLen = new FileInfo(filtersPath).Length;
+        long beforeFilters = Volatile.Read(ref local.DiskRead);
+        Assert.Equal(PostFilterStoreState.Ready, new PostFilterStore(directory.Path, lease).Load().State);
+        Assert.True(Volatile.Read(ref local.DiskRead) - beforeFilters >= filtersLen);
+
+        // ReaderGroupStore
+        string groupsPath = Path.Combine(directory.Path, "reader-groups.json");
+        File.WriteAllText(groupsPath, "{\"schemaVersion\":1,\"revision\":1,\"groups\":[]}" + pad);
+        long groupsLen = new FileInfo(groupsPath).Length;
+        long beforeGroups = Volatile.Read(ref local.DiskRead);
+        ReaderGroupsLoadResult groups = await new ReaderGroupStore(directory.Path, lease).LoadAsync();
+        Assert.Equal(ReaderGroupsLoadState.Ready, groups.State);
+        Assert.True(Volatile.Read(ref local.DiskRead) - beforeGroups >= groupsLen);
+
+        // SavedArchiveSearchStore
+        string searchesPath = Path.Combine(directory.Path, "archive-searches.json");
+        File.WriteAllText(searchesPath, "{\"schemaVersion\":1,\"revision\":1,\"searches\":[]}" + pad);
+        long searchesLen = new FileInfo(searchesPath).Length;
+        long beforeSearches = Volatile.Read(ref local.DiskRead);
+        Assert.Equal(SavedSearchStoreState.Ready, new SavedArchiveSearchStore(directory.Path, lease).Load().State);
+        Assert.True(Volatile.Read(ref local.DiskRead) - beforeSearches >= searchesLen);
+
+        // PostBookmarkStore
+        string bookmarksPath = Path.Combine(directory.Path, "post-bookmarks.json");
+        File.WriteAllText(bookmarksPath, "{\"schemaVersion\":1,\"revision\":1,\"bookmarks\":[]}" + pad);
+        long bookmarksLen = new FileInfo(bookmarksPath).Length;
+        long beforeBookmarks = Volatile.Read(ref local.DiskRead);
+        Assert.Equal(1, PostBookmarkStore.ReadOnly(directory.Path, lease).Revision);
+        Assert.True(Volatile.Read(ref local.DiskRead) - beforeBookmarks >= bookmarksLen);
+
+        // ProfileRegistry
+        string registryPath = Path.Combine(directory.Path, ProfileRegistry.FileName);
+        File.WriteAllText(registryPath, "{\"schemaVersion\":1,\"profiles\":[]}" + pad);
+        long registryLen = new FileInfo(registryPath).Length;
+        long beforeRegistry = Volatile.Read(ref local.DiskRead);
+        Assert.Equal(ProfileRegistryState.Valid, new ProfileRegistry(registryPath).Read().State);
+        Assert.True(Volatile.Read(ref local.DiskRead) - beforeRegistry >= registryLen);
+
+        // ProfileBooruCatalogReadStream
+        string catalogPath = Path.Combine(directory.Path, "catalog-sample.json");
+        File.WriteAllText(catalogPath, "{}" + pad);
+        long catalogLen = new FileInfo(catalogPath).Length;
+        long beforeCatalog = Volatile.Read(ref local.DiskRead);
+        using (FileStream stream = RegularProfileFile.OpenRead(catalogPath))
+        using (ProfileBooruCatalogReadStream boundedStream = new(stream))
+        {
+            byte[] buffer = new byte[16 * 1024];
+            while (boundedStream.Read(buffer, 0, buffer.Length) != 0) { }
+        }
+        Assert.True(Volatile.Read(ref local.DiskRead) - beforeCatalog >= catalogLen);
     }
 
     private sealed class NamedBoard(IImageBoard inner, string name) : IImageBoard

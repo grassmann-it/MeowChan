@@ -124,7 +124,7 @@ internal static class BooruTabDocument
 
     internal static System.Collections.Generic.IEnumerable<(BooruPostKey, BooruPostClaimPresence)> CachedContent(string directory)
     {
-        if (RegularProfileFile.ReadBoundedText(Path.Combine(directory, FileName), MaximumFileBytes) is not { } text) yield break;
+        if (RegularProfileFile.ReadBoundedText(Path.Combine(directory, FileName), MaximumFileBytes, countDiskRead: true) is not { } text) yield break;
         var document = Parse(text);
         Normalize(document);
         foreach (var target in ReadTabs((JsonObject)document["state"]!).OfType<JsonObject>())

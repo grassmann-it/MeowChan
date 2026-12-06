@@ -294,7 +294,7 @@ internal sealed class StorageRelocationReferences(ProfileLease lease, ArchiveCat
             using FileStream stream = RegularProfileFile.OpenRead(path);
             if (stream.Length > 256L * 1024 * 1024) throw new InvalidDataException("A recovery document is too large to inspect.");
             if (ProfileManifest.HasUtf8Bom(stream)) stream.Position = 3;
-            using JsonDocument document = JsonDocument.Parse(stream, new JsonDocumentOptions { AllowDuplicateProperties = false });
+            using JsonDocument document = ParseRecoveryDocument(stream);
             if (document.RootElement.TryGetProperty(collection, out JsonElement rows))
                 foreach (JsonElement row in rows.EnumerateArray())
                 {
@@ -304,6 +304,12 @@ internal sealed class StorageRelocationReferences(ProfileLease lease, ArchiveCat
                 }
         }
         return false;
+    }
+
+    private static JsonDocument ParseRecoveryDocument(FileStream stream)
+    {
+        try { return JsonDocument.Parse(stream, new JsonDocumentOptions { AllowDuplicateProperties = false }); }
+        finally { RegularProfileFile.CountLocalDiskRead(stream.Position); }
     }
 
     private bool HasWorkBackupReference(string source, CancellationToken token, string? profile = null,

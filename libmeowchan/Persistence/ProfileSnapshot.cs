@@ -12,6 +12,7 @@ using System.Threading;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Favorites;
+using MeowChan.Http;
 using MeowChan.Lifecycle;
 using MeowChan.Secrets;
 using MeowChan.Storage;
@@ -99,6 +100,7 @@ internal readonly record struct ProfileCopyOperation(Action<string, long>? Progr
 
     private void Transfer(string path, FileStream input, IncrementalHash? hash, FileStream? output)
     {
+        SourceCounters counters = TransferMeter.For(TransferMeter.LocalKey);
         byte[] buffer = ArrayPool<byte>.Shared.Rent(128 * 1024);
         try
         {
@@ -106,6 +108,7 @@ internal readonly record struct ProfileCopyOperation(Action<string, long>? Progr
             int count;
             while ((count = input.Read(buffer)) != 0)
             {
+                Interlocked.Add(ref counters.DiskRead, count);
                 hash?.AppendData(buffer, 0, count);
                 output?.Write(buffer, 0, count);
                 Report(path, input.Position);
@@ -288,6 +291,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
         ProfileSnapshot? snapshot;
         try { snapshot = JsonSerializer.Deserialize<ProfileSnapshot>(file, Json); }
         catch (JsonException error) { throw new InvalidDataException("The profile snapshot index is damaged.", error); }
+        finally { RegularProfileFile.CountLocalDiskRead(file.Position); }
         if (snapshot is null || snapshot.Version is not (ManualVersion or UpgradeVersion) || string.IsNullOrWhiteSpace(snapshot.SourceDirectory)
             || !Path.IsPathFullyQualified(snapshot.SourceDirectory)
             || snapshot.Profile is null || snapshot.Profile.ProfileId == Guid.Empty || snapshot.Profile.Generation == Guid.Empty

@@ -226,7 +226,7 @@ internal static class ProfileSnapshotRequest
 
     private static T? ReadValue<T>(string path) where T : struct
     {
-        string? json = RegularProfileFile.ReadBoundedText(path, 64);
+        string? json = RegularProfileFile.ReadBoundedText(path, 64, countDiskRead: true);
         try { return json is null ? null : JsonSerializer.Deserialize<T>(json, Json); }
         catch (JsonException error) { throw new InvalidDataException("The profile backup control file is damaged.", error); }
     }

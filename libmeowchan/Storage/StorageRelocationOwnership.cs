@@ -60,7 +60,7 @@ internal sealed class StorageRelocationOwnership(ProfileLease lease)
             if (CurrentEpoch() is not { } epoch) return null;
             string path = Path.Combine(directory, ReceiptName);
             ProfileSnapshot.CheckProfileEntry(path);
-            if (RegularProfileFile.ReadBoundedText(path, 512) is not { } receipt) return null;
+            if (RegularProfileFile.ReadBoundedText(path, 512, countDiskRead: true) is not { } receipt) return null;
             string profile = StorageRelocationPaths.DirectoryIdentity(lease.ProfileDirectory).RelocationToken;
             return receipt == Receipt(epoch, profile, directory, identity, files) ? epoch : null;
         }
@@ -99,7 +99,7 @@ internal sealed class StorageRelocationOwnership(ProfileLease lease)
         try
         {
             if ((RegularProfileFile.GetEntryAttributes(path) & FileAttributes.Directory) != 0) return null;
-            text = RegularProfileFile.ReadBoundedText(path, prefix.Length + 32);
+            text = RegularProfileFile.ReadBoundedText(path, prefix.Length + 32, countDiskRead: true);
         }
         catch (FileNotFoundException) { return null; }
         catch (DirectoryNotFoundException) { return null; }

@@ -50,7 +50,7 @@ internal static class BooruTabSnapshot
         string? text;
         try
         {
-            text = RegularProfileFile.ReadBoundedText(path, BooruTabDocument.MaximumFileBytes);
+            text = RegularProfileFile.ReadBoundedText(path, BooruTabDocument.MaximumFileBytes, countDiskRead: true);
         }
         catch (ProfileDocumentTooLargeException)
         {
@@ -141,7 +141,7 @@ internal static class BooruTabSnapshot
     {
         try
         {
-            string? text = RegularProfileFile.ReadBoundedText(path, BooruTabDocument.MaximumTitlesBytes);
+            string? text = RegularProfileFile.ReadBoundedText(path, BooruTabDocument.MaximumTitlesBytes, countDiskRead: true);
             if (text is null || ReadTitles(text) is not { } titles
                 || titles["version"] is not JsonValue version || !version.TryGetValue<int>(out int value)
                 || value is not (1 or 2))
@@ -242,8 +242,12 @@ internal static class BooruTabSnapshot
         long length = file.Length;
         if (length > maximumBytes) throw new ProfileDocumentTooLargeException();
         byte[] bytes = new byte[checked((int)length)];
-        file.ReadExactly(bytes);
-        if (file.ReadByte() != -1) throw new InvalidDataException("The Booru document changed during the snapshot.");
+        try
+        {
+            file.ReadExactly(bytes);
+            if (file.ReadByte() != -1) throw new InvalidDataException("The Booru document changed during the snapshot.");
+        }
+        finally { RegularProfileFile.CountLocalDiskRead(file.Position); }
         using MemoryStream input = new(bytes, writable: false);
         using StreamReader reader = new(input, Encoding.UTF8);
         return new(bytes, reader.ReadToEnd());

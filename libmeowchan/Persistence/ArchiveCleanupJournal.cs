@@ -62,7 +62,7 @@ internal sealed record ArchiveCleanupJournal(int Version, string Binding, string
 
     private static ArchiveCleanupJournal? ReadFile(string profile, string path, string? directory = null, string? binding = null)
     {
-        string? text = RegularProfileFile.ReadBoundedText(path, MaximumBytes);
+        string? text = RegularProfileFile.ReadBoundedText(path, MaximumBytes, countDiskRead: true);
         if (text == null) return null;
         ArchiveCleanupJournal? journal;
         try { journal = JsonSerializer.Deserialize<ArchiveCleanupJournal>(text, Json); }

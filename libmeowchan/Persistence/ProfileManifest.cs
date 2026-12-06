@@ -9,6 +9,7 @@ using System.Threading;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.FolderSources;
+using MeowChan.Http;
 using MeowChan.Import;
 using MeowChan.Tags;
 using Microsoft.Data.Sqlite;
@@ -63,7 +64,7 @@ internal sealed record ProfileManifest(int Version, Guid ProfileId, Guid Generat
 
     internal static ProfileManifest? Read(string directory)
     {
-        string? contents = RegularProfileFile.ReadBoundedText(Path.Combine(directory, FileName), 1024 * 1024);
+        string? contents = RegularProfileFile.ReadBoundedText(Path.Combine(directory, FileName), 1024 * 1024, countDiskRead: true);
         if (contents is null) return null;
         ProfileManifest? manifest;
         try { manifest = JsonSerializer.Deserialize<ProfileManifest>(contents, Json); }
@@ -261,8 +262,7 @@ internal sealed record ProfileManifest(int Version, Guid ProfileId, Guid Generat
             bool readUtf8Bom = primary.ToLowerInvariant() is ("private-tags.json" or "local-imports.json" or "booru-search-tabs.json")
                 && HasUtf8Bom(stream);
             using StreamReader reader = new(stream, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: detectEncoding);
-            using JsonDocument contents = detectEncoding || readUtf8Bom
-                ? JsonDocument.Parse(reader.ReadToEnd()) : JsonDocument.Parse(stream);
+            using JsonDocument contents = ParseInspectedDocument(stream, reader, detectEncoding || readUtf8Bom);
             JsonElement root = contents.RootElement;
             if (root.ValueKind != JsonValueKind.Object) return null;
             int? result = null;
@@ -360,12 +360,19 @@ internal sealed record ProfileManifest(int Version, Guid ProfileId, Guid Generat
         command.CommandText = "PRAGMA user_version";
         return checked((int)(long)command.ExecuteScalar()!);
     }
+
+    private static JsonDocument ParseInspectedDocument(FileStream stream, StreamReader reader, bool useReader)
+    {
+        try { return useReader ? JsonDocument.Parse(reader.ReadToEnd()) : JsonDocument.Parse(stream); }
+        finally { RegularProfileFile.CountLocalDiskRead(stream.Position); }
+    }
 }
 
 // The caller owns the validated file handle. Count bytes even if the file grows after opening.
 internal sealed class ProfileBooruCatalogReadStream : Stream
 {
     private readonly FileStream _file;
+    private readonly SourceCounters _counters = TransferMeter.For(TransferMeter.LocalKey);
     private int _remaining = BooruCatalogStore.MaximumDocumentBytes;
 
     internal ProfileBooruCatalogReadStream(FileStream file)
@@ -383,6 +390,7 @@ internal sealed class ProfileBooruCatalogReadStream : Stream
     public override int Read(Span<byte> buffer)
     {
         int read = _file.Read(buffer[..Math.Min(buffer.Length, _remaining + 1)]);
+        if (read > 0) Interlocked.Add(ref _counters.DiskRead, read);
         CheckLength(BooruCatalogStore.MaximumDocumentBytes - _remaining + (long)read);
         _remaining -= read;
         return read;
