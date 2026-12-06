@@ -52,7 +52,8 @@ public partial class MainWindow
         InspectorRecentList.MediaOpenRequested += (entry, origin) =>
             OpenActions.Start(() => OpenInspectorGalleryAsync(entry, origin), "inspector.post-gallery");
         // MR-04: Tab leaves the post list toward the tabs of the panel, never toward the button below the list.
-        InspectorRecentList.TabOut = FocusInspectorPreviewTabs;
+        InspectorRecentList.TabOut = () => (InspectorSplitMedia.IsEffectivelyVisible && InspectorSplitMedia.Focus(NavigationMethod.Tab))
+            || FocusInspectorPreviewTabs();
         InspectorRecentList.QuoteInvoked += (e, origin) => OnInspectorReplyQuoteInvoked(e, origin, inline: true);
         // MR-05: a quote opens its post inside the opened reply, the pointer on it shows a preview, "Replies" lists who answers.
         // One level only: a quote inside the compact post, like a foreign thread's, is the reader's.
@@ -188,6 +189,7 @@ public partial class MainWindow
         }
 
         InspectorRecentList.SetDecodePaused(false);
+        SetInspectorSplitPaused(!InspectorRecentList.SplitMode);
         if (_inspectorPostMediaStamp == media || _inspectorPostMediaRead != null) return;
         if (_inspectorPostMediaRetry is { } retry && retry.Stamp == media && Environment.TickCount64 < retry.RetryAfter) return;
         if (result.Projection.Opening?.Post.Attachments is not { Count: > 0 }
@@ -308,6 +310,7 @@ public partial class MainWindow
         Vector recentOffset = recentScroll?.Offset ?? default;
         InspectorRecentList.SetSpoilerMode(spoilers);
         InspectorRecentList.SetQuoteLines(_config.InspectorQuoteLines);
+        InspectorRecentList.SetExcerptLines(_config.InspectorExcerptLines);
         InspectorRecentList.SetMediaLimits(_config.InspectorMediaHeightPercent, _config.InspectorMediaStrip);
         InspectorRecentPosts.IsVisible = opening != null || result?.Projection.Recent.Count > 0;
         bool openFirstPost = InspectorPreviewHeader.IsVisible && InspectorPostBody.IsVisible
@@ -353,6 +356,7 @@ public partial class MainWindow
     {
         CancelInspectorPostVisit();
         InspectorRecentList.SetDecodePaused(true);
+        SetInspectorSplitPaused(true);
         CancelInspectorOpeningGallery();
         _inspectorPostMediaRetry = null;
         if (_inspectorPostMediaRead != null) CancelInspectorPostMediaRead();
@@ -375,6 +379,7 @@ public partial class MainWindow
         CancelInspectorOpeningGallery();
         CancelInspectorPostMediaRead();
         InspectorRecentList.SetThumbnails(null);
+        ClearInspectorSplitMedia();
     }
 
     private void ClearInspectorPosts()
@@ -558,7 +563,7 @@ public partial class MainWindow
     }
 
     // Open the thread gallery at the image requested by the Mini-Reader.
-    private async Task OpenInspectorGalleryAsync(GalleryEntry entry, ListBoxItem origin)
+    private async Task OpenInspectorGalleryAsync(GalleryEntry entry, Control origin)
     {
         if (InspectorHidesMedia || _inspectorPostStamp is not { } stamp || !CanActivateInspectorPost(stamp)
             || _inspectorPostResult is not { } result || _inspectorOpeningGalleryRequest != null) return;

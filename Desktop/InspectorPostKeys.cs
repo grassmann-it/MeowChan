@@ -25,6 +25,15 @@ internal static class InspectorPostKeys
             : images == 1 ? "detail.collapseRecentPost"
             : "detail.collapseRecentManyImages", Keys(platform));
 
+    internal static string SplitRowHelp(int images)
+    {
+        string[] keys = Keys();
+        string reader = $"{Texts.T("detail.openRecentPost")} ({keys[1]})";
+        if (images == 0) return reader;
+        string media = images > 1 ? $"{keys[0]}, {keys[3]}, {keys[4]}" : keys[0];
+        return $"{Texts.T("detail.mediaPane")} ({media}) · {reader}";
+    }
+
     /// <summary>The help text of an image of an opened reply.</summary>
     internal static string ImageHelp(int images, ShortcutPlatform? platform = null) =>
         Texts.T(images > 1 ? "detail.postImageSwitch" : "detail.postImageOpen", Keys(platform));

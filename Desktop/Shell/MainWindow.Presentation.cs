@@ -510,6 +510,7 @@ public partial class MainWindow
         {
             InspectorSummaryScroll.IsVisible = InspectorFooter.IsVisible = false;
             InspectorMediaBody.IsVisible = InspectorPostBody.IsVisible = InspectorPreviewHeader.IsVisible = _inspectorPostsWanted = false;
+            ApplyInspectorSplit();
             SetInspectorRepliesVisible(false);
             SizeInspectorSummary();
             ClearInspectorPreviews();
