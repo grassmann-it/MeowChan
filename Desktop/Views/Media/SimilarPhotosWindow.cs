@@ -815,6 +815,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         private readonly Image _image = new() { Stretch = Stretch.Uniform };
         private readonly TextBlock _placeholder = new()
         {
+            Name = "SimilarPhotoPlaceholder",
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
             TextAlignment = TextAlignment.Center,
@@ -833,6 +834,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         private CancellationTokenSource? _decodeCts;
 #pragma warning restore CA2213
         private Bitmap? _bitmap;
+        private string? _placeholderKey;
         private Task _decodeTask = Task.CompletedTask;
         private bool _disposed;
 
@@ -877,6 +879,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
             _threadButton.IsEnabled = canShowInThread;
             _threadButton.Click += (_, _) => OpenActions.Start(showInThread, "phash.showInThread");
 
+            AutomationProperties.SetAutomationId(_placeholder, _placeholder.Name!);
             AutomationProperties.SetAutomationId(_where, _where.Name!);
             AutomationProperties.SetAutomationId(_file, _file.Name!);
             AutomationProperties.SetAutomationId(_distance, _distance.Name!);
@@ -911,7 +914,8 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         {
             CancelDecode();
             _decodeCts = CancellationTokenSource.CreateLinkedTokenSource(parentToken);
-            _placeholder.Text = Texts.T("archive.loadingThumbnail");
+            _placeholderKey = "archive.loadingThumbnail";
+            _placeholder.Text = Texts.T(_placeholderKey);
             _placeholder.IsVisible = true;
             return _decodeCts.Token;
         }
@@ -938,6 +942,8 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
             ClearBitmap();
             _bitmap = bitmap;
             _image.Source = bitmap;
+            _placeholderKey = null;
+            _placeholder.Text = string.Empty;
             _placeholder.IsVisible = false;
             _preview.SetTreatment(treatment, resetReveal: false);
         }
@@ -945,7 +951,8 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         internal void ShowPreviewUnavailable()
         {
             if (_disposed || _bitmap != null) return;
-            _placeholder.Text = Texts.T("archive.previewUnavailable");
+            _placeholderKey = "archive.previewUnavailable";
+            _placeholder.Text = Texts.T(_placeholderKey);
             _placeholder.IsVisible = true;
         }
 
@@ -956,6 +963,8 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
             {
                 CancelDecode();
                 ClearBitmap();
+                _placeholderKey = null;
+                _placeholder.Text = string.Empty;
                 _placeholder.IsVisible = false;
             }
         }
@@ -969,6 +978,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
             _occurrences.Text = Match.OccurrenceCount > 1
                 ? Texts.Count("phash.match.occurrences", Match.OccurrenceCount)
                 : string.Empty;
+            _placeholder.Text = _placeholderKey is { } placeholderKey ? Texts.T(placeholderKey) : string.Empty;
             string openLabel = Texts.T("phash.action.open");
             string threadLabel = Texts.T("media.showInThread");
             _openButton.Content = openLabel;
@@ -1007,6 +1017,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         {
             if (_disposed) return;
             _disposed = true;
+            _placeholderKey = null;
             CancelDecode();
             ClearBitmap();
             _bitmap?.Dispose();

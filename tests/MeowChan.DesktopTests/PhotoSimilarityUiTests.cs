@@ -1207,6 +1207,101 @@ public sealed class PhotoSimilarityUiTests : IDisposable
         });
 
     [Fact]
+    public void ThumbnailPlaceholdersRefreshOnLiveLanguageSwitchAndClearWhenResolvedOrHidden() =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using WriteableBitmap preview = CreateBitmap();
+            MediaLibraryEntry loadingMatch = ChanPhoto("c9a", "loading.jpg", "9", "p91");
+            MediaLibraryEntry unavailableMatch = ChanPhoto("c9b", "broken.jpg", "9", "p92");
+            BooruPreviewTreatment unavailableTreatment = BooruPreviewTreatment.Show;
+            TaskCompletionSource decodeEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource<Bitmap?> pendingDecode = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            SimilarPhotosServices services = new(
+                SearchAsync: _ => Task.FromResult(new PhotoHashSearchResult(PhotoHashSearchStatus.Ready, 1,
+                    [new PhotoHashMatch(loadingMatch, 1, 1), new PhotoHashMatch(unavailableMatch, 3, 1)], 10, 10)),
+                ReadContentGeneration: () => 1,
+                SubscribeContentChanged: null,
+                AllowsEntry: _ => true,
+                PreviewTreatment: entry => entry.AssetId == unavailableMatch.AssetId
+                    ? unavailableTreatment
+                    : BooruPreviewTreatment.Show,
+                DecodeThumbnailAsync: async (entry, _, _) =>
+                {
+                    if (entry.AssetId == loadingMatch.AssetId)
+                    {
+                        decodeEntered.TrySetResult();
+                        return await pendingDecode.Task;
+                    }
+                    return null;
+                },
+                ReleaseThumbnail: _ => { },
+                OpenEntryAsync: null,
+                ShowInThreadAsync: null,
+                OpenSettings: null,
+                SourceName: "origin.jpg");
+
+            using SimilarPhotosWindow window = new(services);
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                await window.ActiveSearchTask.WaitAsync(BooruComponentDispatcher.Cancellation);
+                await decodeEntered.Task.WaitAsync(BooruComponentDispatcher.Cancellation);
+
+                TextBlock[] placeholders = window.GetLogicalDescendants().OfType<TextBlock>()
+                    .Where(block => block.Name == "SimilarPhotoPlaceholder").ToArray();
+                Assert.Equal(2, placeholders.Length);
+                TextBlock loadingPlaceholder = placeholders[0];
+                TextBlock unavailablePlaceholder = placeholders[1];
+
+                string englishLoading = Texts.T("archive.loadingThumbnail");
+                string englishUnavailable = Texts.T("archive.previewUnavailable");
+                await BooruTestSupport.WaitAsync(
+                    () => loadingPlaceholder.IsVisible && loadingPlaceholder.Text == englishLoading
+                        && unavailablePlaceholder.IsVisible && unavailablePlaceholder.Text == englishUnavailable,
+                    "initial English thumbnail placeholders");
+
+                Texts.SetLanguage("de");
+                string germanLoading = Texts.T("archive.loadingThumbnail");
+                string germanUnavailable = Texts.T("archive.previewUnavailable");
+                Assert.NotEqual(englishLoading, germanLoading);
+                Assert.NotEqual(englishUnavailable, germanUnavailable);
+                await BooruTestSupport.WaitAsync(
+                    () => loadingPlaceholder.Text == germanLoading && unavailablePlaceholder.Text == germanUnavailable,
+                    "German thumbnail placeholders after live language switch");
+                Assert.True(loadingPlaceholder.IsVisible);
+                Assert.True(unavailablePlaceholder.IsVisible);
+
+                pendingDecode.TrySetResult(preview);
+                await BooruTestSupport.WaitAsync(() => window.DecodedPreviewCount == 1, "loading thumbnail to resolve");
+                Assert.False(loadingPlaceholder.IsVisible);
+                Assert.Equal(string.Empty, loadingPlaceholder.Text);
+
+                unavailableTreatment = BooruPreviewTreatment.Hide;
+                window.RefreshPreviewPresentation();
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(unavailablePlaceholder.IsVisible);
+                Assert.Equal(string.Empty, unavailablePlaceholder.Text);
+
+                Texts.SetLanguage("en");
+                await BooruTestSupport.WaitAsync(() => window.Title == Texts.T("phash.window.title", "origin.jpg"),
+                    "English title after placeholders cleared");
+                Assert.False(loadingPlaceholder.IsVisible);
+                Assert.Equal(string.Empty, loadingPlaceholder.Text);
+                Assert.False(unavailablePlaceholder.IsVisible);
+                Assert.Equal(string.Empty, unavailablePlaceholder.Text);
+            }
+            finally
+            {
+                pendingDecode.TrySetResult(null);
+                window.Close();
+                Dispatcher.UIThread.RunJobs();
+            }
+        });
+
+    [Fact]
     public void ContextMenuEligibilityCoversStaticPhotosVideosMissingPreviewOnlyAndMultiSelection()
     {
         MediaLibraryEntry photo = ChanPhoto("a1", "photo.jpg", "1", "p1");
