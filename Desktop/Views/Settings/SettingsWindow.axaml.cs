@@ -36,10 +36,12 @@ public partial class SettingsWindow : Window
     private void UpdateWindowMaterial()
     {
         WindowMaterialPreferences settings = Editor.WindowMaterialDraft;
-        if (settings.Mode != WindowMaterialMode.Off)
+        if (settings.WantsBackdrop)
+        {
             _windowMaterial ??= new(this, SettingsWindowRoot, RefreshWindowMaterialStatus, AppCaption.MaterialFrame);
-        _windowMaterial?.Update(settings);
-        if (settings.Mode == WindowMaterialMode.Off)
+            _windowMaterial.Update(settings);
+        }
+        else
         {
             _windowMaterial?.Dispose();
             _windowMaterial = null;
@@ -47,7 +49,7 @@ public partial class SettingsWindow : Window
         RefreshWindowMaterialStatus();
     }
 
-    private void RefreshWindowMaterialStatus() => Editor.ShowWindowMaterialLevel(ActualTransparencyLevel, hasVideo: false);
+    private void RefreshWindowMaterialStatus() => Editor.ShowWindowMaterialState(_windowMaterial?.State ?? WindowMaterialState.Opaque);
 
     private bool _asking;
     private bool _allowClose;

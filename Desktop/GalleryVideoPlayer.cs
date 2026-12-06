@@ -47,7 +47,9 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
         Padding = new Thickness(8, 0), HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center };
     private readonly GalleryTransportSlider _seek = new() { Name = "GalleryVideoSeek", Classes = { "media-slider" }, Minimum = 0, Maximum = 1000, MinWidth = 80, Height = 32, VerticalAlignment = VerticalAlignment.Center };
     private readonly GalleryVolumeSlider _volume = new() { Name = "GalleryVideoVolume", Classes = { "media-slider" }, Minimum = 0, Maximum = 100, Value = 70, Width = 80, Height = 32, VerticalAlignment = VerticalAlignment.Center };
-    private readonly Grid _root = new() { RowDefinitions = new RowDefinitions("*,Auto") };
+    // Opaque backing for both LibVLC's native child and the software path.
+    // The native transport overlay remains a separate, transparent top-level.
+    private readonly Grid _root = new() { Background = Avalonia.Media.Brushes.Black, RowDefinitions = new RowDefinitions("*,Auto") };
     private readonly PointerFocusReclaim _pointerFocusReclaim;
     private readonly Border _transportPanel = new() { Name = "GalleryVideoTransport", Classes = { "workspace-media-transport" } };
     private Panel? _externalTransportHost;
@@ -82,7 +84,6 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
     private readonly VideoTimelineInteraction _timeline = new();
     private readonly VideoLatestSeekQueue _seeks;
     private Window? _ownerWindow;
-    private MainWindow? _materialVideoOwner;
     private IPointer? _seekPointer;
     private int _loopRestarts;
     internal static readonly float[] Rates = VideoRates.Cycle;
@@ -491,10 +492,7 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
         _seeks = new VideoLatestSeekQueue(SeekAsync);
         PropertyChanged += (_, change) =>
         {
-            if (change.Property != IsVisibleProperty) return;
-            if (IsVisible) UpdateMaterialVideoOwner(_ownerWindow as MainWindow);
-            SynchronizeNativeOverlaySurfaceVisibility();
-            if (!IsVisible) UpdateMaterialVideoOwner(null);
+            if (change.Property == IsVisibleProperty) SynchronizeNativeOverlaySurfaceVisibility();
         };
         _intent.LoopChanged += enabled => { RefreshTransportPresentation(); LoopChanged?.Invoke(enabled); };
         _intent.UserPlaybackRequested += playing => UserPlaybackRequested?.Invoke(playing);
@@ -639,7 +637,6 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
         AttachedToVisualTree += (_, _) =>
         {
             _ownerWindow = TopLevel.GetTopLevel(this) as Window;
-            if (IsVisible) UpdateMaterialVideoOwner(_ownerWindow as MainWindow);
             if (_transportWindow != null && ReferenceEquals(_transportWindow, _ownerWindow))
             {
                 _transportWindow.Deactivated -= OnWindowDeactivated;
@@ -651,7 +648,6 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
         };
         DetachedFromVisualTree += async (_, _) =>
         {
-            UpdateMaterialVideoOwner(null);
             if (_ownerWindow != null) _ownerWindow.Deactivated -= OnWindowDeactivated;
             DetachOwnerWindowExtras();
             _ownerWindow = null;
@@ -659,14 +655,6 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
             else SetExternalTransportHost(null);
             Texts.Changed -= OnLanguageChanged; ShortcutService.Changed -= RefreshTransportPresentation; await StopAfterDetachAsync(StopAsync);
         };
-    }
-
-    private void UpdateMaterialVideoOwner(MainWindow? owner)
-    {
-        if (ReferenceEquals(_materialVideoOwner, owner)) return;
-        _materialVideoOwner?.ChangeWindowMaterialVideoCount(added: false);
-        _materialVideoOwner = owner;
-        owner?.ChangeWindowMaterialVideoCount(added: true);
     }
 
     // Nothing awaits a detach handler, so a failed stop would escape as an unhandled UI-thread exception. A failed

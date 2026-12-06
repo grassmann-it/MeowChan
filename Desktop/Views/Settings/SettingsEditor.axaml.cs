@@ -1289,7 +1289,11 @@ namespace MeowChan
         private async void OnAboutButtonClick(object? sender, RoutedEventArgs e)
         {
             if (TopLevel.GetTopLevel(this) is Window owner)
-                await new AboutWindow(Updates).ShowDialog(owner);
+            {
+                var about = new AboutWindow(Updates);
+                about.ApplyWindowMaterial(WindowMaterialDraft);
+                await about.ShowDialog(owner);
+            }
         }
 
         private async void OnBrowseButtonClick(object? sender, RoutedEventArgs e)

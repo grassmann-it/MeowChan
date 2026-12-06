@@ -8,7 +8,6 @@ public partial class Config
 {
     private string _windowMaterial = nameof(Desktop.WindowMaterialMode.Off);
     private int _windowMaterialOpacity = Desktop.WindowMaterialPreferences.OpacityDefault;
-    private int _windowMaterialTint = Desktop.WindowMaterialPreferences.TintDefault;
 
     [JsonConverter(typeof(DesktopPreferenceStringConverter))]
     public string WindowMaterial
@@ -24,26 +23,21 @@ public partial class Config
         set => _windowMaterialOpacity = Math.Clamp(value, Desktop.WindowMaterialPreferences.OpacityMinimum, Desktop.WindowMaterialPreferences.OpacityMaximum);
     }
 
-    [JsonConverter(typeof(WindowMaterialTintConverter))]
-    public int WindowMaterialTint
-    {
-        get => _windowMaterialTint;
-        set => _windowMaterialTint = Math.Clamp(value, Desktop.WindowMaterialPreferences.TintMinimum, Desktop.WindowMaterialPreferences.TintMaximum);
-    }
+    // The pre-release WindowMaterialTint key mixed in the accent. It is no longer read;
+    // WindowMaterialOpacity remains the persisted tint strength so existing choices survive.
+    public bool WindowMaterialGrain { get; set; } = Desktop.WindowMaterialPreferences.GrainDefault;
+    public bool DisableEffectsOnBatteryOrRdp { get; set; } = Desktop.WindowMaterialPreferences.DisableOnBatteryOrRdpDefault;
 }
 
-internal abstract class WindowMaterialPercentConverter(int fallback) : JsonConverter<int>
+internal sealed class WindowMaterialOpacityConverter : JsonConverter<int>
 {
     public override bool HandleNull => true;
     public override int Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
         if (reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out int value)) return value;
         reader.Skip();
-        return fallback;
+        return Desktop.WindowMaterialPreferences.OpacityDefault;
     }
 
     public override void Write(Utf8JsonWriter writer, int value, JsonSerializerOptions options) => writer.WriteNumberValue(value);
 }
-
-internal sealed class WindowMaterialOpacityConverter() : WindowMaterialPercentConverter(Desktop.WindowMaterialPreferences.OpacityDefault) { }
-internal sealed class WindowMaterialTintConverter() : WindowMaterialPercentConverter(Desktop.WindowMaterialPreferences.TintDefault) { }

@@ -12,8 +12,11 @@ namespace MeowChan.Desktop;
 /// <summary>Screenshot fixture with the real window backdrop and ordinary themed, opaque content.</summary>
 internal sealed class WindowMaterialDemo : Window
 {
-    private readonly WindowMaterialPresentation _material;
+    private WindowMaterialPresentation? _material;
     private WindowMaterialPreferences _settings;
+    private readonly Grid _root;
+    private readonly Border _caption;
+    private readonly Border _sidebar;
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _sidebarTitle = Heading();
     private readonly TextBlock _cardsTitle = Heading();
@@ -32,6 +35,7 @@ internal sealed class WindowMaterialDemo : Window
         MinHeight = 360;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         this[!BackgroundProperty] = new DynamicResourceExtension("Workspace.Background");
+        this[!TransparencyBackgroundFallbackProperty] = new DynamicResourceExtension("Workspace.Background");
         this[!ForegroundProperty] = new DynamicResourceExtension("Workspace.Text");
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
 
@@ -53,9 +57,10 @@ internal sealed class WindowMaterialDemo : Window
         var page = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Children = { sidebar, examples } };
         Grid.SetColumn(examples, 1);
         Grid root = WindowChrome.Frame(this, page);
-        Content = root;
+        Content = _root = root;
         var caption = (WindowChromeBar)root.Children[0];
-        _material = new(this, root, RefreshStatus, caption.MaterialFrame, sidebar);
+        _caption = caption.MaterialFrame;
+        _sidebar = sidebar;
         DialogEscape.Attach(this);
         Apply(settings);
         RefreshLabels();
@@ -73,7 +78,12 @@ internal sealed class WindowMaterialDemo : Window
     internal void Apply(WindowMaterialPreferences settings)
     {
         _settings = settings;
-        _material.Update(settings);
+        if (settings.WantsBackdrop)
+        {
+            _material ??= new(this, _root, RefreshStatus, _caption, _sidebar);
+            _material.Update(settings);
+        }
+        else ReleaseMaterial();
         RefreshStatus();
     }
 
@@ -90,11 +100,17 @@ internal sealed class WindowMaterialDemo : Window
         RefreshStatus();
     }
 
-    private void RefreshStatus() => _status.Text = WindowMaterialTexts.Status(_settings.Mode, ActualTransparencyLevel, hasVideo: false);
+    private void RefreshStatus() => _status.Text = WindowMaterialTexts.Status(_settings, _material?.State ?? WindowMaterialState.Opaque);
+
+    private void ReleaseMaterial()
+    {
+        _material?.Dispose();
+        _material = null;
+    }
 
     protected override void OnClosed(EventArgs e)
     {
-        _material.Dispose();
+        ReleaseMaterial();
         base.OnClosed(e);
     }
 }

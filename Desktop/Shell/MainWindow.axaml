@@ -4,7 +4,8 @@
         x:Class="MeowChan.MainWindow" x:DataType="local:MainWindow"
         Width="1380" Height="850" MinWidth="340" MinHeight="500"
         WindowDecorations="BorderOnly" ExtendClientAreaToDecorationsHint="True" ExtendClientAreaTitleBarHeightHint="{x:Static desktop:WorkspaceMetrics.TitleBarHeight}"
-        Title="MeowChan" TextOptions.TextRenderingMode="Antialias">
+        Title="MeowChan" TextOptions.TextRenderingMode="Antialias"
+        TransparencyBackgroundFallback="{DynamicResource Workspace.Background}">
     <!-- Paint the complete allocated client root explicitly. Template/native decoration
          margins are outside this root and require separate native evidence.
          This does not change native frame geometry or normal restore behavior. -->
@@ -822,7 +823,8 @@
             </Grid>
         </Border>
         <ContentControl x:Name="ReaderHost" Grid.Row="1" Grid.RowSpan="3" IsVisible="False" Background="{DynamicResource Workspace.Background}" />
-        <ContentControl x:Name="GalleryHost" Grid.Row="1" Grid.RowSpan="3" IsVisible="False" />
+        <ContentControl x:Name="GalleryHost" Grid.Row="1" Grid.RowSpan="3" IsVisible="False"
+                        Background="{DynamicResource Workspace.Background}" />
         <!-- Drop feedback only (MainWindow.DragDrop.cs). It is not hit-testable, so the control below
              stays the drop target and the routed drag events still bubble to WorkspaceRoot. -->
         <Grid x:Name="DropOverlay" Grid.RowSpan="4" ZIndex="150" IsVisible="False" IsHitTestVisible="False">

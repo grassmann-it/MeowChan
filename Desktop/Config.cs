@@ -2726,7 +2726,8 @@ namespace MeowChan
                 GalleryBackground = GalleryBackground,
                 WindowMaterial = WindowMaterial,
                 WindowMaterialOpacity = WindowMaterialOpacity,
-                WindowMaterialTint = WindowMaterialTint,
+                WindowMaterialGrain = WindowMaterialGrain,
+                DisableEffectsOnBatteryOrRdp = DisableEffectsOnBatteryOrRdp,
                 GalleryStatusDwellMs = GalleryStatusDwellMs,
                 GalleryPostTagChipLimit = GalleryPostTagChipLimit,
                 GalleryFilmstrip = GalleryFilmstrip,
@@ -3120,7 +3121,8 @@ namespace MeowChan
             GalleryBackground = source.GalleryBackground;
             WindowMaterial = source.WindowMaterial;
             WindowMaterialOpacity = source.WindowMaterialOpacity;
-            WindowMaterialTint = source.WindowMaterialTint;
+            WindowMaterialGrain = source.WindowMaterialGrain;
+            DisableEffectsOnBatteryOrRdp = source.DisableEffectsOnBatteryOrRdp;
             GalleryStatusDwellMs = source.GalleryStatusDwellMs;
             GalleryPostTagChipLimit = source.GalleryPostTagChipLimit;
             GalleryFilmstrip = source.GalleryFilmstrip;
@@ -3458,7 +3460,8 @@ namespace MeowChan
             GalleryBackground = source.GalleryBackground;
             WindowMaterial = source.WindowMaterial;
             WindowMaterialOpacity = source.WindowMaterialOpacity;
-            WindowMaterialTint = source.WindowMaterialTint;
+            WindowMaterialGrain = source.WindowMaterialGrain;
+            DisableEffectsOnBatteryOrRdp = source.DisableEffectsOnBatteryOrRdp;
             GalleryStatusDwellMs = source.GalleryStatusDwellMs;
             GalleryPostTagChipLimit = source.GalleryPostTagChipLimit;
             // GL4: the layout is a direct preference of the gallery and is not taken from a draft, except its reset. The filmstrip box of the
