@@ -215,6 +215,18 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
     }
 
     [Fact]
+    public void ProxyTunnelCauseIsShownSeparatelyFromTheHttpStatus()
+    {
+        FailureInfo failure = FailureInfo.FromException(new HttpRequestException(HttpRequestError.ProxyTunnelError,
+            "opaque detail", statusCode: HttpStatusCode.ProxyAuthenticationRequired), media: false);
+        string details = DiagnosticFailurePresentation.Format(failure, DiagnosticOperation.Thread);
+        Assert.Contains(Texts.T("diagnostics.observed.proxyTunnel"), details);
+        Assert.Contains("HTTP 407", details);
+        Assert.DoesNotContain(Texts.T("diagnostics.observed.unknown"), details);
+        AssertNoTransportStage(details);
+    }
+
+    [Fact]
     public void UnrecognizedTypedStageAlsoStaysUnknown()
     {
         FailureInfo failure = new(FailureKind.Network, "opaque detail") { NetworkStage = (FailureNetworkStage)999 };

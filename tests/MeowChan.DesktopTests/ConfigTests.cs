@@ -1,9 +1,31 @@
 using System.Text.Json;
+using MeowChan.Desktop;
 
 namespace MeowChan.DesktopTests;
 
 public sealed class ConfigTests
 {
+    [Fact]
+    public void BooruSearchMemoryLimitsSurviveSettingsSaveReloadAndPortableExport()
+    {
+        using TempDirectory directory = new();
+        Config live = Config.LoadConfig(directory.Path);
+        Assert.Equal((20, 12, 32), (live.BooruSearchHistoryLimit, live.BooruPinnedTagLimit, live.BooruSearchMemoryScopeLimit));
+        Config draft = live.Clone();
+        draft.BooruSearchHistoryLimit = 50;
+        draft.BooruPinnedTagLimit = 41;
+        draft.BooruSearchMemoryScopeLimit = 42;
+        live.CopySettingsFieldsFrom(draft);
+        live.SaveConfig(directory.Path);
+
+        Config loaded = Config.LoadConfig(directory.Path);
+        Assert.Equal((50, 41, 42), (loaded.BooruSearchHistoryLimit, loaded.BooruPinnedTagLimit, loaded.BooruSearchMemoryScopeLimit));
+        var portable = SettingsTransfer.Export(loaded, "1.2.0");
+        Assert.Equal(50, portable[nameof(Config.BooruSearchHistoryLimit)]!.GetValue<int>());
+        Assert.Equal(41, portable[nameof(Config.BooruPinnedTagLimit)]!.GetValue<int>());
+        Assert.Equal(42, portable[nameof(Config.BooruSearchMemoryScopeLimit)]!.GetValue<int>());
+    }
+
     [Fact]
     public void UnchangedVideoVolumeDraftPreservesDirectPreferenceButExplicitEditWins()
     {

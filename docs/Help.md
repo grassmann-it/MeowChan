@@ -1057,20 +1057,30 @@ Use the arrows or enter a page number below the results. A plus means the total 
 pager's tooltip and accessible status name the query for the current results.
 The search field's tooltip explains the query syntax and how originals are queued.
 
-In the Booru search toolbar, open **Search history** to reuse one of the last
-20 completed tag searches, or **Pinned tags** to keep up to 12 individual
-provider tags. At narrow widths, both actions are in the toolbar’s **More**
+In the Booru search toolbar, open **Search history** to reuse a recent
+completed tag search, or **Pinned tags** to keep individual provider tags.
+At narrow widths, both actions are in the toolbar’s **More**
 menu. These lists belong to the current profile, source and instance. Choosing
 a search or tag fills the search field. Press **Search** when ready. You can
 remove individual entries or clear the history for this source instance.
+In **Settings → Storage and limits → Archive, media index & export history**,
+the three Booru limits default to 20 searches, 12 pins per source instance and
+32 source instances per list. Each limit accepts 1–64. Lowering a limit shows
+only the newest entries or most recently changed source lists. The next change
+to that list saves the shortened version.
 
-Öffne in der Booru-Suchleiste **Suchverlauf**, um eine der letzten 20
-abgeschlossenen Tag-Suchen zu übernehmen. Unter **Angeheftete Tags** kannst du
-bis zu zwölf einzelne Quellen-Tags bereithalten. Bei wenig Platz findest du
+Öffne in der Booru-Suchleiste **Suchverlauf**, um eine kürzlich abgeschlossene
+Tag-Suche zu übernehmen. Unter **Angeheftete Tags** kannst du einzelne
+Quellen-Tags bereithalten. Bei wenig Platz findest du
 beides unter **Mehr**. Die Listen gehören zum aktuellen Profil, zur Quelle und
 zur Instanz. Deine Auswahl füllt das Suchfeld. Mit **Suchen** schickst du die
 Anfrage ab. Du kannst einzelne Einträge entfernen oder den Verlauf dieser
 Quelleninstanz löschen.
+Unter **Einstellungen → Speicher und Grenzen → Archiv, Medienindex & Exporthistorie**
+gelten standardmäßig 20 Suchen und 12 Pins je Quelleninstanz sowie 32 Quelleninstanzen
+je Liste. Für jede Grenze sind 1–64 zulässig. Beim Senken bleiben die neuesten
+Einträge oder die zuletzt geänderten Quellenlisten sichtbar. Die nächste
+Änderung an der jeweiligen Liste speichert die gekürzte Fassung.
 
 On the **Booru** page, choose **Post link or ID** and **Look up post**.
 Looking up a single post shows provider metadata and available previews. It

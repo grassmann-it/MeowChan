@@ -79,6 +79,18 @@ public partial class SettingsEditor
             Config.BooruHiddenTagTooltipLimitDefault, Config.BooruHiddenTagTooltipLimitMinimum, Config.BooruHiddenTagTooltipLimitMaximum,
             config => config.BooruHiddenTagTooltipLimit, (config, value) => config.BooruHiddenTagTooltipLimit = value,
             host: LimitsArchiveIndexDynamicRows, scope: SettingsResetScope.LimitsArchiveIndex);
+        AddCatalogLimitRow(nameof(Config.BooruSearchHistoryLimit), "budgets.booruSearchHistoryLimit",
+            Config.BooruSearchHistoryLimitDefault, Config.BooruSearchHistoryLimitMinimum, Config.BooruSearchHistoryLimitMaximum,
+            config => config.BooruSearchHistoryLimit, (config, value) => config.BooruSearchHistoryLimit = value,
+            host: LimitsArchiveIndexDynamicRows, scope: SettingsResetScope.LimitsArchiveIndex);
+        AddCatalogLimitRow(nameof(Config.BooruPinnedTagLimit), "budgets.booruPinnedTagLimit",
+            Config.BooruPinnedTagLimitDefault, Config.BooruPinnedTagLimitMinimum, Config.BooruPinnedTagLimitMaximum,
+            config => config.BooruPinnedTagLimit, (config, value) => config.BooruPinnedTagLimit = value,
+            host: LimitsArchiveIndexDynamicRows, scope: SettingsResetScope.LimitsArchiveIndex);
+        AddCatalogLimitRow(nameof(Config.BooruSearchMemoryScopeLimit), "budgets.booruSearchMemoryScopeLimit",
+            Config.BooruSearchMemoryScopeLimitDefault, Config.BooruSearchMemoryScopeLimitMinimum, Config.BooruSearchMemoryScopeLimitMaximum,
+            config => config.BooruSearchMemoryScopeLimit, (config, value) => config.BooruSearchMemoryScopeLimit = value,
+            host: LimitsArchiveIndexDynamicRows, scope: SettingsResetScope.LimitsArchiveIndex);
         // Local photo similarity index (pHash, Zuschnitt B): defaults and bounds follow phash-api-2026-12-06.
         AddCatalogToggleRow(nameof(Config.PhotoHashEnabled), "budgets.photoHashEnabled", defaultValue: false,
             config => config.PhotoHashEnabled, (config, value) => config.PhotoHashEnabled = value,
