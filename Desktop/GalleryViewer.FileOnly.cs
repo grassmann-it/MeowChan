@@ -4,6 +4,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
+using Avalonia.Media;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
@@ -18,6 +19,7 @@ internal sealed partial class GalleryViewer
 {
     private Border _fileOnlyPlate = null!;
     private TextBlock _fileOnlyText = null!;
+    private ContentControl _fileOnlyIcon = null!;
     private Button _openExternalButton = null!;
     private Button _fileOnlyFolderButton = null!;
     private Button _retryMediaButton = null!;
@@ -38,8 +40,9 @@ internal sealed partial class GalleryViewer
     {
         _fileOnlyText = new TextBlock
         {
-            Name = "GalleryFileOnlyText", TextWrapping = Avalonia.Media.TextWrapping.Wrap,
-            [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Text")
+            Name = "GalleryFileOnlyText", TextWrapping = TextWrapping.Wrap,
+            [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Text"),
+            TextAlignment = TextAlignment.Center
         };
         _openExternalButton = CommandBindings.CreateButton("media.open-external",
             () => { if (_entry != null) OpenExternalRequested?.Invoke(_entry); }, CanOpenExternal, iconWithLabel: true);
@@ -53,17 +56,36 @@ internal sealed partial class GalleryViewer
         ToolTip.SetTip(_retryMediaButton, retryLabel);
         CommandBindings.EnsureIconBeforeText(_retryMediaButton, "refresh-cw");
         _retryMediaButton.Click += (_, _) => RetryCurrentMedia();
-        StackPanel buttons = new() { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center };
+
+        _fileOnlyIcon = new ContentControl
+        {
+            HorizontalAlignment = HorizontalAlignment.Center,
+            IsHitTestVisible = false
+        };
+        AutomationProperties.SetAccessibilityView(_fileOnlyIcon, AccessibilityView.Raw);
+
+        WrapPanel buttons = new()
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            ItemSpacing = WorkspaceMetrics.Space8,
+            LineSpacing = WorkspaceMetrics.Space8
+        };
         buttons.Children.Add(_openExternalButton);
         buttons.Children.Add(_fileOnlyFolderButton);
         buttons.Children.Add(_retryMediaButton);
-        StackPanel content = new() { Spacing = 8 };
+
+        StackPanel content = new() { Spacing = WorkspaceMetrics.Space12, HorizontalAlignment = HorizontalAlignment.Center };
+        content.Children.Add(_fileOnlyIcon);
         content.Children.Add(_fileOnlyText);
         content.Children.Add(buttons);
         _fileOnlyPlate = new Border
         {
-            Name = "GalleryFileOnly", Classes = { "workspace-media-caption" }, Child = content, IsVisible = false,
-            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, MaxWidth = 650
+            Name = "GalleryFileOnly", Classes = { "workspace-overlay" }, Child = content, IsVisible = false,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, MaxWidth = 560,
+            Margin = new Thickness(WorkspaceMetrics.SectionInset),
+            [!Border.PaddingProperty] = new DynamicResourceExtension("Workspace.Inset.Popover"),
+            [!Border.BoxShadowProperty] = new DynamicResourceExtension("Workspace.Shadow.Overlay")
         };
         _viewport.Children.Add(_fileOnlyPlate);
     }
@@ -79,6 +101,7 @@ internal sealed partial class GalleryViewer
         _retryMediaButton.IsVisible = false;
         RefreshFileOnlyText(entry);
         _fileOnlyPlate.IsVisible = true;
+        UpdateFileOnlyIcon();
         NotifyAccentCleared();
     }
 
@@ -97,6 +120,7 @@ internal sealed partial class GalleryViewer
         _retryMediaButton.IsVisible = true;
         RefreshErrorPlateText(entry);
         _fileOnlyPlate.IsVisible = true;
+        UpdateFileOnlyIcon();
     }
 
     private void RefreshErrorPlateText(GalleryEntry? entry = null)
@@ -119,6 +143,7 @@ internal sealed partial class GalleryViewer
         ToolTip.SetTip(_retryMediaButton, retryLabel);
         CommandBindings.EnsureIconBeforeText(_retryMediaButton, "refresh-cw");
         _retryMediaButton.IsEnabled = _entry != null && !_navigationPending;
+        UpdatePrimaryButton();
     }
 
     private void RetryCurrentMedia()
@@ -143,6 +168,22 @@ internal sealed partial class GalleryViewer
         _fileOnlyText.Text = text;
         CommandBindings.Refresh(_openExternalButton);
         CommandBindings.Refresh(_fileOnlyFolderButton);
+        UpdatePrimaryButton();
+    }
+
+    private void UpdatePrimaryButton()
+    {
+        bool openExternalIsPrimary = !_errorPlateShown && CanOpenExternal();
+        _openExternalButton.Classes.Set("primary", openExternalIsPrimary);
+        _fileOnlyFolderButton.Classes.Set("primary", !_errorPlateShown && !openExternalIsPrimary);
+        _retryMediaButton.Classes.Set("primary", _errorPlateShown);
+    }
+
+    private void UpdateFileOnlyIcon()
+    {
+        _fileOnlyIcon.Content = _errorPlateShown
+            ? CommandBindings.TintedIcon("x-circle", 24, "Workspace.Error")
+            : CommandBindings.TintedIcon("file-text", 24, "Workspace.Muted");
     }
 
     internal static string SafeMediaFailureReason(Exception error) =>
