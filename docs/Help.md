@@ -2632,9 +2632,10 @@ In the **Theme library** you can keep several named themes in the same profile.
    **Cancel** to leave the profile as it was.
 5. The same picker opens KDE Plasma `.colors` and Base16 or Base24 `.yaml` or
    `.yml`. MeowChan imports colors only, never window frames or effects. Base16
-   and Base24 fill the background, panel, raised, hover, border, text, muted
-   text, accent, status, tag and statistics colors; Base24 also fills cards,
-   popups and hover accents. KDE fills the same core roles plus about nine more
+   maps all 16 palette slots to background, panel, raised, hover, border, text,
+   muted text, hover text, accent, status, tag and statistics colors; Base24
+   maps all 24 slots and also fills cards, popups, selected chip outlines and
+   hover accents. KDE fills the same core roles plus about nine more
    semantic roles when the scheme defines them. MeowChan builds every remaining
    color from its Light or Dark base. An import report in the preview lists, per
    role, what was taken directly, derived, adjusted for contrast or not used.
@@ -2686,9 +2687,11 @@ Profil speichern.
    Theme. Mit **Abbrechen** bleibt das Profil wie zuvor.
 5. Dieselbe Dateiauswahl öffnet KDE-Plasma-`.colors` sowie Base16- oder
    Base24-`.yaml` und `.yml`. MeowChan übernimmt nur Farben, nie Fensterrahmen
-   oder Effekte. Base16 und Base24 füllen Hintergrund, Fläche, Erhöhung, Hover,
-   Rand, Text, gedämpften Text, Akzent sowie Status-, Tag- und Statistikfarben;
-   Base24 zusätzlich Karten, Popups und Akzent-Hover. KDE füllt dieselben
+   oder Effekte. Base16 ordnet alle 16 Palettenplätze Hintergrund, Fläche,
+   Erhöhung, Hover, Rand, Text, gedämpftem Text, Hover-Text, Akzent sowie
+   Status-, Tag- und Statistikfarben zu; Base24 ordnet alle 24 Plätze zu und
+   füllt zusätzlich Karten, Popups, Auswahlränder für Chips und Akzent-Hover.
+   KDE füllt dieselben
    Kernrollen und rund neun weitere semantische Rollen, wenn das Schema sie
    enthält. Alle übrigen Farben erzeugt MeowChan aus der hellen oder dunklen
    Basis. Ein Importbericht in der Vorschau nennt je Rolle, was direkt

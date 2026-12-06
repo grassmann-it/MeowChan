@@ -79,22 +79,23 @@ internal static class ExternalThemeContrast
         foreach (string foreground in AdjustableForegrounds)
         {
             if (preview.Accepted) break;
+            bool isAccentBackground = foreground is "Workspace.Accent" or "Workspace.AccentHover";
             if (preview.Contrast.Errors.Any(issue => ForegroundUses(foreground, issue)
-                || (foreground == "Workspace.Accent" && Touches(foreground, issue))))
+                || (isAccentBackground && Touches(foreground, issue))))
             {
                 Color start = colors.TryGetValue(foreground, out Color explicitColor)
                     ? explicitColor
                     : preview.Palette.Colors[foreground];
                 Improve(foreground, start, foregroundLimit);
-                // If a mid-tone Accent still fails an OnAccent contrast pair, try nudging toward the opposite polarity.
-                if (foreground == "Workspace.Accent"
-                    && preview.Contrast.Errors.Any(issue => Touches("Workspace.Accent", issue) || Touches("Workspace.OnAccent", issue)))
+                // If a mid-tone Accent or AccentHover still fails an OnAccent contrast pair, try nudging toward the opposite polarity.
+                if (isAccentBackground
+                    && preview.Contrast.Errors.Any(issue => Touches(foreground, issue) || Touches("Workspace.OnAccent", issue)))
                 {
                     Color oppositeLimit = basePalette.Theme == ThemeTokenTheme.Dark ? ThemeCustomization.Black : ThemeCustomization.White;
-                    Color currentAccent = colors.TryGetValue(foreground, out Color fittedAccent)
-                        ? fittedAccent
+                    Color currentColor = colors.TryGetValue(foreground, out Color fittedColor)
+                        ? fittedColor
                         : preview.Palette.Colors[foreground];
-                    Improve(foreground, currentAccent, oppositeLimit);
+                    Improve(foreground, currentColor, oppositeLimit);
                 }
             }
         }

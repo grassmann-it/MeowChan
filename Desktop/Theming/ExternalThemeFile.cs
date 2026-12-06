@@ -61,6 +61,8 @@ internal static class ExternalThemeFile
         ("Workspace.Border", "base03"),
         ("Workspace.Muted", "base04"),
         ("Workspace.Text", "base05"),
+        ("Workspace.TagCategory.General", "base06"),
+        ("Workspace.AccentHoverText", "base07"),
         ("Workspace.Error", "base08"),
         ("Workspace.Favorite", "base08"),
         ("Workspace.Warning", "base09"),
@@ -76,7 +78,7 @@ internal static class ExternalThemeFile
         ("Workspace.TagCategory.Artist", "base0F"),
     ];
 
-    private static readonly (string Seed, string Slot)[] Base24DarkMappings =
+    private static readonly (string Seed, string Slot)[] Base24Mappings =
     [
         ("Workspace.Background", "base00"),
         ("Workspace.Panel", "base01"),
@@ -85,34 +87,8 @@ internal static class ExternalThemeFile
         ("Workspace.Border", "base03"),
         ("Workspace.Muted", "base04"),
         ("Workspace.Text", "base05"),
-        ("Workspace.Error", "base08"),
-        ("Workspace.Warning", "base09"),
-        ("Workspace.TagCategory.Meta", "base0A"),
-        ("Workspace.Success", "base0B"),
-        ("Workspace.TagCategory.Character", "base0B"),
-        ("Workspace.Accent", "base0D"),
-        ("Workspace.TagCategory.Copyright", "base0E"),
-        ("Workspace.TagCategory.Artist", "base0F"),
-        ("Workspace.Card", "base10"),
-        ("Workspace.Overlay", "base11"),
-        ("Workspace.Favorite", "base12"),
-        ("Workspace.Rating", "base13"),
-        ("Workspace.ReaderGreentext", "base14"),
-        ("Workspace.Stats.Disk", "base15"),
-        ("Workspace.AccentHover", "base16"),
-        ("Workspace.AccentHoverText", "base16"),
-        ("Workspace.Stats.Read", "base17"),
-    ];
-
-    private static readonly (string Seed, string Slot)[] Base24LightMappings =
-    [
-        ("Workspace.Background", "base00"),
-        ("Workspace.Panel", "base01"),
-        ("Workspace.Raised", "base02"),
-        ("Workspace.Hover", "base02"),
-        ("Workspace.Border", "base03"),
-        ("Workspace.Muted", "base04"),
-        ("Workspace.Text", "base05"),
+        ("Workspace.TagCategory.General", "base06"),
+        ("Workspace.AccentHoverText", "base07"),
         ("Workspace.Error", "base08"),
         ("Workspace.Warning", "base09"),
         ("Workspace.TagCategory.Meta", "base0A"),
@@ -127,6 +103,8 @@ internal static class ExternalThemeFile
         ("Workspace.Favorite", "base12"),
         ("Workspace.Rating", "base13"),
         ("Workspace.ReaderGreentext", "base14"),
+        ("Workspace.ChipSelectedBorder", "base15"),
+        ("Workspace.AccentHover", "base16"),
         ("Workspace.Stats.Read", "base17"),
     ];
 
@@ -381,9 +359,7 @@ internal static class ExternalThemeFile
         ThemeImportOrigin origin,
         bool isBase24)
     {
-        (string Seed, string Slot)[] mappings = isBase24
-            ? (variant == ThemeTokenTheme.Dark ? Base24DarkMappings : Base24LightMappings)
-            : Base16Mappings;
+        (string Seed, string Slot)[] mappings = isBase24 ? Base24Mappings : Base16Mappings;
 
         var values = new Dictionary<string, string?>(StringComparer.Ordinal);
         var mapped = new List<ThemeImportEntry>(mappings.Length);
