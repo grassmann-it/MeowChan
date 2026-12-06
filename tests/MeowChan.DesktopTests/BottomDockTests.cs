@@ -189,6 +189,38 @@ public sealed class BottomDockTests
     }
 
     [Fact]
+    public void HidingAnAncestorCancelsTheTabAndRemovesItsContentUntilTheDockIsVisibleAgain()
+    {
+        TabTracker tracker = new();
+        Show((window, host) =>
+        {
+            host.Open();
+            Settle(window);
+            var ancestor = Assert.IsType<Border>(window.Content);
+            var body = Find<Border>(host, "BottomDockBody");
+            var oldContent = Assert.IsType<Border>(body.Child);
+            CancellationToken oldLoad = tracker.LastPostsToken;
+
+            ancestor.IsVisible = false;
+            Assert.True(host.IsVisible);
+            Assert.True(oldLoad.IsCancellationRequested);
+            Assert.Null(body.Child);
+            Assert.False(oldContent.IsAttachedToVisualTree());
+            host.SelectTab("media");
+            host.RefreshActiveTab();
+            Assert.Equal(new[] { "posts" }, tracker.Activated);
+            Assert.False(host.IsTabRealized("media"));
+
+            ancestor.IsVisible = true;
+            Settle(window);
+            Assert.Equal(new[] { "posts", "media" }, tracker.Activated);
+            Assert.Equal(new[] { "posts" }, tracker.Deactivated);
+            Assert.Equal("MediaBody", body.Child?.Name);
+            Assert.False(tracker.LastMediaToken.IsCancellationRequested);
+        }, tracker: tracker);
+    }
+
+    [Fact]
     public void ToggleShortcutOpensAndFocusesThenCollapsesAndRestoresFocus()
     {
         Show((window, host) =>
@@ -598,7 +630,7 @@ public sealed class BottomDockTests
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter(macOS: macOS);
             BottomDockHost host = BuildHost(tracker ?? new TabTracker());
-            Window window = new() { Content = host, Width = 1440, Height = 720 };
+            Window window = new() { Content = new Border { Child = host }, Width = 1440, Height = 720 };
             try
             {
                 window.Show();

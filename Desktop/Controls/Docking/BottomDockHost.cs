@@ -59,6 +59,9 @@ internal sealed class BottomDockHost : Decorator
     private IDisposable? _toggleRegistration;
     private IDisposable? _toggleFullRegistration;
     private bool _suppressed;
+    private readonly List<Visual> _visibilityPath = new();
+    private bool _hostVisible;
+    private DockMode? _frameMode;
 
     internal BottomDockHost()
     {
@@ -227,6 +230,7 @@ internal sealed class BottomDockHost : Decorator
         string? previous = _activeTabId;
         _activeTabId = ResolveActiveTabId(_activeTabId);
         _tabStrip.UpdateState(Plan.Placement.Mode, _activeTabId);
+        _tabStrip.UpdateTabs();
         SyncActiveTab();
         if (!string.Equals(previous, _activeTabId, StringComparison.Ordinal) && _activeTabId != null)
             ActiveTabChanged?.Invoke(_activeTabId);
@@ -360,7 +364,7 @@ internal sealed class BottomDockHost : Decorator
 
     internal void RefreshActiveTab()
     {
-        if (!this.IsAttachedToVisualTree() || !_viewport.HasValue || !Plan.IsBodyOpen) return;
+        if (!_hostVisible || !_viewport.HasValue || !Plan.IsBodyOpen) return;
         BottomDockTab? active = FindVisibleTab(_activeTabId);
         if (active == null) return;
         CancelActiveTabLoad(deactivatePrevious: false);
@@ -411,6 +415,9 @@ internal sealed class BottomDockHost : Decorator
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
+        _visibilityPath.AddRange(this.GetSelfAndVisualAncestors());
+        foreach (Visual visual in _visibilityPath) visual.PropertyChanged += OnVisibilityPathChanged;
+        _hostVisible = _visibilityPath.All(visual => visual.IsVisible);
         if (TopLevel.GetTopLevel(this) is MainWindow shell)
             shell.RegisterBottomDockCommands(this);
         Texts.Changed += OnLanguageChanged;
@@ -421,6 +428,9 @@ internal sealed class BottomDockHost : Decorator
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        foreach (Visual visual in _visibilityPath) visual.PropertyChanged -= OnVisibilityPathChanged;
+        _visibilityPath.Clear();
+        _hostVisible = false;
         _toggleRegistration?.Dispose();
         _toggleRegistration = null;
         _toggleFullRegistration?.Dispose();
@@ -431,7 +441,7 @@ internal sealed class BottomDockHost : Decorator
         _overlayOpen = false;
         _focusBeforeDock = null;
         _lastMainFocus = null;
-        CancelActiveTabLoad(deactivatePrevious: true);
+        SyncActiveTab();
         SyncOverlayReveal(isOverlay: false);
         base.OnDetachedFromVisualTree(e);
     }
@@ -447,6 +457,15 @@ internal sealed class BottomDockHost : Decorator
     }
 
     private bool CanUseDockCommands => !Suppressed && IsEffectivelyEnabled && IsEffectivelyVisible && _activeTabId != null;
+
+    private void OnVisibilityPathChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property != IsVisibleProperty) return;
+        bool visible = _visibilityPath.All(visual => visual.IsVisible);
+        if (_hostVisible == visible) return;
+        _hostVisible = visible;
+        SyncActiveTab();
+    }
 
     private void OnShortcutBindingsChanged()
     {
@@ -613,6 +632,14 @@ internal sealed class BottomDockHost : Decorator
 
     private void PositionDockFrame(BottomDockPlan plan)
     {
+        if (plan.IsOverlay) _dockFrame.Height = plan.Placement.Extent;
+        if (_frameMode == plan.Placement.Mode)
+        {
+            SyncOverlayReveal(plan.IsOverlay);
+            return;
+        }
+
+        _frameMode = plan.Placement.Mode;
         _dockFrame.IsVisible = plan.IsVisible;
         _dockFrame.Classes.Set("bottom-dock-overlay", plan.IsOverlay);
         _dockFrame.Classes.Set("bottom-dock-rail", plan.IsRail);
@@ -623,7 +650,6 @@ internal sealed class BottomDockHost : Decorator
             Grid.SetRow(_dockFrame, MainRow);
             Grid.SetRowSpan(_dockFrame, 2);
             _dockFrame.VerticalAlignment = VerticalAlignment.Bottom;
-            _dockFrame.Height = plan.Placement.Extent;
             _dockFrame.ZIndex = 3;
             _dockFrame.CornerRadius = new CornerRadius(WorkspaceMetrics.Space8, WorkspaceMetrics.Space8, 0, 0);
             _dockFrame.BorderThickness = new Thickness(1, 1, 1, 0);
@@ -684,12 +710,16 @@ internal sealed class BottomDockHost : Decorator
     private void SyncActiveTab()
     {
         BottomDockTab? active = FindVisibleTab(_activeTabId);
-        if (!this.IsAttachedToVisualTree() || !_viewport.HasValue || !Plan.IsBodyOpen || active == null)
+        if (!_hostVisible || !_viewport.HasValue || !Plan.IsBodyOpen || active == null)
         {
             CancelActiveTabLoad(deactivatePrevious: true);
             _bodyHost.IsVisible = false;
+            _bodyHost.Child = null;
             return;
         }
+
+        bool activating = !string.Equals(_loadedTabId, active.Id, StringComparison.Ordinal);
+        if (activating) CancelActiveTabLoad(deactivatePrevious: true);
 
         if (!_realizedContent.TryGetValue(active.Id, out Control? content))
         {
@@ -704,9 +734,8 @@ internal sealed class BottomDockHost : Decorator
         }
         _bodyHost.IsVisible = true;
 
-        if (!string.Equals(_loadedTabId, active.Id, StringComparison.Ordinal))
+        if (activating)
         {
-            CancelActiveTabLoad(deactivatePrevious: true);
             _loadedTabId = active.Id;
             StartActiveTabLoad(active);
         }

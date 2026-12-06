@@ -197,15 +197,16 @@ internal sealed class BottomDockTabStrip : Border
 
     internal void UpdateState(DockMode effectiveMode, string? activeTabId)
     {
+        bool modeChanged = _effectiveMode != effectiveMode;
+        if (!modeChanged && string.Equals(_activeTabId, activeTabId, StringComparison.Ordinal)) return;
         _effectiveMode = effectiveMode;
         _activeTabId = activeTabId;
-        ApplyStateVisuals();
-        UpdateTabs();
+        if (modeChanged) ApplyStateVisuals();
+        UpdateSelection();
     }
 
     internal void UpdateTabs()
     {
-        bool open = IsBodyOpen;
         foreach (TabSlot slot in _slots)
         {
             BottomDockTab tab = slot.Tab;
@@ -216,17 +217,25 @@ internal sealed class BottomDockTabStrip : Border
             slot.Badge.Text = badge;
             slot.Badge.IsVisible = !string.IsNullOrWhiteSpace(badge);
 
-            bool active = tab.IsVisible && string.Equals(tab.Id, _activeTabId, StringComparison.Ordinal);
-            bool highlighted = active && open;
+            string accessibleName = string.IsNullOrWhiteSpace(badge) ? title : title + " · " + badge;
+            AutomationProperties.SetName(slot.Button, accessibleName);
+            ToolTip.SetTip(slot.Button, accessibleName);
+        }
+        UpdateSelection();
+    }
+
+    private void UpdateSelection()
+    {
+        bool open = IsBodyOpen;
+        foreach (TabSlot slot in _slots)
+        {
+            bool highlighted = open && slot.Tab.IsVisible && string.Equals(slot.Tab.Id, _activeTabId, StringComparison.Ordinal);
+            if (slot.Indicator.IsVisible == highlighted) continue;
             slot.Indicator.IsVisible = highlighted;
             slot.Button.Classes.Set("bottom-dock-tab-active", highlighted);
             slot.Title.FontWeight = highlighted ? FontWeight.SemiBold : FontWeight.Normal;
             slot.Title[!TextBlock.ForegroundProperty] =
                 new DynamicResourceExtension(highlighted ? "Workspace.Text" : "Workspace.Muted");
-
-            string accessibleName = string.IsNullOrWhiteSpace(badge) ? title : title + " · " + badge;
-            AutomationProperties.SetName(slot.Button, accessibleName);
-            ToolTip.SetTip(slot.Button, accessibleName);
         }
     }
 
@@ -324,6 +333,7 @@ internal sealed class BottomDockTabStrip : Border
             TextTrimming = TextTrimming.CharacterEllipsis,
             VerticalAlignment = VerticalAlignment.Center
         };
+        title[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Muted");
         TextBlock badge = new()
         {
             Name = "BottomDockTabBadge_" + tab.Id,
