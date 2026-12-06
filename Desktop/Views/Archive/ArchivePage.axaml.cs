@@ -1337,10 +1337,29 @@ public partial class ArchivePage : UserControl
         CommandBindings.ShowIconBeforeText(ReaderFindOpen, CommandCatalog.Get("reader.find").Icon, closeWhenChecked: true);
         // RL1: "Thread" is file-text (it is "in the thread" everywhere), the gear has the accent dot for an active view filter; the eye is Read's.
         CommandBindings.ShowIconBeforeText(ReaderThreadOpen, "file-text");
+        AddReaderMenuChevron(ReaderThreadOpen);
         InitializeReaderSettingsButton();
         CommandBindings.ShowIconBeforeText(ReaderUnreadReturn, CommandCatalog.Get("reader.history-back").Icon);
         CommandBindings.ShowIconBeforeText(ReaderSkipUnavailableGroupMember, CommandCatalog.Get("reader.skip-unavailable-group-member").Icon);
         InitializeToolButtonIcons();
+    }
+
+    // R15: "Thread" opens a menu, not an action; the small chevron after its label says so (the settings gear opens a popover and has none).
+    private static void AddReaderMenuChevron(Button button)
+    {
+        Avalonia.Controls.Templates.IDataTemplate? labelled = button.ContentTemplate;
+        if (labelled == null) return;
+        button.ContentTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<object>((content, _) =>
+        {
+            Avalonia.Controls.Shapes.Path chevron = MeowChan.Desktop.Controls.WorkspaceIcons.CreateChevron();
+            chevron.Width = chevron.Height = 10;
+            chevron.Margin = new Thickness(4, 0, 0, 0);
+            chevron.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
+            StackPanel panel = new() { Orientation = Avalonia.Layout.Orientation.Horizontal, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
+            if (labelled.Build(content) is { } label) panel.Children.Add(label);
+            panel.Children.Add(chevron);
+            return panel;
+        });
     }
 
     private void Localize()

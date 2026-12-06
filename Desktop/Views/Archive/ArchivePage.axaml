@@ -376,17 +376,18 @@
                     </controls:HeaderBar>
                     <!-- WV3: the work view and available width decide what sits under More. The sidebar group always stays on the bar. -->
                     <desktop:ActionToolBar x:Name="ReaderToolbar" AutomationProperties.AutomationId="ReaderToolbar" PrioritizedOverflow="True">
-                        <desktop:ActionToolBar.Styles><Style Selector=":is(Button)"><Setter Property="MinWidth" Value="{StaticResource Workspace.Size.Input}" /><Setter Property="Height" Value="{StaticResource Workspace.Size.Input}" /></Style></desktop:ActionToolBar.Styles>
+                        <desktop:ActionToolBar.Styles><Style Selector="ursa|ToolBar#ReaderToolbar > :is(Button), ursa|ToolBar#ReaderToolbar > controls|SidebarToggleGroup > :is(ToggleButton)"><Setter Property="MinWidth" Value="{StaticResource Workspace.Size.Input}" /><Setter Property="Height" Value="{StaticResource Workspace.Size.Input}" /></Style></desktop:ActionToolBar.Styles>
                     <desktop:ArchiveThreadFavoriteButton x:Name="ArchiveCurrentThreadFavorite" wv:WorkViewElement.Id="reader.toolbar.thread-favorite" />
                     <!-- URSA-12: explicit skip preserves the displayed post on missing group targets. -->
                     <Button x:Name="ReaderSkipUnavailableGroupMember" wv:WorkViewElement.Id="reader.toolbar.skip-unavailable" IsVisible="False" Click="OnSkipUnavailableGroupMember" />
                     <Button x:Name="ArchiveReadPosts" desktop:ActionToolBar.Group="1" wv:WorkViewElement.Id="reader.toolbar.read" Tag="gallery.read" Classes="localized" Click="OnReadPostsClick" />
                     <Button x:Name="ArchiveOpenGallery" AutomationProperties.AutomationId="ArchiveOpenGallery" desktop:ActionToolBar.Group="1" wv:WorkViewElement.Id="reader.toolbar.gallery" Tag="gallery.open" Classes="localized" Click="OnCurrentGalleryClick" />
                     <ToggleButton x:Name="ReaderFindOpen" AutomationProperties.AutomationId="ReaderFindOpen" Classes="toolbar-toggle surface-toggle" desktop:ActionToolBar.Group="1" wv:WorkViewElement.Id="reader.toolbar.find" Click="OnThreadFindToggleClick" />
-                    <Button x:Name="ReaderThreadInfoOpen" AutomationProperties.AutomationId="ReaderThreadInfoOpen" desktop:ActionToolBar.Group="1" wv:WorkViewElement.Id="reader.toolbar.thread-info" Tag="readerThreadInfo.open" Classes="localized" Click="OnReaderThreadInfoClick" />
                     <Button x:Name="ReaderThreadDayOpen" AutomationProperties.AutomationId="ReaderThreadDayOpen" desktop:ActionToolBar.Group="1" wv:WorkViewElement.Id="reader.toolbar.thread-day" Tag="readerThreadInfo.openDay" Classes="localized" Click="OnReaderThreadInfoClick" />
                     <ToggleButton x:Name="ReaderTagsOpen" AutomationProperties.AutomationId="ReaderTagsOpen" Classes="toolbar-toggle surface-toggle" desktop:ActionToolBar.Group="2" wv:WorkViewElement.Id="reader.toolbar.tags" Click="OnOpenThreadTags" />
                     <Button x:Name="ExportArchiveButton" AutomationProperties.AutomationId="ExportArchiveButton" desktop:ActionToolBar.Group="2" wv:WorkViewElement.Id="reader.toolbar.export" Tag="archive.export" Classes="localized" Click="OnExportClick" />
+                    <!-- R15: the overview of the thread leads the thread group (overview, Thread menu, gear) instead of hopping beside Find. -->
+                    <Button x:Name="ReaderThreadInfoOpen" AutomationProperties.AutomationId="ReaderThreadInfoOpen" desktop:ActionToolBar.Group="3" wv:WorkViewElement.Id="reader.toolbar.thread-info" Tag="readerThreadInfo.open" Classes="localized" Click="OnReaderThreadInfoClick" />
                     <!-- R2: the thread's downloader-side actions (capture, check now, retry media, media rules, details, folder, source, link,
                          remove watch) in one menu; the settings gear next to it is the reader's own look. -->
                     <Button x:Name="ReaderThreadOpen" desktop:ActionToolBar.Group="3" wv:WorkViewElement.Id="reader.toolbar.thread" Click="OnReaderThreadMenuClick" />

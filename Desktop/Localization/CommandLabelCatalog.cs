@@ -105,6 +105,8 @@ internal static class CommandLabelCatalog
         ("command.reader.expand", "Reader", "Reader"),
         ("command.reader.history-back", "Back in quote history", "Im Zitatverlauf zurück"),
         ("command.reader.history-forward", "Forward in quote history", "Im Zitatverlauf vor"),
+        ("command.reader.thread-info", "Thread overview", "Thread-Übersicht"),
+        ("command.reader.jump-to-day", "Jump to day…", "Zu Tag springen…"),
         ("command.reader.previous-thread", "Previous thread", "Voriger Thread"),
         ("command.reader.next-thread", "Next thread", "Nächster Thread"),
         ("command.reader.previous-post", "Previous post", "Voriger Post"),
@@ -277,6 +279,8 @@ internal static class CommandLabelCatalog
         ("command.reader.expand.compact", "Reader", "Reader"),
         ("command.gallery.open.compact", "Gallery", "Galerie"),
         ("command.window.fullscreen.compact", "Full screen", "Vollbild"),
+        ("command.reader.history-back.compact", "Back", "Zurück"),
+        ("command.reader.history-forward.compact", "Forward", "Vor"),
     };
 
     // Presentation-only labels are intentionally separate from command fallback entries.

@@ -512,23 +512,35 @@ internal static class ReaderToolbarChecks
     private static async Task CheckSectionsAsync(ArchivePage page, Config config)
     {
         QuickSettingsSurface surface = await ReaderSettingsProbe.OpenAsync(page);
-        // A heading stands only over rows that are shown; the Thread section holds the live switch, which the page offers for a watched thread.
-        string[] headings = surface.SectionHeadings.Where(heading => heading.IsVisible).Select(heading => heading.Text ?? "").ToArray();
-        string[] expected = new[] { "view", "media", "postVideo", "sidebarVideo", "text" }
-            .Concat(ReaderSettingsProbe.Row(surface, "watch.follow-live").IsEffectivelyVisible ? new[] { "thread" } : [])
-            .Select(key => Texts.T("quicksettings.reader.section." + key)).ToArray();
-        Require(headings.SequenceEqual(expected), "The popover's sections are " + string.Join(" | ", headings) + ", expected " + string.Join(" | ", expected));
+        // R15: the sections sit on three tabs; a heading stands only over rows that are shown, and only on the tab that is shown.
+        // The Thread section holds the live switch, which the page offers for a watched thread.
+        string[] Headings() => surface.SectionHeadings.Where(heading => heading.IsVisible).Select(heading => heading.Text ?? "").ToArray();
+        void RequireHeadings(string tab, string[] keys)
+        {
+            string[] expectedHeadings = keys.Select(key => Texts.T("quicksettings.reader.section." + key)).ToArray();
+            string[] shown = Headings();
+            Require(shown.SequenceEqual(expectedHeadings), "The popover's sections on the " + tab + " tab are " + string.Join(" | ", shown) + ", expected " + string.Join(" | ", expectedHeadings));
+        }
+        Require(surface.TabButtons.Select(tab => tab.Id).SequenceEqual(new[] { "display", "media", "video" }) && surface.ActiveTabId == "display",
+            "The popover does not open on its first tab of three.");
+        RequireHeadings("display", new[] { "view", "text" }
+            .Concat(ReaderSettingsProbe.Row(surface, "watch.follow-live").IsEffectivelyVisible ? new[] { "thread" } : []).ToArray());
         Require(surface.SessionCommandIds.Take(3).SequenceEqual(new[] { "reader.view.media-only", "reader.view.hide-media", "reader.view.conversation" })
             && surface.SessionCommandIds.Contains("watch.follow-live"), "The session rows are " + string.Join(", ", surface.SessionCommandIds));
         Require(surface.EditorOf(ReaderQuickSettings.MediaClickFieldId) != null, "The popover has no row for what a click on a medium does.");
         Require(surface.EditorOf(SettingsFieldId.ReaderMediaSidebar) != null && surface.EditorOf(SettingsFieldId.ReaderPostWidth) != null, "Media sidebar or post width row is missing.");
         Require(ReaderQuickSettings.Fields.Count == surface.Editors.Count, "The popover has " + surface.Editors.Count + " setting rows, the layout " + ReaderQuickSettings.Fields.Count + ".");
+        Require(surface.SelectTab("media"), "The media tab is missing.");
+        RequireHeadings("media", new[] { "media" });
         // A row that depends on another switch is shown only while it is on.
         config.ReaderMediaSidebar = false; surface.SyncFromConfig();
         Require(!surface.IsRowShown(SettingsFieldId.ReaderMediaSidebarSide), "The sidebar side row is shown while the sidebar is off.");
         config.ReaderMediaSidebar = true; surface.SyncFromConfig();
         Require(surface.IsRowShown(SettingsFieldId.ReaderMediaSidebarSide), "The sidebar side row is hidden while the sidebar is on.");
         config.ReaderMediaSidebar = false; surface.SyncFromConfig();
+        Require(surface.SelectTab("video"), "The video tab is missing.");
+        RequireHeadings("video", new[] { "postVideo", "sidebarVideo" });
+        Require(surface.SelectTab("display") && surface.ActiveTabId == "display", "The popover did not return to its first tab.");
         await CaptureThemesAsync(TopLevel.GetTopLevel(page) as Window, "smoke-reader-settings-popover");
         await ReaderSettingsProbe.CloseAsync(page);
     }

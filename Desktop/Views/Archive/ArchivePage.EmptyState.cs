@@ -81,6 +81,12 @@ public partial class ArchivePage
         string? why = shown ? null : ReaderThreadActionsReason;
         SetReaderActionTip(ReaderFindOpen, ReaderFindTip());
         SetReaderActionTip(ReaderThreadOpen, CommandBindings.Tooltip("reader.thread-menu", why, keyContext: "reader"));
+        // R15: the overview names its command and key; both thread-info buttons say why they are off while no thread is open.
+        SetReaderActionTip(ReaderThreadInfoOpen, CommandBindings.Tooltip("reader.thread-info", why, keyContext: "reader"));
+        string dayLabel = Texts.T("readerThreadInfo.openDay");
+        SetReaderActionTip(ReaderThreadDayOpen, CommandBindings.Tooltip("reader.jump-to-day", why, keyContext: "reader"));
+        Avalonia.Automation.AutomationProperties.SetName(ReaderThreadInfoOpen, CommandCatalog.Label("reader.thread-info"));
+        Avalonia.Automation.AutomationProperties.SetName(ReaderThreadDayOpen, dayLabel);
         SetReaderActionTip(ReaderTagsOpen, ReaderTagsTip());
         // Read, Gallery and Export are applied from their commands: the reason is theirs to name, and they are applied again only when it appears or goes.
         bool noThread = _selectedThread == null;
