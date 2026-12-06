@@ -58,6 +58,31 @@ public partial class MainWindow
     internal bool SettingsPageVisible => _selectedPage == WorkspacePage.Settings;
     internal WorkspacePage SelectedPage => _selectedPage;
     internal DesktopSessionHost SessionHost => _session;
+
+    internal static string WorkspaceWindowTitle(WorkspacePage page, string archiveName, string? threadTitle) =>
+        !string.IsNullOrWhiteSpace(threadTitle) ? $"{threadTitle} – {archiveName} – MeowChan"
+        : (page switch
+        {
+            WorkspacePage.Archive => archiveName,
+            WorkspacePage.Media => Texts.T("nav.media"),
+            WorkspacePage.Tagging => Texts.T("nav.tagging"),
+            WorkspacePage.Booru => Texts.T("nav.booru"),
+            WorkspacePage.Rules => Texts.T("nav.rules"),
+            WorkspacePage.Sources => Texts.T("nav.sources"),
+            WorkspacePage.Status => Texts.T("nav.status"),
+            WorkspacePage.Settings => Texts.T("nav.settings"),
+            _ => Texts.T("nav.downloads")
+        }) + " – MeowChan";
+
+    private void UpdateWorkspaceWindowTitle()
+    {
+        string? thread = _selectedPage == WorkspacePage.Archive || ReaderHost.IsVisible
+            ? _archivePage?.ReaderWindowThreadTitle : null;
+        // A hosted reader can be visible while its thread is still opening.
+        WorkspacePage page = ReaderHost.IsVisible ? WorkspacePage.Archive : _selectedPage;
+        Title = WorkspaceWindowTitle(page, _archivePage?.ArchivePageName ?? Texts.T("nav.archive"), thread);
+    }
+
     // Page accessors are also used by deep links and UI fixtures.
     internal RulesPage RulesPage
     {
@@ -80,6 +105,12 @@ public partial class MainWindow
         InitializeUpdates();
         InitializeMediaFocusChrome();
         _archivePage = new ArchivePage(_session.OpenArchiveReaderAsync, _session.SetCaptureEnabledAsync, directory => OpenDirectory(directory, _archivePage?.CaptureActionErrorReporter()), _session.OpenMediaManifestAsync);
+        _archivePage.ReaderWindowThreadTitleChanged += UpdateWorkspaceWindowTitle;
+        ReaderHost.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == IsVisibleProperty) UpdateWorkspaceWindowTitle();
+        };
+        UpdateWorkspaceWindowTitle();
         _archivePage.ReadParkedMedia = _session.ReadThreadParkedMediaAsync;
         _archivePage.ReadArchiveMediaInventoryAsync = (directories, token) =>
             ArchiveThreadMediaInventory.ReadAsync(directories, token, _session.OpenMediaManifestAsync);
@@ -462,15 +493,16 @@ public partial class MainWindow
         BooruPageHost.IsVisible = page == WorkspacePage.Booru;
         SourcesPageHost.IsVisible = page == WorkspacePage.Sources;
         TaggingPageHost.IsVisible = page == WorkspacePage.Tagging;
-        DownloadsNavigationButton.Classes.Set("selected", page == WorkspacePage.Downloads);
-        SettingsNavigationButton.Classes.Set("selected", page == WorkspacePage.Settings);
-        StatusNavigationButton.Classes.Set("selected", page == WorkspacePage.Status);
-        RulesNavigationButton.Classes.Set("selected", page == WorkspacePage.Rules);
-        ArchiveNavigationButton.Classes.Set("selected", page == WorkspacePage.Archive);
-        MediaNavigationButton.Classes.Set("selected", page == WorkspacePage.Media);
-        BooruNavigationButton.Classes.Set("selected", page == WorkspacePage.Booru);
-        TaggingNavigationButton.Classes.Set("selected", page == WorkspacePage.Tagging);
-        SourcesNavigationButton.Classes.Set("selected", page == WorkspacePage.Sources);
+        DownloadsNavigationButton.IsSelected = page == WorkspacePage.Downloads;
+        SettingsNavigationButton.IsSelected = page == WorkspacePage.Settings;
+        StatusNavigationButton.IsSelected = page == WorkspacePage.Status;
+        RulesNavigationButton.IsSelected = page == WorkspacePage.Rules;
+        ArchiveNavigationButton.IsSelected = page == WorkspacePage.Archive;
+        MediaNavigationButton.IsSelected = page == WorkspacePage.Media;
+        BooruNavigationButton.IsSelected = page == WorkspacePage.Booru;
+        TaggingNavigationButton.IsSelected = page == WorkspacePage.Tagging;
+        SourcesNavigationButton.IsSelected = page == WorkspacePage.Sources;
+        UpdateWorkspaceWindowTitle();
         RefreshStartupPreview(); // The historical preview belongs to the Downloads page only.
         if (page == WorkspacePage.Archive) MarkArchiveBridgeHintSeen(); // reading has been found by another route
         UpdatePageNavigation();
@@ -639,7 +671,7 @@ public partial class MainWindow
             WorkView view = ConfiguredWorkView;
             Button downloads = DownloadsNavigationButton;
             Button settings = SettingsNavigationButton;
-            Button tools = ToolsNavigationButton;
+            WorkspaceNavigationTab tools = ToolsNavigationButton;
             StackPanel panel = WorkspaceNavigationButtons;
             Border footer = WorkspaceNavigation;
             ComboBox modes = WorkspaceModeComboBox;
@@ -648,7 +680,7 @@ public partial class MainWindow
             // Footer order, the profile's layout (Downloads is always shown). A page the layout hides, a work view reduces or an unavailable
             // Booru has no button of its own; the first two are in More, the last is nowhere.
             var destinations = layout.Order
-                .Select(id => (Id: id, Page: PageFor(id), Button: WorkspaceControl<Button>(MainPageOrder.ControlStem(id) + "NavigationButton"),
+                .Select(id => (Id: id, Page: PageFor(id), Button: WorkspaceControl<WorkspaceNavigationTab>(MainPageOrder.ControlStem(id) + "NavigationButton"),
                     Tag: MainPageOrder.Tag(id), Available: id != "navigation.booru" || CanOpenBooru,
                     IsDownloads: id == "navigation.downloads")).ToArray();
             // Capture the actual focused menu destination before changing visibility:
@@ -748,10 +780,10 @@ public partial class MainWindow
                 var destination = destinations[index];
                 bool current = destination.Page == _selectedPage;
                 destination.Button.IsVisible = direct[index];
-                destination.Button.Classes.Set("selected", current);
                 if (current && destination.Available && !direct[index]) currentOverflowId = destination.Id;
             }
-            tools.Classes.Set("selected", currentOverflowId != null);
+            tools.IsPageTab = currentOverflowId != null;
+            tools.IsSelected = tools.IsPageTab;
             if (currentOverflowId is string overflowId)
             {
                 void DescribeCurrentPage()

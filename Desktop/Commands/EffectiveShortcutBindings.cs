@@ -163,7 +163,7 @@ public sealed class EffectiveShortcutBindings
     private static long _nextVersion;
     /// <summary>Revision of the default table. Raise it, and list the command in
     /// <see cref="DefaultChangedInRevision"/>, whenever a default gesture is added to or changed on a command.</summary>
-    public const int DefaultsRevision = 40;
+    public const int DefaultsRevision = 41;
     /// <summary>Command ids that existed in an earlier build and were removed on purpose.
     /// A saved binding for one is dead data, not a typo: <see cref="Build"/> skips it without an issue and the next save drops it
     /// (<see cref="ShortcutBindingsSection.WithoutRetired"/>). A truly unknown id is still reported and kept. The defaults revision does not change.</summary>
@@ -177,6 +177,7 @@ public sealed class EffectiveShortcutBindings
     /// saved binding can date from any earlier revision (including frozen "add another shortcut" lists).</summary>
     private static readonly IReadOnlyDictionary<string, int> DefaultChangedInRevision = new Dictionary<string, int>(StringComparer.Ordinal)
     {
+        ["archive.refresh"] = 41, ["archive.post-link"] = 41,
         // Revision 40: the Media default moves a file to trash. The tagging list keeps its queue default.
         [CommandCatalog.MoveMediaToTrash] = 40, ["tagging.remove"] = 40,
         ["gallery.first"] = 38, ["gallery.last"] = 38,
@@ -366,7 +367,7 @@ public sealed class EffectiveShortcutBindings
     {
         "window.fullscreen", "viewer.shortcut-help", "watch.remove", "thread.details",
         "watch.check", "watch.retry-media", "archive.previous-page", "archive.next-page", "media.return", "window.minimize", "window.close",
-        "booru.preview-privacy"
+        "booru.preview-privacy", "archive.refresh", "archive.post-link"
     };
     /// <summary>Whether the default of <paramref name="id"/> yields to saved bindings on <paramref name="platform"/>.</summary>
     public static bool YieldsOn(string id, ShortcutPlatform platform) =>
@@ -518,6 +519,8 @@ public sealed class EffectiveShortcutBindings
             "watch.retry-media" => Of("Primary+Alt+Shift+R", "Shift+F5"),
             "archive.previous-page" => Of("Primary+Alt+Left", "Alt+PageUp"),
             "archive.next-page" => Of("Primary+Alt+Right", "Alt+PageDown"),
+            "archive.refresh" => Of("Control+Primary+R"),
+            "archive.post-link" => Of("Control+Primary+L"),
             "media.return" or "reader.history-back" or "gallery.return" => Of("Primary+Left"),
             "reader.history-forward" => Of("Primary+Right"),
             "window.minimize" => Of("Primary+M"),

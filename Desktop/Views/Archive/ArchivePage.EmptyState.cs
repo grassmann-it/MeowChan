@@ -29,6 +29,7 @@ public partial class ArchivePage
         UpdateArchiveSelectHint();
         LocalizeArchiveMediaEmptyState();
         ArchiveEmpty.Text = Texts.T(constrained ? "archive.noResults" : "archive.empty");
+        ArchiveEmptyDescription.IsVisible = !constrained;
         Button reset = ArchiveResetFilters;
         reset.Content = Texts.T("archive.resetFilters");
         reset.IsVisible = constrained;

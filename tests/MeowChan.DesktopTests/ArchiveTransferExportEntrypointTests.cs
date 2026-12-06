@@ -52,7 +52,7 @@ public sealed class ArchiveTransferExportEntrypointTests : IDisposable
         Assert.Equal(WorkViewPage.Archive, export.Page);
         Assert.Equal(Presence.Overflow, export.For(WorkView.Barebones));
         Assert.Equal(Presence.Overflow, export.For(WorkView.Simple));
-        Assert.Equal(Presence.Direct, export.For(WorkView.Advanced));
+        Assert.Equal(Presence.Overflow, export.For(WorkView.Advanced));
         Assert.Equal((10, 15, 20), (import.OverflowOrder, export.OverflowOrder, cleanup.OverflowOrder));
     }
 

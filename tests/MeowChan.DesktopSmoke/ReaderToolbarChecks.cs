@@ -57,6 +57,17 @@ internal static class ReaderToolbarChecks
             page.IsAvailable = true;
             await page.LoadThreadAsync(id);
             await Program.WaitUntilAsync(() => !page.IsBusy && page.CurrentThread != null);
+            foreach (int width in new[] { 800, 1280, 1920 })
+            {
+                await SizeAsync(page, window, "Advanced", width);
+                var header = ArchiveHeaderState(page);
+                var context = page.FindControl<TrimTipTextBlock>("ArchiveHeaderContext")!;
+                Require(header.Height is > 0 and <= 36 && header.PostLink.Width > 0 && header.Refresh.Width > 0
+                    && header.More.Width > 0 && !header.SecondMore, $"Archive toolbar is incomplete at {width} DIP.");
+                Require(context.IsEffectivelyVisible && context.Bounds.Width > 0
+                    && context.Text?.StartsWith(page.CurrentThread!.DisplayTitle + " · ", StringComparison.Ordinal) == true,
+                    $"Archive toolbar has no thread context at {width} DIP.");
+            }
             await SizeAsync(page, window, "Advanced", 1380);
             if (OperatingSystem.IsLinux() && Environment.GetEnvironmentVariable("MEOWCHAN_DESKTOP_SMOKE_XVFB") == "1")
             {
@@ -778,6 +789,7 @@ internal static class ReaderToolbarChecks
             });
             await SizeAsync(page, window, "Advanced", 1280);
             string closed = ToolbarState(bar);
+            var archiveHeader = ArchiveHeaderState(page);
             string? open = null;
             for (int toggle = 0; toggle < 40; toggle++)
             {
@@ -786,6 +798,7 @@ internal static class ReaderToolbarChecks
                 var states = new List<string> { initial };
                 void Observe(object? sender, EventArgs e)
                 {
+                    Require(ArchiveHeaderState(page) == archiveHeader, "Toggling the media panel changed the Archive toolbar.");
                     string state = ToolbarState(bar);
                     if (states[^1] != state) states.Add(state);
                 }
@@ -820,6 +833,21 @@ internal static class ReaderToolbarChecks
             page.ApplyReaderMediaPreferences(preferences);
             Texts.SetLanguage(language);
             await page.ReaderLocalizationTask;
+        }
+    }
+
+    private static (double Height, Rect PostLink, Rect Refresh, Rect More, bool SecondMore) ArchiveHeaderState(ArchivePage page)
+    {
+        PageHeader header = page.FindControl<PageHeader>("ArchivePageHeader")!;
+        ActionToolBar bar = page.FindControl<ActionToolBar>("ArchiveHeaderActions")!;
+        return (header.Bounds.Height, Place("ArchivePostLinkOpen"), Place("RefreshArchiveButton"), Place("ArchivePageMenu"),
+            bar.More?.IsEffectivelyVisible == true);
+
+        Rect Place(string name)
+        {
+            Button button = Named(page, name);
+            return button.IsEffectivelyVisible && button.TranslatePoint(default, header) is Point position
+                ? new Rect(position, button.Bounds.Size) : default;
         }
     }
 

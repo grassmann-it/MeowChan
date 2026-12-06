@@ -787,33 +787,33 @@
                     <TextBlock x:Name="FooterDiskRate" Classes="muted tnum tip-above" FontSize="{DynamicResource Workspace.Text.Meta}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" IsVisible="False" />
                 </controls:ShrinkRowPanel>
             </Border>
-            <StackPanel x:Name="WorkspaceNavigationButtons" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}">
-                <Button x:Name="DownloadsNavigationButton" Classes="nav selected" Click="OnDownloadsNavigationClick">
+            <controls:WorkspaceNavigationTabs x:Name="WorkspaceNavigationButtons" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}">
+                <controls:WorkspaceNavigationTab x:Name="DownloadsNavigationButton" Classes="nav" IsSelected="True" Click="OnDownloadsNavigationClick">
                     <StackPanel Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.8}">
                         <Path Data="M 9,1 L 9,12 M 5,8 L 9,12 L 13,8 M 2,13 L 2,17 L 16,17 L 16,13" Width="17" Height="17" StrokeThickness="1.5" Stretch="Uniform" />
                         <TextBlock Tag="nav.downloads" Classes="localized" Text="Downloads" />
                     </StackPanel>
-                </Button>
-                <Button x:Name="ArchiveNavigationButton" Classes="nav localized" Tag="nav.archive" Content="Archive" Click="OnArchiveNavigationClick" />
-                <Button x:Name="MediaNavigationButton" Classes="nav localized" Tag="nav.media" Content="Media" Click="OnMediaNavigationClick" />
-                <Button x:Name="TaggingNavigationButton" Classes="nav localized" Tag="nav.tagging" Content="Tagging" Click="OnTaggingNavigationClick" />
-                <Button x:Name="BooruNavigationButton" Classes="nav localized" Tag="nav.booru" Content="Booru" Click="OnBooruNavigationClick" />
+                </controls:WorkspaceNavigationTab>
+                <controls:WorkspaceNavigationTab x:Name="ArchiveNavigationButton" Classes="nav localized" Tag="nav.archive" Content="Archive" Click="OnArchiveNavigationClick" />
+                <controls:WorkspaceNavigationTab x:Name="MediaNavigationButton" Classes="nav localized" Tag="nav.media" Content="Media" Click="OnMediaNavigationClick" />
+                <controls:WorkspaceNavigationTab x:Name="TaggingNavigationButton" Classes="nav localized" Tag="nav.tagging" Content="Tagging" Click="OnTaggingNavigationClick" />
+                <controls:WorkspaceNavigationTab x:Name="BooruNavigationButton" Classes="nav localized" Tag="nav.booru" Content="Booru" Click="OnBooruNavigationClick" />
                 <!-- Footer groups: Downloads, Archive, Media, Tagging, Booru | Rules, Plugins | Status | More, Settings.
                      UpdatePageNavigation shows a separator only between two groups that both have a visible button. -->
                 <Border x:Name="FooterSeparatorWork" Classes="nav-separator" Width="1" Height="18" Margin="4,0" VerticalAlignment="Center" IsHitTestVisible="False" Focusable="False" AutomationProperties.AccessibilityView="Raw" />
-                <Button x:Name="RulesNavigationButton" Classes="nav localized" Tag="nav.rules" Content="Rules" Click="OnRulesNavigationClick" />
-                <Button x:Name="SourcesNavigationButton" Classes="nav localized" Tag="nav.sources" Content="Plugins" Click="OnSourcesNavigationClick" />
+                <controls:WorkspaceNavigationTab x:Name="RulesNavigationButton" Classes="nav localized" Tag="nav.rules" Content="Rules" Click="OnRulesNavigationClick" />
+                <controls:WorkspaceNavigationTab x:Name="SourcesNavigationButton" Classes="nav localized" Tag="nav.sources" Content="Plugins" Click="OnSourcesNavigationClick" />
                 <Border x:Name="FooterSeparatorSetUp" Classes="nav-separator" Width="1" Height="18" Margin="4,0" VerticalAlignment="Center" IsHitTestVisible="False" Focusable="False" AutomationProperties.AccessibilityView="Raw" />
                 <!-- Status opens the segment used last (Statistics | Diagnostics); the icon is the former Diagnostics one. -->
-                <Button x:Name="StatusNavigationButton" Classes="nav" Click="OnStatusNavigationClick">
+                <controls:WorkspaceNavigationTab x:Name="StatusNavigationButton" Classes="nav" Click="OnStatusNavigationClick">
                     <StackPanel Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.8}">
                         <Path Data="M 1,10 L 4,10 L 7,3 L 10,16 L 13,10 L 17,10" Width="17" Height="17" StrokeThickness="1.5" Stretch="Uniform" />
                         <TextBlock Tag="nav.status" Classes="localized" Text="Status" />
                     </StackPanel>
-                </Button>
+                </controls:WorkspaceNavigationTab>
                 <Border x:Name="FooterSeparatorObserve" Classes="nav-separator" Width="1" Height="18" Margin="4,0" VerticalAlignment="Center" IsHitTestVisible="False" Focusable="False" AutomationProperties.AccessibilityView="Raw" />
-                <Button x:Name="ToolsNavigationButton" Classes="nav localized" Tag="nav.tools" Content="More">
-                    <Button.Flyout>
+                <controls:WorkspaceNavigationTab x:Name="ToolsNavigationButton" IsPageTab="False" Classes="nav localized" Tag="nav.tools" Content="More">
+                    <controls:WorkspaceNavigationTab.Flyout>
                         <MenuFlyout>
                             <MenuItem Tag="nav.archive" Classes="localized" Header="Archive" Click="OnArchiveNavigationClick" />
                             <MenuItem Tag="nav.media" Classes="localized" Header="Media" Click="OnMediaNavigationClick" />
@@ -825,15 +825,15 @@
                             <Separator Tag="nav.group-separator.1" />
                             <MenuItem Tag="nav.status" Classes="localized" Header="Status" Click="OnStatusNavigationClick" />
                         </MenuFlyout>
-                    </Button.Flyout>
-                </Button>
-                <Button x:Name="SettingsNavigationButton" AutomationProperties.AutomationId="SettingsNavigationButton" Classes="nav" Click="OnSettingsNavigationClick">
+                    </controls:WorkspaceNavigationTab.Flyout>
+                </controls:WorkspaceNavigationTab>
+                <controls:WorkspaceNavigationTab x:Name="SettingsNavigationButton" AutomationProperties.AutomationId="SettingsNavigationButton" Classes="nav" Click="OnSettingsNavigationClick">
                     <StackPanel Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.8}">
                         <Path Data="M 2,4 L 16,4 M 2,9 L 16,9 M 2,14 L 16,14 M 5,2 L 5,6 M 11,7 L 11,11 M 7,12 L 7,16" Width="17" Height="17" StrokeThickness="1.5" Stretch="Uniform" />
                         <TextBlock Tag="nav.settings" Classes="localized" Text="Settings" />
                     </StackPanel>
-                </Button>
-            </StackPanel>
+                </controls:WorkspaceNavigationTab>
+            </controls:WorkspaceNavigationTabs>
             <ComboBox x:Name="WorkspaceModeComboBox" Grid.Column="2" Classes="footer-mode tip-above" MinWidth="140" HorizontalAlignment="Right" VerticalAlignment="Center">
                 <ComboBoxItem x:Name="BarebonesModeItem" Tag="Barebones" Content="Barebones" />
                 <ComboBoxItem x:Name="SimpleModeItem" Tag="Simple" Content="Simple" />

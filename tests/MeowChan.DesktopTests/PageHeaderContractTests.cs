@@ -260,7 +260,6 @@ public sealed class PageHeaderContractTests
     [InlineData("Desktop/Views/Plugins/PluginsPage.axaml", "PluginsPageHeader")]
     [InlineData("Desktop/Views/Status/StatusPage.axaml", "StatusPageHeader")]
     [InlineData("Desktop/Views/Rules/RulesPage.axaml", "RulesHeaderRow")]
-    [InlineData("Desktop/Views/Archive/ArchivePage.axaml", "ArchivePageHeader")]
     public void ThePageHeadsWithActionsUseTheSharedPageHeaderAndLeavePlacementToIt(string file, string name)
     {
         XDocument markup = XDocument.Load(Root(file));
@@ -276,22 +275,21 @@ public sealed class PageHeaderContractTests
         Assert.Null(header.Attribute("ColumnDefinitions"));
     }
 
-    // The Archive head was the same "*,Auto" grid as Sources: its toolbar (Import, Export, Clean up, Refresh) in the Auto column took the
-    // whole width in a narrow window and pushed the title and description out. The toolbar keeps its name, work view ids and order (the
-    // work view and entry point tests read them); the header owns its alignment and where it stands.
     [Fact]
-    public void TheArchiveHeaderToolbarIsTheHeadersActionsAndKeepsItsIdentity()
+    public void TheArchiveHeaderHasContextActionsAndOneMoreSlot()
     {
         XElement header = Assert.Single(XDocument.Load(Root("Desktop/Views/Archive/ArchivePage.axaml")).Descendants(),
             e => (string?)e.Attribute(X + "Name") == "ArchivePageHeader");
+        Assert.Equal(XName.Get("PageHeader", ControlsNs), header.Name);
+        Assert.Equal(new[] { "Context", "Actions", "More" }, header.Elements()
+            .Select(child => child.Attributes().Single(attribute => attribute.Name.LocalName == "PageHeader.Role").Value));
+        Assert.DoesNotContain(header.Descendants(), child => (string?)child.Attribute("Tag") is "nav.archive" or "archive.description");
         XElement bar = Assert.Single(header.Elements(), e => (string?)e.Attribute(X + "Name") == "ArchiveHeaderActions");
         Assert.Equal("ActionToolBar", bar.Name.LocalName);
-        Assert.Contains(bar.Attributes(), a => a.Name.LocalName == "PageHeader.Role" && a.Value == "Actions");
-        Assert.Null(bar.Attribute("HorizontalAlignment")); // the header sets Right beside the title and Left under it
+        Assert.Null(bar.Attribute("HorizontalAlignment"));
         Assert.Equal(["ArchivePostLinkOpen", "ArchiveTransferPreview", "ArchiveTransferExport", "ArchiveCleanupOpen", "RefreshArchiveButton"],
             bar.Elements().Select(e => (string?)e.Attribute(X + "Name") ?? "").ToArray());
-        string code = File.ReadAllText(Root("Desktop/Views/Archive/ArchivePage.axaml.cs"));
-        Assert.Contains("ArchivePageHeader.IsVisible = !(_showReader && narrow);", code);
+        Assert.Equal("ArchivePageMenu", (string?)header.Elements().Last().Attribute(X + "Name"));
     }
 
     [Theory]

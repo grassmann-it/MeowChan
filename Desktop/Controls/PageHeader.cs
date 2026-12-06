@@ -17,7 +17,11 @@ public enum PageHeaderRole
     /// <summary>A short statement about the page (a count or status strip): right-aligned under the actions, or between the title and the actions when stacked.</summary>
     Aside,
     /// <summary>The help button, displayed at the right edge and declared after the action row for keyboard navigation.</summary>
-    Help
+    Help,
+    /// <summary>The trimmable leading context of a toolbar-only header.</summary>
+    Context,
+    /// <summary>The trailing menu button of a toolbar-only header.</summary>
+    More
 }
 
 /// <summary>
@@ -38,6 +42,8 @@ internal interface IPageHeaderOverflowActions
 /// The help button has a separate column at the right edge, alongside the final line of actions when stacked.
 /// </summary>
 /// <remarks>
+/// <para>Headers with a <see cref="PageHeaderRole.Context"/> or <see cref="PageHeaderRole.More"/> slot use a fixed toolbar row.
+/// Only the context is trimmable. The action slot is measured from the parent's width before the context is measured.</para>
 /// <para>The bug it replaces: a plain <c>Grid ColumnDefinitions="*,Auto"</c> measures the Auto action column at infinity, so a long action row
 /// (Sources: "Show [Sources ▾] [+ Add plugin…] [Refresh status] [Open plugin folder] [Review bundled repairs] [?]", longer in German) took the
 /// whole width; the star column of the title became 0 dip wide, and a title block with a MinWidth was then centred on that empty column, i.e.
@@ -88,6 +94,7 @@ public sealed class PageHeader : Grid
 
     private const double HelpGap = 8;
     private const double InlineReturnRoom = 16;
+    private const double ToolbarContextRoom = 120;
 
     /// <summary>The least room the title keeps beside the actions; less, and the actions go under it.</summary>
     public static readonly StyledProperty<double> TitleMinWidthProperty =
@@ -108,6 +115,10 @@ public sealed class PageHeader : Grid
     /// </summary>
     public static readonly StyledProperty<bool> InlineOverflowProperty =
         AvaloniaProperty.Register<PageHeader, bool>(nameof(InlineOverflow));
+
+    /// <summary>The localized, semantic page name for a toolbar-only header.</summary>
+    public static readonly StyledProperty<string?> PageNameProperty =
+        AvaloniaProperty.Register<PageHeader, string?>(nameof(PageName));
 
     /// <summary>The role of a child (default <see cref="PageHeaderRole.Title"/>).</summary>
     public static readonly AttachedProperty<PageHeaderRole> RoleProperty =
@@ -134,6 +145,8 @@ public sealed class PageHeader : Grid
 
     public bool InlineOverflow { get => GetValue(InlineOverflowProperty); set => SetValue(InlineOverflowProperty, value); }
 
+    public string? PageName { get => GetValue(PageNameProperty); set => SetValue(PageNameProperty, value); }
+
     public static PageHeaderRole GetRole(Control control) => control.GetValue(RoleProperty);
 
     public static void SetRole(Control control, PageHeaderRole value) => control.SetValue(RoleProperty, value);
@@ -158,6 +171,12 @@ public sealed class PageHeader : Grid
 
     protected override Size MeasureOverride(Size constraint)
     {
+        if (ToolbarOnly)
+        {
+            SetStacked(false);
+            return MeasureToolbarRow(constraint);
+        }
+
         double titleWidth = 0, actionsWidth = 0, asideWidth = 0, helpWidth = 0;
         bool hasOverflowActions = false;
         bool inlineOverflow = InlineOverflow;
@@ -199,9 +218,63 @@ public sealed class PageHeader : Grid
         return base.MeasureOverride(constraint);
     }
 
+    private bool ToolbarOnly => Children.Any(child => GetRole(child) is PageHeaderRole.Context or PageHeaderRole.More);
+
+    private (Control? Context, Control? Actions, Control? More) ToolbarSlots() =>
+        (Children.FirstOrDefault(child => child.IsVisible && GetRole(child) == PageHeaderRole.Context),
+         Children.FirstOrDefault(child => child.IsVisible && GetRole(child) == PageHeaderRole.Actions),
+         Children.FirstOrDefault(child => child.IsVisible && GetRole(child) == PageHeaderRole.More));
+
+    private Size MeasureToolbarRow(Size constraint)
+    {
+        var (context, actions, more) = ToolbarSlots();
+        more?.Measure(constraint);
+        Size moreSize = more?.DesiredSize ?? default;
+        double gaps = (context != null ? Spacing : 0) + (actions != null && more != null ? ActionToolBarPanel.ItemGap : 0);
+        double room = Math.Max(0, constraint.Width - moreSize.Width - gaps);
+        // Reserve room from the parent's width before measuring actions. Neither
+        // the trimmed context nor the toolbar's own overflow can change this slot.
+        double contextRoom = context == null ? 0 : Math.Min(ToolbarContextRoom, room / 6);
+        actions?.Measure(new Size(room - contextRoom, constraint.Height));
+        Size actionsSize = actions?.DesiredSize ?? default;
+        context?.Measure(new Size(Math.Max(0, room - actionsSize.Width), constraint.Height));
+        Size contextSize = context?.DesiredSize ?? default;
+        return new Size(contextSize.Width + actionsSize.Width + moreSize.Width + gaps,
+            Math.Max(contextSize.Height, Math.Max(actionsSize.Height, moreSize.Height)));
+    }
+
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        if (!ToolbarOnly) return base.ArrangeOverride(finalSize);
+        var (context, actions, more) = ToolbarSlots();
+        double edge = finalSize.Width;
+        if (more != null)
+        {
+            double width = more.DesiredSize.Width;
+            edge -= width;
+            more.Arrange(new Rect(edge, 0, width, finalSize.Height));
+            if (actions != null) edge -= ActionToolBarPanel.ItemGap;
+        }
+        if (actions != null)
+        {
+            double width = actions.DesiredSize.Width;
+            edge -= width;
+            actions.Arrange(new Rect(edge, 0, width, finalSize.Height));
+        }
+        context?.Arrange(new Rect(0, 0, Math.Max(0, edge - Spacing), finalSize.Height));
+        return finalSize;
+    }
+
+    private void SetStacked(bool stacked)
+    {
+        if (IsStacked == stacked) return;
+        IsStacked = stacked;
+        PseudoClasses.Set(":stacked", stacked);
+    }
+
     private void Apply(bool stacked, double titleGap, double helpGap, bool starActions, double titleMax)
     {
-        if (IsStacked != stacked) { IsStacked = stacked; PseudoClasses.Set(":stacked", stacked); }
+        SetStacked(stacked);
         ColumnDefinition titleColumn = ColumnDefinitions[0];
         ColumnDefinition actionsColumn = ColumnDefinitions[2];
         GridLength targetTitleWidth = starActions ? GridLength.Auto : GridLength.Star;

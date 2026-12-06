@@ -80,27 +80,31 @@
             </StackPanel>
         </DataTemplate>
     </UserControl.Resources>
-    <Grid x:Name="ArchiveRoot" Margin="{DynamicResource Workspace.Inset.Page}" RowDefinitions="Auto,*,Auto" RowSpacing="{StaticResource Workspace.Space.8}">
-        <!-- The shared page head (PageHeader): the header toolbar stands top right while it leaves the title its room, else under the title
-             (the toolbar still folds what does not fit into "More"), so the title and description are never pushed out of a narrow window. -->
-        <controls:PageHeader x:Name="ArchivePageHeader" Classes="page-header-toolbar" InlineOverflow="True">
-            <StackPanel Classes="workspace-page-header">
-                <TextBlock Tag="nav.archive" Classes="page-title localized" />
-                <TextBlock x:Name="ArchiveSubtitle" Tag="archive.subtitle" Classes="muted localized" TextWrapping="Wrap" />
-            </StackPanel>
-            <!-- WV2: the header tools are one toolbar, so a view that moves one off the bar keeps it under the same "More".
-                 A-AR: the page menu leads it; the old buttons stay as command/shortcut executors and for saved
-                 toolbar layouts (the page omits them unless the person pins one back). -->
-            <desktop:ActionToolBar x:Name="ArchiveHeaderActions" AutomationProperties.AutomationId="ArchiveHeaderActions" controls:PageHeader.Role="Actions" VerticalAlignment="Top">
-                <Button x:Name="ArchivePageMenu" AutomationProperties.AutomationId="ArchivePageMenu" wv:WorkViewElement.Id="archive.header.menu"
-                        Click="OnArchivePageMenuClick" ursa:ToolBar.OverflowMode="Never" />
+    <Grid x:Name="ArchiveRoot" Margin="{DynamicResource Workspace.Inset.Page}" RowDefinitions="Auto,*,Auto" RowSpacing="{StaticResource Workspace.Space.8}"
+          AutomationProperties.Name="{Binding #ArchivePageHeader.PageName}">
+        <TextBlock x:Name="ArchiveAccessibleHeading" Classes="page-title" Height="0" Opacity="0" IsHitTestVisible="False"
+                   AutomationProperties.AccessibilityView="Content" AutomationProperties.HeadingLevel="1"
+                   AutomationProperties.Name="{Binding #ArchivePageHeader.PageName}"
+                   Text="{Binding #ArchivePageHeader.PageName}" />
+        <controls:PageHeader x:Name="ArchivePageHeader" Classes="page-header-toolbar" MaxHeight="36">
+            <controls:TrimTipTextBlock x:Name="ArchiveHeaderContext" controls:PageHeader.Role="Context"
+                                       Classes="workspace-meta tnum" VerticalAlignment="Center" />
+            <desktop:ActionToolBar x:Name="ArchiveHeaderActions" AutomationProperties.AutomationId="ArchiveHeaderActions"
+                                   controls:PageHeader.Role="Actions" VerticalAlignment="Center">
                 <Button x:Name="ArchivePostLinkOpen" AutomationProperties.AutomationId="ArchivePostLinkOpen" wv:WorkViewElement.Id="archive.header.post-link"
-                        Click="OnArchivePostLinkClick" ursa:ToolBar.OverflowMode="AsNeeded" />
-                <Button x:Name="ArchiveTransferPreview" wv:WorkViewElement.Id="archive.header.transfer-preview" Click="OnTransferPreviewClick" ursa:ToolBar.OverflowMode="AsNeeded" />
-                <Button x:Name="ArchiveTransferExport" wv:WorkViewElement.Id="archive.header.transfer-export" Click="OnTransferExportClick" ursa:ToolBar.OverflowMode="AsNeeded" />
-                <Button x:Name="ArchiveCleanupOpen" wv:WorkViewElement.Id="archive.header.cleanup" Click="OnArchiveCleanupClick" ursa:ToolBar.OverflowMode="AsNeeded" />
-                <Button x:Name="RefreshArchiveButton" wv:WorkViewElement.Id="archive.header.refresh" Tag="archive.refresh" Classes="localized primary" Click="OnRefreshClick" ursa:ToolBar.OverflowMode="AsNeeded" />
+                        MaxHeight="36" Click="OnArchivePostLinkClick" ursa:ToolBar.OverflowMode="Never" />
+                <Button x:Name="ArchiveTransferPreview" wv:WorkViewElement.Id="archive.header.transfer-preview" MaxHeight="36"
+                        Click="OnTransferPreviewClick" ursa:ToolBar.OverflowMode="Never" />
+                <Button x:Name="ArchiveTransferExport" wv:WorkViewElement.Id="archive.header.transfer-export" MaxHeight="36"
+                        Click="OnTransferExportClick" ursa:ToolBar.OverflowMode="Never" />
+                <Button x:Name="ArchiveCleanupOpen" wv:WorkViewElement.Id="archive.header.cleanup" MaxHeight="36"
+                        Click="OnArchiveCleanupClick" ursa:ToolBar.OverflowMode="Never" />
+                <Button x:Name="RefreshArchiveButton" wv:WorkViewElement.Id="archive.header.refresh" Classes="primary" MaxHeight="36"
+                        Click="OnRefreshClick" ursa:ToolBar.OverflowMode="Never" />
             </desktop:ActionToolBar>
+            <Button x:Name="ArchivePageMenu" AutomationProperties.AutomationId="ArchivePageMenu" wv:WorkViewElement.Id="archive.header.menu"
+                    controls:PageHeader.Role="More" Classes="bar-flat icon-square" MaxHeight="36"
+                    VerticalAlignment="Center" Click="OnArchivePageMenuClick" />
         </controls:PageHeader>
         <!-- ARCH-DENSE-01: while no error banner is shown the split also spans the empty
              status row, so both boxes end at the page margin. -->
@@ -347,6 +351,7 @@
                         <!-- Same pattern as the empty Downloads list: centred, one sentence, one primary next step. -->
                         <controls:WorkspaceEmptyState x:Name="ArchiveEmptyState" Grid.Row="1" IsVisible="False">
                             <TextBlock x:Name="ArchiveEmpty" Classes="workspace-empty-text" />
+                            <TextBlock x:Name="ArchiveEmptyDescription" Tag="archive.description" Classes="workspace-empty-text localized" />
                             <Button x:Name="ArchiveGoDownloads" HorizontalAlignment="Center" Click="OnGoDownloadsClick" />
                             <Button x:Name="ArchiveResetFilters" HorizontalAlignment="Center" Click="OnResetArchiveFiltersClick" />
                             <Button x:Name="ArchiveEmptySearchInMedia" HorizontalAlignment="Center" IsVisible="False" Click="OnEmptySearchInMediaClick" />

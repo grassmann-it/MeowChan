@@ -149,7 +149,7 @@ public partial class ArchivePage : UserControl
 
     public ArchivePage()
     {
-        InitializeComponent(); InitializeThreadFind(); InitializeReaderThreadInfo(); InitializeUnifiedSearch(); InitializeReferencePageKeys(); InitializeTransferPreview(); InitializeArchiveResultActions(); InitializeSuggestions(); InitializeSearchEditors(); InitializeArchiveSelection(); InitializeArchiveMediaCommands(); InitializeRatingCommands(); InitializeMediaPositionInput(); InitializeMediaSelection(); InitializeThreadFavoriteCommands(); InitializePrivateTags(); InitializeArchiveColumnMenus(); InitializeStatusOverlay(); InitializeReaderToolbarIcons(); InitializeThreadListToggle(); InitializeToolbarCustomization();
+        InitializeComponent(); InitializeThreadFind(); InitializeReaderThreadInfo(); InitializeUnifiedSearch(); InitializeReferencePageKeys(); InitializeArchiveHeaderCommands(); InitializeArchiveResultActions(); InitializeSuggestions(); InitializeSearchEditors(); InitializeArchiveSelection(); InitializeArchiveMediaCommands(); InitializeRatingCommands(); InitializeMediaPositionInput(); InitializeMediaSelection(); InitializeThreadFavoriteCommands(); InitializePrivateTags(); InitializeArchiveColumnMenus(); InitializeStatusOverlay(); InitializeReaderToolbarIcons(); InitializeThreadListToggle(); InitializeToolbarCustomization();
         // GridSplitter handles the pointer release internally and raises DragCompleted at the end of a drag.
         ArchiveSplitter.DragCompleted += async (_, _) => await SaveArchiveSplitAsync();
         // Navigation scrolls explicitly; selection must not re-anchor while media is loading.
@@ -158,6 +158,7 @@ public partial class ArchivePage : UserControl
         InitializeReaderInteraction(); InitializeQuotePreview(); InitializeUnreadLine(); InitializeReaderUpdates(); InitializeReadingPositionInput(); InitializePostBookmarks();
         InitializePaginationFocus();
         InitializeArchivePresentation();
+        InitializeArchiveHeaderLabelTiers();
         InitializeFilterSurface();
         InitializeArchiveWorkView();
         InitializeArchiveMediaCounts();
@@ -632,6 +633,8 @@ public partial class ArchivePage : UserControl
         string status = _thread?.Summary.LastCapturedAt is DateTimeOffset captured
             ? Texts.Count("archive.captured", _thread.PostCount, TimestampText.List(captured), _thread.PostCount)
             : _thread != null ? Texts.T("archive.mediaOnly") : string.Empty;
+        _headerThreadMetadata = status;
+        RefreshArchiveHeaderContext();
         if (_thread != null)
             status += " · " + Texts.T(_thread.Summary.SourceState switch
             {
@@ -851,7 +854,7 @@ public partial class ArchivePage : UserControl
         UpdateResultsExportAction(ready);
         ExportArchiveButton.IsEnabled = ready && _selectedThread != null && !_exportRunning;
         UpdateQuoteHistoryActions();
-        RefreshArchiveButton.IsEnabled = readReady;
+        RefreshArchiveButton.IsEnabled = CanRefreshArchive;
         PreviousThreadsButton.IsEnabled = readReady && _listOffset > 0;
         NextThreadsButton.IsEnabled = readReady && _listOffset + _archivePageSize < _listTotal;
         PreviewArchiveMediaButton.IsEnabled = ready && SelectedMediaRow() != null;
@@ -1282,10 +1285,8 @@ public partial class ArchivePage : UserControl
         }
         bool narrow = !CanShowArchivePreviewBesideList;
         bool compact = Bounds.Height > 0 && Bounds.Height < 500;
-        ArchivePageHeader.IsVisible = !(_showReader && narrow);
         ArchiveRoot.Margin = new Thickness(compact ? 8 : 12);
         ArchiveRoot.RowSpacing = compact ? 6 : 8;
-        ArchiveSubtitle.IsVisible = Bounds.Height >= 650;
         ToolTip.SetTip(ArchiveReaderStatus, Texts.T("archive.partial"));
         Grid split = ArchiveSplit;
         // Keep the wide split stable before the first selection. Reflowing the list
@@ -1497,6 +1498,7 @@ public partial class ArchivePage : UserControl
         StopObservingReaderMediaKeys();
         _ = DisposeArchiveMediaCountsAsync();
         EndArchiveCleanupLifetime();
+        EndArchiveHeaderCommands();
         EndTransferPreviewLifetime();
         EndTransferExportLifetime();
         EndUrlTextExportLifetime();

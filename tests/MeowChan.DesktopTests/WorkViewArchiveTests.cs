@@ -14,10 +14,10 @@ public sealed class WorkViewArchiveTests
     public static TheoryData<string, Presence, Presence, Presence> Matrix => new()
     {
         { "archive.header.post-link", Presence.Direct, Presence.Direct, Presence.Direct },
-        { "archive.header.refresh", Presence.Overflow, Presence.Direct, Presence.Direct },
-        { "archive.header.cleanup", Presence.Overflow, Presence.Overflow, Presence.Direct },
-        { "archive.header.transfer-preview", Presence.Overflow, Presence.Overflow, Presence.Direct },
-        { "archive.header.transfer-export", Presence.Overflow, Presence.Overflow, Presence.Direct },
+        { "archive.header.refresh", Presence.Direct, Presence.Direct, Presence.Direct },
+        { "archive.header.cleanup", Presence.Overflow, Presence.Overflow, Presence.Overflow },
+        { "archive.header.transfer-preview", Presence.Overflow, Presence.Overflow, Presence.Overflow },
+        { "archive.header.transfer-export", Presence.Overflow, Presence.Overflow, Presence.Overflow },
         { "archive.search.field", Presence.Required, Presence.Required, Presence.Required },
         { "archive.search.scope", Presence.Hidden, Presence.Direct, Presence.Direct },
         { "archive.filters.expander", Presence.Collapsed, Presence.Collapsed, Presence.Collapsed },
@@ -120,12 +120,16 @@ public sealed class WorkViewArchiveTests
     }
 
     [Fact]
-    public void HeaderToolsMoveUnderTheSameBarsMore()
+    public void HeaderToolsUseTheSameDefaultPlacementInEveryWorkView()
     {
-        Assert.Equal(OverflowMode.Always, WorkViewPresenter.ToolBarMode(P("archive.header.refresh", WorkView.Barebones)));
-        Assert.Equal(OverflowMode.AsNeeded, WorkViewPresenter.ToolBarMode(P("archive.header.refresh", WorkView.Simple)));
-        Assert.Equal(OverflowMode.Always, WorkViewPresenter.ToolBarMode(P("archive.header.cleanup", WorkView.Simple)));
-        Assert.Equal(OverflowMode.AsNeeded, WorkViewPresenter.ToolBarMode(P("archive.header.cleanup", WorkView.Advanced)));
+        foreach (WorkView view in WorkViewSetting.All)
+        {
+            Assert.Equal(Presence.Direct, P("archive.header.post-link", view));
+            Assert.Equal(Presence.Direct, P("archive.header.refresh", view));
+            Assert.Equal(Presence.Required, P("archive.header.menu", view));
+            foreach (string id in new[] { "transfer-preview", "transfer-export", "cleanup" })
+                Assert.Equal(Presence.Overflow, P("archive.header." + id, view));
+        }
         Assert.All(new[] { "post-link", "refresh", "cleanup", "transfer-preview", "transfer-export" }, name =>
             Assert.NotNull(WorkViewPolicy.Get("archive.header." + name).CommandId));
     }
@@ -184,8 +188,9 @@ public sealed class WorkViewArchiveTests
     {
         string cleanup = File.ReadAllText(Path("Desktop/Views/Archive/ArchivePage.Cleanup.cs"));
         Assert.DoesNotContain("ArchiveCleanupOpen.IsEffectivelyVisible", cleanup, StringComparison.Ordinal);
-        string transfer = File.ReadAllText(Path("Desktop/Views/Archive/ArchivePage.TransferPreview.cs"));
-        Assert.DoesNotContain("ArchiveTransferPreview.IsEffectivelyVisible", transfer, StringComparison.Ordinal);
+        string header = File.ReadAllText(Path("Desktop/Views/Archive/ArchivePage.ActionToolBar.cs"));
+        Assert.All(new[] { "ArchiveTransferPreview", "ArchivePostLinkOpen", "RefreshArchiveButton" }, button =>
+            Assert.DoesNotContain(button + ".IsEffectivelyVisible", header, StringComparison.Ordinal));
     }
 
     private static string Path(string relative, [CallerFilePath] string source = "") =>

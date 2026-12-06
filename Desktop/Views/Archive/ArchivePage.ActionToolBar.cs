@@ -6,6 +6,7 @@ using Avalonia.VisualTree;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Automation;
+using Avalonia.Input;
 using Avalonia.Threading;
 using MeowChan.Desktop.Localization;
 using Avalonia.Interactivity;
@@ -19,6 +20,32 @@ namespace MeowChan;
 
 public partial class ArchivePage
 {
+    private CommandRouter? _archiveHeaderRouter;
+
+    private void InitializeArchiveHeaderCommands()
+    {
+        _archiveHeaderRouter = new(this);
+        _archiveHeaderRouter.RegisterOwned(new("archive.transfer-preview", this,
+            () => !_ended && IsEffectivelyVisible, () => CanOpenTransferPreview,
+            () => OpenActions.Start(OpenTransferPreviewAsync, "archive.transferPreview.open"), Priority: 100));
+        _archiveHeaderRouter.RegisterOwned(new("archive.refresh", this, () => !_ended && !_largeReader,
+            () => CanRefreshArchive, () => OpenActions.Start(ActivateAsync, "archive.refresh"),
+            Priority: 100, AllowInTextInput: true));
+        _archiveHeaderRouter.RegisterOwned(new("archive.post-link", this, () => !_ended && !_largeReader,
+            () => CanOpenPostLink, () => OnArchivePostLinkClick(ArchivePostLinkOpen, new RoutedEventArgs()),
+            Priority: 100, AllowInTextInput: true));
+        AddHandler(KeyDownEvent, RouteArchiveHeaderCommand, RoutingStrategies.Bubble);
+    }
+
+    private void RouteArchiveHeaderCommand(object? sender, KeyEventArgs e) => _archiveHeaderRouter?.Route(e);
+
+    private void EndArchiveHeaderCommands()
+    {
+        _archiveHeaderRouter?.Dispose();
+        _archiveHeaderRouter = null;
+        RemoveHandler(KeyDownEvent, RouteArchiveHeaderCommand);
+    }
+
     private void InitializeToolbarPopupAnchor(ActionToolBar toolbar)
     {
         toolbar.TemplateApplied += (_, _) =>
@@ -71,6 +98,7 @@ public partial class ArchivePage
     }
 
     private bool ResultActionsReady => _available && !_busy && !_ended && !IsFilenameSearchOpen;
+    private bool CanRefreshArchive => CanRead && !_busy && !_ended && !_largeReader && !IsFilenameSearchOpen;
     private bool CanExportResults => ResultActionsReady && !_urlTextExportBusy && _openReader != null && _listTotal > 0
         && !ArchiveExportDialog.IsVisible;
 
@@ -92,22 +120,18 @@ public partial class ArchivePage
         }
     }
 
-    // A-AR: the page and hits menus replace the always-visible administrative/result actions. The old buttons stay in their
-    // toolbars as command/shortcut executors and for saved layouts; a person who explicitly put one back on the bar keeps it there.
+    // The results and Reader menus also use the existing explicit "put on bar" choices.
     private static bool PinnedToBar(string barKey, string id) =>
         ToolbarCustomization.Current.For(barKey).Choice(id)?.Placement == ToolbarPlacement.Bar;
 
-    private bool InPageMenu(string id) => !PinnedToBar("ArchiveHeaderActions", id);
+    private bool InPageMenu(string id) => WorkViewPolicy.Resolve(id, ArchiveWorkView) == Presence.Overflow;
     private bool InResultsMenu(string id) => !PinnedToBar("ArchiveResultActions", id);
 
     private void ApplyArchivePageMenu()
     {
-        string label = Texts.T("nav.archive") + " …";
-        if (!Equals(ArchivePageMenu.Content, label)) ArchivePageMenu.Content = label;
-        CommandBindings.EnsureIconBeforeText(ArchivePageMenu, "more-horizontal");
-        ToolTip.SetTip(ArchivePageMenu, Texts.T("workview.more"));
-        AutomationProperties.SetName(ArchivePageMenu, Texts.T("nav.archive"));
-        AutomationProperties.SetHelpText(ArchivePageMenu, Texts.T("workview.more"));
+        string label = Texts.T("archive.header.actions");
+        IconButtons.Apply(ArchivePageMenu, "more-horizontal", label);
+        AutomationProperties.SetHelpText(ArchivePageMenu, label);
     }
 
     private void ApplyArchiveResultsMenu()
@@ -154,6 +178,7 @@ public partial class ArchivePage
     {
         ArchiveResultsCount.Text = Texts.Count("downloads.searchCount", _listTotal);
         ArchiveResultsCount.IsVisible = _listLoaded;
+        RefreshArchiveHeaderContext();
     }
 
     private async void OnArchiveViewSelectionChanged(object? sender, SelectionChangedEventArgs e)
@@ -192,7 +217,7 @@ public partial class ArchivePage
 
     private ContextMenu? BuildArchivePageMenu()
     {
-        ContextMenuBuilder builder = new ContextMenuBuilder().Named(Texts.T("nav.archive"));
+        ContextMenuBuilder builder = new ContextMenuBuilder().Named(Texts.T("archive.header.actions"));
         if (InPageMenu("archive.header.post-link"))
             AddPageCommand(builder, "archive.post-link", () => CanOpenPostLink,
                 () => OnArchivePostLinkClick(ArchivePageMenu, new RoutedEventArgs()));
@@ -204,11 +229,15 @@ public partial class ArchivePage
                 () => _ = OpenTransferExportAsync());
         builder.Section();
         if (InPageMenu("archive.header.refresh"))
-            AddPageCommand(builder, "archive.refresh", () => CanRead && !_busy && !_ended && !IsFilenameSearchOpen,
+            AddPageCommand(builder, "archive.refresh", () => CanRefreshArchive,
                 () => _ = ActivateAsync());
         if (InPageMenu("archive.header.cleanup"))
             AddPageCommand(builder, "archive.cleanup", CanOpenArchiveCleanup,
                 () => _ = OpenArchiveCleanupAsync());
+        builder.Section().Item("toolbar.customize", Texts.T("toolbar.customize.menu"),
+            () => ClosePageMenuAnd(() => Dispatcher.UIThread.Post(() =>
+                OpenActions.Start(() => ToolbarCustomizer.OpenAsync(ArchiveHeaderActions, ArchivePageMenu, ArchiveWorkView),
+                    "archive.header.customize"), DispatcherPriority.Background)), icon: "settings");
         return builder.Build();
     }
 

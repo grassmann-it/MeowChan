@@ -66,39 +66,31 @@ public partial class ArchivePage
 
     // ---- Header tools: one toolbar, so a reduced tool sits under the same "More" ----
 
-    // Placement, labels and the compact/labelled form of Refresh follow (view, form, language) only; the enabled state is
-    // refreshed on every call because it follows the page state.
-    private ChangeGate<(WorkView View, bool UnderMore, string Language)> _headerActionsGate;
+    private ChangeGate<(WorkView View, string Language, int LayoutRevision)> _headerActionsGate;
+
+    private void InitializeArchiveHeaderLabelTiers() => ArchiveHeaderActions.UseLabelTiers(
+        (ArchiveTransferPreview, 1), (ArchiveTransferExport, 1), (ArchiveCleanupOpen, 1),
+        (ArchivePostLinkOpen, 3), (RefreshArchiveButton, 3));
 
     private void ApplyArchiveHeaderActions()
     {
-        WorkView view = ArchiveWorkView;
-        // Under More an icon alone would not say what the entry is; on the bar it stays the compact icon.
-        bool underMore = WorkViewPolicy.Resolve("archive.header.refresh", view) == Presence.Overflow;
-        if (_headerActionsGate.Changed((view, underMore, Texts.Language)))
+        if (_headerActionsGate.Changed((ArchiveWorkView, Texts.Language, ToolbarCustomization.Revision)))
         {
             ActionToolBar toolbar = ArchiveHeaderActions;
-            WorkViewPresenter.ApplyToolBar(toolbar, view);
+            ArchivePageHeader.PageName = Texts.T("nav.archive");
             CommandBindings.Apply(ArchivePostLinkOpen, "archive.post-link", iconWithLabel: true);
-            CommandBindings.Apply(RefreshArchiveButton, "archive.refresh", iconOnly: !underMore, iconWithLabel: underMore);
+            CommandBindings.Apply(RefreshArchiveButton, "archive.refresh", iconWithLabel: true);
             ApplyArchivePageMenu();
-            AutomationProperties.SetName(toolbar, Texts.T("nav.archive"));
-            toolbar.RefreshOverflowLabel();
+            AutomationProperties.SetName(toolbar, Texts.T("archive.header.actions"));
+            // The dedicated More slot owns the menu. Omit its actions from the bar's
+            // projection while retaining the original buttons for saved layouts.
+            foreach (Button button in toolbar.Items.OfType<Button>())
+                ActionToolBar.SetOmitted(button, InPageMenu(WorkViewElement.GetId(button)!));
+            ToolbarBarPresenter.Apply(toolbar);
+            toolbar.InvalidateLabelWidths();
         }
-        // A-AR: the default place of the administrative actions is the page menu. A layout that explicitly puts one
-        // back on the bar wins (R15); everything else is omitted from the bar and from its More.
-        foreach (var (button, id) in new (Button, string)[]
-        {
-            (ArchivePostLinkOpen, "archive.header.post-link"),
-            (ArchiveTransferPreview, "archive.header.transfer-preview"),
-            (ArchiveTransferExport, "archive.header.transfer-export"),
-            (ArchiveCleanupOpen, "archive.header.cleanup"),
-            (RefreshArchiveButton, "archive.header.refresh"),
-        })
-        {
+        foreach (Button button in ArchiveHeaderActions.Items.OfType<Button>())
             CommandBindings.Refresh(button);
-            ActionToolBar.SetOmitted(button, !PinnedToBar("ArchiveHeaderActions", id));
-        }
     }
 
     // ---- Search scope chip (R6: any scope other than Text is shown, whatever the view) ----
@@ -202,9 +194,8 @@ public partial class ArchivePage
         foreach (Control item in ArchiveHeaderActions.Items.OfType<Control>())
         {
             string id = WorkViewElement.GetId(item)!;
-            Presence presence = WorkViewPolicy.Resolve(id, view);
-            if (Ursa.Controls.ToolBar.GetOverflowMode(item) != WorkViewPresenter.ToolBarMode(presence))
-                problems.Add($"{id} has the overflow mode of another view ({presence} expected).");
+            if (ActionToolBar.GetOmitted(item) != InPageMenu(id))
+                problems.Add($"{id} is on the wrong side of the Archive actions menu.");
         }
         return problems;
     }
