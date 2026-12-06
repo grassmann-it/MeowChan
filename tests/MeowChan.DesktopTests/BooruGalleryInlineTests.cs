@@ -90,6 +90,35 @@ public sealed class BooruGalleryInlineTests
         Assert.Contains("larger than 8 MiB", BooruGalleryStatus.Line(row, BooruGalleryPicture.Preview, BooruGallerySampleState.Failed, 8));
         Assert.Contains("offers no reduced-size version", BooruGalleryStatus.Line(row, BooruGalleryPicture.Preview, BooruGallerySampleState.NotOffered, 8));
         Assert.Contains("Loading preview", BooruGalleryStatus.Line(row with { Preview = BooruPreviewState.Loading }, BooruGalleryPicture.None, BooruGallerySampleState.Loading, 8));
+
+        Texts.Initialize();
+        string previous = Texts.Language;
+        try
+        {
+            foreach (string language in new[] { "en", "de", "ru", "ja", "zh-Hans" })
+            {
+                Texts.SetLanguage(language);
+                foreach (BooruGallerySampleState sample in Enum.GetValues<BooruGallerySampleState>())
+                {
+                    string line = BooruGalleryStatus.Line(row, BooruGalleryPicture.Preview, sample, 8);
+                    Assert.DoesNotContain(". · ", line, StringComparison.Ordinal);
+                    Assert.DoesNotContain("。 · ", line, StringComparison.Ordinal);
+                }
+            }
+        }
+        finally { Texts.SetLanguage(previous); }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public void InlineStageUsesCanvasElevationAndTabularFigures() => OnDispatcher(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Assert.Equal("Workspace.Elevation.E0", BooruGalleryPanel.StageBackground);
+        using BooruGalleryPanel panel = new();
+        Assert.True(panel.Stage.ClipToBounds);
+        TextBlock status = Assert.Single(panel.GetLogicalDescendants().OfType<TextBlock>(), block => block.Name == "BooruGalleryStatus");
+        Assert.Contains("tnum", status.Classes);
         return Task.CompletedTask;
     });
 
@@ -309,6 +338,7 @@ public sealed class BooruGalleryInlineTests
             BooruResultViewerWindow popup = Assert.Single(host.OwnedWindows.OfType<BooruResultViewerWindow>());
             Image image = popup.GetVisualDescendants().OfType<Image>().Single(picture => picture.Name == "GalleryImage");
             TextBlock caption = popup.GetVisualDescendants().OfType<TextBlock>().Single(block => block.Name == "BooruViewerCaption");
+            Assert.Contains("tnum", caption.Classes);
             await wait.UntilAsync(() => image.Source is Bitmap && harness.Previews.SampleRequests.Count == 1, "the preview and one sample request");
             Bitmap preview = Assert.IsType<Bitmap>(image.Source);
             Assert.Contains(Texts.T("booru.gallery.shown.preview"), caption.Text);
@@ -337,7 +367,7 @@ public sealed class BooruGalleryInlineTests
             image.RaiseEvent(Press(Key.Right, image));
             await wait.UntilAsync(() => Volatile.Read(ref canceledSamples) == 1, "cancellation after leaving the next post");
             Assert.Equal("103", popup.CurrentPostId);
-            Assert.Contains(Texts.T("booru.gallery.sample.none"), caption.Text);
+            Assert.Contains(Texts.T("booru.gallery.sample.none").TrimEnd('.', '。'), caption.Text);
             Assert.Equal(new[] { "101", "101", "102" }, harness.Previews.SampleRequests);
             Assert.Empty(harness.Queue.Loads);
             image.RaiseEvent(Press(Key.Left, image));
@@ -575,7 +605,7 @@ public sealed class BooruGalleryInlineTests
             await BooruTestSupport.WaitAsync(() => view.Gallery.SampleState == BooruGallerySampleState.PixelLimit
                 && view.Gallery.Picture == BooruGalleryPicture.Preview, "the pixel limit and the decoded preview");
             Assert.Equal(BooruGalleryPicture.Preview, view.Gallery.Picture);
-            Assert.Contains(Texts.T("booru.gallery.sample.pixelLimit", 1_000_000), view.Gallery.StatusText);
+            Assert.Contains(Texts.T("booru.gallery.sample.pixelLimit", 1_000_000).TrimEnd('.', '。'), view.Gallery.StatusText);
 
             view.GalleryMaximumPixels = () => 2_000_000;
             view.OpenGallery("102");
@@ -589,7 +619,7 @@ public sealed class BooruGalleryInlineTests
             await BooruTestSupport.WaitAsync(() => view.Gallery.SampleState == BooruGallerySampleState.TimedOut
                 && view.Gallery.Picture == BooruGalleryPicture.Preview, "the response timeout and the decoded preview");
             Assert.Equal(BooruGalleryPicture.Preview, view.Gallery.Picture);
-            Assert.Contains(Texts.T("booru.gallery.sample.timeout", 3), view.Gallery.StatusText);
+            Assert.Contains(Texts.T("booru.gallery.sample.timeout", 3).TrimEnd('.', '。'), view.Gallery.StatusText);
         }
     });
 
