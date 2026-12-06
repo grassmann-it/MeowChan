@@ -54,14 +54,14 @@ internal sealed partial class DesktopSessionHost
             TagRuleInput[] inputs = subjects.SelectMany(subject => names.Select(name =>
                 new TagRuleInput(name, subject, new TagRuleOrigin.Entered()))).ToArray();
             var preview = store.PreviewTagRules(DirectTagMapping, inputs, revision, token);
-            TagRuleCommit write = store.ApplyTagRulesAdmitted(preview, admission, token);
+            TagRuleCommit write = store.ApplyTagRulesAdmitted(preview, admission, token, () => RequirePromotionTarget(current));
             return (write, write.Commit.Snapshot);
         }, token);
 
     internal Task<PrivateTagCommit> UndoMediaTagEntryAsync(TagRuleCommit entry, Func<bool> current, CancellationToken token)
         => WriteTagPromotionAsync(nameof(UndoMediaTagEntryAsync), current, [], (store, admission) =>
         {
-            PrivateTagCommit write = store.UndoTagEntryAdmitted(entry, admission, token);
+            PrivateTagCommit write = store.UndoTagEntryAdmitted(entry, admission, token, () => RequirePromotionTarget(current));
             return (write, write.Snapshot);
         }, token);
 

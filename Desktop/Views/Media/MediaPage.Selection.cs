@@ -445,7 +445,7 @@ public sealed partial class MediaPage
 
     private static MediaSelectionTagServices GuardTagWrites(MediaSelectionTagServices services, Func<bool> current, CancellationToken scopeToken)
     {
-        async Task<PrivateTagCommit> WriteAsync(CancellationToken token, Func<CancellationToken, Task<PrivateTagCommit>> write)
+        async Task<T> WriteAsync<T>(CancellationToken token, Func<CancellationToken, Task<T>> write)
         {
             if (!current()) throw new OperationCanceledException();
             if (!scopeToken.CanBeCanceled) return await write(token);
@@ -455,7 +455,12 @@ public sealed partial class MediaPage
         return services with
         {
             DefineAndSetMany = (name, subjects, revision, token) => WriteAsync(token, ct => services.DefineAndSetMany(name, subjects, revision, ct)),
-            SetMany = (tag, subjects, assigned, revision, token) => WriteAsync(token, ct => services.SetMany(tag, subjects, assigned, revision, ct))
+            SetMany = (tag, subjects, assigned, revision, token) => WriteAsync(token, ct => services.SetMany(tag, subjects, assigned, revision, ct)),
+            AddEntry = services.AddEntry is { } add
+                ? (names, subjects, revision, allowed, token) => WriteAsync(token,
+                    ct => add(names, subjects, revision, () => current() && allowed(), ct)) : null,
+            UndoEntry = services.UndoEntry is { } undo
+                ? (entry, allowed, token) => WriteAsync(token, ct => undo(entry, () => current() && allowed(), ct)) : null
         };
     }
 
@@ -480,13 +485,19 @@ public sealed partial class MediaPage
             MediaLibraryTagging.Candidates(scope).Select(candidate => candidate.Subject).OfType<MediaTagSubject>();
         HashSet<MediaTagSubject>? subjects = matches ? TagSubjects(tiles).ToHashSet() : null;
         MediaLibraryTile[] verified = _taggableTiles;
+        bool soundFilterActive = SoundFilterActive;
         bool MatchesCurrent()
         {
-            if (!MatchQueryCurrent() || !MatchProjectionReady) return false;
-            if (ReferenceEquals(verified, _taggableTiles)) return true;
-            if (!subjects!.SetEquals(TagSubjects(_taggableTiles))) return false;
-            verified = _taggableTiles;
-            return true;
+            // Text edits cancel matchQuery synchronously. A writer can recheck the projection without
+            // reading the text box or walking the UI's mutable filter terms under the profile lease.
+            if (!MatchQueryCurrent() || !MatchProjectionReadyForQuery(soundFilterActive)) return false;
+            MediaLibraryTile[] projection = Volatile.Read(ref _taggableTiles);
+            if (!ReferenceEquals(Volatile.Read(ref verified), projection))
+            {
+                if (!subjects!.SetEquals(TagSubjects(projection))) return false;
+                Volatile.Write(ref verified, projection);
+            }
+            return MatchQueryCurrent();
         }
         bool confirmStamp = false;
         static bool Usable(Control? control) => control != null && control.IsAttachedToVisualTree() && control.IsEffectivelyVisible;
@@ -677,4 +688,5 @@ internal sealed record MediaSelectionTagServices(Func<PrivateTagLoadSnapshot> Lo
     Func<string, IReadOnlyList<MediaTagSubject>, long?, CancellationToken, Task<PrivateTagCommit>> DefineAndSetMany,
     Func<TagId, IReadOnlyList<MediaTagSubject>, bool, long?, CancellationToken, Task<PrivateTagCommit>> SetMany,
     Func<IReadOnlyList<MediaTagSubject>, bool>? AllowsWrite = null, DesktopSessionHost? Persons = null,
-    DesktopSessionHost? BatchWriter = null);
+    Func<IReadOnlyList<string>, IReadOnlyList<MediaTagSubject>, long, Func<bool>, CancellationToken, Task<TagRuleCommit>>? AddEntry = null,
+    Func<TagRuleCommit, Func<bool>, CancellationToken, Task<PrivateTagCommit>>? UndoEntry = null);

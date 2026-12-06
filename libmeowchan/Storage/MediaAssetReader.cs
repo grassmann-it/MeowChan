@@ -160,6 +160,9 @@ public sealed class MediaAssetSnapshot
     public Task<Stream> OpenVerifiedReadAsync(string assetId, CancellationToken cancellationToken = default) =>
         OpenVerifiedReadCoreAsync(assetId, null, cancellationToken);
 
+    internal Task<Stream> OpenVerifiedReadGuardedAsync(string assetId, Func<Func<FileStream>, FileStream> guardedOpen,
+        CancellationToken token) => OpenVerifiedReadCoreAsync(assetId, null, token, guardedOpen: guardedOpen);
+
     internal Task<Stream> OpenVerifiedReadInDirectoryAsync(string assetId, ProfileDirectoryIdentity identity,
         CancellationToken token) => OpenVerifiedReadCoreAsync(assetId, null, token, identity);
 
@@ -231,7 +234,9 @@ public sealed class MediaAssetSnapshot
                 if (allowsOpen?.Invoke() == false)
                     throw new UnauthorizedAccessException("The media occurrence is no longer authorized.");
 #pragma warning disable CA2000 // The finally closes ownedStream unless successful verification transfers it to the caller.
-                if (reserveRead == null) ownedStream = OpenAssetStream(asset.Path, directoryIdentity, buffered != null);
+                if (reserveRead == null)
+                    ownedStream = guardedOpen == null ? OpenAssetStream(asset.Path, directoryIdentity, buffered != null)
+                        : guardedOpen(() => OpenAssetStream(asset.Path, directoryIdentity, buffered != null));
 #pragma warning restore CA2000
                 else
                 {

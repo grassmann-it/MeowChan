@@ -46,7 +46,11 @@ public sealed partial class MediaPage
     internal int StampScopeTotal => _tiles.Count + _stampOmittedTiles;
     private bool MatchQueryPending => _presentedQueryVersion != _queryVersion || _breakdownText != (_nameFilter.Text ?? string.Empty);
     private bool MatchProjectionPending => _building != null || _presentPending || MatchQueryPending;
-    private bool MatchProjectionReady => !MatchProjectionPending && !_filterFailed && !(SoundFilterActive && _audioProgress != null);
+    private bool MatchProjectionReady => !MatchQueryPending && MatchProjectionReadyForQuery(SoundFilterActive);
+
+    private bool MatchProjectionReadyForQuery(bool soundFilterActive) =>
+        _building == null && !_presentPending && _presentedQueryVersion == _queryVersion
+        && !_filterFailed && !(soundFilterActive && _audioProgress != null);
 
     private void InvalidateMatchQuery()
     {
@@ -108,7 +112,7 @@ public sealed partial class MediaPage
         if (!ReferenceEquals(_stampProjection, _tiles))
         {
             _stampProjection = _tiles;
-            _taggableTiles = _tiles.Select(MatchingTagTile).Where(CanTagTile).ToArray();
+            Volatile.Write(ref _taggableTiles, _tiles.Select(MatchingTagTile).Where(CanTagTile).ToArray());
         }
 
         PrivateTagLoadSnapshot? loaded = TagServices?.Load();

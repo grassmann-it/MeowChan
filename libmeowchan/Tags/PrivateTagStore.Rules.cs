@@ -104,7 +104,7 @@ internal sealed partial class PrivateTagStore
     }
 
     internal TagRuleCommit ApplyTagRulesAdmitted(TagRulePreview preview, ProfileAdmissionToken admission,
-        CancellationToken token = default)
+        CancellationToken token = default, Action? checkAuthority = null)
     {
         ArgumentNullException.ThrowIfNull(preview);
         if (preview.Projections.Any(row => row.Input.Origin is TagRuleOrigin.Model))
@@ -116,7 +116,7 @@ internal sealed partial class PrivateTagStore
             RequireRuleBase(preview.Lease, preview.Fingerprint, bytes);
             prior = bytes;
             return (ApplyRuleChanges(model, preview.Changes, token), default);
-        });
+        }, checkAuthority: checkAuthority);
         TagRuleUndo? undo = commit.Changed ? new(_lease, commit.Snapshot.Revision, commit.Snapshot.Fingerprint, prior!) : null;
         return new(preview, commit, undo);
     }
@@ -141,7 +141,8 @@ internal sealed partial class PrivateTagStore
     }
 
     // Manual tag entry undo only removes its additions; new definitions and registrations stay available.
-    internal PrivateTagCommit UndoTagEntryAdmitted(TagRuleCommit entry, ProfileAdmissionToken admission, CancellationToken token)
+    internal PrivateTagCommit UndoTagEntryAdmitted(TagRuleCommit entry, ProfileAdmissionToken admission, CancellationToken token,
+        Action checkAuthority)
         => Mutate(admission, entry.Commit.Snapshot.Revision, token, (model, bytes) =>
         {
             RequireRuleBase(entry.Preview.Lease, entry.Commit.Snapshot.Fingerprint, bytes);
@@ -152,7 +153,7 @@ internal sealed partial class PrivateTagStore
                     Subject = MediaTagSubjects.Freeze(change.Subject, entry.Commit.Snapshot)
                 }).ToArray();
             return (ApplyRuleChanges(model, removals, token), default);
-        });
+        }, checkAuthority: checkAuthority);
 
     private static string Fingerprint(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
 
