@@ -4,6 +4,7 @@ using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Downloader;
+using MeowChan.Http;
 using MeowChan.Persistence;
 using MeowChan.Storage;
 using Microsoft.Extensions.Time.Testing;
@@ -357,6 +358,29 @@ public sealed class MediaInventorySweepTests
         Assert.Null(DesktopSessionHost.TryMatchKnownManifestPath(media with { Variant = "thumbnail" }, asset));
         Assert.Null(DesktopSessionHost.TryMatchKnownManifestPath(media with { DestinationPath = "/tmp/thread/other.png" }, asset));
         Assert.Null(DesktopSessionHost.TryMatchKnownManifestPath(media with { MediaIdentifier = "999" }, asset));
+    }
+
+    [Fact]
+    public async Task ByteVerificationCountsReadBytesInTransferMeterAndIntegrityReadMeter()
+    {
+        using TempDirectory temp = new();
+        CancellationToken ct = CancellationToken.None;
+        byte[] payload = new byte[200_000];
+        for (int i = 0; i < payload.Length; i++) payload[i] = (byte)(i * 17);
+        MediaInventorySweep.Original item = await SeedAsync(temp.Path, bytes: payload);
+        MediaInventorySweep sweep = new(temp.Path, (_, reason) => Assert.Fail(reason));
+
+        // Baseline without reading file bytes.
+        Assert.False(await sweep.ObserveAsync(item, () => true, () => true, true, Period, Now, ct));
+
+        SourceCounters local = TransferMeter.For(TransferMeter.LocalKey);
+        long before = Volatile.Read(ref local.DiskRead);
+        using IntegrityReadMeter.Scope scope = IntegrityReadMeter.Measure();
+
+        Assert.True(await sweep.ObserveAsync(item, () => true, () => true, true, Period, Now + Period, ct));
+
+        Assert.True(Volatile.Read(ref local.DiskRead) - before >= payload.Length);
+        Assert.True(scope.Bytes >= payload.Length);
     }
 
     private static async Task<MediaInventorySweep.Original> SeedAsync(string directory, string mediaId = "123", byte[]? bytes = null)
