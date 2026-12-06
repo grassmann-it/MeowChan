@@ -40,6 +40,8 @@ internal sealed partial class BoardAdmissionWindow : Window, IDisposable
         public HashSet<string> Reactivated = new(StringComparer.Ordinal);
         public List<PreviewRow> Rows = new();
         public required StackPanel RulePanel;
+        public required Button Add;
+        public required Button Clear;
         public Expander? RulesSection; // only where the view folds the text rules (Barebones)
         public required TextBlock Summary;
         public required TextBlock Matches;
@@ -138,8 +140,23 @@ internal sealed partial class BoardAdmissionWindow : Window, IDisposable
             var list = Localized(new ListBox { Name = "BoardAdmissionPreview", ItemTemplate = MakeTemplate(), MinHeight = 160, MaxHeight = 400 },
                 c => AutomationProperties.SetName(c, Texts.T("wizard.previewTitle")));
             var retry = Localized(new Button { Name = "BoardAdmissionRetry", IsVisible = false }, c => c.Content = Texts.T("wizard.retry"));
+            var add = Localized(new Button { Name = "BoardAdmissionAddRule" }, c =>
+            {
+                c.Content = Texts.T("wizard.ruleAdd");
+                RefreshCommandHelp(c, "admission.add-rule");
+            });
+            IconButtons.WithText(add, CommandCatalog.Get("admission.add-rule").Icon);
+            var clear = Localized(new Button { Name = "BoardAdmissionClearTextRules" }, c =>
+            {
+                c.Content = Texts.T("wizard.clearTextRules");
+                AutomationProperties.SetName(c, Texts.T("wizard.clearTextRules"));
+                AutomationProperties.SetHelpText(c, Texts.T("wizard.clearTextRulesHint"));
+                ToolTip.SetTip(c, Texts.T("wizard.clearTextRulesHint"));
+            });
+            ToolTip.SetShowOnDisabled(clear, true);
+            IconButtons.WithText(clear, "x");
             BoardAdmissionPolicy initial = readPolicy(url);
-            var draft = new Draft { Url = url, Initial = initial, RulePanel = rulePanel, Summary = summary,
+            var draft = new Draft { Url = url, Initial = initial, RulePanel = rulePanel, Add = add, Clear = clear, Summary = summary,
                 Status = status, List = list, Matches = matches, Reinclude = reinclude, Retry = retry,
                 Suggestions = suggest == null ? null : CreateSuggestionPanel(), NarrowingWarning = CreateNarrowingWarning(alreadyWatching),
                 Watcher = CreateWatcherFields(initial, !alreadyWatching && ReferenceEquals(initial, BoardAdmissionPolicy.All), defaultWatcherInterval) };
@@ -159,20 +176,7 @@ internal sealed partial class BoardAdmissionWindow : Window, IDisposable
             bool foldRules = WorkViewPolicy.Resolve(RulesSectionId, _view) == Presence.Collapsed;
             if (!foldRules)
                 header.Children.Add(Localized(new TextBlock { Classes = { "section-title" } }, c => c.Text = Texts.T("wizard.rulesTitle")));
-            var add = Localized(new Button { Name = "BoardAdmissionAddRule" }, c =>
-            {
-                c.Content = Texts.T("wizard.ruleAdd");
-                RefreshCommandHelp(c, "admission.add-rule");
-            });
-            IconButtons.WithText(add, CommandCatalog.Get("admission.add-rule").Icon);
             add.Click += (_, _) => AddRule(draft, new(ThreadTextField.TitleAndOpeningPost, ThreadTextAction.Exclude, string.Empty));
-            var clear = Localized(new Button { Name = "BoardAdmissionClearTextRules" }, c =>
-            {
-                c.Content = Texts.T("wizard.clearTextRules");
-                AutomationProperties.SetName(c, Texts.T("wizard.clearTextRules"));
-                AutomationProperties.SetHelpText(c, Texts.T("wizard.clearTextRulesHint"));
-            });
-            IconButtons.WithText(clear, "x");
             clear.Click += (_, _) => ClearTextRules(draft);
             var ruleActions = new WrapPanel { Orientation = Orientation.Horizontal, Classes = { "workspace-toolbar" } };
             ruleActions.Children.Add(add); ruleActions.Children.Add(clear);
@@ -229,6 +233,7 @@ internal sealed partial class BoardAdmissionWindow : Window, IDisposable
             c.Content = Texts.T("wizard.apply");
             AutomationProperties.SetName(c, Texts.T("wizard.apply"));
         });
+        ToolTip.SetShowOnDisabled(_apply, true);
         AutomationProperties.SetAutomationId(_apply, "BoardAdmissionApply");
         _apply.Classes.Add("primary"); _apply.Click += (_, _) => Accept();
         // Apply is the primary action right-most; the joint total and the direct-future choice keep the full width above.
@@ -249,7 +254,12 @@ internal sealed partial class BoardAdmissionWindow : Window, IDisposable
         };
         // Escape is the fixed dismissal of the dialog policy, never while a shortcut is being recorded.
         MeowChan.Desktop.Controls.DialogEscape.Attach(this, tryCancelLocal: () => MeowChan.Desktop.Commands.ShortcutService.IsCapturing);
-        Opened += (_, _) => MeowChan.Desktop.Commands.LegacyCommandAdapters.Register(this);
+        Opened += (_, _) =>
+        {
+            MeowChan.Desktop.Commands.LegacyCommandAdapters.Register(this);
+            MeowChan.Desktop.Commands.CommandBindings.ObservePresentation(_apply, RefreshTotal);
+            RefreshTotal();
+        };
     }
     private T Localized<T>(T control, Action<T> update) where T : Control
     {
@@ -357,11 +367,16 @@ internal sealed partial class BoardAdmissionWindow : Window, IDisposable
         };
         Grid.SetColumn(reset, 1); decision.Children.Add(reset);
         panel.Children.Add(include); panel.Children.Add(decision);
-        if (!string.IsNullOrWhiteSpace(row.OpeningPost)) panel.Children.Add(new TextBlock
+        if (!string.IsNullOrWhiteSpace(row.OpeningPost))
         {
-            Text = row.OpeningPost, TextWrapping = TextWrapping.Wrap, MaxLines = 3,
-            TextTrimming = TextTrimming.CharacterEllipsis
-        });
+            var openingPost = new TextBlock
+            {
+                Text = row.OpeningPost, TextWrapping = TextWrapping.Wrap, MaxLines = 3,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            };
+            ToolTip.SetTip(openingPost, row.Thread.OpeningPost);
+            panel.Children.Add(openingPost);
+        }
         return panel;
     });
     private void AddRule(Draft draft, ThreadTextRule rule, SuggestionEditor? suggestion = null)
@@ -434,6 +449,8 @@ internal sealed partial class BoardAdmissionWindow : Window, IDisposable
 
     private void ClearTextRules(Draft draft)
     {
+        // Once all text rules are cleared, the clear action disables itself: move keyboard focus to Add rule first.
+        if (draft.Clear.IsKeyboardFocusWithin) draft.Add.Focus(NavigationMethod.Tab);
         draft.Editors.Clear();
         draft.RulePanel.Children.Clear();
         Refresh(draft);
@@ -457,6 +474,9 @@ internal sealed partial class BoardAdmissionWindow : Window, IDisposable
     private void Refresh(Draft draft)
     {
         if (_applyingTexts || _closing || _disposed) return;
+        bool hasRules = draft.Editors.Count > 0;
+        if (!hasRules && draft.Clear.IsKeyboardFocusWithin) draft.Add.Focus(NavigationMethod.Tab);
+        draft.Clear.IsEnabled = hasRules;
         bool valid = RulesValid(draft);
         RefreshRulesSection(draft, valid);
         RefreshSuggestions(draft);
@@ -507,13 +527,20 @@ internal sealed partial class BoardAdmissionWindow : Window, IDisposable
     }
     private void RefreshTotal()
     {
+        if (_closing || _disposed) return;
         bool ready = CanApply;
         _apply.IsEnabled = ready;
         int loaded = _drafts.Count(draft => draft.Loaded);
-        int invalid = _drafts.Count(draft => !RulesValid(draft));
+        int invalidIntervals = _drafts.Count(draft => !ReadWatcherInterval(draft.Watcher.Interval.Text, out _));
+        int invalid = _drafts.Count(draft => !RulesValid(draft) || !ReadWatcherInterval(draft.Watcher.Interval.Text, out _));
+        string pending = Texts.T("wizard.batchPending", loaded, _drafts.Count, invalid);
+        if (invalidIntervals > 0)
+            pending += " · " + Texts.T("wizard.watcher.interval") + ": " + Texts.T("wizard.watcher.intervalInvalid",
+                Config.BoardWatcherIntervalMinutesMinimum, Config.BoardWatcherIntervalMinutesMaximum);
         _total.Text = ready
             ? BatchReadyText(loaded, _drafts.Count, _drafts.Sum(draft => draft.Rows.Count(row => row.Included)))
-            : Texts.T("wizard.batchPending", loaded, _drafts.Count, invalid);
+            : pending;
+        ToolTip.SetTip(_apply, CommandBindings.Tooltip("admission.apply", ready ? null : _total.Text));
         AutomationProperties.SetHelpText(_apply, ready ? Texts.T("wizard.applyHint") : _total.Text + " " + Texts.T("wizard.applyHint"));
     }
     private static void SetReincludeShown(Button button, bool shown)

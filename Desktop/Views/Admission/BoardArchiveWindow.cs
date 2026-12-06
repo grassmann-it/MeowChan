@@ -37,6 +37,8 @@ internal sealed class BoardArchiveWindow : Window
         TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly TextBlock _openingPost = new() { MaxLines = 3, TextWrapping = TextWrapping.Wrap,
         TextTrimming = TextTrimming.CharacterEllipsis };
+    private readonly WorkspaceEmptyState _empty = WorkspaceEmptyState.Create("BoardArchiveEmpty", string.Empty,
+        sentenceName: "BoardArchiveEmptyText");
     private CancellationTokenSource? _catalogRead;
     private CancellationTokenSource? _detailRead;
     private BoardArchiveThreadDetails? _details;
@@ -59,20 +61,26 @@ internal sealed class BoardArchiveWindow : Window
         DialogWindow.Configure(this, DialogSize.L, modal: true);
         _boards.ItemsSource = boards;
         _boards.SelectedIndex = 0;
+        IconButtons.WithText(_refresh, "refresh-cw");
+        IconButtons.WithText(_retry, "refresh-cw");
+        IconButtons.WithText(_open, "external-link");
+        ToolTip.SetShowOnDisabled(_watch, true);
         var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
         header.Children.Add(_boards);
         Grid.SetColumn(_refresh, 1);
         header.Children.Add(_refresh);
 
+        _empty.IsVisible = false;
         var body = new Grid { RowDefinitions = new RowDefinitions("*,Auto,Auto"), RowSpacing = 8 };
         body.Children.Add(_rows);
+        body.Children.Add(_empty);
         Grid.SetRow(_title, 1);
         body.Children.Add(_title);
         Grid.SetRow(_openingPost, 2);
         body.Children.Add(_openingPost);
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
         _caption = DialogWindow.Frame(this, DialogFrame.Build(header, new Border { Child = body, Classes = { "workspace-dialog-body" } },
-            DialogFooter.Build(_watch, [_close, _retry, _open], _status, statusAbove: true), fillBody: true), modal: true);
+            DialogFooter.Build(_watch, [_close], _status, statusAbove: true, leading: [_retry, _open]), fillBody: true), modal: true);
 
         Opened += async (_, _) =>
         {
@@ -110,6 +118,7 @@ internal sealed class BoardArchiveWindow : Window
             if (_details != null && !_adding && _rows.SelectedItem is BoardArchiveThread thread) open(thread);
         };
         _watch.Click += async (_, _) => await AddThreadAsync();
+        ListRowActions.OnActivate(_rows, () => OpenActions.Start(AddThreadAsync, "board-archive.watch"));
         _close.Click += (_, _) => Close();
         DialogEscape.Attach(this);
         ApplyTexts();
@@ -181,7 +190,11 @@ internal sealed class BoardArchiveWindow : Window
         catch (Exception error) { if (!read.IsCancellationRequested) ShowFailure(error, details: true); }
         finally
         {
-            if (ReferenceEquals(_detailRead, read)) _detailRead = null;
+            if (ReferenceEquals(_detailRead, read))
+            {
+                _detailRead = null;
+                if (!_closed) RefreshControls();
+            }
         }
     }
 
@@ -239,16 +252,31 @@ internal sealed class BoardArchiveWindow : Window
     {
         _status.Text = _statusKey == null ? string.Empty : _statusArgument == null ? Texts.T(_statusKey) : Texts.T(_statusKey, _statusArgument);
         _status.IsVisible = _statusKey != null;
+        bool showEmpty = _catalogRead == null && _statusKey is "boardArchive.empty" or "boardArchive.unavailable";
+        if (showEmpty) _empty.Show(Texts.T(_statusKey!));
+        _empty.IsVisible = showEmpty;
+        _rows.IsVisible = !showEmpty;
         _title.Text = _details?.Title;
         _title.IsVisible = !string.IsNullOrWhiteSpace(_title.Text);
+        ToolTip.SetTip(_title, _title.IsVisible ? _title.Text : null);
         _openingPost.Text = _details?.OpeningPost;
         _openingPost.IsVisible = !string.IsNullOrWhiteSpace(_openingPost.Text);
+        ToolTip.SetTip(_openingPost, _openingPost.IsVisible ? _openingPost.Text : null);
         _boards.IsEnabled = !_adding;
         _rows.IsEnabled = !_adding && _rows.ItemsSource != null;
         _refresh.IsEnabled = !_adding && _catalogRead == null;
         _retry.IsVisible = _retryAvailable;
         _open.IsEnabled = !_adding && _details != null;
         _watch.IsEnabled = !_adding && _details is { AlreadyWatching: false };
+        string? watchTip = _watch.IsEnabled ? null
+            : _adding ? Texts.T("boardArchive.adding")
+            : _details is { AlreadyWatching: true } ? Texts.T("admission.alreadyPresent")
+            : _detailRead != null ? Texts.T("boardArchive.loadingThread")
+            : _statusKey == "boardArchive.gone" ? Texts.T("boardArchive.gone")
+            : _statusKey is "boardArchive.empty" or "boardArchive.unavailable" ? Texts.T(_statusKey)
+            : null;
+        ToolTip.SetTip(_watch, watchTip);
+        AutomationProperties.SetHelpText(_watch, watchTip ?? string.Empty);
     }
 
     private void OnTextsChanged(object? sender, EventArgs args) => Dispatcher.UIThread.Post(() =>

@@ -8,6 +8,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -20,6 +21,7 @@ namespace MeowChan;
 
 internal sealed class DownloadLinkCollectionWindow : Window, IDisposable
 {
+    private static readonly ShortcutGesture ReviewGesture = ShortcutGesture.Parse("Primary+Enter");
     private readonly DownloadLinkCollection _collection = new();
     private readonly Func<IReadOnlyList<string>, CancellationToken, Task<DownloadLinkResolution?[]>> _classify;
     private readonly Func<Task<string?>> _readClipboard;
@@ -34,6 +36,8 @@ internal sealed class DownloadLinkCollectionWindow : Window, IDisposable
     private readonly TextBlock _hint = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _summary = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _error = new();
+    private readonly WorkspaceEmptyState _empty = WorkspaceEmptyState.Create("DownloadsLinkCollectionEmpty", string.Empty,
+        sentenceName: "DownloadsLinkCollectionEmptyText");
     private CancellationTokenSource? _reviewRun;
     private bool _closed, _disposed;
     private string? _errorKey;
@@ -57,13 +61,17 @@ internal sealed class DownloadLinkCollectionWindow : Window, IDisposable
         AutomationProperties.SetAutomationId(_submit, "DownloadsLinkCollectionSubmit");
         AutomationProperties.SetAutomationId(_cancel, "DownloadsLinkCollectionCancel");
         AutomationProperties.SetLiveSetting(_summary, AutomationLiveSetting.Polite);
+        ToolTip.SetShowOnDisabled(_review, true);
+        ToolTip.SetShowOnDisabled(_submit, true);
         _list.ItemTemplate = new FuncDataTemplate<DownloadLinkReviewRow>((row, _) => row == null ? null : PresentRow(row));
         var input = new StackPanel
         {
             Spacing = 8,
             Children = { _hint, _draft, new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { _review, _paste, _group } } }
         };
-        var body = new Border { Padding = new Thickness(16, 0, 16, 8), Child = _list };
+        _empty.IsHitTestVisible = false;
+        var listArea = new Grid { Children = { _list, _empty } };
+        var body = new Border { Padding = new Thickness(16, 0, 16, 8), Child = listArea };
         DialogWindow.Frame(this, DialogFrame.Build(input, body,
             DialogFooter.Build(_submit, [_cancel], _summary, statusAbove: true), DialogFrame.ErrorStrip(_error), fillBody: true), modal: true);
         DialogEscape.Attach(this, tryCancelLocal: CancelReview);
@@ -72,6 +80,14 @@ internal sealed class DownloadLinkCollectionWindow : Window, IDisposable
         DragDrop.AddDropHandler(_list, OnDrop);
         DragDrop.AddDragLeaveHandler(_list, (_, _) => EndDrag());
         _draft.TextChanged += (_, _) => RefreshActions();
+        _draft.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+        {
+            if (!IsReviewShortcut(e)) return;
+            e.Handled = true;
+            if (_review.IsEnabled)
+                OpenActions.Start(() => CollectAsync(() => Task.FromResult(_draft.Text), DownloadLinkOrigin.Editor),
+                    "downloads.collectLinks.review");
+        }, RoutingStrategies.Tunnel);
         _group.IsCheckedChanged += (_, _) => RefreshRows();
         _review.Click += async (_, _) => await CollectAsync(() => Task.FromResult(_draft.Text), DownloadLinkOrigin.Editor);
         _paste.Click += async (_, _) => await CollectAsync(_readClipboard, DownloadLinkOrigin.Clipboard);
@@ -232,12 +248,24 @@ internal sealed class DownloadLinkCollectionWindow : Window, IDisposable
 
     private static TextBlock Wrap(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap };
 
+    internal static bool IsReviewShortcut(KeyEventArgs e, ShortcutPlatform? platform = null)
+    {
+        KeyModifiers primary = (platform ?? EffectiveShortcutBindings.CurrentPlatform) == ShortcutPlatform.MacOS
+            ? KeyModifiers.Meta : KeyModifiers.Control;
+        return !e.Handled && e.Key is Key.Enter or Key.Return && e.KeyModifiers == primary;
+    }
+
+    internal static string ReviewShortcutDisplay(ShortcutPlatform? platform = null) =>
+        ReviewGesture.Display(platform ?? EffectiveShortcutBindings.CurrentPlatform);
+
     private void RefreshRows()
     {
         IEnumerable<DownloadLinkReviewRow> rows = _collection.Rows;
         if (_group.IsChecked == true)
             rows = rows.GroupBy(row => (row.Target?.Source, row.Target?.Board)).SelectMany(group => group);
-        _list.ItemsSource = rows.ToArray();
+        DownloadLinkReviewRow[] items = rows.ToArray();
+        _list.ItemsSource = items;
+        _empty.IsVisible = items.Length == 0;
     }
 
     private void RefreshActions()
@@ -250,6 +278,11 @@ internal sealed class DownloadLinkCollectionWindow : Window, IDisposable
         _review.IsEnabled = !busy && hasDraft;
         _paste.IsEnabled = !busy;
         _submit.IsEnabled = !busy && !hasDraft && selected != 0;
+        string? submitTip = _submit.IsEnabled ? null
+            : busy ? Texts.T(stopping ? "downloads.collectLinks.stopping" : "downloads.collectLinks.checking")
+            : Texts.T("downloads.collectLinks.hint");
+        ToolTip.SetTip(_submit, submitTip);
+        AutomationProperties.SetHelpText(_submit, submitTip ?? string.Empty);
         _cancel.Content = Texts.T(busy ? "downloads.collectLinks.stop" : "action.cancel");
         _cancel.IsEnabled = !stopping;
         _summary.Text = busy ? Texts.T(stopping ? "downloads.collectLinks.stopping" : "downloads.collectLinks.checking")
@@ -271,9 +304,15 @@ internal sealed class DownloadLinkCollectionWindow : Window, IDisposable
     private void Localize()
     {
         Title = Texts.T("downloads.collectLinks.menu");
-        _hint.Text = Texts.T("downloads.collectLinks.hint");
+        string hint = Texts.T("downloads.collectLinks.hint");
+        _hint.Text = hint;
+        _empty.Show(hint);
         _group.Content = Texts.T("downloads.collectLinks.group");
-        _review.Content = Texts.T("downloads.collectLinks.review");
+        string reviewLabel = Texts.T("downloads.collectLinks.review");
+        string reviewTip = reviewLabel + " · " + ReviewShortcutDisplay();
+        _review.Content = reviewLabel;
+        ToolTip.SetTip(_review, reviewTip);
+        AutomationProperties.SetHelpText(_review, reviewTip);
         IconButtons.WithText(_review, CommandCatalog.Get("input.focus-url").Icon);
         _paste.Content = Texts.T("downloads.collectLinks.clipboard");
         IconButtons.WithText(_paste, CommandCatalog.Get("watch.import-clipboard").Icon);
