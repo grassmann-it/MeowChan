@@ -64,6 +64,7 @@ internal sealed partial class GalleryViewer
         _status.IsVisible = false;
         RefreshFileOnlyText(entry);
         _fileOnlyPlate.IsVisible = true;
+        NotifyAccentCleared();
     }
 
     private void HideFileOnlyPlate()

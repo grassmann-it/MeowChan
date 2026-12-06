@@ -287,6 +287,51 @@
                             <ToggleSwitch x:Name="StatsHeaderMonitorInput" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" IsChecked="{Binding StatsHeaderMonitorShown, Mode=TwoWay}" AutomationProperties.LabeledBy="{Binding ElementName=StatsHeaderMonitorFieldLabel}" AutomationProperties.Name="{Binding StatsHeaderMonitorLabel}" AutomationProperties.HelpText="{Binding StatsHeaderMonitorHint}" ToolTip.Tip="{Binding StatsHeaderMonitorHint}" OnContent="{x:Null}" OffContent="{x:Null}" Click="OnHeaderMonitorClick" />
                         </Grid>
                     </Border>
+                    <TextBlock x:Name="EffectsHeading" Text="{Binding EffectsHeadingLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}" Classes="settings-label">
+                                <TextBlock x:Name="AccentColorModeFieldLabel" Text="{Binding AccentColorModeLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding AccentColorModeHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ComboBox x:Name="AccentColorModeInput" VerticalAlignment="Center" AutomationProperties.LabeledBy="{Binding ElementName=AccentColorModeFieldLabel}" AutomationProperties.Name="{Binding AccentColorModeLabel}" AutomationProperties.HelpText="{Binding AccentColorModeHint}" Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding AccentColorModeChoices}" SelectedItem="{Binding SelectedAccentColorMode, Mode=TwoWay}">
+                                <ComboBox.ItemTemplate><DataTemplate x:DataType="local:SettingsChoice"><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
+                            </ComboBox>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="DisableEffectsOnBatteryOrRdpFieldLabel" Text="{Binding DisableEffectsOnBatteryOrRdpLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding DisableEffectsOnBatteryOrRdpHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ToggleSwitch x:Name="DisableEffectsOnBatteryOrRdpInput" IsChecked="{Binding DisableEffectsOnBatteryOrRdp, Mode=TwoWay}" AutomationProperties.Name="{Binding DisableEffectsOnBatteryOrRdpLabel}" AutomationProperties.HelpText="{Binding DisableEffectsOnBatteryOrRdpHint}" ToolTip.Tip="{Binding DisableEffectsOnBatteryOrRdpHint}" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="{x:Null}" OffContent="{x:Null}" AutomationProperties.LabeledBy="{Binding ElementName=DisableEffectsOnBatteryOrRdpFieldLabel}" />
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}" Classes="settings-label">
+                                <TextBlock x:Name="MediaAccentTransitionMsFieldLabel" Text="{Binding MediaAccentTransitionMsLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding MediaAccentTransitionMsHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <desktop:SettingsNumberInput x:Name="MediaAccentTransitionMsInput" Value="{Binding MediaAccentTransitionMs, Mode=TwoWay}" Minimum="{Binding MediaAccentTransitionMsMinimum}" Maximum="{Binding MediaAccentTransitionMsMaximum}" Increment="50" AutomationProperties.LabeledBy="{Binding ElementName=MediaAccentTransitionMsFieldLabel}" AutomationProperties.Name="{Binding MediaAccentTransitionMsLabel}" AutomationProperties.HelpText="{Binding MediaAccentTransitionMsHelp}" />
+                                <TextBlock x:Name="MediaAccentTransitionMsInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}" Classes="settings-label">
+                                <TextBlock x:Name="MediaAccentCacheEntriesFieldLabel" Text="{Binding MediaAccentCacheEntriesLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding MediaAccentCacheEntriesHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <desktop:SettingsNumberInput x:Name="MediaAccentCacheEntriesInput" Value="{Binding MediaAccentCacheEntries, Mode=TwoWay}" Minimum="{Binding MediaAccentCacheEntriesMinimum}" Maximum="{Binding MediaAccentCacheEntriesMaximum}" Increment="32" AutomationProperties.LabeledBy="{Binding ElementName=MediaAccentCacheEntriesFieldLabel}" AutomationProperties.Name="{Binding MediaAccentCacheEntriesLabel}" AutomationProperties.HelpText="{Binding MediaAccentCacheEntriesHelp}" />
+                                <TextBlock x:Name="MediaAccentCacheEntriesInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
                         </StackPanel>
                     </Expander>
                     <Expander HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Header="{Binding LanguagePacksLabel}" Margin="0,4,0,0">

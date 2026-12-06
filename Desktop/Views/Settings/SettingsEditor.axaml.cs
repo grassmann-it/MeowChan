@@ -326,6 +326,7 @@ namespace MeowChan
             LoadMediaVerificationDraft(config);
             LoadArchiveThumbnailsDraft(config);
             LoadFooterDraft(config);
+            LoadAccentEffectsDraft(config);
             RefreshChoices(config.Theme, config.WorkspaceMode, config.Language);
             DataContext = this;
             ApplyCommandIcons();
@@ -952,6 +953,7 @@ namespace MeowChan
             LoadMediaVerificationDraft(_config);
             LoadArchiveThumbnailsDraft(_config);
             LoadFooterDraft(_config);
+            LoadAccentEffectsDraft(_config);
             RefreshChoices(_config.Theme, _config.WorkspaceMode, _config.Language);
             ResetNumber(RecheckTimerInput, RecheckTimer!.Value);
             ResetNumber(ParallelDownloadsInput, MaxParallelDownloads!.Value);
@@ -1117,6 +1119,7 @@ namespace MeowChan
                 RaiseMediaVerificationTextsChanged();
                 RaiseArchiveThumbnailsTextsChanged();
                 RaiseFooterTextsChanged();
+                RaiseAccentEffectsTextsChanged();
                 RaiseTransferTextsChanged();
                 RaiseThemeEditorTextsChanged();
                 RefreshWorkViewOverviewTexts();
@@ -1188,17 +1191,18 @@ namespace MeowChan
             string readerPostWidth = SelectedReaderPostWidth?.Value ?? _config.ReaderPostWidth;
             string headerTagline = SelectedHeaderTagline?.Value ?? _config.HeaderTagline;
             string headerTaglineFixed = SelectedHeaderTaglineFixed?.Value ?? _config.HeaderTaglineFixedId;
+            string accentColorMode = SelectedAccentColorMode?.Value ?? _config.AccentColorMode;
             bool wasRefreshing = _refreshingLanguageLabels;
             _refreshingLanguageLabels = true;
             try
             {
-                RefreshChoices(theme, mode, language, readingFontSize, animations, statsHeaderGraph, readerPostWidth, headerTagline, headerTaglineFixed);
+                RefreshChoices(theme, mode, language, readingFontSize, animations, statsHeaderGraph, readerPostWidth, headerTagline, headerTaglineFixed, accentColorMode);
                 RefreshBooruSearchLabels();
             }
             finally { _refreshingLanguageLabels = wasRefreshing; }
         }
 
-        private void RefreshChoices(string theme, string mode, string language, string? readingFontSize = null, string? animations = null, string? statsHeaderGraph = null, string? readerPostWidth = null, string? headerTagline = null, string? headerTaglineFixed = null)
+        private void RefreshChoices(string theme, string mode, string language, string? readingFontSize = null, string? animations = null, string? statsHeaderGraph = null, string? readerPostWidth = null, string? headerTagline = null, string? headerTaglineFixed = null, string? accentColorMode = null)
         {
             RefreshThemeChoices(theme);
             AnimationsChoices = new SettingsChoice[]
@@ -1256,6 +1260,7 @@ namespace MeowChan
             SelectedLanguage = LanguageChoices.First(item => string.Equals(item.Code, language, StringComparison.OrdinalIgnoreCase));
             RefreshStatsHeaderGraphChoices(statsHeaderGraph ?? _config.StatsHeaderGraph);
             RefreshHeaderTaglineChoices(headerTagline ?? _config.HeaderTagline, headerTaglineFixed ?? _config.HeaderTaglineFixedId);
+            RefreshAccentEffectsChoices(accentColorMode ?? _config.AccentColorMode);
             RefreshReaderChoiceLabels();
             RefreshTaggingChoiceLabels();
         }
@@ -1470,6 +1475,7 @@ namespace MeowChan
                 ApplyQuickTagDraft(candidate);
                 ApplyLimitsDraft(candidate);
                 ApplyFooterDraft(candidate);
+                ApplyAccentEffectsDraft(candidate);
 
                 if (!BandwidthLimiterMB.HasValue || BandwidthLimiterMB.Value <= 0)
                 {
@@ -1578,6 +1584,7 @@ namespace MeowChan
             LoadMediaVerificationDraft(_config);
             LoadArchiveThumbnailsDraft(_config);
             LoadFooterDraft(_config);
+            LoadAccentEffectsDraft(_config);
             RefreshChoices(_config.Theme, _config.WorkspaceMode, _config.Language);
             ResetNumber(RecheckTimerInput, RecheckTimer!.Value);
             ResetNumber(ParallelDownloadsInput, MaxParallelDownloads!.Value);
@@ -1654,7 +1661,7 @@ namespace MeowChan
             {
                 field = value;
                 bool rebindingChoice = _refreshingLanguageLabels && propertyName is
-                    nameof(SelectedTheme) or nameof(SelectedAnimations) or nameof(SelectedWorkspaceMode) or nameof(SelectedLanguage) or
+                    nameof(SelectedTheme) or nameof(SelectedAnimations) or nameof(SelectedAccentColorMode) or nameof(SelectedWorkspaceMode) or nameof(SelectedLanguage) or
                     nameof(SelectedReadingFontSize) or nameof(SelectedReaderPostWidth) or nameof(SelectedGalleryPlaybackMode) or nameof(SelectedStatsHeaderGraph) or nameof(SelectedHeaderTagline) or nameof(SelectedHeaderTaglineFixed) or nameof(SelectedReaderDateStyle) or nameof(SelectedReaderColorScheme) or nameof(SelectedReaderSpoilers) or nameof(SelectedGalleryFitUpscale)
                     or nameof(SelectedGallerySlideshowVideoRule) or nameof(SelectedVideoDecoding) or nameof(SelectedReaderMediaSidebarSide) or nameof(SelectedReaderMediaSidebarScope) or nameof(SelectedReaderMediaClick) or nameof(SelectedReaderNavigationMode) or nameof(SelectedGalleryFilmstripFlagUntagged) or nameof(SelectedGalleryWheelMode)
                     or nameof(SelectedTaggingCard1) or nameof(SelectedTaggingCard2) or nameof(SelectedTaggingCard3) or nameof(SelectedTaggingCard4) or nameof(SelectedTaggingCard5);

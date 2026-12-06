@@ -277,6 +277,7 @@ public partial class MainWindow
         };
         _gallery.SetPosition(string.Empty, false, false);
         ApplyGalleryPreferences();
+        AttachGalleryMediaAccent(_gallery);
         WireGalleryActions();
         _gallery.FullscreenRequested += ToggleFullscreen;
         _gallery.ShortcutHelpRequested += context => { if (!_isClosing) ShowShellHelp(context); };
@@ -660,6 +661,7 @@ public partial class MainWindow
         if (_gallery == null) return;
         _galleryReturnState = _gallery.CaptureState();
         _gallery.SetInteractionAvailable(false);
+        ClearGalleryMediaAccent(immediate: false);
         TrackNativeGalleryCleanup(_gallery.SuspendMediaAsync());
         _gallerySuspended = true;
         _galleryVisitedReader = true;
@@ -681,6 +683,7 @@ public partial class MainWindow
         UpdateGalleryPresentation();
         if (_galleryReturnState != null) _gallery.RestoreState(_galleryReturnState);
         TrackGalleryCleanup(_gallery.ResumeMediaAsync());
+        ResumeGalleryMediaAccent();
         UpdateGalleryInteractionAvailability();
         RefreshGalleryFavorite();
         _gallery.Focus();
@@ -711,6 +714,7 @@ public partial class MainWindow
         ++_galleryRequest;
         _galleryCancellation?.Cancel(); _galleryCancellation?.Dispose(); _galleryCancellation = null;
         GalleryViewer? retiring = _gallery;
+        ClearGalleryMediaAccent(immediate: _isClosing);
         CloseGalleryLayoutToast(); // GL3: the undo of "Reset layout" belongs to the gallery that closes
         _gallery = null;
         Volatile.Write(ref _galleryContent, null);

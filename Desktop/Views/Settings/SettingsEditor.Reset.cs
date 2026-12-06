@@ -307,6 +307,7 @@ public partial class SettingsEditor
         RefreshHeaderTaglineChoices(defaults.HeaderTagline, defaults.HeaderTaglineFixedId);
         LoadHeaderTaglineIntervalDraft(defaults.HeaderTaglineIntervalMinutes);
         RefreshStatsHeaderGraphChoices(defaults.StatsHeaderGraph);
+        LoadAccentEffectsDraft(defaults);
     }
 
     private void ResetReadingMediaDraft()

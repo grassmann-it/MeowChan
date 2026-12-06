@@ -202,6 +202,7 @@ public partial class SettingsEditor
         NotifyShutdownLimitHelpChanged();
         NotifyBulkRetryHelpChanged();
         NotifyAdaptiveRecheckHelpChanged();
+        NotifyAccentEffectsHelpChanged();
     }
 
     private void SetFieldErrorHelp(Control input, Func<string> message)
@@ -344,6 +345,7 @@ public partial class SettingsEditor
         foreach (var field in BooruListNumericFields()) yield return field;
         foreach (var field in ViewerNumericFields()) yield return field;
         foreach (var field in HeaderTaglineNumericFields()) yield return field;
+        foreach (var field in AccentEffectsNumericFields()) yield return field;
         foreach (var field in QuickTagNumericFields()) yield return field;
         foreach (var field in LimitsNumericFields()) yield return field;
         foreach (var field in BoardSuggestionNumericFields()) yield return field;

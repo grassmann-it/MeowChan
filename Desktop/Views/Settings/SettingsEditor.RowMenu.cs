@@ -256,6 +256,11 @@ public partial class SettingsEditor
             config => string.Equals(SelectedHeaderTaglineFixed?.Value, ResolveHeaderTaglineFixedChoice(config.HeaderTaglineFixedId)?.Value, StringComparison.Ordinal),
             config => SelectedHeaderTaglineFixed = ResolveHeaderTaglineFixedChoice(config.HeaderTaglineFixedId) ?? SelectedHeaderTaglineFixed);
         yield return Flag(StatsHeaderMonitorInput, () => StatsHeaderMonitorShown, value => StatsHeaderMonitorShown = value, config => !IoStatsDisplay.HeaderIsOff(config.StatsHeaderGraph));
+        yield return Choice(AccentColorModeInput, () => SelectedAccentColorMode?.Value,
+            value => SelectedAccentColorMode = Choice(AccentColorModeChoices, value) ?? SelectedAccentColorMode, config => config.AccentColorMode);
+        yield return Flag(DisableEffectsOnBatteryOrRdpInput, () => DisableEffectsOnBatteryOrRdp, value => DisableEffectsOnBatteryOrRdp = value, config => config.DisableEffectsOnBatteryOrRdp);
+        yield return Number(MediaAccentTransitionMsInput, () => MediaAccentTransitionMs, value => MediaAccentTransitionMs = value, config => config.MediaAccentTransitionMs);
+        yield return Number(MediaAccentCacheEntriesInput, () => MediaAccentCacheEntries, value => MediaAccentCacheEntries = value, config => config.MediaAccentCacheEntries);
     }
 
     private IEnumerable<DefaultSetting> ReaderDefaults()

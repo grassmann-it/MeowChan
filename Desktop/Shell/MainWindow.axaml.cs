@@ -106,6 +106,7 @@ public partial class MainWindow : Window
                 Application.Current.RequestedThemeVariant = ThemePreference.Variant(_config);
             }
             MeowChan.Desktop.Motion.MotionPolicy.SetSetting(_config.Animations);
+            SyncMediaAccentSettings();
             // After the saved theme, so the first logo decoded is the one shown. The header has one
             // theme-appropriate cat; the About window owns the documentation/credits pair.
             ThemeLogo.Follow(this);
@@ -1363,6 +1364,7 @@ public partial class MainWindow : Window
         ApplyHeaderGraphMode();
         ApplyHeaderTaglineSetting();
         ApplyGalleryPreferences();
+        SyncMediaAccentSettings();
     }
 
     private void NotifyThemeContrastFallback(ThemeOverridesApplyResult? applied)

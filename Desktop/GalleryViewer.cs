@@ -1064,6 +1064,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         SetImageCommands(false); _exportOriginal.IsEnabled = _saveFrame.IsEnabled = false;
         _importSidecar.IsEnabled = CanImportSidecar;
         _info = null; ClearBitmaps();
+        NotifyAccentCleared();
         StopSlideshow();
         HideFileOnlyPlate();
         _status.Text = Texts.T("gallery.mediaUnavailable");
@@ -1475,6 +1476,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             if (_nativeOverlayActive)
                 Dispatcher.UIThread.Post(CheckNativeOverlayTransparency, DispatcherPriority.Loaded);
             _video.PrepareRotation(_rotation, _flipped);
+            NotifyAccentVideoShown(entry);
             await _video.ShowAsync(entry, cancellationToken);
             if (request != _request || cancellationToken.IsCancellationRequested || AllowsMedia?.Invoke(entry) == false) return;
             _videoReadyRequest = request;
@@ -1600,6 +1602,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
                 ApplyRestoredState();
                 if (decode is GalleryDecodeRequest.Fit) ReleaseDetailAtFit(); // P-065: a fresh fit buffer replaces the detail at fit
                 MarkVisibleImageReady();
+                if (_image.Source is Bitmap shownBitmap) NotifyAccentImageReady(entry, shownBitmap);
                 if (_manualZoom && !HasOriginal) _ = EnsureDetailAsync();
             }
             catch (OperationCanceledException) when (linked.IsCancellationRequested) { }
@@ -2153,6 +2156,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         if (!_videoSuspended) _suspendedPlaybackMode = _video?.PlaybackMode;
         PauseSlideshow();
         CloseFavoriteConfirm();
+        NotifyAccentCleared();
         _gif?.SetActive(false);
         _videoSuspended = _entry?.Kind == SavedMediaKind.Video;
         if (_videoSuspended && _video is { } video)
@@ -2200,7 +2204,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         _decodeQueue.Dispose();
         await RetireGifAsync();
         InvalidateMediaMenu();
-        ClearBitmaps(); _entry = null; _info = null; _restore = null;
+        ClearBitmaps(); NotifyAccentCleared(); _entry = null; _info = null; _restore = null;
         _provenance.Text = string.Empty; _provenance.IsVisible = false;
         _exportOriginal.IsEnabled = _importSidecar.IsEnabled = false; _saveFrame.IsEnabled = false;
         _associationIndex = null; ClearPostSections(); _contextDirty = false; ++_contextGeneration;
