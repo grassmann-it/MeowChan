@@ -68,6 +68,7 @@ internal static class GalleryTransportPlacement
 // TaggingModeRequested and the window picks the flavour, so the existing ways in (the Tagging page, "Walk through tagging queue") stay.
 internal sealed partial class GalleryViewer
 {
+    // False until the constructor has built every toolbar control; ApplyChrome waits for it because ApplyToolbarLabels reads the buttons' content.
     private bool _chromeReady;
     private StackPanel _modeTools = null!;
     private StackPanel _navigationTools = null!, _zoomTools = null!, _mediaTools = null!, _viewTools = null!;
