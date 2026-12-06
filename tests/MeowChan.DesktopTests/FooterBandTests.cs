@@ -191,23 +191,41 @@ public sealed class FooterBandTests : IDisposable
 
     [Theory]
     [InlineData(1400, 600, true, 144, true)]   // both wings have room
-    [InlineData(900, 600, true, 144, false)]   // the status wing would be narrower than the selector plus the reserve
+    [InlineData(1000, 600, true, 144, true)]   // 188 dip a wing: left takes the 144 dip reserve, right the 140 dip selector
+    [InlineData(911, 600, true, 144, false)]   // 143.5 dip a wing: one DIP below the threshold
+    [InlineData(900, 600, true, 144, false)]   // 138 dip a wing: too narrow for the selector
     [InlineData(1000, 600, false, 144, true)]  // no status: only the selector wing counts
     [InlineData(700, 600, false, 144, false)]  // not even the selector fits symmetrically
     [InlineData(2000, 600, true, 480, true)]
-    [InlineData(1100, 600, true, 480, false)]  // a larger reserve gives up centering earlier
+    [InlineData(1600, 600, true, 480, true)]   // 488 dip a wing: the reserve fits, the selector wing is judged on its own
+    [InlineData(1100, 600, true, 480, false)]  // 238 dip a wing: too narrow for the reserve
     public void NavigationIsCenteredOnlyWhileBothWingsHaveRoom(double inner, double navigation, bool statusVisible, double reserve, bool expected) =>
         Assert.Equal(expected, FooterBandLayout.ShouldCenter(inner, navigation, 140, 12, statusVisible, reserve));
+
+    [Theory]
+    [InlineData(912, 600, 140, 144, true)]     // the reserve is the wider demand: 2 × 144 + 600 + 24
+    [InlineData(911, 600, 140, 144, false)]
+    [InlineData(1024, 600, 200, 80, true)]     // the selector is the wider demand: 2 × 200 + 600 + 24
+    [InlineData(1023, 600, 200, 80, false)]
+    public void EachWingIsJudgedByItsOwnDemandNeverByTheSumOfBoth(double inner, double navigation, double selector, double reserve, bool expected) =>
+        Assert.Equal(expected, FooterBandLayout.ShouldCenter(inner, navigation, selector, 12, true, reserve));
 
     [Fact]
     public void CenteringIsStableAtTheThresholdAndSurvivesNonFiniteInput()
     {
-        // halfWing = (inner - nav - 2 * gap) / 2 must be at least reserve + selector: the boundary is inclusive and one DIP below is not.
-        double nav = 600, boundary = 2 * (144 + 140) + nav + 24;
-        Assert.True(FooterBandLayout.ShouldCenter(boundary, nav, 140, 12, true, 144));
-        Assert.False(FooterBandLayout.ShouldCenter(boundary - 1, nav, 140, 12, true, 144));
-        Assert.False(FooterBandLayout.ShouldCenter(double.NaN, nav, 140, 12, true, 144));
-        Assert.False(FooterBandLayout.ShouldCenter(double.PositiveInfinity, nav, 140, 12, true, 144));
+        // Centered, a wing is (inner - nav - 2 * gap) / 2 wide and takes either demand on its own, so the boundary follows
+        // the larger of the selector and the reserve, never their sum: it is inclusive, one DIP below it is not.
+        const double nav = 600, selector = 140, reserve = 144, gap = 12;
+        double boundary = 2 * Math.Max(selector, reserve) + nav + 2 * gap;
+        Assert.Equal(912, boundary);
+        Assert.True(FooterBandLayout.ShouldCenter(boundary, nav, selector, gap, true, reserve));
+        Assert.False(FooterBandLayout.ShouldCenter(boundary - 1, nav, selector, gap, true, reserve));
+        // Up to the former boundary (the sum of both demands) navigation is centered as well.
+        double sumBoundary = 2 * (selector + reserve) + nav + 2 * gap;
+        Assert.True(FooterBandLayout.ShouldCenter(sumBoundary - 1, nav, selector, gap, true, reserve));
+        Assert.True(FooterBandLayout.ShouldCenter(sumBoundary, nav, selector, gap, true, reserve));
+        Assert.False(FooterBandLayout.ShouldCenter(double.NaN, nav, selector, gap, true, reserve));
+        Assert.False(FooterBandLayout.ShouldCenter(double.PositiveInfinity, nav, selector, gap, true, reserve));
     }
 
     // ---- the markup, the metric and the code seams ----

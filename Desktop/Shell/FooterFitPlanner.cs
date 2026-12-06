@@ -116,9 +116,7 @@ internal static class FooterBandLayout
     {
         if (!statusVisible) return 0;
         double contentRoom = ContentRoom(bandInnerWidth, modeWidth, columnSpacing);
-        double clamped = double.IsFinite(configuredStatusMinWidth)
-            ? Math.Clamp(configuredStatusMinWidth, Config.FooterStatusMinWidthMinimum, Config.FooterStatusMinWidthMaximum)
-            : Config.FooterStatusMinWidthDefault;
+        double clamped = ReservedStatusWidth(configuredStatusMinWidth);
         double minNav = double.IsFinite(minimumNavigationWidth) && minimumNavigationWidth > 0 ? minimumNavigationWidth : 0;
         return Math.Min(clamped, Math.Max(0, contentRoom - minNav));
     }
@@ -134,8 +132,11 @@ internal static class FooterBandLayout
 
     /// <summary>
     /// True when the single bottom band should center navigation symmetrically (<c>*,Auto,*</c>) instead of letting the left
-    /// status column expand up to navigation (<c>*,Auto,Auto</c>). Depends only on window width, planned navigation width, status
-    /// visibility and configured reserve — never on live status text — so ticking counters and IO rates never jitter navigation.
+    /// status column expand up to navigation (<c>*,Auto,Auto</c>). Centered, the two outer columns are equally wide, and each
+    /// wing is judged by its own content: the right wing has to take the work view selector, the left wing the width the
+    /// setting reserves for the status strip (nothing while the strip is hidden). The two demands stand side by side and never
+    /// add up. Depends only on window width, planned navigation width, status visibility and the configured reserve — never
+    /// on live status text — so ticking counters and IO rates never jitter navigation.
     /// </summary>
     internal static bool ShouldCenter(double bandInnerWidth, double navigationWidth, double modeWidth, double columnSpacing,
         bool statusVisible, double configuredStatusMinWidth)
@@ -144,14 +145,22 @@ internal static class FooterBandLayout
         double nav = FiniteNonNegative(navigationWidth);
         double mode = FiniteNonNegative(modeWidth);
         double gap = FiniteNonNegative(columnSpacing);
-        double halfWing = (inner - nav - 2 * gap) / 2.0;
-        if (halfWing < mode) return false;
+        // Navigation and the two column gaps are taken out first; the two star columns share what is left equally.
+        double wing = (inner - nav - 2 * gap) / 2.0;
+        if (wing < mode) return false;
         if (!statusVisible) return true;
-        double clampedStatus = double.IsFinite(configuredStatusMinWidth)
+        return wing >= ReservedStatusWidth(configuredStatusMinWidth);
+    }
+
+    /// <summary>
+    /// The width the setting keeps for the status strip: the stored value within the limits of
+    /// <see cref="Config.FooterStatusMinWidth"/> (the default for a value that is not a number). The planner and the centering
+    /// decision reserve the same width.
+    /// </summary>
+    private static double ReservedStatusWidth(double configuredStatusMinWidth) =>
+        double.IsFinite(configuredStatusMinWidth)
             ? Math.Clamp(configuredStatusMinWidth, Config.FooterStatusMinWidthMinimum, Config.FooterStatusMinWidthMaximum)
             : Config.FooterStatusMinWidthDefault;
-        return halfWing >= clampedStatus + mode;
-    }
 
     private static double ContentRoom(double bandInnerWidth, double modeWidth, double columnSpacing) =>
         Math.Max(0, FiniteNonNegative(bandInnerWidth) - FiniteNonNegative(modeWidth) - 2 * FiniteNonNegative(columnSpacing));
