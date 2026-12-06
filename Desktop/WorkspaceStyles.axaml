@@ -3228,6 +3228,43 @@
     <Style Selector=":is(TopLevel):not(.motion-off) Button.filmstrip-chevron">
         <Setter Property="Transitions"><Transitions><DoubleTransition Property="Opacity" Duration="0:0:0.08" /></Transitions></Setter>
     </Style>
+    <!-- BD-09: bottom dock (Posts / Media). Structure and state are in code (BottomDockHost/TabStrip/Plan); these
+         styles only give the dock the workspace surface language. Tokens only (no hardcoded colors) so the UIX
+         surface ladder can retune the same roles later. The tab/action buttons already carry bar-flat/icon-square. -->
+    <Style Selector="Border.bottom-dock-tab-strip">
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Border}" />
+        <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="Button.bottom-dock-tab">
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="FontSize" Value="{StaticResource Workspace.FontSize.Small}" />
+    </Style>
+    <Style Selector="Button.bottom-dock-tab /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Control}" />
+    </Style>
+    <Style Selector="Button.bottom-dock-tab.bottom-dock-tab-active /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="TextBlock.bottom-dock-hint">
+        <Setter Property="Margin" Value="8,0,0,0" />
+        <Setter Property="Opacity" Value="0.9" />
+    </Style>
+    <Style Selector="Button.bottom-dock-action.bottom-dock-action-active /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
+    </Style>
+    <Style Selector="Button.bottom-dock-action.bottom-dock-action-active:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
+    </Style>
+    <Style Selector="GridSplitter.bottom-dock-grip">
+        <Setter Property="MinHeight" Value="8" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="FocusAdorner" Value="{StaticResource Workspace.FocusAdorner}" />
+    </Style>
+    <Style Selector="GridSplitter.bottom-dock-grip:pointerover">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
+    </Style>
     <!-- E5: motion-off also silences transitions the theme brings along on the roles above. -->
     <Style Selector=":is(TopLevel).motion-off Button /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Transitions" Value="{x:Null}" /></Style>
     <Style Selector=":is(TopLevel).motion-off ToggleButton /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Transitions" Value="{x:Null}" /></Style>
