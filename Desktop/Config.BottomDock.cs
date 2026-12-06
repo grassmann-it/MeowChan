@@ -115,7 +115,7 @@ public partial class Config
     public int BottomDockMinHeight { get; set; } = BottomDockMinHeightDefault;
     internal const int BottomDockMinHeightDefault = 120, BottomDockMinHeightMinimum = 96, BottomDockMinHeightMaximum = 240;
 
-    /// <summary>The largest share of the content height the dock may take (%); the main area always keeps its 240 DIP floor.</summary>
+    /// <summary>The largest share of the content height a pinned dock may take (%), subject to the main area's height floor.</summary>
     public int BottomDockMaxHeightPercent { get; set; } = BottomDockMaxHeightPercentDefault;
     internal const int BottomDockMaxHeightPercentDefault = 70, BottomDockMaxHeightPercentMinimum = 40,
         BottomDockMaxHeightPercentMaximum = 85;

@@ -43,7 +43,11 @@ internal sealed partial class GalleryViewer
         _bottomDockMinPictureHeight = minPictureHeight;
         BottomDockHost dock = BottomDock ?? CreateBottomDock();
         dock.Limits = limits;
-        if (state.HasValue) dock.ApplyState(state.Value);
+        if (state.HasValue)
+        {
+            dock.ApplyState(state.Value);
+            UpdateFilmstripPlacement();
+        }
         dock.RefreshFit();
     }
 

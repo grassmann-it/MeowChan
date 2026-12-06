@@ -248,7 +248,7 @@ internal sealed class BottomDockHost : Decorator
 
         if (openIfCollapsed && !Plan.IsBodyOpen)
         {
-            OpenCore(focusDock: false, notifyState: true);
+            OpenCore(focusDock: false, tabChanged);
             if (tabChanged) ActiveTabChanged?.Invoke(tab.Id);
             return;
         }
@@ -293,7 +293,7 @@ internal sealed class BottomDockHost : Decorator
             tabChanged = true;
         }
 
-        OpenCore(focusDock, notifyState: true);
+        OpenCore(focusDock, tabChanged);
         if (tabChanged && _activeTabId != null) ActiveTabChanged?.Invoke(_activeTabId);
     }
 
@@ -332,7 +332,7 @@ internal sealed class BottomDockHost : Decorator
         }
 
         CaptureFocusBeforeDock();
-        if (!Plan.IsBodyOpen) OpenCore(focusDock: true, notifyState: true);
+        if (!Plan.IsBodyOpen) OpenCore(focusDock: true);
         else FocusDock();
     }
 
@@ -466,7 +466,7 @@ internal sealed class BottomDockHost : Decorator
         if (!Plan.IsBodyOpen)
         {
             CaptureFocusBeforeDock();
-            OpenCore(focusDock: false, notifyState: true);
+            OpenCore(focusDock: false, tabChanged);
             if (tabChanged) ActiveTabChanged?.Invoke(tabId);
             return;
         }
@@ -510,7 +510,7 @@ internal sealed class BottomDockHost : Decorator
         SetWishInternal(_wish with { Mode = DockMode.Full }, notify: true);
     }
 
-    private void OpenCore(bool focusDock, bool notifyState)
+    private void OpenCore(bool focusDock, bool tabChanged = false)
     {
         bool canPin = CanPinHalfNow();
         bool changed;
@@ -539,7 +539,7 @@ internal sealed class BottomDockHost : Decorator
 
         ReapplyIfLaidOut();
         if (focusDock) FocusDock();
-        if (notifyState && changed) NotifyStateChanged();
+        if (changed || tabChanged) NotifyStateChanged();
     }
 
     private bool CanPinHalfNow()
