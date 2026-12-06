@@ -7300,7 +7300,7 @@
     "readerFind.filterOwnTagsTip": "Jen příspěvky, jejichž uložená média nesou některý z vašich vlastních štítků",
     "readerFind.filterAuthor": "Autor / ID příspěvku",
     "readerFind.filterReset": "Obnovit filtry",
-    "readerFind.close": "Zavřít hledání",
+    "readerFind.closeSearch": "Zavřít hledání",
     "readerFind.noHits": "Žádné shody",
     "readerFind.badgeSubject": "Předmět",
     "readerFind.badgeBody": "Text příspěvku",

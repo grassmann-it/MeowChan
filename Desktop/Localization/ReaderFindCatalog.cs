@@ -38,7 +38,7 @@ internal static class ReaderFindCatalog
         ("readerFind.filterOwnTagsTip", "Only posts whose saved media carry one of your own tags", "Nur Posts, deren gespeicherte Medien einen deiner eigenen Tags tragen"),
         ("readerFind.filterAuthor", "Author / post ID", "Autor / Post-ID"),
         ("readerFind.filterReset", "Reset filters", "Filter zurücksetzen"),
-        ("readerFind.close", "Close search", "Suche schließen"),
+        ("readerFind.closeSearch", "Close search", "Suche schließen"),
         ("readerFind.noHits", "No hits", "Keine Treffer"),
         ("readerFind.badgeSubject", "Subject", "Betreff"),
         ("readerFind.badgeBody", "Post text", "Post-Text"),

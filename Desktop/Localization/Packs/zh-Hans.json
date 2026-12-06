@@ -7095,7 +7095,7 @@
     "readerFind.filterOwnTagsTip": "仅限已保存媒体带有您自有标签的帖子",
     "readerFind.filterAuthor": "作者 / 帖子 ID",
     "readerFind.filterReset": "重置筛选",
-    "readerFind.close": "关闭搜索",
+    "readerFind.closeSearch": "关闭搜索",
     "readerFind.noHits": "无匹配",
     "readerFind.badgeSubject": "主题",
     "readerFind.badgeBody": "帖子正文",

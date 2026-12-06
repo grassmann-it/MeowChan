@@ -7300,7 +7300,7 @@
     "readerFind.filterOwnTagsTip": "Tylko posty, których zapisane multimedia mają któryś z Twoich własnych tagów",
     "readerFind.filterAuthor": "Autor / ID posta",
     "readerFind.filterReset": "Resetuj filtry",
-    "readerFind.close": "Zamknij wyszukiwanie",
+    "readerFind.closeSearch": "Zamknij wyszukiwanie",
     "readerFind.noHits": "Brak trafień",
     "readerFind.badgeSubject": "Temat",
     "readerFind.badgeBody": "Treść posta",

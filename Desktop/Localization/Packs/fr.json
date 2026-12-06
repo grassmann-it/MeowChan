@@ -7228,7 +7228,7 @@
     "readerFind.filterOwnTagsTip": "Uniquement les messages dont les médias enregistrés portent une de vos étiquettes personnelles",
     "readerFind.filterAuthor": "Auteur / ID du message",
     "readerFind.filterReset": "Réinitialiser les filtres",
-    "readerFind.close": "Fermer la recherche",
+    "readerFind.closeSearch": "Fermer la recherche",
     "readerFind.noHits": "Aucune occurrence",
     "readerFind.badgeSubject": "Sujet",
     "readerFind.badgeBody": "Texte du message",

@@ -7095,7 +7095,7 @@
     "readerFind.filterOwnTagsTip": "保存済みメディアに自分のタグが付いている投稿のみ",
     "readerFind.filterAuthor": "投稿者 / 投稿ID",
     "readerFind.filterReset": "フィルターをリセット",
-    "readerFind.close": "検索を閉じる",
+    "readerFind.closeSearch": "検索を閉じる",
     "readerFind.noHits": "一致なし",
     "readerFind.badgeSubject": "件名",
     "readerFind.badgeBody": "投稿本文",

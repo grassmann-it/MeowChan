@@ -60,7 +60,7 @@ public partial class ArchivePage
         WorkspaceIcons.MakeSquare(ReaderFindNext, WorkspaceIcons.ChevronDown, Texts.T("readerFind.next"),
             CommandBindings.Tooltip("reader.find-next", visibleLabel: Texts.T("readerFind.next")));
         WorkspaceIcons.MakeSquare(ReaderFindHistoryButton, WorkspaceIcons.ChevronDown, Texts.T("readerFind.history"));
-        WorkspaceIcons.MakeSquare(ReaderFindClose, WorkspaceIcons.Close, Texts.T("readerFind.close"), Texts.T("readerFind.close") + " (Esc)");
+        WorkspaceIcons.MakeSquare(ReaderFindClose, WorkspaceIcons.Close, Texts.T("readerFind.closeSearch"), Texts.T("readerFind.closeSearch") + " (Esc)");
         ToolTip.SetTip(ReaderFindQuery, Texts.T("readerFind.ready"));
         foreach ((ToggleButton toggle, string key) in new[] { (ReaderFindMatchCase, "readerFind.matchCase"),
                      (ReaderFindWholeWord, "readerFind.wholeWord"), (ReaderFindRegex, "readerFind.regex") })
@@ -81,7 +81,7 @@ public partial class ArchivePage
     {
         bool text = ReaderScope == SearchScope.Text;
         ReaderFindHistoryButton.IsVisible = text;
-        ReaderFindOptions.IsVisible = text;
+        ReaderFindOptionToggles.IsVisible = text;
         ReaderFindFilters.IsVisible = text;
         ReaderFindFilterReset.IsVisible = text && CurrentThreadFindOptions() is { IsDefault: false };
         int count = _threadFindResult?.Hits.Count ?? 0;

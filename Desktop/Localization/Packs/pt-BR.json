@@ -7234,7 +7234,7 @@
     "readerFind.filterOwnTagsTip": "Somente postagens cuja mídia salva tem uma das suas tags próprias",
     "readerFind.filterAuthor": "Autor / ID da postagem",
     "readerFind.filterReset": "Redefinir filtros",
-    "readerFind.close": "Fechar busca",
+    "readerFind.closeSearch": "Fechar busca",
     "readerFind.noHits": "Nenhuma ocorrência",
     "readerFind.badgeSubject": "Assunto",
     "readerFind.badgeBody": "Texto da postagem",

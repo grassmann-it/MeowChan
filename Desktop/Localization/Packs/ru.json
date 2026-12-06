@@ -7278,7 +7278,7 @@
     "readerFind.filterOwnTagsTip": "Только посты, у сохранённых медиа которых есть один из ваших собственных тегов",
     "readerFind.filterAuthor": "Автор / ID поста",
     "readerFind.filterReset": "Сбросить фильтры",
-    "readerFind.close": "Закрыть поиск",
+    "readerFind.closeSearch": "Закрыть поиск",
     "readerFind.noHits": "Нет совпадений",
     "readerFind.badgeSubject": "Тема",
     "readerFind.badgeBody": "Текст поста",

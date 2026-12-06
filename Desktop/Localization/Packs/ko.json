@@ -7095,7 +7095,7 @@
     "readerFind.filterOwnTagsTip": "저장된 미디어에 내 태그가 있는 게시물만",
     "readerFind.filterAuthor": "작성자 / 게시물 ID",
     "readerFind.filterReset": "필터 초기화",
-    "readerFind.close": "검색 닫기",
+    "readerFind.closeSearch": "검색 닫기",
     "readerFind.noHits": "일치 항목 없음",
     "readerFind.badgeSubject": "제목",
     "readerFind.badgeBody": "게시물 본문",

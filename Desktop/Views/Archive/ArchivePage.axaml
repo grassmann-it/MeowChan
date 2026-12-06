@@ -444,7 +444,7 @@
                                             <controls:SearchBox x:Name="ReaderHashQuery" MinWidth="220" MaxLength="256" IsVisible="False" />
                                         </Panel>
                                         <Button x:Name="ReaderFindHistoryButton" Grid.Column="1" AutomationProperties.AutomationId="ReaderFindHistoryButton" />
-                                        <StackPanel x:Name="ReaderFindOptions" Grid.Column="2" Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.2}">
+                                        <StackPanel x:Name="ReaderFindOptionToggles" Grid.Column="2" Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.2}">
                                             <ToggleButton x:Name="ReaderFindMatchCase" Classes="find-option" AutomationProperties.AutomationId="ReaderFindMatchCase" Content="Aa" />
                                             <ToggleButton x:Name="ReaderFindWholeWord" Classes="find-option" AutomationProperties.AutomationId="ReaderFindWholeWord" Content="ab" />
                                             <ToggleButton x:Name="ReaderFindRegex" Classes="find-option" AutomationProperties.AutomationId="ReaderFindRegex" Content=".*" />

@@ -7234,7 +7234,7 @@
     "readerFind.filterOwnTagsTip": "Solo i post i cui media salvati hanno uno dei tuoi tag personali",
     "readerFind.filterAuthor": "Autore / ID del post",
     "readerFind.filterReset": "Reimposta filtri",
-    "readerFind.close": "Chiudi ricerca",
+    "readerFind.closeSearch": "Chiudi ricerca",
     "readerFind.noHits": "Nessun risultato",
     "readerFind.badgeSubject": "Oggetto",
     "readerFind.badgeBody": "Testo del post",

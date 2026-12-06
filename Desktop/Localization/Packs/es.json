@@ -7228,7 +7228,7 @@
     "readerFind.filterOwnTagsTip": "Solo publicaciones cuyos medios guardados tienen alguna de tus etiquetas propias",
     "readerFind.filterAuthor": "Autor / ID de publicación",
     "readerFind.filterReset": "Restablecer filtros",
-    "readerFind.close": "Cerrar búsqueda",
+    "readerFind.closeSearch": "Cerrar búsqueda",
     "readerFind.noHits": "Sin resultados",
     "readerFind.badgeSubject": "Asunto",
     "readerFind.badgeBody": "Texto de la publicación",
