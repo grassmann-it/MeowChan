@@ -4,6 +4,9 @@ using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 using System.Text;
 using System.Text.Json;
+using MeowChan.Downloader;
+using MeowChan.Http;
+using MeowChan.Storage;
 
 namespace MeowChan.PluginHost.Compilation;
 
@@ -90,7 +93,10 @@ internal static partial class CompilerWire
 
     private static async Task<byte[]> ReadBoundedAsync(SafeFileHandle handle, string path, int maximum, CancellationToken cancellationToken)
     {
+        SourceCounters counters = TransferMeter.For(TransferMeter.LocalKey);
+        BandwidthLimiter? limiter = IntegrityReadMeter.ReadLimit;
         byte[] buffer = ArrayPool<byte>.Shared.Rent(65536);
+        long total = 0;
         try
         {
             long expectedLength = RandomAccess.GetLength(handle);
@@ -99,13 +105,20 @@ internal static partial class CompilerWire
             int count;
             while ((count = await RandomAccess.ReadAsync(handle, buffer, output.Length, cancellationToken).ConfigureAwait(false)) != 0)
             {
+                total += count;
+                Interlocked.Add(ref counters.DiskRead, count);
                 if (output.Length + count > maximum) throw new InvalidDataException($"File exceeds {maximum} bytes: {path}");
                 output.Write(buffer, 0, count);
+                if (limiter != null) await limiter.ThrottleAsync(count, cancellationToken).ConfigureAwait(false);
             }
             return output.ToArray();
         }
         catch (NotSupportedException exception) { throw new IOException($"Only regular seekable files can be read: {path}", exception); }
-        finally { ArrayPool<byte>.Shared.Return(buffer); }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+            if (total > 0) IntegrityReadMeter.Add(total);
+        }
     }
 
     /// <summary>Hashes a bounded file without buffering it in memory.</summary>
@@ -119,23 +132,31 @@ internal static partial class CompilerWire
     private static async Task<(long Length, string Sha256)> HashBoundedAsync(SafeFileHandle handle, string path, int maximum,
         CancellationToken cancellationToken)
     {
+        SourceCounters counters = TransferMeter.For(TransferMeter.LocalKey);
+        BandwidthLimiter? limiter = IntegrityReadMeter.ReadLimit;
         byte[] buffer = ArrayPool<byte>.Shared.Rent(65536);
+        long length = 0;
         try
         {
             if (RandomAccess.GetLength(handle) > maximum) throw new InvalidDataException($"File exceeds {maximum} bytes: {path}");
             using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            long length = 0;
             int count;
             while ((count = await RandomAccess.ReadAsync(handle, buffer, length, cancellationToken).ConfigureAwait(false)) != 0)
             {
                 length += count;
+                Interlocked.Add(ref counters.DiskRead, count);
                 if (length > maximum) throw new InvalidDataException($"File exceeds {maximum} bytes: {path}");
                 hash.AppendData(buffer, 0, count);
+                if (limiter != null) await limiter.ThrottleAsync(count, cancellationToken).ConfigureAwait(false);
             }
             return (length, Convert.ToHexStringLower(hash.GetHashAndReset()));
         }
         catch (NotSupportedException exception) { throw new IOException($"Only regular seekable files can be read: {path}", exception); }
-        finally { ArrayPool<byte>.Shared.Return(buffer); }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+            if (length > 0) IntegrityReadMeter.Add(length);
+        }
     }
 
     internal static async Task<ToolchainManifest> ReadToolchainAsync(string directory, CancellationToken cancellationToken)

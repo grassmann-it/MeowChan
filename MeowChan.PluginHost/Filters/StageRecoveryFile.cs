@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using MeowChan.Http;
 using Microsoft.Win32.SafeHandles;
 
 namespace MeowChan.PluginHost.Filters;
@@ -39,6 +40,7 @@ internal static class StageRecoveryFile
             long length = stream.Length;
             if (length > 64 * 1024) return null;
             byte[] bytes = new byte[checked((int)length)]; stream.ReadExactly(bytes);
+            if (bytes.Length > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, bytes.Length);
             return stream.ReadByte() == -1 ? bytes : null;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { return null; }

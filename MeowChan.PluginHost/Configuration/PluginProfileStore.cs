@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using MeowChan.Http;
 using MeowChan.Persistence;
 using MeowChan.PluginHost.Activation;
 using MeowChan.PluginHost.Contracts;
@@ -974,6 +975,7 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
         if (stream.Length > limit) throw new IOException("Plugin state backup size limit exceeded.");
         byte[] bytes = new byte[checked((int)stream.Length)];
         await stream.ReadExactlyAsync(bytes, token).ConfigureAwait(false);
+        if (bytes.Length > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, bytes.Length);
         return bytes;
     }
 
@@ -1067,6 +1069,7 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                 if (stream.Length > MaximumStoreBytes) throw new JsonException("Store size limit exceeded.");
                 bytes = new byte[checked((int)stream.Length)];
                 await stream.ReadExactlyAsync(bytes, cancellationToken).ConfigureAwait(false);
+                if (bytes.Length > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, bytes.Length);
             }
             catch (FileNotFoundException) { return new(Empty(), [], [], []); }
             catch (DirectoryNotFoundException) { return new(Empty(), [], [], []); }
