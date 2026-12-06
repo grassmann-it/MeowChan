@@ -82,7 +82,7 @@ public sealed partial class MediaPage
         _selectionText.FontWeight = FontWeight.SemiBold;
         BuildSelectionEnd();
         // MP2: "Add to tagging queue" comes before "Tag together": choosing and queueing is the way into the Tagging page.
-        foreach (Control control in new Control[] { _selQueue, _selTag, _selGallery, _selCompare, _selStamp, _selAddToAlbum, _selExport, _selContactSheet, _selCopyTable, _selMore })
+        foreach (Control control in new Control[] { _selQueue, _selTag, _selGallery, _selCompare, _selStamp, _selAddToAlbum, _selExport, _selContactSheet, _selCopyTable, _checkCollection, _selMore })
         { control.VerticalAlignment = VerticalAlignment.Center; _selectionActions.Children.Add(control); }
         _selectionContext = new MatchContextLine(_selectionReason, () => !_selectionReason.IsVisible);
         Avalonia.Controls.Grid.SetColumn(_selectionContext, 1);
@@ -99,6 +99,7 @@ public sealed partial class MediaPage
         CommandBindings.EnsureIconBeforeText(_selContactSheet, CommandCatalog.Get("media.export-original").Icon);
         ToolTip.SetShowOnDisabled(_selContactSheet, true);
         CommandBindings.EnsureIconBeforeText(_selAddToAlbum, "plus");
+        CommandBindings.EnsureIconBeforeText(_checkCollection, "search");
         CommandBindings.EnsureIconBeforeText(_selCopyTable, "copy");
         CommandBindings.EnsureIconBeforeText(_selClear, "x");
         _selTag.Click += async (_, _) => await TagSelectionAsync();

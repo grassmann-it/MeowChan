@@ -108,6 +108,7 @@ public sealed partial class MediaPage
         WorkViewElement.SetId(_selTag, "media.selection.tag");
         WorkViewElement.SetId(_selAddToAlbum, "media.selection.album-add");
         _selAddToAlbum.Click += (_, _) => RequestAlbums(fromSelection: true);
+        WorkViewElement.SetId(_checkCollection, "media.selection.collection-check");
         WorkViewElement.SetId(_selCopyTable, "media.selection.copy-table");
         WorkViewElement.SetId(_selExport, "media.selection.export");
         WorkViewElement.SetId(_selContactSheet, "media.selection.contact-sheet");
@@ -239,6 +240,8 @@ public sealed partial class MediaPage
         SetSelectionAvailability(_selStamp, TagServices != null && _stampHasTags);
         SetSelectionAvailability(_selAddToAlbum, _albumStore != null);
         _selAddToAlbum.IsEnabled = CanCaptureAlbumSelection;
+        SetSelectionAvailability(_checkCollection, _collectionStore != null);
+        _checkCollection.IsEnabled = CanCaptureAlbumSelection;
         FitSelectionLine();
     }
 
@@ -369,7 +372,7 @@ public sealed partial class MediaPage
                 item.Name = "MediaCollectionsOverflow";
                 AutomationProperties.SetAutomationId(item, item.Name);
             }
-            if (control == _albums || control == _selAddToAlbum)
+            if (control == _albums || control == _selAddToAlbum || control == _checkCollection)
             {
                 item.Name = control.Name;
                 AutomationProperties.SetAutomationId(item, item.Name);

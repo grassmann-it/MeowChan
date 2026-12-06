@@ -12,6 +12,24 @@ public partial class MainWindow
 {
     private bool _galleryAlbumOpen;
 
+    private async Task OpenCollectionForGalleryDragAsync(GalleryViewer viewer, GalleryEntry entry)
+    {
+        bool Current() => !_isClosing && ReferenceEquals(_gallery, viewer) && ReferenceEquals(viewer.CurrentEntry, entry)
+            && _session.State == DesktopSessionState.Ready;
+        if (!Current() || _galleryCancellation is not { IsCancellationRequested: false } navigation
+            || GalleryViewer.AlbumDragKey(entry) is not { } member) return;
+
+        EnsureMediaPage();
+        if (_mediaPage is not { } page) return;
+        MediaCollectionDefinition? collection = await page.ChooseCollectionAsync(this, navigation.Token, checkingDrop: true);
+        if (collection is null || navigation.IsCancellationRequested || !Current()) return;
+
+        CloseGallery(restoreOrigin: false);
+        if (_selectedPage == WorkspacePage.Archive) CloseLargeReader(restoreOrigin: false);
+        if (NavigateWorkspace(WorkspacePage.Media) && ReferenceEquals(page, _mediaPage))
+            page.ApplyCollection(collection, [member]);
+    }
+
     private async Task OpenAlbumForGalleryDragAsync(GalleryViewer viewer, GalleryEntry entry)
     {
         if (_galleryAlbumOpen || _isClosing || !ReferenceEquals(_gallery, viewer) || !ReferenceEquals(viewer.CurrentEntry, entry)

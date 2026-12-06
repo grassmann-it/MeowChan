@@ -264,6 +264,7 @@ public partial class MainWindow
         {
             GalleryViewer albumOwner = _gallery;
             albumOwner.AddGalleryEntryToAlbum = entry => OpenAlbumForGalleryDragAsync(albumOwner, entry);
+            albumOwner.CheckGalleryEntryInCollection = entry => OpenCollectionForGalleryDragAsync(albumOwner, entry);
         }
         SetBooruFilmstripPreviewPolicy(_session.CreateLocalBooruPreviewPolicy());
         ConfigureGalleryScrubPreview();
