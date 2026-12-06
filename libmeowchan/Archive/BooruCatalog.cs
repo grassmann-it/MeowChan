@@ -577,6 +577,7 @@ internal sealed class BooruCatalogStore
         internal ConcurrentDictionary<BooruPostKey, byte> FailedContentWrites { get; } = new();
         internal event Action? LocalRatingChanged;
         internal event Action? ObservedPageStarted;
+        internal event Action? ObservedPageFinished;
         internal event Action<BooruPostKey>? WatcherFindingsChanged;
         internal event Action<string>? ProviderCooldownReset;
 
@@ -592,6 +593,7 @@ internal sealed class BooruCatalogStore
             Interlocked.Increment(ref _localRatingRevision);
             LocalRatingChanged?.Invoke();
         }
+        internal void OnObservedPageFinished() => Publish(() => ObservedPageFinished?.Invoke());
         internal void PublishWatcherFindings(BooruPostKey post) => WatcherFindingsChanged?.Invoke(post);
         internal void PublishProviderCooldownReset(string sourceId) => ProviderCooldownReset?.Invoke(sourceId);
     }
@@ -641,6 +643,12 @@ internal sealed class BooruCatalogStore
         remove => _changes.ObservedPageStarted -= value;
     }
 
+    internal event Action? ObservedPageFinished
+    {
+        add => _changes.ObservedPageFinished += value;
+        remove => _changes.ObservedPageFinished -= value;
+    }
+
     internal event Action<string>? ProviderCooldownReset
     {
         add => _changes.ProviderCooldownReset += value;
@@ -674,6 +682,7 @@ internal sealed class BooruCatalogStore
                 if (remaining.IsEmpty)
                     _changes.ObservingPage.TryRemove(new KeyValuePair<BooruPostKey, ImmutableList<BooruPostClaim>>(post.Identity, remaining));
             }
+            if (_posts.Count > 0 && _changes.ObservingPage.IsEmpty) _changes.OnObservedPageFinished();
         }
     }
 

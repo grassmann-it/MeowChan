@@ -40,7 +40,7 @@ public sealed class PhotoHashSessionTests
             DownloadPath = downloads, SaveUrlsOnExit = false, PhotoHashEnabled = true, BackgroundProfileEnabled = true
         }.SaveConfig(profile.Path);
         await using DesktopSessionHost host = Open(profile.Path);
-        host.SetWindowHiddenInTray(true); // Only foreground search should enter the originals in this fixture.
+        // The startup grace keeps background indexing out of this foreground memo/revocation test.
         await host.StartAsync().WaitAsync(TimeSpan.FromSeconds(15));
         Assert.Equal(DesktopSessionState.Ready, host.State);
 
@@ -141,7 +141,8 @@ public sealed class PhotoHashSessionTests
         string downloads = Path.Combine(profile.Path, "downloads");
         new Config
         {
-            DownloadPath = downloads, SaveUrlsOnExit = false, PhotoHashEnabled = true, BackgroundProfileEnabled = true
+            DownloadPath = downloads, SaveUrlsOnExit = false, PhotoHashEnabled = true, BackgroundProfileEnabled = true,
+            PhotoHashStartupSeconds = 0
         }.SaveConfig(profile.Path);
         await using DesktopSessionHost host = Open(profile.Path);
         host.SetWindowHiddenInTray(true);
@@ -182,13 +183,93 @@ public sealed class PhotoHashSessionTests
     }
 
     [Fact]
+    public async Task StartupGraceDefersBothCacheAndLibraryButNotAnExplicitSearch()
+    {
+        using TempDirectory profile = new();
+        using TempDirectory source = new();
+        ConfigureImportProfile(profile.Path, maxResults: 100);
+        await using DesktopSessionHost host = Open(profile.Path);
+        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(30));
+        TaskCompletionSource background = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        host.PhotoSnapshotBuildingForTests = () => background.TrySetResult();
+        MediaLibraryEntry[] entries = await ImportPhotosAsync(host, source.Path, count: 2, deadline.Token);
+        Task startupQuiet = Task.Delay(TimeSpan.FromSeconds(1), deadline.Token);
+        Assert.Same(startupQuiet, await Task.WhenAny(startupQuiet, background.Task));
+        string cache = Path.Combine(profile.Path, PerceptualHashStore.FileName);
+        Assert.False(File.Exists(cache));
+
+        PhotoHashSearchResult result = await host.FindSimilarPhotosAsync(entries[0], deadline.Token);
+        Assert.Equal(PhotoHashSearchStatus.Indexing, result.Status);
+        Assert.True(File.Exists(cache));
+        Assert.True(background.Task.IsCompletedSuccessfully);
+
+        TaskCompletionSource tray = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource disabled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        host.PhotoCachesDroppedForTests = dropStore => (dropStore ? disabled : tray).TrySetResult();
+        host.SetWindowHiddenInTray(true);
+        await tray.Task.WaitAsync(deadline.Token);
+        Config settings = host.Config.Clone();
+        settings.PhotoHashEnabled = false;
+        await host.ApplySettingsAsync(settings).WaitAsync(deadline.Token);
+        await disabled.Task.WaitAsync(deadline.Token);
+        Assert.Equal(PhotoHashSearchStatus.Disabled, (await host.FindSimilarPhotosAsync(entries[0], deadline.Token)).Status);
+        Assert.True(File.Exists(cache)); // RAM eviction must not delete committed hashes.
+    }
+
+    [Fact]
+    public async Task ANewBackgroundPassDoesNotReopenACorruptOccurrenceUntilItsIdentityChanges()
+    {
+        using TempDirectory profile = new();
+        using TempDirectory source = new();
+        new Config
+        {
+            DownloadPath = Path.Combine(profile.Path, "downloads"), SaveUrlsOnExit = false,
+            PhotoHashEnabled = true, BackgroundProfileEnabled = true, PhotoHashStartupSeconds = 0
+        }.SaveConfig(profile.Path);
+        await using DesktopSessionHost host = Open(profile.Path);
+        host.SetWindowHiddenInTray(true);
+        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(30));
+        MediaLibraryEntry[] entries = await ImportPhotosAsync(host, source.Path, count: 2, deadline.Token);
+        MediaLibraryEntry corrupt = entries[0];
+        MediaAssetSnapshot manifest = await host.OpenMediaManifestAsync(corrupt.Directory!, deadline.Token);
+        MediaAssetReference asset = Assert.IsType<MediaAssetReference>(manifest.FindById(corrupt.AssetId!));
+        byte[] original = await File.ReadAllBytesAsync(asset.Path, deadline.Token);
+        await File.WriteAllBytesAsync(asset.Path, new byte[original.Length], deadline.Token);
+
+        int opens = 0;
+        TaskCompletionSource repaired = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        host.PhotoOriginalOpenedForTests = entry =>
+        {
+            if (entry.AssetId == corrupt.AssetId && Interlocked.Increment(ref opens) == 2) repaired.TrySetResult();
+        };
+        TaskCompletionSource pass = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        host.PhotoBackgroundPassFinishedForTests = () => Volatile.Read(ref pass).TrySetResult();
+        host.SetWindowHiddenInTray(false);
+        await pass.Task.WaitAsync(deadline.Token);
+        Assert.Equal(1, Volatile.Read(ref opens));
+
+        Volatile.Write(ref pass, new(TaskCreationOptions.RunContinuationsAsynchronously));
+        host.FolderHashingPaused = true;
+        host.FolderHashingPaused = false;
+        await pass.Task.WaitAsync(deadline.Token);
+        Assert.Equal(1, Volatile.Read(ref opens));
+
+        // Atomic replacement gives a different identity even on coarse-timestamp filesystems.
+        string replacement = asset.Path + ".repaired";
+        await File.WriteAllBytesAsync(replacement, original, deadline.Token);
+        File.Move(replacement, asset.Path, overwrite: true);
+        host.FolderHashingPaused = true;
+        host.FolderHashingPaused = false;
+        await repaired.Task.WaitAsync(deadline.Token);
+    }
+
+    [Fact]
     public async Task ASharedImportManifestIsParsedOnceAndAChangedIdentityCannotVerifyAnOldView()
     {
         using TempDirectory profile = new();
         using TempDirectory source = new();
         ConfigureImportProfile(profile.Path, maxResults: 100);
         await using DesktopSessionHost host = Open(profile.Path);
-        host.SetWindowHiddenInTray(true);
         using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(30));
         MediaLibraryEntry[] entries = await ImportPhotosAsync(host, source.Path, count: 12, deadline.Token);
 

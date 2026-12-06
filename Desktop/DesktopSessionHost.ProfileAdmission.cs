@@ -61,7 +61,13 @@ internal sealed partial class DesktopSessionHost
         Func<ProfileAdmissionToken, Task<ProfileExclusiveOutcome<T>>> operation, CancellationToken token = default)
     {
         EnsureReady();
-        return _registry.RunWithProfileExclusiveAsync(operation, token);
+        return RunAsync();
+
+        async Task<ProfileExclusiveOutcome<T>> RunAsync()
+        {
+            try { return await _registry.RunWithProfileExclusiveAsync(operation, token).ConfigureAwait(false); }
+            finally { WakePhotoLibrary(); }
+        }
     }
 
     private void RequireProfileRecovery(Exception error)

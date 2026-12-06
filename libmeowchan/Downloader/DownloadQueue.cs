@@ -139,6 +139,11 @@ public partial class DownloadQueue : IAsyncDisposable
     /// the event lets a host refresh the tag view it published earlier.
     /// </summary>
     internal event Action? MediaTagsCarriedOver;
+    internal event Action? MediaManifestPublished
+    {
+        add => _mediaStore.ManifestPublished += value;
+        remove => _mediaStore.ManifestPublished -= value;
+    }
 
     public int MaxParallelDownloads
     {

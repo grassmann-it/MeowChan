@@ -123,7 +123,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             catchUpRescan = !_backgroundWork.DeferBackgroundWork && _folderSourceRescanPending;
             if (catchUpRescan) _folderSourceRescanPending = false;
         }
-        if (_backgroundWork.DeferBackgroundWork) DeferPhotoBackground();
+        OnPhotoBackgroundPolicyChanged();
         if (catchUpRescan) _ = Task.Run(RescanAllFolderSourcesOnTimerAsync);
     }
     internal long ReceivedMediaBytes => _registry.ReceivedMediaBytes;

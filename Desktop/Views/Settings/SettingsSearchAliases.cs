@@ -137,6 +137,9 @@ internal static class SettingsSearchAliases
         ["PhotoHashMegapixels"] = "phash similar photos max resolution megapixels mp pixel auflösung",
         ["PhotoHashDecodeMiB"] = "phash similar photos decoder buffer memory ram mib puffer speicher",
         ["PhotoHashCacheMiB"] = "phash similar photos index cache database disk size mib datenbank speicher",
+        ["PhotoHashStartupSeconds"] = "phash similar photos startup delay start karenz hintergrund",
+        ["PhotoHashBatchSize"] = "phash similar photos batch transaction sqlite stapel transaktion",
+        ["PhotoHashFailureEntries"] = "phash similar photos failed files memo failure cache fehler dateien",
     };
 
     public static IReadOnlyList<string> For(string? key, string categoryId)
