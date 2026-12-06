@@ -185,7 +185,7 @@ internal static class DroppedLinkFiles
             else if (key.Equals("URL", StringComparison.OrdinalIgnoreCase) && urlValue == null && !string.IsNullOrWhiteSpace(value))
                 urlValue = value;
         }
-        if (typeValue != null && !string.Equals(typeValue, "Link", StringComparison.OrdinalIgnoreCase) && urlValue == null)
+        if (typeValue != null && !string.Equals(typeValue, "Link", StringComparison.OrdinalIgnoreCase))
             return null;
         return urlValue;
     }
@@ -221,7 +221,7 @@ internal static class DroppedLinkFiles
         {
             var settings = new XmlReaderSettings
             {
-                DtdProcessing = DtdProcessing.Prohibit,
+                DtdProcessing = DtdProcessing.Ignore,
                 XmlResolver = null
             };
             using var stringReader = new StringReader(text);

@@ -55,6 +55,22 @@ public sealed class DroppedLinkFilesTests
         Assert.Equal(DroppedLinkFileStatus.Links, valid.Status);
         Assert.Equal(ThreadUrl, valid.Text);
 
+        string macFile = Path.Combine(folder.Path, "mac.webloc");
+        File.WriteAllText(macFile, $"""
+            <?xml version="1.0" encoding="UTF-8"?>
+            <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+            <plist version="1.0">
+            <dict>
+                <key>URL</key>
+                <string>{ThreadUrl}</string>
+            </dict>
+            </plist>
+            """, Encoding.UTF8);
+
+        DroppedLinkFileResult mac = DroppedLinkFiles.ReadAll([macFile], Config.DroppedLinkFileMaxKiBDefault * 1024L);
+        Assert.Equal(DroppedLinkFileStatus.Links, mac.Status);
+        Assert.Equal(ThreadUrl, mac.Text);
+
         string xxeFile = Path.Combine(folder.Path, "xxe.webloc");
         string probeTarget = Path.Combine(folder.Path, "secret.txt");
         File.WriteAllText(probeTarget, "secret");
