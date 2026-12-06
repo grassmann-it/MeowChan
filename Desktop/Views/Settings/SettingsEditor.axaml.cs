@@ -206,7 +206,11 @@ namespace MeowChan
             set
             {
                 SetField(ref _isAvailable, value, nameof(IsAvailable));
-                if (!value) _settingsExportCancellation?.Cancel();
+                if (!value)
+                {
+                    _settingsExportCancellation?.Cancel();
+                    _settingsImportCancellation?.Cancel();
+                }
                 if (!_isClosed)
                 {
                     PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsEditable)));

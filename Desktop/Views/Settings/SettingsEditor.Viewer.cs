@@ -313,7 +313,7 @@ public partial class SettingsEditor
     }
 
     /// <summary>The idle time from <paramref name="config"/> (start, discard, after a save). <paramref name="layoutReset"/>: the section reset also resets the gallery layout.</summary>
-    private void LoadViewerDraft(Config config, bool layoutReset = false)
+    private void LoadViewerDraft(Config config, bool layoutReset = false, bool captureBaseline = true)
     {
         GalleryLayoutResetPending = layoutReset;
         // The minutes of the header tagline load with the page (start, discard, after a save); the Interface reset sets them itself, so the viewer reset leaves them.
@@ -328,7 +328,7 @@ public partial class SettingsEditor
         GalleryFilmstripFlagFavorite = config.GalleryFilmstripFlagFavorite;
         GalleryFilmstripFlagRating = config.GalleryFilmstripFlagRating;
         RefreshGalleryFilmstripFlagUntaggedChoices(config.GalleryFilmstripFlagUntagged);
-        if (!layoutReset) _initialGalleryFilmstrip = config.GalleryFilmstrip; // the section reset is an edit of this draft, not a new load
+        if (!layoutReset && captureBaseline) _initialGalleryFilmstrip = config.GalleryFilmstrip; // the section reset and draft import edit this draft, not a new load
         MediaFocusHidesHeader = config.MediaFocusHidesHeader;
         TileHoverPreview = config.TileHoverPreview;
         GalleryFilmstripHeight = config.GalleryFilmstripHeight;

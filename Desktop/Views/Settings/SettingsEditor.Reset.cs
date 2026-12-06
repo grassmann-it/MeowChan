@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
 using Avalonia.Automation;
@@ -292,16 +293,27 @@ public partial class SettingsEditor
         SettingsResetStatus.IsVisible = false;
     }
 
-    private void ResetInterfaceDraft()
+    private void ResetInterfaceDraft(Config? source = null)
     {
-        Config defaults = ResetDefaults.Values;
-        SelectedTheme = Choice(ThemeChoices, defaults.Theme);
-        SelectedAnimations = Choice(AnimationsChoices, defaults.Animations);
-        SelectedLanguage = LanguageChoices.FirstOrDefault(item => string.Equals(item.Code, defaults.Language, StringComparison.OrdinalIgnoreCase));
-        SelectedWorkspaceMode = Choice(WorkspaceChoices, defaults.WorkspaceMode);
+        Config defaults = source ?? ResetDefaults.Values;
+        SelectedTheme = Choice(ThemeChoices, defaults.Theme) ?? ThemeChoices.FirstOrDefault();
+        SelectedAnimations = Choice(AnimationsChoices, defaults.Animations) ?? AnimationsChoices.FirstOrDefault();
+        LanguageInfo? selectedLanguage = LanguageChoices.FirstOrDefault(item => string.Equals(item.Code, defaults.Language, StringComparison.OrdinalIgnoreCase));
+        if (selectedLanguage == null && source != null && !string.IsNullOrWhiteSpace(defaults.Language))
+        {
+            List<LanguageInfo> languages = new(LanguageChoices)
+            {
+                new LanguageInfo(defaults.Language, Texts.T("settings.unavailableLanguage", defaults.Language))
+            };
+            LanguageChoices = languages;
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(LanguageChoices)));
+            selectedLanguage = languages[^1];
+        }
+        SelectedLanguage = selectedLanguage;
+        SelectedWorkspaceMode = Choice(WorkspaceChoices, defaults.WorkspaceMode) ?? WorkspaceChoices.FirstOrDefault();
         CompactDensity = defaults.CompactDensity;
         ShrinkWindowForBarebones = defaults.ShrinkWindowForBarebones;
-        ResetFooterDraft();
+        ResetFooterDraft(source);
         // The header tagline (mode and fixed quip) and the header monitor switch are shown in this section. The monitor switch and the
         // "Header graph" choice of the Behavior section are one stored setting, so the graph choice is reset here too.
         RefreshHeaderTaglineChoices(defaults.HeaderTagline, defaults.HeaderTaglineFixedId);
@@ -309,9 +321,9 @@ public partial class SettingsEditor
         RefreshStatsHeaderGraphChoices(defaults.StatsHeaderGraph);
     }
 
-    private void ResetReadingMediaDraft()
+    private void ResetReadingMediaDraft(Config? source = null)
     {
-        Config defaults = ResetDefaults.Values;
+        Config defaults = source ?? ResetDefaults.Values;
         SelectedReadingFontSize = Choice(ReadingFontSizeChoices, defaults.ReadingFontSize);
         SelectedReaderPostWidth = Choice(ReaderPostWidthChoices, defaults.ReaderPostWidth);
         SelectVideoDecoding(defaults.VideoHardwareDecoding);
@@ -332,15 +344,16 @@ public partial class SettingsEditor
         GalleryOverlayControls = playback.OverlayControls;
         GalleryOverlayPostContext = playback.OverlayPostContext;
         LoadGalleryVideoDraft(playback);
-        LoadViewerDraft(defaults, layoutReset: true);
+        LoadViewerDraft(defaults, layoutReset: source == null, captureBaseline: false);
         // The tagging group is shown here (after the gallery). Draft only: "start in the card mode" keeps its loaded baseline.
         LoadTaggingDraft(defaults, captureBaseline: false);
     }
 
-    private void ResetDownloadsDraft()
+    private void ResetDownloadsDraft(Config? source = null)
     {
-        Config defaults = ResetDefaults.Values;
+        Config defaults = source ?? ResetDefaults.Values;
         DownloadPath = defaults.DownloadPath;
+        if (source != null) _downloadRootReselected = DestinationPathChanged(defaults.DownloadPath);
         ExportFilenameTemplate = defaults.ExportFilenameTemplate;
         RecheckTimer = defaults.RecheckTimer;
         LoadAdaptiveRecheckDraft(defaults);
@@ -350,7 +363,7 @@ public partial class SettingsEditor
         MaxParallelDownloads = defaults.MaxParallelDownloads;
         ParallelDownloadsSafetyLimit = defaults.ParallelDownloadsSafetyLimit;
         ParallelDownloadsPerSource = defaults.ParallelDownloadsPerSource;
-        BandwidthLimiterMB = ResetDefaults.BandwidthLimiterMiB;
+        BandwidthLimiterMB = source == null ? ResetDefaults.BandwidthLimiterMiB : defaults.BandwidthLimiter / (1024m * 1024m);
         ResetNumber(RecheckTimerInput, defaults.RecheckTimer);
         ResetNumber(ParallelDownloadsInput, defaults.MaxParallelDownloads);
         ResetNumber(ParallelDownloadsSafetyInput, defaults.ParallelDownloadsSafetyLimit);
@@ -564,9 +577,9 @@ public partial class SettingsEditor
         ResetCatalogRows(SettingsResetScope.LimitsWorkerBudgets, defaults);
     }
 
-    private void ResetWorkerBudgetsDraft()
+    private void ResetWorkerBudgetsDraft(Config? source = null)
     {
-        Config defaults = ResetDefaults.Values;
+        Config defaults = source ?? ResetDefaults.Values;
         // The budgets, caches, imports and folder-source limits come from the loader that the start, the discard and the save use too.
         LoadBudgetsDraft(defaults);
         // Shown in this section although the reader loader owns them.
@@ -582,16 +595,16 @@ public partial class SettingsEditor
         LoadBooruListDraft(defaults);
     }
 
-    private void ResetUpdatesDraft()
+    private void ResetUpdatesDraft(Config? source = null)
     {
-        Config defaults = ResetDefaults.Values;
+        Config defaults = source ?? ResetDefaults.Values;
         AutomaticUpdateChecks = defaults.AutomaticUpdateChecks;
         IncludePrereleaseUpdates = defaults.IncludePrereleaseUpdates;
     }
 
-    private void ResetNotificationsDraft()
+    private void ResetNotificationsDraft(Config? source = null)
     {
-        Config defaults = ResetDefaults.Values;
+        Config defaults = source ?? ResetDefaults.Values;
         ShowInformationNotifications = defaults.ShowInformationNotifications;
         ShowWarningNotifications = defaults.ShowWarningNotifications;
         ShowErrorNotifications = defaults.ShowErrorNotifications;
@@ -599,9 +612,9 @@ public partial class SettingsEditor
         ResetNumber(WorkViewSwitchNoticeSecondsInput, defaults.WorkViewSwitchNoticeSeconds);
     }
 
-    private void ResetBehaviorDraft()
+    private void ResetBehaviorDraft(Config? source = null)
     {
-        Config defaults = ResetDefaults.Values;
+        Config defaults = source ?? ResetDefaults.Values;
         SaveUrlsOnExit = defaults.SaveUrlsOnExit;
         ShowBoardAdmissionWizard = defaults.ShowBoardAdmissionWizard;
         LoadBoardSuggestionDraft(defaults);
