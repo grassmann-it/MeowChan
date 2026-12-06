@@ -56,7 +56,7 @@ internal static class BooruGalleryStatus
         }
         parts.Add(BooruText.Load(row) ?? BooruText.Original(row.Post.OriginalAccess, row.Post.IsDeleted || row.Post.IsBanned, row.Post.SourceId));
         if (row.Load == BooruRowLoad.Idle && BooruText.LocalLoad(row) is { } local) parts.Add(local);
-        return string.Join(" · ", parts);
+        return string.Join(" · ", parts.Select(part => part.TrimEnd('.', '。')));
     }
 }
 
@@ -81,11 +81,11 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
     private readonly TextBlock _placeholder = new() { Name = "BooruGalleryPlaceholder", Classes = { "workspace-meta" }, TextAlignment = TextAlignment.Center,
         TextWrapping = TextWrapping.Wrap, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     private readonly Border _stage = new() { Name = "BooruGalleryStage", Focusable = true, IsTabStop = true, ClipToBounds = true, MinHeight = 320 };
-    internal const string StageBackground = "Workspace.Raised";
+    internal const string StageBackground = "Workspace.Elevation.E0";
     private readonly BooruGalleryToolbar _toolbar = new("BooruGallery") { IsVisible = false };
     private readonly PointerFocusReclaim _toolbarFocus;
     private readonly BooruGalleryTags _tags = new();
-    private readonly TextBlock _status = new() { Name = "BooruGalleryStatus", TextWrapping = TextWrapping.Wrap, Classes = { "workspace-meta" } };
+    private readonly TextBlock _status = new() { Name = "BooruGalleryStatus", TextWrapping = TextWrapping.Wrap, Classes = { "workspace-meta", "tnum" } };
     private readonly ContentControl _left = new() { Name = "BooruGalleryDockLeft", IsVisible = false };
     private readonly ContentControl _right = new() { Name = "BooruGalleryDockRight", IsVisible = false };
     private readonly ContentControl _bottom = new() { Name = "BooruGalleryDockBottom", IsVisible = false };
@@ -117,6 +117,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
             && Treatment?.Invoke(row.Post) != BooruPreviewTreatment.Hide);
         _stage.Child = new Panel { Children = { _presentation, _placeholder, focusRing } };
         _stage[!BackgroundProperty] = new DynamicResourceExtension(StageBackground);
+        _stage[!CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Card");
         AddHandler(KeyDownEvent, (_, e) => RouteKey(e), RoutingStrategies.Tunnel);
         _stage.Classes.Add("booru-stage");
         AutomationProperties.SetControlTypeOverride(_stage, AutomationControlType.Image);

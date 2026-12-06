@@ -42,7 +42,7 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
     private readonly BooruGalleryToolbar _toolbar = new("BooruViewer", popout: true);
     private readonly BooruGalleryTags _tags = new();
     private readonly BooruAttribution _attribution = new();
-    private readonly TextBlock _caption = new() { Name = "BooruViewerCaption", Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _caption = new() { Name = "BooruViewerCaption", Classes = { "workspace-meta", "tnum" }, TextWrapping = TextWrapping.Wrap };
     private byte[]? _shownBytes;
     private GalleryEntry? _shownEntry;
     private BooruPreviewState? _shownPreview;
