@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -34,7 +35,8 @@ public partial class MainWindow
     private void InitializeFooterDisplays()
     {
         _footerNavigationMenu = new ContextMenuHost(WorkspaceNavigation, ComposeFooterDisplayMenu,
-            acceptSource: source => IsFooterMenuSource(source, WorkspaceNavigation));
+            // The status strip sits inside the band; its own menu host owns clicks on it.
+            acceptSource: source => IsFooterMenuSource(source, WorkspaceNavigation) && !IsInside(source, WorkspaceStatusBar));
         _footerStatusMenu = new ContextMenuHost(WorkspaceStatusBar, ComposeFooterDisplayMenu,
             fallbackFocus: () => WorkspaceNavigation.Focus(),
             acceptSource: source => IsFooterMenuSource(source, WorkspaceStatusBar));
@@ -77,6 +79,9 @@ public partial class MainWindow
         ContextMenuHost? host = surface == WorkspaceNavigation ? _footerNavigationMenu : _footerStatusMenu;
         if (host?.OpenMenu == null) host?.Show(atPointer: true);
     }
+
+    private static bool IsInside(object? source, Control surface) =>
+        source is Visual visual && visual.GetSelfAndVisualAncestors().Contains(surface);
 
     private ContextMenuBuilder? ComposeFooterDisplayMenu()
     {
@@ -130,8 +135,8 @@ public partial class MainWindow
         bool showStatus = WorkspaceStatus.IsVisible || FooterNetworkRate.IsVisible
             || FooterDiskRate.IsVisible || WorkspaceStoreWarningButton.IsVisible || _updateNotice?.IsVisible == true;
         if (!showStatus) _footerStatusMenu?.Close();
-        // The status row shares the footer bar with the navigation, so the bar follows the navigation.
-        WorkspaceStatusBar.IsVisible = WorkspaceNavigation.IsVisible;
+        // The status strip hides on its own when no status display is on; the navigation band keeps its row.
+        WorkspaceStatusBar.IsVisible = WorkspaceNavigation.IsVisible && showStatus;
         WorkspaceRoot.RowDefinitions[2].Height = new GridLength(WorkspaceNavigation.IsVisible ? FooterHeight : 0);
         UpdateSpeedSamplingState();
     }

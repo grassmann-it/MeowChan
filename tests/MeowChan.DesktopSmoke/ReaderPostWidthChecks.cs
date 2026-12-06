@@ -115,7 +115,7 @@ internal static class ReaderPostWidthChecks
                     offset => scroll.Offset = new Vector(0, offset), () => scroll.Offset.Y);
                 return;
             }
-            var footer = window.FindControl<Border>("WorkspaceStatusBar")!;
+            var footer = window.FindControl<Border>("WorkspaceNavigation")!;
             var footerButtons = window.FindControl<StackPanel>("WorkspaceNavigationButtons")!;
             var mode = window.FindControl<ComboBox>("WorkspaceModeComboBox")!;
             var header = window.FindControl<Grid>("WorkspaceTitleBar")!;

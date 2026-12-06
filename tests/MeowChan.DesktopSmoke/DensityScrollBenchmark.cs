@@ -20,7 +20,7 @@ internal static class DensityScrollBenchmark
         var body = window.FindControl<Grid>("WorkspaceBody")!;
         var table = window.FindControl<DataGrid>("ThreadsDataGrid")!;
         var title = window.FindControl<Border>("WorkspaceTitleBarFrame")!;
-        var footer = window.FindControl<Border>("WorkspaceStatusBar")!;
+        var footer = window.FindControl<Border>("WorkspaceNavigation")!;
         var intake = window.FindControl<TextBox>("UrlInput")!;
         var add = window.FindControl<Button>("AddUrlButton")!;
         var footerButtons = window.FindControl<StackPanel>("WorkspaceNavigationButtons")!;
