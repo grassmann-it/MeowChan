@@ -53,7 +53,7 @@ internal sealed class ReaderDayCalendarView : StackPanel
 
         _host.Child = _grid;
         _host.Padding = new Thickness(WorkspaceMetrics.Space4);
-        _host.CornerRadius = new CornerRadius(WorkspaceMetrics.Space4);
+        _host[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
         AutomationProperties.SetAutomationId(_host, "ReaderDayCalendarGrid");
         _host.AddHandler(KeyDownEvent, OnGridKeyDown, RoutingStrategies.Tunnel);
         _host.GotFocus += (_, _) => RefreshCursor();
@@ -123,12 +123,13 @@ internal sealed class ReaderDayCalendarView : StackPanel
 
     private Control BuildQuickRow()
     {
-        WrapPanel row = new() { ItemSpacing = WorkspaceMetrics.Space4, LineSpacing = WorkspaceMetrics.Space4 };
-        AutomationProperties.SetAutomationId(row, "ReaderDayCalendarQuick");
+        StackPanel quick = new() { Spacing = WorkspaceMetrics.Space4 };
+        AutomationProperties.SetAutomationId(quick, "ReaderDayCalendarQuick");
 
-        Button Quick(Button button, string id, string textKey, Action run)
+        WrapPanel anchors = new() { ItemSpacing = WorkspaceMetrics.Space4, LineSpacing = WorkspaceMetrics.Space4 };
+
+        void WireQuick(Button button, string id, Action run)
         {
-            button.Content = Texts.T(textKey);
             button.Classes.Add("subtle");
             AutomationProperties.SetAutomationId(button, id);
             button.Click += (_, _) =>
@@ -136,23 +137,77 @@ internal sealed class ReaderDayCalendarView : StackPanel
                 run();
                 _host.Focus();
             };
-            row.Children.Add(button);
-            return button;
+        }
+
+        void AddAnchor(string id, string textKey, Action run)
+        {
+            Button button = new() { Content = Texts.T(textKey) };
+            WireQuick(button, id, run);
+            anchors.Children.Add(button);
+        }
+
+        void ConfigureStep(Button button, string id, string textKey, bool forward, Action run)
+        {
+            string label = Texts.T(textKey);
+            Path chevron = WorkspaceIcons.Create(WorkspaceIcons.ChevronLeft);
+            chevron.VerticalAlignment = VerticalAlignment.Center;
+            if (forward)
+            {
+                chevron.RenderTransformOrigin = RelativePoint.Center;
+                chevron.RenderTransform = new ScaleTransform(-1, 1);
+            }
+
+            TextBlock text = new()
+            {
+                Text = label,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                TextWrapping = TextWrapping.NoWrap,
+                HorizontalAlignment = forward ? HorizontalAlignment.Right : HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+
+            Grid content = new()
+            {
+                ColumnDefinitions = new ColumnDefinitions(forward ? "*,Auto" : "Auto,*"),
+                ColumnSpacing = WorkspaceTokens.Space(2),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(chevron, forward ? 1 : 0);
+            Grid.SetColumn(text, forward ? 0 : 1);
+            content.Children.Add(chevron);
+            content.Children.Add(text);
+
+            button.Content = content;
+            button.HorizontalAlignment = HorizontalAlignment.Stretch;
+            button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            AutomationProperties.SetName(button, label);
+            ToolTip.SetTip(button, label);
+            ToolTip.SetShowOnDisabled(button, true);
+            WireQuick(button, id, run);
         }
 
         if (_model.TotalDays > 1)
-            Quick(new Button(), "ReaderDayCalendarFirst", "readerThreadInfo.cal.first", () => MoveTo(_model.FirstActiveDay));
+            AddAnchor("ReaderDayCalendarFirst", "readerThreadInfo.cal.first", () => MoveTo(_model.FirstActiveDay));
         if (_model.ActiveDay is { } active)
-            Quick(new Button(), "ReaderDayCalendarCurrent", "readerThreadInfo.cal.current", () => MoveTo(active));
+            AddAnchor("ReaderDayCalendarCurrent", "readerThreadInfo.cal.current", () => MoveTo(active));
+        if (_model.TotalDays > 1)
+            AddAnchor("ReaderDayCalendarLast", "readerThreadInfo.cal.last", () => MoveTo(_model.LastActiveDay));
+        if (anchors.Children.Count > 0) quick.Children.Add(anchors);
+
         if (_model.TotalDays > 1)
         {
-            Quick(new Button(), "ReaderDayCalendarLast", "readerThreadInfo.cal.last", () => MoveTo(_model.LastActiveDay));
-            Quick(_previousActive, "ReaderDayCalendarPreviousActive", "readerThreadInfo.cal.prevActive",
+            Grid stepRow = new() { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = WorkspaceMetrics.Space4 };
+            ConfigureStep(_previousActive, "ReaderDayCalendarPreviousActive", "readerThreadInfo.cal.prevActive", forward: false,
                 () => MoveTo(_model.FindAdjacentActiveDay(_cursor, forward: false)));
-            Quick(_nextActive, "ReaderDayCalendarNextActive", "readerThreadInfo.cal.nextActive",
+            ConfigureStep(_nextActive, "ReaderDayCalendarNextActive", "readerThreadInfo.cal.nextActive", forward: true,
                 () => MoveTo(_model.FindAdjacentActiveDay(_cursor, forward: true)));
+            Grid.SetColumn(_nextActive, 1);
+            stepRow.Children.Add(_previousActive);
+            stepRow.Children.Add(_nextActive);
+            quick.Children.Add(stepRow);
         }
-        return row;
+        return quick;
     }
 
     private Control BuildLegendRow()
@@ -170,8 +225,9 @@ internal sealed class ReaderDayCalendarView : StackPanel
             Border swatch = WorkspaceChips.MarkReadOnly(new Border
             {
                 Width = WorkspaceMetrics.Space12, Height = WorkspaceMetrics.Space12,
-                CornerRadius = new CornerRadius(2), Opacity = IntensityOpacity[level - 1], IsHitTestVisible = false
+                Opacity = IntensityOpacity[level - 1], IsHitTestVisible = false
             });
+            swatch[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Micro");
             swatch[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Accent");
             legend.Children.Add(swatch);
         }
@@ -233,18 +289,42 @@ internal sealed class ReaderDayCalendarView : StackPanel
 
     private Control BuildCell(ReaderCalendarCell cell)
     {
-        Grid root = new() { Margin = new Thickness(2) };
+        double cellGap = WorkspaceTokens.Space(2);
+        Grid root = new() { Margin = new Thickness(cellGap) };
         bool active = cell.InMonth && cell.PostCount > 0;
+        Border? highIntensityHover = null;
 
         if (active)
         {
-            Border fill = new() { CornerRadius = new CornerRadius(WorkspaceMetrics.Space4), Opacity = IntensityOpacity[cell.Intensity - 1],
-                IsHitTestVisible = false };
+            root.Cursor = PointerCursors.Hand;
+            Border hover = new()
+            {
+                BorderThickness = new Thickness(cell.Intensity >= 3 && cell.IsActiveDay ? 2 : 1),
+                IsHitTestVisible = false,
+                IsVisible = false
+            };
+            hover[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
+            if (cell.Intensity <= 2)
+            {
+                hover[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Hover");
+                hover[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.Accent");
+                root.Children.Add(hover);
+            }
+            else
+            {
+                hover[!Border.BorderBrushProperty] = new DynamicResourceExtension(cell.IsActiveDay ? "Workspace.AccentHover" : "Workspace.Accent");
+                highIntensityHover = hover;
+            }
+            root.PointerEntered += (_, _) => hover.IsVisible = true;
+            root.PointerExited += (_, _) => hover.IsVisible = false;
+
+            Border fill = new() { Opacity = IntensityOpacity[cell.Intensity - 1], IsHitTestVisible = false };
+            fill[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
             fill[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Accent");
             root.Children.Add(fill);
         }
 
-        StackPanel content = new() { Spacing = 0, Margin = new Thickness(2, WorkspaceMetrics.Space4),
+        StackPanel content = new() { Spacing = 0, Margin = new Thickness(cellGap, WorkspaceMetrics.Space4),
             HorizontalAlignment = HorizontalAlignment.Center, IsHitTestVisible = false };
         TextBlock number = new() { Text = cell.Date.Day.ToString(_culture), HorizontalAlignment = HorizontalAlignment.Center };
         number.Classes.Add("tnum");
@@ -254,7 +334,7 @@ internal sealed class ReaderDayCalendarView : StackPanel
         count.Classes.Add("tnum");
         if (!active) number.Classes.Add("workspace-meta");
         if (!cell.InMonth) number.Opacity = 0.4;
-        if (cell.Intensity == 4)
+        if (active && cell.Intensity == 4)
         {
             number[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.OnAccent");
             count[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.OnAccent");
@@ -265,16 +345,30 @@ internal sealed class ReaderDayCalendarView : StackPanel
 
         if (cell.InMonth && cell.IsActiveDay)
         {
-            Border outline = new() { BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(WorkspaceMetrics.Space4), IsHitTestVisible = false };
+            Border outline = new() { BorderThickness = new Thickness(2), IsHitTestVisible = false };
+            outline[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
             outline[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.Accent");
             root.Children.Add(outline);
         }
 
+        if (highIntensityHover != null) root.Children.Add(highIntensityHover);
+
         if (cell.InMonth)
         {
-            Border ring = new() { BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(WorkspaceMetrics.Space4),
-                IsHitTestVisible = false, IsVisible = false, Margin = new Thickness(2) };
-            ring[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.Text");
+            Border innerRing = new() { BorderThickness = new Thickness(1), IsHitTestVisible = false };
+            innerRing[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Micro");
+            innerRing[!Border.BorderBrushProperty] = new DynamicResourceExtension(cell.Intensity == 4 ? "Workspace.OnAccent" : "Workspace.Background");
+
+            Border ring = new()
+            {
+                BorderThickness = new Thickness(2),
+                Margin = new Thickness(0),
+                IsHitTestVisible = false,
+                IsVisible = false,
+                Child = innerRing
+            };
+            ring[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
+            ring[!Border.BorderBrushProperty] = new DynamicResourceExtension(cell.IsActiveDay ? "Workspace.Text" : "Workspace.Accent");
             root.Children.Add(ring);
             _rings[cell.Date] = ring;
 
