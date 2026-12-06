@@ -712,7 +712,7 @@ public sealed class HelpDocumentationTests
     public void MediaHelpMatchesSavedSortAndNarrowToolbarContracts()
     {
         string text = Plain(Section(Read(Help), "Images, search and navigation"));
-        Assert.Contains("The sort criterion and direction are saved for the next start; Random is not remembered", text);
+        Assert.Contains("The sort criterion and direction are saved for the next start. Random is not remembered", text);
         Assert.Contains("the next start returns to your last non-random criterion and direction", text);
         Config saved = new(); // Pure preferences: no profile is opened or saved.
         Assert.True(MediaSortPreference.Remember(saved, MediaLibrarySort.Size, MediaLibrarySortDirection.Reversed));
@@ -729,10 +729,8 @@ public sealed class HelpDocumentationTests
         Assert.Contains("_mediaPage.SaveSortAsync = (sort, direction) => sort == MediaLibrarySort.Random", mediaHost);
         Assert.Contains("MediaSortPreference.Remember(config, sort, direction)", mediaHost);
         Assert.Contains("_mediaPage.RestoreSort(savedSort, savedDirection)", Read("Desktop/Shell/MainWindow.Media.cs"));
-        Assert.Contains("In narrow windows the focus button, Refresh and Shuffle again move under More; Order stays visible", text);
-        Assert.Equal(new[] { "media.toolbar.focus", "media.toolbar.refresh", "media.toolbar.shuffle" },
-            MediaToolbarLayout.MovedUnderMore(MediaToolbarLayout.Level.Reduced));
-        Assert.False(MediaToolbarLayout.IsMovedUnderMore(MediaToolbarLayout.Level.Compact, "media.sort"));
+        Assert.Contains("Use the Page menu (Seitenmenü) for Refresh, Managed images…", text);
+        Assert.Contains("and direction stay at the right edge of the grid", text);
         foreach (WorkView view in Enum.GetValues<WorkView>())
             Assert.Equal(Presence.Required, WorkViewPolicy.Resolve("media.sort", view));
         foreach (string key in new[] { "media.queue.all", "media.matches.tag", "media.matches.stamp", "media.exportAll",
@@ -1151,7 +1149,7 @@ public sealed class HelpDocumentationTests
     public void MediaSortBarHelpMatchesTheImplementedCriteriaAndDirectionRules()
     {
         string text = Plain(Section(Read(Help), "Images, search and navigation"));
-        Match list = Capture(text, @"On Media, the Order selector \(German: Sortierung\) offers (?<sorts>.*?)\. Every order");
+        Match list = Capture(text, @"On Media, the Sort by selector \(German: Sortieren nach\) offers (?<sorts>.*?)\. Every order");
         string[] documented = Regex.Split(list.Groups["sorts"].Value, @",\s*|\s+and\s+");
         Dictionary<string, string> labels = MediaLibraryCatalog.Entries
             .Where(entry => entry.Key.StartsWith("media.sort.", StringComparison.Ordinal)
@@ -1160,7 +1158,7 @@ public sealed class HelpDocumentationTests
             .ToDictionary(entry => entry.Key, entry => entry.English, StringComparer.Ordinal);
         string Key(MediaLibrarySort sort) => sort switch
         {
-            MediaLibrarySort.ByThread => "media.sort.thread",
+            MediaLibrarySort.ByThread => "media.sort.captured",
             MediaLibrarySort.Newest => "media.sort.newest",
             MediaLibrarySort.Random => "media.sort.random",
             MediaLibrarySort.Captured => "media.sort.captured",
@@ -1172,7 +1170,13 @@ public sealed class HelpDocumentationTests
             MediaLibrarySort.Rating => "media.sort.rating",
             _ => throw new ArgumentOutOfRangeException(nameof(sort), sort, null)
         };
-        string[] expected = Enum.GetValues<MediaLibrarySort>().Select(sort => labels[Key(sort)]).ToArray();
+        MediaLibrarySort[] choices =
+        [
+            MediaLibrarySort.Captured, MediaLibrarySort.Newest, MediaLibrarySort.Random,
+            MediaLibrarySort.Name, MediaLibrarySort.Size, MediaLibrarySort.References,
+            MediaLibrarySort.TagCount, MediaLibrarySort.Rating, MediaLibrarySort.NaturalName
+        ];
+        string[] expected = choices.Select(sort => labels[Key(sort)]).ToArray();
         Assert.Equal(expected, documented);
         Assert.All(Enum.GetValues<MediaLibrarySort>(), sort => Assert.Equal(sort != MediaLibrarySort.Random, MediaLibraryView.HasDirection(sort)));
         Assert.Contains("Every order except Random has a direction toggle between its default and reversed order", text, StringComparison.Ordinal);

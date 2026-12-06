@@ -15,15 +15,7 @@ public sealed partial class MediaPage
         TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.None, VerticalAlignment = VerticalAlignment.Center
     };
     private readonly Border _matchScopeSlot = new() { Margin = new Thickness(2 * ToolbarGap, 0, 0, 0), IsVisible = false };
-    private MatchContextLine _statusContext = null!, _selectionContext = null!;
-
-    private void PlaceMatchScope()
-    {
-        MatchContextLine destination = _selectionShown ? _selectionContext : _statusContext;
-        if (ReferenceEquals(_matchScopeSlot.Parent, destination)) return;
-        if (_matchScopeSlot.Parent is Panel current) current.Children.Remove(_matchScopeSlot);
-        destination.Children.Add(_matchScopeSlot);
-    }
+    private MatchContextLine _statusContext = null!;
 
     private void UpdateMatchContext(string? caption, string? reserve)
     {
@@ -31,19 +23,17 @@ public sealed partial class MediaPage
         _stampScope.Text = caption;
         _stampScope.ReserveText = reserve;
         ToolTip.SetTip(_stampScope, caption);
-        (_matchScopeSlot.Parent as Panel)?.InvalidateMeasure();
+        _statusContext.InvalidateMeasure();
     }
 
     // The match count only uses the space left by the status or the index-building message.
     private sealed class MatchContextLine : Panel
     {
         private readonly Control _leading;
-        private readonly Func<bool>? _allowsScope;
 
-        internal MatchContextLine(Control leading, Func<bool>? allowsScope = null)
+        internal MatchContextLine(Control leading)
         {
             _leading = leading;
-            _allowsScope = allowsScope;
             Children.Add(leading);
         }
 
@@ -55,7 +45,7 @@ public sealed partial class MediaPage
 
             var slot = (Border)Children[1];
             var caption = (TextBlock)slot.Child!;
-            if (string.IsNullOrEmpty(caption.Text) || _allowsScope?.Invoke() == false)
+            if (string.IsNullOrEmpty(caption.Text))
             {
                 slot.IsVisible = false;
                 return occupied;

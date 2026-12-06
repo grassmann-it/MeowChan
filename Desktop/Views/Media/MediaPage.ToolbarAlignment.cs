@@ -1,36 +1,37 @@
-using System;
+using Avalonia;
 using Avalonia.Controls;
 
 namespace MeowChan;
 
-// The header and grid now share a real column beside the full-height sidebar (UX-LEDGER-27).
-// No synthetic sidebar-width reservation is needed. Search and order still depend only
-// on their row width/stage, never on the changing selection counter or building reason.
 public sealed partial class MediaPage
 {
-    private StackPanel? _toolbarQuery, _toolbarOrder, _toolbarEnd;
-    private double _gridRightReserve;
+    private StackPanel? _toolbarQuery, _toolbarView;
 
-    /// <summary>The room between the header's right edge and the grid card's right edge that the order keeps free beside the view tools (smokes).</summary>
-    internal double GridRightReserve => _gridRightReserve;
-
-    private void InstallToolbarAlignment(Grid tools, StackPanel query, StackPanel order, StackPanel right)
+    private void InstallToolbarAlignment(StackPanel query, StackPanel view)
     {
-        _toolbarQuery = query; _toolbarOrder = order; _toolbarEnd = right;
-        tools.SizeChanged += (_, e) => { if (e.WidthChanged) ApplyToolbarAlignment(); };
-        foreach (Control group in new Control[] { query, order, right })
-            group.SizeChanged += (_, e) => { if (e.WidthChanged) ApplyToolbarAlignment(); };
+        _toolbarQuery = query;
+        _toolbarView = view;
+        _pageHeader.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == MarginProperty) AlignToolbarToGrid();
+        };
+        ApplyToolbarAlignment(stacked: false);
     }
 
-    // The minimum of the view tools' column (the order ends at the grid's right edge) and whether the row has room for the "Sort" prefix.
-    private void ApplyToolbarAlignment()
+    // The title and toolbar share the center column with the raster. The raster uses a smaller inset beside a panel handle.
+    private void AlignToolbarToGrid()
     {
-        if (_toolbar is not { } row || _toolbarQuery is not { } query || _toolbarOrder is not { } order || _toolbarEnd is not { } end || _lifetime.IsCancellationRequested) return;
-        ApplySortPrefix();
-        ColumnDefinitions columns = row.ColumnDefinitions;
-        double rowWidth = row.Bounds.Width, filters = query.DesiredSize.Width, ordered = order.DesiredSize.Width, tools = end.DesiredSize.Width;
-        if (rowWidth <= 0 || tools <= 0) return;
-        double minimum = MediaToolbarLayout.ViewToolsColumnMin(_gridRightReserve, tools, MediaToolbarLayout.Slack(rowWidth, filters, ordered, tools));
-        if (Math.Abs(columns[4].MinWidth - minimum) >= 0.5) columns[4].MinWidth = minimum;
+        if (_toolbar is { } toolbar && _bodySurface is { } surface)
+            toolbar.Margin = new Thickness(0, 0, surface.Margin.Right - _pageHeader.Margin.Right, 0);
+    }
+
+    private void ApplyToolbarAlignment(bool stacked)
+    {
+        if (_toolbar is not { } toolbar || _toolbarView is not { } view) return;
+        toolbar.ColumnDefinitions[2].MinWidth = stacked ? 0 : MediaToolbarLayout.GroupGap;
+        Avalonia.Controls.Grid.SetColumn(view, stacked ? 0 : 3);
+        Avalonia.Controls.Grid.SetColumnSpan(view, stacked ? 4 : 1);
+        Avalonia.Controls.Grid.SetRow(view, stacked ? 1 : 0);
+        view.Margin = stacked ? new Thickness(0, ToolbarGap, 0, 0) : default;
     }
 }

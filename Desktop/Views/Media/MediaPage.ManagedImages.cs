@@ -4,7 +4,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
@@ -13,17 +12,17 @@ using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
 using MeowChan.Gallery;
 using MeowChan.Import;
-using Ursa.Controls;
 
 namespace MeowChan;
 
 public sealed partial class MediaPage
 {
-    private readonly PageHeader _mediaTitleBar = new()
+    private readonly PageHeader _mediaTitleBar = new() { Name = "MediaTitleBar", Classes = { PageHeader.ToolbarHeaderClass } };
+    private readonly StackPanel _mediaTitleText = new() { Classes = { "workspace-page-header" } };
+    private readonly StackPanel _mediaHeaderActions = new()
     {
-        Name = "MediaTitleBar", Classes = { PageHeader.ToolbarHeaderClass }, InlineOverflow = true
+        Name = "MediaHeaderActions", Orientation = Orientation.Horizontal, Spacing = ToolbarGap, VerticalAlignment = VerticalAlignment.Top
     };
-    private readonly ActionToolBar _mediaHeaderActions = new() { Name = "MediaHeaderActions", VerticalAlignment = VerticalAlignment.Top };
     private readonly Button _managedImages = new()
     {
         Name = "MediaManagedImages", IsVisible = false,
@@ -35,18 +34,21 @@ public sealed partial class MediaPage
 
     private Control BuildMediaTitleBar()
     {
-        StackPanel title = new()
-        {
-            Classes = { "workspace-page-header" },
-            Children = { _title, _subtitle }
-        };
-        _managedImages.Classes.Add("primary");
-        ToolBar.SetOverflowMode(_managedImages, OverflowMode.AsNeeded);
-        PageHeader.SetRole(title, PageHeaderRole.Title);
+        _mediaTitleText.Children.AddRange([_title, _subtitle]);
+        PageHeader.SetRole(_mediaTitleText, PageHeaderRole.Title);
         PageHeader.SetRole(_mediaHeaderActions, PageHeaderRole.Actions);
-        _mediaHeaderActions.Items.Add(_managedImages);
-        _mediaTitleBar.Children.Add(title);
+        foreach (Button tool in PageHeaderTools())
+        {
+            StyleToolbarButton(tool);
+            _mediaHeaderActions.Children.Add(tool);
+        }
+        StyleToolbarButton(_more);
+        _mediaHeaderActions.Children.Add(_more);
+        _mediaTitleBar.Children.Add(_mediaTitleText);
         _mediaTitleBar.Children.Add(_mediaHeaderActions);
+        _mediaTitleBar.SizeChanged += (_, e) => { if (e.WidthChanged) ScheduleHeaderFit(); };
+        _mediaTitleText.SizeChanged += (_, e) => { if (e.WidthChanged) ScheduleHeaderFit(); };
+        AttachToolbarCustomizer(_mediaTitleBar);
         AutomationProperties.SetAutomationId(_managedImages, _managedImages.Name);
         _managedImages.Click += (_, _) =>
         {
@@ -62,8 +64,8 @@ public sealed partial class MediaPage
         _openManagedImages = open;
         _copyManagedImage = copy;
         _trashExistingMedia = trashExisting;
-        _managedImages.IsVisible = true;
         _managedImages.IsEnabled = _available;
+        RefreshWorkView();
     }
 
     private void LocalizeManagedImages()
@@ -72,6 +74,7 @@ public sealed partial class MediaPage
         _managedImages.Content = name;
         CommandBindings.EnsureIconBeforeText(_managedImages, "folder"); // "image" already means "Open in gallery" (rule 2.3)
         AutomationProperties.SetName(_managedImages, name);
+        ToolTip.SetTip(_managedImages, name);
     }
 
     private void AddOwnedMediaMenuItems(List<Control> items, MediaMenuSession session, MediaLibraryEntry entry,

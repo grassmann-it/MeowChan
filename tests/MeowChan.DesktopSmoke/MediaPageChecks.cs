@@ -1062,10 +1062,14 @@ internal static partial class MediaPageChecks
             await page.BuildTask.WaitAsync(Deadline);
             Require(media.Classes.Contains("selected") && !archive.Classes.Contains("selected"), "Media navigation is not marked as selected.");
             Require(C<TextBlock>(page, "MediaEmpty").IsVisible, "An empty archive must say that there are no saved media.");
-            // The empty state is the sentence and one primary action (like the empty Downloads list): no filters, counters, selection row or other actions.
+            // The empty state offers an import and keeps the separate title menu reachable.
             Button goDownloads = C<Button>(page, "MediaGoDownloads");
             Require(goDownloads.IsEffectivelyVisible && AutomationProperties.GetName(goDownloads) == Texts.T("nav.goDownloads"),
                 "The empty media page did not offer a labelled Downloads button.");
+            Button importFiles = C<Button>(page, "MediaImportFiles"), more = C<Button>(page, "MediaMore");
+            Require(importFiles.IsEffectivelyVisible && importFiles.Classes.Contains("primary") && !goDownloads.Classes.Contains("primary")
+                && more.IsEffectivelyVisible && page.HeaderMoreIds.Contains("media.toolbar.refresh"),
+                "Import must lead the empty state and Refresh must stay available in the title menu.");
             Require(!C<Avalonia.Controls.Primitives.ToggleButton>(page, "MediaFilters").IsEffectivelyVisible && !C<ComboBox>(page, "MediaSort").IsEffectivelyVisible
                 && !C<TextBlock>(page, "MediaStatus").IsEffectivelyVisible && !C<Control>(page, "MediaSelectionRow").IsEffectivelyVisible
                 && !C<Button>(page, "MediaExportAll").IsEffectivelyVisible && !C<Button>(page, "MediaRefresh").IsEffectivelyVisible,

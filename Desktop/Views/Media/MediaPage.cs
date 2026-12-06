@@ -291,6 +291,7 @@ public sealed partial class MediaPage : UserControl
             // Do not let an earlier gallery return overwrite it while the next gallery is resolving.
             EndPendingReturn();
             _selectionStamp++;
+            CloseSelectionMenu();
             ShowSelectionNote(null);
             UpdateSelectionBar();
             OnPanelSelectionChanged(e);
@@ -876,6 +877,7 @@ public sealed partial class MediaPage : UserControl
         ViewKeep? keep = input.KeepView ? CaptureView() : null;
         MediaLibraryTileKey? focusedTile = input.KeepView ? CaptureTileFocus() : null;
         PresentCount++;
+        CloseSelectionMenu();
         NoteRows(input, result);
         NoteTagDelta(input, result);
         InvalidateSharedMediaMenu();
@@ -941,6 +943,9 @@ public sealed partial class MediaPage : UserControl
         if (focusedTile is { } key) QueueVisibleTileFocus(key, NavigationMethod.Unspecified);
     }
 
+    private Button? EmptyPrimaryAction => _emptyActions.Children.OfType<Button>()
+        .FirstOrDefault(button => button.IsEffectivelyVisible && button.Classes.Contains("primary"));
+
     private void UpdateStatus()
     {
         UpdateSizeOverview();
@@ -955,13 +960,14 @@ public sealed partial class MediaPage : UserControl
         _emptyState.IsVisible = showEmpty;
         // An empty library points to Downloads and Archive; a filter that matches nothing offers to reset it (C3).
         _emptyActions.IsVisible = showEmpty;
-        _goDownloads.IsVisible = !_filterActive && !boundaryEmpty;
+        _goDownloads.IsVisible = !_filterActive && !boundaryEmpty && GoToDownloadsRequested != null;
         _importFiles.IsVisible = !_filterActive && !boundaryEmpty && ImportFilesRequested != null;
         _linkFolder.IsVisible = !_filterActive && !boundaryEmpty && LinkFolderRequested != null;
         _emptyHelp.IsVisible = showEmpty && !_filterActive && !boundaryEmpty && (ImportFilesRequested != null || LinkFolderRequested != null);
         // An empty library shows the sentence and its action only; with a filter the filters stay, since they are the way out.
         _headerBody.IsVisible = !(showEmpty && !_filterActive);
-        PlaceHeaderMore(emptyLibrary: !_headerBody.IsVisible);
+        _linkFolder.Classes.Set("primary", _linkFolder.IsVisible && !_importFiles.IsVisible);
+        _goDownloads.Classes.Set("primary", _goDownloads.IsVisible && !_importFiles.IsVisible && !_linkFolder.IsVisible);
         _emptyReset.IsVisible = _filterActive;
         // AP2/A6: a file name that matches nothing here can be tried in Archive in one step.
         string name = _nameFilter.Text ?? string.Empty;
@@ -1004,6 +1010,7 @@ public sealed partial class MediaPage : UserControl
         if (_snapshot == null && _building == null && !_failed && !_available) parts.Add(Texts.T("media.notReady"));
         if (CacheLimitNote() is { } note) parts.Add(note);
         _status.Text = string.Join(" · ", parts);
+        ToolTip.SetTip(_status, _status.Text);
         UpdateStatusAttention(); // MP5: a status line the layout left out still shows what is not a count
         RefreshFocusRow();
     }
@@ -1920,6 +1927,13 @@ public sealed partial class MediaPage : UserControl
 
     private void Localize()
     {
+        if (_more.Flyout?.IsOpen == true)
+        {
+            bool menuFocused = HeaderFocusedAction() != null;
+            _more.Flyout.Hide();
+            if (menuFocused) _more.Focus(NavigationMethod.Tab);
+        }
+        CloseSelectionMenu();
         _localizing = true;
         try
         {

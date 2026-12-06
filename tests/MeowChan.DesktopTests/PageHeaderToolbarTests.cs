@@ -228,7 +228,7 @@ public sealed class PageHeaderToolbarTests
     }
 
     [Fact]
-    public void TheMediaTitleRowUsesTheSharedPageHeaderAndActionToolbar() => BooruComponentDispatcher.Run(() =>
+    public void TheMediaTitleRowUsesTheSharedPageHeaderAndOnePageMenu() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         MediaPage page = new(_ => throw new InvalidOperationException("The header does not need archive data."));
@@ -239,18 +239,19 @@ public sealed class PageHeaderToolbarTests
             page.IsAvailable = true;
             PageHeader header = Assert.IsType<PageHeader>(page.FindControl<Control>("MediaTitleBar"));
             Assert.Contains(PageHeader.ToolbarHeaderClass, header.Classes);
-            Assert.True(header.InlineOverflow);
             StackPanel title = Assert.Single(header.Children.OfType<StackPanel>(), panel => panel.Classes.Contains("workspace-page-header"));
             Assert.Equal(PageHeaderRole.Title, PageHeader.GetRole(title));
             Assert.Contains(title.Children.OfType<TextBlock>(), text => text.Text == Texts.T("media.title"));
             Assert.Contains(title.Children.OfType<TextBlock>(), text => text.Text == Texts.T("media.subtitle"));
 
-            ActionToolBar actions = Assert.IsType<ActionToolBar>(page.FindControl<Control>("MediaHeaderActions"));
+            StackPanel actions = Assert.IsType<StackPanel>(page.FindControl<Control>("MediaHeaderActions"));
             Assert.Equal(PageHeaderRole.Actions, PageHeader.GetRole(actions));
+            Assert.Equal("MediaMore", Assert.Single(actions.Children.Where(control => control.IsVisible)).Name);
             Button managed = page.FindControl<Button>("MediaManagedImages")!;
-            Assert.Same(managed, Assert.Single(actions.Items.OfType<Button>()));
-            Assert.Contains("primary", managed.Classes);
-            Assert.Equal(OverflowMode.AsNeeded, ToolBar.GetOverflowMode(managed));
+            Assert.Contains(managed, actions.Children);
+            Assert.False(managed.IsVisible);
+            Assert.Contains("media.toolbar.managed-images", page.HeaderMoreIds);
+
         }
         finally { page.EndLifetime(); }
     });

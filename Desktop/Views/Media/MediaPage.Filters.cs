@@ -342,7 +342,7 @@ public sealed partial class MediaPage
         // One line is as high as a button (Workspace.Size.Control, 32): the selection actions swap with this line in the same place (MediaPage.Selection.cs).
         // The minimum line height centres a one-line text in that height; a status that needs two lines (a narrow window, a long language) gets
         // both: a WrapPanel's ItemHeight measured it into one line's height and its second line vanished (narrow-window sweep, 16.11.2026).
-        MinLineWrapPanel row = new() { ItemSpacing = 8, LineSpacing = 2 };
+        MinLineWrapPanel row = new() { ItemSpacing = ToolbarGap, LineSpacing = 2, KeepPairOnOneLine = true };
         row[!Layoutable.MinHeightProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Size.Control");
         row[!MinLineWrapPanel.MinLineHeightProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Size.Control");
         status.VerticalAlignment = VerticalAlignment.Center;

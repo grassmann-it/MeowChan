@@ -265,9 +265,9 @@ public sealed class MediaRejectWorkflowTests
             await window2.MediaRejectsLoadTaskForTests;
             Assert.Equal(2, page.Tiles.Count);
             Assert.True(page.RejectsOnlyCheck.IsVisible);
-            Assert.True(page.RejectsFilterToggle.IsVisible);
+            Assert.DoesNotContain(page.ToolbarRow.GetVisualDescendants(), control => (control as Control)?.Name == "MediaRejectsFilter");
 
-            page.RejectsFilterToggle.IsChecked = true;
+            page.RejectsOnlyCheck.IsChecked = true;
             await page.PresentTask;
             window2.UpdateLayout();
 
@@ -431,11 +431,11 @@ public sealed class MediaRejectWorkflowTests
     });
 
     [Fact]
-    public void NarrowToolbarHidesInlineRejectToggleWhileKeepingFilterSurfaceAndChip() =>
+    public void TheRejectFilterLivesInTheFilterSurfaceAndChipAtEveryWidth() =>
         RateAndTagWindowFixture.RunMediaPage(async (window, page, _) =>
         {
             await window.MediaRejectsLoadTaskForTests;
-            Assert.True(page.RejectsFilterToggle.IsVisible);
+            Assert.DoesNotContain(page.ToolbarRow.GetVisualDescendants(), control => (control as Control)?.Name == "MediaRejectsFilter");
             Assert.True(page.RejectsOnlyCheck.IsVisible);
 
             page.SetRejectsOnly(true);
@@ -443,10 +443,9 @@ public sealed class MediaRejectWorkflowTests
             Assert.Equal(1, page.ActiveFilterCount);
 
             page.ApplyToolbarWidth(760);
-            await BooruTestSupport.WaitAsync(() => !page.RejectsFilterToggle.IsVisible, "narrow toolbar to hide inline rejects toggle");
             window.UpdateLayout();
 
-            Assert.False(page.RejectsFilterToggle.IsVisible);
+            Assert.DoesNotContain(page.ToolbarRow.GetVisualDescendants(), control => (control as Control)?.Name == "MediaRejectsFilter");
             Assert.True(page.RejectsOnlyCheck.IsVisible);
             Assert.True(page.RejectsOnlyCheck.IsChecked);
             Assert.Equal(1, page.ActiveFilterCount);

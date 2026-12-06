@@ -330,8 +330,6 @@ public sealed partial class MediaPage
         surface.Margin = new Thickness(leftBlock ? density.SpaceControlGap : density.SpacePageInset, 0,
             rightBlock ? density.SpaceControlGap : density.SpacePageInset, density.MediaGridGap);
         _panelCollapsed = panelColumns.CollapsedByWidth;
-        // The page title is now a sibling row above the body; the body keeps only the grid/sidebar columns.
-        _gridRightReserve = MediaToolbarLayout.GridRightReserve(0, SidebarMargin, SidebarMargin);
         bool focusLost = !panelShown && _panelShown && _panel?.IsKeyboardFocusWithin == true;
         if (panelShown) { ReaderMediaSidebar created = EnsurePanel(); if (!content.Children.Contains(created)) content.Children.Add(created); }
         if (_panel is { } panel)
@@ -352,7 +350,7 @@ public sealed partial class MediaPage
             OnPanelShownChanged(panelShown);
         }
         if (_panel is { } aligned) AlignPanel(aligned, panelRight, edge);
-        ApplyToolbarAlignment();
+        AlignToolbarToGrid();
         ReapplyToolbarLabels(force: false);
         if (focusLost || tagFocusLost) FocusGrid();
         SyncMediaDock(); // BD-06: the tiles decide whether the dock exists
@@ -411,6 +409,8 @@ public sealed partial class MediaPage
     {
         bool attention = _unavailableAlbumMembers > 0 || _boundaryHidden > 0 || _failed || _snapshot == null
             || (_snapshot is { Complete: false } && _building == null) || CacheLimitNote() != null;
+        _status.TextWrapping = attention ? Avalonia.Media.TextWrapping.Wrap : Avalonia.Media.TextWrapping.NoWrap;
+        _status.TextTrimming = attention ? Avalonia.Media.TextTrimming.None : Avalonia.Media.TextTrimming.CharacterEllipsis;
         if (attention == _statusAttention) return;
         _statusAttention = attention;
         ApplyLayoutPlan();

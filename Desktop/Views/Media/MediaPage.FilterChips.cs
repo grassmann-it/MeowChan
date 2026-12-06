@@ -34,7 +34,7 @@ public sealed partial class MediaPage
     // "+ Filter": the picker over every field (types, sounds, sources, boards, ratings, flags and the own tags), behind the last chip.
     private readonly FilterTermPicker _filterAdd = new() { Name = "MediaFilterAdd" };
     // A filter that matches nothing offers the way back in the empty grid as well.
-    private readonly Button _emptyReset = new() { Name = "MediaEmptyReset", IsVisible = false };
+    private readonly Button _emptyReset = new() { Name = "MediaEmptyReset", IsVisible = false, Classes = { "primary" } };
     private readonly Button _emptySearchInArchive = new() { Name = "MediaEmptySearchInArchive", IsVisible = false };
     private ContextMenuHost? _filterChipRowMenu;
     private string[] _renderedChips = Array.Empty<string>();

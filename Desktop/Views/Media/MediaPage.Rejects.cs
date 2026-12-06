@@ -5,8 +5,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
-using Avalonia.Layout;
 using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
@@ -22,14 +20,6 @@ namespace MeowChan;
 public sealed partial class MediaPage
 {
     private readonly CheckBox _rejectsOnlyCheck = new() { Name = "MediaRejectsOnly", IsVisible = false };
-    private readonly ToggleButton _rejectsFilterToggle = new()
-    {
-        Name = "MediaRejectsFilter",
-        IsVisible = false,
-        VerticalAlignment = VerticalAlignment.Center,
-        MinHeight = WorkspaceMetrics.InputHeight,
-        Classes = { "bar-flat", "toolbar-toggle" }
-    };
     private static readonly MediaContentBoundary NonProviderRejectBoundary = new(null, null);
     private bool _rejectsOnly;
     private long? _knownRejectRevision;
@@ -58,7 +48,6 @@ public sealed partial class MediaPage
 
     internal bool RejectsOnly => _rejectsOnly;
     internal CheckBox RejectsOnlyCheck => _rejectsOnlyCheck;
-    internal ToggleButton RejectsFilterToggle => _rejectsFilterToggle;
 
     private bool RejectsWired => ReadMediaRejectRevision != null && LoadMediaRejectsAsync != null && IsMediaRejected != null;
 
@@ -144,16 +133,6 @@ public sealed partial class MediaPage
         };
     }
 
-    private void AttachRejectsToolbarControl(StackPanel query)
-    {
-        AutomationProperties.SetAutomationId(_rejectsFilterToggle, _rejectsFilterToggle.Name);
-        _rejectsFilterToggle.IsCheckedChanged += (_, _) =>
-        {
-            if (!_localizing) SetRejectsOnly(_rejectsFilterToggle.IsChecked == true);
-        };
-        query.Children.Add(_rejectsFilterToggle);
-    }
-
     private void ResetRejectsFilterState() => _rejectsOnly = false;
 
     private void SyncRejectControls()
@@ -163,20 +142,12 @@ public sealed partial class MediaPage
         try
         {
             _rejectsOnlyCheck.IsChecked = _rejectsOnly;
-            _rejectsFilterToggle.IsChecked = _rejectsOnly;
         }
         finally { _localizing = localizing; }
         SyncRejectControlsVisibility();
     }
 
-    private void SyncRejectControlsVisibility()
-    {
-        _rejectsOnlyCheck.IsVisible = RejectsWired;
-        if (!RejectsWired) _rejectsFilterToggle.IsVisible = false;
-    }
-
-    private void UpdateRejectsToolbarVisibility() =>
-        _rejectsFilterToggle.IsVisible = RejectsWired && _toolbarLevel == MediaToolbarLayout.Level.Wide;
+    private void SyncRejectControlsVisibility() => _rejectsOnlyCheck.IsVisible = RejectsWired;
 
     private void LocalizeRejects()
     {
@@ -186,11 +157,6 @@ public sealed partial class MediaPage
         AutomationProperties.SetName(_rejectsOnlyCheck, label);
         AutomationProperties.SetHelpText(_rejectsOnlyCheck, hint);
         ToolTip.SetTip(_rejectsOnlyCheck, hint);
-        _rejectsFilterToggle.Content = label;
-        CommandBindings.EnsureIconBeforeText(_rejectsFilterToggle, MediaRejectMenu.Icon);
-        AutomationProperties.SetName(_rejectsFilterToggle, label);
-        AutomationProperties.SetHelpText(_rejectsFilterToggle, hint);
-        ToolTip.SetTip(_rejectsFilterToggle, hint);
         SyncRejectControls();
         RefreshRejectBadges();
     }

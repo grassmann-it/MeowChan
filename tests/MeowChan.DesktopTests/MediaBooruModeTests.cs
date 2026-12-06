@@ -122,7 +122,7 @@ public sealed class MediaBooruModeTests : IDisposable
             Assert.True(WorkViewPolicy.Get("media.selection.queue").OverflowOrder < WorkViewPolicy.Get("media.selection.tag").OverflowOrder);
             Assert.Equal(Presence.Direct, WorkViewPolicy.Resolve("media.selection.queue", WorkView.Simple));
             StackPanel selection = Assert.Single(page.GetLogicalDescendants().OfType<StackPanel>(), row => row.Name == "MediaSelectionActions");
-            Assert.Equal(["media.selection.queue", "media.selection.tag"],
+            Assert.Equal(["media.selection.tag", "media.selection.queue"],
                 selection.Children.Select(WorkViewElement.GetId).Where(id => id is "media.selection.queue" or "media.selection.tag"));
         }
         finally { page.EndLifetime(); }
@@ -172,7 +172,7 @@ public sealed class MediaBooruModeTests : IDisposable
                 page.ApplyWorkView(view, viewChanged: false);
                 Assert.DoesNotContain("media.toolbar.booru", page.HeaderMoreIds);
                 flyout.ShowAt(more);
-                Assert.Equal(page.HeaderMoreIds.Count, flyout.Items.OfType<MenuItem>().Count());
+                Assert.Equal(page.HeaderMoreIds.Count, flyout.Items.OfType<MenuItem>().Count(item => item.Name != "MediaMenuSection"));
                 Assert.DoesNotContain(flyout.Items.OfType<MenuItem>(), entry => entry.Name == "MediaBooruOpen");
                 flyout.Hide();
                 Assert.False(item.Command.CanExecute(null));

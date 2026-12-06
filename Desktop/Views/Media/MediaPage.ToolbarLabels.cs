@@ -11,7 +11,6 @@ public sealed partial class MediaPage
 {
     private readonly MediaToolbarLabels.SidebarContent _tagsLabelContent = new();
     private readonly MediaToolbarLabels.SidebarContent _mediaLabelContent = new();
-    private double _labelRowWidth;
     private bool _filterLabelShown = true, _sidebarLabelsShown;
     private string? _labelsKey;
 
@@ -21,23 +20,24 @@ public sealed partial class MediaPage
     /// <summary>Whether the tag list and media panel switches show their words now (tests and smokes).</summary>
     internal bool SidebarLabelsShown => _sidebarLabelsShown;
 
-    private void InstallToolbarLabels(Grid tools) =>
-        tools.SizeChanged += (_, e) => { if (e.WidthChanged) ApplyToolbarLabels(e.NewSize.Width); };
-
     /// <summary>Applies the label rules for a row width.</summary>
     internal void ApplyToolbarLabels(double rowWidth)
     {
         if (_lifetime.IsCancellationRequested) return;
-        _labelRowWidth = rowWidth;
-        _filterLabelShown = MediaToolbarLayout.For(rowWidth) != MediaToolbarLayout.Level.Compact && MediaToolbarLabels.ShowsFilterLabel(rowWidth);
+        _filterLabelShown = MediaToolbarLabels.ShowsFilterLabel(rowWidth);
         _filters.LabelVisible = _filterLabelShown;
+        SetSidebarLabelsVisible(MediaToolbarLabels.ShowsSidebarLabels(rowWidth));
         ReapplyToolbarLabels(force: false);
+    }
+
+    private void SetSidebarLabelsVisible(bool visible)
+    {
+        _sidebarLabelsShown = visible;
+        _sidebarToggles.ShowLabels = visible;
     }
 
     private void ReapplyToolbarLabels(bool force = true)
     {
-        _sidebarLabelsShown = MediaToolbarLabels.ShowsSidebarLabels(_labelRowWidth);
-        _sidebarToggles.ShowLabels = _sidebarLabelsShown;
         _sidebarToggles.Describe(_booruMode, Texts.T("media.tagList"), Texts.T("media.tagList.tip", PlatformKeyNames.Alt()));
         _sidebarToggles.Describe(_panelToggle, CommandCatalog.Label(MediaPanelKeys.ToggleCommandId),
             CommandBindings.Tooltip(MediaPanelKeys.ToggleCommandId, PanelHint()));

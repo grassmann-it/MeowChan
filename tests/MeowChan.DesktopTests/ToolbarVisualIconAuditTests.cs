@@ -255,7 +255,7 @@ public sealed class ToolbarVisualIconAuditTests
                 Assert.True(more.IsEffectivelyVisible);
                 flyout.ShowAt(more);
                 Settle(window);
-                MenuItem[] rows = flyout.Items.OfType<MenuItem>().Where(row => row.IsVisible).ToArray();
+                MenuItem[] rows = flyout.Items.OfType<MenuItem>().Where(row => row.IsVisible && row.Name != "MediaMenuSection").ToArray();
                 var layouts = rows.Where(row => row.Name == "MediaLayoutSubmenu").ToArray();
                 Assert.Equal(media.LayoutButton.IsEffectivelyVisible ? 0 : 1, layouts.Length);
                 var exceptions = layouts.Length == 0 ? Array.Empty<MenuIconAudit.Exception>() : layoutChoices.Select(id =>
@@ -281,10 +281,10 @@ public sealed class ToolbarVisualIconAuditTests
             flyout.Hide();
             // The measured row can still fit individual tools at 760 DIP. Exercise the fully overflowed strip too.
             BooruReviewTestPlatform.Resize(window, 1600);
-            media.ToolbarRow.MaxWidth = 560;
+            media.ToolbarRow.MaxWidth = 490;
             window.UpdateLayout();
             Settle(window);
-            Assert.Equal(560, media.ToolbarRow.Bounds.Width);
+            Assert.Equal(490, media.ToolbarRow.Bounds.Width);
             Assert.False(media.FocusButton.IsEffectivelyVisible);
             Assert.False(refreshButton.IsEffectivelyVisible);
             MenuItem layout = Assert.Single(OpenAndAuditMore(), row => row.Name == "MediaLayoutSubmenu");
@@ -327,7 +327,8 @@ public sealed class ToolbarVisualIconAuditTests
         using TestWindow window = new(media);
         try
         {
-            Audit(media.ToolbarRow, "MediaRefresh");
+            Audit(media.ToolbarRow, "MediaSortDirection");
+            Audit(Bar(media, "MediaHeaderActions"), "MediaMore");
             AssertRenderedMask(Bar(media, "MediaFilters"), "filter");
             window.ShowPage(plugins);
             Audit(Bar(plugins, "PluginsHeaderActions"), "PluginsAdd", "PluginsRefresh", "PluginsFolder");

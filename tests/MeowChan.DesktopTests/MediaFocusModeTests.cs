@@ -209,19 +209,14 @@ public sealed class MediaFocusModeTests : IDisposable
     }
 
     [Fact]
-    public void TheToolbarButtonSitsBetweenRefreshAndMoreAndWorkViewsKnowIt()
+    public void EveryWorkViewOffersFocusModeThroughThePageMenu()
     {
-        string toolbar = Source("Desktop/Views/Media/MediaPage.Toolbar.cs"), view = Source("Desktop/Views/Media/MediaPage.WorkView.cs");
-        Assert.Matches(@"_refresh,\s*_layoutButton,\s*_focus,\s*_sidebarToggles,[^}]*\b_more\s*\}", toolbar);
+        string view = Source("Desktop/Views/Media/MediaPage.WorkView.cs");
         Assert.Contains("WorkViewElement.SetId(_focus, \"media.toolbar.focus\");", view);
-        Assert.Contains("WorkViewGate.Apply(_focus, view);", view);
-        Assert.Matches(@"HeaderOverflow\(\)\s*=>\s*Overflowed\([^)]*\b_focus\b", view);
-        Assert.Equal(Presence.Direct, WorkViewPolicy.Resolve("media.toolbar.focus", WorkView.Barebones));
-        Assert.Equal(Presence.Direct, WorkViewPolicy.Resolve("media.toolbar.focus", WorkView.Simple));
-        Assert.Equal(Presence.Direct, WorkViewPolicy.Resolve("media.toolbar.focus", WorkView.Advanced));
-        // A narrow page moves it under More first (MediaToolbarLayout.Demotable); the shortcut keeps working.
-        Assert.True(MediaToolbarLayout.IsMovedUnderMore(MediaToolbarLayout.Level.Reduced, "media.toolbar.focus"));
-        Assert.Equal("media.toolbar.focus", MediaToolbarLayout.MovedUnderMore(MediaToolbarLayout.Level.Compact)[0]);
+        Assert.Contains("WorkViewGate.Apply(_focus, view, stateVisible: CanToggleFocusMode);", view);
+        Assert.Contains("or \"media.toolbar.focus\"", view);
+        Assert.All(WorkViewSetting.All, workView =>
+            Assert.Equal(Presence.Overflow, WorkViewPolicy.Get("media.toolbar.focus").For(workView)));
     }
 
     // ---- state ----

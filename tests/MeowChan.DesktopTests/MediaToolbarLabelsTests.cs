@@ -24,7 +24,7 @@ public sealed class MediaToolbarLabelsTests
     public void LabelsDependOnTheRowWidthOnlyAndTheFilterTextLeavesBeforeTheSidebarWordsAppear()
     {
         Assert.True(MediaToolbarLabels.FilterLabelWidth < MediaToolbarLabels.SidebarLabelsWidth);
-        Assert.True(MediaToolbarLabels.FilterLabelWidth > MediaToolbarLayout.ReducedWidth);
+        Assert.True(MediaToolbarLabels.FilterLabelWidth < MediaToolbarLayout.CompactWidth);
         Assert.True(MediaToolbarLabels.ShowsFilterLabel(0));
         Assert.False(MediaToolbarLabels.ShowsSidebarLabels(0));
         Assert.False(MediaToolbarLabels.ShowsFilterLabel(MediaToolbarLabels.FilterLabelWidth - 1));
