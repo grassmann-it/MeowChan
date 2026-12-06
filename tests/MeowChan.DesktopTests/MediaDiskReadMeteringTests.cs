@@ -271,6 +271,75 @@ public sealed class MediaDiskReadMeteringTests
         Assert.True(Volatile.Read(ref local.DiskRead) - beforeExport >= image.Length);
     }
 
+    [Fact]
+    public async Task VerifiedVideoFileMaterializationCountsFileStreamReadsOnce()
+    {
+        using TempDirectory temp = new();
+        byte[] payload = new byte[48 * 1024];
+        for (int i = 0; i < payload.Length; i++) payload[i] = (byte)(i * 19 + 3);
+        string path = Path.Combine(temp.Path, "clip.webm");
+        await File.WriteAllBytesAsync(path, payload);
+
+        SourceCounters local = TransferMeter.For(TransferMeter.LocalKey);
+        long beforeRaw = Volatile.Read(ref local.DiskRead);
+        await using (FileStream raw = File.OpenRead(path))
+        using (VerifiedVideoFile copy = await VideoNativeInput.MaterializeAsync(raw, "clip.webm", CancellationToken.None))
+        {
+            Assert.Equal(0, raw.Position);
+            Assert.True(File.Exists(copy.Path));
+        }
+        Assert.True(Volatile.Read(ref local.DiskRead) - beforeRaw >= payload.Length);
+
+        // An already-metered stream (such as GalleryVideoPlayer's stream) must not be double-counted.
+        SourceCounters isolated = new();
+        await using FileStream second = File.OpenRead(path);
+        await using GalleryDiskReadStream metered = new(second, isolated, leaveOpen: true);
+        using VerifiedVideoFile secondCopy = await VideoNativeInput.MaterializeAsync(metered, "clip.webm", CancellationToken.None);
+        Assert.Equal(payload.Length, Volatile.Read(ref isolated.DiskRead));
+        Assert.Equal(0, metered.Position);
+    }
+
+    [Fact]
+    public void LinuxVideoRuntimePolicyReadAndBundleValidationCountDiskReads()
+    {
+        using TempDirectory temp = new();
+        string bundle = Path.Combine(temp.Path, "libvlc", "linux-x64");
+        Directory.CreateDirectory(Path.Combine(bundle, "lib", "vlc", "plugins"));
+        Directory.CreateDirectory(Path.Combine(bundle, "lib", "vlc", "share"));
+
+        Dictionary<string, string> files = new(StringComparer.Ordinal);
+        long payloadBytes = 0;
+        foreach (string relative in new[] { "lib/libvlc.so.5", "lib/libvlccore.so.9", "lib/vlc/plugins/codec.so", "lib/vlc/share/data.dat" })
+        {
+            byte[] content = new byte[4096];
+            Encoding.UTF8.GetBytes(relative).CopyTo(content, 0);
+            File.WriteAllBytes(Path.Combine(bundle, relative), content);
+            files[relative] = Convert.ToHexString(SHA256.HashData(content));
+            payloadBytes += content.Length;
+        }
+
+        string markerPath = Path.Combine(temp.Path, "linux-video-runtime.json");
+        string markerJson = JsonSerializer.Serialize(new
+        {
+            SchemaVersion = 1,
+            Mode = "bundled",
+            RuntimeIdentifier = "linux-x64",
+            Files = files
+        });
+        File.WriteAllText(markerPath, markerJson);
+        long markerBytes = new FileInfo(markerPath).Length;
+
+        SourceCounters local = TransferMeter.For(TransferMeter.LocalKey);
+        long beforeRead = Volatile.Read(ref local.DiskRead);
+        LinuxVideoRuntimePolicy policy = LinuxVideoRuntimePolicy.Read(temp.Path, "linux-x64");
+        Assert.True(policy.Bundled);
+        Assert.True(Volatile.Read(ref local.DiskRead) - beforeRead >= markerBytes);
+
+        long beforeValidate = Volatile.Read(ref local.DiskRead);
+        policy.ValidateBundle();
+        Assert.True(Volatile.Read(ref local.DiskRead) - beforeValidate >= payloadBytes);
+    }
+
     private static byte[] BuildGif(int frames)
     {
         using MemoryStream bytes = new();

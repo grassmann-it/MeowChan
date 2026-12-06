@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using LibVLCSharp.Shared;
 using SkiaSharp;
 using MeowChan.Diagnostics;
+using MeowChan.Gallery;
 
 namespace MeowChan.Desktop;
 
@@ -106,6 +107,7 @@ internal static class VideoPosterDecoder
         private readonly VideoDecodeContext? _context;
         private bool _ownsEngine = true;
         private LibVLC? _engine;
+        private GalleryDiskReadStream? _meteredVideo;
         private StreamMediaInput? _input;
         private VerifiedVideoFile? _nativeFile;
         private Media? _media;
@@ -163,12 +165,15 @@ internal static class VideoPosterDecoder
                     if (_context?.TryAdopt(_nativeFile) == true) _nativeFile = null; // the context deletes it at session end
                 }
                 MarkPhase("open native file media");
+                PerformanceDiagnostics.Record("video.native.open", "file", Id, value: MediaLength(_verifiedVideo));
                 _media = new Media(_engine, path, FromType.FromPath);
             }
             else
             {
                 MarkPhase("open native stream media");
-                _input = new StreamMediaInput(_verifiedVideo);
+                PerformanceDiagnostics.Record("video.native.open", "stream", Id, value: MediaLength(_verifiedVideo));
+                _meteredVideo = GalleryDiskReadStream.TryWrapFile(_verifiedVideo);
+                _input = new StreamMediaInput(_meteredVideo ?? _verifiedVideo);
                 _media = new Media(_engine, _input);
             }
             _media.AddOption(":no-audio");
@@ -340,6 +345,7 @@ internal static class VideoPosterDecoder
                 _cleanupWatch.Owns("native operation, callback buffers/delegates, input, native file, verified stream, engine");
                 _cleanupWatch.Phase("input-dispose");
                 _input?.Dispose(); _input = null;
+                _meteredVideo?.Dispose(); _meteredVideo = null;
                 _cleanupWatch.Owns("native operation, callback buffers/delegates, native file, verified stream, engine");
                 _cleanupWatch.Phase("native-file-dispose");
                 _nativeFile?.Dispose(); _nativeFile = null;
@@ -368,6 +374,12 @@ internal static class VideoPosterDecoder
                 throw new InvalidOperationException("The video poster decoder could not release its native session; ownership is retained.", exception);
             }
             finally { _cleanupWatch.Dispose(); }
+        }
+
+        private static long MediaLength(Stream stream)
+        {
+            try { return stream.CanSeek ? stream.Length : 0; }
+            catch (Exception error) when (error is NotSupportedException or ObjectDisposedException or IOException) { return 0; }
         }
 
     }

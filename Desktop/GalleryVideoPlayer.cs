@@ -821,6 +821,8 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
         uint codec = 0;
         Media OpenMedia(LibVLC engine, bool isoBaseMedia)
         {
+            PerformanceDiagnostics.Record("video.native.open", nativeFile == null ? "stream" : "file", request,
+                asset: entry.Asset.AssetId, revision: generation, value: entry.Asset.Length);
             Media opened = nativeFile == null ? new Media(engine, input!) : new Media(engine, nativeFile.Path, FromType.FromPath);
             try
             {
@@ -834,6 +836,9 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
         {
             using (PerformanceDiagnostics.Measure("video.verify", request, asset: entry.Asset.AssetId, revision: generation))
                 stream = await entry.Manifest.OpenVerifiedReadAsync(entry.Asset.AssetId, token).ConfigureAwait(false);
+#pragma warning disable CA2000 // The finally block releases this stream or transfers it to Playback; failed native release retains it.
+            if (stream is FileStream verifiedFile) stream = new GalleryDiskReadStream(verifiedFile);
+#pragma warning restore CA2000
             _lifetime.Cleanup.Owns("native operation, verified stream, engine");
             token.ThrowIfCancellationRequested();
             using (PerformanceDiagnostics.Measure("video.native.create", request, asset: entry.Asset.AssetId, revision: generation))
