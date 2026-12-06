@@ -425,6 +425,7 @@
       "additionalProperties": false,
       "properties": {
         "tintHint": {
+          "description": "Lowest tint opacity the theme wants when the user enables window material (a floor above the user's slider, never below it). 1 = no preference. The worst-case contrast gate (text >= 4.5:1 over #000 and #FFF) can raise it further; reduced transparency and high contrast ignore it.",
           "type": "number",
           "minimum": 0.72,
           "maximum": 1,

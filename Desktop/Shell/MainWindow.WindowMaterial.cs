@@ -60,7 +60,8 @@ public partial class MainWindow
     private void RefreshWindowMaterialStatus()
     {
         if (SettingsPageHost.IsVisible)
-            _settingsEditor?.ShowWindowMaterialState(_windowMaterial?.State ?? WindowMaterialState.Opaque);
+            _settingsEditor?.ShowWindowMaterialState(_windowMaterial?.State ?? WindowMaterialState.Opaque,
+                _windowMaterial?.Tint ?? default);
         RefreshWindowMaterialPerformance();
     }
 }

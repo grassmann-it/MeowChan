@@ -316,6 +316,7 @@ internal static class ThemeRuntime
 
     private static SystemDesignSignals ReadSystemSignals(string setting) => new(
         ReducedMotion: MotionPolicy.Resolve(MotionPolicy.FromEnvironment(Environment.GetEnvironmentVariable), setting, MotionPolicy.OsReduced),
+        ReducedTransparency: WindowMaterialSystem.ReadReducedTransparency(),
         HighContrast: EffectsEnvironment.ReadHighContrast());
 
     private static void RefreshSystemSignals()

@@ -44,15 +44,36 @@ internal static class WindowMaterialSystem
         finally { if (data != 0) XFree(data); }
     }
 
+    // The OS "reduce transparency" preference: Windows "Transparency effects" off, macOS "Reduce transparency".
+    // GNOME/KDE expose no equivalent switch, so Linux reports false. Best effort, never throws.
+    internal static bool ReadReducedTransparency()
+    {
+        try
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+                return key?.GetValue("EnableTransparency") is int enabled && enabled == 0;
+            }
+            if (OperatingSystem.IsMacOS())
+                return SendBool(SendObject(objc_getClass("NSWorkspace"), sel_registerName("sharedWorkspace")),
+                    sel_registerName("accessibilityDisplayShouldReduceTransparency")) != 0;
+        }
+        catch (Exception e) when (e is System.Security.SecurityException or UnauthorizedAccessException or IOException
+            or DllNotFoundException or EntryPointNotFoundException) { }
+        return false;
+    }
+
     internal static WindowMaterialEnvironment ReadEnvironment(bool checkBatteryAndRemote)
     {
+        bool reducedTransparency = ReadReducedTransparency();
         bool highContrast = Application.Current?.PlatformSettings?.GetColorValues().ContrastPreference == ColorContrastPreference.High;
         if (OperatingSystem.IsWindows())
         {
             bool hasPower = GetSystemPowerStatus(out var power);
             return new(highContrast, hasPower && power.SystemStatusFlag == 1,
                 checkBatteryAndRemote && hasPower && power.AcLineStatus == 0,
-                checkBatteryAndRemote && GetSystemMetrics(0x1000) != 0); // SM_REMOTESESSION
+                checkBatteryAndRemote && GetSystemMetrics(0x1000) != 0, reducedTransparency); // SM_REMOTESESSION
         }
         if (OperatingSystem.IsMacOS())
         {
@@ -60,12 +81,12 @@ internal static class WindowMaterialSystem
             nint process = SendObject(objc_getClass("NSProcessInfo"), sel_registerName("processInfo"));
             return new(highContrast || SendBool(workspace, sel_registerName("accessibilityDisplayShouldIncreaseContrast")) != 0,
                 OperatingSystem.IsMacOSVersionAtLeast(12) && SendBool(process, sel_registerName("isLowPowerModeEnabled")) != 0,
-                checkBatteryAndRemote && MacOnBattery(), false);
+                checkBatteryAndRemote && MacOnBattery(), false, reducedTransparency);
         }
         if (OperatingSystem.IsLinux())
             return new(highContrast || LinuxHighContrast(), false, checkBatteryAndRemote && LinuxOnBattery(),
-                checkBatteryAndRemote && Environment.GetEnvironmentVariable("XRDP_SESSION") == "1");
-        return new(highContrast, false, false, false);
+                checkBatteryAndRemote && Environment.GetEnvironmentVariable("XRDP_SESSION") == "1", reducedTransparency);
+        return new(highContrast, false, false, false, reducedTransparency);
     }
 
     private static bool MacOnBattery()

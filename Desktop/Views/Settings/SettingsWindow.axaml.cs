@@ -52,7 +52,7 @@ public partial class SettingsWindow : Window
         RefreshWindowMaterialStatus();
     }
 
-    private void RefreshWindowMaterialStatus() => Editor.ShowWindowMaterialState(_windowMaterial?.State ?? WindowMaterialState.Opaque);
+    private void RefreshWindowMaterialStatus() => Editor.ShowWindowMaterialState(_windowMaterial?.State ?? WindowMaterialState.Opaque, _windowMaterial?.Tint ?? default);
 
     private bool _asking;
     private bool _allowClose;

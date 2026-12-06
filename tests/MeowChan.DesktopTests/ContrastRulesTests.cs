@@ -188,4 +188,77 @@ public sealed class ContrastRulesTests
         Assert.DoesNotContain(ContrastRules.For(ContrastTheme.Dark), rule => rule.Minimum == 10.7);
         Assert.Throws<ArgumentOutOfRangeException>(() => ContrastRules.For((ContrastTheme)42));
     }
+
+    // TS-26: the worst-case composite gate for window material (text over #000 and #FFF behind the tint).
+    private static readonly Dictionary<string, string> MaterialDark = new(StringComparer.Ordinal)
+    {
+        ["Workspace.Background"] = "#101014", ["Workspace.Text"] = "#F2F1F6",
+        ["Workspace.Muted"] = "#F2F1F6", ["Workspace.Accent"] = "#F2F1F6",
+    };
+
+    [Theory]
+    [InlineData(0.50, 3.1, 3.2)]
+    [InlineData(0.80, 9.0, 9.4)]
+    [InlineData(1.00, 16.8, 17.0)]
+    public void WorstCaseCompositeMatchesTheReviewedNumbers(double opacity, double low, double high)
+    {
+        double ratio = ContrastRules.WorstCaseComposite("#F2F1F6", "#101014", opacity);
+        Assert.InRange(ratio, low, high);
+    }
+
+    [Fact]
+    public void WorstCaseCompositeIsTheLowerOfTheBlackAndWhiteBackdrop()
+    {
+        double black = ContrastRules.Contrast("#F2F1F6", ContrastRules.Blend("#101014", "#000000", 0.5));
+        double white = ContrastRules.Contrast("#F2F1F6", ContrastRules.Blend("#101014", "#FFFFFF", 0.5));
+        Assert.True(white < black, "a light backdrop is the worst case for light text on a dark tint");
+        Assert.Equal(white, ContrastRules.WorstCaseComposite("#F2F1F6", "#101014", 0.5));
+        // A light tint with dark text flips the worst case to the black backdrop.
+        double lightWorst = ContrastRules.WorstCaseComposite("#1A1A1A", "#EFECE6", 0.5);
+        Assert.Equal(ContrastRules.Contrast("#1A1A1A", ContrastRules.Blend("#EFECE6", "#000000", 0.5)), lightWorst);
+    }
+
+    [Fact]
+    public void MaterialGateRefusesHalfOpaqueAndAcceptsEightyPercent()
+    {
+        Assert.NotEmpty(ContrastRules.CheckMaterial(MaterialDark, 0.50));
+        Assert.All(ContrastRules.CheckMaterial(MaterialDark, 0.50), failure =>
+        {
+            Assert.Equal(ContrastFailureKind.InsufficientContrast, failure.Kind);
+            Assert.InRange(failure.Ratio!.Value, 3.1, 3.2);
+            Assert.Equal(ContrastRules.MaterialMinimum, failure.Rule.Minimum);
+        });
+        Assert.Empty(ContrastRules.CheckMaterial(MaterialDark, 0.80));
+        Assert.Empty(ContrastRules.CheckMaterial(MaterialDark, 1.0));
+    }
+
+    [Fact]
+    public void MaterialGateReportsMissingAndInvalidColoursInsteadOfPassing()
+    {
+        var missing = new Dictionary<string, string>(MaterialDark);
+        missing.Remove("Workspace.Muted");
+        Assert.Contains(ContrastRules.CheckMaterial(missing, 1.0), f => f.Kind == ContrastFailureKind.MissingColor && f.Key == "Workspace.Muted");
+        var invalid = new Dictionary<string, string>(MaterialDark) { ["Workspace.Text"] = "#80F2F1F6" };
+        Assert.Contains(ContrastRules.CheckMaterial(invalid, 1.0), f => f.Kind == ContrastFailureKind.InvalidColor && f.Key == "Workspace.Text");
+        Assert.Equal(100, ContrastRules.MinimumMaterialPercent(missing));
+        Assert.Throws<ArgumentOutOfRangeException>(() => ContrastRules.CheckMaterial(MaterialDark, 1.01));
+        Assert.Throws<ArgumentOutOfRangeException>(() => ContrastRules.CheckMaterial(MaterialDark, double.NaN));
+    }
+
+    [Fact]
+    public void MinimumMaterialPercentIsTheStartOfAGapFreeAllowedRange()
+    {
+        int minimum = ContrastRules.MinimumMaterialPercent(MaterialDark);
+        Assert.InRange(minimum, 51, 80);
+        for (int percent = minimum; percent <= 100; percent++) Assert.Empty(ContrastRules.CheckMaterial(MaterialDark, percent / 100d));
+        Assert.NotEmpty(ContrastRules.CheckMaterial(MaterialDark, (minimum - 1) / 100d));
+    }
+
+    [Fact]
+    public void MaterialGateNeverTouchesTheRegisteredPaletteRules()
+    {
+        // The gate is separate from the palette review contracts: no alpha seeds, no new pair in For().
+        Assert.DoesNotContain(ContrastRules.For(ContrastTheme.Dark), rule => rule.Background == "Workspace.Material");
+        Assert.Equal(new[] { "Workspace.Text", "Workspace.Muted", "Workspace.Accent" }, ContrastRules.MaterialForegrounds);
+    }
 }

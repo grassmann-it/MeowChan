@@ -236,6 +236,105 @@ public sealed class WindowMaterialTests
     }
 
     [Theory]
+    [InlineData(1.00, 0)]
+    [InlineData(0.72, 72)]
+    [InlineData(0.90, 90)]
+    [InlineData(0.905, 91)]
+    [InlineData(0.10, 72)]
+    [InlineData(double.NaN, 0)]
+    public void ThemeTintHintIsAFloorInWholePercentAndOneMeansNoPreference(double hint, int percent) =>
+        Assert.Equal(percent, WindowMaterialPolicy.HintPercent(hint));
+
+    [Fact]
+    public void ThemeTintHintCanOnlyMakeTheTintMoreOpaqueNeverLess()
+    {
+        var slider = new WindowMaterialPreferences(WindowMaterialMode.Mica, 60, false, true);
+        Assert.Equal(90, WindowMaterialPolicy.WithThemeHint(slider, 0.90).Opacity);
+        Assert.Equal(60, WindowMaterialPolicy.WithThemeHint(slider, 0.72).Opacity);
+        Assert.Equal(60, WindowMaterialPolicy.WithThemeHint(slider, 1.0).Opacity);
+        Assert.Equal(slider with { Opacity = 95 }, WindowMaterialPolicy.WithThemeHint(slider with { Opacity = 95 }, 0.80));
+    }
+
+    [Fact]
+    public void ContrastGateRejectsHalfOpaqueDarkTintAndKeepsEightyPercent()
+    {
+        Color background = Color.Parse("#101014"), text = Color.Parse("#F2F1F6");
+        var half = new WindowMaterialPreferences(WindowMaterialMode.Mica, 50, false, true);
+        var eighty = half with { Opacity = 80 };
+        Assert.True(WindowMaterialPolicy.ContrastSafeAlpha(background, half, text) > (byte)Math.Round(0.50 * 255), "50 % is raised");
+        Assert.Equal((byte)204, WindowMaterialPolicy.ContrastSafeAlpha(background, eighty, text));
+    }
+
+    [Theory]
+    [InlineData("#101014", "#F2F1F6")]
+    [InlineData("#EFECE6", "#1A1A1A")]
+    [InlineData("#202020", "#FFFFFF")]
+    public void TheRuntimeAlphaIsNeverMoreGenerousThanTheWorstCaseGate(string background, string foreground)
+    {
+        var settings = new WindowMaterialPreferences(WindowMaterialMode.Mica, 50, false, true);
+        byte alpha = WindowMaterialPolicy.ContrastSafeAlpha(Color.Parse(background), settings, Color.Parse(foreground));
+        Assert.True(ContrastRules.WorstCaseComposite(foreground, background, alpha / 255d) >= ContrastRules.MaterialMinimum - 0.05);
+    }
+
+    [Theory]
+    [InlineData(60, 1.0, 153, WindowMaterialTintReason.None)]
+    [InlineData(60, 0.90, 230, WindowMaterialTintReason.ThemeHint)]
+    [InlineData(60, 0.80, 240, WindowMaterialTintReason.Legibility)]
+    public void TintDescriptionNamesWhyThePaintedTintIsMoreOpaqueThanTheSlider(int slider, double hint, int alpha, WindowMaterialTintReason reason)
+    {
+        var settings = new WindowMaterialPreferences(WindowMaterialMode.Mica, slider, false, true);
+        WindowMaterialTint tint = WindowMaterialPolicy.DescribeTint(settings, hint, (byte)alpha);
+        Assert.Equal(reason, tint.Reason);
+        Assert.Equal((int)Math.Round(alpha * 100 / 255d), tint.Percent);
+    }
+
+    [Fact]
+    public void ReducedTransparencyPausesMaterialAfterHighContrastAndBeforePowerSaving()
+    {
+        var settings = new WindowMaterialPreferences(WindowMaterialMode.Mica, 80, true, true);
+        Assert.Equal(WindowMaterialPause.ReducedTransparency, new WindowMaterialEnvironment(false, true, true, true, ReducedTransparency: true).Pause(settings, fullscreen: false));
+        Assert.Equal(WindowMaterialPause.HighContrast, new WindowMaterialEnvironment(true, false, false, false, ReducedTransparency: true).Pause(settings, fullscreen: false));
+        Assert.Equal(WindowMaterialPause.None, new WindowMaterialEnvironment(false, false, false, false).Pause(settings, fullscreen: false));
+        // Even when "disable on battery/RDP" is off the OS accessibility signal wins.
+        Assert.Equal(WindowMaterialPause.ReducedTransparency,
+            new WindowMaterialEnvironment(false, false, false, false, true).Pause(settings with { DisableOnBatteryOrRdp = false }, fullscreen: false));
+    }
+
+    [Fact]
+    public void StatusNamesReducedTransparencyAsTheReasonForTheOpaqueSubstitute()
+    {
+        Texts.SetLanguage("en");
+        var settings = new WindowMaterialPreferences(WindowMaterialMode.Mica, 80, true, true);
+        string status = WindowMaterialTexts.Status(settings, new WindowMaterialState(WindowTransparencyLevel.None, Pause: WindowMaterialPause.ReducedTransparency));
+        Assert.Equal(Texts.T("settings.windowMaterial.opaque") + " · " + Texts.T("settings.windowMaterial.pause.ReducedTransparency"), status);
+    }
+
+    [Fact]
+    public void StatusAppendsTheTintReasonOnlyWhenTheTintWasRaised()
+    {
+        Texts.SetLanguage("en");
+        var settings = new WindowMaterialPreferences(WindowMaterialMode.Mica, 60, false, true);
+        var state = new WindowMaterialState(WindowTransparencyLevel.Mica);
+        string plain = WindowMaterialTexts.Status(settings, state, new WindowMaterialTint(60, WindowMaterialTintReason.None));
+        Assert.Equal(plain, WindowMaterialTexts.Status(settings, state));
+        Assert.Equal(plain + " · " + Texts.T("settings.windowMaterial.tint.themeHint", 90),
+            WindowMaterialTexts.Status(settings, state, new WindowMaterialTint(90, WindowMaterialTintReason.ThemeHint, 90)));
+        Assert.EndsWith(Texts.T("settings.windowMaterial.tint.legibility", 75),
+            WindowMaterialTexts.Status(settings, state, new WindowMaterialTint(75, WindowMaterialTintReason.Legibility)));
+        // An unavailable backend keeps its own reason; the tint note never competes with it.
+        Assert.DoesNotContain("90", WindowMaterialTexts.Status(settings,
+            new WindowMaterialState(WindowTransparencyLevel.None, WindowMaterialUnavailable.NeedsKWin), new WindowMaterialTint(90, WindowMaterialTintReason.ThemeHint)));
+    }
+
+    [Fact]
+    public void MaterialZonesStayChromeOnlyAndNeverCoverTheViewerOrVideoSurface()
+    {
+        // The theme tint hint reaches only these chrome zones; the viewer and video surfaces are not a material zone.
+        Assert.Equal(new[] { "None", "TitleBar", "Navigation", "Docks", "Popups", "SettingsAndAbout" },
+            Enum.GetNames<WindowMaterialZones>());
+    }
+
+    [Theory]
     [MemberData(nameof(BundledLanguagePackCompletenessTests.BundledCodes), MemberType = typeof(BundledLanguagePackCompletenessTests))]
     public void EveryWindowMaterialTextIsTranslatedInEachPack(string code)
     {

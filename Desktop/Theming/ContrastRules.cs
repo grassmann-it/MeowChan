@@ -130,6 +130,64 @@ public static class ContrastRules
     public static double CompositeContrast(string foreground, string surface, double opacity, string under) =>
         Contrast(Blend(foreground, under, opacity), Blend(surface, under, opacity));
 
+    /// <summary>Text minimum of the material gate (WCAG AA body text).</summary>
+    public const double MaterialMinimum = 4.5;
+
+    /// <summary>The resource keys that carry text/marks over the material surface and must stay readable on every backdrop.</summary>
+    public static IReadOnlyList<string> MaterialForegrounds { get; } = Array.AsReadOnly(new[] { "Workspace.Text", "Workspace.Muted", "Workspace.Accent" });
+
+    /// <summary>Resource key of the surface the native backdrop shines through.</summary>
+    public const string MaterialBackground = "Workspace.Background";
+
+    /// <summary>
+    /// Worst-case composite ratio: the opaque <paramref name="background"/> tint at <paramref name="opacity"/> (0..1) is composited over
+    /// both extreme backdrops <c>#000000</c> and <c>#FFFFFF</c>, and the lower WCAG ratio against the opaque <paramref name="foreground"/> wins.
+    /// Luminance is monotone in the backdrop, so every real backdrop lies between the two. The foreground is never blended.
+    /// </summary>
+    public static double WorstCaseComposite(string foreground, string background, double opacity) =>
+        Math.Min(Contrast(foreground, Blend(background, "#000000", opacity)), Contrast(foreground, Blend(background, "#FFFFFF", opacity)));
+
+    /// <summary>
+    /// The material gate for one palette at a tint opacity (0..1): every <see cref="MaterialForegrounds"/> entry must reach
+    /// <see cref="MaterialMinimum"/> over <see cref="MaterialBackground"/> in the worst case. Missing/invalid colours fail like in <see cref="Check"/>.
+    /// An empty result means the opacity is allowed. Slider and theme hint go through this same gate.
+    /// </summary>
+    public static IReadOnlyList<ContrastFailure> CheckMaterial(IReadOnlyDictionary<string, string> values, double opacity)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        if (!double.IsFinite(opacity) || opacity < 0 || opacity > 1) throw new ArgumentOutOfRangeException(nameof(opacity));
+        var failures = new List<ContrastFailure>();
+        foreach (string foreground in MaterialForegrounds)
+        {
+            var rule = new ContrastRule(foreground, MaterialBackground, MaterialMinimum);
+            bool valid = true;
+            foreach (string key in new[] { foreground, MaterialBackground })
+            {
+                if (!values.TryGetValue(key, out string? color)) { failures.Add(new(rule, ContrastFailureKind.MissingColor, key, null)); valid = false; }
+                else if (!IsColor(color, false)) { failures.Add(new(rule, ContrastFailureKind.InvalidColor, key, null)); valid = false; }
+            }
+            if (!valid) continue;
+            double ratio = WorstCaseComposite(values[foreground], values[MaterialBackground], opacity);
+            if (ratio < MaterialMinimum) failures.Add(new(rule, ContrastFailureKind.InsufficientContrast, null, ratio));
+        }
+        return failures.AsReadOnly();
+    }
+
+    /// <summary>
+    /// The lowest whole percent (1..100) from which <see cref="CheckMaterial"/> passes at every higher percent too, so a caller never
+    /// lands in a gap. 100 when the palette is unusable: an opaque surface is the substitute.
+    /// </summary>
+    public static int MinimumMaterialPercent(IReadOnlyDictionary<string, string> values)
+    {
+        int lowest = 100;
+        for (int percent = 99; percent >= 1; percent--)
+        {
+            if (CheckMaterial(values, percent / 100d).Count != 0) break;
+            lowest = percent;
+        }
+        return lowest;
+    }
+
     /// <summary>CIELAB dE76 used by the status-colour separation pins (not a WCAG contrast ratio).</summary>
     public static double DeltaE(string first, string second)
     {

@@ -20,7 +20,7 @@ internal static class WindowMaterialTexts
 
     internal static string Reason(WindowMaterialUnavailable reason) => Texts.T(Prefix + "unavailable." + reason);
 
-    internal static string Status(WindowMaterialPreferences settings, WindowMaterialState state)
+    internal static string Status(WindowMaterialPreferences settings, WindowMaterialState state, WindowMaterialTint tint = default)
     {
         if (settings.Mode == WindowMaterialMode.Off) return Choice(WindowMaterialMode.Off);
         if (state.Unavailable != WindowMaterialUnavailable.None) return Texts.T(Prefix + "fallback", Texts.T(Prefix + "opaque")) + " · " + Reason(state.Unavailable);
@@ -34,6 +34,14 @@ internal static class WindowMaterialTexts
             : state.Level == Blur ? Choice(WindowMaterialMode.Blur)
             : state.Level == Transparent ? Choice(WindowMaterialMode.Transparent)
             : Texts.T(Prefix + "opaque");
-        return Texts.T(Prefix + (state.Fallback ? "fallback" : "actual"), level);
+        return Texts.T(Prefix + (state.Fallback ? "fallback" : "actual"), level) + TintNote(tint);
     }
+
+    // Names why the painted tint is more opaque than the slider; empty when the slider value is used as chosen.
+    internal static string TintNote(WindowMaterialTint tint) => tint.Reason switch
+    {
+        WindowMaterialTintReason.ThemeHint => " · " + Texts.T(Prefix + "tint.themeHint", tint.Percent),
+        WindowMaterialTintReason.Legibility => " · " + Texts.T(Prefix + "tint.legibility", tint.Percent),
+        _ => "",
+    };
 }
