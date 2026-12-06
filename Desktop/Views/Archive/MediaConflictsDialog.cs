@@ -68,7 +68,7 @@ internal sealed class MediaConflictsDialog : Window
         AutomationProperties.SetLiveSetting(_empty.Sentence!, AutomationLiveSetting.Polite);
         _more.Click += async (_, _) => await LoadAsync(append: true);
         MeowChan.Desktop.Controls.IconButtons.WithText(_more, "list");
-        _close.Click += (_, _) => Close();
+        _close.Click += (_, _) => RequestClose();
         _reclaim.Click += async (_, _) => await ReclaimAsync();
         MeowChan.Desktop.Controls.IconButtons.WithText(_reclaim, "hard-drive");
         // Body: the alternatives with their per-row Keep/Promote/Discard and More (or centered empty/loading state);
@@ -83,6 +83,9 @@ internal sealed class MediaConflictsDialog : Window
         DialogWindow.Frame(this, DialogFrame.Build(header: null, body, footer, DialogFrame.ErrorStrip(_error)), modal: true);
         Title = Texts.T("transfer.conflicts.title");
         Opened += async (_, _) => await LoadAsync(append: false);
+        // The title bar and programmatic Close() must observe the same busy guard as Escape.
+        // Cancelling Closing keeps the dialog (and its operation's token source) alive.
+        Closing += (_, e) => { if (_busy) e.Cancel = true; };
         Closed += (_, _) => { _closed = true; Texts.Changed -= OnLanguageChanged; _lifetime.Cancel(); _lifetime.Dispose(); };
         // Escape first withdraws a pending confirmation (discard, promote or reclaim), stays open while busy, then closes.
         DialogEscape.Attach(this, () =>
@@ -103,9 +106,15 @@ internal sealed class MediaConflictsDialog : Window
         if (!_closed) Render();
     });
 
+    private void RequestClose()
+    {
+        if (!_busy) Close();
+    }
+
     private void SetBusy(bool busy)
     {
         _busy = busy;
+        _close.IsEnabled = !busy;
         if (!busy) return;
         _reclaim.IsEnabled = false;
         _more.IsEnabled = false;
