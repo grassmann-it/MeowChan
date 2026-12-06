@@ -44,10 +44,10 @@ internal sealed class GalleryFilmstrip : Border
     private readonly Button _forward = new() { Name = "GalleryFilmstripForward" };
     private readonly Button _loadMore = new()
     {
-        Name = "GalleryFilmstripLoadMore", Classes = { "subtle" }, Padding = new Thickness(4),
+        Name = "GalleryFilmstripLoadMore", Classes = { "subtle" }, Padding = new Thickness(WorkspaceMetrics.Space4),
         HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center
     };
-    private readonly TextBlock _position = new() { Name = "GalleryFilmstripPosition", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 8, 0) };
+    private readonly TextBlock _position = new() { Name = "GalleryFilmstripPosition", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(WorkspaceMetrics.Space8, 0, WorkspaceMetrics.Space8, 0) };
     private readonly Dictionary<int, FilmstripTile> _live = new();
     private ThreadGalleryPositions? _threadPositions;
     private readonly Stack<FilmstripTile> _pool = new();
@@ -86,7 +86,7 @@ internal sealed class GalleryFilmstrip : Border
         this[!CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control");
         BorderThickness = new Thickness(1);
         BorderBrush = Brushes.Transparent;
-        Padding = new Thickness(4, 0);
+        Padding = new Thickness(WorkspaceMetrics.Space4, 0);
         _thumbnails = CreateWindow();
         WorkspaceIcons.MakeSquare(_back, WorkspaceIcons.ChevronLeft, string.Empty);
         WorkspaceIcons.MakeSquare(_forward, WorkspaceIcons.ChevronLeft, string.Empty);
@@ -98,7 +98,7 @@ internal sealed class GalleryFilmstrip : Border
         {
             button.Classes.Add("icon-only");
             button.Classes.Add("filmstrip-chevron"); // GL6: the 80 ms Opacity fade of WorkspaceStyles.axaml (none under reduced motion)
-            button.Width = 32; button.Height = 32; button.VerticalAlignment = VerticalAlignment.Center; button.Focusable = false;
+            button.Width = WorkspaceMetrics.InputHeight; button.Height = WorkspaceMetrics.InputHeight; button.VerticalAlignment = VerticalAlignment.Center; button.Focusable = false;
             button.IsVisible = false; button.Opacity = 0; button.IsHitTestVisible = false;
         }
         _back.HorizontalAlignment = HorizontalAlignment.Left;
@@ -109,6 +109,7 @@ internal sealed class GalleryFilmstrip : Border
         PointerFocusReclaim.SetExempt(_loadMore, true);
         AutomationProperties.SetLiveSetting(_loadMore, AutomationLiveSetting.Polite);
         _position.Classes.Add("workspace-meta");
+        _position.Classes.Add("tnum");
         _position.IsVisible = false; // the viewer fills it only while the arrows are away (QW1)
         AutomationProperties.SetAccessibilityView(_position, AccessibilityView.Raw);
         Grid root = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
@@ -805,7 +806,7 @@ internal sealed class GalleryFilmstrip : Border
         // MB1b: the play mark (dense, 32 percent of the tile), the length and the GIF chip come from the shared badge view; it is drawn
         // over the whole tile, takes no hit and no focus and is not in the accessibility tree (the tile's name carries the words).
         private readonly MediaBadgeView _badges = new() { Name = "GalleryFilmstripBadges", Options = MediaBadgeOptions.Filmstrip };
-        private bool _current, _hover;
+        private bool _current, _hover, _focused;
 
         internal int Index { get; set; }
         internal bool HasPicture => _image.Source != null;
@@ -829,6 +830,8 @@ internal sealed class GalleryFilmstrip : Border
             _inner.Child = content;
             Child = _inner;
             AutomationProperties.SetControlTypeOverride(this, AutomationControlType.ListItem);
+            GotFocus += (_, e) => SetFocused(e.NavigationMethod is NavigationMethod.Tab or NavigationMethod.Directional);
+            LostFocus += (_, _) => SetFocused(false);
             ApplyBorders();
         }
 
@@ -840,7 +843,7 @@ internal sealed class GalleryFilmstrip : Border
             // The dense play mark sits in the middle: a placeholder's format text moves up out of its way.
             bool video = badges.Kind == MediaBadgeKind.Video;
             _extension.VerticalAlignment = video ? VerticalAlignment.Top : VerticalAlignment.Center;
-            _extension.Margin = video ? new Thickness(4, 4, 4, 0) : default;
+            _extension.Margin = video ? new Thickness(WorkspaceMetrics.Space4, WorkspaceMetrics.Space4, WorkspaceMetrics.Space4, 0) : default;
             _badges.Apply(badges, tile, options);
             ToolTip.SetTip(this, TipOf(fileName, badges, options));
             AutomationProperties.SetName(this, name);
@@ -870,7 +873,7 @@ internal sealed class GalleryFilmstrip : Border
             _badges.Clear();
             ToolTip.SetTip(this, null);
             AutomationProperties.SetName(this, string.Empty);
-            _current = _hover = false;
+            _current = _hover = _focused = false;
             ApplyBorders();
         }
 
@@ -888,16 +891,18 @@ internal sealed class GalleryFilmstrip : Border
 
         internal void SetCurrent(bool current) { if (_current == current) return; _current = current; ApplyBorders(); }
         internal void SetHover(bool hover) { if (_hover == hover) return; _hover = hover; ApplyBorders(); }
+        private void SetFocused(bool focused) { if (_focused == focused) return; _focused = focused; ApplyBorders(); }
 
-        // The shown tile has the 2 dip accent frame and a 1 dip control outline inside it, so it reads in both palettes without colour
-        // alone; a hovered tile gets the control outline as its frame (fill, border and label change together, as elsewhere).
+        // The shown tile has a 2 dip accent frame with a 1 dip control outline inside it; a keyboard-focused tile has a 2 dip accent frame
+        // (3 dip when both shown and focused) with a 1 dip window-background contrast ring inside it; a hovered tile gets the 1 dip control outline.
         private void ApplyBorders()
         {
-            _frame.BorderThickness = new Thickness(_current ? 2 : _hover ? 1 : 0);
-            if (_current) _frame[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.Accent");
+            bool accent = _current || _focused;
+            _frame.BorderThickness = new Thickness(_current && _focused ? 3 : accent ? 2 : _hover ? 1 : 0);
+            if (accent) _frame[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.Accent");
             else if (_hover) _frame[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.ControlBorder");
             else _frame.BorderBrush = Brushes.Transparent;
-            if (_current) _frameInner[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.ControlBorder");
+            if (accent) _frameInner[!Border.BorderBrushProperty] = new DynamicResourceExtension(_focused ? "Workspace.Background" : "Workspace.ControlBorder");
             else _frameInner.BorderBrush = Brushes.Transparent;
         }
     }
