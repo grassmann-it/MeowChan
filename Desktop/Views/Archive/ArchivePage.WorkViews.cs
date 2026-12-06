@@ -39,6 +39,9 @@ public partial class ArchivePage
         };
         _appliedWorkView = ArchiveWorkView;
         ApplyArchiveWorkView(viewChanged: false);
+        // A-AR: the page/hits menus, the view selector and the hit counter start in their default state
+        // (after the dynamically installed bookmarks button exists).
+        RefreshArchiveResultActions();
     }
 
     /// <summary>Applies the view to the parts of the page that are not toolbars of the results bar; the results bar follows in RefreshArchiveResultActions.</summary>
@@ -78,11 +81,24 @@ public partial class ArchivePage
             WorkViewPresenter.ApplyToolBar(toolbar, view);
             CommandBindings.Apply(ArchivePostLinkOpen, "archive.post-link", iconWithLabel: true);
             CommandBindings.Apply(RefreshArchiveButton, "archive.refresh", iconOnly: !underMore, iconWithLabel: underMore);
+            ApplyArchivePageMenu();
             AutomationProperties.SetName(toolbar, Texts.T("nav.archive"));
             toolbar.RefreshOverflowLabel();
         }
-        foreach (Button button in new[] { ArchivePostLinkOpen, ArchiveTransferPreview, ArchiveTransferExport, ArchiveCleanupOpen, RefreshArchiveButton })
+        // A-AR: the default place of the administrative actions is the page menu. A layout that explicitly puts one
+        // back on the bar wins (R15); everything else is omitted from the bar and from its More.
+        foreach (var (button, id) in new (Button, string)[]
+        {
+            (ArchivePostLinkOpen, "archive.header.post-link"),
+            (ArchiveTransferPreview, "archive.header.transfer-preview"),
+            (ArchiveTransferExport, "archive.header.transfer-export"),
+            (ArchiveCleanupOpen, "archive.header.cleanup"),
+            (RefreshArchiveButton, "archive.header.refresh"),
+        })
+        {
             CommandBindings.Refresh(button);
+            ActionToolBar.SetOmitted(button, !PinnedToBar("ArchiveHeaderActions", id));
+        }
     }
 
     // ---- Search scope chip (R6: any scope other than Text is shown, whatever the view) ----

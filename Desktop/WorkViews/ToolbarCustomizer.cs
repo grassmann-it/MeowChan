@@ -2,9 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -21,36 +26,43 @@ namespace MeowChan.Desktop.WorkViews;
 /// </summary>
 internal static class ToolbarCustomizer
 {
-    /// <summary>Makes an <see cref="ActionToolBar"/> customizable: the menu on the bar and on its "More" popup.</summary>
+    /// <summary>Makes an <see cref="ActionToolBar"/> customizable from the bar, including its More button.</summary>
     internal static void Attach(ActionToolBar toolbar, Func<WorkView> view)
     {
         string? key = ToolbarBarPresenter.KeyOf(toolbar);
         if (key == null) return;
         Func<IEnumerable<(string Id, Control Control)>> actions = () => toolbar.Items.OfType<Control>()
             .Select(control => (Id: WorkViewElement.GetId(control)!, Control: control)).Where(pair => pair.Id != null);
-        toolbar.ContextMenu = CreateMenu(toolbar, key, view, actions, () => ToolbarBarPresenter.BaselineIds(toolbar), labelsOffered: true, pinsOffered: true);
-        void OnPopup() { if (toolbar.OverflowHost is { } host) host.ContextMenu = CreateMenu(toolbar, key, view, actions, () => ToolbarBarPresenter.BaselineIds(toolbar), labelsOffered: true, pinsOffered: true); }
-        toolbar.TemplateApplied += (_, _) => OnPopup();
-        OnPopup();
+        AttachMenu(toolbar, key, view, actions, () => ToolbarBarPresenter.BaselineIds(toolbar), labelsOffered: true, pinsOffered: true);
     }
 
     /// <summary>Makes any other action strip customizable (no label mode: only the placement and the order of its "More" entries).</summary>
     internal static void Attach(Control host, string key, Func<WorkView> view, Func<IEnumerable<(string Id, Control Control)>> actions)
     {
         if (!ToolbarLayoutSet.IsValidKey(key)) return;
-        host.ContextMenu = CreateMenu(host, key, view, actions, null, labelsOffered: false, pinsOffered: false);
+        AttachMenu(host, key, view, actions, null, labelsOffered: false, pinsOffered: false);
     }
 
-    private static ContextMenu CreateMenu(Control owner, string key, Func<WorkView> view,
+    private static void AttachMenu(Control owner, string key, Func<WorkView> view,
         Func<IEnumerable<(string Id, Control Control)>> actions, Func<IReadOnlyList<string>>? baseline, bool labelsOffered, bool pinsOffered)
     {
         ContextMenu menu = new();
+        owner.ContextMenu = menu;
+        Control? previousFocus = null;
         menu.Opening += (_, _) =>
         {
+            previousFocus = TopLevel.GetTopLevel(owner)?.FocusManager?.GetFocusedElement() as Control;
+            if (owner is ActionToolBar { More: { IsChecked: true } more }) more.IsChecked = false;
+            AutomationProperties.SetName(menu, BarName(key));
             menu.Items.Clear();
             MenuItem customize = new() { Header = Texts.T("toolbar.customize.menu"), Name = "ToolbarCustomizeMenu" };
             AutomationProperties.SetName(customize, Texts.T("toolbar.customize.menu"));
-            customize.Click += (_, _) => _ = OpenAsync(owner, key, view(), actions(), baseline?.Invoke(), labelsOffered, pinsOffered);
+            customize.Click += (_, _) =>
+            {
+                Control? returnTo = previousFocus;
+                Dispatcher.UIThread.Post(() => _ = OpenAsync(owner, returnTo, key, view(), actions(), baseline?.Invoke(), labelsOffered, pinsOffered),
+                    DispatcherPriority.Background);
+            };
             menu.Items.Add(customize);
             if (!ToolbarCustomization.Current.For(key).IsDefault)
             {
@@ -60,7 +72,37 @@ internal static class ToolbarCustomizer
                 menu.Items.Add(reset);
             }
         };
-        return menu;
+        menu.Closed += (_, _) => RestoreFocus(owner, previousFocus);
+        owner.KeyDown += (_, e) =>
+        {
+            if (!ContextClick.IsKey(e) || !OwnsContextRequest(owner, e.Source)) return;
+            if (!menu.IsOpen)
+            {
+                InputElement source = e.Source as InputElement ?? owner;
+                ContextRequestedEventArgs request = new() { RoutedEvent = Control.ContextRequestedEvent, Source = source };
+                source.RaiseEvent(request);
+                if (!request.Handled) return;
+                ContextClick.ConsumeOpeningKeyRelease(menu, e.Key, owner);
+            }
+            e.Handled = true;
+        };
+        owner.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
+        {
+            if (ContextClick.IsMacControlPress(e, owner) && OwnsContextRequest(owner, e.Source)
+                && !CommandRouter.IsNativeInput(e.Source, Key.None))
+                ContextClick.RequestOnMacControlPress(e, owner);
+        }, RoutingStrategies.Tunnel);
+    }
+
+    private static bool OwnsContextRequest(Control owner, object? source)
+    {
+        if (source is not Visual visual) return false;
+        foreach (Visual node in visual.GetSelfAndVisualAncestors())
+        {
+            if (ReferenceEquals(node, owner)) return true;
+            if (node is Control { ContextMenu: not null } or ContextMenu) return false;
+        }
+        return false;
     }
 
     /// <summary>The rows of the dialog for the actions of a bar in <paramref name="view"/>: only actions the person may place.</summary>
@@ -102,12 +144,14 @@ internal static class ToolbarCustomizer
 
     internal static string BarName(string key) => Array.IndexOf(BarKeys, key) >= 0 ? Texts.T("toolbar.name." + key) : key;
 
-    private static async Task OpenAsync(Control owner, string key, WorkView view, IEnumerable<(string Id, Control Control)> actions,
+    private static async Task OpenAsync(Control owner, Control? previousFocus, string key, WorkView view, IEnumerable<(string Id, Control Control)> actions,
         IReadOnlyList<string>? baselineIds, bool labelsOffered, bool pinsOffered)
     {
+        Task saved = Task.CompletedTask;
         try
         {
-            if (TopLevel.GetTopLevel(owner) is not Window window) return;
+            if (TopLevel.GetTopLevel(owner) is not Window { IsVisible: true, IsEnabled: true } window) return;
+            Func<string, Task>? save = ToolbarCustomization.Save;
             ToolbarLayoutSet layouts = ToolbarCustomization.Current;
             IReadOnlyList<(string Id, Control Control)> list = actions.ToArray();
             IReadOnlyList<ToolbarCustomizeRow> rows = Rows(view, list, layouts);
@@ -119,13 +163,48 @@ internal static class ToolbarCustomizer
             }
             ToolbarCustomizeDialog dialog = new(BarName(key), rows, baselineIds, layouts.For(key).Labels, labelsOffered, pinsOffered);
             if (!await DialogWindow.ShowActiveDialogAsync<bool>(dialog, window) || dialog.Result is not { } layout) return;
+            if (!ReferenceEquals(save, ToolbarCustomization.Save) || !ReferenceEquals(TopLevel.GetTopLevel(owner), window)) return;
             // The dialog saw only the actions this work view offers: what the person saved for the others stays.
-            await SaveAsync(key, ToolbarLayout.MergeEdited(layouts.For(key), layout, rows.Select(row => row.Id)));
+            ToolbarLayout live = ToolbarCustomization.Current.For(key);
+            IEnumerable<string> editedIds = rows.Select(row => row.Id);
+            if (!labelsOffered) layout = layout with { Labels = live.Labels };
+            if (!pinsOffered) layout = PreservePins(layout, live, editedIds);
+            saved = SaveAsync(key, ToolbarLayout.MergeEdited(live, layout, editedIds));
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
             Log.Warning(error, "The toolbar customization of {Bar} could not be completed", key);
         }
+        finally { RestoreFocus(owner, previousFocus); }
+        await saved;
+    }
+
+    internal static ToolbarLayout PreservePins(ToolbarLayout edited, ToolbarLayout saved, IEnumerable<string> editedIds)
+    {
+        Dictionary<string, ToolbarItemChoice> choices = edited.Items.ToDictionary(item => item.Id, StringComparer.Ordinal);
+        foreach (string id in editedIds)
+        {
+            if (saved.Choice(id) is not { Pinned: true }) continue;
+            if (!choices.TryGetValue(id, out ToolbarItemChoice? choice)) choices.Add(id, new(id, ToolbarPlacement.Default, true));
+            else if (choice.Placement != ToolbarPlacement.Menu) choices[id] = choice with { Pinned = true };
+        }
+        return edited with { Items = choices.Values.ToArray() };
+    }
+
+    private static void RestoreFocus(Control owner, Control? previousFocus)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (owner.ContextMenu?.IsOpen == true || TopLevel.GetTopLevel(owner) is not Window window
+                || !window.IsEnabled || window.OwnedWindows.Any(owned => owned.IsVisible)) return;
+            bool Usable(Control? control) => control is { Focusable: true, IsEffectivelyVisible: true, IsEffectivelyEnabled: true }
+                && ReferenceEquals(TopLevel.GetTopLevel(control), window);
+            if (window.FocusManager?.GetFocusedElement() is Control current && Usable(current)) return;
+            if (Usable(previousFocus) && previousFocus!.Focus(NavigationMethod.Tab)) return;
+            if (owner is ActionToolBar { More: { } more } && Usable(more) && more.Focus(NavigationMethod.Tab)) return;
+            if (Usable(owner) && owner.Focus(NavigationMethod.Tab)) return;
+            owner.GetVisualDescendants().OfType<Control>().FirstOrDefault(Usable)?.Focus(NavigationMethod.Tab);
+        }, DispatcherPriority.Background);
     }
 
     private static async Task SaveAsync(string key, ToolbarLayout layout)

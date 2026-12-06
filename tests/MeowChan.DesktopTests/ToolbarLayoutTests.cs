@@ -1,6 +1,10 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Threading;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
@@ -235,6 +239,116 @@ public sealed class ToolbarLayoutTests : IDisposable
         Assert.Equal(set.Format(), (string?)export["ToolbarLayouts"]);
     }
 
+    [Fact]
+    public async Task ReopeningKeepsAllEightBarKeysAndRetrySavesAnUnchangedLayout()
+    {
+        (string Key, string Id)[] bars =
+        [
+            ("WorkspaceListActions", "downloads.toolbar.copy-urls"), ("ArchiveHeaderActions", "archive.header.refresh"),
+            ("ArchiveResultActions", "archive.results.columns"), ("ReaderToolbar", "reader.toolbar.find"),
+            ("ReaderMediaTools", "reader.media.sort"), ("ReaderMediaActions", "reader.media.edit-rating"),
+            ("MediaToolbar", "media.toolbar.collections"), ("GalleryToolbar", "gallery.toolbar.tags")
+        ];
+        ToolbarLayoutSet original = ToolbarCustomization.Current;
+        Func<string, Task>? originalSave = ToolbarCustomization.Save;
+        ToolbarLayoutSet set = ToolbarLayoutSet.Empty;
+        foreach (var (key, id) in bars)
+            set = set.With(key, Layout(ToolbarLabels.Icons, [id], new ToolbarItemChoice(id, ToolbarPlacement.Bar, true)));
+        Config profile = new() { ToolbarLayouts = set.Format() };
+        try
+        {
+            ToolbarCustomization.Load(null);
+            ToolbarCustomization.Load(profile.Clone().ToolbarLayouts);
+            Assert.Equal(bars.Select(bar => bar.Key).Order(), ToolbarCustomization.Current.BarKeys.Order());
+            foreach (var (key, id) in bars)
+            {
+                ToolbarLayout layout = ToolbarCustomization.Current.For(key);
+                Assert.Equal(ToolbarLabels.Icons, layout.Labels);
+                Assert.Equal(id, Assert.Single(layout.Order));
+                Assert.Equal(new ToolbarItemChoice(id, ToolbarPlacement.Bar, true), Assert.Single(layout.Items));
+            }
+
+            ToolbarCustomization.Save = _ => Task.FromException(new IOException("profile write failed"));
+            await Assert.ThrowsAsync<IOException>(() => ToolbarCustomization.SetLayout("ReaderToolbar", ToolbarLayout.Default));
+            Assert.False(ToolbarLayoutSet.Parse(profile.ToolbarLayouts).For("ReaderToolbar").IsDefault);
+            ToolbarCustomization.Save = text => { profile.ToolbarLayouts = text; return Task.CompletedTask; };
+            await ToolbarCustomization.SetLayout("ReaderToolbar", ToolbarLayout.Default);
+            ToolbarCustomization.Load(profile.Clone().ToolbarLayouts);
+            Assert.True(ToolbarCustomization.Current.For("ReaderToolbar").IsDefault);
+            Assert.Equal(7, ToolbarCustomization.Current.BarKeys.Count());
+        }
+        finally
+        {
+            ToolbarCustomization.Save = originalSave;
+            ToolbarCustomization.Load(original.Format());
+        }
+    }
+
+    [Fact]
+    public void EditingPlacementInAnOlderToolbarPreservesItsStoredPinWhenTheActionCanStayInline()
+    {
+        const string id = "media.toolbar.collections";
+        ToolbarLayout saved = Layout(ToolbarLabels.Icons, items: new ToolbarItemChoice(id, ToolbarPlacement.Bar, true));
+        ToolbarLayout edited = Layout(ToolbarLabels.Icons, items: new ToolbarItemChoice(id, ToolbarPlacement.Bar, false));
+        Assert.Equal(saved.Choice(id), ToolbarCustomizer.PreservePins(edited, saved, [id]).Choice(id));
+        ToolbarLayout menu = Layout(ToolbarLabels.Icons, items: new ToolbarItemChoice(id, ToolbarPlacement.Menu, false));
+        Assert.Equal(menu.Choice(id), ToolbarCustomizer.PreservePins(menu, saved, [id]).Choice(id));
+    }
+
+    [Fact]
+    public void PersonalPlacementSurvivesResizeAndTheToolbarMenuReturnsFocusToMore() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        const string barKey = "ArchiveHeaderActions";
+        const string pinId = "archive.header.refresh", menuId = "archive.header.transfer-export";
+        ToolbarLayoutSet saved = ToolbarCustomization.Current;
+        ActionToolBar bar = new() { Name = barKey };
+        Button pin = Add(pinId, 450, "Archiv aktualisieren");
+        Button other = Add("archive.header.transfer-preview", 420, "Transferpaket prüfen");
+        Button forcedMenu = Add(menuId, 240, "Archiv exportieren");
+        ToolbarCustomizer.Attach(bar, () => WorkView.Advanced);
+        Window window = new() { Width = 800, Height = 240, Content = bar };
+        try
+        {
+            ToolbarCustomization.Load(ToolbarLayoutSet.Empty.With(barKey, Layout(ToolbarLabels.Icons, items:
+            [new ToolbarItemChoice(pinId, ToolbarPlacement.Bar, true), new ToolbarItemChoice(menuId, ToolbarPlacement.Menu, false)])).Format());
+            WorkViewPresenter.ApplyToolBar(bar, WorkView.Advanced);
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            foreach (int width in new[] { 800, 1280, 1920, 800 })
+            {
+                BooruReviewTestPlatform.Resize(window, width);
+                window.UpdateLayout();
+                Assert.Contains(pin, bar.DirectHost!.Children);
+                Assert.Contains(forcedMenu, bar.OverflowHost!.Children);
+                Assert.Equal(width == 800, bar.OverflowHost.Children.Contains(other));
+                Assert.True(bar.More!.IsVisible);
+            }
+
+            Assert.True(bar.More!.Focus(NavigationMethod.Tab));
+            ContextMenu menu = Assert.IsType<ContextMenu>(bar.ContextMenu);
+            menu.Open(bar);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(menu.IsOpen);
+            menu.Close();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Same(bar.More, window.FocusManager!.GetFocusedElement());
+        }
+        finally
+        {
+            window.Close();
+            ToolbarCustomization.Load(saved.Format());
+        }
+
+        Button Add(string id, double width, string label)
+        {
+            Button button = new() { Content = label, Width = width };
+            WorkViewElement.SetId(button, id);
+            bar.Items.Add(button);
+            return button;
+        }
+    });
+
     // ---- Texts ----
 
     private static readonly string[] BarNames = ["ReaderToolbar", "ReaderMediaTools", "ReaderMediaActions", "ArchiveResultActions", "ArchiveHeaderActions", "WorkspaceListActions", "MediaToolbar", "GalleryToolbar"];
@@ -258,6 +372,121 @@ public sealed class ToolbarLayoutTests : IDisposable
             Assert.Contains("KEY", Texts.T("toolbar.customize.keys", "KEY"));
             Assert.DoesNotContain("{0}", Texts.T("toolbar.customize.hint"));
         }
+    }
+
+    [Theory]
+    [InlineData(ShortcutPlatform.Windows)]
+    [InlineData(ShortcutPlatform.Linux)]
+    [InlineData(ShortcutPlatform.MacOS)]
+    public void TheOldArchiveDeleteIsRetiredWithoutRemappingAnySavedGesture(ShortcutPlatform platform)
+    {
+        const string retired = "archive.delete-permanently";
+        ShortcutGesture[] oldGestures = [ShortcutGesture.Parse("Shift+Delete"), ShortcutGesture.Parse("Primary+Shift+Back"),
+            ShortcutGesture.Parse("Primary+Shift+F12")];
+        ShortcutBindingsSection profile = new ShortcutBindingsSection().Set(retired, oldGestures);
+        EffectiveShortcutBindings bindings = EffectiveShortcutBindings.Build(profile, platform);
+        Assert.Empty(bindings.Issues);
+        Assert.Empty(bindings.For(retired));
+        Assert.False(bindings.RequestedGestures.ContainsKey(retired));
+        Assert.DoesNotContain(CommandCatalog.All, command => command.Id == retired);
+        Assert.DoesNotContain(retired, MacMenuModel.CommandIds());
+        Assert.True(profile.HasRetiredOverrides);
+        Assert.False(profile.WithoutRetired().HasOverride(retired));
+        foreach (ShortcutGesture old in oldGestures)
+        {
+            var key = old.Resolve(platform);
+            KeyEventArgs press = new() { Key = key.Key, KeyModifiers = key.KeyModifiers };
+            Assert.False(bindings.Matches(press, retired, "archive"));
+            Assert.False(bindings.Matches(press, CommandCatalog.MoveMediaToTrash, "media"));
+            Assert.False(bindings.Matches(press, CommandCatalog.PurgeTrashSelection, CommandCatalog.TrashContext));
+        }
+
+    }
+
+    [Theory]
+    [InlineData(ShortcutPlatform.Windows, Key.Delete, KeyModifiers.None)]
+    [InlineData(ShortcutPlatform.Linux, Key.Delete, KeyModifiers.None)]
+    [InlineData(ShortcutPlatform.MacOS, Key.Back, KeyModifiers.Meta)]
+    public void RemovalKeysFollowFocusedObjectsAndLeaveTextEditingAlone(ShortcutPlatform platform, Key key, KeyModifiers modifiers)
+    {
+        EffectiveShortcutBindings bindings = EffectiveShortcutBindings.Build(null, platform);
+        Assert.Empty(bindings.Issues);
+        KeyEventArgs press = new() { Key = key, KeyModifiers = modifiers };
+        Assert.True(bindings.Matches(press, CommandCatalog.MoveMediaToTrash, "media"));
+        Assert.True(bindings.Matches(press, CommandCatalog.MoveMediaToTrash, "gallery"));
+        Assert.True(bindings.Matches(press, CommandCatalog.MoveMediaToTrash, "gallery-tagging"));
+        Assert.False(bindings.Matches(press, CommandCatalog.MoveMediaToTrash, "booru"));
+        Assert.False(bindings.Matches(press, CommandCatalog.MoveMediaToTrash));
+        Assert.False(bindings.Matches(press, "tagging.remove", "media"));
+        Assert.True(bindings.Matches(press, "tagging.remove", "tagging"));
+        Assert.Null(CommandCatalog.ShortcutTooltipDisplay("tagging.remove", platform == ShortcutPlatform.MacOS, "media", bindings));
+        Assert.True(bindings.Matches(press, "watch.remove", "downloads"));
+        Assert.True(bindings.Matches(press, "watch.remove", "archive"));
+        Assert.False(bindings.Matches(press, "watch.remove", "media"));
+        Assert.False(ShortcutMeaning.Same("tagging.remove", "watch.remove"));
+        if (platform == ShortcutPlatform.MacOS)
+        {
+            KeyEventArgs back = new() { Key = Key.Back };
+            Assert.True(bindings.Matches(back, "tags.queue.back", "gallery-tagging"));
+            Assert.False(bindings.Matches(back, CommandCatalog.MoveMediaToTrash, "gallery-tagging"));
+        }
+
+        press.Source = new TextBox();
+        Assert.False(bindings.Matches(press, CommandCatalog.MoveMediaToTrash, "media"));
+        Assert.False(bindings.Matches(press, "tagging.remove", "tagging"));
+        Assert.False(bindings.Matches(press, "watch.remove", "downloads"));
+    }
+
+    [Fact]
+    public void ACustomQueueShortcutCanYieldTheMediaDefaultWithoutAffectingTheGallery()
+    {
+        ShortcutGesture gesture = ShortcutGesture.Parse("Primary+Back");
+        ShortcutBindingsSection profile = new ShortcutBindingsSection().Set("tagging.remove", [gesture]);
+        EffectiveShortcutBindings bindings = EffectiveShortcutBindings.Build(profile, ShortcutPlatform.MacOS);
+        KeyEventArgs press = new() { Key = Key.Back, KeyModifiers = KeyModifiers.Meta };
+        Assert.DoesNotContain(bindings.Issues, issue => issue.BlocksSave);
+        Assert.True(bindings.Matches(press, "tagging.remove", "media"));
+        Assert.False(bindings.Matches(press, CommandCatalog.MoveMediaToTrash, "media"));
+        Assert.True(bindings.Matches(press, CommandCatalog.MoveMediaToTrash, "gallery"));
+        Assert.False(MacMenuModel.IsMenuGesture(gesture));
+    }
+
+    [Theory]
+    [InlineData(CommandCatalog.PurgeTrashSelection)]
+    [InlineData(CommandCatalog.EmptyTrash)]
+    public void ManualPurgeHasNoDefaultAndAnyBindingIsScopedToTheTrashDialog(string id)
+    {
+        EffectiveShortcutBindings defaults = EffectiveShortcutBindings.Build(null, ShortcutPlatform.MacOS);
+        Assert.Empty(defaults.For(id));
+        ShortcutBindingsSection profile = new ShortcutBindingsSection().Set(id, [ShortcutGesture.Parse("Primary+Shift+Back")]);
+        EffectiveShortcutBindings bindings = EffectiveShortcutBindings.Build(profile, ShortcutPlatform.MacOS);
+        KeyEventArgs press = new() { Key = Key.Back, KeyModifiers = KeyModifiers.Meta | KeyModifiers.Shift };
+        Assert.True(bindings.Matches(press, id, CommandCatalog.TrashContext));
+        Assert.False(bindings.Matches(press, id, "media"));
+        Assert.False(bindings.Matches(press, id, "archive"));
+        Assert.DoesNotContain(id, MacMenuModel.CommandIds());
+    }
+
+    [Fact]
+    public void TrashCommandsShareTheExistingLocalizedActionNames()
+    {
+        string[] ids = [CommandCatalog.MoveMediaToTrash, CommandCatalog.OpenTrash, CommandCatalog.RestoreFromTrash,
+            CommandCatalog.PurgeTrashSelection, CommandCatalog.EmptyTrash];
+        foreach (string language in new[] { "en", "de" }.Concat(Texts.BundledPackCodes()))
+        {
+            Texts.SetLanguage(language);
+            foreach (string id in ids)
+            {
+                CommandDefinition command = CommandCatalog.Get(id);
+                string text = CommandCatalog.Label(id);
+                Assert.False(string.IsNullOrWhiteSpace(text));
+                Assert.NotEqual(command.LabelKey, text);
+                Assert.Equal(Texts.T(command.LabelKey), text);
+            }
+        }
+        Texts.SetLanguage("de");
+        Assert.Equal("In den Papierkorb", CommandCatalog.Label(CommandCatalog.MoveMediaToTrash));
+        Assert.Equal("trash-2", CommandCatalog.Get(CommandCatalog.MoveMediaToTrash).Icon);
     }
 
     // ---- Wiring (source contracts: the pages are driven in the desktop smoke) ----

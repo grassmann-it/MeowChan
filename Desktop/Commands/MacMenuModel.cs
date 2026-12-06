@@ -78,9 +78,10 @@ public static class MacMenuModel
     public static string Title(MacMenuNode node) => node.TitleKey is { } key ? Texts.T(key)
         : node.CommandId is { } id ? CommandCatalog.Label(id) : string.Empty;
 
-    /// <summary>A gesture the menu may show and press: it needs Ctrl, Alt or the Command key. Bare keys (letters, F-keys,
-    /// Delete, arrows) and Shift-only keys belong to the page that owns them and are never advertised in the menu bar.</summary>
+    /// <summary>A gesture the menu may show and press: it needs Ctrl, Alt or the Command key. Delete and Backspace
+    /// stay with the focused editor or object surface, including when modified. Bare and Shift-only keys stay local too.</summary>
     public static bool IsMenuGesture(ShortcutGesture gesture) =>
+        gesture.Key is not ("Back" or "Delete") &&
         gesture.Modifiers.Any(modifier => modifier is "Primary" or "Control" or "Ctrl" or "Meta" or "Alt");
 
     public static ShortcutGesture? Gesture(EffectiveShortcutBindings bindings, MacMenuNode node) =>
