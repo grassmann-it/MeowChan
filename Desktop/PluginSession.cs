@@ -128,16 +128,14 @@ internal sealed partial class PluginSession : IAsyncDisposable
         Marketplace = new(profileLease, ProfileStore, (IPluginBundleInstaller)CompilationService, LocalTaggerModels, DescribeTestAsync);
         SharedPluginsPerWorkerLimit = Math.Clamp(config.PluginSourcesPerWorker,
             Config.PluginSourcesPerWorkerMinimum, Config.PluginSourcesPerWorkerMaximum);
-        int consecutiveFailedStarts = Config.ClampPluginConsecutiveFailedStartLimit(config.PluginConsecutiveFailedStartLimit);
+        Config.PluginLimitOptions pluginLimits = config.GetPluginLimitOptions().Clamped();
         Runtime = new PluginWorkerManager(new PluginWorkerOptions
         {
             MaximumProductionWorkers = config.PluginMaximumProductionWorkers,
             MaximumSharedPluginsPerWorker = SharedPluginsPerWorkerLimit,
             SharedCrashIsolationThreshold = Config.ClampPluginCrashIsolationThreshold(config.PluginSharedCrashIsolationThreshold),
-            // Only the failed-start series is configurable. The rolling restart budget keeps its
-            // default so a higher series limit cannot allow more crash restarts after successful starts.
-            MaximumConsecutiveFailedStarts = consecutiveFailedStarts,
-            ExitDrainGraceSeconds = Config.ClampPluginExitDrainGraceSeconds(config.PluginExitDrainGraceSeconds),
+            MaximumConsecutiveFailedStarts = pluginLimits.ConsecutiveFailedStartLimit,
+            ExitDrainGraceSeconds = pluginLimits.ExitDrainGraceSeconds,
             // Startup describes use the test-worker admission; the runtime contract allows two.
             MaximumTestWorkers = StartupProbeLanes,
             IdleTimeout = TimeSpan.FromMinutes(config.PluginWorkerIdleMinutes),

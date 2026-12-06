@@ -1470,8 +1470,7 @@ namespace MeowChan
             BoardArchiveCacheLimit = Math.Clamp(BoardArchiveCacheLimit, BoardArchiveCacheLimitMinimum, BoardArchiveCacheLimitMaximum);
             PluginSourcesPerWorker = Math.Clamp(PluginSourcesPerWorker, PluginSourcesPerWorkerMinimum, PluginSourcesPerWorkerMaximum);
             PluginSharedCrashIsolationThreshold = ClampPluginCrashIsolationThreshold(PluginSharedCrashIsolationThreshold);
-            PluginConsecutiveFailedStartLimit = ClampPluginConsecutiveFailedStartLimit(PluginConsecutiveFailedStartLimit);
-            PluginExitDrainGraceSeconds = ClampPluginExitDrainGraceSeconds(PluginExitDrainGraceSeconds);
+            SetPluginLimitOptions(GetPluginLimitOptions().Clamped());
             BooruHiddenTagTooltipLimit = Math.Clamp(BooruHiddenTagTooltipLimit, BooruHiddenTagTooltipLimitMinimum, BooruHiddenTagTooltipLimitMaximum);
             BooruWatcherIntervalMinutes = ClampedBooruWatcherIntervalMinutes();
             FollowUpJitterSeconds = Math.Clamp(FollowUpJitterSeconds, FollowUpJitterSecondsMinimum, FollowUpJitterSecondsMaximum);
@@ -3166,8 +3165,7 @@ namespace MeowChan
             PluginFilterHeapMiB = source.PluginFilterHeapMiB;
             PluginSourcesPerWorker = source.PluginSourcesPerWorker;
             PluginSharedCrashIsolationThreshold = source.PluginSharedCrashIsolationThreshold;
-            PluginConsecutiveFailedStartLimit = source.PluginConsecutiveFailedStartLimit;
-            PluginExitDrainGraceSeconds = source.PluginExitDrainGraceSeconds;
+            SetPluginLimitOptions(source.GetPluginLimitOptions());
             TagSuggestionConfidencePercent = source.TagSuggestionConfidencePercent;
             TagSuggestionStoreMiB = source.TagSuggestionStoreMiB;
             LocalTaggerManifestKiB = source.LocalTaggerManifestKiB;
@@ -3534,8 +3532,7 @@ namespace MeowChan
             PluginFilterHeapMiB = source.PluginFilterHeapMiB;
             PluginSourcesPerWorker = source.PluginSourcesPerWorker;
             PluginSharedCrashIsolationThreshold = source.PluginSharedCrashIsolationThreshold;
-            PluginConsecutiveFailedStartLimit = source.PluginConsecutiveFailedStartLimit;
-            PluginExitDrainGraceSeconds = source.PluginExitDrainGraceSeconds;
+            SetPluginLimitOptions(source.GetPluginLimitOptions());
             TagSuggestionConfidencePercent = source.TagSuggestionConfidencePercent;
             TagSuggestionStoreMiB = source.TagSuggestionStoreMiB;
             LocalTaggerManifestKiB = source.LocalTaggerManifestKiB;
@@ -4099,8 +4096,7 @@ namespace MeowChan
                 config.PluginSourcesPerWorker = Math.Clamp(config.PluginSourcesPerWorker,
                     PluginSourcesPerWorkerMinimum, PluginSourcesPerWorkerMaximum);
                 config.PluginSharedCrashIsolationThreshold = ClampPluginCrashIsolationThreshold(config.PluginSharedCrashIsolationThreshold);
-                config.PluginConsecutiveFailedStartLimit = ClampPluginConsecutiveFailedStartLimit(config.PluginConsecutiveFailedStartLimit);
-                config.PluginExitDrainGraceSeconds = ClampPluginExitDrainGraceSeconds(config.PluginExitDrainGraceSeconds);
+                config.SetPluginLimitOptions(config.GetPluginLimitOptions().Clamped());
                 config.SqliteArchiveCacheMiB = Math.Clamp(config.SqliteArchiveCacheMiB,
                     SqliteArchiveCacheMiBMinimum, SqliteArchiveCacheMiBMaximum);
                 config.SqliteWorkCacheMiB = Math.Clamp(config.SqliteWorkCacheMiB,
