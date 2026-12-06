@@ -889,7 +889,7 @@
                                                     <desktop:ArchiveMediaTileView />
                                                 </DataTemplate></ListBox.ItemTemplate>
                                             </ListBox>
-                                            <TextBlock x:Name="ArchiveNoMedia" Tag="archive.noMedia" Classes="muted localized" TextWrapping="Wrap" Margin="8,32,8,8" />
+                                            <TextBlock x:Name="ArchiveNoMedia" Tag="archive.noMedia" Classes="workspace-empty-text localized" TextWrapping="Wrap" Margin="{StaticResource Workspace.Inset.EmptyState}" />
                                         </Grid>
                                         <StackPanel x:Name="ArchiveMediaFooter" AutomationProperties.AutomationId="ArchiveMediaFooter" Grid.Row="2" Spacing="{StaticResource Workspace.Space.8}">
                                             <TextBlock x:Name="ArchiveRatingStatus" wv:WorkViewElement.Id="reader.media.rating-error" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" />
