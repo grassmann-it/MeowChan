@@ -84,7 +84,7 @@ internal sealed class SavedFilterStore
                 throw new SavedFilterStoreException(SavedFilterStoreError.DuplicateName);
             if (model.Filters.Count >= MaximumSavedFilters)
                 throw new SavedFilterStoreException(SavedFilterStoreError.LimitReached);
-            SavedFilter filter = new(Guid.NewGuid(), parsed, queryText, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), anyTags);
+            SavedFilter filter = new(Guid.NewGuid(), parsed, queryText, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), anyTags, UsesSourceKinds: true);
             model.Filters.Add(filter);
         }, token);
     }
@@ -192,10 +192,11 @@ internal sealed class SavedFilterStore
                 string queryText = item.GetProperty("QueryText").GetString()!;
                 long createdAt = item.GetProperty("CreatedAt").GetInt64();
                 bool anyTags = item.TryGetProperty("AnyTags", out JsonElement any) && any.GetBoolean();
+                bool usesSourceKinds = item.TryGetProperty("UsesSourceKinds", out JsonElement origins) && origins.GetBoolean();
                 if (id == Guid.Empty || !ids.Add(id) || string.IsNullOrWhiteSpace(name) || name.Length > MaximumNameLength
                     || name != name.Trim() || name.Any(char.IsControl) || !names.Add(name) || string.IsNullOrWhiteSpace(queryText))
                     throw new InvalidDataException("Invalid saved filter document.");
-                model.Filters.Add(new SavedFilter(id, name, queryText, createdAt, anyTags));
+                model.Filters.Add(new SavedFilter(id, name, queryText, createdAt, anyTags, usesSourceKinds));
             }
             return model;
         }
@@ -222,6 +223,7 @@ internal sealed class SavedFilterStore
                 writer.WriteString("QueryText", filter.QueryText);
                 writer.WriteNumber("CreatedAt", filter.CreatedAt);
                 if (filter.AnyTags) writer.WriteBoolean("AnyTags", true);
+                if (filter.UsesSourceKinds) writer.WriteBoolean("UsesSourceKinds", true);
                 writer.WriteEndObject();
             }
             writer.WriteEndArray();

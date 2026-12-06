@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Automation;
@@ -12,6 +13,7 @@ using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
 using MeowChan.Gallery;
 using MeowChan.Import;
+using MeowChan.Lifecycle;
 
 namespace MeowChan;
 
@@ -29,8 +31,72 @@ public sealed partial class MediaPage
         VerticalAlignment = VerticalAlignment.Center
     };
     private Func<Task>? _openManagedImages;
+    private readonly Button _managedMatches = new() { Name = "MediaManagedMatches", Classes = { "link" }, IsVisible = false };
+    private IReadOnlyList<MediaLibraryEntry>? _managedSourceEntries;
+    private IReadOnlySet<Guid>? _managedMatchingIds;
+    private int _managedSourceRead;
+    internal Func<CancellationToken, Task<IReadOnlyList<ManagedMediaEntry>>>? ReadManagedSource { get; set; }
+    internal Func<IReadOnlySet<Guid>, Task>? OpenManagedMatches { get; set; }
     private Func<GalleryEntry, Func<bool>, CancellationToken, Task>? _copyManagedImage;
     private Func<MediaLibraryEntry, Func<bool>, CancellationToken, Task>? _trashExistingMedia;
+
+    private Button BuildManagedMatchesLink()
+    {
+        AutomationProperties.SetAutomationId(_managedMatches, _managedMatches.Name);
+        _managedMatches.Click += (_, _) =>
+        {
+            if (_available && !_presentPending && !_nameFilter.IsQueryPending && !_lifetime.IsCancellationRequested
+                && _managedMatchingIds is { Count: > 0 } ids && OpenManagedMatches is { } open)
+                OpenActions.Start(() => open(ids), "media.managed.open");
+        };
+        return _managedMatches;
+    }
+
+    internal async Task RefreshManagedSourceAsync()
+    {
+        if (await ReadManagedSourceAsync(_lifetime)) Present(keepView: true);
+    }
+
+    private async Task<bool> ReadManagedSourceAsync(CancellationToken token)
+    {
+        if (ReadManagedSource is not { } read || token.IsCancellationRequested) return false;
+        int revision = ++_managedSourceRead;
+        IReadOnlyList<MediaLibraryEntry>? entries;
+        try
+        {
+            IReadOnlyList<ManagedMediaEntry> images = await read(token);
+            entries = await Task.Run(() => images.Select(ManagedImageProjection.Of).ToArray(), token);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { return false; }
+        catch (Exception error) when (ManagedMediaDialog.IsOperationFailure(error)) { entries = null; }
+        if (token.IsCancellationRequested || revision != _managedSourceRead) return false;
+        _managedSourceEntries = entries;
+        _optionsFor = null;
+        return true;
+    }
+
+    private static IReadOnlySet<Guid>? ManagedMatches(PresentInputs input, MediaLibraryFilter filter,
+        MediaSourceTagIndex? sourceTags, CancellationToken token)
+    {
+        if (input.ManagedSource is not { Count: > 0 } entries || input.ResolveAlbum != null
+            || input.CollectionMembers != null || input.RejectsOnly) return null;
+        IReadOnlyList<MediaLibraryEntry> passing = MediaLibraryFilterEngine.Evaluate(entries, filter, input.UserData, input.Audio, token).Passing;
+        if (input.PageTerms is { } pageTerms)
+            passing = pageTerms.Apply(passing, input.Queue, sourceTags, input.UserData, token);
+        return passing.Where(entry => input.OrientationMatches?.Matches(entry, token) != false)
+            .Select(entry => entry.ManagedImageId!.Value).ToHashSet();
+    }
+
+    private void UpdateManagedMatchesLink()
+    {
+        _managedMatches.IsVisible = OpenManagedMatches != null && !_presentPending && !_filterFailed
+            && _managedMatchingIds is { Count: > 0 };
+        _managedMatches.IsEnabled = _available;
+        if (!_managedMatches.IsVisible) return;
+        string label = Texts.T("media.filter.sourceKind.count", Texts.T("media.managed.open"), _managedMatchingIds!.Count);
+        _managedMatches.Content = label;
+        AutomationProperties.SetName(_managedMatches, label);
+    }
 
     private Control BuildMediaTitleBar()
     {

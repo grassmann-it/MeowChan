@@ -10,7 +10,7 @@ using MeowChan.Tags;
 namespace MeowChan.Desktop;
 
 /// <summary>The fields a media filter term can be about (M2): every filter of the media page is one of these.</summary>
-internal enum MediaFilterField { Tag, Type, Sound, Source, Board, Rating, Favorite, Missing, Untagged, Thread, Name, Queue, SourceTag, In, Threads, Label, Orientation, Person, SourceCategory, Kind }
+internal enum MediaFilterField { Tag, Type, Sound, Source, Board, Rating, Favorite, Missing, Untagged, Thread, Name, Queue, SourceTag, In, Threads, Label, Orientation, Person, SourceCategory, Kind, SourceKind }
 
 /// <summary>
 /// One filter of the media page as data: a field, its value and whether it excludes (M2 groundwork). A set of terms is what the chips of
@@ -18,7 +18,7 @@ internal enum MediaFilterField { Tag, Type, Sound, Source, Board, Rating, Favori
 /// truth the controls and the chips will read and write. Pure, culture-neutral values:
 /// <list type="bullet">
 /// <item>Tag: <see cref="Value"/> is the tag id (format D); Type: image, gif, video or other; Sound: with or without;</item>
-/// <item>Source: the source name; Board: the board name with its source in <see cref="Scope"/>;</item>
+/// <item>Source: the source identity; SourceKind: the origin category; Board: the board name with its source in <see cref="Scope"/>;</item>
 /// <item>Rating: the least rating (1 to 5), an exact rating (=1 to =5), or unrated; Name: the text the file name contains; Thread: <see cref="Resource"/>;</item>
 /// <item>Label: exact stored colour (red, yellow, green or blue);</item>
 /// <item>Favorite, Missing, Untagged: flags, the value is empty;</item>
@@ -40,14 +40,14 @@ internal enum MediaFilterField { Tag, Type, Sound, Source, Board, Rating, Favori
 internal sealed record MediaFilterTerm(MediaFilterField Field, string Value = "", bool Exclude = false, string? Scope = null, ResourceId? Resource = null, MediaThreadSet? ThreadSet = null)
 {
     /// <summary>Whether a term of this field may exclude (the chips of these fields get the include/exclude switch).</summary>
-    internal static bool CanExclude(MediaFilterField field) => field is MediaFilterField.Tag or MediaFilterField.Type or MediaFilterField.Source or MediaFilterField.Board
+    internal static bool CanExclude(MediaFilterField field) => field is MediaFilterField.Tag or MediaFilterField.Type or MediaFilterField.Source or MediaFilterField.SourceKind or MediaFilterField.Board
         or MediaFilterField.Queue or MediaFilterField.SourceTag or MediaFilterField.SourceCategory or MediaFilterField.Kind;
 
     /// <summary>Whether a field can be written in a query. Only <see cref="MediaFilterField.Threads"/> cannot: its value is a set handed over at runtime.</summary>
     internal static bool HasQueryText(MediaFilterField field) => field != MediaFilterField.Threads;
 
     /// <summary>Whether a field is spelled by plain words a language can alias (<c>media.query.alias.*</c>); the category term is written <c>booru-artist</c>, not aliased.</summary>
-    internal static bool HasAliasWords(MediaFilterField field) => HasQueryText(field) && field != MediaFilterField.SourceCategory;
+    internal static bool HasAliasWords(MediaFilterField field) => HasQueryText(field) && field is not (MediaFilterField.SourceCategory or MediaFilterField.SourceKind);
 
     /// <summary>The longest source tag name a term holds (a technical ceiling of the term, not a user limit; Danbooru names are far shorter).</summary>
     internal const int MaximumSourceTagLength = 256;
@@ -95,6 +95,7 @@ internal sealed record MediaFilterTerm(MediaFilterField Field, string Value = ""
         MediaFilterField.Sound => "sound",
         MediaFilterField.Orientation => "orientation",
         MediaFilterField.Source => "source",
+        MediaFilterField.SourceKind => "source-kind", // written through source: in the query
         MediaFilterField.Board => "board",
         MediaFilterField.Rating => "rating",
         MediaFilterField.Label => "color",
@@ -182,6 +183,17 @@ internal sealed record MediaFilterTerm(MediaFilterField Field, string Value = ""
         _ => throw new ArgumentOutOfRangeException(nameof(sound), "Any sound is no term.")
     };
     internal static MediaFilterTerm Source(string source, bool exclude = false) => new(MediaFilterField.Source, source, exclude);
+    internal static MediaFilterTerm SourceKind(MediaSourceKind kind, bool exclude = false) =>
+        new(MediaFilterField.SourceKind, kind.ToString().ToLowerInvariant(), exclude);
+
+    internal static MediaSourceKind? SourceKindOf(string? value) => value?.ToLowerInvariant() switch
+    {
+        "booru" => MediaSourceKind.Booru,
+        "imageboard" => MediaSourceKind.Imageboard,
+        "local" => MediaSourceKind.Local,
+        _ => null
+    };
+
     internal static MediaFilterTerm Board(string source, string board, bool exclude = false) => new(MediaFilterField.Board, board, exclude, source);
     internal static MediaFilterTerm Rating(int least) => new(MediaFilterField.Rating, least.ToString(CultureInfo.InvariantCulture));
     internal static MediaFilterTerm ExactRating(int stars) => new(MediaFilterField.Rating, "=" + stars.ToString(CultureInfo.InvariantCulture));
@@ -232,8 +244,10 @@ internal static class MediaFilterTerms
         List<Guid> includeTags = [], excludeTags = [], people = [];
         HashSet<MediaLibraryKindFilter> includeTypes = [], excludeTypes = [];
         HashSet<string> excludeSources = new(StringComparer.Ordinal);
+        HashSet<MediaSourceKind> excludeSourceKinds = [];
         HashSet<MediaLibraryBoardKey> excludeBoards = [];
         string? source = null, board = null, boardSource = null, name = null, label = null;
+        MediaSourceKind? sourceKind = null;
         MediaTextFields? textFields = null;
         ResourceId? thread = null;
         MediaThreadSet? threadSet = null;
@@ -277,6 +291,13 @@ internal static class MediaFilterTerms
                     if (term.Exclude) excludeSources.Add(term.Value);
                     else if (source != null && source != term.Value) throw new ArgumentException("Only one source can be included.", nameof(terms));
                     else source = term.Value;
+                    break;
+                case MediaFilterField.SourceKind:
+                    MediaSourceKind origin = MediaFilterTerm.SourceKindOf(term.Value)
+                        ?? throw new ArgumentException("Unknown source kind.", nameof(terms));
+                    if (term.Exclude) excludeSourceKinds.Add(origin);
+                    else if (sourceKind.HasValue && sourceKind != origin) throw new ArgumentException("Only one source kind can be included.", nameof(terms));
+                    else sourceKind = origin;
                     break;
                 case MediaFilterField.Board:
                     if (string.IsNullOrEmpty(term.Value) || string.IsNullOrEmpty(term.Scope)) throw new ArgumentException("A board term needs a board and its source.", nameof(terms));
@@ -364,7 +385,8 @@ internal static class MediaFilterTerms
         }
         else if (excludeTypes.Count > 0) kinds = MediaLibraryFilter.AllKindsExcept([.. excludeTypes]);
         return new MediaLibraryFilter(ArchiveTagFilter.OrNull(includeTags, excludeTags, tagMatch, ArchiveTagFilter.MaximumConfigurableTagsPerList), MediaLibraryKindFilter.Any, favorites, rating,
-            source, board, name, thread, sound, untagged, kinds, excludeSources, excludeBoards, textFields ?? MediaTextFields.All, threadSet?.Members, label, exactRating, unratedOnly, people);
+            source, board, name, thread, sound, untagged, kinds, excludeSources, excludeBoards, textFields ?? MediaTextFields.All, threadSet?.Members, label, exactRating, unratedOnly, people,
+            sourceKind, excludeSourceKinds);
     }
 
     /// <summary>Whether the terms ask to show missing files (a flag of the presentation, not of the filter).</summary>
@@ -394,6 +416,8 @@ internal static class MediaFilterTerms
                 .Select(kind => MediaFilterTerm.Type(kind, exclude: true)));
         }
         if (filter.Sound != MediaLibrarySoundFilter.Any) terms.Add(MediaFilterTerm.Sound(filter.Sound));
+        if (filter.SourceKind is { } sourceKind) terms.Add(MediaFilterTerm.SourceKind(sourceKind));
+        terms.AddRange(filter.ExcludeSourceKinds.Order().Select(kind => MediaFilterTerm.SourceKind(kind, exclude: true)));
         if (filter.Source != null && filter.Board == null) terms.Add(MediaFilterTerm.Source(filter.Source));
         terms.AddRange(filter.ExcludeSources.Order(StringComparer.Ordinal).Select(value => MediaFilterTerm.Source(value, exclude: true)));
         // A board term carries its source, so an included source beside it needs no term of its own.
@@ -456,6 +480,9 @@ internal static class MediaFilterTermSet
             case MediaFilterField.Source when !term.Exclude:
                 next.RemoveAll(other => other.Field == MediaFilterField.Source && !other.Exclude);
                 next.RemoveAll(other => other.Field == MediaFilterField.Board && !other.Exclude && other.Scope != term.Value);
+                break;
+            case MediaFilterField.SourceKind when !term.Exclude:
+                next.RemoveAll(other => other.Field == MediaFilterField.SourceKind && !other.Exclude);
                 break;
             case MediaFilterField.Source:
                 next.RemoveAll(other => other.Field == MediaFilterField.Board && !other.Exclude && other.Scope == term.Value);
@@ -554,7 +581,7 @@ internal static class MediaFilterTermSet
         MediaFilterField.Name or MediaFilterField.In => 5, // the scope stands before its text (a stable sort keeps the set's order)
         MediaFilterField.Type => 6,
         MediaFilterField.Sound or MediaFilterField.Orientation => 7,
-        MediaFilterField.Source => 8,
+        MediaFilterField.Source or MediaFilterField.SourceKind => 8,
         MediaFilterField.Board => 9,
         MediaFilterField.Rating => 10,
         MediaFilterField.Label => 11,

@@ -65,6 +65,8 @@ internal sealed class MediaFilterQueryVocabulary
     internal Func<Guid, string?> TagName { get; init; } = _ => null;
     /// <summary>The source an identifier or display name stands for (ignoring case), or null.</summary>
     internal Func<string, string?> FindSource { get; init; } = _ => null;
+    /// <summary>Legacy saved queries interpreted every source value as a concrete identity.</summary>
+    internal bool UseSourceKinds { get; init; } = true;
     /// <summary>Every (source, board) pair of the index with this board name (ignoring case).</summary>
     internal Func<string, IReadOnlyList<(string Source, string Board)>> FindBoards { get; init; } = _ => [];
     /// <summary>Every thread of the index with this thread number.</summary>
@@ -137,7 +139,8 @@ internal sealed record MediaFilterQueryApplication(IReadOnlyList<MediaFilterTerm
 /// <list type="bullet">
 /// <item><c>field:value</c>, <c>-field:value</c> (exclude; tag, type, source and board only) with the fields of
 /// <see cref="MediaFilterTerm.KeyOf"/> in English plus the aliases of the vocabulary: <c>tag:cats</c>, <c>type:video</c>,
-/// <c>sound:with|none</c>, <c>source:4chan</c>, <c>board:g</c> or <c>board:4chan/g</c>, <c>rating:&gt;=3</c>, <c>color:red</c>, <c>thread:1234</c>, <c>name:x</c>;</item>
+/// <c>sound:with|none</c>, <c>source:4chan</c>, <c>source:booru|imageboard|local</c>, <c>board:g</c> or <c>board:4chan/g</c>,
+/// <c>rating:&gt;=3</c>, <c>color:red</c>, <c>thread:1234</c>, <c>name:x</c>. Quoted source values always name concrete sources;</item>
 /// <item>the bare flags <c>fav</c>, <c>missing</c>, <c>untagged</c> and <c>queue</c> (their aliases too; only <c>-queue</c> may exclude);
 /// <c>queue:yes|no</c> and the provider's tags <c>booru:name</c>, <c>-booru:name</c>;</item>
 /// <item><c>in:tag,title</c> says where the free text is looked for: the English keys <c>name</c>, <c>title</c>, <c>board</c>, <c>source</c>,
@@ -302,6 +305,8 @@ internal static class MediaFilterQuery
                     _ => Problem(raw.Text, MediaFilterQueryProblem.UnknownValue)
                 };
             case MediaFilterField.Source:
+                if (vocabulary.UseSourceKinds && !raw.Quoted && MediaFilterTerm.SourceKindOf(value) is { } sourceKind)
+                    return Term(raw.Text, MediaFilterTerm.SourceKind(sourceKind, exclude));
                 return vocabulary.FindSource(value) is { } source ? Term(raw.Text, MediaFilterTerm.Source(source, exclude)) : Problem(raw.Text, MediaFilterQueryProblem.UnknownValue);
             case MediaFilterField.Board:
                 return ClassifyBoard(raw.Text, value, exclude, vocabulary, pendingBoards, index);
@@ -462,7 +467,13 @@ internal static class MediaFilterQuery
                 case MediaFilterField.Person:
                     parts.Add(key + ":" + Guid.ParseExact(term.Value, "D").ToString("D"));
                     break;
-                case MediaFilterField.Orientation or MediaFilterField.Source or MediaFilterField.Type or MediaFilterField.Label:
+                case MediaFilterField.Source:
+                    parts.Add(minus + key + ":" + Quote(term.Value, always: MediaFilterTerm.SourceKindOf(term.Value) != null));
+                    break;
+                case MediaFilterField.SourceKind:
+                    parts.Add(minus + MediaFilterTerm.KeyOf(MediaFilterField.Source) + ":" + term.Value.ToLowerInvariant());
+                    break;
+                case MediaFilterField.Orientation or MediaFilterField.Type or MediaFilterField.Label:
                     parts.Add(minus + key + ":" + Quote(term.Value));
                     break;
                 case MediaFilterField.Board:

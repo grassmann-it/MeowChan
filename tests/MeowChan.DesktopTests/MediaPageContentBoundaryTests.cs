@@ -1149,7 +1149,7 @@ public sealed class MediaPageContentBoundaryTests
             try { renderSources.Invoke(page, null); }
             finally { measuring = false; }
             Assert.Equal(1, uiCatalogReads);
-            Assert.Equal(2, sourceFilter.ItemCount);
+            Assert.Equal(5, sourceFilter.ItemCount);
             Assert.Equal(2, boardFilter.ItemCount);
             Assert.DoesNotContain(sourceFilter.Items.Cast<object>().Select(item => item.ToString()), label => label == "gelbooru");
 
@@ -1163,7 +1163,7 @@ public sealed class MediaPageContentBoundaryTests
             try { renderSources.Invoke(page, null); }
             finally { measuring = false; }
             Assert.Equal(1, uiCatalogReads);
-            Assert.Equal(3, sourceFilter.ItemCount);
+            Assert.Equal(6, sourceFilter.ItemCount);
             Assert.Equal(3, boardFilter.ItemCount);
             Assert.Contains(sourceFilter.Items.Cast<object>().Select(item => item.ToString()), label => label == "gelbooru");
         }

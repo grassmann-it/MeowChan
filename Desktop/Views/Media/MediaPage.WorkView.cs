@@ -161,7 +161,7 @@ public sealed partial class MediaPage
     private bool FieldActive(Control field) => WorkViewElement.GetId(field) switch
     {
         "media.filter.kind" => HasField(MediaFilterField.Type),
-        "media.filter.source" => HasField(MediaFilterField.Source),
+        "media.filter.source" => HasField(MediaFilterField.Source) || HasField(MediaFilterField.SourceKind),
         "media.filter.board" => HasField(MediaFilterField.Board),
         "media.filter.rating" => HasField(MediaFilterField.Rating),
         "media.filter.label" => HasField(MediaFilterField.Label),

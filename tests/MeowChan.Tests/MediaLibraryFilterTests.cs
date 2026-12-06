@@ -1,6 +1,7 @@
 using MeowChan.Archive;
 using MeowChan.Favorites;
 using MeowChan.Gallery;
+using MeowChan.Lifecycle;
 using MeowChan.Ratings;
 using MeowChan.Storage;
 using MeowChan.Tags;
@@ -44,6 +45,34 @@ public sealed class MediaLibraryFilterTests
 
     private static string[] Posts(IEnumerable<MediaLibraryEntry> entries) =>
         entries.Select(entry => entry.Thread.Thread + ":" + (entry.PostId ?? "-")).ToArray();
+
+    [Fact]
+    public void MediaSourceKindUsesTheProjectionEvenWhenSourceIdsOverlap()
+    {
+        MediaLibraryEntry archived = Entry("thread", "1", 'a', source: "provider", unassigned: true);
+        MediaLibraryEntry booru = Entry("post", "2", 'b', source: "provider") with { BooruPostId = "post" };
+        MediaLibraryEntry secondBooru = Entry("second", "3", 'c', source: "another") with { BooruPostId = "second" };
+        MediaLibraryEntry import = Entry("batch", "4", 'd', source: "import") with { ImportItemId = "item" };
+        MediaLibraryEntry folder = Entry("root", "5", 'e', source: "folder") with { FolderItemId = "file" };
+        MediaLibraryEntry managed = ManagedImageProjection.Of(new(Guid.NewGuid(), "managed.png", "image/png", 1, 1, Hash('f'),
+            1, false, false, Day, SourceReference: null));
+        MediaLibraryEntry[] entries = [archived, booru, secondBooru, import, folder, managed];
+
+        Assert.Equal(MediaSourceKind.Imageboard, archived.SourceKind);
+        Assert.Equal(MediaSourceKind.Booru, booru.SourceKind);
+        Assert.Equal(MediaSourceKind.Local, import.SourceKind);
+        Assert.Equal(MediaSourceKind.Local, folder.SourceKind);
+        Assert.Equal(MediaSourceKind.Local, managed.SourceKind);
+        Assert.Equal([import, folder, managed], Apply(new(sourceKind: MediaSourceKind.Local)));
+        Assert.Equal([managed], Apply(new(source: ManagedImageProjection.Source, sourceKind: MediaSourceKind.Local)));
+        Assert.Equal([booru], Apply(new(source: "provider", sourceKind: MediaSourceKind.Booru)));
+        Assert.Equal([secondBooru], Apply(new(excludeSources: ["provider"], sourceKind: MediaSourceKind.Booru)));
+        Assert.Equal([archived], Apply(new(source: "provider", excludeSourceKinds: [MediaSourceKind.Booru])));
+        Assert.Equal([archived], Apply(new(excludeSourceKinds: [MediaSourceKind.Booru, MediaSourceKind.Local])));
+
+        IReadOnlyList<MediaLibraryEntry> Apply(MediaLibraryFilter filter) =>
+            MediaLibraryFilterEngine.Apply(entries, filter, MediaLibraryUserData.Unavailable);
+    }
 
     [Fact]
     public void PerformerFilterCombinesKindAndFreeTagsBeforeGroupingExactOccurrences()

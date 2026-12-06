@@ -177,7 +177,8 @@ internal static partial class MediaPageChecks
         Require(page.AddTagFilterByName("surface", include: true) == null, state + ": tag add.");
         C<CheckBox>(page, "MediaFavoritesOnly").IsChecked = true;
         C<ComboBox>(page, "MediaMinRating").SelectedIndex = 2;
-        C<ComboBox>(page, "MediaSourceFilter").SelectedIndex = 1;
+        ComboBox sourceFilter = C<ComboBox>(page, "MediaSourceFilter");
+        sourceFilter.SelectedItem = sourceFilter.Items.Cast<object>().Single(item => item.ToString() == "media-fixture");
         Require(page.ActiveFilterCount == 4 && Labels().Skip(1).SequenceEqual(new[] { Texts.T("archive.sourceChip", "media-fixture"),
             Texts.T("media.filter.ratingChip", 2), Texts.T("media.filter.favorites") }), state + ": source, rating and favourites chips: " + string.Join(" | ", Labels()));
         resetAll.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

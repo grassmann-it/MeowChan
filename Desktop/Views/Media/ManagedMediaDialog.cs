@@ -68,10 +68,14 @@ internal sealed class ManagedMediaDialog : Window
     private ListBox CurrentList => InTrash ? _trash : _images;
     private ManagedMediaEntry? Selected => CurrentList.SelectedItem as ManagedMediaEntry;
 
-    internal ManagedMediaDialog(DesktopSessionHost host, Func<Window, Task> openLegacyTrash, Guid? selection = null)
+    private readonly IReadOnlySet<Guid>? _matchingImages;
+
+    internal ManagedMediaDialog(DesktopSessionHost host, Func<Window, Task> openLegacyTrash, Guid? selection = null,
+        IReadOnlySet<Guid>? matching = null)
     {
         _host = host;
         _initialSelection = selection;
+        _matchingImages = matching;
         Title = Texts.T("media.managed.open");
         DialogWindow.Configure(this, DialogSize.L, modal: true);
         AutomationProperties.SetAutomationId(this, "ManagedMediaDialog");
@@ -87,7 +91,7 @@ internal sealed class ManagedMediaDialog : Window
         _imagesTab = Tab("ManagedMediaImagesTab", "media.managed.open", _imageActions, _images, _emptyImages);
         _trashTab = Tab("ManagedMediaTrashTab", "media.managed.trash", _trashActions, _trash, _emptyTrash);
         _tabs.Items.Add(_imagesTab);
-        _tabs.Items.Add(_trashTab);
+        if (_matchingImages == null) _tabs.Items.Add(_trashTab);
         _tabs.SelectedIndex = 0;
         _purge.Classes.Add("danger");
         _purgeAll.Classes.Add("danger");
@@ -143,7 +147,7 @@ internal sealed class ManagedMediaDialog : Window
         AutomationProperties.SetName(_tabs, Title);
         AutomationProperties.SetName(_images, Texts.T("media.managed.list"));
         AutomationProperties.SetName(_trash, Texts.T("media.managed.trashList"));
-        _emptyImages.Show(Texts.T("media.managed.empty"));
+        _emptyImages.Show(Texts.T(_matchingImages == null ? "media.managed.empty" : "media.filter.noMatch"));
         _emptyTrash.Show(Texts.T("media.managed.emptyTrash"));
         ToolTip.SetTip(_compress, Texts.T("media.managed.compressHint"));
         ToolTip.SetTip(_export, Texts.T("media.managed.exportHint"));
@@ -236,9 +240,10 @@ internal sealed class ManagedMediaDialog : Window
         _tabs.IsEnabled = !_busy;
         _imageActions.IsVisible = !trash;
         _trashActions.IsVisible = trash;
-        _import.IsVisible = _open.IsVisible = _export.IsVisible = _park.IsVisible = _compress.IsVisible = !trash;
+        _import.IsVisible = !trash && _matchingImages == null;
+        _open.IsVisible = _export.IsVisible = _park.IsVisible = _compress.IsVisible = !trash;
         _restore.IsVisible = _purge.IsVisible = _purgeAll.IsVisible = trash;
-        _import.IsEnabled = ready && !trash && Files.CanOpen;
+        _import.IsEnabled = ready && _import.IsVisible && Files.CanOpen;
         _open.IsEnabled = _park.IsEnabled = ready && entry is { IsTrashed: false };
         _export.IsEnabled = _open.IsEnabled && Files.CanSave;
         _compress.IsEnabled = _open.IsEnabled && entry is { IsCompressed: false, MediaType: "image/bmp" };
@@ -409,8 +414,10 @@ internal sealed class ManagedMediaDialog : Window
     private async Task ReloadAsync(CancellationToken token, Guid? select = null)
     {
         IReadOnlyList<ManagedMediaEntry> images = await _host.ListManagedImagesAsync(false, token);
-        IReadOnlyList<ManagedMediaEntry> trash = await _host.ListManagedImagesAsync(true, token);
+        IReadOnlyList<ManagedMediaEntry> trash = _matchingImages == null ? await _host.ListManagedImagesAsync(true, token) : [];
         if (_closed) return;
+        if (_matchingImages != null) images = images.Where(entry => _matchingImages.Contains(entry.Id)).ToArray();
+        _emptyImages.Show(Texts.T(_matchingImages == null ? "media.managed.empty" : "media.filter.noMatch"));
         Replace(_images, _emptyImages, images, select);
         Replace(_trash, _emptyTrash, trash, null);
         _loaded = true;

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
@@ -19,17 +20,18 @@ public partial class MainWindow
     private bool ManagedMediaAvailable => !_isClosing && _profileDialog is null && _selectedPage == WorkspacePage.Media
         && _session.State == DesktopSessionState.Ready;
 
-    private async Task OpenManagedImagesAsync(Guid? selection = null)
+    private async Task OpenManagedImagesAsync(Guid? selection = null, IReadOnlySet<Guid>? matching = null)
     {
         if (_managedMediaDialogOpen || !ManagedMediaAvailable) return;
         DesktopSessionHost host = _session;
         int navigation = _mediaPageNavigationRevision;
         Control? previous = FocusManager?.GetFocusedElement() as Control;
         _managedMediaDialogOpen = true;
-        try { await new ManagedMediaDialog(host, OpenLegacyTrashAsync, selection).ShowDialog(this); }
+        try { await new ManagedMediaDialog(host, OpenLegacyTrashAsync, selection, matching).ShowDialog(this); }
         finally
         {
             _managedMediaDialogOpen = false;
+            if (ReferenceEquals(host, _session) && _mediaPage is { } page) await page.RefreshManagedSourceAsync();
             if (ManagedMediaAvailable && ReferenceEquals(host, _session) && navigation == _mediaPageNavigationRevision
                 && !(previous is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true }
                     && previous.IsAttachedToVisualTree() && previous.Focus(NavigationMethod.Tab))) _mediaPage?.FocusGrid();

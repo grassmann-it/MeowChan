@@ -189,8 +189,9 @@ public sealed partial class MediaPage
                 return (Texts.T("media.filter.orientation." + term.Value), null);
             case MediaFilterField.Sound:
                 return (Texts.T(term.Value == "with" ? "media.filter.sound.with" : "media.filter.sound.without"), null);
-            case MediaFilterField.Source:
-                return (Texts.T(term.Exclude ? "media.filter.sourceExcludeChip" : "archive.sourceChip", SourceLabel(term.Value)), SourceLabel(term.Value));
+            case MediaFilterField.Source or MediaFilterField.SourceKind:
+                string source = SourceLabel(term);
+                return (Texts.T(term.Exclude ? "media.filter.sourceExcludeChip" : "archive.sourceChip", source), source);
             case MediaFilterField.Board:
                 string board = BoardLabel(term.Scope!, term.Value);
                 return (Texts.T(term.Exclude ? "media.filter.boardExcludeChip" : "archive.boardChip", board), board);
