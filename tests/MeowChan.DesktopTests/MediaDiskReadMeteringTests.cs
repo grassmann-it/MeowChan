@@ -5,6 +5,7 @@ using Avalonia;
 using Avalonia.Media.Imaging;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Diagnostics;
 using MeowChan.Downloader;
 using MeowChan.Gallery;
 using MeowChan.Http;
@@ -71,6 +72,43 @@ public sealed class MediaDiskReadMeteringTests
             Assert.False(preload.IsCompleted);
             clock.Advance(TimeSpan.FromSeconds(png.Length + 1));
         }
+    }
+
+    [Fact]
+    public async Task ThumbnailDiskCacheMissCountsOriginalReadsOnVerificationMemoHit()
+    {
+        using IDisposable platform = AvaloniaTestPlatform.EnterSkia();
+        using TempDirectory temp = new();
+        GalleryEntry entry = await CreateImageEntryAsync(temp.Path, "tile", EncodePng(40, 20));
+        VerifiedFileMemo memo = new();
+        await using (await entry.Manifest.OpenSessionVerifiedReadAsync(entry.Asset.AssetId, memo)) { }
+        // A Windows volume without a usable change journal never produces a memo hit.
+        if (OperatingSystem.IsWindows() && memo.Count == 0) return;
+        Assert.Equal(1, memo.Count);
+
+        int previousBudgetMiB = (int)(ImageTileDiskCache.BudgetBytes / (1024 * 1024));
+        ImageTileDiskCache.Configure(Config.ImageTileDiskCacheMiBDefault);
+        try
+        {
+            const int width = 240, height = 180;
+            string tilePath = Assert.IsType<string>(ImageTileDiskCache.PathFor(
+                ImageTileDiskCache.DirectoryFor(entry.Manifest), entry.Asset, width, height));
+            Assert.False(File.Exists(tilePath));
+
+            using var diagnostics = PerformanceDiagnostics.BeginRun("thumbnail-memo", "", "", countEveryEvent: true);
+            SourceCounters local = TransferMeter.For(TransferMeter.LocalKey);
+            long before = Volatile.Read(ref local.DiskRead);
+            using Bitmap? bitmap = await ArchivePage.DecodeThumbnailAsync(new ArchiveAssetRow(entry.Manifest, entry.Asset),
+                CancellationToken.None, width, height, verifiedFiles: memo, persistTile: true);
+            Assert.NotNull(bitmap);
+            Assert.Equal(new PixelSize(40, 20), bitmap!.PixelSize);
+            Assert.True(File.Exists(tilePath));
+            Assert.Equal("remembered", Assert.Single(diagnostics.Snapshot().Events, item =>
+                item.Phase == "media.original.verify" && item.Asset == entry.Asset.AssetId
+                && item.Outcome is "remembered" or "verified").Outcome);
+            Assert.True(Volatile.Read(ref local.DiskRead) - before > 0);
+        }
+        finally { ImageTileDiskCache.Configure(previousBudgetMiB); }
     }
 
     [Fact]
