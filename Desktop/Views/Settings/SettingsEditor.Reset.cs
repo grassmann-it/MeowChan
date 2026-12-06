@@ -5,14 +5,17 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Theming;
+using MeowChan.Desktop.WorkViews;
 
 namespace MeowChan;
 
@@ -49,10 +52,16 @@ public partial class SettingsEditor
 
     private SettingsDefaults? _resetDefaults;
     private Flyout? _resetConfirmation;
+    private ConfirmPopover? _resetConfirmationPopover;
     private Button? _resetConfirmationOrigin;
+    private SettingsResetScope _resetConfirmationScope = SettingsResetScope.All;
+    private ContextMenu? _sectionResetMenu;
+    private Button? _downloadsSectionMenuButton;
+    private Button? _workerBudgetsSectionMenuButton;
     private bool _resetStatusVisible;
 
     private SettingsDefaults ResetDefaults => _resetDefaults ??= new SettingsDefaults();
+    internal ContextMenu? OpenSectionResetMenuForTests => _sectionResetMenu is { IsOpen: true } menu ? menu : null;
 
     /// <summary>The names of the section "Reset" buttons (one per settings section; the draft-only reset of that section).</summary>
     internal static readonly string[] SectionResetButtonNames =
@@ -80,10 +89,164 @@ public partial class SettingsEditor
 
     // I1b: every section's and group's Reset carries the rotate-ccw icon before its text (the same icon the "Reset all" menu entry has). The text stays
     // the bound content, so the label, the per-section accessible name and the tooltip are unchanged; the content template draws the icon.
+    // A-SE: group resets move out of inline subheadings into each section's header menu, naming the section and every group explicitly.
     private void InitializeResetIcons()
     {
         foreach (string name in SectionResetButtonNames.Concat(GroupResetButtonNames))
             if (this.FindControl<Button>(name) is { } button) CommandBindings.EnsureIconBeforeText(button, "rotate-ccw");
+        foreach (string name in GroupResetButtonNames)
+            if (this.FindControl<Button>(name) is { } button) button.IsVisible = false;
+        ResetDownloadsButton.IsVisible = false;
+        ResetWorkerBudgetsButton.IsVisible = false;
+        _downloadsSectionMenuButton = AttachSectionResetMenuButton(ResetDownloadsButton, "DownloadsSectionMenuButton", SettingsResetScope.Downloads);
+        _workerBudgetsSectionMenuButton = AttachSectionResetMenuButton(ResetWorkerBudgetsButton, "WorkerBudgetsSectionMenuButton", SettingsResetScope.WorkerBudgets);
+        SettingsDownloadsPage.PropertyChanged += OnSectionResetPagePropertyChanged;
+        SettingsWorkerBudgetsPage.PropertyChanged += OnSectionResetPagePropertyChanged;
+    }
+
+    private void OnSectionResetPagePropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property == Visual.IsVisibleProperty && e.NewValue is false)
+        {
+            CloseSectionResetMenu();
+            _rowMenu?.Close();
+        }
+    }
+
+    private Button AttachSectionResetMenuButton(Button sectionResetButton, string name, SettingsResetScope sectionScope)
+    {
+        Button button = new()
+        {
+            Name = name,
+            Classes = { "subtle" },
+            VerticalAlignment = VerticalAlignment.Center,
+            IsEnabled = IsEditable
+        };
+        Grid.SetColumn(button, 1);
+        WorkViewMoreSurface.PrepareKeyboardToggle(button);
+        AutomationProperties.SetAutomationId(button, name);
+        CommandBindings.EnsureIconBeforeText(button, "rotate-ccw");
+        UpdateSectionResetMenuButtonPresentation(button, sectionScope);
+        button.Click += (_, _) => ToggleSectionResetMenu(button, sectionScope);
+        if (sectionResetButton.Parent is Grid header) header.Children.Add(button);
+        return button;
+    }
+
+    private void UpdateSectionResetMenuButtonPresentation(Button? button, SettingsResetScope sectionScope)
+    {
+        if (button == null) return;
+        string scopeLabel = ResetScopeActionTitle(sectionScope);
+        button.Content = ResetLabel;
+        AutomationProperties.SetName(button, scopeLabel);
+        ToolTip.SetTip(button, scopeLabel);
+        AutomationProperties.SetHelpText(button, ResetQuestion(sectionScope));
+    }
+
+    private void UpdateResetControlsAvailability()
+    {
+        bool editable = IsEditable;
+        if (_downloadsSectionMenuButton != null) _downloadsSectionMenuButton.IsEnabled = editable;
+        if (_workerBudgetsSectionMenuButton != null) _workerBudgetsSectionMenuButton.IsEnabled = editable;
+        if (!editable) CloseSectionResetMenu();
+    }
+
+    internal IReadOnlyList<(SettingsResetScope Scope, string Label, string AutomationId)> SectionResetMenuItems(SettingsResetScope sectionScope)
+    {
+        List<(SettingsResetScope Scope, string Label, string AutomationId)> items =
+        [
+            (sectionScope, ResetScopeActionTitle(sectionScope), sectionScope == SettingsResetScope.Downloads
+                ? "settings.reset.downloads" : "settings.reset.worker-budgets")
+        ];
+        foreach (SettingsResetScope groupScope in GroupScopesForSection(sectionScope))
+            items.Add((groupScope, ResetScopeActionTitle(groupScope), GroupResetAutomationId(groupScope)));
+        return items;
+    }
+
+    private IEnumerable<SettingsResetScope> GroupScopesForSection(SettingsResetScope sectionScope)
+    {
+        if (sectionScope == SettingsResetScope.Downloads)
+        {
+            yield return SettingsResetScope.DownloadsPerformance;
+            yield break;
+        }
+        if (sectionScope != SettingsResetScope.WorkerBudgets) yield break;
+        yield return SettingsResetScope.LimitsCatalogs;
+        yield return SettingsResetScope.LimitsLists;
+        yield return SettingsResetScope.LimitsPreviews;
+        yield return SettingsResetScope.LimitsMascot;
+        yield return SettingsResetScope.LimitsImport;
+        yield return SettingsResetScope.LimitsFolderSources;
+        yield return SettingsResetScope.LimitsArchiveIndex;
+        if (_localTaggerEnabled) yield return SettingsResetScope.LimitsLocalTagger;
+        yield return SettingsResetScope.LimitsQuickTag;
+        yield return SettingsResetScope.LimitsBackgroundPolicy;
+        yield return SettingsResetScope.LimitsWorkerBudgets;
+    }
+
+    private static string GroupResetAutomationId(SettingsResetScope scope) => scope switch
+    {
+        SettingsResetScope.DownloadsPerformance => "settings.group-reset.downloads-performance",
+        SettingsResetScope.LimitsCatalogs => "settings.group-reset.limits-catalogs",
+        SettingsResetScope.LimitsLists => "settings.group-reset.limits-lists",
+        SettingsResetScope.LimitsPreviews => "settings.group-reset.limits-previews",
+        SettingsResetScope.LimitsMascot => "settings.group-reset.limits-mascot",
+        SettingsResetScope.LimitsImport => "settings.group-reset.limits-import",
+        SettingsResetScope.LimitsFolderSources => "settings.group-reset.limits-folder-sources",
+        SettingsResetScope.LimitsArchiveIndex => "settings.group-reset.limits-archive-index",
+        SettingsResetScope.LimitsLocalTagger => "settings.group-reset.limits-local-tagger",
+        SettingsResetScope.LimitsQuickTag => "settings.group-reset.limits-quick-tag",
+        SettingsResetScope.LimitsBackgroundPolicy => "settings.group-reset.limits-background-policy",
+        SettingsResetScope.LimitsWorkerBudgets => "settings.group-reset.limits-worker-budgets",
+        _ => "settings.reset.section"
+    };
+
+    private void ToggleSectionResetMenu(Button origin, SettingsResetScope sectionScope)
+    {
+        if (_isClosed || !IsEditable || !origin.IsEffectivelyVisible) return;
+        if (PopupToggle.ConsumeActivation(origin)) return;
+        CloseOpenMenus();
+        IReadOnlyList<(SettingsResetScope Scope, string Label, string AutomationId)> entries = SectionResetMenuItems(sectionScope);
+        ContextMenu menu = new() { Placement = PlacementMode.BottomEdgeAlignedRight };
+        AutomationProperties.SetName(menu, ResetScopeActionTitle(sectionScope));
+        bool invoked = false;
+        MenuItem? firstItem = null;
+        for (int i = 0; i < entries.Count; i++)
+        {
+            if (i == 1) menu.Items.Add(new Separator());
+            (SettingsResetScope targetScope, string label, string automationId) = entries[i];
+            MenuItem item = new() { Header = label, Icon = CommandBindings.NamedIcon("rotate-ccw") };
+            AutomationProperties.SetAutomationId(item, automationId);
+            AutomationProperties.SetName(item, label);
+            string question = ResetQuestion(targetScope);
+            ToolTip.SetTip(item, question);
+            AutomationProperties.SetHelpText(item, question);
+            item.Click += (_, _) =>
+            {
+                invoked = true;
+                menu.Close();
+                OpenResetConfirmation(origin, targetScope);
+            };
+            menu.Items.Add(item);
+            firstItem ??= item;
+        }
+        _sectionResetMenu = menu;
+        menu.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_sectionResetMenu, menu)) _sectionResetMenu = null;
+            if (!invoked && !_isClosed && IsEffectivelyVisible && IsEditable && origin.IsEffectivelyVisible)
+                origin.Focus();
+        };
+        PopupToggle.Track(origin, menu);
+        menu.Open(origin);
+        if (firstItem != null)
+            Dispatcher.UIThread.Post(() => { if (menu.IsOpen) firstItem.Focus(NavigationMethod.Tab); }, DispatcherPriority.Loaded);
+    }
+
+    private void CloseSectionResetMenu()
+    {
+        ContextMenu? menu = _sectionResetMenu;
+        _sectionResetMenu = null;
+        menu?.Close();
     }
 
     public string ResetLabel => Texts.T("settings.reset");
@@ -108,6 +271,10 @@ public partial class SettingsEditor
     public string ResetUpdatesLabel => Texts.T("settings.reset.section", UpdatesTitle);
     public string ResetNotificationsLabel => Texts.T("settings.reset.section", NotificationsTitle);
     public string ResetBehaviorLabel => Texts.T("settings.reset.section", BehaviorTitle);
+
+    private string ResetScopeActionTitle(SettingsResetScope scope) => scope == SettingsResetScope.All
+        ? ResetAllLabel
+        : Texts.T("settings.reset.section", ResetScopeTitle(scope));
 
     private string ResetQuestion(SettingsResetScope scope) => scope == SettingsResetScope.All
         ? Texts.T("settings.reset.allQuestion")
@@ -153,8 +320,13 @@ public partial class SettingsEditor
             nameof(ResetUpdatesLabel), nameof(ResetNotificationsLabel), nameof(ResetBehaviorLabel)
         })
             PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(property));
+        UpdateSectionResetMenuButtonPresentation(_downloadsSectionMenuButton, SettingsResetScope.Downloads);
+        UpdateSectionResetMenuButtonPresentation(_workerBudgetsSectionMenuButton, SettingsResetScope.WorkerBudgets);
+        CloseSectionResetMenu();
         if (_resetStatusVisible) SettingsResetStatus.Text = Texts.T("settings.reset.done");
-        if (_resetConfirmation is { IsOpen: true }) OpenResetConfirmation(_resetConfirmationOrigin!, GetResetScope(_resetConfirmationOrigin!));
+        if (_resetConfirmationPopover is { IsOpen: true })
+            _resetConfirmationPopover.SetTexts(ResetScopeActionTitle(_resetConfirmationScope), ResetQuestion(_resetConfirmationScope),
+                Texts.T("settings.reset.confirm"), Texts.T("settings.reset.cancel"));
     }
 
     private void OnResetCategoryClick(object? sender, RoutedEventArgs e)
@@ -191,20 +363,38 @@ public partial class SettingsEditor
         return scope != SettingsResetScope.All;
     }
 
-    private static SettingsResetScope GetResetScope(Button button) => button.Tag is string id && TryGetResetScope(id, out SettingsResetScope scope)
-        ? scope : SettingsResetScope.All;
+    private Button ResolveResetConfirmationAnchor(Button origin, SettingsResetScope scope)
+    {
+        if (origin.IsEffectivelyVisible) return origin;
+        Button? sectionAnchor = scope switch
+        {
+            SettingsResetScope.Downloads or SettingsResetScope.DownloadsPerformance => _downloadsSectionMenuButton,
+            SettingsResetScope.WorkerBudgets or SettingsResetScope.LimitsCatalogs or SettingsResetScope.LimitsLists
+                or SettingsResetScope.LimitsPreviews or SettingsResetScope.LimitsImport or SettingsResetScope.LimitsFolderSources
+                or SettingsResetScope.LimitsArchiveIndex or SettingsResetScope.LimitsLocalTagger or SettingsResetScope.LimitsQuickTag
+                or SettingsResetScope.LimitsBackgroundPolicy or SettingsResetScope.LimitsWorkerBudgets
+                or SettingsResetScope.LimitsMascot => _workerBudgetsSectionMenuButton,
+            _ => null
+        };
+        if (sectionAnchor is { IsEffectivelyVisible: true }) return sectionAnchor;
+        return SettingsMoreButton.IsEffectivelyVisible ? SettingsMoreButton : origin;
+    }
 
     private void OpenResetConfirmation(Button origin, SettingsResetScope scope)
     {
         if (_isClosed || !IsEditable) return;
+        CloseOpenMenus();
         EndResetLifetime();
-        _resetConfirmationOrigin = origin;
+        Button anchor = ResolveResetConfirmationAnchor(origin, scope);
+        _resetConfirmationOrigin = anchor;
+        _resetConfirmationScope = scope;
 
-        // The shared confirmation (R15 E4): header with ×, the question, Cancel (calm, first focus) and the one danger button in the platform's order.
-        ConfirmPopover popover = new(Texts.T("settings.reset.confirm"), ResetQuestion(scope), Texts.T("settings.reset.confirm"),
+        // The shared confirmation (R15 E4): header with × naming the exact scope, the question, Cancel (calm, first focus) and the one danger button in the platform's order.
+        ConfirmPopover popover = new(ResetScopeActionTitle(scope), ResetQuestion(scope), Texts.T("settings.reset.confirm"),
             Texts.T("settings.reset.cancel"), "settings.reset.confirm", "settings.reset.cancel");
         Flyout flyout = popover.Flyout;
         _resetConfirmation = flyout;
+        _resetConfirmationPopover = popover;
         popover.Confirmed += () =>
         {
             ResetDraft(scope);
@@ -215,9 +405,10 @@ public partial class SettingsEditor
             popover.Content.IsVisible = false;
             if (!ReferenceEquals(_resetConfirmation, flyout)) return;
             _resetConfirmation = null;
-            if (IsEffectivelyVisible && !_isClosed && !origin.Focus()) FocusSettingsContent();
+            _resetConfirmationPopover = null;
+            if (IsEffectivelyVisible && !_isClosed && !anchor.Focus()) FocusSettingsContent();
         };
-        popover.Show(origin);
+        popover.Show(anchor);
     }
 
     // Internal for the tests (SettingsResetCoverageTests): they run every scope against the real controls.
@@ -271,6 +462,8 @@ public partial class SettingsEditor
         SettingsResetStatus.IsVisible = true;
         SweepGroups();
         RefreshModifiedRows();
+        UpdateGoToFieldButton();
+        NotifyDraftStatusChanged();
     }
 
     /// <summary>
@@ -662,8 +855,10 @@ public partial class SettingsEditor
 
     private void EndResetLifetime()
     {
+        CloseSectionResetMenu();
         Flyout? confirmation = _resetConfirmation;
         _resetConfirmation = null;
+        _resetConfirmationPopover = null;
         _resetConfirmationOrigin = null;
         confirmation?.Hide();
     }

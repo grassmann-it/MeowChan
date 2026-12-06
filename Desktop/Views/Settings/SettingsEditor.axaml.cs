@@ -1,7 +1,10 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Data.Converters;
+using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -18,6 +21,7 @@ using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Theming;
 using MeowChan.Desktop.Updates;
+using MeowChan.Desktop.WorkViews;
 
 namespace MeowChan
 {
@@ -54,6 +58,9 @@ namespace MeowChan
         private bool _startInTray;
         private bool _isBusy;
         private bool _isClosed;
+        private bool _draftReady;
+        private bool _shortcutValidationBlocked;
+        private Button? _goToFieldButton;
         private bool _errorRevealPending;
         private bool _suppressPassiveErrorReveal;
         private long _errorRevealRevision;
@@ -75,10 +82,11 @@ namespace MeowChan
         }
 
         // A success message describes the saved draft only; a later real edit must not keep promising it.
-        // "settings.reset.done" is such a message too: it names the defaults that the draft held at that moment.
+        // "settings.reset.done" and "settings.transfer.imported" are such messages too: they name the draft state at that moment.
         private void RetireSavedStatus()
         {
-            if (_statusMessageState?.Key is "settings.saved" or "settings.userThemes.saved" or "settings.userThemes.exported" or "settings.reset.done")
+            if (_statusMessageState?.Key is "settings.saved" or "settings.userThemes.saved" or "settings.userThemes.exported"
+                or "settings.reset.done" or "settings.transfer.imported")
                 SetStatusMessage("settings.unsaved");
         }
 
@@ -213,6 +221,7 @@ namespace MeowChan
                 SetField(ref _isAvailable, value, nameof(IsAvailable));
                 if (!value)
                 {
+                    CloseOpenMenus();
                     _settingsExportCancellation?.Cancel();
                     _settingsImportCancellation?.Cancel();
                 }
@@ -223,11 +232,14 @@ namespace MeowChan
                     RaiseAccentColorEditability();
                     RaisePersonalAppearanceResetAvailability();
                     PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanResetGalleryFrameDirectory)));
+                    UpdateResetControlsAvailability();
+                    UpdateGoToFieldButton();
                 }
             }
         }
         public bool IsEditable => IsAvailable && !IsBusy;
-        public string? BusyStatusMessage => IsBusy ? Texts.T("feedback.working") : StatusMessage;
+        public string? BusyStatusMessage => IsBusy ? Texts.T("feedback.working")
+            : StatusMessage ?? (HasDraftChangesForStatus() ? Texts.T("settings.unsaved") : null);
         public string? StatusMessage
         {
             get => _statusMessage;
@@ -237,6 +249,28 @@ namespace MeowChan
                 if (!_isClosed)
                     PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(BusyStatusMessage)));
             }
+        }
+
+        private bool HasDraftChangesForStatus()
+        {
+            if (_isClosed || !_draftReady) return false;
+            if (HasUnsavedChanges) return true;
+            return SelectedWorkspaceMode is { } mode && !string.Equals(mode.Value, _config.WorkspaceMode, StringComparison.Ordinal)
+                || SelectedLanguage is { } language && !string.Equals(language.Code, _config.Language, StringComparison.OrdinalIgnoreCase)
+                || NumberDraftChanged(ReserveInput, MinimumFreeSpaceGiB, _config.MinimumFreeSpaceGiB)
+                || AutomaticUpdateChecks != _config.AutomaticUpdateChecks
+                || IncludePrereleaseUpdates != _config.IncludePrereleaseUpdates
+                || ShowInformationNotifications != _config.ShowInformationNotifications
+                || ShowWarningNotifications != _config.ShowWarningNotifications
+                || ShowErrorNotifications != _config.ShowErrorNotifications
+                || NumberDraftChanged(WorkViewSwitchNoticeSecondsInput, WorkViewSwitchNoticeSeconds, _config.WorkViewSwitchNoticeSeconds)
+                || ShowBooruActions != _config.ShowBooruTools;
+        }
+
+        private void NotifyDraftStatusChanged()
+        {
+            if (!_isClosed && _draftReady)
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(BusyStatusMessage)));
         }
 
         public SettingsEditor() : this(new Config())
@@ -263,6 +297,8 @@ namespace MeowChan
             SettingsLocalTaggerLimits.IsVisible = _localTaggerEnabled;
             InitializeBooruListFields();
             InitializeResetIcons();
+            InitializeValidationJumpButton();
+            WorkViewElement.SetId(SettingsMoreButton, "settings.more");
             CommandBindings.EnsureIconBeforeText(ThemeColorsButton, "droplet", wrapLabel: true);
             CommandBindings.EnsureIconBeforeText(SettingsReaderReturn, "arrow-left");
             CommandBindings.ShowIconBeforeText(CreateThemeButton, "plus", wrapLabel: true);
@@ -285,7 +321,13 @@ namespace MeowChan
             _config = config;
             ShortcutsEditor.Load(config.ShortcutBindings);
             ShortcutsEditor.Host = this;
-            ShortcutsEditor.DraftEdited += (_, _) => RetireSavedStatus();
+            ShortcutsEditor.DraftEdited += (_, _) =>
+            {
+                _shortcutValidationBlocked = false;
+                RetireSavedStatus();
+                UpdateGoToFieldButton();
+                NotifyDraftStatusChanged();
+            };
             _initialCompactDensity = config.CompactDensity;
             _initialReadingFontSize = config.ReadingFontSize;
             _initialReaderColorScheme = config.ReaderColorScheme;
@@ -363,7 +405,8 @@ namespace MeowChan
             ApplyCommandIcons();
             InitializeSectionNavigation();
             InitializeSearch();
-            InitializeRowMenu();
+            InitializeSettingsRowMenu();
+            AddHandler(KeyDownEvent, OnSettingsEscapeKeyDown, RoutingStrategies.Bubble);
             ResetNumber(RecheckTimerInput, RecheckTimer!.Value);
             ResetNumber(ParallelDownloadsInput, MaxParallelDownloads!.Value);
             ResetNumber(ParallelDownloadsSafetyInput, ParallelDownloadsSafetyLimit!.Value);
@@ -373,9 +416,157 @@ namespace MeowChan
             ResetNumber(VideoVolumeInput, VideoVolume);
             InitializeWorkViews();
             InitializeModifiedRows();
+            _draftReady = true;
 
             Texts.Changed += OnLanguageChanged;
             DownloadDestinationValidator.Shared.CleanupFailed += OnDestinationCleanupFailed;
+        }
+
+        private void CloseOpenMenus()
+        {
+            CloseSettingsMoreMenu();
+            CloseSectionResetMenu();
+            _rowMenu?.Close();
+            CloseSearchPanel();
+        }
+
+        private void OnSettingsEscapeKeyDown(object? sender, KeyEventArgs e)
+        {
+            if (e.Handled || _isClosed || ShortcutService.IsCapturing || e.Key != Key.Escape || e.KeyModifiers != KeyModifiers.None) return;
+            if (!IsCheckingDestination) return;
+            _destinationWait?.Cancel();
+            e.Handled = true;
+        }
+
+        private void InitializeSettingsRowMenu()
+        {
+            _rowTarget = new ContextMenuTarget(SettingsScrollViewer);
+            ContextMenuHost host = _rowMenu = new ContextMenuHost(SettingsScrollViewer, ComposeRowMenuForCurrentState,
+                fallbackFocus: () => FocusSettingsContent(), resolveOrigin: ResolveRowMenuOrigin);
+            // A number field and a combo box keep the key for their own menu elsewhere; on this page the row menu is the more useful one, so it
+            // opens from them too. A free-text field (the download folder) keeps its text menu.
+            SettingsScrollViewer.AddHandler(KeyDownEvent, (_, e) =>
+            {
+                if (e.Handled || _isClosed || !IsEditable || !IsContextGesture(e) || e.Source is not Visual source) return;
+                if (source.GetSelfAndVisualAncestors().Any(node => node is NumericUpDown or ComboBox)
+                    && !source.GetSelfAndVisualAncestors().Any(node => node is ComboBox { IsDropDownOpen: true }))
+                {
+                    e.Handled = true;
+                    host.Show(atPointer: false);
+                    ContextClick.ConsumeOpeningKeyRelease(host.OpenMenu, e.Key, (Control?)TopLevel.GetTopLevel(this) ?? this);
+                }
+            }, RoutingStrategies.Tunnel);
+        }
+
+        private ContextMenuBuilder? ComposeRowMenuForCurrentState() =>
+            _isClosed || !IsEditable ? null : ComposeRowMenu();
+
+        private Control ResolveRowMenuOrigin()
+        {
+            if (_rowTarget is { IsPointer: false, Source: Visual source } && FindSettingRow(source) is { Element: Control row }
+                && row.IsAttachedToVisualTree() && row.IsEffectivelyVisible)
+            {
+                return row;
+            }
+            return SettingsScrollViewer;
+        }
+
+        private void InitializeValidationJumpButton()
+        {
+            Button button = new()
+            {
+                Name = "SettingsGoToFieldButton",
+                Classes = { "subtle" },
+                Margin = new Thickness(8, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                IsVisible = false
+            };
+            DockPanel.SetDock(button, Dock.Right);
+            AutomationProperties.SetAutomationId(button, "SettingsGoToFieldButton");
+            WorkViewElement.SetId(button, "settings.error.go-to-field");
+            CommandBindings.EnsureIconBeforeText(button, "crosshair");
+            button.Click += (_, _) => FocusInvalidField();
+            _goToFieldButton = button;
+            RefreshGoToFieldButtonTexts();
+            int statusIndex = SettingsFooterStatus.Children.IndexOf(SettingsFooterStatusText);
+            if (statusIndex >= 0) SettingsFooterStatus.Children.Insert(statusIndex, button);
+            else SettingsFooterStatus.Children.Add(button);
+        }
+
+        private void RefreshGoToFieldButtonTexts()
+        {
+            if (_goToFieldButton == null) return;
+            string label = Texts.T("rules.goToField");
+            _goToFieldButton.Content = label;
+            AutomationProperties.SetName(_goToFieldButton, label);
+        }
+
+        private Control? ResolveInvalidFieldTarget()
+        {
+            if (_firstInvalidInput != null) return _firstInvalidInput;
+            if (_shortcutValidationBlocked && ShortcutsEditor.HasIssues) return ShortcutsEditor;
+            if (!HasError) return null;
+            foreach (string fieldName in _fieldHelpErrors.Keys)
+            {
+                Control? found = this.FindControl<Control>(fieldName)
+                    ?? this.GetLogicalDescendants().OfType<Control>().FirstOrDefault(control => control.Name == fieldName);
+                if (found != null) return found;
+            }
+            if (GallerySlideshowSecondsInputError.IsVisible) return GallerySlideshowSecondsInput;
+            if (ExportFilenameTemplateInputError.IsVisible) return ExportFilenameTemplateInput;
+            if (DownloadPathInputError.IsVisible) return DownloadPathInput;
+            if (GalleryFrameDirectoryInputError.IsVisible) return GalleryFrameDirectoryInput;
+            if (YtDlpExecutablePathInputError.IsVisible) return YtDlpExecutablePathInput;
+            return null;
+        }
+
+        private void UpdateGoToFieldButton()
+        {
+            if (_goToFieldButton == null || _isClosed) return;
+            bool canJump = IsEditable && (HasError || _shortcutValidationBlocked && ShortcutsEditor.HasIssues)
+                && ResolveInvalidFieldTarget() != null;
+            _goToFieldButton.IsVisible = canJump;
+            _goToFieldButton.IsEnabled = canJump;
+        }
+
+        /// <summary>Moves focus and scrolls to the first invalid setting field (switching category and expanding collapsed groups if needed).</summary>
+        internal bool FocusInvalidField()
+        {
+            if (_isClosed || !IsEditable) return false;
+            Control? target = ResolveInvalidFieldTarget();
+            if (target == null) return false;
+            _suppressPassiveErrorReveal = false;
+            _errorRevealRevision++;
+            if (ReferenceEquals(target, ShortcutsEditor))
+            {
+                SelectCategory("settings.shortcuts");
+                if (ShortcutsEditor.MoreGroup is { } shortcutGroup) shortcutGroup.IsExpanded = true;
+                ShortcutsEditor.ValidateDraft();
+                return true;
+            }
+            if (IsModifiedFilterActive && IsHiddenByModifiedFilter(target))
+                SetModifiedFilterActive(false);
+            SelectCategoryContaining(target);
+            if (SettingsConditional.HiddenRowsAround(target).Count > 0)
+                _conditionalReveal.Reveal(target);
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_isClosed) return;
+                NumericUpDown? numeric = target as NumericUpDown;
+                string? rawDraft = numeric?.Text;
+                for (var parent = target.Parent; parent != null; parent = parent.Parent)
+                    if (parent is Expander expander) expander.IsExpanded = true;
+                TopLevel.GetTopLevel(target)?.UpdateLayout();
+                numeric?.ApplyTemplate();
+                if (numeric != null && numeric.Text != rawDraft)
+                    numeric.SetCurrentValue(NumericUpDown.TextProperty, rawDraft);
+                (target.Parent as Control ?? target).BringIntoView();
+                if (numeric != null)
+                    numeric.GetVisualDescendants().OfType<TextBox>().FirstOrDefault(text => text.Name == "PART_TextBox")?.Focus(NavigationMethod.Tab);
+                else target.Focus(NavigationMethod.Tab);
+                VisibleFieldError(target)?.BringIntoView();
+            }, DispatcherPriority.Loaded);
+            return true;
         }
 
         public string NotificationsTitle => Texts.T("feedback.settings");
@@ -852,6 +1043,7 @@ namespace MeowChan
             {
                 if (_isBusy == value) return;
                 SetField(ref _isBusy, value, nameof(IsBusy));
+                if (value) CloseOpenMenus();
                 if (!_isClosed)
                 {
                     PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(BusyStatusMessage)));
@@ -860,6 +1052,8 @@ namespace MeowChan
                     RaiseAccentColorEditability();
                     RaisePersonalAppearanceResetAvailability();
                     PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanResetGalleryFrameDirectory)));
+                    UpdateResetControlsAvailability();
+                    UpdateGoToFieldButton();
                     BusyChanged?.Invoke(this, EventArgs.Empty);
                 }
             }
@@ -880,6 +1074,7 @@ namespace MeowChan
                 else if (!_refreshingLanguageLabels) { _suppressPassiveErrorReveal = false; _sectionNavigation?.CancelPendingNavigation(); }
                 SetField(ref _errorMessage, value, nameof(ErrorMessage));
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasError)));
+                UpdateGoToFieldButton();
                 if (!_refreshingLanguageLabels) RevealErrorAfterLayout();
             }
         }
@@ -939,9 +1134,12 @@ namespace MeowChan
             EndBooruAccounts();
             EndSearchVisit();
             _conditionalReveal.Release(keepEdited: false);
+            _rowTarget?.Detach();
             _rowMenu?.Dispose();
             EndModifiedRowsLifetime();
             DownloadDestinationValidator.Shared.CleanupFailed -= OnDestinationCleanupFailed;
+            SettingsDownloadsPage.PropertyChanged -= OnSectionResetPagePropertyChanged;
+            SettingsWorkerBudgetsPage.PropertyChanged -= OnSectionResetPagePropertyChanged;
             _sectionNavigation?.Dispose();
             EndResetLifetime();
             EndWorkViewOverviewLifetime();
@@ -956,6 +1154,7 @@ namespace MeowChan
             if (theme) RefreshThemeChoices(_config.Theme);
             if (workspaceMode) SelectedWorkspaceMode = WorkspaceChoices.First(item => item.Value == _config.WorkspaceMode);
             RefreshModifiedRows();
+            NotifyDraftStatusChanged();
         }
 
         // The shell creates this editor before the first-run modal is offered.
@@ -972,6 +1171,7 @@ namespace MeowChan
             ResetNumber(ParallelDownloadsInput, MaxParallelDownloads.Value);
             ResetNumber(BandwidthInput, BandwidthLimiterMB.Value);
             RefreshModifiedRows();
+            NotifyDraftStatusChanged();
         }
 
         internal void RevealCurrentError() => RevealErrorAfterLayout();
@@ -1059,9 +1259,12 @@ namespace MeowChan
             ResetNumber(GallerySlideshowSecondsInput, GallerySlideshowSeconds!.Value);
             ResetNumber(VideoVolumeInput, VideoVolume);
             ResetGroupBaselines();
+            _shortcutValidationBlocked = false;
 
             SetErrorMessage(null);
             SetStatusMessage(null);
+            UpdateGoToFieldButton();
+            NotifyDraftStatusChanged();
         }
 
         private static void ResetNumber(NumericUpDown input, decimal value)
@@ -1113,6 +1316,8 @@ namespace MeowChan
                 // A switch stays at the end of its row, also in a narrow page; every other control goes under the label.
                 bool inline = editor is ToggleSwitch;
                 bool below = narrow && !inline;
+                if (below && row.RowDefinitions.Count < 2)
+                    row.RowDefinitions = new RowDefinitions("Auto,Auto");
                 double editorWidth = 340;
                 row.ColumnDefinitions[1].Width = below ? new GridLength(0) : inline && narrow ? GridLength.Auto : new GridLength(editorWidth);
                 row.RowSpacing = below ? 6 : 0;
@@ -1231,6 +1436,8 @@ namespace MeowChan
                 RaiseThemeEditorTextsChanged();
                 RefreshWorkViewOverviewTexts();
                 RaiseResetTextsChanged();
+                RefreshGoToFieldButtonTexts();
+                _rowMenu?.Close();
                 _refreshingLanguageLabels = true;
                 try
                 {
@@ -1475,6 +1682,7 @@ namespace MeowChan
             }
 
             IsBusy = true;
+            _shortcutValidationBlocked = false;
             SetErrorMessage(null);
             SetStatusMessage(null);
             try
@@ -1486,7 +1694,11 @@ namespace MeowChan
                 // deferred error reveal. A valid draft keeps the current page.
                 if (EffectiveShortcutBindings.Build(ShortcutsEditor.Draft).Issues.Any(issue => issue.BlocksSave))
                     SelectCategory("settings.shortcuts");
-                if (!ShortcutsEditor.ValidateDraft()) return;
+                if (!ShortcutsEditor.ValidateDraft())
+                {
+                    _shortcutValidationBlocked = true;
+                    return;
+                }
                 Config candidate = _config.Clone();
                 // What this save persists; edits made to the shared draft (here or in the shortcuts window) while it runs stay pending.
                 ShortcutBindingsSection savedShortcuts = ShortcutsEditor.Draft;
@@ -1759,7 +1971,9 @@ namespace MeowChan
             ResetNumber(GallerySlideshowSecondsInput, GallerySlideshowSeconds!.Value);
             ResetNumber(VideoVolumeInput, VideoVolume);
             ResetGroupBaselines();
-
+            _shortcutValidationBlocked = false;
+            UpdateGoToFieldButton();
+            NotifyDraftStatusChanged();
         }
 
         private void ClearGalleryPlaybackError()
@@ -1845,7 +2059,11 @@ namespace MeowChan
                     }
                 }
                 if (!_isClosed)
+                {
                     PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+                    if (!rebindingChoice && propertyName is not (nameof(IsBusy) or nameof(ErrorMessage) or nameof(ErrorDetails) or nameof(StatusMessage)))
+                        NotifyDraftStatusChanged();
+                }
             }
         }
     }

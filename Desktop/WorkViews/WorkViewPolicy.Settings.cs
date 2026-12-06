@@ -34,8 +34,11 @@ public static partial class WorkViewPolicy
         Same("settings.safety.reserve", WorkViewPage.Settings, WorkViewKind.Element, Required, safety: true),
         Same("settings.footer.actions", WorkViewPage.Settings, WorkViewKind.Element, Required, safety: true),
         Same("settings.error.banner", WorkViewPage.Settings, WorkViewKind.Element, Required, safety: true),
-        // The search (AP12) is reachable in every view and always covers every group.
+        Same("settings.error.go-to-field", WorkViewPage.Settings, WorkViewKind.Element, Required, safety: true),
+        // The search (AP12) and page menu stay reachable in every view; group resets live in each section's menu.
         Same("settings.search", WorkViewPage.Settings, WorkViewKind.Element, Required),
+        Same("settings.more", WorkViewPage.Settings, WorkViewKind.Action, Required, "settings.more"),
+        Same("settings.reset.group", WorkViewPage.Settings, WorkViewKind.Derived, Overflow),
     ];
 
     private static WorkViewEntry SettingsGroup(string name, Presence simple) =>

@@ -14,6 +14,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
@@ -38,38 +39,50 @@ public partial class SettingsEditor
         Button origin = SettingsMoreButton;
         if (_isClosed || !IsEditable || !origin.IsEffectivelyVisible) return;
         if (PopupToggle.ConsumeActivation(origin)) return;
-        // Separate exporting settings from the destructive reset action.
+        Control? previousFocus = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;
+        CloseOpenMenus();
+        bool invoked = false;
+        // Separate exporting saved settings from importing into draft and the destructive draft reset action.
         var export = new MenuItem { Header = Texts.T("settings.transfer.export"), Icon = CommandBindings.NamedIcon("upload") };
         AutomationProperties.SetAutomationId(export, "settings.transfer.export");
         AutomationProperties.SetName(export, Texts.T("settings.transfer.export"));
+        string exportHint = Texts.T("settings.transfer.exportTitle");
         if (_config.UserThemes.Themes.Any(theme => theme.PackageId.HasValue))
-        {
-            string hint = Texts.T("settings.transfer.exportThemePacksHint");
-            ToolTip.SetTip(export, hint);
-            AutomationProperties.SetHelpText(export, hint);
-        }
+            exportHint += " " + Texts.T("settings.transfer.exportThemePacksHint");
+        ToolTip.SetTip(export, exportHint);
+        AutomationProperties.SetHelpText(export, exportHint);
         export.Click += (_, _) =>
         {
+            invoked = true;
             _settingsMore?.Close();
             SettingsExportTask = ExportSavedSettingsAsync();
         };
         var import = new MenuItem { Header = Texts.T("settings.transfer.import"), Icon = CommandBindings.NamedIcon("download-cloud") };
         AutomationProperties.SetAutomationId(import, "settings.transfer.import");
         AutomationProperties.SetName(import, Texts.T("settings.transfer.import"));
+        string importHint = Texts.T("settings.transfer.importTitle");
+        ToolTip.SetTip(import, importHint);
+        AutomationProperties.SetHelpText(import, importHint);
         import.Click += (_, _) =>
         {
+            invoked = true;
             _settingsMore?.Close();
             SettingsImportTask = ImportSettingsIntoDraftAsync();
         };
         var resetAll = new MenuItem { Header = ResetAllLabel, Icon = CommandBindings.NamedIcon("rotate-ccw") };
         AutomationProperties.SetAutomationId(resetAll, "settings.reset.all");
         AutomationProperties.SetName(resetAll, ResetAllLabel);
+        string resetAllHint = Texts.T("settings.reset.allQuestion");
+        ToolTip.SetTip(resetAll, resetAllHint);
+        AutomationProperties.SetHelpText(resetAll, resetAllHint);
         resetAll.Click += (_, _) =>
         {
+            invoked = true;
             _settingsMore?.Close();
             OpenResetConfirmation(origin, SettingsResetScope.All);
         };
         ContextMenu menu = new() { Placement = PlacementMode.BottomEdgeAlignedRight, Items = { export, import, new Separator(), resetAll } };
+        AutomationProperties.SetName(menu, SettingsMoreLabel);
         _settingsMore = menu;
         menu.AddHandler(KeyDownEvent, (_, e) =>
         {
@@ -79,9 +92,25 @@ public partial class SettingsEditor
             e.Handled = true;
             menu.Close();
         }, RoutingStrategies.Tunnel);
+        menu.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_settingsMore, menu)) _settingsMore = null;
+            if (invoked || _isClosed || !IsEffectivelyVisible || !IsEditable || IsKeyboardFocusWithin) return;
+            if (previousFocus is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true, Focusable: true }
+                && previousFocus.IsAttachedToVisualTree() && this.IsVisualAncestorOf(previousFocus) && previousFocus.Focus())
+                return;
+            FocusSettingsContent();
+        };
         PopupToggle.Track(origin, menu);
         menu.Open(origin);
         Dispatcher.UIThread.Post(() => { if (menu.IsOpen) export.Focus(NavigationMethod.Tab); }, DispatcherPriority.Loaded);
+    }
+
+    private void CloseSettingsMoreMenu()
+    {
+        ContextMenu? menu = _settingsMore;
+        _settingsMore = null;
+        menu?.Close();
     }
 
     internal async Task ExportSavedSettingsAsync(IStorageProvider? storageProvider = null)
@@ -168,6 +197,7 @@ public partial class SettingsEditor
     {
         ArgumentNullException.ThrowIfNull(imported);
         if (_isClosed) return;
+        using IDisposable modifiedBatch = BeginModifiedRefreshBatch();
         ResetInterfaceDraft(imported);
         ResetReadingMediaDraft(imported);
         ResetDownloadsDraft(imported);
@@ -183,6 +213,8 @@ public partial class SettingsEditor
         SetErrorMessage(null);
         SetStatusMessage("settings.transfer.imported");
         SweepGroups();
+        UpdateGoToFieldButton();
+        NotifyDraftStatusChanged();
     }
 
     private void RaiseTransferTextsChanged()

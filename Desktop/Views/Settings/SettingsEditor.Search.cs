@@ -84,9 +84,14 @@ public partial class SettingsEditor
         _searchBox.QueryChanged += (_, _) => OnSearchQueryChanged();
         _searchBox.ExitRequested += (_, e) => { FocusSettingsContent(); e.Handled = true; };
         _searchBox.AddHandler(KeyDownEvent, OnSearchKeyDown, RoutingStrategies.Tunnel);
-        // A held Enter must not click the control that just took the focus: repeats are swallowed until Enter is released.
+        // A held Enter (or the releasing key-up of the commit press) must not click the control that just took the focus.
         AddHandler(KeyDownEvent, (_, e) => { if (_searchEnterGuard.SwallowKeyDown(e.Key)) e.Handled = true; }, RoutingStrategies.Tunnel, handledEventsToo: true);
-        AddHandler(KeyUpEvent, (_, e) => _searchEnterGuard.KeyUp(e.Key), RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(KeyUpEvent, (_, e) =>
+        {
+            bool wasArmed = _searchEnterGuard.IsArmed && e.Key == Key.Enter;
+            _searchEnterGuard.KeyUp(e.Key);
+            if (wasArmed) e.Handled = true;
+        }, RoutingStrategies.Tunnel, handledEventsToo: true);
         // The key-up of a held Enter is lost when the window is deactivated (Alt-Tab): follow the window, forget the press on deactivation.
         AttachedToVisualTree += (_, _) => _searchEnterGuard.Follow(TopLevel.GetTopLevel(this) as Window);
         DetachedFromVisualTree += (_, _) => { _searchEnterGuard.Follow(null); _searchEnterGuard.Reset(); };
@@ -182,8 +187,24 @@ public partial class SettingsEditor
             SettingsConditional.RowAppeared -= OnConditionalRowAppeared;
             SettingsConditional.RowAppeared += OnConditionalRowAppeared;
         };
+        AddHandler(KeyDownEvent, OnSearchShortcutKeyDown, RoutingStrategies.Tunnel);
         AddHandler(KeyDownEvent, OnSlashFocusesSearch, RoutingStrategies.Bubble);
         ApplySearchTexts();
+    }
+
+    private void CloseSearchPanel()
+    {
+        if (_searchPanel != null) _searchPanel.IsVisible = false;
+    }
+
+    // Primary+F (⌘F on macOS, Ctrl+F on Windows/Linux) focuses search both in the embedded page and in standalone SettingsWindow.
+    private void OnSearchShortcutKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Handled || _isClosed || _searchBox == null || ShortcutService.IsCapturing) return;
+        if (CommandRouter.IsNativeInput(e.Source, e.Key) && !CommandBindings.IsTextSafeChord(e)) return;
+        if (!ShortcutService.Current.Matches(e, "input.focus-settings-search", "settings")) return;
+        e.Handled = true;
+        FocusSearch();
     }
 
     // Under the field, as wide as the field, in the coordinates of the page (the panel is a child of the page's root grid).
@@ -478,10 +499,15 @@ public partial class SettingsEditor
         // The owning setting reports actual changes through ValueChanged/SelectionChanged.
         if (source.TemplatedParent != null)
         {
-            if (source.TemplatedParent is NumericUpDown) RefreshModifiedRows();
+            if (source.TemplatedParent is NumericUpDown)
+            {
+                RefreshModifiedRows();
+                NotifyDraftStatusChanged();
+            }
             return;
         }
         RefreshModifiedRows();
+        NotifyDraftStatusChanged();
         _conditionalReveal.NoteEdited(source);
         if (_searchGroups.OpenedCount == 0) return;
         _searchGroups.NoteEdited(source.GetSelfAndLogicalAncestors().OfType<Expander>());
@@ -500,7 +526,14 @@ public partial class SettingsEditor
         IEnumerable<Control> inputs = element.GetSelfAndLogicalDescendants().OfType<Control>()
             .Where(control => IsSettingInput(control) && control.IsEffectivelyVisible && control.IsEffectivelyEnabled);
         Control? input = inputName == null ? null : inputs.FirstOrDefault(control => control.Name == inputName);
-        (input ?? inputs.FirstOrDefault() ?? element).Focus(NavigationMethod.Tab);
+        Control? target = input ?? inputs.FirstOrDefault();
+        if (target == null && element is not TextBlock)
+        {
+            target = element.GetSelfAndLogicalDescendants().OfType<Button>()
+                .FirstOrDefault(button => button.IsEffectivelyVisible && button.IsEffectivelyEnabled
+                    && button.Focusable && button is not HelpButton);
+        }
+        (target ?? element).Focus(NavigationMethod.Tab);
     }
 
     // Leaving the field with Escape (it is already empty): the first editor of the open group takes the focus.
