@@ -245,7 +245,8 @@ public sealed class PluginWorkerHostPresentationTests
             "plugins.workerHost.dedicatedRow",
             "plugins.workerHost.sharedWith",
             "plugins.workerHost.sharedAlone",
-            "plugins.workerHost.dedicatedSelf"
+            "plugins.workerHost.dedicatedSelf",
+            "plugins.worker.crashIsolationPending"
         ];
         foreach (string key in keys)
         {

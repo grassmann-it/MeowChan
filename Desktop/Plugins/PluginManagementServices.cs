@@ -54,6 +54,7 @@ internal sealed class PluginManagementServices
     internal LocalTaggerModelStore? LocalTaggerModels { get; init; }
     internal Func<IReadOnlyList<PluginWorkerSnapshot>>? GetWorkerSnapshots { get; init; }
     internal Func<IReadOnlyList<PluginProductionWorkerSnapshot>>? GetProductionWorkerSnapshots { get; init; }
+    internal Func<string, Task>? RetryProductionWorkerAsync { get; init; }
     internal Func<int>? GetSharedPluginsPerWorker { get; init; }
     internal Func<IReadOnlyList<MeowChan.Rules.MediaRuleScope>>? GetRuleScopes { get; init; }
     /// <summary>Session evidence that the plugin's exact running build (plugin ID, execution revision) failed with sdk-mismatch.</summary>

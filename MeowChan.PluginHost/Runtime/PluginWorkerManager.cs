@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using MeowChan.Diagnostics;
 using MeowChan.PluginHost.Contracts;
 using MeowChan.PluginSdk;
@@ -20,17 +21,24 @@ public sealed class PluginWorkerManager : IAsyncDisposable
     private readonly object _sync = new();
     private readonly HashSet<PluginWorkerClient> _clients = new();
     private readonly List<SharedHostEntry> _sharedHosts = new();
+    private readonly Dictionary<(string Group, string Revision), Queue<DateTimeOffset>> _sharedCrashes = new();
+    private readonly HashSet<(string Group, string Revision)> _crashIsolated = new();
     private readonly CancellationTokenSource _shutdown = new();
+    private readonly CancellationTokenSource _recoveryStop = new();
     private readonly Task _eviction;
     private bool _disposed;
     private Task? _disposeTask;
+    private Task? _recoveryStopped;
+    internal CancellationToken RecoveryToken { get; }
 
     internal Func<PluginArtifact, CancellationToken, Task<PluginArtifact>>? PrepareArtifactForStartAsync { get; init; }
+    internal Action<ProcessStartInfo>? BeforeWorkerProcessSpawn { get; init; }
 
     public PluginWorkerManager(PluginWorkerOptions? options = null)
     {
         _options = options ?? new();
         ValidateOptions(_options);
+        RecoveryToken = _recoveryStop.Token;
         TemporaryBudget = new(_options.MaximumTemporaryBytes);
         _production = new(_options.MaximumProductionWorkers, _options.MaximumQueuedCalls);
         _tests = new(_options.MaximumTestWorkers, _options.MaximumQueuedCalls);
@@ -114,6 +122,32 @@ public sealed class PluginWorkerManager : IAsyncDisposable
         lock (_sync) return _clients.Select(client => client.Snapshot).ToArray();
     }
 
+    internal bool IsCrashIsolated(string group, string revision)
+    {
+        lock (_sync) return _crashIsolated.Contains((group, revision));
+    }
+
+    internal void RecordSharedCrash(string group, string revision)
+    {
+        lock (_sync)
+        {
+            var key = (group, revision);
+            if (_disposed || _crashIsolated.Contains(key)) return;
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            TimeSpan window = TimeSpan.FromMinutes(_options.RestartWindowMinutes);
+            foreach (var (candidate, crashes) in _sharedCrashes)
+            {
+                while (crashes.TryPeek(out DateTimeOffset first) && now - first > window) crashes.Dequeue();
+                if (crashes.Count == 0) _sharedCrashes.Remove(candidate);
+            }
+            if (!_sharedCrashes.TryGetValue(key, out var history)) _sharedCrashes.Add(key, history = new());
+            history.Enqueue(now);
+            if (history.Count < _options.SharedCrashIsolationThreshold) return;
+            _sharedCrashes.Remove(key);
+            _crashIsolated.Add(key);
+        }
+    }
+
     internal (long RssBytes, long CpuMs) SampleResources()
     {
         PluginWorkerClient[] clients;
@@ -152,10 +186,12 @@ public sealed class PluginWorkerManager : IAsyncDisposable
 
     internal async Task<WorkerSlotLease> StartSlotAsync(PluginWorkerClient owner, PluginWorkerLaunch launch,
         PluginArtifact artifact, PluginConfiguration configuration, IPluginHostServices services,
-        PluginWorkerOptions options, bool testWorker, string? sharingGroup, Action? onProcessStartAttempt, CancellationToken token)
+        PluginWorkerOptions options, bool testWorker, string? sharingGroup, Action? onRecoveryStartAttempt, CancellationToken token,
+        bool onlyIfCapacityAvailable = false)
     {
         if (sharingGroup is null || testWorker || options.MaximumSharedPluginsPerWorker <= 1)
-            return await StartDedicatedSlotAsync(owner, launch, artifact, configuration, services, options, testWorker, onProcessStartAttempt, token).ConfigureAwait(false);
+            return await StartDedicatedSlotAsync(owner, launch, artifact, configuration, services, options, testWorker,
+                onRecoveryStartAttempt, token, onlyIfCapacityAvailable).ConfigureAwait(false);
 
         SharedHostKey key = new(sharingGroup, Path.GetFullPath(launch.ExecutablePath),
             string.Join('\u001f', launch.Arguments), Path.GetFullPath(launch.WorkingDirectory), options.HeapLimitBytes);
@@ -203,7 +239,7 @@ public sealed class PluginWorkerManager : IAsyncDisposable
                     using (PerformanceDiagnostics.Measure("plugin.worker.verify", asset: prepared.ExecutionRevision))
                         resources = await ArtifactVerifier.VerifyAsync(prepared, token).ConfigureAwait(false);
                     token.ThrowIfCancellationRequested();
-                    onProcessStartAttempt?.Invoke();
+                    onRecoveryStartAttempt?.Invoke();
                     PluginWorkerIdentity slotIdentity = new(Guid.NewGuid().ToString("N"), prepared.ExecutionRevision, configuration.Revision);
                     PluginDescription description = await existing.AttachSlotAsync(slotIdentity, prepared, resources, configuration, services, token).ConfigureAwait(false);
                     lock (_sync) entry.ActiveSlots++;
@@ -216,7 +252,7 @@ public sealed class PluginWorkerManager : IAsyncDisposable
                 try
                 {
 #pragma warning disable CA2000 // The returned slot lease takes ownership; finally disposes connections that never reach a lease.
-                    started = await StartConnectionAsync(owner, launch, artifact, configuration, services, options, testWorker: false, onProcessStartAttempt, token).ConfigureAwait(false);
+                    started = await StartConnectionAsync(owner, launch, artifact, configuration, services, options, testWorker: false, onRecoveryStartAttempt, token).ConfigureAwait(false);
 #pragma warning restore CA2000
                     if (!started.SupportsMultiplexing)
                     {
@@ -259,18 +295,20 @@ public sealed class PluginWorkerManager : IAsyncDisposable
             }
         }
 
-        return await StartDedicatedSlotAsync(owner, launch, artifact, configuration, services, options, testWorker: false, onProcessStartAttempt, token).ConfigureAwait(false);
+        return await StartDedicatedSlotAsync(owner, launch, artifact, configuration, services, options, testWorker: false, onRecoveryStartAttempt, token).ConfigureAwait(false);
     }
 
     private async Task<WorkerSlotLease> StartDedicatedSlotAsync(PluginWorkerClient owner, PluginWorkerLaunch launch,
         PluginArtifact artifact, PluginConfiguration configuration, IPluginHostServices services,
-        PluginWorkerOptions options, bool testWorker, Action? onProcessStartAttempt, CancellationToken token)
+        PluginWorkerOptions options, bool testWorker, Action? onRecoveryStartAttempt, CancellationToken token,
+        bool onlyIfCapacityAvailable = false)
     {
         WorkerConnection? connection = null;
         try
         {
 #pragma warning disable CA2000 // The returned slot lease disposes the connection; finally handles failed transfers.
-            connection = await StartConnectionAsync(owner, launch, artifact, configuration, services, options, testWorker, onProcessStartAttempt, token).ConfigureAwait(false);
+            connection = await StartConnectionAsync(owner, launch, artifact, configuration, services, options, testWorker,
+                onRecoveryStartAttempt, token, onlyIfCapacityAvailable).ConfigureAwait(false);
 #pragma warning restore CA2000
             WorkerSlotLease slot = new(connection, connection.Identity, connection.Description,
                 static (conn, _) => conn.DisposeAsync().AsTask());
@@ -315,9 +353,45 @@ public sealed class PluginWorkerManager : IAsyncDisposable
         if (disposeProcess) await connection.DisposeAsync().ConfigureAwait(false);
     }
 
-    internal async Task<WorkerConnection> StartConnectionAsync(PluginWorkerClient owner, PluginWorkerLaunch launch,
+    private async Task<WorkerConnection> StartConnectionAsync(PluginWorkerClient owner, PluginWorkerLaunch launch,
         PluginArtifact artifact, PluginConfiguration configuration, IPluginHostServices services,
-        PluginWorkerOptions options, bool testWorker, Action? onProcessStartAttempt, CancellationToken token)
+        PluginWorkerOptions options, bool testWorker, Action? onRecoveryStartAttempt, CancellationToken token,
+        bool onlyIfCapacityAvailable = false)
+    {
+        AsyncAdmission admission = testWorker ? _tests : _production;
+        token.ThrowIfCancellationRequested();
+        // An isolated background restart must not queue: even merely joining the
+        // queue lets NotifyIdleAsync evict a healthy slot on its behalf.
+        IDisposable process = onlyIfCapacityAvailable
+            ? admission.TryEnter() ?? throw new PluginWorkerException("capacity", "Plugin worker is unavailable.")
+            : await AdmitProcessAsync(owner, testWorker, admission, token).ConfigureAwait(false);
+        try
+        {
+            using IDisposable starting = await _starts.EnterAsync(token).ConfigureAwait(false);
+            await InventoryTemporaryRootAsync(launch.WorkingDirectory, token).ConfigureAwait(false);
+            return await WorkerConnection.StartAsync(launch, artifact, configuration, services, options, process, token,
+                temporaryBytes: TemporaryBytesWithExternal, sharedBudget: TemporaryBudget, workspaceQuota: WorkspaceQuota,
+                prepareArtifact: PrepareArtifactForStartAsync, onRecoveryStartAttempt: onRecoveryStartAttempt,
+                beforeSpawn: BeforeWorkerProcessSpawn,
+                spawnRecoveryProcess: onRecoveryStartAttempt is null ? null : start => SpawnRecoveryProcess(start, token),
+                recoveryStop: onRecoveryStartAttempt is null ? default : RecoveryToken).ConfigureAwait(false);
+        }
+        catch { process.Dispose(); throw; }
+    }
+
+    private Process? SpawnRecoveryProcess(ProcessStartInfo start, CancellationToken token)
+    {
+        // StopAutomaticRestartsAsync uses the same lock. No workspace setup or
+        // handshake under this lock: only the last checks and the OS spawn.
+        lock (_sync)
+        {
+            RecoveryToken.ThrowIfCancellationRequested();
+            token.ThrowIfCancellationRequested();
+            return Process.Start(start);
+        }
+    }
+
+    private async Task<IDisposable> AdmitProcessAsync(PluginWorkerClient owner, bool testWorker, AsyncAdmission admission, CancellationToken token)
     {
         // Evict an idle revision when a different plugin needs capacity. Busy workers retain
         // their leases. Serial calls enqueue only once at the global FIFO, so one source
@@ -325,7 +399,6 @@ public sealed class PluginWorkerManager : IAsyncDisposable
         PluginWorkerClient[] idle;
         lock (_sync) idle = _clients.Where(client => !ReferenceEquals(client, owner) && client.IsTestWorker == testWorker)
             .OrderBy(client => client.LastUsed).ToArray();
-        AsyncAdmission admission = testWorker ? _tests : _production;
         Task<IDisposable> admitted = admission.EnterAsync(token);
         if (!admitted.IsCompleted)
             foreach (PluginWorkerClient candidate in idle)
@@ -333,16 +406,7 @@ public sealed class PluginWorkerManager : IAsyncDisposable
                 await candidate.EvictIfIdleAsync(TimeSpan.Zero).ConfigureAwait(false);
                 if (admitted.IsCompleted) break;
             }
-        IDisposable process = await admitted.ConfigureAwait(false);
-        try
-        {
-            using IDisposable starting = await _starts.EnterAsync(token).ConfigureAwait(false);
-            await InventoryTemporaryRootAsync(launch.WorkingDirectory, token).ConfigureAwait(false);
-            return await WorkerConnection.StartAsync(launch, artifact, configuration, services, options, process, token,
-                temporaryBytes: TemporaryBytesWithExternal, sharedBudget: TemporaryBudget, workspaceQuota: WorkspaceQuota,
-                onProcessStartAttempt: onProcessStartAttempt, prepareArtifact: PrepareArtifactForStartAsync).ConfigureAwait(false);
-        }
-        catch { process.Dispose(); throw; }
+        return await admitted.ConfigureAwait(false);
     }
     internal async Task NotifyIdleAsync(PluginWorkerClient client)
     {
@@ -350,6 +414,11 @@ public sealed class PluginWorkerManager : IAsyncDisposable
             await client.EvictIfIdleAsync(TimeSpan.Zero).ConfigureAwait(false);
     }
     internal void Remove(PluginWorkerClient client) { lock (_sync) _clients.Remove(client); }
+    // The desktop seals recovery before draining accepted operations on still-live workers.
+    internal Task StopAutomaticRestartsAsync()
+    {
+        lock (_sync) return _recoveryStopped ??= _recoveryStop.CancelAsync();
+    }
 
     private async Task EvictLoopAsync()
     {
@@ -374,10 +443,13 @@ public sealed class PluginWorkerManager : IAsyncDisposable
     {
         PluginWorkerClient[] clients;
         lock (_sync) { if (_disposed) return; _disposed = true; clients = _clients.ToArray(); }
+        Task recoveryStopped = StopAutomaticRestartsAsync();
         await _shutdown.CancelAsync().ConfigureAwait(false);
         await Task.WhenAll(clients.Select(async client => await client.DisposeAsync().ConfigureAwait(false))).ConfigureAwait(false);
+        await recoveryStopped.ConfigureAwait(false);
         await _eviction.ConfigureAwait(false);
         _shutdown.Dispose();
+        _recoveryStop.Dispose();
     }
     private static void ValidateOptions(PluginWorkerOptions options)
     {
@@ -394,6 +466,7 @@ public sealed class PluginWorkerManager : IAsyncDisposable
             || options.MaximumTemporaryBytes < 1 || options.MaximumTemporaryBytes > 2L * 1024 * 1024 * 1024
             || options.MaximumAutomaticRestarts is < PluginWorkerOptions.AutomaticRestartsMinimum or > PluginWorkerOptions.AutomaticRestartsMaximum
             || options.RestartWindowMinutes is < PluginWorkerOptions.RestartWindowMinutesMinimum or > PluginWorkerOptions.RestartWindowMinutesMaximum
+            || options.SharedCrashIsolationThreshold is < PluginWorkerOptions.SharedCrashIsolationThresholdMinimum or > PluginWorkerOptions.SharedCrashIsolationThresholdMaximum
             || options.HandshakeTimeout <= TimeSpan.Zero || options.OperationTimeout <= TimeSpan.Zero
             || options.CancellationGrace <= TimeSpan.Zero || options.IdleTimeout <= TimeSpan.Zero)
             throw new ArgumentOutOfRangeException(nameof(options), "Invalid or unbounded plugin runtime limits.");

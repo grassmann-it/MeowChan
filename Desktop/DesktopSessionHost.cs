@@ -1070,6 +1070,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
     internal Task BeginShutdown()
     {
         FinalWriteShutdownPlan plan;
+        _ = Plugins?.Runtime.StopAutomaticRestartsAsync();
         // Terminal cut before profile seal. Already accepted work retains its generation until physical drain.
         // Changed callbacks must never execute under the outer host monitor.
         _booruProducers.BeginStop();
