@@ -8,6 +8,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
@@ -20,7 +21,7 @@ namespace MeowChan.Desktop.Controls;
 internal sealed class MediaColorLabelEditor : Button
 {
     private readonly MenuFlyout _menu = new();
-    private readonly List<(string? Color, MenuItem Item)> _choices = new();
+    private readonly List<(string? Color, MenuItem Item, TextBlock? Label, Ellipse? Swatch)> _choices = new();
     private readonly TextBlock _caption = new()
     {
         Classes = { "panel-action-label" },
@@ -72,13 +73,12 @@ internal sealed class MediaColorLabelEditor : Button
                 if (e is CancelEventArgs opening) opening.Cancel = true;
                 return;
             }
-            foreach (var (color, item) in _choices)
+            foreach (var (color, item, _, _) in _choices)
             {
                 item.IsChecked = color != null && color == _color;
                 item.IsEnabled = color != null || _color != null;
             }
         };
-        AttachedToVisualTree += (_, _) => { Refresh(); Localize(); };
         // The swatch colours are resolved once in code: a palette apply looks again while the editor is in the tree, a theme
         // variant change in OnThemeChanged.
         ThemeRuntime.FollowApplied(this, RefreshSwatches);
@@ -98,20 +98,31 @@ internal sealed class MediaColorLabelEditor : Button
     private void RefreshSwatches()
     {
         if (_color != null) _swatch.Fill = new SolidColorBrush(MediaLabelText.Of(this, _color));
-        foreach (var (color, item) in _choices)
+        foreach (var (color, _, _, swatch) in _choices)
         {
-            if (color != null && item.Icon is Ellipse ellipse)
-                ellipse.Fill = new SolidColorBrush(MediaLabelText.Of(this, color));
+            if (color != null && swatch != null)
+                swatch.Fill = new SolidColorBrush(MediaLabelText.Of(this, color));
         }
     }
 
     private void AddChoice(string? color, string suffix)
     {
         MenuItem item = new() { Name = Name + suffix };
+        TextBlock? label = null;
+        Ellipse? swatch = null;
         if (color != null)
         {
             item.ToggleType = MenuItemToggleType.Radio;
             item.GroupName = Name;
+            label = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
+            swatch = CreateSwatch();
+            AutomationProperties.SetAccessibilityView(swatch, AccessibilityView.Raw);
+            item.Header = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = WorkspaceMetrics.Space8,
+                Children = { swatch, label }
+            };
         }
         AutomationProperties.SetAutomationId(item, item.Name);
         item.Click += (_, _) =>
@@ -120,7 +131,7 @@ internal sealed class MediaColorLabelEditor : Button
             if (_openedAvailable?.Invoke() == true && _openedWrite is { } write && color != _color)
                 OpenActions.Start(() => write(color), "media.label");
         };
-        _choices.Add((color, item));
+        _choices.Add((color, item, label, swatch));
         _menu.Items.Add(item);
     }
 
@@ -165,12 +176,18 @@ internal sealed class MediaColorLabelEditor : Button
         AutomationProperties.SetName(this, label);
         AutomationProperties.SetHelpText(this, TargetName);
         ToolTip.SetTip(this, TargetName == null ? label : label + "\n" + TargetName);
-        foreach (var (color, item) in _choices)
+        foreach (var (color, item, caption, _) in _choices)
         {
-            item.Header = CommandCatalog.Label(color == null ? "media.label.clear" : MediaLabelText.CommandId(color));
-            // The swatch gets its colour from RefreshSwatches below; clearing the label keeps the catalog icon.
-            if (item.Icon == null && this.IsAttachedToVisualTree())
-                item.Icon = color != null ? CreateSwatch() : CommandBindings.Icon("media.label.clear");
+            if (color != null && caption != null)
+            {
+                caption.Text = CommandCatalog.Label(MediaLabelText.CommandId(color));
+                AutomationProperties.SetName(item, MediaLabelText.Name(color));
+            }
+            else
+            {
+                item.Header = CommandCatalog.Label("media.label.clear");
+                if (this.IsAttachedToVisualTree()) item.Icon ??= CommandBindings.Icon("media.label.clear");
+            }
         }
         RefreshSwatches();
     }
@@ -179,13 +196,23 @@ internal sealed class MediaColorLabelEditor : Button
     {
         base.OnAttachedToVisualTree(e);
         ActualThemeVariantChanged += OnThemeChanged;
+        Texts.Changed += OnLanguageChanged;
+        Refresh();
+        Localize();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         ActualThemeVariantChanged -= OnThemeChanged;
+        Texts.Changed -= OnLanguageChanged;
         base.OnDetachedFromVisualTree(e);
     }
 
     private void OnThemeChanged(object? sender, EventArgs e) => RefreshSwatches();
+
+    private void OnLanguageChanged(object? sender, EventArgs e)
+    {
+        if (Dispatcher.CheckAccess()) Localize();
+        else Dispatcher.Post(Localize);
+    }
 }

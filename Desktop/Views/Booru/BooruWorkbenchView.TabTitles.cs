@@ -13,7 +13,14 @@ internal sealed partial class BooruWorkbenchView
 {
     private bool _renamingSearchTab;
 
-    internal void RefreshTabTitles() => OnModelChanged();
+    internal void RefreshTabTitles()
+    {
+        if (_closed) return;
+        if (_resultView == BooruResultView.Gallery && _gallery.CurrentPost is not null)
+            ShowInGallery(_model.Search.View);
+        RefreshResultViewerSampleSettings();
+        OnModelChanged();
+    }
 
     private string SearchTabTitle(int id) =>
         SearchTabs.Title(id, _listProfile, Texts.T("booru.tabs.blank"), postId => Texts.T("booru.tabs.post", postId));

@@ -11,6 +11,7 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
@@ -164,6 +165,7 @@ public sealed class MediaPanelColorLabelTests
         MediaColorLabelEditor editor = new();
         editor.Configure(() => true, true, "red", async _ => { });
         Window window = new() { Content = editor, Width = 200, Height = 100, RequestedThemeVariant = ThemeVariant.Dark, Classes = { MotionPolicy.OffClass } };
+        string previousLanguage = Texts.Language;
         try
         {
             window.Show();
@@ -181,14 +183,16 @@ public sealed class MediaPanelColorLabelTests
             MenuItem[] items = menu.Items.OfType<MenuItem>().ToArray();
             Assert.Equal(MediaLabelColors.All.Count + 1, items.Length);
             MenuItem Choice(string color) => Assert.Single(items, item => item.Name == "MediaPanelColorLabel" + char.ToUpperInvariant(color[0]) + color[1..]);
+            StackPanel Header(string color) => Assert.IsType<StackPanel>(Choice(color).Header);
             (string Color, Ellipse Swatch)[] swatches = MediaLabelColors.All
-                .Select(color => (Color: color, Swatch: Assert.IsType<Ellipse>(Choice(color).Icon))).Append((Color: MediaLabelColors.Red, Swatch: swatch)).ToArray();
-            MenuItem clear = Assert.Single(items, item => item.Icon is not Ellipse);
+                .Select(color => (Color: color, Swatch: Assert.Single(Header(color).Children.OfType<Ellipse>())))
+                .Append((Color: MediaLabelColors.Red, Swatch: swatch)).ToArray();
+            MenuItem clear = Assert.Single(items, item => item.ToggleType == MenuItemToggleType.None);
             Assert.Equal("MediaPanelColorLabelClear", clear.Name);
             Assert.IsType<Border>(clear.Icon);
 
-            // Light and dark alike: every swatch takes its label colour from the resources once more, and the shown swatch keeps
-            // a resolved contour. (The menu swatches are not in a visual tree while the flyout is closed.)
+            // Reopen the real menu in each variant and verify its template draws both state and color.
+            window.Resources["Workspace.Type.Body.Size"] = 28d;
             foreach (ThemeVariant theme in new[] { ThemeVariant.Light, ThemeVariant.Dark })
             {
                 (string Color, Ellipse Swatch, IBrush? Fill)[] before = swatches.Select(entry => (entry.Color, entry.Swatch, entry.Swatch.Fill)).ToArray();
@@ -204,8 +208,30 @@ public sealed class MediaPanelColorLabelTests
                     Assert.Equal(label, Assert.IsType<SolidColorBrush>(icon.Fill).Color);
                 }
                 Assert.IsType<SolidColorBrush>(swatch.Stroke);
+
+                Texts.SetLanguage(theme == ThemeVariant.Light ? "de" : "en");
+                menu.ShowAt(editor);
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                Assert.True(menu.IsOpen);
+                foreach (string color in MediaLabelColors.All)
+                {
+                    MenuItem item = Choice(color);
+                    TextBlock caption = Assert.Single(Header(color).Children.OfType<TextBlock>());
+                    Ellipse marker = Assert.Single(Header(color).Children.OfType<Ellipse>());
+                    MenuStateChip chip = Assert.Single(item.GetVisualDescendants().OfType<MenuStateChip>());
+                    Assert.True(marker.IsEffectivelyVisible && caption.IsEffectivelyVisible);
+                    Assert.IsType<SolidColorBrush>(marker.Stroke);
+                    Assert.Null(item.Icon);
+                    Assert.Equal(color == "red", item.IsChecked);
+                    Assert.Equal(color == "red", chip.ShowCheck);
+                    Assert.Equal(CommandCatalog.Label(MediaLabelText.CommandId(color)), caption.Text);
+                    Assert.Equal(MediaLabelText.Name(color), AutomationProperties.GetName(item));
+                    Assert.True(caption.Bounds.Height + 1 >= caption.TextLayout.Height);
+                }
+                menu.Hide();
             }
         }
-        finally { window.Close(); }
+        finally { window.Close(); Texts.SetLanguage(previousLanguage); }
     });
 }
