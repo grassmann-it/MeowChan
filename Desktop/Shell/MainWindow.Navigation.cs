@@ -94,6 +94,7 @@ public partial class MainWindow
             () => _gallery == null && _galleryCleanupTask.IsCompletedSuccessfully && !_largeReaderOpen && !_archiveDeletionOpen);
         _archivePage.ExportHistory = _session.ExportHistory;
         _archivePage.CollectionExportHistory = _session.CollectionExportHistory;
+        _archivePage.BackgroundNotification = request => NotifyBackgroundOperation(request);
         _archivePage.OpenExportFolder = ExternalLauncher.OpenAsync;
         _archivePage.ResolveBooruLink = ResolveBooruLinkForReader;
         _archivePage.OpenBooruLinkAsync = OpenBooruLinkFromReaderAsync;

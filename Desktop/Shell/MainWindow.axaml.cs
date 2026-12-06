@@ -145,6 +145,7 @@ public partial class MainWindow : Window
                 Position = NotificationPosition.BottomRight,
                 MaxItems = int.MaxValue
             };
+            InitializeSystemNotifications();
             using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("startup.ctor.pages")) InitializeWorkspacePages();
             InitializeReaderGroups(); // URSA-12 shared initialization hunk.
             InitializeDownloadsIntake();
@@ -182,6 +183,7 @@ public partial class MainWindow : Window
                 Texts.Changed -= OnLanguageChanged;
                 _session.ProjectionPublished -= OnSessionChanged;
                 DisposeHiddenShell();
+                DisposeSystemNotifications();
                 _session.StartupPreviewChanged -= OnStartupPreviewChanged;
                 _session.CatalogReadableChanged -= OnCatalogReadableChanged;
                 DisposeWorkspace();
@@ -377,6 +379,7 @@ public partial class MainWindow : Window
         _booruPage?.View.SetWatcherSessionPaused(projection.IsPaused);
         RefreshTray();
         NotifyNewWarnings(projection.View);
+        ObserveDownloadCompletions(projection.View);
         // P-008: hidden in the tray or minimized only the tray and urgent notices stay current; restore applies once.
         if (DeferSessionWhileHidden()) return;
         RefreshWorkspaceStatusText();
@@ -554,6 +557,7 @@ public partial class MainWindow : Window
             if (_isClosing) return;
             RefreshSession();
             _restoreCompleted = _session.Projection.View.State == DesktopSessionState.Ready;
+            if (_restoreCompleted) _downloadCompletionTracker.Seed(_session.Projection.View.Threads);
             if (_restoreCompleted) StartPluginRecoveryNotices();
             if (_selectedPage == WorkspacePage.Settings) _settingsEditor?.RefreshVisibleBooruAccounts();
             if (!_restoreCompleted)

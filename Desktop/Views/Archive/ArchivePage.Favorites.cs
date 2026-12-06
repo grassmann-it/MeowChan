@@ -14,6 +14,7 @@ using MeowChan.Gallery;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Feedback;
 using MeowChan.Desktop.Localization;
 using MeowChan.Favorites;
 using MeowChan.Storage;
@@ -580,6 +581,14 @@ public partial class ArchivePage
                     if (item.PreservedSidecarPath is { } path)
                         summary.Add(Texts.T("export.sidecar.preserved", path));
                 Notice(string.Join('\n', summary));
+                if (!run.IsCancellationRequested)
+                {
+                    BackgroundNotification?.Invoke(new SystemNotificationRequest(
+                        SystemNotificationKind.Export,
+                        Texts.T("systemNotify.export.title"),
+                        Texts.T("systemNotify.export.originalsBody", result.Copied),
+                        Tag: "export:originals"));
+                }
                 // As in the thread dialog: after the copy Close is the primary action (Start stays spent).
                 start.Classes.Set("primary", false);
                 cancel.Classes.Set("subtle", false);

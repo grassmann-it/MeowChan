@@ -136,6 +136,7 @@ internal sealed class NativeTransferImportDialog : Window
     internal bool IsLanguageSubscribedForTests { get; private set; }
     internal int SessionDisposalCountForTests { get; private set; }
     internal NativeTransferImportSnapshot DisplayForTests => _display;
+    internal event Action<NativeTransferImportResult>? ImportCompleted;
 
     internal Task ChooseForTestsAsync() => OnChooseAsync();
     internal Task OpenConflictsForTestsAsync() => OnOpenConflictsAsync();
@@ -311,7 +312,12 @@ internal sealed class NativeTransferImportDialog : Window
             // task. Do not wait for completion before exposing that state.
             Render(_session.Current);
             NativeTransferImportSnapshot result = await pending;
-            if (!_closed && operation == _operation) Render(result);
+            if (!_closed && operation == _operation)
+            {
+                Render(result);
+                if (result.State == NativeTransferImportState.Completed && result.Result is { } applied)
+                    ImportCompleted?.Invoke(applied);
+            }
         }
         catch (Exception)
         {

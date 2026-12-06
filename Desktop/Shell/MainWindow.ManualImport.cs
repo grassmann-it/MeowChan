@@ -110,10 +110,19 @@ public partial class MainWindow
             ShowBatch = ShowManualImportBatch
         };
         _manualImportDialog = dialog;
+        bool notifiedCompletion = false;
         void RefreshAfterImport()
         {
             // A finished import changes the library: the Media page reads it again (imports are always derived fresh).
-            if (session.Stage == ManualImportStage.Done && session.Outcome != null) _ = _mediaPage?.RebuildAsync();
+            if (session.Stage == ManualImportStage.Done && session.Outcome is { } outcome)
+            {
+                _ = _mediaPage?.RebuildAsync();
+                if (!notifiedCompletion)
+                {
+                    notifiedCompletion = true;
+                    NotifyBackgroundManualImportCompleted(outcome);
+                }
+            }
         }
         session.Updated += RefreshAfterImport;
         dialog.Closed += OnClosed;

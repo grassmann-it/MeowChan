@@ -246,6 +246,27 @@ internal sealed class SystemNotificationCoordinator : IDisposable
 
     internal event Action<SystemNotificationActivation>? Activated;
 
+    internal static SystemNotificationCoordinator CreateDefault(
+        Func<SystemNotificationSettings> readSettings,
+        Func<bool> isInForeground,
+        Func<SystemNotificationRequest, bool> showFallback,
+        TimeProvider? clock = null)
+    {
+        ArgumentNullException.ThrowIfNull(readSettings);
+        ArgumentNullException.ThrowIfNull(isInForeground);
+        ArgumentNullException.ThrowIfNull(showFallback);
+        AvaloniaLabsNotificationBackend backend = new();
+        try
+        {
+            return new SystemNotificationCoordinator(backend, readSettings, isInForeground, showFallback, clock);
+        }
+        catch
+        {
+            backend.Dispose();
+            throw;
+        }
+    }
+
     internal bool IsNativeAvailable => !_disposed && _backend?.IsAvailable == true;
 
     internal SystemNotificationDelivery Notify(SystemNotificationRequest request)
