@@ -615,12 +615,35 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
             IsVisible = _extra.IsVisible
         };
         _sidebarDockShadow = shadow;
-        Grid layout = new() { RowDefinitions = new RowDefinitions("*,Auto"), Children = { _flow, shadow, dock } };
-        Grid.SetRow(dock, 1);
+        // The undo and stamp buttons leave the scrolling flow: a pinned row of two equal columns between the flow and the dock, so the dock never covers them.
+        Border pinned = PinFooter();
+        Grid layout = new() { RowDefinitions = new RowDefinitions("*,Auto,Auto"), Children = { _flow, shadow, pinned, dock } };
+        Grid.SetRow(pinned, 1);
+        Grid.SetRow(dock, 2);
         dock.IsVisible = _extra.IsVisible;
         dock.SetContent(_extra);
         Content = layout;
         UpdateSidebarDockTheme();
+    }
+
+    private Border PinFooter()
+    {
+        if (Footer.Parent is Panel previous) previous.Children.Remove(Footer);
+        if (Footer.Children is [PanelActionStack stack])
+        {
+            stack.FillRow = true;
+            // The pinned undo/stamp row stays one row of two equal columns at every panel width; it never stacks.
+            stack.StackBelowWidth = 0;
+            stack.FixedColumns = 2;
+            PanelActionStack.SizeButton(_undo, compactSpacing: true, fill: true);
+            PanelActionStack.SizeButton(_stamp, compactSpacing: true, fill: true);
+        }
+        return new Border
+        {
+            Name = _name + "PinnedActions",
+            Margin = new Thickness(WorkspaceMetrics.SectionInset, 0, WorkspaceMetrics.SectionInset, WorkspaceMetrics.MediaPanelSectionGap),
+            Child = Footer
+        };
     }
 
     private void OnActualThemeVariantChanged(object? sender, EventArgs e) => UpdateSidebarDockTheme();

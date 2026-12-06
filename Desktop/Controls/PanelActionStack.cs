@@ -21,10 +21,13 @@ internal sealed class PanelActionStack : MinLineWrapPanel
     }
 
     /// <summary>Distributes each line across equal-width columns filling the row, stacking at full width when narrow or when a label exceeds a shared column.</summary>
-    internal bool FillRow { get; init; }
+    internal bool FillRow { get; set; }
 
     /// <summary>Available width below which <see cref="FillRow"/> stacks visible buttons vertically at full width.</summary>
-    internal double StackBelowWidth { get; init; }
+    internal double StackBelowWidth { get; set; }
+
+    /// <summary>When positive, <see cref="FillRow"/> always lays the visible buttons out in this many equal columns (labels trim) and never stacks.</summary>
+    internal int FixedColumns { get; set; }
 
     internal static void SizeButton(Button button, bool compactSpacing = false, bool fill = false)
     {
@@ -124,6 +127,12 @@ internal sealed class PanelActionStack : MinLineWrapPanel
     private (int Columns, double ItemWidth) ResolveFillGrid(int count, double widest, double available)
     {
         if (count <= 0) return (0, 0);
+        if (FixedColumns > 0 && double.IsFinite(available))
+        {
+            int fixedColumns = Math.Min(FixedColumns, count);
+            double gap = Math.Max(0, ItemSpacing);
+            return (fixedColumns, Math.Max(0, (available - gap * (fixedColumns - 1)) / fixedColumns));
+        }
         if (double.IsFinite(available) && StackBelowWidth > 0 && available < StackBelowWidth)
             return (1, Math.Max(0, available));
         return EqualWidthWrapPanel.Grid(count, widest, available, ItemSpacing, fill: true);

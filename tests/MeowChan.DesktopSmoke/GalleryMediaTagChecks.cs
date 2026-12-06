@@ -124,7 +124,7 @@ internal static class GalleryMediaTagChecks
                     Require(position.Width > 0 && Math.Abs(post.Left) <= 1
                         && post.Right <= tagsTab.Left
                         && position.Left >= tagsTab.Right + 7.5
-                        && Math.Abs(position.Center.X - (tagsTab.Right + close.Left) / 2) <= 0.5
+                        && Math.Abs(position.Right - (close.Left - MediaSidebarHeader.HeaderGap)) <= 0.5
                         && Math.Abs(close.Right - panel.Bounds.Width) <= 1
                         && new[] { post, tagsTab, close }.All(control => control.Height == 32 && Math.Abs(control.Center.Y - position.Center.Y) <= 1),
                         $"The gallery header is misaligned (counter {position}, Post {post}, Tags {tagsTab}, Close {close}).");
