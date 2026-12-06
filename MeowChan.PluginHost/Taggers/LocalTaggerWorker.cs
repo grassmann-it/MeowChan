@@ -18,8 +18,11 @@ internal sealed record LocalTaggerExecutionApproval(string ManifestSha256, strin
 
 /// <summary>Runs a host-approved CPU adapter and model through a real worker.</summary>
 internal sealed class LocalTaggerWorker(LocalTaggerModelStore models, TagSuggestionStore suggestions, PluginWorkerManager workers,
-    PluginWorkerLaunch launch, LocalTaggerExecutionApproval approval)
+    PluginWorkerLaunch launch, LocalTaggerExecutionApproval approval, TaggerRegistry? sessionRegistry = null)
 {
+    // The session registry holds the user's per-revision consent; a private one never has any, so hashing taggers stay at ConsentRequired.
+    private readonly TaggerRegistry _registry = sessionRegistry ?? new TaggerRegistry();
+
     internal Task<TaggerJobResult> RunAsync(PluginArtifact adapter, PluginConfiguration configuration, string taggerKey,
         string approvedManifestSha256, IReadOnlyList<TaggerJobItem> items, SettingsSnapshot settings,
         IProgress<TaggerJobProgress>? progress = null, CancellationToken cancellationToken = default)
@@ -55,9 +58,9 @@ internal sealed class LocalTaggerWorker(LocalTaggerModelStore models, TagSuggest
                 throw new PluginWorkerException("capability", "The local CPU adapter must declare the exact installed image model.");
 
             HashSet<(string Name, TaggerTagCategory Category)> vocabulary = package.Manifest.Tags.Select(tag => (tag.Name, tag.Category)).ToHashSet();
-            TaggerRegistry registry = new();
+            TaggerRegistry registry = _registry;
             TaggerHostBinding binding = new(configuration, OfflineServices.Instance, OfflineServices.Instance,
-                RequireVerifiedModelHash: true, ManifestSha256: package.ManifestSha256);
+                ExecutionRevision: bound.ExecutionRevision, RequireVerifiedModelHash: true, ManifestSha256: package.ManifestSha256);
             TaggerRegistration registration = registry.Register(worker.Description with { Taggers = [description] }, binding, InvokeAsync).Single();
             try
             {

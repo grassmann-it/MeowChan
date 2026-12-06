@@ -103,6 +103,20 @@ budget), 512 suggestions per item, 8 models, 8 network hosts, 24 h ranges.
    combine post search with hash requests are rejected. No Desktop disclosure
    prompt or lookup transport is added by TG-1. See the [SDK guide](../../MeowChan.PluginSdk/README.md#host-computed-fingerprints-tagger-contract-110).
 
+7. The host records fingerprint consent per session through
+   `TaggerRegistry.GrantHashConsent(pluginId, taggerKey, executionRevision, fields)`.
+   It is bound to that verified execution revision and the exact requested
+   fields, applies to every registration of that revision (the local worker
+   registers once per run with the bound revision) and is withdrawn with
+   `RevokeHashConsent(pluginId, taggerKey, executionRevision)`, which also ends
+   running jobs. A hosting UI must call it only after showing the fields.
+8. Remote media (`TaggerMediaOrigin.Remote`, for example from a Booru post) is
+   only processed with a positive `Release` that is checked before hashing,
+   at the hand-over to the plugin, at every asset read and before results are
+   stored. Without a release, or after a revocation, the medium is excluded or
+   the batch fails closed with no plugin call and no stored result. The plugin's
+   own capabilities do not substitute for this per-medium release.
+
 ## 5. Persistence (`libmeowchan/Tags/TagSuggestionStore.cs`, internal, `tag-suggestions.json`)
 
 - Format `meowchan-tag-suggestions`, version 1 for suggestion-only profiles

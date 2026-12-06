@@ -221,4 +221,73 @@ public sealed partial class TaggerContractRunnerTests
         Assert.Equal(0, calls);
         Assert.Empty(_store.Load().Runs);
     }
+
+    [Fact]
+    public async Task ProductiveRevisionConsentAppliesToTheNextRegistrationOfThatRevisionOnly()
+    {
+        int reads = 0, calls = 0;
+        TaggerJobItem item = Item([1]) with { Read = (_, _, _) => { reads++; return Task.FromResult(new byte[] { 1 }); } };
+        TaggerInvoker invoke = (batch, _, _, _) => { calls++; return Task.FromResult(Tagged(batch)); };
+
+        TaggerRegistration denied = RegisterHashes(TaggerHashFields.Md5, invoke);
+        Assert.Equal(TaggerJobStatus.ConsentRequired, (await Runner().RunAsync(Job(denied, [item]))).Status);
+        Assert.Equal((0, 0), (reads, calls));
+        _registry.Unregister(denied.PluginId);
+
+        Assert.True(_registry.GrantHashConsent(denied.PluginId, denied.Tagger.Key, "verified-build-1", TaggerHashFields.Md5));
+        TaggerRegistration granted = RegisterHashes(TaggerHashFields.Md5, invoke);
+        Assert.Equal(1, (await Runner().RunAsync(Job(granted, [item]))).Tagged);
+        Assert.Equal((1, 1), (reads, calls));
+        _registry.Unregister(granted.PluginId);
+
+        TaggerRegistration otherRevision = RegisterHashes(TaggerHashFields.Md5, invoke, revision: "verified-build-2");
+        Assert.False(_registry.MayRun(otherRevision));
+        _registry.Unregister(otherRevision.PluginId);
+
+        TaggerRegistration wrongFields = RegisterHashes(BothHashes, invoke);
+        Assert.False(_registry.MayRun(wrongFields));
+    }
+
+    [Fact]
+    public async Task RevokingRevisionConsentDuringPreparationStopsTheHandOver()
+    {
+        TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<byte[]> release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int calls = 0;
+        TaggerJobItem item = Item([1]) with { Read = (_, _, _) => { started.TrySetResult(); return release.Task; } };
+        TaggerRegistration registration = RegisterHashes(TaggerHashFields.Md5, (batch, _, _, _) => { calls++; return Task.FromResult(Tagged(batch)); });
+        _registry.GrantHashConsent(registration.PluginId, registration.Tagger.Key, "verified-build-1", TaggerHashFields.Md5);
+        Task<TaggerJobResult> running = Runner().RunAsync(Job(registration, [item]));
+        try
+        {
+            await started.Task.WaitAsync(Bound);
+            _registry.RevokeHashConsent(registration.PluginId, registration.Tagger.Key, "verified-build-1");
+            Assert.Equal(TaggerJobStatus.ConsentRequired, (await running.WaitAsync(Bound)).Status);
+        }
+        finally { release.TrySetResult([1]); }
+        Assert.Equal(0, calls);
+        Assert.Empty(_store.Load().Runs);
+    }
+
+    [Fact]
+    public async Task RemoteMediaNeedsAPositiveReleaseAndARevocationStopsReadsAndHandOver()
+    {
+        int reads = 0, calls = 0;
+        bool released = true;
+        TaggerRegistration registration = RegisterHashes(TaggerHashFields.Md5, (batch, _, _, _) => { calls++; return Task.FromResult(Tagged(batch)); });
+        _registry.GrantHashConsent(registration.PluginId, registration.Tagger.Key, "verified-build-1", TaggerHashFields.Md5);
+        TaggerJobItem remote = Item([1]) with
+        {
+            Origin = TaggerMediaOrigin.Remote,
+            Read = (_, _, _) => { reads++; released = false; return Task.FromResult(new byte[] { 1 }); }
+        };
+
+        TaggerJobResult unreleased = await Runner().RunAsync(Job(registration, [remote]));
+        Assert.Equal((1, 0, 0, 0), (unreleased.Excluded, unreleased.Tagged, reads, calls));
+
+        TaggerJobResult revoked = await Runner().RunAsync(Job(registration, [remote with { Release = () => released }]));
+        Assert.Equal((0, 1, 0), (revoked.Tagged, reads, calls));
+        Assert.Equal(1, revoked.Failed);
+        Assert.Empty(_store.Load().Runs);
+    }
 }
