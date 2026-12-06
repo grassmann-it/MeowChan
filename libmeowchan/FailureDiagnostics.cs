@@ -22,7 +22,6 @@ public interface IFailureInfoProvider
 internal static class FailureDiagnostics
 {
     internal const string ResponseEndedCode = "http-response-ended";
-    internal const string ProxyTunnelCode = "http-proxy-tunnel";
 
     internal static FailureInfo FromException(Exception exception)
     {
@@ -116,7 +115,6 @@ internal static class FailureDiagnostics
         HttpRequestError.HttpProtocolError => "http-protocol",
         HttpRequestError.InvalidResponse => "http-invalid-response",
         HttpRequestError.ResponseEnded => ResponseEndedCode,
-        HttpRequestError.ProxyTunnelError => ProxyTunnelCode,
         _ => null
     };
 

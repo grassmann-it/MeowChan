@@ -168,9 +168,6 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
                     {
                         MediaWorkFailureReason.ResponseEnded => new(FailureKind.Network, string.Empty) { DiagnosticCode = FailureDiagnostics.ResponseEndedCode },
                         MediaWorkFailureReason.BrowserChallenge => new(FailureKind.Http, string.Empty) { DiagnosticCode = BrowserChallengeException.Code },
-                        MediaWorkFailureReason.ProxyTunnel => new(FailureKind.Network, item.Failure ?? string.Empty,
-                            item.HttpStatus is int proxyStatus ? (System.Net.HttpStatusCode)proxyStatus : null)
-                            { DiagnosticCode = FailureDiagnostics.ProxyTunnelCode },
                         _ => new(item.HttpStatus != null ? FailureKind.Http : FailureKind.Unknown,
                             item.Failure ?? string.Empty, item.HttpStatus is int status ? (System.Net.HttpStatusCode)status : null)
                     };

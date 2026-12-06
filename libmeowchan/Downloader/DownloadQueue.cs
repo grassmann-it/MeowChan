@@ -2939,14 +2939,12 @@ public partial class DownloadQueue : IAsyncDisposable
                 bool expired = status == 404 && resource.EndObservedAt is DateTimeOffset end && now >= end.AddHours(12);
                 if (intervention || expired) reusable = null;
                 MediaWorkFailureReason? reason = challenge != null ? MediaWorkFailureReason.BrowserChallenge
-                    : failure is HttpIOException { HttpRequestError: HttpRequestError.ProxyTunnelError }
-                    or HttpRequestException { HttpRequestError: HttpRequestError.ProxyTunnelError } ? MediaWorkFailureReason.ProxyTunnel
                     : failure is HttpIOException { HttpRequestError: HttpRequestError.ResponseEnded }
                     or HttpRequestException { HttpRequestError: HttpRequestError.ResponseEnded } ? MediaWorkFailureReason.ResponseEnded : null;
                 next = basis with { Status = intervention ? MediaWorkStatus.NeedsIntervention
                         : expired ? MediaWorkStatus.Expired : MediaWorkStatus.Waiting,
                     Attempts = attempt, ConsecutiveNotFound = missing, LastAttemptAt = now,
-                    DueAt = expired ? null : due, Failure = reason is null or MediaWorkFailureReason.ProxyTunnel ? failure.Message : null,
+                    DueAt = expired ? null : due, Failure = reason == null ? failure.Message : null,
                     FailureReason = reason, ResumeReceipt = reusable?.ToReceipt(), HttpStatus = status,
                     ManualAttempt = progressed && previous.ManualAttempt, VerificationReceipt = null };
             }

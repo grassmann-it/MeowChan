@@ -166,7 +166,6 @@ internal static class BuiltInCatalog
         ("failure.short.dns", "Name resolution failed", "Namensauflösung fehlgeschlagen"),
         ("failure.short.connection", "Connection failed", "Verbindung fehlgeschlagen"),
         ("failure.short.tls", "Secure connection failed", "Sichere Verbindung fehlgeschlagen"),
-        ("failure.short.proxyTunnel", "Proxy tunnel failed", "Proxy-Tunnel fehlgeschlagen"),
         ("failure.short.timeout", "Timed out", "Zeitüberschreitung"),
         ("failure.short.cancelled", "Cancelled", "Abgebrochen"),
         ("failure.short.storage", "Storage error", "Speicherfehler"),
