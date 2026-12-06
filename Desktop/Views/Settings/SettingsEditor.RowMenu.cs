@@ -207,6 +207,8 @@ public partial class SettingsEditor
             Flag(ShowFooterNetworkInput, () => ShowFooterNetwork, value => ShowFooterNetwork = value, config => config.ShowFooterNetwork),
             Flag(ShowFooterDiskInput, () => ShowFooterDisk, value => ShowFooterDisk = value, config => config.ShowFooterDisk),
             Flag(ShowFooterStatusInput, () => ShowFooterStatus, value => ShowFooterStatus = value, config => config.ShowFooterStatus),
+            Flag(FooterIconsOnlyInput, () => FooterIconsOnly, value => FooterIconsOnly = value, config => config.FooterIconsOnly),
+            Number(FooterStatusMinWidthInput, () => FooterStatusMinWidth, value => FooterStatusMinWidth = value, config => config.FooterStatusMinWidth),
             Flag(RememberReadingPositionInput, () => RememberReadingPosition, value => RememberReadingPosition = value, config => config.RememberReadingPosition),
             Flag(SubmitUrlsOnPasteInput, () => SubmitUrlsOnPaste, value => SubmitUrlsOnPaste = value, config => config.SubmitUrlsOnPaste),
             Flag(MonitorClipboardUrlsInput, () => MonitorClipboardUrls, value => MonitorClipboardUrls = value, config => config.MonitorClipboardUrls),

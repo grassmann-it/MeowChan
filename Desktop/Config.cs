@@ -231,6 +231,19 @@ namespace MeowChan
         public bool ShowFooterDisk { get; set; }
         [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
         public bool ShowFooterStatus { get; set; } = true;
+        /// <summary>
+        /// UIX-12 (Resolve-style bottom band): show only page icons in the footer navigation strip while keeping
+        /// localized labels and platform shortcuts in tooltips and accessible names.
+        /// </summary>
+        [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
+        public bool FooterIconsOnly { get; set; }
+        /// <summary>
+        /// Minimum width (in DIP) reserved for the integrated status area inside the single bottom band before
+        /// footer navigation buttons switch to icons or move under More.
+        /// </summary>
+        [JsonConverter(typeof(DesktopPreferenceFooterStatusMinWidthConverter))]
+        public int FooterStatusMinWidth { get; set; } = FooterStatusMinWidthDefault;
+        internal const int FooterStatusMinWidthDefault = 144, FooterStatusMinWidthMinimum = 80, FooterStatusMinWidthMaximum = 480;
         private bool _footerDisplayDraft;
         [JsonIgnore] internal FooterDisplayPreferences? SettingsBaselineFooterDisplays { get; set; }
         internal const int WorkViewSwitchNoticeSecondsMinimum = 0;
@@ -1475,6 +1488,7 @@ namespace MeowChan
             MigratePreferenceDefaults();
             // Couple only after all legacy keys have been read, independent of JSON order.
             NormalizeGalleryControls();
+            FooterStatusMinWidth = Math.Clamp(FooterStatusMinWidth, FooterStatusMinWidthMinimum, FooterStatusMinWidthMaximum);
             BooruCatalogLimitMiB = Math.Clamp(BooruCatalogLimitMiB, BooruCatalogMinimumLimitMiB, BooruCatalogMaximumLimitMiB);
             ImportCatalogLimitMiB = Math.Clamp(ImportCatalogLimitMiB, ImportCatalogLimitMiBMinimum, ImportCatalogLimitMiBMaximum);
             GtkCssImportLimitKiB = Math.Clamp(GtkCssImportLimitKiB, Desktop.Theming.GtkCssColorExtractor.MinimumKiB,
@@ -2275,6 +2289,9 @@ namespace MeowChan
                 throw new InvalidDataException($"Unsupported settings schema version: {SchemaVersion}.");
             if (WorkViewSwitchNoticeSeconds is < WorkViewSwitchNoticeSecondsMinimum or > WorkViewSwitchNoticeSecondsMaximum)
                 throw new ArgumentOutOfRangeException(nameof(WorkViewSwitchNoticeSeconds), "The work-view switch notice duration must be between 0 and 60 seconds.");
+            if (FooterStatusMinWidth is < FooterStatusMinWidthMinimum or > FooterStatusMinWidthMaximum)
+                throw new ArgumentOutOfRangeException(nameof(FooterStatusMinWidth),
+                    $"FooterStatusMinWidth is outside its supported range ({FooterStatusMinWidthMinimum} to {FooterStatusMinWidthMaximum}).");
             ValidateSystemNotificationSettings();
             // f-H3: each feedback limit is validated on its own bounds. ToastMinimumSeconds above
             // ToastMaximumSeconds is deliberately not an error (the editor has no cross-field message);
@@ -2787,6 +2804,8 @@ namespace MeowChan
                 ShowFooterNetwork = ShowFooterNetwork,
                 ShowFooterDisk = ShowFooterDisk,
                 ShowFooterStatus = ShowFooterStatus,
+                FooterIconsOnly = FooterIconsOnly,
+                FooterStatusMinWidth = FooterStatusMinWidth,
                 // Capture a profile's live values on the first clone and retain them when the draft is frozen.
                 // An unbound settings snapshot or an explicit reset applies its complete footer selection.
                 _footerDisplayDraft = true,
@@ -3308,6 +3327,8 @@ namespace MeowChan
             ShowFooterNetwork = source.ShowFooterNetwork;
             ShowFooterDisk = source.ShowFooterDisk;
             ShowFooterStatus = source.ShowFooterStatus;
+            FooterIconsOnly = source.FooterIconsOnly;
+            FooterStatusMinWidth = source.FooterStatusMinWidth;
             RememberReadingPosition = source.RememberReadingPosition;
             MonitorClipboardUrls = source.MonitorClipboardUrls;
             SubmitUrlsOnPaste = source.SubmitUrlsOnPaste;
@@ -3721,6 +3742,7 @@ namespace MeowChan
             ShowBooruTools = source.ShowBooruTools;
             FooterPages = (string[])source.FooterPages.Clone();
             FooterDisplayPreferences.FromConfig(source).ApplyChangesTo(this, source.SettingsBaselineFooterDisplays);
+            FooterStatusMinWidth = source.FooterStatusMinWidth;
             RememberReadingPosition = source.RememberReadingPosition;
             MonitorClipboardUrls = source.MonitorClipboardUrls;
             SubmitUrlsOnPaste = source.SubmitUrlsOnPaste;

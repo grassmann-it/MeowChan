@@ -11,6 +11,9 @@ public sealed class IdenticalLocalizationStringsAuditTests
     private const string AllowlistResourcePrefix = "MeowChan.DesktopTests.LocalizationAudit.";
     private static readonly JsonDocumentOptions StrictJson = new() { AllowDuplicateProperties = false };
 
+    // The exact inventory of every bundled pack: entry count, texts that are exactly the English one, and the SHA-256 of those
+    // texts. Recount after every catalog change. The English catalog has its own count (see BuiltInCatalogsHaveTheAuditedInventory
+    // below); it is never a pack's count.
     private static readonly IReadOnlyDictionary<string, (int Entries, int ExactEnglish, string Digest)> Expected =
         new Dictionary<string, (int, int, string)>(StringComparer.Ordinal)
         {

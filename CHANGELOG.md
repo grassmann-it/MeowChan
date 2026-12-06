@@ -9,6 +9,10 @@
 - Archive, Media, Plugins and Status share one page header: the title, one primary
   action and a "More" menu on a single row. Under Interface, set how much room the
   title keeps before the actions move below it.
+- The status line and the footer buttons now share one slim 40 px bottom band. Under
+  **Settings → Appearance** you can show the footer buttons as icons only (names and
+  shortcuts stay in the tooltips) and set how much width the status text keeps
+  before the buttons shrink (default 144, from 80 to 480).
 - Open What's new from the About window to read the installed version's changes offline.
 - The Light and Dark themes have a new surface ladder: page, panels, fields and
   popups are told apart by lightness instead of outlines, Dark no longer uses pure

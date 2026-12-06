@@ -410,6 +410,27 @@
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="FooterIconsOnlyFieldLabel" Text="{Binding FooterIconsOnlyLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding FooterIconsOnlyHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ToggleSwitch x:Name="FooterIconsOnlyInput" IsChecked="{Binding FooterIconsOnly, Mode=TwoWay}" AutomationProperties.Name="{Binding FooterIconsOnlyLabel}" AutomationProperties.HelpText="{Binding FooterIconsOnlyHint}" ToolTip.Tip="{Binding FooterIconsOnlyHint}" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="{x:Null}" OffContent="{x:Null}" AutomationProperties.LabeledBy="{Binding ElementName=FooterIconsOnlyFieldLabel}" />
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="FooterStatusMinWidthFieldLabel" Text="{Binding FooterStatusMinWidthLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding FooterStatusMinWidthHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <desktop:SettingsNumberInput x:Name="FooterStatusMinWidthInput" Value="{Binding FooterStatusMinWidth, Mode=TwoWay}" Minimum="{Binding FooterStatusMinWidthMinimum}" Maximum="{Binding FooterStatusMinWidthMaximum}" Increment="8" AutomationProperties.LabeledBy="{Binding ElementName=FooterStatusMinWidthFieldLabel}" AutomationProperties.Name="{Binding FooterStatusMinWidthLabel}" AutomationProperties.HelpText="{Binding FooterStatusMinWidthHelp}" />
+                                <TextBlock x:Name="FooterStatusMinWidthInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="ShrinkWindowForBarebonesFieldLabel" Text="{Binding ShrinkWindowForBarebonesLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding ShrinkWindowForBarebonesHint}" Classes="workspace-help" TextWrapping="Wrap" />
                             </StackPanel>
