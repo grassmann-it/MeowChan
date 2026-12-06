@@ -5,6 +5,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
@@ -34,13 +35,13 @@ internal static class BooruResultViews
 internal static class BooruTileMetrics
 {
     /// <summary>The padding inside a tile on each side, in dip.</summary>
-    internal const double Padding = 8;
+    internal const double Padding = WorkspaceMetrics.Space8;
     /// <summary>The border of the card style on each side, in dip.</summary>
     internal const double Border = 1;
     /// <summary>The accent bar at the start edge of a selected tile, in dip (the media page's selection bar).</summary>
     internal const double SelectionBar = 3;
     /// <summary>The space between tiles, in dip.</summary>
-    internal const double Spacing = 8;
+    internal const double Spacing = WorkspaceMetrics.Space8;
     /// <summary>A check mark (the corner mark "saved locally").</summary>
     internal const string LocalMark = "M2,6.5 L5,9.5 L10,2.5";
 
@@ -153,8 +154,13 @@ internal sealed partial class BooruWorkbenchView
     private readonly ToggleButton _sizeMedium = new() { Name = "BooruTileMedium", Classes = { "segment" } };
     private readonly ToggleButton _sizeLarge = new() { Name = "BooruTileLarge", Classes = { "segment", "segment-last" } };
     private readonly StackPanel _sizeGroup = new() { Name = "BooruTileSize", Orientation = Orientation.Horizontal };
-    private readonly WrapPanel _viewBar = new() { Name = "BooruViewBar", ItemSpacing = 8, LineSpacing = WorkspaceMetrics.Space4, HorizontalAlignment = HorizontalAlignment.Right, IsVisible = false };
-    private readonly ComboBox _loadFilter = new() { Name = "BooruLoadFilter", VerticalAlignment = VerticalAlignment.Center };
+    private readonly WrapPanel _viewBar = new() { Name = "BooruViewBar", ItemSpacing = WorkspaceMetrics.Space8, LineSpacing = WorkspaceMetrics.Space4, HorizontalAlignment = HorizontalAlignment.Right, IsVisible = false };
+    private readonly ComboBox _loadFilter = new()
+    {
+        Name = "BooruLoadFilter",
+        VerticalAlignment = VerticalAlignment.Center,
+        SelectionBoxItemTemplate = new FuncDataTemplate<object>((value, _) => new TrimTipTextBlock { Text = value?.ToString() })
+    };
     private BooruResultView _resultView = BooruResultView.List;
     private MediaTileSize _tileSize = MediaTileSize.Medium;
     private BooruTilePanel? _tiles;
@@ -354,7 +360,7 @@ internal sealed partial class BooruWorkbenchView
         };
         // Bottom right: the original is saved locally (the same fact as the card's "Show in Media" button).
         Border local = WorkspaceChips.CreateCornerMark("BooruResultLocal:" + postId, HorizontalAlignment.Right, VerticalAlignment.Bottom);
-        local.Margin = new Thickness(0, 0, 4, 4);
+        local.Margin = new Thickness(0, 0, WorkspaceMetrics.Space4, WorkspaceMetrics.Space4);
         WorkspaceChips.SetCornerMark(local, result.IsAvailable(ResultAction.ShowInMedia, row) ? BooruTileMetrics.LocalMark : null, Texts.T("booru.ui.tile.local"));
         frame.Children.Add(local);
 
@@ -370,19 +376,23 @@ internal sealed partial class BooruWorkbenchView
         bool selected = _selectedResults.Contains(postId);
         Border check = WorkspaceChips.CreateSelectionCheck("BooruTileSelected:" + postId);
         check.HorizontalAlignment = HorizontalAlignment.Right;
-        check.Margin = new Thickness(0, 4, 4, 0);
+        check.Margin = new Thickness(0, WorkspaceMetrics.Space4, WorkspaceMetrics.Space4, 0);
         WorkspaceChips.ShowSelection(check, selected);
         frame.Children.Add(check);
 
         // The actions are shown on hover, focus or selection. The tile owns keyboard navigation, selection and its context menu.
         Control actions = CreateResultViewerActions(result);
         actions.Classes.Add("booru-tile-actions");
+        actions.HorizontalAlignment = HorizontalAlignment.Center;
 
-        StackPanel body = new() { Spacing = 8 };
+        StackPanel footer = new() { Spacing = WorkspaceMetrics.Space4 };
+        footer.Children.Add(line);
+        if (CreateAttribution(post, result) is { } attribution) footer.Children.Add(attribution);
+        footer.Children.Add(actions);
+
+        StackPanel body = new() { Spacing = WorkspaceMetrics.Space8 };
         body.Children.Add(frame);
-        body.Children.Add(line);
-        if (CreateAttribution(post, result) is { } attribution) body.Children.Add(attribution);
-        body.Children.Add(actions);
+        body.Children.Add(footer);
 
         Border bar = new()
         {
@@ -395,7 +405,7 @@ internal sealed partial class BooruWorkbenchView
         content.Children.Add(body);
         content.Children.Add(bar);
 
-        Border tile = new() { Name = "BooruResult:" + postId, Child = content, Padding = new Thickness(BooruTileMetrics.Padding) };
+        Border tile = new() { Name = "BooruResult:" + postId, Child = content, Padding = new Thickness(BooruTileMetrics.Padding), ClipToBounds = true };
         tile.Classes.Add("booru-tile");
         tile.Classes.Set("booru-tile-selected", selected);
         string providerFacts = BooruText.ProviderRatingAndScore(post);
