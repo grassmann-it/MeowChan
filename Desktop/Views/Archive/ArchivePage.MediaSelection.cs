@@ -526,7 +526,8 @@ public partial class ArchivePage
                 IsCurrent = () => !_ended && _available && ReferenceEquals(_thread, thread) && _selectedThread == threadId,
                 Name = "ArchiveSelectionTagPopover",
                 TooltipKeyContext = "reader",
-                FocusFallback = () => ((threadCount != null || ReferenceEquals(origin, _readerMediaSelectionMenu)) && origin.Focus()) || FocusAfterRateAndTag(),
+                FocusFallback = () => ((threadCount != null || ReferenceEquals(origin, ReaderMediaActions.More)) && origin.Focus())
+                    || FocusAfterRateAndTag(),
                 Decision = DecisionFor?.Invoke(decided, initialFocus)
             });
             shown = popover;

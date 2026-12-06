@@ -702,7 +702,7 @@ public partial class ArchivePage
         }
         ArchiveMediaSubject subject = ResolveArchiveMediaSubject(focused.Asset, focused.Attachment, focused.PostId);
         (Control origin, Func<bool>? current) = RateAndTagKeyAnchor(focused.Origin);
-        if (buttonAnchor != null) origin = RatingMenuAnchor(buttonAnchor);
+        if (buttonAnchor != null && ReferenceEquals(origin, buttonAnchor)) origin = RatingMenuAnchor(buttonAnchor);
         Action<string> reportError = CaptureActionErrorReporter();
         try { await OpenRateAndTagAsync(subject, origin, SeveralSelectedWith(focused.Asset, focused.Attachment), initialFocus, current: current); }
         catch (Exception error) { reportError(error.Message); }
