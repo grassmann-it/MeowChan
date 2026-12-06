@@ -415,8 +415,9 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         this[!BackgroundProperty] = new DynamicResourceExtension("Workspace.Background");
         Grid root = _visualRoot;
         // One non-wrapping line with a true window-centred navigation group. Unequal action groups at the edges must not move the
-        // previous/position/next group away from the picture's centre; at constrained widths the centre yields to the real edge gap.
-        GalleryToolbarPanel toolbar = new() { Name = "GalleryToolbar", VerticalAlignment = VerticalAlignment.Center };
+        // previous/position/next group away from the picture's centre; where the icon-only edges cannot leave it there, the bar wraps the
+        // group onto its own centred row (WrapToKeepCentre) instead of letting it dodge.
+        GalleryToolbarPanel toolbar = new() { Name = "GalleryToolbar", VerticalAlignment = VerticalAlignment.Center, WrapWhenNarrow = true, WrapToKeepCentre = true };
         // R15: "Customize toolbar…" on the gallery bar: which movable tools stand on it or under "⋯", and their order under "⋯".
         ToolbarCustomizer.Attach(toolbar, ToolbarCustomizer.GalleryBarKey, () => _workView, () => WorkViewPolicy.GalleryMovableToolIds
             .Select(id => (Id: id, Control: _registeredWorkViewControls.GetValueOrDefault(id)!)).Where(pair => pair.Control != null));

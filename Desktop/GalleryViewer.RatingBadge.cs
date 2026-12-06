@@ -79,6 +79,15 @@ internal sealed partial class GalleryViewer
         RatingSetRequested?.Invoke(entry, value);
     }
 
+    /// <summary>
+    /// The side panel's favourite and rating row is on the screen: the badge would show the same stars a second time, so it stands back
+    /// (Tom's review, 06.12.2026). The heart stands back with it: the panel's row carries the favourite toggle too, so it stays operable there.
+    /// </summary>
+    internal bool RatingBadgeSuppressedByPanel => DecisionRowVisible;
+
+    // What UpdateRatingIndicators last decided for the panel, so ApplyChrome only refreshes the badge when the panel's row came or went.
+    private bool _ratingBadgeSuppressed;
+
     private bool RatingBadgeKnown => _entry != null && !_terminalRetirement && _favoriteKnown && (_ratingAvailable || _ratingPending);
 
     // The badge stands right of the heart while the whole top row (way back, heart, stars) fits in the share of the width the labelled way back
@@ -92,7 +101,8 @@ internal sealed partial class GalleryViewer
         if (_ratingIndicator == null || _nativeRatingIndicator == null) return;
         GalleryDecisionView view = PostDecisionView();
         bool visible = _favoriteIndicator.IsVisible || _nativeFavoriteIndicator.IsVisible;
-        visible = visible && RatingBadgeKnown && RatingBadgeFits;
+        _ratingBadgeSuppressed = RatingBadgeSuppressedByPanel;
+        visible = visible && RatingBadgeKnown && RatingBadgeFits && !_ratingBadgeSuppressed;
         Thickness beside = new(RatingBadgeLeft, WorkspaceMetrics.GalleryFloatingInset, WorkspaceMetrics.GalleryFloatingInset, WorkspaceMetrics.GalleryFloatingInset);
         foreach ((Border badge, GalleryDecisionRow? row, bool native) in new[] { (_ratingIndicator, _ratingIndicatorRow, false), (_nativeRatingIndicator, _nativeRatingIndicatorRow, true) })
         {

@@ -86,9 +86,11 @@ internal static partial class GalleryToolbarLayoutChecks
                 double strip = narrow ? viewport.Bounds.Width - post.Bounds.Width - 24 : viewport.Bounds.Width;
                 Require(strip >= 280, $"{tag}: only {strip} dip of the picture stay free beside the post panel.");
                 Report(viewer, window, tag + "-post");
+                RequirePostPanelChrome(viewer, tag, width);
                 Program.CaptureWindow(window, $"smoke-gallery-toolbar-{tag}-post.png", output);
                 Click(Find<Button>(viewer, "GalleryToggleContext"));
                 await LayoutAsync(window);
+                Require(!viewer.IsFooterSurfaceOpaque, $"{tag}: the footer stays opaque after the post panel closed.");
 
                 // The "⋯" menu: all rare commands, same controls, labelled, and the menu keeps within the window.
                 RequireOverflow(viewer);
@@ -292,6 +294,25 @@ internal static partial class GalleryToolbarLayoutChecks
     {
         target.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = modifiers });
         target.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = key, KeyModifiers = modifiers });
+    }
+
+    // ui-ne4 (Opus screen review r14, findings 6, 7, 11): with the post panel open (light and dark) the rating shows once (the panel's row, not the
+    // badge too), the footer is one even surface under and beside the panel, and the pager stays on the toolbar's centre as in the closed state.
+    private static void RequirePostPanelChrome(GalleryViewer viewer, string tag, int width)
+    {
+        Require(viewer.RatingIndicator is not { IsVisible: true } && viewer.NativeRatingIndicator is not { IsVisible: true },
+            $"{tag}: the rating badge stays on the picture while the panel shows the rating.");
+        Require(viewer.FavoriteIndicator is not { IsVisible: true } && viewer.NativeFavoriteIndicator is not { IsVisible: true },
+            $"{tag}: a second heart stays on the picture while the panel's row carries the favourite.");
+        Require(viewer.DecisionRowVisible, $"{tag}: the panel shows no favourite and rating row to operate.");
+        Border chrome = Find<Border>(viewer, "GalleryOverlayControls");
+        Require(!viewer.IsFooterSurfaceOpaque || !viewer.IsContextOverPicture, $"{tag}: the footer is opaque under a panel that lies over the picture.");
+        if (viewer.IsFooterSurfaceOpaque)
+            Require(chrome.Background is Avalonia.Media.ISolidColorBrush { Color.A: 255 }, $"{tag}: the footer beside the docked panel is translucent: a seam.");
+        // At every width (no 1100 DIP exemption): the pager stands on the toolbar's centre, on its own row when the edges cannot leave it there.
+        Control toolbar = Find<Control>(viewer, "GalleryToolbar"), middle = Find<Control>(viewer, "GalleryToolbarMiddle");
+        double delta = (middle.TranslatePoint(default, toolbar) ?? default).X + middle.Bounds.Width / 2 - toolbar.Bounds.Width / 2;
+        Require(Math.Abs(delta) <= 1.5, $"{tag} ({width} dip): the pager is {delta:0.#} dip off the toolbar's centre with the panel open.");
     }
 
     private static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
