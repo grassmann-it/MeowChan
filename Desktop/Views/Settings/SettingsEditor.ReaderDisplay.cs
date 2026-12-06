@@ -679,7 +679,13 @@ public partial class SettingsEditor
                     break;
                 case SettingsFieldId.ReadingFontSize:
                     _initialReadingFontSize = _config.ReadingFontSize;
-                    SelectedReadingFontSize = ReadingFontSizeChoices.FirstOrDefault(item => item.Value == _config.ReadingFontSize) ?? SelectedReadingFontSize;
+                    SyncConfirmedPersonalReaderFontDip(_config.PersonalAppearance.ReaderFontDip);
+                    _readingFontSizeEdited = false;
+                    SetReadingFontSizeChoiceWithoutDraftEdit(
+                        _config.EffectiveReadingFontSizeChoice is { } effectiveReadingFontSize
+                            ? (Choice(ReadingFontSizeChoices, effectiveReadingFontSize) ?? SelectedReadingFontSize)
+                            : null);
+                    RaisePersonalAppearanceResetAvailability();
                     break;
                 case SettingsFieldId.ReaderPostWidth:
                     SelectedReaderPostWidth = ReaderPostWidthChoices.FirstOrDefault(item => item.Value == _config.ReaderPostWidth) ?? SelectedReaderPostWidth;
@@ -687,6 +693,7 @@ public partial class SettingsEditor
                 case SettingsFieldId.ReaderColorScheme:
                     _initialReaderColorScheme = _config.ReaderColorScheme;
                     SelectedReaderColorScheme = Choice(ReaderColorSchemeChoices, _config.ReaderColorScheme);
+                    RaisePersonalAppearanceResetAvailability();
                     break;
                 case SettingsFieldId.ReaderThumbnailWidth:
                     ReaderThumbnailWidth = _config.ReaderThumbnailWidth;

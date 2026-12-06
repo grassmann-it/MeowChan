@@ -33,9 +33,9 @@ public partial class SettingsEditor
         set => SetField(ref _disableEffectsOnBatteryOrRemoteDesktop, value, nameof(DisableEffectsOnBatteryOrRemoteDesktop));
     }
 
-    private void LoadEffectsDraft(Config config)
+    private void LoadEffectsDraft(Config config, bool captureBaseline = true)
     {
-        LoadDesignTokenDraft(config);
+        LoadDesignTokenDraft(config, captureBaseline);
         if (WindowBorderColorChoices.Count == 0) RefreshWindowBorderColorChoices(config.WindowBorderColor);
         else SelectedWindowBorderColor = Choice(WindowBorderColorChoices, config.WindowBorderColor);
         DisableEffectsOnBatteryOrRemoteDesktop = config.DisableEffectsOnBatteryOrRemoteDesktop;

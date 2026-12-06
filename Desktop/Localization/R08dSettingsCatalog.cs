@@ -213,6 +213,13 @@ internal static class R08dSettingsCatalog
         ("settings.designTokens.depthOff", "Off", "Aus"),
         ("settings.designTokens.depthSubtle", "Subtle", "Dezent"),
         ("settings.designTokens.depthStandard", "Standard (default)", "Standard (Vorgabe)"),
+        ("settings.personalAppearance.label", "Personal appearance", "Persönliche Darstellung"),
+        ("settings.personalAppearance.hint", "Personal choices for shape, density, fonts and the reader stay across theme switches. Reset an area to let the active theme decide again.",
+            "Persönliche Vorgaben für Form, Dichte, Schriften und den Reader bleiben beim Themenwechsel erhalten. Setze einen Bereich zurück, damit das aktive Thema wieder entscheidet."),
+        ("settings.personalAppearance.resetShape", "Reset shape", "Form zurücksetzen"),
+        ("settings.personalAppearance.resetDensity", "Reset density", "Dichte zurücksetzen"),
+        ("settings.personalAppearance.resetFont", "Reset fonts", "Schriften zurücksetzen"),
+        ("settings.personalAppearance.resetReader", "Reset reader", "Reader zurücksetzen"),
         ("r08d.settings.about", "About · Credits · Licenses", "Über · Danksagungen · Lizenzen"),
         ("r08d.rules.preview", "Effective after saving", "Wirksam nach Speichern"),
     };

@@ -1384,6 +1384,7 @@ public partial class MainWindow : Window
             await FlushGalleryPreferencesAsync();
             int mediaTagListWidthBefore = ConfiguredMediaTagListWidth();
             string readerColorSchemeBefore = _config.ReaderColorScheme;
+            double readerFontDipBefore = _config.EffectiveReaderFontDip;
             bool readingFilesCleanedUp = await _session.ApplySettingsAsync(candidate);
             if (_session.BackgroundWork.DeferBackgroundWork) _mediaPage?.DeferAudioProbe();
             _booruPage?.View.RefreshTabTitles();
@@ -1391,7 +1392,8 @@ public partial class MainWindow : Window
             ForgetDesiredGalleryLayout(); // N3: the applied settings hold the layout now (a failed earlier write must not mask a reset)
             InvalidateReadingResumeState();
             ApplyAppearance();
-            if (readerColorSchemeBefore != _config.ReaderColorScheme && _archivePage?.ReaderQuickSettings is { IsOpen: true } readerSettings)
+            if ((readerColorSchemeBefore != _config.ReaderColorScheme || readerFontDipBefore != _config.EffectiveReaderFontDip)
+                && _archivePage?.ReaderQuickSettings is { IsOpen: true } readerSettings)
                 readerSettings.Surface.SyncFromConfig();
             RefreshStoreLimitWarning(force: true);
             if (!readingFilesCleanedUp)

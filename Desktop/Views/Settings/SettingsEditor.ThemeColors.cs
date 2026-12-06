@@ -392,7 +392,7 @@ public partial class SettingsEditor
             return;
         }
 
-        ThemeConfiguratorModel model = new(_config.ThemeOverrides, BuiltInPalette);
+        ThemeConfiguratorModel model = new(_config.ThemeOverrides, BuiltInPalette, appearance: _config.PersonalAppearance);
         ThemeColorsDialog dialog = new(model, SelectedBase(owner), CommitThemeColorsAsync, ApplyTrialOverrides, ApplyTrialVariant);
         await ShowThemeDialogAsync(owner, dialog);
     }
@@ -551,7 +551,7 @@ public partial class SettingsEditor
     private Task ShowNamedThemeDialogAsync(Window owner, ThemeTokenTheme baseTheme, ThemeColorOverrides colors,
         ThemeColorsDialog.NamedTheme named, Func<string?, ThemeColorOverrides, Task> save, ThemeTokenDocument? document = null)
     {
-        ThemeConfiguratorModel model = new(colors, BuiltInPalette, baseTheme);
+        ThemeConfiguratorModel model = new(colors, BuiltInPalette, baseTheme, _config.PersonalAppearance);
         bool PreviewDocument(ThemeColorOverrides draft)
         {
             bool accepted = false;

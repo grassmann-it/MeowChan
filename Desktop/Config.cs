@@ -3745,7 +3745,24 @@ namespace MeowChan
             DisableEffectsOnBatteryOrRemoteDesktop = source.DisableEffectsOnBatteryOrRemoteDesktop;
             UserThemes = source.UserThemes;
             ThemeOverrides = source.ThemeOverrides;
-            PersonalAppearance = source.PersonalAppearance;
+            if (source.SettingsBaselinePersonalAppearance is { } baselineAppearance)
+            {
+                Desktop.Theming.PersonalAppearance edited = source.PersonalAppearance;
+                PersonalAppearance = new Desktop.Theming.PersonalAppearance
+                {
+                    ShapePercent = edited.ShapePercent != baselineAppearance.ShapePercent ? edited.ShapePercent : PersonalAppearance.ShapePercent,
+                    DensityPercent = edited.DensityPercent != baselineAppearance.DensityPercent ? edited.DensityPercent : PersonalAppearance.DensityPercent,
+                    UiFontFamily = edited.UiFontFamily != baselineAppearance.UiFontFamily ? edited.UiFontFamily : PersonalAppearance.UiFontFamily,
+                    ReadingFontFamily = edited.ReadingFontFamily != baselineAppearance.ReadingFontFamily ? edited.ReadingFontFamily : PersonalAppearance.ReadingFontFamily,
+                    MonoFontFamily = edited.MonoFontFamily != baselineAppearance.MonoFontFamily ? edited.MonoFontFamily : PersonalAppearance.MonoFontFamily,
+                    ReaderFontDip = edited.ReaderFontDip != baselineAppearance.ReaderFontDip ? edited.ReaderFontDip : PersonalAppearance.ReaderFontDip,
+                    ReaderLineHeightPercent = edited.ReaderLineHeightPercent != baselineAppearance.ReaderLineHeightPercent ? edited.ReaderLineHeightPercent : PersonalAppearance.ReaderLineHeightPercent,
+                };
+            }
+            else
+            {
+                PersonalAppearance = source.PersonalAppearance;
+            }
             ThemeManifestKiB = source.ThemeManifestKiB;
             ThemeTokenEntries = source.ThemeTokenEntries;
             ThemePackMiB = source.ThemePackMiB;

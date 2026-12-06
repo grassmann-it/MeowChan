@@ -2,6 +2,7 @@ using System;
 using System.Threading.Tasks;
 using Avalonia.Threading;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Theming;
 
 namespace MeowChan;
 
@@ -27,6 +28,7 @@ public partial class MainWindow
     {
         await _session.SaveViewPreferencesAsync(change);
         if (_isClosing) return;
+        if (ThemeRuntime.NeedsApply(_config)) ThemeRuntime.TryApplyConfiguration(_config, out _);
         ApplyGalleryPreferences();
         ConfigureMediaPanel();
     }

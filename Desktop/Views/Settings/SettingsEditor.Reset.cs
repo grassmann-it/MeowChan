@@ -10,6 +10,7 @@ using Avalonia.Media;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Theming;
 
 namespace MeowChan;
 
@@ -296,12 +297,15 @@ public partial class SettingsEditor
     {
         Config defaults = ResetDefaults.Values;
         SelectedTheme = Choice(ThemeChoices, defaults.Theme);
-        LoadEffectsDraft(defaults);
+        LoadEffectsDraft(defaults, captureBaseline: false);
         LoadWindowMaterialDraft(defaults);
         SelectedAnimations = Choice(AnimationsChoices, defaults.Animations);
         SelectedLanguage = LanguageChoices.FirstOrDefault(item => string.Equals(item.Code, defaults.Language, StringComparison.OrdinalIgnoreCase));
         SelectedWorkspaceMode = Choice(WorkspaceChoices, defaults.WorkspaceMode);
-        CompactDensity = defaults.CompactDensity;
+        ResetPersonalAppearanceDraft(PersonalAppearanceArea.Shape);
+        if (!ResetPersonalAppearanceDraft(PersonalAppearanceArea.Density))
+            CompactDensity = defaults.CompactDensity;
+        ResetPersonalAppearanceDraft(PersonalAppearanceArea.Font);
         ShrinkWindowForBarebones = defaults.ShrinkWindowForBarebones;
         ResetFooterDraft();
         // The header tagline (mode and fixed quip) and the header monitor switch are shown in this section. The monitor switch and the
@@ -315,7 +319,8 @@ public partial class SettingsEditor
     private void ResetReadingMediaDraft()
     {
         Config defaults = ResetDefaults.Values;
-        SelectedReadingFontSize = Choice(ReadingFontSizeChoices, defaults.ReadingFontSize);
+        if (!ResetPersonalAppearanceDraft(PersonalAppearanceArea.Reader))
+            SelectedReadingFontSize = Choice(ReadingFontSizeChoices, defaults.ReadingFontSize);
         SelectedReaderPostWidth = Choice(ReaderPostWidthChoices, defaults.ReaderPostWidth);
         SelectVideoDecoding(defaults.VideoHardwareDecoding);
         VideoAutoplay = defaults.VideoAutoplay;

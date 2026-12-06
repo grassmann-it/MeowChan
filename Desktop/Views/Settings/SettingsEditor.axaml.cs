@@ -16,6 +16,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Theming;
 using MeowChan.Desktop.Updates;
 
 namespace MeowChan
@@ -213,6 +214,7 @@ namespace MeowChan
                     PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsEditable)));
                     PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanForgetReadingPosition)));
                     RaiseAccentColorEditability();
+                    RaisePersonalAppearanceResetAvailability();
                     PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanResetGalleryFrameDirectory)));
                 }
             }
@@ -296,7 +298,7 @@ namespace MeowChan
             MinimizeToTray = config.MinimizeToTray;
             CloseToTray = config.CloseToTray;
             BandwidthLimiterMB = config.BandwidthLimiter / (1024m * 1024m);
-            CompactDensity = config.CompactDensity;
+            SetCompactDensityWithoutDraftEdit(config.CompactDensity);
             VideoAutoplay = config.VideoAutoplay;
             VideoStartMuted = config.VideoStartMuted;
             VideoVolume = config.VideoVolume;
@@ -633,7 +635,13 @@ namespace MeowChan
         public SettingsChoice? SelectedReadingFontSize
         {
             get => _selectedReadingFontSize;
-            set => SetField(ref _selectedReadingFontSize, value, nameof(SelectedReadingFontSize));
+            set
+            {
+                if (_selectedReadingFontSize == value) return;
+                SetField(ref _selectedReadingFontSize, value, nameof(SelectedReadingFontSize));
+                if (!_syncingPersonalAppearanceDraft && !_refreshingLanguageLabels && value != null)
+                    OnReadingFontSizeDraftEdited();
+            }
         }
         public SettingsChoice? SelectedReaderPostWidth
         {
@@ -714,7 +722,13 @@ namespace MeowChan
         public bool CompactDensity
         {
             get => _compactDensity;
-            set => SetField(ref _compactDensity, value, nameof(CompactDensity));
+            set
+            {
+                if (_compactDensity == value) return;
+                SetField(ref _compactDensity, value, nameof(CompactDensity));
+                if (!_syncingPersonalAppearanceDraft && !_refreshingLanguageLabels)
+                    OnCompactDensityDraftEdited();
+            }
         }
 
         public string DownloadPath
@@ -809,6 +823,7 @@ namespace MeowChan
                     PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsEditable)));
                     PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanForgetReadingPosition)));
                     RaiseAccentColorEditability();
+                    RaisePersonalAppearanceResetAvailability();
                     PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanResetGalleryFrameDirectory)));
                     BusyChanged?.Invoke(this, EventArgs.Empty);
                 }
@@ -939,7 +954,7 @@ namespace MeowChan
             MinimizeToTray = _config.MinimizeToTray;
             CloseToTray = _config.CloseToTray;
             BandwidthLimiterMB = _config.BandwidthLimiter / (1024m * 1024m);
-            CompactDensity = _config.CompactDensity;
+            SetCompactDensityWithoutDraftEdit(_config.CompactDensity);
             VideoAutoplay = _config.VideoAutoplay;
             VideoStartMuted = _config.VideoStartMuted;
             _initialVideoVolume = _config.VideoVolume;
@@ -1217,7 +1232,7 @@ namespace MeowChan
             string theme = SelectedTheme?.Value ?? _config.Theme;
             string mode = SelectedWorkspaceMode?.Value ?? _config.WorkspaceMode;
             string language = SelectedLanguage?.Code ?? _config.Language;
-            string readingFontSize = SelectedReadingFontSize?.Value ?? _config.ReadingFontSize;
+            string? readingFontSize = SelectedReadingFontSize?.Value ?? ThemeCustomization.EffectiveReadingFontSizeChoice(_config.ReadingFontSize, PersonalAppearanceDraft.ReaderFontDip);
             string animations = SelectedAnimations?.Value ?? _config.Animations;
             string statsHeaderGraph = SelectedStatsHeaderGraph?.Value ?? _config.StatsHeaderGraph;
             string readerPostWidth = SelectedReaderPostWidth?.Value ?? _config.ReaderPostWidth;
@@ -1289,7 +1304,11 @@ namespace MeowChan
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(WorkspaceChoices)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(LanguageChoices)));
             SelectedAnimations = AnimationsChoices.First(item => item.Value == (animations ?? _config.Animations));
-            SelectedReadingFontSize = ReadingFontSizeChoices.First(item => item.Value == (readingFontSize ?? _config.ReadingFontSize));
+            string? effectiveReadingFontSize = readingFontSize
+                ?? ThemeCustomization.EffectiveReadingFontSizeChoice(_config.ReadingFontSize, PersonalAppearanceDraft.ReaderFontDip);
+            SetReadingFontSizeChoiceWithoutDraftEdit(effectiveReadingFontSize == null
+                ? null
+                : Choice(ReadingFontSizeChoices, effectiveReadingFontSize));
             SelectedReaderPostWidth = ReaderPostWidthChoices.First(item => item.Value == (readerPostWidth ?? _config.ReaderPostWidth));
             SelectedWorkspaceMode = WorkspaceChoices.First(item => item.Value == mode);
             SelectedLanguage = LanguageChoices.First(item => string.Equals(item.Code, language, StringComparison.OrdinalIgnoreCase));
@@ -1430,11 +1449,10 @@ namespace MeowChan
                 candidate.Language = SelectedLanguage?.Code ?? _config.Language;
                 candidate.WorkspaceMode = SelectedWorkspaceMode?.Value ?? _config.WorkspaceMode;
                 if (CompactDensity != _initialCompactDensity)
-                    candidate.CompactDensity = CompactDensity;
+                    candidate.ChooseCompactDensity(CompactDensity);
                 candidate.SettingsBaselineCompactDensity = _initialCompactDensity;
-                string selectedReadingFontSize = SelectedReadingFontSize?.Value ?? _config.ReadingFontSize;
-                if (selectedReadingFontSize != _initialReadingFontSize)
-                    candidate.ReadingFontSize = selectedReadingFontSize;
+                if (_readingFontSizeEdited && SelectedReadingFontSize?.Value is { } selectedReadingFontSize)
+                    candidate.ChooseReadingFontSize(selectedReadingFontSize);
                 candidate.SettingsBaselineReadingFontSize = _initialReadingFontSize;
                 candidate.SettingsBaselineWorkspaceMode = _initialWorkspaceMode;
                 candidate.ReaderPostWidth = SelectedReaderPostWidth?.Value ?? _config.ReaderPostWidth;
@@ -1551,8 +1569,12 @@ namespace MeowChan
                 if (_applySettings == null)
                 {
                     bool changedTheme = _config.Theme != candidate.Theme;
+                    bool changedTokens = !_config.PersonalAppearance.Equals(candidate.PersonalAppearance)
+                        || _config.CompactDensity != candidate.CompactDensity
+                        || _config.ReadingFontSize != candidate.ReadingFontSize;
                     _config.CopyFrom(candidate);
                     if (changedTheme) ApplyTrialVariant(null);
+                    else if (changedTokens) ThemeRuntime.TryApplyConfiguration(_config, out _);
                 }
                 else if (!_applySettingsPublishesConfig)
                     _config.CopySettingsFieldsFrom(candidate);
@@ -1591,6 +1613,7 @@ namespace MeowChan
             ParallelDownloadsSafetyLimit = _config.ParallelDownloadsSafetyLimit;
             ParallelDownloadsPerSource = _config.ParallelDownloadsPerSource;
             BandwidthLimiterMB = _config.BandwidthLimiter / (1024m * 1024m);
+            SetCompactDensityWithoutDraftEdit(_config.CompactDensity);
             VideoAutoplay = _config.VideoAutoplay;
             VideoStartMuted = _config.VideoStartMuted;
             _initialVideoVolume = _config.VideoVolume;
