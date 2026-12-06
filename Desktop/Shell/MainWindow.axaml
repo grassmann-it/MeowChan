@@ -31,7 +31,7 @@
                             <Image x:Name="WorkspaceLogo" Width="30" Height="30" Stretch="Uniform" VerticalAlignment="Center"
                                    AutomationProperties.AccessibilityView="Raw" />
                         </Button>
-                        <TextBlock x:Name="WorkspaceWordmark" Classes="brand" VerticalAlignment="Center" AutomationProperties.Name="MeowChan"><Run Text="Meow" /><Run Text="Chan" Foreground="{DynamicResource Workspace.Accent}" /></TextBlock>
+                        <TextBlock x:Name="WorkspaceWordmark" Classes="brand" VerticalAlignment="Center" AutomationProperties.Name="MeowChan"><Run Text="Meow" /><Run Text="Chan" Foreground="{DynamicResource Workspace.Muted}" /></TextBlock>
                         <TextBlock x:Name="WorkspaceVersion" Classes="muted" FontSize="{StaticResource Workspace.Text.Meta}" VerticalAlignment="Center" />
                     </StackPanel>
                     <!-- The tagline's star column. Its width, reported by SizeChanged, decides which form of the tagline the text block shows
@@ -404,9 +404,9 @@
                                     <controls:WorkspaceEmptyState x:Name="ThreadsEmptyPanel">
                                         <TextBlock x:Name="ThreadsEmptyState" Tag="downloads.empty" Classes="localized workspace-empty-text"
                                                    IsHitTestVisible="False" />
-                                        <Button x:Name="ThreadsEmptyImportButton" Classes="primary" HorizontalAlignment="Center"
+                                        <Button x:Name="ThreadsEmptyImportButton" HorizontalAlignment="Center"
                                                 Click="OnEmptyStateImportClick" />
-                                        <Button x:Name="ThreadsEmptySearchButton" Classes="primary" HorizontalAlignment="Center"
+                                        <Button x:Name="ThreadsEmptySearchButton" HorizontalAlignment="Center"
                                                 IsVisible="False" Click="OnDownloadSearchEmptyAction" />
                                     </controls:WorkspaceEmptyState>
                                 </Grid>
@@ -450,9 +450,9 @@
                                     <controls:WorkspaceEmptyState x:Name="BoardsEmptyPanel">
                                         <TextBlock x:Name="BoardsEmptyState" Tag="downloads.boardsEmpty" Classes="localized workspace-empty-text"
                                                    IsHitTestVisible="False" />
-                                        <Button x:Name="BoardsEmptyImportButton" Classes="primary" HorizontalAlignment="Center"
+                                        <Button x:Name="BoardsEmptyImportButton" HorizontalAlignment="Center"
                                                 Click="OnEmptyStateImportClick" />
-                                        <Button x:Name="BoardsEmptySearchButton" Classes="primary" HorizontalAlignment="Center"
+                                        <Button x:Name="BoardsEmptySearchButton" HorizontalAlignment="Center"
                                                 IsVisible="False" Click="OnDownloadSearchEmptyAction" />
                                     </controls:WorkspaceEmptyState>
                                 </Grid>

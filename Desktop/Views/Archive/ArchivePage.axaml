@@ -329,8 +329,8 @@
                         <!-- Same pattern as the empty Downloads list: centred, one sentence, one primary next step. -->
                         <controls:WorkspaceEmptyState x:Name="ArchiveEmptyState" IsVisible="False">
                             <TextBlock x:Name="ArchiveEmpty" Classes="workspace-empty-text" />
-                            <Button x:Name="ArchiveGoDownloads" Classes="primary" HorizontalAlignment="Center" Click="OnGoDownloadsClick" />
-                            <Button x:Name="ArchiveResetFilters" Classes="primary" HorizontalAlignment="Center" Click="OnResetArchiveFiltersClick" />
+                            <Button x:Name="ArchiveGoDownloads" HorizontalAlignment="Center" Click="OnGoDownloadsClick" />
+                            <Button x:Name="ArchiveResetFilters" HorizontalAlignment="Center" Click="OnResetArchiveFiltersClick" />
                             <Button x:Name="ArchiveEmptySearchInMedia" HorizontalAlignment="Center" IsVisible="False" Click="OnEmptySearchInMediaClick" />
                         </controls:WorkspaceEmptyState>
                         <!-- ARCH-DENSE-01 slice 2: the pager is docked under the list inside the results

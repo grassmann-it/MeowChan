@@ -11,6 +11,10 @@
 - Icon buttons no longer carry an outline, and panels, sections and the title and
   footer bars are set apart by their surface instead of a frame. Buttons that
   say something keep their outline.
+- The accent colour is used more sparingly: the empty-state buttons in
+  Downloads, Boards, Archive, Sources and Plugins are normal buttons, so a view
+  has one filled primary action, and "Chan" in the title bar is no longer
+  accent-coloured.
 - Choose which bundled sources to enable during setup. If a bundled plugin needs
   repair, review it from the startup warning and confirm it for the next start.
 - Search and filter sources and plugins in one place, and open their details

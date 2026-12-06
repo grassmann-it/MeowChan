@@ -14,7 +14,7 @@
               <Grid x:Name="SourcesListPane" Grid.Row="1" RowDefinitions="Auto,*">
                 <controls:WorkspaceEmptyState x:Name="SourcesEmptyState" IsVisible="False">
                     <TextBlock x:Name="SourcesEmpty" Classes="workspace-empty-text" />
-                    <Button x:Name="SourcesEmptyAdd" Classes="primary" HorizontalAlignment="Center" Click="OnSourcesEmptyAddClick" />
+                    <Button x:Name="SourcesEmptyAdd" HorizontalAlignment="Center" Click="OnSourcesEmptyAddClick" />
                 </controls:WorkspaceEmptyState>
                 <TextBlock x:Name="SourcesListNoMatches" Classes="workspace-help" TextWrapping="Wrap" IsVisible="False"
                            AutomationProperties.LiveSetting="Polite" />
