@@ -147,6 +147,7 @@ public partial class MainWindow
             if (entry.Post is { } post) _ = RunGalleryActionAsync(() => EditPostBookmarkAsync(new MeowChan.Persistence.PostBookmarkKey(entry.Key.Thread, post.PostId), origin),
                 entry.Key.ToString());
         };
+        _gallery.FindSimilarPhotosRequested += OpenSimilarPhotos;
         _gallery.SaveFrameRequested += (entry, request) => _ = RunGalleryActionAsync(() => SaveGalleryFrameAsync(entry, request), entry.Key.ToString());
         // L repeats the shown video: a short status says what the key did ("Repeat on / off", or that a running slideshow decides).
         _gallery.VideoLoopKeyed += (result, reason) => ShowNotification(

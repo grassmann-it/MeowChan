@@ -102,6 +102,8 @@ public sealed partial class MediaPage : UserControl
     /// <summary>Set by the shell: "Media folders…" under More (the settings group). Null hides the entry.</summary>
     internal Action? OpenMediaFoldersRequested { get; set; }
     internal Func<MediaLibraryEntry, Task>? ShowInThread { get; set; }
+    /// <summary>Opens the local photo similarity results for the chosen entry (supplied by the shell).</summary>
+    internal Action<MediaLibraryEntry>? FindSimilarPhotosRequested { get; set; }
     /// <summary>Opens the Rules page on the thread of an archived medium (the shell supplies it; catalog media have no thread).</summary>
     internal Action<MediaLibraryEntry>? EditThreadRules { get; set; }
     internal static bool HasThreadRules(MediaLibraryEntry entry) => !entry.IsCatalogMedium && entry.Thread.Thread != null;
@@ -1616,6 +1618,10 @@ public sealed partial class MediaPage : UserControl
             () => !several, Run, MediaMenuReasons.SeveralSelected, MenuIcon("tags.filter-only")));
         context.Add(MediaMenuBuilder.ContextItem(session, "media.occurrences", () => { ShowOccurrences(tile); return Task.CompletedTask; },
             () => tile.IsGroup, Run, MediaMenuReasons.Unavailable, "list"));
+        (bool similarAvailable, string? similarReason) = PhotoSimilarityMenu.Evaluate(entry, several, FindSimilarPhotosRequested != null);
+        context.Add(MediaMenuBuilder.ContextItem(session, PhotoSimilarityMenu.ActionId,
+            () => { FindSimilarPhotosRequested?.Invoke(entry); return Task.CompletedTask; },
+            () => similarAvailable && FindSimilarPhotosRequested != null, Run, similarReason, PhotoSimilarityMenu.Icon));
         context.Add(MediaMenuBuilder.ContextCommandItem(session, "rules.edit-scope", () => { EditThreadRules?.Invoke(entry); return Task.CompletedTask; },
             () => EditThreadRules != null && HasThreadRules(entry), Run, Texts.T("media.rulesThreadUnavailable"), Texts.T("rules.thisThread")));
         // "Tag the selection" is the common "Rate and tag…" entry when several tiles are selected (one entry, one surface).

@@ -137,6 +137,7 @@ public partial class MainWindow
             ResolveComparisonAsync = ResolveMediaComparisonAsync,
             ReadComparisonContentGeneration = GalleryContentGeneration,
             ShowInThread = ShowMediaLibraryEntryInThreadAsync,
+            FindSimilarPhotosRequested = OpenSimilarPhotos,
             EditThreadRules = entry => EditFrozenRules(entry.Thread),
             EditTags = EditMediaLibraryTagsAsync,
             EditTagsForMenuAsync = (entry, current) => EditMediaLibraryTagsForMenuAsync(entry, current),
@@ -297,6 +298,7 @@ public partial class MainWindow
             // An open tag popover or dialog belongs to the old boundary; it must not stay over a now-blocked medium.
             CloseMediaTagSurfaces();
             BooruDetailsWindow?.RefreshContentBoundary();
+            RefreshSimilarPhotosContentBoundary();
             RefreshInspectorContentBoundary();
             _mediaPage?.RefreshContentBoundary(ratingsChanged);
             _mediaPage?.RefreshTagQueue();

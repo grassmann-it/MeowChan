@@ -72,6 +72,8 @@ public partial class MainWindow : IAsyncDisposable
         _settingsEditor?.Dispose();
         _manualImportDialog?.Dispose();
         _manualImportDialog = null;
+        DisposeSimilarPhotos();
+        _similarPhotosWindow?.Dispose();
         _localFileCheckDialog?.Dispose();
         _postBookmarksDialog?.Dispose();
         _postBookmarkEditor?.Dispose();

@@ -58,6 +58,10 @@ internal static class SettingsFieldId
 
     /// <summary>The "Media folders" group of Storage and limits (a group, not an input: the Plugins page links to it).</summary>
     internal const string MediaFolders = nameof(MediaFolders);
+    /// <summary>The toggle of the local photo similarity index in Storage &amp; limits.</summary>
+    internal const string PhotoHashEnabled = nameof(PhotoHashEnabled);
+    /// <summary>The shared background read budget for media folder hashing and photo similarity indexing.</summary>
+    internal const string FolderSourceHashReadMiBPerMinute = nameof(FolderSourceHashReadMiBPerMinute);
 
     /// <summary>The suffix of an input control's name on the settings page.</summary>
     internal const string InputSuffix = "Input";

@@ -43,6 +43,34 @@ public partial class SettingsEditor
             Config.BooruHiddenTagTooltipLimitDefault, Config.BooruHiddenTagTooltipLimitMinimum, Config.BooruHiddenTagTooltipLimitMaximum,
             config => config.BooruHiddenTagTooltipLimit, (config, value) => config.BooruHiddenTagTooltipLimit = value,
             host: LimitsArchiveIndexDynamicRows, scope: SettingsResetScope.LimitsArchiveIndex);
+        // Local photo similarity index (pHash, Zuschnitt B): defaults and bounds follow phash-api-2026-12-06.
+        AddCatalogToggleRow(nameof(Config.PhotoHashEnabled), "budgets.photoHashEnabled", defaultValue: false,
+            config => config.PhotoHashEnabled, (config, value) => config.PhotoHashEnabled = value,
+            host: LimitsArchiveIndexDynamicRows, scope: SettingsResetScope.LimitsArchiveIndex);
+        AddCatalogLimitRow(nameof(Config.PhotoHashDistance), "budgets.photoHashDistance", 8, 0, 64,
+            config => config.PhotoHashDistance, (config, value) => config.PhotoHashDistance = value,
+            "settings.unitBits", host: LimitsArchiveIndexDynamicRows, scope: SettingsResetScope.LimitsArchiveIndex);
+        AddCatalogLimitRow(nameof(Config.PhotoHashMaxResults), "budgets.photoHashMaxResults", 100, 1, 500,
+            config => config.PhotoHashMaxResults, (config, value) => config.PhotoHashMaxResults = value,
+            "settings.unitCount", host: LimitsArchiveIndexDynamicRows, scope: SettingsResetScope.LimitsArchiveIndex);
+        AddCatalogLimitRow(nameof(Config.PhotoHashCpuPercent), "budgets.photoHashCpuPercent", 50, 5, 100,
+            config => config.PhotoHashCpuPercent, (config, value) => config.PhotoHashCpuPercent = value,
+            "settings.unitPercent", host: LimitsArchiveIndexDynamicRows, scope: SettingsResetScope.LimitsArchiveIndex);
+        AddCatalogLimitRow(nameof(Config.PhotoHashParallelism), "budgets.photoHashParallelism", 1, 1, 2,
+            config => config.PhotoHashParallelism, (config, value) => config.PhotoHashParallelism = value,
+            "settings.unitCount", host: LimitsArchiveIndexDynamicRows, scope: SettingsResetScope.LimitsArchiveIndex);
+        AddCatalogLimitRow(nameof(Config.PhotoHashFileMiB), "budgets.photoHashFileMiB", 32, 1, 64,
+            config => config.PhotoHashFileMiB, (config, value) => config.PhotoHashFileMiB = value,
+            "settings.unitMiB", host: LimitsArchiveIndexDynamicRows, scope: SettingsResetScope.LimitsArchiveIndex);
+        AddCatalogLimitRow(nameof(Config.PhotoHashMegapixels), "budgets.photoHashMegapixels", 24, 1, 40,
+            config => config.PhotoHashMegapixels, (config, value) => config.PhotoHashMegapixels = value,
+            "settings.unitMegapixels", host: LimitsArchiveIndexDynamicRows, scope: SettingsResetScope.LimitsArchiveIndex);
+        AddCatalogLimitRow(nameof(Config.PhotoHashDecodeMiB), "budgets.photoHashDecodeMiB", 32, 8, 128,
+            config => config.PhotoHashDecodeMiB, (config, value) => config.PhotoHashDecodeMiB = value,
+            "settings.unitMiB", host: LimitsArchiveIndexDynamicRows, scope: SettingsResetScope.LimitsArchiveIndex);
+        AddCatalogLimitRow(nameof(Config.PhotoHashCacheMiB), "budgets.photoHashCacheMiB", 64, 8, 512,
+            config => config.PhotoHashCacheMiB, (config, value) => config.PhotoHashCacheMiB = value,
+            "settings.unitMiB", host: LimitsArchiveIndexDynamicRows, scope: SettingsResetScope.LimitsArchiveIndex);
         AddCatalogLimitRow(nameof(Config.PluginSourcesPerWorker), "budgets.pluginSourcesPerWorker",
             Config.PluginSourcesPerWorkerDefault, Config.PluginSourcesPerWorkerMinimum, Config.PluginSourcesPerWorkerMaximum,
             config => config.PluginSourcesPerWorker, (config, value) => config.PluginSourcesPerWorker = value,

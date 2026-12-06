@@ -127,6 +127,16 @@ internal static class SettingsSearchAliases
         ["MediaPanelMinimumPageWidth"] = "media panel hide narrow page width threshold auto split view medienleiste ausblenden schmal seitenbreite schwelle automatisch",
         ["TaggingCardCount"] = "cards tinder karten kartenmodus card mode",
         ["TaggingCardsDefault"] = "cards tinder karten kartenmodus card mode start default beginnen standard",
+        ["FolderSourceHashReadMiBPerMinute"] = "folder phash perceptual hash similarity throughput read budget bandwidth mib min ordner foto ähnlichkeit durchsatz lesebudget",
+        ["PhotoHashEnabled"] = "phash perceptual hash similar photos duplicate visual similarity index foto ähnlich ähnliche duplikat wahrnehmung",
+        ["PhotoHashDistance"] = "phash perceptual hash hamming distance bits threshold similar photos abstand schwelle bit ähnlich",
+        ["PhotoHashMaxResults"] = "phash similar photos max results limit count treffer ergebnisse anzahl",
+        ["PhotoHashCpuPercent"] = "phash similar photos cpu target background throttle prozent hintergrund drosseln",
+        ["PhotoHashParallelism"] = "phash similar photos concurrent jobs workers threads parallel gleichzeitig aufträge",
+        ["PhotoHashFileMiB"] = "phash similar photos max file size mib dateigröße",
+        ["PhotoHashMegapixels"] = "phash similar photos max resolution megapixels mp pixel auflösung",
+        ["PhotoHashDecodeMiB"] = "phash similar photos decoder buffer memory ram mib puffer speicher",
+        ["PhotoHashCacheMiB"] = "phash similar photos index cache database disk size mib datenbank speicher",
     };
 
     public static IReadOnlyList<string> For(string? key, string categoryId)
