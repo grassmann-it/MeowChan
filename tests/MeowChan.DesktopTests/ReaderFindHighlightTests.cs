@@ -110,7 +110,9 @@ public sealed class ReaderFindHighlightTests
         string bar = Source("Desktop/Views/Archive/ArchivePage.ThreadFindBar.cs");
         Assert.Contains("AutomationProperties.SetName(toggle", bar);
         Assert.Contains("PopupToggle.BindFlyout(ReaderFindHistoryButton", bar);
-        Assert.Contains("await Task.Delay(ThreadFindDebounce, token)", bar);
+        Assert.Contains("await Task.Delay(ThreadFindDebounce, debounce.Token)", bar);
+        Assert.Contains("using CancellationTokenSource debounce = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);", bar);
+        Assert.Contains("ReaderFindHistoryButton.Focusable = true;", bar);
         Assert.DoesNotContain("Task.Run", bar);
         Assert.DoesNotContain("async void", bar);
         Assert.DoesNotContain("_ = ", bar);

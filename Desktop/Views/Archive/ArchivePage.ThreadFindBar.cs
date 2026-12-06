@@ -50,6 +50,8 @@ public partial class ArchivePage
         MenuFlyout history = new() { Placement = PlacementMode.BottomEdgeAlignedLeft };
         history.Opening += (_, _) => FillThreadFindHistory(history);
         PopupToggle.BindFlyout(ReaderFindHistoryButton, history, "ReaderFindHistoryFlyout");
+        // BindFlyout makes the button non-focusable; the history opener stays a Tab stop so the focus returns to it on close.
+        ReaderFindHistoryButton.Focusable = true;
         ReaderFindScope.ScopeChanged += (_, _) => UpdateThreadFindBarState();
     }
 
@@ -118,18 +120,23 @@ public partial class ArchivePage
     {
         if (_ended || !ReaderFindBar.IsVisible || ReaderScope != SearchScope.Text) return;
         CancelThreadFindDebounce();
-        CancellationTokenSource debounce = new();
-        _threadFindDebounce = debounce;
-        ThreadFindTask = DebouncedThreadFindAsync(debounce, debounce.Token);
+        ThreadFindTask = DebouncedThreadFindAsync();
     }
 
-    private async Task DebouncedThreadFindAsync(CancellationTokenSource debounce, CancellationToken token)
+    // The wait belongs to the page lifetime: closing the page ends it, and the source is disposed exactly once here.
+    private async Task DebouncedThreadFindAsync()
     {
-        try { await Task.Delay(ThreadFindDebounce, token); }
+        using CancellationTokenSource debounce = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        _threadFindDebounce = debounce;
+        try
+        {
+            await Task.Delay(ThreadFindDebounce, debounce.Token);
+        }
         catch (OperationCanceledException) { return; }
-        if (!ReferenceEquals(_threadFindDebounce, debounce)) return;
-        _threadFindDebounce = null;
-        debounce.Dispose();
+        finally
+        {
+            if (ReferenceEquals(_threadFindDebounce, debounce)) _threadFindDebounce = null;
+        }
         if (_ended || !ReaderFindBar.IsVisible || ReaderScope != SearchScope.Text) return;
         await SearchThreadFindAsync();
     }
@@ -138,9 +145,7 @@ public partial class ArchivePage
     {
         CancellationTokenSource? pending = _threadFindDebounce;
         _threadFindDebounce = null;
-        if (pending == null) return;
-        pending.Cancel();
-        pending.Dispose();
+        pending?.Cancel();
     }
 
     // Option and filter clicks, a history pick and Reset: search now, no waiting.

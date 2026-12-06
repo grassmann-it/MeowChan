@@ -417,8 +417,8 @@
                                 <Setter Property="BorderThickness" Value="0" />
                                 <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Control}" />
                                 <Setter Property="Padding" Value="8,4" />
-                                <Setter Property="MinWidth" Value="28" />
-                                <Setter Property="MinHeight" Value="28" />
+                                <Setter Property="MinWidth" Value="{StaticResource Workspace.Size.TagPill}" />
+                                <Setter Property="MinHeight" Value="{StaticResource Workspace.Size.TagPill}" />
                                 <Setter Property="VerticalAlignment" Value="Center" />
                             </Style>
                             <Style Selector="ToggleButton.find-option:checked /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.find-pill:checked /template/ ContentPresenter#PART_ContentPresenter">
