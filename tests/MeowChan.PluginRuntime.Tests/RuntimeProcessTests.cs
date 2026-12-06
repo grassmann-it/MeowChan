@@ -444,6 +444,8 @@ public sealed class RuntimeProcessTests
         await using IPluginWorkerClient worker = await manager.StartAsync(Launch(workspace.Path), Artifact(), Configuration, new Services());
         Assert.False(recovered.Task.IsCompleted); // ordinary first start is not a recovery outcome
         int original = Assert.IsType<int>(worker.Snapshot.ProcessId);
+        PluginWorkerClient client = Assert.IsType<PluginWorkerClient>(worker);
+        DateTimeOffset lastUsed = client.LastUsed;
         using Process process = Process.GetProcessById(original);
         process.Kill();
         var notice = await recovered.Task.WaitAsync(HangGuard);
@@ -452,6 +454,7 @@ public sealed class RuntimeProcessTests
         Assert.Equal(1L, notice.Snapshot.RecoveryCount);
         await WaitUntilAsync(() => worker.Snapshot is { State: "ready", RecoveryCount: 1 }, HangGuard);
         Assert.NotEqual(original, worker.Snapshot.ProcessId);
+        Assert.True(client.LastUsed > lastUsed, "Background recovery must renew the idle interval without a foreground call.");
         Assert.IsType<SdkThreadSnapshot>(await worker.ReadThreadAsync(Thread(), Operation).WaitAsync(HangGuard));
     }
 

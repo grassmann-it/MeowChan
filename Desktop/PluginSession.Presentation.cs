@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Desktop.Plugins;
 using MeowChan.PluginHost.Contracts;
@@ -51,12 +52,16 @@ internal sealed partial class PluginSession
 
     internal Task RetryProductionWorkerAsync(string pluginId)
     {
+        IPluginWorkerClient? client;
+        CancellationToken token;
         lock (_state)
         {
-            if (!_disposed && _active.TryGetValue(pluginId, out var activation) && activation.Enabled
-                && _clients.TryGetValue(pluginId, out IPluginWorkerClient? client) && client.Snapshot.State == "intervention-required")
-                return client.RetryAsync(_lifetime.Token);
+            if (_disposed || !_active.TryGetValue(pluginId, out var activation) || !activation.Enabled
+                || !_clients.TryGetValue(pluginId, out client) || client.Snapshot.State != "intervention-required")
+                return Task.CompletedTask;
+            token = _lifetime.Token;
         }
-        return Task.CompletedTask;
+        // Even an asynchronous retry can perform process startup and disk I/O before its first yield.
+        return Task.Run(() => client.RetryAsync(token), token);
     }
 }

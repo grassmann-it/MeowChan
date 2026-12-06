@@ -295,6 +295,43 @@ public sealed class SharedWorkerHostIsolationGapTests
     }
 
     [Fact]
+    public async Task QuarantineIsVisibleWhenTheSameCrashExhaustsTheRestartBudget()
+    {
+        using TempWorkspace workspace = new();
+        await using PluginWorkerManager manager = new(new()
+        {
+            MaximumAutomaticRestarts = 1,
+            SharedCrashIsolationThreshold = 2
+        });
+        const string group = "bundled-sources";
+        await using IPluginWorkerClient fixture = await manager.StartAsync(Launch(workspace.Path),
+            ArtifactFromPath(typeof(FixturePlugin).Assembly.Location, "paused-quarantine"),
+            ConfigFor("cfg-fixture", "fixture", "danbooru"), new RecordingServices(_ => "ok"), sharingGroup: group);
+        PluginWorkerClient client = Assert.IsType<PluginWorkerClient>(fixture);
+
+        Task CrashAsync(long generation) => Assert.ThrowsAsync<PluginWorkerException>(
+            () => fixture.ReadThreadAsync(new(new("fixture", "b", "crash")), new("fixture/b/crash", generation)).WaitAsync(Deadline));
+
+        Assert.Equal(group, fixture.Snapshot.SharingGroup);
+        await CrashAsync(1);
+        await WaitForRecoveryAsync(() => fixture.Snapshot is { State: "ready", RecoveryCount: 1 });
+        Assert.False(fixture.Snapshot.IsCrashIsolated);
+        await CrashAsync(2);
+        await WaitForRecoveryAsync(() => fixture.Snapshot.State == "intervention-required");
+        Assert.True(fixture.Snapshot.IsCrashIsolated);
+        Assert.Null(fixture.Snapshot.ProcessId);
+        Assert.Equal(1L, fixture.Snapshot.RecoveryCount);
+
+        DateTimeOffset lastUsed = client.LastUsed;
+        await WaitForRecoveryAsync(() => DateTimeOffset.UtcNow > lastUsed);
+        await fixture.RetryAsync().WaitAsync(Deadline);
+        Assert.True(fixture.Snapshot.IsCrashIsolated);
+        Assert.Null(fixture.Snapshot.SharingGroup);
+        Assert.NotNull(fixture.Snapshot.ProcessId);
+        Assert.True(client.LastUsed > lastUsed, "Explicit retry must renew the idle interval without a foreground call.");
+    }
+
+    [Fact]
     public async Task IsolatedBackgroundRestartDoesNotEvictRecoveredSiblingAtProcessLimitOne()
     {
         using TempWorkspace workspace = new();
@@ -325,6 +362,9 @@ public sealed class SharedWorkerHostIsolationGapTests
         await chan.RetryAsync().WaitAsync(Deadline);
         Assert.Equal(chan.Snapshot.ProcessId, fixture.Snapshot.ProcessId);
         await CrashAsync(2);
+        await WaitForRecoveryAsync(() => fixture.Snapshot.State == "restart-delay");
+        Assert.True(fixture.Snapshot.IsCrashIsolated);
+        Assert.Null(fixture.Snapshot.ProcessId);
         await WaitForRecoveryAsync(() => chan.Snapshot is { State: "ready", RecoveryCount: 2 });
         int siblingPid = Assert.IsType<int>(chan.Snapshot.ProcessId);
         await WaitForRecoveryAsync(() => fixture.Snapshot is { IsCrashIsolated: true, State: "ready" or "unavailable" });
