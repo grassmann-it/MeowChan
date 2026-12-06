@@ -80,6 +80,64 @@ public sealed class DownloadsProjectionFeedbackTests : IDisposable
     }
 
     [Fact]
+    public void BannerAndCompletedNoticeFormatAcrossAllLanguages()
+    {
+        DateTimeOffset next = new(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);
+        DownloadTargetWaitState diskFull = new("/srv/downloads", "disk-full", next);
+        DownloadTargetWaitState freeSpace = new("/srv/media", "free-space-reserve", next);
+        DownloadTargetWaitState unavailable = new("/srv/backup", "target-unavailable", next);
+
+        Assert.True(Texts.Languages.Count >= 12);
+        foreach (LanguageInfo language in Texts.Languages)
+        {
+            Texts.SetLanguage(language.Code);
+            Assert.Equal(language.Code, Texts.Language);
+            Assert.Empty(Texts.Warnings);
+
+            foreach (DownloadTargetWaitState singleState in new[] { diskFull, freeSpace, unavailable })
+            {
+                DownloadTargetWaitBannerModel single = DownloadTargetWaitBannerModel.From([singleState])!;
+                Assert.NotNull(single);
+                Assert.Equal(1, single.Count);
+                Assert.DoesNotContain("targets.", single.Message);
+                Assert.DoesNotContain("{0", single.Message);
+                Assert.DoesNotContain("targets.", single.AccessibleName);
+                Assert.DoesNotContain("feedback.", single.AccessibleName);
+                Assert.DoesNotContain("{0", single.AccessibleName);
+                Assert.DoesNotContain("{1", single.AccessibleName);
+            }
+
+            DownloadTargetWaitBannerModel bundled = DownloadTargetWaitBannerModel.From([diskFull, freeSpace, unavailable])!;
+            Assert.NotNull(bundled);
+            Assert.Equal(3, bundled.Count);
+            Assert.DoesNotContain("targets.", bundled.Message);
+            Assert.DoesNotContain("downloads.targetWait.more", bundled.Message);
+            Assert.DoesNotContain("{0", bundled.Message);
+            Assert.DoesNotContain("feedback.", bundled.AccessibleName);
+            Assert.DoesNotContain("{0", bundled.AccessibleName);
+            Assert.DoesNotContain("{1", bundled.AccessibleName);
+
+            foreach (int count in new[] { 1, 2 })
+            {
+                string more = Texts.Count("downloads.targetWait.more", count);
+                Assert.False(string.IsNullOrWhiteSpace(more));
+                Assert.DoesNotContain("downloads.targetWait.more", more);
+                Assert.DoesNotContain("{0", more);
+
+                string completed = Texts.Count("downloads.completed.notice", count);
+                Assert.False(string.IsNullOrWhiteSpace(completed));
+                Assert.DoesNotContain("downloads.completed.notice", completed);
+                Assert.DoesNotContain("{0", completed);
+            }
+
+            string showInArchive = Texts.T("downloads.completed.showInArchive");
+            Assert.False(string.IsNullOrWhiteSpace(showInArchive));
+            Assert.NotEqual("downloads.completed.showInArchive", showInArchive);
+            Assert.DoesNotContain("{0", showInArchive);
+        }
+    }
+
+    [Fact]
     public void TargetWaitStateTransitionWakesThePrompt()
     {
         DownloadTargetWaitState[] waiting = [new DownloadTargetWaitState("/srv", "disk-full", DateTimeOffset.Now)];
@@ -161,6 +219,38 @@ public sealed class DownloadsProjectionFeedbackTests : IDisposable
         Assert.Equal(2, tracker.Sequence);
         Assert.Empty(tracker.Observe([Thread(3)], () => [Completed(1), Completed(2)]));
         Assert.Equal(2, tracker.Sequence);
+    }
+
+    [Fact]
+    public void TwoStepCompletionCoalescingPreservesBothThreadsForLateConsumer()
+    {
+        CompletedThreadsTracker tracker = new();
+        tracker.Initialize([Thread(1), Thread(2), Thread(3)]);
+        long lastSequence = tracker.Sequence;
+        Assert.Equal(0, lastSequence);
+
+        IReadOnlyList<CompletedThreadNotice> step1 =
+            tracker.Observe([Thread(2), Thread(3)], () => [Completed(1)]);
+        CompletedThreadNotice first = Assert.Single(step1);
+        Assert.Equal(1, tracker.Sequence);
+        Assert.Equal(1, first.Sequence);
+        Assert.Equal(Url(1), first.Url);
+
+        IReadOnlyList<CompletedThreadNotice> step2 =
+            tracker.Observe([Thread(3)], () => [Completed(1), Completed(2)]);
+        CompletedThreadNotice second = Assert.Single(step2);
+        Assert.Equal(2, tracker.Sequence);
+        Assert.Equal(2, second.Sequence);
+        Assert.Equal(Url(2), second.Url);
+
+        Assert.Equal(2, tracker.Sequence - lastSequence);
+        CompletedThreadNotice[] newlyCompleted = tracker.Recent
+            .Where(item => item.Sequence > lastSequence)
+            .ToArray();
+        Assert.Equal(2, newlyCompleted.Length);
+        Assert.Equal(new[] { Url(1), Url(2) }, newlyCompleted.Select(item => item.Url));
+        Assert.Equal(new[] { Thread(1).Snapshot.Id, Thread(2).Snapshot.Id }, newlyCompleted.Select(item => item.Id));
+        Assert.Equal(new[] { 1L, 2L }, newlyCompleted.Select(item => item.Sequence));
     }
 
     [Fact]
