@@ -155,6 +155,7 @@ public sealed class PolishEContractTests : IDisposable
     public void MediaCollectionsDialogPlacesManagingActionsLeftStatusInFooterAndCentersEmptyState() =>
         BooruComponentDispatcher.Run(async () =>
         {
+            using IDisposable desktop = PlatformManners.OverrideForTests(PlatformDesktop.LinuxGnome);
             using IDisposable platform = BooruReviewTestPlatform.Enter();
             using TempDirectory profile = new();
             using ProfileLease lease = ProfileLease.Acquire(profile.Path);

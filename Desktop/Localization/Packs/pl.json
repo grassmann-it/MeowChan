@@ -8207,6 +8207,14 @@
     "emptyState.media.selectFirst": "Wybierz pierwszy obraz",
     "emptyState.welcome.title": "Witamy w MeowChan",
     "emptyState.welcome.description": "Wybierz folder pobierania, aby rozpocząć.",
-    "emptyState.welcome.action": "Wprowadź ścieżkę folderu"
+    "emptyState.welcome.action": "Wprowadź ścieżkę folderu",
+    "settings.windowMaterial.pause.ReduceTransparency": "Ograniczona przezroczystość",
+    "settings.platform.systemAccent": "Użyj systemowego koloru akcentu",
+    "settings.platform.systemAccent.hint": "Pobiera kolor akcentu z {0} zamiast z motywu. W razie potrzeby jest rozjaśniany lub przyciemniany, aby tekst pozostał czytelny (4,5:1). Wysoki kontrast zawsze go wyłącza.",
+    "settings.platform.systemAccent.source.windows": "ustawień systemu Windows",
+    "settings.platform.systemAccent.source.macos": "ustawień systemowych macOS",
+    "settings.platform.systemAccent.source.portal": "ustawień pulpitu (portal)",
+    "settings.platform.systemFont": "Użyj czcionki systemowej",
+    "settings.platform.systemFont.hint": "Używa czcionki interfejsu systemu zamiast dołączonej czcionki Inter. Inter zostaje jako zapas dla brakujących znaków; tekst do czytania pozostaje w Noto Sans."
   }
 }

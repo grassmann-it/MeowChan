@@ -56,6 +56,7 @@ public partial class SettingsEditor
         || (SelectedWindowBorderColor is { } border && border.Value != _config.WindowBorderColor)
         || DisableEffectsOnBatteryOrRemoteDesktop != _config.DisableEffectsOnBatteryOrRemoteDesktop
         || WindowMaterialDraft != Desktop.WindowMaterialPreferences.FromConfig(_config)
+        || UseSystemAccent != _config.UseSystemAccent || UseSystemFont != _config.UseSystemFont
         || NumberDraftChanged(BandwidthInput, BandwidthLimiterMB, _config.BandwidthLimiter / (1024m * 1024m))
         || NumberDraftChanged(ParallelDownloadsInput, MaxParallelDownloads, _config.MaxParallelDownloads)
         || !PersonalAppearanceDraft.Equals(_config.PersonalAppearance)

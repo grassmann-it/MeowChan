@@ -445,6 +445,8 @@ public static class SettingsTransfer
             WindowMaterialZones = source.WindowMaterialZones,
             WindowMaterialOpacity = source.WindowMaterialOpacity,
             WindowMaterialGrain = source.WindowMaterialGrain,
+            UseSystemAccent = source.UseSystemAccent,
+            UseSystemFont = source.UseSystemFont,
             GalleryFitMode = source.GalleryFitMode,
             GalleryStatusDwellMs = source.GalleryStatusDwellMs,
             GalleryPostTagChipLimit = source.GalleryPostTagChipLimit,

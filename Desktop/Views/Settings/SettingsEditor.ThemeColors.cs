@@ -38,16 +38,12 @@ public partial class SettingsEditor
     private string _accentHex = string.Empty;
     private string _accentState = string.Empty;
     private string _accentContrast = string.Empty;
-    private bool _followSystemAccent, _initialFollowSystemAccent;
 
     private UserTheme? SelectedUserTheme => _config.UserThemes.Find(SelectedTheme?.Value ?? _config.Theme);
     // Sepia and both Klassisch themes have a fixed palette: no accent editing, no colour overrides.
     private bool IsSelectedThemeFixed => ThemePreference.IsFixedPalette(SelectedTheme?.Value ?? _config.Theme);
     public bool HasSelectedUserTheme => SelectedUserTheme != null;
     public string AccentColorLabel => Texts.T("settings.accentColor.label");
-    public bool FollowSystemAccent { get => _followSystemAccent; set => SetField(ref _followSystemAccent, value, nameof(FollowSystemAccent)); }
-    public string FollowSystemAccentLabel => Texts.T("settings.accentColor.followSystem");
-    public string FollowSystemAccentHint => Texts.T("settings.accentColor.followSystemHint");
     public string AccentColorHint => IsSelectedThemeFixed
         ? Texts.T((SelectedTheme?.Value ?? _config.Theme) == ThemePreference.Sepia ? "settings.accentColor.sepiaHint" : "settings.accentColor.classicHint")
         : Texts.T("settings.accentColor.hint", AccentTargetName());
@@ -104,7 +100,6 @@ public partial class SettingsEditor
     internal Button? AccentColorApplyButton => _accentFlyoutApply;
     internal TextBlock? AccentColorStatusText => _accentFlyoutStatus;
 
-    private void LoadFollowSystemAccent() => FollowSystemAccent = _initialFollowSystemAccent = _config.FollowSystemAccent;
 
     private void RefreshThemeChoices(string preference)
     {
@@ -137,7 +132,7 @@ public partial class SettingsEditor
 
     private void RaiseThemeEditorTextsChanged()
     {
-        Raise(new[] { nameof(AccentColorLabel), nameof(FollowSystemAccentLabel), nameof(FollowSystemAccentHint), nameof(ThemeColorsLabel), nameof(UserThemesLabel), nameof(UserThemesHint),
+        Raise(new[] { nameof(AccentColorLabel), nameof(ThemeColorsLabel), nameof(UserThemesLabel), nameof(UserThemesHint),
             nameof(ImportThemeLabel), nameof(ImportDesktopThemeLabel), nameof(ExportThemeLabel), nameof(ExportThemePackLabel), nameof(RemoveThemeLabel) });
         RaiseSelectedThemeActions();
     }
@@ -165,10 +160,11 @@ public partial class SettingsEditor
         ToolTip.SetShowOnDisabled(_accentFlyoutApply, true);
 
         Grid footer = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), ColumnSpacing = 8 };
-        Grid.SetColumn(_accentFlyoutCancel, 1);
-        footer.Children.Add(_accentFlyoutCancel);
-        Grid.SetColumn(_accentFlyoutApply, 2);
-        footer.Children.Add(_accentFlyoutApply);
+        IReadOnlyList<Control> orderedFooter = DialogFooter.Order(_accentFlyoutApply, [_accentFlyoutCancel]);
+        Grid.SetColumn(orderedFooter[0], 1);
+        footer.Children.Add(orderedFooter[0]);
+        Grid.SetColumn(orderedFooter[1], 2);
+        footer.Children.Add(orderedFooter[1]);
 
         StackPanel body = new() { Spacing = 8, Children = { _accentPicker, _accentFlyoutStatus, footer } };
         _accentFlyout = new Flyout { Placement = PlacementMode.BottomEdgeAlignedLeft, Content = body };

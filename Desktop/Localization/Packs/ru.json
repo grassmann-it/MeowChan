@@ -8185,6 +8185,14 @@
     "emptyState.media.selectFirst": "Выбрать первое изображение",
     "emptyState.welcome.title": "Добро пожаловать в MeowChan",
     "emptyState.welcome.description": "Выберите папку для загрузок, чтобы начать.",
-    "emptyState.welcome.action": "Введите путь к папке"
+    "emptyState.welcome.action": "Введите путь к папке",
+    "settings.windowMaterial.pause.ReduceTransparency": "Уменьшенная прозрачность",
+    "settings.platform.systemAccent": "Использовать системный акцентный цвет",
+    "settings.platform.systemAccent.hint": "Берёт акцентный цвет из {0} вместо темы. При необходимости он осветляется или затемняется, чтобы текст оставался читаемым (4,5:1). Высокая контрастность всегда отключает эту функцию.",
+    "settings.platform.systemAccent.source.windows": "настроек Windows",
+    "settings.platform.systemAccent.source.macos": "системных настроек macOS",
+    "settings.platform.systemAccent.source.portal": "настроек рабочего стола (портал)",
+    "settings.platform.systemFont": "Использовать системный шрифт",
+    "settings.platform.systemFont.hint": "Использует шрифт интерфейса вашей системы вместо встроенного Inter. Inter остаётся запасным для недостающих символов; текст для чтения остаётся в Noto Sans."
   }
 }

@@ -43,6 +43,7 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
     private WindowMaterialPopups? _popups;
     private IReadOnlyList<WindowTransparencyLevel> _windowHints = WindowMaterialPolicy.Opaque;
     private DispatcherTimer? _timer;
+    private bool _observing;
     private IPlatformSettings? _platformSettings;
     private SolidColorBrush? _tint;
     private DrawingBrush? _grain;
@@ -95,8 +96,9 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
             return;
         }
 
-        if (_timer == null)
+        if (!_observing)
         {
+            _observing = true;
             window.PropertyChanged += OnWindowPropertyChanged;
             window.ResourcesChanged += OnResourcesChanged;
             window.Activated += OnNativeWindowChanged;
@@ -104,8 +106,13 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
             window.ScalingChanged += OnNativeWindowChanged;
             _platformSettings = Application.Current?.PlatformSettings;
             if (_platformSettings != null) _platformSettings.ColorValuesChanged += OnColorValuesChanged;
-            _timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(2) };
-            _timer.Tick += OnTimerTick;
+            if (OperatingSystem.IsWindows()) WindowMaterialSystem.WindowsMonitor.Subscribe(RefreshVisibleEnvironment);
+            else
+            {
+                _timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(2) };
+                _timer.Tick += OnTimerTick;
+                if (window.IsVisible) _timer.Start();
+            }
             UpdateTint();
         }
         else if (settingsChanged) UpdateTint();
@@ -123,7 +130,7 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
 
     private void RefreshEnvironment()
     {
-        if (_timer == null || window.PlatformImpl == null) return;
+        if (!_observing || window.PlatformImpl == null) return;
         if (_alpha == byte.MaxValue || (_windowZones == WindowMaterialZones.None && _popups?.HasOpenPopup != true))
         {
             RefreshSurfaces(WindowMaterialPolicy.Opaque);
@@ -222,19 +229,22 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
 
     private void Stop()
     {
+        if (!_observing) return;
+        _observing = false;
+        if (OperatingSystem.IsWindows()) WindowMaterialSystem.WindowsMonitor.Unsubscribe(RefreshVisibleEnvironment);
         if (_timer != null)
         {
             _timer.Stop();
             _timer.Tick -= OnTimerTick;
             _timer = null;
-            if (_platformSettings != null) _platformSettings.ColorValuesChanged -= OnColorValuesChanged;
-            _platformSettings = null;
-            window.PropertyChanged -= OnWindowPropertyChanged;
-            window.ResourcesChanged -= OnResourcesChanged;
-            window.Activated -= OnNativeWindowChanged;
-            window.Deactivated -= OnNativeWindowChanged;
-            window.ScalingChanged -= OnNativeWindowChanged;
         }
+        if (_platformSettings != null) _platformSettings.ColorValuesChanged -= OnColorValuesChanged;
+        _platformSettings = null;
+        window.PropertyChanged -= OnWindowPropertyChanged;
+        window.ResourcesChanged -= OnResourcesChanged;
+        window.Activated -= OnNativeWindowChanged;
+        window.Deactivated -= OnNativeWindowChanged;
+        window.ScalingChanged -= OnNativeWindowChanged;
         ReleasePopups();
         RestoreOpaqueSurfaces();
         ClearMicaAlt();
@@ -265,6 +275,11 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
         Dispatcher.UIThread.Post(RefreshEnvironment, DispatcherPriority.Send);
     }
 
+    private void RefreshVisibleEnvironment()
+    {
+        if (window.IsVisible) RefreshEnvironment();
+    }
+
     private void OnWindowPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs change)
     {
         if (change.Property == TopLevel.ActualTransparencyLevelProperty && !_settingHint)
@@ -285,7 +300,11 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
         else if (change.Property == Visual.IsVisibleProperty)
         {
             if (_settings.Mode == WindowMaterialMode.MicaAlt) QueueMicaAltRefresh();
-            else if (window.IsVisible) RefreshEnvironment();
+            if (window.IsVisible)
+            {
+                _timer?.Start();
+                RefreshEnvironment();
+            }
             else _timer?.Stop();
         }
     }

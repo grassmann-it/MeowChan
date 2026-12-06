@@ -289,10 +289,10 @@ public partial class SettingsEditor
     {
         Config defaults = source ?? ResetDefaults.Values;
         SelectedTheme = Choice(ThemeChoices, defaults.Theme) ?? ThemeChoices.FirstOrDefault();
-        FollowSystemAccent = defaults.FollowSystemAccent;
         SelectedIconPack = Choice(IconPackChoices, defaults.IconPreference);
         LoadEffectsDraft(defaults, captureBaseline: false);
         LoadWindowMaterialDraft(defaults);
+        LoadPlatformMannersDraft(defaults);
         LoadDesignEffectsDraft(defaults);
         SelectedAnimations = Choice(AnimationsChoices, defaults.Animations) ?? AnimationsChoices.FirstOrDefault();
         LanguageInfo? selectedLanguage = LanguageChoices.FirstOrDefault(item => string.Equals(item.Code, defaults.Language, StringComparison.OrdinalIgnoreCase));

@@ -1406,10 +1406,11 @@ namespace MeowChan
 
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
+        [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
         public bool FollowSystemAccent { get; set; }
 
         [JsonIgnore]
-        internal bool UsesSystemAccent => FollowSystemAccent && ActiveUserTheme == null && Theme != Desktop.Theming.ThemePreference.Sepia;
+        internal bool UsesSystemAccent => FollowSystemAccent && ActiveUserTheme == null && !Desktop.Theming.ThemePreference.IsFixedPalette(Theme);
 
         /// <summary>
         /// TH2: the user's colour overrides per base theme, <c>{ "Light": { seed: "#RRGGBB" | "#AARRGGBB" }, "Dark": { … } }</c>.
@@ -2995,6 +2996,8 @@ namespace MeowChan
                 WindowMaterialZones = WindowMaterialZones,
                 WindowMaterialOpacity = WindowMaterialOpacity,
                 WindowMaterialGrain = WindowMaterialGrain,
+                UseSystemAccent = UseSystemAccent,
+                UseSystemFont = UseSystemFont,
                 GalleryStatusDwellMs = GalleryStatusDwellMs,
                 GalleryPostTagChipLimit = GalleryPostTagChipLimit,
                 GalleryThreadDockHeight = GalleryThreadDockHeight,
@@ -3496,6 +3499,8 @@ namespace MeowChan
             WindowMaterialZones = source.WindowMaterialZones;
             WindowMaterialOpacity = source.WindowMaterialOpacity;
             WindowMaterialGrain = source.WindowMaterialGrain;
+            UseSystemAccent = source.UseSystemAccent;
+            UseSystemFont = source.UseSystemFont;
             GalleryStatusDwellMs = source.GalleryStatusDwellMs;
             GalleryPostTagChipLimit = source.GalleryPostTagChipLimit;
             GalleryThreadDockHeight = source.GalleryThreadDockHeight;
@@ -3908,6 +3913,8 @@ namespace MeowChan
             WindowMaterialOpacity = source.WindowMaterialOpacity;
             WindowMaterialGrain = source.WindowMaterialGrain;
             DisableEffectsOnBatteryOrRdp = source.DisableEffectsOnBatteryOrRdp;
+            UseSystemAccent = source.UseSystemAccent;
+            UseSystemFont = source.UseSystemFont;
             GalleryStatusDwellMs = source.GalleryStatusDwellMs;
             GalleryPostTagChipLimit = source.GalleryPostTagChipLimit;
             GalleryThreadDockHeight = source.GalleryThreadDockHeight;

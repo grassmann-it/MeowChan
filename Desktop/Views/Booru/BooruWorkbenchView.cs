@@ -1948,8 +1948,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             {
                 if (Current()) await model.ConfirmRemovalAsync(watcher.WatcherId);
             };
-            confirmActions.Children.Add(no);
-            confirmActions.Children.Add(yes);
+            foreach (Control action in DialogFooter.Order(yes, [no])) confirmActions.Children.Add(action);
             confirmPanel.Children.Add(confirmActions);
             confirm.Child = confirmPanel;
             panel.Children.Add(confirm);

@@ -313,7 +313,7 @@ internal sealed record ThemeFontSelection(string Profile, Guid Package, ThemePac
 internal static class ThemeRuntime
 {
     private static ThemeRuntimeHost? s_host;
-    private static OsAppearanceSignal? s_appearance;
+    internal static Color? SystemAccent { get; private set; }
     private static ThemeColorOverrides? s_followingOverrides;
     private static string s_motionSetting = MotionPolicy.System;
 
@@ -384,27 +384,26 @@ internal static class ThemeRuntime
         ArgumentNullException.ThrowIfNull(overrides);
         if (s_host == null) return null;
         ConfigureSystemAccent(overrides, followSystemAccent);
-        return ApplyPalette(overrides, s_appearance?.Accent);
+        return ApplyPalette(overrides, SystemAccent);
     }
 
     private static void ConfigureSystemAccent(ThemeColorOverrides overrides, bool follow)
     {
         if (!follow) { StopFollowingSystemAccent(); return; }
+        if (s_followingOverrides == null) SystemAccentService.Configure(true);
         s_followingOverrides = overrides;
-        if (s_appearance != null) return;
-        s_appearance = new OsAppearanceSignal(Application.Current?.PlatformSettings, OperatingSystem.IsLinux());
-        s_appearance.Changed += OnSystemAccentChanged;
     }
 
     internal static void StopFollowingSystemAccent()
     {
         s_followingOverrides = null;
-        s_appearance?.Dispose();
-        s_appearance = null;
+        SystemAccentService.Shutdown();
     }
 
-    private static void OnSystemAccentChanged(Color? accent)
+    internal static void SetSystemAccent(Color? accent)
     {
+        if (SystemAccent == accent) return;
+        SystemAccent = accent;
         if (s_followingOverrides is not { } overrides || s_host?.NeedsApply(overrides, accent) != true) return;
         MotionPolicy.WhileThemeChanges(() => ApplyPalette(overrides, accent));
     }
@@ -428,11 +427,11 @@ internal static class ThemeRuntime
 
     /// <summary>Whether <see cref="ApplyOverrides"/> would change anything; false when not installed.</summary>
     internal static bool NeedsApply(ThemeColorOverrides overrides, bool followSystemAccent = false) => s_host != null &&
-        ((s_appearance != null) != followSystemAccent || s_host.NeedsApply(overrides, s_appearance?.Accent));
+        ((s_followingOverrides != null) != followSystemAccent || s_host.NeedsApply(overrides, SystemAccent));
     internal static bool NeedsApply(Config config) => IconRuntime.NeedsApply(config) || (s_host is { } host &&
-        ((s_appearance != null) != config.UsesSystemAccent || host.InstalledFontSelection != ThemeFontSelection.For(config)
+        ((s_followingOverrides != null) != config.UsesSystemAccent || host.InstalledFontSelection != ThemeFontSelection.For(config)
             || host.NeedsApply(config.ActiveUserTheme?.Document, config.EffectiveThemeOverrides, config.PersonalDesignTokens,
-                ReadSystemSignals(config.Animations), host.InstalledFonts, s_appearance?.Accent)));
+                ReadSystemSignals(config.Animations), host.InstalledFonts, SystemAccent)));
 
     internal static bool TryApplyConfiguration(Config config, out ThemeOverridesApplyResult? result) =>
         TryApplyConfiguration(config.ActiveUserTheme?.Document, config.EffectiveThemeOverrides, config, out result, applyInstalledAssets: true);
@@ -457,7 +456,7 @@ internal static class ThemeRuntime
         try
         {
             accepted = host.TryApplyConfiguration(document, overrides, personal ?? config.PersonalDesignTokens,
-                ReadSystemSignals(config.Animations), out result, fonts, document == null ? s_appearance?.Accent : null);
+                ReadSystemSignals(config.Animations), out result, fonts, document == null ? SystemAccent : null);
         }
         finally
         {

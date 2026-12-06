@@ -18,6 +18,7 @@ public sealed class DialogMd3Tests
     [Fact]
     public void FillTakesTheXamlButtonsOutOfTheirPanelsAndOrdersThemPrimaryLast()
     {
+        using IDisposable desktop = PlatformManners.OverrideForTests(PlatformDesktop.LinuxGnome);
         Button reload = new() { Name = "Reload" }, close = new() { Name = "Close" }, save = new() { Name = "Save" };
         TextBlock status = new() { Name = "Status" };
         ScrollViewer statusHost = new() { Name = "StatusHost", Content = status };
@@ -43,6 +44,7 @@ public sealed class DialogMd3Tests
     [Fact]
     public void FillWithoutAStatusLeavesOnlyTheActions()
     {
+        using IDisposable desktop = PlatformManners.OverrideForTests(PlatformDesktop.LinuxGnome);
         Button close = new(), save = new();
         Border host = new() { Child = new WrapPanel { Children = { close, save } } };
         DialogFooter.Fill(host, save, new Control[] { close });

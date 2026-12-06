@@ -60,6 +60,7 @@ public partial class MainWindow
     protected override void OnClosed(EventArgs e)
     {
         MeowChan.Desktop.Theming.ThemeRuntime.StopFollowingSystemAccent();
+        MeowChan.Desktop.Theming.SystemFontService.Shutdown();
         DetachThemeStudioLive();
         ReleaseWindowMaterial();
         base.OnClosed(e);

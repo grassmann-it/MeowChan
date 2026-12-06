@@ -135,6 +135,8 @@ public sealed class WindowMaterialTests
         var settings = new WindowMaterialPreferences(WindowMaterialMode.Mica, 80, true, DisableOnBatteryOrRdp: true);
         Assert.Equal(WindowMaterialPause.Fullscreen, new WindowMaterialEnvironment(false, false, false, false).Pause(settings, fullscreen: true));
         Assert.Equal(WindowMaterialPause.HighContrast, new WindowMaterialEnvironment(true, true, true, true).Pause(settings, fullscreen: false));
+        Assert.Equal(WindowMaterialPause.ReducedTransparency,
+            new WindowMaterialEnvironment(false, true, true, true, ReducedTransparency: true).Pause(settings, fullscreen: false));
         Assert.Equal(WindowMaterialPause.PowerSaver, new WindowMaterialEnvironment(false, true, true, true).Pause(settings, fullscreen: false));
         Assert.Equal(WindowMaterialPause.Battery, new WindowMaterialEnvironment(false, false, true, true).Pause(settings, fullscreen: false));
         Assert.Equal(WindowMaterialPause.RemoteSession, new WindowMaterialEnvironment(false, false, false, true).Pause(settings, fullscreen: false));
@@ -425,6 +427,39 @@ public sealed class WindowMaterialTests
             Assert.False(string.IsNullOrWhiteSpace(strings.GetProperty(key).GetString()));
             Assert.False(string.IsNullOrWhiteSpace(BuiltInCatalog.German[key]));
         }
+    }
+}
+
+[Collection("Localization")]
+public sealed class WindowMaterialStatusLocalizationTests
+{
+    public static IEnumerable<object[]> Languages() =>
+        new[] { "en", "de" }.Concat(Texts.BundledPackCodes()).Select(code => new object[] { code });
+
+    [Theory]
+    [MemberData(nameof(Languages))]
+    public void PausedStatusUsesTheActiveLanguagesTextForEveryReason(string code)
+    {
+        string previousLanguage = Texts.Language;
+        Texts.Initialize();
+        try
+        {
+            Texts.SetLanguage(code);
+            Assert.Equal(code, Texts.Language);
+            var settings = new WindowMaterialPreferences(WindowMaterialMode.Blur, 80, true, true);
+            string opaque = Texts.T(WindowMaterialTexts.Prefix + "opaque");
+            foreach (WindowMaterialPause pause in Enum.GetValues<WindowMaterialPause>())
+            {
+                if (pause == WindowMaterialPause.None) continue;
+                string key = WindowMaterialTexts.Prefix + "pause." + pause;
+                string? reason = Texts.Own(key);
+                Assert.False(string.IsNullOrWhiteSpace(reason), $"Missing {code} text for {key}");
+                Assert.NotEqual(key, reason);
+                var state = new WindowMaterialState(WindowTransparencyLevel.None, Pause: pause);
+                Assert.Equal($"{opaque} · {reason}", WindowMaterialTexts.Status(settings, state));
+            }
+        }
+        finally { Texts.SetLanguage(previousLanguage); }
     }
 }
 
@@ -782,6 +817,48 @@ public sealed class WindowMaterialEditorTests
         Assert.True(WindowMaterialPopups.IsMaterialSurface(new Border(), new ComboBox()));
         Assert.True(WindowMaterialPopups.IsMaterialSurface(new Border(), new MenuItem()));
         Assert.False(WindowMaterialPopups.IsMaterialSurface(new Border { Child = new Image() }, null));
+    });
+
+    [Fact]
+    public void WindowsMonitorReadsOnceAndPublishesTheSameSampleToEveryPresentation() => BooruComponentDispatcher.Run(() =>
+    {
+        bool reduceTransparency = false;
+        int reads = 0;
+        var monitor = new WindowMaterialWindowsMonitor(() =>
+        {
+            reads++;
+            return reduceTransparency;
+        });
+        List<bool> first = [], second = [];
+        void RefreshFirst() => first.Add(monitor.ReduceTransparency);
+        void RefreshSecond() => second.Add(monitor.ReduceTransparency);
+
+        monitor.Subscribe(RefreshFirst);
+        monitor.Subscribe(RefreshSecond);
+        try
+        {
+            Assert.Equal(1, reads);
+            Assert.False(monitor.ReduceTransparency);
+            reduceTransparency = true;
+            monitor.Poll();
+            Assert.Equal(2, reads);
+            Assert.True(Assert.Single(first));
+            Assert.True(Assert.Single(second));
+
+            monitor.Unsubscribe(RefreshFirst);
+            reduceTransparency = false;
+            monitor.Poll();
+            Assert.Equal(3, reads);
+            Assert.Single(first);
+            Assert.Equal(new[] { true, false }, second);
+        }
+        finally
+        {
+            monitor.Unsubscribe(RefreshFirst);
+            monitor.Unsubscribe(RefreshSecond);
+        }
+        monitor.Poll();
+        Assert.Equal(3, reads);
     });
 
     [Fact]

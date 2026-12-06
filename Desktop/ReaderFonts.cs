@@ -139,7 +139,9 @@ internal static class ReaderFonts
     }
 
     /// <summary>The UI font: optional primary family, Inter, then the CJK families. Glyphs the primary lacks come from the first family that has them.</summary>
-    internal static string UiFamily(string? uiLanguage = null) => UiFamily(uiLanguage, primaryFamily: null);
+    internal static string UiFamily(string? uiLanguage = null) => UiFamily(uiLanguage, SystemUiFamilies);
+
+    internal static string? SystemUiFamilies { get; set; }
 
     internal static string UiFamily(string? uiLanguage, string? primaryFamily) =>
         Prefix(primaryFamily, InterFamily + ", " + string.Join(", ", CjkFallbackFamilies(uiLanguage)));
@@ -182,14 +184,14 @@ internal static class ReaderFonts
         return string.Join(", ", theme.Fallback.Where(IsInstalledFamilyName).Prepend(family));
     }
 
-    private sealed record LocalizedFamilies(CjkScript Script, FontFamily Ui, FontFamily Reading, FontFamily Mono);
+    private sealed record LocalizedFamilies(CjkScript Script, string? SystemUi, FontFamily Ui, FontFamily Reading, FontFamily Mono);
     private static LocalizedFamilies? s_families;
 
     private static LocalizedFamilies Families(string? uiLanguage)
     {
         CjkScript script = PreferredScript(uiLanguage);
-        if (s_families is { } cached && cached.Script == script) return cached;
-        return s_families = new(script, new FontFamily(UiFamily(uiLanguage)), new FontFamily(ReadingFamily(uiLanguage)), new FontFamily(MonoFamily()));
+        if (s_families is { } cached && cached.Script == script && cached.SystemUi == SystemUiFamilies) return cached;
+        return s_families = new(script, SystemUiFamilies, new FontFamily(UiFamily(uiLanguage)), new FontFamily(ReadingFamily(uiLanguage)), new FontFamily(MonoFamily()));
     }
 
     internal static void WriteThemeFamilies(ResourceDictionary resources, TypographyTokens type, string? uiLanguage)

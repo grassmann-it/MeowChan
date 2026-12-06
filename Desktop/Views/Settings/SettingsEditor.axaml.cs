@@ -351,8 +351,8 @@ namespace MeowChan
             LoadArchiveThumbnailsDraft(config);
             LoadFooterDraft(config);
             LoadEffectsDraft(config);
-            LoadFollowSystemAccent();
             LoadWindowMaterialDraft(config);
+            LoadPlatformMannersDraft(config);
             LoadViewerBackdropInterfaceDraft(config);
             LoadBottomDockDraft(config);
             LoadAccentEffectsDraft(config);
@@ -987,7 +987,6 @@ namespace MeowChan
         {
             if (IsBusy || !IsAvailable || _isClosed) return;
             using IDisposable modifiedBatch = BeginModifiedRefreshBatch();
-            LoadFollowSystemAccent();
             _initialReaderColorScheme = _config.ReaderColorScheme;
             ShortcutsEditor.Load(_config.ShortcutBindings);
             _downloadRootReselected = false;
@@ -1053,6 +1052,7 @@ namespace MeowChan
             LoadFooterDraft(_config);
             LoadEffectsDraft(_config);
             LoadWindowMaterialDraft(_config);
+            LoadPlatformMannersDraft(_config);
             LoadViewerBackdropInterfaceDraft(_config);
             LoadBottomDockDraft(_config);
             LoadAccentEffectsDraft(_config);
@@ -1317,6 +1317,7 @@ namespace MeowChan
                 RefreshBooruSearchLabels();
                 RefreshWindowMaterialLabels();
                 RefreshYtDlpLabels();
+                RefreshPlatformMannersLabels();
             }
             finally { _refreshingLanguageLabels = wasRefreshing; }
         }
@@ -1512,11 +1513,11 @@ namespace MeowChan
                 candidate.CloseToTray = CloseToTray;
                 candidate.StartInTray = StartInTray;
                 candidate.Theme = SelectedTheme?.Value ?? _config.Theme;
-                if (FollowSystemAccent != _initialFollowSystemAccent) candidate.FollowSystemAccent = FollowSystemAccent;
                 candidate.IconPreference = SelectedIconPack?.Value ?? _config.IconPreference;
                 candidate.WindowBorderColor = SelectedWindowBorderColor?.Value ?? _config.WindowBorderColor;
                 candidate.DisableEffectsOnBatteryOrRemoteDesktop = DisableEffectsOnBatteryOrRemoteDesktop;
                 WindowMaterialDraft.ApplyTo(candidate);
+                ApplyPlatformMannersDraft(candidate);
                 candidate.Animations = SelectedAnimations?.Value ?? _config.Animations;
                 ApplyDesignEffectsDraft(candidate);
                 SaveDesignTokenDraft(candidate);
@@ -1692,7 +1693,6 @@ namespace MeowChan
         private void CancelChangesAfterSave(ShortcutBindingsSection savedShortcuts)
         {
             using IDisposable modifiedBatch = BeginModifiedRefreshBatch();
-            LoadFollowSystemAccent();
             ShortcutsEditor.CommitSaved(savedShortcuts);
             _downloadRootReselected = false;
             DownloadPath = _config.DownloadPath;
@@ -1752,6 +1752,7 @@ namespace MeowChan
             LoadFooterDraft(_config);
             LoadEffectsDraft(_config);
             LoadWindowMaterialDraft(_config);
+            LoadPlatformMannersDraft(_config);
             LoadViewerBackdropInterfaceDraft(_config);
             LoadBottomDockDraft(_config);
             LoadAccentEffectsDraft(_config);

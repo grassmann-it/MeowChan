@@ -15,7 +15,8 @@ namespace MeowChan.Desktop.Controls;
 /// <remarks>
 /// Rule 2.1 (polish plan 04.12.2026): feedback ("Saved.") stands at the left of the footer, never above the content; managing actions
 /// (Save filters, Rename…, Delete…) go to the left as <c>leading</c> actions, never between Cancel/Close and the primary action; on the
-/// right only Cancel or Close (<c>secondary</c>) and the primary action right-most. Tab goes left to right in that visual order.
+/// right only Cancel or Close (<c>secondary</c>) and the primary action in <see cref="PlatformManners.Current"/>'s order.
+/// Tab goes left to right in that visual order.
 /// The primary slot is the dialog's default way out (Close, Save, Discard), not necessarily an accent button. × in the
 /// title bar always cancels or closes and never confirms, so a dialog whose only action is Close may leave the footer out.
 /// </remarks>

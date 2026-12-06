@@ -52,6 +52,7 @@ internal static class BuiltInCatalog
         ("settings.windowMaterial.unavailable.Platform", "Unsupported platform", "Nicht unterstützte Plattform"),
         ("settings.windowMaterial.pause.Fullscreen", "Fullscreen", "Vollbild"),
         ("settings.windowMaterial.pause.HighContrast", "High contrast", "Hochkontrast"),
+        ("settings.windowMaterial.pause.ReduceTransparency", "Reduced transparency", "Reduzierte Transparenz"),
         ("settings.windowMaterial.pause.PowerSaver", "System power saving", "Energiesparmodus"),
         ("settings.windowMaterial.pause.Battery", "Battery power", "Akkubetrieb"),
         ("settings.windowMaterial.pause.RemoteSession", "Remote desktop session", "Remotedesktop-Sitzung"),
@@ -702,6 +703,7 @@ internal static class BuiltInCatalog
             .Concat(MascotCatalog.Entries)
             .Concat(PageHeaderCatalog.Entries)
             .Concat(EmptyStateCatalog.Entries)
+            .Concat(PlatformMannersCatalog.Entries)
             .ToDictionary(entry => entry.Key, entry => entry.English, StringComparer.Ordinal));
     public static IReadOnlyDictionary<string, string> German { get; } = new ReadOnlyDictionary<string, string>(
         .Concat(RulesCatalog.Entries)
@@ -861,5 +863,6 @@ internal static class BuiltInCatalog
             .Concat(MascotCatalog.Entries)
             .Concat(PageHeaderCatalog.Entries)
             .Concat(EmptyStateCatalog.Entries)
+            .Concat(PlatformMannersCatalog.Entries)
             .ToDictionary(entry => entry.Key, entry => entry.German, StringComparer.Ordinal));
 }

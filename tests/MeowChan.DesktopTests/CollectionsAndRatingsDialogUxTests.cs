@@ -22,6 +22,7 @@ public sealed class CollectionsAndRatingsDialogUxTests
     [Fact]
     public void PostBookmarksOverviewShowsEmptyStatePlacesReloadLeadingAndExplainsDisabledActions() => BooruComponentDispatcher.Run(async () =>
     {
+        using IDisposable desktop = PlatformManners.OverrideForTests(PlatformDesktop.LinuxGnome);
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         string previousLanguage = Texts.Language;
         Texts.Initialize();
@@ -102,6 +103,7 @@ public sealed class CollectionsAndRatingsDialogUxTests
     [Fact]
     public void PostBookmarksEditorOpensForNewAndExistingBookmarkWithoutNullStatusCrash() => BooruComponentDispatcher.Run(async () =>
     {
+        using IDisposable desktop = PlatformManners.OverrideForTests(PlatformDesktop.LinuxGnome);
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         string previousLanguage = Texts.Language;
         Texts.Initialize();
@@ -274,6 +276,7 @@ public sealed class CollectionsAndRatingsDialogUxTests
     [Fact]
     public void MediaRatingsManagerShowsEmptyStatesHidesFooterClutterDuringConfirmAndKeepsListFocusAfterRemove() => BooruComponentDispatcher.Run(async () =>
     {
+        using IDisposable desktop = PlatformManners.OverrideForTests(PlatformDesktop.LinuxGnome);
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         string previousLanguage = Texts.Language;
         Texts.Initialize();

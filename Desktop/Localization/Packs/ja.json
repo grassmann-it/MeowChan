@@ -7996,6 +7996,14 @@
     "emptyState.media.selectFirst": "最初の画像を選択",
     "emptyState.welcome.title": "MeowChanへようこそ",
     "emptyState.welcome.description": "ダウンロード先のフォルダーを選んで始めましょう。",
-    "emptyState.welcome.action": "フォルダーのパスを入力"
+    "emptyState.welcome.action": "フォルダーのパスを入力",
+    "settings.windowMaterial.pause.ReduceTransparency": "透明度を下げる設定",
+    "settings.platform.systemAccent": "システムのアクセントカラーを使う",
+    "settings.platform.systemAccent.hint": "テーマの代わりに{0}からアクセントカラーを取得します。文字が読みやすいよう（4.5:1）、必要に応じて明るさを調整します。ハイコントラスト時は常にオフになります。",
+    "settings.platform.systemAccent.source.windows": "Windows の設定",
+    "settings.platform.systemAccent.source.macos": "macOS のシステム設定",
+    "settings.platform.systemAccent.source.portal": "デスクトップの設定（ポータル）",
+    "settings.platform.systemFont": "システムフォントを使う",
+    "settings.platform.systemFont.hint": "同梱の Inter の代わりに、お使いのシステムのインターフェースフォントを使います。足りない文字は Inter で補い、読み取りテキストは Noto Sans のままです。"
   }
 }

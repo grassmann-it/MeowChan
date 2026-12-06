@@ -41,6 +41,7 @@ public sealed class SettingsDialogsUx13Tests : IDisposable
     public void DownloadStorageWindowKeepsCloseStableOnRightMovesCopyAndMoveToLeadingAndMakesPathsSelectable() =>
         BooruComponentDispatcher.Run(async () =>
         {
+            using IDisposable desktop = PlatformManners.OverrideForTests(PlatformDesktop.LinuxGnome);
             using IDisposable platform = BooruReviewTestPlatform.Enter();
             using TempDirectory temp = new();
             string destination = Path.Combine(temp.Path, "destination");
@@ -113,6 +114,7 @@ public sealed class SettingsDialogsUx13Tests : IDisposable
     public void ThemeColorsDialogMovesResetAllToLeadingAndShowsDisabledApplyBlockTooltip() =>
         BooruComponentDispatcher.Run(() =>
         {
+            using IDisposable desktop = PlatformManners.OverrideForTests(PlatformDesktop.LinuxGnome);
             using IDisposable platform = BooruReviewTestPlatform.Enter();
             ThemeConfiguratorModel model = new(ThemeColorOverrides.Empty, ThemePaletteTests.Base);
             ThemeColorsDialog dialog = new(model, ThemeTokenTheme.Light, _ => Task.CompletedTask);

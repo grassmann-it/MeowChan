@@ -397,7 +397,7 @@ internal sealed class BooruMediaDetailsDialog : Window
 
     private bool IsCopyGesture(KeyEventArgs e) =>
         Application.Current?.PlatformSettings?.HotkeyConfiguration.Copy.Any(gesture => gesture.Matches(e))
-        ?? (e.Key == Key.C && e.KeyModifiers == KeyModifiers.Control);
+        ?? (e.Key == Key.C && e.KeyModifiers == PlatformManners.Current.PrimaryKeyModifier);
 
     /// <summary>The marked source tags in the order the dialog lists them.</summary>
     internal IReadOnlyList<string> SelectedTagNames() => SelectedSourceTags().Select(tag => tag.Name).ToArray();

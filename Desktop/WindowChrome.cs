@@ -111,6 +111,10 @@ internal static class WindowChrome
     internal static Win32Properties.WindowCornerPreference CornerPreference(bool windows) =>
         windows ? Win32Properties.WindowCornerPreference.DoNotRound : Win32Properties.WindowCornerPreference.Default;
 
+    /// <summary>The same decision read from the platform manners table (UIX-16): only the Windows row asks DWM for square corners.</summary>
+    internal static Win32Properties.WindowCornerPreference CornerPreference(PlatformWindowCorners corners) =>
+        CornerPreference(windows: corners == PlatformWindowCorners.SquareDwm);
+
     /// <summary>Applies the frame policy before the window is shown. Safe to repeat.</summary>
     internal static void Apply(Window window) => Apply(window, Mode);
 
@@ -120,7 +124,7 @@ internal static class WindowChrome
         // Windows 11 DWM; ignored before build 22000. Maximized and snapped windows are
         // square anyway, so this only changes the floating normal state.
         if (OperatingSystem.IsWindows())
-            Win32Properties.SetWindowCornerPreference(window, CornerPreference(windows: true));
+            Win32Properties.SetWindowCornerPreference(window, CornerPreference(PlatformManners.For(PlatformDesktop.Windows).WindowCorners));
         if (mode == WindowChromeMode.Custom)
         {
             // BorderOnly keeps the native frame: resizing, Snap, shadow and Alt+F4 stay with the platform.

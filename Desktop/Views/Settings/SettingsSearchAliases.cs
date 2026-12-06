@@ -72,6 +72,8 @@ internal static class SettingsSearchAliases
         ["GalleryBackground"] = "gallery viewer image backdrop checkerboard transparency galerie bild hintergrund schachbrett transparenz",
         ["ViewerBackdropMode"] = "viewer background backdrop blurred media ambient glow solid letterbox effects betrachter hintergrund unscharfes medium ambient glühen farbschein einfarbig effekte",
         ["ViewerBackdropIntensityPercent"] = "viewer background backdrop blur ambient glow intensity strength percent effects betrachter hintergrund unschärfe ambient glühen intensität prozent effekte",
+        ["UseSystemAccent"] = "system accent color highlight Windows macOS Linux portal systemakzent akzentfarbe systemfarbe",
+        ["UseSystemFont"] = "system font interface typeface desktop OS systemschrift schriftart benutzeroberfläche",
         ["ViewerBackdropCacheEntries"] = "viewer backdrop blur ambient glow cache entries memory gallery betrachter hintergrund unscharf ambient glühen cache speicher einträge",
         ["GalleryWheelMode"] = "gallery mouse wheel scroll zoom browse next previous medium picture video ctrl control galerie mausrad scrollen zoomen blättern nächstes voriges medium bild strg",
         ["ReaderNavigationShowPosition"] = "navigation counter position number thread post bar x of y zähler position nummer navigationsleiste von",

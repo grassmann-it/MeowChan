@@ -7996,6 +7996,14 @@
     "emptyState.media.selectFirst": "첫 번째 이미지 선택",
     "emptyState.welcome.title": "MeowChan에 오신 것을 환영합니다",
     "emptyState.welcome.description": "다운로드 폴더를 선택하여 시작하세요.",
-    "emptyState.welcome.action": "폴더 경로 입력"
+    "emptyState.welcome.action": "폴더 경로 입력",
+    "settings.windowMaterial.pause.ReduceTransparency": "투명도 줄이기",
+    "settings.platform.systemAccent": "시스템 강조 색 사용",
+    "settings.platform.systemAccent.hint": "테마 대신 {0}에서 강조 색을 가져옵니다. 글자를 읽기 쉽게(4.5:1) 필요하면 밝기를 조정합니다. 고대비 모드에서는 항상 꺼집니다.",
+    "settings.platform.systemAccent.source.windows": "Windows 설정",
+    "settings.platform.systemAccent.source.macos": "macOS 시스템 설정",
+    "settings.platform.systemAccent.source.portal": "데스크톱 설정(포털)",
+    "settings.platform.systemFont": "시스템 글꼴 사용",
+    "settings.platform.systemFont.hint": "함께 제공되는 Inter 대신 시스템의 인터페이스 글꼴을 사용합니다. 없는 글자는 Inter로 대체하며, 읽기 텍스트는 Noto Sans를 유지합니다."
   }
 }
