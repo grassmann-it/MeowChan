@@ -7213,6 +7213,19 @@
     "budgets.photoHashDecodeMiB": "Similitud de fotos: límite de búfer del decodificador (MiB)",
     "budgets.photoHashDecodeMiBHint": "Memoria estimada máxima de búfer nativo del decodificador reservada entre los trabajos activos de similitud de fotos. Predeterminado: {0} MiB. Rango: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Similitud de fotos: límite de caché del índice (MiB)",
-    "budgets.photoHashCacheMiBHint": "Tamaño máximo en disco de la base de datos local derivada de similitud de fotos en este perfil; los archivos multimedia originales no se ven afectados. Predeterminado: {0} MiB. Rango: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Tamaño máximo en disco de la base de datos local derivada de similitud de fotos en este perfil; los archivos multimedia originales no se ven afectados. Predeterminado: {0} MiB. Rango: {1}–{2} MiB.",
+    "viewer.playback.group.zoom": "Ajuste y zoom",
+    "viewer.playback.group.rotate": "Girar y fondo",
+    "viewer.playback.group.spread": "Doble página",
+    "viewer.playback.group.tags": "Etiquetas y metadatos",
+    "viewer.playback.group.file": "Archivo y exportación",
+    "media.layout.group.sidebars": "Barras laterales",
+    "media.layout.group.meta": "Filas y metadatos",
+    "media.layout.group.cards": "Tarjetas",
+    "media.layout.group.grid": "Cuadrícula",
+    "media.layout.group.presets": "Diseños predefinidos",
+    "media.layout.side.needsTagList": "Activa la lista de etiquetas para elegir su lado.",
+    "media.layout.panelSide.needsPanel": "Activa la barra de medios para elegir su lado.",
+    "booru.search.options": "Opciones de búsqueda"
   }
 }

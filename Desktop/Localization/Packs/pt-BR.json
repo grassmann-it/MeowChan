@@ -7219,6 +7219,19 @@
     "budgets.photoHashDecodeMiB": "Semelhança de fotos: limite de buffer do decodificador (MiB)",
     "budgets.photoHashDecodeMiBHint": "Memória nativa estimada máxima de buffer do decodificador reservada entre as tarefas ativas de semelhança de fotos. Padrão: {0} MiB. Faixa: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Semelhança de fotos: limite do cache do índice (MiB)",
-    "budgets.photoHashCacheMiBHint": "Tamanho máximo em disco do banco de dados local derivado de semelhança de fotos neste perfil; os arquivos de mídia originais não são afetados. Padrão: {0} MiB. Faixa: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Tamanho máximo em disco do banco de dados local derivado de semelhança de fotos neste perfil; os arquivos de mídia originais não são afetados. Padrão: {0} MiB. Faixa: {1}–{2} MiB.",
+    "viewer.playback.group.zoom": "Ajustar e zoom",
+    "viewer.playback.group.rotate": "Girar e plano de fundo",
+    "viewer.playback.group.spread": "Página dupla",
+    "viewer.playback.group.tags": "Tags e metadados",
+    "viewer.playback.group.file": "Arquivo e exportação",
+    "media.layout.group.sidebars": "Barras laterais",
+    "media.layout.group.meta": "Linhas e metadados",
+    "media.layout.group.cards": "Cartões",
+    "media.layout.group.grid": "Grade",
+    "media.layout.group.presets": "Layouts prontos",
+    "media.layout.side.needsTagList": "Ative a lista de tags para escolher o lado dela.",
+    "media.layout.panelSide.needsPanel": "Ative a barra de mídia para escolher o lado dela.",
+    "booru.search.options": "Opções de pesquisa"
   }
 }

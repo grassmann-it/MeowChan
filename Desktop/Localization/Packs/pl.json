@@ -7285,6 +7285,19 @@
     "budgets.photoHashDecodeMiB": "Podobieństwo zdjęć: limit buforów dekodera (MiB)",
     "budgets.photoHashDecodeMiBHint": "Maksymalna szacowana natywna pamięć bufora dekodera zarezerwowana łącznie dla uruchomionych zadań podobieństwa zdjęć. Domyślnie: {0} MiB. Zakres: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Podobieństwo zdjęć: limit pamięci podręcznej indeksu (MiB)",
-    "budgets.photoHashCacheMiBHint": "Maksymalny rozmiar na dysku pochodnej lokalnej bazy podobieństwa zdjęć w tym profilu; oryginalne pliki multimediów pozostają nienaruszone. Domyślnie: {0} MiB. Zakres: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Maksymalny rozmiar na dysku pochodnej lokalnej bazy podobieństwa zdjęć w tym profilu; oryginalne pliki multimediów pozostają nienaruszone. Domyślnie: {0} MiB. Zakres: {1}–{2} MiB.",
+    "viewer.playback.group.zoom": "Dopasowanie i powiększenie",
+    "viewer.playback.group.rotate": "Obrót i tło",
+    "viewer.playback.group.spread": "Dwie strony",
+    "viewer.playback.group.tags": "Tagi i metadane",
+    "viewer.playback.group.file": "Plik i eksport",
+    "media.layout.group.sidebars": "Panele boczne",
+    "media.layout.group.meta": "Wiersze i metadane",
+    "media.layout.group.cards": "Karty",
+    "media.layout.group.grid": "Siatka",
+    "media.layout.group.presets": "Gotowe układy",
+    "media.layout.side.needsTagList": "Włącz listę tagów, aby wybrać jej stronę.",
+    "media.layout.panelSide.needsPanel": "Włącz panel mediów, aby wybrać jego stronę.",
+    "booru.search.options": "Opcje wyszukiwania"
   }
 }

@@ -7219,6 +7219,19 @@
     "budgets.photoHashDecodeMiB": "Somiglianza foto: budget buffer decodificatore (MiB)",
     "budgets.photoHashDecodeMiBHint": "Memoria stimata massima dei buffer nativi del decodificatore riservata complessivamente dai lavori attivi di somiglianza foto. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Somiglianza foto: limite cache indice (MiB)",
-    "budgets.photoHashCacheMiBHint": "Dimensione massima su disco del database locale derivato di somiglianza fotografica in questo profilo; i file multimediali originali non vengono modificati. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Dimensione massima su disco del database locale derivato di somiglianza fotografica in questo profilo; i file multimediali originali non vengono modificati. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB.",
+    "viewer.playback.group.zoom": "Adatta e zoom",
+    "viewer.playback.group.rotate": "Ruota e sfondo",
+    "viewer.playback.group.spread": "Doppia pagina",
+    "viewer.playback.group.tags": "Tag e metadati",
+    "viewer.playback.group.file": "File ed esportazione",
+    "media.layout.group.sidebars": "Barre laterali",
+    "media.layout.group.meta": "Righe e metadati",
+    "media.layout.group.cards": "Schede",
+    "media.layout.group.grid": "Griglia",
+    "media.layout.group.presets": "Layout predefiniti",
+    "media.layout.side.needsTagList": "Attiva l'elenco dei tag per scegliere il suo lato.",
+    "media.layout.panelSide.needsPanel": "Attiva la barra dei media per scegliere il suo lato.",
+    "booru.search.options": "Opzioni di ricerca"
   }
 }

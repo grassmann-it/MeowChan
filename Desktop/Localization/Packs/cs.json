@@ -7285,6 +7285,19 @@
     "budgets.photoHashDecodeMiB": "Podobnost fotografií: limit vyrovnávací paměti dekodéru (MiB)",
     "budgets.photoHashDecodeMiBHint": "Maximální odhadovaná nativní vyrovnávací paměť dekodéru vyhrazená napříč běžícími úlohami podobnosti fotografií. Výchozí: {0} MiB. Rozsah: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Podobnost fotografií: limit mezipaměti indexu (MiB)",
-    "budgets.photoHashCacheMiBHint": "Maximální velikost odvozené místní databáze podobnosti fotografií na disku v tomto profilu; původní mediální soubory zůstávají nedotčeny. Výchozí: {0} MiB. Rozsah: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Maximální velikost odvozené místní databáze podobnosti fotografií na disku v tomto profilu; původní mediální soubory zůstávají nedotčeny. Výchozí: {0} MiB. Rozsah: {1}–{2} MiB.",
+    "viewer.playback.group.zoom": "Přizpůsobení a zoom",
+    "viewer.playback.group.rotate": "Otočení a pozadí",
+    "viewer.playback.group.spread": "Dvoustrana",
+    "viewer.playback.group.tags": "Tagy a metadata",
+    "viewer.playback.group.file": "Soubor a export",
+    "media.layout.group.sidebars": "Boční panely",
+    "media.layout.group.meta": "Řádky a metadata",
+    "media.layout.group.cards": "Karty",
+    "media.layout.group.grid": "Mřížka",
+    "media.layout.group.presets": "Hotová rozvržení",
+    "media.layout.side.needsTagList": "Zapni seznam tagů, abys mohl vybrat jeho stranu.",
+    "media.layout.panelSide.needsPanel": "Zapni lištu médií, abys mohl vybrat její stranu.",
+    "booru.search.options": "Možnosti hledání"
   }
 }
