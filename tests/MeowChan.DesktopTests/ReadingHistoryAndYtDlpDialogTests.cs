@@ -1,0 +1,291 @@
+using System.Globalization;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
+using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Localization;
+using MeowChan.Import;
+
+namespace MeowChan.DesktopTests;
+
+[Collection("Localization")]
+public sealed class ReadingHistoryAndYtDlpDialogTests : IDisposable
+{
+    private static readonly DateTimeOffset Now = new(2026, 12, 6, 1, 0, 0, TimeSpan.Zero);
+    private readonly string _language = Texts.Language;
+
+    public ReadingHistoryAndYtDlpDialogTests()
+    {
+        Texts.Initialize();
+        Texts.SetLanguage("en");
+    }
+
+    public void Dispose()
+    {
+        Texts.Initialize();
+        Texts.SetLanguage(_language);
+    }
+
+    [Fact]
+    public void FilterEntriesMatchesTitleSourceBoardThreadAndPostNumber()
+    {
+        LocalReadingHistoryEntry[] entries =
+        [
+            Entry("4chan", "g", "10042", "10099", "Linux Audio Thread"),
+            Entry("2ch", "b", "20088", "20111", "Café & Tea Notes"),
+            Entry("4chan", "diy", "30055", "30123", null)
+        ];
+
+        Assert.Equal(3, ReadingHistoryWindow.FilterEntries(entries, null, CultureInfo.InvariantCulture.CompareInfo).Count);
+        Assert.Equal(3, ReadingHistoryWindow.FilterEntries(entries, "   ", CultureInfo.InvariantCulture.CompareInfo).Count);
+        Assert.Same(entries[0], Assert.Single(ReadingHistoryWindow.FilterEntries(entries, "audio", CultureInfo.InvariantCulture.CompareInfo)));
+        Assert.Same(entries[1], Assert.Single(ReadingHistoryWindow.FilterEntries(entries, "2ch", CultureInfo.InvariantCulture.CompareInfo)));
+        Assert.Same(entries[1], Assert.Single(ReadingHistoryWindow.FilterEntries(entries, "cafe", CultureInfo.InvariantCulture.CompareInfo)));
+        Assert.Same(entries[2], Assert.Single(ReadingHistoryWindow.FilterEntries(entries, "/diy/", CultureInfo.InvariantCulture.CompareInfo)));
+        Assert.Same(entries[0], Assert.Single(ReadingHistoryWindow.FilterEntries(entries, "10042", CultureInfo.InvariantCulture.CompareInfo)));
+        Assert.Same(entries[2], Assert.Single(ReadingHistoryWindow.FilterEntries(entries, "30123", CultureInfo.InvariantCulture.CompareInfo)));
+        Assert.Same(entries[0], Assert.Single(ReadingHistoryWindow.FilterEntries(entries, "4chan /g/ 10099", CultureInfo.InvariantCulture.CompareInfo)));
+        Assert.Empty(ReadingHistoryWindow.FilterEntries(entries, "nonexistent", CultureInfo.InvariantCulture.CompareInfo));
+    }
+
+    [Fact]
+    public void ReadingHistoryWindowFiltersLiveClearsOnFirstEscapeAndRefreshesLanguage() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Delegate[] before = BooruComponentDispatcher.LanguageSubscribers();
+        LocalReadingHistoryEntry[] entries =
+        [
+            Entry("4chan", "g", "10042", "10099", "Linux Audio Thread"),
+            Entry("4chan", "diy", "30055", "30123", "Woodworking Bench")
+        ];
+        List<LocalReadingPosition> chosen = [];
+        Window dialog = ReadingHistoryWindow.CreateWindow(entries, Now, chosen.Add);
+        bool closed = false;
+        dialog.Closed += (_, _) => closed = true;
+        try
+        {
+            dialog.Show();
+            dialog.PlatformImpl!.Activated?.Invoke();
+            dialog.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            SearchBox search = Assert.Single(dialog.GetVisualDescendants().OfType<SearchBox>());
+            ListBox list = Assert.Single(dialog.GetVisualDescendants().OfType<ListBox>(), l => l.Name == ReadingHistoryWindow.ListName);
+            WorkspaceEmptyState empty = Assert.Single(dialog.GetVisualDescendants().OfType<WorkspaceEmptyState>(), e => e.Name == ReadingHistoryWindow.EmptyStateName);
+
+            Assert.Equal(Texts.T("readerGroups.searchAccessible"), search.PlaceholderText);
+            Assert.True(list.IsVisible);
+            Assert.False(empty.IsVisible);
+            Assert.Equal(2, list.ItemCount);
+
+            // Filter by board and title.
+            search.Text = "/diy/";
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(list.IsVisible);
+            Assert.False(empty.IsVisible);
+            Assert.Equal(1, list.ItemCount);
+            Assert.Equal(entries[1], list.SelectedItem);
+
+            search.Text = "audio";
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(1, list.ItemCount);
+            Assert.Equal(entries[0], list.SelectedItem);
+
+            // Filtered empty state with clear action.
+            search.Text = "no-such-thread";
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(list.IsVisible);
+            Assert.True(empty.IsVisible);
+            Assert.Equal(Texts.T("diagnostics.noMatch"), empty.Sentence?.Text);
+            Button clear = Assert.IsType<Button>(empty.Action);
+            Assert.Equal(Texts.T("search.clear"), clear.Content);
+
+            // Live language refresh while filtered empty.
+            Texts.SetLanguage("de");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(Texts.T("resume.history.menu"), dialog.Title);
+            Assert.Equal(Texts.T("readerGroups.searchAccessible"), search.PlaceholderText);
+            Assert.Equal(Texts.T("diagnostics.noMatch"), empty.Sentence?.Text);
+            Assert.Equal(Texts.T("search.clear"), clear.Content);
+
+            // First Escape clears the search field without closing the window.
+            search.Focus();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(search.IsKeyboardFocusWithin);
+            dialog.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            dialog.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(closed);
+            Assert.True(dialog.IsVisible);
+            Assert.False(search.HasText);
+            Assert.True(list.IsVisible);
+            Assert.False(empty.IsVisible);
+            Assert.Equal(2, list.ItemCount);
+
+            // Second Escape with empty search closes the window.
+            dialog.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            dialog.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(closed);
+            Assert.Empty(chosen);
+            Assert.Equal(before, BooruComponentDispatcher.LanguageSubscribers());
+        }
+        finally
+        {
+            if (dialog.IsVisible) dialog.Close();
+        }
+    });
+
+    [Fact]
+    public void ReadingHistoryWindowWithoutEntriesOmitsSearchBoxAndShowsEmptyState() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Delegate[] before = BooruComponentDispatcher.LanguageSubscribers();
+        Window dialog = ReadingHistoryWindow.CreateWindow([], Now, _ => { });
+        try
+        {
+            dialog.Show();
+            dialog.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Empty(dialog.GetVisualDescendants().OfType<SearchBox>());
+            ListBox list = Assert.Single(dialog.GetVisualDescendants().OfType<ListBox>(), l => l.Name == ReadingHistoryWindow.ListName);
+            WorkspaceEmptyState empty = Assert.Single(dialog.GetVisualDescendants().OfType<WorkspaceEmptyState>(), e => e.Name == ReadingHistoryWindow.EmptyStateName);
+            Assert.False(list.IsVisible);
+            Assert.True(empty.IsVisible);
+            Assert.Equal(Texts.T("resume.history.empty"), empty.Sentence?.Text);
+            Assert.Null(empty.Action);
+
+            Texts.SetLanguage("de");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(Texts.T("resume.history.empty"), empty.Sentence?.Text);
+
+            dialog.Close();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(before, BooruComponentDispatcher.LanguageSubscribers());
+        }
+        finally
+        {
+            if (dialog.IsVisible) dialog.Close();
+            Dispatcher.UIThread.RunJobs();
+        }
+    });
+
+    [Fact]
+    public void YtDlpImportDialogKeepsSingleTextBoxPastesClipboardIntoUrlAndShowsFooterProgress() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Delegate[] before = BooruComponentDispatcher.LanguageSubscribers();
+        const string validUrl = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
+        string? clipboardText = "  " + validUrl + "\r\n";
+        TaskCompletionSource<ManualImportBatch> importGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        YtDlpImportDialog dialog = new("/tmp/import",
+            async (_, progress, token) =>
+            {
+                progress.Report(new(YtDlpImportStage.Downloading, 42));
+                using CancellationTokenRegistration _ = token.Register(() => importGate.TrySetCanceled(token));
+                return await importGate.Task;
+            },
+            () => Task.FromResult(clipboardText));
+        try
+        {
+            dialog.Show();
+            dialog.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            TextBox url = Assert.Single(dialog.GetVisualDescendants().OfType<TextBox>());
+            Assert.Equal("VideoImportUrl", url.Name);
+            Assert.Equal(YtDlpImportDialog.UrlPlaceholder, url.PlaceholderText);
+            Assert.True(string.IsNullOrEmpty(url.Text));
+
+            Button paste = Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), b => b.Name == "VideoImportPaste");
+            Button primary = Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), b => b.Name == "VideoImportConfirm");
+            Assert.Equal("clipboard", IconButtons.KeyOf(paste));
+            Assert.Equal(Texts.T("clipboard.title"), ToolTip.GetTip(paste));
+            Assert.Equal(Texts.T("clipboard.title"), AutomationProperties.GetName(paste));
+
+            // Disabled primary explains why it is unavailable.
+            Assert.False(primary.IsEnabled);
+            Assert.True(ToolTip.GetShowOnDisabled(primary));
+            Assert.Equal(Texts.T("ytdlp.error.url"), ToolTip.GetTip(primary));
+
+            // Progress and status sit in the footer status slot, not inside the scrolling body.
+            ScrollViewer body = Assert.Single(dialog.GetVisualDescendants().OfType<ScrollViewer>(), s => s.Name == DialogFrame.BodyName);
+            Assert.Empty(body.GetVisualDescendants().OfType<ProgressBar>());
+            Border footer = Assert.Single(dialog.GetVisualDescendants().OfType<Border>(), b => b.Name == DialogFrame.FooterName);
+            StackPanel statusPanel = Assert.Single(footer.GetVisualDescendants().OfType<StackPanel>(), s => s.Name == DialogFooter.StatusName);
+            ProgressBar progressBar = Assert.Single(statusPanel.Children.OfType<ProgressBar>());
+            TextBlock statusText = Assert.Single(statusPanel.Children.OfType<TextBlock>());
+            Assert.False(statusPanel.IsVisible);
+            Assert.False(progressBar.IsVisible);
+
+            // Empty clipboard reports a localized error and keeps primary disabled.
+            Border errorStrip = Assert.Single(dialog.GetVisualDescendants().OfType<Border>(), b => b.Name == DialogFrame.ErrorStripName);
+            TextBlock errorText = Assert.Single(errorStrip.GetLogicalDescendants().OfType<TextBlock>());
+            Assert.False(errorStrip.IsVisible);
+            clipboardText = "   ";
+            paste.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(primary.IsEnabled);
+            Assert.True(errorStrip.IsVisible);
+            Assert.Equal(Texts.T("clipboard.empty"), errorText.Text);
+
+            // Valid clipboard text populates the URL, clears the error and enables the primary button.
+            clipboardText = "  " + validUrl + "\r\n";
+            paste.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(validUrl, url.Text);
+            Assert.Equal(string.Empty, errorText.Text);
+            Assert.False(errorStrip.IsVisible);
+            Assert.True(primary.IsEnabled);
+            Assert.Null(ToolTip.GetTip(primary));
+
+            // Starting import displays status and progress in the footer and locks paste.
+            primary.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await BooruTestSupport.WaitAsync(() => statusPanel.IsVisible && progressBar.IsVisible && !progressBar.IsIndeterminate,
+                "video import progress in the footer");
+            Assert.False(paste.IsEnabled);
+            Assert.False(primary.IsEnabled);
+            Assert.Null(ToolTip.GetTip(primary));
+
+            // Live language change refreshes dialog chrome, footer progress and labels.
+            Texts.SetLanguage("de");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(Texts.T("ytdlp.title"), dialog.Title);
+            Assert.Equal(Texts.T("clipboard.title"), ToolTip.GetTip(paste));
+            Assert.Equal(Texts.T("ytdlp.downloading.percent", (42d / 100).ToString("P0", Texts.Culture)), statusText.Text);
+
+            // Cancelling settles progress, shows cancelled status in the footer and re-enables paste.
+            Assert.True(dialog.CancelRun());
+            await BooruTestSupport.WaitAsync(() => !progressBar.IsVisible && paste.IsEnabled, "video import cancellation to finish");
+            Assert.True(statusPanel.IsVisible);
+            Assert.Equal(Texts.T("ytdlp.cancelled"), statusText.Text);
+
+            // Clearing URL refreshes the disabled tooltip in the active language.
+            url.Text = string.Empty;
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(primary.IsEnabled);
+            Assert.Equal(Texts.T("ytdlp.error.url"), ToolTip.GetTip(primary));
+
+            dialog.Close();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(before, BooruComponentDispatcher.LanguageSubscribers());
+        }
+        finally
+        {
+            importGate.TrySetCanceled();
+            if (dialog.IsVisible) dialog.Close();
+            Dispatcher.UIThread.RunJobs();
+        }
+    });
+
+    private static LocalReadingHistoryEntry Entry(string source, string board, string thread, string postId, string? title) =>
+        new(new LocalReadingPosition(source, board, thread, postId, 0, null, title), Now.AddMinutes(-5));
+}

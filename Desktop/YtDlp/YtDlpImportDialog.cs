@@ -5,7 +5,11 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Input.Platform;
+using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
+using Avalonia.Threading;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Import;
@@ -15,46 +19,71 @@ namespace MeowChan.Desktop;
 
 internal sealed class YtDlpImportDialog : Window
 {
-    private readonly TextBox _url = new() { Name = "VideoImportUrl", MaxLength = YtDlpVideoUrl.MaximumInputLength };
-    private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap };
+    internal const string UrlPlaceholder = "https://www.youtube.com/watch?v=…";
+
+    private enum StatusKind { None, Progress, Cancelling, Imported, Cancelled }
+
+    private readonly string _targetFolder;
+    private readonly TextBlock _hint = new() { TextWrapping = TextWrapping.Wrap, Classes = { "workspace-help" } };
+    private readonly TextBlock _label = new() { Classes = { "workspace-field-label" } };
+    private readonly TextBox _url = new() { Name = "VideoImportUrl", MaxLength = YtDlpVideoUrl.MaximumInputLength, PlaceholderText = UrlPlaceholder };
+    private readonly Button _paste = new() { Name = "VideoImportPaste", VerticalAlignment = VerticalAlignment.Center };
+    private readonly SelectableTextBlock _target = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap, IsVisible = false };
     private readonly TextBlock _error = new();
     private readonly ProgressBar _progressBar = new() { Minimum = 0, Maximum = 100, IsVisible = false };
+    private readonly StackPanel _statusPanel = new() { Spacing = WorkspaceMetrics.Space4, IsVisible = false };
     private readonly Button _primary = new() { Name = "VideoImportConfirm", Classes = { "primary" }, IsDefault = true };
     private readonly Button _secondary = new() { Name = "VideoImportCancel", Classes = { "subtle" } };
     private readonly Func<string?, IProgress<YtDlpImportProgress>, CancellationToken, Task<ManualImportBatch>> _import;
+    private readonly Func<Task<string?>>? _readClipboard;
     private Action? _cancelRun;
     private bool _cancelling;
+    private bool _pasting;
     private bool _closed;
     private ManualImportBatch? _batch;
+    private StatusKind _statusKind;
+    private YtDlpImportProgress? _lastProgress;
+    private Func<string>? _errorSource;
 
     internal YtDlpImportDialog(string targetFolder,
-        Func<string?, IProgress<YtDlpImportProgress>, CancellationToken, Task<ManualImportBatch>> import)
+        Func<string?, IProgress<YtDlpImportProgress>, CancellationToken, Task<ManualImportBatch>> import,
+        Func<Task<string?>>? readClipboard = null)
     {
+        _targetFolder = targetFolder;
         _import = import;
+        _readClipboard = readClipboard;
         Name = "YtDlpImportDialog";
-        Title = Texts.T("ytdlp.title");
         DialogWindow.Configure(this, DialogSize.M, modal: true, heightToContent: true);
-        TextBlock hint = new() { Text = Texts.T("ytdlp.scope"), TextWrapping = TextWrapping.Wrap, Classes = { "workspace-help" } };
-        TextBlock label = new() { Text = Texts.T("ytdlp.url"), Classes = { "workspace-field-label" } };
-        AutomationProperties.SetLabeledBy(_url, label);
+        AutomationProperties.SetLabeledBy(_url, _label);
         AutomationProperties.SetAutomationId(_url, _url.Name);
+        AutomationProperties.SetAutomationId(_paste, _paste.Name);
         AutomationProperties.SetAutomationId(_primary, _primary.Name);
         AutomationProperties.SetAutomationId(_secondary, _secondary.Name);
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
+        ToolTip.SetShowOnDisabled(_primary, true);
+
+        Grid urlRow = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8 };
+        urlRow.Children.Add(_url);
+        urlRow.Children.Add(_paste);
+        Grid.SetColumn(_paste, 1);
+
+        StackPanel urlField = new() { Spacing = WorkspaceMetrics.Space4, Children = { _label, urlRow } };
         StackPanel body = new()
         {
-            Spacing = 8, Margin = new Thickness(16, 0, 16, 16),
-            Children =
-            {
-                label, _url,
-                new SelectableTextBlock { Text = Texts.T("ytdlp.target", targetFolder), TextWrapping = TextWrapping.Wrap },
-                _status, _progressBar
-            }
+            Spacing = WorkspaceMetrics.Space12,
+            [!Layoutable.MarginProperty] = new DynamicResourceExtension("Workspace.Inset.DialogBody"),
+            Children = { urlField, _target }
         };
-        _status.IsVisible = false;
-        DialogWindow.Frame(this, DialogFrame.Build(hint, body, DialogFooter.Build(_primary, [_secondary]),
+
+        _statusPanel.Children.Add(_status);
+        _statusPanel.Children.Add(_progressBar);
+        DialogWindow.Frame(this, DialogFrame.Build(_hint, body,
+            DialogFooter.Build(_primary, [_secondary], _statusPanel, statusAbove: true),
             DialogFrame.ErrorStrip(_error)), modal: true, captionName: "YtDlpImportChrome");
+
         _url.TextChanged += (_, _) => RefreshButtons();
+        _paste.Click += async (_, _) => await PasteUrlAsync();
         _primary.Click += async (_, _) =>
         {
             if (_batch != null) Close(_batch);
@@ -66,9 +95,22 @@ internal sealed class YtDlpImportDialog : Window
         {
             if (CancelRun() && args.CloseReason == WindowCloseReason.WindowClosing) args.Cancel = true;
         };
-        Closed += (_, _) => _closed = true;
-        Opened += (_, _) => _url.Focus();
-        RefreshButtons();
+        Closed += (_, _) =>
+        {
+            Volatile.Write(ref _closed, true);
+            Texts.Changed -= OnLanguageChanged;
+        };
+        Opened += (_, _) =>
+        {
+            if (!Volatile.Read(ref _closed))
+            {
+                Texts.Changed -= OnLanguageChanged;
+                Texts.Changed += OnLanguageChanged;
+                ApplyTexts();
+            }
+            _url.Focus();
+        };
+        ApplyTexts();
     }
 
     internal bool CancelRun()
@@ -76,23 +118,96 @@ internal sealed class YtDlpImportDialog : Window
         if (_cancelRun is not { } cancel) return false;
         if (_cancelling) return true;
         _cancelling = true;
-        if (!_closed)
+        if (!Volatile.Read(ref _closed))
         {
-            _status.Text = Texts.T("ytdlp.cancelling");
+            _statusKind = StatusKind.Cancelling;
             _progressBar.IsIndeterminate = true;
+            RefreshStatusText();
             RefreshButtons();
         }
         cancel();
         return true;
     }
 
+    private void OnLanguageChanged(object? sender, EventArgs e)
+    {
+        if (Volatile.Read(ref _closed)) return;
+        if (Dispatcher.UIThread.CheckAccess()) ApplyTexts();
+        else Dispatcher.UIThread.Post(ApplyTexts);
+    }
+
+    private void ApplyTexts()
+    {
+        if (Volatile.Read(ref _closed)) return;
+        Title = Texts.T("ytdlp.title");
+        _hint.Text = Texts.T("ytdlp.scope");
+        _label.Text = Texts.T("ytdlp.url");
+        _target.Text = Texts.T("ytdlp.target", _targetFolder);
+        IconButtons.Apply(_paste, "clipboard", Texts.T("clipboard.title"));
+        RefreshStatusText();
+        _error.Text = _errorSource == null ? string.Empty : _errorSource();
+        RefreshButtons();
+    }
+
+    private async Task<string?> ReadClipboardTextAsync()
+    {
+        if (_readClipboard != null) return await _readClipboard();
+        IClipboard? clipboard = Clipboard;
+        return clipboard == null ? null : await clipboard.TryGetTextAsync();
+    }
+
+    private async Task PasteUrlAsync()
+    {
+        if (_pasting || _cancelRun != null || _batch != null || Volatile.Read(ref _closed)) return;
+        _pasting = true;
+        RefreshButtons();
+        try
+        {
+            string? raw;
+            try
+            {
+                raw = await ReadClipboardTextAsync();
+            }
+            catch (Exception error) when (error is not OutOfMemoryException)
+            {
+                Log.Debug("Video link clipboard read failed: {ErrorType}.", error.GetType().Name);
+                if (!Volatile.Read(ref _closed))
+                {
+                    SetError(() => Texts.T("clipboard.readFailed"));
+                    _url.Focus();
+                }
+                return;
+            }
+            if (Volatile.Read(ref _closed) || _cancelRun != null || _batch != null) return;
+            string trimmed = (raw ?? string.Empty).Trim();
+            if (trimmed.Length == 0)
+            {
+                SetError(() => Texts.T("clipboard.empty"));
+                _url.Focus();
+                return;
+            }
+            if (trimmed.Length > YtDlpVideoUrl.MaximumInputLength)
+                trimmed = trimmed[..YtDlpVideoUrl.MaximumInputLength];
+            ClearError();
+            _url.Text = trimmed;
+            _url.CaretIndex = trimmed.Length;
+            RefreshButtons();
+            _url.Focus();
+        }
+        finally
+        {
+            _pasting = false;
+            if (!Volatile.Read(ref _closed)) RefreshButtons();
+        }
+    }
+
     private async Task ImportAsync()
     {
-        if (_cancelRun != null || _closed) return;
-        _error.Text = string.Empty;
+        if (_cancelRun != null || Volatile.Read(ref _closed)) return;
+        ClearError();
         if (YtDlpVideoUrl.Parse(_url.Text) is not { } url)
         {
-            _error.Text = Texts.T("ytdlp.error.url");
+            SetError(() => Texts.T("ytdlp.error.url"));
             _url.Focus();
             return;
         }
@@ -105,35 +220,44 @@ internal sealed class YtDlpImportDialog : Window
         ShowProgress(new(YtDlpImportStage.Resolving));
         Progress<YtDlpImportProgress> progress = new(value =>
         {
-            if (!_closed && !_cancelling && ReferenceEquals(_cancelRun, stop)) ShowProgress(value);
+            if (!Volatile.Read(ref _closed) && !_cancelling && ReferenceEquals(_cancelRun, stop)) ShowProgress(value);
         });
         try
         {
             _batch = await _import(url.AbsoluteUri, progress, cancellation.Token);
-            if (_closed) return;
+            if (Volatile.Read(ref _closed)) return;
             _url.Text = url.AbsoluteUri;
-            _status.Text = Texts.T("ytdlp.imported", _batch.Name);
+            _statusKind = StatusKind.Imported;
+            RefreshStatusText();
         }
         catch (OperationCanceledException)
         {
-            if (!_closed) _status.Text = Texts.T("ytdlp.cancelled");
+            if (!Volatile.Read(ref _closed))
+            {
+                _statusKind = StatusKind.Cancelled;
+                RefreshStatusText();
+            }
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
             Log.Debug("Video link import failed: {ErrorType}.", error.GetType().Name);
-            if (!_closed)
+            if (!Volatile.Read(ref _closed))
             {
-                _status.IsVisible = false;
-                _error.Text = ErrorText(error);
+                _statusKind = StatusKind.None;
+                _lastProgress = null;
+                _progressBar.IsVisible = false;
+                RefreshStatusText();
+                SetError(() => ErrorText(error));
             }
         }
         finally
         {
             _cancelRun = null;
             _cancelling = false;
-            if (!_closed)
+            if (!Volatile.Read(ref _closed))
             {
                 _progressBar.IsVisible = false;
+                RefreshStatusText();
                 RefreshButtons();
                 if (_batch != null) _primary.Focus();
                 else _url.Focus();
@@ -143,28 +267,61 @@ internal sealed class YtDlpImportDialog : Window
 
     private void ShowProgress(YtDlpImportProgress progress)
     {
-        _status.IsVisible = true;
+        _statusKind = StatusKind.Progress;
+        _lastProgress = progress;
         _progressBar.IsVisible = true;
         _progressBar.IsIndeterminate = progress.Percent == null;
         if (progress.Percent is { } percent) _progressBar.Value = percent;
-        _status.Text = progress.Stage switch
+        RefreshStatusText();
+    }
+
+    private void RefreshStatusText()
+    {
+        string? text = _statusKind switch
         {
-            YtDlpImportStage.Downloading when progress.Percent is { } value =>
-                Texts.T("ytdlp.downloading.percent", (value / 100).ToString("P0", Texts.Culture)),
-            YtDlpImportStage.Downloading => Texts.T("ytdlp.downloading"),
-            YtDlpImportStage.PostProcessing => Texts.T("ytdlp.processing"),
-            YtDlpImportStage.Checking => Texts.T("ytdlp.checking"),
-            YtDlpImportStage.Importing => Texts.T("ytdlp.importing"),
-            _ => Texts.T("ytdlp.resolving")
+            StatusKind.Progress when _lastProgress is { } progress => FormatProgress(progress),
+            StatusKind.Cancelling => Texts.T("ytdlp.cancelling"),
+            StatusKind.Imported when _batch is { } batch => Texts.T("ytdlp.imported", batch.Name),
+            StatusKind.Cancelled => Texts.T("ytdlp.cancelled"),
+            _ => null
         };
+        _status.Text = text ?? string.Empty;
+        _status.IsVisible = text != null;
+        _statusPanel.IsVisible = _status.IsVisible || _progressBar.IsVisible;
+    }
+
+    private static string FormatProgress(YtDlpImportProgress progress) => progress.Stage switch
+    {
+        YtDlpImportStage.Downloading when progress.Percent is { } value =>
+            Texts.T("ytdlp.downloading.percent", (value / 100).ToString("P0", Texts.Culture)),
+        YtDlpImportStage.Downloading => Texts.T("ytdlp.downloading"),
+        YtDlpImportStage.PostProcessing => Texts.T("ytdlp.processing"),
+        YtDlpImportStage.Checking => Texts.T("ytdlp.checking"),
+        YtDlpImportStage.Importing => Texts.T("ytdlp.importing"),
+        _ => Texts.T("ytdlp.resolving")
+    };
+
+    private void SetError(Func<string> source)
+    {
+        _errorSource = source;
+        _error.Text = source();
+    }
+
+    private void ClearError()
+    {
+        _errorSource = null;
+        _error.Text = string.Empty;
     }
 
     private void RefreshButtons()
     {
         bool running = _cancelRun != null;
-        _url.IsReadOnly = running || _batch != null;
+        bool locked = running || _batch != null;
+        _url.IsReadOnly = locked;
+        _paste.IsEnabled = !locked && !_pasting;
         _primary.Content = Texts.T(_batch != null ? "import.showBatch" : "ytdlp.start");
         _primary.IsEnabled = !running && !string.IsNullOrWhiteSpace(_url.Text);
+        ToolTip.SetTip(_primary, !running && string.IsNullOrWhiteSpace(_url.Text) ? Texts.T("ytdlp.error.url") : null);
         _secondary.Content = Texts.T(running ? "action.cancel" : "action.close");
         _secondary.IsEnabled = !_cancelling;
     }
