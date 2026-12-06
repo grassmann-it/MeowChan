@@ -277,6 +277,7 @@
                     <!-- Interactive outlines use ControlBorder. Decorative lines use Border. -->
                     <SolidColorBrush x:Key="Workspace.ControlBorder">#858596</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.Text">#ECECEE</SolidColorBrush>
+                    <Color x:Key="Workspace.Icon.NativeInk">#F0F0F0</Color>
                     <SolidColorBrush x:Key="Workspace.Muted">#A9A9B2</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.Accent">#82B3FF</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.AccentSurface">#2D3549</SolidColorBrush>
@@ -565,6 +566,7 @@
                          and 5.12:1 on Card; every Light key that mirrors it below carries the same value. -->
                     <SolidColorBrush x:Key="Workspace.ControlBorder">#726858</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.Text">#1D1C1A</SolidColorBrush>
+                    <Color x:Key="Workspace.Icon.NativeInk">#1E1E1E</Color>
                     <SolidColorBrush x:Key="Workspace.Muted">#5C5A55</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.Accent">#803B06</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.AccentSurface">#E7D4BE</SolidColorBrush>

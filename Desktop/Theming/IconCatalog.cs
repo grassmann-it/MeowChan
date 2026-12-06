@@ -75,7 +75,10 @@ internal static class IconCatalog
         ["replies-expand"] = (ChevronDown, "M 0,0 L 3.5,3.5 L 7,0"),
         ["replies-collapse"] = (ChevronUp, "M 0,3.5 L 3.5,0 L 7,3.5"),
         ["menu-check"] = (Check, "M 2,8 L 6,12 L 14,4"),
-        ["video-play"] = ("play", "M 0,0 L 0,18 L 14,9 Z")
+        ["video-play"] = ("play", "M 0,0 L 0,18 L 14,9 Z"),
+        ["search-field"] = ("search", "M 11,6.5 A 4.5,4.5 0 1 1 2,6.5 A 4.5,4.5 0 1 1 11,6.5 Z M 10,10 L 14.5,14.5"),
+        ["search-clear"] = ("x", "M 3,3 L 11,11 M 11,3 L 3,11"),
+        ["filter-add"] = ("plus", "M 8,3 L 8,13 M 3,8 L 13,8")
     };
 
     internal static (string Role, string Data) InlineGlyph(string key) => Inline[key];
