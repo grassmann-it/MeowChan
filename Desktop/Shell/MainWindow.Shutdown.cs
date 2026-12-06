@@ -157,10 +157,8 @@ public partial class MainWindow
         _refreshingDownloadSearch = false;
     }
 
-    // S4 F4: the session's stop waits for every accepted command, and the owners that would cancel these end only in ui-teardown, after
-    // the stop. Both are cancellable by design: a running check ends at once and a running copy stops after the current file (the files
-    // already imported stay); a running archive cleanup stops before its next step (committed steps stay). The non-cancellable
-    // permanent deletion never reaches this point: it is asked at the veto point (ConfirmCloseDuringArchiveDeletionAsync).
+    // The session waits for accepted commands before UI teardown. Cancel work whose owner closes in teardown,
+    // including the archive inventory scan, before waiting for the session to stop.
     private void CancelLongOperationsForShutdown()
     {
         _videoImportDialog?.CancelRun();
@@ -184,8 +182,7 @@ public partial class MainWindow
         // A temporary folder session always needs a visible owner for its discard prompt, including when quit comes from the tray.
         if (TemporaryFolderSession && (!IsVisible || WindowState == WindowState.Minimized)) RestoreWindow();
 
-        // Until the veto point has passed the session stays usable. A running permanent deletion is asked first (it cannot be cancelled half-way, see
-        // MainWindow.ArchiveDeletion.cs); the editors after it are asked with what they hold once it has finished.
+        // The session stays usable while the shutdown confirmations are open.
         bool confirmed = await ShutdownPreparation.ConfirmAsync(new Func<Task<bool>>[]
         {
             ConfirmCloseDuringArchiveDeletionAsync,

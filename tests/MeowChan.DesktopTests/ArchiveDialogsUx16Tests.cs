@@ -354,7 +354,7 @@ public sealed class ArchiveDialogsUx16Tests : IDisposable
     });
 
     [Fact]
-    public void ArchiveCleanupDialogMovesRefreshToLeadingHidesCloseWhileBusyShowsEmptyStatesAndDisabledTooltips() => BooruComponentDispatcher.Run(() =>
+    public void ArchiveCleanupDialogMovesRefreshToLeadingHidesCloseWhileBusyAndInspectsSelection() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         ArchiveCleanupPreviewRow candidate = CleanupRow("100", 1);
@@ -362,9 +362,7 @@ public sealed class ArchiveDialogsUx16Tests : IDisposable
         int previewCalls = 0;
         ArchiveCleanupDialog dialog = new(
             (_, _) => { previewCalls++; return previewGate.Task; },
-            (snapshot, ids, _) => Task.FromResult(new ArchiveCleanupExecutionPlan(snapshot, ids.ToArray(),
-                snapshot.Rows.Where(row => ids.Contains(row.Id)).ToArray(),
-                new Dictionary<ResourceId, IReadOnlyList<ArchiveCleanupDirectoryFiles>>(), [])),
+            (_, _, _) => throw new InvalidOperationException("No execution preparation in this UI test."),
             (_, _) => throw new InvalidOperationException("No execution in this UI test."),
             () => []);
         dialog.Show();
@@ -373,9 +371,8 @@ public sealed class ArchiveDialogsUx16Tests : IDisposable
             Button refresh = dialog.FindControl<Button>("ArchiveCleanupRefresh")!;
             Button close = dialog.FindControl<Button>("ArchiveCleanupClose")!;
             Button cancel = dialog.FindControl<Button>("ArchiveCleanupCancel")!;
-            Button review = dialog.FindControl<Button>("ArchiveCleanupReview")!;
             Button inspect = dialog.FindControl<Button>("ArchiveCleanupInspectSelection")!;
-            Button confirm = dialog.FindControl<Button>("ArchiveCleanupConfirm")!;
+            Button back = dialog.FindControl<Button>("ArchiveCleanupBack")!;
             Button selectShown = dialog.FindControl<Button>("ArchiveCleanupSelectShown")!;
             Button resetFilters = dialog.FindControl<Button>("ArchiveCleanupResetFilters")!;
             WorkspaceEmptyState empty = dialog.FindControl<WorkspaceEmptyState>("ArchiveCleanupEmpty")!;
@@ -389,13 +386,10 @@ public sealed class ArchiveDialogsUx16Tests : IDisposable
             previewGate.SetResult(CleanupPreview(candidate));
             WaitUntil(dialog, () => refresh.IsEnabled && close.IsVisible, "ready inventory");
             Assert.False(cancel.IsVisible);
-            Assert.False(review.IsEnabled);
             Assert.False(inspect.IsEnabled);
-            Assert.True(ToolTip.GetShowOnDisabled(review));
-            Assert.True(ToolTip.GetShowOnDisabled(inspect));
-            Assert.True(ToolTip.GetShowOnDisabled(confirm));
-            Assert.Equal(Texts.T("archive.cleanup.status.checked"), ToolTip.GetTip(review));
-            Assert.Equal(Texts.T("archive.cleanup.status.checked"), ToolTip.GetTip(inspect));
+            Assert.False(inspect.IsEffectivelyVisible);
+            Assert.Null(dialog.FindControl<Control>("ArchiveCleanupReview"));
+            Assert.Null(dialog.FindControl<Control>("ArchiveCleanupConfirm"));
 
             search.Text = "no-such-thread";
             WaitUntil(dialog, () => empty.IsVisible && !list.IsVisible, "filtered empty state");
@@ -408,10 +402,17 @@ public sealed class ArchiveDialogsUx16Tests : IDisposable
             Assert.Equal(string.Empty, search.Text);
 
             Click(selectShown);
-            Click(review);
-            WaitUntil(dialog, () => confirm.IsVisible, "confirmation step");
-            Assert.False(confirm.IsEnabled);
-            Assert.Equal(Texts.T("archive.cleanup.status.reviewLoss"), ToolTip.GetTip(confirm));
+            Assert.True(inspect.IsEnabled && inspect.IsEffectivelyVisible);
+            Click(inspect);
+            WaitUntil(dialog, () => back.IsEffectivelyVisible && list.GetVisualDescendants().OfType<ListBoxItem>()
+                .Any(item => item.IsEffectivelyVisible), "read-only selection inspection");
+            Assert.Same(candidate, Assert.Single(list.Items));
+            Assert.False(selectShown.IsEffectivelyVisible);
+            Assert.DoesNotContain(list.GetVisualDescendants().OfType<CheckBox>(), choice => choice.Name == "ArchiveCleanupChoose");
+            Click(back);
+            WaitUntil(dialog, () => !back.IsVisible && inspect.IsEffectivelyVisible, "return to inventory");
+            Assert.True(inspect.IsEnabled);
+            Assert.False(dialog.ArchiveChanged);
         }
         finally { dialog.Close(); }
 
