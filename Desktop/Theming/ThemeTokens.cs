@@ -214,6 +214,7 @@ internal static class ThemeTokens
             ["MenuItemDisabledInputGestureTextForeground"] = "Workspace.Muted",
             ["ListBoxItemDisabledForeground"] = "Workspace.Muted",
             ["TabItemHeaderDisabledForeground"] = "Workspace.Muted",
+            ["TextBlockDisabledForeground"] = "Workspace.Muted",
             ["TabItemLineHeaderForeground"] = "Workspace.Muted",
             ["TabItemLineHeaderPointeroverForeground"] = "Workspace.Text",
             ["TabItemLineHeaderSelectedForeground"] = "Workspace.Text",

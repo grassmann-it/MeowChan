@@ -307,6 +307,9 @@ public static class ContrastRules
             Add("Workspace." + tone, "Workspace.Panel", 3.0);
         }
         rules.Add(new("Workspace.Panel", "Workspace.Scrim", theme == ContrastTheme.Dark ? 1.1 : 3.0, "Workspace.Background"));
+        foreach (string key in new[] { "TextBlockDisabledForeground", "ButtonDefaultDisabledForeground", "ButtonSolidDisabledForeground" })
+            foreach (string surface in new[] { "Workspace.Panel", "Workspace.Background", "Workspace.Card", "Workspace.Raised", "ButtonSolidDisabledBackground" })
+                Add(key, surface, 4.5);
 
         if (theme == ContrastTheme.Dark)
         {

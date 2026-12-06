@@ -147,6 +147,14 @@ public sealed class DisabledStyleTests
         Assert.True(idle / disabled >= 1.4, theme + ": idle " + idle.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + " vs disabled " + disabled.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture));
     }
 
+    [Fact]
+    public void DisabledChipsKeepWorkspaceTextSoOpacityDimmingDoesNotCompoundWithMuted()
+    {
+        XElement rule = Assert.Single(StyleElements(), style => (string?)style.Attribute("Selector") == "Button.chip:disabled TextBlock");
+        XElement setter = Assert.Single(rule.Elements(A + "Setter"), s => (string?)s.Attribute("Property") == "Foreground");
+        Assert.Equal("{DynamicResource Workspace.Text}", (string?)setter.Attribute("Value"));
+    }
+
     private static string Color(string theme, string key) =>
         Assert.Single(Assert.Single(XDocument.Load(Root("Desktop/WorkspaceStyles.axaml")).Root!.Descendants(A + "ResourceDictionary"),
             element => (string?)element.Attribute(X + "Key") == theme).Elements(), element => (string?)element.Attribute(X + "Key") == key).Value.Trim();
