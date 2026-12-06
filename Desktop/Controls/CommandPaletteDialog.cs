@@ -2,10 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
-using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -76,7 +74,7 @@ internal static class CommandPaletteDialog
         Window window = DialogWindow.Create(title, DialogSize.M, modal: true, heightToContent: true);
         AutomationProperties.SetAutomationId(window, "CommandPalette");
         string searchLabel = Texts.T("command.palette.search");
-        TextBox search = new() { Name = "CommandPaletteSearch", Watermark = searchLabel };
+        SearchBox search = new() { Name = "CommandPaletteSearch", PlaceholderText = searchLabel, Watermark = searchLabel };
         AutomationProperties.SetName(search, searchLabel);
         ListBox results = new()
         {
@@ -95,19 +93,19 @@ internal static class CommandPaletteDialog
         Button run = new() { Name = "CommandPaletteRun", Content = Texts.T("command.palette.run") };
         run.Classes.Add("primary");
         Button cancel = new() { Content = Texts.T("action.cancel") };
+        cancel.Classes.Add("subtle");
 
         Grid body = new()
         {
-            RowDefinitions = new RowDefinitions("Auto,*"), RowSpacing = WorkspaceMetrics.Space8,
-            Margin = new Thickness(WorkspaceMetrics.SectionInset, 0, WorkspaceMetrics.SectionInset, WorkspaceMetrics.SectionInset)
+            RowDefinitions = new RowDefinitions("Auto,*"), RowSpacing = WorkspaceMetrics.Space8
         };
-        Grid resultArea = new();
+        Grid resultArea = new() { MinHeight = WorkspaceMetrics.DialogContentMinimumHeight };
         resultArea.Children.Add(results);
         resultArea.Children.Add(empty);
         Grid.SetRow(resultArea, 1);
         body.Children.Add(search);
         body.Children.Add(resultArea);
-        DialogWindow.Frame(window, DialogFrame.Build(null, body, DialogFooter.Build(run, [cancel]), fillBody: true), modal: true);
+        DialogWindow.Frame(window, DialogFrame.Build(null, DialogFrame.Body(body), DialogFooter.Build(run, [cancel]), fillBody: true), modal: true);
 
         void Refresh()
         {
@@ -119,8 +117,7 @@ internal static class CommandPaletteDialog
             run.IsEnabled = results.SelectedItem != null;
         }
 
-        bool SearchIsComposing() => search.IsKeyboardFocusWithin
-            && search.GetVisualDescendants().OfType<TextPresenter>().Any(presenter => !string.IsNullOrEmpty(presenter.PreeditText));
+        bool SearchIsComposing() => search.IsKeyboardFocusWithin && search.IsComposing;
 
         void Execute()
         {
@@ -176,28 +173,25 @@ internal static class CommandPaletteDialog
         {
             Text = entry.Label,
             TextWrapping = TextWrapping.Wrap,
+            TextTrimming = TextTrimming.CharacterEllipsis,
             VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
         };
         Grid.SetColumn(label, 1);
         row.Children.Add(label);
         if (showArea)
         {
-            TextBlock area = new()
-            {
-                Name = "CommandPaletteArea",
-                Text = entry.Area,
-                Classes = { "workspace-meta" },
-                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
-            };
+            Border area = WorkspaceChips.MarkReadOnly(WorkspaceChips.CreateBadge("CommandPaletteArea", entry.Area!, compact: true));
+            if (area.Child is TextBlock areaLabel) areaLabel.Name = "CommandPaletteArea";
+            area.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
             Grid.SetColumn(area, 2);
             row.Children.Add(area);
         }
         if (entry.Shortcut != null)
         {
-            TextBlock shortcut = new()
+            Border shortcut = new()
             {
-                Text = entry.Shortcut,
-                Classes = { "workspace-meta", "tnum" },
+                Child = new TextBlock { Text = entry.Shortcut, Classes = { "tnum" } },
+                Classes = { KeyCapText.CapClass },
                 VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
             };
             Grid.SetColumn(shortcut, showArea ? 3 : 2);
