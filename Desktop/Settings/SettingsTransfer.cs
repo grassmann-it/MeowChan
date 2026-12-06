@@ -200,6 +200,7 @@ public static class SettingsTransfer
             GalleryWheelMode = source.GalleryWheelMode,
             GalleryBackground = source.GalleryBackground,
             WindowMaterial = source.WindowMaterial,
+            WindowMaterialZones = source.WindowMaterialZones,
             WindowMaterialOpacity = source.WindowMaterialOpacity,
             WindowMaterialGrain = source.WindowMaterialGrain,
             DisableEffectsOnBatteryOrRdp = source.DisableEffectsOnBatteryOrRdp,

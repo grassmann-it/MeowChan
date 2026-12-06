@@ -8,6 +8,8 @@ internal static class WindowMaterialTexts
 
     internal static string Choice(WindowMaterialMode mode) => Texts.T(Prefix + (mode == WindowMaterialMode.MicaAlt ? "micaAlt" : mode.ToString().ToLowerInvariant()));
 
+    internal static string Zone(WindowMaterialZones zone) => Texts.T(Prefix + "zone." + zone);
+
     internal static string PlatformHint => Texts.T(Prefix + (WindowMaterialPolicy.Platform switch
     {
         WindowMaterialPlatform.Windows => "windows",

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Data;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -19,36 +20,58 @@ internal readonly record struct WindowMaterialState(WindowTransparencyLevel Leve
     internal static readonly WindowMaterialState Opaque = new(None);
 }
 
-/// <summary>Changes only the window backing and static shell surfaces, not the media viewport or its native overlay.</summary>
-internal sealed class WindowMaterialPresentation(Window window, Grid root, Action levelChanged, params Border[] chrome) : IDisposable
+internal readonly record struct WindowMaterialSurface(WindowMaterialZones Zone, Control Control)
+{
+    internal IDisposable? Paint(IBrush brush) => Control switch
+    {
+        Border border => border.SetValue(Border.BackgroundProperty, brush, BindingPriority.Animation),
+        Panel panel => panel.SetValue(Panel.BackgroundProperty, brush, BindingPriority.Animation),
+        TemplatedControl control => control.SetValue(TemplatedControl.BackgroundProperty, brush, BindingPriority.Animation),
+        _ => throw new InvalidOperationException("The material surface must support a background brush."),
+    };
+}
+
+/// <summary>Exposes the native backdrop through the selected chrome surfaces. The client layout supplies opaque content backgrounds.</summary>
+internal sealed class WindowMaterialPresentation(Window window, Grid root, Action levelChanged, params WindowMaterialSurface[] surfaces) : IDisposable
 {
     private WindowMaterialPreferences _settings;
+    private WindowMaterialZones _visibleZones;
+    private WindowMaterialZones _windowZones;
+    private WindowMaterialZones _paintedZones;
     private WindowMaterialCapabilities _capabilities;
-    private IReadOnlyList<WindowTransparencyLevel> _hints = WindowMaterialPolicy.Opaque;
+    private WindowMaterialPopups? _popups;
+    private IReadOnlyList<WindowTransparencyLevel> _windowHints = WindowMaterialPolicy.Opaque;
     private DispatcherTimer? _timer;
     private IPlatformSettings? _platformSettings;
     private SolidColorBrush? _tint;
+    private DrawingBrush? _grain;
+    private IBrush? _brush;
+    private byte _alpha;
     private List<IDisposable>? _surfaceOverrides;
-    private List<Border>? _grain;
-    private bool _tintWorkspace;
-    private IDisposable? _workspaceMatte;
     private bool _settingHint;
+    private WindowTransparencyLevel _reportedWindowLevel = None;
 
     internal WindowMaterialState State { get; private set; } = WindowMaterialState.Opaque;
-    internal Grid? Workspace { private get; init; }
+    internal WindowTransparencyLevel WindowLevel { get; private set; } = None;
+    internal Func<bool, WindowMaterialEnvironment> ReadEnvironment { private get; init; } = WindowMaterialSystem.ReadEnvironment;
 
-    internal void Update(WindowMaterialPreferences settings, bool tintWorkspace = true)
+    internal void Update(WindowMaterialPreferences settings, WindowMaterialZones visibleZones = WindowMaterialPreferences.AllZones)
     {
-        if (window.PlatformImpl == null || (settings == _settings && tintWorkspace == _tintWorkspace)) return;
-        if (tintWorkspace != _tintWorkspace) RemoveGrain();
-        _tintWorkspace = tintWorkspace;
+        if (window.PlatformImpl == null || (settings == _settings && visibleZones == _visibleZones)) return;
+        bool settingsChanged = settings != _settings;
         if (settings.WantsBackdrop && (!_settings.WantsBackdrop || settings.Mode != _settings.Mode))
             _capabilities = settings.Mode == WindowMaterialMode.Automatic
                 ? new(WindowMaterialPolicy.Platform)
                 : WindowMaterialSystem.Capabilities();
         _settings = settings;
+        _visibleZones = visibleZones;
+        _windowZones = WindowMaterialZones.None;
+        foreach (WindowMaterialSurface surface in surfaces)
+            _windowZones |= surface.Zone & visibleZones & settings.Zones;
+        bool wantsPopups = settings.Includes(WindowMaterialZones.Popups);
         WindowMaterialUnavailable unavailable = settings.WantsBackdrop ? _capabilities.Unavailable(settings.Mode) : default;
-        if (!settings.WantsBackdrop || unavailable != WindowMaterialUnavailable.None)
+        if (!settings.WantsBackdrop || unavailable != WindowMaterialUnavailable.None
+            || (_windowZones == WindowMaterialZones.None && !wantsPopups))
         {
             Stop();
             Publish(new(None, unavailable));
@@ -63,70 +86,102 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
             if (_platformSettings != null) _platformSettings.ColorValuesChanged += OnColorValuesChanged;
             _timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(2) };
             _timer.Tick += OnTimerTick;
+            UpdateTint();
         }
+        else if (settingsChanged) UpdateTint();
+        if (wantsPopups)
+        {
+            if (_popups == null)
+            {
+                _popups = new(window, RefreshEnvironment);
+                _popups.AttachOpenPopups();
+            }
+        }
+        else ReleasePopups();
         RefreshEnvironment();
-        // The slider and grain can change while the compositor level remains the same.
-        RefreshPalette();
     }
 
     private void RefreshEnvironment()
     {
         if (_timer == null || window.PlatformImpl == null) return;
+        if (_alpha == byte.MaxValue || (_windowZones == WindowMaterialZones.None && _popups?.HasOpenPopup != true))
+        {
+            RefreshSurfaces(WindowMaterialPolicy.Opaque);
+            Publish(new(None));
+            return;
+        }
         WindowMaterialPause pause = window.WindowState == WindowState.FullScreen ? WindowMaterialPause.Fullscreen
-            : WindowMaterialSystem.ReadEnvironment(_settings.DisableOnBatteryOrRdp).Pause(_settings, fullscreen: false);
+            : ReadEnvironment(_settings.DisableOnBatteryOrRdp).Pause(_settings, fullscreen: false);
         if (pause != WindowMaterialPause.None)
         {
-            RestoreOpaqueSurfaces();
-            SetHints(WindowMaterialPolicy.Opaque);
+            RefreshSurfaces(WindowMaterialPolicy.Opaque);
             Publish(new(None, Pause: pause));
             return;
         }
-        SetHints(WindowMaterialPolicy.Hints(_settings.Mode, _capabilities));
-        RefreshActual();
+
+        var hints = WindowMaterialPolicy.Hints(_settings.Mode, _capabilities);
+        WindowTransparencyLevel active = RefreshSurfaces(hints);
+        Publish(new(active, Fallback: active != WindowMaterialPolicy.PreferredLevel(_settings.Mode, _capabilities.Platform, hints)));
+    }
+
+    private WindowTransparencyLevel RefreshSurfaces(IReadOnlyList<WindowTransparencyLevel> hints)
+    {
+        var windowHints = _windowZones == WindowMaterialZones.None ? WindowMaterialPolicy.Opaque : hints;
+        if (ReferenceEquals(windowHints, WindowMaterialPolicy.Opaque)) RestoreOpaqueSurfaces();
+        SetHints(windowHints);
+        WindowLevel = WindowMaterialPolicy.EffectiveLevel(windowHints, window.ActualTransparencyLevel);
+        if (WindowLevel == None) RestoreOpaqueSurfaces();
+        else PaintSurfaces(_windowZones, MaterialBrush());
+
+        WindowTransparencyLevel popupLevel = None;
+        if (_popups?.HasOpenPopup == true)
+            popupLevel = _popups.Refresh(hints, ReferenceEquals(hints, WindowMaterialPolicy.Opaque) ? null : MaterialBrush());
+        return WindowLevel != None ? WindowLevel : popupLevel;
     }
 
     private void SetHints(IReadOnlyList<WindowTransparencyLevel> hints)
     {
-        if (ReferenceEquals(hints, _hints)) return;
-        _hints = hints;
+        if (ReferenceEquals(hints, _windowHints)) return;
+        _windowHints = hints;
         if (window.PlatformImpl == null) return;
         _settingHint = true;
         try { window.TransparencyLevelHint = hints; }
         finally { _settingHint = false; }
     }
 
-    private void RefreshActual()
-    {
-        if (ReferenceEquals(_hints, WindowMaterialPolicy.Opaque)) return;
-        var actual = WindowMaterialPolicy.EffectiveLevel(_hints, window.ActualTransparencyLevel);
-        if (actual == None) RestoreOpaqueSurfaces();
-        else if (_surfaceOverrides == null) RefreshPalette();
-        Publish(new(actual, Fallback: actual != WindowMaterialPolicy.PreferredLevel(_settings.Mode, _capabilities.Platform, _hints)));
-    }
-
     private void Publish(WindowMaterialState state)
     {
-        // An opaque platform fallback can wake us through ActualTransparencyLevelChanged.
-        // Poll power and session state only while an effect is active or paused.
         if (window.IsVisible && (state.Level != None || state.Pause != WindowMaterialPause.None)) _timer?.Start();
         else _timer?.Stop();
-        if (State == state) return;
+        // WindowLevel can change while a popup achieves the same state as the window.
+        if (State == state && _reportedWindowLevel == WindowLevel) return;
+        _reportedWindowLevel = WindowLevel;
         State = state;
         levelChanged();
     }
 
     private void Stop()
     {
-        if (_timer == null) return;
-        _timer.Stop();
-        _timer.Tick -= OnTimerTick;
-        _timer = null;
-        if (_platformSettings != null) _platformSettings.ColorValuesChanged -= OnColorValuesChanged;
-        _platformSettings = null;
-        window.PropertyChanged -= OnWindowPropertyChanged;
-        window.ResourcesChanged -= OnResourcesChanged;
+        if (_timer != null)
+        {
+            _timer.Stop();
+            _timer.Tick -= OnTimerTick;
+            _timer = null;
+            if (_platformSettings != null) _platformSettings.ColorValuesChanged -= OnColorValuesChanged;
+            _platformSettings = null;
+            window.PropertyChanged -= OnWindowPropertyChanged;
+            window.ResourcesChanged -= OnResourcesChanged;
+        }
+        ReleasePopups();
         RestoreOpaqueSurfaces();
         SetHints(WindowMaterialPolicy.Opaque);
+        WindowLevel = None;
+    }
+
+    private void ReleasePopups()
+    {
+        _popups?.Dispose();
+        _popups = null;
     }
 
     public void Dispose() => Stop();
@@ -138,7 +193,7 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
         if (change.Property == TopLevel.ActualTransparencyLevelProperty && !_settingHint)
             Dispatcher.UIThread.Post(RefreshEnvironment, DispatcherPriority.Send);
         else if (change.Property == Window.WindowStateProperty) RefreshEnvironment();
-        else if (change.Property == TopLevel.ActualThemeVariantProperty) RefreshPalette();
+        else if (change.Property == TopLevel.ActualThemeVariantProperty) OnPaletteChanged();
         else if (change.Property == Visual.IsVisibleProperty)
         {
             if (window.IsVisible) RefreshEnvironment();
@@ -152,104 +207,76 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
         else Dispatcher.UIThread.Post(RefreshEnvironment);
     }
 
-    private void OnResourcesChanged(object? sender, ResourcesChangedEventArgs e) => RefreshPalette();
+    private void OnResourcesChanged(object? sender, ResourcesChangedEventArgs e) => OnPaletteChanged();
 
-    private void RefreshPalette()
+    private void OnPaletteChanged()
     {
-        if (WindowMaterialPolicy.EffectiveLevel(_hints, window.ActualTransparencyLevel) == None) return;
+        bool wasOpaque = _alpha == byte.MaxValue;
+        UpdateTint();
+        if (wasOpaque != (_alpha == byte.MaxValue)) RefreshEnvironment();
+    }
+
+    private void UpdateTint()
+    {
         bool dark = window.ActualThemeVariant == ThemeVariant.Dark;
         Color background = ResolveColor("Workspace.Background", dark ? Colors.Black : Colors.White);
         Color text = ResolveColor("Workspace.Text", dark ? Colors.White : Colors.Black);
-        byte alpha = WindowMaterialPolicy.ContrastSafeAlpha(background, _settings, text,
+        _alpha = WindowMaterialPolicy.ContrastSafeAlpha(background, _settings, text,
             ResolveColor("Workspace.Muted", text), ResolveColor("Workspace.Accent", text));
-        if (alpha == byte.MaxValue)
-        {
-            RestoreOpaqueSurfaces();
-            return;
-        }
-
         _tint ??= new SolidColorBrush();
-        _tint.Color = Color.FromArgb(alpha, background.R, background.G, background.B);
-        if (_surfaceOverrides == null)
-        {
-            // Disposable overrides restore the original dynamic resources, including
-            // the different caption/nav brushes, not just an opaque version of the tint.
-            List<IDisposable> overrides = _surfaceOverrides = [];
-            Keep(window.SetValue(Window.BackgroundProperty, Brushes.Transparent, BindingPriority.Animation));
-            Keep(root.SetValue(Panel.BackgroundProperty, _tint, BindingPriority.Animation));
-            foreach (Border border in chrome)
-                Keep(border.SetValue(Border.BackgroundProperty, Brushes.Transparent, BindingPriority.Animation));
-
-            void Keep(IDisposable? value) { if (value != null) overrides.Add(value); }
-        }
-        if (_settings.Grain && _grain == null)
-        {
-            _grain = [];
-            if (Workspace != null && !_tintWorkspace)
-            {
-                // Keep the tile out of the scrolling work area altogether.
-                foreach (Border border in chrome)
-                    AddGrain(Grid.GetRow(border), Grid.GetRowSpan(border), Grid.GetColumn(border), Grid.GetColumnSpan(border));
-            }
-            else AddGrain(0, Math.Max(1, root.RowDefinitions.Count), 0, Math.Max(1, root.ColumnDefinitions.Count));
-        }
-        else if (!_settings.Grain) RemoveGrain();
-
-        if (Workspace != null && !_tintWorkspace)
-        {
-            _matte.Color = Color.FromRgb(background.R, background.G, background.B);
-            _workspaceMatte ??= Workspace.SetValue(Panel.BackgroundProperty, _matte, BindingPriority.Animation);
-        }
-        else RemoveWorkspaceMatte();
+        _tint.Color = Color.FromArgb(_alpha, background.R, background.G, background.B);
     }
 
-    private readonly SolidColorBrush _matte = new();
+    private IBrush MaterialBrush() => _settings.Grain ? _grain ??= CreateGrain(_tint!) : _tint!;
 
-    private void AddGrain(int row, int rowSpan, int column, int columnSpan)
+    private void PaintSurfaces(WindowMaterialZones zones, IBrush brush)
     {
-        var tile = new Border { Background = GrainTile.Brush, IsHitTestVisible = false, ZIndex = -1 };
-        Grid.SetRow(tile, row);
-        Grid.SetRowSpan(tile, rowSpan);
-        Grid.SetColumn(tile, column);
-        Grid.SetColumnSpan(tile, columnSpan);
-        _grain!.Add(tile);
-        root.Children.Add(tile);
+        if (_paintedZones == zones && ReferenceEquals(_brush, brush)) return;
+        RestoreOpaqueSurfaces();
+        _paintedZones = zones;
+        _brush = brush;
+        _surfaceOverrides = [];
+        Keep(window.SetValue(Window.BackgroundProperty, Brushes.Transparent, BindingPriority.Animation));
+        Keep(root.SetValue(Panel.BackgroundProperty, Brushes.Transparent, BindingPriority.Animation));
+        foreach (WindowMaterialSurface surface in surfaces)
+            if ((zones & surface.Zone) != 0) Keep(surface.Paint(brush));
+
+        void Keep(IDisposable? value) { if (value != null) _surfaceOverrides.Add(value); }
+    }
+
+    private void RestoreOpaqueSurfaces()
+    {
+        if (_surfaceOverrides == null) return;
+        // Restore the chrome colours before covering them with the opaque window backing.
+        for (int i = _surfaceOverrides.Count - 1; i >= 0; i--) _surfaceOverrides[i].Dispose();
+        _surfaceOverrides = null;
+        _paintedZones = WindowMaterialZones.None;
+        _brush = null;
     }
 
     private Color ResolveColor(string key, Color fallback) =>
         window.TryFindResource(key, window.ActualThemeVariant, out object? value) && value is ISolidColorBrush brush
             ? brush.Color : fallback;
 
-    private void RestoreOpaqueSurfaces()
+    private static DrawingBrush CreateGrain(IBrush tint)
     {
-        RemoveGrain();
-        RemoveWorkspaceMatte();
-        if (_surfaceOverrides == null) return;
-        foreach (IDisposable value in _surfaceOverrides) value.Dispose();
-        _surfaceOverrides = null;
-    }
-
-    private void RemoveGrain()
-    {
-        if (_grain == null) return;
-        foreach (Border tile in _grain) root.Children.Remove(tile);
-        _grain = null;
-    }
-
-    private void RemoveWorkspaceMatte()
-    {
-        _workspaceMatte?.Dispose();
-        _workspaceMatte = null;
+        var rectangle = new RectangleGeometry(new Rect(0, 0, GrainTile.Size, GrainTile.Size));
+        var drawing = new DrawingGroup();
+        drawing.Children.Add(new GeometryDrawing { Geometry = rectangle, Brush = tint });
+        drawing.Children.Add(new GeometryDrawing { Geometry = rectangle, Brush = GrainTile.Brush });
+        return new DrawingBrush
+        {
+            Drawing = drawing, TileMode = TileMode.Tile, Stretch = Stretch.None,
+            DestinationRect = new RelativeRect(0, 0, GrainTile.Size, GrainTile.Size, RelativeUnit.Absolute),
+        };
     }
 
     private static class GrainTile
     {
-        private const int Size = 128;
-        // One immutable tile per process, allocated only on first use. No frame work.
+        internal const int Size = 128;
         internal static readonly IBrush Brush = new ImageBrush(Create())
         {
-            TileMode = TileMode.Tile, Stretch = Stretch.None, Opacity = WindowMaterialPolicy.GrainOpacity,
-            DestinationRect = new RelativeRect(0, 0, Size, Size, RelativeUnit.Absolute),
+            Stretch = Stretch.None, Opacity = WindowMaterialPolicy.GrainOpacity,
         };
 
         private static WriteableBitmap Create()

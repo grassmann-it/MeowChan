@@ -14,6 +14,7 @@ public partial class SettingsEditor
 {
     private WindowMaterialChoice? _selectedWindowMaterial;
     private int _windowMaterialOpacity = OpacityDefault;
+    private WindowMaterialZones _windowMaterialZones = DefaultZones;
     private bool _windowMaterialGrain = GrainDefault;
     private bool _disableEffectsOnBatteryOrRdp = DisableOnBatteryOrRdpDefault;
     private WindowMaterialState _windowMaterialState = WindowMaterialState.Opaque;
@@ -73,6 +74,50 @@ public partial class SettingsEditor
         }
     }
 
+    public bool WindowMaterialTitleBar
+    {
+        get => HasWindowMaterialZone(WindowMaterialZones.TitleBar);
+        set => SetWindowMaterialZone(WindowMaterialZones.TitleBar, value);
+    }
+
+    public bool WindowMaterialNavigation
+    {
+        get => HasWindowMaterialZone(WindowMaterialZones.Navigation);
+        set => SetWindowMaterialZone(WindowMaterialZones.Navigation, value);
+    }
+
+    public bool WindowMaterialDocks
+    {
+        get => HasWindowMaterialZone(WindowMaterialZones.Docks);
+        set => SetWindowMaterialZone(WindowMaterialZones.Docks, value);
+    }
+
+    public bool WindowMaterialPopups
+    {
+        get => HasWindowMaterialZone(WindowMaterialZones.Popups);
+        set => SetWindowMaterialZone(WindowMaterialZones.Popups, value);
+    }
+
+    public bool WindowMaterialSettingsAndAbout
+    {
+        get => HasWindowMaterialZone(WindowMaterialZones.SettingsAndAbout);
+        set => SetWindowMaterialZone(WindowMaterialZones.SettingsAndAbout, value);
+    }
+
+    private bool HasWindowMaterialZone(WindowMaterialZones zone) => (_windowMaterialZones & zone) != 0;
+
+    private void SetWindowMaterialZone(WindowMaterialZones zone, bool enabled) =>
+        SetWindowMaterialZones(enabled ? _windowMaterialZones | zone : _windowMaterialZones & ~zone);
+
+    private void SetWindowMaterialZones(WindowMaterialZones zones)
+    {
+        if (_windowMaterialZones == zones) return;
+        _windowMaterialZones = zones;
+        Raise([nameof(WindowMaterialTitleBar), nameof(WindowMaterialNavigation), nameof(WindowMaterialDocks),
+            nameof(WindowMaterialPopups), nameof(WindowMaterialSettingsAndAbout)]);
+        UpdateWindowMaterialPreview();
+    }
+
     public bool DisableEffectsOnBatteryOrRdp
     {
         get => _disableEffectsOnBatteryOrRdp;
@@ -92,6 +137,13 @@ public partial class SettingsEditor
     public string WindowMaterialEffectsLabel => Texts.T(MaterialText + "effects");
     public string WindowMaterialLabel => Texts.T(MaterialText + "label");
     public string WindowMaterialHint => Texts.T(MaterialText + "hint");
+    public string WindowMaterialZonesLabel => Texts.T(MaterialText + "zones");
+    public string WindowMaterialZonesHint => Texts.T(MaterialText + "zonesHint");
+    public string WindowMaterialTitleBarLabel => WindowMaterialTexts.Zone(WindowMaterialZones.TitleBar);
+    public string WindowMaterialNavigationLabel => WindowMaterialTexts.Zone(WindowMaterialZones.Navigation);
+    public string WindowMaterialDocksLabel => WindowMaterialTexts.Zone(WindowMaterialZones.Docks);
+    public string WindowMaterialPopupsLabel => WindowMaterialTexts.Zone(WindowMaterialZones.Popups);
+    public string WindowMaterialSettingsAndAboutLabel => WindowMaterialTexts.Zone(WindowMaterialZones.SettingsAndAbout);
     public string WindowMaterialPlatformHint => WindowMaterialTexts.PlatformHint;
     public string WindowMaterialOpacityLabel => Texts.T(MaterialText + "tint");
     public string WindowMaterialOpacityHint => Texts.T(MaterialText + "percent", _windowMaterialOpacity, OpacityMinimum, OpacityMaximum, OpacityDefault)
@@ -104,12 +156,14 @@ public partial class SettingsEditor
     public string WindowMaterialDemoLabel => Texts.T(MaterialText + "demo");
 
     internal WindowMaterialPreferences WindowMaterialDraft =>
-        new(Parse(SelectedWindowMaterial?.Value ?? _config.WindowMaterial), _windowMaterialOpacity, _windowMaterialGrain, _disableEffectsOnBatteryOrRdp);
+        new(Parse(SelectedWindowMaterial?.Value ?? _config.WindowMaterial), _windowMaterialOpacity, _windowMaterialGrain,
+            _disableEffectsOnBatteryOrRdp, _windowMaterialZones);
 
     private void LoadWindowMaterialDraft(Config config)
     {
         if (WindowMaterialChoices.Count == 0) RefreshWindowMaterialChoices(config.WindowMaterial);
         else SelectWindowMaterial(WindowMaterialChoices.First(item => item.Value == config.WindowMaterial));
+        SetWindowMaterialZones(config.WindowMaterialZoneMask);
         WindowMaterialOpacity = config.WindowMaterialOpacity;
         WindowMaterialGrain = config.WindowMaterialGrain;
         DisableEffectsOnBatteryOrRdp = config.DisableEffectsOnBatteryOrRdp;
@@ -135,6 +189,8 @@ public partial class SettingsEditor
     {
         RefreshWindowMaterialChoices(SelectedWindowMaterial?.Value ?? _config.WindowMaterial);
         Raise([nameof(WindowMaterialEffectsLabel), nameof(WindowMaterialLabel), nameof(WindowMaterialHint), nameof(WindowMaterialPlatformHint),
+            nameof(WindowMaterialZonesLabel), nameof(WindowMaterialZonesHint), nameof(WindowMaterialTitleBarLabel), nameof(WindowMaterialNavigationLabel),
+            nameof(WindowMaterialDocksLabel), nameof(WindowMaterialPopupsLabel), nameof(WindowMaterialSettingsAndAboutLabel),
             nameof(WindowMaterialOpacityLabel), nameof(WindowMaterialOpacityHint), nameof(WindowMaterialGrainLabel),
             nameof(WindowMaterialGrainHint), nameof(WindowMaterialPowerLabel), nameof(WindowMaterialPowerHint),
             nameof(WindowMaterialStatus), nameof(WindowMaterialDemoLabel)]);

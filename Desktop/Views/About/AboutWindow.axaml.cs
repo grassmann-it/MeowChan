@@ -101,9 +101,16 @@ public partial class AboutWindow : Window
 
     internal void ApplyWindowMaterial(WindowMaterialPreferences settings)
     {
-        if (!settings.WantsBackdrop) return;
-        _windowMaterial ??= new(this, AboutRoot, () => { }, AppCaption.MaterialFrame);
-        _windowMaterial.Update(settings);
+        if (!settings.WantsBackdrop)
+        {
+            _windowMaterial?.Dispose();
+            _windowMaterial = null;
+            return;
+        }
+        _windowMaterial ??= new(this, AboutRoot, () => { },
+            new(WindowMaterialZones.TitleBar, AppCaption.MaterialFrame), new(WindowMaterialZones.SettingsAndAbout, AboutBody));
+        var visible = WindowMaterialZones.SettingsAndAbout | (AppCaption.IsVisible ? WindowMaterialZones.TitleBar : WindowMaterialZones.None);
+        _windowMaterial.Update(settings, visible);
     }
 
     private void ApplyTexts()

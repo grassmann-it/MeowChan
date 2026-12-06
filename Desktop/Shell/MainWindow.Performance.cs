@@ -87,7 +87,7 @@ public partial class MainWindow
 
     private void RefreshWindowMaterialPerformance() =>
         _perfMonitor?.SetWindowMaterialLevel(PerformanceMonitorClaim == PerformanceMonitorMode.Visible
-            ? _windowMaterial?.State.Level ?? WindowTransparencyLevel.None
+            ? _windowMaterial?.WindowLevel ?? WindowTransparencyLevel.None
             : WindowTransparencyLevel.None);
 
     private void OnPerformanceSampled() => Volatile.Read(ref _perfUpdate)?.Request();

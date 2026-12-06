@@ -9,12 +9,48 @@ namespace MeowChan.Desktop;
 internal enum WindowMaterialMode { Off, Automatic, Mica, MicaAlt, Acrylic, Blur, Transparent }
 internal enum WindowMaterialPlatform { Windows, Mac, Linux, Other }
 
-internal readonly record struct WindowMaterialPreferences(WindowMaterialMode Mode, int Opacity, bool Grain, bool DisableOnBatteryOrRdp)
+[Flags]
+internal enum WindowMaterialZones
+{
+    None = 0,
+    TitleBar = 1 << 0,
+    Navigation = 1 << 1,
+    Docks = 1 << 2,
+    Popups = 1 << 3,
+    SettingsAndAbout = 1 << 4,
+}
+
+internal readonly record struct WindowMaterialPreferences(WindowMaterialMode Mode, int Opacity, bool Grain, bool DisableOnBatteryOrRdp,
+    WindowMaterialZones Zones = WindowMaterialPreferences.DefaultZones)
 {
     internal const int OpacityMinimum = 50, OpacityDefault = 80, OpacityMaximum = 100;
     internal const bool GrainDefault = true, DisableOnBatteryOrRdpDefault = true;
+    internal const WindowMaterialZones DefaultZones = WindowMaterialZones.TitleBar | WindowMaterialZones.Navigation | WindowMaterialZones.Popups;
+    internal const WindowMaterialZones AllZones = DefaultZones | WindowMaterialZones.Docks | WindowMaterialZones.SettingsAndAbout;
 
-    internal bool WantsBackdrop => Mode != WindowMaterialMode.Off && Opacity < OpacityMaximum;
+    internal bool WantsBackdrop => Mode != WindowMaterialMode.Off && Opacity < OpacityMaximum && (Zones & AllZones) != WindowMaterialZones.None;
+    internal bool Includes(WindowMaterialZones zone) => (Zones & zone) != WindowMaterialZones.None;
+
+    internal static WindowMaterialZones ParseZones(string? value)
+    {
+        if (string.Equals(value?.Trim(), nameof(WindowMaterialZones.None), StringComparison.OrdinalIgnoreCase))
+            return WindowMaterialZones.None;
+
+        WindowMaterialZones zones = WindowMaterialZones.None;
+        foreach (string name in (value ?? "").Split(',', StringSplitOptions.TrimEntries))
+        {
+            zones |= name.ToUpperInvariant() switch
+            {
+                "TITLEBAR" => WindowMaterialZones.TitleBar,
+                "NAVIGATION" => WindowMaterialZones.Navigation,
+                "DOCKS" => WindowMaterialZones.Docks,
+                "POPUPS" => WindowMaterialZones.Popups,
+                "SETTINGSANDABOUT" => WindowMaterialZones.SettingsAndAbout,
+                _ => WindowMaterialZones.None,
+            };
+        }
+        return zones == WindowMaterialZones.None ? DefaultZones : zones;
+    }
 
     internal static WindowMaterialMode Parse(string? value)
     {
@@ -26,7 +62,8 @@ internal readonly record struct WindowMaterialPreferences(WindowMaterialMode Mod
     }
 
     internal static WindowMaterialPreferences FromConfig(Config config) =>
-        new(Parse(config.WindowMaterial), config.WindowMaterialOpacity, config.WindowMaterialGrain, config.DisableEffectsOnBatteryOrRdp);
+        new(Parse(config.WindowMaterial), config.WindowMaterialOpacity, config.WindowMaterialGrain, config.DisableEffectsOnBatteryOrRdp,
+            config.WindowMaterialZoneMask);
 
     internal void ApplyTo(Config config)
     {
@@ -34,6 +71,7 @@ internal readonly record struct WindowMaterialPreferences(WindowMaterialMode Mod
         config.WindowMaterialOpacity = Opacity;
         config.WindowMaterialGrain = Grain;
         config.DisableEffectsOnBatteryOrRdp = DisableOnBatteryOrRdp;
+        config.WindowMaterialZones = (Zones & AllZones).ToString();
     }
 }
 

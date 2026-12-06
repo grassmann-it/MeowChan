@@ -2725,6 +2725,7 @@ namespace MeowChan
                 GalleryFitMode = GalleryFitMode,
                 GalleryBackground = GalleryBackground,
                 WindowMaterial = WindowMaterial,
+                WindowMaterialZones = WindowMaterialZones,
                 WindowMaterialOpacity = WindowMaterialOpacity,
                 WindowMaterialGrain = WindowMaterialGrain,
                 DisableEffectsOnBatteryOrRdp = DisableEffectsOnBatteryOrRdp,
@@ -3120,6 +3121,7 @@ namespace MeowChan
             GalleryFitMode = source.GalleryFitMode;
             GalleryBackground = source.GalleryBackground;
             WindowMaterial = source.WindowMaterial;
+            WindowMaterialZones = source.WindowMaterialZones;
             WindowMaterialOpacity = source.WindowMaterialOpacity;
             WindowMaterialGrain = source.WindowMaterialGrain;
             DisableEffectsOnBatteryOrRdp = source.DisableEffectsOnBatteryOrRdp;
@@ -3459,6 +3461,7 @@ namespace MeowChan
             GalleryWheelMode = source.GalleryWheelMode;
             GalleryBackground = source.GalleryBackground;
             WindowMaterial = source.WindowMaterial;
+            WindowMaterialZones = source.WindowMaterialZones;
             WindowMaterialOpacity = source.WindowMaterialOpacity;
             WindowMaterialGrain = source.WindowMaterialGrain;
             DisableEffectsOnBatteryOrRdp = source.DisableEffectsOnBatteryOrRdp;

@@ -1,4 +1,5 @@
 using MeowChan.Desktop;
+using static MeowChan.Desktop.WindowMaterialZones;
 
 namespace MeowChan;
 
@@ -15,8 +16,14 @@ public partial class MainWindow
         if (settings.WantsBackdrop)
         {
             _windowMaterial ??= new(this, WorkspaceRoot, RefreshWindowMaterialStatus,
-                WorkspaceTitleBarFrame, WorkspaceNavigation) { Workspace = WorkspacePages };
-            _windowMaterial.Update(settings, tintWorkspace: editor != null);
+                new(TitleBar, WorkspaceTitleBarFrame), new(Navigation, WorkspaceNavigation),
+                new(Docks, WorkspaceStatusBar), new(SettingsAndAbout, WorkspacePages));
+            WindowMaterialZones visible = None;
+            if (WorkspaceTitleBarFrame.IsVisible && !TitleBarFloats) visible |= TitleBar;
+            if (!FooterCovered && WorkspaceNavigation.IsVisible) visible |= Navigation;
+            if (!FooterCovered && WorkspaceStatusBar.IsVisible) visible |= Docks;
+            if (!FooterCovered && editor != null) visible |= SettingsAndAbout;
+            _windowMaterial.Update(settings, visible);
         }
         else ReleaseWindowMaterial();
         RefreshWindowMaterialStatus();
