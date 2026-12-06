@@ -3208,6 +3208,18 @@
                             </StackPanel>
                             </Grid>
                         </Border>
+                        <Border Classes="settings-divider">
+                            <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                                <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                    <TextBlock x:Name="PerfUnattributedReadThresholdMiBFieldLabel" Text="{Binding PerfUnattributedReadThresholdMiBLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding PerfUnattributedReadThresholdMiBHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                    <desktop:SettingsNumberInput x:Name="PerfUnattributedReadThresholdMiBInput" Value="{Binding PerfUnattributedReadThresholdMiB, Mode=TwoWay}" Minimum="1" Maximum="16384" Increment="1" AutomationProperties.LabeledBy="{Binding ElementName=PerfUnattributedReadThresholdMiBFieldLabel}" AutomationProperties.Name="{Binding PerfUnattributedReadThresholdMiBLabel}" AutomationProperties.HelpText="{Binding PerfUnattributedReadThresholdMiBHelp}" />
+                                    <TextBlock x:Name="PerfUnattributedReadThresholdMiBInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
                     </StackPanel>
                         </StackPanel>
                     </Expander>

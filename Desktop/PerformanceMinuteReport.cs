@@ -6,6 +6,7 @@ using System.IO;
 using System.Security;
 using System.Text;
 using System.Threading;
+using MeowChan.Desktop.Performance;
 using MeowChan.Desktop.Stats;
 using MeowChan.Diagnostics;
 using MeowChan.Http;
@@ -170,7 +171,8 @@ internal readonly record struct PerformanceMinuteReading(
     TransferMeterTotals Transfer,
     QueueOccupancyReading Queue,
     GcAndProcessReading Runtime,
-    PluginWorkerResourceSample Workers);
+    PluginWorkerResourceSample Workers,
+    ProcessDiskReadCounter? ProcessDiskRead = null);
 
 /// <summary>Aggregated summary of <see cref="PerformanceDiagnostics"/> phases recorded during one window.</summary>
 internal readonly record struct PerformancePhaseSummary(
@@ -342,8 +344,11 @@ internal readonly record struct PerformanceMinuteDelta(
     long WorkerRssBytes,
     long WorkerCpuMs,
     long WorkerTempBytes,
-    PerformancePhaseSummary Phases)
+    PerformancePhaseSummary Phases,
+    ProcessDiskReadDelta? ProcessDiskRead)
 {
+    internal long? UnattributedDiskReadBytes => ProcessDiskRead?.UnattributedBytes(Transfer.DiskRead);
+
     internal static PerformanceMinuteDelta Between(PerformanceMinuteReading previous, PerformanceMinuteReading current,
         PerformancePhaseSnapshot phaseDelta, bool isFinal)
     {
@@ -391,7 +396,8 @@ internal readonly record struct PerformanceMinuteDelta(
             WorkerRssBytes: current.Workers.RssBytes,
             WorkerCpuMs: Math.Max(0L, current.Workers.CpuMs - previous.Workers.CpuMs),
             WorkerTempBytes: current.Workers.TemporaryBytes,
-            Phases: PerformancePhaseSummary.FromSnapshot(phaseDelta));
+            Phases: PerformancePhaseSummary.FromSnapshot(phaseDelta),
+            ProcessDiskRead: elapsedSeconds > 0 ? current.ProcessDiskRead?.Since(previous.ProcessDiskRead) : null);
     }
 }
 
@@ -416,7 +422,8 @@ internal static class PerformanceMinuteFormatter
         + "\tproc_rss_mib\tproc_cpu_pct\tproc_threads\ttp_threads\ttp_queue"
         + "\tworkers\tworker_slots\tworker_rss_mib\tworker_cpu_ms\tworker_temp_mib\tworker_calls\tworker_err\tworker_starts"
         + "\tdiag_events\tdiag_proj_count\tdiag_proj_ms\tdiag_work_cache_count\tdiag_work_cache_ms"
-        + "\tdiag_work_sql_count\tdiag_work_sql_ms\tdiag_queue_count\tdiag_queue_ms\tdiag_hashes\tdiag_manifests\tdiag_top";
+        + "\tdiag_work_sql_count\tdiag_work_sql_ms\tdiag_queue_count\tdiag_queue_ms\tdiag_hashes\tdiag_manifests\tdiag_top"
+        + "\tproc_disk_read_mib\tdisk_read_unattributed_mib\tproc_disk_read_source";
 
     /// <summary>Compact binary unit token with no embedded space (e.g. <c>0B</c>, <c>512KiB</c>, <c>64.0MiB</c>, <c>1.5GiB</c>).</summary>
     internal static string FormatSize(long bytes) =>
@@ -425,6 +432,10 @@ internal static class PerformanceMinuteFormatter
     /// <summary>Binary MiB (1 MiB = 1,048,576 B) formatted in invariant culture for numeric TSV columns.</summary>
     internal static string FormatMiB(long bytes) =>
         (Math.Max(0L, bytes) / 1048576.0).ToString("0.##", CultureInfo.InvariantCulture);
+
+    private static string ProcessDiskReadTokens(in PerformanceMinuteDelta d) => d.ProcessDiskRead is { } read
+        ? $" proc_disk_read={FormatSize(read.Bytes)} disk_read_unattributed={FormatSize(read.UnattributedBytes(d.Transfer.DiskRead))} proc_disk_read_source={read.SourceId}"
+        : "";
 
     internal static string FormatMinuteLine(in PerformanceMinuteDelta d)
     {
@@ -455,7 +466,8 @@ internal static class PerformanceMinuteFormatter
             + $"diag_work_cache={d.Phases.WorkCacheCount}/{d.Phases.WorkCacheMs:0.0}ms "
             + $"diag_work_sql={d.Phases.WorkSqlCount}/{d.Phases.WorkSqlMs:0.0}ms "
             + $"diag_queue={d.Phases.QueueWorkerCount}/{d.Phases.QueueWorkerMs:0.0}ms "
-            + $"diag_hashes={d.Phases.FileHashes} diag_manifests={d.Phases.ManifestOps} diag_top={d.Phases.TopPhases}");
+            + $"diag_hashes={d.Phases.FileHashes} diag_manifests={d.Phases.ManifestOps} diag_top={d.Phases.TopPhases}")
+            + ProcessDiskReadTokens(in d);
     }
 
     internal static string FormatSessionLine(PerformanceMinuteReading start, PerformanceMinuteReading end,
@@ -477,7 +489,8 @@ internal static class PerformanceMinuteFormatter
             + $"gc_alloc={FormatSize(session.GcAllocatedBytes)} gc_g0={session.GcGen0} gc_g1={session.GcGen1} gc_g2={session.GcGen2} gc_pause_ms={session.GcPauseMs} "
             + $"trim_runs={session.TrimRuns} trim_post={session.TrimPostBurstRuns} "
             + $"worker_calls={session.Work.PluginCalls} worker_err={session.Work.PluginCallErrors} worker_starts={session.Work.PluginWorkerStarts} "
-            + $"diag_events={session.Phases.TotalEvents} diag_top={session.Phases.TopPhases}");
+            + $"diag_events={session.Phases.TotalEvents} diag_top={session.Phases.TopPhases}")
+            + ProcessDiskReadTokens(in session);
     }
 
     internal static string FormatTsvRow(in PerformanceMinuteDelta d)
@@ -496,7 +509,9 @@ internal static class PerformanceMinuteFormatter
             + $"\t{FormatMiB(d.ProcessRssBytes)}\t{d.ProcessCpuPct:0.0}\t{d.ProcessThreads}\t{d.ThreadPoolThreads}\t{d.ThreadPoolQueue}"
             + $"\t{d.Workers}\t{d.WorkerSlots}\t{FormatMiB(d.WorkerRssBytes)}\t{d.WorkerCpuMs}\t{FormatMiB(d.WorkerTempBytes)}\t{d.Work.PluginCalls}\t{d.Work.PluginCallErrors}\t{d.Work.PluginWorkerStarts}"
             + $"\t{d.Phases.TotalEvents}\t{d.Phases.ProjectionCount}\t{d.Phases.ProjectionMs:0.0}\t{d.Phases.WorkCacheCount}\t{d.Phases.WorkCacheMs:0.0}"
-            + $"\t{d.Phases.WorkSqlCount}\t{d.Phases.WorkSqlMs:0.0}\t{d.Phases.QueueWorkerCount}\t{d.Phases.QueueWorkerMs:0.0}\t{d.Phases.FileHashes}\t{d.Phases.ManifestOps}\t{d.Phases.TopPhases}");
+            + $"\t{d.Phases.WorkSqlCount}\t{d.Phases.WorkSqlMs:0.0}\t{d.Phases.QueueWorkerCount}\t{d.Phases.QueueWorkerMs:0.0}\t{d.Phases.FileHashes}\t{d.Phases.ManifestOps}\t{d.Phases.TopPhases}"
+            + $"\t{(d.ProcessDiskRead is { } read ? FormatMiB(read.Bytes) : "")}"
+            + $"\t{(d.UnattributedDiskReadBytes is long bytes ? FormatMiB(bytes) : "")}\t{d.ProcessDiskRead?.SourceId}");
     }
 }
 
@@ -527,9 +542,17 @@ internal static class PerformanceMinuteFileWriter
             if (Path.GetDirectoryName(path) is { Length: > 0 } directory)
                 Directory.CreateDirectory(directory);
 
-            using FileStream stream = new(path, FileMode.OpenOrCreate, FileAccess.Write, FileShare.Read);
-            stream.Seek(0, SeekOrigin.End);
+            using FileStream stream = new(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read);
             bool writeHeader = stream.Length == 0;
+            if (!writeHeader)
+            {
+                using StreamReader reader = new(stream, Utf8NoBom, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
+                Span<char> header = stackalloc char[PerformanceMinuteFormatter.TsvHeader.Length];
+                if (reader.ReadBlock(header) != header.Length || !header.SequenceEqual(PerformanceMinuteFormatter.TsvHeader.AsSpan())
+                    || reader.Read() is not ('\n' or '\r'))
+                    throw new IOException("Performance TSV schema does not match; use a new file.");
+            }
+            stream.Seek(0, SeekOrigin.End);
             using StreamWriter writer = new(stream, Utf8NoBom, bufferSize: 4096, leaveOpen: true);
             writer.NewLine = "\n";
             if (writeHeader) writer.WriteLine(PerformanceMinuteFormatter.TsvHeader);

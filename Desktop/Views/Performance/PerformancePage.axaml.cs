@@ -188,6 +188,7 @@ public partial class PerformancePage : UserControl, IDisposable
         RecordingSummaryText.Text = Texts.T("perf.recording.waiting");
         CpuValue.Text = MemoryRssValue.Text = MemoryHeapValue.Text = Dash;
         DiskReadValue.Text = DiskWriteValue.Text = Dash;
+        ApplyProcessDiskRead(default, false);
         RecheckRateValue.Text = RecheckPendingValue.Text = RecheckRoundValue.Text = RecheckBudgetValue.Text = Dash;
         WorkersCountValue.Text = WorkersRamValue.Text = DownloadsActiveValue.Text = ThreadsProcessValue.Text = Dash;
         CpuPeakDetail.Text = MemoryPeakRssDetail.Text = MemoryGcDetail.Text = DiskPeakDetail.Text = string.Empty;
@@ -258,6 +259,7 @@ public partial class PerformancePage : UserControl, IDisposable
         // 3. Disk I/O per minute (Read solid + Write dashed)
         SetText(DiskReadValue, snapshot.HasRates ? PerformanceUnits.RatePerMinute(latest.DiskReadBytesPerMinute) : Dash);
         SetText(DiskWriteValue, snapshot.HasRates ? PerformanceUnits.RatePerMinute(latest.DiskWriteBytesPerMinute) : Dash);
+        ApplyProcessDiskRead(latest, snapshot.HasSustainedUnattributedDiskRead);
         SetText(DiskPeakDetail, snapshot.HasRates ? Texts.T("perf.disk.peak", PerformanceUnits.RatePerMinute(snapshot.PeakDiskReadBytesPerMinute)) : string.Empty);
         ApplySparkline(DiskGraph, DiskScaleText, DiskAxisTop, DiskAxisHalf, "perf.disk.title",
             snapshot.Series.DiskReadMiBPerMin, snapshot.Series.DiskWriteMiBPerMin, snapshot.Series.Capacity,
@@ -299,6 +301,25 @@ public partial class PerformancePage : UserControl, IDisposable
             ? Texts.T("perf.phases.summary", latest.Phases.TotalEvents.ToString("N0", Texts.Culture), latest.Phases.TopPhases)
             : Texts.T("perf.phases.none");
         SetText(PhasesSummaryText, phasesText);
+    }
+
+    private void ApplyProcessDiskRead(PerformanceLiveSample sample, bool sustained)
+    {
+        string unavailable = Texts.T("perf.disk.unavailable");
+        SetText(ProcessDiskReadText, Texts.T("perf.disk.process",
+            sample.ProcessDiskReadBytesPerMinute is double read ? PerformanceUnits.RatePerMinute(read) : unavailable));
+        SetText(UnattributedDiskReadText, Texts.T("perf.disk.unattributed",
+            sample.UnattributedDiskReadBytesPerMinute is double remainder ? PerformanceUnits.RatePerMinute(remainder) : unavailable));
+
+        ProcessDiskReadSourceText.IsVisible = sample.ProcessDiskReadBytesPerMinute.HasValue;
+        if (ProcessDiskReadSourceText.IsVisible)
+        {
+            bool usesTransferCounter = sample.RawProcessDiskRead?.Source is ProcessDiskReadSource.LinuxRchar or ProcessDiskReadSource.WindowsReadTransferCount;
+            SetText(ProcessDiskReadSourceText, Texts.T(usesTransferCounter ? "perf.disk.source.transfer" : "perf.disk.source.storage"));
+        }
+
+        UnattributedDiskReadDiagnostic.IsVisible = sustained;
+        if (sustained) SetText(UnattributedDiskReadDiagnostic, Texts.T("perf.disk.diagnostic"));
     }
 
     private void ApplyVerification(PerformanceMonitorSnapshot snapshot, PerformanceLiveSample latest)

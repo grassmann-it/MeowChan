@@ -1,0 +1,98 @@
+using System;
+using System.Globalization;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Security;
+
+namespace MeowChan.Desktop.Performance;
+
+internal enum ProcessDiskReadSource { LinuxReadBytes, LinuxRchar, WindowsReadTransferCount, MacDiskIoBytesRead }
+
+internal readonly record struct ProcessDiskReadCounter(ProcessDiskReadSource Source, ulong Bytes)
+{
+    internal ProcessDiskReadDelta? Since(ProcessDiskReadCounter? previous) =>
+        previous is { } start && start.Source == Source && start.Bytes <= Bytes
+        && Bytes - start.Bytes <= long.MaxValue
+            ? new ProcessDiskReadDelta(Source, (long)(Bytes - start.Bytes))
+            : null;
+}
+
+internal readonly record struct ProcessDiskReadDelta(ProcessDiskReadSource Source, long Bytes)
+{
+    internal long UnattributedBytes(long appBytes) => Math.Max(0L, Bytes - Math.Max(0L, appBytes));
+
+    internal string SourceId => Source switch
+    {
+        ProcessDiskReadSource.LinuxReadBytes => "linux_read_bytes",
+        ProcessDiskReadSource.LinuxRchar => "linux_rchar",
+        ProcessDiskReadSource.WindowsReadTransferCount => "windows_read_transfer_count",
+        ProcessDiskReadSource.MacDiskIoBytesRead => "macos_diskio_bytesread",
+        _ => throw new ArgumentOutOfRangeException(nameof(Source))
+    };
+}
+
+/// <summary>Reads the current process's cumulative OS counter. Never called on a media/data read path.</summary>
+internal static class ProcessDiskReadProbe
+{
+    private const int RusageInfoV2 = 2;
+
+    internal static ProcessDiskReadCounter? Capture()
+    {
+        try
+        {
+            if (OperatingSystem.IsLinux())
+                return ParseLinuxProcIo(File.ReadAllText("/proc/self/io"));
+            if (OperatingSystem.IsWindows() && GetProcessIoCounters(GetCurrentProcess(), out IoCounters io))
+                return new ProcessDiskReadCounter(ProcessDiskReadSource.WindowsReadTransferCount, io.ReadTransferCount);
+            if (OperatingSystem.IsMacOS() && proc_pid_rusage(Environment.ProcessId, RusageInfoV2, out RusageV2 usage) == 0)
+                return new ProcessDiskReadCounter(ProcessDiskReadSource.MacDiskIoBytesRead, usage.DiskIoBytesRead);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or SecurityException
+            or DllNotFoundException or EntryPointNotFoundException or BadImageFormatException or PlatformNotSupportedException)
+        {
+            // Restricted procfs / unavailable native API must not stop other performance sampling.
+        }
+        return null;
+    }
+
+    internal static ProcessDiskReadCounter? ParseLinuxProcIo(ReadOnlySpan<char> content)
+    {
+        ulong? rchar = null;
+        foreach (Range range in content.Split('\n'))
+        {
+            ReadOnlySpan<char> line = content[range];
+            int colon = line.IndexOf(':');
+            if (colon < 0 || !ulong.TryParse(line[(colon + 1)..].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out ulong value))
+                continue;
+            ReadOnlySpan<char> field = line[..colon];
+            // A present zero is a valid physical count (e.g. data served entirely from cache).
+            if (field.SequenceEqual("read_bytes")) return new ProcessDiskReadCounter(ProcessDiskReadSource.LinuxReadBytes, value);
+            if (field.SequenceEqual("rchar")) rchar = value;
+        }
+        return rchar is { } fallback ? new ProcessDiskReadCounter(ProcessDiskReadSource.LinuxRchar, fallback) : null;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct IoCounters
+    {
+        public ulong ReadOperationCount, WriteOperationCount, OtherOperationCount;
+        public ulong ReadTransferCount, WriteTransferCount, OtherTransferCount;
+    }
+
+    // Darwin sys/resource.h, struct rusage_info_v2 (first flavor with disk I/O).
+    [StructLayout(LayoutKind.Explicit, Size = 160)]
+    private struct RusageV2
+    {
+        [FieldOffset(144)] public ulong DiskIoBytesRead;
+    }
+
+    [DllImport("kernel32.dll", ExactSpelling = true)]
+    private static extern IntPtr GetCurrentProcess(); // Pseudo-handle; must not be closed.
+
+    [DllImport("kernel32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetProcessIoCounters(IntPtr process, out IoCounters counters);
+
+    [DllImport("/usr/lib/libproc.dylib", ExactSpelling = true)]
+    private static extern int proc_pid_rusage(int pid, int flavor, out RusageV2 usage);
+}

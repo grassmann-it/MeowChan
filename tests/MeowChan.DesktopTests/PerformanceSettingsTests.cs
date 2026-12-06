@@ -12,7 +12,8 @@ public sealed class PerformanceSettingsTests
     [
         (nameof(Config.PerfSampleIntervalMs), 2000, 500, 60_000),
         (nameof(Config.PerfHistorySamples), 180, 30, 3600),
-        (nameof(Config.PerfExportMinutes), 180, 10, 1440)
+        (nameof(Config.PerfExportMinutes), 180, 10, 1440),
+        (nameof(Config.PerfUnattributedReadThresholdMiB), 64, 1, 16384)
     ];
 
     private static int Get(Config config, string property) => (int)typeof(Config).GetProperty(property)!.GetValue(config)!;
@@ -55,22 +56,27 @@ public sealed class PerformanceSettingsTests
         PerformanceMonitorOptions defaults = PerformanceMonitorOptions.FromConfig(new Config());
         Assert.Equal(PerformanceMonitorOptions.Default, defaults);
         Assert.Equal((2000, 180, 180), (defaults.SampleIntervalMs, defaults.HistorySamples, defaults.ExportMinutes));
+        Assert.Equal(64, defaults.UnattributedReadThresholdMiB);
 
         PerformanceMonitorOptions low = new PerformanceMonitorOptions
         {
             SampleIntervalMs = 1,
             HistorySamples = 1,
-            ExportMinutes = 1
+            ExportMinutes = 1,
+            UnattributedReadThresholdMiB = 0
         }.Normalized();
         Assert.Equal((500, 30, 10), (low.SampleIntervalMs, low.HistorySamples, low.ExportMinutes));
+        Assert.Equal(1, low.UnattributedReadThresholdMiB);
 
         PerformanceMonitorOptions high = new PerformanceMonitorOptions
         {
             SampleIntervalMs = 999_999,
             HistorySamples = 999_999,
-            ExportMinutes = 999_999
+            ExportMinutes = 999_999,
+            UnattributedReadThresholdMiB = 999_999
         }.Normalized();
         Assert.Equal((60_000, 3600, 1440), (high.SampleIntervalMs, high.HistorySamples, high.ExportMinutes));
+        Assert.Equal(16384, high.UnattributedReadThresholdMiB);
     }
 
     [Fact]
@@ -81,7 +87,8 @@ public sealed class PerformanceSettingsTests
         {
             PerfSampleIntervalMs = 5000,
             PerfHistorySamples = 600,
-            PerfExportMinutes = 720
+            PerfExportMinutes = 720,
+            PerfUnattributedReadThresholdMiB = 128
         };
 
         Config clone = original.Clone();
@@ -101,6 +108,7 @@ public sealed class PerformanceSettingsTests
             Assert.Equal(5000, candidate.PerfSampleIntervalMs);
             Assert.Equal(600, candidate.PerfHistorySamples);
             Assert.Equal(720, candidate.PerfExportMinutes);
+            Assert.Equal(128, PerformanceMonitorOptions.FromConfig(candidate).UnattributedReadThresholdMiB);
         }
     }
 }

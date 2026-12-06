@@ -226,6 +226,7 @@ public partial class SettingsEditor
             Number(PerfSampleIntervalMsInput, () => PerfSampleIntervalMs, value => PerfSampleIntervalMs = value, config => config.PerfSampleIntervalMs),
             Number(PerfHistorySamplesInput, () => PerfHistorySamples, value => PerfHistorySamples = value, config => config.PerfHistorySamples),
             Number(PerfExportMinutesInput, () => PerfExportMinutes, value => PerfExportMinutes = value, config => config.PerfExportMinutes),
+            Number(PerfUnattributedReadThresholdMiBInput, () => PerfUnattributedReadThresholdMiB, value => PerfUnattributedReadThresholdMiB = value, config => config.PerfUnattributedReadThresholdMiB),
             Text(DownloadPathInput, () => DownloadPath, value => DownloadPath = value, config => config.DownloadPath),
             Text(ExportFilenameTemplateInput, () => ExportFilenameTemplate, value => ExportFilenameTemplate = value, config => config.ExportFilenameTemplate),
     }.Concat(BooruListDefaults()).Concat(BoardSuggestionDefaults()).Concat(CatalogLimitDefaults())

@@ -38,6 +38,12 @@ internal readonly record struct PerformanceLiveSample(
     VerificationDiagnosticsSnapshot Verification,
     PerformancePhaseSummary Phases)
 {
+    internal ProcessDiskReadDelta? RawProcessDiskRead { get; init; }
+    internal double? ProcessDiskReadBytesPerMinute { get; init; }
+    internal double? UnattributedDiskReadBytesPerMinute => ProcessDiskReadBytesPerMinute is double read
+        ? Math.Max(0.0, read - DiskReadBytesPerMinute) : null;
+    internal int RecordingGeneration { get; init; }
+
     internal static PerformanceLiveSample FromBaseline(PerformanceProbeReading reading, long peakRssBytes) => new(
         TimestampUtc: reading.Minute.TimestampUtc,
         UptimeSeconds: Math.Max(0L, (long)reading.Minute.Uptime.TotalSeconds),
@@ -147,43 +153,41 @@ internal sealed class PerformanceRing
     /// Computes rolling 60-second per-minute byte rates combining existing newest ring samples with an incoming sample
     /// of <paramref name="elapsedSeconds"/> duration. Short initial windows scale proportionally (clamped at >= 1 s).
     /// </summary>
-    internal (double DiskReadPerMin, double DiskWritePerMin, double RecheckPerMin) ComputeRollingPerMinuteRates(
-        double elapsedSeconds, long rawDiskRead, long rawDiskWrite, long rawRecheck)
+    internal (double DiskReadPerMin, double DiskWritePerMin, double RecheckPerMin, double? ProcessDiskReadPerMin)
+        ComputeRollingPerMinuteRates(double elapsedSeconds, long rawDiskRead, long rawDiskWrite, long rawRecheck,
+            ProcessDiskReadDelta? rawProcessDiskRead, int recordingGeneration)
     {
         double windowSeconds = Math.Max(0.0, elapsedSeconds);
         double diskRead = Math.Max(0L, rawDiskRead);
         double diskWrite = Math.Max(0L, rawDiskWrite);
         double recheck = Math.Max(0L, rawRecheck);
+        double? processRead = rawProcessDiskRead?.Bytes;
 
         int capacity = _items.Length;
         for (int offset = 0; offset < _count && windowSeconds < RollingWindowSeconds; offset++)
         {
             int index = (_head - 1 - offset + capacity) % capacity;
             PerformanceLiveSample prior = _items[index];
+            if (prior.RecordingGeneration != recordingGeneration) break;
             double priorElapsed = Math.Max(0.0, prior.ElapsedSeconds);
             if (priorElapsed <= 0.0) continue;
 
-            if (windowSeconds + priorElapsed <= RollingWindowSeconds)
-            {
-                windowSeconds += priorElapsed;
-                diskRead += Math.Max(0L, prior.RawDiskReadBytes);
-                diskWrite += Math.Max(0L, prior.RawDiskWriteBytes);
-                recheck += Math.Max(0L, prior.RawRecheckBytes);
-            }
+            double included = Math.Min(priorElapsed, RollingWindowSeconds - windowSeconds);
+            double fraction = included / priorElapsed;
+            windowSeconds += included;
+            diskRead += Math.Max(0L, prior.RawDiskReadBytes) * fraction;
+            diskWrite += Math.Max(0L, prior.RawDiskWriteBytes) * fraction;
+            recheck += Math.Max(0L, prior.RawRecheckBytes) * fraction;
+            // Compare like-sized windows, not a partial OS window against the full app window.
+            if (prior.RawProcessDiskRead is { } priorRead && priorRead.Source == rawProcessDiskRead?.Source)
+                processRead += priorRead.Bytes * fraction;
             else
-            {
-                double fraction = (RollingWindowSeconds - windowSeconds) / priorElapsed;
-                diskRead += Math.Max(0L, prior.RawDiskReadBytes) * fraction;
-                diskWrite += Math.Max(0L, prior.RawDiskWriteBytes) * fraction;
-                recheck += Math.Max(0L, prior.RawRecheckBytes) * fraction;
-                windowSeconds = RollingWindowSeconds;
-                break;
-            }
+                processRead = null;
         }
 
-        if (windowSeconds <= 0.0) return (0.0, 0.0, 0.0);
+        if (windowSeconds <= 0.0) return (0.0, 0.0, 0.0, null);
         double scale = RollingWindowSeconds / Math.Max(windowSeconds, 1.0);
-        return (diskRead * scale, diskWrite * scale, recheck * scale);
+        return (diskRead * scale, diskWrite * scale, recheck * scale, processRead * scale);
     }
 
     internal void Add(in PerformanceLiveSample sample)

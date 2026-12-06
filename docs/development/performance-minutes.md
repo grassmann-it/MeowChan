@@ -23,7 +23,7 @@ When neither `MEOWCHAN_PERF_MINUTES` nor `MEOWCHAN_PERF_MINUTES_FILE` is enabled
 | Variable | Default | Range / Values | Purpose |
 | --- | --- | --- | --- |
 | `MEOWCHAN_PERF_MINUTES` | unset (off) | `1` / `true` to enable, `0` / `false` to force off | Enables one `PERF_MINUTE v=1` log line per interval and one `PERF_SESSION v=1` summary on graceful shutdown. |
-| `MEOWCHAN_PERF_MINUTES_FILE` | unset | Fully qualified path (no symlinks) | Appends one tab-separated numeric row per interval (writing the 63-column header once on a new/empty file). Also activates reporting unless `MEOWCHAN_PERF_MINUTES` is explicitly `0`/`false`. |
+| `MEOWCHAN_PERF_MINUTES_FILE` | unset | Fully qualified path (no symlinks) | Appends one tab-separated row per interval (writing the 66-column header once on a new/empty file). Use a new path when upgrading from the old schema. Also activates reporting unless `MEOWCHAN_PERF_MINUTES` is explicitly `0`/`false`. |
 | `MEOWCHAN_PERF_MINUTES_INTERVAL_S` | `60` | `5` .. `3600` seconds (clamped) | Sampling cadence; default `60` aligns directly with 1-minute `/proc` samplers. |
 
 ## Log Line Format (`PERF_MINUTE v=1` / `PERF_SESSION v=1`)
@@ -42,11 +42,15 @@ PERF_MINUTE v=1 kind=minute ts=2026-12-05T12:04:00Z uptime_s=240 elapsed_s=60.0 
 
 On graceful shutdown, if at least 1 second elapsed since the last tick, a final partial row with `kind=final` is emitted, followed by one `PERF_SESSION v=1 ...` line containing cumulative session totals.
 
-## Direct TSV Schema (`MEOWCHAN_PERF_MINUTES_FILE`, 63 Columns)
+## Direct TSV Schema (`MEOWCHAN_PERF_MINUTES_FILE`, 66 Columns)
 
 All size columns are binary MiB (`bytes / 1048576`, invariant `.`, up to 2 decimals); `zeit` is UTC `HH:mm:ss`; `uptime_s` is integer seconds since process start (matching external dogfood TSVs).
 
 `zeit`, `uptime_s`, `kind`, `elapsed_s`, `recheck_files`, `recheck_mib`, `legacy_files`, `legacy_mib`, `first_checks`, `captures`, `capture_read_mib`, `capture_write_mib`, `dl_done`, `dl_ok`, `dl_fail`, `dl_reused`, `dl_mib`, `dl_active`, `dl_pending`, `dl_wait`, `net_down_mib`, `net_up_mib`, `disk_write_mib`, `disk_read_mib`, `http_req`, `http_err`, `gc_heap_mib`, `gc_committed_mib`, `gc_live_mib`, `gc_alloc_mib`, `gc_frag_mib`, `gc_loh_mib`, `gc_g0`, `gc_g1`, `gc_g2`, `gc_pause_ms`, `trim_runs`, `trim_post`, `proc_rss_mib`, `proc_cpu_pct`, `proc_threads`, `tp_threads`, `tp_queue`, `workers`, `worker_slots`, `worker_rss_mib`, `worker_cpu_ms`, `worker_temp_mib`, `worker_calls`, `worker_err`, `worker_starts`, `diag_events`, `diag_proj_count`, `diag_proj_ms`, `diag_work_cache_count`, `diag_work_cache_ms`, `diag_work_sql_count`, `diag_work_sql_ms`, `diag_queue_count`, `diag_queue_ms`, `diag_hashes`, `diag_manifests`, `diag_top`.
+
+The final three columns are `proc_disk_read_mib`, `disk_read_unattributed_mib`, `proc_disk_read_source`. The corresponding log tokens are `proc_disk_read`, `disk_read_unattributed`, `proc_disk_read_source`. These values are per interval, not normalized to 60 seconds (use `elapsed_s`). An unavailable reading leaves all three fields blank in TSV and omits the log tokens. Older TSV files remain readable by the parser, but the writer refuses to append new-schema rows to them.
+
+The existing `disk_read_mib` remains app-counted. The OS counter covers native libraries in the process. It does not sample separately running workers; Linux can fold in accounting for children that have been waited for. Linux `read_bytes` and macOS `ri_diskio_bytesread` can miss cache hits; Linux fallback `rchar` and Windows `ReadTransferCount` can include non-disk I/O. `disk_read_unattributed_mib` is the positive part of the difference, not a component attribution. In the Performance tab, both rates use the same rolling window, and the diagnostic note appears after two consecutive completed minute buckets at or above the configured threshold (64 MiB/min by default; range 1–16384).
 
 ## Integration with `scripts/perf/meowperf-real.sh`
 

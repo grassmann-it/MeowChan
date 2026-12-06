@@ -53,6 +53,7 @@ internal sealed class PerformanceMonitorSnapshot
     internal long PeakRssBytes { get; init; }
     internal double PeakDiskReadBytesPerMinute { get; init; }
     internal double PeakRecheckBytesPerMinute { get; init; }
+    internal bool HasSustainedUnattributedDiskRead { get; init; }
 }
 
 /// <summary>Holds a mode claim on <see cref="PerformanceMonitorHub"/>. Timers and counters exist only while at least one claim is active.</summary>
@@ -96,6 +97,7 @@ internal sealed class PerformanceMonitorSubscription : IDisposable
 internal sealed class PerformanceMonitorHub : IDisposable
 {
     private static readonly TimeSpan MinuteBucketSpan = TimeSpan.FromSeconds(60);
+    private const int HighUnattributedMinutesRequired = 2;
 
     private readonly object _gate = new();
     private readonly IPerformanceProbe _probe;
@@ -122,6 +124,8 @@ internal sealed class PerformanceMonitorHub : IDisposable
     private DateTimeOffset? _recordingStartedUtc;
     private bool _hasBaseline;
     private bool _hasRates;
+    private bool _minuteProcessReadContinuous;
+    private int _highUnattributedMinutes;
     private double _peakCpuPct;
     private long _peakRssBytes;
     private double _peakDiskReadPerMin;
@@ -213,6 +217,8 @@ internal sealed class PerformanceMonitorHub : IDisposable
         lock (_gate)
         {
             if (_disposed || options == _options) return;
+            if (_options.UnattributedReadThresholdMiB != options.UnattributedReadThresholdMiB)
+                _highUnattributedMinutes = 0;
             _options = options;
             _ring?.Resize(options.HistorySamples);
             if (_minuteHistory != null)
@@ -244,6 +250,7 @@ internal sealed class PerformanceMonitorHub : IDisposable
             _recordingStartedUtc = null;
             _hasBaseline = false;
             _hasRates = false;
+            _highUnattributedMinutes = 0;
             _peakCpuPct = 0.0;
             _peakRssBytes = 0L;
             _peakDiskReadPerMin = 0.0;
@@ -273,13 +280,14 @@ internal sealed class PerformanceMonitorHub : IDisposable
                 PeakCpuPct = _peakCpuPct,
                 PeakRssBytes = _peakRssBytes,
                 PeakDiskReadBytesPerMinute = _peakDiskReadPerMin,
-                PeakRecheckBytesPerMinute = _peakRecheckPerMin
+                PeakRecheckBytesPerMinute = _peakRecheckPerMin,
+                HasSustainedUnattributedDiskRead = _highUnattributedMinutes >= HighUnattributedMinutesRequired
             };
         }
     }
 
     /// <summary>
-    /// Builds a UTF-8 tab-separated document in the exact 63-column unified schema of
+    /// Builds a UTF-8 tab-separated document in the unified schema of
     /// <see cref="PerformanceMinuteFormatter.TsvHeader"/> (consumed directly by <c>scripts/perf/parse-perf-minutes.py</c>
     /// and <c>scripts/perf/meowperf-real.sh</c>). Includes all completed minute rows plus a final partial row when
     /// at least 1 second has elapsed in the open minute (or when no full minute has finished yet).
@@ -303,7 +311,7 @@ internal sealed class PerformanceMonitorHub : IDisposable
                 {
                     PerformancePhaseSnapshot phaseSnapshot = _phaseObserver?.PeekDelta()
                         ?? new PerformancePhaseSnapshot(Stopwatch.Frequency, 0, 0, Array.Empty<PerformancePhaseTotal>());
-                    rows.Add(PerformanceMinuteDelta.Between(start.Minute, latest.Minute, phaseSnapshot, isFinal: true));
+                    rows.Add(BuildMinuteDelta(start, latest, phaseSnapshot, isFinal: true));
                 }
             }
         }
@@ -366,6 +374,8 @@ internal sealed class PerformanceMonitorHub : IDisposable
             // Start a fresh delta baseline when reopening after a closed gap so CPU/disk deltas don't span idle closed hours.
             _previousReading = null;
             _minuteStartReading = null;
+            _hasRates = false;
+            _highUnattributedMinutes = 0;
             RestartTimerLocked(_options.SampleIntervalMs);
             return _recordingGeneration;
         }
@@ -409,6 +419,7 @@ internal sealed class PerformanceMonitorHub : IDisposable
             if (_previousReading != null) return;
             _previousReading = reading;
             _minuteStartReading = reading;
+            _minuteProcessReadContinuous = true;
             _latestReading = reading;
             _recordingStartedUtc ??= reading.Minute.TimestampUtc;
             _peakRssBytes = Math.Max(_peakRssBytes, Math.Max(reading.PeakRssBytes, reading.Minute.Runtime.WorkingSetBytes));
@@ -450,6 +461,7 @@ internal sealed class PerformanceMonitorHub : IDisposable
             {
                 _previousReading = current;
                 _minuteStartReading = current;
+                _minuteProcessReadContinuous = true;
                 _latestReading = current;
                 _recordingStartedUtc ??= current.Minute.TimestampUtc;
                 _peakRssBytes = Math.Max(_peakRssBytes, Math.Max(current.PeakRssBytes, current.Minute.Runtime.WorkingSetBytes));
@@ -472,8 +484,17 @@ internal sealed class PerformanceMonitorHub : IDisposable
                 long queueRecheckBytes = Math.Max(0L, current.Verification.CompletedSessionBytes - previous.Verification.CompletedSessionBytes);
                 long rawRecheckBytes = Math.Max(workRecheckBytes, queueRecheckBytes);
 
-                (double diskReadPerMin, double diskWritePerMin, double recheckPerMin) = _ring.ComputeRollingPerMinuteRates(
-                    elapsedSeconds, transferDelta.DiskRead, transferDelta.DiskWritten, rawRecheckBytes);
+                ProcessDiskReadDelta? processRead = elapsedSeconds > 0
+                    ? current.Minute.ProcessDiskRead?.Since(previous.Minute.ProcessDiskRead) : null;
+                if (processRead == null)
+                {
+                    _minuteProcessReadContinuous = false;
+                    _highUnattributedMinutes = 0;
+                }
+
+                (double diskReadPerMin, double diskWritePerMin, double recheckPerMin, double? processReadPerMin) =
+                    _ring.ComputeRollingPerMinuteRates(elapsedSeconds, transferDelta.DiskRead, transferDelta.DiskWritten,
+                        rawRecheckBytes, processRead, recordingGeneration);
 
                 PerformancePhaseSnapshot currentPhases = _phaseObserver?.SnapshotTotals()
                     ?? new PerformancePhaseSnapshot(Stopwatch.Frequency, 0, 0, Array.Empty<PerformancePhaseTotal>());
@@ -515,7 +536,12 @@ internal sealed class PerformanceMonitorHub : IDisposable
                     WorkerRssBytes: current.Minute.Workers.RssBytes,
                     WorkerTempBytes: current.Minute.Workers.TemporaryBytes,
                     Verification: current.Verification,
-                    Phases: phaseSummary);
+                    Phases: phaseSummary)
+                {
+                    RawProcessDiskRead = processRead,
+                    ProcessDiskReadBytesPerMinute = processReadPerMin,
+                    RecordingGeneration = recordingGeneration
+                };
 
                 _ring.Add(in sample);
                 _latestSample = sample;
@@ -529,11 +555,16 @@ internal sealed class PerformanceMonitorHub : IDisposable
                 {
                     PerformancePhaseSnapshot minutePhaseDelta = _phaseObserver?.TakeDelta()
                         ?? new PerformancePhaseSnapshot(Stopwatch.Frequency, 0, 0, Array.Empty<PerformancePhaseTotal>());
-                    PerformanceMinuteDelta minuteDelta = PerformanceMinuteDelta.Between(minuteStart.Minute, current.Minute, minutePhaseDelta, isFinal: false);
+                    PerformanceMinuteDelta minuteDelta = BuildMinuteDelta(minuteStart, current, minutePhaseDelta, isFinal: false);
+                    double thresholdBytesPerMinute = _options.UnattributedReadThresholdMiB * 1048576.0;
+                    _highUnattributedMinutes = minuteDelta.UnattributedDiskReadBytes is long bytes
+                        && bytes * 60.0 / minuteDelta.ElapsedSeconds >= thresholdBytesPerMinute
+                        ? Math.Min(HighUnattributedMinutesRequired, _highUnattributedMinutes + 1) : 0;
                     _minuteHistory.Enqueue(minuteDelta);
                     while (_minuteHistory.Count > _options.ExportMinutes)
                         _minuteHistory.Dequeue();
                     _minuteStartReading = current;
+                    _minuteProcessReadContinuous = true;
                 }
             }
 
@@ -546,6 +577,13 @@ internal sealed class PerformanceMonitorHub : IDisposable
             Interlocked.Increment(ref _visibleNotifications);
             Sampled?.Invoke();
         }
+    }
+
+    private PerformanceMinuteDelta BuildMinuteDelta(PerformanceProbeReading start, PerformanceProbeReading end,
+        PerformancePhaseSnapshot phases, bool isFinal)
+    {
+        PerformanceMinuteDelta delta = PerformanceMinuteDelta.Between(start.Minute, end.Minute, phases, isFinal);
+        return _minuteProcessReadContinuous ? delta : delta with { ProcessDiskRead = null };
     }
 
     public void Dispose()

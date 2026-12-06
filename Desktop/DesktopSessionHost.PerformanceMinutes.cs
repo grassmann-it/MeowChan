@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Desktop.Performance;
 using MeowChan.Diagnostics;
 using MeowChan.PluginHost.Runtime;
 
@@ -98,7 +99,8 @@ internal sealed partial class DesktopSessionHost
             Transfer: TransferMeterTotals.ReadShared(),
             Queue: new QueueOccupancyReading(active, pending, waiting, receivedBytes, finishedDownloads),
             Runtime: GcAndProcessReading.SampleCurrent(),
-            Workers: workers);
+            Workers: workers,
+            ProcessDiskRead: ProcessDiskReadProbe.Capture());
     }
 
     private static DateTimeOffset ReadProcessStartUtc()

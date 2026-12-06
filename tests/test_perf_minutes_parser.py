@@ -75,8 +75,10 @@ class PerfMinutesParserTests(unittest.TestCase):
     def test_all_csharp_minute_line_keys_are_parsed_by_python(self) -> None:
         source = CSHARP_REPORT_PATH.read_text(encoding="utf-8")
         match = re.search(r"FormatMinuteLine\(in PerformanceMinuteDelta d\)(.*?)FormatSessionLine", source, re.DOTALL)
+        helper = re.search(r"ProcessDiskReadTokens\(in PerformanceMinuteDelta d\)(.*?)FormatMinuteLine", source, re.DOTALL)
         self.assertIsNotNone(match)
-        csharp_keys = set(re.findall(r"\b([a-z][a-z0-9_]*)=", match.group(1)))
+        self.assertIsNotNone(helper)
+        csharp_keys = set(re.findall(r"\b([a-z][a-z0-9_]*)=", match.group(1) + helper.group(1)))
         parser_source = PARSER_PATH.read_text(encoding="utf-8")
         fn_match = re.search(r"def parse_minute_log_line.*?\n\ndef ", parser_source, re.DOTALL)
         self.assertIsNotNone(fn_match)
@@ -89,6 +91,25 @@ class PerfMinutesParserTests(unittest.TestCase):
         self.assertAlmostEqual(parser_mod.parse_binary_size_to_mib("64.0MiB"), 64.0)
         self.assertAlmostEqual(parser_mod.parse_binary_size_to_mib("1.5GiB"), 1536.0)
         self.assertAlmostEqual(parser_mod.parse_binary_size_to_mib("1.0TiB"), 1048576.0)
+
+    def test_process_disk_read_preserves_measured_zero_and_unavailable(self) -> None:
+        rows, _ = parser_mod.load_perf_minutes([
+            SAMPLE_LOG_LINES[1] + " proc_disk_read=128MiB disk_read_unattributed=0B proc_disk_read_source=linux_read_bytes",
+            SAMPLE_LOG_LINES[2],
+        ])
+        self.assertEqual(rows[0]["proc_disk_read_mib"], 128.0)
+        self.assertEqual(rows[0]["disk_read_unattributed_mib"], 0.0)
+        self.assertEqual(rows[0]["proc_disk_read_source"], "linux_read_bytes")
+        for columns in (parser_mod.TSV_COLUMNS, parser_mod.TSV_COLUMNS[:-3]):
+            with tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "minutes.tsv"
+                parser_mod.write_tsv(path, rows, columns)
+                recovered, _ = parser_mod.load_perf_minutes(path.read_text(encoding="utf-8").splitlines())
+                self.assertEqual(recovered[1]["proc_disk_read_mib"], "")
+                self.assertEqual(recovered[1]["disk_read_unattributed_mib"], "")
+                self.assertEqual(recovered[1]["proc_disk_read_source"], "")
+                if columns == parser_mod.TSV_COLUMNS:
+                    self.assertEqual(recovered[0], rows[0])
 
     def test_parse_log_lines_and_roundtrip_through_tsv(self) -> None:
         rows, sessions = parser_mod.load_perf_minutes(SAMPLE_LOG_LINES)
