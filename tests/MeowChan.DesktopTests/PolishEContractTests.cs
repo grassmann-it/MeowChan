@@ -302,7 +302,7 @@ public sealed class PolishEContractTests : IDisposable
                 emptyDialog.UpdateLayout();
                 Assert.True(emptyDialog.EmptyState.IsVisible);
                 Assert.Equal(Texts.T("tags.none"), emptyDialog.EmptyState.Sentence!.Text);
-                StackPanel populated = emptyDialog.GetVisualDescendants().OfType<StackPanel>().Single(p => p.Name == "TagManagerPopulated");
+                Grid populated = emptyDialog.GetVisualDescendants().OfType<Grid>().Single(p => p.Name == "TagManagerPopulated");
                 Assert.False(populated.IsVisible);
                 Assert.False(emptyDialog.Status.IsVisible);
             }

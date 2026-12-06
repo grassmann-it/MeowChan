@@ -260,8 +260,6 @@ public sealed class DialogWindowTests
     // The remaining reference dialogs of MD1: no title repeated in the body, Escape through the policy, the footer through the factory.
     [Theory]
     [InlineData("Desktop/Views/Media/MediaOccurrencesWindow.cs", null, false)]
-    [InlineData("Desktop/Views/Collections/ReaderGroupsDialog.axaml.cs", "internal static class ReaderGroupsPrompt", true)]
-    [InlineData("Desktop/Views/Collections/PostBookmarksDialog.axaml.cs", "private async Task<bool> ConfirmAsync(", true)]
     public void ReferenceDialogsUseTheFactoryAndShowTheTitleOnlyInTheTitleBar(string path, string? anchor, bool footer)
     {
         string source = File.ReadAllText(Source(path));
@@ -272,6 +270,21 @@ public sealed class DialogWindowTests
         Assert.DoesNotContain("Text = Title", part);
         Assert.Equal(footer, part.Contains("DialogFooter.Build(", StringComparison.Ordinal));
         Assert.Matches(@"DialogWindow\.(Configure|Create)\(", part);
+    }
+
+    // R15 modal pass: PostBookmarksDialog and ReaderGroupsDialog delegate confirmations to DialogPrompt
+    // instead of building their own S-step confirmation windows.
+    [Theory]
+    [InlineData("Desktop/Views/Collections/PostBookmarksDialog.axaml.cs", "private async Task<bool> ConfirmAsync(", "DialogPrompt.ConfirmAsync(")]
+    [InlineData("Desktop/Views/Collections/ReaderGroupsDialog.axaml.cs", "internal static class ReaderGroupsPrompt", "DialogPrompt.Build(")]
+    public void CollectionConfirmPromptsDelegateToDialogPrompt(string path, string anchor, string promptCall)
+    {
+        string source = File.ReadAllText(Source(path));
+        string part = source[source.IndexOf(anchor, StringComparison.Ordinal)..];
+        Assert.Contains(promptCall, part);
+        Assert.DoesNotContain("DialogWindow.Create(", part);
+        Assert.DoesNotContain("DialogFooter.Build(", part);
+        Assert.DoesNotContain("Key.Escape", part);
     }
 
     // MD2: the class-based dialogs of the archive, transfer, search, tag and media groups. Each takes its size step and its

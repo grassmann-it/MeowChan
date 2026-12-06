@@ -295,11 +295,10 @@ public sealed class ReaderGroupsLanguageRefreshTests : IDisposable
     {
         string source = ReadSource();
         string prompt = source[source.IndexOf("internal static class ReaderGroupsPrompt", StringComparison.Ordinal)..];
+        Assert.Contains("DialogPrompt.Build(", prompt);
         Assert.Contains("using LanguageLifetime language = new", prompt);
         Assert.Contains("if (!closed) prompt.Close(false)", prompt);
-        Assert.Contains("prompt.Close(language.IsCurrent)", prompt);
         Assert.Contains("return accepted && language.IsCurrent", prompt);
-        Assert.Contains("prompt.Opened += (_, _) => no.Focus();", prompt);
         Assert.Contains("Texts.Changed += Changed;", prompt);
         Assert.Contains("Texts.Changed -= Changed;", prompt);
         Assert.Contains("Interlocked.Exchange(ref _invalidated, 1);", prompt);

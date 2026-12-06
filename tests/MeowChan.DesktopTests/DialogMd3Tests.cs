@@ -132,16 +132,17 @@ public sealed class DialogMd3Tests
     }
 
     [Fact]
-    public void SavedSearchesKeepTheirOwnMinimumHeightAboveTheStepsMinimum()
+    public void SavedSearchesUseTheStepMinimumWithLeanFooterAndApplyPrimaryRightMost()
     {
-        double step = WorkspaceMetrics.DialogMinimumSize(DialogSize.L).Height;
-        Assert.True(SavedArchiveSearchesDialog.MinimumHeight >= step, "the footer's eight actions never need less than the step");
         string source = File.ReadAllText(Source("Desktop/Views/Collections/SavedArchiveSearchesDialog.axaml.cs"));
-        Assert.Contains("MinHeight = Math.Max(MinHeight, MinimumHeight);", source);
-        // Apply (primary) right-most, Close left of it.
-        int close = source.IndexOf("Button(\"SavedSearchClose\")", StringComparison.Ordinal);
-        Assert.True(close > source.IndexOf("DialogFooter.Fill(", StringComparison.Ordinal));
+        Assert.Contains("DialogWindow.Configure(this, DialogSize.L, modal: true);", source);
+        Assert.DoesNotContain("MinHeight = Math.Max", source);
+        // Apply (primary) right-most, Close left of it; Reload/Recover lead on the left while list management sits by the list.
+        int fill = source.IndexOf("DialogFooter.Fill(", StringComparison.Ordinal);
+        int close = source.IndexOf("Button(\"SavedSearchClose\")", fill, StringComparison.Ordinal);
+        Assert.True(fill >= 0 && close > fill);
         Assert.Contains("DialogFooter.Fill(this.FindControl<Border>(\"DialogFrameFooter\")!, Button(\"SavedSearchApply\"),", source);
+        Assert.Contains("leading: [Button(\"SavedSearchReload\"), Button(\"SavedSearchRecover\")]", source);
     }
 
     [Fact]
