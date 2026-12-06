@@ -13,7 +13,7 @@ namespace MeowChan.Desktop;
 /// <summary>
 /// One row of the tagging page's queue list: #, preview, type, file, thread or source, own tags,
 /// state. Built once per container and filled from the <see cref="TaggingQueueRow"/> it is given, so a recycled container never shows
-/// the previous entry. The entry where the walk continues is marked by a bold number and a "next" glyph, and the state is an icon plus
+/// the previous entry. The entry where the walk continues is marked by a semibold number and a "next" glyph, and the state is an icon plus
 /// its word, never colour alone.
 /// </summary>
 internal sealed class TaggingQueueRowView : Grid
@@ -22,7 +22,7 @@ internal sealed class TaggingQueueRowView : Grid
         AvaloniaProperty.RegisterAttached<TaggingQueueRowView, Control, bool>("CompactColumns", inherits: true);
 
     /// <summary>The gap between two columns, in the header and in every row, with or without the preview column.</summary>
-    internal const double ColumnGap = 12;
+    internal const double ColumnGap = WorkspaceMetrics.Space12;
     /// <summary>Layout limits of the table's columns (the file and source widths stand in a 3 : 2 ratio between them).</summary>
     internal const double FileMinWidth = 160, SourceMinWidth = 120, SourceMaxWidth = 420;
     /// <summary>The compact table keeps every column but gives the text columns less room before they start trimming.</summary>
@@ -138,18 +138,19 @@ internal sealed class TaggingQueueRowView : Grid
         _group.IsVisible = showGroup;
         _tags.Margin = TagsMargin(showGroup);
         Children.Add(number);
-        StackPanel decisions = new() { Orientation = Orientation.Horizontal, Spacing = 4, Children = { _favoriteMark, _ratingMark, _ratingValue } };
+        StackPanel decisions = new() { Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space4, Children = { _favoriteMark, _ratingMark, _ratingValue } };
         AutomationProperties.SetAccessibilityView(decisions, AccessibilityView.Raw);
         SetColumn(decisions, 1);
-        Grid file = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 4, Children = { _name, decisions } };
+        Grid file = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space4, Children = { _name, decisions } };
         Add(_preview, 1); Add(_kind, 2); Add(file, 3); Add(_source, 4); Add(_group, 5); Add(_tags, 6);
-        Grid state = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 8, VerticalAlignment = VerticalAlignment.Center };
+        Grid state = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = WorkspaceMetrics.Space8, VerticalAlignment = VerticalAlignment.Center };
         SetColumn(_state, 1);
         state.Children.Add(_stateIcon);
         state.Children.Add(_state);
         Add(state, 7);
         _number.Classes.Add("tnum");
         _tags.Classes.Add("tnum");
+        _ratingValue.Classes.Add("tnum");
     }
 
     internal TaggingQueueRow? Row { get; private set; }
@@ -187,7 +188,7 @@ internal sealed class TaggingQueueRowView : Grid
     {
         Row = row;
         _number.Text = row?.NumberText;
-        _number.FontWeight = row?.Next == true ? FontWeight.Bold : FontWeight.Normal;
+        _number.FontWeight = row?.Next == true ? FontWeight.SemiBold : FontWeight.Normal;
         _next.Show(row?.Next == true);
         _preview.Item = row?.Item;
         _kind.Text = row?.KindText;

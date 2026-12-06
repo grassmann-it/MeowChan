@@ -63,7 +63,6 @@ internal sealed class TaggingThumbnails
 /// </summary>
 internal sealed class TaggingThumbnail : Border
 {
-    private const double PictureCornerRadiusDip = 2;
     private static readonly SemaphoreSlim Gate = new(4, 4);
     private readonly TileLoadingSkeleton _loadingSkeleton = new();
     private readonly Image _image = new() { Stretch = Stretch.Uniform };
@@ -81,12 +80,12 @@ internal sealed class TaggingThumbnail : Border
     {
         _showText = showText;
         Classes.Add("tagging-thumbnail");
-        this[!CornerRadiusProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Radius.Control");
+        this[!CornerRadiusProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Shape.Radius.Micro");
         _presentation = new(_image, () => CurrentTreatment == BooruPreviewTreatment.Blur);
         var pictureMask = new Border
         {
             ClipToBounds = true,
-            CornerRadius = new CornerRadius(PictureCornerRadiusDip),
+            [!Border.CornerRadiusProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Shape.Radius.Micro"),
             Child = _presentation
         };
         Child = new Grid { Children = { _loadingSkeleton, pictureMask, _placeholder } };

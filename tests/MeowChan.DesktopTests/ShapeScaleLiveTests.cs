@@ -116,7 +116,7 @@ public sealed class ShapeScaleLiveTests
     }
 
     [Fact]
-    public void TheDisplayedTaggingThumbnailKeepsItsTwoDipMaskWhenShapeChanges() => BooruComponentDispatcher.Run(() =>
+    public void TheDisplayedTaggingThumbnailScalesBothFrameAndMaskWithMicroShape() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using var pixels = new SKBitmap(32, 32);
@@ -130,24 +130,29 @@ public sealed class ShapeScaleLiveTests
         {
             window.Show();
             Assert.Single(thumbnail.GetVisualDescendants().OfType<Image>()).Source = source;
-            SKColor[]? baseline = null;
-            foreach ((int percent, int frameRadius) in new[] { (100, 4), (0, 0), (150, 6) })
+            Border mask = Assert.Single(Assert.IsType<Grid>(thumbnail.Child).Children.OfType<Border>(), border => border.ClipToBounds);
+            SKColor[]? hundredPixels = null;
+            foreach ((int percent, int microRadius) in new[] { (100, 2), (0, 0), (150, 3) })
             {
                 foreach ((object key, object? value) in Published(percent)) window.Resources[key] = value;
                 Dispatcher.UIThread.RunJobs();
                 window.UpdateLayout();
-                Assert.Equal(new CornerRadius(frameRadius), thumbnail.CornerRadius);
+                Assert.Equal(new CornerRadius(microRadius), thumbnail.CornerRadius);
+                Assert.Equal(new CornerRadius(microRadius), mask.CornerRadius);
                 using var render = new RenderTargetBitmap(new PixelSize(32, 32));
                 render.Render(thumbnail);
                 using var renderedPng = new MemoryStream();
                 render.Save(renderedPng, PngBitmapEncoderOptions.Default);
                 renderedPng.Position = 0;
                 using SKBitmap actual = SKBitmap.Decode(renderedPng);
-                Assert.True(actual.GetPixel(0, 0).Alpha < 250, "The image corner was not clipped.");
-                Assert.Equal(SKColors.Red, actual.GetPixel(2, 0));
-                Assert.Equal(SKColors.Red, actual.GetPixel(0, 2));
-                baseline ??= actual.Pixels;
-                Assert.Equal(baseline, actual.Pixels);
+                if (microRadius == 0)
+                    Assert.Equal(SKColors.Red, actual.GetPixel(0, 0));
+                else
+                    Assert.True(actual.GetPixel(0, 0).Alpha < 250, $"The image corner was not clipped at {percent}%.");
+                Assert.Equal(SKColors.Red, actual.GetPixel(microRadius + 1, 0));
+                Assert.Equal(SKColors.Red, actual.GetPixel(0, microRadius + 1));
+                if (percent == 100) hundredPixels = actual.Pixels;
+                else if (percent == 150) Assert.False(hundredPixels!.AsSpan().SequenceEqual(actual.Pixels));
             }
         }
         finally { window.Close(); }
