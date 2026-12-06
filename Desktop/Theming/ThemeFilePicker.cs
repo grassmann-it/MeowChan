@@ -15,7 +15,7 @@ internal static class ThemeFilePicker
 {
     internal static async Task<ThemeFileData?> ImportAsync(IStorageProvider provider, string title, string filterName,
         CancellationToken cancellationToken = default, int foreignLimitKiB = Config.ForeignThemeFileKiBDefault,
-        ThemeSchemeSelector? selectScheme = null, int gtkCssLimitKiB = GtkCssColorExtractor.DefaultKiB)
+        ThemeSchemeSelector? selectScheme = null, int gtkCssLimitKiB = GtkCssColorExtractor.DefaultKiB, ThemePackageLimits? themeLimits = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (!provider.CanOpen) throw new NotSupportedException();
@@ -35,7 +35,9 @@ internal static class ThemeFilePicker
                 cancellationToken.ThrowIfCancellationRequested();
                 if (files.Count != 1) throw new ThemeFileException(ThemeFileError.Invalid);
                 await using Stream stream = await files[0].OpenReadAsync().ConfigureAwait(false);
-                return await ThemeFile.ReadAsync(stream, files[0].Name, cancellationToken, foreignLimitKiB, selectScheme, gtkCssLimitKiB).ConfigureAwait(false);
+                ThemePackageLimits limits = themeLimits ?? ThemePackageLimits.Default;
+                return await ThemeFile.ReadAsync(stream, files[0].Name, cancellationToken, foreignLimitKiB, selectScheme,
+                    gtkCssLimitKiB, limits.ManifestKiB, limits.TokenEntries).ConfigureAwait(false);
             }
             finally
             {
@@ -57,7 +59,7 @@ internal static class ThemeFilePicker
         IStorageFile? file = await provider.SaveFilePickerAsync(new FilePickerSaveOptions
         {
             Title = title,
-            SuggestedFileName = "meowchan.theme.json",
+            SuggestedFileName = theme.Document != null ? "theme.meowtheme.json" : "meowchan.theme.json",
             DefaultExtension = "json",
             ShowOverwritePrompt = true,
             FileTypeChoices = [JsonFileType(filterName)]

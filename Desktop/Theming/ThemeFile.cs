@@ -12,14 +12,17 @@ namespace MeowChan.Desktop.Theming;
 
 internal enum ThemeFileError { Invalid, UnsupportedVersion, TooLarge, SchemeChoiceRequired, GtkResources }
 
-internal sealed class ThemeFileException(ThemeFileError reason) : Exception(reason.ToString())
+internal sealed class ThemeFileException(ThemeFileError reason, ThemeTokenDiagnostic? diagnostic = null) : Exception(reason.ToString())
 {
     internal ThemeFileError Reason { get; } = reason;
+    internal ThemeTokenDiagnostic? Diagnostic { get; } = diagnostic;
 }
 
 // Detached data for review. The library assigns a local identity only when the user confirms the import.
 internal sealed record ThemeFileData(string Name, ThemeTokenTheme BaseTheme, ThemeColorOverrides Overrides)
 {
+    internal ThemeTokenDocument? Document { get; init; }
+    internal IReadOnlyList<ThemeTokenDiagnostic> Diagnostics { get; init; } = [];
     internal ThemeImportOrigin? Origin { get; init; }
     internal bool AdjustedForContrast { get; init; }
     internal ThemeImportReport? ImportReport { get; init; }
@@ -28,49 +31,46 @@ internal sealed record ThemeFileData(string Name, ThemeTokenTheme BaseTheme, The
 internal static class ThemeFile
 {
     internal const int MaximumBytes = 32 * 1024;
-    private const string Format = "meowchan-theme";
-    private const int Version = 1;
+    private const string Format = DesignTokenContract.FormatName;
+    private const int Version = DesignTokenContract.FormatVersionV1;
 
     internal static Task<ThemeFileData> ReadAsync(Stream source, CancellationToken cancellationToken = default) =>
         ReadAsync(source, fileName: null, cancellationToken);
 
-    /// <summary>
-    /// Reads a theme file. MeowChan's own <c>.theme.json</c>, KDE <c>.colors</c> and Base16/Base24 <c>.yaml</c> keep the fixed
-    /// <see cref="MaximumBytes"/>; a foreign JSON file (VS Code, Windows Terminal) may be as large as <paramref name="foreignLimitKiB"/>
-    /// (the "foreign theme file" setting). A file with several color schemes asks <paramref name="selectScheme"/>.
-    /// </summary>
     internal static async Task<ThemeFileData> ReadAsync(Stream source, string? fileName, CancellationToken cancellationToken = default,
-        int foreignLimitKiB = Config.ForeignThemeFileKiBDefault, ThemeSchemeSelector? selectScheme = null, int gtkCssLimitKiB = GtkCssColorExtractor.DefaultKiB)
+        int foreignLimitKiB = Config.ForeignThemeFileKiBDefault, ThemeSchemeSelector? selectScheme = null,
+        int gtkCssLimitKiB = GtkCssColorExtractor.DefaultKiB, int manifestLimitKiB = DesignTokenBounds.ThemeFileLimitKiBDefault,
+        int tokenLimit = DesignTokenBounds.ThemeTokenMaxEntriesDefault)
     {
         string? extension = Path.GetExtension(fileName)?.ToLowerInvariant();
         if (extension == ".css")
             return await GtkCssColorExtractor.ReadManualAsync(source, fileName, gtkCssLimitKiB, cancellationToken).ConfigureAwait(false);
 
         bool fixedFormat = extension is ".colors" or ".yaml" or ".yml";
-        int foreignLimit = Math.Max(MaximumBytes,
-            Math.Clamp(foreignLimitKiB, Config.ForeignThemeFileKiBMinimum, Config.ForeignThemeFileKiBMaximum) * 1024);
-        // Read one byte past the fixed bound first so the same bound applies to portal and other non-seekable streams.
-        var buffer = new byte[MaximumBytes + 1];
-        int length = await source.ReadAtLeastAsync(buffer, buffer.Length, throwOnEndOfStream: false, cancellationToken)
-            .ConfigureAwait(false);
-        if (length > MaximumBytes)
+        int manifestBytes = Math.Clamp(manifestLimitKiB, DesignTokenBounds.ThemeFileLimitKiBMinimum, DesignTokenBounds.ThemeFileLimitKiBMaximum) * 1024;
+        int foreignBytes = Math.Clamp(foreignLimitKiB, Config.ForeignThemeFileKiBMinimum, Config.ForeignThemeFileKiBMaximum) * 1024;
+        int firstLimit = fixedFormat ? MaximumBytes : Math.Min(MaximumBytes, Math.Min(manifestBytes, foreignBytes));
+        var buffer = new byte[firstLimit + 1];
+        int length = await source.ReadAtLeastAsync(buffer, buffer.Length, throwOnEndOfStream: false, cancellationToken).ConfigureAwait(false);
+        Meter(source, length);
+        if (!fixedFormat && length == buffer.Length)
         {
-            // Only a foreign JSON document may be larger. MeowChan's own format (it names itself near the start) stays at the fixed bound.
-            if (fixedFormat || StartsAsNativeTheme(buffer))
+            int limit = StartsAsNativeTheme(buffer) ? ReadVersionPrefix(buffer) switch
             {
-                Meter(source, length);
-                throw new ThemeFileException(ThemeFileError.TooLarge);
-            }
-            Array.Resize(ref buffer, foreignLimit + 1);
-            length += await source.ReadAtLeastAsync(buffer.AsMemory(length), buffer.Length - length, throwOnEndOfStream: false, cancellationToken)
-                .ConfigureAwait(false);
-            if (length > foreignLimit)
+                Version => MaximumBytes,
+                DesignTokenContract.FormatVersionV2 => manifestBytes,
+                _ => Math.Max(MaximumBytes, manifestBytes)
+            } : Math.Max(foreignBytes, Math.Max(MaximumBytes, manifestBytes));
+            if (limit > firstLimit)
             {
-                Meter(source, length);
-                throw new ThemeFileException(ThemeFileError.TooLarge);
+                Array.Resize(ref buffer, limit + 1);
+                int extra = await source.ReadAtLeastAsync(buffer.AsMemory(length), buffer.Length - length,
+                    throwOnEndOfStream: false, cancellationToken).ConfigureAwait(false);
+                Meter(source, extra);
+                length += extra;
             }
         }
-        Meter(source, length);
+        if (length == buffer.Length) throw new ThemeFileException(ThemeFileError.TooLarge);
         cancellationToken.ThrowIfCancellationRequested();
         switch (extension)
         {
@@ -80,18 +80,16 @@ internal static class ThemeFile
                 return ExternalThemeFile.ReadBase16(buffer.AsSpan(0, length));
         }
 
-        // The content decides, not the name: a document with a "format" member is MeowChan's own strict format and keeps its 32 KiB bound.
-        ThemeFileData? foreign = await ExternalJsonThemes.ReadAsync(buffer.AsMemory(0, length), fileName, selectScheme, cancellationToken)
-            .ConfigureAwait(false);
-        if (foreign != null) return foreign;
-        if (length > MaximumBytes) throw new ThemeFileException(ThemeFileError.TooLarge);
-        return Parse(buffer.AsMemory(0, length));
-    }
-
-    private static void Meter(Stream source, int bytes)
-    {
-        if (bytes > 0 && source is FileStream)
-            Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, bytes);
+        ReadOnlyMemory<byte> bytes = buffer.AsMemory(0, length);
+        if (!StartsAsNativeTheme(bytes.Span))
+        {
+            if (length > foreignBytes) throw new ThemeFileException(ThemeFileError.TooLarge);
+            if (await ExternalJsonThemes.ReadAsync(bytes, fileName, selectScheme, cancellationToken).ConfigureAwait(false) is { } foreign)
+                return foreign;
+        }
+        int nativeLimit = ReadVersionPrefix(bytes.Span) == DesignTokenContract.FormatVersionV2 ? manifestBytes : MaximumBytes;
+        if (length > nativeLimit) throw new ThemeFileException(ThemeFileError.TooLarge);
+        return Parse(bytes, manifestBytes, tokenLimit);
     }
 
     // True when the top-level object of the (possibly cut off) document has a "format" member, as MeowChan's own files do.
@@ -112,8 +110,30 @@ internal static class ThemeFile
         return false;
     }
 
+    private static void Meter(Stream source, int bytes)
+    {
+        if (bytes > 0 && source is FileStream)
+            Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, bytes);
+    }
+
+    private static int? ReadVersionPrefix(ReadOnlySpan<byte> prefix)
+    {
+        if (prefix.StartsWith("\uFEFF"u8)) prefix = prefix[3..];
+        var reader = new Utf8JsonReader(prefix, isFinalBlock: false, state: default);
+        try
+        {
+            while (reader.Read())
+                if (reader.CurrentDepth == 1 && reader.TokenType == JsonTokenType.PropertyName && reader.ValueTextEquals("version"u8))
+                    return reader.Read() && reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out int version)
+                        ? version : null;
+        }
+        catch (JsonException) { }
+        return null;
+    }
+
     internal static byte[] Serialize(UserTheme theme)
     {
+        if (theme.Document is { } document) return ThemeTokenDocumentFile.SerializeV2(document);
         var output = new ArrayBufferWriter<byte>();
         using var writer = new Utf8JsonWriter(output, new JsonWriterOptions { Indented = true });
         writer.WriteStartObject();
@@ -130,8 +150,31 @@ internal static class ThemeFile
         return output.WrittenSpan.ToArray();
     }
 
-    private static ThemeFileData Parse(ReadOnlyMemory<byte> bytes)
+    internal static ThemeFileData Parse(ReadOnlyMemory<byte> bytes,
+        int manifestBytes = DesignTokenBounds.ThemeFileLimitKiBDefault * 1024, int tokenLimit = DesignTokenBounds.ThemeTokenMaxEntriesDefault)
     {
+        ThemeTokenParseResult result = ThemeTokenDocumentFile.Parse(bytes, tokenLimit, manifestBytes);
+        if (!result.Success || result.Document is not { } document)
+        {
+            ThemeTokenDiagnostic? error = result.Errors.FirstOrDefault();
+            throw new ThemeFileException(error?.Code switch
+            {
+                ThemeTokenDiagnosticCode.UnsupportedFormatVersion or ThemeTokenDiagnosticCode.UnsupportedTokenCatalogVersion => ThemeFileError.UnsupportedVersion,
+                ThemeTokenDiagnosticCode.TooLarge or ThemeTokenDiagnosticCode.TooManyEntries => ThemeFileError.TooLarge,
+                _ => ThemeFileError.Invalid
+            }, error);
+        }
+
+        return new ThemeFileData(document.Meta.Name, document.DefaultBase, ThemeTokenResolver.ColorOverrides(document))
+        {
+            Document = document.SourceFormatVersion == DesignTokenContract.FormatVersionV2 ? document : null,
+            Diagnostics = result.Diagnostics.Count == 0 ? [] : result.Diagnostics
+        };
+    }
+
+    internal static ThemeFileData ParseV1(ReadOnlyMemory<byte> bytes)
+    {
+        if (bytes.Length > MaximumBytes) throw new ThemeFileException(ThemeFileError.TooLarge);
         // Accept a UTF-8 BOM from editors, while applying the size limit to the complete file.
         if (bytes.Span.StartsWith("\uFEFF"u8)) bytes = bytes[3..];
         try

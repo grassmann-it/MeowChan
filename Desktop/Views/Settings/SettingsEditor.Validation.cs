@@ -216,6 +216,7 @@ public partial class SettingsEditor
         NotifyAdaptiveRecheckHelpChanged();
         NotifyViewerBackdropHelpChanged();
         NotifyAccentEffectsHelpChanged();
+        Raise([nameof(UiTextPercentHelp), nameof(MotionDurationPercentHelp)]);
     }
 
     private void SetFieldErrorHelp(Control input, Func<string> message)
@@ -371,6 +372,7 @@ public partial class SettingsEditor
         foreach (var field in HeaderTaglineNumericFields()) yield return field;
         foreach (var field in BottomDockNumericFields()) yield return field;
         foreach (var field in AccentEffectsNumericFields()) yield return field;
+        foreach (var field in DesignTokenNumericFields()) yield return field;
         foreach (var field in QuickTagNumericFields()) yield return field;
         foreach (var field in LimitsNumericFields()) yield return field;
         foreach (var field in BoardSuggestionNumericFields()) yield return field;

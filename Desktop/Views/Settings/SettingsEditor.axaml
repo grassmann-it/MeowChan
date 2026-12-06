@@ -385,6 +385,41 @@
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="MotionDurationPercentFieldLabel" Text="{Binding MotionDurationPercentLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding MotionDurationPercentHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <desktop:SettingsNumberInput x:Name="MotionDurationPercentInput" Value="{Binding MotionDurationPercent, Mode=TwoWay}" Minimum="{x:Static local:SettingsEditor.MotionDurationPercentMin}" Maximum="{x:Static local:SettingsEditor.MotionDurationPercentMax}" Increment="1" AutomationProperties.LabeledBy="{Binding ElementName=MotionDurationPercentFieldLabel}" AutomationProperties.Name="{Binding MotionDurationPercentLabel}" AutomationProperties.HelpText="{Binding MotionDurationPercentHelp}" />
+                                <TextBlock x:Name="MotionDurationPercentInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="UiTextPercentFieldLabel" Text="{Binding UiTextPercentLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding UiTextPercentHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <desktop:SettingsNumberInput x:Name="UiTextPercentInput" Value="{Binding UiTextPercent, Mode=TwoWay}" Minimum="{x:Static local:SettingsEditor.UiTextPercentMin}" Maximum="{x:Static local:SettingsEditor.UiTextPercentMax}" Increment="1" AutomationProperties.LabeledBy="{Binding ElementName=UiTextPercentFieldLabel}" AutomationProperties.Name="{Binding UiTextPercentLabel}" AutomationProperties.HelpText="{Binding UiTextPercentHelp}" />
+                                <TextBlock x:Name="UiTextPercentInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="OverlayDepthFieldLabel" Text="{Binding OverlayDepthLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding OverlayDepthHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ComboBox x:Name="OverlayDepthInput" Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Center" ItemsSource="{Binding OverlayDepthChoices}" SelectedItem="{Binding SelectedOverlayDepth, Mode=TwoWay}" AutomationProperties.LabeledBy="{Binding ElementName=OverlayDepthFieldLabel}" AutomationProperties.Name="{Binding OverlayDepthLabel}" AutomationProperties.HelpText="{Binding OverlayDepthHint}">
+                                <ComboBox.ItemTemplate><DataTemplate x:DataType="local:SettingsChoice"><TextBlock Text="{Binding Label}" TextWrapping="Wrap" /></DataTemplate></ComboBox.ItemTemplate>
+                            </ComboBox>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="DensityFieldLabel" Text="{Binding DensityLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                             </StackPanel>
                             <ToggleSwitch x:Name="CompactDensityInput" Classes="switch-labeled" AutomationProperties.LabeledBy="{Binding ElementName=DensityFieldLabel}" AutomationProperties.Name="{Binding DensityLabel}" IsChecked="{Binding CompactDensity, Mode=TwoWay}" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="{Binding CompactLabel}" OffContent="{Binding CompactLabel}" />
@@ -2243,6 +2278,7 @@
                             </StackPanel>
                         </Grid>
                     </Border>
+                    <StackPanel x:Name="LimitsCatalogsDynamicRows" Spacing="0" />
                     <Grid Classes="settings-group-header" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
                         <TextBlock x:Name="LimitsListsHeading" Text="{Binding ListsGroupLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
                         <Button x:Name="LimitsListsGroupResetButton" Tag="settings.group-reset.limits-lists" Classes="subtle" Content="{Binding ResetGroupLabel}" AutomationProperties.Name="{Binding ResetListsGroupLabel}" ToolTip.Tip="{Binding ResetListsGroupLabel}" Click="OnResetCategoryClick" IsEnabled="{Binding IsEditable}" VerticalAlignment="Center" Grid.Column="1" />

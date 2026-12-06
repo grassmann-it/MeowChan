@@ -7,6 +7,9 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Styling;
+using Avalonia.Threading;
+using MeowChan.Desktop.Effects;
+using MeowChan.Desktop.Motion;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Motion;
 using Serilog;
@@ -30,6 +33,11 @@ internal sealed class ThemeRuntimeHost
     private readonly Dictionary<ThemeTokenTheme, IReadOnlyDictionary<string, string>> _requested = new();
     private Color? _systemAccent;
     private ResourceDictionary? _generated;
+    private ResolvedDesignTokens? _darkTokens, _lightTokens;
+    private ThemeTokenDocument? _document;
+    private PersonalDesignOverrides _personal = PersonalDesignOverrides.Empty;
+    private SystemDesignSignals _system = SystemDesignSignals.None;
+    private ThemeColorOverrides _legacy = ThemeColorOverrides.Empty;
 
     internal ThemeRuntimeHost(IResourceDictionary target, ThemePaletteBase dark, ThemePaletteBase light)
     {
@@ -56,6 +64,56 @@ internal sealed class ThemeRuntimeHost
 
     internal ThemePalette? BaseApplied(ThemeVariant variant) =>
         variant == ThemePreference.SepiaVariant ? _sepia : BaseApplied(ThemeRuntime.Base(variant));
+
+    internal ResolvedDesignTokens? CurrentTokens(ThemeTokenTheme theme) => theme == ThemeTokenTheme.Dark ? _darkTokens : _lightTokens;
+    internal bool PersonalMotionOff => _personal.MotionScale is 0;
+
+    internal bool NeedsApply(ThemeTokenDocument? document, ThemeColorOverrides overrides, PersonalDesignOverrides personal, SystemDesignSignals system, Color? systemAccent = null) =>
+        _darkTokens == null || !ReferenceEquals(document, _document) || personal != _personal || system != _system
+        || (document == null && NeedsApply(overrides, systemAccent));
+
+    internal bool TryApplyConfiguration(ThemeTokenDocument? document, ThemeColorOverrides overrides,
+        PersonalDesignOverrides personal, SystemDesignSignals system, out ThemeOverridesApplyResult? result, Color? systemAccent = null)
+    {
+        result = null;
+        if (!NeedsApply(document, overrides, personal, system, systemAccent)) return true;
+
+        if (document == null)
+        {
+            bool tokensChanged = _darkTokens == null || _document != null || _personal != personal || _system != system;
+            if (tokensChanged)
+            {
+                _darkTokens = ThemeTokenResolver.Resolve(null, ThemeTokenTheme.Dark, personal, system).Tokens;
+                _lightTokens = ThemeTokenResolver.Resolve(null, ThemeTokenTheme.Light, personal, system).Tokens;
+            }
+            if (_document != null) _requested.Clear();
+            _document = null;
+            _personal = personal;
+            _system = system;
+            _legacy = overrides;
+            result = ApplyOverridesCore(overrides, tokensChanged, systemAccent);
+            return true;
+        }
+
+        ThemeResolution resolution = ThemeResolver.Resolve(document, BaseOf, personal, system);
+        if (resolution is not { Dark: { } dark, Light: { } light }) return false;
+
+        _requested.Clear();
+        _document = document;
+        _personal = personal;
+        _system = system;
+        _darkTokens = dark.Tokens;
+        _lightTokens = light.Tokens;
+        Use(dark.Palette, light.Palette);
+        result = new(new(ThemeTokenTheme.Dark, ThemeApplyStatus.Applied, dark.Preview),
+            new(ThemeTokenTheme.Light, ThemeApplyStatus.Applied, light.Preview));
+        return true;
+    }
+
+    internal void RefreshSystemSignals(SystemDesignSignals system)
+    {
+        if (system != _system) TryApplyConfiguration(_document, _legacy, _personal, system, out _, _systemAccent);
+    }
 
     /// <summary>The built-in base of a theme as read at startup.</summary>
     internal ThemePaletteBase BaseOf(ThemeTokenTheme theme) => _bases[theme];
@@ -87,6 +145,15 @@ internal sealed class ThemeRuntimeHost
     /// </summary>
     internal ThemeOverridesApplyResult ApplyOverrides(ThemeColorOverrides overrides, Color? systemAccent = null)
     {
+        ThemeOverridesApplyResult? result = null;
+        if (_document != null || NeedsApply(overrides, systemAccent))
+            TryApplyConfiguration(null, overrides, _personal, _system, out result, systemAccent);
+        return result ?? new(new(ThemeTokenTheme.Dark, ThemeApplyStatus.Unchanged, null),
+            new(ThemeTokenTheme.Light, ThemeApplyStatus.Unchanged, null));
+    }
+
+    private ThemeOverridesApplyResult ApplyOverridesCore(ThemeColorOverrides overrides, bool tokensChanged, Color? systemAccent)
+    {
         ArgumentNullException.ThrowIfNull(overrides);
         var outcomes = new Dictionary<ThemeTokenTheme, ThemeApplyOutcome>();
         var changed = new List<ThemePalette>();
@@ -97,6 +164,13 @@ internal sealed class ThemeRuntimeHost
             if (same && _systemAccent == systemAccent)
             {
                 outcomes[theme] = new(theme, ThemeApplyStatus.Unchanged, null);
+                continue;
+            }
+            if (wanted.Count == 0 && systemAccent == null && !_palettes.ContainsKey(theme))
+            {
+                changed.Add(ThemePalette.Build(_bases[theme]));
+                _requested[theme] = wanted;
+                outcomes[theme] = new(theme, ThemeApplyStatus.Applied, null);
                 continue;
             }
             ThemePreview preview = ThemeCustomization.Preview(_bases[theme], overrides.ColorsFor(theme));
@@ -117,7 +191,8 @@ internal sealed class ThemeRuntimeHost
             outcomes[theme] = new(theme, preview.Accepted ? ThemeApplyStatus.Applied : ThemeApplyStatus.Rejected, preview);
         }
         _systemAccent = systemAccent;
-        Use(changed.ToArray());
+        if (changed.Count > 0) Use(changed.ToArray());
+        else if (tokensChanged) Publish();
         return new ThemeOverridesApplyResult(outcomes[ThemeTokenTheme.Dark], outcomes[ThemeTokenTheme.Light]);
     }
 
@@ -131,13 +206,26 @@ internal sealed class ThemeRuntimeHost
             _palettes[palette.Theme] = palette;
             _baseApplied[palette.Theme] = palette;
         }
+        Publish();
+    }
+
+    private void Publish()
+    {
         var next = new ResourceDictionary();
-        foreach (var (key, value) in _palettes) next.ThemeDictionaries[ThemeRuntime.Variant(key)] = ToDictionary(value);
-        next.ThemeDictionaries[ThemePreference.SepiaVariant] = ToDictionary(_sepia);
-        // Add the new one before removing the old one: a lookup never falls back to the XAML palette in between.
-        _target.MergedDictionaries.Add(next);
-        if (_generated != null) _target.MergedDictionaries.Remove(_generated);
+        foreach (var (key, palette) in _palettes)
+        {
+            ResourceDictionary resources = ToDictionary(palette);
+            if (CurrentTokens(key) is { } tokens) DesignTokenRuntime.WriteResources(resources, tokens);
+            next.ThemeDictionaries[ThemeRuntime.Variant(key)] = resources;
+        }
+        ResourceDictionary sepia = ToDictionary(_sepia);
+        if (_lightTokens != null) DesignTokenRuntime.WriteResources(sepia, _lightTokens);
+        next.ThemeDictionaries[ThemePreference.SepiaVariant] = sepia;
+
+        int previous = _generated == null ? -1 : _target.MergedDictionaries.IndexOf(_generated);
         _generated = next;
+        if (previous < 0) _target.MergedDictionaries.Add(next);
+        else _target.MergedDictionaries[previous] = next;
     }
 
     /// <summary>
@@ -176,25 +264,13 @@ internal sealed class ThemeRuntimeHost
     }
 }
 
-/// <summary>
-/// TH1: the app's runtime palette. At startup <see cref="Install"/> reads both built-in theme dictionaries of
-/// WorkspaceStyles.axaml from the loaded styles (they stay the source of truth and are never modified) and applies them
-/// through <see cref="ThemePalette"/> with no overrides, which reproduces them exactly. Afterwards
-/// <see cref="ApplyOverrides"/> recolours the whole app live: the generated
-/// dictionaries sit in <c>Application.Resources</c>, which Avalonia consults before <c>Application.Styles</c>.
-/// <para>
-/// No configuration is read here; the window passes <c>Config.ThemeOverrides</c> to <see cref="ApplyOverrides"/> (TH2). The requested variant and <see cref="ThemeLogo"/>
-/// are untouched by color overrides. Sepia uses its own generated palette and inherits Light.
-/// If the base cannot be read, the XAML palette stays in use.
-/// </para>
-/// Resources resolved once in code (a <c>TryFindResource</c> whose result is cached) or through <c>StaticResource</c> do not
-/// follow a later apply; colour resources in XAML use <c>DynamicResource</c>.
-/// </summary>
+/// <summary>Reads the built-in palettes at installation and publishes the selected theme and typed tokens together.</summary>
 internal static class ThemeRuntime
 {
     private static ThemeRuntimeHost? s_host;
     private static OsAppearanceSignal? s_appearance;
     private static ThemeColorOverrides? s_followingOverrides;
+    private static string s_motionSetting = MotionPolicy.System;
 
     internal static bool IsInstalled => s_host != null;
 
@@ -207,9 +283,11 @@ internal static class ThemeRuntime
         {
             var host = new ThemeRuntimeHost(application.Resources,
                 ReadBase(application.Styles, ThemeTokenTheme.Dark), ReadBase(application.Styles, ThemeTokenTheme.Light));
-            host.Apply(ThemeTokenTheme.Dark, null);
-            host.Apply(ThemeTokenTheme.Light, null);
+            host.TryApplyConfiguration(null, ThemeColorOverrides.Empty, PersonalDesignOverrides.Empty, ReadSystemSignals(MotionPolicy.Setting), out _);
             s_host = host;
+            if (application.PlatformSettings is { } platform)
+                platform.ColorValuesChanged += (_, _) => Dispatcher.UIThread.Post(RefreshSystemSignals);
+            MotionPolicy.Changed += (_, _) => RefreshSystemSignals();
         }
         catch (Exception error) when (error is ArgumentException or InvalidOperationException)
         {
@@ -250,17 +328,17 @@ internal static class ThemeRuntime
     {
         ArgumentNullException.ThrowIfNull(overrides);
         if (s_host == null) return null;
-        if (followSystemAccent)
-        {
-            s_followingOverrides = overrides;
-            if (s_appearance == null)
-            {
-                s_appearance = new OsAppearanceSignal(Application.Current?.PlatformSettings, OperatingSystem.IsLinux());
-                s_appearance.Changed += OnSystemAccentChanged;
-            }
-        }
-        else StopFollowingSystemAccent();
+        ConfigureSystemAccent(overrides, followSystemAccent);
         return ApplyPalette(overrides, s_appearance?.Accent);
+    }
+
+    private static void ConfigureSystemAccent(ThemeColorOverrides overrides, bool follow)
+    {
+        if (!follow) { StopFollowingSystemAccent(); return; }
+        s_followingOverrides = overrides;
+        if (s_appearance != null) return;
+        s_appearance = new OsAppearanceSignal(Application.Current?.PlatformSettings, OperatingSystem.IsLinux());
+        s_appearance.Changed += OnSystemAccentChanged;
     }
 
     internal static void StopFollowingSystemAccent()
@@ -279,18 +357,62 @@ internal static class ThemeRuntime
     private static ThemeOverridesApplyResult ApplyPalette(ThemeColorOverrides overrides, Color? accent)
     {
         ThemeOverridesApplyResult result = s_host!.ApplyOverrides(overrides, accent);
+        LogRejected(result);
+        if (result.Changed) Applied?.Invoke();
+        return result;
+    }
+
+    private static void LogRejected(ThemeOverridesApplyResult result)
+    {
         foreach (ThemeApplyOutcome outcome in new[] { result.Dark, result.Light })
             if (outcome is { Status: ThemeApplyStatus.Rejected, Preview: { } preview })
                 Log.Warning("The {Theme} colour overrides were not applied: {Count} text contrast pairs are below 4.5:1 (first: {Pairs}).",
                     outcome.Theme, preview.Contrast.Errors.Count, string.Join(", ", preview.Contrast.Errors.Take(3).Select(issue =>
                         issue.Foreground + " on " + issue.Background + (issue.Ratio is { } ratio ? " " + ratio.ToString("0.00", CultureInfo.InvariantCulture) : ""))));
-        if (result.Changed) Applied?.Invoke();
-        return result;
     }
 
     /// <summary>Whether <see cref="ApplyOverrides"/> would change anything; false when not installed.</summary>
     internal static bool NeedsApply(ThemeColorOverrides overrides, bool followSystemAccent = false) => s_host != null &&
         ((s_appearance != null) != followSystemAccent || s_host.NeedsApply(overrides, s_appearance?.Accent));
+    internal static bool NeedsApply(Config config) => s_host != null &&
+        ((s_appearance != null) != config.UsesSystemAccent || s_host.NeedsApply(config.ActiveUserTheme?.Document,
+            config.EffectiveThemeOverrides, config.PersonalDesignTokens, ReadSystemSignals(config.Animations), s_appearance?.Accent));
+
+    internal static bool TryApplyConfiguration(Config config, out ThemeOverridesApplyResult? result) =>
+        TryApplyConfiguration(config.ActiveUserTheme?.Document, config.EffectiveThemeOverrides, config, out result);
+
+    internal static bool TryApplyConfiguration(ThemeTokenDocument? document, ThemeColorOverrides overrides,
+        Config config, out ThemeOverridesApplyResult? result)
+    {
+        result = null;
+        if (s_host is not { } host) return true;
+        ResourceDictionary? previous = host.Generated;
+        bool motionOff = host.PersonalMotionOff;
+        if (document == null) ConfigureSystemAccent(overrides, config.UsesSystemAccent);
+        if (!host.TryApplyConfiguration(document, overrides, config.PersonalDesignTokens,
+            ReadSystemSignals(config.Animations), out result, document == null ? s_appearance?.Accent : null)) return false;
+        if (document != null) StopFollowingSystemAccent();
+        s_motionSetting = config.Animations;
+        if (!ReferenceEquals(previous, host.Generated)) Applied?.Invoke();
+        if (host.PersonalMotionOff != motionOff) MotionPolicy.Refresh();
+        if (result != null) LogRejected(result);
+        return true;
+    }
+
+    internal static bool PersonalMotionOff => s_host?.PersonalMotionOff == true;
+    internal static ResolvedDesignTokens? CurrentTokens(ThemeTokenTheme theme) => s_host?.CurrentTokens(theme);
+
+    private static SystemDesignSignals ReadSystemSignals(string setting) => new(
+        ReducedMotion: MotionPolicy.Resolve(MotionPolicy.FromEnvironment(Environment.GetEnvironmentVariable), setting, MotionPolicy.OsReduced),
+        HighContrast: EffectsEnvironment.ReadHighContrast());
+
+    private static void RefreshSystemSignals()
+    {
+        if (s_host is not { } host) return;
+        ResourceDictionary? previous = host.Generated;
+        host.RefreshSystemSignals(ReadSystemSignals(s_motionSetting));
+        if (!ReferenceEquals(previous, host.Generated)) Applied?.Invoke();
+    }
 
     /// <summary>
     /// TH3: the palette and contrast report <paramref name="overrides"/> would give on the built-in <paramref name="baseVariant"/>,

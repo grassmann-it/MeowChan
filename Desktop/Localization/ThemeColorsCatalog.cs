@@ -7,6 +7,11 @@ internal static class ThemeColorsCatalog
 {
     internal static readonly (string Key, string English, string German)[] Entries =
     {
+        ("settings.userThemes.invalidToken", "The theme has an invalid value at {0}.", "Das Theme enthält unter {0} einen ungültigen Wert."),
+        ("settings.userThemes.tokenRange", "At {0}, the value {1} is outside the allowed range {2}–{3}.", "Unter {0} liegt der Wert {1} außerhalb des erlaubten Bereichs von {2} bis {3}."),
+        ("settings.userThemes.dualVariant", "This theme follows the system’s light and dark appearance.", "Dieses Theme folgt der Hell-/Dunkeleinstellung des Systems."),
+        ("settings.userThemes.readerHint", "The Reader uses these colors when its color scheme is set to App theme.", "Der Reader verwendet diese Farben, wenn sein Farbschema auf App-Theme steht."),
+        ("settings.userThemes.importWarnings", "Import warnings ({0}). Affected fields include {1}.", "Warnungen beim Import ({0}). Betroffen sind unter anderem {1}."),
         ("theme.sepia", "Sepia", "Sepia"),
         ("settings.reader.palette", "Reader color scheme", "Farbschema des Readers"),
         ("settings.reader.palette.hint", "Changes the post area and quote previews. The rest of the app uses the theme selected in Interface.", "Ändert die Beitragsfläche und die Zitatvorschau. Für den Rest der App gilt das unter Oberfläche gewählte Farbschema."),

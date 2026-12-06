@@ -5,6 +5,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Stats;
+using MeowChan.Desktop.Theming;
 using Serilog;
 
 namespace MeowChan;
@@ -33,9 +34,12 @@ public partial class MainWindow
         _headerThemeMenu = new ContextMenuHost(ThemeToggleButton, ComposeHeaderThemeMenu);
     }
 
-    private ContextMenuBuilder? ComposeHeaderThemeMenu() =>
-        _isClosing || !_restoreCompleted || WorkspaceCommandBusy ? null
-            : HeaderThemeMenu.Compose(_config.Theme, MeowChan.Desktop.Theming.ThemePreference.IsDark(ActualThemeVariant), ChooseThemePreference);
+    private ContextMenuBuilder? ComposeHeaderThemeMenu()
+    {
+        if (_isClosing || !_restoreCompleted || WorkspaceCommandBusy) return null;
+        string preference = _config.ActiveUserTheme?.FollowsSystem == true ? ThemePreference.System : _config.Theme;
+        return HeaderThemeMenu.Compose(preference, ThemePreference.IsDark(ActualThemeVariant), ChooseThemePreference);
+    }
 
     /// <summary>Stores and applies a theme preference from the header menu (same save path as the theme button).</summary>
     private async void ChooseThemePreference(string preference)

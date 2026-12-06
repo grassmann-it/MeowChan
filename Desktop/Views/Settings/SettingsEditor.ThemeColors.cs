@@ -171,9 +171,17 @@ public partial class SettingsEditor
         if (SelectedUserTheme is { } theme)
         {
             overrides = theme.Overrides;
-            return theme.BaseTheme;
+            return UserThemeBase(theme);
         }
         overrides = _config.ThemeOverrides;
+        return SelectedBase(TopLevel.GetTopLevel(this) as Window);
+    }
+
+    private ThemeTokenTheme UserThemeBase(UserTheme theme)
+    {
+        if (!theme.FollowsSystem) return theme.BaseTheme;
+        if (Application.Current?.PlatformSettings is { } system)
+            return system.GetColorValues().ThemeVariant == PlatformThemeVariant.Dark ? ThemeTokenTheme.Dark : ThemeTokenTheme.Light;
         return SelectedBase(TopLevel.GetTopLevel(this) as Window);
     }
 
@@ -326,7 +334,7 @@ public partial class SettingsEditor
         model.SetRole(baseTheme, ThemeUserColors.Accent, _accentDraftColor);
         if (model.Block != null || !model.IsDirty) return;
         if (SelectedUserTheme is { } theme)
-            await SaveEditedThemeAsync(theme, model.Draft);
+            await SaveEditedThemeAsync(theme, baseTheme, model.Draft);
         else
             await CommitThemeColorsAsync(model.Draft);
         if (!_isClosed)
@@ -355,7 +363,7 @@ public partial class SettingsEditor
         if (!model.ResetRole(baseTheme, ThemeUserColors.Accent)) return;
         if (model.Block != null) return;
         if (SelectedUserTheme is { } theme)
-            await SaveEditedThemeAsync(theme, model.Draft);
+            await SaveEditedThemeAsync(theme, baseTheme, model.Draft);
         else
             await CommitThemeColorsAsync(model.Draft);
         if (!_isClosed) RefreshAccentColorDisplay();
@@ -385,8 +393,11 @@ public partial class SettingsEditor
         if (GetThemeDialogOwner() is not { } owner) return;
         if (SelectedUserTheme is { } theme)
         {
-            var edit = new ThemeColorsDialog.NamedTheme(UserThemeText + "editTitle", theme.Name, ReaderPaletteName: ActiveReaderPresetName());
-            await ShowNamedThemeDialogAsync(owner, theme.BaseTheme, theme.Overrides, edit, (_, draft) => SaveEditedThemeAsync(theme, draft));
+            var edit = new ThemeColorsDialog.NamedTheme(UserThemeText + "editTitle", theme.Name, DualVariant: theme.FollowsSystem,
+                ReaderHint: theme.Document?.Variants.Values.Any(layer => layer.Reader != null) == true, ReaderPaletteName: ActiveReaderPresetName());
+            ThemeTokenTheme variant = UserThemeBase(theme);
+            await ShowNamedThemeDialogAsync(owner, variant, theme.Overrides, edit,
+                (_, draft) => SaveEditedThemeAsync(theme, variant, draft), theme.Document);
             return;
         }
 
@@ -401,10 +412,10 @@ public partial class SettingsEditor
         {
             if (GetThemeDialogOwner() is not { } owner) return;
             UserTheme? copy = SelectedUserTheme;
-            ThemeTokenTheme baseTheme = copy?.BaseTheme ?? SelectedBase(owner);
+            ThemeTokenTheme baseTheme = copy != null ? UserThemeBase(copy) : SelectedBase(owner);
             ThemeColorOverrides colors = copy?.Overrides ?? SelectedBuiltInColors(baseTheme);
             string title = copy == null ? "createTitle" : "copyTitle";
-            await ShowNewThemeAsync(owner, baseTheme, colors, title);
+            await ShowNewThemeAsync(owner, baseTheme, colors, title, document: copy?.Document);
         }
         catch (Exception error)
         {
@@ -422,11 +433,36 @@ public partial class SettingsEditor
             // A file with several color schemes asks on the UI thread; the file itself is read off it.
             ThemeSchemeSelector chooseScheme = (names, _) => Dispatcher.UIThread.InvokeAsync(() => ThemeSchemeChoiceDialog.ChooseAsync(owner, names));
             ThemeFileData? file = await PickThemeFileAsync(cancellation => ThemeFilePicker.ImportAsync(owner.StorageProvider,
-                Texts.T(UserThemeText + "importTitle"), Texts.T(UserThemeText + "importFileType"), cancellation, _config.ForeignThemeFileKiB, chooseScheme, limit));
-            if (file != null) await PreviewImportedThemeAsync(owner, file);
+                Texts.T(UserThemeText + "importTitle"), Texts.T(UserThemeText + "importFileType"), cancellation, _config.ForeignThemeFileKiB, chooseScheme, limit, _config.ThemeLimits));
+            if (file != null && !_isClosed && IsEditable)
+            {
+                if (file.Origin != null)
+                    file = ExternalThemeContrast.Fit(file, BuiltInPalette(file.BaseTheme));
+                IReadOnlyList<ThemeTokenDiagnostic> notices = file.Diagnostics;
+                if (file.Document is { } document)
+                {
+                    ThemeResolution resolution = ThemeResolver.Resolve(document, BuiltInPalette);
+                    if (!resolution.Accepted)
+                    {
+                        ReportThemeDiagnostic(resolution.Diagnostics.First(issue => issue.Severity == ThemeTokenDiagnosticSeverity.Error));
+                        return;
+                    }
+                    notices = notices.Concat(resolution.Diagnostics).ToArray();
+                }
+                await ShowNewThemeAsync(owner, file.BaseTheme, file.Overrides, "importTitle", file.Name, file.Origin,
+                    file.AdjustedForContrast, file.Document, notices, file.ImportReport);
+            }
         }
         catch (OperationCanceledException) { }
-        catch (ThemeFileException error) { await ShowThemeImportErrorAsync(owner, error.Reason); }
+        catch (ThemeFileException error)
+        {
+            if (error is { Reason: ThemeFileError.Invalid, Diagnostic: { } diagnostic })
+            {
+                ReportThemeDiagnostic(diagnostic);
+                return;
+            }
+            await ShowThemeImportErrorAsync(owner, error.Reason);
+        }
         catch (Exception)
         {
             // Picker failures may include the user's file path.
@@ -498,7 +534,7 @@ public partial class SettingsEditor
         if (file.Origin != null)
             file = ExternalThemeContrast.Fit(file, BuiltInPalette(file.BaseTheme));
         return ShowNewThemeAsync(owner, file.BaseTheme, file.Overrides, "importTitle", file.Name, file.Origin,
-            file.AdjustedForContrast, file.ImportReport);
+            file.AdjustedForContrast, importReport: file.ImportReport);
     }
 
     private Task ShowThemeImportErrorAsync(Window owner, ThemeFileError error)
@@ -548,7 +584,7 @@ public partial class SettingsEditor
             if (!confirmed || _isClosed || !IsEditable) return;
             Config candidate = _config.Clone();
             if (candidate.Theme == theme.Preference)
-                candidate.Theme = theme.BaseTheme == ThemeTokenTheme.Dark ? ThemePreference.Dark : ThemePreference.Light;
+                candidate.Theme = UserThemeBase(theme) == ThemeTokenTheme.Dark ? ThemePreference.Dark : ThemePreference.Light;
             candidate.UserThemes = candidate.UserThemes.Remove(theme);
             await CommitUserThemeSettingsAsync(candidate);
             if (!_isClosed && ThemeInput.IsEffectivelyVisible) ThemeInput.Focus();
@@ -595,11 +631,14 @@ public partial class SettingsEditor
 
     private Task ShowNewThemeAsync(Window owner, ThemeTokenTheme baseTheme, ThemeColorOverrides colors, string title,
         string? name = null, ThemeImportOrigin? importOrigin = null, bool adjustedForContrast = false,
+        ThemeTokenDocument? document = null, IReadOnlyList<ThemeTokenDiagnostic>? diagnostics = null,
         ThemeImportReport? importReport = null)
     {
-        var entry = new ThemeColorsDialog.NamedTheme(UserThemeText + title, name, NameError, importOrigin,
-            adjustedForContrast, importReport, ActiveReaderPresetName());
-        return ShowNamedThemeDialogAsync(owner, baseTheme, colors, entry, (draftName, draft) => SaveNewThemeAsync(draftName, baseTheme, draft));
+        var entry = new ThemeColorsDialog.NamedTheme(UserThemeText + title, name, NameError, importOrigin, adjustedForContrast,
+            document?.Variants.Count == 2, document?.Variants.Values.Any(layer => layer.Reader != null) == true, diagnostics,
+            importReport, ActiveReaderPresetName());
+        return ShowNamedThemeDialogAsync(owner, baseTheme, colors, entry,
+            (draftName, draft) => SaveNewThemeAsync(draftName, baseTheme, draft, document), document);
     }
 
     private string? NameError(string? name) => _config.UserThemes.ValidateName(name) switch
@@ -610,10 +649,18 @@ public partial class SettingsEditor
     };
 
     private Task ShowNamedThemeDialogAsync(Window owner, ThemeTokenTheme baseTheme, ThemeColorOverrides colors,
-        ThemeColorsDialog.NamedTheme named, Func<string?, ThemeColorOverrides, Task> save)
+        ThemeColorsDialog.NamedTheme named, Func<string?, ThemeColorOverrides, Task> save, ThemeTokenDocument? document = null)
     {
         ThemeConfiguratorModel model = new(colors, BuiltInPalette, baseTheme);
-        ThemeColorsDialog dialog = new(model, baseTheme, save, named, ApplyTrialOverrides, ApplyTrialVariant);
+        bool PreviewDocument(ThemeColorOverrides draft)
+        {
+            bool accepted = false;
+            MotionPolicy.WhileThemeChanges(() => accepted = ThemeRuntime.TryApplyConfiguration(
+                document!.WithColors(baseTheme, draft), draft, _config, out _));
+            return accepted;
+        }
+        ThemeColorsDialog dialog = new(model, baseTheme, save, named, ApplyTrialOverrides, ApplyTrialVariant,
+            document == null ? null : PreviewDocument);
         return ShowThemeDialogAsync(owner, dialog);
     }
 
@@ -645,7 +692,7 @@ public partial class SettingsEditor
 
     private void ApplyTrialVariant(ThemeTokenTheme? trial) => MotionPolicy.WhileThemeChanges(() =>
     {
-        if (trial == null) ThemeRuntime.ApplyOverrides(_config.EffectiveThemeOverrides, _config.UsesSystemAccent);
+        if (trial == null && !ThemeRuntime.TryApplyConfiguration(_config, out _)) return;
         if (Application.Current is { } app)
             app.RequestedThemeVariant = trial is { } baseTheme ? ThemeRuntime.Variant(baseTheme) : ThemePreference.Variant(_config);
     });
@@ -657,30 +704,50 @@ public partial class SettingsEditor
         try
         {
             await ThemeColorsCommit.CommitAsync(_config, draft, _applySettings, _applySettingsPublishesConfig);
+            if (!_isClosed && _applySettings == null) ThemeRuntime.TryApplyConfiguration(_config, out _);
             if (!_isClosed) RefreshAccentColorDisplay();
             ClearThemeError();
         }
         finally { IsBusy = false; }
     }
 
-    private async Task SaveNewThemeAsync(string? name, ThemeTokenTheme baseTheme, ThemeColorOverrides colors)
+    private async Task SaveNewThemeAsync(string? name, ThemeTokenTheme baseTheme, ThemeColorOverrides colors, ThemeTokenDocument? document)
     {
         Config candidate = _config.Clone();
-        if (candidate.UserThemes.TryAdd(name, baseTheme, colors, out UserThemeLibrary library, out UserTheme? theme) != UserThemeError.None || theme == null)
+        if (candidate.UserThemes.TryAdd(name, baseTheme, colors, out UserThemeLibrary library, out UserTheme? theme, document) != UserThemeError.None || theme == null)
             throw new InvalidOperationException("The theme name is no longer available.");
+        ValidateDocument(theme.Document);
         candidate.UserThemes = library;
         candidate.Theme = theme.Preference;
         await CommitUserThemeSettingsAsync(candidate);
         if (!_isClosed) SetStatusMessage(UserThemeText + "saved");
     }
 
-    private async Task SaveEditedThemeAsync(UserTheme theme, ThemeColorOverrides colors)
+    private async Task SaveEditedThemeAsync(UserTheme theme, ThemeTokenTheme baseTheme, ThemeColorOverrides colors)
     {
         Config candidate = _config.Clone();
-        candidate.UserThemes = candidate.UserThemes.Update(theme, colors);
+        candidate.UserThemes = candidate.UserThemes.Update(theme, colors, baseTheme);
+        ValidateDocument(candidate.UserThemes.Find(theme.Preference)?.Document);
         candidate.Theme = theme.Preference;
         await CommitUserThemeSettingsAsync(candidate);
         if (!_isClosed) SetStatusMessage(UserThemeText + "saved");
+    }
+
+    private static void ValidateDocument(ThemeTokenDocument? document)
+    {
+        if (document == null) return;
+        ThemeResolution resolution = ThemeResolver.Resolve(document, BuiltInPalette);
+        if (!resolution.Accepted)
+            throw new ThemeFileException(ThemeFileError.Invalid, resolution.Diagnostics.First(issue => issue.Severity == ThemeTokenDiagnosticSeverity.Error));
+    }
+
+    private void ReportThemeDiagnostic(ThemeTokenDiagnostic issue)
+    {
+        if (_isClosed) return;
+        ErrorDetails = null;
+        if (issue.Range is { } range)
+            SetErrorMessage(UserThemeText + "tokenRange", issue.TokenPath, range.Value, range.Minimum, range.Maximum);
+        else SetErrorMessage(UserThemeText + "invalidToken", issue.TokenPath);
     }
 
     private void EnsureThemeCanBeSaved()

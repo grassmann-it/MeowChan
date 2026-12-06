@@ -69,6 +69,8 @@ internal static class MotionPolicy
     /// <summary>True when motion is either Reduced or Off (suppresses spatial motion and auto-looping decoration).</summary>
     internal static bool Reduced => Level != MotionLevel.Full;
 
+    internal static bool DecorationsOff => IsOff || Theming.DesignTokenRuntime.PersonalMotionOff;
+
     /// <summary>Live <see cref="Changed"/> subscriptions made by <see cref="Attach"/> (one per window or popup root, never more).</summary>
     internal static int Subscribers => _subscribers;
 
@@ -240,7 +242,7 @@ internal static class MotionPolicy
         ArgumentNullException.ThrowIfNull(element);
         StyledElement target = element is Visual visual && TopLevel.GetTopLevel(visual) is { } top ? top : element;
         MotionLevel level = Level;
-        target.Classes.Set(OffClass, level == MotionLevel.Off);
+        target.Classes.Set(OffClass, DecorationsOff);
         target.Classes.Set(ReducedClass, level == MotionLevel.Reduced);
     }
 
