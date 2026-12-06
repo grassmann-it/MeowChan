@@ -4065,6 +4065,8 @@
     "media.occurrence.tags": "Теги: {0}",
     "media.occurrence.noTags": "Без тегов",
     "media.occurrence.tagsUnavailable": "Теги недоступны",
+    "media.occurrence.copy": "Копировать расположение и имя файла",
+    "media.occurrence.copied": "Расположение и имя файла скопированы.",
     "media.filter.name": "Файл, тред или доска…",
     "media.filter.kind": "Тип медиа",
     "media.filter.anyKind": "Все типы",

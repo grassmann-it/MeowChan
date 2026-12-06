@@ -3783,6 +3783,8 @@
     "media.occurrence.tags": "Tags: {0}",
     "media.occurrence.noTags": "Sem tags",
     "media.occurrence.tagsUnavailable": "Tags indisponíveis",
+    "media.occurrence.copy": "Copiar localização e nome do arquivo",
+    "media.occurrence.copied": "A localização e o nome do arquivo foram copiados.",
     "media.filter.name": "Arquivo, tópico ou board…",
     "media.filter.kind": "Tipo de mídia",
     "media.filter.anyKind": "Todos os tipos",

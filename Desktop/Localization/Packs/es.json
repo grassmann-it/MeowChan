@@ -4045,6 +4045,8 @@
     "media.occurrence.tags": "Etiquetas: {0}",
     "media.occurrence.noTags": "Sin etiquetas",
     "media.occurrence.tagsUnavailable": "Etiquetas no disponibles",
+    "media.occurrence.copy": "Copiar ubicación y nombre de archivo",
+    "media.occurrence.copied": "Se han copiado la ubicación y el nombre de archivo.",
     "media.filter.name": "Archivo, hilo o tablón…",
     "media.filter.kind": "Tipo de medio",
     "media.filter.anyKind": "Todos los tipos",

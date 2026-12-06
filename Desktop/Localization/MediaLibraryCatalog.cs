@@ -167,6 +167,8 @@ internal static class MediaLibraryCatalog
         ("media.occurrence.tags", "Tags: {0}", "Tags: {0}"),
         ("media.occurrence.noTags", "No tags", "Keine Tags"),
         ("media.occurrence.tagsUnavailable", "Tags unavailable", "Tags nicht verfügbar"),
+        ("media.occurrence.copy", "Copy location and file name", "Herkunft und Dateiname kopieren"),
+        ("media.occurrence.copied", "Location and file name copied.", "Herkunft und Dateiname kopiert."),
         ("media.filter.name", "File, thread or board…", "Datei, Thread oder Board…"),
         ("media.filter.kind", "Media type", "Medientyp"),
         ("media.filter.anyKind", "Any type", "Alle Typen"),

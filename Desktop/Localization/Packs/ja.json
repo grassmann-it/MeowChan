@@ -3845,6 +3845,8 @@
     "media.occurrence.tags": "タグ: {0}",
     "media.occurrence.noTags": "タグなし",
     "media.occurrence.tagsUnavailable": "タグを利用できません",
+    "media.occurrence.copy": "場所とファイル名をコピー",
+    "media.occurrence.copied": "場所とファイル名をコピーしました。",
     "media.filter.name": "ファイル、スレッド、板…",
     "media.filter.kind": "メディアの種類",
     "media.filter.anyKind": "すべての種類",

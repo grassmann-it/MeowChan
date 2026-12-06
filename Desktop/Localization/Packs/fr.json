@@ -4045,6 +4045,8 @@
     "media.occurrence.tags": "Tags : {0}",
     "media.occurrence.noTags": "Aucun tag",
     "media.occurrence.tagsUnavailable": "Tags indisponibles",
+    "media.occurrence.copy": "Copier l’emplacement et le nom de fichier",
+    "media.occurrence.copied": "L’emplacement et le nom de fichier ont été copiés.",
     "media.filter.name": "Fichier, fil ou tableau…",
     "media.filter.kind": "Type de média",
     "media.filter.anyKind": "Tous les types",
