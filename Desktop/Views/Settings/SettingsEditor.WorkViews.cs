@@ -129,6 +129,7 @@ public partial class SettingsEditor
         // The search reads the page as it is laid out: a group that moved in or out of its expander changes what a hit opens.
         if (structure) InvalidateSearchIndex();
         RefreshGroupHeaders();
+        RefreshModifiedFilter();
     }
 
     // Direct groups put their content straight into the page; collapsed ones wrap it in the expander again.
