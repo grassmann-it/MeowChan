@@ -158,16 +158,16 @@ internal sealed partial class PrivateTagStore
         writer.WriteEndArray();
     }
 
-    private void KeepPreKindBackup(byte[] prior, CancellationToken token)
+    private void KeepUpgradeBackup(string fileName, int newVersion, byte[] prior, CancellationToken token)
     {
-        string path = Path.Combine(_lease.ProfileDirectory, PreKindBackupFileName);
+        string path = Path.Combine(_lease.ProfileDirectory, fileName);
         if (Occupied(path))
         {
             // A pre-commit interruption can leave a candidate backup. Retrying after a normal legacy write
             // must secure the actual predecessor, not the older candidate. Never overwrite unusable data.
             byte[] previousCandidate = ReadDocumentBytes(path);
             if (prior.AsSpan().SequenceEqual(previousCandidate)) return;
-            if (Parse(previousCandidate).Version >= KindVersion) throw new InvalidDataException(Invalid);
+            if (Parse(previousCandidate).Version >= newVersion) throw new InvalidDataException(Invalid);
         }
         AtomicJsonFile.ReplaceUnderLease(path, prior, checkAuthority: null, token, flushDirectory: true);
     }
