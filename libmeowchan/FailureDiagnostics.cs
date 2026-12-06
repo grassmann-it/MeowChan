@@ -22,6 +22,7 @@ public interface IFailureInfoProvider
 internal static class FailureDiagnostics
 {
     internal const string ResponseEndedCode = "http-response-ended";
+    internal const string ProxyTunnelCode = "http-proxy-tunnel";
 
     internal static FailureInfo FromException(Exception exception)
     {
@@ -38,6 +39,10 @@ internal static class FailureDiagnostics
             TimeoutException => new FailureInfo(FailureKind.Timeout, exception.Message),
             Http.BrowserChallengeException challenge => new FailureInfo(FailureKind.Http, string.Empty, challenge.ObservedStatus)
                 { DiagnosticCode = Http.BrowserChallengeException.Code },
+            // CONNECT can carry the proxy's response status. Preserve it and the existing kind,
+            // but label it so the UI does not present it as a response from the destination.
+            HttpRequestException { HttpRequestError: HttpRequestError.ProxyTunnelError, StatusCode: not null } proxy =>
+                new FailureInfo(FailureKind.Http, proxy.Message, proxy.StatusCode) { DiagnosticCode = ProxyTunnelCode },
             HttpRequestException request when request.StatusCode != null =>
                 new FailureInfo(FailureKind.Http, request.Message, request.StatusCode),
             HttpRequestException request => FromHttp(request, request.HttpRequestError),
@@ -103,6 +108,7 @@ internal static class FailureDiagnostics
         HttpRequestError.NameResolutionError => "http-name-resolution",
         HttpRequestError.ConnectionError => "http-connection",
         HttpRequestError.SecureConnectionError => "http-secure-connection",
+        HttpRequestError.ProxyTunnelError => ProxyTunnelCode,
         HttpRequestError.HttpProtocolError => "http-protocol",
         HttpRequestError.InvalidResponse => "http-invalid-response",
         HttpRequestError.ResponseEnded => ResponseEndedCode,

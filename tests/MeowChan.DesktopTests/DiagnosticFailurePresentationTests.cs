@@ -54,6 +54,25 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
     }
 
     [Fact]
+    public void ProxyTunnelFailureIsShownSeparatelyFromASourceResponse()
+    {
+        // The HTTP stack can attach the proxy's CONNECT response status to this error.
+        var exception = new HttpRequestException(HttpRequestError.ProxyTunnelError, "opaque detail",
+            statusCode: HttpStatusCode.Forbidden);
+        FailureInfo failure = FailureInfo.FromException(exception, media: false);
+        DiagnosticEntry entry = Assert.Single(DiagnosticsSnapshot.From(View(Thread(failure))).Entries);
+
+        Assert.Equal("Proxy tunnel failed", entry.Summary);
+        Assert.Contains("The proxy tunnel could not be established.", entry.Details);
+        Assert.Contains("Http · HTTP 403", entry.Details);
+        Assert.Contains(exception.Message, entry.Details);
+        Assert.DoesNotContain(Texts.T("diagnostics.observed.http403"), entry.Details);
+        Assert.DoesNotContain(Texts.T("failure.short.refused"), entry.Details);
+        Assert.EndsWith(DiagnosticFailurePresentation.Next("diagnostics.observed.retry", Texts.T("check.action")), entry.Details);
+        AssertNoTransportStage(entry.Details);
+    }
+
+    [Fact]
     public void CheckAndMedia404KeepDistinctOperationsKeysAndTargetsEvenWithTheSameWatchNumber()
     {
         FailureInfo notFound = new(FailureKind.Http, "resource-detail", HttpStatusCode.NotFound);
@@ -627,12 +646,12 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
     private static readonly string[] CanonicalKeys = new[]
     {
         "operation", "evidence", "next", "watchUrl", "mediaItem", "thread", "board", "media", "capture", "selection",
-        "unknown", "dns", "connection", "tls", "http403", "http404", "media404", "http429", "cancelled", "timeout",
+        "unknown", "dns", "connection", "tls", "proxyTunnel", "http403", "http404", "media404", "http429", "cancelled", "timeout",
         "storage", "invalidData", "retryAt", "retry", "wait", "checkStorage", "checkSource", "checkSourceRetry", "code"
     }.Select(key => "diagnostics.observed." + key)
         .Concat(new[] { "diagnostics.includeWaiting", "diagnostics.copyPrivacy", "check.action", "feedback.open",
             "failure.short.refused", "failure.short.notFound", "failure.short.throttled", "failure.short.dns",
-            "failure.short.connection", "failure.short.tls", "failure.short.timeout", "failure.short.cancelled",
+            "failure.short.connection", "failure.short.tls", "failure.short.proxyTunnel", "failure.short.timeout", "failure.short.cancelled",
             "failure.short.storage", "failure.short.invalidData", "failure.short.unknown", "failure.short.retryAt" }).ToArray();
 
     private static IReadOnlyDictionary<string, string> Catalog(string language)

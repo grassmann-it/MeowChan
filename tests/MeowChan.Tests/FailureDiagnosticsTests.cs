@@ -158,6 +158,28 @@ public sealed class FailureDiagnosticsTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ProxyTunnelErrorAddsDisplayEvidenceWithoutChangingKindOrStatus(bool media)
+    {
+        foreach (Exception exception in new Exception[]
+                 {
+                     new HttpRequestException(HttpRequestError.ProxyTunnelError, "opaque detail"),
+                     new HttpIOException(HttpRequestError.ProxyTunnelError, "opaque detail")
+                 })
+        {
+            FailureInfo actual = FailureInfo.FromException(exception, media);
+
+            Assert.Equal("http-proxy-tunnel", actual.DiagnosticCode);
+            Assert.Equal(FailureKind.Unknown, actual.Kind);
+            Assert.Equal(exception.Message, actual.Message);
+            Assert.Null(actual.HttpStatusCode);
+            Assert.Null(actual.NetworkStage);
+            Assert.Null(actual.RetryAt);
+        }
+    }
+
+    [Theory]
     [InlineData("DNS name resolution failed")]
     [InlineData("TLS certificate expired")]
     [InlineData("Connection refused by firewall")]

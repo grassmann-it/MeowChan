@@ -2672,6 +2672,12 @@ the footer, see [Page shortcuts and footer numbering](#page-shortcuts-and-footer
 for Booru visibility and the saved Plugins shortcut override, see
 [Booru page and display switch](#booru-page-and-display-switch).
 
+Regular network requests use the system proxy settings. Authenticated Booru account
+requests (including account tests) and Marketplace requests (catalog and downloads)
+connect directly, without the system proxy. If Diagnostics reports
+**Proxy tunnel failed**, check the system proxy settings. Any HTTP status shown
+for that error comes from the proxy, not the destination.
+
 **Deutsch:** **Status** vereint **Statistik** und **Diagnose** auf einer Seite.
 Die gemeinsame Statuszeile zählt aktive und wartende Übertragungen und aktuelle
 Probleme. Solange gemessen wird, zeigt sie auch Download- und Schreibrate; ohne
@@ -2688,6 +2694,12 @@ der Fußleiste folgen, stehen in der Tabelle unter
 [Seitentasten und Fußleistenzählung](#page-shortcuts-and-footer-numbering). Der
 [Booru-Anzeigeschalter und der gespeicherte Plugins-Kürzelvorrang](#booru-page-and-display-switch)
 sind davon getrennt; der Schalter pausiert keine Suchbeobachtungen.
+
+Normale Netzwerkanfragen folgen den Systemproxy-Einstellungen. Authentifizierte
+Booru-Kontoanfragen (einschließlich Kontotests) und Marktplatzanfragen (Katalog und
+Downloads) gehen direkt, ohne den Systemproxy. Meldet die Diagnose
+**Proxy-Tunnel fehlgeschlagen**, prüfe die Systemproxy-Einstellungen. Ein dabei
+angezeigter HTTP-Status stammt vom Proxy, nicht vom Zielserver.
 
 <!-- RELEASE-GALLERY-1.2.0:START:help-status -->
 <!--
