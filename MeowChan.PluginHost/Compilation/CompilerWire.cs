@@ -4,9 +4,6 @@ using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 using System.Text;
 using System.Text.Json;
-using MeowChan.Downloader;
-using MeowChan.Http;
-using MeowChan.Storage;
 
 namespace MeowChan.PluginHost.Compilation;
 
@@ -84,6 +81,9 @@ internal static partial class CompilerWire
     [DllImport("libc", EntryPoint = "open", SetLastError = true)]
     private static extern int OpenUnix([MarshalAs(UnmanagedType.LPUTF8Str)] string path, int flags);
 
+    // The standalone compiler links this file without the host's read accounting.
+    static partial void OnFileRead(int count, CancellationToken cancellationToken, ref Task? throttle);
+
     internal static async Task<byte[]> ReadBoundedAsync(string path, int maximum, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -93,10 +93,7 @@ internal static partial class CompilerWire
 
     private static async Task<byte[]> ReadBoundedAsync(SafeFileHandle handle, string path, int maximum, CancellationToken cancellationToken)
     {
-        SourceCounters counters = TransferMeter.For(TransferMeter.LocalKey);
-        BandwidthLimiter? limiter = IntegrityReadMeter.ReadLimit;
         byte[] buffer = ArrayPool<byte>.Shared.Rent(65536);
-        long total = 0;
         try
         {
             long expectedLength = RandomAccess.GetLength(handle);
@@ -105,11 +102,11 @@ internal static partial class CompilerWire
             int count;
             while ((count = await RandomAccess.ReadAsync(handle, buffer, output.Length, cancellationToken).ConfigureAwait(false)) != 0)
             {
-                total += count;
-                Interlocked.Add(ref counters.DiskRead, count);
+                Task? throttle = null;
+                OnFileRead(count, cancellationToken, ref throttle);
+                if (throttle != null) await throttle.ConfigureAwait(false);
                 if (output.Length + count > maximum) throw new InvalidDataException($"File exceeds {maximum} bytes: {path}");
                 output.Write(buffer, 0, count);
-                if (limiter != null) await limiter.ThrottleAsync(count, cancellationToken).ConfigureAwait(false);
             }
             return output.ToArray();
         }
@@ -117,7 +114,6 @@ internal static partial class CompilerWire
         finally
         {
             ArrayPool<byte>.Shared.Return(buffer);
-            if (total > 0) IntegrityReadMeter.Add(total);
         }
     }
 
@@ -132,8 +128,6 @@ internal static partial class CompilerWire
     private static async Task<(long Length, string Sha256)> HashBoundedAsync(SafeFileHandle handle, string path, int maximum,
         CancellationToken cancellationToken)
     {
-        SourceCounters counters = TransferMeter.For(TransferMeter.LocalKey);
-        BandwidthLimiter? limiter = IntegrityReadMeter.ReadLimit;
         byte[] buffer = ArrayPool<byte>.Shared.Rent(65536);
         long length = 0;
         try
@@ -144,10 +138,11 @@ internal static partial class CompilerWire
             while ((count = await RandomAccess.ReadAsync(handle, buffer, length, cancellationToken).ConfigureAwait(false)) != 0)
             {
                 length += count;
-                Interlocked.Add(ref counters.DiskRead, count);
+                Task? throttle = null;
+                OnFileRead(count, cancellationToken, ref throttle);
+                if (throttle != null) await throttle.ConfigureAwait(false);
                 if (length > maximum) throw new InvalidDataException($"File exceeds {maximum} bytes: {path}");
                 hash.AppendData(buffer, 0, count);
-                if (limiter != null) await limiter.ThrottleAsync(count, cancellationToken).ConfigureAwait(false);
             }
             return (length, Convert.ToHexStringLower(hash.GetHashAndReset()));
         }
@@ -155,7 +150,6 @@ internal static partial class CompilerWire
         finally
         {
             ArrayPool<byte>.Shared.Return(buffer);
-            if (length > 0) IntegrityReadMeter.Add(length);
         }
     }
 

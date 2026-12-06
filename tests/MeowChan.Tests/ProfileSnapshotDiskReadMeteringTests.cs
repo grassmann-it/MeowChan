@@ -1,11 +1,67 @@
+using System.Security.Cryptography;
+using MeowChan.Downloader;
 using MeowChan.Http;
 using MeowChan.Persistence;
 using MeowChan.Storage;
 
 namespace MeowChan.Tests;
 
+[CollectionDefinition("Profile disk read totals", DisableParallelization = true)]
+public sealed class ProfileDiskReadTotalsCollection { }
+
+[Collection("Profile disk read totals")]
 public sealed class ProfileSnapshotDiskReadMeteringTests
 {
+    [Fact]
+    public async Task ProfileCopyChargesExactlyOneSourceReadAndOneReadBackToTheBudget()
+    {
+        using TempDirectory temp = new();
+        string source = Path.Combine(temp.Path, "source.bin");
+        string destination = Path.Combine(temp.Path, "copy.bin");
+        byte[] payload = new byte[64 * 1024 + 3];
+        new Random(102).NextBytes(payload);
+        await File.WriteAllBytesAsync(source, payload);
+
+        using CancellationTokenSource stop = new(TestWait.Timeout);
+        BudgetTime clock = new();
+        using var scope = IntegrityReadMeter.Measure(new BandwidthLimiter(1024 * 1024, clock));
+        SourceCounters local = TransferMeter.For(TransferMeter.LocalKey);
+        long before = Volatile.Read(ref local.DiskRead);
+        ProfileCopyOperation operation = new(null, null, stop.Token);
+        Task<string> copy = Task.Run(() => operation.Copy(source, destination, payload.LongLength), stop.Token);
+
+        int waits = 0;
+        while (!copy.IsCompleted)
+        {
+            await TestWait.UntilAsync(() => clock.TimerCount > waits || copy.IsCompleted);
+            if (copy.IsCompleted) break;
+            waits = clock.TimerCount;
+            Assert.False(copy.IsCompleted);
+            clock.Advance(TimeSpan.FromSeconds(1));
+        }
+
+        Assert.Equal(Convert.ToHexString(SHA256.HashData(payload)), await copy);
+        Assert.True(waits >= 2); // Both the copy and the destination read-back must wait on the budget.
+        Assert.Equal(2 * payload.LongLength, Volatile.Read(ref local.DiskRead) - before);
+        Assert.Equal(2 * payload.LongLength, scope.Bytes);
+    }
+
+    [Fact]
+    public void BomProbeCountsOnlyTheBytesActuallyReadBeforeRewinding()
+    {
+        using TempDirectory temp = new();
+        string path = Path.Combine(temp.Path, "profile.json");
+        File.WriteAllBytes(path, [0xEF, 0xBB, 0xBF, (byte)'{', (byte)'}']);
+        using FileStream file = RegularProfileFile.OpenRead(path);
+        SourceCounters local = TransferMeter.For(TransferMeter.LocalKey);
+        long before = Volatile.Read(ref local.DiskRead);
+
+        Assert.True(ProfileManifest.HasUtf8Bom(file));
+
+        Assert.Equal(0L, file.Position);
+        Assert.Equal(3L, Volatile.Read(ref local.DiskRead) - before);
+    }
+
     [Fact]
     public void ProfileSnapshotCaptureReadVerifyAndRestoreCountDiskReads()
     {
@@ -38,7 +94,7 @@ public sealed class ProfileSnapshotDiskReadMeteringTests
         long beforeRead = Volatile.Read(ref local.DiskRead);
         ProfileSnapshot loaded = ProfileSnapshot.Read(backup);
         Assert.Equal(snapshot.Version, loaded.Version);
-        Assert.True(Volatile.Read(ref local.DiskRead) - beforeRead >= snapshotFileBytes);
+        Assert.Equal(snapshotFileBytes, Volatile.Read(ref local.DiskRead) - beforeRead);
 
         long beforeVerify = Volatile.Read(ref local.DiskRead);
         using (IntegrityReadMeter.Scope verifyScope = IntegrityReadMeter.Measure())
@@ -85,7 +141,7 @@ public sealed class ProfileSnapshotDiskReadMeteringTests
 
         long before = Volatile.Read(ref local.DiskRead);
         Assert.NotNull(ProfileManifest.Read(profile));
-        Assert.True(Volatile.Read(ref local.DiskRead) - before >= manifestBytes);
+        Assert.Equal(manifestBytes, Volatile.Read(ref local.DiskRead) - before);
 
         before = Volatile.Read(ref local.DiskRead);
         Dictionary<string, ProfilePartFormat> parts = ProfileManifest.Inspect(profile);
