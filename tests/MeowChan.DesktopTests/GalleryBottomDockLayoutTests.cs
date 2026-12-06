@@ -50,19 +50,21 @@ public sealed class GalleryBottomDockLayoutTests
         Assert.Equal(120, defaults.MinHeight);
         Assert.Equal(70, defaults.MaxHeightPercent);
 
-        BottomDockPlan below = BottomDockPlan.Fit(new Size(1280, 359),
-            new DockWish(DockMode.Pinned, 280), defaults, overlayOpen: true);
+        BottomDockFitContext gallery = GalleryBottomDockLayout.Resolve(1280, 240,
+            overlayFooterHeight: 40, topFilmstripHeight: 0, inlineTransportHeight: 0, nativeVideo: false);
+        BottomDockPlan below = BottomDockPlan.Fit(new Size(952, 399),
+            new DockWish(DockMode.Pinned, 280), defaults, overlayOpen: true, context: gallery);
         Assert.False(below.CanPinHalf);
         Assert.True(below.IsOverlay);
         Assert.Equal(DockMode.AutoHide, below.Placement.Mode);
 
-        BottomDockPlan atFloor = BottomDockPlan.Fit(new Size(1280, 360),
-            new DockWish(DockMode.Pinned, 280), defaults);
+        BottomDockPlan atFloor = BottomDockPlan.Fit(new Size(952, 400),
+            new DockWish(DockMode.Pinned, 280), defaults, context: gallery);
         Assert.True(atFloor.CanPinHalf);
         Assert.True(atFloor.IsPinned);
         Assert.Equal(DockMode.Pinned, atFloor.Placement.Mode);
         Assert.Equal(120, atFloor.Placement.Extent);
-        Assert.Equal(240, atFloor.MainHeight);
+        Assert.Equal(240, atFloor.MainHeight - gallery.ReservedChromeHeight);
     }
 
     [Theory]

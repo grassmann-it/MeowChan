@@ -44,7 +44,7 @@ public sealed class GalleryBottomDockInteractionTests
 
     [Fact]
     public void DockStatesCycleRailHalfFullHiddenAndFilmstripWorksWhileDockHidden() =>
-        WithGalleryShell(1280, 800, async (main, _, viewer, dock) =>
+        WithGalleryShell(1280, 800, (main, _, viewer, dock) =>
         {
             Assert.True(dock.Plan.IsRail);
 
@@ -78,13 +78,13 @@ public sealed class GalleryBottomDockInteractionTests
 
             // While dock is Hidden, independent filmstrip toggle (Shift+L) stays effective.
             bool wantedBefore = viewer.FilmstripWanted;
-            viewer.ToggleFilmstrip();
-            Settle(main);
+            viewer.FocusGallerySurface();
+            Press(main, Key.L, PhysicalKey.L, RawInputModifiers.Shift);
             Assert.Equal(!wantedBefore, viewer.FilmstripWanted);
-            viewer.ToggleFilmstrip();
-            Settle(main);
+            Press(main, Key.L, PhysicalKey.L, RawInputModifiers.Shift);
             Assert.Equal(wantedBefore, viewer.FilmstripWanted);
             Assert.True(viewer.IsFilmstripVisible);
+            return Task.CompletedTask;
         });
 
     [Fact]
@@ -155,8 +155,8 @@ public sealed class GalleryBottomDockInteractionTests
             Assert.True(restoredTopY < viewer.Bounds.Height / 2, $"Top filmstrip did not return to Top (Y={restoredTopY:0.#}).");
 
             // Shift+L turns filmstrip off: tab strip and Posts stay usable; explicit Media tab offers a restore button.
-            viewer.ToggleFilmstrip();
-            Settle(main);
+            viewer.FocusGallerySurface();
+            Press(main, Key.L, PhysicalKey.L, RawInputModifiers.Shift);
             Assert.False(viewer.FilmstripWanted);
             Assert.False(original.IsEffectivelyVisible);
 

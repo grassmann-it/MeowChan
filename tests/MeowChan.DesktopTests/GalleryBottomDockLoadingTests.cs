@@ -1,4 +1,3 @@
-using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
@@ -8,7 +7,6 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Headless;
-using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -16,6 +14,7 @@ using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Controls.Docking;
+using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Updates;
 using MeowChan.Gallery;
@@ -136,122 +135,80 @@ public sealed class GalleryBottomDockLoadingTests
             dock.Open(postsTab.Id, focusDock: false);
             Settle(main);
 
-            await BooruTestSupport.WaitAsync(() => !string.IsNullOrWhiteSpace(VisibleText(dockBody)),
-                "understandable empty state for medium without archived thread");
+            await BooruTestSupport.WaitAsync(() => VisibleText(dockBody).Contains(
+                Texts.T("bottomDock.gallery.posts.empty"), StringComparison.Ordinal),
+                "empty state for medium without archived thread");
             Assert.Equal(0, VisiblePostRowCount(dockBody));
         });
 
     [Fact]
     public void DelayedThreadALoadAfterSwitchToThreadBOrCloseNeverPublishesStaleRowsAndZeroReadsOnRail() =>
-        BooruComponentDispatcher.Run(() =>
+        WithTwoThreadShell(async (main, viewer, dock) =>
         {
-            using IDisposable platform = BooruReviewTestPlatform.Enter();
-            int postReads = 0;
-            string activeThread = "thread-A";
-            int generation = 0;
-            ObservableCollection<string> published = [];
-            TaskCompletionSource<string[]>? pendingThreadA = null;
-            CancellationToken threadAToken = default;
-            ListBox? postsList = null;
-
-            BottomDockHost host = new()
+            GalleryEntry first = Assert.IsType<GalleryEntry>(viewer.CurrentEntry);
+            Assert.Equal(ThreadA, first.Key.Thread);
+            GalleryEntry second = first with
             {
-                MainContent = new Border { Child = new Button { Name = "GallerySurfaceStub", Content = "Picture" } }
+                Key = first.Key with { Thread = ThreadB },
+                Post = null,
+                Attachment = null,
+                AttachmentResolution = null
+            };
+            Border body = Find<Border>(dock, "BottomDockBody");
+            List<(ResourceId Thread, CancellationToken Token)> reads = [];
+            TaskCompletionSource<IReadOnlyList<CapturedPost>> pendingA = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            viewer.LoadBottomDockPostsAsync = (thread, token) =>
+            {
+                reads.Add((thread, token));
+                return thread == ThreadA
+                    ? pendingA.Task
+                    : Task.FromResult<IReadOnlyList<CapturedPost>>([new("8400", 0, PostFieldPresence.All, Html: "Current Thread B")]);
             };
 
-            async Task LoadPostsAsync(CancellationToken token)
-            {
-                string requestedThread = activeThread;
-                int requestedGeneration = Interlocked.Increment(ref generation);
-                Interlocked.Increment(ref postReads);
+            Assert.True(dock.Plan.IsRail);
+            Assert.Empty(reads);
+            dock.Close();
+            Settle(main);
+            Assert.Empty(reads);
+            dock.Open("media");
+            Settle(main);
+            Assert.Empty(reads);
 
-                string[] rows;
-                if (requestedThread == "thread-A")
-                {
-                    threadAToken = token;
-                    pendingThreadA = new(TaskCreationOptions.RunContinuationsAsynchronously);
-                    rows = await pendingThreadA.Task;
-                }
-                else
-                {
-                    rows = ["B-1", "B-2", "B-3", "B-4"];
-                }
+            dock.SelectTab("posts");
+            Settle(main);
+            var firstRead = Assert.Single(reads);
+            Assert.Equal(ThreadA, firstRead.Thread);
+            Assert.False(firstRead.Token.IsCancellationRequested);
 
-                // Identity and generation fence before any publication (mirrors BD-08 requirement).
-                if (token.IsCancellationRequested || requestedGeneration != Volatile.Read(ref generation)
-                    || !string.Equals(requestedThread, activeThread, StringComparison.Ordinal)
-                    || !host.Plan.IsBodyOpen)
-                    return;
+            await viewer.ShowAsync(second, CancellationToken.None);
+            await BooruTestSupport.WaitAsync(() => VisibleText(body).Contains("Current Thread B", StringComparison.Ordinal),
+                "current Thread B after switching medium");
+            Assert.Equal(new[] { ThreadA, ThreadB }, reads.Select(read => read.Thread));
+            Assert.True(firstRead.Token.IsCancellationRequested);
 
-                published.Clear();
-                foreach (string row in rows) published.Add(row);
-            }
+            pendingA.SetResult([new("8300", 0, PostFieldPresence.All, Html: "Late Thread A")]);
+            await Dispatcher.UIThread.InvokeAsync(() => Settle(main), DispatcherPriority.Background);
+            Assert.Contains("Current Thread B", VisibleText(body), StringComparison.Ordinal);
+            Assert.DoesNotContain("Late Thread A", VisibleText(body), StringComparison.Ordinal);
 
-            host.SetTabs(
-            [
-                new BottomDockTab("media", () => new Border { Name = "MediaBody" }, title: "Media"),
-                new BottomDockTab("posts", () => postsList = new ListBox
-                {
-                    Name = "StubPostsList",
-                    ItemsPanel = new FuncTemplate<Panel?>(() => new VirtualizingStackPanel()),
-                    ItemsSource = published
-                }, title: "Posts", onActivatedAsync: LoadPostsAsync)
-            ], "media");
+            pendingA = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            await viewer.ShowAsync(first, CancellationToken.None);
+            await BooruTestSupport.WaitAsync(() => reads.Count == 3, "second Thread A request");
+            var closingRead = reads[2];
+            Assert.Equal(ThreadA, closingRead.Thread);
+            Assert.False(closingRead.Token.IsCancellationRequested);
+            ListBox postList = Find<ListBox>(body, "GalleryBottomDockPostList");
 
-            Window window = new() { Width = 1280, Height = 720, Content = host, Classes = { MotionPolicy.OffClass } };
-            try
-            {
-                window.Show();
-                Settle(window);
-
-                // Proof: zero post reads while on rail, hidden, or viewing Media tab.
-                Assert.True(host.Plan.IsRail);
-                Assert.Equal(0, postReads);
-                host.Close();
-                Settle(window);
-                Assert.Equal(0, postReads);
-                host.Open("media");
-                Settle(window);
-                Assert.Equal(0, postReads);
-
-                // Start delayed load for Thread A.
-                host.SelectTab("posts");
-                Settle(window);
-                Assert.Equal(1, postReads);
-                Assert.NotNull(pendingThreadA);
-                Assert.False(threadAToken.IsCancellationRequested);
-                Assert.Empty(published);
-
-                // Switch to Thread B before Thread A finishes: cancels Thread A token and publishes Thread B rows.
-                TaskCompletionSource<string[]> staleThreadA = pendingThreadA!;
-                CancellationToken staleToken = threadAToken;
-                activeThread = "thread-B";
-                host.RefreshActiveTab();
-                Settle(window);
-                Assert.True(staleToken.IsCancellationRequested, "Thread switch must cancel in-flight Thread A read.");
-                Assert.Equal(["B-1", "B-2", "B-3", "B-4"], published.ToArray());
-
-                // Late Thread A result arrives after Thread B is live -> must NEVER overwrite or append any row.
-                staleThreadA.SetResult(["A-STALE-1", "A-STALE-2"]);
-                Settle(window);
-                Assert.Equal(["B-1", "B-2", "B-3", "B-4"], published.ToArray());
-
-                // Switch back to Thread A and collapse to rail while in flight -> cancels and publishes nothing.
-                published.Clear();
-                activeThread = "thread-A";
-                host.RefreshActiveTab();
-                Settle(window);
-                TaskCompletionSource<string[]> collapsingThreadA = pendingThreadA!;
-                CancellationToken collapsingToken = threadAToken;
-                host.CollapseToRail();
-                Settle(window);
-                Assert.True(collapsingToken.IsCancellationRequested, "Collapsing to rail must cancel in-flight post read.");
-                collapsingThreadA.SetResult(["A-AFTER-COLLAPSE"]);
-                Settle(window);
-                Assert.Empty(published);
-                Assert.NotNull(postsList);
-            }
-            finally { window.Close(); }
+            dock.CollapseToRail();
+            Settle(main);
+            Assert.True(dock.Plan.IsRail);
+            Assert.True(closingRead.Token.IsCancellationRequested);
+            pendingA.SetResult([new("8300", 0, PostFieldPresence.All, Html: "Late after collapse")]);
+            await Dispatcher.UIThread.InvokeAsync(() => Settle(main), DispatcherPriority.Background);
+            Assert.Equal(3, reads.Count);
+            Assert.Equal(0, postList.ItemCount);
+            Assert.Equal(0, VisiblePostRowCount(body));
+            Assert.DoesNotContain("Late after collapse", VisibleText(body), StringComparison.Ordinal);
         });
 
     [Fact]
