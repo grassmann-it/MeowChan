@@ -86,5 +86,6 @@ public static partial class WorkViewPolicy
         new("media.selection.copy-table", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 21),
         new("media.selection.export", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 20),
         new("media.selection.contact-sheet", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 22),
+        new("media.selection.invert", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, CommandId: "media.select-invert", OverflowOrder: 23),
     ];
 }

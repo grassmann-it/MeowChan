@@ -7080,6 +7080,10 @@
     "budgets.photoHashDecodeMiB": "写真の類似度: デコーダーバッファ上限 (MiB)",
     "budgets.photoHashDecodeMiBHint": "実行中の写真類似ジョブ全体で確保できるネイティブデコーダーバッファの推定上限です。既定: {0} MiB。範囲: {1}〜{2} MiB。",
     "budgets.photoHashCacheMiB": "写真の類似度: インデックスキャッシュ上限 (MiB)",
-    "budgets.photoHashCacheMiBHint": "このプロファイル内の派生ローカル写真類似データベースの最大ディスクサイズです。元のメディアファイルには影響しません。既定: {0} MiB。範囲: {1}〜{2} MiB。"
+    "budgets.photoHashCacheMiBHint": "このプロファイル内の派生ローカル写真類似データベースの最大ディスクサイズです。元のメディアファイルには影響しません。既定: {0} MiB。範囲: {1}〜{2} MiB。",
+    "command.media.select-invert": "選択を反転",
+    "media.selection.invert.hint": "現在表示されている未選択の項目をすべて選択します",
+    "budgets.contactSheetMaxTiles": "コンタクトシート: 最大タイル数",
+    "budgets.contactSheetMaxTilesHint": "1回のコンタクトシート PNG 書き出しに含められる選択タイルの最大数です。大きい値ほど描画時のメモリ使用量が増えます。既定: {0}。範囲: {1}〜{2}。"
   }
 }

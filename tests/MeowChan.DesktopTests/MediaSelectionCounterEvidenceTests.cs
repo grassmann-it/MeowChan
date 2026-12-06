@@ -51,8 +51,11 @@ public sealed class MediaSelectionCounterEvidenceTests
             {
                 Texts.SetLanguage(language);
                 Invoke("LocalizeSelection");
-                Assert.Equal(Texts.T("media.selection.count", count.ToString("N0", Texts.Culture)), counter.Text);
-                Assert.Equal(Texts.T("media.selection.count", 8888.ToString("N0", Texts.Culture)), counter.ReserveText);
+                long totalBytes = count * 7L;
+                Assert.Equal(Texts.T("media.selection.count", count.ToString("N0", Texts.Culture)) + " · " + SizeText.Format(totalBytes), counter.Text);
+                Assert.Equal(MediaPage.FormatSelectionStatus(count, 0, totalBytes), counter.Text);
+                Assert.Equal(Texts.T("media.selection.count", 8888.ToString("N0", Texts.Culture)) + " · " + SizeText.Format(999L * 1024 * 1024 + 900 * 1024), counter.ReserveText);
+                Assert.Equal(MediaPage.SelectionCounterReserveText(1100), counter.ReserveText);
                 Assert.Equal(Avalonia.Media.TextWrapping.NoWrap, counter.TextWrapping);
                 Assert.Equal(Orientation.Horizontal, Get<StackPanel>("_selectionActions").Orientation);
                 Button clear = Get<Button>("_selClear");

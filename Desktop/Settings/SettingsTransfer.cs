@@ -266,6 +266,7 @@ public static class SettingsTransfer
             PhotoHashMegapixels = source.PhotoHashMegapixels,
             PhotoHashDecodeMiB = source.PhotoHashDecodeMiB,
             PhotoHashCacheMiB = source.PhotoHashCacheMiB,
+            ContactSheetMaxTiles = source.ContactSheetMaxTiles,
             FolderSourceMaxFiles = source.FolderSourceMaxFiles,
             FolderSourceMaxRoots = source.FolderSourceMaxRoots,
             FolderSourceRescanMinutes = source.FolderSourceRescanMinutes,

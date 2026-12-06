@@ -14,7 +14,7 @@ namespace MeowChan.Desktop;
 
 internal static class MediaContactSheet
 {
-    internal const int MaximumTiles = 100;
+    internal const int MaximumTiles = Config.ContactSheetMaxTilesDefault;
     private const int Columns = 8, PreviewWidth = 160, PreviewHeight = 120, Gap = 8, CaptionHeight = 20;
     private static readonly IReadOnlyDictionary<string, string> Palette = ThemePresetColors.FixedColors("Workspace.ContactSheetColors");
     private static readonly IBrush Background = Brush("Background");
@@ -24,9 +24,10 @@ internal static class MediaContactSheet
 
     private static ImmutableSolidColorBrush Brush(string key) => new ImmutableSolidColorBrush(ThemeCustomization.ParseHex(Palette[key]));
 
-    internal static RenderTargetBitmap Render(IReadOnlyList<Bitmap?> previews, IReadOnlyList<string?>? names, CultureInfo culture)
+    internal static RenderTargetBitmap Render(IReadOnlyList<Bitmap?> previews, IReadOnlyList<string?>? names, CultureInfo culture, int maxTiles = MaximumTiles)
     {
-        if (previews.Count is < 1 or > MaximumTiles) throw new ArgumentOutOfRangeException(nameof(previews));
+        int limit = Math.Clamp(maxTiles, Config.ContactSheetMaxTilesMinimum, Config.ContactSheetMaxTilesMaximum);
+        if (previews.Count < 1 || previews.Count > limit) throw new ArgumentOutOfRangeException(nameof(previews));
         if (names != null && names.Count != previews.Count) throw new ArgumentException("Expected one name per tile.", nameof(names));
         int columns = Math.Min(Columns, (int)Math.Ceiling(Math.Sqrt(previews.Count)));
         int rows = (previews.Count + columns - 1) / columns;
@@ -95,6 +96,27 @@ internal static class MediaContactSheet
             text.Append(element);
         }
         return text.Length == 0 ? null : text.ToString();
+    }
+
+    internal static string SuggestedFileName(DateTimeOffset now) =>
+        "contact-sheet-" + now.ToLocalTime().ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".png";
+
+    internal static string? TrySaveUnique(Bitmap bitmap, string destination, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        string path = Path.GetFullPath(destination);
+        if (TrySave(bitmap, path, token)) return path;
+        string parent = Path.GetDirectoryName(path) ?? throw new IOException("Missing destination directory.");
+        string stem = Path.GetFileNameWithoutExtension(path);
+        string extension = Path.GetExtension(path);
+        if (string.IsNullOrEmpty(stem)) return null;
+        for (int suffix = 2; suffix <= 999; suffix++)
+        {
+            token.ThrowIfCancellationRequested();
+            string candidate = Path.Combine(parent, $"{stem}-{suffix.ToString(CultureInfo.InvariantCulture)}{extension}");
+            if (TrySave(bitmap, candidate, token)) return candidate;
+        }
+        return null;
     }
 
     internal static bool TrySave(Bitmap bitmap, string destination, CancellationToken token)

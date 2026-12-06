@@ -96,6 +96,7 @@ public partial class MainWindow
         // A save that left the panel width alone still lays the page out again: the page width below which the panel hides may have changed.
         _mediaPage?.ApplySavedPanelWidth(ConfiguredMediaPanelWidth());
         ConfigureMediaPanel();
+        _mediaPage?.RefreshSelectionBarForSettings();
     }
 
     // The media panel plays inline always (it is the panel's own control): the gallery's volume, start-muted choice and seek step, the reader's player
@@ -160,6 +161,7 @@ public partial class MainWindow
             AudioCacheLimits = () => new((long)_session.Config.AudioProbeCacheLimitMiB * 1024 * 1024, _session.Config.AudioProbeCacheEntries),
             ShouldDeferAudioProbe = () => _config.BackgroundProfileEnabled && ShellHiddenNow,
             ExportAllConfirmSource = () => (_session.Config.ExportConfirmFiles, (long)_session.Config.ExportConfirmGiB * 1024 * 1024 * 1024),
+            ContactSheetMaxTilesSource = () => _session.Config.ContactSheetMaxTiles,
             ReadImportCatalog = _session.ReadManualImportCatalog,
             ReadFolderSources = _session.ReadFolderSources,
             HashFolderFilesAsync = HashFolderFilesForActionAsync,

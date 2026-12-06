@@ -7080,6 +7080,10 @@
     "budgets.photoHashDecodeMiB": "照片相似度：解码器缓冲预算 (MiB)",
     "budgets.photoHashDecodeMiBHint": "运行中的照片相似度任务合计可预留的最大估算原生解码器缓冲内存。默认：{0} MiB。范围：{1}–{2} MiB。",
     "budgets.photoHashCacheMiB": "照片相似度：索引缓存上限 (MiB)",
-    "budgets.photoHashCacheMiBHint": "此配置文件中派生的本地照片相似度数据库的最大磁盘大小；原始媒体文件不受影响。默认：{0} MiB。范围：{1}–{2} MiB。"
+    "budgets.photoHashCacheMiBHint": "此配置文件中派生的本地照片相似度数据库的最大磁盘大小；原始媒体文件不受影响。默认：{0} MiB。范围：{1}–{2} MiB。",
+    "command.media.select-invert": "反选",
+    "media.selection.invert.hint": "选择当前显示的所有未选项目",
+    "budgets.contactSheetMaxTiles": "缩略图汇总页：最大图块数",
+    "budgets.contactSheetMaxTilesHint": "单次导出缩略图汇总页 PNG 允许的最大已选图块数。更高的值会增加渲染时的内存占用。默认：{0}。范围：{1}–{2}。"
   }
 }

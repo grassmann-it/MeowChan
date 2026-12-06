@@ -7219,6 +7219,10 @@
     "budgets.photoHashDecodeMiB": "Somiglianza foto: budget buffer decodificatore (MiB)",
     "budgets.photoHashDecodeMiBHint": "Memoria stimata massima dei buffer nativi del decodificatore riservata complessivamente dai lavori attivi di somiglianza foto. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Somiglianza foto: limite cache indice (MiB)",
-    "budgets.photoHashCacheMiBHint": "Dimensione massima su disco del database locale derivato di somiglianza fotografica in questo profilo; i file multimediali originali non vengono modificati. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Dimensione massima su disco del database locale derivato di somiglianza fotografica in questo profilo; i file multimediali originali non vengono modificati. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB.",
+    "command.media.select-invert": "Inverti selezione",
+    "media.selection.invert.hint": "Seleziona tutti gli elementi attualmente mostrati che non sono selezionati",
+    "budgets.contactSheetMaxTiles": "Foglio di contatto: riquadri massimi",
+    "budgets.contactSheetMaxTilesHint": "Numero massimo di riquadri selezionati consentiti in una singola esportazione PNG del foglio di contatto. Valori più alti aumentano l’uso di memoria durante il rendering. Predefinito: {0}. Intervallo: {1}–{2}."
   }
 }

@@ -111,6 +111,7 @@ public sealed partial class MediaPage
         WorkViewElement.SetId(_selCopyTable, "media.selection.copy-table");
         WorkViewElement.SetId(_selExport, "media.selection.export");
         WorkViewElement.SetId(_selContactSheet, "media.selection.contact-sheet");
+        WorkViewElement.SetId(_selInvert, "media.selection.invert");
         WorkViewElement.SetId(_selQueue, "media.selection.queue");
         WorkViewElement.SetId(_selStamp, "media.selection.stamp");
         WorkViewElement.SetId(_tagAllMatches, "media.toolbar.tag-all");
@@ -233,6 +234,7 @@ public sealed partial class MediaPage
         SetSelectionAvailability(_selExport, ExportOriginals != null);
         SetSelectionAvailability(_selContactSheet, true);
         SetSelectionAvailability(_selCopyTable, true);
+        SetSelectionAvailability(_selInvert, true);
         SetSelectionAvailability(_selQueue, AddToTagQueue != null);
         SetSelectionAvailability(_selGallery, OpenGallery != null);
         SetSelectionAvailability(_selCompare, ResolveComparisonAsync != null && _grid.Selection.Count == 2);

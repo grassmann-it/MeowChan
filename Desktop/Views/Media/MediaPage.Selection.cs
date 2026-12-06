@@ -49,6 +49,7 @@ public sealed partial class MediaPage
     private readonly Button _selGallery = new() { Name = "MediaSelectionGallery" };
     private readonly Button _selExport = new() { Name = "MediaSelectionExport" };
     private readonly Button _selContactSheet = new() { Name = "MediaSelectionContactSheet" };
+    private readonly Button _selInvert = new() { Name = "MediaSelectionInvert" };
     private readonly Button _selClear = new() { Name = "MediaSelectionClear" };
     private readonly TextBlock _selectionNote = new() { Name = "MediaSelectionNote", TextWrapping = Avalonia.Media.TextWrapping.Wrap, IsVisible = false, Classes = { "muted" } };
     private MediaSelectionTagDialog? _selectionTag;
@@ -82,7 +83,7 @@ public sealed partial class MediaPage
         _selectionText.FontWeight = FontWeight.SemiBold;
         BuildSelectionEnd();
         // MP2: "Add to tagging queue" comes before "Tag together": choosing and queueing is the way into the Tagging page.
-        foreach (Control control in new Control[] { _selQueue, _selTag, _selGallery, _selCompare, _selStamp, _selAddToAlbum, _selExport, _selContactSheet, _selCopyTable, _selMore })
+        foreach (Control control in new Control[] { _selQueue, _selTag, _selGallery, _selCompare, _selStamp, _selAddToAlbum, _selExport, _selContactSheet, _selCopyTable, _selInvert, _selMore })
         { control.VerticalAlignment = VerticalAlignment.Center; _selectionActions.Children.Add(control); }
         _selectionContext = new MatchContextLine(_selectionReason, () => !_selectionReason.IsVisible);
         Avalonia.Controls.Grid.SetColumn(_selectionContext, 1);
@@ -100,11 +101,13 @@ public sealed partial class MediaPage
         ToolTip.SetShowOnDisabled(_selContactSheet, true);
         CommandBindings.EnsureIconBeforeText(_selAddToAlbum, "plus");
         CommandBindings.EnsureIconBeforeText(_selCopyTable, "copy");
+        CommandBindings.EnsureIconBeforeText(_selInvert, CommandCatalog.Get("media.select-invert").Icon);
         CommandBindings.EnsureIconBeforeText(_selClear, "x");
         _selTag.Click += async (_, _) => await TagSelectionAsync();
         _selGallery.Click += (_, _) => OpenActions.Start(OpenSelectionGalleryAsync, "media.selection.gallery");
         WireSelectionCompare();
         _selCopyTable.Click += (_, _) => OpenActions.Start(CopySelectionTableAsync, "media.selection.copyTable");
+        _selInvert.Click += (_, _) => InvertSelection();
         _selExport.Click += async (_, _) => await ExportSelectionAsync();
         _selContactSheet.Click += (_, _) => OpenActions.Start(ExportContactSheetAsync, "media.selection.contactSheet");
         _selClear.Click += (_, _) => ClearSelection();
@@ -141,6 +144,9 @@ public sealed partial class MediaPage
         _selExport.Content = Texts.T("media.selection.export");
         _selContactSheet.Content = Texts.T("media.selection.contactSheet");
         AutomationProperties.SetName(_selContactSheet, (string)_selContactSheet.Content);
+        string invertLabel = CommandCatalog.Label("media.select-invert");
+        _selInvert.Content = invertLabel;
+        AutomationProperties.SetName(_selInvert, invertLabel);
         AutomationProperties.SetName(_selectionEnd, Texts.T("media.selection.exportScope"));
         LocalizeSelectionCompare();
         ApplyClearLabel();
@@ -153,6 +159,50 @@ public sealed partial class MediaPage
     {
         _selectAllStamp = -1;
         _grid.Selection.Clear();
+    }
+
+    internal void InvertSelection()
+    {
+        int total = _tiles.Count;
+        if (total == 0 || _presentPending || _lifetime.IsCancellationRequested) return;
+        _selectAllStamp = -1;
+        bool[] selected = new bool[total];
+        foreach (int index in _grid.Selection.SelectedIndexes)
+            if (index >= 0 && index < total) selected[index] = true;
+        _grid.Selection.BeginBatchUpdate();
+        try
+        {
+            _grid.Selection.Clear();
+            int start = -1;
+            for (int index = 0; index < total; index++)
+            {
+                if (!selected[index])
+                {
+                    if (start < 0) start = index;
+                }
+                else if (start >= 0)
+                {
+                    SelectRange(start, index - 1);
+                    start = -1;
+                }
+            }
+            if (start >= 0) SelectRange(start, total - 1);
+        }
+        finally
+        {
+            _grid.Selection.EndBatchUpdate();
+        }
+
+        void SelectRange(int first, int last)
+        {
+            if (first == last) _grid.Selection.Select(first);
+            else _grid.Selection.SelectRange(first, last);
+        }
+    }
+
+    internal void RefreshSelectionBarForSettings()
+    {
+        if (!_lifetime.IsCancellationRequested) UpdateSelectionBar();
     }
 
     // Escape (fixed) ends the focus mode, then dismisses the "export all" question, then clears (the panel's level is OnPanelEscape); media.select-all (Ctrl/Cmd+A by default) selects every shown tile; clicks and Shift/Ctrl ranges are the ListBox's own.
@@ -176,6 +226,12 @@ public sealed partial class MediaPage
         if (CommandBindings.Matches(e, "media.select-all") && _tiles.Count > 0)
         {
             _grid.Selection.SelectAll();
+            e.Handled = true;
+            return true;
+        }
+        if (CommandBindings.Matches(e, "media.select-invert") && _tiles.Count > 0)
+        {
+            InvertSelection();
             e.Handled = true;
             return true;
         }
@@ -232,9 +288,10 @@ public sealed partial class MediaPage
     private void UpdateSelectionBar()
     {
         _panel?.ColorLabelEditor?.Refresh();
-        // The status line only needs two numbers: the grid knows the count, and the unsaved ones are one pass over the positions
+        // The status line needs the selection count, unsaved count and total saved size in one pass over the selected positions
         // (no tile list is built, which for a selected library of 200,000 tiles would be copied and sorted on every update).
-        int count = _grid.Selection.Count, notSaved = count == 0 ? 0 : NotSavedSelected();
+        int count = _grid.Selection.Count;
+        (int notSaved, long savedBytes) = count == 0 ? (0, 0L) : SummarizeSelection();
         bool building = _building != null;
         string? reason = count == 0 ? Texts.T("media.selection.reason.none") : building ? Texts.T("media.selection.reason.building") : null;
         bool hasSelection = count > 0;
@@ -249,11 +306,8 @@ public sealed partial class MediaPage
             PlaceMatchScope();
             ApplyLayoutPlan();
         }
-        _selectionText.ReserveText = MediaLibraryCatalog.SelectionCount(CounterReserveSample(_tiles.Count));
-        _selectionText.Text = count == 0 ? string.Empty
-            : notSaved > 0 ? count == 1 ? Texts.T("media.selection.oneNotSaved", GroupCount(count))
-                : Texts.T("media.selection.countNotSaved", GroupCount(count), GroupCount(notSaved))
-            : MediaLibraryCatalog.SelectionCount(count);
+        _selectionText.ReserveText = SelectionCounterReserveText(_tiles.Count);
+        _selectionText.Text = FormatSelectionStatus(count, notSaved, savedBytes);
         string tagLabel = CommandCatalog.Label(count == 1 ? "media.tags.edit" : "tagging.tag-together");
         string galleryLabel = Texts.T(count == 1 ? "media.selection.openGallery" : "media.selection.gallery");
         _selTag.Content = tagLabel;
@@ -275,12 +329,14 @@ public sealed partial class MediaPage
         SetAction(_selGallery, ready && OpenGallery != null, reason, OpenGallery != null, count == 1 ? "media.selection.openGallery" : "media.selection.gallery.hint");
         SetAction(_selExport, ready && ExportOriginals != null, reason, ExportOriginals != null, "media.selection.export.hint");
         UpdateSelectionCompare(count, ready, reason);
-        string? sheetReason = reason ?? (count > MediaContactSheet.MaximumTiles
-            ? Texts.T("media.selection.contactSheet.limit", MediaContactSheet.MaximumTiles)
+        int maxTiles = ContactSheetMaxTiles;
+        string? sheetReason = reason ?? (count > maxTiles
+            ? Texts.T("media.selection.contactSheet.limit", maxTiles)
             : ContactSheetSaveOwner == null ? Texts.T("media.selection.contactSheet.noSavePicker") : null);
         SetAction(_selContactSheet, ready && sheetReason == null, sheetReason, true, "media.selection.contactSheet.hint");
         string? copyReason = reason ?? (!MatchProjectionReady ? Texts.T("media.selection.reason.building") : null);
         SetAction(_selCopyTable, ready && copyReason == null, copyReason, true, "media.selection.copyTable");
+        SetAction(_selInvert, ready && _tiles.Count > 0, reason, true, "media.selection.invert.hint");
         _selClear.IsEnabled = count > 0;
         UpdateExportAll();
         UpdateFolderVersionNote(count);
@@ -305,12 +361,32 @@ public sealed partial class MediaPage
         ToolTip.SetTip(_selClear, full);
     }
 
-    private int NotSavedSelected()
+    /// <summary>Reserve room for the grouped count and size without shifting actions as a selection grows.</summary>
+    internal static string SelectionCounterReserveText(int shownTiles) =>
+        MediaLibraryCatalog.SelectionCount(CounterReserveSample(shownTiles)) + " · " + SizeText.Format(999L * 1024 * 1024 + 900 * 1024);
+
+    internal static string FormatSelectionStatus(int count, int notSaved, long savedBytes)
+    {
+        if (count <= 0) return string.Empty;
+        string baseText = notSaved > 0
+            ? count == 1 ? Texts.T("media.selection.oneNotSaved", GroupCount(count))
+                : Texts.T("media.selection.countNotSaved", GroupCount(count), GroupCount(notSaved))
+            : MediaLibraryCatalog.SelectionCount(count);
+        return savedBytes > 0 ? baseText + " · " + SizeText.Format(savedBytes) : baseText;
+    }
+
+    private (int NotSaved, long SavedBytes) SummarizeSelection()
     {
         int notSaved = 0, shown = _tiles.Count;
+        long savedBytes = 0;
         foreach (int index in _grid.Selection.SelectedIndexes)
-            if (index >= 0 && index < shown && _tiles[index].Entry.Presence != MediaLibraryPresence.Present) notSaved++;
-        return notSaved;
+        {
+            if (index < 0 || index >= shown) continue;
+            MediaLibraryEntry entry = _tiles[index].Entry;
+            if (entry.Presence != MediaLibraryPresence.Present) notSaved++;
+            else if (entry.Length is > 0 and long length) savedBytes += length;
+        }
+        return (notSaved, savedBytes);
     }
 
     /// <summary>Selects the given positions (ascending as <see cref="MediaLibrarySelection.Restore"/> gives them) as ranges, not one by one.</summary>

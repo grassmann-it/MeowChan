@@ -7213,6 +7213,10 @@
     "budgets.photoHashDecodeMiB": "Similarité photo : budget de tampon du décodeur (MiB)",
     "budgets.photoHashDecodeMiBHint": "Mémoire tampon native estimée maximale réservée pour l’ensemble des tâches de similarité photo en cours. Défaut : {0} MiB. Plage : {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Similarité photo : limite du cache d’index (MiB)",
-    "budgets.photoHashCacheMiBHint": "Taille disque maximale de la base de données locale dérivée de similarité photo dans ce profil ; les fichiers médias originaux restent intacts. Défaut : {0} MiB. Plage : {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Taille disque maximale de la base de données locale dérivée de similarité photo dans ce profil ; les fichiers médias originaux restent intacts. Défaut : {0} MiB. Plage : {1}–{2} MiB.",
+    "command.media.select-invert": "Inverser la sélection",
+    "media.selection.invert.hint": "Sélectionne tous les éléments actuellement affichés qui ne sont pas sélectionnés",
+    "budgets.contactSheetMaxTiles": "Planche-contact : nombre maximal de vignettes",
+    "budgets.contactSheetMaxTilesHint": "Nombre maximal de vignettes sélectionnées autorisées dans un seul export PNG de planche-contact. Des valeurs plus élevées augmentent la mémoire utilisée lors du rendu. Défaut : {0}. Plage : {1}–{2}."
   }
 }

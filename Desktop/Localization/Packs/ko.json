@@ -7080,6 +7080,10 @@
     "budgets.photoHashDecodeMiB": "사진 유사도: 디코더 버퍼 한도(MiB)",
     "budgets.photoHashDecodeMiBHint": "실행 중인 사진 유사도 작업 전체에 예약되는 추정 네이티브 디코더 버퍼 메모리 상한입니다. 기본값: {0} MiB. 범위: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "사진 유사도: 색인 캐시 한도(MiB)",
-    "budgets.photoHashCacheMiBHint": "이 프로필에 저장되는 파생 로컬 사진 유사도 데이터베이스의 최대 디스크 크기입니다. 원본 미디어 파일에는 영향을 주지 않습니다. 기본값: {0} MiB. 범위: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "이 프로필에 저장되는 파생 로컬 사진 유사도 데이터베이스의 최대 디스크 크기입니다. 원본 미디어 파일에는 영향을 주지 않습니다. 기본값: {0} MiB. 범위: {1}–{2} MiB.",
+    "command.media.select-invert": "선택 반전",
+    "media.selection.invert.hint": "현재 표시된 항목 중 선택되지 않은 항목을 모두 선택합니다",
+    "budgets.contactSheetMaxTiles": "콘택트 시트: 최대 타일 수",
+    "budgets.contactSheetMaxTilesHint": "단일 콘택트 시트 PNG 내보내기에서 허용되는 최대 선택 타일 수입니다. 값이 높을수록 렌더링 중 메모리 사용량이 늘어납니다. 기본값: {0}. 범위: {1}–{2}."
   }
 }
