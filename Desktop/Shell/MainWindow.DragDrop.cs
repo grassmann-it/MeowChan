@@ -55,7 +55,11 @@ public partial class MainWindow
         DroppedContent? content = CanAcceptDrop ? ReadDrop(e.DataTransfer) : null;
         e.DragEffects = content?.Kind is DroppedContentKind.Links || content is { Kind: DroppedContentKind.Files, Paths.Count: > 0 }
             ? DroppedLinks.AcceptedEffect(e.DragEffects) : DragDropEffects.None;
-        ShowDropOverlay(content?.Kind, content?.FileCount ?? 0);
+        DroppedContentKind? overlayKind = content?.Kind;
+        if (content is { Kind: DroppedContentKind.Files, Paths.Count: > 0 }
+            && DroppedLinkFiles.AreAllLinkFileCandidates(content.Paths))
+            overlayKind = DroppedContentKind.Links;
+        ShowDropOverlay(overlayKind, content?.FileCount ?? 0);
     }
 
     private void OnWorkspaceDragLeave(object? sender, DragEventArgs e)
@@ -78,7 +82,42 @@ public partial class MainWindow
             ? DroppedLinks.AcceptedEffect(e.DragEffects) : DragDropEffects.None;
         // Most platforms skip Drop after DragOver answered None; these notices cover the ones that do not.
         if (content is { Kind: DroppedContentKind.Files, Paths.Count: > 0 })
-            OpenManualImportDialog(content.Paths);
+        {
+            if (DroppedLinkFiles.AreAllLinkFileCandidates(content.Paths))
+            {
+                long maxBytes = _config.DroppedLinkFileMaxBytes;
+                DroppedLinkFileResult result = await Task.Run(() => DroppedLinkFiles.ReadAll(content.Paths, maxBytes));
+                if (_isClosing) return;
+                switch (result.Status)
+                {
+                    case DroppedLinkFileStatus.Links when result.Text is { } extracted:
+                        await SubmitDroppedLinksAsync(extracted);
+                        break;
+                    case DroppedLinkFileStatus.FallbackToImport:
+                        OpenManualImportDialog(content.Paths);
+                        break;
+                    case DroppedLinkFileStatus.TooLarge:
+                        ShowNotification(Texts.T("drop.linkFile.title"),
+                            Texts.T("drop.linkFile.tooLarge", SizeText.Format(maxBytes), Texts.T("budgets.droppedLinkFileMaxKiB")),
+                            NotificationType.Warning, operation: "drop.linkFile.tooLarge");
+                        break;
+                    case DroppedLinkFileStatus.Empty:
+                        ShowNotification(Texts.T("drop.linkFile.title"),
+                            Texts.T("drop.linkFile.empty"),
+                            NotificationType.Information, operation: "drop.linkFile.empty");
+                        break;
+                    case DroppedLinkFileStatus.Unreadable:
+                        ShowNotification(Texts.T("drop.linkFile.title"),
+                            Texts.T("drop.linkFile.unreadable"),
+                            NotificationType.Warning, operation: "drop.linkFile.unreadable");
+                        break;
+                }
+            }
+            else
+            {
+                OpenManualImportDialog(content.Paths);
+            }
+        }
         else if (content?.Kind == DroppedContentKind.Files)
             ShowNotification(Texts.T("drop.empty.title"), Texts.T("drop.files.unreadable"), NotificationType.Information, operation: "drop.files");
         else if (content?.Kind == DroppedContentKind.Empty)

@@ -7219,6 +7219,12 @@
     "budgets.photoHashDecodeMiB": "Somiglianza foto: budget buffer decodificatore (MiB)",
     "budgets.photoHashDecodeMiBHint": "Memoria stimata massima dei buffer nativi del decodificatore riservata complessivamente dai lavori attivi di somiglianza foto. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Somiglianza foto: limite cache indice (MiB)",
-    "budgets.photoHashCacheMiBHint": "Dimensione massima su disco del database locale derivato di somiglianza fotografica in questo profilo; i file multimediali originali non vengono modificati. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Dimensione massima su disco del database locale derivato di somiglianza fotografica in questo profilo; i file multimediali originali non vengono modificati. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB.",
+    "budgets.droppedLinkFileMaxKiB": "Limite dimensione file di collegamenti trascinato (KiB)",
+    "budgets.droppedLinkFileMaxKiBHint": "Dimensione massima di un file di collegamenti trascinato (.url, .webloc, .desktop, .txt) letto come URL. Predefinito: {0} KiB (intervallo: {1}–{2} KiB).",
+    "drop.linkFile.title": "File di collegamenti trascinato",
+    "drop.linkFile.tooLarge": "Un file di collegamenti trascinato supera il limite di {0} ({1}). Aumenta il limite nelle Impostazioni o trascina un file più piccolo.",
+    "drop.linkFile.empty": "Nessun URL trovato nel file di collegamenti trascinato.",
+    "drop.linkFile.unreadable": "Impossibile leggere il file di collegamenti trascinato."
   }
 }

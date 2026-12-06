@@ -7213,6 +7213,12 @@
     "budgets.photoHashDecodeMiB": "Similitud de fotos: límite de búfer del decodificador (MiB)",
     "budgets.photoHashDecodeMiBHint": "Memoria estimada máxima de búfer nativo del decodificador reservada entre los trabajos activos de similitud de fotos. Predeterminado: {0} MiB. Rango: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Similitud de fotos: límite de caché del índice (MiB)",
-    "budgets.photoHashCacheMiBHint": "Tamaño máximo en disco de la base de datos local derivada de similitud de fotos en este perfil; los archivos multimedia originales no se ven afectados. Predeterminado: {0} MiB. Rango: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Tamaño máximo en disco de la base de datos local derivada de similitud de fotos en este perfil; los archivos multimedia originales no se ven afectados. Predeterminado: {0} MiB. Rango: {1}–{2} MiB.",
+    "budgets.droppedLinkFileMaxKiB": "Límite de tamaño de archivo de enlaces soltado (KiB)",
+    "budgets.droppedLinkFileMaxKiBHint": "Tamaño máximo de un archivo de enlaces soltado (.url, .webloc, .desktop, .txt) leído como URL. Predeterminado: {0} KiB (rango: {1}–{2} KiB).",
+    "drop.linkFile.title": "Archivo de enlaces soltado",
+    "drop.linkFile.tooLarge": "Un archivo de enlaces soltado supera el límite de {0} ({1}). Aumenta el límite en Configuración o suelta un archivo más pequeño.",
+    "drop.linkFile.empty": "No se encontraron URL en el archivo de enlaces soltado.",
+    "drop.linkFile.unreadable": "No se pudo leer el archivo de enlaces soltado."
   }
 }

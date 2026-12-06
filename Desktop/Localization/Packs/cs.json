@@ -7285,6 +7285,12 @@
     "budgets.photoHashDecodeMiB": "Podobnost fotografií: limit vyrovnávací paměti dekodéru (MiB)",
     "budgets.photoHashDecodeMiBHint": "Maximální odhadovaná nativní vyrovnávací paměť dekodéru vyhrazená napříč běžícími úlohami podobnosti fotografií. Výchozí: {0} MiB. Rozsah: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Podobnost fotografií: limit mezipaměti indexu (MiB)",
-    "budgets.photoHashCacheMiBHint": "Maximální velikost odvozené místní databáze podobnosti fotografií na disku v tomto profilu; původní mediální soubory zůstávají nedotčeny. Výchozí: {0} MiB. Rozsah: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Maximální velikost odvozené místní databáze podobnosti fotografií na disku v tomto profilu; původní mediální soubory zůstávají nedotčeny. Výchozí: {0} MiB. Rozsah: {1}–{2} MiB.",
+    "budgets.droppedLinkFileMaxKiB": "Limit velikosti přetaženého souboru s odkazy (KiB)",
+    "budgets.droppedLinkFileMaxKiBHint": "Maximální velikost přetaženého souboru s odkazy (.url, .webloc, .desktop, .txt) čteného jako adresy URL. Výchozí: {0} KiB (rozsah: {1}–{2} KiB).",
+    "drop.linkFile.title": "Přetažený soubor s odkazy",
+    "drop.linkFile.tooLarge": "Přetažený soubor s odkazy překračuje limit {0} ({1}). Zvyšte limit v Nastavení nebo přetáhněte menší soubor.",
+    "drop.linkFile.empty": "V přetaženém souboru s odkazy nebyly nalezeny žádné adresy URL.",
+    "drop.linkFile.unreadable": "Přetažený soubor s odkazy se nepodařilo přečíst."
   }
 }

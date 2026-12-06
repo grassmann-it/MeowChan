@@ -7080,6 +7080,12 @@
     "budgets.photoHashDecodeMiB": "写真の類似度: デコーダーバッファ上限 (MiB)",
     "budgets.photoHashDecodeMiBHint": "実行中の写真類似ジョブ全体で確保できるネイティブデコーダーバッファの推定上限です。既定: {0} MiB。範囲: {1}〜{2} MiB。",
     "budgets.photoHashCacheMiB": "写真の類似度: インデックスキャッシュ上限 (MiB)",
-    "budgets.photoHashCacheMiBHint": "このプロファイル内の派生ローカル写真類似データベースの最大ディスクサイズです。元のメディアファイルには影響しません。既定: {0} MiB。範囲: {1}〜{2} MiB。"
+    "budgets.photoHashCacheMiBHint": "このプロファイル内の派生ローカル写真類似データベースの最大ディスクサイズです。元のメディアファイルには影響しません。既定: {0} MiB。範囲: {1}〜{2} MiB。",
+    "budgets.droppedLinkFileMaxKiB": "ドロップされたリンクファイルのサイズ上限 (KiB)",
+    "budgets.droppedLinkFileMaxKiBHint": "URLとして読み取るドロップされたリンクファイル（.url、.webloc、.desktop、.txt）の最大サイズ。既定値: {0} KiB（範囲: {1}–{2} KiB）。",
+    "drop.linkFile.title": "ドロップされたリンクファイル",
+    "drop.linkFile.tooLarge": "ドロップされたリンクファイルが上限の {0}（{1}）を超えています。設定で上限を増やすか、より小さいファイルをドロップしてください。",
+    "drop.linkFile.empty": "ドロップされたリンクファイルにURLが見つかりませんでした。",
+    "drop.linkFile.unreadable": "ドロップされたリンクファイルを読み取れませんでした。"
   }
 }

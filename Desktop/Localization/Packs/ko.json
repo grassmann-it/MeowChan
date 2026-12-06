@@ -7080,6 +7080,12 @@
     "budgets.photoHashDecodeMiB": "사진 유사도: 디코더 버퍼 한도(MiB)",
     "budgets.photoHashDecodeMiBHint": "실행 중인 사진 유사도 작업 전체에 예약되는 추정 네이티브 디코더 버퍼 메모리 상한입니다. 기본값: {0} MiB. 범위: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "사진 유사도: 색인 캐시 한도(MiB)",
-    "budgets.photoHashCacheMiBHint": "이 프로필에 저장되는 파생 로컬 사진 유사도 데이터베이스의 최대 디스크 크기입니다. 원본 미디어 파일에는 영향을 주지 않습니다. 기본값: {0} MiB. 범위: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "이 프로필에 저장되는 파생 로컬 사진 유사도 데이터베이스의 최대 디스크 크기입니다. 원본 미디어 파일에는 영향을 주지 않습니다. 기본값: {0} MiB. 범위: {1}–{2} MiB.",
+    "budgets.droppedLinkFileMaxKiB": "드롭된 링크 파일 크기 제한 (KiB)",
+    "budgets.droppedLinkFileMaxKiBHint": "URL로 읽는 드롭된 링크 파일(.url, .webloc, .desktop, .txt)의 최대 크기입니다. 기본값: {0} KiB(범위: {1}–{2} KiB).",
+    "drop.linkFile.title": "드롭된 링크 파일",
+    "drop.linkFile.tooLarge": "드롭된 링크 파일이 {0} 제한({1})을 초과합니다. 설정에서 제한을 늘리거나 더 작은 파일을 드롭하세요.",
+    "drop.linkFile.empty": "드롭된 링크 파일에서 URL을 찾을 수 없습니다.",
+    "drop.linkFile.unreadable": "드롭된 링크 파일을 읽을 수 없습니다."
   }
 }

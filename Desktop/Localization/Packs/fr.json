@@ -7213,6 +7213,12 @@
     "budgets.photoHashDecodeMiB": "Similarité photo : budget de tampon du décodeur (MiB)",
     "budgets.photoHashDecodeMiBHint": "Mémoire tampon native estimée maximale réservée pour l’ensemble des tâches de similarité photo en cours. Défaut : {0} MiB. Plage : {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Similarité photo : limite du cache d’index (MiB)",
-    "budgets.photoHashCacheMiBHint": "Taille disque maximale de la base de données locale dérivée de similarité photo dans ce profil ; les fichiers médias originaux restent intacts. Défaut : {0} MiB. Plage : {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Taille disque maximale de la base de données locale dérivée de similarité photo dans ce profil ; les fichiers médias originaux restent intacts. Défaut : {0} MiB. Plage : {1}–{2} MiB.",
+    "budgets.droppedLinkFileMaxKiB": "Limite de taille d'un fichier de liens déposé (KiB)",
+    "budgets.droppedLinkFileMaxKiBHint": "Taille maximale d'un fichier de liens déposé (.url, .webloc, .desktop, .txt) lu comme des URL. Par défaut : {0} KiB (plage : {1}–{2} KiB).",
+    "drop.linkFile.title": "Fichier de liens déposé",
+    "drop.linkFile.tooLarge": "Un fichier de liens déposé dépasse la limite de {0} ({1}). Augmentez la limite dans les Paramètres ou déposez un fichier plus petit.",
+    "drop.linkFile.empty": "Aucune URL n'a été trouvée dans le fichier de liens déposé.",
+    "drop.linkFile.unreadable": "Impossible de lire le fichier de liens déposé."
   }
 }

@@ -7080,6 +7080,12 @@
     "budgets.photoHashDecodeMiB": "照片相似度：解码器缓冲预算 (MiB)",
     "budgets.photoHashDecodeMiBHint": "运行中的照片相似度任务合计可预留的最大估算原生解码器缓冲内存。默认：{0} MiB。范围：{1}–{2} MiB。",
     "budgets.photoHashCacheMiB": "照片相似度：索引缓存上限 (MiB)",
-    "budgets.photoHashCacheMiBHint": "此配置文件中派生的本地照片相似度数据库的最大磁盘大小；原始媒体文件不受影响。默认：{0} MiB。范围：{1}–{2} MiB。"
+    "budgets.photoHashCacheMiBHint": "此配置文件中派生的本地照片相似度数据库的最大磁盘大小；原始媒体文件不受影响。默认：{0} MiB。范围：{1}–{2} MiB。",
+    "budgets.droppedLinkFileMaxKiB": "拖放的链接文件大小上限 (KiB)",
+    "budgets.droppedLinkFileMaxKiBHint": "作为 URL 读取的拖放链接文件（.url、.webloc、.desktop、.txt）的最大大小。默认：{0} KiB（范围：{1}–{2} KiB）。",
+    "drop.linkFile.title": "拖放的链接文件",
+    "drop.linkFile.tooLarge": "拖放的链接文件超过了 {0} 上限（{1}）。请在设置中增大上限或拖放较小的文件。",
+    "drop.linkFile.empty": "在拖放的链接文件中未找到 URL。",
+    "drop.linkFile.unreadable": "无法读取拖放的链接文件。"
   }
 }
