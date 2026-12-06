@@ -57,7 +57,7 @@ internal sealed class TagManagerSession
         Func<TagId, long, CancellationToken, Task<PrivateTagCommit>> delete,
         Func<CancellationToken, Task<LocalMediaTagInspection?>>? inspectOrphans = null,
         Func<IReadOnlyCollection<PrivateLocalMediaTagAssignment>, long, CancellationToken, Task<PrivateTagCommit>>? removeOrphans = null,
-        TagMergeCommands? merge = null)
+        TagMergeCommands? merge = null, ResourceId? scopeThread = null)
     {
         _load = load ?? throw new ArgumentNullException(nameof(load));
         _rename = rename ?? throw new ArgumentNullException(nameof(rename));
@@ -65,7 +65,41 @@ internal sealed class TagManagerSession
         _inspectOrphans = inspectOrphans;
         _removeOrphans = removeOrphans;
         _merge = merge;
+        ScopeThread = scopeThread;
+        ScopeActive = scopeThread != null;
         Reload();
+    }
+
+    private PrivateTagStoreSnapshot? _scopeSnapshot;
+    private HashSet<TagId>? _scopeTags;
+
+    /// <summary>The thread the manager was opened for (reader, large reader); null when opened without one.</summary>
+    internal ResourceId? ScopeThread { get; }
+    /// <summary>True while the list is narrowed to the tags of <see cref="ScopeThread"/> and its media. Starts on when a thread is given.</summary>
+    internal bool ScopeActive { get; private set; }
+
+    /// <summary>Turns the narrowing on or off; without a scope thread it stays off.</summary>
+    internal void SetScopeActive(bool active) => ScopeActive = active && ScopeThread != null;
+
+    /// <summary>The tags on the scope thread itself or on any media version of it. Local loose files belong to no thread.</summary>
+    internal IReadOnlySet<TagId> ScopeTagIds()
+    {
+        if (ScopeThread is not { } thread || Snapshot is not { } snapshot) return new HashSet<TagId>();
+        if (ReferenceEquals(_scopeSnapshot, snapshot) && _scopeTags is { } cached) return cached;
+        HashSet<TagId> ids = snapshot.ThreadAssignments.Where(item => item.Thread == thread).Select(item => (TagId)item.TagId).ToHashSet();
+        foreach (PrivateMediaTagAssignment item in snapshot.MediaAssignments)
+            if (item.Target.Identity.Thread == thread) ids.Add(item.TagId);
+        _scopeSnapshot = snapshot;
+        _scopeTags = ids;
+        return ids;
+    }
+
+    /// <summary>The rows the list shows before any text search: all of them, or only those of the scope thread while the filter is on.</summary>
+    internal IReadOnlyList<TagManagerRow> ScopedRows()
+    {
+        if (!ScopeActive) return Rows;
+        IReadOnlySet<TagId> ids = ScopeTagIds();
+        return Rows.Where(row => ids.Contains(row.Id)).ToArray();
     }
 
     private readonly TagMergeCommands? _merge;

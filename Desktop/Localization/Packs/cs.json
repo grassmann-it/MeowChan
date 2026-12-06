@@ -3657,6 +3657,8 @@
     "tags.filter.error.tooMany": "Seznam filtru štítků pojme nejvýše {0} štítků. Než přidáte další, odeberte z tohoto seznamu některý štítek.",
     "tags.filter.error.both": "Tento štítek už je v druhém seznamu. Štítek nelze zahrnout a zároveň vyloučit.",
     "tags.manage.open": "Spravovat štítky…",
+    "tags.manage.scope": "Pouze štítky tohoto vlákna",
+    "tags.manage.scope.none": "Toto vlákno a jeho média zatím nemají žádné štítky. Zrušte zaškrtnutí filtru, abyste viděli všechny štítky.",
     "tags.manage.title": "Spravovat štítky",
     "tags.manage.intro": "Přejmenujte, slučte nebo smažte své vlastní štítky. Štítky zůstávají místně v tomto profilu.",
     "tags.manage.list": "Vlastní štítky",

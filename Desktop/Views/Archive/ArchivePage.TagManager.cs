@@ -29,9 +29,13 @@ public partial class ArchivePage
         && !_savedSearchDialogOpen && !IsReaderDialogOpen && !_hashSearchOpen
         && _loadPrivateTags != null && _renamePrivateTag != null && _deletePrivateTag != null;
 
-    private void OnManageTags(object? sender, RoutedEventArgs e) => TagManagerTask = OpenTagManagerAsync(sender as Control);
+    private void OnManageTags(object? sender, RoutedEventArgs e) => TagManagerTask = OpenTagManagerAsync(sender as Control,
+        sender is Control { Name: "ReaderTagManage" } ? CurrentTagScope : null);
 
-    internal async Task OpenTagManagerAsync(Control? origin = null)
+    // The reader's manage entries open the manager narrowed to the open thread (and its media); the archive filter's does not.
+    internal ResourceId? CurrentTagScope => _thread?.Summary.Id;
+
+    internal async Task OpenTagManagerAsync(Control? origin = null, ResourceId? scopeThread = null)
     {
         if (!CanOpenTagManager || ResolveTagManagerOwner(origin) is not { } owner
             || owner.OwnedWindows.Any(child => child.IsVisible)) return;
@@ -40,7 +44,7 @@ public partial class ArchivePage
         try
         {
             TagManagerDialog dialog = new(new TagManagerSession(_loadPrivateTags!, _renamePrivateTag!, _deletePrivateTag!,
-                _inspectLocalTagOrphans, _removeLocalTagOrphans, _tagMergeCommands))
+                _inspectLocalTagOrphans, _removeLocalTagOrphans, _tagMergeCommands, scopeThread))
             {
                 Width = Math.Max(340, Math.Min(520, owner.ClientSize.Width - 32)),
                 Height = Math.Max(360, Math.Min(560, owner.ClientSize.Height - 32))

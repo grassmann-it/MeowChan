@@ -3845,6 +3845,8 @@
     "tags.filter.error.both": "Cette étiquette figure déjà dans l’autre liste. Une étiquette ne peut pas être à la fois incluse et exclue.",
     "tags.filter.pending": "Incluez ou excluez l’étiquette choisie, ou effacez le choix, avant de rechercher.",
     "tags.manage.open": "Gérer les étiquettes…",
+    "tags.manage.scope": "Uniquement les étiquettes de ce fil",
+    "tags.manage.scope.none": "Ce fil et ses médias n’ont pas encore d’étiquettes. Décochez le filtre pour voir toutes les étiquettes.",
     "tags.manage.title": "Gérer les étiquettes",
     "tags.manage.intro": "Renommez, fusionnez ou supprimez vos propres étiquettes. Les étiquettes restent locales dans ce profil.",
     "tags.manage.list": "Étiquettes personnelles",

@@ -3656,6 +3656,8 @@
     "tags.filter.error.tooMany": "Lista filtra tagów może zawierać co najwyżej {0} tagów. Usuń tag z tej listy, zanim dodasz kolejny.",
     "tags.filter.error.both": "Ten tag jest już na drugiej liście. Tag nie może być jednocześnie uwzględniony i wykluczony.",
     "tags.manage.open": "Zarządzaj tagami…",
+    "tags.manage.scope": "Tylko tagi tego wątku",
+    "tags.manage.scope.none": "Ten wątek i jego media nie mają jeszcze tagów. Odznacz filtr, aby zobaczyć wszystkie tagi.",
     "tags.manage.title": "Zarządzaj tagami",
     "tags.manage.intro": "Zmieniaj nazwy własnych tagów, scalaj je lub usuwaj. Tagi pozostają lokalnie w tym profilu.",
     "tags.manage.list": "Własne tagi",

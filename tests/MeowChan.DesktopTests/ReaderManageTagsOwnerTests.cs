@@ -22,7 +22,16 @@ public sealed class ReaderManageTagsOwnerTests
     {
         string[] entries = ["Desktop/Views/Archive/ArchivePage.TagManager.cs", "Desktop/Views/Archive/ArchivePage.Tags.cs"];
         foreach (string file in entries) Assert.DoesNotContain("new TagManagerDialog(", Source(file).Replace("TagManagerDialog dialog = new(", ""));
-        Assert.Contains("OpenTagManagerAsync(ReaderTagChips)", Source("Desktop/Views/Archive/ArchivePage.Tags.cs"));
+        Assert.Contains("OpenTagManagerAsync(ReaderTagChips, CurrentTagScope)", Source("Desktop/Views/Archive/ArchivePage.Tags.cs"));
+    }
+
+    [Fact]
+    public void TheReaderEntriesOpenTheManagerNarrowedToTheOpenThreadButTheArchiveFilterDoesNot()
+    {
+        string source = Source("Desktop/Views/Archive/ArchivePage.TagManager.cs");
+        Assert.Contains("sender is Control { Name: \"ReaderTagManage\" } ? CurrentTagScope : null", source);
+        Assert.Contains("_tagMergeCommands, scopeThread))", source);
+        Assert.Contains("OpenTagManagerAsync(ReaderTagChips, CurrentTagScope)", Source("Desktop/Views/Archive/ArchivePage.Tags.cs"));
     }
 
     private static string Source(string relative, [CallerFilePath] string file = "") =>

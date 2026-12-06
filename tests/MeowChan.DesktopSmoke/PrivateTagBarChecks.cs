@@ -57,6 +57,7 @@ internal static partial class PrivateTagBarChecks
             Texts.SetLanguage("en");
             await FilterJourneyAsync(owner);
             await ManagerJourneyAsync(owner);
+            await LargeReaderManagerJourneyAsync(owner);
         }
         finally
         {

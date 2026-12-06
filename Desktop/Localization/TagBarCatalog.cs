@@ -50,6 +50,8 @@ internal static class TagBarCatalog
         ("tags.filter.error.tooMany", "Maximum tags in a tag filter list: {0}. Remove a tag from this list before adding another.", "Höchstzahl der Tags in einer Tagfilter-Liste: {0}. Entferne einen Tag aus dieser Liste, bevor du einen weiteren hinzufügst."),
         ("tags.filter.error.both", "This tag is already in the other list. A tag cannot be included and excluded at the same time.", "Dieser Tag steht schon in der anderen Liste. Ein Tag kann nicht zugleich eingeschlossen und ausgeschlossen sein."),
         ("tags.manage.open", "Manage tags…", "Tags verwalten…"),
+        ("tags.manage.scope", "Only tags of this thread", "Nur Tags dieses Threads"),
+        ("tags.manage.scope.none", "This thread and its media have no tags yet. Untick the filter to see all tags.", "Dieser Thread und seine Medien haben noch keine Tags. Filter abwählen, um alle Tags zu sehen."),
         ("tags.manage.title", "Manage tags", "Tags verwalten"),
         ("tags.manage.intro", "Rename, merge or delete your own tags. Tags stay local in this profile.", "Eigene Tags umbenennen, zusammenführen oder löschen. Tags bleiben lokal in diesem Profil."),
         ("tags.manage.list", "Own tags", "Eigene Tags"),

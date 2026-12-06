@@ -3632,6 +3632,8 @@
     "tags.filter.error.tooMany": "Uma lista de filtro de tags comporta no máximo {0} tags. Remova uma tag desta lista antes de adicionar outra.",
     "tags.filter.error.both": "Esta tag já está na outra lista. Uma tag não pode ser incluída e excluída ao mesmo tempo.",
     "tags.manage.open": "Gerenciar tags…",
+    "tags.manage.scope": "Somente tags deste tópico",
+    "tags.manage.scope.none": "Este tópico e suas mídias ainda não têm tags. Desmarque o filtro para ver todas as tags.",
     "tags.manage.title": "Gerenciar tags",
     "tags.manage.intro": "Renomeie, mescle ou exclua suas próprias tags. As tags ficam locais neste perfil.",
     "tags.manage.list": "Tags próprias",

@@ -33,6 +33,8 @@ internal sealed class TagManagerDialog : Window
     private readonly StackPanel _populated = new() { Name = "TagManagerPopulated", Spacing = 8 };
     private readonly SearchBox _search = new() { Name = "TagManagerSearch" };
     private readonly Button _clearSearch = new() { Name = "TagManagerClearSearch", HorizontalAlignment = HorizontalAlignment.Center };
+    // Only offered when the manager was opened for a thread (reader, large reader); starts ticked, the user can untick it.
+    private readonly CheckBox _scopeOnly = new() { Name = "TagManagerScopeOnly", IsVisible = false };
     private readonly WorkspaceEmptyState _filteredEmpty;
     private readonly ListBox _list = new() { Name = "TagManagerList", SelectionMode = SelectionMode.Multiple };
     private readonly TextBlock _selectHint = new() { Name = "TagManagerSelectHint", TextWrapping = TextWrapping.Wrap, Classes = { "workspace-help" } };
@@ -90,6 +92,8 @@ internal sealed class TagManagerDialog : Window
     internal SearchBox SearchInput => _search;
     internal WorkspaceEmptyState FilteredEmptyState => _filteredEmpty;
     internal Button ClearSearchButton => _clearSearch;
+    /// <summary>"Only tags of this thread": visible only for a manager opened with a thread.</summary>
+    internal CheckBox ScopeOnlyCheck => _scopeOnly;
     internal ListBox List => _list;
     /// <summary>Most used first (the default) or A–Z.</summary>
     internal ComboBox SortChoice => _sort;
@@ -178,6 +182,7 @@ internal sealed class TagManagerDialog : Window
         filterRow.Children.Add(_search);
         filterRow.Children.Add(_sort); Grid.SetColumn(_sort, 1);
         _populated.Children.Add(filterRow);
+        _populated.Children.Add(_scopeOnly);
         var listArea = new Grid { MinHeight = 120 };
         listArea.Children.Add(_list);
         listArea.Children.Add(_filteredEmpty);
@@ -195,6 +200,7 @@ internal sealed class TagManagerDialog : Window
         DialogWindow.Frame(this, DialogFrame.Build(_intro, body, footer, DialogFrame.ErrorStrip(_error)), modal: true, captionName: "TagManagerChrome");
 
         _search.QueryChanged += OnSearchQueryChanged;
+        _scopeOnly.IsCheckedChanged += OnScopeChanged;
         _clearSearch.Click += OnClearSearch;
         _list.AddHandler(PointerPressedEvent, OnListPointerPressed, RoutingStrategies.Tunnel);
         _list.AddHandler(PointerPressedEvent, OnListPointerPressedFinished, RoutingStrategies.Bubble, handledEventsToo: true);
@@ -263,6 +269,16 @@ internal sealed class TagManagerDialog : Window
     private void OnListKeyDownFinished(object? sender, KeyEventArgs e) => _additiveSelection = false;
     private void OnSearchQueryChanged(object? sender, EventArgs e) { if (!_closed && !_refreshing) Refresh(); }
     private void OnClearSearch(object? sender, RoutedEventArgs e) => _search.ClearAndFocus();
+
+    private void OnScopeChanged(object? sender, RoutedEventArgs e)
+    {
+        if (_closed || _refreshing) return;
+        _session.SetScopeActive(_scopeOnly.IsChecked == true);
+        // Tags that left the list must not stay selected: a merge or delete only acts on what the user can see.
+        if (_session.ScopeActive) _selectedIds.IntersectWith(_session.ScopedRows().Select(row => row.Id));
+        _merging = null; _confirming = null;
+        Refresh();
+    }
     private void OnSortChanged(object? sender, SelectionChangedEventArgs e) { if (!_refreshing) Refresh(); }
     private void OnDraftTextPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
@@ -478,6 +494,12 @@ internal sealed class TagManagerDialog : Window
         AutomationProperties.SetName(_name, Texts.T("tags.manage.name"));
         void Label(Button button, string key) { button.Content = Texts.T(key); AutomationProperties.SetName(button, Texts.T(key)); }
         Label(_clearSearch, "search.clear");
+        _scopeOnly.Content = Texts.T("tags.manage.scope");
+        AutomationProperties.SetName(_scopeOnly, Texts.T("tags.manage.scope"));
+        _scopeOnly.IsVisible = _session.ScopeThread != null;
+        _refreshing = true;
+        try { _scopeOnly.IsChecked = _session.ScopeActive; }
+        finally { _refreshing = false; }
         Label(_rename, "tags.manage.rename"); Label(_delete, "tags.manage.delete");
         Label(_confirmDelete, "tags.manage.confirmDelete"); Label(_keep, "tags.manage.keep"); _close.Content = Texts.T("action.close"); AutomationProperties.SetName(_close, Texts.T("action.close"));
         Label(_orphanCheck, "tags.manage.orphansCheck"); Label(_orphanRemove, "tags.manage.orphansRemove");
@@ -518,7 +540,7 @@ internal sealed class TagManagerDialog : Window
         try
         {
             TagSortChoice.Localize(_sort);
-            rows = TagManagerRow.Sorted(FilterRows(_session.Rows, query), TagSortChoice.Of(_sort));
+            rows = TagManagerRow.Sorted(FilterRows(_session.ScopedRows(), query), TagSortChoice.Of(_sort));
             _list.ItemsSource = rows;
             _list.SelectedItems?.Clear();
             foreach (TagManagerRow row in rows) if (_selectedIds.Contains(row.Id)) _list.SelectedItems?.Add(row);
@@ -556,7 +578,10 @@ internal sealed class TagManagerDialog : Window
         bool asking = _confirming != null || _merging != null;
         _search.IsEnabled = _session.Snapshot != null;
         bool filteredEmpty = _session.Rows.Count > 0 && rows.Count == 0;
-        if (filteredEmpty) _filteredEmpty.Show(Texts.T("tags.filter.add.noMatch", query), _clearSearch);
+        // Nothing of this thread is tagged yet: say so (no search to clear), instead of "no match for ''".
+        if (filteredEmpty) _filteredEmpty.Show(query.Length == 0 && _session.ScopeActive
+            ? Texts.T("tags.manage.scope.none") : Texts.T("tags.filter.add.noMatch", query),
+            query.Length == 0 && _session.ScopeActive ? null : _clearSearch);
         bool focusLeavesList = filteredEmpty && _list.IsVisible && _list.IsKeyboardFocusWithin;
         _list.IsVisible = !filteredEmpty;
         _filteredEmpty.IsVisible = filteredEmpty;
@@ -686,6 +711,7 @@ internal sealed class TagManagerDialog : Window
         _search.CancelPendingQuery();
         _session.Updated -= OnSessionUpdated; Texts.Changed -= OnLanguageChanged;
         _search.QueryChanged -= OnSearchQueryChanged;
+        _scopeOnly.IsCheckedChanged -= OnScopeChanged;
         _clearSearch.Click -= OnClearSearch;
         _list.RemoveHandler(PointerPressedEvent, OnListPointerPressed);
         _list.RemoveHandler(PointerPressedEvent, OnListPointerPressedFinished);

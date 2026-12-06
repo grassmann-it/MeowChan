@@ -342,7 +342,7 @@ public partial class ArchivePage
                 canFilter ? null : Texts.T("menu.unavailable.target"), icon: "filter")
             .Section()
             .Item("reader.tag.copy-name", CommandCatalog.Label("tags.copy-name"), () => _ = CopyChipTextAsync(this, display), icon: "copy")
-            .Item("reader.tag.manage", Texts.T("tags.manage.open"), () => TagManagerTask = OpenTagManagerAsync(ReaderTagChips), canManage,
+            .Item("reader.tag.manage", Texts.T("tags.manage.open"), () => TagManagerTask = OpenTagManagerAsync(ReaderTagChips, CurrentTagScope), canManage,
                 canManage ? null : Texts.T("menu.unavailable.target"), icon: "tag")
             .Section()
             .Item("reader.tag.remove", Texts.T("tags.remove", display), () => PrivateTagTask = RemoveThreadTagAsync(tag), canEdit, editReason,

@@ -3845,6 +3845,8 @@
     "tags.filter.error.both": "Esta etiqueta ya está en la otra lista. Una etiqueta no puede estar incluida y excluida a la vez.",
     "tags.filter.pending": "Incluya o excluya la etiqueta elegida, o borre la selección, antes de buscar.",
     "tags.manage.open": "Gestionar etiquetas…",
+    "tags.manage.scope": "Solo etiquetas de este hilo",
+    "tags.manage.scope.none": "Este hilo y sus medios aún no tienen etiquetas. Desmarca el filtro para ver todas las etiquetas.",
     "tags.manage.title": "Gestionar etiquetas",
     "tags.manage.intro": "Cambie el nombre de sus propias etiquetas, fusiónelas o elimínelas. Las etiquetas permanecen locales en este perfil.",
     "tags.manage.list": "Etiquetas propias",
