@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
+using Avalonia.Input;
 using Avalonia.Platform;
 using Avalonia.Layout;
 using Avalonia.Styling;
@@ -15,12 +16,98 @@ using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Motion;
 
 namespace MeowChan.DesktopTests;
 
 [Collection("Localization")]
 public sealed class ReaderMediaSidebarLayoutTests
 {
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, true)]
+    public void DockedActionsStayVisibleWhenTheOverlayTimesOut(bool pinned, bool hasTags, bool autoHide) =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            ReaderMediaSidebar panel = new(keyboardActions: true, colorLabelActions: true);
+            panel.ConfigureInfo(ReaderMediaPreferences.Default with { MediaSidebarPinned = pinned, MediaSidebarAutoHide = autoHide });
+            panel.Describe("No. 7", "portrait.png", "", true);
+            panel.SetTags(hasTags ? ["portrait"] : [], null);
+            MediaColorLabelEditor editor = panel.ColorLabelEditor!;
+            editor.Configure(() => true, true, "red", _ => Task.CompletedTask);
+            Window window = new() { Content = panel, Width = 480, Height = 720, Classes = { MotionPolicy.OffClass } };
+            try
+            {
+                window.Show();
+                window.UpdateLayout();
+                Assert.True(panel.Frame.Focus());
+                Rect footer = panel.Details.Bounds;
+                long now = System.Diagnostics.Stopwatch.GetTimestamp();
+                long expiry = now + 60 * System.Diagnostics.Stopwatch.Frequency;
+                panel.ObserveIdle(expiry);
+                window.UpdateLayout();
+                bool footerVisible = pinned || !autoHide;
+                Assert.Equal(!autoHide, panel.HeaderRow.IsEffectivelyVisible);
+                Assert.Equal(footerVisible, editor.IsEffectivelyVisible);
+                if (!footerVisible) return;
+                Assert.Equal(1, panel.Details.Opacity);
+                Assert.Equal(footer, panel.Details.Bounds);
+
+                Assert.True(editor.Focus(NavigationMethod.Tab));
+                panel.ObserveIdle(expiry);
+                Assert.True(panel.HeaderRow.IsEffectivelyVisible);
+                MenuFlyout menu = Assert.IsType<MenuFlyout>(editor.Flyout);
+                menu.ShowAt(editor);
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(menu.IsOpen);
+                panel.ObserveIdle(expiry);
+                Assert.True(panel.HeaderRow.IsEffectivelyVisible);
+                Assert.True(menu.IsOpen);
+                menu.Hide();
+                Assert.True(editor.Focus(NavigationMethod.Tab));
+                panel.ObserveIdle(expiry);
+                Assert.True(editor.IsFocused);
+                Assert.True(editor.IsEffectivelyVisible);
+            }
+            finally { window.Close(); }
+        });
+
+    [Fact]
+    public void LargeHeaderTextUsesItsMeasuredHeightAndKeepsTheSameActionsOnRelayout() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        ReaderMediaSidebar panel = new();
+        panel.Describe("No. 7", "portrait.png", "", true, new(2, 8, false));
+        MediaCompactHeader header = Assert.IsType<MediaCompactHeader>(panel.HeaderRow);
+        panel.Title.FontSize = header.Meta.FontSize = header.Position.FontSize = 38;
+        Size size = new(720, 640);
+        Window window = new() { Content = panel, Width = size.Width, Height = size.Height };
+        try
+        {
+            window.Show();
+            Layout(panel, size);
+            Assert.All(new[] { panel.Title, header.Meta, header.Position }, text =>
+            {
+                Assert.True(text.Bounds.Height > 32);
+                Assert.True(text.Bounds.Height + 1 >= text.TextLayout.Height);
+            });
+            bool single = header.UsesSingleRow;
+            double[] actionWidths = [panel.FavoriteButton.Width, panel.InfoToggle.Width, panel.Open.Width];
+            for (int pass = 0; pass < 3; pass++)
+            {
+                Layout(panel, size);
+                Assert.Equal(single, header.UsesSingleRow);
+                Assert.Equal(actionWidths, new[] { panel.FavoriteButton.Width, panel.InfoToggle.Width, panel.Open.Width });
+            }
+        }
+        finally { window.Close(); }
+    });
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

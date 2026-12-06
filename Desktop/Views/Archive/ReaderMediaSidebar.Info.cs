@@ -103,7 +103,7 @@ internal sealed partial class ReaderMediaSidebar
     internal ToggleButton SettingsButton { get; } = new() { Name = "ReaderMediaSidebarSettings" };
     internal Action<Action<Config>>? SaveSidebarSetting { get; set; }
     internal QuickSettingsHost? SidebarVideoSettings { get; set; }
-    private bool _barsHidden;
+    private bool _overlayHidden;
     private bool _postWithoutMedia;
 
     internal void SetPostWithoutMedia(bool withoutMedia)
@@ -293,16 +293,17 @@ internal sealed partial class ReaderMediaSidebar
                 return;
             }
             bool pinned = !Pinned;
-            bool focusTags = pinned && _infoBar.Expand.IsFocused;
+            bool restoreFocus = _infoBar.Expand.IsFocused;
             _expandedTagsRevision = null;
             _hovered = false;
             _expansionTimer.Stop();
             ConfigureInfo(_infoPreferences with { MediaSidebarPinned = pinned });
             SaveSidebarSetting?.Invoke(config => config.MediaSidebarPinned = pinned);
-            if (focusTags && _allTags.Children.FirstOrDefault() is Button chip)
+            if (restoreFocus)
             {
                 TopLevel.GetTopLevel(this)?.UpdateLayout();
-                if (chip.Focus(NavigationMethod.Tab)) chip.BringIntoView();
+                Control target = (pinned ? _allTags.Children.FirstOrDefault() : null) ?? _infoBar.Expand;
+                if (target.Focus(NavigationMethod.Tab)) target.BringIntoView();
             }
         };
         foreach (Control surface in new[] { _details, _hoverSurface })
@@ -335,7 +336,12 @@ internal sealed partial class ReaderMediaSidebar
         PositionBars();
         AddHandler(PointerMovedEvent, (_, _) => OnPointerActivity(), RoutingStrategies.Tunnel, handledEventsToo: true);
         PointerEntered += (_, _) => OnPointerActivity();
-        PointerExited += (_, _) => _idle = new(Stopwatch.GetTimestamp(), Leaving: true);
+        PointerExited += (_, _) =>
+        {
+            _pressedPointers.RemoveWhere(pointer => pointer.Captured == null);
+            _idle = _idle with { LastActivity = Stopwatch.GetTimestamp(), Leaving = true };
+        };
+        AddHandler(PointerWheelChangedEvent, (_, _) => OnPointerActivity(), RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(PointerPressedEvent, (_, e) =>
         {
             _pressedPointers.Add(e.Pointer);
@@ -351,7 +357,7 @@ internal sealed partial class ReaderMediaSidebar
         GotFocus += (_, _) => RevealBars();
         AddHandler(KeyDownEvent, (_, e) =>
         {
-            if (_barsHidden && e.Key == Key.Tab) RevealBars();
+            if (_overlayHidden && e.Key == Key.Tab) RevealBars();
         }, RoutingStrategies.Tunnel);
         AttachedToVisualTree += (_, _) => RevealBars();
         DetachedFromVisualTree += (_, _) => _pressedPointers.Clear();
@@ -452,33 +458,42 @@ internal sealed partial class ReaderMediaSidebar
         _infoBar.ShowExpansion(open, docked);
     }
 
-    private bool HasBarPopup() => _cancelTagEditor != null || TopLevel.GetTopLevel(this)?.OpenedPopups.Any(p =>
-        p != _hoverPopup && p.Child is not ToolTip && p.PlacementTarget is Control anchor &&
+    private bool HasBarPopup(bool includeToolTips = false) => _cancelTagEditor != null || _settingsMenu.IsOpen
+        || ColorLabelEditor?.Flyout is MenuFlyout { IsOpen: true } || TopLevel.GetTopLevel(this)?.OpenedPopups.Any(p =>
+        p != _hoverPopup && (includeToolTips || p.Child is not ToolTip) && p.PlacementTarget is Control anchor &&
         (InBar(this, anchor) || InBar(_hoverSurface, anchor))) == true;
 
     // A native Windows video draws over sibling controls. Keep them reachable while that player owns the frame.
     private bool UseOverlayBars => !_postWithoutMedia && _infoPreferences.MediaSidebarAutoHide
         && !(OperatingSystem.IsWindows() && _factPlayer != null);
 
+    private bool DockFoot => !UseOverlayBars || Pinned;
+
     private void PositionBars()
     {
         bool overlay = UseOverlayBars;
         Panel head = overlay ? _overlayLayer : _dockedHead;
-        bool dockFoot = !overlay || Pinned;
+        bool dockFoot = DockFoot;
         Panel foot = dockFoot ? _layout : _overlayLayer;
-        if (_headBar.Parent != head || _details.Parent != foot)
+        if (_headBar.Parent != head)
         {
-            foreach (Control bar in new Control[] { _headBar, _details, _closeFace })
-                (bar.Parent as Panel)?.Children.Remove(bar);
+            (_headBar.Parent as Panel)?.Children.Remove(_headBar);
+            (_closeFace.Parent as Panel)?.Children.Remove(_closeFace);
             head.Children.Add(_headBar);
-            foot.Children.Add(_details);
             head.Children.Add(_closeFace);
-            Grid.SetRow(_details, dockFoot ? 2 : 0);
             _headBar.Classes.Set("media-sidebar-overlay", overlay);
-            _details.Classes.Set("media-sidebar-overlay", !dockFoot);
             _headBar[!BackgroundProperty] = new DynamicResourceExtension(overlay ? "Workspace.MediaBarScrim" : "Workspace.Card");
-            _details[!BackgroundProperty] = new DynamicResourceExtension(dockFoot ? "Workspace.Card" : "Workspace.MediaBarScrim");
             _card.Margin = overlay ? default : new Thickness(0, WorkspaceMetrics.Space8, 0, 0);
+        }
+        if (_details.Parent != foot)
+        {
+            (_details.Parent as Panel)?.Children.Remove(_details);
+            // In the overlay layer the floating close action stays above both bars.
+            if (foot == head) foot.Children.Insert(foot.Children.IndexOf(_closeFace), _details);
+            else foot.Children.Add(_details);
+            Grid.SetRow(_details, dockFoot ? 2 : 0);
+            _details.Classes.Set("media-sidebar-overlay", !dockFoot);
+            _details[!BackgroundProperty] = new DynamicResourceExtension(dockFoot ? "Workspace.Card" : "Workspace.MediaBarScrim");
             _details.Margin = dockFoot ? new Thickness(0, WorkspaceMetrics.Space8, 0, 0) : default;
         }
         double inset = _frame.Bounds.Width < WorkspaceMetrics.MediaFactStackWidth ? WorkspaceMetrics.Space4 : WorkspaceMetrics.Space8;
@@ -489,15 +504,15 @@ internal sealed partial class ReaderMediaSidebar
     private void OnPointerActivity()
     {
         if (!UseOverlayBars) return;
-        if (_barsHidden || _fadeStarted.HasValue) RevealBars();
-        else _idle = new(Stopwatch.GetTimestamp());
+        if (_overlayHidden || _fadeStarted.HasValue) RevealBars();
+        else _idle = _idle with { LastActivity = Stopwatch.GetTimestamp(), Leaving = false };
     }
 
     internal void RevealBars()
     {
         _idle = new(Stopwatch.GetTimestamp());
         _fadeStarted = null;
-        _barsHidden = false;
+        _overlayHidden = false;
         _headBar.Opacity = _details.Opacity = 1;
         UpdateInfoLayout();
         if (UseOverlayBars && IsEffectivelyVisible && this.IsAttachedToVisualTree()) _hideOverlay.Start();
@@ -507,11 +522,11 @@ internal sealed partial class ReaderMediaSidebar
     internal void ObserveIdle(long now)
     {
         if (!UseOverlayBars) return;
-        bool popup = ((Pinned || TagsRequested) && _expandedRows.IsVisible) || _hoverPopup.IsOpen || HasBarPopup()
-            || _details.IsKeyboardFocusWithin || _headBar.IsKeyboardFocusWithin || _closeFace.IsKeyboardFocusWithin;
+        bool popup = (!DockFoot && TagsRequested && _expandedRows.IsVisible) || _hoverPopup.IsOpen || HasBarPopup(includeToolTips: true);
+        bool focused = _details.IsKeyboardFocusWithin || _headBar.IsKeyboardFocusWithin || _closeFace.IsKeyboardFocusWithin;
         _idle = _idle.Observe(now, _infoPreferences.ControlsIdleHideMs, _headBar.IsPointerOver || _details.IsPointerOver || _closeFace.IsPointerOver,
-            _pressedPointers.Count != 0, popup, out bool hide);
-        if (!hide || _decisionError.IsVisible || _status.IsVisible)
+            _pressedPointers.Count != 0, popup || focused, out bool hide);
+        if (!hide || (!DockFoot && _decisionError.IsVisible) || _status.IsVisible)
         {
             if (_fadeStarted.HasValue) RevealBars();
             return;
@@ -523,11 +538,12 @@ internal sealed partial class ReaderMediaSidebar
             {
                 _fadeStarted = now;
                 _fadeDuration = duration;
-                _headBar.Opacity = _details.Opacity = 0;
+                _headBar.Opacity = 0;
+                if (!DockFoot) _details.Opacity = 0;
             }
             if (Stopwatch.GetElapsedTime(_fadeStarted.Value, now) < _fadeDuration) return;
         }
-        _barsHidden = true;
+        _overlayHidden = true;
         _hideOverlay.Stop();
         UpdateInfoLayout();
     }
@@ -546,12 +562,12 @@ internal sealed partial class ReaderMediaSidebar
 
     private void UpdateInfoLayout()
     {
-        _headBar.IsVisible = !_barsHidden;
-        _details.IsVisible = !_barsHidden && _fileName.Length > 0;
+        _headBar.IsVisible = !_overlayHidden;
+        _details.IsVisible = (DockFoot || !_overlayHidden) && _fileName.Length > 0;
         bool factsChanged = _factArea.IsVisible != FactsVisible;
         _factArea.IsVisible = FactsVisible;
         InfoToggle.IsChecked = FactsVisible;
-        _closeFace.Classes.Set("floating", _barsHidden);
+        _closeFace.Classes.Set("floating", _overlayHidden);
         if (!_details.IsVisible)
         {
             _expansionTimer.Stop();
