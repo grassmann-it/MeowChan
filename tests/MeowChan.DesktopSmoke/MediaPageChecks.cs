@@ -716,7 +716,7 @@ internal static partial class MediaPageChecks
             Require(new Control[] { bar, tag, gallery, selectionMore, clear }.Where(control => control.IsEffectivelyVisible)
                 .Select(control => (int)Math.Round(control.TranslatePoint(new Point(0, control.Bounds.Height / 2), page)!.Value.Y)).Distinct().Count() == 1,
                 "The counter and the actions must share one line.");
-            Require((ToolTip.GetTip(tag) as string)!.Contains(Texts.T("media.selection.howTo")) && (ToolTip.GetTip(tag) as string)!.Contains(Texts.T("media.selection.editTags.hint")),
+            Require((ToolTip.GetTip(tag) as string)!.Contains(PlatformKeyNames.MediaSelectionHowTo()) && (ToolTip.GetTip(tag) as string)!.Contains(Texts.T("media.selection.editTags.hint")),
                 "The tag action's tooltip must carry the how-to sentence.");
             await ClickTileAsync(page, window, 2, KeyModifiers.Shift);
             Require(Selected().SequenceEqual(order[..3]) && bar.Text == Texts.T("media.selection.count", 3), "Shift+click must select the range: " + string.Join(",", Selected()));

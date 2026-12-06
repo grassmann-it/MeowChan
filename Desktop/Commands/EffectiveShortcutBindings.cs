@@ -101,6 +101,7 @@ internal sealed class ShortcutIssueReason
     internal string? Code { get; }
     internal string LegacyMessage { get; }
     internal IReadOnlyList<string?> Arguments { get; }
+    internal ShortcutPlatform? Platform { get; init; }
     internal FormatException ToException()
     {
         var exception = new FormatException(LegacyMessage);
@@ -585,7 +586,7 @@ public sealed class EffectiveShortcutBindings
                         if (InvalidIssueReason(gesture, os) is { } reason) throw reason.ToException();
                         if (entry.Name is "booru.search.submit" or "booru.search.alternate" or "booru.search.watch" or "booru.search.download-all" or "booru.tabs.reopen"
                             && !IsBooruSearchInputGesture(gesture.Resolve(os)))
-                            throw new ShortcutIssueReason("booruTextInput", "Use Enter, a function key or a Ctrl/Cmd shortcut in the Booru search field.").ToException();
+                            throw new ShortcutIssueReason("booruTextInput", "Use Enter, a function key or a Ctrl/Cmd shortcut in the Booru search field.") { Platform = os }.ToException();
                         gestures.Add(gesture);
                     }
                     values[entry.Name] = gestures.AsReadOnly();

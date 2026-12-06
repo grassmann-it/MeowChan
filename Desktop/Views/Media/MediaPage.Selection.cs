@@ -108,6 +108,7 @@ public sealed partial class MediaPage
         _selExport.Click += async (_, _) => await ExportSelectionAsync();
         _selContactSheet.Click += (_, _) => OpenActions.Start(ExportContactSheetAsync, "media.selection.contactSheet");
         _selClear.Click += (_, _) => ClearSelection();
+        CommandBindings.ObservePresentation(_selTag, () => { if (!_lifetime.IsCancellationRequested) UpdateSelectionBar(); });
         AddHandler(KeyDownEvent, OnPageEscape, Avalonia.Interactivity.RoutingStrategies.Bubble);
         return new StackPanel { Spacing = 2, Children = { _selectionRow, BuildQueueAsk() } };
     }
@@ -270,7 +271,7 @@ public sealed partial class MediaPage
         string? tagReason = reason ?? (HasField(MediaFilterField.Person) && !MatchProjectionReady
             ? Texts.T("media.selection.reason.building") : null);
         SetAction(_selTag, ready && tagReason == null && TagServices != null, tagReason, TagServices != null,
-            count == 1 ? "media.selection.editTags.hint" : "media.selection.tag.hint", Texts.T("media.selection.howTo"));
+            count == 1 ? "media.selection.editTags.hint" : "media.selection.tag.hint", PlatformKeyNames.MediaSelectionHowTo());
         UpdateQueueActions(ready, reason);
         SetAction(_selGallery, ready && OpenGallery != null, reason, OpenGallery != null, count == 1 ? "media.selection.openGallery" : "media.selection.gallery.hint");
         SetAction(_selExport, ready && ExportOriginals != null, reason, ExportOriginals != null, "media.selection.export.hint");

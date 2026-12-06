@@ -6,7 +6,7 @@ internal static class TagMergeCatalog
     internal static readonly (string Key, string English, string German)[] Entries =
     {
         ("tags.merge.open", "Merge…", "Zusammenführen…"),
-        ("tags.merge.selectHint", "To merge, select two or more tags with Ctrl+click or Shift+click.", "Zum Zusammenführen zwei oder mehr Tags mit Strg+Klick oder Umschalt+Klick wählen."),
+        ("tags.merge.selectHint", "To merge, select two or more tags with {0}+click or Shift+click.", "Zum Zusammenführen zwei oder mehr Tags mit {0}+Klick oder Umschalt+Klick wählen."),
         ("tags.merge.target", "Merge into", "Zusammenführen zu"),
         ("tags.merge.quoted", "“{0}”", "„{0}“"),
         ("tags.merge.preview", "Media ({0}) and threads ({1}) will get “{2}”; {3} will be removed.", "Medien ({0}) und Threads ({1}) bekommen „{2}“; {3} wird entfernt."),
