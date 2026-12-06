@@ -4,7 +4,7 @@ using MeowChan.Gallery;
 
 namespace MeowChan.Desktop;
 
-public sealed partial class GalleryViewer
+internal sealed partial class GalleryViewer
 {
     private GalleryAssetKey? _lastAccentAssetKey;
 

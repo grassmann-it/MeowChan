@@ -122,10 +122,11 @@ public sealed class MediaAccentEffectsTests
     }
 
     [Theory]
-    [InlineData(ThemeTokenTheme.Dark)]
-    [InlineData(ThemeTokenTheme.Light)]
-    public void ContrastClampGuaranteesAcceptedPaletteAcrossFullHueLightnessSaturationSweep(ThemeTokenTheme theme)
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ContrastClampGuaranteesAcceptedPaletteAcrossFullHueLightnessSaturationSweep(bool dark)
     {
+        ThemeTokenTheme theme = dark ? ThemeTokenTheme.Dark : ThemeTokenTheme.Light;
         ThemePaletteBase basePalette = ThemePaletteTests.Base(theme);
         double[] lightnesses = [0.05, 0.25, 0.50, 0.75, 0.95];
         double[] saturations = [0.25, 0.65, 1.0];
@@ -762,6 +763,23 @@ public sealed class MediaAccentSettingsEditorTests : IDisposable
         Color? color = MediaAccentQuantizer.QuantizeSample(sample);
         Assert.NotNull(color);
         Assert.Equal(Color.FromRgb(45, 180, 120), color.Value);
+    });
+
+    [Fact]
+    public void CaptureSampleBoundsRegularDecodedBitmapsToMiniatureInsteadOfFullFrameCopy() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable scope = AvaloniaLocator.EnterScope();
+        TokenApplication.Bind();
+        using MemoryStream stream = new(EncodeSolidPng(1600, 1200, new SKColor(45, 180, 120)));
+        using Bitmap bitmap = new(stream);
+        Assert.IsNotType<WriteableBitmap>(bitmap);
+
+        MediaAccentPixelSample? sample = MediaAccentQuantizer.CaptureSample(bitmap);
+        Assert.NotNull(sample);
+        Assert.Equal(MediaAccentQuantizer.SampleSide, sample.Width);
+        Assert.Equal(MediaAccentQuantizer.SampleSide, sample.Height);
+        Assert.True(sample.Pixels.Length <= MediaAccentQuantizer.SampleSide * MediaAccentQuantizer.SampleSide * 4);
+        Assert.NotNull(MediaAccentQuantizer.QuantizeSample(sample));
     });
 
     private static async Task<bool> WaitForSaveAsync(SettingsEditor editor)

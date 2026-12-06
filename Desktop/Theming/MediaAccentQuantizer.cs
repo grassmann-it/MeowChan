@@ -24,7 +24,6 @@ internal static class MediaAccentQuantizer
     internal const int SampleSide = 32;
     private const int ClusterCount = 5;
     private const int MaxIterations = 12;
-    private const int FullCapturePixelLimit = 4_000_000;
     private const byte MinAlpha = 128;
     private const double MinPixelSaturation = 0.08;
     private const double MinPixelLightness = 0.06;
@@ -44,29 +43,31 @@ internal static class MediaAccentQuantizer
         if (bitmap is WriteableBitmap writeable)
             return CaptureWriteableSubsample(writeable);
 
-        if ((long)size.Width * size.Height <= FullCapturePixelLimit)
-        {
-            GalleryFramePixels captured = GalleryFramePng.Capture(bitmap);
-            return new MediaAccentPixelSample(captured.Width, captured.Height, captured.RowBytes, captured.Bgra, IsRgba: false);
-        }
-
-        // Large display bitmap (> 4 MP): copy at most 32 evenly spaced scanlines to avoid multi-megabyte copies on the UI thread.
-        int sampleRows = Math.Min(SampleSide, size.Height);
-        int rowBytes = checked(size.Width * 4);
-        byte[] strip = new byte[checked(sampleRows * rowBytes)];
-        GCHandle pin = GCHandle.Alloc(strip, GCHandleType.Pinned);
+        // Regular (decoded) bitmap: never copy the full frame on the UI thread. Read at most 32 evenly spaced
+        // scanlines one row at a time and keep at most 32 evenly spaced columns, i.e. a bounded 32×32 miniature.
+        int targetW = Math.Min(SampleSide, size.Width);
+        int targetH = Math.Min(SampleSide, size.Height);
+        int outRowBytes = checked(targetW * 4);
+        int sourceRowBytes = checked(size.Width * 4);
+        byte[] output = new byte[checked(targetH * outRowBytes)];
+        byte[] line = new byte[sourceRowBytes];
+        GCHandle pin = GCHandle.Alloc(line, GCHandleType.Pinned);
         try
         {
-            IntPtr baseAddress = pin.AddrOfPinnedObject();
-            for (int row = 0; row < sampleRows; row++)
+            IntPtr lineAddress = pin.AddrOfPinnedObject();
+            for (int row = 0; row < targetH; row++)
             {
-                int sourceY = Math.Clamp((int)((row + 0.5) * size.Height / sampleRows), 0, size.Height - 1);
-                IntPtr destination = IntPtr.Add(baseAddress, row * rowBytes);
-                bitmap.CopyPixels(new PixelRect(0, sourceY, size.Width, 1), destination, rowBytes, rowBytes);
+                int sourceY = Math.Clamp((int)((row + 0.5) * size.Height / targetH), 0, size.Height - 1);
+                bitmap.CopyPixels(new PixelRect(0, sourceY, size.Width, 1), lineAddress, sourceRowBytes, sourceRowBytes);
+                for (int col = 0; col < targetW; col++)
+                {
+                    int sourceX = Math.Clamp((int)((col + 0.5) * size.Width / targetW), 0, size.Width - 1);
+                    Buffer.BlockCopy(line, sourceX * 4, output, row * outRowBytes + col * 4, 4);
+                }
             }
         }
         finally { pin.Free(); }
-        return new MediaAccentPixelSample(size.Width, sampleRows, rowBytes, strip, IsRgba: false);
+        return new MediaAccentPixelSample(targetW, targetH, outRowBytes, output, IsRgba: false);
     }
 
     private static MediaAccentPixelSample? CaptureWriteableSubsample(WriteableBitmap writeable)
