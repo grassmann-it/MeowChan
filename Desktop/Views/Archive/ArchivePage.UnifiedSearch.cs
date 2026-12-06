@@ -95,6 +95,12 @@ public partial class ArchivePage
             target.Text = query;
             target.Focus();
             if (scope == SearchScope.Text && !_busy) _ = ApplySearchAsync();
+        },
+        keepCurrent: () =>
+        {
+            if (_ended) return;
+            ShowThreadListForListCommand();
+            FocusAtEnd(ArchiveScopedBox);
         });
     }
 
@@ -112,7 +118,21 @@ public partial class ArchivePage
             SearchBox target = ReaderScopedBox;
             target.Text = query;
             target.Focus();
+        },
+        keepCurrent: () =>
+        {
+            if (_ended || !ReaderFindBar.IsVisible) return;
+            FocusAtEnd(ReaderScopedBox);
         });
+    }
+
+    private static void FocusAtEnd(SearchBox target)
+    {
+        target.Focus();
+        int end = (target.Text ?? string.Empty).Length;
+        target.SelectionStart = end;
+        target.SelectionEnd = end;
+        target.CaretIndex = end;
     }
 
     // Find bar -> archive field, same scope. A large reader closes first so the archive field is visible.

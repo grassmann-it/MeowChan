@@ -803,6 +803,23 @@ public sealed partial class MediaPage
             _nameFilter.Text = query;
             _nameFilter.FlushQuery();
             FocusSearch();
+        },
+        keepCurrent: () =>
+        {
+            if (_lifetime.IsCancellationRequested) return;
+            SetFocusMode(false);
+            void FocusKeep()
+            {
+                if (_lifetime.IsCancellationRequested || !_nameFilter.IsEffectivelyVisible) return;
+                // Focus first because Tab navigation selects all text on focus; collapse the selection to the end afterwards.
+                _nameFilter.Focus(NavigationMethod.Tab);
+                int end = (_nameFilter.Text ?? string.Empty).Length;
+                _nameFilter.SelectionStart = end;
+                _nameFilter.SelectionEnd = end;
+                _nameFilter.CaretIndex = end;
+            }
+            if (_nameFilter.IsEffectivelyVisible) FocusKeep();
+            else Dispatcher.UIThread.Post(FocusKeep, DispatcherPriority.Loaded);
         });
     }
 
