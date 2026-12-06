@@ -8,7 +8,10 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Primitives.PopupPositioning;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Styling;
@@ -152,10 +155,14 @@ public partial class SettingsEditor
         {
             Name = "AccentColorPickerStatus",
             TextWrapping = TextWrapping.Wrap,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            MaxLines = 2,
             IsVisible = false,
             Classes = { "workspace-error" }
         };
         AutomationProperties.SetLiveSetting(_accentFlyoutStatus, AutomationLiveSetting.Assertive);
+        ViewportToolTip.OpenAbove(_accentFlyoutStatus);
+        Border statusSlot = new() { Child = _accentFlyoutStatus, HorizontalAlignment = HorizontalAlignment.Left };
         _accentFlyoutCancel = new Button { Name = "AccentColorPickerCancel" };
         _accentFlyoutApply = new Button { Name = "AccentColorPickerApply", Classes = { "primary" } };
         ToolTip.SetShowOnDisabled(_accentFlyoutApply, true);
@@ -167,9 +174,38 @@ public partial class SettingsEditor
         Grid.SetColumn(orderedFooter[1], 2);
         footer.Children.Add(orderedFooter[1]);
 
-        StackPanel body = new() { Spacing = 8, Children = { _accentPicker, _accentFlyoutStatus, footer } };
-        _accentFlyout = new Flyout { Placement = PlacementMode.BottomEdgeAlignedLeft, Content = body };
-        _accentFlyout.FlyoutPresenterClasses.Add("theme-color-picker");
+        ScrollViewer scroll = new()
+        {
+            Content = _accentPicker,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
+        };
+        Grid body = new() { RowDefinitions = new RowDefinitions("*,Auto,Auto"), RowSpacing = 8 };
+        Grid.SetRow(statusSlot, 1);
+        Grid.SetRow(footer, 2);
+        body.Children.Add(scroll);
+        body.Children.Add(statusSlot);
+        body.Children.Add(footer);
+
+        Point popupOrigin = default;
+        Flyout flyout = new()
+        {
+            Placement = PlacementMode.Custom,
+            PlacementConstraintAdjustment = PopupPositionerConstraintAdjustment.None,
+            Content = body,
+            FlyoutPresenterClasses = { "theme-color-picker" },
+            CustomPopupPlacementCallback = placement =>
+            {
+                // The in-window host uses top-level coordinates. Reuse the opening position even
+                // if the framework asks again after the anchor or the popup has been laid out.
+                placement.AnchorRectangle = new Rect(popupOrigin, default(Size));
+                placement.Anchor = PopupAnchor.TopLeft;
+                placement.Gravity = PopupGravity.BottomRight;
+                placement.Offset = new Point(placement.Deflate.Left, placement.Deflate.Top);
+            }
+        };
+        flyout.Popup.ShouldUseOverlayLayer = true;
+        _accentFlyout = flyout;
 
         _accentPicker.ColorChanged += (_, _) => OnAccentDraftChanged(_accentPicker.Color);
         _accentPicker.ResetRequested += (_, _) =>
@@ -179,7 +215,20 @@ public partial class SettingsEditor
         };
         _accentFlyoutCancel.Click += (_, _) => _accentFlyout.Hide();
         _accentFlyoutApply.Click += OnApplyAccentColorClick;
-        _accentFlyout.Opening += (_, _) => PrepareAccentFlyout();
+        flyout.Opening += (_, e) =>
+        {
+            if (!CanEditAccentColor || flyout.Target is not { } target ||
+                TopLevel.GetTopLevel(target) is not { } window ||
+                target.TranslatePoint(new Point(0, target.Bounds.Height), window) is not { } anchor)
+            {
+                e.Cancel = true;
+                return;
+            }
+
+            PrepareAccentFlyout();
+            scroll.Offset = default;
+            popupOrigin = SizeAndPlaceAccentFlyout((FlyoutPresenter)flyout.Popup.Child!, statusSlot, window.ClientSize, anchor);
+        };
         _accentFlyout.Opened += (_, _) => _accentPicker.FocusInitialControl();
         _accentFlyout.Closed += (_, _) =>
         {
@@ -191,6 +240,36 @@ public partial class SettingsEditor
             if (!_isClosed) RefreshAccentColorDisplay();
         });
         RefreshAccentColorDisplay();
+    }
+
+    private Point SizeAndPlaceAccentFlyout(FlyoutPresenter presenter, Border statusSlot, Size clientSize, Point anchor)
+    {
+        const double preferredWidth = 360;
+        const double minimumUsefulHeight = 384;
+        const double inset = WorkspaceMetrics.Space8;
+        Rect area = new Rect(clientSize).Deflate(new Thickness(inset));
+        double width = Math.Min(preferredWidth, area.Width);
+        double lineHeight = this.TryFindResource("Workspace.LineHeight.Body", out object? resource) && resource is double height
+            ? height : 18;
+        _accentFlyoutStatus!.LineHeight = lineHeight;
+        statusSlot.Height = lineHeight * _accentFlyoutStatus.MaxLines;
+        // Leave room for the presenter's border, padding and shadow margin.
+        double contentWidth = Math.Max(0, width - (preferredWidth - ThemeColorsMetrics.PickerWidth));
+        _accentPicker!.Width = contentWidth;
+        statusSlot.Width = contentWidth;
+
+        ScrollViewer.SetVerticalScrollBarVisibility(presenter, ScrollBarVisibility.Disabled);
+        presenter.Width = width;
+        presenter.Height = double.NaN;
+        presenter.Measure(Size.Infinity);
+
+        // Prefer the space below the field. When that space is too short, keep enough of the
+        // picker usable by sliding it up, and let its content scroll behind the fixed footer.
+        double maxHeight = Math.Min(area.Height, Math.Max(minimumUsefulHeight, area.Bottom - anchor.Y));
+        presenter.Height = Math.Min(presenter.DesiredSize.Height, maxHeight);
+        return new Point(
+            Math.Clamp(anchor.X, area.Left, area.Right - width),
+            Math.Clamp(anchor.Y, area.Top, area.Bottom - presenter.Height));
     }
 
     private string AccentTargetName() =>
@@ -342,6 +421,7 @@ public partial class SettingsEditor
         string? block = ThemeColorsText.BlockText(model.Block);
         _accentFlyoutStatus.Text = block ?? string.Empty;
         _accentFlyoutStatus.IsVisible = block != null;
+        ToolTip.SetTip(_accentFlyoutStatus, block);
         _accentFlyoutApply.IsEnabled = CanEditAccentColor && block == null && _accentDraftColor != _accentSavedColor;
         ToolTip.SetTip(_accentFlyoutApply, _accentFlyoutApply.IsEnabled ? null : block);
         AutomationProperties.SetHelpText(_accentFlyoutApply, block ?? string.Empty);
