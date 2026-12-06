@@ -6,11 +6,13 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
@@ -252,7 +254,7 @@ internal sealed class InspectorRecentPostList : ListBox
     {
         (double maxHeight, int strip) = MediaLimits();
         double width = Bounds.Width > 0 && double.IsFinite(Bounds.Width) ? Bounds.Width : Config.DownloadsInspectorDockWidthDefault;
-        if (MediaBesideText(width, hasText)) width = (width - 12) / 2;
+        if (MediaBesideText(width, hasText)) width = (width - WorkspaceMetrics.Space12) / 2;
         double?[] aspects = entries.Select(entry => InspectorPostMediaLayout.Aspect(entry.Attachment?.Width, entry.Attachment?.Height)).ToArray();
         IReadOnlyList<InspectorMediaCell> cells = InspectorPostMediaLayout.Arrange(aspects, width, maxHeight, strip);
         Size box = cells.Count > 0 ? cells[0].Bounds.Size : new Size(width, maxHeight);
@@ -578,6 +580,11 @@ internal sealed class InspectorRecentPostList : ListBox
         };
         private readonly Control _expand = CommandBindings.NamedIcon("chevron-right", 14);
         private readonly Control _collapse = CommandBindings.NamedIcon("chevron-down", 14);
+        private readonly Panel _disclosure = new()
+        {
+            Name = "RecentPostDisclosure", VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false,
+            [!TextElement.ForegroundProperty] = new DynamicResourceExtension("Workspace.Muted")
+        };
         // The text of an opened reply is the reader's own block: quotes are links, spoilers follow the display setting.
         // It never scrolls inside the row (the list scrolls), so an opened post is complete.
         private readonly ReaderBodyTextBlock _body = new() { Name = "RecentPostText", TextWrapping = TextWrapping.Wrap, Focusable = false };
@@ -610,23 +617,24 @@ internal sealed class InspectorRecentPostList : ListBox
             _owner = owner;
             RowDefinitions = new RowDefinitions("Auto,Auto");
             var summaryText = new StackPanel { Children = { _metadata, _excerpt } };
-            var disclosure = new Panel { VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false, Children = { _expand, _collapse } };
-            _thumbnailFrame[!Border.BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Elevation.E0");
-            _thumbnailFrame[!Border.CornerRadiusProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Shape.Radius.Control");
+            _disclosure.Children.Add(_expand);
+            _disclosure.Children.Add(_collapse);
+            _thumbnailFrame[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E0");
+            _thumbnailFrame[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
             _thumbnailFrame.Child = _thumbnail;
             var header = new Grid
             {
                 Name = "RecentPostSummary", ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Background = Brushes.Transparent,
                 ColumnSpacing = WorkspaceMetrics.Space4, Cursor = PointerCursors.Hand,
-                Children = { _thumbnailFrame, summaryText, disclosure }
+                Children = { _thumbnailFrame, summaryText, _disclosure }
             };
             SetColumn(summaryText, 1);
-            SetColumn(disclosure, 2);
+            SetColumn(_disclosure, 2);
             header.Tapped += OnSummaryTapped;
             header.DoubleTapped += OnSummaryDoubleTapped;
             AutomationProperties.SetAccessibilityView(_thumbnail, AccessibilityView.Raw);
             AutomationProperties.SetAccessibilityView(_thumbnailFrame, AccessibilityView.Raw);
-            AutomationProperties.SetAccessibilityView(disclosure, AccessibilityView.Raw);
+            AutomationProperties.SetAccessibilityView(_disclosure, AccessibilityView.Raw);
             AutomationProperties.SetLabeledBy(_body, _metadata);
 
             ReaderBodyTextBlock.SetFoldThresholdLines(_body, ReaderDisplayLimits.FoldLinesMaximum);
@@ -673,9 +681,9 @@ internal sealed class InspectorRecentPostList : ListBox
             };
             _nested.Classes.Add("inspector-nested-post");
             _nested.Padding = new Thickness(WorkspaceMetrics.Space12, WorkspaceMetrics.Space8);
-            _nested[!Border.CornerRadiusProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Shape.Radius.Card");
-            _nested[!Border.BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Elevated");
-            _nested[!Border.BorderBrushProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Accent");
+            _nested[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Card");
+            _nested[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevated");
+            _nested[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.Accent");
             _nested.BorderThickness = new Thickness(2, 0, 0, 0);
             _nestedMeta.Classes.Add("tnum");
             var nestedHeader = new Grid
@@ -698,6 +706,7 @@ internal sealed class InspectorRecentPostList : ListBox
                 Spacing = WorkspaceMetrics.Space8, IsVisible = false,
                 Children = { _mediaAndBody, _nested, _replies, ReadButton }
             };
+            CommandBindings.EnsureIconBeforeText(ReadButton, CommandCatalog.Get("thread.read").Icon);
             ReadButton.Click += OnReadClicked;
             SetRow(_details, 1);
             Children.Add(header);
@@ -732,7 +741,7 @@ internal sealed class InspectorRecentPostList : ListBox
             if (sideBySide != (GetColumn(_body) == 1))
             {
                 _mediaAndBody.ColumnDefinitions = new ColumnDefinitions(sideBySide ? "*,*" : "*");
-                _mediaAndBody.ColumnSpacing = sideBySide ? 12 : 0;
+                _mediaAndBody.ColumnSpacing = sideBySide ? WorkspaceMetrics.Space12 : 0;
                 SetRow(_body, sideBySide ? 0 : 1);
                 SetColumn(_body, sideBySide ? 1 : 0);
             }
@@ -760,6 +769,7 @@ internal sealed class InspectorRecentPostList : ListBox
             bool expanded = post != null && _owner._expandedPost == post.Id;
             _details.IsVisible = _collapse.IsVisible = expanded;
             _expand.IsVisible = !expanded;
+            _disclosure.VerticalAlignment = expanded ? VerticalAlignment.Top : VerticalAlignment.Center;
             _excerpt.IsVisible = !expanded && post?.Excerpt.Length > 0;
             bool hasText = expanded && post!.ExpandedText.Length > 0;
             _body.IsVisible = hasText;
@@ -806,7 +816,7 @@ internal sealed class InspectorRecentPostList : ListBox
             _replies.Children.Add(new TextBlock
             {
                 Text = Texts.T("detail.repliesLabel"), Classes = { "workspace-meta" }, VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0, 0, 8, 0)
+                Margin = new Thickness(0, 0, WorkspaceMetrics.Space8, 0)
             });
             foreach (InspectorReplyRef reply in list.Shown)
             {
@@ -819,7 +829,7 @@ internal sealed class InspectorRecentPostList : ListBox
                 _replies.Children.Add(new TextBlock
                 {
                     Text = Texts.T("detail.repliesMore", list.More), Classes = { "workspace-meta" }, VerticalAlignment = VerticalAlignment.Center,
-                    Margin = new Thickness(8, 0, 0, 0)
+                    Margin = new Thickness(WorkspaceMetrics.Space8, 0, 0, 0)
                 });
         }
 
