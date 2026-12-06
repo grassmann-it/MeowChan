@@ -69,6 +69,7 @@ internal static class IoStatsPageTexts
         ("stats.total", "Total", "Gesamt"),
         ("stats.sources.empty", "No traffic counted yet.", "Noch kein Datenverkehr gezählt."),
         ("stats.reset", "Reset statistics", "Statistik zurücksetzen"),
+        ("stats.copyTable", "Copy table (TSV)", "Tabelle kopieren (TSV)"),
         ("stats.reset.question", "Reset the statistics? Counters and history will be deleted. This cannot be undone.", "Statistik zurücksetzen? Zähler und Verlauf werden gelöscht. Das lässt sich nicht rückgängig machen."),
         ("stats.reset.confirm", "Reset now", "Jetzt zurücksetzen"),
         ("stats.reset.cancel", "Cancel", "Abbrechen"),

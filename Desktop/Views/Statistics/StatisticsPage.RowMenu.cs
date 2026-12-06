@@ -35,9 +35,18 @@ public partial class StatisticsPage
     private void OnStatisticsGridCopyKey(object? sender, KeyEventArgs e)
     {
         if (e.Handled || _ended || ShortcutService.IsCapturing
-            || !MainWindow.IsListCommandSource(e.Source, StatisticsGrid)
-            || StatisticsGrid.SelectedItem is not StatisticsRow row) return;
-        TryHandleStatisticsCopyKey(StatisticsGrid, row, e);
+            || !MainWindow.IsListCommandSource(e.Source, StatisticsGrid)) return;
+        if (StatisticsGrid.SelectedItem is StatisticsRow row)
+        {
+            TryHandleStatisticsCopyKey(StatisticsGrid, row, e);
+            return;
+        }
+        if (_rows.Count > 0 && CommandBindings.Matches(e, StatisticsRowMenu.CopyTable))
+        {
+            e.Handled = true;
+            int retention = _last?.RetentionDays ?? Config.StatsRetentionDaysDefault;
+            OpenActions.Start(() => CopyMenuTextAsync(StatisticsGrid, StatisticsRowMenu.TableText(_rows, retention)), StatisticsRowMenu.CopyTable);
+        }
     }
 
     private void OnStatisticsCompactCopyKey(object? sender, KeyEventArgs e)
@@ -60,6 +69,13 @@ public partial class StatisticsPage
         {
             e.Handled = true;
             OpenActions.Start(() => CopyMenuTextAsync(owner, row.Name), "statistics.copy-source");
+            return;
+        }
+        if (CommandBindings.Matches(e, StatisticsRowMenu.CopyTable))
+        {
+            e.Handled = true;
+            int retention = _last?.RetentionDays ?? Config.StatsRetentionDaysDefault;
+            OpenActions.Start(() => CopyMenuTextAsync(owner, StatisticsRowMenu.TableText(_rows, retention)), StatisticsRowMenu.CopyTable);
         }
     }
 
@@ -96,6 +112,7 @@ public partial class StatisticsPage
         return StatisticsRowMenu.Compose(row.Name, row.IsTotal, _hub != null && !_resetting,
             copyRow: () => _ = CopyMenuTextAsync(owner, StatisticsRowMenu.RowText(row, retention)),
             copySource: () => _ = CopyMenuTextAsync(owner, row.Name),
+            copyTable: () => OpenActions.Start(() => CopyMenuTextAsync(owner, StatisticsRowMenu.TableText(_rows, retention)), StatisticsRowMenu.CopyTable),
             reset: OpenConfirmation);
     }
 

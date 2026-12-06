@@ -5112,6 +5112,7 @@
     "stats.persistError": "Não foi possível salvar as estatísticas: {0}",
     "stats.requestsRate": "{0} por segundo",
     "stats.reset": "Redefinir",
+    "stats.copyTable": "Copiar tabela (TSV)",
     "stats.reset.cancel": "Cancelar",
     "stats.reset.confirm": "Redefinir agora",
     "stats.reset.done": "Estatísticas redefinidas.",

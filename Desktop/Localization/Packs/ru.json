@@ -2710,6 +2710,7 @@
     "stats.total": "Итого",
     "stats.sources.empty": "Трафик пока не учтён.",
     "stats.reset": "Сбросить",
+    "stats.copyTable": "Копировать таблицу (TSV)",
     "stats.reset.question": "Сбросить статистику? Счётчики и история будут удалены. Это действие нельзя отменить.",
     "stats.reset.confirm": "Сбросить сейчас",
     "stats.reset.cancel": "Отмена",

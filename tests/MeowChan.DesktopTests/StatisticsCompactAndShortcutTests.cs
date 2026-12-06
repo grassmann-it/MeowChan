@@ -9,6 +9,7 @@ using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Stats;
 using MeowChan.Desktop.WorkViews;
@@ -150,6 +151,74 @@ public sealed class StatisticsCompactAndShortcutTests
 
             ContextGestures.KeyStroke(totalToggle, Key.C, PhysicalKey.C, primary);
             Assert.Equal(StatisticsRowMenu.RowText(totalRow, 7), BooruComponentDispatcher.Wait(window.Clipboard!.TryGetTextAsync()));
+        }
+        finally
+        {
+            window.Close();
+            ShortcutService.Publish(previous);
+            Texts.SetLanguage("en");
+        }
+    });
+
+    [Fact]
+    public void CopyTableShortcutAndMenuWorkInWideGridAndCompactList() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Application.Current!.Styles.Insert(1, new DataGridSemiTheme());
+        Texts.Initialize();
+        Texts.SetLanguage("en");
+        ShortcutBindingsSection previous = ShortcutService.CurrentSection;
+        using StatisticsPage page = new();
+        Window window = new() { Width = 1100, Height = 760, Content = page };
+        try
+        {
+            ShortcutService.Publish(previous.Set(StatisticsRowMenu.CopyTable, [new("F7", [])]));
+            page.Apply(TwoRowSnapshot());
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            ContextGestures.Settle(window);
+
+            Assert.True(page.RowsGrid.IsVisible);
+            Assert.Equal(2, page.Rows.Count);
+            StatisticsRow sourceRow = Assert.Single(page.Rows, row => !row.IsTotal);
+            StatisticsRow totalRow = Assert.Single(page.Rows, row => row.IsTotal);
+            string expectedTsv = StatisticsRowMenu.TableText(page.Rows, 7);
+
+            ContextMenuEntry sourceMenuCopyTable = Assert.Single(
+                page.ComposeRowMenu(page.RowsGrid, sourceRow)!.ToModel().Entries,
+                entry => entry.CommandId == StatisticsRowMenu.CopyTable);
+            sourceMenuCopyTable.Invoke!();
+            ContextGestures.Settle(window);
+            Assert.Equal(expectedTsv, BooruComponentDispatcher.Wait(window.Clipboard!.TryGetTextAsync()));
+
+            BooruComponentDispatcher.Wait(window.Clipboard!.SetTextAsync("sentinel"));
+            page.RowsGrid.SelectedItem = totalRow;
+            ContextGestures.KeyStroke(page.RowsGrid, Key.F7, PhysicalKey.F7);
+            Assert.Equal(expectedTsv, BooruComponentDispatcher.Wait(window.Clipboard!.TryGetTextAsync()));
+
+            BooruReviewTestPlatform.Resize(window, 640);
+            ContextGestures.Settle(window);
+            ItemsControl compactList = page.FindControl<ItemsControl>("StatisticsCompactList")!;
+            Expander[] expanders = compactList.GetVisualDescendants().OfType<Expander>().ToArray();
+            Assert.Equal(2, expanders.Length);
+            Expander sourceExpander = Assert.Single(expanders, expander => expander.DataContext is StatisticsRow { IsTotal: false });
+            Expander totalExpander = Assert.Single(expanders, expander => expander.DataContext is StatisticsRow { IsTotal: true });
+
+            BooruComponentDispatcher.Wait(window.Clipboard!.SetTextAsync("sentinel"));
+            ContextGestures.KeyStroke(HeaderToggle(sourceExpander), Key.F7, PhysicalKey.F7);
+            Assert.Equal(expectedTsv, BooruComponentDispatcher.Wait(window.Clipboard!.TryGetTextAsync()));
+
+            BooruComponentDispatcher.Wait(window.Clipboard!.SetTextAsync("sentinel"));
+            ContextGestures.KeyStroke(HeaderToggle(totalExpander), Key.F7, PhysicalKey.F7);
+            Assert.Equal(expectedTsv, BooruComponentDispatcher.Wait(window.Clipboard!.TryGetTextAsync()));
+
+            ContextMenuEntry totalMenuCopyTable = Assert.Single(
+                page.ComposeRowMenu(compactList, totalRow)!.ToModel().Entries,
+                entry => entry.CommandId == StatisticsRowMenu.CopyTable);
+            BooruComponentDispatcher.Wait(window.Clipboard!.SetTextAsync("sentinel"));
+            totalMenuCopyTable.Invoke!();
+            ContextGestures.Settle(window);
+            Assert.Equal(expectedTsv, BooruComponentDispatcher.Wait(window.Clipboard!.TryGetTextAsync()));
         }
         finally
         {
