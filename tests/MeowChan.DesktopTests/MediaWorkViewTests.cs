@@ -14,7 +14,7 @@ public sealed class MediaWorkViewTests
         foreach (WorkView view in WorkViewSetting.All)
             foreach (string id in new[] { "media.search", "media.filter.toggle", "media.sort", "media.toolbar.more" })
                 Assert.Equal(Presence.Required, P(id, view));
-        Assert.All(WorkViewSetting.All, view => Assert.Equal(Presence.Direct, P("media.toolbar.refresh", view)));
+        Assert.All(WorkViewSetting.All, view => Assert.Equal(Presence.Overflow, P("media.toolbar.refresh", view)));
         Assert.Equal([Presence.Overflow, Presence.Direct, Presence.Direct], WorkViewSetting.All.Select(view => P("media.toolbar.shuffle", view)));
         // S3: exporting every match is under More in every view, like the ratings manager; "missing files" is a filter field (below).
         Assert.DoesNotContain(WorkViewPolicy.Entries, entry => entry.Id == "media.toolbar.missing");
@@ -27,11 +27,10 @@ public sealed class MediaWorkViewTests
     [Fact]
     public void EveryViewAllowsTheFocusButtonAndKeepsItsCatalogCommand()
     {
-        Assert.All(WorkViewSetting.All, view => Assert.Equal(Presence.Direct, P("media.toolbar.focus", view)));
+        Assert.All(WorkViewSetting.All, view => Assert.Equal(Presence.Overflow, P("media.toolbar.focus", view)));
         Assert.Equal("media.focus-mode", WorkViewPolicy.Get("media.toolbar.focus").CommandId);
         Assert.Equal(WorkViewKind.Action, WorkViewPolicy.Get("media.toolbar.focus").Kind);
-        // It is the first entry under More: before refresh (10) and shuffle (20).
-        Assert.True(WorkViewPolicy.Get("media.toolbar.focus").OverflowOrder < WorkViewPolicy.Get("media.toolbar.refresh").OverflowOrder);
+        Assert.True(WorkViewPolicy.Get("media.toolbar.layout").OverflowOrder < WorkViewPolicy.Get("media.toolbar.focus").OverflowOrder);
     }
 
     [Fact]
@@ -66,7 +65,7 @@ public sealed class MediaWorkViewTests
             foreach (string id in new[] { "media.selection.status", "media.selection.gallery", "media.selection.clear", "media.selection.more" })
                 Assert.Equal(Presence.Required, P(id, view));
         Assert.Equal([Presence.Overflow, Presence.Direct, Presence.Direct], WorkViewSetting.All.Select(view => P("media.selection.tag", view)));
-        Assert.Equal([Presence.Overflow, Presence.Direct, Presence.Direct], WorkViewSetting.All.Select(view => P("media.selection.compare", view)));
+        Assert.All(WorkViewSetting.All, view => Assert.Equal(Presence.Overflow, P("media.selection.compare", view)));
         Assert.All(WorkViewSetting.All, view => Assert.Equal(Presence.Overflow, P("media.selection.export", view)));
         Assert.All(WorkViewSetting.All, view => Assert.Equal(Presence.Overflow, P("media.selection.contact-sheet", view)));
     }

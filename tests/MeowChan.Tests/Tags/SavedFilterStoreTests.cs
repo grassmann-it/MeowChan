@@ -38,6 +38,24 @@ public sealed class SavedFilterStoreTests
     }
 
     [Fact]
+    public void SavedQueriesRetainTheSourceSyntaxTheyWereWrittenWith()
+    {
+        using TempDirectory temp = new();
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        File.WriteAllText(Path.Combine(temp.Path, FileName), """
+            {"Version":1,"Filters":[{"Id":"6ee96f16-971f-4f34-959c-160ac8debb06","Name":"Specific source","QueryText":"source:booru","CreatedAt":1}]}
+            """);
+        SavedFilterStore store = new(temp.Path, lease);
+        store.Save("Source kinds", "source:booru -source:local");
+
+        SavedFilterSnapshot reloaded = store.Load();
+        Assert.False(Assert.Single(reloaded.Filters, filter => filter.Name == "Specific source").UsesSourceKinds);
+        SavedFilter current = Assert.Single(reloaded.Filters, filter => filter.Name == "Source kinds");
+        Assert.True(current.UsesSourceKinds);
+        Assert.Equal("source:booru -source:local", current.QueryText);
+    }
+
+    [Fact]
     public void DuplicateNameIsRejected()
     {
         using TempDirectory temp = new();

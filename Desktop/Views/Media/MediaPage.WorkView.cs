@@ -5,7 +5,6 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
-using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
@@ -15,16 +14,11 @@ using MeowChan.Gallery;
 
 namespace MeowChan;
 
-// Work views (plan AP5 §1.7, WV5): what the media page shows directly in Barebones / Simple / Advanced. The table is
-// WorkViewPolicy (WorkViewPolicy.Media.cs); this file only applies it. Rules kept here:
-//  - a tool the view reduces moves under the header's "More" (⋯) or the selection bar's "More"; nothing is removed;
-//  - a filter field the view holds back sits under "More filters"; a field whose value is not the default stays shown (R6);
-//  - data, errors and the chips of active filters are never reduced (R4/R5), and shortcuts keep their own routes (R2);
-//  - the page keeps owning IsVisible for state (WorkViewGate.Apply); a standalone page starts in Advanced (everything direct).
 public sealed partial class MediaPage
 {
     private WorkView _workView = WorkView.Advanced;
-    private bool _workViewRegistered;
+    private bool _workViewRegistered, _openingHeaderMenu;
+    private readonly Dictionary<MenuItem, Control> _selectionMenuSources = new();
     private readonly Button _more = new()
     {
         Name = "MediaMore",
@@ -61,6 +55,8 @@ public sealed partial class MediaPage
         AutomationProperties.SetAutomationId(_more, _more.Name);
         WorkViewElement.SetId(_focus, "media.toolbar.focus");
         WorkViewElement.SetId(_refresh, "media.toolbar.refresh");
+        WorkViewElement.SetId(_managedImages, "media.toolbar.managed-images");
+        WorkViewElement.SetId(_openTrash, "media.toolbar.trash");
         WorkViewElement.SetId(_shuffle, "media.toolbar.shuffle");
         WorkViewElement.SetId(_missing, "media.filter.missing"); // a filter since S3: a field of the section and a chip of the active filters
         WorkViewElement.SetId(_exportAll, "media.toolbar.export-all");
@@ -119,33 +115,24 @@ public sealed partial class MediaPage
         WorkViewElement.SetId(_selStamp, "media.selection.stamp");
         WorkViewElement.SetId(_tagAllMatches, "media.toolbar.tag-all");
         WorkViewElement.SetId(_stampAllMatches, "media.toolbar.stamp-all");
+        foreach (Control tool in CustomizableHeaderTools())
+            ActionToolBar.SetGroup(tool, HeaderMoreGroup(tool));
+
         ((MenuFlyout)_more.Flyout!).Opening += (_, _) =>
         {
-            // Availability may change without a view switch. Keep the count and menu in the same projection.
-            UpdateMediaStampBar();
-            RefreshWorkView();
-            List<Control> items = HeaderOverflow();
-            UpdateMore(_more, items);
-            FillMore((MenuFlyout)_more.Flyout!, items);
-            // Never leave an empty overflow button or a bare flyout frame behind when
-            // availability changed between layout and opening.
-            if (items.Count == 0)
+            _openingHeaderMenu = true;
+            try
             {
-                _more.IsVisible = false;
-                Dispatcher.UIThread.Post(() => _more.Flyout?.Hide());
+                UpdateMediaStampBar();
+                RefreshWorkView();
+                FillMore((MenuFlyout)_more.Flyout!, HeaderOverflow());
             }
+            finally { _openingHeaderMenu = false; }
         };
+        _more.GotFocus += (_, e) => { if (ReferenceEquals(e.Source, _more)) _headerResizeFocus = null; };
         ((MenuFlyout)_selMore.Flyout!).Opening += (_, _) =>
         {
-            // Same rule as the header's More: never an empty "…" button or a bare flyout frame (design language, UX-LEDGER-01).
-            List<Control> items = _selectionOverflow;
-            UpdateMore(_selMore, items);
-            FillMore((MenuFlyout)_selMore.Flyout!, items);
-            if (items.Count == 0)
-            {
-                _selMore.IsVisible = false;
-                Dispatcher.UIThread.Post(() => _selMore.Flyout?.Hide());
-            }
+            FillMore((MenuFlyout)_selMore.Flyout!, _selectionOverflow);
         };
         _moreFilters.IsCheckedChanged += (_, _) => { if (!_localizing) RefreshWorkView(); };
         // The drawn "more" icon in the one icon-only square button (P6); the count in the name is set by UpdateMore.
@@ -176,7 +163,7 @@ public sealed partial class MediaPage
     private bool FieldActive(Control field) => WorkViewElement.GetId(field) switch
     {
         "media.filter.kind" => HasField(MediaFilterField.Type),
-        "media.filter.source" => HasField(MediaFilterField.Source),
+        "media.filter.source" => HasField(MediaFilterField.Source) || HasField(MediaFilterField.SourceKind),
         "media.filter.board" => HasField(MediaFilterField.Board),
         "media.filter.rating" => HasField(MediaFilterField.Rating),
         "media.filter.label" => HasField(MediaFilterField.Label),
@@ -202,12 +189,15 @@ public sealed partial class MediaPage
     {
         if (!_workViewRegistered || _lifetime.IsCancellationRequested) return;
         WorkView view = _workView;
+        Control? headerFocus = HeaderFocusedAction();
         // Header: the page's own state decides whether a tool applies at all; the view decides where it sits.
         WorkViewGate.Apply(_nameFilter, view);
         WorkViewGate.Apply(_filters, view);
         WorkViewGate.Apply(_sort, view);
-        WorkViewGate.Apply(_focus, view);
+        WorkViewGate.Apply(_focus, view, stateVisible: CanToggleFocusMode);
         WorkViewGate.Apply(_refresh, view);
+        WorkViewGate.Apply(_managedImages, view, stateVisible: _openManagedImages != null);
+        WorkViewGate.Apply(_openTrash, view, stateVisible: _showTrash != null);
         WorkViewGate.Apply(_shuffle, view, stateVisible: _scopedAlbum is null && Sort == MediaLibrarySort.Random);
         WorkViewGate.Apply(_exportAll, view);
         WorkViewGate.Apply(_manageRatings, view);
@@ -217,6 +207,7 @@ public sealed partial class MediaPage
         WorkViewGate.Apply(_booruOpen, view, stateVisible: !HasFooterNavigation && _canOpenBooru?.Invoke() == true);
         WorkViewGate.Apply(_booruMode, view);
         WorkViewGate.Apply(_layoutButton, view);
+        if (!_headerBody.IsVisible) _layoutButton.IsVisible = false;
         WorkViewGate.Apply(_panelToggle, view, stateVisible: CanTogglePanel);
         WorkViewGate.Apply(_queueWalk, view, stateVisible: OpenTagQueueWalk != null);
         WorkViewGate.Apply(_taggingPageOpen, view, stateVisible: !HasFooterNavigation && OpenTaggingPage != null);
@@ -224,8 +215,13 @@ public sealed partial class MediaPage
         WorkViewGate.Apply(_tagAllMatches, view, stateVisible: TagServices != null);
         WorkViewGate.Apply(_stampAllMatches, view, stateVisible: TagServices != null);
         WorkViewGate.Apply(_mediaFolders, view, stateVisible: OpenMediaFoldersRequested != null);
-        ApplyToolbarLevel(); // what the page width moves under More as well (MediaPage.Toolbar.cs)
-        UpdateMore(_more, HeaderOverflow());
+        if (!_headerBody.IsVisible || _toolbarLevel != MediaToolbarLayout.Level.Wide) _shuffle.IsVisible = false;
+        _sortDirection.IsVisible = !_shuffle.IsVisible;
+        FitViewTools();
+        FitTitleActions();
+        List<Control> headerItems = HeaderOverflow();
+        UpdateMore(_more, headerItems);
+        RestoreHeaderFocus(headerFocus, headerItems);
         // Filter fields.
         bool opened = _moreFilters.IsChecked == true, held = false;
         foreach (Control field in FilterFields())
@@ -238,7 +234,6 @@ public sealed partial class MediaPage
         AutomationProperties.SetName(_moreFilters, Texts.T("workview.moreFilters"));
         // UpdateUntaggedLink owns the link's state; the view only re-applies what the page last asked for.
         WorkViewGate.Apply(_untaggedLink, view, WorkViewElement.GetStateVisible(_untaggedLink));
-        // An available selection command may stay inline in any work view when the whole row fits.
         SetSelectionAvailability(_selTag, TagServices != null);
         SetSelectionAvailability(_selExport, ExportOriginals != null);
         SetSelectionAvailability(_selContactSheet, true);
@@ -246,6 +241,7 @@ public sealed partial class MediaPage
         SetSelectionAvailability(_selInvert, true);
         SetSelectionAvailability(_selQueue, AddToTagQueue != null);
         SetSelectionAvailability(_selGallery, OpenGallery != null);
+        SetSelectionAvailability(_selTrash, _moveTrash != null);
         SetSelectionAvailability(_selSimilar, FindSimilarPhotosRequested != null && _grid.Selection.Count == 1);
         SetSelectionAvailability(_selCompare, ResolveComparisonAsync != null && _grid.Selection.Count == 2);
         SetSelectionAvailability(_selStamp, TagServices != null && _stampHasTags);
@@ -256,39 +252,29 @@ public sealed partial class MediaPage
         FitSelectionLine();
     }
 
-    // The tools of the header a view moved under More, in policy order, with their own state still wanting them (R6 raised the rest).
-    // A tool the view leaves out of every surface (Hidden) is in no menu, so it neither fills More nor keeps its button alive (MediaToolbarLayout.IsUnderMore).
-    // R15: the header tools the person may place (the same set the header's More menu is built from).
-    private Control[] CustomizableHeaderTools() => new Control[] { _layoutButton, _focus, _refresh, _shuffle, _exportAll, _manageRatings, _sizeOverviewTool,
-        _booruOpen, _queueWalk, _taggingPageOpen, _queueAll, _tagAllMatches, _stampAllMatches, _mediaFolders, _collections, _albums };
+    private Button[] PageHeaderTools() =>
+    [
+        _collections, _albums, _queueWalk, _taggingPageOpen, _booruOpen,
+        _tagAllMatches, _stampAllMatches, _queueAll, _exportAll,
+        _refresh, _managedImages, _openTrash, _mediaFolders, _manageRatings, _sizeOverviewTool, _focus
+    ];
 
-    /// <summary>The person's toolbar layouts changed: the header applies them again (placement and the order under More).</summary>
+    private Control[] CustomizableHeaderTools() => [.. PageHeaderTools(), _layoutButton, _shuffle];
+
     internal void ApplyToolbarLayouts() => RefreshWorkView();
 
-    private List<Control> HeaderOverflow() => Overflowed(_layoutButton, _focus, _refresh, _shuffle, _exportAll, _manageRatings, _sizeOverviewTool, _booruOpen, _queueWalk, _taggingPageOpen, _queueAll, _tagAllMatches, _stampAllMatches, _mediaFolders, _collections, _albums)
-        .Where(IsHeaderOverflow).ToList();
+    private List<Control> HeaderOverflow() => CustomizableHeaderTools().Where(WorkViewGate.HiddenByView)
+        .OrderBy(HeaderMoreGroup).ThenBy(control => ToolbarCustomization.OrderOf(WorkViewElement.GetId(control)!)).ToList();
 
-    private bool IsHeaderOverflow(Control control)
-    {
-        string id = WorkViewElement.GetId(control)!;
-        return ReferenceEquals(control, _collections) && CollectionsMovedUnderMore
-            || _headerActionsMovedByWidth.Contains(control)
-            || MediaToolbarLayout.IsUnderMore(ReferenceEquals(control, _shuffle) ? _toolbarLevel : MediaToolbarLayout.Level.Wide,
-                id, WorkViewPolicy.Resolve(id, _workView));
-    }
-
-    private static List<Control> Overflowed(params Control[] controls) => controls.Where(WorkViewGate.HiddenByView)
-        .OrderBy(control => ToolbarCustomization.OrderOf(WorkViewElement.GetId(control)!)).ToList(); // R15: the person's order first
-
-    // R7: the button says how many actions it holds.
     private void UpdateMore(Button more, List<Control> items)
     {
         more.IsVisible = items.Count > 0;
-        string scope = Texts.T(more == _selMore ? "media.selection.exportScope" : "media.title");
-        string name = scope + " · " + Texts.Count("workview.moreCount", items.Count);
+        string label = Texts.T(more == _selMore ? "media.selection.menu" : "media.toolbar.pageMenu");
+        string name = label + " · " + Texts.Count("workview.moreCount", items.Count);
         WorkViewMoreSurface.Apply(more, name);
-        ToolTip.SetTip(more, name);
-        AutomationProperties.SetHelpText(more, name);
+        ToolTip.SetTip(more, label);
+        AutomationProperties.SetHelpText(more, more == _more && _selectionShown && _stampScope.Text is { Length: > 0 } scope
+            ? name + " · " + scope : name);
     }
 
     private static int HeaderMoreGroup(Control control) => WorkViewElement.GetId(control) switch
@@ -296,6 +282,7 @@ public sealed partial class MediaPage
         "media.toolbar.collections" or "media.toolbar.albums" or "media.toolbar.queue-walk"
             or "media.toolbar.tagging-page" or "media.toolbar.booru" => 0,
         "media.toolbar.tag-all" or "media.toolbar.stamp-all" or "media.toolbar.export-all" or "media.toolbar.queue-all" => 1,
+        "media.toolbar.layout" or "media.toolbar.focus" or "media.toolbar.shuffle" => 3,
         _ => 2
     };
 
@@ -314,43 +301,46 @@ public sealed partial class MediaPage
     {
         flyout.Items.Clear();
         bool groupHeader = ReferenceEquals(flyout, _more.Flyout);
-        if (groupHeader) _headerMenuSources.Clear();
+        Dictionary<MenuItem, Control> sources = groupHeader ? _headerMenuSources : _selectionMenuSources;
+        sources.Clear();
         void AddItem(MenuItem item, Control source)
         {
-            if (groupHeader) _headerMenuSources.Add(item, source);
+            sources.Add(item, source);
             flyout.Items.Add(item);
         }
-        IEnumerable<Control> orderedItems = groupHeader ? items.OrderBy(HeaderMoreGroup) : items;
         int previousGroup = -1;
-        foreach (Control control in orderedItems)
+        foreach (Control control in items)
         {
             int group = groupHeader ? HeaderMoreGroup(control) : 0;
-            if (previousGroup >= 0 && group != previousGroup) flyout.Items.Add(new Separator());
+            if (group != previousGroup)
+            {
+                if (previousGroup >= 0) flyout.Items.Add(new Separator());
+                string? section = groupHeader ? group switch
+                {
+                    1 => _stampScope.Text,
+                    3 => Texts.T("media.toolbar.viewMenu"),
+                    _ => null
+                } : null;
+                if (!string.IsNullOrEmpty(section))
+                    flyout.Items.Add(new MenuItem { Name = "MediaMenuSection", Header = section, IsEnabled = false, Focusable = false });
+            }
             previousGroup = group;
             string id = WorkViewElement.GetId(control)!;
             WorkViewEntry entry = WorkViewPolicy.Get(id);
             string? bulkLabelKey = groupHeader ? BulkToolbarLabelKey(id) : null;
             // MP5: the layout button is a menu itself; under More it is a submenu with the same entries.
             if (ReferenceEquals(control, _layoutButton)) { AddItem(LayoutSubmenu(), control); continue; }
-            if (control is Button button && entry.CommandId != null)
+            if (control is Button button && SelectionOrPageCommand(control, entry) is { } commandId)
             {
-                string Label() => bulkLabelKey == null ? (string)button.Content! : Texts.T(bulkLabelKey);
-                bool stampAction = control == _selStamp || control == _tagAllMatches || control == _stampAllMatches;
-                MenuItem commandItem;
-                if (stampAction)
-                {
-                    commandItem = CommandBindings.CreateMenuItem(entry.CommandId, () => WorkViewActionStateGuard.Invoke(button),
-                        () => WorkViewActionStateGuard.CanInvoke(button),
-                        () => button.Tag as string,
-                        Label, showShortcut: true, keyContext: "media");
-                    commandItem.Name = button.Name;
-                    AutomationProperties.SetAutomationId(commandItem, button.Name);
-                    AutomationProperties.SetHelpText(commandItem, AutomationProperties.GetHelpText(button));
-                    if (ToolTip.GetTip(button) is string commandTip)
-                        ToolTip.SetTip(commandItem, commandTip);
-                }
-                else commandItem = WorkViewOverflow.CreateForwardingItem(button, entry.CommandId,
-                    label: button.Content is string ? Label : null);
+                string Label() => bulkLabelKey != null ? Texts.T(bulkLabelKey)
+                    : button.Content as string ?? AutomationProperties.GetName(button) ?? CommandCatalog.Label(commandId);
+                MenuItem commandItem = CommandBindings.CreateMenuItem(commandId, () => WorkViewActionStateGuard.Invoke(button),
+                    () => WorkViewActionStateGuard.CanInvoke(button),
+                    () => button.IsEnabled ? null : button.Tag as string ?? ToolTip.GetTip(button) as string,
+                    Label, showShortcut: true, keyContext: "media");
+                IdentifyOverflowItem(commandItem, button);
+                if (control == _tagAllMatches || control == _stampAllMatches)
+                    CopyOverflowTip(commandItem, button);
                 AddItem(commandItem, control);
                 continue;
             }
@@ -368,31 +358,11 @@ public sealed partial class MediaPage
                 item.ToggleType = MenuItemToggleType.CheckBox;
                 item.IsChecked = check.IsChecked == true;
             }
-            if (ToolTip.GetTip(control) is string tip && tip.Length > 0)
-            {
-                ToolTip.SetTip(item, tip);
-                ToolTip.SetShowOnDisabled(item, true);
-                AutomationProperties.SetHelpText(item, tip);
-            }
-            if (ReferenceEquals(control, _sizeOverviewTool))
-            {
-                item.Name = _sizeOverviewTool.Name;
-                AutomationProperties.SetAutomationId(item, item.Name);
-            }
-            if (ReferenceEquals(control, _booruOpen)) item.Name = "MediaBooruOpen";
-            if (ReferenceEquals(control, _selCompare))
-            {
-                item.Name = _selCompare.Name;
-                AutomationProperties.SetAutomationId(item, item.Name);
-            }
+            IdentifyOverflowItem(item, control);
+            CopyOverflowTip(item, control);
             if (ReferenceEquals(control, _collections))
             {
                 item.Name = "MediaCollectionsOverflow";
-                AutomationProperties.SetAutomationId(item, item.Name);
-            }
-            if (control == _albums || control == _selAddToAlbum || control == _checkCollection)
-            {
-                item.Name = control.Name;
                 AutomationProperties.SetAutomationId(item, item.Name);
             }
             if (control is Button tool && OverflowIconOf(tool) is { } icon)
@@ -400,6 +370,29 @@ public sealed partial class MediaPage
             AutomationProperties.SetName(item, item.Header as string);
             AddItem(item, control);
         }
+    }
+
+    private static void CopyOverflowTip(MenuItem item, Control source)
+    {
+        if (ToolTip.GetTip(source) is string tip && tip.Length > 0)
+        {
+            ToolTip.SetTip(item, tip);
+            ToolTip.SetShowOnDisabled(item, true);
+            AutomationProperties.SetHelpText(item, tip);
+        }
+    }
+
+    private static void IdentifyOverflowItem(MenuItem item, Control source)
+    {
+        item.Name = source.Name;
+        AutomationProperties.SetAutomationId(item, item.Name);
+    }
+
+    private string? SelectionOrPageCommand(Control control, WorkViewEntry entry)
+    {
+        if (control == _selQueue) return "media.queue.add";
+        if (control == _selTag) return "media.tags.edit";
+        return entry.CommandId;
     }
 
     private static string? OverflowIconOf(Button button)

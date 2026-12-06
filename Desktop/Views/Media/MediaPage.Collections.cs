@@ -24,8 +24,6 @@ public sealed partial class MediaPage
     private bool _collectionsDialogOpen;
     private IReadOnlySet<MediaAlbumMemberKey>? _collectionMembers;
 
-    internal bool CollectionsMovedUnderMore => !_collectionsFit || !_headerBody.IsVisible;
-
     internal void AttachCollections(MediaCollectionStore store)
     {
         _collectionStore = store;

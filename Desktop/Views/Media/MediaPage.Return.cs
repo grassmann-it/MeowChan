@@ -266,7 +266,7 @@ public sealed partial class MediaPage
 
     /// <summary>Where the focus goes after a return to a page without tiles: the first usable empty-state action, else the search field, else Refresh.</summary>
     internal Control? EmptyReturnFocusTarget() =>
-        PickReturnFocus(_emptyActions.Children.Append(_nameFilter).Append(_refresh), control => control.IsEffectivelyVisible);
+        PickReturnFocus(_emptyActions.Children.Append(_nameFilter).Append(_more), control => control.IsEffectivelyVisible);
 
     internal static Control? PickReturnFocus(IEnumerable<Control> ordered, Func<Control, bool> shown) =>
         ordered.FirstOrDefault(control => control.Focusable && control.IsEffectivelyEnabled && shown(control));

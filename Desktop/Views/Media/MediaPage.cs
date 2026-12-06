@@ -226,6 +226,7 @@ public sealed partial class MediaPage : UserControl
         _headerBody.Children.Add(_albumScope);
         _pageHeader.Children.Add(_dropDestinations);
         _headerBody.Children.Add(BuildFilterChipRow()); _headerBody.Children.Add(_filterError); _headerBody.Children.Add(_filterRetry); _headerBody.Children.Add(BuildQueryHint()); _headerBody.Children.Add(BuildStatusRow(_status));
+        _headerBody.Children.Add(BuildManagedMatchesLink());
         _headerBody.Children.Add(filterSurface);
         _headerBody.Children.Add(BuildExportAllAsk());
         StackPanel selectionBar = BuildSelectionBar();
@@ -296,6 +297,7 @@ public sealed partial class MediaPage : UserControl
             // Do not let an earlier gallery return overwrite it while the next gallery is resolving.
             EndPendingReturn();
             _selectionStamp++;
+            CloseSelectionMenu();
             ShowSelectionNote(null);
             UpdateSelectionBar();
             OnPanelSelectionChanged(e);
@@ -392,8 +394,18 @@ public sealed partial class MediaPage : UserControl
             Func<FolderSources.FolderSourceCatalogSnapshot?>? readFolders = ReadFolderSources;
             // A refresh reads every manifest again (no reuse of kept views); identities are still recorded for the next open.
             MediaManifestCache manifests = force ? _manifests.NewRound(building.Token) : _manifests;
-            MediaLibrarySnapshot built = await Task.Run(() => MediaLibraryIndexBuilder.BuildAsync(_openReader, manifests,
-                previous, progress, building.Token, readBooru, readImports, readFolders), building.Token);
+            await ReadManagedSourceAsync(building.Token);
+            if (!ReferenceEquals(_building, building)) return;
+            MediaLibrarySnapshot built;
+            try
+            {
+                built = await Task.Run(() => MediaLibraryIndexBuilder.BuildAsync(_openReader, manifests,
+                    previous, progress, building.Token, readBooru, readImports, readFolders), building.Token);
+            }
+            catch (FileNotFoundException) when (_managedSourceEntries is { Count: > 0 })
+            {
+                built = MediaLibrarySnapshot.Empty;
+            }
             if (!ReferenceEquals(_building, building)) return;
             SetSnapshot(built);
             _progress = null;
@@ -489,6 +501,7 @@ public sealed partial class MediaPage : UserControl
         // MP1/MP4: the page-side terms (tagging queue, source tags), the queue keys taken now and the reader of the source tags (it reads
         // the Booru catalog, so a presentation with source tags always runs off the UI thread).
         internal MediaPageTermFilter? PageTerms { get; init; }
+        internal IReadOnlyList<MediaLibraryEntry>? ManagedSource { get; init; }
         internal Func<IReadOnlyList<MediaLibraryEntry>, int, CancellationToken, Task<ScopedAlbumMembers>>? ResolveAlbum { get; init; }
         internal IReadOnlySet<MediaAlbumMemberKey>? CollectionMembers { get; init; }
         internal MediaOrientationFilter? OrientationMatches { get; init; }
@@ -514,7 +527,10 @@ public sealed partial class MediaPage : UserControl
         MediaLibraryTileRow[] Rows, int ShownMissing, int Unfiltered, bool FilterActive, string? ErrorKey, int AudioUnknown,
         int? UntaggedTiles, MediaLibraryUntagged? Untagged, IReadOnlyList<int> Restored, MediaLibraryUserOrder? UserOrder, int BoundaryHidden, int StampOmittedTiles,
         IReadOnlySet<MediaLibraryEntry>? PassingTagOccurrences, IReadOnlyList<MediaLibraryEntry> MatchingOccurrences, MediaTextCounts? Breakdown = null, int UnavailableAlbumMembers = 0,
-        int ReusedRows = 0, bool PatchedTagDelta = false);
+        int ReusedRows = 0, bool PatchedTagDelta = false)
+    {
+        internal IReadOnlySet<Guid>? ManagedMatchingIds { get; init; }
+    }
 
     /// <param name="keepView">
     /// True when the data changed and not the query (a rebuilt index, own state, the queue, sound results, the language): the grid keeps its scroll
@@ -539,7 +555,7 @@ public sealed partial class MediaPage : UserControl
         inputs = inputs with { TagBase = CaptureTagBase(inputs) };
         RefreshThreadMedia(inputs.CollectionMembers is null ? inputs.Filter : null);
         // Source tags read the Booru catalog: its first read (tens of MiB) never happens on the UI thread (see WarmBooruCatalog).
-        if (inputs.ResolveAlbum is null && inputs.All.Count < BackgroundPresentEntries && inputs.Holder?.NeedsBoundaryRead != true
+        if (inputs.ResolveAlbum is null && (long)inputs.All.Count + (inputs.ManagedSource?.Count ?? 0) < BackgroundPresentEntries && inputs.Holder?.NeedsBoundaryRead != true
             && inputs.OrientationMatches == null
             && !(inputs.PageTerms?.NeedsSourceTags == true && ReadBooruCatalog != null && !_booruCatalogWarm))
         {
@@ -553,6 +569,7 @@ public sealed partial class MediaPage : UserControl
         _presenting = presenting;
         _presentPending = true;
         _presentPendingKeepsView = keepView;
+        UpdateManagedMatchesLink();
         UpdateSizeOverview();
         UpdateSelectionBar();
         bool newCollectionCheck = inputs.CollectionMembers is not null
@@ -627,6 +644,7 @@ public sealed partial class MediaPage : UserControl
             _audio, _untagged, _tiles, _grid.Selection.SelectedIndexes.ToArray(), _selectionStamp)
         {
             PageTerms = pageTerms,
+            ManagedSource = _managedSourceEntries,
             ResolveAlbum = CaptureAlbumScope(snapshot?.Complete != true || _contentProfile?.Filter is not null),
             CollectionMembers = _collectionMembers,
             OrientationMatches = CaptureOrientationFilter(),
@@ -681,6 +699,7 @@ public sealed partial class MediaPage : UserControl
         int? stampScopeCount = null;
         int unsavedOmitted = 0;
         bool filterActive = false;
+        IReadOnlySet<Guid>? managedMatchingIds = null;
         IReadOnlyList<MediaTextTally>? tally = null; // where the words were found, for the media that pass every other filter
         MediaLibraryUntagged? untagged = input.Untagged;
         if (input.InvalidFilter)
@@ -702,6 +721,7 @@ public sealed partial class MediaPage : UserControl
                 // MP1/MP4: the tagging queue and the source tags narrow what the core filter let through.
                 tally = result.TextTally;
                 MediaSourceTagIndex? sourceTags = input.SourceTags?.Invoke();
+                managedMatchingIds = ManagedMatches(input, filter, sourceTags, token);
                 if (input.PageTerms is { } pageTerms)
                 {
                     passing = pageTerms.Apply(passing, input.Queue, sourceTags, input.UserData, token);
@@ -805,7 +825,7 @@ public sealed partial class MediaPage : UserControl
             audioUnknown, untaggedTiles, untagged, restored, userOrder ?? input.UserOrder, boundaryHidden,
             stampScopeCount is int scope ? Math.Max(0, scope - tiles.Count) : unsavedOmitted, passingTagOccurrences, passing, breakdown,
             album?.Unavailable ?? 0)
-        { ReusedRows = reusedRows };
+        { ReusedRows = reusedRows, ManagedMatchingIds = errorKey == null ? managedMatchingIds : null };
     }
 
     // The entries of the tally the page-side terms kept. Both lists follow the order of the index (the terms only remove), so one pass pairs them.
@@ -837,12 +857,14 @@ public sealed partial class MediaPage : UserControl
         ViewKeep? keep = input.KeepView ? CaptureView() : null;
         MediaLibraryTileKey? focusedTile = input.KeepView ? CaptureTileFocus() : null;
         PresentCount++;
+        CloseSelectionMenu();
         NoteRows(input, result);
         NoteTagDelta(input, result);
         InvalidateSharedMediaMenu();
         DismissMatchAsks();
         _filterActive = result.FilterActive;
         _filterFailed = result.ErrorKey != null;
+        _managedMatchingIds = result.ManagedMatchingIds;
         _untaggedTiles = result.UntaggedTiles;
         _untagged = result.Untagged;
         _userOrder = result.UserOrder;
@@ -900,15 +922,19 @@ public sealed partial class MediaPage : UserControl
         if (focusedTile is { } key) QueueVisibleTileFocus(key, NavigationMethod.Unspecified);
     }
 
+    private Button? EmptyPrimaryAction => _emptyActions.Children.OfType<Button>()
+        .FirstOrDefault(button => button.IsEffectivelyVisible && button.Classes.Contains("primary"));
+
     private void UpdateStatus()
     {
         UpdateSizeOverview();
         UpdateStatusText();
+        UpdateManagedMatchesLink();
         bool boundaryEmpty = !_filterActive && _boundaryHidden > 0;
         _empty.Text = boundaryEmpty ? MediaLibraryCatalog.ContentBoundaryCount(_boundaryHidden)
             : Texts.T(_filterActive ? "media.filter.noMatch" : "media.empty");
         // A refused filter explains itself above the grid; the grid stays empty.
-        bool showEmpty = _snapshot != null && _shown.Count == 0 && _building == null && !_filterFailed && !_presentPending;
+        bool showEmpty = _snapshot != null && _shown.Count == 0 && !_managedMatches.IsVisible && _building == null && !_filterFailed && !_presentPending;
         _emptyState.Title = !showEmpty ? null
             : boundaryEmpty ? Texts.T("media.title")
             : _filterActive ? Texts.T("media.filters")
@@ -918,13 +944,14 @@ public sealed partial class MediaPage : UserControl
         _emptyState.IsVisible = showEmpty;
         // An empty library points to Downloads and Archive; a filter that matches nothing offers to reset it (C3).
         _emptyActions.IsVisible = showEmpty;
-        _goDownloads.IsVisible = !_filterActive && !boundaryEmpty;
+        _goDownloads.IsVisible = !_filterActive && !boundaryEmpty && GoToDownloadsRequested != null;
         _importFiles.IsVisible = !_filterActive && !boundaryEmpty && ImportFilesRequested != null;
         _linkFolder.IsVisible = !_filterActive && !boundaryEmpty && LinkFolderRequested != null;
         _emptyHelp.IsVisible = showEmpty && !_filterActive && !boundaryEmpty && (ImportFilesRequested != null || LinkFolderRequested != null);
         // An empty library shows the sentence and its action only; with a filter the filters stay, since they are the way out.
         _headerBody.IsVisible = !(showEmpty && !_filterActive);
-        PlaceHeaderMore(emptyLibrary: !_headerBody.IsVisible);
+        _linkFolder.Classes.Set("primary", _linkFolder.IsVisible && !_importFiles.IsVisible);
+        _goDownloads.Classes.Set("primary", _goDownloads.IsVisible && !_importFiles.IsVisible && !_linkFolder.IsVisible);
         _emptyReset.IsVisible = _filterActive;
         // AP2/A6: a file name that matches nothing here can be tried in Archive in one step.
         string name = _nameFilter.Text ?? string.Empty;
@@ -950,8 +977,9 @@ public sealed partial class MediaPage : UserControl
         List<string> parts = new();
         if (_loadingCache) parts.Add(Texts.T("media.cache.loading"));
         if (_progress is { } progress && progress.ThreadsTotal > 0) parts.Add(Texts.Count("media.indexing", progress.ThreadsTotal, progress.ThreadsDone, progress.ThreadsTotal));
-        if (_snapshot != null) parts.Add(_filterActive && !_filterFailed ? CountPhrases.MediaFilterSummary(_shown.Count, _unfiltered)
-            : CountPhrases.MediaSummary(_shown.Count, threads, missing));
+        if (_snapshot != null && (_shown.Count > 0 || _managedMatchingIds is not { Count: > 0 }))
+            parts.Add(_filterActive && !_filterFailed ? CountPhrases.MediaFilterSummary(_shown.Count, _unfiltered)
+                : CountPhrases.MediaSummary(_shown.Count, threads, missing));
         if (_unavailableAlbumMembers > 0)
             parts.Add(Texts.T("media.albums.scopeUnavailable", _unavailableAlbumMembers.ToString("N0", Texts.Culture)));
         if (_scopedAlbum is null && _collectionMembers is null)
@@ -967,6 +995,7 @@ public sealed partial class MediaPage : UserControl
         if (_snapshot == null && _building == null && !_failed && !_available) parts.Add(Texts.T("media.notReady"));
         if (CacheLimitNote() is { } note) parts.Add(note);
         _status.Text = string.Join(" · ", parts);
+        ToolTip.SetTip(_status, _status.Text);
         UpdateStatusAttention(); // MP5: a status line the layout left out still shows what is not a count
         RefreshFocusRow();
     }
@@ -1883,6 +1912,13 @@ public sealed partial class MediaPage : UserControl
 
     private void Localize()
     {
+        if (_more.Flyout?.IsOpen == true)
+        {
+            bool menuFocused = HeaderFocusedAction() != null;
+            _more.Flyout.Hide();
+            if (menuFocused) _more.Focus(NavigationMethod.Tab);
+        }
+        CloseSelectionMenu();
         _localizing = true;
         try
         {

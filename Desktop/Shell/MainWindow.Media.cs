@@ -161,6 +161,8 @@ public partial class MainWindow
             ReadUserData = ReadMediaLibraryUserData,
             PersonFilterEnabled = true,
             ReadBooruCatalog = _session.ReadBooruCatalog,
+            ReadManagedSource = token => _session.ListManagedImagesAsync(trashed: false, token),
+            OpenManagedMatches = ids => OpenManagedImagesAsync(matching: ids),
             ReadContentProfile = _session.ReadLocalMediaContentProfile,
             ReadDockPostFilters = () => DockPostFiltersReady ? InspectorPostFilters : null,
             DockMediaOnly = () => InspectorMediaOnly,

@@ -16,17 +16,19 @@ public static partial class WorkViewPolicy
         Same("media.search", WorkViewPage.Media, WorkViewKind.Element, Required, "input.focus-media-search"),
         Same("media.filter.toggle", WorkViewPage.Media, WorkViewKind.Element, Required),
         Same("media.sort", WorkViewPage.Media, WorkViewKind.Element, Required),
-        new("media.toolbar.collections", WorkViewPage.Media, WorkViewKind.Action, Overflow, Direct, Direct, OverflowOrder: 8),
+        new("media.toolbar.collections", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 8),
         new("media.toolbar.albums", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 9),
         // The "More" (⋯) button itself: shown whenever the view keeps something under it.
         Same("media.toolbar.more", WorkViewPage.Media, WorkViewKind.Element, Required),
-        // These ordinary header tools follow the width of the media row, including in Barebones.
-        new("media.toolbar.focus", WorkViewPage.Media, WorkViewKind.Action, Direct, Direct, Direct, "media.focus-mode", OverflowOrder: 6),
-        new("media.toolbar.refresh", WorkViewPage.Media, WorkViewKind.Action, Direct, Direct, Direct, OverflowOrder: 10),
-        new("media.toolbar.shuffle", WorkViewPage.Media, WorkViewKind.Action, Overflow, Direct, Direct, OverflowOrder: 20),
+        // Page management and focus live in the page menu unless placed on the bar.
+        new("media.toolbar.focus", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, "media.focus-mode", OverflowOrder: 61),
+        new("media.toolbar.refresh", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 42),
+        new("media.toolbar.managed-images", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 43),
+        new("media.toolbar.trash", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 45),
+        new("media.toolbar.shuffle", WorkViewPage.Media, WorkViewKind.Action, Overflow, Direct, Direct, OverflowOrder: 62),
         // Tag list and Media sidebar share one group. Layout becomes a submenu when the row runs short.
         new("media.toolbar.tag-list", WorkViewPage.Media, WorkViewKind.Action, Required, Required, Required, OverflowOrder: 3),
-        new("media.toolbar.layout", WorkViewPage.Media, WorkViewKind.Action, Direct, Direct, Direct, OverflowOrder: 4),
+        new("media.toolbar.layout", WorkViewPage.Media, WorkViewKind.Action, Direct, Direct, Direct, OverflowOrder: 60),
         new("media.toolbar.panel", WorkViewPage.Media, WorkViewKind.Action, Required, Required, Required, "media.panel.toggle", OverflowOrder: 5),
         // MP3: the two ways from the media page to tagging, side by side under More in every view.
         new("media.toolbar.queue-walk", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 32),
@@ -37,13 +39,13 @@ public static partial class WorkViewPolicy
         new("media.toolbar.tag-all", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, "thread.tag-media", OverflowOrder: 37),
         new("media.toolbar.stamp-all", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, "thread.stamp-media", OverflowOrder: 38),
         // QW-A #1: the way to the folder sources (Settings, Storage and limits, Media folders) from the page they feed.
-        new("media.toolbar.folders", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, "media.folders", OverflowOrder: 60),
+        new("media.toolbar.folders", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, "media.folders", OverflowOrder: 44),
         // The existing Booru workbench is optional; when available its launcher is appended to this same More surface.
-        new("media.toolbar.booru", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 30),
+        new("media.toolbar.booru", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 35),
         // Since S3 the header holds search, filter toggle, order and refresh; exporting every match is under More in every view
         // (showing missing files moved to the filter fields below: it is a filter, and its chip shows while it is on).
         new("media.toolbar.export-all", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 40),
-        new("media.toolbar.size-overview", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 42),
+        new("media.toolbar.size-overview", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 51),
         // After AP6 the saved-ratings manager lives under the media page's More in every view; its shortcut is routed by the shell.
         new("media.toolbar.manage-ratings", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow,
             "media.rating.manage", OverflowOrder: 50),
@@ -75,12 +77,12 @@ public static partial class WorkViewPolicy
         Same("media.selection.status", WorkViewPage.Media, WorkViewKind.Element, Required),
         Same("media.selection.trash", WorkViewPage.Media, WorkViewKind.Action, Required),
         Same("media.selection.gallery", WorkViewPage.Media, WorkViewKind.Action, Required),
-        new("media.selection.similar", WorkViewPage.Media, WorkViewKind.Action, Overflow, Direct, Direct,
+        new("media.selection.similar", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow,
             CommandId: "media.similar.find", OverflowOrder: 15),
-        new("media.selection.compare", WorkViewPage.Media, WorkViewKind.Action, Overflow, Direct, Direct, OverflowOrder: 17),
+        new("media.selection.compare", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 17),
         Same("media.selection.clear", WorkViewPage.Media, WorkViewKind.Action, Required),
         Same("media.selection.more", WorkViewPage.Media, WorkViewKind.Element, Required),
-        new("media.selection.stamp", WorkViewPage.Media, WorkViewKind.Action, Overflow, Direct, Direct,
+        new("media.selection.stamp", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow,
             CommandId: "tags.quick.stamp-apply", OverflowOrder: 16),
         new("media.selection.tag", WorkViewPage.Media, WorkViewKind.Action, Overflow, Direct, Direct, OverflowOrder: 10),
         // MP2: queueing comes before tagging together, in the bar (direct from Simple on, like tagging) and under its More.

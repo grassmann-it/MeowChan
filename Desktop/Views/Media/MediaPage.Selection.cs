@@ -25,17 +25,14 @@ using MeowChan.Tags;
 
 namespace MeowChan;
 
-// Multi-select on the grid (the ListBox's own Ctrl/Cmd+click, Shift+click and Ctrl/Cmd+A) with three actions: tag together,
-// the selection as a gallery, export the originals. Actions always work on the tiles frozen at the moment of the click,
-// and only on tiles that are still shown: when filters, order or the index change, selected tiles that are still shown stay
-// selected (identified by their bytes) and the others drop out, so nothing hidden is ever acted on.
+// The actions take a snapshot of the selected tiles in view order when invoked.
 public sealed partial class MediaPage
 {
     // The row trades secondary actions for overflow as the center narrows. A trailing fixed group holds the selection status and Clear.
     private readonly ReservedTextBlock _selectionText = new()
     {
         Name = "MediaSelectionStatus", Classes = { "tnum" }, Padding = new Thickness(WorkspaceMetrics.Space8, 0), IsHitTestVisible = false,
-        TextWrapping = TextWrapping.NoWrap, VerticalAlignment = VerticalAlignment.Center
+        TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center
     };
     private readonly TextBlock _selectionReason = new() { Name = "MediaSelectionReason", Classes = { "muted" }, IsVisible = false, TextWrapping = Avalonia.Media.TextWrapping.NoWrap,
         TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center, Margin = new Thickness(WorkspaceMetrics.Space8, 0, 0, 0) };
@@ -52,6 +49,7 @@ public sealed partial class MediaPage
     private readonly Button _selContactSheet = new() { Name = "MediaSelectionContactSheet" };
     private readonly Button _selInvert = new() { Name = "MediaSelectionInvert" };
     private readonly Button _selClear = new() { Name = "MediaSelectionClear" };
+    private readonly TextBlock _clearLabel = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _selectionNote = new() { Name = "MediaSelectionNote", TextWrapping = Avalonia.Media.TextWrapping.Wrap, IsVisible = false, Classes = { "muted" } };
     private MediaSelectionTagDialog? _selectionTag;
     private bool _restoring;
@@ -88,20 +86,21 @@ public sealed partial class MediaPage
         _selectionRow[!Layoutable.MinHeightProperty] = new DynamicResourceExtension("Workspace.Size.Control");
         _selectionText.FontWeight = FontWeight.SemiBold;
         BuildSelectionEnd();
-        // MP2: "Add to tagging queue" comes before "Tag together": choosing and queueing is the way into the Tagging page.
-        foreach (Control control in new Control[] { _selTrash, _selQueue, _selTag, _selGallery, _selSimilar, _selCompare, _selStamp, _selAddToAlbum, _selExport, _selContactSheet, _selCopyTable, _checkCollection, _selInvert, _selMore })
-        { control.VerticalAlignment = VerticalAlignment.Center; _selectionActions.Children.Add(control); }
-        _selectionContext = new MatchContextLine(_selectionReason, () => !_selectionReason.IsVisible);
-        Avalonia.Controls.Grid.SetColumn(_selectionContext, 1);
+        foreach (Button button in SelectionTools().Append(_selMore))
+            button.VerticalAlignment = VerticalAlignment.Center;
+        _selectionActions.Children.AddRange(SelectionTools());
+        _selectionActions.Children.Add(_selMore);
+        Avalonia.Controls.Grid.SetColumn(_selectionReason, 1);
         Avalonia.Controls.Grid.SetColumn(_selectionEnd, 2);
-        _selectionRow.Children.AddRange([_selectionActions, _selectionContext, _selectionEnd]);
+        _selectionRow.Children.AddRange([_selectionActions, _selectionReason, _selectionEnd]);
         _selectionRow.SizeChanged += (_, e) => { if (e.WidthChanged) FitSelectionLine(); };
         _selectionEnd.SizeChanged += (_, e) => { if (e.WidthChanged) FitSelectionLine(); };
         // The displaced command owns a return path only while focus stays on More.
         _selMore.LostFocus += (_, _) => _selectionOverflowFocus = null;
-        CommandBindings.EnsureIconBeforeText(_selQueue, CommandCatalog.Get("media.queue.add").Icon);
-        CommandBindings.EnsureIconBeforeText(_selTag, CommandCatalog.Get("tagging.tag-together").Icon);
-        CommandBindings.EnsureIconBeforeText(_selGallery, CommandCatalog.Get("gallery.open").Icon);
+        var showActionLabels = this.GetObservable(ShowSelectionActionLabelsProperty);
+        CommandBindings.ShowIconBeforeText(_selQueue, CommandCatalog.Get("media.queue.add").Icon, showLabel: showActionLabels);
+        CommandBindings.ShowIconBeforeText(_selGallery, CommandCatalog.Get("gallery.open").Icon, showLabel: showActionLabels);
+        CommandBindings.ShowIconBeforeText(_selTrash, "trash-2", showLabel: showActionLabels);
         CommandBindings.EnsureIconBeforeText(_selSimilar, CommandCatalog.Get(PhotoSimilarityMenu.CommandId).Icon);
         ToolTip.SetShowOnDisabled(_selSimilar, true);
         AutomationProperties.SetAutomationId(_selSimilar, _selSimilar.Name);
@@ -113,7 +112,7 @@ public sealed partial class MediaPage
         CommandBindings.EnsureIconBeforeText(_checkCollection, "search");
         CommandBindings.EnsureIconBeforeText(_selCopyTable, "copy");
         CommandBindings.EnsureIconBeforeText(_selInvert, CommandCatalog.Get("media.select-invert").Icon);
-        CommandBindings.EnsureIconBeforeText(_selClear, "x");
+
         _selTag.Click += async (_, _) => await TagSelectionAsync();
         _selGallery.Click += (_, _) => OpenActions.Start(OpenSelectionGalleryAsync, "media.selection.gallery");
         _selSimilar.Click += (_, _) => TryFindSimilarOnSelection(explain: true);
@@ -132,6 +131,11 @@ public sealed partial class MediaPage
     {
         AutomationProperties.SetControlTypeOverride(_selectionEnd, AutomationControlType.Group);
         _selClear.Classes.Add("bar-flat");
+        _selClear.Content = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space4,
+            Children = { WorkspaceIcons.Create(WorkspaceIcons.CloseSmall), _clearLabel }
+        };
         Border divider = new()
         {
             Margin = new Thickness(0, WorkspaceMetrics.Space8), IsHitTestVisible = false,
@@ -310,14 +314,13 @@ public sealed partial class MediaPage
         string? reason = count == 0 ? Texts.T("media.selection.reason.none") : building ? Texts.T("media.selection.reason.building") : null;
         bool hasSelection = count > 0;
         bool rowFocused = _selectionRow.IsKeyboardFocusWithin;
-        if (!hasSelection) _selMore.Flyout?.Hide();
+        if (!hasSelection) CloseSelectionMenu();
         _selectionRow.IsVisible = hasSelection;
         if (!hasSelection && rowFocused) FocusGrid();
         if (hasSelection != _selectionShown)
         {
             // The actions take the place of the summary line (or give it back): MediaPage.Layout.cs decides which rows show.
             _selectionShown = hasSelection;
-            PlaceMatchScope();
             ApplyLayoutPlan();
         }
         int sample = CounterReserveSample(_tiles.Count);
@@ -325,7 +328,12 @@ public sealed partial class MediaPage
         _selectionText.ReserveText = SelectionCounterReserveText(_tiles.Count);
         _selectionText.ReserveTexts = hasNotSavedTiles ? SelectionNotSavedReserveTextsFor(sample) : null;
         _selectionText.Text = FormatSelectionStatus(count, notSaved, savedBytes);
-        string tagLabel = CommandCatalog.Label(count == 1 ? "media.tags.edit" : "tagging.tag-together");
+        ToolTip.SetTip(_selectionText, _selectionText.Text);
+        string tagCommand = count == 1 ? "media.tags.edit" : "tagging.tag-together";
+        string tagLabel = CommandCatalog.Label(tagCommand);
+        string tagIcon = CommandCatalog.Get(tagCommand).Icon;
+        if (IconButtons.KeyOf(_selTag) != tagIcon)
+            CommandBindings.ShowIconBeforeText(_selTag, tagIcon, showLabel: this.GetObservable(ShowSelectionActionLabelsProperty));
         string galleryLabel = Texts.T(count == 1 ? "media.selection.openGallery" : "media.selection.gallery");
         _selTag.Content = tagLabel;
         _selGallery.Content = galleryLabel;
@@ -337,14 +345,17 @@ public sealed partial class MediaPage
         _selectionReason.Text = buildingReason;
         _selectionReason.IsVisible = buildingReason != null;
         ToolTip.SetTip(_selectionReason, buildingReason);
-        bool ready = reason == null && !_selectionBusy && !_lifetime.IsCancellationRequested;
+        reason ??= _selectionBusy ? Texts.T("media.selection.reason.busy") : null;
+        bool ready = reason == null && !_lifetime.IsCancellationRequested;
         string? tagReason = reason ?? (HasField(MediaFilterField.Person) && !MatchProjectionReady
             ? Texts.T("media.selection.reason.building") : null);
         SetAction(_selTag, ready && tagReason == null && TagServices != null, tagReason, TagServices != null,
-            count == 1 ? "media.selection.editTags.hint" : "media.selection.tag.hint", PlatformKeyNames.MediaSelectionHowTo());
+            count == 1 ? "media.selection.editTags.hint" : "media.selection.tag.hint", PlatformKeyNames.MediaSelectionHowTo(), "media.tags.edit");
         UpdateQueueActions(ready, reason);
         SetAction(_selGallery, ready && OpenGallery != null, reason, OpenGallery != null, count == 1 ? "media.selection.openGallery" : "media.selection.gallery.hint");
-        SetAction(_selTrash, ready && _moveTrash != null, reason, _moveTrash != null, "mediaTrash.moveHint");
+        string? trashReason = reason ?? (_moveTrash != null && !SelectedTiles.All(tile => LegacyTrashSelection.CanOffer(tile.Entry))
+            ? Texts.T("media.selection.reason.unavailable") : null);
+        SetAction(_selTrash, ready && trashReason == null && _moveTrash != null, trashReason, _moveTrash != null, "mediaTrash.moveHint");
         SetAction(_selExport, ready && ExportOriginals != null, reason, ExportOriginals != null, "media.selection.export.hint");
         UpdateSelectionSimilar(count, ready, reason);
         UpdateSelectionCompare(count, ready, reason);
@@ -355,7 +366,7 @@ public sealed partial class MediaPage
         SetAction(_selContactSheet, ready && sheetReason == null, sheetReason, true, "media.selection.contactSheet.hint");
         string? copyReason = reason ?? (!MatchProjectionReady ? Texts.T("media.selection.reason.building") : null);
         SetAction(_selCopyTable, ready && copyReason == null, copyReason, true, "media.selection.copyTable");
-        SetAction(_selInvert, ready && _tiles.Count > 0, reason, true, "media.selection.invert.hint");
+        SetAction(_selInvert, ready && _tiles.Count > 0, reason, true, "media.selection.invert.hint", command: "media.select-invert");
         _selClear.IsEnabled = count > 0;
         UpdateExportAll();
         UpdateFolderVersionNote(count);
@@ -408,7 +419,7 @@ public sealed partial class MediaPage
     private void ApplyClearLabel()
     {
         string full = Texts.T("media.selection.clear");
-        _selClear.Content = Texts.T("media.selection.clear.short");
+        _clearLabel.Text = Texts.T("media.selection.clear.short");
         AutomationProperties.SetName(_selClear, full);
         ToolTip.SetTip(_selClear, full);
     }
@@ -457,11 +468,15 @@ public sealed partial class MediaPage
 
     // A disabled action says why in its tooltip and accessible description.
     // The enabled tip may carry a second line (how to select), which is never part of a reason.
-    private static void SetAction(Button button, bool enabled, string? reason, bool available, string hintKey, string? moreHint = null)
+    private static void SetAction(Button button, bool enabled, string? reason, bool available, string hintKey, string? moreHint = null,
+        string? command = null)
     {
         button.IsEnabled = enabled;
         string hint = enabled ? Texts.T(hintKey) + (moreHint == null ? string.Empty : "\n" + moreHint)
             : reason ?? (available ? string.Empty : Texts.T("media.selection.reason.unavailable"));
+        button.Tag = enabled ? null : hint;
+        if (command != null && CommandCatalog.ShortcutTooltipDisplay(command, "media") is { } shortcut)
+            hint = hint.Length > 0 ? hint + " · " + shortcut : shortcut;
         ToolTip.SetTip(button, hint.Length == 0 ? null : hint);
         ToolTip.SetShowOnDisabled(button, true);
         AutomationProperties.SetHelpText(button, hint);

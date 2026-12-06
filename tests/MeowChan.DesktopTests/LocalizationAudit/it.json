@@ -75,7 +75,12 @@
   "key.ctrl": {"text": "Ctrl", "reason": "Keyboard key label used by shortcut hints."},
   "key.home": {"text": "Home", "reason": "Keyboard key label used by shortcut hints."},
   "key.menu": {"text": "Menu", "reason": "Keyboard key label used by shortcut hints."},
+<<<<<<< HEAD
   "macmenu.file": {"text": "File", "reason": "Established file-management loanword in Italian."},
+=======
+  "macmenu.file": {"text": "File", "reason": "Established macOS menu title in Italian."},
+  "media.filter.sourceKind.count": {"text": "{0} ({1:N0})", "reason": "Formatting template consisting of placeholders and punctuation."},
+>>>>>>> 87b6fc978c81a66fae8453128d01ce3ccb197fe7
   "media.badge.tags.one": {"text": "{0} tag", "reason": "Established tagging term in a singular count template."},
   "media.badge.video": {"text": "Video", "reason": "Same-spelling Italian term “Video” in this context."},
   "media.badge.videoDuration": {"text": "Video {0}", "reason": "Same-spelling video label followed by the duration."},

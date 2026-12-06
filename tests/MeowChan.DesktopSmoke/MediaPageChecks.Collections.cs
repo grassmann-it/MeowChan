@@ -30,7 +30,7 @@ internal static partial class MediaPageChecks
             Require(page.AddFilterTerm(MediaFilterTerm.Label("blue")) == null && page.AddFilterTerm(MediaFilterTerm.Rating(3)) == null,
                 "The fixture needs the normal media color and rating filters.");
             Require(page.ShownEntries.Single().PostId == "100", "Both filters must narrow the initial results.");
-            MediaCollectionsDialog dialog = await OpenAsync(shell, page, compact: false);
+            MediaCollectionsDialog dialog = await OpenAsync(shell, page);
             SmokeActionClick.Execute(C<Button>(dialog, "MediaCollectionsSaveCurrent"));
             TextBox input = C<TextBox>(dialog, "MediaCollectionsName");
             await UntilAsync(() => input.IsKeyboardFocusWithin);
@@ -51,7 +51,7 @@ internal static partial class MediaPageChecks
             await session.SetMediaLabelAsync(MediaLibraryFilterEngine.AssetKey(first)!, "red").WaitAsync(Deadline);
             await session.SetMediaRatingAsync(MediaLibraryFilterEngine.AssetKey(second)!, 5).WaitAsync(Deadline);
             page.RefreshUserData();
-            MediaCollectionsDialog dialog = await OpenAsync(shell, page, compact: true);
+            MediaCollectionsDialog dialog = await OpenAsync(shell, page);
             ListBox list = C<ListBox>(dialog, "MediaCollectionsList");
             Require(list.SelectedItem is SavedMediaCollection { Name: name }, "The collection did not survive a fresh session.");
             await NativeFeatureCheckpoint.HoldAsync("media-collections", dialog, list, list, C<Button>(dialog, "MediaCollectionsOpen"),
@@ -87,7 +87,7 @@ internal static partial class MediaPageChecks
             Require((await session.MediaCollections.ReadAsync()).Identity == beforeCheck.Identity,
                 "Checking a drop must leave the saved collection intact.");
 
-            dialog = await OpenAsync(shell, page, compact: true);
+            dialog = await OpenAsync(shell, page);
             SmokeActionClick.Execute(C<Button>(dialog, "MediaCollectionsRename"));
             C<TextBox>(dialog, "MediaCollectionsName").Text = renamed;
             Button confirm = C<Button>(dialog, "MediaCollectionsConfirm");
@@ -103,7 +103,7 @@ internal static partial class MediaPageChecks
             page.ResetFilters();
             Require(page.ShownEntries.Count == 3, "Deleting a collection must leave all original media available.");
         });
-        Console.WriteLine("SMOKE media collections: direct save, compact overflow, persisted color and rating, new live match, keyboard open, rename and delete.");
+        Console.WriteLine("SMOKE media collections: page menu at wide and compact widths, save, persisted color and rating, new live match, keyboard open, rename and delete.");
 
         async Task WithPageAsync(double width, Func<MainWindow, MediaPage, DesktopSessionHost, Task> journey)
         {
@@ -121,19 +121,15 @@ internal static partial class MediaPageChecks
             await journey(shell, shell.MediaPageForTests!, session);
         }
 
-        static async Task<MediaCollectionsDialog> OpenAsync(MainWindow shell, MediaPage page, bool compact)
+        static async Task<MediaCollectionsDialog> OpenAsync(MainWindow shell, MediaPage page)
         {
             Button direct = C<Button>(page, "MediaCollections");
-            await UntilAsync(() => direct.IsEffectivelyVisible != compact);
-            if (compact)
-            {
-                Button more = C<Button>(page, "MediaMore");
-                MenuFlyout menu = (MenuFlyout)more.Flyout!;
-                menu.ShowAt(more);
-                MenuItem overflow = menu.Items.OfType<MenuItem>().Single(item => item.Name == "MediaCollectionsOverflow");
-                SmokeActionClick.Execute(overflow);
-            }
-            else SmokeActionClick.Execute(direct);
+            Require(!direct.IsEffectivelyVisible, "Collections belong in the page menu by default.");
+            Button more = C<Button>(page, "MediaMore");
+            MenuFlyout menu = (MenuFlyout)more.Flyout!;
+            menu.ShowAt(more);
+            MenuItem overflow = menu.Items.OfType<MenuItem>().Single(item => item.Name == "MediaCollectionsOverflow");
+            SmokeActionClick.Execute(overflow);
             await UntilAsync(() => shell.OwnedWindows.OfType<MediaCollectionsDialog>().Any(item => item.IsVisible));
             MediaCollectionsDialog dialog = shell.OwnedWindows.OfType<MediaCollectionsDialog>().Single(item => item.IsVisible);
             await UntilAsync(() => C<Button>(dialog, "MediaCollectionsSaveCurrent").IsEnabled);

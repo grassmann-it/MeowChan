@@ -158,8 +158,8 @@ internal static class ToolbarCustomizer
             if (baselineIds == null)
             {
                 // A strip without its own order: the policy's order is the default and the person's order is what the rows show.
-                rows = rows.OrderBy(row => ToolbarCustomization.OrderOf(row.Id)).ToArray();
-                baselineIds = rows.OrderBy(row => WorkViewPolicy.Get(row.Id).OverflowOrder).Select(row => row.Id).ToArray();
+                rows = rows.OrderBy(row => row.Group).ThenBy(row => ToolbarCustomization.OrderOf(row.Id)).ToArray();
+                baselineIds = rows.OrderBy(row => row.Group).ThenBy(row => WorkViewPolicy.Get(row.Id).OverflowOrder).Select(row => row.Id).ToArray();
             }
             ToolbarCustomizeDialog dialog = new(BarName(key), rows, baselineIds, layouts.For(key).Labels, labelsOffered, pinsOffered);
             if (!await DialogWindow.ShowActiveDialogAsync<bool>(dialog, window) || dialog.Result is not { } layout) return;

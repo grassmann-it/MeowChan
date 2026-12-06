@@ -199,13 +199,18 @@ public sealed partial class MediaPage
     /// <summary>The names the query reads and writes, from the language pack, the own tags and the index (read once per call).</summary>
     private MediaFilterQueryVocabulary QueryVocabulary() => QueryVocabulary(out _);
 
-    private MediaFilterQueryVocabulary QueryVocabulary(out Func<ResourceId, string?> threadTitle, bool localized = true)
+    private MediaFilterQueryVocabulary QueryVocabulary(out Func<ResourceId, string?> threadTitle, bool localized = true, bool useSourceKinds = true)
     {
         PrivateTagStoreSnapshot? tags = _userData.TagSnapshot;
         MediaPersonSnapshot? people = _userData.PersonSnapshot;
         IReadOnlyList<MediaLibraryEntry> entries = BoundaryVisibleEntries(_snapshot?.Entries ?? Array.Empty<MediaLibraryEntry>());
         // Sources, boards and threads of the index, distinct, computed once for this call (the index may be large).
-        Lazy<string[]> sources = new(() => entries.Select(entry => entry.Thread.Source).Distinct(StringComparer.Ordinal).ToArray());
+        Lazy<string[]> sources = new(() =>
+        {
+            IEnumerable<string> ids = entries.Select(entry => entry.Thread.Source);
+            if (ReadManagedSource != null) ids = ids.Append(ManagedImageProjection.Source);
+            return ids.Distinct(StringComparer.Ordinal).ToArray();
+        });
         Lazy<(string Source, string Board)[]> boards = new(() => entries.Select(entry => (entry.Thread.Source, entry.Thread.Board)).Distinct().ToArray());
         Lazy<Dictionary<string, List<ResourceId>>> threads = new(() =>
         {
@@ -235,6 +240,7 @@ public sealed partial class MediaPage
             },
             // A held chip may still name a merged-away tag: show (and serialise) the tag it stands for.
             TagName = id => tags?.ResolveId(new TagId(id)) is { } current ? tags.Find(current)?.Name.Display : null,
+            UseSourceKinds = useSourceKinds,
             FindSource = text => sources.Value.FirstOrDefault(source => string.Equals(source, text, StringComparison.OrdinalIgnoreCase))
                 ?? (localized ? sources.Value.FirstOrDefault(source => string.Equals(SourceLabel(source), text, StringComparison.OrdinalIgnoreCase)) : null),
             FindBoards = board => boards.Value.Where(pair => string.Equals(pair.Board, board, StringComparison.OrdinalIgnoreCase)).ToArray(),

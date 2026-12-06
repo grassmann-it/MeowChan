@@ -36,7 +36,7 @@ namespace MeowChan.DesktopSmoke;
 internal static partial class MediaPageChecks
 {
     private const int StabilityThreads = 20, StabilityFilesPerThread = 55;
-    private static readonly double[] CaptureWidths = [760, 920, 1099, 1100, 1440, 1920];
+    private static readonly double[] CaptureWidths = [760, 800, 920, 1099, 1100, 1280, 1440, 1920];
     private static readonly double[] SweepRowWidths = [616, 640, 700, 760, 800, 869, 870, 900, 949, 950, 1000, 1075, 1099, 1100, 1200, 1416, 1680, 1896];
 
     internal static string? HeaderCaptureDirectory => Environment.GetEnvironmentVariable("MEOWCHAN_MEDIA_HEADER_CAPTURES") is { Length: > 0 } directory ? directory : null;
@@ -116,7 +116,7 @@ internal static partial class MediaPageChecks
                 {
                     Texts.SetLanguage(info.Code);
                     await Dispatcher.UIThread.InvokeAsync(page.UpdateLayout, DispatcherPriority.Background);
-                    await UntilAsync(() => AutomationName(sort) == Texts.T("media.sort"));
+                    await UntilAsync(() => AutomationName(sort) == Texts.T("media.sort.by"));
                     await SetToolbarRowWidthAsync(window, page, target);
                     HeaderBounds bounds = MeasureHeaderBounds(page, search, filters, order, direction, buttons);
                     Require(Same(bounds.Row, target) && page.ToolbarLevel == MediaToolbarLayout.For(bounds.Row),
@@ -124,15 +124,17 @@ internal static partial class MediaPageChecks
                     RecordHeaderBounds(table, info.Code + "-sweep-" + target.ToString(CultureInfo.InvariantCulture), "none", bounds);
                     if (bounds.Gap < MediaToolbarLayoutGroupGap - 0.5)
                         failures.Add("(b) " + info.Code + " row " + F(bounds.Row) + " (" + bounds.Level + "): filters to order gap " + F(bounds.Gap) + " < " + MediaToolbarLayoutGroupGap);
-                    if (bounds.SortRight > bounds.Row + 0.5)
-                        failures.Add("(b) " + info.Code + " row " + F(bounds.Row) + " (" + bounds.Level + "): the order runs out of the row at " + F(bounds.SortRight));
+                    if (bounds.SearchW < 239.5 || bounds.SearchW > 690.5 || (target == 1896 && !Same(bounds.SearchW, 690)))
+                        failures.Add(info.Code + " row " + F(bounds.Row) + ": search width must stay between 240 and 690 DIP and reach its cap.");
+                    if (!Same(bounds.SortRight, bounds.Row))
+                        failures.Add("(b) " + info.Code + " row " + F(bounds.Row) + " (" + bounds.Level + "): the sort direction misses the raster edge at " + F(bounds.SortRight));
                     if (!tags.IsEffectivelyVisible || !media.IsEffectivelyVisible || !more.IsEffectivelyVisible
                         || tags.Parent is not SidebarToggleGroup group || !ReferenceEquals(media.Parent, group)
-                        || group.Parent is not StackPanel right || !ReferenceEquals(more.Parent, right)
-                        || Math.Abs(X(media, row) - X(tags, row) - tags.Bounds.Width - group.Spacing) > 1
-                        || Math.Abs(X(more, row) - X(group, row) - group.Bounds.Width - right.Spacing) > 1
-                        || Math.Abs(X(more, row) + more.Bounds.Width - bounds.Row) > 1)
-                        failures.Add(info.Code + " row " + F(bounds.Row) + ": Tag list and Media sidebar must keep the group spacing and sit directly before right-aligned More.");
+                        || !ReferenceEquals(group.Parent, order.Parent) || !ReferenceEquals(more.Parent?.Parent, C<Control>(page, "MediaTitleBar"))
+                        || !Same(X(media, row), X(tags, row) + tags.Bounds.Width + group.Spacing)
+                        || X(group, row) + group.Bounds.Width > X(order, row))
+                        failures.Add(info.Code + " row " + F(bounds.Row) + ": the panel toggles must precede sorting and the page menu must stay in the title.");
+
                 }
             }
             Console.WriteLine($"SMOKE media toolbar width sweep measured {table.Count} language/width cells over {page.Tiles.Count} tiles in {elapsed.Elapsed.TotalSeconds:F1}s.");
@@ -149,9 +151,9 @@ internal static partial class MediaPageChecks
     private static async Task CheckSelectionOverflowFocusAsync(MediaPage page)
     {
         const int narrow = 560, wide = 1440;
-        const string copyId = "media.selection.copy-table", exportId = "media.selection.export";
+        const string galleryId = "media.selection.gallery";
         Control row = C<Control>(page, "MediaSelectionRow");
-        Button copy = C<Button>(page, "MediaSelectionCopyTable"), export = C<Button>(page, "MediaSelectionExport");
+        Button gallery = C<Button>(page, "MediaSelectionGallery");
         Button more = C<Button>(page, "MediaSelectionMore");
         Button clear = C<Button>(page, "MediaSelectionClear");
         async Task LayoutAsync(int width)
@@ -164,39 +166,24 @@ internal static partial class MediaPageChecks
         Texts.SetLanguage("en");
         page.Grid.Selection.SelectRange(0, 1);
         await LayoutAsync(wide);
-        Require(copy.IsEffectivelyVisible && copy.Focus(NavigationMethod.Tab), "The wide selection row must let Copy as table take focus.");
+        Require(gallery.IsEffectivelyVisible && gallery.Focus(NavigationMethod.Tab), "A wide multi-selection must let Gallery take focus.");
         await LayoutAsync(narrow);
-        Require(!copy.IsEffectivelyVisible && page.SelectionMoreIds.Contains(copyId) && more.IsFocused && more.Flyout?.IsOpen == false,
-            "At 560 DIP the displaced Copy as table must hand keyboard focus to the closed selection More.");
+        Require(!gallery.IsEffectivelyVisible && page.SelectionMoreIds.Contains(galleryId) && more.IsFocused && more.Flyout?.IsOpen == false,
+            "At 560 DIP the displaced Gallery must hand keyboard focus to the closed selection menu.");
         await LayoutAsync(wide);
-        Require(copy.IsFocused, "When Copy as table returns inline it must recover focus from the closed selection More.");
+        Require(gallery.IsFocused, "When Gallery returns inline it must recover focus from the closed menu.");
 
         await LayoutAsync(narrow);
         Require(more.IsFocused && clear.Focus(NavigationMethod.Tab), "At narrow width Clear must remain manually focusable.");
         await LayoutAsync(wide);
-        Require(clear.IsFocused && copy.IsEffectivelyVisible, "A deliberate focus move to Clear must survive widening.");
-
-        // Find the narrowest English row that fits Export. Copy stays under More at this boundary.
-        int lower = 360, upper = wide;
-        while (upper - lower > 1)
-        {
-            int middle = lower + (upper - lower) / 2;
-            await LayoutAsync(middle);
-            if (export.IsEffectivelyVisible) upper = middle;
-            else lower = middle;
-        }
-        await LayoutAsync(upper);
-        Require(export.IsEffectivelyVisible && page.SelectionMoreIds.Contains(copyId) && export.Focus(NavigationMethod.Tab),
-            "At the English fit boundary Export must take focus while Copy as table stays under More.");
-        Texts.SetLanguage("de");
-        await LayoutAsync(upper);
-        Require(Equals(export.Content, Texts.T("media.selection.export")) && !export.IsEffectivelyVisible
-            && page.SelectionMoreIds.Contains(exportId) && more.IsFocused, "German must move Export and its focus to More at the same measured width.");
-        Texts.SetLanguage("en");
-        await LayoutAsync(upper);
-        Require(export.IsFocused && more.IsEffectivelyVisible && page.Grid.Selection.Count == 2,
-            "Returning to English must restore Export focus while More and the selection remain.");
-        Console.WriteLine($"SMOKE media selection overflow focus: {narrow}/{wide} DIP, EN/DE at {upper} DIP, closed More restores the command and respects explicit focus.");
+        Require(clear.IsFocused && gallery.IsEffectivelyVisible, "A deliberate focus move to Clear must survive widening.");
+        MenuFlyout menu = (MenuFlyout)more.Flyout!;
+        menu.ShowAt(more);
+        Require(menu.IsOpen, "The selection menu must open at 1440 DIP.");
+        page.Grid.Selection.Select(2);
+        Require(!menu.IsOpen, "Changing the selection must close a menu opened for the previous selection.");
+        page.Grid.Selection.Clear();
+        Require(!row.IsEffectivelyVisible, "Clearing the selection hides its entire toolbar.");
     }
 
     private static Button[] HeaderProbeButtons(MediaPage page) =>
@@ -327,7 +314,6 @@ internal static partial class MediaPageChecks
                     || X(selectionCount, selectionRow) + selectionCount.Bounds.Width > X(clear, selectionRow)
                     || X(actions, selectionRow) + actions.Bounds.Width > X(selectionEnd, selectionRow)
                     || !Same(X(actions, selectionRow), 0)
-                    || !Equals(clear.Content, Texts.T("media.selection.clear.short"))
                     || AutomationName(clear) != Texts.T("media.selection.clear"))
                     failures.Add("(e) " + cell + " " + state + ": selection actions, count and compact Clear are not in their expected left-to-right order.");
                 CheckGridTop(cell, state, gridTopNone);
@@ -359,7 +345,7 @@ internal static partial class MediaPageChecks
                 window.RequestedThemeVariant = theme == "Dark" ? ThemeVariant.Dark : ThemeVariant.Light;
                 if (Texts.Language != code) Texts.SetLanguage(code);
                 await SetWindowWidthAsync(width);
-                await UntilAsync(() => AutomationName(C<Control>(page, "MediaSort")) == Texts.T("media.sort"));
+                await UntilAsync(() => AutomationName(C<Control>(page, "MediaSort")) == Texts.T("media.sort.by"));
                 string cell = code + "-" + theme + "-" + width.ToString(CultureInfo.InvariantCulture);
                 await SelectAsync(0);
                 HeaderBounds none = Measure(); Record(cell, "none", none); double gridTopNone = GridTop(); Capture("header-" + cell + "-none");
@@ -370,18 +356,19 @@ internal static partial class MediaPageChecks
                 await SelectAsync(1);
                 HeaderBounds one = Measure(); Record(cell, "one", one); RequireOneLine(cell, "one", gridTopNone); Capture("header-" + cell + "-one");
                 if (width == 1920)
-                    Require(copyTable.IsEffectivelyVisible && buttons[3].IsEffectivelyVisible && addAlbum.IsEffectivelyVisible
-                        && !selectionMore.IsEffectivelyVisible && page.SelectionMoreIds.Count == 0,
-                        cell + ": Copy, Export and Add to album must be inline with no empty More when they fit.");
-                if (width == 760)
-                    Require(selectionMore.IsEffectivelyVisible && page.SelectionMoreIds.Contains("media.selection.copy-table"),
-                        cell + ": a compact width must offer its displaced table action through More.");
-                bool galleryInlineWithOne = gallery.IsEffectivelyVisible && gallery.IsEnabled;
+                    Require(!copyTable.IsEffectivelyVisible && !buttons[3].IsEffectivelyVisible && !addAlbum.IsEffectivelyVisible
+                        && selectionMore.IsEffectivelyVisible && actions.Children.Count(child => child.IsEffectivelyVisible) == 4,
+                        cell + ": three direct actions lead the row and secondary commands remain in the selection menu.");
+                if (width is 760 or 800)
+                    Require(selectionMore.IsEffectivelyVisible && page.SelectionMoreIds.Contains("media.selection.copy-table")
+                        && gallery.IsEffectivelyVisible && gallery.Classes.Contains("primary"),
+                        cell + ": a compact single selection must prioritize the Gallery and offer the table in the menu.");
+                Require(!matchScope.IsEffectivelyVisible, cell + ": the selection row must not include the result scope.");
+                await SelectAsync(2);
+                Require(page.SelectionMoreIds.Contains("media.selection.contact-sheet"), cell + ": the secondary actions remain reachable.");
                 await SelectAsync(12);
                 HeaderBounds twelve = Measure(); Record(cell, "twelve", twelve); RequireOneLine(cell, "twelve", gridTopNone); Capture("header-" + cell + "-twelve");
-                if (width == 760 && code == "de")
-                    Require(galleryInlineWithOne && gallery.IsEffectivelyVisible && gallery.IsEnabled,
-                        cell + ": the required Gallery action must stay inline with both one and twelve selected items.");
+                Require(buttons[0].IsEffectivelyVisible && buttons[0].Classes.Contains("primary"), cell + ": selecting several tiles prioritizes the queue.");
                 await SelectAsync(1);
                 double gridTopOne = GridTop();
                 holding = true;
@@ -419,7 +406,7 @@ internal static partial class MediaPageChecks
             }
 
             foreach (double width in CaptureWidths)
-                foreach (string code in width is 760 or 1440 ? new[] { "en", "de" } : new[] { "en" })
+                foreach (string code in width is 800 or 1280 or 1920 ? new[] { "en", "de", "fr" } : new[] { "en" })
                     foreach (string theme in new[] { "Light", "Dark" })
                         await StatesAsync(code, theme, width);
             window.RequestedThemeVariant = ThemeVariant.Light;
@@ -451,7 +438,7 @@ internal static partial class MediaPageChecks
                 await page.PresentTask.WaitAsync(Deadline);
                 await SettleAsync();
                 string countText = StabilityFilesPerThread.ToString("N0", Texts.Culture);
-                string filteredScope = Texts.T("media.matches.taggable", countText, countText);
+                string filteredScope = Texts.T("media.matches.summary", countText, countText);
                 Require(chipRow.IsEffectivelyVisible && matchScope.IsEffectivelyVisible && matchScope.Text == filteredScope && tagMatches.IsEnabled,
                     code + ": the applied query must show its own filtered taggable count and its filter chip.");
 
@@ -469,6 +456,8 @@ internal static partial class MediaPageChecks
                     string cell = "matches-" + code + "-" + level.ToString().ToLowerInvariant();
                     Require(page.TagSidebar.IsEffectivelyVisible && page.IsPanelShown && page.ToolbarLevel == level,
                         cell + ": the stage must follow the actual center width with both sidebars open.");
+                    Require(Same(X(direction, page) + direction.Bounds.Width, X(gridCard, page) + gridCard.Bounds.Width),
+                        cell + ": the sort direction must end at the actual raster edge.");
                     foreach (int count in new[] { 0, 1, 12 })
                     {
                         await SelectAsync(count);
@@ -479,12 +468,8 @@ internal static partial class MediaPageChecks
                         if (count > 0)
                         {
                             RequireOneLine(cell, count.ToString(CultureInfo.InvariantCulture), baseline);
-                            if (visible)
-                                Require(!statusRow.IsEffectivelyVisible && X(matchScope, page) >= X(actions, page) + actions.Bounds.Width
-                                    && X(matchScope, page) + matchScope.Bounds.Width <= X(selectionEnd, page)
-                                    && Same(matchScope.TranslatePoint(new Point(0, matchScope.Bounds.Height / 2), page)!.Value.Y,
-                                        actions.TranslatePoint(new Point(0, actions.Bounds.Height / 2), page)!.Value.Y),
-                                    cell + ": the full match count should fit between the actions and the trailing group.");
+                            Require(!visible && !statusRow.IsEffectivelyVisible && matchScope.GetVisualAncestors().Contains(statusRow),
+                                cell + ": the result caption must stay in the result row while a selection is active.");
                         }
                         Console.WriteLine("SMOKE media matches " + System.Text.Json.JsonSerializer.Serialize(new
                         {
@@ -492,11 +477,12 @@ internal static partial class MediaPageChecks
                             matches = page.StampScopeTotal, taggable = countText, captionVisible = visible
                         }));
                         Capture(cell + "-" + count.ToString(CultureInfo.InvariantCulture));
-                        if (native != null && level == MediaToolbarLayout.Level.Wide && count == 1 && copyTable.IsEffectivelyVisible)
+                        if (native != null && level == MediaToolbarLayout.Level.Wide && count == 1)
                         {
-                            Require(copyTable.Focus(NavigationMethod.Tab), code + ": the last inline action must be keyboard reachable.");
+                            Button last = actions.Children.OfType<Button>().Last(button => button.IsEffectivelyVisible && button != selectionMore);
+                            Require(last.Focus(NavigationMethod.Tab), code + ": the last inline action must be keyboard reachable.");
                             await native.KeyAsync(MediaNativeInput.Tab);
-                            await UntilAsync(() => clear.IsFocused);
+                            await UntilAsync(() => selectionMore.IsFocused);
                         }
                     }
                 }
@@ -665,7 +651,7 @@ internal static partial class MediaPageChecks
 
             table.AddRange(sweepTable);
             Texts.SetLanguage("en");
-            await UntilAsync(() => AutomationName(C<Control>(page, "MediaSort")) == Texts.T("media.sort"));
+            await UntilAsync(() => AutomationName(C<Control>(page, "MediaSort")) == Texts.T("media.sort.by"));
 
             // PKG-A evidence: selection counts are independent of window widths. The minimum
             // supported shell client width is 760 dip (MainWindow.axaml), not the 640-dip stress width.
@@ -846,7 +832,7 @@ internal static partial class MediaPageChecks
         });
         // Under the rating order a new rating moves a tile from the end to the front: every tile after it shifts by one.
         ComboBox sort = C<ComboBox>(page, "MediaSort");
-        sort.SelectedIndex = (int)MediaLibrarySort.Rating;
+        sort.SelectedItem = sort.Items.OfType<MediaPage.SortChoice>().Single(choice => choice.Value == MediaLibrarySort.Rating);
         await page.PresentTask.WaitAsync(Deadline);
         await settle();
         await CheckAsync("rating", selectedOnScreen: true, reordered: true, () =>
@@ -856,7 +842,7 @@ internal static partial class MediaPageChecks
             page.RefreshUserData();
             return page.PresentTask;
         });
-        sort.SelectedIndex = (int)MediaLibrarySort.ByThread;
+        sort.SelectedItem = sort.Items.OfType<MediaPage.SortChoice>().Single(choice => choice.Value == MediaLibrarySort.Captured);
         await page.PresentTask.WaitAsync(Deadline);
         await settle();
         // The archive captured a newer thread since the last visit: the rebuilt index puts its 7 tiles in front of everything.

@@ -34,7 +34,7 @@ public sealed partial class MediaPage
     // "+ Filter": the picker over every field (types, sounds, sources, boards, ratings, flags and the own tags), behind the last chip.
     private readonly FilterTermPicker _filterAdd = new() { Name = "MediaFilterAdd" };
     // A filter that matches nothing offers the way back in the empty grid as well.
-    private readonly Button _emptyReset = new() { Name = "MediaEmptyReset", IsVisible = false };
+    private readonly Button _emptyReset = new() { Name = "MediaEmptyReset", IsVisible = false, Classes = { "primary" } };
     private readonly Button _emptySearchInArchive = new() { Name = "MediaEmptySearchInArchive", IsVisible = false };
     private ContextMenuHost? _filterChipRowMenu;
     private string[] _renderedChips = Array.Empty<string>();
@@ -187,8 +187,9 @@ public sealed partial class MediaPage
                 return (Texts.T("media.filter.orientation." + term.Value), null);
             case MediaFilterField.Sound:
                 return (Texts.T(term.Value == "with" ? "media.filter.sound.with" : "media.filter.sound.without"), null);
-            case MediaFilterField.Source:
-                return (Texts.T(term.Exclude ? "media.filter.sourceExcludeChip" : "archive.sourceChip", SourceLabel(term.Value)), SourceLabel(term.Value));
+            case MediaFilterField.Source or MediaFilterField.SourceKind:
+                string source = SourceLabel(term);
+                return (Texts.T(term.Exclude ? "media.filter.sourceExcludeChip" : "archive.sourceChip", source), source);
             case MediaFilterField.Board:
                 string board = BoardLabel(term.Scope!, term.Value);
                 return (Texts.T(term.Exclude ? "media.filter.boardExcludeChip" : "archive.boardChip", board), board);

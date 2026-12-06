@@ -55,7 +55,7 @@ public sealed partial class MediaPage
     internal bool TryApplySavedFilter(SavedFilter filter)
     {
         if (_lifetime.IsCancellationRequested) return false;
-        var vocabulary = QueryVocabulary(out _, localized: false);
+        var vocabulary = QueryVocabulary(out _, localized: false, useSourceKinds: filter.UsesSourceKinds);
         var parsed = MediaFilterQuery.Parse(filter.QueryText, vocabulary);
         // Existing filters retain all their terms after a setting is lowered. Validate the complete filter against the core ceiling.
         var applied = MediaFilterQuery.Apply([], parsed, (_, _) => null);

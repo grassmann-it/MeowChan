@@ -131,18 +131,18 @@ public sealed class MediaFocusFullscreenTests : IDisposable
 
     // UX review 17.11.2026: the "Sort" label is a muted prefix inside the closed box (PrefixedComboBox), not a separate text in front of it.
     [Fact]
-    public void TheOrderBoxShowsAMutedSortPrefixInsideItWithTheSameAccessibleName()
+    public void TheOrderBoxShowsAMutedSortPrefixAndAnActionableAccessibleName()
     {
         string toolbar = Source("Desktop/Views/Media/MediaPage.Toolbar.cs"), sorting = Source("Desktop/Views/Media/MediaPage.Sorting.cs"),
             page = Source("Desktop/Views/Media/MediaPage.cs"), box = Source("Desktop/Controls/PrefixedComboBox.cs");
-        Assert.Contains("{ _filters, _shuffle, _sort, _sortDirection,", toolbar);
+        Assert.Contains("{ _sort, _sortDirection, _shuffle }", toolbar);
         Assert.Contains("private readonly PrefixedComboBox _sort = new() { Name = \"MediaSort\"", page);
         Assert.Contains("_sort.Prefix = Texts.T(\"media.sort\");", sorting);
-        Assert.Contains("AutomationProperties.SetName(_sort, _sort.Prefix);", sorting);
+        Assert.Contains("AutomationProperties.SetName(_sort, Texts.T(\"media.sort.by\"));", sorting);
         Assert.DoesNotContain("MediaSortLabel", sorting + toolbar + page);
         // The prefix goes with the Compact stage (N6) and whenever the row has no room for it; it is muted and not read twice by a screen reader.
-        Assert.Contains("MediaToolbarLayout.ShowsSortPrefix(_toolbarLevel,", toolbar);
-        Assert.Contains(": MediaToolbarLayout.ShowsSortLabel(_toolbarLevel);", toolbar);
+        Assert.Contains("if (!Fits()) ApplySortPrefix(false);", toolbar);
+        Assert.Contains("ApplySortPrefix(MediaToolbarLayout.ShowsSortLabel(_toolbarLevel));", toolbar);
         Assert.Contains("new DynamicResourceExtension(\"Workspace.Muted\")", box);
         Assert.Contains("AutomationProperties.SetAccessibilityView(_prefix, AccessibilityView.Raw);", box);
         Assert.Contains("SelectionBoxItemTemplate = new FuncDataTemplate<object?>", box); // the closed box only; the list shows the values
@@ -162,7 +162,7 @@ public sealed class MediaFocusFullscreenTests : IDisposable
         PageHeader titleBar = InMedia<PageHeader>(page, "MediaTitleBar");
         TextBlock title = Assert.Single(titleBar.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == Texts.T("media.title"));
         TextBlock subtitle = Assert.Single(page.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == Texts.T("media.subtitle"));
-        Button managed = InMedia<Button>(page, "MediaManagedImages");
+        Button managed = InMedia<Button>(page, "MediaMore");
         TextBlock counts = InMedia<TextBlock>(page, "MediaStatus"), focusText = InMedia<TextBlock>(page, "MediaFocusText");
         Control tools = InMedia<Control>(page, "MediaHeaderTools"), status = InMedia<Control>(page, "MediaHeaderStatus");
         Control selection = InMedia<Control>(page, "MediaSelectionRow");
@@ -255,7 +255,7 @@ public sealed class MediaFocusFullscreenTests : IDisposable
             await page.PresentTask;
             Border header = window.FindControl<Border>("WorkspaceTitleBarFrame")!;
             PageHeader titleBar = InMedia<PageHeader>(page, "MediaTitleBar");
-            Button managed = InMedia<Button>(page, "MediaManagedImages");
+            Button managed = InMedia<Button>(page, "MediaMore");
             AssertFooter(window, visible: true);
             Assert.True(header.IsEffectivelyVisible);
 
@@ -648,7 +648,7 @@ public sealed class MediaFocusFullscreenTests : IDisposable
             AssertFooter(window, visible: !mediaFocus);
             Assert.Equal(mediaFocus, page.IsFocusMode);
             Assert.Equal(mediaFocus ? 1 : 0, page.ActiveFilterCount);
-            Assert.Equal(!mediaFocus, InMedia<Button>(page, "MediaManagedImages").IsEffectivelyVisible);
+            Assert.Equal(!mediaFocus, InMedia<Button>(page, "MediaMore").IsEffectivelyVisible);
             return true;
 
             void Layout()

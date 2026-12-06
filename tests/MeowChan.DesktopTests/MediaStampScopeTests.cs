@@ -89,7 +89,7 @@ public sealed class MediaStampScopeTests
         Assert.Contains("media.toolbar.tag-all", page.HeaderMoreIds);
         page.ApplyWorkView(WorkView.Simple, viewChanged: true);
         TextBlock scope = ById<TextBlock>(page, "MediaMatchesScope");
-        Assert.Equal(Texts.T("media.matches.taggable", "3", "5"), scope.Text);
+        Assert.Equal(Texts.T("media.matches.summary", "5", "3"), scope.Text);
         Button more = ById<Button>(page, "MediaMore");
         Assert.True(more.IsEffectivelyVisible);
         page.SetFocusMode(true);
@@ -102,10 +102,10 @@ public sealed class MediaStampScopeTests
         ListBox grid = ById<ListBox>(page, "MediaGrid");
         Assert.Equal(2, grid.ItemCount);
         grid.SelectedIndex = 0;
-        Assert.Equal(Texts.T("media.matches.taggable", "2", "3"), scope.Text);
+        Assert.Equal(Texts.T("media.matches.summary", "3", "2"), scope.Text);
         Button selectionMore = ById<Button>(page, "MediaSelectionMore");
-        Assert.StartsWith(Texts.T("media.title") + " · ", AutomationProperties.GetName(more));
-        Assert.StartsWith(Texts.T("media.selection.exportScope") + " · ", AutomationProperties.GetName(selectionMore));
+        Assert.StartsWith(Texts.T("media.toolbar.pageMenu") + " · ", AutomationProperties.GetName(more));
+        Assert.StartsWith(Texts.T("media.selection.menu") + " · ", AutomationProperties.GetName(selectionMore));
         Assert.Contains("media.toolbar.tag-all", page.HeaderMoreIds);
         Assert.DoesNotContain("media.toolbar.tag-all", page.SelectionMoreIds);
 

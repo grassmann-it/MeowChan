@@ -161,10 +161,10 @@ public sealed class ReaderToolbarAppearanceTests
             var groups = page.ToolbarRow.Children.OfType<StackPanel>().ToArray();
             var end = Assert.Single(groups, item => item.Name == "MediaToolbarEnd");
             Assert.Equal(ActionToolBarPanel.ItemGap, end.Spacing);
-            var actions = groups.SelectMany(group => group.Children.OfType<Button>())
+            var actions = groups.SelectMany(group => group.GetVisualDescendants().OfType<Button>())
                 .Where(button => button is not ToggleButton && button.IsEffectivelyVisible).ToArray();
             Assert.Contains(page.LayoutButton, actions);
-            Assert.Contains(actions, button => button.Name == "MediaRefresh");
+            Assert.Contains(actions, button => button.Name == "MediaSortDirection");
             foreach (Button action in actions)
                 AssertFlatAction(action, action.Classes.Contains("icon-square") ? default : ActionPadding);
 

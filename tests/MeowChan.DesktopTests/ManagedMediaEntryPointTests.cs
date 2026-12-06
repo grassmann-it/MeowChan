@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
@@ -11,6 +12,7 @@ using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 using MeowChan.Import;
 using MeowChan.Lifecycle;
+using MeowChan.Tags;
 
 namespace MeowChan.DesktopTests;
 
@@ -31,30 +33,78 @@ public sealed class ManagedMediaEntryPointTests
         }, (_, _, _) => throw new InvalidOperationException("No media can be copied from an empty view."));
         try
         {
+            typeof(MediaPage).GetField("_snapshot", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .SetValue(page, new MediaLibrarySnapshot([], [], [], complete: true));
             page.IsAvailable = true;
             window.Show();
             window.Activate();
             Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
             Assert.Empty(page.Grid.Items);
-            Button open = Assert.Single(page.GetVisualDescendants().OfType<Button>(),
-                button => AutomationProperties.GetAutomationId(button) == "MediaManagedImages");
-            Assert.True(open.IsEffectivelyVisible && open.IsEffectivelyEnabled && HeaderBar.GetIsEnd(open));
-            Assert.False(open.Classes.Contains("ghost"));
-            Assert.NotNull(open.ContentTemplate);
+            Assert.False(page.ToolbarRow.IsEffectivelyVisible);
+            Button more = Assert.Single(page.GetVisualDescendants().OfType<Button>(),
+                button => AutomationProperties.GetAutomationId(button) == "MediaMore");
+            Assert.True(more.IsEffectivelyVisible && more.Focus(NavigationMethod.Tab));
+            MenuFlyout menu = Assert.IsAssignableFrom<MenuFlyout>(more.Flyout);
+            menu.ShowAt(more);
+            window.UpdateLayout();
+            MenuItem open = Assert.Single(menu.Items.OfType<MenuItem>(),
+                item => AutomationProperties.GetAutomationId(item) == "MediaManagedImages");
             Assert.Equal(Texts.T("media.managed.open") + "…", AutomationProperties.GetName(open));
             Assert.True(open.Focus(NavigationMethod.Tab));
             window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
             window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
             Assert.Equal(1, openings);
+            menu.Hide();
             page.IsAvailable = false;
-            Assert.False(open.IsEnabled);
+            menu.ShowAt(more);
+            Assert.False(Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Name == "MediaManagedImages").IsEnabled);
+
         }
         finally
         {
             window.Close();
             page.EndLifetime();
         }
+    });
+
+    [Fact]
+    public void LocalSourceQueryOpensOnlyMatchingManagedImages() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        ManagedMediaEntry keep = Image("keep.png");
+        ManagedMediaEntry discard = Image("discard.png");
+        IReadOnlySet<Guid>? opened = null;
+        MediaPage page = new(_ => throw new FileNotFoundException())
+        {
+            ReadManagedSource = _ => Task.FromResult<IReadOnlyList<ManagedMediaEntry>>([keep, discard]),
+            OpenManagedMatches = ids => { opened = ids; return Task.CompletedTask; }
+        };
+        Window window = new() { Content = page };
+        try
+        {
+            window.Show();
+            page.IsAvailable = true;
+            await page.ActivateAsync();
+            Button results = Assert.Single(page.GetVisualDescendants().OfType<Button>(), button => button.Name == "MediaManagedMatches");
+            Assert.True(page.TryApplySavedFilter(new SavedFilter(Guid.NewGuid(), "Local", "source:local source:meowchan-managed keep",
+                1, UsesSourceKinds: true)));
+            await page.PresentTask;
+            Assert.True(results.IsEffectivelyVisible);
+            results.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(keep.Id, Assert.Single(opened!));
+            Assert.True(page.TryApplySavedFilter(new SavedFilter(Guid.NewGuid(), "Remote", "-source:local", 1, UsesSourceKinds: true)));
+            await page.PresentTask;
+            Assert.False(results.IsVisible);
+        }
+        finally
+        {
+            window.Close();
+            page.EndLifetime();
+        }
+
+        static ManagedMediaEntry Image(string name) =>
+            new(Guid.NewGuid(), name, "image/png", 1, 1, new string('a', 64), 1, false, false, DateTimeOffset.UtcNow, null);
     });
 
     [Fact]
@@ -150,6 +200,16 @@ public sealed class ManagedMediaEntryPointTests
             Assert.Equal(ManagedMediaDialog.TabHeader(Texts.T("media.managed.trash"), 0), trashTab.Header);
             dialog.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
             await shown;
+
+            ManagedMediaDialog filtered = new(host, _ => throw new InvalidOperationException("Unexpected legacy trash."),
+                matching: new HashSet<Guid> { focused.Id });
+            Task filteredShown = filtered.ShowDialog(owner);
+            ListBox matchingImages = Find<ListBox>(filtered, "ManagedMediaImages");
+            await BooruTestSupport.WaitAsync(() => matchingImages.ItemCount == 1, "matching managed image loaded");
+            Assert.Equal(focused.Id, Assert.IsType<ManagedMediaEntry>(matchingImages.Items[0]).Id);
+            Assert.Single(Find<TabControl>(filtered, "ManagedMediaTabs").Items);
+            filtered.Close();
+            await filteredShown;
         }
         finally { owner.Close(); }
 

@@ -181,7 +181,7 @@ public sealed partial class MediaPage
     private void UpdateQueueActions(bool ready, string? reason)
     {
         bool wired = AddToTagQueue != null;
-        SetAction(_selQueue, ready && wired, reason, wired, "media.selection.queue.hint");
+        SetAction(_selQueue, ready && wired, reason, wired, "media.selection.queue.hint", command: "media.queue.add");
         string? allReason = !MatchProjectionReady ? Texts.T("media.selection.reason.building")
             : _tiles.Count == 0 ? Texts.T("media.queueAll.reason.none") : null;
         SetAction(_queueAll, allReason == null && wired && !_selectionBusy && !_lifetime.IsCancellationRequested, allReason, wired, "media.queueAll.hint");

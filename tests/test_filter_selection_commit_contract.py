@@ -63,9 +63,8 @@ class FilterSelectionCommitContractTests(unittest.TestCase):
                 "_soundFilter.SelectedIndex == 0 ? MediaFilterTermSet.WithoutField(terms, MediaFilterField.Sound)",
                 "MediaFilterTermSet.With(terms, MediaFilterTerm.Sound((MediaLibrarySoundFilter)_soundFilter.SelectedIndex))"),
             "_sourceFilter": (
-                "_sourceFilter.SelectedItem is not Choice { Summary: false } choice",
-                "choice.Value == null ? MediaFilterTermSet.WithoutField(terms, MediaFilterField.Source, exclude: false)",
-                "MediaFilterTermSet.With(terms, MediaFilterTerm.Source(choice.Value))"),
+                "_sourceFilter.SelectedItem is not SourceChoice { Summary: false } choice",
+                "EditTerms(terms => SelectSource(terms, choice))"),
             "_boardFilter": (
                 "_boardFilter.SelectedItem is not BoardChoice { Summary: false } choice",
                 "choice is { Board: { } board, Source: { } source } ? MediaFilterTermSet.With(terms, MediaFilterTerm.Board(source, board))",
@@ -83,6 +82,11 @@ class FilterSelectionCommitContractTests(unittest.TestCase):
             for fragment in fragments:
                 with self.subTest(control=control, fragment=fragment):
                     self.assertIn(fragment, handler)
+        source_choice = section(self.media, "private IReadOnlyList<MediaFilterTerm> SelectSource(", "private static string SourceLabel(")
+        self.assert_ordered(source_choice,
+                            "terms.Where(term => term.Exclude || term.Field is not (MediaFilterField.Source or MediaFilterField.SourceKind))",
+                            "if (choice.Term is not { } term) return next;",
+                            "return MediaFilterTermSet.With(next, term);")
         for control, field in (("_favoritesOnly", "Favorite"), ("_withoutMediaTags", "Untagged"), ("_missing", "Missing")):
             with self.subTest(control=control):
                 self.assertIn(f"WireFlag({control}, MediaFilterField.{field});", row)

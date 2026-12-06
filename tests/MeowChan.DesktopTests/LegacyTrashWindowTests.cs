@@ -138,7 +138,11 @@ public sealed class LegacyTrashWindowTests
 
             async Task<(Window Managed, Window Bin, Button Restore)> OpenBinAsync()
             {
-                Click(Find<Button>(page, "MediaManagedImages"));
+                Button more = Find<Button>(page, "MediaMore");
+                MenuFlyout menu = Assert.IsAssignableFrom<MenuFlyout>(more.Flyout);
+                menu.ShowAt(more);
+                Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Name == "MediaManagedImages").Command!.Execute(null);
+                menu.Hide();
                 Window managed = await PromptAsync(main, "ManagedMediaDialog");
                 Find<TabControl>(managed, "ManagedMediaTabs").SelectedIndex = 1;
                 Button open = Find<Button>(managed, "OpenLegacyTrash");

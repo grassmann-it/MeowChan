@@ -1,9 +1,14 @@
 using System.Text.Json;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
 using MeowChan.Gallery;
+using MeowChan.Persistence;
 
 namespace MeowChan.DesktopTests;
 
@@ -11,6 +16,7 @@ namespace MeowChan.DesktopTests;
 // of the new chip exists in every language. What needs the Avalonia platform (the controls themselves, the reversed order on the
 // page, moving tools under More) is checked by the media-sort-toolbar smoke; the runtime sort semantics live in the core tests
 // (MediaLibrarySortDeterminismTests, MediaLibraryUserOrderTests).
+[Collection("Localization")]
 public sealed class MediaSortToolbarContractTests
 {
     [Theory]
@@ -148,282 +154,123 @@ public sealed class MediaSortToolbarContractTests
     public void TheToolbarLevelFollowsThePageWidth(double width, string expected) =>
         Assert.Equal(Enum.Parse<MediaToolbarLayout.Level>(expected), MediaToolbarLayout.For(width));
 
-    [Fact]
-    public void ANarrowRowMovesTheLessImportantToolsUnderMoreAndNeverTheOrderTheSearchOrTheFilterToggle()
-    {
-        Assert.Empty(MediaToolbarLayout.MovedUnderMore(MediaToolbarLayout.Level.Wide));
-        // N6: Reduced moves the three first tools; Compact adds the Layout menu and drops the "Sort" prefix.
-        Assert.Equal(["media.toolbar.focus", "media.toolbar.refresh", "media.toolbar.shuffle"], MediaToolbarLayout.MovedUnderMore(MediaToolbarLayout.Level.Reduced));
-        Assert.Equal(["media.toolbar.focus", "media.toolbar.refresh", "media.toolbar.shuffle", "media.toolbar.layout"], MediaToolbarLayout.MovedUnderMore(MediaToolbarLayout.Level.Compact));
-        Assert.False(MediaToolbarLayout.IsMovedUnderMore(MediaToolbarLayout.Level.Reduced, "media.toolbar.layout"));
-        Assert.True(MediaToolbarLayout.IsMovedUnderMore(MediaToolbarLayout.Level.Compact, "media.toolbar.layout"));
-        Assert.True(MediaToolbarLayout.ShowsSortLabel(MediaToolbarLayout.Level.Wide) && MediaToolbarLayout.ShowsSortLabel(MediaToolbarLayout.Level.Reduced));
-        Assert.False(MediaToolbarLayout.ShowsSortLabel(MediaToolbarLayout.Level.Compact));
-        foreach (MediaToolbarLayout.Level level in new[] { MediaToolbarLayout.Level.Reduced, MediaToolbarLayout.Level.Compact })
-        {
-            Assert.All(MediaToolbarLayout.MovedUnderMore(level), id => Assert.True(MediaToolbarLayout.IsMovedUnderMore(level, id)));
-            foreach (string kept in new[] { "media.sort", "media.search", "media.filter.toggle", "media.toolbar.more", "media.toolbar.export-all", "media.toolbar.tag-list", "media.toolbar.panel", null })
-                Assert.False(MediaToolbarLayout.IsMovedUnderMore(level, kept), kept);
-        }
-        Assert.False(MediaToolbarLayout.IsMovedUnderMore(MediaToolbarLayout.Level.Wide, "media.toolbar.refresh"));
-        Assert.False(MediaToolbarLayout.IsMovedUnderMore(MediaToolbarLayout.Level.Wide, "media.toolbar.focus"));
-        // Every id that can move is a policy row of the media page that the view puts under More as well, so it has a place and an order there.
-        Assert.All(MediaToolbarLayout.MovedUnderMore(MediaToolbarLayout.Level.Compact), id =>
-        {
-            Desktop.WorkViews.WorkViewEntry entry = Desktop.WorkViews.WorkViewPolicy.Get(id);
-            Assert.Equal(Desktop.WorkViews.WorkViewPage.Media, entry.Page);
-            Assert.True(entry.OverflowOrder > 0);
-        });
-    }
-
-    // Tom (15.11.2026): More is shown only while something sits under it, and its menu holds exactly those tools. Export all and the saved-ratings
-    // manager are under More in every view, so the standard page keeps the button at every width; a tool the view leaves out is in no menu.
     [Theory]
-    [InlineData("Wide", false)]
-    [InlineData("Reduced", true)]
-    [InlineData("Compact", true)]
-    public void AToolOfTheRowSitsUnderMoreWhenTheViewOrTheWidthPutsItThere(string levelName, bool movedByWidth)
-    {
-        MediaToolbarLayout.Level level = Enum.Parse<MediaToolbarLayout.Level>(levelName);
-        // A button the view shows directly leaves the row only with the width.
-        Assert.Equal(movedByWidth, MediaToolbarLayout.IsUnderMore(level, "media.toolbar.focus", Presence.Direct));
-        // The view's own overflow is under More at every width; a tool the view leaves out entirely is under it at none.
-        Assert.True(MediaToolbarLayout.IsUnderMore(level, "media.toolbar.export-all", Presence.Overflow));
-        Assert.False(MediaToolbarLayout.IsUnderMore(level, "media.toolbar.focus", Presence.Hidden));
-        Assert.False(MediaToolbarLayout.IsUnderMore(level, "media.toolbar.export-all", Presence.Hidden));
-        // The order, the search and the filter toggle are never under More.
-        foreach (string kept in new[] { "media.sort", "media.search", "media.filter.toggle" })
-            Assert.False(MediaToolbarLayout.IsUnderMore(level, kept, Presence.Required), kept);
-    }
+    [InlineData(800, 82, 280, true)]
+    [InlineData(1280, 100, 440, true)]
+    [InlineData(1920, 100, 520, true)]
+    [InlineData(616, 42, 244, true)]
+    [InlineData(616, 74, 280, false)]
+    [InlineData(316, 42, 244, false)]
+    public void FitUsesTheMeasuredQueryAndViewGroups(double width, double query, double view, bool fits) =>
+        Assert.Equal(fits, MediaToolbarLayout.Fits(width, query, view));
 
     [Fact]
-    public void MoreIsEmptyOnlyWhenNoToolIsUnderItAtTheWidthAndInTheView()
-    {
-        string[] header = ["media.toolbar.tag-list", "media.toolbar.layout", "media.toolbar.panel", "media.toolbar.focus", "media.toolbar.refresh", "media.toolbar.shuffle",
-            "media.toolbar.booru", "media.toolbar.queue-walk", "media.toolbar.tagging-page", "media.toolbar.queue-all", "media.toolbar.folders",
-            "media.toolbar.export-all", "media.toolbar.size-overview", "media.toolbar.manage-ratings"];
-        string[] Under(MediaToolbarLayout.Level level, WorkView view) => header
-            .Where(id => MediaToolbarLayout.IsUnderMore(level, id, WorkViewPolicy.Resolve(id, view))).ToArray();
-        foreach (WorkView view in WorkViewSetting.All)
-        {
-            // The standard tool set: the two entries that live under More in every view keep the button at every width ...
-            foreach (MediaToolbarLayout.Level level in Enum.GetValues<MediaToolbarLayout.Level>())
-                Assert.Contains("media.toolbar.export-all", Under(level, view));
-            // ... and the width adds the tools of its stage on top of what the view holds back, never fewer.
-            foreach (string moved in MediaToolbarLayout.MovedUnderMore(MediaToolbarLayout.Level.Reduced))
-                Assert.Contains(moved, Under(MediaToolbarLayout.Level.Reduced, view));
-            foreach (string moved in MediaToolbarLayout.MovedUnderMore(MediaToolbarLayout.Level.Compact))
-                Assert.Contains(moved, Under(MediaToolbarLayout.Level.Compact, view));
-            Assert.True(Under(MediaToolbarLayout.Level.Wide, view).Length <= Under(MediaToolbarLayout.Level.Reduced, view).Length);
-            Assert.True(Under(MediaToolbarLayout.Level.Reduced, view).Length <= Under(MediaToolbarLayout.Level.Compact, view).Length);
-        }
-        // A tool set whose entries the view shows directly or leaves out has nothing under More on a wide row: the button is not shown there,
-        // and it appears with the first tool the width moves.
-        Assert.False(header.Any(id => MediaToolbarLayout.IsUnderMore(MediaToolbarLayout.Level.Wide, id, Presence.Direct)));
-        Assert.False(header.Any(id => MediaToolbarLayout.IsUnderMore(MediaToolbarLayout.Level.Compact, id, Presence.Hidden)));
-        Assert.True(header.Any(id => MediaToolbarLayout.IsUnderMore(MediaToolbarLayout.Level.Reduced, id, Presence.Direct)));
-    }
-
-    // The button is shown from the same list its menu is filled from; opening it with nothing in it closes the bare frame again.
-    [Fact]
-    public void TheMoreButtonAndItsMenuComeFromOneListAndNoEmptyMenuStaysOpen()
-    {
-        string view = Source("Desktop/Views/Media/MediaPage.WorkView.cs");
-        Assert.Contains("_headerActionsMovedByWidth.Contains(control)", view);
-        Assert.Contains("WorkViewPolicy.Resolve(id, _workView)", view);
-        Assert.Contains("UpdateMore(_more, HeaderOverflow())", view);
-        Assert.Contains("more.IsVisible = items.Count > 0;", view);
-        foreach (string more in new[] { "_more", "_selMore" })
-        {
-            Assert.Contains($"UpdateMore({more}, items);", view);
-            Assert.Contains($"FillMore((MenuFlyout){more}.Flyout!, items);", view);
-            Assert.Contains($"{more}.IsVisible = false;", view);
-            Assert.Contains($"Dispatcher.UIThread.Post(() => {more}.Flyout?.Hide());", view);
-        }
-    }
-
-    [Fact]
-    public void OnlyTheCompactRowShrinksTheCriterionAndTheSearchNeverGetsNarrowerThanItsMinimum()
-    {
-        // The search keeps its minimum in every stage (the tools leave the row instead); only the criterion has a narrow minimum.
-        foreach (MediaToolbarLayout.Level level in Enum.GetValues<MediaToolbarLayout.Level>())
-            Assert.Equal(MediaToolbarLayout.SearchMinWidth, MediaToolbarLayout.SearchMin(level));
-        Assert.Equal(MediaToolbarLayout.SortMinWidth, MediaToolbarLayout.SortMin(MediaToolbarLayout.Level.Wide));
-        Assert.Equal(MediaToolbarLayout.SortMinWidth, MediaToolbarLayout.SortMin(MediaToolbarLayout.Level.Reduced));
-        Assert.Equal(MediaToolbarLayout.NarrowSortMinWidth, MediaToolbarLayout.SortMin(MediaToolbarLayout.Level.Compact));
-        Assert.True(MediaToolbarLayout.NarrowSortMinWidth > 0 && MediaToolbarLayout.NarrowSortMinWidth < MediaToolbarLayout.SortMinWidth);
-        Assert.True(MediaToolbarLayout.CompactWidth < MediaToolbarLayout.ReducedWidth);
-        Assert.True(MediaToolbarLayout.SearchMaxWidth >= MediaToolbarLayout.SearchMinWidth);
-    }
-
-    // Tom (15.11.2026): the search used to stop at 480 dip and left a hole between "Filters" and the order on a wide window. It fills the free
-    // width from 240 dip up to a fixed cap; UX review 17.11.2026: the cap no longer follows the selection line under it (690 dip, the search and the
-    // filter toggle then stand as one deliberate group at 1920 dip), and the free-space column keeps the group gap before the order.
-    [Fact]
-    public void TheSearchFillsTheFreeWidthFrom240To690DipAndTheSpacerKeepsTheGroupGap()
+    public void TheCompactToolbarShrinksOnlyTheSortCriterion()
     {
         Assert.Equal(240, MediaToolbarLayout.SearchMinWidth);
         Assert.Equal(690, MediaToolbarLayout.SearchMaxWidth);
         Assert.Equal(24, MediaToolbarLayout.GroupGap);
-        string toolbar = Source("Desktop/Views/Media/MediaPage.Toolbar.cs");
-        // Search column (star, fixed cap) | filter toggle | free space (at least the group gap) | the order | view tools; no fixed width for the search.
-        Assert.Matches("ColumnDefinitions\\(\"\\d+\\*,Auto,\\*,Auto,Auto\"\\)", toolbar);
-        Assert.Contains("Name = \"MediaToolbarQuery\"", toolbar);
-        Assert.Contains("Name = \"MediaToolbarSort\"", toolbar);
-        Assert.Contains("Avalonia.Controls.Grid.SetColumn(order, 3)", toolbar);
-        Assert.Contains("Avalonia.Controls.Grid.SetColumn(right, 4)", toolbar);
-        Assert.Contains("Name = \"MediaToolbarEnd\"", toolbar);
-        Assert.Contains("tools.ColumnDefinitions[0].MaxWidth = MediaToolbarLayout.SearchMaxWidth;", toolbar);
-        Assert.Contains("tools.ColumnDefinitions[2].MinWidth = MediaToolbarLayout.GroupGap;", toolbar);
-        Assert.Contains("ColumnDefinitions[0].MinWidth = _nameFilter.MinWidth", toolbar);
-        // The tools in visual order: the filter toggle first, then the shuffle, the criterion (its "Sort" is a prefix inside it), the direction, and More last.
-        var group = System.Text.RegularExpressions.Regex.Match(toolbar, "foreach \\(Control control in new Control\\[\\] \\{([^}]*)\\}\\)");
-        Assert.True(group.Success, "BuildToolbar changed shape.");
-        string[] order = group.Groups[1].Value.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-        Assert.Equal("_filters", order[0]);
-        Assert.Equal(["_filters", "_shuffle", "_sort", "_sortDirection", "_refresh"], order[..5]);
-        Assert.Equal("_more", order[^1]);
-        Assert.DoesNotContain("_sortLabel", toolbar);
-        Assert.DoesNotContain("tools.Children.Add(_filters)", toolbar);
-        // No column spacing that the free-space column would double; the order leads with the free-space column, not with a margin of its own.
-        Assert.DoesNotMatch("ColumnSpacing\\s*=", toolbar);
-        Assert.Contains("Name = \"MediaToolbarSort\", Orientation = Orientation.Horizontal, Spacing = ToolbarGap, VerticalAlignment = VerticalAlignment.Center };", toolbar);
-    }
-
-    // The width arithmetic is pure (MediaToolbarLayout); the real layout is the media header stability smoke (12 languages, 616 to 1896 dip).
-    private const double Filters = 118, Order = 330, ViewTools = 300;
-
-    [Theory]
-    [InlineData(1896, 0)] // a 1920 window without the panel
-    [InlineData(1896, 414)] // with the panel open on the right (400 dip panel)
-    [InlineData(1560, 0)]
-    public void TheSearchStopsAtItsFixedCapOnAWideRowWhateverTheSelectionLineShows(double row, double reserve)
-    {
-        MediaToolbarLayout.Alignment aligned = MediaToolbarLayout.Align(row, reserve, Filters, Order, ViewTools);
-        Assert.Equal(MediaToolbarLayout.SearchMaxWidth, aligned.SearchRight, 0.5);
-        Assert.True(aligned.Gap >= MediaToolbarLayout.GroupGap, "gap " + aligned.Gap);
+        Assert.Equal(160, MediaToolbarLayout.SortMin(MediaToolbarLayout.Level.Wide));
+        Assert.Equal(160, MediaToolbarLayout.SortMin(MediaToolbarLayout.Level.Reduced));
+        Assert.Equal(120, MediaToolbarLayout.SortMin(MediaToolbarLayout.Level.Compact));
+        Assert.True(MediaToolbarLayout.ShowsSortLabel(MediaToolbarLayout.Level.Wide));
+        Assert.True(MediaToolbarLayout.ShowsSortLabel(MediaToolbarLayout.Level.Reduced));
+        Assert.False(MediaToolbarLayout.ShowsSortLabel(MediaToolbarLayout.Level.Compact));
     }
 
     [Fact]
-    public void TheSearchGivesUpWidthBeforeTheGroupGapDoes()
+    public void FindingAndOrderingStayOnTheToolbarWhileManagementDefaultsToTheMenu()
     {
-        // 1280 with the panel open: the search gives way (to what is left, never below its minimum), the gap stays exactly the group gap.
-        MediaToolbarLayout.Alignment aligned = MediaToolbarLayout.Align(1256, 414, Filters, Order, ViewTools);
-        Assert.InRange(aligned.SearchRight, MediaToolbarLayout.SearchMinWidth, MediaToolbarLayout.SearchMaxWidth - 1);
-        Assert.Equal(MediaToolbarLayout.GroupGap, aligned.Gap, 0.5);
-        Assert.True(aligned.SearchRight + Filters + MediaToolbarLayout.GroupGap + Order <= aligned.OrderRight + 0.5);
-    }
-
-    [Theory]
-    [InlineData(414)] // panel 400 dip: wider than the view tools, so the order ends at the grid card's right edge
-    [InlineData(520)]
-    public void TheOrderEndsAtTheGridsRightEdgeWhenTheMediaPanelIsWiderThanTheViewTools(double reserve)
-    {
-        MediaToolbarLayout.Alignment aligned = MediaToolbarLayout.Align(1896, reserve, Filters, Order, ViewTools);
-        Assert.Equal(1896 - reserve, aligned.OrderRight, 0.5);
-        Assert.True(aligned.OrderRight <= aligned.ViewToolsLeft + 0.5);
-    }
-
-    [Fact]
-    public void WithoutAPanelOrWithNarrowPanelTheOrderSitsDirectlyLeftOfTheViewTools()
-    {
-        foreach (double reserve in new[] { 0, 120, ViewTools - 1 })
+        foreach (WorkView view in WorkViewSetting.All)
         {
-            MediaToolbarLayout.Alignment aligned = MediaToolbarLayout.Align(1896, reserve, Filters, Order, ViewTools);
-            Assert.Equal(aligned.ViewToolsLeft, aligned.OrderRight, 0.5);
+            foreach (string id in new[] { "media.search", "media.filter.toggle", "media.sort", "media.toolbar.tag-list", "media.toolbar.panel" })
+                Assert.Equal(Presence.Required, WorkViewPolicy.Get(id).For(view));
+            foreach (string id in new[] { "media.toolbar.focus", "media.toolbar.refresh", "media.toolbar.managed-images", "media.toolbar.collections", "media.toolbar.trash" })
+                Assert.Equal(Presence.Overflow, WorkViewPolicy.Get(id).For(view));
+            Assert.Equal(Presence.Direct, WorkViewPolicy.Get("media.toolbar.layout").For(view));
         }
     }
 
-    // Every row from the narrowest page to a wide one, with every panel room: nothing of the row overlaps another group while the row can hold
-    // the three groups and the gap at all (the width stages decide below that), the filter toggle keeps the group gap from the order, and the order
-    // never passes the view tools.
     [Fact]
-    public void NoGroupOverlapsAnotherAndTheGroupGapHoldsAtAnyRowWidthOrPanelRoom()
+    public void ThePinnedCollectionsActionAndRightAlignedSortSurviveResizingTo800() => BooruComponentDispatcher.Run(() =>
     {
-        double minimum = MediaToolbarLayout.SearchMinWidth + Filters + MediaToolbarLayout.GroupGap + Order + ViewTools;
-        for (double row = MediaToolbarLayout.NarrowestRowWidth; row <= 2000; row += 7)
-            for (double reserve = 0; reserve <= 900; reserve += 25)
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        const string collections = "media.toolbar.collections", refresh = "media.toolbar.refresh";
+        string previousLayout = ToolbarCustomization.Current.Format();
+        string previousLanguage = Texts.Language;
+        var savedLayout = new ToolbarLayout(ToolbarLabels.Text, [collections],
+            [new(collections, ToolbarPlacement.Bar, Pinned: true), new(refresh, ToolbarPlacement.Menu, Pinned: false)]);
+        MediaPage page = new(_ => throw new InvalidOperationException("The toolbar does not read media."));
+        Window window = new() { Content = page, Width = 800, Height = 750 };
+        try
+        {
+            Texts.SetLanguage("de");
+            ToolbarCustomization.Load(ToolbarLayoutSet.Empty.With(ToolbarCustomizer.MediaBarKey, savedLayout).Format());
+            Assert.True(ToolbarCustomization.Current.ChoiceOf(collections)!.Pinned);
+            page.AttachCollections(new MediaCollectionStore(lease));
+            page.IsAvailable = true;
+            page.RestoreSort(MediaLibrarySort.ByThread, MediaLibrarySortDirection.Reversed);
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            foreach (int width in new[] { 800, 1280, 1920, 800 })
             {
-                MediaToolbarLayout.Alignment aligned = MediaToolbarLayout.Align(row, reserve, Filters, Order, ViewTools);
-                Assert.True(aligned.OrderRight <= aligned.ViewToolsLeft + 0.01, $"row {row}, reserve {reserve}: the order passes the view tools.");
-                if (row >= minimum)
-                    Assert.True(aligned.Gap >= MediaToolbarLayout.GroupGap - 0.01, $"row {row}, reserve {reserve}: the gap is {aligned.Gap}.");
-                Assert.True(aligned.SearchRight >= MediaToolbarLayout.SearchMinWidth && aligned.SearchRight <= MediaToolbarLayout.SearchMaxWidth);
+                BooruReviewTestPlatform.Resize(window, width);
+                Button pin = Assert.Single(page.GetVisualDescendants().OfType<Button>(), button => button.Name == "MediaCollections");
+                Assert.True(pin.IsEffectivelyVisible);
+                Assert.DoesNotContain(collections, page.HeaderMoreIds);
+                Assert.Contains(refresh, page.HeaderMoreIds);
+
+                Grid toolbar = page.ToolbarRow;
+                var sort = Assert.Single(toolbar.GetVisualDescendants().OfType<PrefixedComboBox>(), child => child.Name == "MediaSort");
+                var direction = Assert.Single(toolbar.GetVisualDescendants().OfType<Button>(), child => child.Name == "MediaSortDirection");
+                Assert.Equal("Erfasst", Assert.IsType<MediaPage.SortChoice>(sort.SelectedItem).Label);
+                Assert.Equal(MediaLibrarySortDirection.Reversed, page.SortDirection);
+                Assert.True(direction.IsEffectivelyVisible);
+                double criterionRight = sort.TranslatePoint(new Point(sort.Bounds.Width, 0), toolbar)!.Value.X;
+                double directionLeft = direction.TranslatePoint(default, toolbar)!.Value.X;
+                double directionRight = directionLeft + direction.Bounds.Width;
+                Assert.True(criterionRight <= directionLeft + 0.5);
+                Assert.InRange(directionRight, toolbar.Bounds.Width - 1, toolbar.Bounds.Width + 1);
             }
-    }
-
-    // The "Sort" prefix inside the criterion yields first: the stage allows it (not Compact) and the row has room for it beside everything else.
-    [Fact]
-    public void TheSortPrefixShowsOnlyWhereTheStageAllowsItAndTheRowHasRoomForIt()
-    {
-        const double prefix = 40;
-        double needed = MediaToolbarLayout.SearchMinWidth + Filters + MediaToolbarLayout.GroupGap + Order + prefix + ViewTools;
-        Assert.True(MediaToolbarLayout.ShowsSortPrefix(MediaToolbarLayout.Level.Wide, needed, Filters, Order, ViewTools, prefix));
-        Assert.False(MediaToolbarLayout.ShowsSortPrefix(MediaToolbarLayout.Level.Wide, needed - 1, Filters, Order, ViewTools, prefix));
-        Assert.True(MediaToolbarLayout.ShowsSortPrefix(MediaToolbarLayout.Level.Reduced, 2000, Filters, Order, ViewTools, prefix));
-        Assert.False(MediaToolbarLayout.ShowsSortPrefix(MediaToolbarLayout.Level.Compact, 2000, Filters, Order, ViewTools, prefix));
-        // A row that is not measured yet follows the stage.
-        Assert.True(MediaToolbarLayout.ShowsSortPrefix(MediaToolbarLayout.Level.Wide, 0, Filters, Order, ViewTools, prefix));
-        // The box keeps its value area's minimum; the prefix's room comes on top while it shows.
-        Assert.Equal(MediaToolbarLayout.SortMinWidth + prefix, PrefixedComboBox.MinWidthFor(MediaToolbarLayout.SortMinWidth, true, prefix));
-        Assert.Equal(MediaToolbarLayout.NarrowSortMinWidth, PrefixedComboBox.MinWidthFor(MediaToolbarLayout.NarrowSortMinWidth, false, prefix));
-        // Inside the box: the prefix needs room for itself, the gap and the whole value; an open (unmeasured) width always has it.
-        Assert.True(PrefixedComboBox.PrefixFits(40 + PrefixedComboBox.PrefixGap + 100, 40, 100));
-        Assert.False(PrefixedComboBox.PrefixFits(40 + PrefixedComboBox.PrefixGap + 98, 40, 100));
-        Assert.True(PrefixedComboBox.PrefixFits(double.PositiveInfinity, 40, 100));
-    }
-
-    [Fact]
-    public void ThePanelRoomOfTheOrderIsTheRoomTheHeadersLastLineKeepsForThePanelHeader()
-    {
-        // A 400 dip panel at the right (its column keeps the 12 dip page edge, the handle is 6 dip, the grid card keeps 8 dip beside it): the same
-        // 414 dip that MediaPage.Layout.cs reserves for the panel header on the header's last line.
-        Assert.Equal(400 + 14, MediaToolbarLayout.GridRightReserve(400 + 12 + 6, 8, 12));
-        // The tag list on the same side adds its column and handle; without any block the grid card keeps the page margin, so there is no room.
-        Assert.Equal(400 + 14 + 260 + 12 + 6, MediaToolbarLayout.GridRightReserve(400 + 12 + 6 + 260 + 12 + 6, 8, 12));
-        Assert.Equal(0, MediaToolbarLayout.GridRightReserve(0, 12, 12));
-    }
-
-    // UX review 17.11.2026: the row depends on its width and stage only. Nothing measures the selection actions line any more (its counter and the
-    // "index is being built" reason made the search and the filter toggle jump); the tools' column minimum still comes from the pure rules.
-    [Fact]
-    public void TheAlignmentIsWiredWithoutAFixedWidthAndWithoutTheSelectionLine()
-    {
-        string alignment = Source("Desktop/Views/Media/MediaPage.ToolbarAlignment.cs");
-        Assert.Contains("MediaToolbarLayout.ViewToolsColumnMin(_gridRightReserve, tools, MediaToolbarLayout.Slack(", alignment);
-        Assert.Contains("ApplySortPrefix();", alignment);
-        Assert.DoesNotContain("_selectionRow", alignment);
-        Assert.DoesNotContain("SearchTargetWidth", alignment);
-        Assert.DoesNotContain("columns[0].MaxWidth", alignment);
-        Assert.DoesNotContain("ScheduleSelectionRowMeasure", Source("Desktop/Views/Media/MediaPage.Selection.cs"));
-        Assert.DoesNotContain("_headerRoomLeft", Source("Desktop/Views/Media/MediaPage.PanelAlignment.cs"));
-        string layout = Source("Desktop/Views/Media/MediaPage.Layout.cs");
-        Assert.Contains("_gridRightReserve = MediaToolbarLayout.GridRightReserve(", layout);
-        Assert.Contains("ApplyToolbarAlignment();", layout);
-        Assert.DoesNotContain("_headerRoomLeft", layout);
-        // The view tools stay at the page edge above the panel while their column grows.
-        Assert.Contains("HorizontalAlignment = HorizontalAlignment.Right", Source("Desktop/Views/Media/MediaPage.Toolbar.cs"));
-    }
-
-    // The stage ladder in the order the tools leave the row, with the search and the filter toggle on neither list (the new layout keeps both).
-    [Fact]
-    public void TheStagesKeepTheSearchAndTheFilterToggleAndMoveTheToolsOutInTheDocumentedOrder()
-    {
-        Assert.Equal(["media.toolbar.focus", "media.toolbar.refresh", "media.toolbar.shuffle"], MediaToolbarLayout.MovedUnderMore(MediaToolbarLayout.Level.Reduced));
-        Assert.Equal(["media.toolbar.focus", "media.toolbar.refresh", "media.toolbar.shuffle", "media.toolbar.layout"],
-            MediaToolbarLayout.MovedUnderMore(MediaToolbarLayout.Level.Compact));
-        foreach (MediaToolbarLayout.Level level in Enum.GetValues<MediaToolbarLayout.Level>())
-        {
-            Assert.False(MediaToolbarLayout.IsMovedUnderMore(level, "media.search"));
-            Assert.False(MediaToolbarLayout.IsMovedUnderMore(level, "media.filter.toggle"));
-            Assert.False(MediaToolbarLayout.IsMovedUnderMore(level, "media.sort"));
-            Assert.False(MediaToolbarLayout.IsMovedUnderMore(level, "media.toolbar.more"));
         }
-        // The thresholds are measured widths of the row (smoke): the ladder is ordered and leaves the stages room (the Compact stage fits the narrowest row).
-        Assert.True(MediaToolbarLayout.NarrowestRowWidth < MediaToolbarLayout.CompactWidth);
-        Assert.True(MediaToolbarLayout.CompactWidth < MediaToolbarLayout.ReducedWidth);
-        Assert.Equal(MediaToolbarLayout.Level.Compact, MediaToolbarLayout.For(MediaToolbarLayout.NarrowestRowWidth));
-    }
+        finally
+        {
+            window.Close();
+            page.EndLifetime();
+            ToolbarCustomization.Load(previousLayout);
+            Texts.SetLanguage(previousLanguage);
+        }
+    });
+
+    [Fact]
+    public void BothCapturePreferencesUseOneVisibleCriterionAndKeepTheirDirection() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        MediaPage page = new(_ => throw new InvalidOperationException("The sort options do not read the library."));
+        var sort = Assert.IsType<PrefixedComboBox>(page.FindControl<Avalonia.Controls.Control>("MediaSort"));
+        int writes = 0;
+        page.SaveSortAsync = (_, _) => { writes++; return Task.CompletedTask; };
+        try
+        {
+            Assert.Equal(Enum.GetValues<MediaLibrarySort>().Length - 1, sort.Items.Count);
+            Assert.DoesNotContain(sort.Items.OfType<MediaPage.SortChoice>(), choice => choice.Value == MediaLibrarySort.ByThread);
+            var capture = Assert.Single(sort.Items.OfType<MediaPage.SortChoice>(), choice => choice.Value == MediaLibrarySort.Captured);
+            Assert.Equal(Texts.T("media.sort.captured"), capture.Label);
+            foreach (MediaLibrarySort legacy in new[] { MediaLibrarySort.ByThread, MediaLibrarySort.Captured })
+                foreach (MediaLibrarySortDirection direction in Enum.GetValues<MediaLibrarySortDirection>())
+                {
+                    page.RestoreSort(legacy, direction);
+                    Assert.Same(capture, sort.SelectedItem);
+                    Assert.Equal(legacy, page.Sort);
+                    Assert.Equal(direction, page.SortDirection);
+                    Assert.Equal(Texts.T("media.sort.captured.tip"), Avalonia.Controls.ToolTip.GetTip(sort));
+                }
+            Assert.Equal(0, writes);
+        }
+        finally { page.EndLifetime(); }
+    });
 
     [Fact]
     public void EveryBundledLanguageTranslatesTheMissingFilesChip()
@@ -473,22 +320,4 @@ public sealed class MediaSortToolbarContractTests
     private static string Source(string relative, [System.Runtime.CompilerServices.CallerFilePath] string sourcePath = "") =>
         File.ReadAllText(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(sourcePath)!, "../..", relative)));
 
-    // The width-driven candidates must all be registered for the same menu that receives them when they leave the row.
-    [Fact]
-    public void EveryHeaderToolThatMovesByWidthIsHiddenAndListedByTheHeaderOverflow()
-    {
-        string view = Source("Desktop/Views/Media/MediaPage.WorkView.cs"), toolbar = Source("Desktop/Views/Media/MediaPage.Toolbar.cs");
-        var hidden = System.Text.RegularExpressions.Regex.Match(toolbar, "foreach \\(Control tool in new Control\\[\\] \\{([^}]*)\\}\\)");
-        Assert.True(hidden.Success, "FitHeaderActions changed shape.");
-        Assert.Contains("_headerActionsMovedByWidth.Add(tool);", toolbar);
-        Assert.Contains("tool.IsVisible = false;", toolbar);
-        Assert.Contains("if (MediaToolbarLayout.IsMovedUnderMore(_toolbarLevel, \"media.toolbar.shuffle\")) _shuffle.IsVisible = false;", toolbar);
-        string[] candidates = hidden.Groups[1].Value.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-        Assert.Equal(["_focus", "_refresh", "_layoutButton"], candidates);
-        var overflow = System.Text.RegularExpressions.Regex.Match(view, "HeaderOverflow\\(\\) => Overflowed\\(([^)]*)\\)");
-        Assert.True(overflow.Success, "HeaderOverflow changed shape.");
-        string[] overflowFields = overflow.Groups[1].Value.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-        Assert.All(candidates, field => Assert.Contains(field, overflowFields));
-        Assert.Contains("_shuffle", overflowFields);
-    }
 }

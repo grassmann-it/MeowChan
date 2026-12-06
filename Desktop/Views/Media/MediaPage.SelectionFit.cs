@@ -5,17 +5,28 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.WorkViews;
 
 namespace MeowChan;
 
 public sealed partial class MediaPage
 {
-    private readonly TextBlock _selectionLabelMeasure = new();
+    private static readonly StyledProperty<bool> ShowSelectionActionLabelsProperty =
+        AvaloniaProperty.Register<MediaPage, bool>("ShowSelectionActionLabels", defaultValue: true);
+
     private List<Control> _selectionOverflow = new();
     private Control? _selectionOverflowFocus;
 
     internal IReadOnlyList<Control> SelectionActionsMovedByWidth => _selectionOverflow;
+
+    private Button[] SecondarySelectionTools() =>
+    [
+        _selSimilar, _selCompare, _selStamp, _selAddToAlbum, _selExport, _selContactSheet,
+        _selCopyTable, _checkCollection, _selInvert
+    ];
+
+    private Button[] SelectionTools() => [_selGallery, _selTrash, _selTag, _selQueue, .. SecondarySelectionTools()];
 
     private static void SetSelectionAvailability(Button button, bool available)
     {
@@ -23,77 +34,109 @@ public sealed partial class MediaPage
         WorkViewElement.SetGated(button, true);
     }
 
+    private bool OffersSelectionAction(Button button) =>
+        _selectionRow.IsVisible && WorkViewElement.GetStateVisible(button)
+        && WorkViewPolicy.Resolve(WorkViewElement.GetId(button)!, _workView) != Presence.Hidden;
+
     private void FitSelectionLine()
     {
         if (!_workViewRegistered || _lifetime.IsCancellationRequested) return;
-        var actions = _selectionActions.Children.OfType<Button>().Where(button => button != _selMore).ToArray();
-        var direct = actions.Where(button => _selectionRow.IsVisible && WorkViewElement.GetStateVisible(button)
-            && WorkViewPolicy.Resolve(WorkViewElement.GetId(button)!, _workView) != Presence.Hidden).ToList();
-        List<Control> overflow = new();
-        if (_selectionRow.Bounds.Width > 0 && TopLevel.GetTopLevel(_selectionRow) != null && direct.Count > 0)
+        Control? previousFocus = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;
+        Button[] preferred = _grid.Selection.Count == 1
+            ? [_selGallery, _selTrash, _selTag, _selQueue]
+            : [_selQueue, _selTrash, _selGallery, _selTag];
+        Button[] available = preferred.Where(OffersSelectionAction).ToArray();
+        Button[] secondary = SecondarySelectionTools().Where(OffersSelectionAction).ToArray();
+        Button? primary = available.FirstOrDefault(button => button != _selTrash);
+        List<Button> direct = available.Where(button => button == primary || WorkViewGate.Visible(button, _workView)).ToList();
+        int required = direct.Count(button => button == primary || button == _selTrash);
+        double width = _selectionRow.Bounds.Width;
+        SetSelectionActionLabels(preferred, show: true);
+        if (_selectionRow.IsVisible)
         {
-            _selectionText.Measure(Size.Infinity);
-            double trailing = _selectionText.DesiredSize.Width + _selectionEnd.ColumnDefinitions[1].Width.Value + SelectionActionWidth(_selClear);
-            double available = _selectionRow.Bounds.Width - trailing - 2 * _selectionRow.ColumnSpacing;
-            Dictionary<Button, double> widths = direct.ToDictionary(button => button, SelectionActionWidth);
-            double total = widths.Values.Sum();
-            if (total + (direct.Count - 1) * ToolbarGap > available)
+            bool compact = width > 0 && width < MediaToolbarLayout.CompactWidth;
+            int limit = compact ? Math.Max(1, required) : width < MediaToolbarLabels.SidebarLabelsWidth ? 2 : 3;
+            if (direct.Count > limit) direct.RemoveRange(limit, direct.Count - limit);
+            double space = width > 0 ? FitSelectionEnd(width, compact) : double.PositiveInfinity;
+            foreach (Button button in direct)
             {
-                // Keep a prefix of the same action order at every width, regardless of the previous layout.
-                for (int index = direct.Count - 1; index >= 0; index--)
-                {
-                    Button button = direct[index];
-                    if (button == _selTrash) break;
-                    overflow.Add(button);
-                    direct.RemoveAt(index);
-                    total -= widths[button];
-                    if (total + direct.Count * ToolbarGap + WorkspaceMetrics.InputHeight <= available) break;
-                }
-                overflow.Reverse();
+                button.IsVisible = true;
+                button.Classes.Set("primary", button == primary);
             }
+
+            double WidthFor(int count)
+            {
+                bool menuNeeded = secondary.Length > 0 || available.Length > count;
+                return direct.Take(count).Sum(NaturalWidth) + Math.Max(0, count - 1) * ToolbarGap
+                    + (menuNeeded ? MenuButtonWidth(_selMore) + ToolbarGap : 0);
+            }
+            while (direct.Count > required && WidthFor(direct.Count) > space) direct.RemoveAt(direct.Count - 1);
+            if (required > 0 && WidthFor(required) > space) SetSelectionActionLabels(preferred, show: false);
         }
 
-        Control? previousFocus = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;
+        List<Control> overflow = [.. available.Except(direct), .. secondary];
         bool menuChanged = !_selectionOverflow.SequenceEqual(overflow) && _selMore.Flyout?.IsOpen == true;
-        Control? openedAction = menuChanged && previousFocus is MenuItem item
-            ? _selectionOverflow.FirstOrDefault(button => WorkViewElement.GetId(button) == item.Tag as string || button.Name == item.Name)
+        Control? openedAction = menuChanged
+            ? _selectionMenuSources.FirstOrDefault(pair => pair.Key.IsKeyboardFocusWithin).Value
             : null;
         Control? returnAction = openedAction ?? (_selMore.IsKeyboardFocusWithin ? _selectionOverflowFocus : null);
-        if (menuChanged) _selMore.Flyout?.Hide();
+        if (menuChanged) CloseSelectionMenu();
         _selectionOverflow = overflow;
-        foreach (Button button in actions) button.IsVisible = direct.Contains(button);
+        foreach (Button button in SelectionTools())
+        {
+            button.IsVisible = direct.Contains(button);
+            button.Classes.Set("primary", button == primary);
+        }
+
+        // The same button instances keep their handlers and follow visual order in keyboard navigation.
+        for (int index = 0; index < preferred.Length; index++)
+        {
+            int current = _selectionActions.Children.IndexOf(preferred[index]);
+            if (current != index) _selectionActions.Children.Move(current, index);
+        }
         UpdateMore(_selMore, overflow);
         if (!_selectionRow.IsEffectivelyVisible) return;
+        if (previousFocus is Button focused && direct.Contains(focused) && !focused.IsKeyboardFocusWithin)
+            focused.Focus(NavigationMethod.Tab);
 
         if (returnAction != null && !overflow.Contains(returnAction))
         {
             _selectionOverflowFocus = null;
             if (returnAction.IsEffectivelyVisible && returnAction.Focus(NavigationMethod.Tab)) return;
         }
-
-        bool lostInlineFocus = previousFocus != null && _selectionActions.Children.Contains(previousFocus) && !previousFocus.IsEffectivelyVisible;
+        bool lostInlineFocus = previousFocus != null && _selectionActions.Children.Contains(previousFocus)
+            && !previousFocus.IsEffectivelyVisible;
         if (openedAction == null && !lostInlineFocus) return;
         if (_selMore.IsEffectivelyVisible && (_selMore.IsFocused || _selMore.Focus(NavigationMethod.Tab)))
         {
             Control? displaced = openedAction ?? previousFocus;
             _selectionOverflowFocus = displaced != null && overflow.Contains(displaced) ? displaced : null;
-            return;
         }
-        if (!_selClear.Focus(NavigationMethod.Tab)) FocusGrid();
+        else if (!_selClear.Focus(NavigationMethod.Tab)) FocusGrid();
     }
 
-    private double SelectionActionWidth(Button button)
+    private void SetSelectionActionLabels(IEnumerable<Button> buttons, bool show)
     {
-        _selectionLabelMeasure.Text = button.Content as string;
-        _selectionLabelMeasure.FontFamily = button.FontFamily;
-        _selectionLabelMeasure.FontSize = button.FontSize;
-        _selectionLabelMeasure.FontWeight = button.FontWeight;
-        _selectionLabelMeasure.FontStyle = button.FontStyle;
-        _selectionLabelMeasure.FontStretch = button.FontStretch;
-        _selectionLabelMeasure.Measure(Size.Infinity);
-        // The selection actions use CommandBindings.EnsureIconBeforeText: a 16 DIP icon and a 4 DIP gap.
-        double width = _selectionLabelMeasure.DesiredSize.Width + 20
-            + button.Padding.Left + button.Padding.Right + button.BorderThickness.Left + button.BorderThickness.Right;
-        return Math.Ceiling(Math.Max(width, button.MinWidth));
+        SetValue(ShowSelectionActionLabelsProperty, show);
+        foreach (Button button in buttons) button.Classes.Set(WorkspaceIcons.SquareClass, !show);
     }
+
+    private double FitSelectionEnd(double width, bool compact)
+    {
+        _clearLabel.IsVisible = !compact;
+        _selClear.Classes.Set(WorkspaceIcons.SquareClass, compact);
+        double frameDivider = _selectionEnd.ColumnDefinitions[1].Width.Value;
+        double gaps = 2 * _selectionRow.ColumnSpacing;
+        _selectionText.MaxWidth = Math.Max(0, width - NaturalWidth(_selClear) - frameDivider - gaps - MenuButtonWidth(_selMore));
+        return width - NaturalWidth(_selectionEnd) - gaps;
+    }
+
+    private void CloseSelectionMenu()
+    {
+        if (_selMore.Flyout?.IsOpen != true) return;
+        bool menuFocused = _selectionMenuSources.Keys.Any(item => item.IsKeyboardFocusWithin);
+        _selMore.Flyout.Hide();
+        if (menuFocused && _selMore.IsEffectivelyVisible) _selMore.Focus(NavigationMethod.Tab);
+    }
+
 }

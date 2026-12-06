@@ -126,7 +126,8 @@ public sealed partial class MediaPage
         PresentResult old = tagBase.Result;
         if (old.ErrorKey != null || input.InvalidFilter || before.InvalidFilter || input.Filter is not { } filter || before.Filter is not { } previous
             || !filter.Equals(previous)) return null;
-        if (!ReferenceEquals(input.All, before.All) || !ReferenceEquals(holder, before.Holder) || input.Sort != before.Sort
+        if (!ReferenceEquals(input.All, before.All) || !ReferenceEquals(input.ManagedSource, before.ManagedSource)
+            || !ReferenceEquals(holder, before.Holder) || input.Sort != before.Sort
             || input.Direction != before.Direction || input.IncludeMissing != before.IncludeMissing || input.Seed != before.Seed
             || !ReferenceEquals(input.Audio, before.Audio)) return null;
         if (input.Sort == MediaLibrarySort.TagCount || filter.TextWords.Count > 0 || old.BoundaryHidden > 0) return null;
@@ -192,6 +193,6 @@ public sealed partial class MediaPage
         return new PresentResult(stableTiles, shown, MediaLibraryView.PresentIndex(shown), rows, missing, old.Unfiltered, old.FilterActive, null,
             old.AudioUnknown, untaggedTiles, untagged, RestoredSelection(input, stableTiles), old.UserOrder, 0, old.StampOmittedTiles,
             passingTagOccurrences, passing, null, 0)
-        { ReusedRows = reused, PatchedTagDelta = true };
+        { ReusedRows = reused, PatchedTagDelta = true, ManagedMatchingIds = ManagedMatches(input, filter, sourceTags: null, token) };
     }
 }

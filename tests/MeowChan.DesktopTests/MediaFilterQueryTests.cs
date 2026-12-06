@@ -31,13 +31,14 @@ public sealed class MediaFilterQueryTests : IDisposable
         ["titel"] = MediaTextFields.Title, ["threadtitel"] = MediaTextFields.Title, ["schlagwort"] = MediaTextFields.Tag, ["datei"] = MediaTextFields.Name
     };
 
-    private static MediaFilterQueryVocabulary Vocab(IReadOnlyDictionary<string, MediaFilterField>? aliases = null) => new()
+    private static MediaFilterQueryVocabulary Vocab(IReadOnlyDictionary<string, MediaFilterField>? aliases = null, bool useSourceKinds = true) => new()
     {
         Aliases = aliases ?? new Dictionary<string, MediaFilterField>(),
         ScopeAliases = ScopeWords,
         FindTag = name => Tags.TryGetValue(name, out Guid id) ? id : null,
         TagName = id => Tags.FirstOrDefault(pair => pair.Value == id).Key,
         FindSource = text => Sources.FirstOrDefault(source => string.Equals(source, text, StringComparison.OrdinalIgnoreCase)),
+        UseSourceKinds = useSourceKinds,
         FindBoards = board => Boards.Where(pair => string.Equals(pair.Board, board, StringComparison.OrdinalIgnoreCase)).ToArray(),
         FindThreads = id => Threads.Where(thread => thread.Thread == id).ToArray()
     };
@@ -46,6 +47,46 @@ public sealed class MediaFilterQueryTests : IDisposable
     private static MediaFilterTerm Type(MediaLibraryKindFilter kind, bool exclude = false) => MediaFilterTerm.Type(kind, exclude);
 
     // ---- parsing ----------------------------------------------------------------------------------------------------
+
+    [Theory]
+    [InlineData("booru", (int)MediaSourceKind.Booru)]
+    [InlineData("imageboard", (int)MediaSourceKind.Imageboard)]
+    [InlineData("local", (int)MediaSourceKind.Local)]
+    public void SourceKindsRoundTripWithoutAnIndex(string value, int kind)
+    {
+        MediaFilterTerm include = MediaFilterTerm.SourceKind((MediaSourceKind)kind);
+        MediaFilterTerm exclude = include.Toggled();
+        Assert.Equal(include, Assert.Single(MediaFilterQuery.Parse("SOURCE:" + value.ToUpperInvariant()).Terms));
+        Assert.Equal(exclude, Assert.Single(MediaFilterQuery.Parse("-source:" + value).Terms));
+        Assert.Equal("source:" + value, MediaFilterQuery.Serialize([include]));
+        Assert.Equal("-source:" + value, MediaFilterQuery.Serialize([exclude]));
+    }
+
+    [Fact]
+    public void SourceKindsAndExactSourcesSurviveCopyAndTheSavedCollection()
+    {
+        const string query = "source:imageboard source:4chan -source:local -source:\"booru\"";
+        MediaFilterQueryApplication applied = MediaFilterQuery.Apply([], Parse(query), (_, _) => null);
+        Assert.Empty(applied.Kept);
+        Assert.Equal(query, MediaFilterQuery.Serialize(applied.Terms));
+        Assert.Equal(applied.Terms, Parse(MediaFilterQuery.Serialize(applied.Terms)).Terms);
+        MediaLibraryFilter filter = MediaFilterTerms.ToFilter(applied.Terms);
+        Assert.Equal("4chan", filter.Source);
+        Assert.Equal(MediaSourceKind.Imageboard, filter.SourceKind);
+        Assert.Equal(MediaSourceKind.Local, Assert.Single(filter.ExcludeSourceKinds));
+        Assert.Equal("booru", Assert.Single(filter.ExcludeSources));
+        Assert.Equal(filter, MediaFilterTerms.ToFilter(MediaFilterTerms.FromFilter(filter)));
+        Assert.Equal(applied.Terms, MediaCollectionDefinition.Capture(applied.Terms, MeowChan.Archive.ArchiveTagMatch.All).FilterTerms());
+    }
+
+    [Fact]
+    public void LegacySavedSourceValueKeepsTheConcreteIdentity()
+    {
+        MediaFilterTerm exact = MediaFilterTerm.Source("booru");
+        Assert.Equal(exact, Assert.Single(MediaFilterQuery.Parse("source:booru", Vocab(useSourceKinds: false)).Terms));
+        Assert.Equal(exact, Assert.Single(Parse("source:\"booru\"").Terms));
+        Assert.NotEqual(exact, Assert.Single(Parse("source:booru").Terms));
+    }
 
     [Fact]
     public void PerformerQueryReportsCollisionsAndSavesAnIdThatNeedsNoNameLookup()

@@ -65,7 +65,7 @@ public sealed partial class MediaPage
     private Control BuildMediaStampFeedback()
     {
         _matchScopeSlot.Child = _stampScope;
-        PlaceMatchScope();
+        _statusContext.Children.Add(_matchScopeSlot);
         foreach (Control control in new Control[] { _selStamp, _stampUndo, _stampStatus, _stampScope, _stampAsk, _stampQuestion, _stampYes, _stampNo })
             AutomationProperties.SetAutomationId(control, control.Name);
         AutomationProperties.SetLiveSetting(_stampStatus, AutomationLiveSetting.Polite);
@@ -138,7 +138,9 @@ public sealed partial class MediaPage
         // Keep the caption's fit stable during filter updates. Index progress already has its own status.
         if (_building == null && !_filterFailed && (StampScopeTotal > 0 || _filterActive))
         {
-            string countScope = TagServices != null ? taggableScope : Texts.T("media.matches.count", GroupCount(StampScopeTotal));
+            string countScope = TagServices != null
+                ? Texts.T("media.matches.summary", GroupCount(StampScopeTotal), GroupCount(_taggableTiles.Length))
+                : Texts.T("media.matches.count", GroupCount(StampScopeTotal));
             string pendingScope = Texts.T("media.matches.updating");
             UpdateMatchContext(scopeReady ? countScope : pendingScope, scopeReady ? pendingScope : countScope);
         }

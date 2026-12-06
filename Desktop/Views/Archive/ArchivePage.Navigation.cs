@@ -92,7 +92,7 @@ public partial class ArchivePage
         UpdateSuggestionHint();
         ArchiveSearchText.PlaceholderText = Texts.T("archive.searchHint");
         // Short placeholders; the visible label above each field names what it filters.
-        ArchiveSourceFilter.PlaceholderText = Texts.T("archive.filter.all");
+        ArchiveSourceFilter.PlaceholderText = Texts.T("media.filter.sourceKind.imageboard");
         ArchiveBoardFilter.PlaceholderText = Texts.T("archive.filter.all");
         foreach ((string field, string key) in new[] {
             ("ArchiveSourceFilter", "archive.filter.source"), ("ArchiveBoardFilter", "archive.filter.board"),

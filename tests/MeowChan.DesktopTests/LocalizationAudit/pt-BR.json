@@ -74,6 +74,7 @@
   "key.numSubtract": {"text": "Num −", "reason": "Keyboard key label used by shortcut hints."},
   "key.numpad": {"text": "Num {0}", "reason": "Keyboard key label used by shortcut hints."},
   "key.shift": {"text": "Shift", "reason": "Keyboard key label used by shortcut hints."},
+  "media.filter.sourceKind.count": {"text": "{0} ({1:N0})", "reason": "Formatting template consisting of placeholders and punctuation."},
   "media.badge.tags": {"text": "{0} tags", "reason": "Established tagging term in a plural count template."},
   "media.badge.tags.one": {"text": "{0} tag", "reason": "Established tagging term in a singular count template."},
   "media.breakdown.summary": {"text": "{0}: {1}", "reason": "Formatting template consisting of placeholders and punctuation."},

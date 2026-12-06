@@ -363,13 +363,18 @@ internal static partial class MediaPageChecks
             }
             finally { page.BackgroundPresentEntries = 2000; }
             Require(name.Text == string.Empty && kind.SelectedIndex == 0, "Reset did not clear name and type.");
-            Require(source.Items.Count == 2 && source.Items[1]!.ToString() == "media-fixture", "Source choice must list the archived source.");
+            Require(source.Items.Cast<object>().Any(item => item.ToString() == "media-fixture"), "Source choice must list the archived source.");
+            string allImageboards = Texts.T("media.filter.sourceKind.count", Texts.T("media.filter.sourceKind.imageboard"), 3);
+            source.SelectedItem = source.Items.Cast<object>().Single(item => item.ToString() == allImageboards);
+            Require(page.CurrentFilter().SourceKind == MediaSourceKind.Imageboard && page.ShownEntries.Count == 3,
+                "The imageboard source kind must show the fixture's archived media.");
+            page.ResetFilters();
             Require(board.Items.Count == 2 && board.Items[1]!.ToString() == Texts.T("media.filter.boardOfSource", "g", "media-fixture"),
                 "Board choice must name its source while no source is chosen.");
             board.SelectedIndex = 1;
             Require(page.ShownEntries.Count == 3 && page.CurrentFilter().Source == "media-fixture" && page.CurrentFilter().Board == "g",
                 "A board alone must filter by its source and board.");
-            source.SelectedIndex = 1;
+            source.SelectedItem = source.Items.Cast<object>().Single(item => item.ToString() == "media-fixture");
             Require(board.SelectedIndex == 1 && board.Items[1]!.ToString() == "/g/", "Choosing the board's own source must keep the board.");
             page.ResetFilters();
 
@@ -1062,10 +1067,14 @@ internal static partial class MediaPageChecks
             await page.BuildTask.WaitAsync(Deadline);
             Require(media.Classes.Contains("selected") && !archive.Classes.Contains("selected"), "Media navigation is not marked as selected.");
             Require(C<TextBlock>(page, "MediaEmpty").IsVisible, "An empty archive must say that there are no saved media.");
-            // The empty state is the sentence and one primary action (like the empty Downloads list): no filters, counters, selection row or other actions.
+            // The empty state offers an import and keeps the separate title menu reachable.
             Button goDownloads = C<Button>(page, "MediaGoDownloads");
             Require(goDownloads.IsEffectivelyVisible && AutomationProperties.GetName(goDownloads) == Texts.T("nav.goDownloads"),
                 "The empty media page did not offer a labelled Downloads button.");
+            Button importFiles = C<Button>(page, "MediaImportFiles"), more = C<Button>(page, "MediaMore");
+            Require(importFiles.IsEffectivelyVisible && importFiles.Classes.Contains("primary") && !goDownloads.Classes.Contains("primary")
+                && more.IsEffectivelyVisible && page.HeaderMoreIds.Contains("media.toolbar.refresh"),
+                "Import must lead the empty state and Refresh must stay available in the title menu.");
             Require(!C<Avalonia.Controls.Primitives.ToggleButton>(page, "MediaFilters").IsEffectivelyVisible && !C<ComboBox>(page, "MediaSort").IsEffectivelyVisible
                 && !C<TextBlock>(page, "MediaStatus").IsEffectivelyVisible && !C<Control>(page, "MediaSelectionRow").IsEffectivelyVisible
                 && !C<Button>(page, "MediaExportAll").IsEffectivelyVisible && !C<Button>(page, "MediaRefresh").IsEffectivelyVisible,

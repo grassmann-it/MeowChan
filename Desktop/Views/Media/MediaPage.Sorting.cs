@@ -1,11 +1,9 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia;
-using Avalonia.Layout;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
@@ -22,7 +20,7 @@ public sealed partial class MediaPage
     private string? _sortIcon;
     private MediaLibrarySortDirection _sortDirectionValue = MediaLibrarySortDirection.Default;
 
-    private sealed record SortChoice(MediaLibrarySort Value, string Label)
+    internal sealed record SortChoice(MediaLibrarySort Value, string Label)
     {
         public override string ToString() => Label;
     }
@@ -30,17 +28,21 @@ public sealed partial class MediaPage
     internal MediaLibrarySortDirection SortDirection => _sortDirectionValue;
     internal Button SortDirectionButton => _sortDirection;
 
-    private MediaLibrarySort SelectedSort => _sort.SelectedItem is SortChoice choice
-        ? choice.Value
-        : Enum.IsDefined(typeof(MediaLibrarySort), _sort.SelectedIndex)
-            ? (MediaLibrarySort)_sort.SelectedIndex
-            : MediaLibrarySort.ByThread;
+    private MediaLibrarySort _selectedSort = MediaSortPreference.DefaultSort;
+    private MediaLibrarySort SelectedSort => _selectedSort;
 
-    private static MediaLibrarySort[] SortChoices() => Enum.GetValues<MediaLibrarySort>();
+    private static MediaLibrarySort VisibleSort(MediaLibrarySort sort) =>
+        sort == MediaLibrarySort.ByThread ? MediaLibrarySort.Captured : sort;
 
-    private string SortLabel(MediaLibrarySort sort) => sort switch
+    private static readonly MediaLibrarySort[] SortChoices =
+    [
+        MediaLibrarySort.Captured, MediaLibrarySort.Newest, MediaLibrarySort.Random,
+        MediaLibrarySort.Name, MediaLibrarySort.Size, MediaLibrarySort.References,
+        MediaLibrarySort.TagCount, MediaLibrarySort.Rating, MediaLibrarySort.NaturalName
+    ];
+
+    private static string SortLabel(MediaLibrarySort sort) => sort switch
     {
-        MediaLibrarySort.ByThread => Texts.T("media.sort.thread"),
         MediaLibrarySort.Newest => Texts.T("media.sort.newest"),
         MediaLibrarySort.Random => Texts.T("media.sort.random"),
         MediaLibrarySort.Captured => Texts.T("media.sort.captured"),
@@ -72,7 +74,8 @@ public sealed partial class MediaPage
         try
         {
             _sortDirectionValue = direction;
-            _sort.SelectedIndex = Array.IndexOf(SortChoices(), sort);
+            _selectedSort = sort;
+            SelectSortChoice();
         }
         finally { _restoringSort = false; }
         UpdateSortDirection();
@@ -81,8 +84,10 @@ public sealed partial class MediaPage
 
     private void OnSortChanged()
     {
+        if (_localizing || _restoringSort || _sort.SelectedItem is not SortChoice choice) return;
+        _selectedSort = choice.Value;
         UpdateSortDirection();
-        if (_localizing || _restoringSort) return;
+        RefreshWorkView();
         Present();
         KeepSortChoice();
     }
@@ -109,12 +114,24 @@ public sealed partial class MediaPage
     private void UpdateSortDirection()
     {
         MediaLibrarySort sort = Sort;
-        bool available = _scopedAlbum is null && MediaLibraryView.HasDirection(sort);
+        bool album = _scopedAlbum is not null;
+        bool available = !album && MediaLibraryView.HasDirection(sort);
         _sortDirection.IsEnabled = available;
+        string? hint = album ? Texts.T("media.sort.direction.album")
+            : sort switch
+            {
+                MediaLibrarySort.ByThread or MediaLibrarySort.Captured => Texts.T("media.sort.captured.tip"),
+                MediaLibrarySort.Newest => Texts.T("media.sort.newest.tip"),
+                _ => null
+            };
+        ToolTip.SetTip(_sort, hint);
+        AutomationProperties.SetHelpText(_sort, hint);
+        ToolTip.SetShowOnDisabled(_sort, true);
         if (!available)
         {
             // Disabled: the arrow shows the direction the order would have, dimmed; the tooltip says why it is off.
-            ShowSortIcon("arrow-up", Texts.T("media.sort.direction"), Texts.T("media.sort.direction.unavailable"));
+            ShowSortIcon("arrow-up", Texts.T("media.sort.direction"),
+                Texts.T(album ? "media.sort.direction.album" : "media.sort.direction.unavailable"));
             return;
         }
 
@@ -130,6 +147,8 @@ public sealed partial class MediaPage
     {
         IconButtons.Apply(_sortDirection, icon, name);
         ToolTip.SetTip(_sortDirection, tip);
+        ToolTip.SetShowOnDisabled(_sortDirection, true);
+        AutomationProperties.SetHelpText(_sortDirection, tip);
         if (_sortIcon == icon) return;
         _sortIcon = icon;
         void Show() => _sortDirection.Content = CommandBindings.NamedIcon(icon);
@@ -145,18 +164,15 @@ public sealed partial class MediaPage
         }
     }
 
+    private void SelectSortChoice() =>
+        _sort.SelectedItem = _sort.Items.OfType<SortChoice>().FirstOrDefault(choice => choice.Value == VisibleSort(Sort));
+
     private void LocalizeSortControls()
     {
-        MediaLibrarySort selected = Sort;
-        SortChoice[] choices = SortChoices().Select(sort => new SortChoice(sort, SortLabel(sort))).ToArray();
-        _sort.ItemsSource = choices;
-        _sort.SelectedIndex = Array.FindIndex(choices, choice => choice.Value == selected);
-        AutomationProperties.SetName(_sortDirection, Texts.T("media.sort.direction"));
-        // The visible "Sort" is the muted prefix inside the closed box (PrefixedComboBox); the box's accessible name is the same text (the prefix is
-        // not in the accessibility tree, so it is not read twice). The prefix's width follows the language, so the toolbar decides again.
+        _sort.ItemsSource = SortChoices.Select(sort => new SortChoice(sort, SortLabel(sort))).ToArray();
+        SelectSortChoice();
         _sort.Prefix = Texts.T("media.sort");
-        AutomationProperties.SetName(_sort, _sort.Prefix);
-        ApplySortPrefix();
+        AutomationProperties.SetName(_sort, Texts.T("media.sort.by"));
         UpdateSortDirection();
     }
 }

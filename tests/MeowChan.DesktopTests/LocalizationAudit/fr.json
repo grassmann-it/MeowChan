@@ -69,6 +69,7 @@
   "import.media.tile": {"text": "Import · {0}", "reason": "Same-spelling import label followed by the destination."},
   "key.ctrl": {"text": "Ctrl", "reason": "Keyboard key label used by shortcut hints."},
   "key.menu": {"text": "Menu", "reason": "Keyboard key label used by shortcut hints."},
+  "media.filter.sourceKind.count": {"text": "{0} ({1:N0})", "reason": "Formatting template consisting of placeholders and punctuation."},
   "media.albums.list": {"text": "Albums", "reason": "Same-spelling French term “Albums” in this context."},
   "media.albums.openManager": {"text": "Albums…", "reason": "Same-spelling French action label “Albums…” in this context."},
   "media.breakdown.summary": {"text": "{0}: {1}", "reason": "Formatting template consisting of placeholders and punctuation."},

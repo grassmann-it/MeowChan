@@ -78,7 +78,14 @@ public sealed class MediaTrashWorkflowTests
         Assert.All(files, file => Assert.True(File.Exists(file)));
         Assert.Empty(await host.ReadLegacyTrashAsync());
 
-        Click(Find<Button>(page, "OpenMediaTrash"));
+        Button pageMenu = Find<Button>(page, "MediaMore");
+        MenuFlyout menu = Assert.IsAssignableFrom<MenuFlyout>(pageMenu.Flyout);
+        menu.ShowAt(pageMenu);
+        MenuItem openTrash = Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Name == "OpenMediaTrash");
+        Assert.Equal(Texts.T("legacyTrash.title"), openTrash.Header);
+        Assert.True(openTrash.Command!.CanExecute(null));
+        menu.Hide();
+        openTrash.Command.Execute(null);
         var bin = await DialogAsync(window, "LegacyTrashWindow");
         await BooruTestSupport.WaitAsync(() => Find<Button>(bin, "LegacyTrashClose").IsEffectivelyEnabled, "trash ready");
         Assert.True(Find<TextBlock>(bin, "LegacyTrashEmpty").IsVisible);

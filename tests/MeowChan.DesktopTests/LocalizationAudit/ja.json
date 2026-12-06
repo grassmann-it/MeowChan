@@ -56,6 +56,7 @@
   "key.home": {"text": "Home", "reason": "Keyboard key label used by shortcut hints."},
   "key.insert": {"text": "Insert", "reason": "Keyboard key label used by shortcut hints."},
   "key.shift": {"text": "Shift", "reason": "Keyboard key label used by shortcut hints."},
+  "media.filter.sourceKind.count": {"text": "{0} ({1:N0})", "reason": "Formatting template consisting of placeholders and punctuation."},
   "media.breakdown.summary": {"text": "{0}: {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
   "media.fact.sizeHint": {"text": "{0} {1} ({2})", "reason": "Shared formatting for the provider size, unit and precision."},
   "media.managed.row": {"text": "{0} · {1}", "reason": "Formatting template consisting of placeholders and punctuation."},

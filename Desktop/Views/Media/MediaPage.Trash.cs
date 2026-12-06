@@ -5,14 +5,12 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
 using MeowChan.Gallery;
-using Ursa.Controls;
 
 namespace MeowChan;
 
@@ -20,25 +18,26 @@ public sealed partial class MediaPage
 {
     private readonly Button _openTrash = new() { Name = "OpenMediaTrash", IsVisible = false };
     private readonly Button _selTrash = new() { Name = "MediaSelectionTrash", IsVisible = false };
+    private Func<Task>? _showTrash;
     private Func<IReadOnlyList<MediaLibraryEntry>, Func<bool>, CancellationToken, Task>? _moveTrash;
 
     internal void AttachMediaTrash(Func<Task> open, Func<IReadOnlyList<MediaLibraryEntry>, Func<bool>, CancellationToken, Task> move)
     {
+        _showTrash = open;
         _moveTrash = move;
         LocalizeMediaTrash();
         _openTrash.Click += (_, _) =>
         {
-            if (_available && !_lifetime.IsCancellationRequested) OpenActions.Start(open, "media-trash.open");
+            if (_available && !_lifetime.IsCancellationRequested && _showTrash is { } show)
+                OpenActions.Start(show, "media-trash.open");
         };
         _selTrash.Click += (_, _) => StartTrashSelection();
-        _openTrash.IsVisible = true;
+        _openTrash.IsEnabled = _available;
         UpdateSelectionBar();
     }
 
     private void BuildMediaTrashHeader()
     {
-        _mediaHeaderActions.Items.Add(_openTrash);
-        ToolBar.SetOverflowMode(_openTrash, OverflowMode.AsNeeded);
         AutomationProperties.SetAutomationId(_openTrash, _openTrash.Name);
         AutomationProperties.SetAutomationId(_selTrash, _selTrash.Name);
     }
@@ -67,8 +66,9 @@ public sealed partial class MediaPage
         if (!_available || !_selTrash.IsEnabled || _moveTrash is not { } move) return;
         var entries = SelectedTiles.Select(tile => tile.Entry).ToArray();
         if (entries.Length == 0) return;
-        long revision = _queryVersion;
-        bool Current() => _available && !_lifetime.IsCancellationRequested && revision == _queryVersion;
+        long revision = _queryVersion, selection = _selectionStamp;
+        bool Current() => _available && !_lifetime.IsCancellationRequested
+            && revision == _queryVersion && selection == _selectionStamp;
         OpenActions.Start(() => move(entries, Current, _lifetime.Token), "media-trash.move");
     }
 
@@ -80,6 +80,6 @@ public sealed partial class MediaPage
         if (!entries.All(LegacyTrashSelection.CanOffer)) return;
         items.Add(MediaMenuBuilder.ContextItem(session, "media.trash.move", Texts.T("existingMediaTrash.action"),
             () => RunOwnedMediaMenuActionAsync(session, token => move(entries, () => session.IsCurrent, token)),
-            () => _available && _building == null, run, MediaMenuReasons.Unavailable, "trash-2"));
+            () => _available && _building == null && !_selectionBusy, run, MediaMenuReasons.Unavailable, "trash-2"));
     }
 }

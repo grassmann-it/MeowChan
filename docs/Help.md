@@ -3971,14 +3971,16 @@ Double-clicking one result thread opens only that thread. Changing filters or
 new archive arrivals does not silently replace an already opened sequence;
 close and reopen to take a new result snapshot.
 
-On **Media**, the **Order** selector (German: **Sortierung**) offers **By thread**,
-**Newest first**, **Random**, **Captured**, **File name**, **Size**, **References**,
-**Tag count**, **Rating** and **File name with numbers**. Every order except **Random** has a direction toggle
-between its default and reversed order. **Random** has no direction toggle;
-**Shuffle again** (German: **Neu mischen**) changes its stable shuffle seed.
-The sort criterion and direction are saved for the next start; **Random** is not
+On **Media**, the **Sort by** selector (German: **Sortieren nach**) offers
+**Captured**, **Post time**, **Random**, **File name**, **Size**, **References**,
+**Tag count**, **Rating** and **File name with numbers**. Every order except **Random**
+has a direction toggle between its default and reversed order. **Captured** uses
+capture time and breaks ties by thread and post. **Post time** falls back to
+capture time when needed. **Random** has no direction toggle. **Shuffle again**
+(German: **Neu mischen**) changes its stable shuffle seed.
+The sort criterion and direction are saved for the next start. **Random** is not
 remembered, and the next start returns to your last non-random criterion and
-direction (initially **By thread**).
+direction (initially **Captured**).
 
 The **Image orientation** filter matches saved still images by their displayed
 shape, including EXIF orientation. Choose **Unknown image dimensions** to find
@@ -4061,12 +4063,12 @@ demselben SHA-256 zählen nur einmal zur Bytessumme. Gehört derselbe Inhalt zu
 verschiedenen Endungen, findest du ihn unter **Mehrere Endungen**. Dateien mit
 bekannter Größe und unbestätigtem Hash können in der Detailliste erscheinen.
 
-**Manage saved ratings…** (**Gespeicherte Bewertungen verwalten…**) also stays
-under toolbar **More** (**Mehr**).
-In narrow windows the focus button, Refresh and Shuffle again move under More;
-Order stays visible. **Show captured but missing files** (**Erfasste, aber fehlende
-Dateien zeigen**) is in Filters, with the active chip **Including missing files**
-(**Mit fehlenden Dateien**).
+Use the **Page menu** (**Seitenmenü**) for **Refresh**, **Managed images…** and
+**Manage saved ratings…**. On a narrow grid, **Layout** can move into the **View**
+section of this menu. Search and filters stay on the left, and the sort criterion
+and direction stay at the right edge of the grid. **Show captured but missing
+files** (**Erfasste, aber fehlende Dateien zeigen**) is in Filters, with the
+active chip **Including missing files** (**Mit fehlenden Dateien**).
 
 When the result view offers it, **Tag list** (German: **Tag-Liste**) shows the
 tags of the current results beside the grid, separated into own tags and source
@@ -4075,33 +4077,30 @@ Alt+click or Shift+Enter to exclude it, and click it again to remove that filter
 
 ### Media filters and focus mode
 
-To reuse a filter combination, choose **Collections → Save current filters…**
-in the Media toolbar. In a narrow window or Barebones view, find **Collections**
-under **More**. Name the collection, for example “Red, four stars and up”.
+To reuse a filter combination, open the Media **Page menu** and choose
+**Collections → Save current filters…**. Name the collection, for example “Red, four stars and up”.
 **Open collection** applies those filters to your current library, including
 newly matching media. Remove a temporary **these threads** filter before saving.
 Deleting a collection removes its saved filters and keeps the files.
 
-Möchtest du eine Filterkombination wiederverwenden, wähle in der Medienleiste
-**Sammlungen → Aktuelle Filter speichern…**. In schmalen Fenstern und in der
-Barebones-Ansicht findest du **Sammlungen** unter **Mehr**. Vergib einen
+Möchtest du eine Filterkombination wiederverwenden, öffne das **Seitenmenü**
+der Medienbibliothek und wähle **Sammlungen → Aktuelle Filter speichern…**. Vergib einen
 Namen, etwa „Rot, ab vier Sternen“. **Sammlung öffnen** wendet die Filter
 auf den aktuellen Bestand an, einschließlich neuer passender Medien. Entferne
 den temporären Filter **diese Threads** vor dem Speichern. Beim Löschen einer
 Sammlung bleiben die Mediendateien erhalten.
 
-**Shift+F** or the focus button hides the toolbar, filter chips and filter section
+**Shift+F** or **View → Media focus mode** in the page menu hides the toolbar, filter chips and filter section
 for more grid space. A slim row keeps the result count and active-filter count;
 **Exit focus** (German: **Fokus beenden**) or Esc restores the tools. The grid and selection bar keep working.
 Esc exits focus before clearing selection. Focus mode is not saved.
 
 ### Fixed media albums / Feste Medienalben
 
-Select media tiles, then choose **Add to album…** in the selection bar (under **More**
-when the bar is narrow).
+Select media tiles, then choose **Add to album…** under **Selection actions**.
 Choose **Add selection** for an existing album or **New album…** to create a named
 album with the selection. To browse or create an empty album, choose
-**Albums…** under **More** in the Media toolbar. Select a member and use **Move up** or
+**Albums…** in the Media **Page menu**. Select a member and use **Move up** or
 **Move down** to set its position, or choose **Remove from album**. **Open in
 gallery** opens available members in album order, starting at the selected
 available member. Album membership and order are saved in the current profile.
@@ -5609,7 +5608,7 @@ For backups, keep the profile (including `local-imports.json`), the
 
 ## Managed images and recycle bins
 
-Open **Media → Managed images** and choose **Import as managed…** to store image
+Open **Media → Page menu → Managed images** and choose **Import as managed…** to store image
 copies inside the profile. For an eligible image from **Own imports**, open the
 tile’s context menu in Media and choose **Copy to managed images…**. The existing
 file and its references stay in place. The managed copy takes additional space.
@@ -5635,7 +5634,7 @@ focused, press **Delete** or **⌘⌫** on macOS. Review the selection and confi
 The files still use space in a private folder on the same drive. Files shared
 by multiple recorded occurrences and files in protected folders stay in place.
 
-Use **Undo** in the notification, or open **Media → Trash**. The list shows
+Use **Undo** in the notification, or open **Media → Page menu → Trash**. The list shows
 where each file came from, its size and when it was moved. **Restore** returns
 the file to its original path if the path is free. The thread shows **In trash**
 until the file is restored or permanently deleted. **Previous entries to review**
@@ -5675,7 +5674,7 @@ move can defer the scheduled backup.
 
 ### Verwaltete Bilder und Papierkörbe
 
-Öffne **Medien → Verwaltete Bilder** und wähle **Verwaltet importieren…**, um
+Öffne **Medien → Seitenmenü → Verwaltete Bilder** und wähle **Verwaltet importieren…**, um
 Bildkopien im Profil zu speichern. Bei einem geeigneten Bild aus **Eigene
 Importe** bietet das Kontextmenü der Kachel **In verwaltete Bilder kopieren…**.
 Die vorhandene Datei und ihre Verweise bleiben erhalten. Die Kopie belegt
@@ -5704,7 +5703,7 @@ unter macOS. Prüfe die Auswahl und bestätige. Die Dateien belegen in einem
 privaten Ordner auf demselben Datenträger weiterhin Speicherplatz. Gemeinsam
 genutzte Dateien und Dateien in geschützten Ordnern bleiben am bisherigen Ort.
 
-Nutze **Rückgängig** im Hinweis oder öffne **Medien → Papierkorb**. Die Liste
+Nutze **Rückgängig** im Hinweis oder öffne **Medien → Seitenmenü → Papierkorb**. Die Liste
 zeigt Herkunft, Größe und Löschdatum. **Wiederherstellen** bringt eine Datei an
 ihren ursprünglichen Ort zurück, wenn der Pfad frei ist. Im Thread erscheint
 **Im Papierkorb**, bis die Datei wiederhergestellt oder endgültig gelöscht

@@ -55,8 +55,16 @@ internal sealed record MediaLibraryEntry(
     /// </summary>
     internal string? FolderItemId { get; init; }
 
+    // Managed images are filtered by their metadata and opened in the managed store's viewer.
+    internal Guid? ManagedImageId { get; init; }
+
     /// <summary>True for an entry that comes from a local catalog (Danbooru, manual import, folder source) instead of an archived thread.</summary>
     internal bool IsCatalogMedium => BooruPostId != null || ImportItemId != null || FolderItemId != null;
+
+    // The catalog projections carry their origin through cache reads. Other entries come from
+    // archived imageboard threads, including unassigned downloads and imported thread archives.
+    internal MediaSourceKind SourceKind => BooruPostId != null ? MediaSourceKind.Booru
+        : ImportItemId != null || FolderItemId != null || ManagedImageId != null ? MediaSourceKind.Local : MediaSourceKind.Imageboard;
 
     /// <summary>True when this occurrence is a clearly marked preview-only fallback thumbnail, never an original.</summary>
     internal bool IsPreviewOnly => ArchivePreviewMedia.IsPreviewVariant(Variant);

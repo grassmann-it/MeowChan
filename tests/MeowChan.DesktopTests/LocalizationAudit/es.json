@@ -53,6 +53,7 @@
   "help.workviews.item": {"text": "{0}: {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
   "key.ctrl": {"text": "Ctrl", "reason": "Keyboard key label used by shortcut hints."},
   "key.insert": {"text": "Insert", "reason": "Keyboard key label used by shortcut hints."},
+  "media.filter.sourceKind.count": {"text": "{0} ({1:N0})", "reason": "Formatting template consisting of placeholders and punctuation."},
   "media.breakdown.summary": {"text": "{0}: {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
   "media.fact.sizeHint": {"text": "{0} {1} ({2})", "reason": "Shared formatting for the provider size, unit and precision."},
   "media.filter.boardOfSource": {"text": "/{0}/ ({1})", "reason": "Board identifier and count in shared imageboard notation."},

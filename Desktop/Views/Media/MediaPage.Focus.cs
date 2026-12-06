@@ -22,7 +22,7 @@ namespace MeowChan;
 // level (MediaFocusMode.Escape). The mode is a working state: it is not saved. Starting and ending it is announced through a polite live region.
 public sealed partial class MediaPage
 {
-    private readonly Button _focus = new() { Name = "MediaFocus", Classes = { WorkspaceIcons.SquareClass, "subtle" } };
+    private readonly Button _focus = new() { Name = "MediaFocus", Classes = { "subtle" } };
     private readonly Grid _focusRow = new() { Name = "MediaFocusRow", Height = MediaFocusMode.FocusRowHeight, IsVisible = false, ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*") };
     private readonly TextBlock _focusText = new() { Name = "MediaFocusText", VerticalAlignment = VerticalAlignment.Center, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis };
     private readonly TextBlock _focusSeparator = new() { Name = "MediaFocusSeparator", Text = "·", VerticalAlignment = VerticalAlignment.Center, IsVisible = false };
@@ -137,12 +137,17 @@ public sealed partial class MediaPage
         if (_lifetime.IsCancellationRequested || on == _focusMode || on && !CanToggleFocusMode) return;
         // The control that has the keyboard focus may be hidden by the change: the focus goes on where the user's attention is.
         bool inHeader = FocusWithin(_mediaTitleBar) || FocusWithin(_topRows!) || FocusWithin(_bottomRows!), inRow = FocusWithin(_focusRow);
+        bool fromPageMenu = on && _more.Flyout?.IsOpen == true;
         _focusMode = on;
-        if (on) DismissStampAsk();
+        if (on)
+        {
+            _more.Flyout?.Hide();
+            DismissStampAsk();
+        }
         _focusRow.IsVisible = on;
         _topRows!.IsVisible = !on;
         _refreshBottomRowsVisibility();
-        // The title bar (including Managed images) and subtitle go too. The counter lives on in the focus row. MP5: the rows the layout left
+        // The title bar and subtitle go too. The counter lives on in the focus row. The rows the layout left
         // out stay out when the mode ends (the layout plan owns the subtitle, the chips and the status line).
         _mediaTitleBar.IsVisible = !on;
         ApplyLayoutPlan();
@@ -150,18 +155,17 @@ public sealed partial class MediaPage
         RefreshFocusRow();
         if (announce) _focusAnnouncement.Text = MediaFocusMode.Announcement(on);
         FocusModeChanged?.Invoke(on);
-        if (on && inHeader)
+        if (on && (inHeader || fromPageMenu))
         {
             // A filtered view can still enter focus with no tiles to take the keyboard focus.
             if (_grid.ItemCount == 0) _focusExit.Focus(NavigationMethod.Tab); else FocusGrid(() => _focusMode);
         }
         else if (!on && inRow)
         {
-            if (_focus.Focus(NavigationMethod.Tab)) return;
+            if (_focus.IsEffectivelyVisible && _focus.Focus(NavigationMethod.Tab)) return;
+            if (_more.IsEffectivelyVisible && _more.Focus(NavigationMethod.Tab)) return;
             if (_grid.ItemCount > 0) FocusGrid(() => !_focusMode);
-            // The focus tool can be in More, or the empty library can have hidden the toolbar entirely.
-            else if (!_more.Focus(NavigationMethod.Tab) && !_managedImages.Focus(NavigationMethod.Tab))
-                (_filterActive ? _emptyReset : _goDownloads).Focus(NavigationMethod.Tab);
+            else EmptyPrimaryAction?.Focus(NavigationMethod.Tab);
         }
     }
 
@@ -202,7 +206,7 @@ public sealed partial class MediaPage
 
     private void LocalizeFocus()
     {
-        CommandBindings.Apply(_focus, MediaFocusMode.CommandId, iconOnly: true);
+        CommandBindings.ApplyLabeled(_focus, MediaFocusMode.CommandId, Texts.T("media.toolbar.focusMode"), describe: null, keyContext: "media");
         _focusExitLabel.Text = Texts.T("media.focus.exit");
         string exit = Texts.T("media.focus.exit.tip");
         ToolTip.SetTip(_focusExit, exit);

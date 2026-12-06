@@ -75,6 +75,8 @@ internal enum MediaLibrarySoundFilter { Any, WithSound, WithoutSound }
 [Flags]
 internal enum MediaTextFields { None = 0, Name = 1, Title = 2, Board = 4, Source = 8, Tag = 16, All = 31 }
 
+internal enum MediaSourceKind { Booru, Imageboard, Local }
+
 /// <summary>A board together with its source: board names are only unique within a source (used to exclude one board).</summary>
 internal readonly record struct MediaLibraryBoardKey(string Source, string Board);
 
@@ -104,7 +106,8 @@ internal sealed record MediaLibraryFilter
         bool withoutMediaTags = false, IEnumerable<MediaLibraryKindFilter>? kinds = null,
         IEnumerable<string>? excludeSources = null, IEnumerable<MediaLibraryBoardKey>? excludeBoards = null,
         MediaTextFields textFields = MediaTextFields.All, IEnumerable<ResourceId>? threads = null, string? label = null,
-        int? exactRating = null, bool unratedOnly = false, IEnumerable<Guid>? personIds = null)
+        int? exactRating = null, bool unratedOnly = false, IEnumerable<Guid>? personIds = null,
+        MediaSourceKind? sourceKind = null, IEnumerable<MediaSourceKind>? excludeSourceKinds = null)
     {
         if (!Enum.IsDefined(kind)) throw new ArgumentOutOfRangeException(nameof(kind));
         if (minimumRating is < 1 or > 5) throw new ArgumentOutOfRangeException(nameof(minimumRating), "Ratings are whole values from 1 to 5.");
@@ -134,6 +137,10 @@ internal sealed record MediaLibraryFilter
         UnratedOnly = unratedOnly;
         Label = label;
         Source = string.IsNullOrEmpty(source) ? null : source;
+        SourceKind = sourceKind;
+        ExcludeSourceKinds = (excludeSourceKinds ?? []).ToFrozenSet();
+        if (sourceKind.HasValue && !Enum.IsDefined(sourceKind.Value)) throw new ArgumentOutOfRangeException(nameof(sourceKind));
+        if (ExcludeSourceKinds.Any(value => !Enum.IsDefined(value))) throw new ArgumentOutOfRangeException(nameof(excludeSourceKinds));
         Board = string.IsNullOrEmpty(board) ? null : board;
         NameContains = name;
         TextWords = words;
@@ -226,6 +233,8 @@ internal sealed record MediaLibraryFilter
     /// <summary>The exact colour label required on a saved occurrence, or null for all labels.</summary>
     internal string? Label { get; }
     internal string? Source { get; }
+    internal MediaSourceKind? SourceKind { get; }
+    internal IReadOnlySet<MediaSourceKind> ExcludeSourceKinds { get; }
     internal string? Board { get; }
     /// <summary>Sources whose media is not shown (empty: none).</summary>
     internal IReadOnlySet<string> ExcludeSources { get; }
@@ -264,13 +273,14 @@ internal sealed record MediaLibraryFilter
     internal IReadOnlySet<Guid> PersonIds { get; }
 
     internal bool IsEmpty => Tags == null && PersonIds.Count == 0 && Kinds.Count == 0 && !FavoritesOnly && !FiltersRatings && Label == null
-        && Source == null && Board == null && ExcludeSources.Count == 0 && ExcludeBoards.Count == 0
+        && Source == null && SourceKind == null && Board == null && ExcludeSources.Count == 0 && ExcludeSourceKinds.Count == 0 && ExcludeBoards.Count == 0
         && NameContains == null && Thread == null && Threads == null && Sound == MediaLibrarySoundFilter.Any && !WithoutMediaTags;
 
     // The sets compare by content (the synthesized record equality would compare the set objects).
     public bool Equals(MediaLibraryFilter? other) => other != null && Equals(Tags, other.Tags) && Kinds.SetEquals(other.Kinds)
         && FavoritesOnly == other.FavoritesOnly && MinimumRating == other.MinimumRating
         && PersonIds.SetEquals(other.PersonIds) && ExactRating == other.ExactRating && UnratedOnly == other.UnratedOnly && Label == other.Label && Source == other.Source && Board == other.Board
+        && SourceKind == other.SourceKind && ExcludeSourceKinds.SetEquals(other.ExcludeSourceKinds)
         && ExcludeSources.SetEquals(other.ExcludeSources) && ExcludeBoards.SetEquals(other.ExcludeBoards)
         && (Threads == null ? other.Threads == null : other.Threads != null && Threads.SetEquals(other.Threads))
         && NameContains == other.NameContains && TextFields == other.TextFields && Equals(Thread, other.Thread) && Sound == other.Sound && WithoutMediaTags == other.WithoutMediaTags;
@@ -279,6 +289,8 @@ internal sealed record MediaLibraryFilter
     {
         HashCode hash = new();
         hash.Add(Tags); hash.Add(FavoritesOnly); hash.Add(MinimumRating); hash.Add(ExactRating); hash.Add(UnratedOnly); hash.Add(Label); hash.Add(Source); hash.Add(Board);
+        hash.Add(SourceKind);
+        foreach (MediaSourceKind kind in ExcludeSourceKinds.Order()) hash.Add(kind);
         foreach (Guid person in PersonIds.Order()) hash.Add(person);
         hash.Add(NameContains); hash.Add(TextFields); hash.Add(Thread); hash.Add(Sound); hash.Add(WithoutMediaTags);
         // Order-independent over the sets, so equal sets hash alike whatever their enumeration order.
@@ -620,6 +632,8 @@ internal static partial class MediaLibraryFilterEngine
         if (filter.Thread != null && entry.Thread != filter.Thread) return false;
         if (filter.Threads != null && !filter.Threads.Contains(entry.Thread)) return false;
         if (filter.Source != null && !string.Equals(entry.Thread.Source, filter.Source, StringComparison.Ordinal)) return false;
+        if (filter.SourceKind is { } sourceKind && entry.SourceKind != sourceKind) return false;
+        if (filter.ExcludeSourceKinds.Count > 0 && filter.ExcludeSourceKinds.Contains(entry.SourceKind)) return false;
         if (filter.Board != null && !string.Equals(entry.Thread.Board, filter.Board, StringComparison.Ordinal)) return false;
         if (filter.ExcludeSources.Count > 0 && filter.ExcludeSources.Contains(entry.Thread.Source)) return false;
         if (filter.ExcludeBoards.Count > 0 && filter.ExcludeBoards.Contains(new MediaLibraryBoardKey(entry.Thread.Source, entry.Thread.Board))) return false;

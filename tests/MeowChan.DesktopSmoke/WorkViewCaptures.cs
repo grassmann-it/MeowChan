@@ -606,12 +606,7 @@ internal static class WorkViewCaptures
                 throw new InvalidOperationException($"media/{view}: {entry.Id} has no header control.");
             Presence presence = WorkViewPolicy.Resolve(entry.Id, workView);
             bool offered = WorkViewElement.GetStateVisible(owner) && presence != Presence.Hidden;
-            bool widthOverflow = entry.Id switch
-            {
-                "media.toolbar.shuffle" => MediaToolbarLayout.IsMovedUnderMore(page.ToolbarLevel, entry.Id),
-                "media.toolbar.collections" => page.CollectionsMovedUnderMore,
-                _ => page.HeaderActionsMovedByWidth.Contains(owner)
-            };
+            bool widthOverflow = page.HeaderActionsMovedByWidth.Contains(owner);
             bool overflow = offered && (presence == Presence.Overflow || widthOverflow);
             if (overflow) expectedMore.Add(entry.Id);
             bool direct = offered && WorkViewPolicy.OnSurface(presence) && !overflow;
