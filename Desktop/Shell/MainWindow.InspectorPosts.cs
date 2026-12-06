@@ -65,7 +65,16 @@ public partial class MainWindow
             OpenActions.Start(() => OpenInspectorGalleryAsync(entry, origin), "inspector.post-gallery");
         // MR-04: Tab leaves the post list toward the tabs of the panel, never toward the button below the list.
         InspectorRecentList.TabOut = FocusInspectorPreviewTabs;
-        InspectorRecentList.QuoteInvoked += OnInspectorReplyQuoteInvoked;
+        InspectorRecentList.QuoteInvoked += (e, origin) => OnInspectorReplyQuoteInvoked(e, origin, inline: true);
+        // MR-05: a quote opens its post inside the opened reply, the pointer on it shows a preview, "Replies" lists who answers.
+        // One level only: a quote inside the compact post, like a foreign thread's, is the reader's.
+        InspectorRecentList.NestedQuoteInvoked += (e, origin) => OnInspectorReplyQuoteInvoked(e, origin, inline: false);
+        InspectorRecentList.NestedRequested += (host, target, origin) =>
+            OpenActions.Start(() => ShowInspectorNestedAsync(host, target, origin), "inspector.nested-post");
+        InspectorRecentList.NestedReaderRequested += (post, origin) =>
+            OpenActions.Start(() => OpenInspectorPostAsync(post, origin), "inspector.read-nested");
+        InspectorRecentList.PostOpened += post => OpenActions.Start(() => LoadInspectorRepliesAsync(post), "inspector.replies");
+        InspectorRecentList.QuoteHovered += OnInspectorQuoteHovered;
         InspectorRecentList.LinkInvoked += OnInspectorReplyLinkInvoked;
     }
 
@@ -142,6 +151,9 @@ public partial class MainWindow
             _inspectorPostRead = null;
             ApplyInspectorPosts(result, stamp.Spoilers);
             _inspectorPostResult = result;
+            // MR-05: an opened reply survives a new read; who answers it is read again for that read.
+            if (result != null && InspectorRecentList.OpenPostId is { } open)
+                OpenActions.Start(() => LoadInspectorRepliesAsync(open), "inspector.replies");
             RefreshInspectorPostMedia();
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested || generation != InspectorReads.Generation)
@@ -316,6 +328,7 @@ public partial class MainWindow
             InspectorPostText.Document = opening.Body;
         }
         InspectorRecentList.SetSpoilerMode(spoilers);
+        InspectorRecentList.SetQuoteLines(_config.InspectorQuoteLines);
         InspectorRecentList.SetMediaLimits(_config.InspectorMediaHeightPercent, _config.InspectorMediaStrip);
         InspectorRecentList.SetPosts(result?.Projection.Recent);
         if (result is not null && _inspectorPostResult is not null)
@@ -353,6 +366,7 @@ public partial class MainWindow
 
     private void PauseInspectorPosts()
     {
+        CancelInspectorQuoteHover();
         InspectorOpeningMedia.SetDecodePaused(true);
         InspectorRecentList.SetDecodePaused(true);
         CancelInspectorOpeningGallery();
@@ -401,6 +415,7 @@ public partial class MainWindow
         if (_inspectorPostStamp == null && _inspectorPostResult == null && _inspectorPostNoticeKey == null) return;
         _inspectorPostStamp = null;
         _inspectorPostResult = null;
+        _inspectorQuoteGraph = null;
         _inspectorRequestedPostMedia = null;
         InspectorOpeningPost.IsVisible = false;
         ResetInspectorPostText();
@@ -473,9 +488,15 @@ public partial class MainWindow
     }
 
     // MR-02: a quote or link in an opened reply leads to the reader at that reply, like the opening post's own.
-    private void OnInspectorReplyQuoteInvoked(ReaderQuoteInvokedEventArgs e, ListBoxItem origin)
+    private void OnInspectorReplyQuoteInvoked(ReaderQuoteInvokedEventArgs e, ListBoxItem origin, bool inline)
     {
         e.Handled = true;
+        if (inline && InspectorQuoteTargets.Route(e.Quote) == InspectorQuoteRoute.Inline
+            && e.Quote.Quote.Target is { } inner && origin.DataContext is InspectorRecentPost host)
+        {
+            OpenActions.Start(() => ShowInspectorNestedAsync(host.Id, inner.PostId, origin), "inspector.nested-post");
+            return;
+        }
         if (e.Quote.IsDead || e.Quote.Quote.Target is not { } target || origin.DataContext is not InspectorRecentPost reply) return;
         if (target.Thread == e.Quote.Quote.Origin.Thread)
             OpenActions.Start(() => OpenInspectorPostAsync(target.PostId, origin), "inspector.read-quote");
@@ -484,6 +505,92 @@ public partial class MainWindow
             {
                 if (await OpenInspectorPostAsync(reply.Id, origin)) await ArchivePage.NavigateQuoteAsync(e.Quote, reveal: false);
             }, "inspector.read-quote");
+    }
+
+    private ReaderQuoteGraph? _inspectorQuoteGraph;
+    private CancellationTokenSource? _inspectorQuoteHover;
+
+    // MR-05: the posts that answer the opened reply. They need the whole thread (one shared read per state) and its quote graph, built once.
+    private async Task LoadInspectorRepliesAsync(string postId)
+    {
+        if (_inspectorPostResult is not { } result) return;
+        ArchivedThreadView? thread = result.Complete ? result.Thread : await ReadInspectorCompleteThreadAsync(CancellationToken.None);
+        if (thread == null || !ReferenceEquals(_inspectorPostResult, result)) return;
+        ReaderPostVerdict[]? verdicts = result.Complete ? result.Verdicts : null;
+        ReaderQuoteGraph? cached = _inspectorQuoteGraph;
+        int limit = _config.InspectorReplyRefs;
+        (ReaderQuoteGraph graph, InspectorReplyList replies) = await Task.Run(() =>
+        {
+            ReaderQuoteGraph built = cached is { } known && known.Matches(thread) ? known : ReaderQuoteGraph.Build(thread, CancellationToken.None);
+            return (built, InspectorQuoteTargets.Replies(thread, built, verdicts, postId, limit));
+        });
+        if (!ReferenceEquals(_inspectorPostResult, result)) return;
+        _inspectorQuoteGraph = graph;
+        InspectorRecentList.SetReplies(postId, replies);
+    }
+
+    // MR-05: opens (or, the same post again, closes) the quoted post inside the opened reply. A post the read does not have, or the
+    // reader's filters hide, falls back to the reader, as every quote did before.
+    private async Task ShowInspectorNestedAsync(string hostId, string targetId, ListBoxItem origin)
+    {
+        if (InspectorRecentList.NestedHostId == hostId && InspectorRecentList.NestedPostId == targetId)
+        {
+            InspectorRecentList.SetNested(hostId, null);
+            return;
+        }
+        if (_inspectorPostResult is not { } result) return;
+        ArchivedThreadView? thread = result.Complete ? result.Thread : await ReadInspectorCompleteThreadAsync(CancellationToken.None);
+        if (thread == null || !ReferenceEquals(_inspectorPostResult, result)) return;
+        ReaderPostVerdict[]? verdicts = result.Complete ? result.Verdicts : null;
+        InspectorNestedPost? nested = await Task.Run(() =>
+            InspectorPostProjection.BuildNested(thread, verdicts, targetId, result.Stamp.DateStyle));
+        if (!ReferenceEquals(_inspectorPostResult, result)) return;
+        if (nested == null) await OpenInspectorPostAsync(targetId, origin);
+        else InspectorRecentList.SetNested(hostId, nested);
+    }
+
+    private void CancelInspectorQuoteHover()
+    {
+        _inspectorQuoteHover?.Cancel();
+        _inspectorQuoteHover = null;
+        InspectorRecentList.HideQuotePreview();
+    }
+
+    private void OnInspectorQuoteHovered(ArchiveQuoteRow? quote, Rect area, ListBoxItem origin)
+    {
+        CancelInspectorQuoteHover();
+        if (quote == null || InspectorQuoteTargets.Route(quote) != InspectorQuoteRoute.Inline || quote.Quote.Target is not { } target
+            || origin.DataContext is not InspectorRecentPost host || _inspectorPostResult is not { } result) return;
+        CancellationTokenSource request = new();
+        _inspectorQuoteHover = request;
+        OpenActions.Start(() => ShowInspectorQuotePreviewAsync(host.Id, target.PostId, area, result, request), "inspector.quote-preview");
+    }
+
+    private async Task ShowInspectorQuotePreviewAsync(string hostId, string targetId, Rect area, InspectorPostRead result,
+        CancellationTokenSource request)
+    {
+        CancellationToken token = request.Token;
+        try
+        {
+            // The reader's own limits for its hover preview: delay, lines and characters.
+            TimeSpan delay = _archivePage?.QuotePreviewDelay ?? TimeSpan.FromMilliseconds(ReaderDisplayLimits.PreviewDelayDefault);
+            if (delay > TimeSpan.Zero) await Task.Delay(delay, token);
+            ArchivedThreadView? thread = result.Complete ? result.Thread : await ReadInspectorCompleteThreadAsync(token);
+            if (thread == null || token.IsCancellationRequested || !ReferenceEquals(_inspectorPostResult, result)) return;
+            int index = thread.FindPostIndex(targetId);
+            if (index < 0 || !InspectorPostProjection.IsShown(result.Complete ? result.Verdicts : null, index)) return;
+            int lines = _archivePage?.QuotePreviewMaxLines ?? ReaderDisplayLimits.PreviewLinesDefault;
+            int characters = _archivePage?.QuotePreviewMaxCharacters ?? ReaderDisplayLimits.PreviewCharacters(lines);
+            (string header, string body) = ArchivePresentation.PostExcerpt(thread.Posts[index], lines, characters, result.Stamp.DateStyle,
+                ArchivePage.ExcerptOpeningPostAt(thread, thread.Summary.Id), DateTimeOffset.Now);
+            InspectorRecentList.ShowQuotePreview(hostId, header, body, area);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        finally
+        {
+            if (ReferenceEquals(_inspectorQuoteHover, request)) _inspectorQuoteHover = null;
+            request.Dispose();
+        }
     }
 
     private void OnInspectorReplyLinkInvoked(ReaderLinkInvokedEventArgs e, ListBoxItem origin)

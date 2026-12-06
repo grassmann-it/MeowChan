@@ -94,6 +94,10 @@ public partial class MainWindow
         InspectorMediaHeight.Increment = 5;
         InspectorMediaStrip.Minimum = Config.InspectorMediaStripMinimum;
         InspectorMediaStrip.Maximum = Config.InspectorMediaStripMaximum;
+        InspectorQuoteLines.Minimum = Config.InspectorQuoteLinesMinimum;
+        InspectorQuoteLines.Maximum = Config.InspectorQuoteLinesMaximum;
+        InspectorReplyRefs.Minimum = Config.InspectorReplyRefsMinimum;
+        InspectorReplyRefs.Maximum = Config.InspectorReplyRefsMaximum;
         InspectorMediaSkeleton.ItemsPanel = new FuncTemplate<Panel?>(() => new WrapPanel());
         InspectorMediaSkeleton.ItemTemplate = new FuncDataTemplate<int>((size, _) =>
             new Border { Classes = { "inspector-preview-tile" }, Width = size, Height = size, Margin = new Avalonia.Thickness(0, 0, 4, 4) });
@@ -292,6 +296,10 @@ public partial class MainWindow
         InspectorMediaHeight.Value = _config.InspectorMediaHeightPercent;
         InspectorMediaStripLabel.Text = Texts.T("detail.mediaStrip");
         InspectorMediaStrip.Value = _config.InspectorMediaStrip;
+        InspectorQuoteLinesLabel.Text = Texts.T("detail.quoteLines");
+        InspectorQuoteLines.Value = _config.InspectorQuoteLines;
+        InspectorReplyRefsLabel.Text = Texts.T("detail.replyRefs");
+        InspectorReplyRefs.Value = _config.InspectorReplyRefs;
     }
 
     private void OnInspectorMediaSettingsOpened(object? sender, EventArgs e) =>
@@ -315,6 +323,8 @@ public partial class MainWindow
         if (InspectorPostCount.Value is not decimal posts || InspectorTileCount.Value is not decimal count
             || InspectorMediaHeight.Value is not decimal mediaHeight || InspectorMediaStrip.Value is not decimal mediaStrip
             || mediaHeight != decimal.Truncate(mediaHeight) || mediaStrip != decimal.Truncate(mediaStrip)
+            || InspectorQuoteLines.Value is not decimal quoteLines || InspectorReplyRefs.Value is not decimal replyRefs
+            || quoteLines != decimal.Truncate(quoteLines) || replyRefs != decimal.Truncate(replyRefs)
             || InspectorTileSize.Value is not decimal size || posts != decimal.Truncate(posts) || count != decimal.Truncate(count)
             || size != decimal.Truncate(size) || !InspectorMediaApply.IsEnabled) return;
         InspectorMediaApply.IsEnabled = false;
@@ -327,6 +337,8 @@ public partial class MainWindow
                 config.InspectorTileSize = (int)size;
                 config.InspectorMediaHeightPercent = (int)mediaHeight;
                 config.InspectorMediaStrip = (int)mediaStrip;
+                config.InspectorQuoteLines = (int)quoteLines;
+                config.InspectorReplyRefs = (int)replyRefs;
             });
             if (_isClosing) return;
             InspectorMediaSettings.Flyout?.Hide();

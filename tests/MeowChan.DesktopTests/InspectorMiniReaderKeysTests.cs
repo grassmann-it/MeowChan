@@ -7,6 +7,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
@@ -225,6 +226,75 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     });
 
     [Fact]
+    public void AQuoteOpensThePostInsideTheReplyRepliesListWhoAnswersAndEscapeFoldsTheQuotedPostFirst() => RunAsync(async (window, downloads, recent) =>
+    {
+        Border panel = downloads.Find<Border>("WorkspaceInspector");
+        await OpenByKeyboardAsync(window, downloads, recent, panel);
+        Press(window, Key.Down);
+        Press(window, Key.Down);
+        ListBoxItem quoting = Row(recent, "103");
+        Assert.True(quoting.IsFocused);
+        Press(window, Key.Space);
+        Border nested = Part<Border>(quoting, "RecentPostNested");
+        Assert.True(Details(quoting).IsEffectivelyVisible);
+        Assert.False(nested.IsVisible);
+
+        // The click on >>102 in the opened reply opens 102 compactly, right there, with the reader's body and its own header.
+        ReaderBodyTextBlock body = Part<ReaderBodyTextBlock>(quoting, "RecentPostText");
+        ArchiveQuoteRow quote = ((InspectorRecentPost)quoting.DataContext!).Body!.Value.Segments.Select(segment => segment.Quote).Single(row => row != null)!;
+        body.RaiseEvent(new ReaderQuoteInvokedEventArgs(ReaderBodyTextBlock.QuoteInvokedEvent, quote));
+        await UntilAsync(downloads, () => nested.IsVisible, "the quoted post inside the reply");
+        Assert.Contains("Two images", Part<ReaderBodyTextBlock>(quoting, "RecentPostNestedText").Document!.Text);
+        Assert.Equal("102", recent.NestedPostId);
+        Assert.Equal("103", recent.NestedHostId);
+        Assert.True(panel.IsVisible);
+
+        // The same quote again closes it; Esc folds the quoted post before the reply and the reply before the panel.
+        body.RaiseEvent(new ReaderQuoteInvokedEventArgs(ReaderBodyTextBlock.QuoteInvokedEvent, quote));
+        await UntilAsync(downloads, () => !nested.IsVisible, "the quoted post closed by the same quote");
+        body.RaiseEvent(new ReaderQuoteInvokedEventArgs(ReaderBodyTextBlock.QuoteInvokedEvent, quote));
+        await UntilAsync(downloads, () => nested.IsVisible, "the quoted post opened again");
+        quoting.Focus();
+        Press(window, Key.Escape);
+        Assert.False(nested.IsVisible);
+        Assert.True(Details(quoting).IsVisible);
+        Press(window, Key.Escape);
+        Assert.False(Details(quoting).IsVisible);
+        Assert.True(panel.IsVisible);
+
+        // 102 lists who answers it; the entry opens that answer inside 102, and Tab walks through the buttons of the opened reply.
+        Press(window, Key.Down);
+        ListBoxItem answered = Row(recent, "102");
+        Assert.True(answered.IsFocused);
+        Press(window, Key.Space);
+        WrapPanel replies = Part<WrapPanel>(answered, "RecentPostReplies");
+        await UntilAsync(downloads, () => replies.IsVisible, "the replies of the opened post");
+        Button entry = replies.Children.OfType<Button>().Single();
+        Assert.Equal(">>103", entry.Content);
+        entry.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Border shown = Part<Border>(answered, "RecentPostNested");
+        await UntilAsync(downloads, () => shown.IsVisible, "the answer inside the post");
+        Assert.Contains("Third reply", Part<ReaderBodyTextBlock>(answered, "RecentPostNestedText").Document!.Text);
+
+        answered.Focus();
+        Press(window, Key.Tab);
+        Assert.True(Part<Button>(answered, "RecentPostNestedOpen").IsFocused);
+        Press(window, Key.Tab);
+        Assert.True(Part<Button>(answered, "RecentPostNestedClose").IsFocused);
+        Press(window, Key.Tab);
+        Assert.True(entry.IsFocused);
+        Press(window, Key.Tab);
+        Assert.True(Part<Button>(answered, "RecentPostRead").IsFocused);
+        Press(window, Key.Tab, KeyModifiers.Shift);
+        Assert.True(entry.IsFocused);
+        Press(window, Key.Tab, KeyModifiers.Shift);
+        Press(window, Key.Tab, KeyModifiers.Shift);
+        Assert.True(Part<Button>(answered, "RecentPostNestedOpen").IsFocused);
+        Press(window, Key.Tab, KeyModifiers.Shift);
+        Assert.True(answered.IsFocused);
+    });
+
+    [Fact]
     public void SpaceOnTheDetailsToggleOpensThePanelAndDoesNotCloseItAgain() => RunAsync(async (window, downloads, recent) =>
     {
         Border panel = downloads.Find<Border>("WorkspaceInspector");
@@ -325,7 +395,9 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                     new("43", 43, PostFieldPresence.All, posted, Html: "Opening post"),
                     new("101", 101, PostFieldPresence.All, posted.AddMinutes(1), Html: "Second reply"),
                     new("102", 102, PostFieldPresence.All, posted.AddMinutes(2), Html: "Two images", Attachments: [a, b]),
-                    new("103", 103, PostFieldPresence.All, posted.AddMinutes(3), Html: "Third reply"),
+                    // MR-05: the third reply quotes the second image post (102), so 102 has one answer.
+                    new("103", 103, PostFieldPresence.All, posted.AddMinutes(3),
+                        Html: "Third reply <a href=\"#p102\" class=\"quotelink\">&gt;&gt;102</a>"),
                     new("104", 104, PostFieldPresence.All, posted.AddMinutes(4), Html: "Three images", Attachments: [c, d, e]),
                     new("105", 105, PostFieldPresence.All, posted.AddMinutes(5), Html: "One image", Attachments: [f])
                 ];

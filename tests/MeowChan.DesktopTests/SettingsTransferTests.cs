@@ -489,6 +489,8 @@ public sealed class SettingsTransferTests
         source.InspectorHeaderPercent = 40;
         source.InspectorMediaHeightPercent = 45;
         source.InspectorMediaStrip = 6;
+        source.InspectorQuoteLines = 9;
+        source.InspectorReplyRefs = 20;
         JsonObject expected = Serialize(source); // All profiles already present, so this read is non-materializing.
         foreach (string key in ExcludedKeys) expected.Remove(key);
         expected["ExportedBy"] = "MeowChan 1.1.0";
@@ -507,6 +509,8 @@ public sealed class SettingsTransferTests
         Assert.Equal(source.InspectorHeaderPercent, imported.InspectorHeaderPercent);
         Assert.Equal(source.InspectorMediaHeightPercent, imported.InspectorMediaHeightPercent);
         Assert.Equal(source.InspectorMediaStrip, imported.InspectorMediaStrip);
+        Assert.Equal(source.InspectorQuoteLines, imported.InspectorQuoteLines);
+        Assert.Equal(source.InspectorReplyRefs, imported.InspectorReplyRefs);
         Assert.False(export[nameof(Config.GalleryOverlayControls)]!.GetValue<bool>());
         Assert.True(export[nameof(Config.GalleryAutoHideControls)]!.GetValue<bool>());
     }

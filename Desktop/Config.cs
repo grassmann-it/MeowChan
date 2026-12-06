@@ -2648,6 +2648,8 @@ namespace MeowChan
                 InspectorHeaderPercent = InspectorHeaderPercent,
                 InspectorMediaHeightPercent = InspectorMediaHeightPercent,
                 InspectorMediaStrip = InspectorMediaStrip,
+                InspectorQuoteLines = InspectorQuoteLines,
+                InspectorReplyRefs = InspectorReplyRefs,
                 DownloadsPaused = DownloadsPaused,
                 MinimizeToTray = MinimizeToTray,
                 CloseToTray = CloseToTray,
@@ -3088,6 +3090,8 @@ namespace MeowChan
             InspectorHeaderPercent = source.InspectorHeaderPercent;
             InspectorMediaHeightPercent = source.InspectorMediaHeightPercent;
             InspectorMediaStrip = source.InspectorMediaStrip;
+            InspectorQuoteLines = source.InspectorQuoteLines;
+            InspectorReplyRefs = source.InspectorReplyRefs;
             DownloadsPaused = source.DownloadsPaused;
             MinimizeToTray = source.MinimizeToTray;
             CloseToTray = source.CloseToTray;

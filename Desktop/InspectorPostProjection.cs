@@ -77,6 +77,28 @@ internal sealed record InspectorPostProjection(InspectorOpeningPost? Opening, IR
         string Posted(CapturedPost post) => ReaderDateText.Posted(post.PostedAt, dateStyle, openingAt, now);
     }
 
+    /// <summary>
+    /// MR-05: a quoted post as a compact card of the opened post. Null when the post is not in this read of the thread or is hidden by
+    /// the reader's filters (the click then falls back to the reader).
+    /// </summary>
+    internal static InspectorNestedPost? BuildNested(ArchivedThreadView thread, ReaderPostVerdict[]? verdicts, string postId, ReaderDateStyle dateStyle)
+    {
+        int index = thread.FindPostIndex(postId);
+        if (index < 0 || !IsShown(verdicts, index)) return null;
+        CapturedPost post = thread.Posts[index];
+        string? openingId = ArchivePresentation.OpeningPostId(thread);
+        int openingIndex = openingId == null ? -1 : thread.FindPostIndex(openingId);
+        DateTimeOffset? openingAt = openingIndex >= 0 ? thread.Posts[openingIndex].PostedAt : null;
+        string metadata = string.Join(" · ", new[]
+        {
+            Texts.T("reader.postNumber", post.PostId), post.Author ?? string.Empty,
+            ReaderDateText.Posted(post.PostedAt, dateStyle, openingAt, DateTimeOffset.UtcNow)
+        }.Where(part => part.Length != 0));
+        int mediaCount = post.Attachments?.Count(ThreadMediaPositions.Includes) ?? 0;
+        return new InspectorNestedPost(post.PostId, metadata, ReaderDateText.PostedFull(post.PostedAt),
+            mediaCount == 0 ? string.Empty : Texts.T("detail.mediaCount", mediaCount), BodyDocument(thread, verdicts, post));
+    }
+
     // The same document the opening post and the reader show: quotes resolve to links, spoiler marks stay for the display mode.
     // A reply builds it only when it opens, so a long list costs nothing for rows nobody expands.
     private static ReaderBodyDocument BodyDocument(ArchivedThreadView thread, ReaderPostVerdict[]? verdicts, CapturedPost post)

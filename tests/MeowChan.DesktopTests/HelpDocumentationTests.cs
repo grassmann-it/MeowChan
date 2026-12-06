@@ -2128,6 +2128,36 @@ public sealed class HelpDocumentationTests
             Plain(Section(Read(Help), "Back and Close")), StringComparison.Ordinal);
     }
 
+    // MR-05: quotes inside an opened reply, the Replies line and their two settings, in English and German.
+    [Fact]
+    public void RepliesInTheDetailsPanelHelpNamesQuotesRepliesAndTheirLimitsInBothLanguages()
+    {
+        string text = Plain(Section(Read(Help), "Replies in the details panel"));
+        foreach (string phrase in new[]
+        {
+            "opens the quoted post of the same thread compactly inside that reply", "the same quote again closes it",
+            "a quote into another thread, a post a filter hides and a quote inside the compact post itself open the reader instead",
+            "lists the posts that answer the opened reply", "Esc folds the quoted post first, then the reply",
+            "Lines of a quoted post 2–20, default 6", "Replies listed per post 4–48, default 12",
+            "klappt den zitierten Post desselben Threads kompakt darin auf", "dasselbe Zitat noch einmal schließt ihn",
+            "öffnen den Reader", "Esc klappt zuerst den zitierten Post zu, dann den Post",
+            "Zeilen eines zitierten Posts 2–20, Standard 6", "Antworten pro Post in der Liste 4–48, Standard 12"
+        })
+            Assert.Contains(phrase, text, StringComparison.Ordinal);
+        Assert.Contains(BuiltInCatalog.English["detail.quoteLines"], text);
+        Assert.Contains(BuiltInCatalog.English["detail.replyRefs"], text);
+        Assert.Contains(BuiltInCatalog.German["detail.quoteLines"], text);
+        Assert.Contains(BuiltInCatalog.German["detail.replyRefs"], text);
+        Assert.Contains(BuiltInCatalog.English["detail.repliesLabel"], text);
+        Assert.Contains(BuiltInCatalog.German["detail.repliesLabel"], text);
+        Assert.Equal(2, Config.InspectorQuoteLinesMinimum);
+        Assert.Equal(20, Config.InspectorQuoteLinesMaximum);
+        Assert.Equal(6, Config.InspectorQuoteLinesDefault);
+        Assert.Equal(4, Config.InspectorReplyRefsMinimum);
+        Assert.Equal(48, Config.InspectorReplyRefsMaximum);
+        Assert.Equal(12, Config.InspectorReplyRefsDefault);
+    }
+
     private static string Plain(string text) => Regex.Replace(text.Replace("**", "").Replace("`", ""), @"\s+", " ").Trim();
 
     private static string Section(string markdown, string heading)

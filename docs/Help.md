@@ -1883,11 +1883,25 @@ same on every platform; macOS shows its glyphs for them (␣ ⎋ ↩ ← →).
 | Up / Down | Select the previous or next reply. While a reply is open, the opening moves with the selection. |
 | Enter / double-click | Open the reply in the reader. |
 | Esc | One step back: the gallery, then the opened reply, then the details panel. |
-| Tab | From a closed reply to the **Post** and **Media** tabs; from an opened reply first to **Open in reader**, then to the tabs. Never to **Stop watching**. |
+| Tab | From a closed reply to the **Post** and **Media** tabs; from an opened reply through its own buttons (quoted post, **Replies**) first to **Open in reader**, then to the tabs. Never to **Stop watching**. |
 
 A click on the head of a reply opens or folds it. A click on one of its images
 opens the gallery at that image. Rows carry no tooltip; screen readers read the
 keys and the full date of a reply as its help text.
+
+**Quotes inside an opened reply.** A click on a `>>N` in an opened reply opens the
+quoted post of the same thread compactly inside that reply, below its text, with
+its own header and the first lines of its text; the same quote again closes it.
+Resting the pointer on a `>>N` shows a small preview of the quoted post (the delay
+and size are the reader's own quote-preview settings). A quote that has no captured
+post stays inactive; a quote into another thread, a post a filter hides and a quote
+inside the compact post itself open the reader instead. Below the text, **Replies**
+lists the posts that answer the opened reply as `>>N` buttons (oldest first, then
+"+n more"); each opens that answer inside the reply the same way. Esc folds the
+quoted post first, then the reply. The number of lines of a quoted post and of
+listed answers are settings of the details panel (**Lines of a quoted post** 2–20,
+default 6; **Replies listed per post** 4–48, default 12). The answers need the
+complete thread, which is read once and shared with the Media tab.
 
 **Deutsch:** **Details anzeigen** öffnet die Leiste des in Downloads ausgewählten
 Threads. Wird sie per Tastatur geöffnet, springt der Fokus in **Letzte Posts**,
@@ -1903,6 +1917,22 @@ einem offenen Post zuerst zu **Im Reader öffnen** und dann zu den Tabs, nie zu
 **Beobachtung beenden**. Ein Klick auf den Kopf eines Posts klappt ihn auf oder zu,
 ein Klick auf ein Bild öffnet die Galerie bei diesem Bild. Zeilen zeigen keinen
 Tooltip; Screenreader lesen die Tasten und das volle Datum als Hilfetext.
+
+**Zitate im offenen Post.** Ein Klick auf ein `>>N` in einem offenen Post klappt den
+zitierten Post desselben Threads kompakt darin auf, unter dem Text, mit eigener
+Kopfzeile und den ersten Zeilen seines Textes; dasselbe Zitat noch einmal schließt
+ihn. Ruht der Zeiger auf einem `>>N`, erscheint eine kleine Vorschau des zitierten
+Posts (Verzögerung und Größe sind die Zitat-Vorschau-Einstellungen des Readers).
+Ein Zitat ohne erfassten Post bleibt ohne Wirkung; ein Zitat in einen anderen
+Thread, ein per Filter verborgener Post und ein Zitat im kompakten Post selbst
+öffnen den Reader. Unter dem Text listet **Antworten** die Posts, die den offenen
+Post zitieren, als `>>N`-Schaltflächen (älteste zuerst, danach „+n weitere“); jede
+öffnet diese Antwort auf dieselbe Weise im Post. **Esc** klappt zuerst den
+zitierten Post zu, dann den Post. Die Zeilenzahl eines zitierten Posts und die
+Zahl der aufgelisteten Antworten sind Einstellungen der Details-Leiste (**Zeilen
+eines zitierten Posts** 2–20, Standard 6; **Antworten pro Post in der Liste**
+4–48, Standard 12). Die Antworten brauchen den vollständigen Thread, der einmal
+gelesen und mit dem Medien-Tab geteilt wird.
 
 ### Header tagline and help notes
 

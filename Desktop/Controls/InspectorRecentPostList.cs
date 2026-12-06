@@ -37,6 +37,10 @@ internal sealed class InspectorRecentPostList : ListBox
     private bool _paused = true;
     // MR-04 follow mode: while the list's own arrow navigation runs for one key, a moved selection takes the opening with it.
     private bool _followSelection;
+    // MR-05: the "Replies" line and the one compact quoted post of the opened reply (both belong to that reply only).
+    private (string PostId, InspectorReplyList Replies)? _replies;
+    private (string HostId, InspectorNestedPost Post)? _nested;
+    private int _quoteLines = Config.InspectorQuoteLinesDefault;
 
     protected override Type StyleKeyOverride => typeof(ListBox);
     internal event Action<InspectorRecentPost, ListBoxItem>? OpenRequested;
@@ -45,16 +49,31 @@ internal sealed class InspectorRecentPostList : ListBox
     /// <summary>A quote in an opened reply was clicked (the owner opens the reader there).</summary>
     internal event Action<ReaderQuoteInvokedEventArgs, ListBoxItem>? QuoteInvoked;
     internal event Action<ReaderLinkInvokedEventArgs, ListBoxItem>? LinkInvoked;
+    /// <summary>MR-05: a quote inside the compact quoted post (one level only: the reader answers it).</summary>
+    internal event Action<ReaderQuoteInvokedEventArgs, ListBoxItem>? NestedQuoteInvoked;
+    /// <summary>MR-05: the compact quoted post is to be read in the reader (id of that post).</summary>
+    internal event Action<string, ListBoxItem>? NestedReaderRequested;
     /// <summary>MR-04: an image of the opened reply is to be shown in the gallery, at exactly this image.</summary>
     internal event Action<GalleryEntry, ListBoxItem>? MediaOpenRequested;
     /// <summary>
     /// MR-04: Tab leaves the list toward the tabs of the panel. It answers false when nothing took the focus, so the key keeps its own route.
     /// </summary>
     internal Func<bool>? TabOut { get; set; }
+    /// <summary>MR-05: a reply opened (the owner reads who answers it, which needs the whole thread).</summary>
+    internal event Action<string>? PostOpened;
+    /// <summary>MR-05: a post of this thread is to open compactly inside the opened reply (host id, target id), from a quote or a "Replies" entry.</summary>
+    internal event Action<string, string, ListBoxItem>? NestedRequested;
+    /// <summary>MR-05: the pointer rests on (quote set) or left (null) a quote in an opened reply; the area is the reference in its text.</summary>
+    internal event Action<ArchiveQuoteRow?, Rect, ListBoxItem>? QuoteHovered;
     private ScrollViewer? _outerScroll;
     private ReaderSpoilerMode _spoilers = ReaderSpoilerMode.Hide;
 
     internal bool HasOpenPost => _expandedPost != null;
+    /// <summary>The opened reply (it stays open over a new read of the thread, so its replies are asked for again).</summary>
+    internal string? OpenPostId => _expandedPost;
+    /// <summary>The post shown compactly inside the opened reply, or null.</summary>
+    internal string? NestedPostId => _nested?.Post.Id;
+    internal string? NestedHostId => _nested?.HostId;
     internal double ScrollOffset => _outerScroll?.Offset.Y ?? 0;
     internal double ScrollExtent => _outerScroll?.Extent.Height ?? 0;
     internal double ScrollViewport => _outerScroll?.Viewport.Height ?? 0;
@@ -84,6 +103,7 @@ internal sealed class InspectorRecentPostList : ListBox
         // A taller or shorter visible list moves the share an opened image may take.
         if (e.ViewportDelta.Y != 0 && _expandedPost != null)
             foreach (Row row in _realized) row.RelayoutMedia();
+        if (e.OffsetDelta.Y != 0) HideQuotePreview();
         StateChanged?.Invoke();
     }
 
@@ -100,6 +120,15 @@ internal sealed class InspectorRecentPostList : ListBox
         _mediaStrip = strip;
         foreach (Row row in _realized) row.RefreshExpansion();
         UpdatePreload();
+    }
+
+    /// <summary>MR-05: lines of a quoted post's text inside the opened reply (clamped to the setting's range).</summary>
+    internal void SetQuoteLines(int lines)
+    {
+        lines = Math.Clamp(lines, Config.InspectorQuoteLinesMinimum, Config.InspectorQuoteLinesMaximum);
+        if (lines == _quoteLines) return;
+        _quoteLines = lines;
+        foreach (Row row in _realized) row.RefreshExpansion();
     }
 
     internal void SetSpoilerMode(ReaderSpoilerMode spoilers)
@@ -144,6 +173,10 @@ internal sealed class InspectorRecentPostList : ListBox
         bool hadFocus = IsKeyboardFocusWithin;
         bool hadOpen = _expandedPost != null;
         if (_expandedPost != null && posts?.Any(post => post.Id == _expandedPost) != true) _expandedPost = null;
+        // A new read of the thread: who answers and what was opened inside are asked for again.
+        _replies = null;
+        _nested = null;
+        HideQuotePreview();
         _posts = posts;
         ItemsSource = posts;
         UpdatePreload();
@@ -288,12 +321,58 @@ internal sealed class InspectorRecentPostList : ListBox
         string? next = post?.Id;
         if (next == previous) return;
         _expandedPost = next;
+        _replies = null;
+        _nested = null;
+        HideQuotePreview();
         if (post != null && !ReferenceEquals(SelectedItem, post)) SelectedItem = post;
         foreach (Row row in _realized)
             if (row.DataContext is InspectorRecentPost reply && (reply.Id == next || reply.Id == previous)) row.RefreshExpansion();
         if (post != null && ContainerFromItem(post) is ListBoxItem item) RevealOpenPost(item);
         StateChanged?.Invoke();
         Dispatcher.UIThread.Post(UpdatePreload, DispatcherPriority.Loaded);
+        if (next != null) PostOpened?.Invoke(next);
+    }
+
+    /// <summary>MR-05: who answers the opened reply arrived. Ignored when another reply is open by now.</summary>
+    internal void SetReplies(string postId, InspectorReplyList replies)
+    {
+        if (_expandedPost != postId) return;
+        _replies = (postId, replies);
+        RefreshHost(postId);
+    }
+
+    /// <summary>
+    /// MR-05: shows <paramref name="post"/> compactly inside the opened reply <paramref name="hostId"/>; the same post again, or null, closes it.
+    /// Ignored when that reply is not open any more.
+    /// </summary>
+    internal void SetNested(string hostId, InspectorNestedPost? post)
+    {
+        if (_expandedPost != hostId) return;
+        bool same = post != null && _nested is { } current && current.HostId == hostId && current.Post.Id == post.Id;
+        _nested = post == null || same ? null : (hostId, post);
+        HideQuotePreview();
+        RefreshHost(hostId);
+        if (_nested != null && Find(hostId) is { } host && ContainerFromItem(host) is ListBoxItem item) RevealOpenPost(item);
+    }
+
+    private void RefreshHost(string hostId)
+    {
+        foreach (Row row in _realized)
+            if (row.DataContext is InspectorRecentPost reply && reply.Id == hostId) row.RefreshExpansion();
+        StateChanged?.Invoke();
+    }
+
+    /// <summary>MR-05: the quote preview of the reply <paramref name="hostId"/> (a card at the reference); one at a time.</summary>
+    internal void ShowQuotePreview(string hostId, string header, string body, Rect area)
+    {
+        HideQuotePreview();
+        foreach (Row row in _realized)
+            if (row.DataContext is InspectorRecentPost reply && reply.Id == hostId && _expandedPost == hostId) row.ShowPreview(header, body, area);
+    }
+
+    internal void HideQuotePreview()
+    {
+        foreach (Row row in _realized) row.HidePreview();
     }
 
     private void TogglePost(InspectorRecentPost post, ListBoxItem item)
@@ -319,7 +398,9 @@ internal sealed class InspectorRecentPostList : ListBox
         if (_expandedPost is not { } open || !IsEffectivelyVisible) return false;
         // The focus that was inside the folded reply (its button) stays with the row.
         bool hadFocus = IsKeyboardFocusWithin;
-        Expand(null);
+        // MR-05: a quoted post inside the reply folds first (one step back), then the reply itself.
+        if (_nested != null) SetNested(open, null);
+        else Expand(null);
         if (hadFocus && Find(open) is { } post && ContainerFromItem(post) is ListBoxItem item) item.Focus();
         return true;
     }
@@ -365,8 +446,24 @@ internal sealed class InspectorRecentPostList : ListBox
         OpenRequested?.Invoke(post, item);
     }
 
+    // MR-05: Tab through the stops of an opened reply (the row, then its own buttons), out of the list after the last one.
+    private bool StepStop(Row row, ListBoxItem item, object? source, int direction)
+    {
+        IReadOnlyList<Control> stops = row.TabStops();
+        int at = -1;
+        for (int i = 0; i < stops.Count; i++)
+            if (ReferenceEquals(stops[i], source)) at = i;
+        if (direction > 0)
+        {
+            if (at + 1 < stops.Count) return stops[at + 1].Focus(NavigationMethod.Tab);
+            return at >= 0 && TabOut?.Invoke() == true;
+        }
+        return at > 0 ? stops[at - 1].Focus(NavigationMethod.Tab, KeyModifiers.Shift) : item.Focus(NavigationMethod.Tab, KeyModifiers.Shift);
+    }
+
     private void OnRecentKey(object? sender, KeyEventArgs e)
     {
+        HideQuotePreview();
         // The follow flag belongs to one key (it is cleared again when this key's route ends).
         _followSelection = false;
         if (e.Source is Visual source && source.FindAncestorOfType<ListBoxItem>(includeSelf: true) is { } item
@@ -388,7 +485,8 @@ internal sealed class InspectorRecentPostList : ListBox
                 // Esc folds the opened reply (MR-04); the shell closes the details panel only when no reply is open.
                 case (Key.Escape, KeyModifiers.None) when open:
                     e.Handled = true;
-                    Expand(null);
+                    if (_nested != null) SetNested(post.Id, null);
+                    else Expand(null);
                     item.Focus();
                     return;
                 // Left and Right switch between the images of the opened reply (MR-04).
@@ -398,12 +496,14 @@ internal sealed class InspectorRecentPostList : ListBox
                     RowOf(item)?.Media.Step(e.Key == Key.Right ? 1 : -1);
                     return;
                 case (Key.Tab, KeyModifiers.None):
-                    // MR-04: Tab steps into the opened reply's button and leaves the list from there toward the tabs of the panel; a closed
-                    // row leaves the list at once. The button below the list is never the next stop.
+                    // MR-04/05: Tab steps through the opened reply's own stops (quoted post's close button, "Replies", the reader button) and
+                    // leaves the list from the last one toward the tabs of the panel; a closed row leaves the list at once. The button below
+                    // the list is never the next stop.
                     if (!open) e.Handled = TabOut?.Invoke() == true;
-                    else if (RowOf(item) is { } opened)
-                        e.Handled = ReferenceEquals(e.Source, opened.ReadButton) ? TabOut?.Invoke() == true
-                            : opened.ReadButton.Focus(NavigationMethod.Tab);
+                    else if (RowOf(item) is { } opened) e.Handled = StepStop(opened, item, e.Source, 1);
+                    return;
+                case (Key.Tab, KeyModifiers.Shift) when open && !onRow && RowOf(item) is { } back:
+                    e.Handled = StepStop(back, item, e.Source, -1);
                     return;
             }
             // Follow mode (MR-04): the list's own navigation moves the selection; OnSelectionChanged moves the opening with it.
@@ -431,19 +531,17 @@ internal sealed class InspectorRecentPostList : ListBox
                 Activate(selected, origin);
             }
         }
-        else if (e.Key == Key.Tab && e.KeyModifiers == KeyModifiers.Shift && e.Source is Button button
-            && button.FindAncestorOfType<ListBoxItem>() is { } parent && button.FindAncestorOfType<Row>() is { } row
-            && button == row.ReadButton)
-        {
-            e.Handled = parent.Focus(NavigationMethod.Tab, e.KeyModifiers);
-        }
     }
 
     // The end of the key's route, after the list's own navigation ran: the follow flag never outlives its key.
     private void OnRecentKeyDone(object? sender, KeyEventArgs e) => _followSelection = false;
 
     // A click moves the selection on its own (the header of a row folds and unfolds); it never follows a stale flag.
-    private void OnRecentPointerPressed(object? sender, PointerPressedEventArgs e) => _followSelection = false;
+    private void OnRecentPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        _followSelection = false;
+        HideQuotePreview();
+    }
 
     private sealed class Row : Grid, IDisposable
     {
@@ -466,6 +564,15 @@ internal sealed class InspectorRecentPostList : ListBox
         {
             Name = "RecentPostRead", Classes = { "ghost" }, HorizontalAlignment = HorizontalAlignment.Left
         };
+        // MR-05: "Replies" (one button per answering post) and the one compact quoted post, both between the text and the reader button.
+        private readonly WrapPanel _replies = new() { Name = "RecentPostReplies", IsVisible = false };
+        private InspectorReplyList? _shownReplies;
+        private readonly Border _nested = new() { Name = "RecentPostNested", IsVisible = false };
+        private readonly TextBlock _nestedMeta = new() { Classes = { "workspace-meta" }, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+        private readonly ReaderBodyTextBlock _nestedBody = new() { Name = "RecentPostNestedText", TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, Focusable = false };
+        internal Button NestedOpen { get; } = new() { Name = "RecentPostNestedOpen", Classes = { "ghost", "icon-only" }, Content = CommandBindings.NamedIcon("external-link", 14) };
+        internal Button NestedClose { get; } = new() { Name = "RecentPostNestedClose", Classes = { "ghost", "icon-only" }, Content = CommandBindings.NamedIcon("x", 14) };
+        private InspectorQuotePreview? _preview;
         private readonly StackPanel _details;
         private CancellationTokenSource? _pending;
         private GalleryEntry? _entry;
@@ -504,10 +611,47 @@ internal sealed class InspectorRecentPostList : ListBox
             {
                 if (Item is { } item) _owner.MediaOpenRequested?.Invoke(entry, item);
             };
+            // MR-05: the pointer resting on a quote shows a preview; a click on a quote in the opened reply opens the quoted post right here.
+            _body.QuoteHover += (_, e) =>
+            {
+                if (Item is { } item) _owner.QuoteHovered?.Invoke(e.Quote, e.Area, item);
+            };
+            ReaderBodyTextBlock.SetFoldThresholdLines(_nestedBody, ReaderDisplayLimits.FoldLinesMaximum);
+            _nestedBody.QuoteInvoked += (_, e) =>
+            {
+                if (Item is { } item) _owner.NestedQuoteInvoked?.Invoke(e, item);
+            };
+            _nestedBody.LinkInvoked += (_, e) =>
+            {
+                if (Item is { } item) _owner.LinkInvoked?.Invoke(e, item);
+            };
+            NestedOpen.Click += (_, e) =>
+            {
+                e.Handled = true;
+                if (_owner._nested is { } shown && Item is { } item) _owner.NestedReaderRequested?.Invoke(shown.Post.Id, item);
+            };
+            NestedClose.Click += (_, e) =>
+            {
+                e.Handled = true;
+                if (DataContext is InspectorRecentPost post && Item is { } item)
+                {
+                    _owner.SetNested(post.Id, null);
+                    item.Focus();
+                }
+            };
+            _nested.Classes.Add("inspector-nested-post");
+            _nested.Padding = new Thickness(8);
+            _nested.CornerRadius = new CornerRadius(4);
+            _nested[!Border.BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Raised");
+            var nestedHeader = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), ColumnSpacing = 4, Children = { _nestedMeta, NestedOpen, NestedClose } };
+            SetColumn(NestedOpen, 1);
+            SetColumn(NestedClose, 2);
+            _nested.Child = new StackPanel { Spacing = 4, Children = { nestedHeader, _nestedBody } };
+            AutomationProperties.SetLabeledBy(_nestedBody, _nestedMeta);
             _details = new StackPanel
             {
                 Name = "RecentPostDetails", Margin = new Thickness(0, 8, 0, 2), Spacing = 8, IsVisible = false,
-                Children = { _media, _body, ReadButton }
+                Children = { _media, _body, _nested, _replies, ReadButton }
             };
             ReadButton.Click += OnReadClicked;
             SetRow(_details, 1);
@@ -525,6 +669,7 @@ internal sealed class InspectorRecentPostList : ListBox
         protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
         {
             _owner._realized.Remove(this);
+            HidePreview();
             ReleaseImage();
             _media.Release();
             base.OnDetachedFromVisualTree(e);
@@ -563,9 +708,91 @@ internal sealed class InspectorRecentPostList : ListBox
             if (!hasText) { _body.Document = null; _body.Text = null; }
             else if (post!.Body is { } document) _body.Document = document.Value;
             else { _body.Document = null; _body.Text = post.ExpandedText; }
+            RefreshNested(expanded && _owner._nested is { } nested && nested.HostId == post!.Id ? nested.Post : null);
+            RefreshReplies(expanded && _owner._replies is { } replies && replies.PostId == post!.Id ? replies.Replies : null);
             if (post != null && Item is { } item) _owner.SetRowAutomation(item, post);
             RefreshImage();
         }
+
+        private void RefreshNested(InspectorNestedPost? post)
+        {
+            _nested.IsVisible = post != null;
+            if (post == null)
+            {
+                _nestedBody.Document = null;
+                _nestedBody.Text = null;
+                return;
+            }
+            _nestedMeta.Text = post.MediaCount.Length > 0 ? post.Metadata + " · " + post.MediaCount : post.Metadata;
+            ToolTip.SetTip(_nestedMeta, post.PostedFull.Length > 0 ? post.PostedFull : null);
+            AutomationProperties.SetName(_nested, Texts.T("detail.nestedLabel", post.Id));
+            AutomationProperties.SetName(NestedOpen, Texts.T("detail.nestedOpen"));
+            AutomationProperties.SetName(NestedClose, Texts.T("detail.nestedClose"));
+            ToolTip.SetTip(NestedOpen, Texts.T("detail.nestedOpen"));
+            ToolTip.SetTip(NestedClose, Texts.T("detail.nestedClose"));
+            _nestedBody.MaxLines = _owner._quoteLines;
+            ReaderBodyTextBlock.SetSpoilerMode(_nestedBody, _owner._spoilers);
+            _nestedBody.IsVisible = post.Body.Text.Length > 0;
+            _nestedBody.Document = post.Body;
+        }
+
+        // The "Replies" line: a label and one button per answering post. Rebuilt only when the list changed.
+        private void RefreshReplies(InspectorReplyList? list)
+        {
+            if (ReferenceEquals(list, _shownReplies)) return;
+            _shownReplies = list;
+            _replies.Children.Clear();
+            _replies.IsVisible = list is { Shown.Count: > 0 };
+            if (list is not { Shown.Count: > 0 }) return;
+            _replies.Children.Add(new TextBlock
+            {
+                Text = Texts.T("detail.repliesLabel"), Classes = { "workspace-meta" }, VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 8, 0)
+            });
+            foreach (InspectorReplyRef reply in list.Shown)
+            {
+                Button button = new() { Classes = { "ghost", "tnum" }, Content = reply.Label, Tag = reply.Id };
+                AutomationProperties.SetName(button, Texts.T("detail.replyShow", reply.Id));
+                button.Click += OnReplyClicked;
+                _replies.Children.Add(button);
+            }
+            if (list.More > 0)
+                _replies.Children.Add(new TextBlock
+                {
+                    Text = Texts.T("detail.repliesMore", list.More), Classes = { "workspace-meta" }, VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(8, 0, 0, 0)
+                });
+        }
+
+        private void OnReplyClicked(object? sender, RoutedEventArgs e)
+        {
+            e.Handled = true;
+            if (sender is Button { Tag: string target } && DataContext is InspectorRecentPost post && Item is { } item)
+                _owner.NestedRequested?.Invoke(post.Id, target, item);
+        }
+
+        /// <summary>The keyboard stops inside an opened reply, in order: the quoted post's buttons, the reply buttons, the reader button.</summary>
+        internal IReadOnlyList<Control> TabStops()
+        {
+            List<Control> stops = new(4);
+            if (_nested.IsVisible) { stops.Add(NestedOpen); stops.Add(NestedClose); }
+            if (_replies.IsVisible) stops.AddRange(_replies.Children.OfType<Button>());
+            stops.Add(ReadButton);
+            return stops;
+        }
+
+        internal void ShowPreview(string header, string body, Rect area)
+        {
+            if (_body.GetVisualRoot() == null) return;
+            if (_preview == null)
+            {
+                _preview = new InspectorQuotePreview();
+                Children.Add(_preview.Popup);
+            }
+            _preview.Show(_body, area, header, body);
+        }
+
+        internal void HidePreview() => _preview?.Hide();
 
         private void OnSummaryTapped(object? sender, TappedEventArgs e)
         {
