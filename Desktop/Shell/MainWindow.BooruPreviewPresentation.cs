@@ -54,6 +54,7 @@ public partial class MainWindow
         }
         _mediaPage?.SetBooruPreviewPolicy(policy);
         SetBooruFilmstripPreviewPolicy(policy);
+        RefreshSimilarPhotosPreviewPresentation();
     }
 
     private void SetBooruFilmstripPreviewPolicy(LocalBooruPreviewPolicy policy)

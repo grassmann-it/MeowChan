@@ -37,6 +37,8 @@ internal sealed partial class GalleryViewer
     internal event Action<string>? MenuExplanationRequested;
     /// <summary>The post bookmark entry of the menu (and its key): the shell opens the add / edit dialog for the post the medium belongs to.</summary>
     internal event Action<GalleryEntry>? PostBookmarkRequested;
+    /// <summary>Opens the local photo similarity results for the chosen gallery entry (supplied by the shell).</summary>
+    internal event Action<GalleryEntry>? FindSimilarPhotosRequested;
 
     private void OnMediaContextRequested(object? sender, ContextRequestedEventArgs e)
     {
@@ -136,6 +138,10 @@ internal sealed partial class GalleryViewer
                 video.HasAudio, video.CanToggleLoopNow),
             action => ExecuteVideoMenuAction(video, action), run);
         List<Control> context = new();
+        (bool similarAvailable, string? similarReason) = PhotoSimilarityMenu.Evaluate(entry, !_terminalRetirement && FindSimilarPhotosRequested != null);
+        context.Add(MediaMenuBuilder.ContextItem(session, PhotoSimilarityMenu.ActionId,
+            Sync(() => { PauseSlideshow(); FindSimilarPhotosRequested?.Invoke(entry); }),
+            () => similarAvailable && !_terminalRetirement && FindSimilarPhotosRequested != null, run, similarReason, PhotoSimilarityMenu.Icon));
         if (ReaderPlaybackMenu.GalleryExtras.OffersPostBookmark(entry.Post != null))
             context.Add(MediaMenuBuilder.PostBookmarkItem(session, Sync(() => RequestPostBookmark(entry)),
                 () => !_terminalRetirement && PostBookmarkRequested != null, run));
