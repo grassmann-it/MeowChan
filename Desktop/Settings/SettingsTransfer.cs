@@ -532,6 +532,7 @@ public static class SettingsTransfer
             BooruPinnedTagLimit = source.BooruPinnedTagLimit,
             BooruSearchMemoryScopeLimit = source.BooruSearchMemoryScopeLimit,
             PhotoHashStartupSeconds = source.PhotoHashStartupSeconds,
+            PageHeaderTitleMinWidth = source.PageHeaderTitleMinWidth,
             PhotoHashBatchSize = source.PhotoHashBatchSize,
             PhotoHashManifestCacheMiB = source.PhotoHashManifestCacheMiB,
             PhotoHashManifestCacheViews = source.PhotoHashManifestCacheViews,

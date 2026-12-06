@@ -7971,6 +7971,8 @@
     "settings.userThemes.fontFamily": "{0}의 글꼴은 글꼴 모음 이름이 다르거나 독점 시스템 글꼴에 속합니다.",
     "settings.userThemes.fontLoad": "{0}의 글꼴을 불러올 수 없거나 글꼴 메트릭 또는 기본 문자를 사용할 수 없습니다.",
     "settings.userThemes.fontMissing": "{0}에 지정된 글꼴 파일이 없습니다. 이 용도에는 대체 글꼴을 사용합니다.",
-    "settings.userThemes.fontCoverage": "{0}의 글꼴은 이 언어 예시({1})의 일부 문자를 지원하지 않습니다. 해당 문자에는 대체 글꼴을 사용합니다."
+    "settings.userThemes.fontCoverage": "{0}의 글꼴은 이 언어 예시({1})의 일부 문자를 지원하지 않습니다. 해당 문자에는 대체 글꼴을 사용합니다.",
+    "interface.pageHeaderTitleMinWidth": "페이지 머리글: 제목 너비",
+    "interface.pageHeaderTitleMinWidthHint": "작업이 제목 아래로 내려가기 전에 페이지 제목이 작업 옆에서 확보하는 최소 너비입니다(아카이브, 미디어, 플러그인, 상태). 기본값: {0}. 범위: {1}–{2}."
   }
 }

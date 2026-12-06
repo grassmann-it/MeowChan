@@ -323,6 +323,7 @@ public partial class SettingsEditor
         ResetViewerBackdropInterfaceDraft(defaults);
         LoadAccentEffectsDraft(defaults);
         ResetMascotInterfaceDraft(defaults);
+        ResetCatalogRows(SettingsResetScope.Interface, defaults); // UIX-11: the page header title room
     }
 
     private void ResetReadingMediaDraft(Config? source = null)

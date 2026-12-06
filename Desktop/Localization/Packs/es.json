@@ -8108,6 +8108,8 @@
     "settings.userThemes.fontFamily": "La fuente de {0} tiene otro nombre de familia o pertenece a una familia de sistema propietaria.",
     "settings.userThemes.fontLoad": "No se pudo cargar la fuente de {0}, o sus métricas o caracteres básicos no se pueden usar.",
     "settings.userThemes.fontMissing": "Falta el archivo de fuente de {0}. Se usarán fuentes alternativas para esta función.",
-    "settings.userThemes.fontCoverage": "La fuente de {0} no incluye todos los caracteres de esta muestra de idioma ({1}). Se usarán fuentes alternativas para los caracteres que falten."
+    "settings.userThemes.fontCoverage": "La fuente de {0} no incluye todos los caracteres de esta muestra de idioma ({1}). Se usarán fuentes alternativas para los caracteres que falten.",
+    "interface.pageHeaderTitleMinWidth": "Cabecera de página: ancho del título",
+    "interface.pageHeaderTitleMinWidthHint": "Ancho mínimo que conserva el título de la página junto a sus acciones antes de que estas pasen debajo (Archivo, Medios, Complementos, Estado). Predeterminado: {0}. Rango: {1}–{2}."
   }
 }

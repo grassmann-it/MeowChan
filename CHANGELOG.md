@@ -6,6 +6,9 @@
   key) and choose **Customize toolbar…**. Choose which actions stand on the bar and which always sit under **More (⋯)**, pin actions so they leave the
   bar last when the window is narrow, reorder them by dragging the handle or with Alt+↑/↓ (⌥ on macOS), and show icons only or icons with text.
   **Restore defaults** brings back the work view's layout. The choice is saved per profile and included in the settings export.
+- Archive, Media, Plugins and Status share one page header: the title, one primary
+  action and a "More" menu on a single row. Under Interface, set how much room the
+  title keeps before the actions move below it.
 - Open What's new from the About window to read the installed version's changes offline.
 - The Light and Dark themes have a new surface ladder: page, panels, fields and
   popups are told apart by lightness instead of outlines, Dark no longer uses pure

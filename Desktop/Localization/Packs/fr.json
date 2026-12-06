@@ -8108,6 +8108,8 @@
     "settings.userThemes.fontFamily": "La police indiquée dans {0} porte un autre nom de famille ou appartient à une famille système propriétaire.",
     "settings.userThemes.fontLoad": "La police indiquée dans {0} n’a pas pu être chargée, ou ses métriques ou caractères de base sont inutilisables.",
     "settings.userThemes.fontMissing": "Le fichier de police indiqué dans {0} est absent. Des polices de remplacement seront utilisées pour ce rôle.",
-    "settings.userThemes.fontCoverage": "La police indiquée dans {0} ne couvre pas tous les caractères de cet échantillon de langue ({1}). Les caractères manquants utilisent des polices de remplacement."
+    "settings.userThemes.fontCoverage": "La police indiquée dans {0} ne couvre pas tous les caractères de cet échantillon de langue ({1}). Les caractères manquants utilisent des polices de remplacement.",
+    "interface.pageHeaderTitleMinWidth": "En-tête de page : largeur du titre",
+    "interface.pageHeaderTitleMinWidthHint": "Largeur minimale réservée au titre de la page à côté de ses actions avant que celles-ci passent dessous (Archive, Médias, Plugins, État). Défaut : {0}. Plage : {1}–{2}."
   }
 }

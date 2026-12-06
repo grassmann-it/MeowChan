@@ -999,6 +999,9 @@
         <x:Double x:Key="Workspace.LineHeight.Subtitle">20</x:Double>
         <x:Double x:Key="Workspace.LineHeight.Title">24</x:Double>
         <x:Double x:Key="Workspace.LineHeight.Display">32</x:Double>
+        <!-- UIX-11: unified page-header toolbar title (design-direction-fable §3: title 18/24 SemiBold in the toolbar row). -->
+        <x:Double x:Key="Workspace.Text.HeaderTitle">18</x:Double>
+        <x:Double x:Key="Workspace.LineHeight.HeaderTitle">24</x:Double>
         <!-- The widest a column of running text gets (HelpPopover.MaxContentWidth): about 60 to 65 characters of body text. -->
         <x:Double x:Key="Workspace.Size.ReadingWidth">400</x:Double>
         <x:Double x:Key="Workspace.Size.ToastWidth">420</x:Double>
@@ -1540,6 +1543,16 @@
          and the content. workspace-section-header: the title row of a card, 8 above its content. -->
     <Style Selector="StackPanel.workspace-page-header">
         <Setter Property="Spacing" Value="{StaticResource Workspace.Space.Header}" />
+    </Style>
+    <!-- UIX-11: shared single-row page-header toolbar (Archive, Media, Plugins, Status): 18/24 SemiBold title in the toolbar row,
+         consistent 32-dip toolbar band height, one primary action + frameless secondary actions + overflow. -->
+    <Style Selector="controls|PageHeader.page-header-toolbar, controls|HeaderBar.page-header-toolbar">
+        <Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Control}" />
+    </Style>
+    <Style Selector="controls|PageHeader.page-header-toolbar TextBlock.page-title, controls|HeaderBar.page-header-toolbar TextBlock.page-title">
+        <Setter Property="FontSize" Value="{StaticResource Workspace.Text.HeaderTitle}" />
+        <Setter Property="LineHeight" Value="{StaticResource Workspace.LineHeight.HeaderTitle}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
     <Style Selector="StackPanel.workspace-section-header">
         <Setter Property="Spacing" Value="{StaticResource Workspace.Space.8}" />
@@ -2526,6 +2539,20 @@
          under "More" (ActionToolBarPanel marks it :in-overflow) keeps the popup's plain rows. -->
     <Style Selector="Button.bar-button:not(:in-overflow)">
         <Setter Property="Theme" Value="{DynamicResource {x:Type Button}}" />
+    </Style>
+    <!-- UIX-11: the single primary action of a page-header ActionToolBar keeps its solid accent emphasis on the bar,
+         and falls back to an ordinary overflow row if reduced under More (:in-overflow). -->
+    <Style Selector="ursa|ToolBar > Button.primary:not(:in-overflow)">
+        <Setter Property="Theme" Value="{DynamicResource SolidButton}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.Accent}" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.OnAccent}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Control}" />
+        <Setter Property="Padding" Value="{StaticResource Workspace.Inset.Button}" />
+        <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Control}" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
     <!-- Toolbar UX review 15.11. (bar-flat): the item of a page or pane toolbar is a flat button with room around it. At rest only its label
          (transparent fill and a reserved transparent 1-px edge, so nothing jumps); hover the Hover fill with the ControlBorder edge (the fill

@@ -8114,6 +8114,8 @@
     "settings.userThemes.fontFamily": "Il carattere in {0} ha un nome di famiglia diverso o appartiene a una famiglia di sistema proprietaria.",
     "settings.userThemes.fontLoad": "Impossibile caricare il carattere in {0}, oppure le metriche o i caratteri di base sono inutilizzabili.",
     "settings.userThemes.fontMissing": "Manca il file del carattere in {0}. Per questo ruolo verranno usati caratteri sostitutivi.",
-    "settings.userThemes.fontCoverage": "Il carattere in {0} non copre tutti i caratteri di questo campione linguistico ({1}). Per quelli mancanti verranno usati caratteri sostitutivi."
+    "settings.userThemes.fontCoverage": "Il carattere in {0} non copre tutti i caratteri di questo campione linguistico ({1}). Per quelli mancanti verranno usati caratteri sostitutivi.",
+    "interface.pageHeaderTitleMinWidth": "Intestazione pagina: larghezza del titolo",
+    "interface.pageHeaderTitleMinWidthHint": "Larghezza minima riservata al titolo della pagina accanto alle sue azioni prima che queste passino sotto (Archivio, Media, Plugin, Stato). Predefinito: {0}. Intervallo: {1}–{2}."
   }
 }

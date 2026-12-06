@@ -8182,6 +8182,8 @@
     "settings.userThemes.fontFamily": "Písmo v poli {0} má jiný název rodiny nebo patří k proprietární systémové rodině.",
     "settings.userThemes.fontLoad": "Písmo v poli {0} nelze načíst nebo má nepoužitelné metriky či základní znaky.",
     "settings.userThemes.fontMissing": "Soubor písma v poli {0} chybí. Pro tuto roli se použijí náhradní písma.",
-    "settings.userThemes.fontCoverage": "Písmo v poli {0} postrádá některé znaky z jazykové ukázky ({1}). Pro chybějící znaky se použijí náhradní písma."
+    "settings.userThemes.fontCoverage": "Písmo v poli {0} postrádá některé znaky z jazykové ukázky ({1}). Pro chybějící znaky se použijí náhradní písma.",
+    "interface.pageHeaderTitleMinWidth": "Záhlaví stránky: šířka nadpisu",
+    "interface.pageHeaderTitleMinWidthHint": "Nejmenší šířka nadpisu stránky vedle jejích akcí, než se akce přesunou pod nadpis (Archiv, Média, Zásuvné moduly, Stav). Výchozí: {0}. Rozsah: {1}–{2}."
   }
 }

@@ -114,6 +114,7 @@ internal sealed partial class DesktopSessionHost
         Controls.MediaBadgeLimits.Configure(Config); // MB1: the thumbnail sizes at which the badges collapse or hide, and the corner capacity
         GalleryImageCache.Configure(Config.GalleryImageCacheMiB, Config.GalleryPreloadAhead, Config.GalleryPreloadBehind);
         Effects.ViewerBlurredBackdropCache.Configure(Config.ViewerBackdropCacheEntries);
+        Controls.PageHeader.Configure(Config.PageHeaderTitleMinWidth); // UIX-11: the title room beside the page actions
         ImageTileDiskCache.Configure(Config.ImageTileDiskCacheMiB); // P-042: 0 turns the persisted image tiles off
         SkiaMemoryPolicy.Apply(Config.SkiaResourceCacheMiB, Config.SkiaFontCacheMiB);
         PixelBufferRelease.Shared.Configure(Config.PixelBufferReleaseSeconds, Config.DownloadTrimAfterJobs);

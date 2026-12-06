@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
@@ -12,12 +13,17 @@ using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
 using MeowChan.Gallery;
 using MeowChan.Import;
+using Ursa.Controls;
 
 namespace MeowChan;
 
 public sealed partial class MediaPage
 {
-    private readonly HeaderBar _mediaTitleBar = new() { Name = "MediaTitleBar" };
+    private readonly PageHeader _mediaTitleBar = new()
+    {
+        Name = "MediaTitleBar", Classes = { PageHeader.ToolbarHeaderClass }, InlineOverflow = true
+    };
+    private readonly ActionToolBar _mediaHeaderActions = new() { Name = "MediaHeaderActions", VerticalAlignment = VerticalAlignment.Top };
     private readonly Button _managedImages = new()
     {
         Name = "MediaManagedImages", IsVisible = false,
@@ -29,9 +35,18 @@ public sealed partial class MediaPage
 
     private Control BuildMediaTitleBar()
     {
-        HeaderBar.SetIsEnd(_managedImages, true);
-        _mediaTitleBar.Children.Add(_title);
-        _mediaTitleBar.Children.Add(_managedImages);
+        StackPanel title = new()
+        {
+            Classes = { "workspace-page-header" },
+            Children = { _title, _subtitle }
+        };
+        _managedImages.Classes.Add("primary");
+        ToolBar.SetOverflowMode(_managedImages, OverflowMode.AsNeeded);
+        PageHeader.SetRole(title, PageHeaderRole.Title);
+        PageHeader.SetRole(_mediaHeaderActions, PageHeaderRole.Actions);
+        _mediaHeaderActions.Items.Add(_managedImages);
+        _mediaTitleBar.Children.Add(title);
+        _mediaTitleBar.Children.Add(_mediaHeaderActions);
         AutomationProperties.SetAutomationId(_managedImages, _managedImages.Name);
         _managedImages.Click += (_, _) =>
         {

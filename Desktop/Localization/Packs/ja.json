@@ -7971,6 +7971,8 @@
     "settings.userThemes.fontFamily": "{0} のフォントはファミリー名が異なるか、独自ライセンスのシステムフォントです。",
     "settings.userThemes.fontLoad": "{0} のフォントを読み込めないか、フォントメトリクスまたは基本文字が使用できません。",
     "settings.userThemes.fontMissing": "{0} のフォントファイルが見つかりません。この用途には代替フォントを使用します。",
-    "settings.userThemes.fontCoverage": "{0} のフォントは、この言語サンプル（{1}）に含まれる一部の文字に対応していません。該当する文字には代替フォントを使用します。"
+    "settings.userThemes.fontCoverage": "{0} のフォントは、この言語サンプル（{1}）に含まれる一部の文字に対応していません。該当する文字には代替フォントを使用します。",
+    "interface.pageHeaderTitleMinWidth": "ページヘッダー: タイトルの幅",
+    "interface.pageHeaderTitleMinWidthHint": "操作がタイトルの下に移る前に、ページのタイトルが操作の横で確保する最小幅です（アーカイブ、メディア、プラグイン、状態）。既定: {0}。範囲: {1}〜{2}。"
   }
 }

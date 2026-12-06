@@ -8182,6 +8182,8 @@
     "settings.userThemes.fontFamily": "Czcionka wskazana w {0} ma inną nazwę rodziny lub należy do zastrzeżonej rodziny systemowej.",
     "settings.userThemes.fontLoad": "Nie udało się wczytać czcionki wskazanej w {0} albo jej metryki lub podstawowe znaki są niezdatne do użycia.",
     "settings.userThemes.fontMissing": "Brakuje pliku czcionki wskazanego w {0}. Dla tej roli zostaną użyte czcionki zastępcze.",
-    "settings.userThemes.fontCoverage": "Czcionka wskazana w {0} nie obsługuje wszystkich znaków próbki językowej ({1}). Brakujące znaki użyją czcionek zastępczych."
+    "settings.userThemes.fontCoverage": "Czcionka wskazana w {0} nie obsługuje wszystkich znaków próbki językowej ({1}). Brakujące znaki użyją czcionek zastępczych.",
+    "interface.pageHeaderTitleMinWidth": "Nagłówek strony: szerokość tytułu",
+    "interface.pageHeaderTitleMinWidthHint": "Najmniejsza szerokość tytułu strony obok jej działań, zanim działania przejdą pod tytuł (Archiwum, Media, Wtyczki, Stan). Domyślnie: {0}. Zakres: {1}–{2}."
   }
 }

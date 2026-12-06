@@ -7971,6 +7971,8 @@
     "settings.userThemes.fontFamily": "{0} 中的字体名称与声明不符，或属于专有系统字体。",
     "settings.userThemes.fontLoad": "无法加载 {0} 中的字体，或该字体的度量数据或基本字符不可用。",
     "settings.userThemes.fontMissing": "{0} 中的字体文件缺失。此用途将使用备用字体。",
-    "settings.userThemes.fontCoverage": "{0} 中的字体未涵盖此语言示例（{1}）中的全部字符。缺失的字符将使用备用字体。"
+    "settings.userThemes.fontCoverage": "{0} 中的字体未涵盖此语言示例（{1}）中的全部字符。缺失的字符将使用备用字体。",
+    "interface.pageHeaderTitleMinWidth": "页面标题栏：标题宽度",
+    "interface.pageHeaderTitleMinWidthHint": "页面操作移到标题下方之前，标题在操作旁保留的最小宽度（存档、媒体、插件、状态）。默认：{0}。范围：{1}–{2}。"
   }
 }

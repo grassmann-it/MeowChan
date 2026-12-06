@@ -185,6 +185,10 @@ public partial class SettingsEditor
         AddCatalogLimitRow(nameof(Config.PhotoHashCacheMiB), "budgets.photoHashCacheMiB", 64, 8, 512,
             config => config.PhotoHashCacheMiB, (config, value) => config.PhotoHashCacheMiB = value,
             "settings.unitMiB", host: LimitsArchiveIndexDynamicRows, scope: SettingsResetScope.LimitsArchiveIndex);
+        AddCatalogLimitRow(nameof(Config.PageHeaderTitleMinWidth), "interface.pageHeaderTitleMinWidth",
+            Config.PageHeaderTitleMinWidthDefault, Config.PageHeaderTitleMinWidthMinimum, Config.PageHeaderTitleMinWidthMaximum,
+            config => config.PageHeaderTitleMinWidth, (config, value) => config.PageHeaderTitleMinWidth = value,
+            "settings.unitDip", host: InterfacePageHeaderRows, scope: SettingsResetScope.Interface);
         AddCatalogLimitRow(nameof(Config.PhotoHashStartupSeconds), "budgets.photoHashStartupSeconds",
             Config.PhotoHashStartupDefault, Config.PhotoHashStartupMin, Config.PhotoHashStartupMax,
             config => config.PhotoHashStartupSeconds, (config, value) => config.PhotoHashStartupSeconds = value,

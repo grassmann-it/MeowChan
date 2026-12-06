@@ -160,7 +160,10 @@ public partial class PluginsPage
             || !_busy && !IsCurrentActionTarget(_pluginMenuTarget, _pluginMenuListContext)))
             ClosePluginActionMenu();
 
-        C<Button>("PluginsReviewRepairs").Classes.Set("primary", HasPendingBundledRepairs());
+        // One primary action in the page head (UIX-11): a pending repair review outranks "Add plugin".
+        bool repairsPending = HasPendingBundledRepairs();
+        C<Button>("PluginsReviewRepairs").Classes.Set("primary", repairsPending);
+        C<Button>("PluginsAdd").Classes.Set("primary", !repairsPending);
         UpdateAddAction();
         PluginActionTarget? target = CaptureSelectedPluginActionTarget();
         foreach (string name in new[] { "PluginMoreActions" })
