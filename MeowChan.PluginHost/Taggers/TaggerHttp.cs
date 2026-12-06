@@ -13,7 +13,7 @@ internal sealed class TaggerHttp(TaggerRegistration registration, TaggerGrant gr
     public async Task<HostHttpResult> SendAsync(HostHttpRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (registration.Binding.ConsentedHttp is not IHostHttp transport || !IsLive()
+        if (!registration.NeedsNetwork || registration.Binding.ConsentedHttp is not IHostHttp transport || !IsLive()
             || request.Url is not { IsAbsoluteUri: true, Scheme: "https", IsDefaultPort: true, UserInfo.Length: 0 }
             || SdkValidation.ValidateHttpRequest(request, _source).Count != 0 || !TryReserve())
             return Denied();

@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace MeowChan.PluginSdk;
 
 /// <summary>
@@ -7,14 +9,14 @@ namespace MeowChan.PluginSdk;
 /// </summary>
 public static class TaggerContract
 {
-    public const string Version = "1.0.0";
+    public const string Version = "1.1.0";
 
-    /// <summary>Exactly <see cref="Version"/> by ordinal comparison; no other tagger contract version is accepted.</summary>
-    public static bool IsSupported(string? version) => string.Equals(version, Version, StringComparison.Ordinal);
+    /// <summary>Supports 1.0.0 and 1.1.0 by ordinal comparison.</summary>
+    public static bool IsSupported(string? version) => version is "1.0.0" or "1.1.0";
 }
 
 /// <summary>
-/// Fixed technical ceilings of tagger contract 1.0.0. They are not user limits: the host's tagger settings
+/// Fixed technical ceilings of the tagger contract. They are not user limits: the host's tagger settings
 /// (each with default, minimum and maximum) choose the effective value inside these ceilings.
 /// </summary>
 public static class TaggerLimits
@@ -41,6 +43,10 @@ public static class TaggerLimits
 [Flags]
 public enum TaggerMediaKind { None = 0, Image = 1, Animation = 2, Video = 4, Audio = 8 }
 
+/// <summary>Optional host-computed fingerprints available with tagger contract 1.1.0 and explicit user consent.</summary>
+[Flags]
+public enum TaggerHashFields { None = 0, Md5 = 1, OsHash = 2 }
+
 /// <summary>
 /// Category of a proposed tag. The first values follow <see cref="BooruTagCategory"/>; Rating is a content-rating
 /// proposal (general, sensitive, questionable, explicit), never the user's own star rating.
@@ -66,6 +72,10 @@ public sealed record TaggerDescription(string Key, string Name, string Descripti
     /// <summary>Exact hosts for optional network access; empty means offline. Purpose must be Metadata.</summary>
     public IReadOnlyList<HttpHostDeclaration> NetworkHosts { get; init; } = Array.Empty<HttpHostDeclaration>();
 
+    /// <summary>Exact fingerprint fields requested by this tagger, separate from network consent.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public TaggerHashFields RequestedHashes { get; init; }
+
     /// <summary>The tagger's own input ceiling (at most <see cref="TaggerLimits.MaximumInputBytes"/>).</summary>
     public long MaximumInputBytes { get; init; } = TaggerLimits.MaximumInputBytes;
 
@@ -80,7 +90,16 @@ public sealed record TaggerDescription(string Key, string Name, string Descripti
 /// </summary>
 public sealed record TaggerMediaInput(string ItemId, TaggerMediaKind Kind, string MimeType, long Length,
     string ContentSha256, string AssetToken, int? PixelWidth = null, int? PixelHeight = null,
-    long? DurationMilliseconds = null);
+    long? DurationMilliseconds = null)
+{
+    /// <summary>MD5 of the original file bytes, 32 lowercase hex digits; not an integrity or identity proof.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ContentMd5 { get; init; }
+
+    /// <summary>Stash-compatible OSHASH, 16 lowercase hex digits. Only available for videos larger than 8 bytes.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OsHash { get; init; }
+}
 
 /// <summary>
 /// A batch of media for one tagger. <see cref="MinimumConfidence"/> is the floor below which the tagger omits a

@@ -112,10 +112,54 @@ public sealed class TaggerContractTests
         Assert.True(method.GetParameters()[2].IsOptional && method.GetParameters()[3].IsOptional);
         PropertyInfo taggers = typeof(PluginDescription).GetProperty(nameof(PluginDescription.Taggers))!;
         Assert.Contains(taggers.SetMethod!.ReturnParameter.GetRequiredCustomModifiers(), type => type.FullName == "System.Runtime.CompilerServices.IsExternalInit");
-        Assert.Equal("1.0.0", TaggerContract.Version);
+        Assert.Equal("1.1.0", TaggerContract.Version);
         Assert.True(TaggerContract.IsSupported("1.0.0"));
+        Assert.True(TaggerContract.IsSupported("1.1.0"));
+        Assert.False(TaggerContract.IsSupported("1.2.0"));
         Assert.False(TaggerContract.IsSupported("1.0"));
         Assert.Equal("1.2.0", SdkContract.Version);
+    }
+
+    [Fact]
+    public void FingerprintFieldsAreAdditiveOptInAndNotPartOfBooruSourceCapability()
+    {
+        TaggerDescription legacy = Tagger() with { ContractVersion = "1.0.0" };
+        Assert.Empty(SdkValidation.ValidateDescription(Plugin(legacy)));
+        Assert.DoesNotContain("requestedHashes", Encoding.UTF8.GetString(SdkJson.Serialize(Plugin(legacy))));
+        byte[] legacyRequest = SdkJson.Serialize(Request(Video("v")));
+        Assert.DoesNotContain("contentMd5", Encoding.UTF8.GetString(legacyRequest));
+        Assert.DoesNotContain("osHash", Encoding.UTF8.GetString(legacyRequest));
+        Assert.Empty(SdkValidation.ValidateTaggerRequest(SdkJson.Deserialize<TaggerBatchRequest>(legacyRequest), legacy));
+
+        TaggerHashFields both = TaggerHashFields.Md5 | TaggerHashFields.OsHash;
+        Assert.Contains("incompatible_tagger_contract", Codes(SdkValidation.ValidateDescription(Plugin(legacy with { RequestedHashes = both }))));
+        Assert.Contains("unknown_hash", Codes(SdkValidation.ValidateDescription(Plugin(Tagger() with { RequestedHashes = (TaggerHashFields)4 }))));
+        Assert.Contains("unsupported_media", Codes(SdkValidation.ValidateDescription(Plugin(Tagger(TaggerMediaKind.Image) with { RequestedHashes = both }))));
+        TaggerDescription current = Tagger() with { RequestedHashes = both };
+        PluginDescription declared = SdkJson.Deserialize<PluginDescription>(SdkJson.Serialize(Plugin(current)));
+        Assert.Equal(both, Assert.Single(declared.TaggersOrEmpty()).RequestedHashes);
+        Assert.Empty(SdkValidation.ValidateDescription(declared));
+
+        SourceDescription booru = new("booru", "Booru source", new Uri("https://booru.example/"),
+            SourceCapabilities.PostSearch, [], [new("booru.example", HttpHostPurpose.Metadata)], TestContracts.EmptySchema);
+        Assert.Empty(SdkValidation.ValidateDescription(Plugin(legacy) with { Sources = [booru] }));
+        Assert.Contains("mixed_capability", Codes(SdkValidation.ValidateDescription(declared with { Sources = [booru] })));
+    }
+
+    [Fact]
+    public void FingerprintsValidateDeclarationFormatAndVideoConstraints()
+    {
+        TaggerDescription tagger = Tagger() with { RequestedHashes = TaggerHashFields.Md5 | TaggerHashFields.OsHash };
+        TaggerMediaInput video = Video("v") with { ContentMd5 = "5eb63bbbe01eeed093cb22bb8f5acdc3", OsHash = "d3e392dee38cd4df" };
+        TaggerBatchRequest request = Request(video);
+        Assert.Equal(video, Assert.Single(SdkJson.Deserialize<TaggerBatchRequest>(SdkJson.Serialize(request)).Items));
+        Assert.Empty(SdkValidation.ValidateTaggerRequest(request, tagger));
+        Assert.Contains("unexpected_hash", Codes(SdkValidation.ValidateTaggerRequest(request, Tagger())));
+        Assert.Contains("unexpected_hash", Codes(SdkValidation.ValidateTaggerRequest(request, tagger with { ContractVersion = "1.0.0" })));
+        Assert.Contains("invalid_hash", Codes(SdkValidation.ValidateTaggerRequest(Request(video with { ContentMd5 = "not-hex" }), tagger)));
+        Assert.Contains("invalid_hash", Codes(SdkValidation.ValidateTaggerRequest(Request(video with { OsHash = video.OsHash!.ToUpperInvariant() }), tagger)));
+        Assert.Contains("unsupported_media", Codes(SdkValidation.ValidateTaggerRequest(Request(video with { Length = 8 }), tagger)));
+        Assert.Contains("unsupported_media", Codes(SdkValidation.ValidateTaggerRequest(Request(Image("i") with { OsHash = video.OsHash }), tagger)));
     }
 
     [Fact]

@@ -168,11 +168,12 @@ Plugins receive neither account values nor account grants. Keep the account
 declaration in `Describe()` and account values out of configuration, request
 construction and provider diagnostics.
 
-## Taggers (tagger contract 1.0.0, preview)
+## Taggers (tagger contract 1.1.0, preview)
 
 `ITaggerPlugin` proposes tags for a batch of media; it never writes tags. The
-tagger contract has its own version (`TaggerContract.Version`, exactly
-`1.0.0`) and a plugin with taggers declares SDK `1.1.0` or `1.2.0`. Taggers are declared in
+tagger contract has its own version (`TaggerContract.Version`, currently
+`1.1.0`); contracts `1.0.0` and `1.1.0` are supported. A plugin with taggers
+declares SDK `1.1.0` or `1.2.0`. Taggers are declared in
 the init-only `PluginDescription.Taggers` (omitted from JSON when null), with
 media kinds, MIME types, required models and settings of scope `Tagger`. Models
 are installed data packs: a tagger never bundles or downloads one. A tagger is
@@ -185,6 +186,34 @@ them with `SdkValidation.ValidateTaggerResult` and keeps them as suggestions in
 a review state. The local CPU image tagger runs in a plugin worker with a
 verified adapter and installed model. Its HTTP service is disabled, and only
 the current batch can read the supplied asset tokens.
+
+### Host-computed fingerprints (tagger contract 1.1.0)
+
+Opt in per tagger in `Describe()` by setting `TaggerDescription.RequestedHashes`,
+for example `TaggerHashFields.Md5 | TaggerHashFields.OsHash`. Leave it unset for
+the old wire shape and no extra reads. `OsHash` requires video support.
+
+- `TaggerMediaInput.ContentMd5` (`contentMd5`): MD5 of the entire original file,
+  as 32 lowercase hex digits. It is a lookup key (e.g. for Danbooru or e621),
+  not an integrity check and not the Booru source DTO's base64 `ExpectedMd5`.
+- `TaggerMediaInput.OsHash` (`osHash`): Stash-compatible OSHASH, exactly 16
+  lowercase hex digits with leading zeroes (`%016x`). It is available only for
+  video files larger than 8 bytes. The host adds the file length and the
+  little-endian 64-bit words in the first and last 64 KiB, modulo 2^64. For a
+  smaller video the window size is rounded down to a multiple of 8; the second
+  window still ends at EOF. Overlaps count in both windows.
+
+The host requires explicit session consent for the requested fields on the
+active, verified execution revision. Fingerprint consent does not grant
+network access; any network lookup also needs separate consent for the exact
+declared metadata origins. Without a required grant the tagger is not invoked.
+Unrequested or inapplicable fields are null and omitted from JSON. Hash reads
+use the same verified reader, per-batch byte/read/concurrency limits and
+deadline as token reads. If a requested, applicable hash cannot be read
+within those limits, the batch fails before invocation. The host does not
+persist the fingerprints or add them to Booru source requests; declarations
+combining Booru post search with tagger fingerprints are rejected. TG-1 does
+not add a lookup plugin, a network route or a Desktop consent prompt.
 
 ## Security
 
