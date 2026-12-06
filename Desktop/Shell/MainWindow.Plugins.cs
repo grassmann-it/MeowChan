@@ -114,18 +114,7 @@ public partial class MainWindow
     private void ShowPluginRecoveryNotices(PluginSession plugins)
     {
         if (_isClosing) return;
-        Dictionary<string, (long Restarts, bool Blocked)> current = new(StringComparer.Ordinal);
-        List<string> restarted = [], blocked = [];
-        foreach (var item in plugins.GetProductionWorkerSnapshots())
-        {
-            var before = _seenPluginRecovery.GetValueOrDefault(item.PluginId);
-            bool needsIntervention = item.Worker.State == "intervention-required";
-            current[item.PluginId] = (item.Worker.RecoveryCount, needsIntervention);
-            string name = item.Name ?? item.PluginId;
-            if (needsIntervention && !before.Blocked) blocked.Add(name);
-            else if (!needsIntervention && item.Worker.ProcessId != null && item.Worker.State != "unavailable"
-                && item.Worker.RecoveryCount > before.Restarts) restarted.Add(name);
-        }
+        var (current, restarted, blocked) = SamplePluginRecovery(plugins.GetProductionWorkerSnapshots(), _seenPluginRecovery);
         _seenPluginRecovery = current;
         List<string> lines = [];
         if (blocked.Count > 0) lines.Add(Texts.T("plugins.worker.pausedNotice", string.Join(", ", blocked.Distinct())));
@@ -133,5 +122,27 @@ public partial class MainWindow
         if (lines.Count > 0)
             ShowNotification(Texts.T("notification.session"), string.Join("\n", lines),
                 blocked.Count > 0 ? NotificationType.Warning : NotificationType.Information, operation: "plugins.worker.recovery");
+    }
+
+    internal static (Dictionary<string, (long Restarts, bool Blocked)> Seen, List<string> Restarted, List<string> Blocked)
+        SamplePluginRecovery(IEnumerable<PluginProductionWorkerSnapshot> snapshots,
+            IReadOnlyDictionary<string, (long Restarts, bool Blocked)> seen)
+    {
+        Dictionary<string, (long Restarts, bool Blocked)> current = new(StringComparer.Ordinal);
+        List<string> restarted = [], blocked = [];
+        foreach (var item in snapshots)
+        {
+            var before = seen.GetValueOrDefault(item.PluginId);
+            bool needsIntervention = item.Worker.State == "intervention-required";
+            bool showRestart = !needsIntervention && item.Worker.ProcessId != null && item.Worker.State != "unavailable"
+                && item.Worker.RecoveryCount > before.Restarts;
+            string name = item.Name ?? item.PluginId;
+            if (needsIntervention && !before.Blocked) blocked.Add(name);
+            if (showRestart) restarted.Add(name);
+            // A temporarily unobservable restart is still pending, not already shown.
+            // Intervention supersedes older successful restarts, even if its warning was already shown.
+            current[item.PluginId] = (needsIntervention || showRestart ? item.Worker.RecoveryCount : before.Restarts, needsIntervention);
+        }
+        return (current, restarted, blocked);
     }
 }

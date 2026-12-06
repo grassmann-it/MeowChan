@@ -36,21 +36,30 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
     private readonly object _disposeGate = new();
     private Task? _disposeTask;
     private int _busy;
+    private long _lastUsedUtcTicks = DateTimeOffset.UtcNow.UtcTicks;
     private volatile string _state = "starting";
     private PluginWorkerIdentity _identity;
     public bool IsTestWorker { get; }
     internal WorkerConnection? CurrentConnection => _slot?.Connection;
     internal long GetTemporaryBytes() => _slot?.GetTemporaryBytes() ?? 0;
     public bool HasConnection => _slot != null;
-    public DateTimeOffset LastUsed { get; private set; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset LastUsed => new(Interlocked.Read(ref _lastUsedUtcTicks), TimeSpan.Zero);
     public PluginDescription Description { get; private set; } = null!;
     public PluginWorkerIdentity Identity => _identity;
     internal (long RssBytes, long CpuMs) SampleResources() => _slot?.Connection.SampleResources() ?? default;
 
-    public PluginWorkerSnapshot Snapshot => (_slot is WorkerSlotLease slot
-        ? slot.Snapshot with { State = slot.IsAlive ? _state : "unavailable" }
-        : new PluginWorkerSnapshot(_identity, _state, null, _lastSnapshot?.FailureCode, _lastSnapshot?.FailureMessage, _lastSnapshot?.Logs ?? []))
-        with { IsCrashIsolated = _crashIsolated, RecoveryCount = Interlocked.Read(ref _recoveryCount) };
+    public PluginWorkerSnapshot Snapshot
+    {
+        get
+        {
+            // Pair with publication after slot/state assignment: don't attach a newer count to an older slot read.
+            long recoveryCount = Interlocked.Read(ref _recoveryCount);
+            return (_slot is WorkerSlotLease slot
+                ? slot.Snapshot with { State = slot.IsAlive ? _state : "unavailable" }
+                : new PluginWorkerSnapshot(_identity, _state, null, _lastSnapshot?.FailureCode, _lastSnapshot?.FailureMessage, _lastSnapshot?.Logs ?? []))
+                with { IsCrashIsolated = _crashIsolated, RecoveryCount = recoveryCount };
+        }
+    }
 
     public PluginWorkerClient(PluginWorkerManager manager, PluginWorkerLaunch launch, PluginArtifact artifact,
         PluginConfiguration configuration, IPluginHostServices services, PluginWorkerOptions options,
@@ -110,10 +119,12 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
                 isolate ? null : _sharingGroup, _hadFailure ? CountAutomaticAttempt : manualRetry ? CheckRecoveryStartAllowed : null, token,
                 onlyIfCapacityAvailable: background && isolate).ConfigureAwait(false);
             Description = slot.Description; _identity = slot.Identity;
-            if (_hadFailure) Interlocked.Increment(ref _recoveryCount);
+            bool recovered = _hadFailure;
             _slot = _watchedSlot = slot;
             _consecutiveFailedStarts = 0;
+            MarkUsed();
             _state = "ready"; _hadFailure = false;
+            if (recovered) Interlocked.Increment(ref _recoveryCount);
             _ = RecoverOnExitAsync(slot);
             return slot;
         }
@@ -154,6 +165,8 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
             _manager.RecordSharedCrash(group, _artifact.ExecutionRevision);
         _hadFailure = true;
         _slot = null;
+        if (_sharingGroup != null && _manager.IsCrashIsolated(_sharingGroup, _artifact.ExecutionRevision))
+            _crashIsolated = true;
         await slot.DisposeAsync().ConfigureAwait(false);
     }
 
@@ -337,7 +350,7 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
             }
             finally
             {
-                LastUsed = DateTimeOffset.UtcNow;
+                MarkUsed();
                 if (!_disposed && _state != "intervention-required") _state = _slot is { IsAlive: true } ? "ready" : "unavailable";
             }
         }
@@ -347,13 +360,17 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
             await _manager.NotifyIdleAsync(this).ConfigureAwait(false);
         }
     }
+    private void MarkUsed() => Interlocked.Exchange(ref _lastUsedUtcTicks, DateTimeOffset.UtcNow.UtcTicks);
+
     internal async Task<bool> EvictIfIdleAsync(TimeSpan idle)
     {
         if (_disposed || Volatile.Read(ref _busy) != 0 || DateTimeOffset.UtcNow - LastUsed < idle) return false;
         using IDisposable? activityLease = _slotActivity.TryEnter();
         if (activityLease == null || _disposed || Volatile.Read(ref _busy) != 0) return false;
         using IDisposable? connectionLease = _connectionGate.TryEnter();
-        if (connectionLease == null || _disposed || Volatile.Read(ref _busy) != 0 || _slot is not { IsAlive: true } slot) return false;
+        // An operation could have refreshed LastUsed between the fast check and admission.
+        if (connectionLease == null || _disposed || Volatile.Read(ref _busy) != 0
+            || DateTimeOffset.UtcNow - LastUsed < idle || _slot is not { IsAlive: true } slot) return false;
         _watchedSlot = null;
         _lastSnapshot = slot.Snapshot;
         await slot.DisposeAsync().ConfigureAwait(false);
