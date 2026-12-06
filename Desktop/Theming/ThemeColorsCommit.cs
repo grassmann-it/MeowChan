@@ -10,7 +10,7 @@ namespace MeowChan.Desktop.Theming;
 internal static class ThemeColorsCommit
 {
     internal static async Task CommitAsync(Config committed, ThemeColorOverrides? draft, Func<Config, Task>? apply,
-        bool applyPublishesConfig = false, ThemeStudioDimensions? dimensions = null)
+        bool applyPublishesConfig = false, ThemeStudioEdit? dimensions = null)
     {
         ArgumentNullException.ThrowIfNull(committed);
         Config candidate = committed.Clone();
@@ -20,9 +20,9 @@ internal static class ThemeColorsCommit
     }
 
     internal static async Task CommitCandidateAsync(Config committed, Config candidate, Func<Config, Task>? apply,
-        bool applyPublishesConfig, ThemeStudioDimensions? dimensions, bool colorsChanged = false, bool userThemeChanged = false)
+        bool applyPublishesConfig, ThemeStudioEdit? dimensions, bool colorsChanged = false, bool userThemeChanged = false)
     {
-        dimensions?.Normalized().WriteTo(candidate);
+        dimensions?.MergeInto(ThemeStudioDimensions.From(candidate)).Normalized().WriteTo(candidate);
         if (apply != null)
         {
             await apply(candidate);
@@ -36,6 +36,6 @@ internal static class ThemeColorsCommit
             committed.UserThemes = candidate.UserThemes;
             committed.Theme = candidate.Theme;
         }
-        if (dimensions != null) ThemeStudioDimensions.From(candidate).WriteTo(committed);
+        dimensions?.MergeInto(ThemeStudioDimensions.From(committed)).Normalized().WriteTo(committed);
     }
 }

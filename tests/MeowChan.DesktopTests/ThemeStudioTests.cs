@@ -1,10 +1,13 @@
 using System.Reflection;
+using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.VisualTree;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Theming;
@@ -209,7 +212,7 @@ public sealed class ThemeStudioTests : IDisposable
             ShapePercent = 900, DensityPercent = 5, UiTextPercent = 1, MotionPercent = 1000, OverlayDepth = 9, ReaderScheme = "nonsense"
         };
         ThemeStudioDimensions fitted = wild.Normalized();
-        Assert.Equal((150, 80, 90, 150, 2, ReaderPalette.AppTheme),
+        Assert.Equal(((int?)150, (int?)80, 90, 150, 2, ReaderPalette.AppTheme),
             (fitted.ShapePercent, fitted.DensityPercent, fitted.UiTextPercent, fitted.MotionPercent, fitted.OverlayDepth, fitted.ReaderScheme));
         ThemeStudioDraft draft = new(ThemeStudioDimensions.Default);
         Assert.True(draft.Edit(d => d with { ShapePercent = -40 }, ThemeChangeKind.Structural));
@@ -219,8 +222,9 @@ public sealed class ThemeStudioTests : IDisposable
     [Fact]
     public void ADefaultValueStaysUnsetSoTheThemesOwnValueWins()
     {
-        Assert.Equal(new PersonalDesignOverrides(), ThemeStudioDimensions.Default.ToPersonal());
-        PersonalDesignOverrides personal = new ThemeStudioDimensions { ShapePercent = 0, UiTextPercent = 120, Density = DensityPreset.Compact }.ToPersonal();
+        Assert.Equal(PersonalDesignOverrides.Empty, ThemeStudioDimensions.Default.ToPersonal(PersonalDesignOverrides.Empty));
+        PersonalDesignOverrides personal = new ThemeStudioDimensions { ShapePercent = 0, UiTextPercent = 120, Density = DensityPreset.Compact }
+            .ToPersonal(PersonalDesignOverrides.Empty);
         Assert.Equal(0d, personal.ShapeScale);
         Assert.Equal(1.2, personal.TypePersonalScale);
         Assert.Equal(DensityPreset.Compact, personal.DensityPreset);
@@ -230,14 +234,50 @@ public sealed class ThemeStudioTests : IDisposable
     [Fact]
     public void TheProfileValuesRoundTripThroughTheDimensions()
     {
-        Config config = new() { CompactDensity = true, UiTextPercent = 125, MotionDurationPercent = 40, OverlayDepth = 1, ReaderColorScheme = "Photon" };
+        Config config = new()
+        {
+            CompactDensity = true, UiTextPercent = 125, MotionDurationPercent = 40, OverlayDepth = 1, ReaderColorScheme = "Photon",
+            MotionEasing = "linear",
+            PersonalAppearance = new PersonalAppearance
+            {
+                ShapePercent = 100, DensityPercent = 100, ReaderFontDip = 20, ReaderLineHeightPercent = 170,
+                UiFontFamily = "Fira Sans", ReadingFontFamily = "Noto Serif", MonoFontFamily = "Fira Code"
+            }
+        };
         ThemeStudioDimensions dimensions = ThemeStudioDimensions.From(config);
         Assert.Equal((DensityPreset.Compact, 125, 40, 1, "Photon"),
             (dimensions.Density, dimensions.UiTextPercent, dimensions.MotionPercent, dimensions.OverlayDepth, dimensions.ReaderScheme));
-        Config other = new();
+        Config other = new()
+        {
+            MotionEasing = config.MotionEasing,
+            PersonalAppearance = config.PersonalAppearance with { ShapePercent = null, DensityPercent = null }
+        };
         dimensions.WriteTo(other);
         Assert.Equal((true, 125, 40, 1, "Photon"),
             (other.CompactDensity, other.UiTextPercent, other.MotionDurationPercent, other.OverlayDepth, other.ReaderColorScheme));
+        Assert.Equal(config.PersonalAppearance, other.PersonalAppearance);
+        Assert.Equal(config.PersonalDesignTokens, dimensions.ToPersonal(config.PersonalDesignTokens));
+
+        PersonalDesignOverrides inherited = (dimensions with { ShapePercent = null, DensityPercent = null }).ToPersonal(config.PersonalDesignTokens);
+        Assert.Equal(config.PersonalDesignTokens with { ShapeScale = null, DensityScale = null }, inherited);
+        Assert.Equal(1d, config.PersonalDesignTokens.ShapeScale);
+        Assert.Equal(1d, config.PersonalDesignTokens.DensityScale);
+        Dictionary<string, string> empty = [];
+        ThemeTokenDocument theme = new(2, 1, new ThemePackageMetadata("example.density", "Density example", "1.0.0"), ThemeTokenTheme.Dark,
+            new Dictionary<ThemeTokenTheme, ThemeVariantLayer>
+            {
+                [ThemeTokenTheme.Dark] = new(empty, empty, Shape: new(0.7), Density: new(DensityPreset.Comfortable, 1.15))
+            });
+        ResolvedDesignTokens explicitTokens = ThemeTokenResolver.Resolve(theme, ThemeTokenTheme.Dark, config.PersonalDesignTokens).Tokens!;
+        ResolvedDesignTokens inheritedTokens = ThemeTokenResolver.Resolve(theme, ThemeTokenTheme.Dark, inherited).Tokens!;
+        Assert.Equal(1d, explicitTokens.Shape.Scale);
+        Assert.Equal(0.7, inheritedTokens.Shape.Scale);
+        Assert.Equal(DensityPreset.Compact, explicitTokens.Layout.Preset);
+        Assert.Equal(1d, explicitTokens.Layout.DensityScale);
+        Assert.Equal(0.85, inheritedTokens.Layout.DensityScale);
+        ResolvedDesignTokens themeDensity = ThemeTokenResolver.Resolve(theme, ThemeTokenTheme.Dark, inherited with { DensityPreset = null }).Tokens!;
+        Assert.Equal(DensityPreset.Comfortable, themeDensity.Layout.Preset);
+        Assert.Equal(1.15, themeDensity.Layout.DensityScale);
     }
 
     [Fact]
@@ -427,7 +467,7 @@ public sealed class ThemeStudioTests : IDisposable
     // ---- the studio frame ---------------------------------------------------------------------------------------------
 
     private static ThemeColorsDialog Dialog(out List<ThemeStudioDimensions> applied, out List<ThemeColorOverrides> colors,
-        ThemeStudioDimensions? saved = null, Func<string?, ThemeColorOverrides?, ThemeStudioDimensions?, Task>? commit = null)
+        ThemeStudioDimensions? saved = null, Func<string?, ThemeColorOverrides?, ThemeStudioEdit?, Task>? commit = null)
     {
         List<ThemeStudioDimensions> appliedDimensions = [];
         List<ThemeColorOverrides> liveColors = [];
@@ -476,6 +516,11 @@ public sealed class ThemeStudioTests : IDisposable
             ThemeRuntime.Install(Application.Current!);
             Assert.True(ThemeRuntime.IsInstalled);
             Config config = new() { Theme = ThemePreference.Dark, DownloadPath = Path.Combine(profile.Path, "media") };
+            config.PersonalAppearance = new PersonalAppearance
+            {
+                ShapePercent = 75, DensityPercent = 90, UiFontFamily = "Fira Sans", ReaderFontDip = 20, ReaderLineHeightPercent = 170
+            };
+            PersonalAppearance savedAppearance = config.PersonalAppearance;
             UserTheme? existing = null;
             if (kind == "edit")
             {
@@ -499,11 +544,15 @@ public sealed class ThemeStudioTests : IDisposable
             owner.Show();
             try
             {
+                NumericUpDown densityInput = owner.Editor.FindControl<NumericUpDown>("DensityPercentInput")!;
+                densityInput.SetCurrentValue(NumericUpDown.TextProperty, "115");
+                owner.Editor.SelectedMonoFont = owner.Editor.MonoFontChoices.Single(choice => choice.Value == SystemFontCatalog.SystemChoice);
                 string button = kind == "create" ? "CreateThemeButton" : "ThemeColorsButton";
                 owner.Editor.FindControl<Button>(button)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 ThemeColorsDialog dialog = Assert.IsType<ThemeColorsDialog>(owner.Editor.ThemeColorsWindow);
                 if (kind == "create") dialog.ThemeNameInput.Text = "New theme";
                 dialog.Model.SetRole(dialog.Variant, ThemeUserColors.Accent, C("#6DC793"));
+                dialog.ShapeSlider.Slider.Value = 100;
                 dialog.TypeSlider.Slider.Value = 130;
                 dialog.MotionSlider.Slider.Value = 50;
                 ThemeColorOverrides colors = dialog.Model.Draft;
@@ -528,10 +577,12 @@ public sealed class ThemeStudioTests : IDisposable
                     Assert.Equal(existing == null ? 0 : 1, unchanged.UserThemes.Themes.Length);
                     Assert.Equal(ThemeColorOverrides.Empty, unchanged.EffectiveThemeOverrides);
                     Assert.Equal(savedDimensions, ThemeStudioDimensions.From(unchanged));
+                    Assert.Equal(savedAppearance, unchanged.PersonalAppearance);
                 }
                 Config attempted = Assert.Single(attempts);
                 Assert.Equal(colors, attempted.EffectiveThemeOverrides);
                 Assert.Equal(dimensions, ThemeStudioDimensions.From(attempted));
+                Assert.Equal(savedAppearance with { ShapePercent = 100 }, attempted.PersonalAppearance);
 
                 fail = false;
                 await dialog.ApplyNowAsync();
@@ -540,10 +591,13 @@ public sealed class ThemeStudioTests : IDisposable
                 Assert.False(dialog.Model.IsDirty);
                 Assert.False(draft.IsDirty);
                 Assert.Equal(2, attempts.Count);
+                Assert.Equal("115", densityInput.Text);
+                Assert.Equal(SystemFontCatalog.SystemChoice, owner.Editor.SelectedMonoFont?.Value);
                 foreach (Config saved in new[] { config, Config.LoadConfig(profile.Path) })
                 {
                     Assert.Equal(colors, saved.EffectiveThemeOverrides);
                     Assert.Equal(dimensions, ThemeStudioDimensions.From(saved));
+                    Assert.Equal(savedAppearance with { ShapePercent = 100 }, saved.PersonalAppearance);
                     Assert.Equal(kind == "create" ? "New theme" : existing?.Name, saved.ActiveUserTheme?.Name);
                     Assert.Equal(kind == "built-in" ? 0 : 1, saved.UserThemes.Themes.Length);
                     Assert.Equal(config.Theme, saved.Theme);
@@ -615,7 +669,7 @@ public sealed class ThemeStudioTests : IDisposable
     public void ApplyCommitsDimensionsOnceWhenColorsAreUnchanged() => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
-        List<(ThemeColorOverrides? Colors, ThemeStudioDimensions? Dimensions)> commits = [];
+        List<(ThemeColorOverrides? Colors, ThemeStudioEdit? Dimensions)> commits = [];
         ThemeColorsDialog dialog = Dialog(out _, out _, commit: (_, colors, dimensions) =>
         {
             commits.Add((colors, dimensions));
@@ -630,7 +684,9 @@ public sealed class ThemeStudioTests : IDisposable
 
             var (colors, dimensions) = Assert.Single(commits);
             Assert.Null(colors);
-            Assert.Equal(120, Assert.IsType<ThemeStudioDimensions>(dimensions).UiTextPercent);
+            ThemeStudioEdit edit = Assert.IsType<ThemeStudioEdit>(dimensions);
+            Assert.Equal(ThemeStudioDimensions.Default, edit.Baseline);
+            Assert.Equal(120, edit.Draft.UiTextPercent);
             Assert.False(dialog.StudioDraft!.IsDirty);
         }
         finally { if (dialog.IsVisible) dialog.CloseWithOwner(); }
@@ -656,10 +712,125 @@ public sealed class ThemeStudioTests : IDisposable
         ThemeColorsDialog dialog = Dialog(out _, out _);
         Assert.False(dialog.ShapeSlider.Enabled);
         Assert.False(dialog.DensitySlider.Enabled);
-        Assert.False(dialog.MascotBox.IsEnabled);
-        Assert.False(dialog.IconsBox.IsEnabled);
+        Assert.Empty(dialog.StudioPage("assets")!.GetLogicalDescendants().OfType<ComboBox>());
+        Assert.True(dialog.AssetsHint.IsVisible);
+        Assert.Equal(Texts.T("theme.studio.assets.hint"), dialog.AssetsHint.Text);
         Assert.Contains(Texts.T("theme.studio.unavailable"), dialog.ShapeSlider.HintText.Text);
         Assert.True(dialog.TypeSlider.Enabled);
+    });
+
+    [Fact]
+    public void TheShapeAndDensityControlsDistinguishInheritanceFromAnExplicitHundredPercent() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        ThemeStudioHost host = new(ThemeStudioDimensions.Default, new ThemeStudioCapabilities(Shape: true, DensityFactor: true), _ => { });
+        ThemeColorsDialog dialog = new(new ThemeConfiguratorModel(ThemeColorOverrides.Empty, ThemePaletteTests.Base),
+            ThemeTokenTheme.Dark, (_, _, _) => Task.CompletedTask, null, null, null, null, host);
+        Assert.True(dialog.ShapeInheritBox.IsChecked == true && dialog.DensityInheritBox.IsChecked == true);
+        Assert.Equal(2, dialog.DensityPresetBox.Items.Count);
+        dialog.ShapeInheritBox.IsChecked = false;
+        dialog.DensityInheritBox.IsChecked = false;
+        Assert.True(dialog.ShapeSlider.Enabled && dialog.DensitySlider.Enabled);
+        Assert.Equal(100, dialog.StudioDraft!.Draft.ShapePercent);
+        Assert.Equal(100, dialog.StudioDraft.Draft.DensityPercent);
+        dialog.DensityPresetBox.SelectedIndex = 0;
+        Assert.Equal(DensityPreset.Compact, dialog.StudioDraft.Draft.Density);
+        Assert.Equal(100, dialog.StudioDraft.Draft.DensityPercent);
+        dialog.DensityInheritBox.IsChecked = true;
+        Assert.Null(dialog.StudioDraft.Draft.DensityPercent);
+        Assert.Equal(DensityPreset.Compact, dialog.StudioDraft.Draft.Density);
+    });
+
+    [Theory]
+    [InlineData("default")]
+    [InlineData("compact")]
+    [InlineData("imported")]
+    public void LiveTrialEscapeAndColorApplyPreservePersonalAppearance(string profileKind) => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory profile = new();
+        FieldInfo runtimeHost = typeof(ThemeRuntime).GetField("s_host", BindingFlags.Static | BindingFlags.NonPublic)!;
+        object? previousHost = runtimeHost.GetValue(null);
+        runtimeHost.SetValue(null, null);
+        try
+        {
+            Config config = profileKind switch
+            {
+                "compact" => JsonSerializer.Deserialize("""{"CompactDensity":true,"ReadingFontSize":"Large"}""", ConfigJsonContext.Default.Config)!,
+                "imported" => Assert.IsType<Config>(SettingsTransfer.TryImport("""
+                    {"CompactDensity":true,"MotionEasing":"linear","ReaderColorScheme":"Sepia","PersonalAppearance":
+                        {"ShapePercent":65,"DensityPercent":110,"UiFontFamily":"Fira Sans","ReadingFontFamily":"Noto Serif",
+                        "MonoFontFamily":"Fira Code","ReaderFontDip":20,"ReaderLineHeightPercent":170}}
+                    """).Settings),
+                _ => new Config()
+            };
+            config.Theme = ThemePreference.Dark;
+            config.DownloadPath = Path.Combine(profile.Path, "media");
+            config.SaveConfig(profile.Path);
+            PersonalAppearance savedAppearance = config.PersonalAppearance;
+            ThemeStudioDimensions savedDimensions = ThemeStudioDimensions.From(config);
+            ThemeRuntime.Install(Application.Current!);
+            Assert.True(ThemeRuntime.TryApplyConfiguration(config, out _));
+            ResolvedDesignTokens savedTokens = ThemeRuntime.CurrentTokens(ThemeTokenTheme.Dark)!;
+            SettingsWindow owner = new(config, candidate => { candidate.SaveConfig(profile.Path); return Task.CompletedTask; });
+            owner.Show();
+            try
+            {
+                ThemeColorsDialog OpenStudio()
+                {
+                    owner.Editor.FindControl<Button>("ThemeColorsButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    return Assert.IsType<ThemeColorsDialog>(owner.Editor.ThemeColorsWindow);
+                }
+
+                ThemeColorsDialog dialog = OpenStudio();
+                Assert.Equal(savedDimensions, dialog.StudioDraft!.Saved);
+                dialog.ShapeInheritBox.IsChecked = false;
+                dialog.ShapeSlider.Slider.Value = 45;
+                dialog.TryCheckBox.IsChecked = true;
+                ResolvedDesignTokens live = ThemeRuntime.CurrentTokens(ThemeTokenTheme.Dark)!;
+                Assert.Equal(0.45, live.Shape.Scale);
+                Assert.Equal(savedTokens.Layout, live.Layout);
+                Assert.Equal(savedTokens.Typography, live.Typography);
+                Assert.Equal(savedTokens.Motion, live.Motion);
+                dialog.TryCheckBox.IsChecked = false;
+                Assert.Equal(savedTokens.Shape, ThemeRuntime.CurrentTokens(ThemeTokenTheme.Dark)!.Shape);
+
+                dialog.TryCheckBox.IsChecked = true;
+                KeyEventArgs escape = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape };
+                dialog.RaiseEvent(escape);
+                Assert.True(escape.Handled);
+                Window prompt = Assert.Single(dialog.OwnedWindows, window => window.IsVisible);
+                Button discard = Assert.Single(prompt.GetVisualDescendants().OfType<Button>(),
+                    button => Equals(button.Content, Texts.T("dialog.discardChanges")));
+                discard.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await BooruTestSupport.WaitAsync(() => owner.Editor.ThemeColorsWindow == null, "the studio to close after Escape");
+                Assert.Equal(savedTokens.Shape, ThemeRuntime.CurrentTokens(ThemeTokenTheme.Dark)!.Shape);
+                Assert.Equal(savedAppearance, config.PersonalAppearance);
+
+                dialog = OpenStudio();
+                dialog.Model.SetRole(dialog.Variant, ThemeUserColors.Accent, C("#6DC793"));
+                dialog.TryCheckBox.IsChecked = true;
+                Assert.Equal(savedTokens.Typography, ThemeRuntime.CurrentTokens(ThemeTokenTheme.Dark)!.Typography);
+                await dialog.ApplyNowAsync();
+
+                Assert.False(dialog.IsVisible);
+                foreach (Config saved in new[] { config, Config.LoadConfig(profile.Path) })
+                {
+                    Assert.False(saved.ThemeOverrides.IsEmpty);
+                    Assert.Equal(savedAppearance, saved.PersonalAppearance);
+                    Assert.Equal(savedDimensions, ThemeStudioDimensions.From(saved));
+                    Assert.Equal(config.PersonalDesignTokens, saved.PersonalDesignTokens);
+                }
+                Assert.Equal(savedTokens.Layout, ThemeRuntime.CurrentTokens(ThemeTokenTheme.Dark)!.Layout);
+                Assert.Equal(savedTokens.Typography, ThemeRuntime.CurrentTokens(ThemeTokenTheme.Dark)!.Typography);
+            }
+            finally
+            {
+                owner.Editor.ThemeColorsWindow?.CloseWithOwner();
+                owner.CloseWithoutAsking();
+            }
+        }
+        finally { runtimeHost.SetValue(null, previousHost); }
     });
 
     [Fact]

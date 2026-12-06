@@ -35,7 +35,7 @@ internal sealed partial class ThemeColorsDialog : Window
     private const double PresetTileMinWidth = 72;
 
     private readonly ThemeConfiguratorModel _model;
-    private readonly Func<string?, ThemeColorOverrides?, ThemeStudioDimensions?, Task> _commit;
+    private readonly Func<string?, ThemeColorOverrides?, ThemeStudioEdit?, Task> _commit;
     private readonly NamedTheme? _namedTheme;
     private readonly string? _readerPaletteName;
     private readonly TextBlock _nameLabel = new() { TextWrapping = TextWrapping.Wrap, Classes = { "workspace-field-label" } };
@@ -86,7 +86,7 @@ internal sealed partial class ThemeColorsDialog : Window
     }
 
     internal ThemeColorsDialog(ThemeConfiguratorModel model, ThemeTokenTheme initialVariant,
-        Func<string?, ThemeColorOverrides?, ThemeStudioDimensions?, Task> commit,
+        Func<string?, ThemeColorOverrides?, ThemeStudioEdit?, Task> commit,
         NamedTheme? namedTheme, Action<ThemeColorOverrides>? applyLive, Action<ThemeTokenTheme?>? applyTrialVariant,
         Func<ThemeColorOverrides, bool>? tryApplyDocument, ThemeStudioHost? studio, string? readerPaletteName = null,
         ThemeFontCollection? fonts = null, Func<ThemeTokenTheme, TypographyTokens>? previewTypography = null)
@@ -203,7 +203,7 @@ internal sealed partial class ThemeColorsDialog : Window
         _model.Changed += OnModelChanged;
         _apply.Click += async (_, _) => await ApplyAsync();
         _cancel.Click += (_, _) => Close();
-        _resetAll.Click += (_, _) => { _model.ResetAll(); _studioDraft?.ResetAll(); };
+        _resetAll.Click += (_, _) => { _model.ResetAll(); ResetStudioDimensions(); };
         _fixContrast.Click += (_, _) => OnFixContrast();
         _try.IsCheckedChanged += (_, _) => { _trial?.SetOn(_try.IsChecked == true); _studioTrial?.SetOn(_try.IsChecked == true); };
         AutomationProperties.SetControlTypeOverride(_presetRow, Avalonia.Automation.Peers.AutomationControlType.Group);
@@ -467,13 +467,13 @@ internal sealed partial class ThemeColorsDialog : Window
         _error.Text = string.Empty;
         RefreshAll();
         ThemeColorOverrides? colors = _model.IsDirty || _namedTheme?.NameError != null ? _model.Draft : null;
-        ThemeStudioDimensions? dimensions = StudioDirty ? _studioDraft!.Draft : null;
+        ThemeStudioEdit? dimensions = _studioDraft is { IsDirty: true } studio ? new(studio.Saved, studio.Draft) : null;
         try
         {
             await _commit(_name.Text, colors, dimensions);
             if (_closed) return;
             if (colors != null) _model.MarkSaved(colors);
-            if (dimensions != null) _studioDraft!.MarkSaved(dimensions);
+            if (dimensions != null) _studioDraft!.MarkSaved(dimensions.Draft);
             _closeConfirmed = true;
             Close();
         }
