@@ -159,7 +159,8 @@ internal sealed partial class DesktopSessionHost
                 { AdvanceDirectory(); return false; }
                 var identity = ProfileDirectoryIdentity.Capture(directory);
                 using var root = identity.OpenMatchingDirectory(directory);
-                var manifest = await MediaAssetReader.OpenInDirectoryAsync(directory, root, token, allowRecall: false).ConfigureAwait(false);
+                var manifest = await MediaAssetReader.OpenInDirectoryAsync(directory, root, token, allowRecall: false,
+                    throttle: true).ConfigureAwait(false);
                 var bindings = manifest.AttachmentBindings.Values.ToLookup(binding => binding.AssetId, StringComparer.Ordinal);
                 ArchiveLocalFileCheckThread? archived = null;
                 bool readLegacyClaims = false;

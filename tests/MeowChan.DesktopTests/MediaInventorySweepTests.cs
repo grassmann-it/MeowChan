@@ -49,6 +49,47 @@ public sealed class MediaInventorySweepTests
     }
 
     [Fact]
+    public async Task InventoryManifestCacheMissWaitsForBudgetButCacheHitDoesNot()
+    {
+        using TempDirectory temp = new();
+        using CancellationTokenSource stop = new(TimeSpan.FromSeconds(10));
+        MediaInventorySweep.Original item = await SeedAsync(temp.Path);
+        string manifest = Path.Combine(temp.Path, MediaStore.ManifestFileName);
+        await File.AppendAllTextAsync(manifest, new string(' ', 512 * 1024), stop.Token);
+        long length = new FileInfo(manifest).Length;
+
+        var clock = new BudgetWaitClock();
+        var paths = new MediaInventorySweep.ManifestPaths();
+        using var reads = IntegrityReadMeter.Measure(new BandwidthLimiter(1024 * 1024 / 60, clock));
+        Task<MediaAssetSnapshot> pending = paths.ReadAsync(temp.Path, stop.Token);
+        try
+        {
+            Assert.Same(clock.FirstWait.Task, await Task.WhenAny(pending, clock.FirstWait.Task).WaitAsync(stop.Token));
+            Assert.False(pending.IsCompleted);
+            Assert.InRange(reads.Bytes, 1, length - 1);
+            while (!pending.IsCompleted)
+            {
+                stop.Token.ThrowIfCancellationRequested();
+                clock.Advance(TimeSpan.FromMinutes(1));
+                await Task.WhenAny(pending, Task.Delay(5, stop.Token));
+            }
+
+            var snapshot = await pending;
+            Assert.NotNull(snapshot.FindById(item.AssetId));
+            Assert.Equal(length, reads.Bytes);
+            Assert.Same(snapshot, await paths.ReadAsync(temp.Path, stop.Token).WaitAsync(stop.Token));
+            Assert.Equal(length, reads.Bytes);
+            Assert.Equal(1L, paths.Reads);
+        }
+        finally
+        {
+            stop.Cancel();
+            try { await pending.WaitAsync(TimeSpan.FromSeconds(10)); }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+        }
+    }
+
+    [Fact]
     public async Task ReceiptlessLinkedOriginalBaselinesBeforeAnyByteCheckAndDetectsChangeWhileOffline()
     {
         using TempDirectory temp = new();
@@ -196,7 +237,11 @@ public sealed class MediaInventorySweepTests
         Assert.False(await ObserveAsync(Now));
 
         var clock = new BudgetWaitClock();
-        using var reads = IntegrityReadMeter.Measure(new BandwidthLimiter(block, clock));
+        long manifestLength = new FileInfo(Path.Combine(original.Directory, MediaStore.ManifestFileName)).Length;
+        var limiter = new BandwidthLimiter(Math.Max(block, 100 * manifestLength), clock);
+        Assert.True(manifestLength <= limiter.BurstBytes && limiter.BurstBytes < block);
+        // The small manifest fits in the initial burst; the first wait is for the first original block.
+        using var reads = IntegrityReadMeter.Measure(limiter);
         Task<bool> pass = ObserveAsync(Now + Period);
         try
         {
