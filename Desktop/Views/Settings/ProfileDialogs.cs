@@ -51,7 +51,7 @@ internal sealed class NewProfileDialog : Window, IDisposable
     private Task _folderSuggestions = Task.CompletedTask;
     private int _suggestionRevision;
     private string? _errorKey;
-    private bool _folderEdited, _downloadsEdited, _syncing, _busy, _closed, _folderIsProfile;
+    private bool _folderEdited, _downloadsEdited, _syncing, _busy, _picking, _closed, _folderIsProfile;
     private bool _disposed;
 
     internal ProfileActionResult? Result { get; private set; }
@@ -249,19 +249,45 @@ internal sealed class NewProfileDialog : Window, IDisposable
         _kindProbe.Dispose();
     }
 
+    private void ClearPickerError()
+    {
+        if (_errorKey is "settings.pickerLocalOnly" or "setup.pickerFailed") ClearError();
+    }
+
+    private static LocalFolderPickResult PickResult(string? path) =>
+        string.IsNullOrWhiteSpace(path)
+            ? new(LocalFolderPickStatus.Cancelled)
+            : new(LocalFolderPickStatus.Selected, path);
+
     private async Task ChooseAsync(TextBox target, string titleKey)
     {
-        if (_busy) return;
-        string? chosen;
-        if (ChooseFolder != null) chosen = await ChooseFolder(titleKey);
-        else
+        if (_busy || _picking || _closed) return;
+        _picking = true;
+        ClearPickerError();
+        try
         {
-            LocalFolderPickResult result = await LocalFolderPicker.PickAsync(StorageProvider, Texts.T(titleKey));
-            chosen = result.Status == LocalFolderPickStatus.Selected ? result.Path : null;
+            LocalFolderPickResult result = ChooseFolder != null
+                ? PickResult(await ChooseFolder(titleKey))
+                : await LocalFolderPicker.PickAsync(StorageProvider, Texts.T(titleKey));
+            if (_closed || _busy) return;
+            switch (result.Status)
+            {
+                case LocalFolderPickStatus.Selected:
+                    if (result.Path is not { } chosen || string.IsNullOrWhiteSpace(chosen)) break;
+                    ClearError();
+                    target.Text = chosen;
+                    target.Focus();
+                    break;
+                case LocalFolderPickStatus.NonLocal:
+                    ShowError("settings.pickerLocalOnly");
+                    break;
+                case LocalFolderPickStatus.Unavailable:
+                case LocalFolderPickStatus.Failed:
+                    ShowError("setup.pickerFailed");
+                    break;
+            }
         }
-        if (_closed || string.IsNullOrWhiteSpace(chosen)) return;
-        target.Text = chosen;
-        target.Focus();
+        finally { _picking = false; }
     }
 
     private void OnKey(object? sender, KeyEventArgs e)
