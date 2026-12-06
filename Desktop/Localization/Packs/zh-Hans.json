@@ -1581,6 +1581,7 @@
     "error.cause.io": "无法读取或写入该文件。",
     "error.cause.other": "发生了意外错误。详细信息见日志文件。",
     "error.unexpected": "发生意外错误：{0} MeowChan 会继续运行，但上一个操作可能未完成。详情请见日志文件。",
+    "error.unexpected.summary": "{0} MeowChan 会继续运行，但上一个操作可能未完成。",
     "notification.settings": "设置",
     "settings.load.recovered": "无法从 {0} 读取你的设置，因此正在使用上一个良好的副本（{1}）。原始文件已保留。",
     "settings.load.defaults": "无法从 {0} 读取你的设置，也没有可用的良好副本，因此正在使用默认设置。原始文件已保留。",
