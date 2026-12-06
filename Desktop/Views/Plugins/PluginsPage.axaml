@@ -36,7 +36,7 @@
             <TextBlock x:Name="SourcesShowLabel" Classes="workspace-field-label" VerticalAlignment="Center" />
             <ComboBox x:Name="PluginCategory" MinWidth="160" SelectionChanged="OnCategoryChanged" />
           </StackPanel>
-        <TextBox x:Name="PluginListSearch" MinWidth="180" TextChanged="OnListSearchChanged" />
+        <controls:SearchBox x:Name="PluginListSearch" MinWidth="180" TextChanged="OnListSearchChanged" />
         <ComboBox x:Name="PluginListFilter" SelectionChanged="OnListFilterChanged" wv:WorkViewElement.Id="plugins.list.filter" />
         <Button x:Name="PluginListReset" Click="OnListReset" />
         <Button x:Name="PluginListSelect" Click="OnListSelectMode" wv:WorkViewElement.Id="plugins.list.selection" />
