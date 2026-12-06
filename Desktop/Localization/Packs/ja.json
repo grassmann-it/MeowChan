@@ -7494,6 +7494,14 @@
     "budgets.tileHoverDelayMilliseconds": "タイルプレビューの遅延（ミリ秒）",
     "budgets.tileHoverDelayMillisecondsHint": "タイルにポインターを置いてからプレビューが表示されるまでの時間です。長くするとグリッド上を移動するだけではプレビューが出ず、短くするとすぐに表示されます。既定: {0} ミリ秒。範囲: {1}〜{2} ミリ秒。",
     "budgets.tileHoverMaximumEdgePixels": "タイルプレビューの最大辺（ピクセル）",
-    "budgets.tileHoverMaximumEdgePixelsHint": "プレビューの最大の辺の長さです。それより大きい画像は収まるように縮小されます。プレビューはタイルの2倍を超えません。既定: {0} ピクセル。範囲: {1}〜{2} ピクセル。"
+    "budgets.tileHoverMaximumEdgePixelsHint": "プレビューの最大の辺の長さです。それより大きい画像は収まるように縮小されます。プレビューはタイルの2倍を超えません。既定: {0} ピクセル。範囲: {1}〜{2} ピクセル。",
+    "budgets.filenameSearchPageSize": "ファイル名検索:1ページの行数",
+    "budgets.filenameSearchPageSizeHint": "アーカイブのファイル名検索がページ分割前に一度に表示する元ファイル名の一致行数。大きなページはスクロール中により多くのメモリーを使います。既定:{0}。範囲:{1}–{2}。",
+    "budgets.mediaHashSearchPageSize": "メディアハッシュ検索:1ページの行数",
+    "budgets.mediaHashSearchPageSizeHint": "メディアのSHA-256ハッシュ検索がページ分割前に一度に表示する行数。既定:{0}。範囲:{1}–{2}。",
+    "budgets.mediaConflictsPageSize": "メディアの代替:1ページの項目数",
+    "budgets.mediaConflictsPageSizeHint": "記録されたメディアの代替(コンフリクト)をダイアログが1ページに読み込む件数。大きなページは一度に多くの行を読み込みます。既定:{0}。範囲:{1}–{2}。",
+    "budgets.archiveLocalFileCheckPageSize": "ローカルファイル検査:1ページの件数",
+    "budgets.archiveLocalFileCheckPageSizeHint": "アーカイブのローカルファイル検査の結果を1ページに一覧する件数。既定:{0}。範囲:{1}–{2}。"
   }
 }

@@ -24,7 +24,7 @@ namespace MeowChan.Desktop;
     Justification = "Closed cancels and disposes the token source owned by the window.")]
 internal sealed class MediaConflictsDialog : Window
 {
-    private const int PageSize = 100;
+    private const int DefaultPageSize = 100;
     private readonly Func<int, int, CancellationToken, Task<MediaConflictPage>> _list;
     private readonly Func<string, MediaConflictUserAction, CancellationToken, Task<MediaConflictActionOutcome>> _decide;
     private readonly TextBlock _status = new() { Name = "MediaConflictsStatus", TextWrapping = Avalonia.Media.TextWrapping.Wrap };
@@ -44,6 +44,7 @@ internal sealed class MediaConflictsDialog : Window
     private readonly MediaConflictStatusBoard _statusBoard = new();
     private string? _confirming;
     private string? _confirmingPromote;
+    private readonly int _pageSize;
     private int _total;
     private bool _busy;
     private bool _hasLoaded;
@@ -53,11 +54,13 @@ internal sealed class MediaConflictsDialog : Window
     internal MediaConflictsDialog(Func<int, int, CancellationToken, Task<MediaConflictPage>> list,
         Func<string, MediaConflictUserAction, CancellationToken, Task<MediaConflictActionOutcome>> decide,
         Func<CancellationToken, Task<MeowChan.Archive.MediaReclaimSummary>>? previewReclaim = null,
-        Func<CancellationToken, Task<MeowChan.Archive.MediaReclaimSummary>>? reclaim = null)
+        Func<CancellationToken, Task<MeowChan.Archive.MediaReclaimSummary>>? reclaim = null,
+        int pageSize = DefaultPageSize)
     {
         _previewReclaim = previewReclaim; _doReclaim = reclaim;
         _list = list ?? throw new ArgumentNullException(nameof(list));
         _decide = decide ?? throw new ArgumentNullException(nameof(decide));
+        _pageSize = Math.Clamp(pageSize, Config.DialogPageLimitMinimum, Config.DialogPageLimitMaximum);
         Name = "MediaConflictsDialog";
         // Modals plan MD2: a modal list dialog on the list step; the title stands in the title bar only, so there is no header.
         DialogWindow.Configure(this, DialogSize.L, modal: true);
@@ -130,7 +133,7 @@ internal sealed class MediaConflictsDialog : Window
         try
         {
             int offset = append ? _loaded.Count : 0;
-            MediaConflictPage page = await _list(offset, PageSize, _lifetime.Token);
+            MediaConflictPage page = await _list(offset, _pageSize, _lifetime.Token);
             if (_closed) return;
             if (!append) _loaded.Clear();
             _loaded.AddRange(page.Rows);

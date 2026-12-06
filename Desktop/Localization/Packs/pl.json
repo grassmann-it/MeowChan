@@ -7705,6 +7705,14 @@
     "budgets.tileHoverDelayMilliseconds": "Opóźnienie podglądu kafelków (ms)",
     "budgets.tileHoverDelayMillisecondsHint": "Jak długo wskaźnik musi pozostać nad kafelkiem, zanim pojawi się jego podgląd. Zwiększ, aby podglądy nie pojawiały się przy przesuwaniu po siatce; zmniejsz, aby podglądy pojawiały się szybciej. Domyślnie: {0} ms. Zakres: {1}–{2} ms.",
     "budgets.tileHoverMaximumEdgePixels": "Maksymalna krawędź podglądu kafelków (piksele)",
-    "budgets.tileHoverMaximumEdgePixelsHint": "Największa długość krawędzi podglądu; większe obrazy są zmniejszane, aby się zmieściły. Podgląd nigdy nie jest większy niż dwukrotność samego kafelka. Domyślnie: {0} px. Zakres: {1}–{2} px."
+    "budgets.tileHoverMaximumEdgePixelsHint": "Największa długość krawędzi podglądu; większe obrazy są zmniejszane, aby się zmieściły. Podgląd nigdy nie jest większy niż dwukrotność samego kafelka. Domyślnie: {0} px. Zakres: {1}–{2} px.",
+    "budgets.filenameSearchPageSize": "Wyszukiwanie po nazwie pliku: wierszy na stronę",
+    "budgets.filenameSearchPageSizeHint": "Ile trafień nazw oryginalnych pokazuje jednocześnie wyszukiwanie nazw w archiwum przed przewijaniem. Większe strony zużywają więcej pamięci podczas przewijania. Domyślnie: {0}. Zakres: {1}–{2}.",
+    "budgets.mediaHashSearchPageSize": "Wyszukiwanie po skrócie medium: wierszy na stronę",
+    "budgets.mediaHashSearchPageSizeHint": "Ile wierszy pokazuje jednocześnie wyszukiwanie skrótów SHA-256 mediów przed przewijaniem. Domyślnie: {0}. Zakres: {1}–{2}.",
+    "budgets.mediaConflictsPageSize": "Alternatywy mediów: wpisów na stronę",
+    "budgets.mediaConflictsPageSizeHint": "Ile zapisanych alternatyw mediów (konfliktów) ładuje okno na jedną stronę. Większe strony ładują więcej wierszy jednocześnie. Domyślnie: {0}. Zakres: {1}–{2}.",
+    "budgets.archiveLocalFileCheckPageSize": "Lokalne sprawdzanie plików: wyników na stronę",
+    "budgets.archiveLocalFileCheckPageSizeHint": "Ile wyników lokalnego sprawdzania plików archiwum wypisuje się na jedną stronę. Domyślnie: {0}. Zakres: {1}–{2}."
   }
 }

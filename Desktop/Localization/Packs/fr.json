@@ -7631,6 +7631,14 @@
     "budgets.tileHoverDelayMilliseconds": "Délai de l’aperçu des vignettes (ms)",
     "budgets.tileHoverDelayMillisecondsHint": "Durée pendant laquelle le pointeur doit rester sur une vignette avant que son aperçu n’apparaisse. Augmentez-la pour éviter les aperçus lors des déplacements dans la grille ; réduisez-la pour des aperçus plus rapides. Par défaut : {0} ms. Plage : {1}–{2} ms.",
     "budgets.tileHoverMaximumEdgePixels": "Taille maximale de l’aperçu des vignettes (pixels)",
-    "budgets.tileHoverMaximumEdgePixelsHint": "Plus grande dimension de l’aperçu ; les images plus grandes sont réduites pour tenir. L’aperçu n’est jamais plus grand que le double de la vignette elle-même. Par défaut : {0} px. Plage : {1}–{2} px."
+    "budgets.tileHoverMaximumEdgePixelsHint": "Plus grande dimension de l’aperçu ; les images plus grandes sont réduites pour tenir. L’aperçu n’est jamais plus grand que le double de la vignette elle-même. Par défaut : {0} px. Plage : {1}–{2} px.",
+    "budgets.filenameSearchPageSize": "Recherche par nom de fichier : lignes par page",
+    "budgets.filenameSearchPageSizeHint": "Nombre de correspondances de noms d’origine que la recherche de noms d’archive affiche à la fois avant pagination. Les grandes pages demandent plus de mémoire pendant la navigation. Par défaut : {0}. Plage : {1}–{2}.",
+    "budgets.mediaHashSearchPageSize": "Recherche par hash de média : lignes par page",
+    "budgets.mediaHashSearchPageSizeHint": "Lignes que la recherche de hash SHA-256 des médias affiche à la fois avant pagination. Par défaut : {0}. Plage : {1}–{2}.",
+    "budgets.mediaConflictsPageSize": "Alternatives de médias : entrées par page",
+    "budgets.mediaConflictsPageSizeHint": "Nombre d’alternatives de médias enregistrées (conflits) que la fenêtre charge par page. Les grandes pages chargent plus de lignes à la fois. Par défaut : {0}. Plage : {1}–{2}.",
+    "budgets.archiveLocalFileCheckPageSize": "Vérification locale des fichiers : constats par page",
+    "budgets.archiveLocalFileCheckPageSizeHint": "Nombre de constats de la vérification locale des fichiers d’archive listés par page. Par défaut : {0}. Plage : {1}–{2}."
   }
 }

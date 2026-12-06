@@ -7494,6 +7494,14 @@
     "budgets.tileHoverDelayMilliseconds": "磁贴预览延迟（毫秒）",
     "budgets.tileHoverDelayMillisecondsHint": "指针需要在媒体磁贴上停留多久，预览才会出现。调大可避免在网格上移动时弹出预览；调小则预览出现更快。默认：{0} 毫秒。范围：{1}–{2} 毫秒。",
     "budgets.tileHoverMaximumEdgePixels": "磁贴预览最大边长（像素）",
-    "budgets.tileHoverMaximumEdgePixelsHint": "预览的最大边长；更大的图片会缩小以适应。预览不会超过磁贴本身的两倍。默认：{0} 像素。范围：{1}–{2} 像素。"
+    "budgets.tileHoverMaximumEdgePixelsHint": "预览的最大边长；更大的图片会缩小以适应。预览不会超过磁贴本身的两倍。默认：{0} 像素。范围：{1}–{2} 像素。",
+    "budgets.filenameSearchPageSize": "文件名搜索：每页行数",
+    "budgets.filenameSearchPageSizeHint": "归档文件名搜索在翻页前一次显示的原始文件名匹配行数。较大的页面在浏览时占用更多内存。默认：{0}。范围：{1}–{2}。",
+    "budgets.mediaHashSearchPageSize": "媒体哈希搜索：每页行数",
+    "budgets.mediaHashSearchPageSizeHint": "媒体 SHA-256 哈希搜索在翻页前一次显示的行数。默认：{0}。范围：{1}–{2}。",
+    "budgets.mediaConflictsPageSize": "媒体替代项：每页条目数",
+    "budgets.mediaConflictsPageSizeHint": "对话框每页加载的已记录媒体替代项（冲突）数量。较大的页面一次加载更多行。默认：{0}。范围：{1}–{2}。",
+    "budgets.archiveLocalFileCheckPageSize": "本地文件检查：每页结果数",
+    "budgets.archiveLocalFileCheckPageSizeHint": "归档本地文件检查每页列出的结果数量。默认：{0}。范围：{1}–{2}。"
   }
 }

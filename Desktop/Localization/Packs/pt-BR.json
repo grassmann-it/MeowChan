@@ -7637,6 +7637,14 @@
     "budgets.tileHoverDelayMilliseconds": "Atraso da prévia dos blocos (ms)",
     "budgets.tileHoverDelayMillisecondsHint": "Quanto tempo o ponteiro precisa ficar sobre um bloco antes de a prévia aparecer. Aumente para evitar prévias ao mover pelo grid; reduza para prévias mais rápidas. Padrão: {0} ms. Faixa: {1}–{2} ms.",
     "budgets.tileHoverMaximumEdgePixels": "Prévia dos blocos, borda máxima (pixels)",
-    "budgets.tileHoverMaximumEdgePixelsHint": "Maior comprimento de borda da prévia; imagens maiores são reduzidas para caber. A prévia nunca é maior que o dobro do próprio bloco. Padrão: {0} px. Faixa: {1}–{2} px."
+    "budgets.tileHoverMaximumEdgePixelsHint": "Maior comprimento de borda da prévia; imagens maiores são reduzidas para caber. A prévia nunca é maior que o dobro do próprio bloco. Padrão: {0} px. Faixa: {1}–{2} px.",
+    "budgets.filenameSearchPageSize": "Busca por nome de arquivo: linhas por página",
+    "budgets.filenameSearchPageSizeHint": "Quantas correspondências de nomes originais a busca de nomes do acervo mostra de uma vez antes de paginar. Páginas maiores precisam de mais memória durante a navegação. Padrão: {0}. Faixa: {1}–{2}.",
+    "budgets.mediaHashSearchPageSize": "Busca por hash de mídia: linhas por página",
+    "budgets.mediaHashSearchPageSizeHint": "Linhas que a busca de hashes SHA-256 de mídia mostra de uma vez antes de paginar. Padrão: {0}. Faixa: {1}–{2}.",
+    "budgets.mediaConflictsPageSize": "Alternativas de mídia: itens por página",
+    "budgets.mediaConflictsPageSizeHint": "Quantas alternativas de mídia registradas (conflitos) a janela carrega por página. Páginas maiores carregam mais linhas de uma vez. Padrão: {0}. Faixa: {1}–{2}.",
+    "budgets.archiveLocalFileCheckPageSize": "Verificação local de arquivos: resultados por página",
+    "budgets.archiveLocalFileCheckPageSizeHint": "Quantos resultados da verificação local de arquivos do acervo são listados por página. Padrão: {0}. Faixa: {1}–{2}."
   }
 }

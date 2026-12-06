@@ -7494,6 +7494,14 @@
     "budgets.tileHoverDelayMilliseconds": "타일 미리보기 지연 (밀리초)",
     "budgets.tileHoverDelayMillisecondsHint": "타일 위에 포인터가 머물러야 미리보기가 나타나기까지의 시간입니다. 늘리면 격자 위를 이동할 때 미리보기가 나타나지 않고, 줄이면 더 빨리 나타납니다. 기본값: {0}밀리초. 범위: {1}–{2}밀리초.",
     "budgets.tileHoverMaximumEdgePixels": "타일 미리보기 최대 변 (픽셀)",
-    "budgets.tileHoverMaximumEdgePixelsHint": "미리보기의 최대 변 길이입니다. 더 큰 이미지는 맞추기 위해 축소됩니다. 미리보기는 타일 자체의 두 배를 넘지 않습니다. 기본값: {0}픽셀. 범위: {1}–{2}픽셀."
+    "budgets.tileHoverMaximumEdgePixelsHint": "미리보기의 최대 변 길이입니다. 더 큰 이미지는 맞추기 위해 축소됩니다. 미리보기는 타일 자체의 두 배를 넘지 않습니다. 기본값: {0}픽셀. 범위: {1}–{2}픽셀.",
+    "budgets.filenameSearchPageSize": "파일 이름 검색: 페이지당 행 수",
+    "budgets.filenameSearchPageSizeHint": "아카이브 파일 이름 검색이 페이지를 넘기기 전에 한 번에 표시하는 원본 이름 일치 행 수입니다. 큰 페이지는 탐색 중에 더 많은 메모리를 사용합니다. 기본값: {0}. 범위: {1}–{2}.",
+    "budgets.mediaHashSearchPageSize": "미디어 해시 검색: 페이지당 행 수",
+    "budgets.mediaHashSearchPageSizeHint": "미디어 SHA-256 해시 검색이 페이지를 넘기기 전에 한 번에 표시하는 행 수입니다. 기본값: {0}. 범위: {1}–{2}.",
+    "budgets.mediaConflictsPageSize": "미디어 대안: 페이지당 항목 수",
+    "budgets.mediaConflictsPageSizeHint": "대화상자가 한 페이지에 읽어들이는 기록된 미디어 대안(충돌) 수입니다. 큰 페이지는 한 번에 더 많은 행을 읽어들입니다. 기본값: {0}. 범위: {1}–{2}.",
+    "budgets.archiveLocalFileCheckPageSize": "로컬 파일 검사: 페이지당 결과 수",
+    "budgets.archiveLocalFileCheckPageSizeHint": "아카이브 로컬 파일 검사의 결과를 한 페이지에 나열하는 수입니다. 기본값: {0}. 범위: {1}–{2}."
   }
 }

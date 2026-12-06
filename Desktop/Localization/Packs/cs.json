@@ -7705,6 +7705,14 @@
     "budgets.tileHoverDelayMilliseconds": "Prodleva náhledu dlaždice (ms)",
     "budgets.tileHoverDelayMillisecondsHint": "Jak dlouho musí ukazatel zůstat na dlaždici média, než se zobrazí její náhled. Zvyšte, aby se náhledy nezobrazovaly při přejíždění přes mřížku; snižte pro rychlejší náhledy. Výchozí: {0} ms. Rozsah: {1}–{2} ms.",
     "budgets.tileHoverMaximumEdgePixels": "Náhled dlaždice maximální hrana (pixely)",
-    "budgets.tileHoverMaximumEdgePixelsHint": "Největší délka hrany náhledu; větší obrázky se zmenší, aby se vešly. Náhled nikdy není větší než dvojnásobek samotné dlaždice. Výchozí: {0} px. Rozsah: {1}–{2} px."
+    "budgets.tileHoverMaximumEdgePixelsHint": "Největší délka hrany náhledu; větší obrázky se zmenší, aby se vešly. Náhled nikdy není větší než dvojnásobek samotné dlaždice. Výchozí: {0} px. Rozsah: {1}–{2} px.",
+    "budgets.filenameSearchPageSize": "Hledání podle názvu souboru: řádků na stránku",
+    "budgets.filenameSearchPageSizeHint": "Kolik záznamů s původními názvy souborů zobrazí hledání v archivu najednou před listováním. Větší stránky spotřebují při listování více paměti. Výchozí: {0}. Rozsah: {1}–{2}.",
+    "budgets.mediaHashSearchPageSize": "Hledání podle hashe média: řádků na stránku",
+    "budgets.mediaHashSearchPageSizeHint": "Kolik řádků zobrazí hledání hashů SHA-256 médií najednou před listováním. Výchozí: {0}. Rozsah: {1}–{2}.",
+    "budgets.mediaConflictsPageSize": "Alternativy médií: záznamů na stránku",
+    "budgets.mediaConflictsPageSizeHint": "Kolik uložených alternativ médií (konfliktů) načte dialog na jednu stránku. Větší stránky načítají více řádků najednou. Výchozí: {0}. Rozsah: {1}–{2}.",
+    "budgets.archiveLocalFileCheckPageSize": "Místní kontrola souborů: zjištění na stránku",
+    "budgets.archiveLocalFileCheckPageSizeHint": "Kolik zjištění místní kontroly archivovaných souborů se vypíše na jednu stránku. Výchozí: {0}. Rozsah: {1}–{2}."
   }
 }

@@ -7631,6 +7631,14 @@
     "budgets.tileHoverDelayMilliseconds": "Retardo de la vista previa de miniaturas (ms)",
     "budgets.tileHoverDelayMillisecondsHint": "Cuánto tiempo debe permanecer el puntero sobre una miniatura antes de que aparezca su vista previa. Auméntelo para evitar vistas previas al moverse por la cuadrícula; redúzcalo para vistas previas más rápidas. Predeterminado: {0} ms. Rango: {1}–{2} ms.",
     "budgets.tileHoverMaximumEdgePixels": "Vista previa de miniaturas, borde máximo (píxeles)",
-    "budgets.tileHoverMaximumEdgePixelsHint": "Longitud de borde mayor de la vista previa; las imágenes más grandes se reducen para encajar. La vista previa nunca es mayor que el doble de la propia miniatura. Predeterminado: {0} px. Rango: {1}–{2} px."
+    "budgets.tileHoverMaximumEdgePixelsHint": "Longitud de borde mayor de la vista previa; las imágenes más grandes se reducen para encajar. La vista previa nunca es mayor que el doble de la propia miniatura. Predeterminado: {0} px. Rango: {1}–{2} px.",
+    "budgets.filenameSearchPageSize": "Búsqueda por nombre de archivo: filas por página",
+    "budgets.filenameSearchPageSizeHint": "Cuántas coincidencias de nombres originales muestra a la vez la búsqueda de nombres del archivo antes de paginar. Las páginas más grandes necesitan más memoria al navegar. Predeterminado: {0}. Rango: {1}–{2}.",
+    "budgets.mediaHashSearchPageSize": "Búsqueda por hash de medio: filas por página",
+    "budgets.mediaHashSearchPageSizeHint": "Filas que muestra a la vez la búsqueda de hashes SHA-256 de medios antes de paginar. Predeterminado: {0}. Rango: {1}–{2}.",
+    "budgets.mediaConflictsPageSize": "Alternativas de medios: entradas por página",
+    "budgets.mediaConflictsPageSizeHint": "Cuántas alternativas de medios registradas (conflictos) carga el cuadro de diálogo por página. Las páginas más grandes cargan más filas a la vez. Predeterminado: {0}. Rango: {1}–{2}.",
+    "budgets.archiveLocalFileCheckPageSize": "Comprobación local de archivos: resultados por página",
+    "budgets.archiveLocalFileCheckPageSizeHint": "Cuántos resultados de la comprobación local de archivos del archivo se enumeran por página. Predeterminado: {0}. Rango: {1}–{2}."
   }
 }

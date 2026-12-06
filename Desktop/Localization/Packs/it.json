@@ -7637,6 +7637,14 @@
     "budgets.tileHoverDelayMilliseconds": "Ritardo anteprima tessere (ms)",
     "budgets.tileHoverDelayMillisecondsHint": "Per quanto tempo il puntatore deve restare su una tessera prima che compaia la sua anteprima. Aumentalo per evitare anteprime mentre ti sposti nella griglia; riducilo per anteprime più rapide. Predefinito: {0} ms. Intervallo: {1}–{2} ms.",
     "budgets.tileHoverMaximumEdgePixels": "Dimensione massima anteprima tessere (pixel)",
-    "budgets.tileHoverMaximumEdgePixelsHint": "Lato più grande dell’anteprima; le immagini più grandi vengono ridotte per adattarsi. L’anteprima non è mai più grande del doppio della tessera stessa. Predefinito: {0} px. Intervallo: {1}–{2} px."
+    "budgets.tileHoverMaximumEdgePixelsHint": "Lato più grande dell’anteprima; le immagini più grandi vengono ridotte per adattarsi. L’anteprima non è mai più grande del doppio della tessera stessa. Predefinito: {0} px. Intervallo: {1}–{2} px.",
+    "budgets.filenameSearchPageSize": "Ricerca per nome file: righe per pagina",
+    "budgets.filenameSearchPageSizeHint": "Quante corrispondenze di nomi originali mostra insieme la ricerca dei nomi nell'archivio prima di passare alla pagina successiva. Le pagine più grandi richiedono più memoria durante lo scorrimento. Predefinito: {0}. Intervallo: {1}–{2}.",
+    "budgets.mediaHashSearchPageSize": "Ricerca per hash dei media: righe per pagina",
+    "budgets.mediaHashSearchPageSizeHint": "Righe che la ricerca degli hash SHA-256 dei media mostra insieme prima di passare alla pagina successiva. Predefinito: {0}. Intervallo: {1}–{2}.",
+    "budgets.mediaConflictsPageSize": "Alternative dei media: voci per pagina",
+    "budgets.mediaConflictsPageSizeHint": "Quante alternative dei media registrate (conflitti) carica la finestra per pagina. Le pagine più grandi caricano più righe insieme. Predefinito: {0}. Intervallo: {1}–{2}.",
+    "budgets.archiveLocalFileCheckPageSize": "Verifica locale dei file: risultati per pagina",
+    "budgets.archiveLocalFileCheckPageSizeHint": "Quanti risultati della verifica locale dei file archiviati vengono elencati per pagina. Predefinito: {0}. Intervallo: {1}–{2}."
   }
 }

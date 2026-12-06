@@ -28,7 +28,7 @@ internal sealed class FilenameSearchSession
 {
     internal const int PageSize = 100;
     internal sealed record View(string Text, bool Busy, string StatusKey, int Offset,
-        long Total, ImmutableArray<ArchiveFilenameHit> Rows, bool Closed)
+        long Total, ImmutableArray<ArchiveFilenameHit> Rows, bool Closed, int PageSize = FilenameSearchSession.PageSize)
     {
         internal bool CanPrevious => !Busy && StatusKey == "filename.search.ready" && Offset > 0;
         internal bool CanNext => !Busy && StatusKey == "filename.search.ready" &&
@@ -37,24 +37,32 @@ internal sealed class FilenameSearchSession
     private readonly object _gate = new();
     private readonly Func<ArchiveFilenameSearch, int, int, CancellationToken, Task<ArchiveFilenamePage>> _search;
     private readonly HashSet<Task> _pending = new();
+    private readonly int _pageSize;
+    internal int EffectivePageSize => _pageSize;
     private CancellationTokenSource? _request;
     private long _generation;
     private View _view = new("", false, "filename.search.idle", 0, 0, ImmutableArray<ArchiveFilenameHit>.Empty, false);
     internal View Current { get { lock (_gate) return _view; } }
     internal event Action? Changed;
 
-    internal FilenameSearchSession(Func<CancellationToken, Task<ArchiveReader>> readerFactory)
+    internal FilenameSearchSession(Func<CancellationToken, Task<ArchiveReader>> readerFactory, int pageSize = PageSize)
         : this(async (query, offset, limit, token) =>
         {
             // Factory transfers ownership of a NEW passive reader per request to this operation.
             await using ArchiveReader reader = await readerFactory(token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             return await reader.SearchFilenamesAsync(query, offset, limit, token).ConfigureAwait(false);
-        }) { ArgumentNullException.ThrowIfNull(readerFactory); }
+        }, pageSize)
+    { ArgumentNullException.ThrowIfNull(readerFactory); }
 
     // Synthetic pure seam. Production constructor above is the only catalog operation.
-    internal FilenameSearchSession(Func<ArchiveFilenameSearch, int, int, CancellationToken, Task<ArchiveFilenamePage>> search)
-    { _search = search ?? throw new ArgumentNullException(nameof(search)); }
+    internal FilenameSearchSession(Func<ArchiveFilenameSearch, int, int, CancellationToken, Task<ArchiveFilenamePage>> search,
+        int pageSize = PageSize)
+    {
+        _search = search ?? throw new ArgumentNullException(nameof(search));
+        _pageSize = Math.Clamp(pageSize, Config.DialogPageLimitMinimum, Config.DialogPageLimitMaximum);
+        _view = Empty("", "filename.search.idle"); // carry the effective page size into the initial view
+    }
 
     internal void Edit(string text)
     {
@@ -68,8 +76,8 @@ internal sealed class FilenameSearchSession
         }
         Cancel(old); Changed?.Invoke();
     }
-    private static View Empty(string text, string status, bool closed = false) =>
-        new(text, false, status, 0, 0, ImmutableArray<ArchiveFilenameHit>.Empty, closed);
+    private View Empty(string text, string status, bool closed = false) =>
+        new(text, false, status, 0, 0, ImmutableArray<ArchiveFilenameHit>.Empty, closed, _pageSize);
     private CancellationTokenSource? Invalidate()
     { _generation++; var old = _request; _request = null; return old; }
     private static void Cancel(CancellationTokenSource? source)
@@ -78,8 +86,8 @@ internal sealed class FilenameSearchSession
         catch (ObjectDisposedException) { } // finishing request already released its own source
     }
     internal Task SearchAsync() => Start(0, pageMove: false);
-    internal Task PreviousAsync() => Start(-PageSize, pageMove: true);
-    internal Task NextAsync() => Start(PageSize, pageMove: true);
+    internal Task PreviousAsync() => Start(-_pageSize, pageMove: true);
+    internal Task NextAsync() => Start(_pageSize, pageMove: true);
     private Task Start(int offsetOrDelta, bool pageMove)
     {
         CancellationTokenSource? old;
@@ -122,10 +130,10 @@ internal sealed class FilenameSearchSession
         try
         {
             token.ThrowIfCancellationRequested();
-            page = await _search(query, offset, PageSize, token).ConfigureAwait(false);
+            page = await _search(query, offset, _pageSize, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             // Defensive bounds for the synthetic seam too. Do not recompute count or matching.
-            if (page.Offset != offset || page.TotalCount < 0 || page.Items.Count > PageSize)
+            if (page.Offset != offset || page.TotalCount < 0 || page.Items.Count > _pageSize)
                 throw new InvalidOperationException();
         }
         catch (OperationCanceledException) { status = "filename.search.canceled"; }
@@ -137,7 +145,7 @@ internal sealed class FilenameSearchSession
             {
                 _request = null;
                 _view = status == "filename.search.ready" && page != null
-                    ? new(query.Text, false, status, page.Offset, page.TotalCount, page.Items.ToImmutableArray(), false)
+                    ? new(query.Text, false, status, page.Offset, page.TotalCount, page.Items.ToImmutableArray(), false, _pageSize)
                     : Empty(query.Text, status);
                 publish = true;
             }
@@ -194,9 +202,10 @@ internal sealed class FilenameSearchDialog : Window
     private readonly bool _searchOnOpen;
     // initialQuery: the draft of the scoped search field (AP2). A non-empty draft is searched once when the
     // dialog opens, exactly as if Search had been chosen; the dialog's own field stays editable.
-    internal FilenameSearchDialog(Func<CancellationToken, Task<ArchiveReader>> readerFactory, string? initialQuery = null)
+    internal FilenameSearchDialog(Func<CancellationToken, Task<ArchiveReader>> readerFactory, string? initialQuery = null,
+        int pageSize = FilenameSearchSession.PageSize)
     {
-        _session = new(readerFactory);
+        _session = new(readerFactory, pageSize);
         if (!string.IsNullOrEmpty(initialQuery))
         {
             _query.Text = initialQuery;
