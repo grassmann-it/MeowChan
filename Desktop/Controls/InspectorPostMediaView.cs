@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -262,14 +263,15 @@ internal sealed class InspectorPostMediaView : Panel
             IsHitTestVisible = false, IsVisible = false,
             Child = new TextBlock
             {
-                FontWeight = FontWeight.SemiBold, IsHitTestVisible = false,
+                Classes = { "tnum" }, FontWeight = FontWeight.SemiBold, IsHitTestVisible = false,
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
             }
         };
         // MR-04: the current one of two equally large images.
         private readonly Border _mark = new()
         {
-            Height = 2, Margin = new Thickness(4, 0, 4, 4), CornerRadius = new CornerRadius(1), VerticalAlignment = VerticalAlignment.Bottom,
+            Height = 2, Margin = new Thickness(WorkspaceMetrics.Space4, 0, WorkspaceMetrics.Space4, WorkspaceMetrics.Space4),
+            CornerRadius = new CornerRadius(1), VerticalAlignment = VerticalAlignment.Bottom,
             IsVisible = false, IsHitTestVisible = false
         };
         private readonly InspectorPostMediaLease<Bitmap> _placeholder = new(MediaTileThumbnails.Release);
@@ -296,8 +298,8 @@ internal sealed class InspectorPostMediaView : Panel
             _decodePreview = decodePreview && entry.Kind == SavedMediaKind.Image;
             ClipToBounds = true;
             Cursor = PointerCursors.Hand;
-            this[!BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Background");
-            this[!CornerRadiusProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Radius.Control");
+            this[!BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Elevation.E0");
+            this[!CornerRadiusProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Shape.Radius.Control");
             // Flächen statt Linien: the accent bar marks the current image, nothing frames the cell.
             _mark[!BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Accent");
             _more[!BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.MediaScrim");
@@ -310,8 +312,13 @@ internal sealed class InspectorPostMediaView : Panel
                 {
                     Classes = { "inspector-video-badge" }, IsHitTestVisible = false,
                     HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                    Padding = new Thickness(WorkspaceMetrics.Space8, WorkspaceMetrics.Space4),
                     Child = CommandBindings.NamedIcon("play", 18)
                 };
+                badge[!BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.MediaScrim");
+                badge[!CornerRadiusProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Shape.Radius.Control");
+                badge[!TextElement.ForegroundProperty] =
+                    new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Media.PlaceholderText");
                 frame.Children.Add(badge);
             }
             Child = frame;

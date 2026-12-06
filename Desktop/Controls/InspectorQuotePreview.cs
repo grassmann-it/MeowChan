@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 
 namespace MeowChan.Desktop.Controls;
@@ -18,11 +19,14 @@ internal sealed class InspectorQuotePreview
 
     internal InspectorQuotePreview()
     {
+        _header.Classes.Add("tnum");
         Border card = new()
         {
-            Classes = { "workspace-overlay" }, MaxWidth = MaxCardWidth, Padding = new Thickness(12, 8), IsHitTestVisible = false,
-            Child = new StackPanel { Spacing = 4, Children = { _header, _body } }
+            Classes = { "workspace-overlay" }, MaxWidth = MaxCardWidth,
+            Padding = new Thickness(WorkspaceMetrics.Space12, WorkspaceMetrics.Space8), IsHitTestVisible = false,
+            Child = new StackPanel { Spacing = WorkspaceMetrics.Space4, Children = { _header, _body } }
         };
+        card[!Border.BoxShadowProperty] = new DynamicResourceExtension("Workspace.Elevation.E4.Shadow");
         Popup = new Popup { Placement = PlacementMode.Bottom, IsLightDismissEnabled = false, Child = card };
     }
 
