@@ -99,7 +99,9 @@ public sealed class HtmlExportActionLayoutBoundaryTests
         Assert.Contains("WrapPanel group = new() { HorizontalAlignment = HorizontalAlignment.Left };", dialog);
         Assert.Contains("foreach (Button button in buttons) group.Children.Add(button);", dialog);
         Assert.Contains("text.TextWrapping = TextWrapping.Wrap;", dialog);
-        Assert.Contains("Content = legacyContent, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch", dialog);
+        // The wrapping options expander must stretch its content and the content presenter.
+        Assert.Contains("Expander moreOptions = ExportName(new Expander { Content = extras, HorizontalAlignment = HorizontalAlignment.Stretch,", dialog);
+        Assert.Contains("HorizontalContentAlignment = HorizontalAlignment.Stretch }, \"ArchiveExportMoreOptions\");", dialog);
     }
 
     private static string Read(string relative, [CallerFilePath] string file = "") =>
