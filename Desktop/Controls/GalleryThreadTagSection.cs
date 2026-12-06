@@ -24,7 +24,7 @@ internal sealed class GalleryThreadTagSection : StackPanel, IDisposable
 {
     private readonly string _name;
     private readonly TextBlock _hint = new() { Classes = { "workspace-help" }, TextWrapping = Avalonia.Media.TextWrapping.Wrap };
-    private readonly WrapPanel _chips = new() { ItemSpacing = 8, LineSpacing = 8 };
+    private readonly WrapPanel _chips = new() { ItemSpacing = WorkspaceMetrics.Space8, LineSpacing = WorkspaceMetrics.Space8 };
     private readonly IdentitySuggestionBox _input = new() { ProtectComposition = true };
     private readonly TextBlock _error = new() { Classes = { "workspace-error" }, TextWrapping = Avalonia.Media.TextWrapping.Wrap, IsVisible = false };
     private readonly List<(Button Chip, TagId Tag)> _built = new();
@@ -38,7 +38,7 @@ internal sealed class GalleryThreadTagSection : StackPanel, IDisposable
     {
         _name = name;
         Name = name;
-        Spacing = 8;
+        Spacing = WorkspaceMetrics.Space8;
         _chips.Name = name + "Chips"; _input.Name = name + "Input"; _error.Name = name + "Error"; _hint.Name = name + "Hint";
         Children.Add(_chips);
         Children.Add(_hint);
