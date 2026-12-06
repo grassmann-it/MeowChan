@@ -5,6 +5,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Collections;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Data;
@@ -15,6 +16,7 @@ using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
@@ -235,11 +237,13 @@ internal sealed class WorkViewOverviewControl : UserControl, IDisposable
         finally { _updating = false; }
         _description!.Text = T("workview.overview.description");
         _pageLabel!.Text = T("workview.overview.page");
-        _textLabel!.Text = T("workview.overview.filter");
+        string filterLabel = T("workview.overview.filter");
+        _textLabel!.Text = filterLabel;
         _table.Columns[0].Header = T("workview.overview.element");
         AutomationProperties.SetName(this, T("settings.section.workViews"));
         AutomationProperties.SetName(_pages, T("workview.overview.page"));
-        AutomationProperties.SetName(_filter!, T("workview.overview.filter"));
+        AutomationProperties.SetName(_filter!, filterLabel);
+        ToolTip.SetTip(_filter!, filterLabel + " · " + ShortcutGesture.Parse("Primary+F").Display(EffectiveShortcutBindings.CurrentPlatform));
         // Reuse the existing generic filter-reset wording; no new catalog entry or raw UI text.
         string clearLabel = Texts.T("diagnostics.clearFilters");
         _clearFilters!.Content = Wrap(clearLabel);
@@ -296,7 +300,10 @@ internal sealed class WorkViewOverviewControl : UserControl, IDisposable
 
     private void OnClearFilters(object? sender, RoutedEventArgs e)
     {
-        if (!_disposed) SetDifferenceFilter(null);
+        if (_disposed) return;
+        bool returnFocus = _clearFilters?.IsKeyboardFocusWithin == true;
+        SetDifferenceFilter(null);
+        if (returnFocus) _filter?.Focus(NavigationMethod.Tab);
     }
 
     private void OnAttached(object? sender, VisualTreeAttachmentEventArgs e)
@@ -306,11 +313,24 @@ internal sealed class WorkViewOverviewControl : UserControl, IDisposable
 
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
+        if (_disposed || e.Handled) return;
+        if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None
+            && _filter is { IsKeyboardFocusWithin: true }
+            && (_textFilter.Length != 0 || !string.IsNullOrEmpty(_filter.Text))
+            && !IsComposing(_filter))
+        {
+            SetTextFilter("");
+            e.Handled = true;
+            return;
+        }
         KeyModifiers primary = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
-        if (_disposed || e.Key != Key.F || e.KeyModifiers != primary) return;
+        if (e.Key != Key.F || e.KeyModifiers != primary) return;
         EnsureLoaded();
         _filter!.Focus(); _filter.SelectAll(); e.Handled = true;
     }
+
+    private static bool IsComposing(TextBox box) => box.GetVisualDescendants().OfType<TextPresenter>()
+        .Any(presenter => !string.IsNullOrEmpty(presenter.PreeditText));
 
     protected override Size MeasureOverride(Size availableSize) => base.MeasureOverride(new Size(availableSize.Width,
         double.IsInfinity(availableSize.Height) ? 480 : availableSize.Height));
