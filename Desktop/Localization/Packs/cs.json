@@ -7285,6 +7285,10 @@
     "budgets.photoHashDecodeMiB": "Podobnost fotografií: limit vyrovnávací paměti dekodéru (MiB)",
     "budgets.photoHashDecodeMiBHint": "Maximální odhadovaná nativní vyrovnávací paměť dekodéru vyhrazená napříč běžícími úlohami podobnosti fotografií. Výchozí: {0} MiB. Rozsah: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Podobnost fotografií: limit mezipaměti indexu (MiB)",
-    "budgets.photoHashCacheMiBHint": "Maximální velikost odvozené místní databáze podobnosti fotografií na disku v tomto profilu; původní mediální soubory zůstávají nedotčeny. Výchozí: {0} MiB. Rozsah: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Maximální velikost odvozené místní databáze podobnosti fotografií na disku v tomto profilu; původní mediální soubory zůstávají nedotčeny. Výchozí: {0} MiB. Rozsah: {1}–{2} MiB.",
+    "budgets.pluginConsecutiveFailedStartLimit": "Neúspěšné starty pluginu před ručním opakováním",
+    "budgets.pluginConsecutiveFailedStartLimitHint": "Po tomto počtu po sobě jdoucích neúspěšných automatických startů se plugin přestane sám restartovat a čeká na ruční opakování. Nikdy nepřekročí limit automatických restartů. Změny se projeví po restartu aplikace. Výchozí: {0}. Rozsah: {1}–{2}.",
+    "budgets.pluginExitDrainGraceSeconds": "Čekání na výstup pluginu po ukončení",
+    "budgets.pluginExitDrainGraceSecondsHint": "Jak dlouho se čeká na zbývající výstup procesu pluginu, který už skončil, než je označen za selhavší. Změny se projeví po restartu aplikace. Výchozí: {0} s. Rozsah: {1}–{2} s."
   }
 }

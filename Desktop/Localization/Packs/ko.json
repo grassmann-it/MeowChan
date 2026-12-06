@@ -7080,6 +7080,10 @@
     "budgets.photoHashDecodeMiB": "사진 유사도: 디코더 버퍼 한도(MiB)",
     "budgets.photoHashDecodeMiBHint": "실행 중인 사진 유사도 작업 전체에 예약되는 추정 네이티브 디코더 버퍼 메모리 상한입니다. 기본값: {0} MiB. 범위: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "사진 유사도: 색인 캐시 한도(MiB)",
-    "budgets.photoHashCacheMiBHint": "이 프로필에 저장되는 파생 로컬 사진 유사도 데이터베이스의 최대 디스크 크기입니다. 원본 미디어 파일에는 영향을 주지 않습니다. 기본값: {0} MiB. 범위: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "이 프로필에 저장되는 파생 로컬 사진 유사도 데이터베이스의 최대 디스크 크기입니다. 원본 미디어 파일에는 영향을 주지 않습니다. 기본값: {0} MiB. 범위: {1}–{2} MiB.",
+    "budgets.pluginConsecutiveFailedStartLimit": "수동 재시도 전 플러그인 시작 실패 횟수",
+    "budgets.pluginConsecutiveFailedStartLimitHint": "자동 시작이 이 횟수만큼 연속으로 실패하면 플러그인은 스스로 다시 시작하지 않고 수동 재시도를 기다립니다. 자동 재시작 한도는 넘지 않습니다. 변경 사항은 앱을 다시 시작한 후 적용됩니다. 기본값: {0}. 범위: {1}–{2}.",
+    "budgets.pluginExitDrainGraceSeconds": "종료 후 플러그인 출력 대기 시간",
+    "budgets.pluginExitDrainGraceSecondsHint": "이미 종료된 플러그인 프로세스의 남은 출력을 실패로 처리하기 전에 기다리는 시간입니다. 변경 사항은 앱을 다시 시작한 후 적용됩니다. 기본값: {0}초. 범위: {1}–{2}초."
   }
 }

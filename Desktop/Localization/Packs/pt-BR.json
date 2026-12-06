@@ -7219,6 +7219,10 @@
     "budgets.photoHashDecodeMiB": "Semelhança de fotos: limite de buffer do decodificador (MiB)",
     "budgets.photoHashDecodeMiBHint": "Memória nativa estimada máxima de buffer do decodificador reservada entre as tarefas ativas de semelhança de fotos. Padrão: {0} MiB. Faixa: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Semelhança de fotos: limite do cache do índice (MiB)",
-    "budgets.photoHashCacheMiBHint": "Tamanho máximo em disco do banco de dados local derivado de semelhança de fotos neste perfil; os arquivos de mídia originais não são afetados. Padrão: {0} MiB. Faixa: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Tamanho máximo em disco do banco de dados local derivado de semelhança de fotos neste perfil; os arquivos de mídia originais não são afetados. Padrão: {0} MiB. Faixa: {1}–{2} MiB.",
+    "budgets.pluginConsecutiveFailedStartLimit": "Inicializações do plugin com falha antes da nova tentativa manual",
+    "budgets.pluginConsecutiveFailedStartLimitHint": "Após esse número de inicializações automáticas com falha seguidas, o plugin deixa de reiniciar sozinho e aguarda uma nova tentativa manual. O limite de reinicializações automáticas nunca é ultrapassado. As alterações se aplicam após reiniciar o aplicativo. Padrão: {0}. Faixa: {1}–{2}.",
+    "budgets.pluginExitDrainGraceSeconds": "Espera pela saída do plugin após o encerramento",
+    "budgets.pluginExitDrainGraceSecondsHint": "Por quanto tempo aguardar a saída restante de um processo de plugin que já terminou antes de considerá-lo com falha. As alterações se aplicam após reiniciar o aplicativo. Padrão: {0} s. Faixa: {1}–{2} s."
   }
 }

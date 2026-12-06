@@ -7080,6 +7080,10 @@
     "budgets.photoHashDecodeMiB": "写真の類似度: デコーダーバッファ上限 (MiB)",
     "budgets.photoHashDecodeMiBHint": "実行中の写真類似ジョブ全体で確保できるネイティブデコーダーバッファの推定上限です。既定: {0} MiB。範囲: {1}〜{2} MiB。",
     "budgets.photoHashCacheMiB": "写真の類似度: インデックスキャッシュ上限 (MiB)",
-    "budgets.photoHashCacheMiBHint": "このプロファイル内の派生ローカル写真類似データベースの最大ディスクサイズです。元のメディアファイルには影響しません。既定: {0} MiB。範囲: {1}〜{2} MiB。"
+    "budgets.photoHashCacheMiBHint": "このプロファイル内の派生ローカル写真類似データベースの最大ディスクサイズです。元のメディアファイルには影響しません。既定: {0} MiB。範囲: {1}〜{2} MiB。",
+    "budgets.pluginConsecutiveFailedStartLimit": "手動で再試行するまでのプラグイン起動失敗回数",
+    "budgets.pluginConsecutiveFailedStartLimitHint": "自動起動がこの回数連続で失敗すると、プラグインは自動での再起動をやめ、手動での再試行を待ちます。自動再起動の上限を超えることはありません。変更はアプリの再起動後に適用されます。既定: {0}。範囲: {1}〜{2}。",
+    "budgets.pluginExitDrainGraceSeconds": "終了後のプラグイン出力の待機時間",
+    "budgets.pluginExitDrainGraceSecondsHint": "すでに終了したプラグインのプロセスについて、残りの出力を待つ時間です。この時間を過ぎると失敗として扱われます。変更はアプリの再起動後に適用されます。既定: {0} 秒。範囲: {1}〜{2} 秒。"
   }
 }

@@ -7219,6 +7219,10 @@
     "budgets.photoHashDecodeMiB": "Somiglianza foto: budget buffer decodificatore (MiB)",
     "budgets.photoHashDecodeMiBHint": "Memoria stimata massima dei buffer nativi del decodificatore riservata complessivamente dai lavori attivi di somiglianza foto. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Somiglianza foto: limite cache indice (MiB)",
-    "budgets.photoHashCacheMiBHint": "Dimensione massima su disco del database locale derivato di somiglianza fotografica in questo profilo; i file multimediali originali non vengono modificati. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Dimensione massima su disco del database locale derivato di somiglianza fotografica in questo profilo; i file multimediali originali non vengono modificati. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB.",
+    "budgets.pluginConsecutiveFailedStartLimit": "Avvii del plugin falliti prima del nuovo tentativo manuale",
+    "budgets.pluginConsecutiveFailedStartLimitHint": "Dopo questo numero di avvii automatici falliti consecutivi, il plugin non si riavvia più da solo e attende un nuovo tentativo manuale. Il limite di riavvii automatici non viene mai superato. Le modifiche si applicano dopo il riavvio dell’app. Predefinito: {0}. Intervallo: {1}–{2}.",
+    "budgets.pluginExitDrainGraceSeconds": "Attesa dell’output del plugin dopo la chiusura",
+    "budgets.pluginExitDrainGraceSecondsHint": "Per quanto tempo si attende l’output rimanente di un processo del plugin già terminato prima di considerarlo fallito. Le modifiche si applicano dopo il riavvio dell’app. Predefinito: {0} s. Intervallo: {1}–{2} s."
   }
 }

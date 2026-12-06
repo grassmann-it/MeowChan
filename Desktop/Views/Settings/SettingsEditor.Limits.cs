@@ -80,6 +80,16 @@ public partial class SettingsEditor
             PluginWorkerOptions.SharedCrashIsolationThresholdMaximum,
             config => config.PluginSharedCrashIsolationThreshold, (config, value) => config.PluginSharedCrashIsolationThreshold = value,
             host: SettingsWorkerBudgetsDynamicRows, scope: SettingsResetScope.LimitsWorkerBudgets);
+        AddCatalogLimitRow(nameof(Config.PluginConsecutiveFailedStartLimit), "budgets.pluginConsecutiveFailedStartLimit",
+            PluginWorkerOptions.ConsecutiveFailedStartsDefault, PluginWorkerOptions.ConsecutiveFailedStartsMinimum,
+            PluginWorkerOptions.ConsecutiveFailedStartsMaximum,
+            config => config.PluginConsecutiveFailedStartLimit, (config, value) => config.PluginConsecutiveFailedStartLimit = value,
+            host: SettingsWorkerBudgetsDynamicRows, scope: SettingsResetScope.LimitsWorkerBudgets);
+        AddCatalogLimitRow(nameof(Config.PluginExitDrainGraceSeconds), "budgets.pluginExitDrainGraceSeconds",
+            PluginWorkerOptions.ExitDrainGraceSecondsDefault, PluginWorkerOptions.ExitDrainGraceSecondsMinimum,
+            PluginWorkerOptions.ExitDrainGraceSecondsMaximum,
+            config => config.PluginExitDrainGraceSeconds, (config, value) => config.PluginExitDrainGraceSeconds = value,
+            "settings.unitSeconds", host: SettingsWorkerBudgetsDynamicRows, scope: SettingsResetScope.LimitsWorkerBudgets);
         // P53-PERF-V3 operating limits: grouped under "Advanced: background, tray & pacing", reset/exported with the other limits.
         AddCatalogToggleRow(nameof(Config.BackgroundProfileEnabled), "settings.backgroundProfile", defaultValue: false,
             config => config.BackgroundProfileEnabled, (config, value) => config.BackgroundProfileEnabled = value);

@@ -7080,6 +7080,10 @@
     "budgets.photoHashDecodeMiB": "照片相似度：解码器缓冲预算 (MiB)",
     "budgets.photoHashDecodeMiBHint": "运行中的照片相似度任务合计可预留的最大估算原生解码器缓冲内存。默认：{0} MiB。范围：{1}–{2} MiB。",
     "budgets.photoHashCacheMiB": "照片相似度：索引缓存上限 (MiB)",
-    "budgets.photoHashCacheMiBHint": "此配置文件中派生的本地照片相似度数据库的最大磁盘大小；原始媒体文件不受影响。默认：{0} MiB。范围：{1}–{2} MiB。"
+    "budgets.photoHashCacheMiBHint": "此配置文件中派生的本地照片相似度数据库的最大磁盘大小；原始媒体文件不受影响。默认：{0} MiB。范围：{1}–{2} MiB。",
+    "budgets.pluginConsecutiveFailedStartLimit": "手动重试前插件启动失败次数",
+    "budgets.pluginConsecutiveFailedStartLimitHint": "连续自动启动失败达到此次数后，插件将不再自动重启，等待手动重试。不会超过自动重启上限。更改在重启应用后生效。默认：{0}。范围：{1}–{2}。",
+    "budgets.pluginExitDrainGraceSeconds": "退出后等待插件输出的时间",
+    "budgets.pluginExitDrainGraceSecondsHint": "对已退出的插件进程，在将其视为失败之前等待剩余输出的时间。更改在重启应用后生效。默认：{0} 秒。范围：{1}–{2} 秒。"
   }
 }

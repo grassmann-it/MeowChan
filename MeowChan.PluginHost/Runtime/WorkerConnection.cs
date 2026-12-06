@@ -414,7 +414,7 @@ internal sealed class WorkerConnection : IAsyncDisposable
             await _process.WaitForExitAsync(_lifetimeToken).ConfigureAwait(false);
             // Normally EOF classifies the failure (including managed heap exhaustion).
             // A descendant can keep the pipe open after the actual worker has exited.
-            await _reader.WaitAsync(TimeSpan.FromSeconds(2), _lifetimeToken).ConfigureAwait(false);
+            await _reader.WaitAsync(_options.ExitDrainGrace, _lifetimeToken).ConfigureAwait(false);
         }
         catch (TimeoutException)
         {

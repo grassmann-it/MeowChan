@@ -7213,6 +7213,10 @@
     "budgets.photoHashDecodeMiB": "Similarité photo : budget de tampon du décodeur (MiB)",
     "budgets.photoHashDecodeMiBHint": "Mémoire tampon native estimée maximale réservée pour l’ensemble des tâches de similarité photo en cours. Défaut : {0} MiB. Plage : {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Similarité photo : limite du cache d’index (MiB)",
-    "budgets.photoHashCacheMiBHint": "Taille disque maximale de la base de données locale dérivée de similarité photo dans ce profil ; les fichiers médias originaux restent intacts. Défaut : {0} MiB. Plage : {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Taille disque maximale de la base de données locale dérivée de similarité photo dans ce profil ; les fichiers médias originaux restent intacts. Défaut : {0} MiB. Plage : {1}–{2} MiB.",
+    "budgets.pluginConsecutiveFailedStartLimit": "Démarrages d’extension échoués avant nouvel essai manuel",
+    "budgets.pluginConsecutiveFailedStartLimitHint": "Après ce nombre de démarrages automatiques échoués consécutifs, l’extension ne redémarre plus d’elle-même et attend un nouvel essai manuel. La limite de redémarrages automatiques n’est jamais dépassée. Les modifications s’appliquent après le redémarrage de l’application. Par défaut : {0}. Plage : {1}–{2}.",
+    "budgets.pluginExitDrainGraceSeconds": "Attente de la sortie de l’extension après l’arrêt",
+    "budgets.pluginExitDrainGraceSecondsHint": "Durée d’attente de la sortie restante d’un processus d’extension déjà terminé avant qu’il soit considéré comme en échec. Les modifications s’appliquent après le redémarrage de l’application. Par défaut : {0} s. Plage : {1}–{2} s."
   }
 }

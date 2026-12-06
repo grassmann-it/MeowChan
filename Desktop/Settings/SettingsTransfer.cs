@@ -127,6 +127,8 @@ public static class SettingsTransfer
             PluginFilterHeapMiB = source.PluginFilterHeapMiB,
             PluginSourcesPerWorker = source.PluginSourcesPerWorker,
             PluginSharedCrashIsolationThreshold = source.PluginSharedCrashIsolationThreshold,
+            PluginConsecutiveFailedStartLimit = source.PluginConsecutiveFailedStartLimit,
+            PluginExitDrainGraceSeconds = source.PluginExitDrainGraceSeconds,
             LocalTaggerManifestKiB = source.LocalTaggerManifestKiB,
             LocalTaggerWeightsMiB = source.LocalTaggerWeightsMiB,
             LocalTaggerInputTensorMiB = source.LocalTaggerInputTensorMiB,

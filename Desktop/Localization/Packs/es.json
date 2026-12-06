@@ -7213,6 +7213,10 @@
     "budgets.photoHashDecodeMiB": "Similitud de fotos: límite de búfer del decodificador (MiB)",
     "budgets.photoHashDecodeMiBHint": "Memoria estimada máxima de búfer nativo del decodificador reservada entre los trabajos activos de similitud de fotos. Predeterminado: {0} MiB. Rango: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Similitud de fotos: límite de caché del índice (MiB)",
-    "budgets.photoHashCacheMiBHint": "Tamaño máximo en disco de la base de datos local derivada de similitud de fotos en este perfil; los archivos multimedia originales no se ven afectados. Predeterminado: {0} MiB. Rango: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Tamaño máximo en disco de la base de datos local derivada de similitud de fotos en este perfil; los archivos multimedia originales no se ven afectados. Predeterminado: {0} MiB. Rango: {1}–{2} MiB.",
+    "budgets.pluginConsecutiveFailedStartLimit": "Inicios fallidos del complemento antes del reintento manual",
+    "budgets.pluginConsecutiveFailedStartLimitHint": "Tras este número de inicios automáticos fallidos consecutivos, el complemento deja de reiniciarse solo y espera a que lo reintentes. Nunca supera el límite de reinicios automáticos. Los cambios se aplican al reiniciar la aplicación. Predeterminado: {0}. Rango: {1}–{2}.",
+    "budgets.pluginExitDrainGraceSeconds": "Espera de la salida del complemento tras cerrarse",
+    "budgets.pluginExitDrainGraceSecondsHint": "Cuánto tiempo se espera la salida restante de un proceso de complemento que ya terminó antes de considerarlo fallido. Los cambios se aplican al reiniciar la aplicación. Predeterminado: {0} s. Rango: {1}–{2} s."
   }
 }

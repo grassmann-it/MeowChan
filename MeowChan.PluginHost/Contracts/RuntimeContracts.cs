@@ -61,6 +61,12 @@ public sealed record PluginWorkerOptions
     public const int SharedCrashIsolationThresholdDefault = 2;
     public const int SharedCrashIsolationThresholdMinimum = 2;
     public const int SharedCrashIsolationThresholdMaximum = 10;
+    public const int ConsecutiveFailedStartsDefault = 3;
+    public const int ConsecutiveFailedStartsMinimum = 1;
+    public const int ConsecutiveFailedStartsMaximum = 10;
+    public const int ExitDrainGraceSecondsDefault = 2;
+    public const int ExitDrainGraceSecondsMinimum = 1;
+    public const int ExitDrainGraceSecondsMaximum = 30;
     internal const int AutomaticRestartsDefault = 3;
     internal const int AutomaticRestartsMinimum = 0;
     internal const int AutomaticRestartsMaximum = 10;
@@ -77,6 +83,10 @@ public sealed record PluginWorkerOptions
     public int RestartWindowMinutes { get; init; } = RestartWindowMinutesDefault;
     /// <summary>Attributed crashes in the restart window before a shared plugin moves to a dedicated process.</summary>
     public int SharedCrashIsolationThreshold { get; init; } = SharedCrashIsolationThresholdDefault;
+    /// <summary>Consecutive failed automatic starts before the worker requires manual intervention (independent of the sliding rate limit).</summary>
+    public int MaximumConsecutiveFailedStarts { get; init; } = ConsecutiveFailedStartsDefault;
+    /// <summary>Grace period for the output pipe to reach EOF after the worker process exited.</summary>
+    public TimeSpan ExitDrainGrace { get; init; } = TimeSpan.FromSeconds(ExitDrainGraceSecondsDefault);
     public TimeSpan HandshakeTimeout { get; init; } = TimeSpan.FromSeconds(10);
     public TimeSpan OperationTimeout { get; init; } = TimeSpan.FromSeconds(45);
     public TimeSpan CancellationGrace { get; init; } = TimeSpan.FromSeconds(2);
