@@ -502,29 +502,41 @@ internal sealed partial class DesktopSessionHost
 
             Dictionary<PhotoHashKey, PhotoGroup> groups = EnumeratePhotoGroups(frame.Snapshot.Entries, frame, options, source, token);
             int indexed = 0;
-            IEnumerable<(PhotoHashKey, ulong, MediaLibraryEntry, int)> Candidates()
+            IEnumerable<(PhotoHashKey, ulong, MediaLibraryEntry, int)> Candidates(bool countIndexed)
             {
                 foreach (var (candidate, group) in groups)
                 {
                     token.ThrowIfCancellationRequested();
                     if (!store.Hashes.TryGetValue(candidate, out ulong stored)) continue;
-                    indexed++;
+                    if (countIndexed) indexed++;
                     yield return (candidate, stored, group.First, group.Count);
                 }
             }
-            IReadOnlyList<PhotoHashMatch> ranked = PerceptualHash.Rank(hash, options.Distance, options.MaxResults, Candidates(), token);
+            IReadOnlyList<PhotoHashMatch> ranked = PerceptualHash.Rank(hash, options.Distance, options.MaxResults,
+                Candidates(countIndexed: true), token);
             List<PhotoHashMatch> matches = new(ranked.Count);
-            foreach (PhotoHashMatch match in ranked)
+            async Task VerifyMatchAsync(PhotoHashMatch match)
             {
                 PhotoHashKey candidate = PhotoHashKey.Of(match.Entry, options.MaxFileBytes)!.Value;
-                // The DB says nothing about the path. Only the top-K are opened for validation, and no
-                // original bytes are read when the session already proved the unchanged file.
+                // The DB says nothing about the path. Try each admissible occurrence of the key
+                // before discarding it; an unchanged, memoized original needs no byte reads.
                 foreach (MediaLibraryEntry occurrence in groups[candidate].Entries)
                 {
                     if (!await VerifyPhotoAsync(frame, occurrence, candidate, options, store, pixelBudget,
                         decode: false, background: false, generation, token).ConfigureAwait(false)) continue;
                     matches.Add(match with { Entry = occurrence });
                     break;
+                }
+            }
+            foreach (PhotoHashMatch match in ranked) await VerifyMatchAsync(match).ConfigureAwait(false);
+            if (ranked.Count == options.MaxResults && matches.Count < options.MaxResults)
+            {
+                PhotoHashMatch last = ranked[^1];
+                var after = (last.Distance, PhotoHashKey.Of(last.Entry, options.MaxFileBytes)!.Value);
+                foreach (PhotoHashMatch match in PerceptualHash.RankAfter(hash, options.Distance, after, Candidates(countIndexed: false), token))
+                {
+                    await VerifyMatchAsync(match).ConfigureAwait(false);
+                    if (matches.Count == options.MaxResults) break;
                 }
             }
             CheckPhotoCurrent(generation, token);

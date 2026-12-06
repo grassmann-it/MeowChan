@@ -217,6 +217,40 @@ public sealed class PhotoHashSessionTests
         Assert.Equal(2, parses);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ResultLimitCountsVerifiedHitsRatherThanDeletedOrReplacedCandidates(bool replace)
+    {
+        using TempDirectory profile = new();
+        using TempDirectory source = new();
+        ConfigureImportProfile(profile.Path, maxResults: 1);
+        await using DesktopSessionHost host = Open(profile.Path);
+        host.SetWindowHiddenInTray(true);
+        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(30));
+        MediaLibraryEntry[] entries = await ImportPhotosAsync(host, source.Path, count: 3, deadline.Token);
+        foreach (MediaLibraryEntry entry in entries) await host.FindSimilarPhotosAsync(entry, deadline.Token);
+
+        PhotoHashSearchResult before = await host.FindSimilarPhotosAsync(entries[0], deadline.Token);
+        Assert.Equal(PhotoHashSearchStatus.Ready, before.Status);
+        MediaLibraryEntry first = Assert.Single(before.Matches).Entry;
+        MediaLibraryEntry next = Assert.Single(entries, entry => entry.AssetId != first.AssetId && entry.AssetId != entries[0].AssetId);
+        MediaAssetSnapshot manifest = await host.OpenMediaManifestAsync(first.Directory!, deadline.Token);
+        MediaAssetReference stale = Assert.IsType<MediaAssetReference>(manifest.FindById(first.AssetId!));
+        if (replace)
+        {
+            string replacement = stale.Path + ".replacement";
+            await File.WriteAllBytesAsync(replacement, new byte[checked((int)stale.Length)], deadline.Token);
+            File.Move(replacement, stale.Path, overwrite: true);
+        }
+        else File.Delete(stale.Path);
+
+        PhotoHashSearchResult after = await host.FindSimilarPhotosAsync(entries[0], deadline.Token);
+        Assert.Equal(PhotoHashSearchStatus.Ready, after.Status);
+        Assert.Equal(before.IndexedCount, after.IndexedCount);
+        Assert.Equal(next.AssetId, Assert.Single(after.Matches).Entry.AssetId);
+    }
+
     private static void ConfigureImportProfile(string profile, int maxResults) => new Config
     {
         DownloadPath = Path.Combine(profile, "downloads"), SaveUrlsOnExit = false, PhotoHashEnabled = true,
