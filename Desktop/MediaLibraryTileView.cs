@@ -185,10 +185,15 @@ internal sealed partial class MediaLibraryTileView : UserControl
         }
     }
 
+    /// <summary>The tile's inner inset: the designed <see cref="WorkspaceMetrics.Space8"/> on every side, with the reserved selection bar taken out
+    /// of the start side so the content keeps one inset on every side of the selection card.</summary>
+    private static readonly Thickness TileInset = new(
+        WorkspaceMetrics.Space8 - MediaTileMetrics.SelectionBar, WorkspaceMetrics.Space8, WorkspaceMetrics.Space8, WorkspaceMetrics.Space8);
+
     private void ApplyAppearance()
     {
         MediaTileAppearance a = _appearance;
-        MaxWidth = a.CellWidth; Height = a.CellHeight;
+        Height = a.CellHeight;
         _tile.SetPreviewSize(a.PictureWidth, a.PreviewHeight);
         _tile.Title.IsVisible = a.Shows(MediaTileCaption.Name);
         _threadLink.IsVisible = a.Shows(MediaTileCaption.Source);
@@ -200,7 +205,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
 
     public MediaLibraryTileView()
     {
-        MaxWidth = _appearance.CellWidth; Height = _appearance.CellHeight;
+        Height = _appearance.CellHeight;
         AutomationProperties.SetAutomationId(_placeholder, "MediaTilePreviewStatus");
         _favoriteToggle.Focusable = false;
         AutomationProperties.SetAutomationId(_favoriteToggle, "MediaTileFavoriteToggle");
@@ -211,7 +216,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
                 DataContext is MediaLibraryTileRow row && _bitmap is not null && CurrentThumbnailTreatment == BooruPreviewTreatment.Blur
                 && (ThumbnailAllowed is not { } allowed || allowed(row.Tile, false) == true))
         {
-            Margin = new Thickness(WorkspaceMetrics.Space8), RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,Auto"), RowSpacing = 2
+            Margin = TileInset, RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,Auto"), RowSpacing = 2
         };
         AutomationProperties.SetAutomationId(grid, "MediaLibraryTileContent");
         grid.SetPreviewSize(_appearance.PictureWidth, _appearance.PreviewHeight);
