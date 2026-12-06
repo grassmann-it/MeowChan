@@ -1027,6 +1027,9 @@ internal sealed class BooruOriginalQueue
         }
     }
 
+    internal bool CanRetryMetadataOnlyOriginal(BooruPostRecord record) =>
+        IsMetadataOnly(record) && !ContentEvidence(record.Post.Identity).PendingWithdrawal;
+
     private static bool IsMetadataOnly(BooruPostRecord record) =>
         // An older stored retry could set Unavailable just because there was no media field to retry.
         record is { OriginalWasWithdrawn: false, OriginalIntent: BooruOriginalIntent.None or BooruOriginalIntent.Unavailable,

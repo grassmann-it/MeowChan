@@ -369,6 +369,19 @@ public sealed class BooruLocalizationTests : IDisposable
     }
 
     [BooruSharedFact]
+    public void OriginalRetryUsesTheRetryActionInsteadOfTheSearchActionInEveryLanguage()
+    {
+        BooruResultRowView row = new(BooruUiFixtures.Post("42"));
+        foreach (LanguageInfo language in Texts.Languages)
+        {
+            Texts.SetLanguage(language.Code);
+            string? retry = Texts.Own("action.retry");
+            Assert.NotNull(retry);
+            Assert.Equal(retry, BooruText.RetryOriginal(row));
+        }
+    }
+
+    [BooruSharedFact]
     public void APluginBuildForAnotherSdkSaysWhatToDoInsteadOfARawCode()
     {
         BooruSearchView view = new("danbooru", "Danbooru", BooruInputMode.Tags, "blue_eyes", new BooruParsedInput(BooruInputKind.Tags, "blue_eyes"),

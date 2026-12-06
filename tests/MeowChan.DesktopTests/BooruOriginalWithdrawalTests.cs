@@ -193,6 +193,9 @@ public sealed partial class BooruOriginalWithdrawalTests
         Assert.Equal(0L, oldRow.Post.ObservationStamp);
         Assert.Equal(BooruLocalState.Unavailable, oldRow.LocalState);
         Assert.False(oldRow.CanLoad);
+        Assert.False(oldRow.CanRetry);
+        await restored.RetryOriginalAsync("42", BooruResultTarget.From(restored.View, oldRow)).WaitAsync(Deadline);
+        Assert.Equal(BooruRowLoad.Restricted, Assert.Single(restored.View.Rows).Load);
 
         Assert.Equal(BooruLoadStatus.Restricted,
             (await reopened.Port.LoadOriginalAsync(oldRow.Post, BooruLoadOrigin.Search, default).WaitAsync(Deadline)).Status);

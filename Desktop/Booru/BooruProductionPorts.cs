@@ -337,12 +337,18 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
                     continue;
                 }
                 BooruLocalState state = LocalState(record, outcome);
-                // An in-process withdrawal also applies to results not yet stored in the catalog.
                 bool knownUnavailable = state == BooruLocalState.Unavailable;
-                if ((knownUnavailable || (record is null && state == BooruLocalState.NotLoaded))
+                BooruPostView? result = posts?.GetValueOrDefault(postId);
+                // A failed attempt against metadata alone did not revoke the result's original.
+                // Project it as retryable; admission will recheck the record under the queue's gate.
+                if (knownUnavailable && record is not null && result is not null
+                    && _originals.CanRetryMetadataOnlyOriginal(record) && CanPlanOriginal(result))
+                    state = BooruLocalState.RetryableOriginal;
+                // An in-process withdrawal also applies to results not yet stored in the catalog.
+                else if ((knownUnavailable || (record is null && state == BooruLocalState.NotLoaded))
                     && _originals.UnavailableSince(postId, knownUnavailable) is long stamp)
-                    state = posts?.GetValueOrDefault(postId) is { } post
-                        && post.ObservationStamp > stamp && CanPlanOriginal(post)
+                    state = result is not null
+                        && result.ObservationStamp > stamp && CanPlanOriginal(result)
                         ? BooruLocalState.NotLoaded : BooruLocalState.Unavailable;
                 // Only a verified commit for the catalog's linked asset can supply the saved size.
                 long? savedLength = record is { LocalAssetId: { } assetId, LocalPath: { } path }
