@@ -4,8 +4,10 @@ using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Updates;
 using MeowChan.Gallery;
+using MeowChan.Import;
 using MeowChan.Persistence;
 using MeowChan.Storage;
+using SkiaSharp;
 
 namespace MeowChan.DesktopTests;
 
@@ -177,6 +179,72 @@ public sealed class PhotoHashSessionTests
             Assert.True(cancelled);
         }
         finally { release.TrySetResult(); }
+    }
+
+    [Fact]
+    public async Task ASharedImportManifestIsParsedOnceAndAChangedIdentityCannotVerifyAnOldView()
+    {
+        using TempDirectory profile = new();
+        using TempDirectory source = new();
+        ConfigureImportProfile(profile.Path, maxResults: 100);
+        await using DesktopSessionHost host = Open(profile.Path);
+        host.SetWindowHiddenInTray(true);
+        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(30));
+        MediaLibraryEntry[] entries = await ImportPhotosAsync(host, source.Path, count: 12, deadline.Token);
+
+        int parses = 0, builds = 0;
+        host.PhotoManifestParsingForTests = () => Interlocked.Increment(ref parses);
+        host.PhotoSnapshotBuildingForTests = () => Interlocked.Increment(ref builds);
+        foreach (MediaLibraryEntry entry in entries)
+        {
+            PhotoHashSearchResult result = await host.FindSimilarPhotosAsync(entry, deadline.Token);
+            Assert.True(result.Status is PhotoHashSearchStatus.Indexing or PhotoHashSearchStatus.Ready);
+        }
+        Assert.Equal(1, parses);
+        int priorBuilds = builds;
+        PhotoHashSearchResult warm = await host.FindSimilarPhotosAsync(entries[0], deadline.Token);
+        Assert.Equal(PhotoHashSearchStatus.Ready, warm.Status);
+        Assert.Equal(11, warm.Matches.Count);
+        Assert.Equal(priorBuilds, builds);
+        Assert.Equal(1, parses);
+
+        string manifest = Path.Combine(entries[0].Directory!, MediaStore.ManifestFileName);
+        host.BeforePhotoOriginalForTests = (_, token) => File.AppendAllTextAsync(manifest, "\n", token);
+        Assert.Equal(PhotoHashSearchStatus.SourceUnavailable, (await host.FindSimilarPhotosAsync(entries[0], deadline.Token)).Status);
+        host.BeforePhotoOriginalForTests = null;
+        Assert.Equal(PhotoHashSearchStatus.Ready, (await host.FindSimilarPhotosAsync(entries[0], deadline.Token)).Status);
+        Assert.Equal(priorBuilds + 1, builds);
+        Assert.Equal(2, parses);
+    }
+
+    private static void ConfigureImportProfile(string profile, int maxResults) => new Config
+    {
+        DownloadPath = Path.Combine(profile, "downloads"), SaveUrlsOnExit = false, PhotoHashEnabled = true,
+        BackgroundProfileEnabled = true, PhotoHashMaxResults = maxResults, PhotoHashDistance = 64
+    }.SaveConfig(profile);
+
+    private static async Task<MediaLibraryEntry[]> ImportPhotosAsync(DesktopSessionHost host, string source, int count, CancellationToken token)
+    {
+        await host.StartAsync().WaitAsync(token);
+        Assert.Equal(DesktopSessionState.Ready, host.State);
+        host.ManualImportFreeSpaceForTests = _ => null;
+        for (int i = 0; i < count; ++i)
+        {
+            using SKBitmap bitmap = new(32, 32, SKColorType.Bgra8888, SKAlphaType.Premul);
+            bitmap.Erase(new SKColor((byte)(i * 13), 0, 0));
+            using SKData encoded = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+            await File.WriteAllBytesAsync(Path.Combine(source, $"{i:D2}.png"), encoded.ToArray(), token);
+        }
+        ManualImportPlan plan = await host.PlanManualImportAsync(new ManualImportRequest([source]),
+            _ => Task.FromResult(ManualImportKnownMedia.Empty), null, token);
+        Assert.Equal(count, plan.Count(ManualImportDisposition.New));
+        await host.RunManualImportAsync(plan, new("Photos", []), null, token);
+        MediaLibrarySnapshot snapshot = await MediaLibraryIndexBuilder.BuildAsync(host.OpenArchiveReaderAsync, host.OpenMediaManifestAsync,
+            cancellationToken: token, readImportCatalog: host.ReadManualImportCatalog);
+        MediaLibraryEntry[] entries = snapshot.Entries.Where(entry => entry.ImportItemId != null).ToArray();
+        Assert.Equal(count, entries.Length);
+        Assert.Single(entries.Select(entry => entry.Directory).Distinct());
+        return entries;
     }
 
     private static DesktopSessionHost Open(string path) => new(path, [],
