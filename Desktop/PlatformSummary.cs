@@ -71,23 +71,28 @@ internal static class PlatformSummary
         return text.Length <= 80 ? text : text[..80];
     }
 
-    internal static Facts Collect(Window window) => new(
-        App: Safe(() => InstallChannelDetector.Current.FormatVersion(
-            typeof(PlatformSummary).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+', 2)[0] ?? "?")),
-        Os: Safe(() => ShortOs(RuntimeInformation.OSDescription) + " " + RuntimeInformation.OSArchitecture),
-        Runtime: Safe(() => RuntimeInformation.FrameworkDescription.Replace(".NET ", ".NET") + ", Avalonia " + typeof(Application).Assembly.GetName().Version?.ToString(3)),
-        Backend: Safe(() => Backend(window)),
-        Render: Safe(Render),
-        Scaling: Safe(() => Scaling(window)),
-        Chrome: Safe(() => WindowChrome.Mode.ToString()),
-        Motion: Safe(MotionPolicy.DescribeSource),
-        UiFont: Safe(() => ResolvedFamily(window.FontFamily)),
-        PostFont: Safe(() => Application.Current is { } app && app.TryGetResource("Workspace.Font.Reading", app.ActualThemeVariant, out object? resource)
-            && resource is FontFamily reading ? ResolvedFamily(reading) : "resource missing"),
-        MonoFont: Safe(() => Application.Current is { } app && app.TryGetResource(ReaderFonts.MonoFamilyResource, app.ActualThemeVariant, out object? monoResource)
-            && monoResource is FontFamily mono ? ResolvedFamily(mono) : "resource missing"),
-        Cjk: Safe(Cjk),
-        Emoji: Safe(Emoji));
+    internal static Facts Collect(Window window)
+    {
+        var installed = new Lazy<HashSet<string>>(() => FontManager.Current.SystemFonts.Select(family => family.Name)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase));
+        return new(
+            App: Safe(() => InstallChannelDetector.Current.FormatVersion(
+                typeof(PlatformSummary).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+', 2)[0] ?? "?")),
+            Os: Safe(() => ShortOs(RuntimeInformation.OSDescription) + " " + RuntimeInformation.OSArchitecture),
+            Runtime: Safe(() => RuntimeInformation.FrameworkDescription.Replace(".NET ", ".NET") + ", Avalonia " + typeof(Application).Assembly.GetName().Version?.ToString(3)),
+            Backend: Safe(() => Backend(window)),
+            Render: Safe(Render),
+            Scaling: Safe(() => Scaling(window)),
+            Chrome: Safe(() => WindowChrome.Mode.ToString()),
+            Motion: Safe(MotionPolicy.DescribeSource),
+            UiFont: Safe(() => ResolvedFamily(window.FontFamily)),
+            PostFont: Safe(() => Application.Current is { } app && app.TryGetResource("Workspace.Font.Reading", app.ActualThemeVariant, out object? resource)
+                && resource is FontFamily reading ? ResolvedFamily(reading) : "resource missing"),
+            MonoFont: Safe(() => Application.Current is { } app && app.TryGetResource(ReaderFonts.MonoFamilyResource, app.ActualThemeVariant, out object? monoResource)
+                && monoResource is FontFamily mono ? ResolvedFamily(mono) : "resource missing"),
+            Cjk: Safe(() => Coverage(ReaderFonts.CjkFallbackFamilies(), installed.Value)),
+            Emoji: Safe(() => Coverage(ReaderFonts.EmojiFamilies(ReaderFonts.CurrentPlatform), installed.Value)));
+    }
 
     private static string Safe(Func<string> read)
     {
@@ -126,17 +131,6 @@ internal static class PlatformSummary
         return "not found (asked " + requested.Name + ")";
     }
 
-    // The CJK families the reader asks for in order, and which of them this machine really has.
-    private static string Cjk()
-    {
-        HashSet<string> installed = FontManager.Current.SystemFonts.Select(family => family.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return string.Join(",", ReaderFonts.CjkFallbackFamilies().Select(family => family + (installed.Contains(family) ? "=yes" : "=missing")));
-    }
-
-    // The colour-emoji families the app asks for, and whether this machine really has them.
-    private static string Emoji()
-    {
-        HashSet<string> installed = FontManager.Current.SystemFonts.Select(family => family.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return string.Join(",", ReaderFonts.EmojiFamilies().Select(family => family + (installed.Contains(family) ? "=yes" : "=missing")));
-    }
+    private static string Coverage(IEnumerable<string> requested, HashSet<string> installed) =>
+        string.Join(",", requested.Select(family => family + (installed.Contains(family) ? "=yes" : "=missing")));
 }
