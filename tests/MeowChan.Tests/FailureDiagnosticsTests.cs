@@ -104,13 +104,13 @@ public sealed class FailureDiagnosticsTests
         Assert.Equal(FailureKind.Http, response.Kind);
         Assert.Equal(status, response.HttpStatusCode);
         Assert.Equal(FailureDiagnostics.ProxyTunnelCode, response.DiagnosticCode);
-        Assert.Null(response.NetworkStage);
+        Assert.Equal(FailureNetworkStage.ProxyTunnel, response.NetworkStage);
 
         FailureInfo transport = FailureInfo.FromException(
             new HttpIOException(HttpRequestError.ProxyTunnelError, "Opaque transport failure"), media: true);
         Assert.Equal(FailureKind.Unknown, transport.Kind);
         Assert.Equal(FailureDiagnostics.ProxyTunnelCode, transport.DiagnosticCode);
-        Assert.Null(transport.NetworkStage);
+        Assert.Equal(FailureNetworkStage.ProxyTunnel, transport.NetworkStage);
 
         FailureInfo plainStatus = FailureInfo.FromException(new HttpRequestException("Opaque HTTP response", null, status), media: false);
         Assert.Null(plainStatus.DiagnosticCode);
@@ -174,6 +174,28 @@ public sealed class FailureDiagnosticsTests
             Assert.Equal(FailureKind.Network, actual.Kind);
             Assert.Null(actual.NetworkStage);
             Assert.Null(actual.HttpStatusCode);
+            Assert.Null(actual.RetryAt);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ProxyTunnelErrorAddsDisplayEvidenceWithoutChangingKindOrStatus(bool media)
+    {
+        foreach (Exception exception in new Exception[]
+                 {
+                     new HttpRequestException(HttpRequestError.ProxyTunnelError, "opaque detail"),
+                     new HttpIOException(HttpRequestError.ProxyTunnelError, "opaque detail")
+                 })
+        {
+            FailureInfo actual = FailureInfo.FromException(exception, media);
+
+            Assert.Equal("http-proxy-tunnel", actual.DiagnosticCode);
+            Assert.Equal(FailureKind.Unknown, actual.Kind);
+            Assert.Equal(exception.Message, actual.Message);
+            Assert.Null(actual.HttpStatusCode);
+            Assert.Null(actual.NetworkStage);
             Assert.Null(actual.RetryAt);
         }
     }

@@ -115,7 +115,7 @@ internal static class DiagnosticFailurePresentation
                 : failure.Kind == FailureKind.Storage ? Next("diagnostics.observed.checkStorage", retry)
                 : IsWaiting(progress) ? Next("diagnostics.observed.wait")
                 : failure.Kind == FailureKind.InvalidData
-                    || (failure.NetworkStage != FailureNetworkStage.ProxyTunnel
+                    || (!IsProxyTunnel(failure)
                         && failure.HttpStatusCode is System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.NotFound)
                     ? Next("diagnostics.observed.checkSourceRetry", retry)
                 : Next("diagnostics.observed.retry", retry));
@@ -220,16 +220,18 @@ internal static class DiagnosticFailurePresentation
     /// The observed facts of one failure, each as its long sentence (Diagnostics, inspector) and its short label
     /// (rows, Sources). Orthogonal facts stay orthogonal; the first entry is the headline. Never empty.
     /// </summary>
+    private static bool IsProxyTunnel(FailureInfo failure) =>
+        failure.NetworkStage == FailureNetworkStage.ProxyTunnel
+        || failure.DiagnosticCode == FailureDiagnostics.ProxyTunnelCode;
+
     private static List<Fact> Facts(FailureInfo failure, DiagnosticOperation operation)
     {
         if (failure.DiagnosticCode == BrowserChallengeException.Code)
             return [Of("work.browserChallenge", "work.browserChallenge")];
         // An HTTP status on a typed tunnel failure describes the proxy, not the destination.
-        if (failure.NetworkStage == FailureNetworkStage.ProxyTunnel)
+        if (IsProxyTunnel(failure))
             return [Of("diagnostics.observed.proxyTunnel", "failure.short.proxyTunnel")];
         List<Fact> facts = new();
-        if (failure.DiagnosticCode == FailureDiagnostics.ProxyTunnelCode)
-            facts.Add(Of("diagnostics.observed.proxyTunnel", "failure.short.proxyTunnel"));
         if (operation == DiagnosticOperation.Media && failure.DiagnosticCode == FailureDiagnostics.ResponseEndedCode)
             facts.Add(Of("work.responseEnded", "work.responseEnded"));
         // Selection uses Storage as a legacy catch-all, including an unavailable filter host.

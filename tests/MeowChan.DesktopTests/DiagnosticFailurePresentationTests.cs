@@ -61,10 +61,10 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
             "opaque proxy failure", statusCode: HttpStatusCode.Forbidden));
         DiagnosticEntry entry = Assert.Single(DiagnosticsSnapshot.From(View(Thread(), Board(failure))).Entries);
 
-        Assert.Equal(FailureKind.Network, failure.Kind);
-        Assert.Null(failure.NetworkStage);
+        Assert.Equal(FailureKind.Http, failure.Kind);
+        Assert.Equal(FailureNetworkStage.ProxyTunnel, failure.NetworkStage);
         Assert.Equal("Proxy tunnel failed", entry.Summary);
-        Assert.Contains("The proxy tunnel could not be established.", entry.Details);
+        Assert.Contains(Texts.T("diagnostics.observed.proxyTunnel"), entry.Details);
         Assert.Contains("HTTP 403", entry.Details);
         Assert.DoesNotContain("The server refused this request", entry.Details);
     }
@@ -79,8 +79,26 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
         };
 
         string details = DiagnosticFailurePresentation.FormatWork(Work(failed), string.Empty);
-        Assert.Contains("The proxy tunnel could not be established.", details);
+        Assert.Contains(Texts.T("diagnostics.observed.proxyTunnel"), details);
         Assert.Contains(Texts.T("diagnostics.observed.retryAt", TimestampText.Detail(ReportedRetry)), details);
+    }
+
+    [Fact]
+    public void ProxyTunnelFailureIsShownSeparatelyFromASourceResponse()
+    {
+        // The HTTP stack can attach the proxy's CONNECT response status to this error.
+        var exception = new HttpRequestException(HttpRequestError.ProxyTunnelError, "opaque detail",
+            statusCode: HttpStatusCode.Forbidden);
+        FailureInfo failure = FailureInfo.FromException(exception, media: false);
+        DiagnosticEntry entry = Assert.Single(DiagnosticsSnapshot.From(View(Thread(failure))).Entries);
+
+        Assert.Equal("Proxy tunnel failed", entry.Summary);
+        Assert.Contains(Texts.T("diagnostics.observed.proxyTunnel"), entry.Details);
+        Assert.Contains("Http · HTTP 403", entry.Details);
+        Assert.Contains(exception.Message, entry.Details);
+        Assert.DoesNotContain(Texts.T("diagnostics.observed.http403"), entry.Details);
+        Assert.DoesNotContain(Texts.T("failure.short.refused"), entry.Details);
+        Assert.EndsWith(DiagnosticFailurePresentation.Next("diagnostics.observed.retry", Texts.T("check.action")), entry.Details);
     }
 
     [Fact]
