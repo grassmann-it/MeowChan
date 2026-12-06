@@ -603,7 +603,11 @@ public partial class MainWindow : Window
             RefreshSession();
             _restoreCompleted = _session.Projection.View.State == DesktopSessionState.Ready;
             _session.SetDownloadCompletionTracking(_restoreCompleted && _config.SystemNotifyDownloads);
-            if (_restoreCompleted) StartPluginRecoveryNotices();
+            if (_restoreCompleted)
+            {
+                StartPluginRecoveryNotices();
+                StartMediaTrashRetention();
+            }
             if (_selectedPage == WorkspacePage.Settings) _settingsEditor?.RefreshVisibleBooruAccounts();
             if (!_restoreCompleted)
             {

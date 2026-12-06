@@ -97,9 +97,10 @@ public sealed partial class MediaPage
         _selectionEnd.SizeChanged += (_, e) => { if (e.WidthChanged) FitSelectionLine(); };
         // The displaced command owns a return path only while focus stays on More.
         _selMore.LostFocus += (_, _) => _selectionOverflowFocus = null;
-        CommandBindings.EnsureIconBeforeText(_selQueue, CommandCatalog.Get("media.queue.add").Icon);
-        CommandBindings.EnsureIconBeforeText(_selTag, CommandCatalog.Get("tagging.tag-together").Icon);
-        CommandBindings.EnsureIconBeforeText(_selGallery, CommandCatalog.Get("gallery.open").Icon);
+        var showActionLabels = this.GetObservable(ShowSelectionActionLabelsProperty);
+        CommandBindings.ShowIconBeforeText(_selQueue, CommandCatalog.Get("media.queue.add").Icon, showLabel: showActionLabels);
+        CommandBindings.ShowIconBeforeText(_selGallery, CommandCatalog.Get("gallery.open").Icon, showLabel: showActionLabels);
+        CommandBindings.ShowIconBeforeText(_selTrash, "trash-2", showLabel: showActionLabels);
         CommandBindings.EnsureIconBeforeText(_selSimilar, CommandCatalog.Get(PhotoSimilarityMenu.CommandId).Icon);
         ToolTip.SetShowOnDisabled(_selSimilar, true);
         AutomationProperties.SetAutomationId(_selSimilar, _selSimilar.Name);
@@ -328,7 +329,11 @@ public sealed partial class MediaPage
         _selectionText.ReserveTexts = hasNotSavedTiles ? SelectionNotSavedReserveTextsFor(sample) : null;
         _selectionText.Text = FormatSelectionStatus(count, notSaved, savedBytes);
         ToolTip.SetTip(_selectionText, _selectionText.Text);
-        string tagLabel = CommandCatalog.Label(count == 1 ? "media.tags.edit" : "tagging.tag-together");
+        string tagCommand = count == 1 ? "media.tags.edit" : "tagging.tag-together";
+        string tagLabel = CommandCatalog.Label(tagCommand);
+        string tagIcon = CommandCatalog.Get(tagCommand).Icon;
+        if (IconButtons.KeyOf(_selTag) != tagIcon)
+            CommandBindings.ShowIconBeforeText(_selTag, tagIcon, showLabel: this.GetObservable(ShowSelectionActionLabelsProperty));
         string galleryLabel = Texts.T(count == 1 ? "media.selection.openGallery" : "media.selection.gallery");
         _selTag.Content = tagLabel;
         _selGallery.Content = galleryLabel;
@@ -348,6 +353,9 @@ public sealed partial class MediaPage
             count == 1 ? "media.selection.editTags.hint" : "media.selection.tag.hint", PlatformKeyNames.MediaSelectionHowTo(), "media.tags.edit");
         UpdateQueueActions(ready, reason);
         SetAction(_selGallery, ready && OpenGallery != null, reason, OpenGallery != null, count == 1 ? "media.selection.openGallery" : "media.selection.gallery.hint");
+        string? trashReason = reason ?? (_moveTrash != null && !SelectedTiles.All(tile => LegacyTrashSelection.CanOffer(tile.Entry))
+            ? Texts.T("media.selection.reason.unavailable") : null);
+        SetAction(_selTrash, ready && trashReason == null && _moveTrash != null, trashReason, _moveTrash != null, "mediaTrash.moveHint");
         SetAction(_selExport, ready && ExportOriginals != null, reason, ExportOriginals != null, "media.selection.export.hint");
         UpdateSelectionSimilar(count, ready, reason);
         UpdateSelectionCompare(count, ready, reason);

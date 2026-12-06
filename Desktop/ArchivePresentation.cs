@@ -84,7 +84,10 @@ internal sealed partial record ArchiveThreadRow(ArchiveThreadSummary Summary, Th
     public string ExportLabel => Texts.T("gallery.export");
 }
 
-internal sealed class ArchiveAttachmentNotSavedException(string key) : IOException(Texts.T(key));
+internal sealed class ArchiveAttachmentNotSavedException(string key) : IOException(Texts.T(key))
+{
+    internal string Key { get; } = key;
+}
 
 internal sealed record ArchiveAttachmentRow(CapturedAttachment Attachment)
 {

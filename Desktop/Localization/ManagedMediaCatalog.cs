@@ -16,7 +16,6 @@ internal static class ManagedMediaCatalog
         ("media.managed.view", "Open image", "Bild öffnen"),
         ("media.managed.export", "Export original…", "Original exportieren…"),
         ("media.managed.exportHint", "Choose a new file to export the original bytes.", "Wähle eine neue Datei für den Export der unveränderten Originalbytes."),
-        ("media.managed.legacyPark", "Move existing file to trash…", "Vorhandene Datei in den Papierkorb…"),
         ("media.managed.park", "Move to trash", "In den Papierkorb"),
         ("media.managed.restore", "Restore", "Wiederherstellen"),
         ("media.managed.purge", "Delete permanently…", "Endgültig löschen…"),

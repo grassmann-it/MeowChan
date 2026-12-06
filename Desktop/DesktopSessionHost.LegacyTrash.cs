@@ -2,10 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Archive;
+using MeowChan.Favorites;
 using MeowChan.Gallery;
 using MeowChan.Persistence;
 using MeowChan.Storage;
@@ -31,7 +31,7 @@ internal sealed partial class DesktopSessionHost
             return new LegacyTrashPreview(this, occurrence, selection, snapshot);
         }, token);
 
-    internal Task ParkLegacyTrashAsync(LegacyTrashPreview approved, CancellationToken token = default)
+    internal Task<LegacyTrashEntry> ParkLegacyTrashAsync(LegacyTrashPreview approved, CancellationToken token = default, FavoriteAssetKey? pending = null)
     {
         if (!ReferenceEquals(approved.Host, this) || approved.Selection.IsShared
             || approved.Snapshot.Evidence.Length != approved.Occurrence.Length
@@ -40,13 +40,29 @@ internal sealed partial class DesktopSessionHost
         return RunInteractiveWithAdmissionAsync(nameof(ParkLegacyTrashAsync), "existing-media", admission => Task.Run(() =>
         {
             EnsureReady();
-            LegacyTrash.Park(approved.Snapshot, approved.Selection.OwnerRevision, approved.Selection.References, () =>
+            LegacyTrashEntry parked = LegacyTrash.Park(approved.Snapshot, approved.Selection.OwnerRevision, approved.Selection.References, () =>
             {
+                if (pending != null && (MediaRejectStore.KeyOf(approved.Occurrence) != pending
+                    || !new MediaRejectStore(_profileLease).Read().Contains(pending)))
+                    throw LegacyTrashSelection.Unavailable();
                 var current = ReadLegacyTrashSelection(approved.Occurrence, token);
                 if (current.IsShared || current.OwnerRevision != approved.Selection.OwnerRevision
                     || current.Root != approved.Snapshot.Root || current.Path != approved.Snapshot.OriginalPath
                     || !current.References.SequenceEqual(approved.Selection.References)) throw LegacyTrashSelection.Unavailable();
+                var policy = Config.TrashPolicy;
+                var entries = LegacyTrash.Read();
+                if (!policy.CanAdd(approved.Snapshot.Evidence.Length, MediaTrashPolicy.Size(entries)))
+                {
+                    var visible = LegacyTrashSelection.FilterByContentBoundary(entries, ReadLocalMediaBoundary()).Visible;
+                    if (!policy.CanAdd(approved.Snapshot.Evidence.Length, MediaTrashPolicy.Size(visible)))
+                        throw new MediaTrashCapacityException();
+                    throw LegacyTrashSelection.Unavailable();
+                }
             }, admission, token);
+            // The journal is authoritative once the rename commits. A crash before this optional write
+            // leaves the older key coalesced with the same exact journal entry on the next read.
+            if (pending != null) ForgetMigratedTrashKey(parked, admission, CancellationToken.None);
+            return parked;
         }, token));
     }
 
@@ -92,7 +108,12 @@ internal sealed partial class DesktopSessionHost
     }, token);
 
     internal Task<LegacyTrashConflictObservation> InspectLegacyTrashConflictAsync(LegacyTrashEntry entry, CancellationToken token)
-        => Task.Run(() => { EnsureReady(); return LegacyTrash.InspectConflict(entry); }, token);
+        => Task.Run(() =>
+        {
+            EnsureReady();
+            return LegacyTrashSelection.IsAllowedByContentBoundary(entry, ReadLocalMediaBoundary())
+                ? LegacyTrash.InspectConflict(entry) : default;
+        }, token);
 
     internal Task<IReadOnlyList<LegacyTrashEntry>> RecoverLegacyTrashAsync(CancellationToken token = default)
         => RunInteractiveWithAdmissionAsync(nameof(RecoverLegacyTrashAsync), "existing-media",
@@ -100,11 +121,15 @@ internal sealed partial class DesktopSessionHost
 
     internal Task RestoreLegacyTrashAsync(LegacyTrashEntry approved, CancellationToken token = default)
         => RunInteractiveWithAdmissionAsync(nameof(RestoreLegacyTrashAsync), "existing-media", admission => Task.Run(() =>
-            LegacyTrash.Restore(approved.Id, current => AuthorizeLegacyTrashEntry(approved, current, token), admission, token), token));
+            LegacyTrash.Restore(approved.Id, current =>
+            {
+                AuthorizeLegacyTrashEntry(approved, current, token);
+                ForgetMigratedTrashKey(current, admission, token);
+            }, admission, token), token));
 
     internal Task PurgeLegacyTrashAsync(LegacyTrashEntry approved, CancellationToken token = default)
         => RunInteractiveWithAdmissionAsync(nameof(PurgeLegacyTrashAsync), "existing-media", admission => Task.Run(() =>
-            LegacyTrash.Purge(approved.Id, current => AuthorizeLegacyTrashEntry(approved, current, token), admission, token), token));
+            LegacyTrash.Purge(approved.Id, current => AuthorizeLegacyTrashEntry(approved, current, token), admission, token), token), captureAfter: false);
 
     internal Task<LegacyTrashReturnPreview> PrepareLegacyTrashReturnAsync(LegacyTrashEntry approved, string newName,
         CancellationToken token = default) => Task.Run(() =>
@@ -160,8 +185,8 @@ internal sealed partial class DesktopSessionHost
     private void AuthorizeLegacyTrashLocation(LegacyTrashEntry current, CancellationToken token, string? returnPath = null)
     {
         if (returnPath != null && LegacyTrash.ContainsOriginalPath(returnPath)) throw LegacyTrashSelection.Unavailable();
-        LegacyTrashOwner owner = JsonSerializer.Deserialize<LegacyTrashOwner>(current.OwnerRevision) ?? throw LegacyTrashSelection.Unavailable();
-        LegacyTrashSelection now = ReadLegacyTrashSelection(owner.Occurrence, token, refreshRevision: true, returnPath: returnPath);
+        if (!LegacyTrashSelection.TryReadOwner(current, out var owner)) throw LegacyTrashSelection.Unavailable();
+        LegacyTrashSelection now = ReadLegacyTrashSelection(owner!.Occurrence, token, refreshRevision: true, returnPath: returnPath);
         if (now.IsShared || now.Path != current.OriginalPath || now.Root != current.Snapshot.Root
             || owner.Entry.Length != current.Snapshot.Evidence.Length
             || !string.Equals(owner.Entry.Sha256, current.Snapshot.Evidence.Sha256, StringComparison.OrdinalIgnoreCase)

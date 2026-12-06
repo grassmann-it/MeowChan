@@ -236,6 +236,7 @@ public sealed class PageHeaderToolbarTests
         {
             page.AttachManagedImages(() => Task.CompletedTask,
                 (_, _, _) => throw new InvalidOperationException("This test only inspects the header."));
+            page.AttachMediaTrash(() => Task.CompletedTask, (_, _, _) => Task.CompletedTask);
             page.IsAvailable = true;
             PageHeader header = Assert.IsType<PageHeader>(page.FindControl<Control>("MediaTitleBar"));
             Assert.Contains(PageHeader.ToolbarHeaderClass, header.Classes);
@@ -251,7 +252,11 @@ public sealed class PageHeaderToolbarTests
             Assert.Contains(managed, actions.Children);
             Assert.False(managed.IsVisible);
             Assert.Contains("media.toolbar.managed-images", page.HeaderMoreIds);
-
+            Button trash = page.FindControl<Button>("OpenMediaTrash")!;
+            Assert.Contains(trash, actions.Children);
+            Assert.False(trash.IsVisible);
+            Assert.Equal(Texts.T("legacyTrash.title"), trash.Content);
+            Assert.Contains("media.toolbar.trash", page.HeaderMoreIds);
         }
         finally { page.EndLifetime(); }
     });

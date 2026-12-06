@@ -9,11 +9,8 @@ internal static class GalleryActionsCatalog
 {
     internal static readonly (string Key, string English, string German)[] Entries =
     {
-        ("existingMediaTrash.action", "Move to recycle bin", "In den Papierkorb verschieben"),
+        ("existingMediaTrash.action", "Move to trash", "In den Papierkorb"),
         ("existingMediaTrash.previewWithSize", "Move this file from its current path into a private folder under {2}?\n\nOriginal: {0}\nSize: {1}\nSHA-256: {4}\n\nRecorded references:\n{3}", "Diese Datei vom bisherigen Pfad in einen privaten Ordner unter {2} verschieben?\n\nOriginal: {0}\nGröße: {1}\nSHA-256: {4}\n\nErfasste Verweise:\n{3}"),
-        ("existingMediaTrash.shared", "Another recorded occurrence also uses this file. It will stay at its current path.", "Eine weitere erfasste Fundstelle verwendet diese Datei. Sie bleibt am bisherigen Pfad."),
-        ("existingMediaTrash.parked", "The file was moved to the recycle bin.", "Die Datei wurde in den Papierkorb verschoben."),
-        ("existingMediaTrash.failed", "The file operation could not be completed. {0}", "Der Dateivorgang konnte nicht abgeschlossen werden. {0}"),
         ("gallery.fileOnly.body", "This file ({0}, {1}) has no built-in viewer.", "Diese Datei ({0}, {1}) hat keinen eingebauten Viewer."),
         ("gallery.fileOnly.type", "{0} file", "{0}-Datei"),
         ("gallery.fileOnly.typeUnknown", "file", "Datei"),

@@ -1156,7 +1156,13 @@ public partial class ArchivePage
         ReaderMediaSidebarImageLoad load = new(sidebar, key, ticket, _sidebarFit, () => IsCurrentSidebarRequest(ticket.Request), token);
         return load.RunAsync(async ct =>
         {
-            GalleryEntry? entry = row.ResolveEntry == null ? null : await row.ResolveEntry(ct);
+            GalleryEntry? entry;
+            try { entry = row.ResolveEntry == null ? null : await row.ResolveEntry(ct); }
+            catch (ArchiveAttachmentNotSavedException error) when (error.Key == "mediaTrash.inTrash")
+            {
+                if (IsCurrentSidebarRequest(ticket.Request)) sidebar.SetImageVerification(false);
+                return new ReaderMediaSidebarContent.Unavailable(error.Key);
+            }
             ct.ThrowIfCancellationRequested();
             if (entry == null)
             {

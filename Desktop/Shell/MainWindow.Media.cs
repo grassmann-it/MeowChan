@@ -217,8 +217,8 @@ public partial class MainWindow
         _mediaPage.AttachAlbums(_session.MediaAlbums, (entries, start, current, token) =>
             OpenMediaLibraryGalleryAsync(entries, start, current, useThreadCount: false, fromAlbum: true, cancellationToken: token),
             () => ShowNotification(Texts.T("media.albums.title"), Texts.T("media.albums.galleryUnavailable"), NotificationType.Warning));
-        _mediaPage.AttachManagedImages(() => OpenManagedImagesAsync(), CopyExistingManagedImageAsync, TrashExistingMediaAsync);
-        AttachMediaPageRejects(_mediaPage);
+        _mediaPage.AttachManagedImages(() => OpenManagedImagesAsync(), CopyExistingManagedImageAsync);
+        _mediaPage.AttachMediaTrash(() => OpenLegacyTrashAsync(), TrashExistingMediaAsync);
         _mediaPage.SetBooruPreviewPolicy(_session.CreateLocalBooruPreviewPolicy());
         _mediaPage.PlaybackGate = _playbackGate;
         // The order the user chose last visit; the random order is not kept, the last other choice stays (MediaSortPreference.Remember).
@@ -324,6 +324,7 @@ public partial class MainWindow
             _mediaPage?.RefreshContentBoundary(ratingsChanged);
             _mediaPage?.RefreshTagQueue();
             _archivePage?.RefreshFavoriteContentBoundary();
+            _trashMoveConfirmation?.Close();
             _legacyTrashDialog?.RefreshContentBoundary();
             _refreshRatingsManagerBoundary?.Invoke();
             OpenActions.Start(RefreshLocalGalleryContentBoundaryAsync, "gallery.refresh-content");
@@ -391,7 +392,6 @@ public partial class MainWindow
         IReadOnlyList<MediaLibraryTile> tiles = page.Tiles;
         MediaLibrarySort sort = page.Sort;
         MediaLibraryFilter? filter = fromAlbum ? null : page.CurrentFilter();
-        bool rejectsOnly = !fromAlbum && page.RejectsOnly;
         bool presentationCurrent = true;
         void OnPresentationChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
         {
@@ -399,7 +399,7 @@ public partial class MainWindow
             // Freeze the logical entries, not the containers; a real change stays stale on return.
             if (e.Property == ItemsControl.ItemsSourceProperty)
                 presentationCurrent &= page.Sort == sort && page.FilterError == null
-                    && filter == page.CurrentFilter() && (fromAlbum || rejectsOnly == page.RejectsOnly)
+                    && filter == page.CurrentFilter()
                     && shown.SequenceEqual(page.ShownEntries);
         }
         bool Current() => hostCurrent() && presentationCurrent && current?.Invoke() != false;
@@ -463,7 +463,6 @@ public partial class MainWindow
         if (!_isClosing)
         {
             _mediaPage?.RefreshUserData();
-            _mediaPage?.RefreshMediaRejects();
         }
     }
 

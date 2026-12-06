@@ -487,7 +487,7 @@ internal static class MediaBadgeText
         void Add(string text) => (parts ??= new List<string>(6)).Add(text);
 
         if (state.Missing) Add(Texts.T("media.badge.missing"));
-        if (state.Rejected) Add(Texts.T("gallery.deleteMark.badge"));
+        if (state.Rejected) Add(Texts.T("mediaTrash.inTrash"));
         if (state.PreviewOnly) Add(Texts.T("media.badge.previewOnly"));
         if (state.Favorite) Add(Texts.T("media.badge.favorite"));
         if (state.Kind == MediaBadgeKind.Video)

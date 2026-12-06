@@ -56,6 +56,7 @@ public sealed partial class MediaPage
         WorkViewElement.SetId(_focus, "media.toolbar.focus");
         WorkViewElement.SetId(_refresh, "media.toolbar.refresh");
         WorkViewElement.SetId(_managedImages, "media.toolbar.managed-images");
+        WorkViewElement.SetId(_openTrash, "media.toolbar.trash");
         WorkViewElement.SetId(_shuffle, "media.toolbar.shuffle");
         WorkViewElement.SetId(_missing, "media.filter.missing"); // a filter since S3: a field of the section and a chip of the active filters
         WorkViewElement.SetId(_exportAll, "media.toolbar.export-all");
@@ -95,6 +96,7 @@ public sealed partial class MediaPage
         WorkViewElement.SetId(_filterAdd, "media.filter.add"); // M2: "+ Filter" behind the chips, shown with the row
         WorkViewElement.SetId(_untaggedLink, "media.status.untagged");
         WorkViewElement.SetId(_selectionText, "media.selection.status");
+        WorkViewElement.SetId(_selTrash, "media.selection.trash");
         WorkViewElement.SetId(_selGallery, "media.selection.gallery");
         WorkViewElement.SetId(_selSimilar, "media.selection.similar");
         WorkViewElement.SetId(_selCompare, CompareAction);
@@ -195,6 +197,7 @@ public sealed partial class MediaPage
         WorkViewGate.Apply(_focus, view, stateVisible: CanToggleFocusMode);
         WorkViewGate.Apply(_refresh, view);
         WorkViewGate.Apply(_managedImages, view, stateVisible: _openManagedImages != null);
+        WorkViewGate.Apply(_openTrash, view, stateVisible: _showTrash != null);
         WorkViewGate.Apply(_shuffle, view, stateVisible: _scopedAlbum is null && Sort == MediaLibrarySort.Random);
         WorkViewGate.Apply(_exportAll, view);
         WorkViewGate.Apply(_manageRatings, view);
@@ -238,6 +241,7 @@ public sealed partial class MediaPage
         SetSelectionAvailability(_selInvert, true);
         SetSelectionAvailability(_selQueue, AddToTagQueue != null);
         SetSelectionAvailability(_selGallery, OpenGallery != null);
+        SetSelectionAvailability(_selTrash, _moveTrash != null);
         SetSelectionAvailability(_selSimilar, FindSimilarPhotosRequested != null && _grid.Selection.Count == 1);
         SetSelectionAvailability(_selCompare, ResolveComparisonAsync != null && _grid.Selection.Count == 2);
         SetSelectionAvailability(_selStamp, TagServices != null && _stampHasTags);
@@ -252,7 +256,7 @@ public sealed partial class MediaPage
     [
         _collections, _albums, _queueWalk, _taggingPageOpen, _booruOpen,
         _tagAllMatches, _stampAllMatches, _queueAll, _exportAll,
-        _refresh, _managedImages, _mediaFolders, _manageRatings, _sizeOverviewTool, _focus
+        _refresh, _managedImages, _openTrash, _mediaFolders, _manageRatings, _sizeOverviewTool, _focus
     ];
 
     private Control[] CustomizableHeaderTools() => [.. PageHeaderTools(), _layoutButton, _shuffle];

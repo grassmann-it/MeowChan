@@ -1,6 +1,7 @@
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using MeowChan.Desktop;
+using MeowChan.Storage;
 
 namespace MeowChan;
 
@@ -20,13 +21,19 @@ public partial class MainWindow
         {
             using var dialog = new LegacyTrashWindow(new LegacyTrashWindow.Actions(
                 _session.ReadLegacyTrashAsync, _session.RecoverLegacyTrashAsync,
-                (entry, token) => RefreshAfterReturnAsync(_session.RestoreLegacyTrashAsync(entry, token)),
-                _session.PurgeLegacyTrashAsync,
+                (entry, token) => RefreshAfterTrashMutationAsync(_session.RestoreLegacyTrashAsync(entry, token), entry),
+                (entry, token) => RefreshAfterTrashMutationAsync(_session.PurgeLegacyTrashAsync(entry, token), entry),
                 _session.PrepareLegacyTrashReturnAsync, _session.ReturnLegacyTrashConflictAsync,
                 _session.PrepareLegacyTrashReleaseOriginalAsync,
                 (preview, token) => RefreshAfterReturnAsync(_session.ReleaseLegacyTrashOriginalAsync(preview, token)),
                 _session.CanPurgeLegacyTrash, _session.InspectLegacyTrashConflictAsync,
-                _session.FilterVisibleLegacyTrashAsync));
+                _session.FilterVisibleLegacyTrashAsync, new(
+                    _session.ReadPendingMediaTrashAsync, _session.RemovePendingMediaTrashAsync,
+                    _session.PreparePendingMediaTrashAsync, async (preview, key, token) =>
+                    {
+                        var moved = await _session.ParkLegacyTrashAsync(preview, token, key);
+                        if (!_isClosing) RefreshTrashMediaViews([moved]);
+                    }), () => _session.Config.TrashPolicy));
             _legacyTrashDialog = dialog;
             try { await dialog.ShowDialog(dialogOwner); }
             finally
@@ -35,6 +42,12 @@ public partial class MainWindow
                 RebuildMediaAfterLegacyReturn();
             }
         }, "legacy-trash.open");
+    }
+
+    private async Task RefreshAfterTrashMutationAsync(Task mutation, LegacyTrashEntry entry)
+    {
+        await mutation;
+        if (!_isClosing) RefreshTrashMediaViews([entry]);
     }
 
     private async Task RefreshAfterReturnAsync(Task mutation)

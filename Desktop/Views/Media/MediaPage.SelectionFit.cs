@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.WorkViews;
 
@@ -10,6 +12,9 @@ namespace MeowChan;
 
 public sealed partial class MediaPage
 {
+    private static readonly StyledProperty<bool> ShowSelectionActionLabelsProperty =
+        AvaloniaProperty.Register<MediaPage, bool>("ShowSelectionActionLabels", defaultValue: true);
+
     private List<Control> _selectionOverflow = new();
     private Control? _selectionOverflowFocus;
 
@@ -21,7 +26,7 @@ public sealed partial class MediaPage
         _selCopyTable, _checkCollection, _selInvert
     ];
 
-    private Button[] SelectionTools() => [_selGallery, _selTag, _selQueue, .. SecondarySelectionTools()];
+    private Button[] SelectionTools() => [_selGallery, _selTrash, _selTag, _selQueue, .. SecondarySelectionTools()];
 
     private static void SetSelectionAvailability(Button button, bool available)
     {
@@ -37,30 +42,36 @@ public sealed partial class MediaPage
     {
         if (!_workViewRegistered || _lifetime.IsCancellationRequested) return;
         Control? previousFocus = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;
-        Button[] preferred = _grid.Selection.Count == 1 ? [_selGallery, _selTag, _selQueue] : [_selQueue, _selGallery, _selTag];
+        Button[] preferred = _grid.Selection.Count == 1
+            ? [_selGallery, _selTrash, _selTag, _selQueue]
+            : [_selQueue, _selTrash, _selGallery, _selTag];
         Button[] available = preferred.Where(OffersSelectionAction).ToArray();
         Button[] secondary = SecondarySelectionTools().Where(OffersSelectionAction).ToArray();
-        List<Button> direct = available.Where((button, index) => index == 0 || WorkViewGate.Visible(button, _workView)).ToList();
+        Button? primary = available.FirstOrDefault(button => button != _selTrash);
+        List<Button> direct = available.Where(button => button == primary || WorkViewGate.Visible(button, _workView)).ToList();
+        int required = direct.Count(button => button == primary || button == _selTrash);
         double width = _selectionRow.Bounds.Width;
-        if (_selectionRow.IsVisible && width > 0)
+        SetSelectionActionLabels(preferred, show: true);
+        if (_selectionRow.IsVisible)
         {
-            int limit = width < MediaToolbarLayout.CompactWidth ? 1 : width < MediaToolbarLabels.SidebarLabelsWidth ? 2 : 3;
+            bool compact = width > 0 && width < MediaToolbarLayout.CompactWidth;
+            int limit = compact ? Math.Max(1, required) : width < MediaToolbarLabels.SidebarLabelsWidth ? 2 : 3;
             if (direct.Count > limit) direct.RemoveRange(limit, direct.Count - limit);
-            double space = FitSelectionEnd(width, compact: limit == 1);
+            double space = width > 0 ? FitSelectionEnd(width, compact) : double.PositiveInfinity;
             foreach (Button button in direct)
             {
                 button.IsVisible = true;
-                button.Classes.Set("primary", button == direct[0]);
+                button.Classes.Set("primary", button == primary);
             }
-            double actionsWidth = 0;
-            for (int index = 0; index < direct.Count; index++)
+
+            double WidthFor(int count)
             {
-                bool menuNeeded = secondary.Length > 0 || available.Length > index + 1;
-                actionsWidth += NaturalWidth(direct[index]) + (index > 0 ? ToolbarGap : 0);
-                if (actionsWidth + (menuNeeded ? MenuButtonWidth(_selMore) + ToolbarGap : 0) <= space) continue;
-                direct.RemoveRange(index, direct.Count - index);
-                break;
+                bool menuNeeded = secondary.Length > 0 || available.Length > count;
+                return direct.Take(count).Sum(NaturalWidth) + Math.Max(0, count - 1) * ToolbarGap
+                    + (menuNeeded ? MenuButtonWidth(_selMore) + ToolbarGap : 0);
             }
+            while (direct.Count > required && WidthFor(direct.Count) > space) direct.RemoveAt(direct.Count - 1);
+            if (required > 0 && WidthFor(required) > space) SetSelectionActionLabels(preferred, show: false);
         }
 
         List<Control> overflow = [.. available.Except(direct), .. secondary];
@@ -71,14 +82,13 @@ public sealed partial class MediaPage
         Control? returnAction = openedAction ?? (_selMore.IsKeyboardFocusWithin ? _selectionOverflowFocus : null);
         if (menuChanged) CloseSelectionMenu();
         _selectionOverflow = overflow;
-        Button? primary = direct.FirstOrDefault();
         foreach (Button button in SelectionTools())
         {
             button.IsVisible = direct.Contains(button);
             button.Classes.Set("primary", button == primary);
         }
 
-        // Reorder only the three candidates. The same button instances keep their handlers and stay in the keyboard order.
+        // The same button instances keep their handlers and follow visual order in keyboard navigation.
         for (int index = 0; index < preferred.Length; index++)
         {
             int current = _selectionActions.Children.IndexOf(preferred[index]);
@@ -103,6 +113,12 @@ public sealed partial class MediaPage
             _selectionOverflowFocus = displaced != null && overflow.Contains(displaced) ? displaced : null;
         }
         else if (!_selClear.Focus(NavigationMethod.Tab)) FocusGrid();
+    }
+
+    private void SetSelectionActionLabels(IEnumerable<Button> buttons, bool show)
+    {
+        SetValue(ShowSelectionActionLabelsProperty, show);
+        foreach (Button button in buttons) button.Classes.Set(WorkspaceIcons.SquareClass, !show);
     }
 
     private double FitSelectionEnd(double width, bool compact)

@@ -24,6 +24,7 @@ public static partial class WorkViewPolicy
         new("media.toolbar.focus", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, "media.focus-mode", OverflowOrder: 61),
         new("media.toolbar.refresh", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 42),
         new("media.toolbar.managed-images", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 43),
+        new("media.toolbar.trash", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 45),
         new("media.toolbar.shuffle", WorkViewPage.Media, WorkViewKind.Action, Overflow, Direct, Direct, OverflowOrder: 62),
         // Tag list and Media sidebar share one group. Layout becomes a submenu when the row runs short.
         new("media.toolbar.tag-list", WorkViewPage.Media, WorkViewKind.Action, Required, Required, Required, OverflowOrder: 3),
@@ -74,6 +75,7 @@ public static partial class WorkViewPolicy
             Alternative: "media.filter.without-media-tags"),
         // The selection layout always shows the count and Clear. The selection bar owns the action priority at narrow widths.
         Same("media.selection.status", WorkViewPage.Media, WorkViewKind.Element, Required),
+        Same("media.selection.trash", WorkViewPage.Media, WorkViewKind.Action, Required),
         Same("media.selection.gallery", WorkViewPage.Media, WorkViewKind.Action, Required),
         new("media.selection.similar", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow,
             CommandId: "media.similar.find", OverflowOrder: 15),

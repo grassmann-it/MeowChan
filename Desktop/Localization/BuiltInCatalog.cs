@@ -453,7 +453,6 @@ internal static class BuiltInCatalog
         ("dialog.keepEditing", "Continue editing", "Weiter bearbeiten"),
         ("dialog.discardChanges", "Discard changes", "Änderungen verwerfen"),
         ("settings.appearance", "Appearance", "Darstellung"),
-        ("settings.effects.title", "Effects", "Effekte"),
         ("settings.effects.borderColor", "Window border color", "Fensterrahmenfarbe"),
         ("settings.effects.borderHint", "Accent uses the Windows accent color for the active window. Inactive windows use the standard border.", "Akzent verwendet die Windows-Akzentfarbe für das aktive Fenster. Inaktive Fenster behalten den Standardrahmen."),
         ("settings.effects.borderUnavailable", "Requires Windows 11 (build 22000 or later).", "Erfordert Windows 11 (Build 22000 oder neuer)."),
@@ -546,6 +545,7 @@ internal static class BuiltInCatalog
     };
 
     public static IReadOnlyDictionary<string, string> English { get; } = new ReadOnlyDictionary<string, string>(
+        Entries
         .Concat(RulesCatalog.Entries)
         .Concat(ArchiveCatalog.Entries)
         .Concat(ExportCatalog.Entries)
@@ -655,7 +655,6 @@ internal static class BuiltInCatalog
         .Concat(BooruListCatalog.Entries)
         .Concat(TargetGateLimitsCatalog.Entries)
         .Concat(ToolbarCustomizeCatalog.Entries)
-        Entries
             .Concat(YtDlpCatalog.Entries)
             .Concat(DownloadsWatcherCatalog.Entries)
             .Concat(DownloadsStatusFilterCatalog.Entries)
@@ -668,7 +667,7 @@ internal static class BuiltInCatalog
             .Concat(DownloadsLinkCollectionCatalog.Entries)
             .Concat(DownloadStorageCatalog.Entries)
             .Concat(LegacyTrashCatalog.Entries)
-            .Concat(GalleryDeleteMarkCatalog.Entries)
+            .Concat(MediaTrashCatalog.Entries)
             .Concat(BackgroundPolicyCatalog.Entries)
             .Concat(PerformanceCatalog.Entries)
             .Concat(PhotoHashCatalog.Entries)
@@ -706,6 +705,7 @@ internal static class BuiltInCatalog
             .Concat(PlatformMannersCatalog.Entries)
             .ToDictionary(entry => entry.Key, entry => entry.English, StringComparer.Ordinal));
     public static IReadOnlyDictionary<string, string> German { get; } = new ReadOnlyDictionary<string, string>(
+        Entries
         .Concat(RulesCatalog.Entries)
         .Concat(ArchiveCatalog.Entries)
         .Concat(ExportCatalog.Entries)
@@ -815,7 +815,6 @@ internal static class BuiltInCatalog
         .Concat(BooruListCatalog.Entries)
         .Concat(TargetGateLimitsCatalog.Entries)
         .Concat(ToolbarCustomizeCatalog.Entries)
-        Entries
             .Concat(YtDlpCatalog.Entries)
             .Concat(DownloadsWatcherCatalog.Entries)
             .Concat(DownloadsStatusFilterCatalog.Entries)
@@ -828,7 +827,7 @@ internal static class BuiltInCatalog
             .Concat(DownloadsLinkCollectionCatalog.Entries)
             .Concat(DownloadStorageCatalog.Entries)
             .Concat(LegacyTrashCatalog.Entries)
-            .Concat(GalleryDeleteMarkCatalog.Entries)
+            .Concat(MediaTrashCatalog.Entries)
             .Concat(BackgroundPolicyCatalog.Entries)
             .Concat(PerformanceCatalog.Entries)
             .Concat(PhotoHashCatalog.Entries)

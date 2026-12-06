@@ -10,6 +10,7 @@ using Avalonia.Media;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Storage;
 using MeowChan.Desktop.Theming;
 using MeowChan.PluginHost.Contracts;
 
@@ -129,14 +130,18 @@ public partial class SettingsEditor
             Config.BooruSearchMemoryScopeLimitDefault, Config.BooruSearchMemoryScopeLimitMinimum, Config.BooruSearchMemoryScopeLimitMaximum,
             config => config.BooruSearchMemoryScopeLimit, (config, value) => config.BooruSearchMemoryScopeLimit = value,
             host: LimitsArchiveIndexDynamicRows, scope: SettingsResetScope.LimitsArchiveIndex);
-        AddCatalogLimitRow(nameof(Config.DeletionMarkLimit), "budgets.deletionMarkLimit",
-            Config.DeletionMarkLimitDefault, Config.DeletionMarkLimitMinimum, Config.DeletionMarkLimitMaximum,
-            config => config.DeletionMarkLimit, (config, value) => config.DeletionMarkLimit = value,
-            host: LimitsArchiveIndexDynamicRows, scope: SettingsResetScope.LimitsArchiveIndex);
-        AddCatalogLimitRow(nameof(Config.DeletionMarkFileLimitMiB), "budgets.deletionMarkFileLimitMiB",
-            Config.DeletionMarkFileLimitMiBDefault, Config.DeletionMarkFileLimitMiBMinimum, Config.DeletionMarkFileLimitMiBMaximum,
-            config => config.DeletionMarkFileLimitMiB, (config, value) => config.DeletionMarkFileLimitMiB = value,
-            "settings.unitMiB", host: LimitsArchiveIndexDynamicRows, scope: SettingsResetScope.LimitsArchiveIndex);
+        AddCatalogLimitRow(nameof(Config.MediaTrashDays), "mediaTrash.days",
+            MediaTrashPolicy.DefaultDays, MediaTrashPolicy.MinDays, MediaTrashPolicy.MaxDays,
+            config => config.MediaTrashDays, (config, value) => config.MediaTrashDays = value,
+            "stats.settings.unitDays", host: LimitsArchiveIndexDynamicRows, scope: SettingsResetScope.LimitsArchiveIndex);
+        AddCatalogLimitRow(nameof(Config.MediaTrashGiB), "mediaTrash.gib",
+            MediaTrashPolicy.DefaultGiB, MediaTrashPolicy.MinGiB, MediaTrashPolicy.MaxGiB,
+            config => config.MediaTrashGiB, (config, value) => config.MediaTrashGiB = value,
+            "settings.unitGiB", host: LimitsArchiveIndexDynamicRows, scope: SettingsResetScope.LimitsArchiveIndex);
+        AddCatalogLimitRow(nameof(Config.MediaTrashWarning), "mediaTrash.threshold",
+            MediaTrashPolicy.DefaultWarning, MediaTrashPolicy.MinWarning, MediaTrashPolicy.MaxWarning,
+            config => config.MediaTrashWarning, (config, value) => config.MediaTrashWarning = value,
+            "settings.unitPercent", host: LimitsArchiveIndexDynamicRows, scope: SettingsResetScope.LimitsArchiveIndex);
         // Rows per page of the four archive/media dialogs (filename search, hash search, conflicts, local file check).
         AddCatalogLimitRow(nameof(Config.FilenameSearchPageSize), "budgets.filenameSearchPageSize",
             Config.FilenameSearchPageSizeDefault, Config.DialogPageLimitMinimum, Config.DialogPageLimitMaximum,

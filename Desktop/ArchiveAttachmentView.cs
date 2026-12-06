@@ -82,6 +82,7 @@ public sealed class ArchiveAttachmentView : UserControl
     // click target at any size and carries the words (MediaBadgeText.Describe).
     private readonly MediaBadgeView _badges = new() { Name = "ArchiveMediaBadges", Options = MediaBadgeOptions.Archive };
     private bool _missing;
+    private bool _inTrash;
     // Imageboard file line above the preview: "name.ext (size)" when the capture knows the size.
     // It takes the block's width and wraps to two lines, then trims (one trimmed line in a compact list row): a long name never widens the block beyond the picture.
     // Narrow-window sweep (16.11.2026): a reader post's name cut after its second line shows the whole name as its tooltip (TrimTipTextBlock);
@@ -481,7 +482,7 @@ public sealed class ArchiveAttachmentView : UserControl
         _column = new AttachmentColumn { Lead = fileLine, Frame = _slot, Trail = _provenance,
             Children = { fileLine, _slot, _provenance } };
         Content = _column;
-        DataContextChanged += (_, _) => { _missing = false; _expanded = false; WatchAspect(VisualRoot == null ? null : DataContext as ArchiveAttachmentRow); Reset(); UpdateLabel(); RefreshInlineVideo(); RestoreExpanded(); if (_visible) _ = LoadAsync(); };
+        DataContextChanged += (_, _) => { _missing = _inTrash = false; _expanded = false; WatchAspect(VisualRoot == null ? null : DataContext as ArchiveAttachmentRow); Reset(); UpdateLabel(); RefreshInlineVideo(); RestoreExpanded(); if (_visible) _ = LoadAsync(); };
         Rect? lastViewport = null;
         void ApplyViewport(Rect viewport)
         {
@@ -658,7 +659,7 @@ public sealed class ArchiveAttachmentView : UserControl
     private void UpdateBadges(ArchiveAttachmentRow? row)
     {
         if (row == null) { _badges.Clear(); return; }
-        _badges.Apply(ArchiveMediaBadges.ForAttachment(row, _missing), _slot.PictureSize);
+        _badges.Apply(ArchiveMediaBadges.ForAttachment(row, _missing) with { Rejected = _inTrash }, _slot.PictureSize);
     }
 
     internal Image Thumbnail => _image;
@@ -777,7 +778,7 @@ public sealed class ArchiveAttachmentView : UserControl
             Bitmap? bitmap = await pending.WaitAsync(LoadTimeout, loading.Token);
             if (request != _request || loading.IsCancellationRequested || !_visible)
             { if (bitmap != null) MediaTileThumbnails.Release(bitmap); return; }
-            _missing = false;
+            _missing = _inTrash = false;
             UpdateLabel();
             // A reserved size this picture agrees with stays exact (no fractional move); only a different picture changes the frame.
             if (bitmap != null && ReaderPreviewReservation.Settle(row.KnownAspect, bitmap.PixelSize.Width, bitmap.PixelSize.Height) is { } aspect)
@@ -803,7 +804,8 @@ public sealed class ArchiveAttachmentView : UserControl
             if (request == _request && _visible)
             {
                 // A file that is gone is a safety fact the badges show (a failure to decode is not).
-                _missing = ArchiveMediaBadges.IsMissingFile(exception);
+                _inTrash = exception is ArchiveAttachmentNotSavedException { Key: "mediaTrash.inTrash" };
+                _missing = !_inTrash && ArchiveMediaBadges.IsMissingFile(exception);
                 UpdateLabel();
                 // Report the timeout now; draining a noncancelable codec can take longer.
                 _status.Text = exception switch

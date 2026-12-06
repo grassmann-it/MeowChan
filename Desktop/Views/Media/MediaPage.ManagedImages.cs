@@ -38,7 +38,6 @@ public sealed partial class MediaPage
     internal Func<CancellationToken, Task<IReadOnlyList<ManagedMediaEntry>>>? ReadManagedSource { get; set; }
     internal Func<IReadOnlySet<Guid>, Task>? OpenManagedMatches { get; set; }
     private Func<GalleryEntry, Func<bool>, CancellationToken, Task>? _copyManagedImage;
-    private Func<MediaLibraryEntry, Func<bool>, CancellationToken, Task>? _trashExistingMedia;
 
     private Button BuildManagedMatchesLink()
     {
@@ -79,7 +78,7 @@ public sealed partial class MediaPage
         MediaSourceTagIndex? sourceTags, CancellationToken token)
     {
         if (input.ManagedSource is not { Count: > 0 } entries || input.ResolveAlbum != null
-            || input.CollectionMembers != null || input.RejectsOnly) return null;
+            || input.CollectionMembers != null) return null;
         IReadOnlyList<MediaLibraryEntry> passing = MediaLibraryFilterEngine.Evaluate(entries, filter, input.UserData, input.Audio, token).Passing;
         if (input.PageTerms is { } pageTerms)
             passing = pageTerms.Apply(passing, input.Queue, sourceTags, input.UserData, token);
@@ -103,6 +102,7 @@ public sealed partial class MediaPage
         _mediaTitleText.Children.AddRange([_title, _subtitle]);
         PageHeader.SetRole(_mediaTitleText, PageHeaderRole.Title);
         PageHeader.SetRole(_mediaHeaderActions, PageHeaderRole.Actions);
+        BuildMediaTrashHeader();
         foreach (Button tool in PageHeaderTools())
         {
             StyleToolbarButton(tool);
@@ -124,18 +124,17 @@ public sealed partial class MediaPage
         return _mediaTitleBar;
     }
 
-    internal void AttachManagedImages(Func<Task> open, Func<GalleryEntry, Func<bool>, CancellationToken, Task> copy,
-        Func<MediaLibraryEntry, Func<bool>, CancellationToken, Task>? trashExisting = null)
+    internal void AttachManagedImages(Func<Task> open, Func<GalleryEntry, Func<bool>, CancellationToken, Task> copy)
     {
         _openManagedImages = open;
         _copyManagedImage = copy;
-        _trashExistingMedia = trashExisting;
         _managedImages.IsEnabled = _available;
         RefreshWorkView();
     }
 
     private void LocalizeManagedImages()
     {
+        LocalizeMediaTrash();
         string name = Texts.T("media.managed.open") + "…";
         _managedImages.Content = name;
         CommandBindings.EnsureIconBeforeText(_managedImages, "folder"); // "image" already means "Open in gallery" (rule 2.3)
@@ -147,14 +146,6 @@ public sealed partial class MediaPage
         bool several, Func<Func<Task>, Task> run)
     {
         if (several) return;
-        if (_trashExistingMedia is { } park && LegacyTrashSelection.CanOffer(entry))
-        {
-            MenuItem parkItem = MediaMenuBuilder.ContextItem(session, "media.managed.legacyPark",
-                () => RunOwnedMediaMenuActionAsync(session, token => park(entry, () => session.IsCurrent, token)),
-                () => _available, run, MediaMenuReasons.Unavailable, MenuIcon("archive.delete-permanently"));
-            AutomationProperties.SetAutomationId(parkItem, "MediaTrashExistingFile");
-            items.Add(parkItem);
-        }
         if (_copyManagedImage is not { } copy || !CanCopyManagedImage(entry)) return;
 
         MenuItem item = MediaMenuBuilder.ContextItem(session, "media.managed.copy", () => RunOwnedMediaMenuActionAsync(session, async token =>

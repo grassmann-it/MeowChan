@@ -203,7 +203,6 @@ public sealed partial class MediaPage
         WireFlag(_favoritesOnly, MediaFilterField.Favorite);
         WireFlag(_withoutMediaTags, MediaFilterField.Untagged);
         WireFlag(_missing, MediaFilterField.Missing);
-        InitializeRejectsFilter();
         AttachedToVisualTree += (_, _) =>
         {
             _owner = TopLevel.GetTopLevel(this) as Window;
@@ -429,7 +428,6 @@ public sealed partial class MediaPage
             _tagMode.SelectedIndex = 0;
             _terms.Clear();
             _threadTitle = null;
-            ResetRejectsFilterState();
             SyncFilterControls();
         }
         finally { _localizing = false; }
@@ -820,7 +818,6 @@ public sealed partial class MediaPage
             (_filterChips, "media.filter.active")
         }) AutomationProperties.SetName(control, Texts.T(key));
         LocalizeFilterGrid();
-        LocalizeRejects();
         SyncFilterControls();
         RenderTagOptions();
         RenderFilterChips();

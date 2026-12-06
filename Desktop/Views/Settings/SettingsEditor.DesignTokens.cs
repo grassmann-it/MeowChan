@@ -177,8 +177,7 @@ public partial class SettingsEditor
             nameof(UiTextPercentHelp), nameof(MotionDurationPercentHelp),
             nameof(PersonalAppearanceResetLabel), nameof(PersonalAppearanceResetHint),
             nameof(PersonalAppearanceResetShapeLabel), nameof(PersonalAppearanceResetDensityLabel),
-            nameof(PersonalAppearanceResetFontLabel), nameof(PersonalAppearanceResetReaderLabel)]);
-            nameof(UiTextPercentHelp), nameof(MotionDurationPercentHelp),
+            nameof(PersonalAppearanceResetFontLabel), nameof(PersonalAppearanceResetReaderLabel),
             nameof(ShapePercentLabel), nameof(ShapePercentHint), nameof(ShapePercentHelp),
             nameof(DensityPercentLabel), nameof(DensityPercentHint), nameof(DensityPercentHelp)]);
         SelectedOverlayDepth = Choice(OverlayDepthChoices, depth ?? Config.OverlayDepthDefault.ToString(CultureInfo.InvariantCulture));
