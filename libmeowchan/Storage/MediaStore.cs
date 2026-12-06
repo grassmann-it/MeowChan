@@ -980,9 +980,11 @@ public sealed partial class MediaStore
             // Compare their retransmission before extending the held object.
             long unconfirmed = prefixLength == 0 ? 0 : destination.Length - prefixLength;
             if (unconfirmed > 0) previousTail = ArrayPool<byte>.Shared.Rent((int)Math.Min(unconfirmed, MediaBufferSize));
+            bool countSourceDiskRead = source is FileStream;
             int bytesRead;
             while ((bytesRead = await source.ReadAsync(buffer.AsMemory(0, bufferSize), cancellationToken).ConfigureAwait(false)) != 0)
             {
+                if (countSourceDiskRead) Interlocked.Add(ref counters.DiskRead, bytesRead);
                 if (throttleAsync != null)
                     await throttleAsync(bytesRead, cancellationToken).ConfigureAwait(false);
                 long nextLength = checked(hasher.Length + bytesRead);

@@ -9,6 +9,7 @@ using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Threading;
+using MeowChan.Http;
 using MeowChan.Persistence;
 using Microsoft.Win32.SafeHandles;
 using static MeowChan.Persistence.RegularProfileFile;
@@ -235,6 +236,7 @@ internal sealed class LegacyMediaWindowsFile : ILegacyTrashFile
     {
         FileVersion version = ReadVersion(file);
         using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        SourceCounters counters = TransferMeter.For(TransferMeter.LocalKey);
         byte[] buffer = ArrayPool<byte>.Shared.Rent(128 * 1024);
         try
         {
@@ -244,6 +246,7 @@ internal sealed class LegacyMediaWindowsFile : ILegacyTrashFile
                 token.ThrowIfCancellationRequested();
                 int read = RandomAccess.Read(file, buffer, length);
                 if (read == 0) break;
+                Interlocked.Add(ref counters.DiskRead, read);
                 length += read;
                 if (length > version.Length) throw new InvalidDataException("The selected file changed while being read.");
                 hash.AppendData(buffer.AsSpan(0, read));

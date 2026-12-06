@@ -5,6 +5,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Http;
 
 namespace MeowChan.Storage;
 
@@ -115,11 +116,13 @@ public sealed partial class MediaStore
         await using (FileStream output = new(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, FileOptions.Asynchronous))
         {
             LegacyTrashMediaAccess.RequireAvailable(profileDirectory, source);
+            SourceCounters counters = TransferMeter.For(TransferMeter.LocalKey);
             byte[] buffer = new byte[81920];
             long total = 0;
             int read;
             while ((read = await input.ReadAsync(buffer, token).ConfigureAwait(false)) > 0)
             {
+                Interlocked.Add(ref counters.DiskRead, read);
                 hash.TransformBlock(buffer, 0, read, null, 0);
                 await output.WriteAsync(buffer.AsMemory(0, read), token).ConfigureAwait(false);
                 total += read;

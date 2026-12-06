@@ -8,6 +8,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Archive;
+using MeowChan.Http;
 using MeowChan.Persistence;
 using MeowChan.Transfer;
 
@@ -393,11 +394,13 @@ public sealed partial class MediaStore
         using IncrementalHash md5 = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
         using IncrementalHash sha1 = IncrementalHash.CreateHash(HashAlgorithmName.SHA1);
         NativeTransferDerivedPayloadValidator.PngStructure? png = requirePng ? new(expected.Length) : null;
+        SourceCounters counters = TransferMeter.For(TransferMeter.LocalKey);
         byte[] buffer = new byte[81920];
         long total = 0;
         int count;
         while ((count = await stream.ReadAsync(buffer.AsMemory(), token).ConfigureAwait(false)) != 0)
         {
+            Interlocked.Add(ref counters.DiskRead, count);
             total = checked(total + count);
             if (total > expected.Length)
                 throw new InvalidDataException("The candidate payload changed length.");
