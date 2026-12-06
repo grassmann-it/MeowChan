@@ -30,7 +30,7 @@ internal sealed class YtDlpImportDialog : Window
     private readonly TextBlock _label = new() { Classes = { "workspace-field-label" } };
     private readonly TextBox _url = new() { Name = "VideoImportUrl", MaxLength = YtDlpVideoUrl.MaximumInputLength, PlaceholderText = UrlPlaceholder };
     private readonly Button _paste = new() { Name = "VideoImportPaste", VerticalAlignment = VerticalAlignment.Center };
-    private readonly SelectableTextBlock _target = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly SelectableTextBlock _target = new() { TextWrapping = TextWrapping.Wrap, Classes = { "workspace-meta" } };
     // Reserves one status line and the progress bar height so heightToContent never jumps when import starts or ends.
     private readonly TextBlock _statusReserve = new()
     {
@@ -94,7 +94,6 @@ internal sealed class YtDlpImportDialog : Window
         StackPanel body = new()
         {
             Spacing = WorkspaceMetrics.Space12,
-            [!Layoutable.MarginProperty] = new DynamicResourceExtension("Workspace.Inset.DialogBody"),
             Children = { urlField, _target }
         };
 
@@ -102,7 +101,7 @@ internal sealed class YtDlpImportDialog : Window
         _statusRow.Children.Add(_status);
         _statusPanel.Children.Add(_statusRow);
         _statusPanel.Children.Add(_progressBar);
-        DialogWindow.Frame(this, DialogFrame.Build(_hint, body,
+        DialogWindow.Frame(this, DialogFrame.Build(_hint, DialogFrame.Body(body),
             DialogFooter.Build(_primary, [_secondary], _statusPanel, statusAbove: true),
             DialogFrame.ErrorStrip(_error)), modal: true, captionName: "YtDlpImportChrome");
 
