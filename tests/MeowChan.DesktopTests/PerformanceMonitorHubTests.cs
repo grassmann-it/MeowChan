@@ -1,5 +1,7 @@
+using System.Diagnostics.Metrics;
 using System.Globalization;
 using System.Text;
+using Avalonia.Controls;
 using Avalonia.Platform.Storage;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Performance;
@@ -88,6 +90,41 @@ public sealed class PerformanceMonitorHubTests
         int countAtStop = probe.CaptureCount;
         clock.Advance(TimeSpan.FromMinutes(2));
         Assert.Equal(countAtStop, probe.CaptureCount);
+    }
+
+    [Fact]
+    public void MaterialHintRequiresSustainedHigherCpuWithRenderActivityAndClearsWhenHidden()
+    {
+        IoManualClock clock = new(BaseUtc);
+        FakePerformanceProbe probe = new(BaseUtc);
+        using PerformanceMonitorHub hub = new(probe, clock, PerformanceMonitorOptions.Default, activateGlobalCounters: false);
+        using PerformanceMonitorSubscription sub = hub.Subscribe(PerformanceMonitorMode.Visible);
+        using Meter meter = new("Avalonia.Diagnostic.Meter");
+        Histogram<double> render = meter.CreateHistogram<double>("avalonia.comp.render.time", "ms");
+        hub.SetWindowMaterialLevel(WindowTransparencyLevel.Mica);
+
+        for (int i = 0; i < 3; i++)
+            Step(cpuMs: 200, renderMs: 2);
+        for (int i = 0; i < 3; i++)
+            Step(cpuMs: 200, renderMs: 120);
+        Assert.False(hub.Snapshot().HasSustainedWindowMaterialLoad);
+        Step(cpuMs: 600, renderMs: 120);
+        Step(cpuMs: 600, renderMs: 120);
+        Assert.False(hub.Snapshot().HasSustainedWindowMaterialLoad);
+        Step(cpuMs: 600, renderMs: 120);
+        Assert.True(hub.Snapshot().HasSustainedWindowMaterialLoad);
+
+        sub.Mode = PerformanceMonitorMode.Hidden;
+        Assert.False(hub.Snapshot().HasSustainedWindowMaterialLoad);
+        Assert.Equal(1, hub.ActiveTimerCount);
+
+        void Step(long cpuMs, double renderMs)
+        {
+            render.Record(renderMs);
+            var interval = TimeSpan.FromSeconds(2);
+            probe.Step(interval, cpuMs, diskReadDelta: 0, diskWriteDelta: 0, recheckDelta: 0);
+            clock.Advance(interval);
+        }
     }
 
     [Fact]

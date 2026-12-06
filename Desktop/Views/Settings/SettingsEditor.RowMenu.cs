@@ -236,6 +236,8 @@ public partial class SettingsEditor
             Choice(WindowBorderColorInput, () => SelectedWindowBorderColor?.Value, value => SelectedWindowBorderColor = Choice(WindowBorderColorChoices, value), config => config.WindowBorderColor),
             Flag(DisableEffectsOnBatteryOrRemoteDesktopInput, () => DisableEffectsOnBatteryOrRemoteDesktop, value => DisableEffectsOnBatteryOrRemoteDesktop = value, config => config.DisableEffectsOnBatteryOrRemoteDesktop),
             Choice(WindowMaterialInput, () => SelectedWindowMaterial?.Value, value => SelectWindowMaterial(WindowMaterialChoices.First(item => item.Value == value)), config => config.WindowMaterial),
+            new(WindowMaterialZonesInput.Name!, config => _windowMaterialZones == config.WindowMaterialZoneMask,
+                config => SetWindowMaterialZones(config.WindowMaterialZoneMask)),
             new(WindowMaterialOpacityInput.Name!, config => WindowMaterialOpacity == config.WindowMaterialOpacity, config => WindowMaterialOpacity = config.WindowMaterialOpacity),
             Flag(WindowMaterialGrainInput, () => WindowMaterialGrain, value => WindowMaterialGrain = value, config => config.WindowMaterialGrain),
             Choice(AnimationsInput, () => SelectedAnimations?.Value, value => SelectedAnimations = AnimationsChoices.FirstOrDefault(item => item.Value == value) ?? SelectedAnimations, config => config.Animations),

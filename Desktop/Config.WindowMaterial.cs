@@ -6,8 +6,10 @@ namespace MeowChan;
 
 public partial class Config
 {
+    // Older profiles with no WindowMaterial key inherit Off. The setter keeps stored choices.
     private string _windowMaterial = nameof(Desktop.WindowMaterialMode.Off);
     private int _windowMaterialOpacity = Desktop.WindowMaterialPreferences.OpacityDefault;
+    private Desktop.WindowMaterialZones _windowMaterialZones = Desktop.WindowMaterialPreferences.DefaultZones;
 
     [JsonConverter(typeof(DesktopPreferenceStringConverter))]
     public string WindowMaterial
@@ -22,6 +24,15 @@ public partial class Config
         get => _windowMaterialOpacity;
         set => _windowMaterialOpacity = Math.Clamp(value, Desktop.WindowMaterialPreferences.OpacityMinimum, Desktop.WindowMaterialPreferences.OpacityMaximum);
     }
+
+    [JsonConverter(typeof(DesktopPreferenceStringConverter))]
+    public string WindowMaterialZones
+    {
+        get => _windowMaterialZones.ToString();
+        set => _windowMaterialZones = Desktop.WindowMaterialPreferences.ParseZones(value);
+    }
+
+    internal Desktop.WindowMaterialZones WindowMaterialZoneMask => _windowMaterialZones;
 
     // The pre-release WindowMaterialTint key mixed in the accent. It is no longer read;
     // WindowMaterialOpacity remains the persisted tint strength so existing choices survive.

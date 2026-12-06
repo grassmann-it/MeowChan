@@ -129,8 +129,10 @@ public partial class MainWindow
         bool show = WorkspaceNavigation.IsVisible && (WorkspaceStatus.IsVisible || FooterNetworkRate.IsVisible
             || FooterDiskRate.IsVisible || WorkspaceStoreWarningButton.IsVisible || _updateNotice?.IsVisible == true);
         if (!show) _footerStatusMenu?.Close();
+        bool visibilityChanged = WorkspaceStatusBar.IsVisible != show;
         WorkspaceStatusBar.IsVisible = show;
         WorkspaceRoot.RowDefinitions[2].Height = new GridLength(show ? StatusStripHeight : 0);
+        if (visibilityChanged) UpdateWindowMaterial();
         UpdateSpeedSamplingState();
     }
 
@@ -138,6 +140,7 @@ public partial class MainWindow
     {
         if (e.Property != IsVisibleProperty) return;
         if (FooterCovered) CloseFooterDisplayMenus();
+        UpdateWindowMaterial();
         UpdateSpeedSamplingState();
     }
 

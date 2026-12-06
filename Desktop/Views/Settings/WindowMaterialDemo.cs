@@ -17,6 +17,10 @@ internal sealed class WindowMaterialDemo : Window
     private readonly Grid _root;
     private readonly Border _caption;
     private readonly Border _sidebar;
+    private readonly Border _settingsHeader;
+    private readonly Border _dock;
+    private readonly Button _popupButton = new() { HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right };
+    private readonly MenuItem _popupItem = new();
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _sidebarTitle = Heading();
     private readonly TextBlock _cardsTitle = Heading();
@@ -52,10 +56,23 @@ internal sealed class WindowMaterialDemo : Window
         cards.Children.Add(archiveCard);
         var examples = new ScrollViewer
         {
-            Content = new StackPanel { Margin = new Thickness(16), Spacing = 12, Children = { _status, _cardsTitle, cards, _listTitle, _list } },
+            [!BackgroundProperty] = new DynamicResourceExtension("Workspace.Background"),
+            Content = new StackPanel { Margin = new Thickness(16), Spacing = 12, Children = { _cardsTitle, cards, _listTitle, _list } },
         };
-        var page = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Children = { sidebar, examples } };
-        Grid.SetColumn(examples, 1);
+        _settingsHeader = new Border { Padding = new Thickness(16, 8), BorderThickness = new Thickness(0, 0, 0, 1), Child = _status };
+        _settingsHeader.Classes.Add("shell-bar");
+        var content = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), Children = { _settingsHeader, examples } };
+        Grid.SetRow(examples, 1);
+        _popupButton.Flyout = new MenuFlyout { Items = { _popupItem } };
+        _dock = new Border { Padding = new Thickness(12, 4), BorderThickness = new Thickness(0, 1, 0, 0), Child = _popupButton };
+        _dock.Classes.Add("shell-bar");
+        var page = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("Auto,*"), RowDefinitions = new RowDefinitions("*,Auto"), Children = { sidebar, content, _dock },
+        };
+        Grid.SetColumn(content, 1);
+        Grid.SetRow(_dock, 1);
+        Grid.SetColumnSpan(_dock, 2);
         Grid root = WindowChrome.Frame(this, page);
         Content = _root = root;
         var caption = (WindowChromeBar)root.Children[0];
@@ -80,8 +97,12 @@ internal sealed class WindowMaterialDemo : Window
         _settings = settings;
         if (settings.WantsBackdrop)
         {
-            _material ??= new(this, _root, RefreshStatus, _caption, _sidebar);
-            _material.Update(settings);
+            _material ??= new(this, _root, RefreshStatus,
+                new(WindowMaterialZones.TitleBar, _caption), new(WindowMaterialZones.Navigation, _sidebar),
+                new(WindowMaterialZones.Docks, _dock), new(WindowMaterialZones.SettingsAndAbout, _settingsHeader));
+            var visible = WindowChrome.ShowsCaption(WindowChrome.Mode)
+                ? WindowMaterialPreferences.AllZones : WindowMaterialPreferences.AllZones & ~WindowMaterialZones.TitleBar;
+            _material.Update(settings, visible);
         }
         else ReleaseMaterial();
         RefreshStatus();
@@ -93,6 +114,8 @@ internal sealed class WindowMaterialDemo : Window
         _sidebarTitle.Text = Texts.T(WindowMaterialTexts.Prefix + "sidebar");
         _cardsTitle.Text = Texts.T(WindowMaterialTexts.Prefix + "cards");
         _listTitle.Text = Texts.T(WindowMaterialTexts.Prefix + "list");
+        _popupButton.Content = WindowMaterialTexts.Zone(WindowMaterialZones.Popups);
+        _popupItem.Header = Texts.T(WindowMaterialTexts.Prefix + "demo");
         _sidebarDownloads.Text = _downloadCard.Text = Texts.T("nav.downloads");
         _sidebarArchive.Text = _archiveCard.Text = Texts.T("nav.archive");
         _list.ItemsSource = new[] { Texts.T("nav.downloads"), Texts.T("nav.archive"), Texts.T("nav.settings") };

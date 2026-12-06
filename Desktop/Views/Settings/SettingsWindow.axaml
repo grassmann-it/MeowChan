@@ -8,6 +8,8 @@
         TransparencyBackgroundFallback="{DynamicResource Workspace.Background}">
     <Grid x:Name="SettingsWindowRoot" RowDefinitions="Auto,*" Background="{DynamicResource Workspace.Background}">
         <desktop:WindowChromeBar x:Name="AppCaption" />
-        <ContentControl x:Name="EditorHost" Grid.Row="1" />
+        <Grid x:Name="SettingsWindowBody" Grid.Row="1" Background="{DynamicResource Workspace.Background}">
+            <ContentControl x:Name="EditorHost" />
+        </Grid>
     </Grid>
 </Window>

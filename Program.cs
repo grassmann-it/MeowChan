@@ -109,9 +109,13 @@ internal static partial class Program
     }
 
     public static AppBuilder BuildAvaloniaApp()
-        => AppBuilder.Configure<App>()
+    {
+        // Avalonia creates its compositor timing instrument only when diagnostics are enabled.
+        AppContext.SetSwitch("Avalonia.Diagnostics.Diagnostic.IsEnabled", true);
+        return AppBuilder.Configure<App>()
             .UsePlatformDetect()
             .WithInterFont()
             .With(MeowChan.Desktop.ReaderFonts.ManagerOptions())
             .LogToTrace();
+    }
 }

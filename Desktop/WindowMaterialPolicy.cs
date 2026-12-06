@@ -9,12 +9,48 @@ namespace MeowChan.Desktop;
 internal enum WindowMaterialMode { Off, Automatic, Mica, MicaAlt, Acrylic, Blur, Transparent }
 internal enum WindowMaterialPlatform { Windows, Mac, Linux, Other }
 
-internal readonly record struct WindowMaterialPreferences(WindowMaterialMode Mode, int Opacity, bool Grain, bool DisableOnBatteryOrRdp)
+[Flags]
+internal enum WindowMaterialZones
+{
+    None = 0,
+    TitleBar = 1 << 0,
+    Navigation = 1 << 1,
+    Docks = 1 << 2,
+    Popups = 1 << 3,
+    SettingsAndAbout = 1 << 4,
+}
+
+internal readonly record struct WindowMaterialPreferences(WindowMaterialMode Mode, int Opacity, bool Grain, bool DisableOnBatteryOrRdp,
+    WindowMaterialZones Zones = WindowMaterialPreferences.DefaultZones)
 {
     internal const int OpacityMinimum = 50, OpacityDefault = 80, OpacityMaximum = 100;
     internal const bool GrainDefault = true, DisableOnBatteryOrRdpDefault = true;
+    internal const WindowMaterialZones DefaultZones = WindowMaterialZones.TitleBar | WindowMaterialZones.Navigation | WindowMaterialZones.Popups;
+    internal const WindowMaterialZones AllZones = DefaultZones | WindowMaterialZones.Docks | WindowMaterialZones.SettingsAndAbout;
 
-    internal bool WantsBackdrop => Mode != WindowMaterialMode.Off && Opacity < OpacityMaximum;
+    internal bool WantsBackdrop => Mode != WindowMaterialMode.Off && Opacity < OpacityMaximum && (Zones & AllZones) != WindowMaterialZones.None;
+    internal bool Includes(WindowMaterialZones zone) => (Zones & zone) != WindowMaterialZones.None;
+
+    internal static WindowMaterialZones ParseZones(string? value)
+    {
+        if (string.Equals(value?.Trim(), nameof(WindowMaterialZones.None), StringComparison.OrdinalIgnoreCase))
+            return WindowMaterialZones.None;
+
+        WindowMaterialZones zones = WindowMaterialZones.None;
+        foreach (string name in (value ?? "").Split(',', StringSplitOptions.TrimEntries))
+        {
+            zones |= name.ToUpperInvariant() switch
+            {
+                "TITLEBAR" => WindowMaterialZones.TitleBar,
+                "NAVIGATION" => WindowMaterialZones.Navigation,
+                "DOCKS" => WindowMaterialZones.Docks,
+                "POPUPS" => WindowMaterialZones.Popups,
+                "SETTINGSANDABOUT" => WindowMaterialZones.SettingsAndAbout,
+                _ => WindowMaterialZones.None,
+            };
+        }
+        return zones == WindowMaterialZones.None ? DefaultZones : zones;
+    }
 
     internal static WindowMaterialMode Parse(string? value)
     {
@@ -26,7 +62,8 @@ internal readonly record struct WindowMaterialPreferences(WindowMaterialMode Mod
     }
 
     internal static WindowMaterialPreferences FromConfig(Config config) =>
-        new(Parse(config.WindowMaterial), config.WindowMaterialOpacity, config.WindowMaterialGrain, config.DisableEffectsOnBatteryOrRdp);
+        new(Parse(config.WindowMaterial), config.WindowMaterialOpacity, config.WindowMaterialGrain, config.DisableEffectsOnBatteryOrRdp,
+            config.WindowMaterialZoneMask);
 
     internal void ApplyTo(Config config)
     {
@@ -34,11 +71,12 @@ internal readonly record struct WindowMaterialPreferences(WindowMaterialMode Mod
         config.WindowMaterialOpacity = Opacity;
         config.WindowMaterialGrain = Grain;
         config.DisableEffectsOnBatteryOrRdp = DisableOnBatteryOrRdp;
+        config.WindowMaterialZones = (Zones & AllZones).ToString();
     }
 }
 
-internal enum WindowMaterialUnavailable { None, LaterRelease, Windows11, WindowsComposition, MacVibrancyOnly, NeedsKWin, NeedsCompositor, Platform }
-internal enum WindowMaterialPause { None, Fullscreen, HighContrast, PowerSaver, Battery, RemoteSession }
+internal enum WindowMaterialUnavailable { None, Windows11Build22621, Windows11, WindowsComposition, MacVibrancyOnly, NeedsKWin, NeedsCompositor, Platform }
+internal enum WindowMaterialPause { None, Fullscreen, HighContrast, PowerSaver, Battery, RemoteSession, Video }
 
 internal readonly record struct WindowMaterialEnvironment(bool HighContrast, bool PowerSaver, bool Battery, bool RemoteSession)
 {
@@ -50,12 +88,13 @@ internal readonly record struct WindowMaterialEnvironment(bool HighContrast, boo
 }
 
 internal readonly record struct WindowMaterialCapabilities(WindowMaterialPlatform Platform, bool Windows11 = false,
-    bool WindowsAcrylic = false, bool KWinBlur = false, bool X11Composited = false)
+    bool WindowsAcrylic = false, bool KWinBlur = false, bool X11Composited = false, bool WindowsMicaAlt = false)
 {
     internal WindowMaterialUnavailable Unavailable(WindowMaterialMode mode) => mode switch
     {
-        WindowMaterialMode.Off => WindowMaterialUnavailable.None,
-        WindowMaterialMode.MicaAlt => WindowMaterialUnavailable.LaterRelease,
+        WindowMaterialMode.Off or WindowMaterialMode.Automatic => WindowMaterialUnavailable.None,
+        WindowMaterialMode.MicaAlt => Platform == WindowMaterialPlatform.Windows && WindowsMicaAlt
+            ? WindowMaterialUnavailable.None : WindowMaterialUnavailable.Windows11Build22621,
         _ => Platform switch
         {
             WindowMaterialPlatform.Windows => mode switch
@@ -64,11 +103,11 @@ internal readonly record struct WindowMaterialCapabilities(WindowMaterialPlatfor
                 WindowMaterialMode.Acrylic when !WindowsAcrylic => WindowMaterialUnavailable.WindowsComposition,
                 _ => WindowMaterialUnavailable.None,
             },
-            WindowMaterialPlatform.Mac => mode is WindowMaterialMode.Automatic or WindowMaterialMode.Blur
+            WindowMaterialPlatform.Mac => mode == WindowMaterialMode.Blur
                 ? WindowMaterialUnavailable.None : WindowMaterialUnavailable.MacVibrancyOnly,
             WindowMaterialPlatform.Linux => mode switch
             {
-                WindowMaterialMode.Automatic or WindowMaterialMode.Blur => KWinBlur ? WindowMaterialUnavailable.None : WindowMaterialUnavailable.NeedsKWin,
+                WindowMaterialMode.Blur => KWinBlur ? WindowMaterialUnavailable.None : WindowMaterialUnavailable.NeedsKWin,
                 WindowMaterialMode.Transparent => X11Composited ? WindowMaterialUnavailable.None : WindowMaterialUnavailable.NeedsCompositor,
                 _ => WindowMaterialUnavailable.WindowsComposition,
             },
@@ -84,8 +123,7 @@ internal static class WindowMaterialPolicy
     internal static readonly IReadOnlyList<WindowTransparencyLevel> Opaque = Array.AsReadOnly(new[] { None });
     private static readonly IReadOnlyList<WindowTransparencyLevel> Plain = Array.AsReadOnly(new[] { Transparent, None });
     private static readonly IReadOnlyList<WindowTransparencyLevel> Blurred = Array.AsReadOnly(new[] { Blur, None });
-    // Avalonia.Native 12.2 maps AcrylicBlur, not Blur, to the single NSVisualEffectView mode.
-    private static readonly IReadOnlyList<WindowTransparencyLevel> Vibrancy = Array.AsReadOnly(new[] { AcrylicBlur, None });
+    private static readonly IReadOnlyList<WindowTransparencyLevel> AutomaticChain = Array.AsReadOnly(new[] { Mica, AcrylicBlur, Blur });
     private static readonly IReadOnlyList<WindowTransparencyLevel> AcrylicChain = Array.AsReadOnly(new[] { AcrylicBlur, Blur, None });
     private static readonly IReadOnlyList<WindowTransparencyLevel> MicaChain = Array.AsReadOnly(new[] { Mica, AcrylicBlur, Blur, None });
 
@@ -95,19 +133,19 @@ internal static class WindowMaterialPolicy
     internal static IReadOnlyList<WindowTransparencyLevel> Hints(WindowMaterialMode mode, WindowMaterialCapabilities capabilities) =>
         capabilities.Unavailable(mode) != WindowMaterialUnavailable.None ? Opaque : mode switch
         {
-            WindowMaterialMode.Automatic => capabilities.Platform switch
-            {
-                WindowMaterialPlatform.Windows when capabilities.Windows11 => MicaChain,
-                WindowMaterialPlatform.Windows when capabilities.WindowsAcrylic => AcrylicChain,
-                WindowMaterialPlatform.Mac => Vibrancy,
-                _ => Blurred,
-            },
+            WindowMaterialMode.Automatic => AutomaticChain,
             WindowMaterialMode.Mica => MicaChain,
             WindowMaterialMode.Acrylic => AcrylicChain,
-            WindowMaterialMode.Blur => capabilities.Platform == WindowMaterialPlatform.Mac ? Vibrancy : Blurred,
-            WindowMaterialMode.Transparent => Plain,
+            // Both choices select the same Vibrancy effect on macOS. Reapplying equivalent
+            // hints to Avalonia.Native 12.2 can reset an already active AcrylicBlur to None.
+            WindowMaterialMode.Blur => capabilities.Platform == WindowMaterialPlatform.Mac ? AutomaticChain : Blurred,
+            WindowMaterialMode.Transparent or WindowMaterialMode.MicaAlt => Plain,
             _ => Opaque,
         };
+
+    internal static WindowTransparencyLevel PreferredLevel(WindowMaterialMode mode, WindowMaterialPlatform platform,
+        IReadOnlyList<WindowTransparencyLevel> hints) =>
+        mode == WindowMaterialMode.Blur && platform == WindowMaterialPlatform.Mac ? AcrylicBlur : hints[0];
 
     // X11 can report Transparent even when None was requested. Never paint a
     // translucent surface unless the actual level is in the requested chain.
@@ -125,7 +163,8 @@ internal static class WindowMaterialPolicy
     // necessary instead of changing theme text colours or exposing illegible text.
     internal static byte ContrastSafeAlpha(Color background, WindowMaterialPreferences settings, params Color[] foregrounds)
     {
-        int lo = (int)Math.Round(Math.Clamp(settings.Opacity, WindowMaterialPreferences.OpacityMinimum, WindowMaterialPreferences.OpacityMaximum) * 255 / 100d);
+        int lo = (int)Math.Round(Math.Clamp(settings.Opacity,
+            WindowMaterialPreferences.OpacityMinimum, WindowMaterialPreferences.OpacityMaximum) * 255 / 100d);
         int hi = 255;
         while (lo < hi)
         {

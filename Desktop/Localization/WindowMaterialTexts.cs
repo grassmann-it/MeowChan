@@ -8,6 +8,8 @@ internal static class WindowMaterialTexts
 
     internal static string Choice(WindowMaterialMode mode) => Texts.T(Prefix + (mode == WindowMaterialMode.MicaAlt ? "micaAlt" : mode.ToString().ToLowerInvariant()));
 
+    internal static string Zone(WindowMaterialZones zone) => Texts.T(Prefix + "zone." + zone);
+
     internal static string PlatformHint => Texts.T(Prefix + (WindowMaterialPolicy.Platform switch
     {
         WindowMaterialPlatform.Windows => "windows",
@@ -25,7 +27,8 @@ internal static class WindowMaterialTexts
         if (state.Pause != WindowMaterialPause.None) return Texts.T(Prefix + "opaque") + " · " + Texts.T(Prefix + "pause." + state.Pause);
         if (!settings.WantsBackdrop) return Texts.T(Prefix + "opaque");
 
-        string level = state.Level == Mica ? Texts.T(Prefix + "micaActual")
+        string level = state.MicaAlt ? Choice(WindowMaterialMode.MicaAlt)
+            : state.Level == Mica ? Texts.T(Prefix + "micaActual")
             : state.Level == AcrylicBlur ? (WindowMaterialPolicy.Platform == WindowMaterialPlatform.Mac
                 ? Texts.T(Prefix + "macActual") : Choice(WindowMaterialMode.Acrylic))
             : state.Level == Blur ? Choice(WindowMaterialMode.Blur)

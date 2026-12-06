@@ -103,7 +103,8 @@
                     <ContentControl x:Name="SettingsSearchHost" VerticalAlignment="Top" HorizontalContentAlignment="Stretch" />
                     <Button x:Name="SettingsMoreButton" Grid.Column="1" Classes="ghost" VerticalAlignment="Top" AutomationProperties.Name="{Binding SettingsMoreLabel}" Click="OnSettingsMoreClick" IsEnabled="{Binding IsEditable}" />
                 </Grid>
-        <ScrollViewer x:Name="SettingsScrollViewer" Grid.Row="1" HorizontalScrollBarVisibility="Disabled" ScrollChanged="OnSettingsScrollChanged">
+        <ScrollViewer x:Name="SettingsScrollViewer" Grid.Row="1" Background="{DynamicResource Workspace.Background}"
+                      HorizontalScrollBarVisibility="Disabled" ScrollChanged="OnSettingsScrollChanged">
             <StackPanel x:Name="SettingsContent" MaxWidth="880" HorizontalAlignment="Center" Spacing="{StaticResource Workspace.Space.16}">
                 <StackPanel x:Name="SettingsInterfacePage" Spacing="0" IsEnabled="{Binding IsEditable}">
                     <Grid Classes="settings-section-header" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
@@ -186,9 +187,34 @@
                             </StackPanel>
                             <ComboBox x:Name="WindowMaterialInput" Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Center"
                                       ItemsSource="{Binding WindowMaterialChoices}" SelectedItem="{Binding SelectedWindowMaterial, Mode=TwoWay}"
-                                      AutomationProperties.LabeledBy="{Binding ElementName=WindowMaterialFieldLabel}" AutomationProperties.Name="{Binding WindowMaterialLabel}" AutomationProperties.HelpText="{Binding WindowMaterialPlatformHint}">
+                                      AutomationProperties.LabeledBy="{Binding ElementName=WindowMaterialFieldLabel}" AutomationProperties.Name="{Binding WindowMaterialLabel}" AutomationProperties.HelpText="{Binding WindowMaterialHint}">
                                 <ComboBox.Styles><Style Selector="ComboBoxItem TextBlock"><Setter Property="TextWrapping" Value="Wrap" /></Style></ComboBox.Styles>
                             </ComboBox>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}">
+                                <TextBlock x:Name="WindowMaterialZonesFieldLabel" Text="{Binding WindowMaterialZonesLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding WindowMaterialZonesHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" AutomationProperties.LabeledBy="{Binding ElementName=WindowMaterialZonesFieldLabel}">
+                                <CheckBox x:Name="WindowMaterialZonesInput" IsChecked="{Binding WindowMaterialTitleBar, Mode=TwoWay}">
+                                    <TextBlock Text="{Binding WindowMaterialTitleBarLabel}" TextWrapping="Wrap" />
+                                </CheckBox>
+                                <CheckBox IsChecked="{Binding WindowMaterialNavigation, Mode=TwoWay}">
+                                    <TextBlock Text="{Binding WindowMaterialNavigationLabel}" TextWrapping="Wrap" />
+                                </CheckBox>
+                                <CheckBox IsChecked="{Binding WindowMaterialDocks, Mode=TwoWay}">
+                                    <TextBlock Text="{Binding WindowMaterialDocksLabel}" TextWrapping="Wrap" />
+                                </CheckBox>
+                                <CheckBox IsChecked="{Binding WindowMaterialPopups, Mode=TwoWay}">
+                                    <TextBlock Text="{Binding WindowMaterialPopupsLabel}" TextWrapping="Wrap" />
+                                </CheckBox>
+                                <CheckBox IsChecked="{Binding WindowMaterialSettingsAndAbout, Mode=TwoWay}">
+                                    <TextBlock Text="{Binding WindowMaterialSettingsAndAboutLabel}" TextWrapping="Wrap" />
+                                </CheckBox>
+                            </StackPanel>
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
@@ -3569,6 +3595,8 @@
                 </StackPanel></controls:WorkspaceBanner>
             </StackPanel>
         </ScrollViewer>
+                <Border Grid.Row="1" Height="1" VerticalAlignment="Top" IsHitTestVisible="False"
+                        Background="{DynamicResource Workspace.Border}" />
             </Grid>
         </Grid>
         <Border Grid.Row="2" Classes="workspace-dialog-footer">
