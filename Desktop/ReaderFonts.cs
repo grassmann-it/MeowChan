@@ -149,10 +149,13 @@ internal static class ReaderFonts
     private static bool IsInstalledFamilyName(string? name) => !string.IsNullOrWhiteSpace(name)
         && name.IndexOfAny(['/', '\\', ':', '#', ',', '\u2028', '\u2029']) < 0 && !name.Any(char.IsControl);
 
-    internal static string? ResolveFamilyHead(string? personal, ThemeFontReference? theme, string? legacyFamily)
+    internal static string? ResolveFamilyHead(string? personal, ThemeFontReference? theme, string? legacyFamily, FontSlot slot = FontSlot.Ui)
     {
+        // TS-23b: "System font" is one verified platform head; when nothing verifies, the built-in head stays (not the theme's).
+        if (SystemFontCatalog.IsSystemChoice(personal)) return SystemFontCatalog.SystemHead(slot);
         if (IsInstalledFamilyName(personal)) return personal;
         if (theme == null) return IsInstalledFamilyName(legacyFamily) ? legacyFamily : null;
+        if (theme is { Source: "system" }) return SystemFontCatalog.SystemHead(slot);
         if (theme is not { Source: "family", Family: { } family } || !IsInstalledFamilyName(family)) return null;
         return string.Join(", ", theme.Fallback.Where(IsInstalledFamilyName).Prepend(family));
     }

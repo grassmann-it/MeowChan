@@ -185,9 +185,9 @@ internal static class ThemeTokenResolver
             Subtitle = ScaleRole(builtIn.Subtitle),
             Title = ScaleRole(builtIn.Title),
             Display = ScaleRole(builtIn.Display),
-            UiFamilyHead = ReaderFonts.ResolveFamilyHead(personal.UiFontFamily, themeSection?.Ui, themeSection?.UiFontFamily),
-            ReadingFamilyHead = ReaderFonts.ResolveFamilyHead(personal.ReadingFontFamily, themeSection?.Reading, themeSection?.ReadingFontFamily),
-            MonoFamilyHead = ReaderFonts.ResolveFamilyHead(personal.MonoFontFamily, themeSection?.Mono, themeSection?.MonoFontFamily),
+            UiFamilyHead = ReaderFonts.ResolveFamilyHead(personal.UiFontFamily, themeSection?.Ui, themeSection?.UiFontFamily, FontSlot.Ui),
+            ReadingFamilyHead = ReaderFonts.ResolveFamilyHead(personal.ReadingFontFamily, themeSection?.Reading, themeSection?.ReadingFontFamily, FontSlot.Reading),
+            MonoFamilyHead = ReaderFonts.ResolveFamilyHead(personal.MonoFontFamily, themeSection?.Mono, themeSection?.MonoFontFamily, FontSlot.Mono),
         };
     }
 

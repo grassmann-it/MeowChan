@@ -171,6 +171,7 @@ public partial class SettingsEditor
         candidate.MotionCategories = new MotionCategorySwitches(MotionFeedback, MotionSurfaces, MotionContent);
         if (int.TryParse(SelectedOverlayDepth?.Value, CultureInfo.InvariantCulture, out int depth))
             candidate.OverlayDepth = depth;
+        ApplyFontPickerDraft(candidate);
     }
 
     // Keep an explicit default written by another settings surface when this editor did not change it.

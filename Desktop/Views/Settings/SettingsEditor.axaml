@@ -441,6 +441,40 @@
                     </Border>
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="UiFontFieldLabel" Text="{Binding UiFontLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding UiFontHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ComboBox x:Name="UiFontInput" Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Center" DropDownOpened="OnFontPickerDropDownOpened" ItemsSource="{Binding UiFontChoices}" SelectedItem="{Binding SelectedUiFont, Mode=TwoWay}" AutomationProperties.LabeledBy="{Binding ElementName=UiFontFieldLabel}" AutomationProperties.Name="{Binding UiFontLabel}" AutomationProperties.HelpText="{Binding UiFontHint}">
+                                <ComboBox.ItemTemplate><DataTemplate x:DataType="local:SettingsChoice"><TextBlock Text="{Binding Label}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" /></DataTemplate></ComboBox.ItemTemplate>
+                            </ComboBox>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="ReadingFontFieldLabel" Text="{Binding ReadingFontLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding ReadingFontHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ComboBox x:Name="ReadingFontInput" Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Center" DropDownOpened="OnFontPickerDropDownOpened" ItemsSource="{Binding ReadingFontChoices}" SelectedItem="{Binding SelectedReadingFont, Mode=TwoWay}" AutomationProperties.LabeledBy="{Binding ElementName=ReadingFontFieldLabel}" AutomationProperties.Name="{Binding ReadingFontLabel}" AutomationProperties.HelpText="{Binding ReadingFontHint}">
+                                <ComboBox.ItemTemplate><DataTemplate x:DataType="local:SettingsChoice"><TextBlock Text="{Binding Label}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" /></DataTemplate></ComboBox.ItemTemplate>
+                            </ComboBox>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="MonoFontFieldLabel" Text="{Binding MonoFontLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding MonoFontHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ComboBox x:Name="MonoFontInput" Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Center" DropDownOpened="OnFontPickerDropDownOpened" ItemsSource="{Binding MonoFontChoices}" SelectedItem="{Binding SelectedMonoFont, Mode=TwoWay}" AutomationProperties.LabeledBy="{Binding ElementName=MonoFontFieldLabel}" AutomationProperties.Name="{Binding MonoFontLabel}" AutomationProperties.HelpText="{Binding MonoFontHint}">
+                                <ComboBox.ItemTemplate><DataTemplate x:DataType="local:SettingsChoice"><TextBlock Text="{Binding Label}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" /></DataTemplate></ComboBox.ItemTemplate>
+                            </ComboBox>
+                        </Grid>
+                    </Border>
+                    <TextBlock Text="{Binding FontPickerNote}" Classes="workspace-help" TextWrapping="Wrap" Margin="0,4,0,4" />
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}" Classes="settings-label">
                                 <TextBlock x:Name="HeaderTaglineFieldLabel" Text="{Binding HeaderTaglineLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding HeaderTaglineHint}" Classes="workspace-help" TextWrapping="Wrap" />
