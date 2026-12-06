@@ -52,8 +52,8 @@ internal sealed class NativeTransferPreviewDialog : Window
         _label = label ?? (key => Texts.T(key));
         _display = session.Current;
         Name = "NativeTransferPreviewDialog";
-        // Modals plan MD2: a modal list-step dialog; the title stands in the title bar only.
-        DialogWindow.Configure(this, DialogSize.L, modal: true);
+        // Modals plan MD2: a modal form step (M, no maximize: a short inventory); the title stands in the title bar only.
+        DialogWindow.Configure(this, DialogSize.M, modal: true, maximize: false);
         this[!BackgroundProperty] = new DynamicResourceExtension("Workspace.Background");
         this[!ForegroundProperty] = new DynamicResourceExtension("Workspace.Text");
 
@@ -70,18 +70,25 @@ internal sealed class NativeTransferPreviewDialog : Window
         _source.Classes.Add("workspace-meta");
         _state.Classes.Add("workspace-meta");
         _summary.Classes.Add("workspace-meta");
-        // Header: the chosen source (the title is in the title bar); error strip: the local read/package error; body:
-        // inventory and inventory-only notice; footer: the polite state line above Choose/Cancel and Close right-most.
-        StackPanel header = new() { Spacing = WorkspaceMetrics.Space12 };
-        header.Children.Add(_source);
-        StackPanel body = new() { Spacing = WorkspaceMetrics.Space12, Margin = new Thickness(WorkspaceMetrics.SectionInset, 0, WorkspaceMetrics.SectionInset, WorkspaceMetrics.SectionInset) };
-        body.Children.Add(_summary);
-        body.Children.Add(_details);
+        // Body (R15 cards): the chosen source with the file choice right beside it, the inventory and the inventory-only notice.
+        // Error strip: the local read/package error; footer: the polite state line above Cancel and Close; Close is the way out.
+        StackPanel body = new() { Spacing = WorkspaceMetrics.Space12 };
+        Grid sourceRow = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8 };
+        _source.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(_choose, 1);
+        sourceRow.Children.Add(_source); sourceRow.Children.Add(_choose);
+        body.Children.Add(DialogSections.Section(null, sourceRow));
+        Control inventory = DialogSections.Section(null, new StackPanel { Spacing = WorkspaceMetrics.Space8, Children = { _summary, _details } });
+        void RefreshInventoryCard() => inventory.IsVisible = !string.IsNullOrEmpty(_summary.Text) || !string.IsNullOrEmpty(_details.Text);
+        _summary.PropertyChanged += (_, e) => { if (e.Property == TextBlock.TextProperty) RefreshInventoryCard(); };
+        _details.PropertyChanged += (_, e) => { if (e.Property == TextBlock.TextProperty) RefreshInventoryCard(); };
+        RefreshInventoryCard();
+        body.Children.Add(inventory);
         body.Children.Add(_notice);
 
-        _choose.Classes.Add("primary");
-        Border footer = DialogFooter.Build(_choose, [_cancel, _close], _state, statusAbove: true);
-        DialogWindow.Frame(this, DialogFrame.Build(header, body, footer, DialogFrame.ErrorStrip(_error)), modal: true);
+        _close.Classes.Add("primary");
+        Border footer = DialogFooter.Build(_close, [_cancel], _state, statusAbove: true);
+        DialogWindow.Frame(this, DialogFrame.Build(null, DialogFrame.Body(body), footer, DialogFrame.ErrorStrip(_error)), modal: true);
 
         Closed += (_, _) => _ = TerminateAsync();
         // Escape first cancels a running read, then closes.
