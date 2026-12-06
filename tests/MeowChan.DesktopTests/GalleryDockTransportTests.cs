@@ -28,12 +28,22 @@ public sealed class GalleryDockTransportTests
         Assert.Equal(expected, GalleryTransportPlacement.DockRowVisible(transport, Enum.Parse<GalleryTransportHostKind>(host), videoShown));
 
     [Theory]
-    [InlineData(false, true, 8, 0, 8, 0)]
-    [InlineData(false, false, 8, 0, 8, 8)]
-    [InlineData(true, true, 8, 8, 8, 0)] // the fallback keeps the strip's 8 dip above the tools
-    [InlineData(true, false, 8, 8, 8, 8)]
-    public void TheDockTouchesThePictureSoNoGapRemains(bool fallback, bool infoFollows, double left, double top, double right, double bottom) =>
-        Assert.Equal(new Thickness(left, top, right, bottom), GalleryTransportPlacement.DockMargin(fallback, infoFollows));
+    [InlineData(false, true, false, 8, 0, 8, 0)]
+    [InlineData(false, false, false, 8, 0, 8, 8)]
+    [InlineData(true, true, false, 8, 8, 8, 0)] // the fallback keeps the strip's 8 dip above the tools
+    [InlineData(true, false, false, 8, 8, 8, 8)]
+    [InlineData(false, true, true, 8, 0, 0, 0)] // F1: docked side panel supplies the right gap via _body.ColumnSpacing
+    [InlineData(false, false, true, 8, 0, 0, 8)]
+    [InlineData(true, true, true, 8, 8, 0, 0)]
+    [InlineData(true, false, true, 8, 8, 0, 8)]
+    public void TheDockTouchesThePictureSoNoGapRemains(bool fallback, bool infoFollows, bool panelDocked, double left, double top, double right, double bottom) =>
+        Assert.Equal(new Thickness(left, top, right, bottom), GalleryTransportPlacement.DockMargin(fallback, infoFollows, filmstripAbove: false, panelDocked));
+
+    [Theory]
+    [InlineData(false, 8, 0, 8, 8)]
+    [InlineData(true, 8, 0, 0, 8)]
+    public void TheInfoMarginMatchesTheSharedChromeGap(bool panelDocked, double left, double top, double right, double bottom) =>
+        Assert.Equal(new Thickness(left, top, right, bottom), GalleryTransportPlacement.InfoMargin(panelDocked));
 
     // GL1+GL2 (integration): a bottom filmstrip shown in the dock is its first row and carries the dock's top margin; the tools surface
     // (video bar row, tools) follows it without a gap, in the fallback too.
@@ -103,13 +113,14 @@ public sealed class GalleryDockTransportTests
         Assert.True(host > 0 && tools > host);
         Assert.Contains("Spacing = 4", chrome[(chrome.IndexOf("private Control WithDockTransport", StringComparison.Ordinal))..]);
         Assert.Contains("_chrome.Child = WithDockTransport(WithTaggingStrip(toolbar));", viewer);
-        Assert.Contains("Margin = new Thickness(8, 0, 8, 0), [!Border.PaddingProperty] = new DynamicResourceExtension(\"Workspace.Inset.MediaTools\"), HorizontalAlignment = HorizontalAlignment.Stretch };", viewer);
+        Assert.Contains("Margin = new Thickness(WorkspaceMetrics.GalleryChromeGap, 0, WorkspaceMetrics.GalleryChromeGap, 0), [!Border.PaddingProperty] = new DynamicResourceExtension(\"Workspace.Inset.MediaTools\"), HorizontalAlignment = HorizontalAlignment.Stretch };", viewer);
+        Assert.Equal(8d, WorkspaceMetrics.GalleryChromeGap);
         // The overlay footer keeps its host; the docked placement moves the bar into the dock; the fallback sends it back under the picture.
         Assert.Contains("_video?.SetExternalTransportHost(_overlayTransportHost);", overlay);
         Assert.Contains("if (DockHostsTransport) _video?.SetExternalTransportHost(_dockTransportHost);", overlay);
         Assert.Contains("if (!DockHostsTransport) _video?.SetExternalTransportHost(null);", overlay);
-        // (integration: the third argument is GL1's band heading the dock; see UnderABottomFilmstripTheToolsSurfaceFollowsTheBandWithoutAGap)
-        Assert.Contains("GalleryTransportPlacement.DockMargin(_nativeOverlayFallback, _infoOverlay.IsVisible, _filmstripHeadsDock)", chrome);
+        // (integration: the third argument is GL1's band heading the dock; the fourth is F1's full-height docked side panel)
+        Assert.Contains("GalleryTransportPlacement.DockMargin(_nativeOverlayFallback, _infoOverlay.IsVisible, _filmstripHeadsDock, panelDocked)", chrome);
         // The dock row's visibility is a plan block decided in ApplyChrome only.
         Assert.Equal(1, chrome.Split("_dockTransportHost.IsVisible =").Length - 1);
         Assert.DoesNotContain("_dockTransportHost.IsVisible", overlay + viewer);
@@ -143,11 +154,14 @@ public sealed class GalleryDockTransportTests
         string viewer = Source("Desktop/GalleryViewer.cs"), player = Source("Desktop/GalleryVideoPlayer.cs");
         Assert.Contains("[!Border.PaddingProperty] = new DynamicResourceExtension(\"Workspace.Inset.MediaTools\"), HorizontalAlignment = HorizontalAlignment.Stretch };", viewer);
         XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
-        XElement inset = Assert.Single(XDocument.Parse(Source("Desktop/WorkspaceStyles.axaml")).Descendants(), element => (string?)element.Attribute(x + "Key") == "Workspace.Inset.MediaTools");
+        XDocument styles = XDocument.Parse(Source("Desktop/WorkspaceStyles.axaml"));
+        XElement inset = Assert.Single(styles.Descendants(), element => (string?)element.Attribute(x + "Key") == "Workspace.Inset.MediaTools");
         Thickness padding = Thickness.Parse(inset.Value.Trim());
         Assert.Equal(new Thickness(8, 6), padding);
         Assert.Equal(44d, 32 + padding.Top + padding.Bottom);
-        Assert.Contains("Padding = new Thickness(8, 2), HorizontalAlignment = HorizontalAlignment.Stretch,", viewer);
+        XElement infoInset = Assert.Single(styles.Descendants(), element => (string?)element.Attribute(x + "Key") == "Workspace.Inset.GalleryInfo");
+        Assert.Equal(new Thickness(9, 2), Thickness.Parse(infoInset.Value.Trim()));
+        Assert.Contains("[!Border.PaddingProperty] = new DynamicResourceExtension(\"Workspace.Inset.GalleryInfo\"), HorizontalAlignment = HorizontalAlignment.Stretch,", viewer);
         Assert.Contains("BorderThickness = new Thickness(0), Background = Brushes.Transparent }; // GL5b", viewer);
         Assert.Contains("Name = \"GalleryVideoPlayPause\", Classes = { \"media-control\", \"media-play\" }, Width = 32, Height = 32, CornerRadius = new CornerRadius(16)", player);
         Assert.Contains("StackPanel dock = new() { Spacing = 4 };", Source("Desktop/GalleryViewer.Chrome.cs")); // the 4 dip between the rows

@@ -250,10 +250,18 @@ internal static partial class GalleryPlaybackFeatureChecks
                         "Context left its selected layout parent or window.");
                     Require(ReferenceEquals(TopLevel.GetTopLevel(footer), footerRoot),
                         "Footer did not belong to the selected real layout root.");
-                    double expected = postOverlay ? footer.Bounds.Height + 16
-                        : externalRoot ? 0 : footer.Bounds.Height + 8;
+                    double expected = postOverlay
+                        ? footer.Bounds.Height + WorkspaceMetrics.GalleryChromeGap
+                        : WorkspaceMetrics.GalleryChromeGap;
                     Require(Math.Abs(context.Margin.Bottom - expected) < .01,
                         $"Context inherited the wrong root's footer inset: external={externalRoot}, postOverlay={postOverlay}, actual={context.Margin.Bottom}, expected={expected}.");
+                    if (!postOverlay && !externalRoot)
+                    {
+                        double footerRight = footer.TranslatePoint(new Point(footer.Bounds.Width, 0), viewer)!.Value.X;
+                        double contextLeft = context.TranslatePoint(default, viewer)!.Value.X;
+                        Require(Math.Abs((contextLeft - footerRight) - WorkspaceMetrics.GalleryChromeGap) < 0.5,
+                            $"Docked full-height context must stay {WorkspaceMetrics.GalleryChromeGap} dip right of footer (footerRight={footerRight:0.##}, contextLeft={contextLeft:0.##}).");
+                    }
                     target = await RevealAsync();
                 }
                 Require(target.GetVisualAncestors().Contains(footer),

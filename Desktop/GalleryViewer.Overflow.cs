@@ -29,10 +29,10 @@ namespace MeowChan.Desktop;
 // are routed by the viewer's key handler and work without opening the menu.
 internal sealed partial class GalleryViewer
 {
-    /// <summary>Below this viewer width the mode switch and slideshow use their compact presentation.</summary>
-    internal const double CompactToolbarWidth = 1100;
-    /// <summary>Below this viewer width the post panel overlays the picture instead of taking a column from it.</summary>
-    internal const double CompactPostWidth = 900;
+    /// <summary>Below this viewer width the mode switch and slideshow use their compact presentation (owned by <see cref="GalleryChromePlan"/>).</summary>
+    internal const double CompactToolbarWidth = GalleryChromePlan.CompactWidth;
+    /// <summary>Below this viewer width the post panel overlays the picture instead of taking a column from it (owned by <see cref="GalleryChromePlan"/>).</summary>
+    internal const double CompactPostWidth = GalleryChromePlan.NarrowWidth;
     /// <summary>The widest strip of the picture the overlaid post panel leaves free; the panel gives way before the picture does.</summary>
     internal const double MinimumPictureWidth = 300;
 

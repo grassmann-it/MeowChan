@@ -88,7 +88,15 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     private readonly TextBlock _quality = new() { TextWrapping = TextWrapping.Wrap };
     private readonly MediaPanelSections _context = new();
     private readonly Border _contextPanel = new() { Name = "GalleryContext", Classes = { "workspace-section" }, IsVisible = false };
-    private readonly Grid _body = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
+    // F1: _body hosts the picture (Col 0 Row 0), the docked bottom dock (Col 0 Row 1, or Row 2 in fallback),
+    // and the full-height docked side panel (Col 1 Row 0, RowSpan 3). ColumnSpacing is enabled only while the
+    // side panel is open and docked, sharing WorkspaceMetrics.GalleryChromeGap across picture, panel, and dock.
+    private readonly Grid _body = new()
+    {
+        ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+        RowDefinitions = new RowDefinitions("*,Auto,Auto"),
+        ColumnSpacing = 0
+    };
     private readonly Grid _visualRoot = new() { Background = Brushes.Transparent, ClipToBounds = true, RowDefinitions = new RowDefinitions("*,Auto,Auto") };
     private readonly Grid _nativeVideoOverlay = new NativeVideoOverlayRoot() { Background = Brushes.Transparent, ClipToBounds = true };
     private readonly Button _previous;
@@ -109,11 +117,11 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     private readonly Button _helpButton;
     private Button _fullscreenButton = null!;
     private readonly Border _helpPanel = new() { Name = "GalleryShortcutHelp", Classes = { "workspace-section" }, IsVisible = false };
-    private readonly StackPanel _helpContent = new() { Spacing = 8 };
+    private readonly StackPanel _helpContent = new() { Spacing = WorkspaceMetrics.Space8 };
     private readonly TextBlock _helpTitle = new();
     private readonly Button _helpClose;
     private readonly Border _chrome = new() { Name = "GalleryOverlayControls", Classes = { "workspace-media-tools" },
-        Margin = new Thickness(WorkspaceMetrics.Space8, 0, WorkspaceMetrics.Space8, 0), [!Border.PaddingProperty] = new DynamicResourceExtension("Workspace.Inset.MediaTools"), HorizontalAlignment = HorizontalAlignment.Stretch };
+        Margin = new Thickness(WorkspaceMetrics.GalleryChromeGap, 0, WorkspaceMetrics.GalleryChromeGap, 0), [!Border.PaddingProperty] = new DynamicResourceExtension("Workspace.Inset.MediaTools"), HorizontalAlignment = HorizontalAlignment.Stretch };
     // GL1+GL2: the docked dock below the picture, without a gap to it: [filmstrip (when at the bottom)] [_chrome: video bar row
     // (GalleryDockTransportHost, GL2), tools] [info line]. The floating footer (_overlayFooter) has the same order: [filmstrip]
     // [GalleryOverlayTransportHost] [_chrome] [info]. The Windows transparency fallback keeps the video bar under the picture.
@@ -121,7 +129,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     // V2 (polish plan 04.12.2026): the info line is no second bar under the toolbar: no frame of its own and, docked, no surface of its own
     // (ApplyOverlayBackgrounds keeps the translucent plate only over the picture, where the text needs it). Its texts are muted meta text.
     private readonly Border _infoOverlay = new() { Name = "GalleryOverlayInfo", Classes = { "workspace-media-caption" },
-        Margin = new Thickness(WorkspaceMetrics.Space8, 0, WorkspaceMetrics.Space8, WorkspaceMetrics.Space8),
+        Margin = new Thickness(WorkspaceMetrics.GalleryChromeGap, 0, WorkspaceMetrics.GalleryChromeGap, WorkspaceMetrics.GalleryChromeGap),
         [!Border.PaddingProperty] = new DynamicResourceExtension("Workspace.Inset.GalleryInfo"), HorizontalAlignment = HorizontalAlignment.Stretch,
         BorderThickness = new Thickness(0), Background = Brushes.Transparent }; // GL5b: one 20 dip line (it grows with a safety line)
     private readonly Border _statusPlate = new() { Classes = { "workspace-media-caption" },
@@ -434,7 +442,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         navigation.Children.Remove(_close);
         _close.HorizontalAlignment = HorizontalAlignment.Left;
         _close.VerticalAlignment = VerticalAlignment.Top;
-        _close.Margin = new Thickness(12);
+        _close.Margin = new Thickness(WorkspaceMetrics.GalleryFloatingInset);
         _close.ZIndex = 17; // Above the picture, the edge hints and the favorite badge; below the post panel and the help.
         _close.Classes.Add("gallery-back");
         PointerFocusReclaim.SetExempt(_close, true); // the way back leaves the viewer: nothing to give the keys back to
@@ -521,7 +529,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         _helpTitle.Classes.Add("section-title");
         _helpTitle.VerticalAlignment = VerticalAlignment.Center;
         _helpTitle.TextWrapping = TextWrapping.Wrap;
-        Grid helpHeader = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8, Margin = new Thickness(0, 0, 0, 8) };
+        Grid helpHeader = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8, Margin = new Thickness(0, 0, 0, WorkspaceMetrics.Space8) };
         helpHeader.Children.Add(_helpTitle);
         _helpClose = CloseLayerButton("GalleryHelpClose", () => SetHelp(false));
         helpHeader.Children.Add(_helpClose); Grid.SetColumn(_helpClose, 1);
@@ -532,7 +540,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         _helpPanel.Child = helpRoot;
         _helpPanel.HorizontalAlignment = HorizontalAlignment.Right;
         _helpPanel.VerticalAlignment = VerticalAlignment.Top;
-        _helpPanel.Margin = new Thickness(12, TopRowClearance, 12, 12); // below the top row of the way back and the star (kept below it: the help is also centred over the picture in narrow viewers)
+        _helpPanel.Margin = new Thickness(WorkspaceMetrics.GalleryFloatingInset, TopRowClearance, WorkspaceMetrics.GalleryFloatingInset, WorkspaceMetrics.GalleryFloatingInset); // below the top row of the way back and the star (kept below it: the help is also centred over the picture in narrow viewers)
         _helpPanel.MaxWidth = 390;
         _helpPanel.MaxHeight = 350;
         AutomationProperties.SetAutomationId(_viewport, "GalleryViewport");
@@ -560,13 +568,13 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         };
         _context.ReserveScrollGutter(postScroll, new Thickness(0, 0, WorkspaceMetrics.PanelScrollGutter, 0));
         CreateSidePanel(postScroll);
-        _body.Children.Add(_contextPanel); Grid.SetColumn(_contextPanel, 1);
+        _body.Children.Add(_contextPanel); Grid.SetColumn(_contextPanel, 1); Grid.SetRow(_contextPanel, 0); Grid.SetRowSpan(_contextPanel, 3);
         root.Children.Add(_close); // First child: first in the tab order, as the toolbar button was.
         GalleryControlTransfer.Track(_close, () => !_terminalRetirement);
         root.Children.Add(_body);
         _dockStack.Children.Add(_chrome);
         _dockStack.Children.Add(_infoOverlay);
-        root.Children.Add(_dockStack); Grid.SetRow(_dockStack, 1);
+        _body.Children.Add(_dockStack); Grid.SetColumn(_dockStack, 0); Grid.SetRow(_dockStack, 1);
         root.Children.Add(_helpPanel);
         root.Children.Add(_modeAnnouncement); // the mode's live region, at no size (GalleryViewer.Chrome.cs)
         AutomationProperties.SetLiveSetting(_pictureOnlyAnnouncement, AutomationLiveSetting.Polite);
@@ -1288,7 +1296,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         Grid.SetRow(_body, fallback ? 1 : 0);
         Grid.SetRow(_dockStack, fallback ? 2 : 1);
         // In the fallback row 0 lies above the picture and the way back is in the picture row, so the help needs no clearance there.
-        _helpPanel.Margin = fallback ? new Thickness(12) : new Thickness(12, TopRowClearance, 12, 12);
+        _helpPanel.Margin = fallback ? new Thickness(WorkspaceMetrics.GalleryFloatingInset) : new Thickness(WorkspaceMetrics.GalleryFloatingInset, TopRowClearance, WorkspaceMetrics.GalleryFloatingInset, WorkspaceMetrics.GalleryFloatingInset);
         ApplyOverlayPlacement();
     }
 

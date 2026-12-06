@@ -26,7 +26,13 @@ public static class WorkspaceMetrics
     internal const double InputHeight = 32;
     internal const double FilterChipHeight = 28;
     // Code mirrors of the Workspace.Space tokens for geometry computed before controls enter the visual tree.
-    internal const double Space4 = 4, Space8 = 8, Space12 = 12, Space16 = 16;
+    internal const double Space4 = 4, Space8 = 8, Space12 = 12, Space16 = 16, Space24 = 24;
+    /// <summary>Shared outer margin and gap between gallery picture, docked/overlaid side panel, and bottom dock/footer.</summary>
+    internal const double GalleryChromeGap = Space8;
+    /// <summary>Floating corner margin for picture-overlay controls (way back, badges, help panel, confirm card, top filmstrip).</summary>
+    internal const double GalleryFloatingInset = Space12;
+    /// <summary>Outer inset for the translucent bottom and right edge reveal handles.</summary>
+    internal const double GalleryEdgeHandleInset = Space4;
     internal const double MediaFirstInset = 8;
     internal const double MediaPanelSectionGap = 12;
     internal const double MediaFactLabelWidth = 120;

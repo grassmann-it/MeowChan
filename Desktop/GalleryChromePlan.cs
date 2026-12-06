@@ -81,14 +81,14 @@ internal sealed record GalleryChromePlan(bool Filmstrip, GalleryFilmstripDock Fi
 {
     /// <summary>From this viewer width on, every tool the view offers fits on the bar.</summary>
     internal const double WideWidth = 1280;
-    /// <summary>Below this width the labelled controls show only their icons (GalleryViewer.CompactToolbarWidth) and two tools leave the bar.</summary>
+    /// <summary>Single source of truth: below this width the labelled controls show only their icons and two tools leave the bar (forwarded by <see cref="GalleryViewer.CompactToolbarWidth"/>).</summary>
     internal const double CompactWidth = 1100;
-    /// <summary>Below this width every tool with a menu row leaves the bar, apart from an active slideshow's toggle.</summary>
+    /// <summary>Single source of truth: below this width every tool with a menu row leaves the bar (apart from an active slideshow's toggle) and the side panel overlays the picture (forwarded by <see cref="GalleryViewer.CompactPostWidth"/>).</summary>
     internal const double NarrowWidth = 900;
     /// <summary>Below this width the 1:1 button leaves the bar (its key stays). The way back has no stage of its own: it shows only its arrow where its measured label no longer fits (<see cref="GalleryBackLabel"/>).</summary>
     internal const double TinyWidth = 640;
     internal const double MenuToolsWidth = 760;
-    /// <summary>Below this viewer height the filmstrip stays away (GalleryViewer.FilmstripMinimumHeight).</summary>
+    /// <summary>Single source of truth: below this viewer height the filmstrip stays away (forwarded by <see cref="GalleryViewer.FilmstripMinimumHeight"/>).</summary>
     internal const double FilmstripMinimumHeight = 420;
 
     /// <summary>
