@@ -7222,14 +7222,15 @@
     "budgets.photoHashCacheMiBHint": "Tamanho máximo em disco do banco de dados local derivado de semelhança de fotos neste perfil; os arquivos de mídia originais não são afetados. Padrão: {0} MiB. Faixa: {1}–{2} MiB.",
     "settings.effects": "Efeitos",
     "settings.viewerBackdrop": "Fundo do visualizador",
-    "settings.viewerBackdrop.hint": "Escolhe se o visualizador da galeria mantém faixas em cor sólida ou as preenche com uma cópia desfocada e escurecida da mídia atual. O visualizador e o vídeo permanecem sempre opacos.",
+    "settings.viewerBackdrop.hint": "Escolhe se o visualizador da galeria mantém faixas em cor sólida, as preenche com uma cópia desfocada ou irradia um brilho ambiente além das bordas da mídia. O visualizador e o vídeo permanecem sempre opacos.",
     "settings.viewerBackdrop.solid": "Cor sólida",
     "settings.viewerBackdrop.blurredMedia": "Mídia desfocada",
-    "settings.viewerBackdropIntensity": "Intensidade do desfoque",
-    "settings.viewerBackdropIntensity.hint": "Intensidade do fundo desfocado nas faixas do visualizador (padrão {0} %, {1}–{2} %; 0 % oculta o efeito).",
+    "settings.viewerBackdrop.ambient": "Brilho ambiente",
+    "settings.viewerBackdropIntensity": "Intensidade (desfoque / ambiente)",
+    "settings.viewerBackdropIntensity.hint": "Intensidade do fundo desfocado ou do brilho ambiente nas faixas do visualizador (padrão {0} %, {1}–{2} %; 0 % oculta o efeito; em temas claros o brilho ambiente é suavizado).",
     "settings.effects.disableOnBatteryOrRdp": "Desativar efeitos na bateria ou na área de trabalho remota",
     "settings.effects.disableOnBatteryOrRdp.hint": "Desativa automaticamente os efeitos visuais na bateria, no modo de economia de energia ou durante sessões de área de trabalho remota (RDP).",
-    "budgets.viewerBackdropCacheEntries": "Cache do fundo desfocado do visualizador",
-    "budgets.viewerBackdropCacheEntriesHint": "Número máximo de fundos desfocados mantidos na memória para troca rápida (padrão {0}, {1}–{2}; 0 desativa o cache)."
+    "budgets.viewerBackdropCacheEntries": "Cache do fundo do visualizador",
+    "budgets.viewerBackdropCacheEntriesHint": "Número máximo de fundos desfocados ou ambiente do visualizador mantidos na memória para troca rápida (padrão {0}, {1}–{2}; 0 desativa o cache)."
   }
 }

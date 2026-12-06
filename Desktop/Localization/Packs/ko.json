@@ -7083,14 +7083,15 @@
     "budgets.photoHashCacheMiBHint": "이 프로필에 저장되는 파생 로컬 사진 유사도 데이터베이스의 최대 디스크 크기입니다. 원본 미디어 파일에는 영향을 주지 않습니다. 기본값: {0} MiB. 범위: {1}–{2} MiB.",
     "settings.effects": "효과",
     "settings.viewerBackdrop": "뷰어 배경",
-    "settings.viewerBackdrop.hint": "갤러리 뷰어의 여백을 단색으로 유지할지, 현재 미디어를 흐리고 어둡게 처리한 사본으로 채울지 선택합니다. 뷰어와 동영상은 항상 불투명하게 유지됩니다.",
+    "settings.viewerBackdrop.hint": "갤러리 뷰어의 여백을 단색으로 유지할지, 현재 미디어를 흐린 배경으로 채울지, 미디어 가장자리 밖으로 퍼지는 앰비언트 글로우를 표시할지 선택합니다. 뷰어와 동영상은 항상 불투명하게 유지됩니다.",
     "settings.viewerBackdrop.solid": "단색",
     "settings.viewerBackdrop.blurredMedia": "흐린 미디어",
-    "settings.viewerBackdropIntensity": "흐림 강도",
-    "settings.viewerBackdropIntensity.hint": "뷰어 여백 영역의 흐린 배경 강도입니다(기본값 {0} %, {1}–{2} %, 0 %는 효과를 숨김).",
+    "settings.viewerBackdrop.ambient": "앰비언트 글로우",
+    "settings.viewerBackdropIntensity": "강도 (흐림 / 앰비언트)",
+    "settings.viewerBackdropIntensity.hint": "뷰어 여백 영역의 흐린 배경 또는 앰비언트 글로우 강도입니다(기본값 {0} %, {1}–{2} %, 0 %는 효과를 숨김, 밝은 테마에서는 앰비언트 글로우가 완화됨).",
     "settings.effects.disableOnBatteryOrRdp": "배터리 사용 또는 원격 데스크톱에서 효과 끄기",
     "settings.effects.disableOnBatteryOrRdp.hint": "배터리 전원 사용 중, 절전 모드 또는 원격 데스크톱(RDP) 세션 중에 시각 효과를 자동으로 끕니다.",
-    "budgets.viewerBackdropCacheEntries": "흐린 뷰어 배경 캐시",
-    "budgets.viewerBackdropCacheEntriesHint": "빠른 전환을 위해 메모리에 유지할 최대 흐린 배경 수입니다(기본값 {0}, {1}–{2}, 0은 캐시를 비활성화)."
+    "budgets.viewerBackdropCacheEntries": "뷰어 배경 캐시",
+    "budgets.viewerBackdropCacheEntriesHint": "빠른 전환을 위해 메모리에 유지할 최대 흐린·앰비언트 배경 수입니다(기본값 {0}, {1}–{2}, 0은 캐시를 비활성화)."
   }
 }

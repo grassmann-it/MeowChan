@@ -7083,14 +7083,15 @@
     "budgets.photoHashCacheMiBHint": "このプロファイル内の派生ローカル写真類似データベースの最大ディスクサイズです。元のメディアファイルには影響しません。既定: {0} MiB。範囲: {1}〜{2} MiB。",
     "settings.effects": "エフェクト",
     "settings.viewerBackdrop": "ビューアーの背景",
-    "settings.viewerBackdrop.hint": "ギャラリービューアーの余白を単色のままにするか、現在のメディアをぼかして暗くした画像で埋めるかを選択します。ビューアーと動画は常に不透明のままです。",
+    "settings.viewerBackdrop.hint": "ギャラリービューアーの余白を単色のままにするか、現在のメディアをぼかした背景で埋めるか、端から広がるアンビエントグローを表示するかを選択します。ビューアーと動画は常に不透明のままです。",
     "settings.viewerBackdrop.solid": "単色",
     "settings.viewerBackdrop.blurredMedia": "ぼかしたメディア",
-    "settings.viewerBackdropIntensity": "ぼかし強度",
-    "settings.viewerBackdropIntensity.hint": "ビューアー余白部分のぼかし背景の強さです（既定 {0} %、{1}〜{2} %、0 % で効果を非表示）。",
+    "settings.viewerBackdrop.ambient": "アンビエントグロー",
+    "settings.viewerBackdropIntensity": "強度（ぼかし／アンビエント）",
+    "settings.viewerBackdropIntensity.hint": "ビューアー余白部分のぼかし背景またはアンビエントグローの強さです（既定 {0} %、{1}〜{2} %、0 % で効果を非表示、ライトテーマではアンビエントグローを抑えます）。",
     "settings.effects.disableOnBatteryOrRdp": "バッテリー駆動時やリモートデスクトップ時にエフェクトを無効化",
     "settings.effects.disableOnBatteryOrRdp.hint": "バッテリー駆動時、省電力モード中、またはリモートデスクトップ（RDP）セッション中に視覚効果を自動的にオフにします。",
-    "budgets.viewerBackdropCacheEntries": "ぼかしビューアー背景キャッシュ",
-    "budgets.viewerBackdropCacheEntriesHint": "素早い切り替えのためにメモリ上に保持するぼかし背景の最大数です（既定 {0}、{1}〜{2}、0 でキャッシュを無効化）。"
+    "budgets.viewerBackdropCacheEntries": "ビューアー背景キャッシュ",
+    "budgets.viewerBackdropCacheEntriesHint": "素早い切り替えのためにメモリ上に保持するぼかし・アンビエント背景の最大数です（既定 {0}、{1}〜{2}、0 でキャッシュを無効化）。"
   }
 }

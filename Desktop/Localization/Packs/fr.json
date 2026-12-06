@@ -7216,14 +7216,15 @@
     "budgets.photoHashCacheMiBHint": "Taille disque maximale de la base de données locale dérivée de similarité photo dans ce profil ; les fichiers médias originaux restent intacts. Défaut : {0} MiB. Plage : {1}–{2} MiB.",
     "settings.effects": "Effets",
     "settings.viewerBackdrop": "Arrière-plan de la visionneuse",
-    "settings.viewerBackdrop.hint": "Choisit si la visionneuse conserve des bandes unies ou les remplit avec une copie floutée et assombrie du média actuel. La visionneuse et la vidéo restent toujours opaques.",
+    "settings.viewerBackdrop.hint": "Choisit si la visionneuse conserve des bandes unies, les remplit avec une copie floutée ou diffuse une lueur ambiante au-delà des bords du média. La visionneuse et la vidéo restent toujours opaques.",
     "settings.viewerBackdrop.solid": "Uni",
     "settings.viewerBackdrop.blurredMedia": "Média flouté",
-    "settings.viewerBackdropIntensity": "Intensité du flou",
-    "settings.viewerBackdropIntensity.hint": "Intensité de l’arrière-plan flouté dans les bandes de la visionneuse (défaut {0} %, {1}–{2} % ; 0 % masque l’effet).",
+    "settings.viewerBackdrop.ambient": "Lueur ambiante",
+    "settings.viewerBackdropIntensity": "Intensité (flou / lueur ambiante)",
+    "settings.viewerBackdropIntensity.hint": "Intensité de l’arrière-plan flouté ou de la lueur ambiante dans les bandes de la visionneuse (défaut {0} %, {1}–{2} % ; 0 % masque l’effet ; la lueur ambiante est atténuée en thème clair).",
     "settings.effects.disableOnBatteryOrRdp": "Désactiver les effets sur batterie ou Bureau à distance",
     "settings.effects.disableOnBatteryOrRdp.hint": "Désactive automatiquement les effets visuels sur batterie, en mode économie d’énergie ou lors d’une session Bureau à distance (RDP).",
-    "budgets.viewerBackdropCacheEntries": "Cache d’arrière-plan flouté de la visionneuse",
-    "budgets.viewerBackdropCacheEntriesHint": "Nombre maximal d’arrière-plans floutés conservés en mémoire pour un changement rapide (défaut {0}, {1}–{2} ; 0 désactive le cache)."
+    "budgets.viewerBackdropCacheEntries": "Cache d’arrière-plan de la visionneuse",
+    "budgets.viewerBackdropCacheEntriesHint": "Nombre maximal d’arrière-plans floutés ou ambiants conservés en mémoire pour un changement rapide (défaut {0}, {1}–{2} ; 0 désactive le cache)."
   }
 }

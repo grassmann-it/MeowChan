@@ -7288,14 +7288,15 @@
     "budgets.photoHashCacheMiBHint": "Maximální velikost odvozené místní databáze podobnosti fotografií na disku v tomto profilu; původní mediální soubory zůstávají nedotčeny. Výchozí: {0} MiB. Rozsah: {1}–{2} MiB.",
     "settings.effects": "Efekty",
     "settings.viewerBackdrop": "Pozadí prohlížeče",
-    "settings.viewerBackdrop.hint": "Určuje, zda prohlížeč galerie ponechá jednobarevné okraje, nebo je vyplní rozmazanou a ztmavenou kopií aktuálního média. Prohlížeč i video zůstávají vždy neprůhledné.",
+    "settings.viewerBackdrop.hint": "Určuje, zda prohlížeč galerie ponechá jednobarevné okraje, vyplní je rozmazanou kopií, nebo kolem okrajů média rozptýlí okolní barevnou záři. Prohlížeč i video zůstávají vždy neprůhledné.",
     "settings.viewerBackdrop.solid": "Jednobarevné",
     "settings.viewerBackdrop.blurredMedia": "Rozmazané médium",
-    "settings.viewerBackdropIntensity": "Intenzita rozmazání",
-    "settings.viewerBackdropIntensity.hint": "Síla rozmazaného pozadí prohlížeče v oblasti okrajů (výchozí {0} %, {1}–{2} %; 0 % efekt skryje).",
+    "settings.viewerBackdrop.ambient": "Okolní záře",
+    "settings.viewerBackdropIntensity": "Intenzita (rozmazání / okolní záře)",
+    "settings.viewerBackdropIntensity.hint": "Síla rozmazaného pozadí nebo okolní záře v oblasti okrajů prohlížeče (výchozí {0} %, {1}–{2} %; 0 % efekt skryje; ve světlém motivu je okolní záře ztlumená).",
     "settings.effects.disableOnBatteryOrRdp": "Vypnout efekty při napájení z baterie nebo přes RDP",
     "settings.effects.disableOnBatteryOrRdp.hint": "Automaticky vypne vizuální efekty při napájení z baterie, v úsporném režimu nebo během relací vzdálené plochy (RDP).",
-    "budgets.viewerBackdropCacheEntries": "Mezipaměť rozmazaného pozadí prohlížeče",
-    "budgets.viewerBackdropCacheEntriesHint": "Maximální počet rozmazaných pozadí uchovávaných v paměti pro rychlé přepínání (výchozí {0}, {1}–{2}; 0 vypne mezipaměť)."
+    "budgets.viewerBackdropCacheEntries": "Mezipaměť pozadí prohlížeče",
+    "budgets.viewerBackdropCacheEntriesHint": "Maximální počet rozmazaných nebo ambientních pozadí prohlížeče uchovávaných v paměti pro rychlé přepínání (výchozí {0}, {1}–{2}; 0 vypne mezipaměť)."
   }
 }
