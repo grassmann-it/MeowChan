@@ -87,6 +87,8 @@ public partial class App : Application
         {
             // D1: every window that opens follows the motion policy (class motion-off); the saved setting arrives with the main window.
             MeowChan.Desktop.Motion.MotionPolicy.Install();
+            // FX-11: opt-in elevation shadows and focus/hover glow (off by default, suppressed on battery/RDP/high-contrast/fullscreen).
+            MeowChan.Desktop.Theming.DesignEffectsPolicy.Install();
             // Esc closes every light-dismiss popup that has no Esc of its own (keyboard-only use, 16.11.2026).
             MeowChan.Desktop.Controls.PopupEscape.Install();
             WindowChrome.LogStartup();

@@ -106,6 +106,7 @@ public partial class MainWindow : Window
                 Application.Current.RequestedThemeVariant = ThemePreference.Variant(_config);
             }
             MeowChan.Desktop.Motion.MotionPolicy.SetSetting(_config.Animations);
+            MeowChan.Desktop.Theming.DesignEffectsPolicy.SetSettings(_config.ElevationAndFocusGlow, _config.DisableEffectsOnBatteryOrRdp);
             // After the saved theme, so the first logo decoded is the one shown. The header has one
             // theme-appropriate cat; the About window owns the documentation/credits pair.
             ThemeLogo.Follow(this);
@@ -1357,6 +1358,7 @@ public partial class MainWindow : Window
             });
         if (OperatingSystem.IsWindows()) RefreshTrayMenuIcons();
         MeowChan.Desktop.Motion.MotionPolicy.SetSetting(_config.Animations);
+        MeowChan.Desktop.Theming.DesignEffectsPolicy.SetSettings(_config.ElevationAndFocusGlow, _config.DisableEffectsOnBatteryOrRdp);
         Texts.SetLanguage(_config.Language);
         NotifyThemeContrastFallback(applied);
         ApplyWorkspacePreferences();
