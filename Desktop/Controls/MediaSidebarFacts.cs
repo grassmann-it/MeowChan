@@ -2,7 +2,10 @@ using System;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Input.Platform;
+using Avalonia.Interactivity;
 using Avalonia.Media;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
@@ -15,23 +18,46 @@ internal sealed class MediaSidebarFacts : Grid
     private sealed class Field : Grid
     {
         internal TextBlock Label { get; } = new() { Classes = { "workspace-meta" }, MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis };
-        private readonly SelectableTextBlock _value = new() { Classes = { "media-fact-value" }, MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis };
+        private readonly SelectableTextBlock _value = new() { Classes = { "media-fact-value", "tnum" }, MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis, Background = Brushes.Transparent, Focusable = true, IsTabStop = true };
         private readonly MenuItem _copy = new() { Name = "MediaFactCopy", Icon = CommandBindings.IconFromKey(CommandCatalog.Get("diagnostics.copy").Icon, deferMask: true) };
 
         internal Field(string id)
         {
             ColumnDefinitions = new ColumnDefinitions("Auto,*");
-            ColumnSpacing = 4;
+            ColumnSpacing = WorkspaceMetrics.Space4;
             Children.Add(Label);
             SetColumn(_value, 1);
             AutomationProperties.SetAutomationId(_value, "ReaderMediaSidebarFact" + id);
             Children.Add(_value);
             _value.ContextMenu = new ContextMenu { Items = { _copy } };
-            _copy.Click += (_, _) => OpenActions.Start(async () =>
+            _copy.Click += (_, _) => OpenActions.Start(() => MenuClipboard.CopyAsync(_value, _value.Text ?? ""), "diagnostics.copy");
+            _value.DetachedFromVisualTree += (_, _) => _value.ContextMenu?.Close();
+            IPointer? controlClick = null;
+            _value.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
             {
-                if (TopLevel.GetTopLevel(this)?.Clipboard is { } clipboard)
-                    await clipboard.SetTextAsync(_value.Text ?? "");
-            }, "diagnostics.copy");
+                if (!ContextClick.IsMacControlPress(e, _value)) return;
+                controlClick = e.Pointer;
+                e.Pointer.Capture(_value);
+                e.Handled = true;
+            }, RoutingStrategies.Tunnel);
+            _value.PointerCaptureLost += (_, _) => controlClick = null;
+            _value.AddHandler(InputElement.PointerReleasedEvent, (_, e) =>
+            {
+                if (e.Pointer != controlClick || e.InitialPressMouseButton != MouseButton.Left) return;
+                controlClick = null;
+                e.Pointer.Capture(null);
+                e.Handled = true;
+                if (new Rect(_value.Bounds.Size).Contains(e.GetPosition(_value))) _value.ContextMenu?.Open(_value);
+            }, RoutingStrategies.Tunnel);
+            _value.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+            {
+                if (!ContextClick.IsKey(e)) return;
+                _value.ContextMenu!.Placement = PlacementMode.BottomEdgeAlignedLeft;
+                _value.ContextMenu.Open(_value);
+                ContextClick.ConsumeOpeningKeyRelease(_value.ContextMenu, e.Key);
+                e.Handled = true;
+            }, RoutingStrategies.Tunnel);
+            _value.ContextMenu.Closed += (_, _) => _value.ContextMenu.Placement = PlacementMode.Pointer;
         }
 
         internal string? Value { get; private set; }
@@ -56,8 +82,8 @@ internal sealed class MediaSidebarFacts : Grid
     internal MediaSidebarFacts()
     {
         Name = "ReaderMediaSidebarFacts";
-        ColumnSpacing = 12;
-        RowSpacing = 4;
+        ColumnSpacing = WorkspaceMetrics.Space12;
+        RowSpacing = WorkspaceMetrics.Space4;
         foreach (Field field in _fields) Children.Add(field);
         for (int row = 0; row < _separators.Length; ++row)
         {
@@ -102,13 +128,13 @@ internal sealed class MediaSidebarFacts : Grid
             _columns = columns;
             ColumnDefinitions = columns switch { 3 => new("*,*,*"), 2 => new("*,*"), _ => new("Auto,Auto,*") };
             RowDefinitions = columns == 2 ? new("Auto,Auto,Auto") : new("Auto,Auto");
-            ColumnSpacing = columns == 1 ? 4 : 12;
+            ColumnSpacing = columns == 1 ? WorkspaceMetrics.Space4 : WorkspaceMetrics.Space12;
             for (int i = 0; i < _fields.Length; ++i)
             {
                 var field = _fields[i];
                 bool narrow = columns == 1;
                 field.Label.IsVisible = !narrow;
-                field.ColumnSpacing = narrow ? 0 : 4;
+                field.ColumnSpacing = narrow ? 0 : WorkspaceMetrics.Space4;
                 if (narrow) field.ColumnDefinitions[0].Width = new GridLength(0);
                 SetRow(field, narrow ? i < 2 ? 0 : 1 : i / columns);
             }
