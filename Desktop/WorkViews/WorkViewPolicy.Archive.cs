@@ -17,6 +17,9 @@ public static partial class WorkViewPolicy
         new("archive.header.transfer-export", WorkViewPage.Archive, WorkViewKind.Action, Overflow, Overflow, Direct, "archive.transfer-export", OverflowOrder: 15),
         new("archive.header.cleanup", WorkViewPage.Archive, WorkViewKind.Action, Overflow, Overflow, Direct, "archive.cleanup", OverflowOrder: 20),
         new("archive.header.refresh", WorkViewPage.Archive, WorkViewKind.Action, Overflow, Direct, Direct, "archive.refresh", OverflowOrder: 30),
+        // A-AR: the page's administrative actions live in the "Archive …" page menu. The ids above stay valid for
+        // saved toolbar layouts and shortcuts; the menu itself is mandatory and always reachable.
+        Same("archive.header.menu", WorkViewPage.Archive, WorkViewKind.Action, Required),
         // The search field is the core task; the scope chip is only needed once the scope is not Text (R6 shows it then).
         // Without the chip the field still opens the scope menu with Alt+Down / F4.
         Same("archive.search.field", WorkViewPage.Archive, WorkViewKind.Element, Required),
@@ -39,8 +42,11 @@ public static partial class WorkViewPolicy
         new("archive.filters.zone", WorkViewPage.Archive, WorkViewKind.Element, Overflow, Overflow, Direct),
         // The "More filters" section itself: closed whenever a view is entered; shown only while a field sits in it.
         Same("archive.filters.more", WorkViewPage.Archive, WorkViewKind.Section, Collapsed),
-        // Results bar: "media of the matching threads" stays direct in every view; the pager and range line are data (P).
+        // Results bar: the "Hits …" menu and the view selector stay direct in every view; the pager and range line are data (P).
         Same("archive.results.bar", WorkViewPage.Archive, WorkViewKind.Element, Required),
+        Same("archive.results.menu", WorkViewPage.Archive, WorkViewKind.Action, Required),
+        Same("archive.results.view", WorkViewPage.Archive, WorkViewKind.Element, Required),
+        Same("archive.results.count", WorkViewPage.Archive, WorkViewKind.Element, Required),
         Same("archive.results.gallery", WorkViewPage.Archive, WorkViewKind.Action, Direct, "gallery.open-results"),
         new("archive.results.layout-list", WorkViewPage.Archive, WorkViewKind.Action, Required, Required, Required, OverflowOrder: 10),
         new("archive.results.layout-table", WorkViewPage.Archive, WorkViewKind.Action, Required, Required, Required, OverflowOrder: 20),

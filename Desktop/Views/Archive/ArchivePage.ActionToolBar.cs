@@ -92,6 +92,199 @@ public partial class ArchivePage
         }
     }
 
+    // A-AR: the page and hits menus replace the always-visible administrative/result actions. The old buttons stay in their
+    // toolbars as command/shortcut executors and for saved layouts; a person who explicitly put one back on the bar keeps it there.
+    private static bool PinnedToBar(string barKey, string id) =>
+        ToolbarCustomization.Current.For(barKey).ChoiceOf(id)?.Placement == ToolbarPlacement.Bar;
+
+    private bool InPageMenu(string id) => !PinnedToBar("ArchiveHeaderActions", id);
+    private bool InResultsMenu(string id) => !PinnedToBar("ArchiveResultActions", id);
+
+    private void ApplyArchivePageMenu()
+    {
+        string label = Texts.T("nav.archive") + " …";
+        if (!Equals(ArchivePageMenu.Content, label)) ArchivePageMenu.Content = label;
+        CommandBindings.EnsureIconBeforeText(ArchivePageMenu, "more-horizontal");
+        ToolTip.SetTip(ArchivePageMenu, Texts.T("workview.more"));
+        AutomationProperties.SetName(ArchivePageMenu, Texts.T("nav.archive"));
+        AutomationProperties.SetHelpText(ArchivePageMenu, Texts.T("workview.more"));
+    }
+
+    private void ApplyArchiveResultsMenu()
+    {
+        string label = Texts.T("export.scope.results") + " …";
+        if (!Equals(ArchiveResultsMenu.Content, label)) ArchiveResultsMenu.Content = label;
+        CommandBindings.EnsureIconBeforeText(ArchiveResultsMenu, "more-horizontal");
+        ToolTip.SetTip(ArchiveResultsMenu, Texts.T("export.resultsScope"));
+        AutomationProperties.SetName(ArchiveResultsMenu, Texts.T("export.scope.results"));
+        AutomationProperties.SetHelpText(ArchiveResultsMenu, Texts.T("export.resultsScope"));
+    }
+
+    private bool _viewSelectorUpdating;
+
+    private void UpdateArchiveViewSelector()
+    {
+        ComboBox selector = ArchiveViewSelector;
+        _viewSelectorUpdating = true;
+        try
+        {
+            string[] items = { Texts.T("gallery.list"), Texts.T("gallery.table") };
+            if (selector.ItemsSource is not string[] current || !current.SequenceEqual(items))
+                selector.ItemsSource = items;
+            int index = _archiveLayout == "Table" ? 1 : 0;
+            if (selector.SelectedIndex != index) selector.SelectedIndex = index;
+            bool split = CanShowArchivePreviewBesideList;
+            selector.IsVisible = split;
+            ArchiveLayoutList.IsVisible = !split;
+            ArchiveLayoutTable.IsVisible = !split;
+            bool table = _archiveLayout == "Table";
+            // In the 330-dip split the column chooser lives in the hits menu; keep the button logically present
+            // (omitted, not invisible) so its shortcut still routes, unless the person pinned it back on the bar.
+            ArchiveThreadColumnsButton.IsVisible = table;
+            ActionToolBar.SetOmitted(ArchiveThreadColumnsButton, table && split
+                && !PinnedToBar("ArchiveResultActions", "archive.results.columns"));
+            string name = Texts.T("gallery.list") + " / " + Texts.T("gallery.table");
+            AutomationProperties.SetName(selector, name);
+            ToolTip.SetTip(selector, name);
+        }
+        finally { _viewSelectorUpdating = false; }
+    }
+
+    private void UpdateArchiveResultsCount()
+    {
+        ArchiveResultsCount.Text = Texts.Count("downloads.searchCount", _listTotal);
+        ArchiveResultsCount.IsVisible = _listLoaded;
+    }
+
+    private async void OnArchiveViewSelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (_viewSelectorUpdating || _ended || ArchiveViewSelector.SelectedIndex is not (0 or 1)) return;
+        string layout = ArchiveViewSelector.SelectedIndex == 1 ? "Table" : "List";
+        if (_archiveLayout == layout) return;
+        ArchiveLayoutPreference = layout;
+        RestoreArchiveSelection(ArchiveVisibleRows);
+        await PersistArchiveViewAsync();
+    }
+
+    private void OnArchivePageMenuClick(object? sender, RoutedEventArgs e)
+    {
+        if (_ended || sender is not Button button) return;
+        if (PopupToggle.ConsumeActivation(button)) return;
+        if (BuildArchivePageMenu() is not { } menu) return;
+        menu.Placement = PlacementMode.BottomEdgeAlignedRight;
+        button.ContextMenu = menu;
+        PopupToggle.Track(button, menu);
+        menu.Closed += (_, _) => { if (ReferenceEquals(button.ContextMenu, menu)) button.ContextMenu = null; };
+        menu.Open(button);
+    }
+
+    private void OnArchiveResultsMenuClick(object? sender, RoutedEventArgs e)
+    {
+        if (_ended || sender is not Button button) return;
+        if (PopupToggle.ConsumeActivation(button)) return;
+        if (BuildArchiveResultsMenu() is not { } menu) return;
+        menu.Placement = PlacementMode.BottomEdgeAlignedLeft;
+        button.ContextMenu = menu;
+        PopupToggle.Track(button, menu);
+        menu.Closed += (_, _) => { if (ReferenceEquals(button.ContextMenu, menu)) button.ContextMenu = null; };
+        menu.Open(button);
+    }
+
+    private ContextMenu? BuildArchivePageMenu()
+    {
+        ContextMenuBuilder builder = new ContextMenuBuilder().Named(Texts.T("nav.archive"));
+        if (InPageMenu("archive.header.post-link"))
+            AddPageCommand(builder, "archive.post-link", () => CanOpenPostLink,
+                () => OnArchivePostLinkClick(ArchivePageMenu, new RoutedEventArgs()));
+        if (InPageMenu("archive.header.transfer-preview"))
+            AddPageCommand(builder, "archive.transfer-preview", () => CanOpenTransferPreview,
+                () => _ = OpenTransferPreviewAsync());
+        if (InPageMenu("archive.header.transfer-export"))
+            AddPageCommand(builder, "archive.transfer-export", () => CanOpenTransferExport,
+                () => _ = OpenTransferExportAsync());
+        builder.Section();
+        if (InPageMenu("archive.header.refresh"))
+            AddPageCommand(builder, "archive.refresh", () => CanRead && !_busy && !_ended && !IsFilenameSearchOpen,
+                () => _ = ActivateAsync());
+        if (InPageMenu("archive.header.cleanup"))
+            AddPageCommand(builder, "archive.cleanup", CanOpenArchiveCleanup,
+                () => _ = OpenArchiveCleanupAsync());
+        return builder.Build();
+    }
+
+    private void ClosePageMenuAnd(Action invoke)
+    {
+        if (ArchivePageMenu.ContextMenu is { } menu) menu.Close();
+        invoke();
+    }
+
+    private void CloseResultsMenuAnd(Action invoke)
+    {
+        if (ArchiveResultsMenu.ContextMenu is { } menu) menu.Close();
+        invoke();
+    }
+
+    private void AddPageCommand(ContextMenuBuilder builder, string id, Func<bool> available, Action invoke)
+    {
+        builder.Command(id, () => ClosePageMenuAnd(invoke), available(), available() ? null : Texts.T("archive.command.busy"),
+            availableWhen: available, reasonWhen: () => available() ? null : Texts.T("archive.command.busy"));
+    }
+
+    private ContextMenu? BuildArchiveResultsMenu()
+    {
+        ContextMenuBuilder builder = new ContextMenuBuilder().Named(Texts.T("export.scope.results"));
+        if (InResultsMenu("archive.results.gallery"))
+            AddResultsCommand(builder, "gallery.open-results", () => ResultActionsReady && _listTotal > 0,
+                () => _ = OpenResultsGalleryAsync(ArchiveResultsMenu));
+        if (InResultsMenu("archive.results.open-in-media"))
+            AddResultsCommand(builder, "archive.open-results-in-media", () => CanOpenResultsInMedia,
+                () => _ = OpenResultsInMediaAsync());
+        if (InResultsMenu("archive.results.export"))
+            AddResultsCommand(builder, "export.open-all-results-html-dialog", () => CanExportResults,
+                () => _ = OpenExportForAllResultsAsync(ArchiveResultsMenu),
+                () => Texts.Count("export.resultsAction", _listTotal));
+        if (InResultsMenu("archive.results.saved-searches"))
+            AddResultsCommand(builder, "archive.saved-searches.save-current",
+                () => CanOpenSavedSearches() && CanSaveCurrentSearch, () => RunSavedSearchMenu(true));
+        bool saved = InResultsMenu("archive.results.saved-searches")
+            || InResultsMenu("archive.results.reader-groups")
+            || InResultsMenu("archive.results.bookmarks")
+            || InResultsMenu("archive.results.favorites");
+        if (saved)
+        {
+            builder.Section();
+            builder.GroupHeading("archive.results.saved-heading", Texts.T("downloads.watcher.finding.Local"));
+            if (InResultsMenu("archive.results.saved-searches"))
+                AddResultsCommand(builder, "archive.saved-searches.open-manager",
+                    CanOpenSavedSearches, () => RunSavedSearchMenu(false));
+            if (InResultsMenu("archive.results.reader-groups"))
+                AddResultsCommand(builder, "reader-groups.open-manager", () => ArchiveReaderGroups.IsEnabled,
+                    () => { if (!IsFilenameSearchOpen) _ = OpenReaderGroupsRequested?.Invoke(ArchiveResultsMenu); });
+            if (InResultsMenu("archive.results.bookmarks"))
+                AddResultsCommand(builder, "post-bookmarks.open-manager",
+                    () => !_ended && !IsFilenameSearchOpen && _available && OpenPostBookmarks != null,
+                    () => { if (!IsFilenameSearchOpen) OpenPostBookmarks?.Invoke(); });
+            if (InResultsMenu("archive.results.favorites"))
+                AddResultsCommand(builder, "favorites.open", () => ResultActionsReady,
+                    () => _ = OpenFavoritesOverviewAsync());
+        }
+        if (_archiveLayout == "Table" && CanShowArchivePreviewBesideList && InResultsMenu("archive.results.columns"))
+        {
+            builder.Section();
+            AddResultsCommand(builder, "table.choose-columns", () => !_ended,
+                () => OnArchiveColumnsClick(ArchiveResultsMenu, new RoutedEventArgs()));
+        }
+        return builder.Build();
+    }
+
+    private void AddResultsCommand(ContextMenuBuilder builder, string id, Func<bool> available, Action invoke,
+        Func<string>? label = null)
+    {
+        builder.Command(id, () => CloseResultsMenuAnd(invoke), available(), available() ? null : Texts.T("archive.command.busy"),
+            label: label?.Invoke(), availableWhen: available,
+            reasonWhen: () => available() ? null : Texts.T("archive.command.busy"), labelWhen: label);
+    }
+
     // The original action remains the semantic origin, but a closed overflow
     // has no focusable window presentation. Resolve at return time after layout
     // or mode changes, without reopening the popup or executing any action.
@@ -109,6 +302,15 @@ public partial class ArchivePage
     internal Control? ActionOriginFocusTarget(Control? origin)
     {
         if (origin == null) return null;
+        // A-AR: the two menu buttons are stable anchors; their actions return focus to the menu that opened them.
+        if (ReferenceEquals(origin, ArchivePageMenu)) return ArchivePageMenu;
+        if (ReferenceEquals(origin, ArchiveResultsMenu)) return ArchiveResultsMenu;
+        // A-AR: an administrative action that lives in the page menu (its legacy button is omitted) returns there.
+        if (origin is Button && !origin.IsEffectivelyVisible
+            && (ReferenceEquals(origin, ArchivePostLinkOpen) || ReferenceEquals(origin, ArchiveTransferPreview)
+                || ReferenceEquals(origin, ArchiveTransferExport) || ReferenceEquals(origin, ArchiveCleanupOpen)
+                || ReferenceEquals(origin, RefreshArchiveButton)))
+            return ArchivePageMenu;
         // Resolve against item membership even when the button is parked outside the visual tree.
         if (origin is Button)
         {
@@ -213,6 +415,23 @@ public partial class ArchivePage
                 AutomationProperties.SetHelpText(button, tip);
             }
         }
+        // A-AR: the default place of the former result actions is the hits menu. A layout that explicitly puts one
+        // back on the bar wins (R15); everything else is omitted from the bar and from its More.
+        foreach (var (control, id) in new (Control, string)[]
+        {
+            (ArchiveResultsGallery, "archive.results.gallery"),
+            (ArchiveResultsOpenInMedia, "archive.results.open-in-media"),
+            (ArchiveFavoritesOverview, "archive.results.favorites"),
+            (ArchiveResultsExport, "archive.results.export"),
+            (ArchiveSavedSearches, "archive.results.saved-searches"),
+            (ArchiveReaderGroups, "archive.results.reader-groups"),
+        })
+            ActionToolBar.SetOmitted(control, !PinnedToBar("ArchiveResultActions", id));
+        if (this.FindControl<Button>("ArchivePostBookmarks") is { } bookmarks)
+            ActionToolBar.SetOmitted(bookmarks, !PinnedToBar("ArchiveResultActions", "archive.results.bookmarks"));
+        ApplyArchiveResultsMenu();
+        UpdateArchiveViewSelector();
+        UpdateArchiveResultsCount();
         AutomationProperties.SetName(toolbar, Texts.T("nav.archive"));
         toolbar.RefreshOverflowLabel();
         if (placementChanged) toolbar.InvalidateMeasure();
