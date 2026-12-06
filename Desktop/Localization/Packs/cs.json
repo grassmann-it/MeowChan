@@ -3540,6 +3540,7 @@
     "urltext.export.choosing": "Vybírá se nový místní soubor… Stávající soubory nebudou přepsány.",
     "urltext.export.writing": "Ukládá se potvrzená adresa URL stránky… Zrušení po zahájení zápisu je jen orientační; soubor může zůstat.",
     "urltext.export.canceling": "Zrušení vyžádáno; čeká se na výsledek zápisu. Soubor může zůstat, nebo se uložení ještě dokončí.",
+    "urltext.export.cancelingPicker": "Zrušení vyžádáno; čeká se na zavření dialogu pro výběr souboru.",
     "urltext.export.saved": "Soubor s adresou URL stránky byl uložen. Dostupnost stránky ani podpora v cílovém programu nebyly ověřeny.",
     "urltext.export.canceled": "Export zrušen před vytvořením souboru; nic nebylo zapsáno.",
     "urltext.export.partialRetained": "Uložení se nedokončilo. Může zůstat neúplný soubor; nebyl automaticky smazán. Před dalším pokusem zkontrolujte zvolený cíl.",

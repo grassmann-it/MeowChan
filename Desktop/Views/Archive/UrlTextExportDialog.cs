@@ -23,7 +23,7 @@ internal sealed class UrlTextExportOperation : IDisposable
     private readonly Func<Task<string?>> _choose;
     private readonly Func<ArchiveUrlTextExportPlan, string, CancellationToken, Task<UrlTextExportFileWriteResult>> _write;
     private readonly CancellationTokenSource _lifetime;
-    private bool _started, _ended, _canceling;
+    private bool _started, _ended, _canceling, _writeStarted;
     internal Task Completion { get; private set; } = Task.CompletedTask;
     internal string StatusKey { get; private set; } = "urltext.export.scope";
     internal UrlTextExportFileWriteResult? Result { get; private set; }
@@ -47,15 +47,14 @@ internal sealed class UrlTextExportOperation : IDisposable
         _started = true;
         return Completion = RunAsync();
     }
-    private void Status(string key)
+    private void Status(string key, bool canceling = false)
     {
         StatusKey = "urltext.export." + key;
-        if (key != "canceling") _canceling = false;
+        _canceling = canceling;
         if (!_ended) Changed?.Invoke();
     }
     private async Task RunAsync()
     {
-        bool writeStarted = false;
         try
         {
             Status("choosing");
@@ -67,7 +66,7 @@ internal sealed class UrlTextExportOperation : IDisposable
             // Changed callbacks cannot authorize a write after cancellation.
             if (_ended) return;
             if (_lifetime.IsCancellationRequested) { Status("canceled"); return; }
-            writeStarted = true;
+            _writeStarted = true;
             var result = await _write(_plan, target, _lifetime.Token);
             Result = result; // Reconcile even after close/cancellation; never touch stale UI.
             if (_ended) return;
@@ -90,13 +89,14 @@ internal sealed class UrlTextExportOperation : IDisposable
         }
         catch (OperationCanceledException)
         {
-            if (writeStarted) Result = new(UrlTextExportFileWriteStatus.PartialRetained, UrlTextExportFileWriteError.Canceled);
-            if (!_ended) Status(writeStarted ? "partialRetained" : "canceled");
+            if (_writeStarted) Result = new(UrlTextExportFileWriteStatus.PartialRetained, UrlTextExportFileWriteError.Canceled);
+            if (!_ended) Status(_writeStarted ? "partialRetained" : "canceled");
         }
         catch (Exception)
         {
-            if (writeStarted) Result = new(UrlTextExportFileWriteStatus.PartialRetained, UrlTextExportFileWriteError.IoFailure);
-            if (!_ended && !_lifetime.IsCancellationRequested) Status(writeStarted ? "partialRetained" : "error.target");
+            if (_writeStarted) Result = new(UrlTextExportFileWriteStatus.PartialRetained, UrlTextExportFileWriteError.IoFailure);
+            if (!_ended)
+                Status(_writeStarted ? "partialRetained" : _lifetime.IsCancellationRequested ? "canceled" : "error.target");
         }
     }
     // The plan still has a separate 1 MiB format ceiling. A larger writer budget does not lift that contract.
@@ -113,8 +113,7 @@ internal sealed class UrlTextExportOperation : IDisposable
     {
         if (!_started || _ended || Completion.IsCompleted) return false;
         if (_canceling) return true;
-        _canceling = true;
-        Status("canceling");
+        Status(_writeStarted ? "canceling" : "cancelingPicker", canceling: true);
         _lifetime.Cancel();
         return true;
     }
@@ -193,7 +192,8 @@ internal sealed class UrlTextExportDialog : Window, IAsyncDisposable
         Add("url", _plan.Url); Add("scope"); Add("excluded"); Add("privacy"); Add("noClient"); Add("availability");
         _save.Content = Texts.T("urltext.export.save");
         _save.IsEnabled = !_operation.Started && !_operation.Ended;
-        bool cancelAction = !_operation.Started || _operation.StatusKey is "urltext.export.choosing" or "urltext.export.writing" or "urltext.export.canceling";
+        bool cancelAction = !_operation.Started || _operation.IsCanceling
+            || _operation.StatusKey is "urltext.export.choosing" or "urltext.export.writing";
         _close.Content = Texts.T(cancelAction ? "urltext.export.cancel" : "action.close");
         _close.IsEnabled = !_operation.IsCanceling;
         AutomationProperties.SetName(_save, (string)_save.Content!);

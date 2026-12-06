@@ -3515,6 +3515,7 @@
     "urltext.export.choosing": "Scelta di un nuovo file locale… I file esistenti non verranno sovrascritti.",
     "urltext.export.writing": "Salvataggio dell’URL della pagina confermato… L’annullamento dopo l’inizio della scrittura è solo un tentativo; potrebbe restare un file.",
     "urltext.export.canceling": "Annullamento richiesto; in attesa dell’esito della scrittura. Potrebbe restare un file o il salvataggio potrebbe ancora completarsi.",
+    "urltext.export.cancelingPicker": "Annullamento richiesto; in attesa della chiusura della finestra di selezione del file.",
     "urltext.export.saved": "File con l’URL della pagina salvato. Raggiungibilità della pagina e supporto del programma di destinazione non sono stati verificati.",
     "urltext.export.canceled": "Esportazione annullata prima della creazione del file; nessun file è stato scritto.",
     "urltext.export.partialRetained": "Il salvataggio non è stato completato. Potrebbe restare un file incompleto; non è stato eliminato automaticamente. Controlla la destinazione scelta prima di riprovare.",

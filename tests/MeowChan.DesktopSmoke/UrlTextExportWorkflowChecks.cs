@@ -182,6 +182,7 @@ internal static class UrlTextExportWorkflowChecks
                 }
             }
             Require(readers == 0 && shows == 4 && choosers == 2 && writes == 2, "Unexpected boundary totals.");
+            await CheckCancellationFaultsAsync(nativeWindow);
             Console.WriteLine("SMOKE URLTEXT_NATIVE_GP53 COMPLETE injected-chooser; NOT OS-savepicker; retained=" + root);
         }
         finally
@@ -190,6 +191,68 @@ internal static class UrlTextExportWorkflowChecks
             await page.UrlTextExportTask;
             nativeWindow.Close();
             Texts.SetLanguage(language);
+        }
+    }
+
+    private static async Task CheckCancellationFaultsAsync(Window owner)
+    {
+        ResourceId id = new("4chan", "g", "123");
+        var summary = new ArchiveThreadSummary(id, "https://boards.4chan.org/g/thread/123", "Synthetic offline summary",
+            "", ThreadSourceState.Archived, false, DateTimeOffset.UnixEpoch, null, 1, 1);
+        var plan = ArchiveUrlTextExportPlan.TryCreate(id, summary, out _)!;
+        foreach (bool failWriter in new[] { true, false })
+        {
+            string phase = failWriter ? "writer" : "picker";
+            var picker = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var writer = new TaskCompletionSource<UrlTextExportFileWriteResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+            int writes = 0;
+            CancellationToken writeToken = default;
+            var dialog = new UrlTextExportDialog(plan,
+                () => failWriter ? Task.FromResult<string?>("synthetic-target") : picker.Task,
+                (_, _, token) => { writes++; writeToken = token; return writer.Task; }, default);
+            Task? shown = null;
+            try
+            {
+                shown = dialog.ShowDialog(owner);
+                await WaitAsync(() => dialog.IsVisible && owner.OwnedWindows.Contains(dialog), "cancel " + phase);
+                var save = Named<Button>(dialog, "UrlTextExportSave");
+                var close = Named<Button>(dialog, "UrlTextExportClose");
+                var status = Named<TextBlock>(dialog, "UrlTextExportStatus");
+                Require(save.IsEffectivelyVisible && save.IsEffectivelyEnabled, phase + ": Save not actionable.");
+                SmokeActionClick.Execute(save);
+                Require(writes == (failWriter ? 1 : 0) && !dialog.Operation.Completion.IsCompleted
+                    && close.IsEffectivelyVisible && close.IsEffectivelyEnabled
+                    && Equals(close.Content, Texts.T("urltext.export.cancel")), phase + ": not waiting with Cancel available.");
+                SmokeActionClick.Execute(close);
+                Require(dialog.IsVisible && !close.IsEffectivelyEnabled && !dialog.Operation.Completion.IsCompleted
+                    && (!failWriter || writeToken.IsCancellationRequested), phase + ": cancellation did not wait for the pending operation.");
+                string? pendingText = status.Text;
+
+                var failure = new IOException("Synthetic fault after cancellation");
+                if (failWriter) writer.SetException(failure);
+                else picker.SetException(failure);
+                await dialog.Operation.Completion.WaitAsync(TimeSpan.FromSeconds(20));
+
+                string outcomeKey = failWriter ? "urltext.export.partialRetained" : "urltext.export.canceled";
+                Require(dialog.IsVisible && status.IsEffectivelyVisible && status.Text == Texts.T(outcomeKey),
+                    phase + ": wrong visible outcome.");
+                Require(close.IsEffectivelyVisible && close.IsEffectivelyEnabled && Equals(close.Content, Texts.T("action.close")),
+                    phase + ": Close not actionable after the outcome.");
+                Require(pendingText == Texts.T(failWriter ? "urltext.export.canceling" : "urltext.export.cancelingPicker")
+                    && writes == (failWriter ? 1 : 0), phase + ": wrong pending message or unexpected write.");
+                SmokeActionClick.Execute(close);
+                await shown.WaitAsync(TimeSpan.FromSeconds(20));
+                Require(!dialog.IsVisible, phase + ": Close did not dismiss the dialog.");
+            }
+            finally
+            {
+                picker.TrySetResult(null);
+                writer.TrySetResult(new(UrlTextExportFileWriteStatus.Canceled, UrlTextExportFileWriteError.Canceled));
+                await dialog.DisposeAsync();
+                if (dialog.IsVisible) dialog.Close();
+                if (shown != null) await shown;
+            }
+            Console.WriteLine("SMOKE URLTEXT_NATIVE_GP53 CANCEL_IO_FAULT " + phase + " OUTCOME_AND_CLOSE_OK");
         }
     }
 

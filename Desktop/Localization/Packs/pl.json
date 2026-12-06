@@ -3539,6 +3539,7 @@
     "urltext.export.choosing": "Wybieranie nowego pliku lokalnego… Istniejące pliki nie zostaną nadpisane.",
     "urltext.export.writing": "Zapisywanie potwierdzonego URL strony… Anulowanie po rozpoczęciu zapisu jest wykonywane w miarę możliwości; plik może pozostać.",
     "urltext.export.canceling": "Zażądano anulowania; oczekiwanie na wynik zapisu. Plik może pozostać lub zapis może się jeszcze zakończyć.",
+    "urltext.export.cancelingPicker": "Zażądano anulowania; oczekiwanie na zamknięcie okna wyboru pliku.",
     "urltext.export.saved": "Zapisano plik z URL strony. Osiągalność strony i obsługa przez program docelowy nie zostały sprawdzone.",
     "urltext.export.canceled": "Eksport anulowano przed utworzeniem pliku; nic nie zapisano.",
     "urltext.export.partialRetained": "Zapis nie został ukończony. Może pozostać niekompletny plik; nie usunięto go automatycznie. Przed ponowną próbą sprawdź wybrane miejsce docelowe.",

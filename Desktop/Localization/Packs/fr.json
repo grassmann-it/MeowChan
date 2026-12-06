@@ -1072,6 +1072,7 @@
     "urltext.export.choosing": "Choix d’un nouveau fichier local… Les fichiers existants ne seront pas écrasés.",
     "urltext.export.writing": "Enregistrement de l’URL de page confirmée… Après le début de l’écriture, l’annulation est tentée sans garantie ; un fichier peut subsister.",
     "urltext.export.canceling": "Annulation demandée ; attente du résultat de l’écriture. Un fichier peut subsister ou l’enregistrement peut encore aboutir.",
+    "urltext.export.cancelingPicker": "Annulation demandée ; attente de la fermeture du sélecteur de fichiers.",
     "urltext.export.saved": "Fichier d’URL de page enregistré. L’accessibilité et la prise en charge par le programme cible n’ont pas été vérifiées.",
     "urltext.export.canceled": "Export annulé avant la création du fichier ; aucun fichier n’a été écrit.",
     "urltext.export.partialRetained": "L’enregistrement n’a pas abouti. Un fichier éventuellement incomplet peut subsister ; il n’a pas été supprimé automatiquement. Vérifiez la destination avant de réessayer.",
