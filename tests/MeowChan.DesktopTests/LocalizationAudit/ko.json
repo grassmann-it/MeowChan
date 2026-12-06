@@ -77,6 +77,5 @@
   "templates.previewTarget": {"text": "{0} → {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
   "theme.colors.picker.degrees": {"text": "{0}°", "reason": "Angle with degree symbol."},
   "viewer.closeLayer": {"text": "{0} · Esc", "reason": "Shared status template with a keyboard key label."},
-  "workview.page.booru": {"text": "Booru", "reason": "Name of the Booru source family."},
-  "settings.windowMaterial.micaAlt": {"text": "Mica Alt", "reason": "Windows material name."}
+  "workview.page.booru": {"text": "Booru", "reason": "Name of the Booru source family."}
 }
