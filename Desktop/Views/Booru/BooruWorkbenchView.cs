@@ -9,6 +9,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
@@ -991,10 +992,17 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             modes = [new ComboBoxItem { Tag = BooruInputMode.Tags, Content = tagsLabel },
                      new ComboBoxItem { Tag = BooruInputMode.Post, Content = postLabel }];
             _mode.ItemsSource = modes;
+            // A long translation ("Ссылка или ID публикации") that the narrow toolbar squeezes ends in an ellipsis instead of being cut mid-letter;
+            // the open list and the tooltip carry the full text.
+            _mode.SelectionBoxItemTemplate = new FuncDataTemplate<object>((value, _) => new TextBlock
+            {
+                Text = (value as ComboBoxItem)?.Content as string ?? value?.ToString(), TextTrimming = TextTrimming.CharacterEllipsis
+            });
         }
         ComboBoxItem selected = modes[view.Mode == BooruInputMode.Post ? 1 : 0];
         if (!ReferenceEquals(_mode.SelectedItem, selected)) _mode.SelectedItem = selected;
         AutomationProperties.SetName(_mode, Texts.T("booru.ui.mode.label"));
+        ToolTip.SetTip(_mode, selected.Content as string);
         RenderSourcePicker(view);
         if (_input.Text != view.Input) _input.Text = view.Input;
         if (_localTagDraft is { } draft && draft != ReadLocalTagDraft(view)) DismissLocalTags();

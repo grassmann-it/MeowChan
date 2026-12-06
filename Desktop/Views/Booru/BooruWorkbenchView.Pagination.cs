@@ -34,11 +34,8 @@ internal sealed partial class BooruWorkbenchView
 {
     internal const string JumpHintName = "BooruPageJumpHint";
 
-    private readonly StackPanel _pagerRow = new()
-    {
-        HorizontalAlignment = HorizontalAlignment.Center,
-        Spacing = WorkspaceTokens.Space(4)
-    };
+    // Pager in the middle column, jump to the right of the same-width side columns: the pager itself, not pager plus jump, sits on the footer centre.
+    private readonly Grid _pagerRow = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto,*"), RowDefinitions = new RowDefinitions("Auto,Auto"), HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly TextBox _jumpPage = new() { Width = 64, MaxLength = 4 };
     private readonly Button _jump = new() { Focusable = false, IsTabStop = false };
     private readonly TextBlock _jumpHint = new()
@@ -62,16 +59,15 @@ internal sealed partial class BooruWorkbenchView
         AutomationProperties.SetAutomationId(_jumpHint, JumpHintName);
         AutomationProperties.SetLiveSetting(_jumpHint, AutomationLiveSetting.Polite);
         ToolTip.SetShowOnDisabled(_jump, true);
-        _pagerRow.Children.Add(new WrapPanel
-        {
-            HorizontalAlignment = HorizontalAlignment.Center,
-            Classes = { "workspace-toolbar" },
-            Children =
-            {
-                _pager,
-                new StackPanel { Classes = { "workspace-tool-group" }, Children = { _jumpPage, _jump } }
-            }
-        });
+        Grid.SetColumn(_pager, 1);
+        _pagerRow.Children.Add(_pager);
+        StackPanel jumpGroup = new() { Classes = { "workspace-tool-group" }, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+        jumpGroup.Children.Add(_jumpPage);
+        jumpGroup.Children.Add(_jump);
+        Grid.SetColumn(jumpGroup, 2);
+        _pagerRow.Children.Add(jumpGroup);
+        Grid.SetRow(_jumpHint, 1);
+        Grid.SetColumnSpan(_jumpHint, 3);
         _pagerRow.Children.Add(_jumpHint);
         _jumpPage.TextChanged += (_, _) =>
         {
