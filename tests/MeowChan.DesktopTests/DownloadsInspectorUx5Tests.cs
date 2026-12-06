@@ -227,7 +227,7 @@ public sealed class DownloadsInspectorUx5Tests
             Assert.False(window.MediaPageForTests!.IsEffectivelyVisible);
             window.UpdateLayout();
             ListBoxItem localRowAgain = Assert.IsType<ListBoxItem>(findings.ContainerFromIndex(1));
-            using (Pointer pointer = new(Pointer.GetNextFreeId(), PointerType.Mouse, true))
+            using (Avalonia.Input.Pointer pointer = new(Avalonia.Input.Pointer.GetNextFreeId(), PointerType.Mouse, true))
             {
                 localRowAgain.RaiseEvent(new TappedEventArgs(InputElement.DoubleTappedEvent,
                     new PointerEventArgs(InputElement.PointerReleasedEvent, localRowAgain, pointer, localRowAgain, default, 0,

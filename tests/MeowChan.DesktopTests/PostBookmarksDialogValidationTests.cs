@@ -305,7 +305,7 @@ public sealed class PostBookmarksDialogValidationTests
             MinimumFreeSpaceGiB = 0
         }.SaveConfig(profile);
         using (ProfileLease lease = ProfileLease.Acquire(profile))
-        await using (ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, lease, token))
+        await using (MeowChan.Archive.ArchiveCatalog catalog = await MeowChan.Archive.ArchiveCatalog.OpenAsync(profile, lease, token))
         {
             await catalog.CaptureAsync(
                 new CapturedThreadSnapshot(

@@ -50,7 +50,7 @@ internal static class BoardAdmissionContractChecks
     {
         int previews = 0;
         Dictionary<string, BoardAdmissionPolicy> saved = Urls.ToDictionary(url => url, Saved);
-        BoardAdmissionWindow modal = new(Urls, url => saved[url], (url, _) =>
+        using BoardAdmissionWindow modal = new(Urls, url => saved[url], (url, _) =>
         {
             previews++;
             return Task.FromResult(Preview(url));
@@ -101,7 +101,7 @@ internal static class BoardAdmissionContractChecks
         BoardAdmissionPreview LongPreview(string url) => new(url, "Long-title fixture", Saved(url),
         [new("3", url + "thread/3", string.Join(" ", Enumerable.Repeat("cat dog long title", 18)),
             "Opening post remains readable below the decision", Suppressed: true)]);
-        BoardAdmissionWindow modal = new(Urls, Saved, (url, _) => Task.FromResult(LongPreview(url)), showWizard: true)
+        using BoardAdmissionWindow modal = new(Urls, Saved, (url, _) => Task.FromResult(LongPreview(url)), showWizard: true)
             { Width = 640, Height = 600 };
         Task<BoardAdmissionSelection?> result = modal.ShowDialog<BoardAdmissionSelection?>(owner);
         await Program.WaitUntilAsync(() => Find<Button>(modal, "BoardAdmissionApply").IsEnabled);
@@ -151,7 +151,7 @@ internal static class BoardAdmissionContractChecks
         int requests = 0;
         TaskCompletionSource<BoardAdmissionPreview> firstAttempt = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource<BoardAdmissionPreview> retryAttempt = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        BoardAdmissionWindow modal = new(Urls, Saved, (url, _) => url == Board ? Task.FromResult(Preview(url))
+        using BoardAdmissionWindow modal = new(Urls, Saved, (url, _) => url == Board ? Task.FromResult(Preview(url))
             : ++requests == 1 ? firstAttempt.Task : retryAttempt.Task, showWizard: true);
         Task<BoardAdmissionSelection?> result = modal.ShowDialog<BoardAdmissionSelection?>(owner);
         await Program.WaitUntilAsync(() => requests == 1);
@@ -203,7 +203,7 @@ internal static class BoardAdmissionContractChecks
     {
         int watches = owner.UrlList.Count, boards = owner.BoardsList.Count;
         bool showWizard = Config.LoadConfig().ShowBoardAdmissionWizard;
-        BoardAdmissionWindow modal = new(Urls, Saved, (url, _) => Task.FromResult(Preview(url)), showWizard: true);
+        using BoardAdmissionWindow modal = new(Urls, Saved, (url, _) => Task.FromResult(Preview(url)), showWizard: true);
         Task<BoardAdmissionSelection?> result = modal.ShowDialog<BoardAdmissionSelection?>(owner);
         await Program.WaitUntilAsync(() => Find<Button>(modal, "BoardAdmissionApply").IsEnabled);
         Click(Find<Button>(modal, "BoardAdmissionReinclude"));
@@ -238,7 +238,7 @@ internal static class BoardAdmissionContractChecks
                 {
                     Application.Current.RequestedThemeVariant = theme;
                     Texts.SetLanguage(language);
-                    BoardAdmissionWindow modal = new(Urls, Saved, (url, _) => Task.FromResult(Preview(url)), showWizard: true)
+                    using BoardAdmissionWindow modal = new(Urls, Saved, (url, _) => Task.FromResult(Preview(url)), showWizard: true)
                     { Width = 640, Height = 600 };
                     Task<BoardAdmissionSelection?> result = modal.ShowDialog<BoardAdmissionSelection?>(owner);
                     await Program.WaitUntilAsync(() => Find<Button>(modal, "BoardAdmissionApply").IsEnabled);

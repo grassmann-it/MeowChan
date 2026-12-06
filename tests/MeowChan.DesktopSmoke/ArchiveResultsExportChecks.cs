@@ -294,11 +294,11 @@ internal static class ArchiveResultsExportChecks
             await Pick(1, Task.FromException<IReadOnlyList<IStorageFolder>>(new UnauthorizedAccessException(pickerFailure)),
                 Texts.T("settings.pickerFailed", pickerFailure), originalDestination);
             Check(saves.Count == 0, "A failed picker attempted to save a destination.");
-            var failedFolder = new SettingsChecks.FixtureStorageFolder(new Uri(target));
+            using var failedFolder = new SettingsChecks.FixtureStorageFolder(new Uri(target));
             await Pick(2, Task.FromResult<IReadOnlyList<IStorageFolder>>([failedFolder]),
                 Texts.T("export.rememberDirectoryFailed", saveFailure), originalDestination);
             Check(failedFolder.Disposed && saves.SequenceEqual([target]), "The save failure did not dispose the folder or save exactly once.");
-            var selectedFolder = new SettingsChecks.FixtureStorageFolder(new Uri(target));
+            using var selectedFolder = new SettingsChecks.FixtureStorageFolder(new Uri(target));
             await Pick(3, Task.FromResult<IReadOnlyList<IStorageFolder>>([selectedFolder]), null, target);
             Check(selectedFolder.Disposed && saves.SequenceEqual([target, target]), "The retry did not dispose the folder or save exactly once.");
         }
