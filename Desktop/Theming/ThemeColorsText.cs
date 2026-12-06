@@ -1,4 +1,5 @@
 using System;
+using Avalonia.Media;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.Desktop.Theming;
@@ -61,4 +62,34 @@ internal static class ThemeColorsText
     internal static string? BlockText(ThemeApplyBlock? block) => block == null ? null
         : block.RoleId is { } role ? Texts.T("theme.colors.blocked", VariantName(block.Theme), RoleName(role))
         : Texts.T("theme.colors.blockedGeneric", VariantName(block.Theme));
+
+    /// <summary>WCAG contrast sentence shown inside the color picker.</summary>
+    internal static string PickerContrast(ThemeRoleView view)
+    {
+        ArgumentNullException.ThrowIfNull(view);
+        return PickerContrast(view.Ratio, view.Minimum, view.IsTextPair);
+    }
+
+    /// <summary>WCAG contrast sentence for a ratio against a required minimum (4.5 : 1 for text, 3.0 : 1 for borders and marks).</summary>
+    internal static string PickerContrast(double ratio, double minimum, bool isTextPair)
+    {
+        string key = ThemeColorMath.WcagLevel(ratio, minimum) switch
+        {
+            WcagContrastLevel.Aaa => "theme.colors.picker.contrastAaa",
+            WcagContrastLevel.Aa => "theme.colors.picker.contrastAa",
+            _ => isTextPair ? "theme.colors.picker.contrastFailText" : "theme.colors.picker.contrastFailMark"
+        };
+        return Texts.T(key, Ratio(ratio));
+    }
+
+    /// <summary>"Measured against: Surface (#EFECE6)" — counterpart role name and its hex value.</summary>
+    internal static string PickerAgainst(string counterpartName, Color counterpartColor) =>
+        Texts.T("theme.colors.picker.against", counterpartName, ThemeColorMath.Format(counterpartColor));
+
+    /// <summary>Compact RGB and HSV readout shown in the color picker header.</summary>
+    internal static string PickerComponents(Color color)
+    {
+        (int hue, int saturation, int value) = ThemeColorMath.RoundHsv(color);
+        return $"{ThemeColorMath.FormatRgb(color)} · HSV {Texts.T("theme.colors.picker.degrees", hue)}, {Texts.T("theme.colors.picker.percent", saturation)}, {Texts.T("theme.colors.picker.percent", value)}";
+    }
 }

@@ -55,4 +55,33 @@ internal static class ThemeColorMath
     /// Ratio as the dialog shows it: cut (not rounded) to one decimal, so "4.5 : 1" never hides a 4.46 that the gate refuses.
     /// </summary>
     internal static double DisplayRatio(double ratio) => Math.Floor(ratio * 10 + 1e-9) / 10;
+
+    /// <summary>WCAG 2.1 AAA threshold for normal text contrast.</summary>
+    internal const double WcagAaaTextMinimum = 7.0;
+
+    /// <summary>Classifies a contrast ratio against a required WCAG AA minimum (4.5 : 1 for text, 3.0 : 1 for borders and marks).</summary>
+    internal static WcagContrastLevel WcagLevel(double ratio, double minimum)
+    {
+        double shown = DisplayRatio(ratio);
+        if (shown < minimum) return WcagContrastLevel.Fail;
+        return minimum >= ContrastGate.TextMinimum && shown >= WcagAaaTextMinimum
+            ? WcagContrastLevel.Aaa
+            : WcagContrastLevel.Aa;
+    }
+
+    /// <summary>Opaque RGB readout ("RGB 58, 123, 213").</summary>
+    internal static string FormatRgb(Color color) =>
+        string.Create(CultureInfo.InvariantCulture, $"RGB {color.R}, {color.G}, {color.B}");
+
+    /// <summary>Rounded integer HSV components (hue 0–359, saturation and value 0–100).</summary>
+    internal static (int Hue, int Saturation, int Value) RoundHsv(Color color)
+    {
+        PickerHsv hsv = ToHsv(color);
+        int hue = (int)Math.Round(hsv.Hue) % 360;
+        if (hue < 0) hue += 360;
+        return (hue, (int)Math.Round(hsv.Saturation * 100), (int)Math.Round(hsv.Value * 100));
+    }
 }
+
+/// <summary>WCAG 2.1 contrast classification shown by the color picker.</summary>
+internal enum WcagContrastLevel { Fail, Aa, Aaa }
