@@ -251,7 +251,7 @@ internal static partial class PrivateTagBarChecks
         int tags = f.Stored().Tags.Count;
         async Task ClearChipsAsync()
         {
-            for (int round = 0; round < 8 && f.C<WrapPanel>("ReaderTagChips").Children.OfType<Button>().FirstOrDefault() is { } chip; round++)
+            for (int round = 0; round < 8 && f.RemoveButtons().FirstOrDefault() is { } chip; round++)
             {
                 f.Click(chip);
                 await f.SettleAsync();
