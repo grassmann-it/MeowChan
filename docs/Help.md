@@ -2694,13 +2694,15 @@ Normal HTTP traffic (for example, source requests and downloads) uses the system
 proxy settings. Booru account requests and marketplace requests go directly and
 bypass the system proxy. If HTTP reports that a proxy tunnel could not be
 established, **Diagnostics** shows that reason separately from DNS, connection
-and TLS errors.
+and TLS errors. Any HTTP status shown for that error comes from the proxy, not
+the destination server.
 
 Normaler HTTP-Verkehr (etwa Quellenabfragen und Downloads) nutzt die
 Systemproxy-Einstellungen. Anfragen für Booru-Konten und den Marktplatz gehen
 direkt und umgehen den Systemproxy. Meldet HTTP, dass kein Proxy-Tunnel
 aufgebaut werden konnte, zeigt **Diagnose** dies getrennt von DNS-, Verbindungs-
-und TLS-Fehlern an.
+und TLS-Fehlern an. Ein dabei angezeigter HTTP-Status stammt vom Proxy, nicht vom
+Zielserver.
 
 <!-- RELEASE-GALLERY-1.2.0:START:help-status -->
 <!--

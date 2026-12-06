@@ -133,6 +133,8 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
 
     [Theory]
     [InlineData(null, FailureKind.Unknown)]
+    [InlineData(HttpStatusCode.Forbidden, FailureKind.Http)]
+    [InlineData(HttpStatusCode.NotFound, FailureKind.Http)]
     [InlineData(HttpStatusCode.ProxyAuthenticationRequired, FailureKind.Http)]
     public void ProxyTunnelHasItsOwnDiagnosticWithoutChangingTheFailureKind(HttpStatusCode? status, FailureKind kind)
     {
@@ -141,9 +143,25 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
         Assert.Equal(kind, failure.Kind);
         Assert.Equal(status, failure.HttpStatusCode);
         Assert.Null(failure.NetworkStage);
+        Assert.Equal(Texts.T("failure.short.proxyTunnel"), DiagnosticFailurePresentation.Short(failure, DiagnosticOperation.Thread));
+        Assert.Equal(Texts.T("failure.short.proxyTunnel"), DiagnosticFailurePresentation.Summary(failure, DiagnosticOperation.Thread));
         string details = DiagnosticFailurePresentation.Format(failure, DiagnosticOperation.Thread);
         Assert.Contains(Texts.T("diagnostics.observed.proxyTunnel"), details);
+        if (status is HttpStatusCode observed) Assert.Contains("Http · HTTP " + (int)observed, details);
+        Assert.DoesNotContain(Texts.T("diagnostics.observed.http403"), details);
+        Assert.DoesNotContain(Texts.T("diagnostics.observed.http404"), details);
+        Assert.DoesNotContain(Texts.T("diagnostics.observed.media404"), details);
+        Assert.DoesNotContain(Texts.T("failure.short.refused"), details);
+        Assert.DoesNotContain(Texts.T("failure.short.notFound"), details);
+        Assert.EndsWith(DiagnosticFailurePresentation.Next("diagnostics.observed.retry", Texts.T("check.action")), details);
         AssertNoTransportStage(details);
+
+        string inspector = DiagnosticFailurePresentation.Inspector(failure, DiagnosticOperation.Media);
+        Assert.Contains(Texts.T("diagnostics.observed.proxyTunnel"), inspector);
+        Assert.DoesNotContain(Texts.T("diagnostics.observed.http403"), inspector);
+        Assert.DoesNotContain(Texts.T("diagnostics.observed.http404"), inspector);
+        Assert.DoesNotContain(Texts.T("diagnostics.observed.media404"), inspector);
+        AssertNoTransportStage(inspector);
     }
 
     [Theory]
