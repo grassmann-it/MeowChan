@@ -115,13 +115,13 @@ public partial class SettingsEditor
         Raise(new[] { nameof(MascotStatus), nameof(HasOwnMascot) });
     }
 
-    private void OnMascotLightClick(object? sender, RoutedEventArgs e) => _ = ImportMascotAsync(MascotSlot.Light);
-    private void OnMascotDarkClick(object? sender, RoutedEventArgs e) => _ = ImportMascotAsync(MascotSlot.Dark);
-    private void OnMascotSepiaClick(object? sender, RoutedEventArgs e) => _ = ImportMascotAsync(MascotSlot.Sepia);
-    private void OnMascotTrayLightClick(object? sender, RoutedEventArgs e) => _ = ImportMascotAsync(MascotSlot.TrayLight);
-    private void OnMascotTrayDarkClick(object? sender, RoutedEventArgs e) => _ = ImportMascotAsync(MascotSlot.TrayDark);
+    private void OnMascotLightClick(object? sender, RoutedEventArgs e) => OpenActions.Start(() => ImportMascotAsync(MascotSlot.Light), "settings.mascot.import");
+    private void OnMascotDarkClick(object? sender, RoutedEventArgs e) => OpenActions.Start(() => ImportMascotAsync(MascotSlot.Dark), "settings.mascot.import");
+    private void OnMascotSepiaClick(object? sender, RoutedEventArgs e) => OpenActions.Start(() => ImportMascotAsync(MascotSlot.Sepia), "settings.mascot.import");
+    private void OnMascotTrayLightClick(object? sender, RoutedEventArgs e) => OpenActions.Start(() => ImportMascotAsync(MascotSlot.TrayLight), "settings.mascot.import");
+    private void OnMascotTrayDarkClick(object? sender, RoutedEventArgs e) => OpenActions.Start(() => ImportMascotAsync(MascotSlot.TrayDark), "settings.mascot.import");
 
-    private void OnMascotSingleClick(object? sender, RoutedEventArgs e) => _ = ImportMascotAsync(slot: null);
+    private void OnMascotSingleClick(object? sender, RoutedEventArgs e) => OpenActions.Start(() => ImportMascotAsync(slot: null), "settings.mascot.import");
 
     private async Task ImportMascotAsync(MascotSlot? slot)
     {

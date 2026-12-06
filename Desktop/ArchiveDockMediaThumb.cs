@@ -94,7 +94,7 @@ internal sealed class ArchiveDockMediaThumb : Border
         string description = row.Name + " · " + row.TileSummary;
         ToolTip.SetTip(this, description);
         AutomationProperties.SetName(this, description);
-        if (_visible && IsEffectivelyVisible && Allowed?.Invoke() != false && _bitmap == null && _loading == null) _ = LoadAsync(row);
+        if (_visible && IsEffectivelyVisible && Allowed?.Invoke() != false && _bitmap == null && _loading == null) OpenActions.Start(() => LoadAsync(row), "archive.dock.thumbnail");
     }
 
     private async Task LoadAsync(ArchiveAssetRow row)

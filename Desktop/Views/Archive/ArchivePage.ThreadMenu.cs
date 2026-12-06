@@ -114,13 +114,13 @@ public partial class ArchivePage
         if (InReaderThreadMenu(ReaderTagsOpen))
             Add("thread.tags", () => OpenTool(() => OnOpenThreadTags(ReaderTagsOpen, new RoutedEventArgs())), showShortcut: true);
         if (InReaderThreadMenu(ArchiveCurrentThreadFavorite))
-            Add("thread.favorite-toggle", () => { if (id != null) _ = ToggleThreadFavoriteAsync(id); },
+            Add("thread.favorite-toggle", () => { if (id != null) OpenActions.Start(() => ToggleThreadFavoriteAsync(id), "archive.thread.favorite"); },
                 () => id != null && CanToggleThreadFavorite(id), () => Texts.T("media.selection.reason.unavailable"),
                 () => Texts.T(id != null && _threadFavoriteIds.Contains(id) ? "archive.threadFavorite.remove" : "archive.threadFavorite.add"), showShortcut: true);
         if (InReaderThreadMenu(ExportArchiveButton))
             Add("export.open-html-dialog", () => OpenTool(() =>
             {
-                if (id != null) _ = OpenExportCoreAsync(id, anchor, null, () => FocusReaderThreadMenu(anchor));
+                if (id != null) OpenActions.Start(() => OpenExportCoreAsync(id, anchor, null, () => FocusReaderThreadMenu(anchor)), "archive.thread.export");
             }), () => id != null && _selectedThread == id && ExportArchiveButton.IsEnabled, () => Texts.T("archive.command.busy"),
                 () => Texts.T("archive.export"), showShortcut: true);
         builder.Section();

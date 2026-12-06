@@ -60,7 +60,7 @@ internal static class ToolbarCustomizer
             customize.Click += (_, _) =>
             {
                 Control? returnTo = previousFocus;
-                Dispatcher.UIThread.Post(() => _ = OpenAsync(owner, returnTo, key, view(), actions(), baseline?.Invoke(), labelsOffered, pinsOffered),
+                Dispatcher.UIThread.Post(() => OpenActions.Start(() => OpenAsync(owner, returnTo, key, view(), actions(), baseline?.Invoke(), labelsOffered, pinsOffered), "toolbar.customize.open"),
                     DispatcherPriority.Background);
             };
             menu.Items.Add(customize);
@@ -68,7 +68,7 @@ internal static class ToolbarCustomizer
             {
                 MenuItem reset = new() { Header = Texts.T("toolbar.customize.menuReset"), Name = "ToolbarCustomizeMenuReset" };
                 AutomationProperties.SetName(reset, Texts.T("toolbar.customize.menuReset"));
-                reset.Click += (_, _) => _ = SaveAsync(key, ToolbarLayout.Default);
+                reset.Click += (_, _) => OpenActions.Start(() => SaveAsync(key, ToolbarLayout.Default), "toolbar.customize.reset");
                 menu.Items.Add(reset);
             }
         };

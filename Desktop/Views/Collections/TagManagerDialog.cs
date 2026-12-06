@@ -609,16 +609,16 @@ internal sealed class TagManagerDialog : Window
 
     private void OnAliasSelection(object? sender, SelectionChangedEventArgs e) { if (!_refreshing) Refresh(); }
 
-    private async void OnParentAdd(object? sender, RoutedEventArgs e)
+    private void OnParentAdd(object? sender, RoutedEventArgs e)
     {
         if (Selected is not { } row || _parentPicker.SelectedItem is not TagManagerRow parent || parent.Id == row.Id) return;
-        await _session.AddParentAsync(row.Id, parent.Id, _lifetime);
+        OpenActions.Start(() => _session.AddParentAsync(row.Id, parent.Id, _lifetime), "tag-manager.parent.add");
     }
 
-    private async void OnParentRemove(object? sender, RoutedEventArgs e)
+    private void OnParentRemove(object? sender, RoutedEventArgs e)
     {
         if (Selected is not { } row || _parentList.SelectedItem is not TagManagerRow parent) return;
-        await _session.RemoveParentAsync(row.Id, parent.Id, _lifetime);
+        OpenActions.Start(() => _session.RemoveParentAsync(row.Id, parent.Id, _lifetime), "tag-manager.parent.remove");
     }
 
     private void OnParentSelection(object? sender, SelectionChangedEventArgs e) { if (!_refreshing) UpdateActionStates(); }

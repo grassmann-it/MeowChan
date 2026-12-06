@@ -266,7 +266,7 @@ public sealed partial class MediaPage
             return;
         }
         CancellationTokenSource request = _dockPostRequest = CancellationTokenSource.CreateLinkedTokenSource(_lifetime);
-        _ = ReadDockPostAsync(entry, filters, DockMediaOnly?.Invoke() == true, request);
+        OpenActions.Start(() => ReadDockPostAsync(entry, filters, DockMediaOnly?.Invoke() == true, request), "media.dock.post.load");
     }
 
     private void CancelDockPost()
@@ -351,7 +351,7 @@ public sealed partial class MediaPage
                     ClearDockStripFilter();
                     _dockStripFilter = stamp;
                     var request = _dockStripRequest = CancellationTokenSource.CreateLinkedTokenSource(_lifetime);
-                    _ = ReadDockStripAsync(all, filters, mediaOnly, request);
+                    OpenActions.Start(() => ReadDockStripAsync(all, filters, mediaOnly, request), "media.dock.strip.load");
                 }
                 media = _dockFilteredStrip;
             }

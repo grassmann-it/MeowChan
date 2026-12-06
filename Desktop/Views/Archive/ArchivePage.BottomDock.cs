@@ -308,7 +308,7 @@ public partial class ArchivePage
         _dockMediaFilter = stamp;
         var manifests = _assets.Select(row => row.Manifest).DistinctBy(manifest => manifest.Directory).ToArray();
         var request = _dockMediaRequest = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
-        _ = FilterDockMediaAsync(projection, _shownMedia, manifests, request);
+        OpenActions.Start(() => FilterDockMediaAsync(projection, _shownMedia, manifests, request), "archive.dock.media.filter");
         return null;
     }
 
@@ -385,7 +385,7 @@ public partial class ArchivePage
         _dockRepliesBound = (projection, target);
         _dockRepliesList.Show(target, null);
         var request = _dockRepliesRequest = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
-        _ = LoadArchiveDockRepliesAsync(projection, target, request);
+        OpenActions.Start(() => LoadArchiveDockRepliesAsync(projection, target, request), "archive.dock.replies.load");
     }
 
     private async Task LoadArchiveDockRepliesAsync(ReaderPostProjection projection, string target, CancellationTokenSource request)
@@ -426,14 +426,14 @@ public partial class ArchivePage
         }
     }
 
-    private async void OnDockMediaOpen(object? sender, TappedEventArgs e)
+    private void OnDockMediaOpen(object? sender, TappedEventArgs e)
     {
         if (sender is not ListBox list || list.SelectedItem is not ArchiveAssetRow row) return;
         e.Handled = true;
-        await OpenDockMediumAsync(row, list);
+        OpenDockMedium(row, list);
     }
 
-    private void OpenDockMedium(ArchiveAssetRow row, Control origin) => _ = OpenDockMediumAsync(row, origin);
+    private void OpenDockMedium(ArchiveAssetRow row, Control origin) => OpenActions.Start(() => OpenDockMediumAsync(row, origin), "archive.dock.media.open");
 
     private async System.Threading.Tasks.Task OpenDockMediumAsync(ArchiveAssetRow row, Control origin)
     {

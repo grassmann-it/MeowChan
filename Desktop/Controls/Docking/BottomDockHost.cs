@@ -835,7 +835,7 @@ internal sealed class BottomDockHost : Decorator
         CancellationToken token = _activeTabLoad.Token;
         tab.OnActivated?.Invoke(token);
         if (tab.OnActivatedAsync is { } asyncLoad)
-            _ = ObserveTabLoadAsync(asyncLoad, token);
+            OpenActions.Start(() => ObserveTabLoadAsync(asyncLoad, token), "dock.tab.load");
     }
 
     private static async Task ObserveTabLoadAsync(Func<CancellationToken, Task> load, CancellationToken token)

@@ -103,7 +103,7 @@ internal sealed class MediaDockThumb : Border
         string description = entry.Presence == MediaLibraryPresence.Missing ? name + " · " + Texts.T("media.tile.missing") : name;
         ToolTip.SetTip(this, description);
         AutomationProperties.SetName(this, description);
-        if (_visible && IsEffectivelyVisible && _bitmap == null && _loading == null) _ = LoadAsync(entry);
+        if (_visible && IsEffectivelyVisible && _bitmap == null && _loading == null) OpenActions.Start(() => LoadAsync(entry), "media.dock.thumbnail");
     }
 
     private async Task LoadAsync(MediaLibraryEntry entry)

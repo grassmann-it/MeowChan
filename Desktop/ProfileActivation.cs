@@ -25,7 +25,7 @@ internal sealed class ProfileActivation : IDisposable
     private ProfileActivation(string name, Func<CancellationToken, Task<bool>> activate)
     {
         _pipe = new(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, Options | PipeOptions.FirstPipeInstance);
-        _ = ListenAsync(activate);
+        OpenActions.Start(() => ListenAsync(activate), "profile.activation.listen");
     }
 
     internal static ProfileActivation? TryListen(string workingProfile, Func<CancellationToken, Task<bool>> activate)
