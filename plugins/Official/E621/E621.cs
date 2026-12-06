@@ -10,8 +10,10 @@
 // and "page=<n>" for numbered pages. A full page sets NextBeforePostId to its lowest id. A short
 // page ends the current pass. A page that violates the order or the exclusive cursor bound fails.
 //
-// SDK 1.2.0 has no dedicated species or lore tag category. Both map to General and keep their
-// provider spelling.
+// SDK 1.2.0 has no dedicated species or lore tag category. In grouped tag objects, both map to General
+// and keep their provider spelling; retired "invalid" tags are omitted; unknown category arrays map to
+// Unknown. In flat tag arrays ("tags": [...]), the provider names no category, so every tag maps to
+// Unknown. Outgoing requests do not ask for an extended response mode without upstream contract review.
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -151,9 +153,10 @@ public sealed class E621Plugin : IBooruSourcePlugin
 
 // Passive framework-only mapping of e621's public JSON field names onto SDK booru records.
 // A search array can be wrapped in "posts" and a single post in "post". Categorized tags are read
-// in artist, copyright, character, species, general, meta and lore order, preserving the order
-// within each list. The first occurrence of a name wins. A post the parser rejects makes the
-// whole response fail.
+// in artist, copyright, character, species, general, meta and lore order, followed by unknown category
+// arrays as Unknown (retired "invalid" tags are omitted); flat tag arrays map every tag to Unknown.
+// Within each list the provider order is preserved and the first occurrence of a name wins. A post the
+// parser rejects makes the whole response fail.
 internal static class E621Parser
 {
     internal const string MediaHost = "static1.e621.net";
@@ -450,23 +453,59 @@ internal static class E621Parser
             createdAt, rating, rawRating, score, favorites, tags, media, sourceClaim, isDeleted, false);
     }
 
+    private static bool IsKnownTagField(string property) => property is "artist" or "copyright"
+        or "character" or "species" or "general" or "meta" or "lore";
+
     private static ReadOnlyCollection<BooruTag>? ParseTags(JsonElement element, ref BooruFieldPresence fields)
     {
-        if (!element.TryGetProperty("tags", out JsonElement tagObject)) return null;
-        if (tagObject.ValueKind == JsonValueKind.Null) return null;
-        fields |= BooruFieldPresence.Tags;
+        int tagProperties = 0;
+        JsonElement tagObject = default;
+        foreach (JsonProperty property in element.EnumerateObject())
+        {
+            if (property.NameEquals("tags"))
+            {
+                tagObject = property.Value;
+                tagProperties++;
+            }
+        }
+        if (tagProperties != 1 || tagObject.ValueKind == JsonValueKind.Null) return null;
         List<BooruTag> tags = new();
         HashSet<string> names = new(StringComparer.Ordinal);
         if (tagObject.ValueKind == JsonValueKind.Array)
-            AddTags(tagObject, BooruTagCategory.General);
+        {
+            // A flat tag array carries no provider category labels.
+            AddTags(tagObject, BooruTagCategory.Unknown);
+        }
         else if (tagObject.ValueKind == JsonValueKind.Object)
         {
+            bool observed = false;
             // The "invalid" list holds retired tags and is deliberately not read.
+            // Known categories are read first so their labels win over any unknown category array.
             foreach ((string property, BooruTagCategory category) in TagFields)
                 if (tagObject.TryGetProperty(property, out JsonElement list) && list.ValueKind != JsonValueKind.Null)
+                {
+                    observed = true;
                     AddTags(list, category);
+                }
+            foreach (JsonProperty entry in tagObject.EnumerateObject())
+            {
+                if (entry.Value.ValueKind == JsonValueKind.Null || IsKnownTagField(entry.Name))
+                    continue;
+                if (string.Equals(entry.Name, "invalid", StringComparison.Ordinal))
+                {
+                    if (entry.Value.ValueKind == JsonValueKind.Array) observed = true;
+                    continue;
+                }
+                if (entry.Value.ValueKind == JsonValueKind.Array)
+                {
+                    observed = true;
+                    AddTags(entry.Value, BooruTagCategory.Unknown);
+                }
+            }
+            if (!observed) return null;
         }
         else throw Malformed();
+        fields |= BooruFieldPresence.Tags;
         return tags.AsReadOnly();
 
         void AddTags(JsonElement list, BooruTagCategory category)

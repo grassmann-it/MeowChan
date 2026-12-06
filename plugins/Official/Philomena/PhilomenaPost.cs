@@ -60,10 +60,19 @@ internal static class PhilomenaPost
                 || text.Any(c => char.IsControl(c) || char.IsWhiteSpace(c) && c != ' ')) throw new JsonException();
             string name = text.Replace(' ', '_');
             if (!names.Add(name)) continue;
-            bool artist = name.StartsWith("artist:", StringComparison.OrdinalIgnoreCase) && name.Length > "artist:".Length;
+            // Only a non-empty, non-whitespace artist: suffix establishes Artist; the prefix stays in Name.
+            bool artist = text.StartsWith("artist:", StringComparison.OrdinalIgnoreCase)
+                && HasNonWhiteSpace(text.AsSpan("artist:".Length));
             result.Add(new(name, artist ? BooruTagCategory.Artist : BooruTagCategory.Unknown));
         }
         return result;
+    }
+
+    private static bool HasNonWhiteSpace(ReadOnlySpan<char> value)
+    {
+        foreach (char character in value)
+            if (!char.IsWhiteSpace(character)) return true;
+        return false;
     }
 
     private static IReadOnlyList<BooruMediaVariant> ReadMedia(JsonElement image, string id)

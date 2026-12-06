@@ -10,7 +10,7 @@
 // What this software family does NOT offer (so these sources are marked experimental):
 //  - no file size: the original has an unknown size (ExpectedSize null) and is verified by MD5 only where
 //    the provider supplies a usable hash. A missing or malformed hash is a missing claim, never an error;
-//  - no tag categories: every tag is General;
+//  - no tag categories: every tag is Unknown (no per-tag DAPI lookup is made);
 //  - numbered paging uses zero-based pid. Gelbooru.com also supports an exclusive id:<N cursor.
 //  - two response generations: old sites answer with a bare JSON array (and an empty body when nothing
 //    matches), newer ones with {"@attributes":{limit,offset,count},"post":[...]}. Both are read.
@@ -81,6 +81,7 @@ public sealed class Gelbooru02Plugin : IBooruSourcePlugin
         new("q", BooruParameterKind.Fixed, FixedValue: "index"),
         new("json", BooruParameterKind.Fixed, FixedValue: "1")
     ];
+    // TagCategories retains the shipped declaration for bundled migration compatibility; flat DAPI tags emit Unknown.
     private static readonly BooruSourceProfile SafebooruProfile = new(
     [
         new(BooruEndpointKind.Search, "/index.php", [.. DapiParameters,
@@ -606,7 +607,8 @@ internal static class Gelbooru02Parser
         => hex is { Length: 32 } && hex.All(char.IsAsciiHexDigit) ? Convert.ToBase64String(Convert.FromHexString(hex)) : null;
 
     // Names are the site's spelling, split on single spaces. Old sites leave HTML character references
-    // (&amp;, &#039;) in the JSON; the real tag is the decoded text. Tags carry no category.
+    // (&amp;, &#039;) in the JSON; the real tag is the decoded text. Flat DAPI lists carry no category,
+    // so every tag stays Unknown and no per-tag lookup is made.
     private static IReadOnlyList<BooruTag> ParseTags(string text)
     {
         List<BooruTag> tags = new();
@@ -617,7 +619,7 @@ internal static class Gelbooru02Parser
             if (name.Length == 0 || Encoding.UTF8.GetByteCount(name) > 256 || name.Any(character => char.IsControl(character) || char.IsWhiteSpace(character))) throw Malformed();
             if (!names.Add(name)) continue;
             if (tags.Count >= MaximumTags) throw Malformed();
-            tags.Add(new BooruTag(name, BooruTagCategory.General));
+            tags.Add(new BooruTag(name, BooruTagCategory.Unknown));
         }
         return tags;
     }
