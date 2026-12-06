@@ -13,6 +13,11 @@ public sealed class SessionOptions
     public int ParallelDownloadsSafetyLimit { get; init; } = DownloadQueue.ProtectiveParallelDownloadsCeiling;
     public int ParallelDownloadsPerSource { get; init; } = DownloadQueue.MaximumParallelDownloadsSafetyLimit;
     public long BandwidthBytesPerSecond { get; init; } = 1024 * 1024;
+    public int DownloadAttemptsPerFile { get; init; } = DownloadRetryPolicy.AttemptsDefault;
+    public int DownloadFirstRetryMinutes { get; init; } = DownloadRetryPolicy.FirstDelayDefault;
+    public int DownloadLaterRetryMinutes { get; init; } = DownloadRetryPolicy.LaterDelayDefault;
+
+    internal DownloadRetryPolicy GetDownloadRetryPolicy() => new(DownloadAttemptsPerFile, DownloadFirstRetryMinutes, DownloadLaterRetryMinutes);
 
     public void Validate()
     {
@@ -26,5 +31,6 @@ public sealed class SessionOptions
         if (ParallelDownloadsPerSource is < 1 or > DownloadQueue.MaximumParallelDownloadsSafetyLimit)
             throw new ArgumentOutOfRangeException(nameof(ParallelDownloadsPerSource));
         if (BandwidthBytesPerSecond <= 0) throw new ArgumentOutOfRangeException(nameof(BandwidthBytesPerSecond));
+        GetDownloadRetryPolicy().Validate();
     }
 }

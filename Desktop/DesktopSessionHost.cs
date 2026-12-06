@@ -214,6 +214,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             queue.DeferLegacyTargetChecks = true;
             queue.SessionVerifiedOriginalHours = Config.SessionVerifiedMediaHours;
             queue.UpdateConcurrencyLimits(Config.MaxParallelDownloads, Config.ParallelDownloadsSafetyLimit, Config.ParallelDownloadsPerSource);
+            queue.SetDownloadRetryPolicy(Config.GetDownloadRetryPolicy());
             _downloadQueue = queue;
             queue.UpdateMinimumFreeSpaceBytes((long)Config.MinimumFreeSpaceGiB * 1024 * 1024 * 1024);
             ApplyPrivateTagLimits();
@@ -850,6 +851,9 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                 MaxParallelDownloads = candidate.MaxParallelDownloads,
                 ParallelDownloadsSafetyLimit = candidate.ParallelDownloadsSafetyLimit,
                 ParallelDownloadsPerSource = candidate.ParallelDownloadsPerSource,
+                DownloadAttemptsPerFile = candidate.DownloadAttemptsPerFile,
+                DownloadFirstRetryMinutes = candidate.DownloadFirstRetryMinutes,
+                DownloadLaterRetryMinutes = candidate.DownloadLaterRetryMinutes,
                 BandwidthBytesPerSecond = candidate.BandwidthLimiter
             };
             await _registry.ApplyOptionsAdmittedAsync(options, candidate.SaveUrlsOnExit,
@@ -923,6 +927,9 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                 MaxParallelDownloads = candidate.MaxParallelDownloads,
                 ParallelDownloadsSafetyLimit = candidate.ParallelDownloadsSafetyLimit,
                 ParallelDownloadsPerSource = candidate.ParallelDownloadsPerSource,
+                DownloadAttemptsPerFile = candidate.DownloadAttemptsPerFile,
+                DownloadFirstRetryMinutes = candidate.DownloadFirstRetryMinutes,
+                DownloadLaterRetryMinutes = candidate.DownloadLaterRetryMinutes,
                 BandwidthBytesPerSecond = candidate.BandwidthLimiter
             };
             await _registry.ApplyOptionsAdmittedAsync(options, candidate.SaveUrlsOnExit, () =>

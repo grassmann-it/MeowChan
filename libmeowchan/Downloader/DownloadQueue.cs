@@ -2817,7 +2817,10 @@ public partial class DownloadQueue : IAsyncDisposable
             && (media.DueAt == null || media.DueAt <= now);
     }
 
-    private const int MaximumMediaAttempts = 3;
+    private DownloadRetryPolicy _downloadRetryPolicy = DownloadRetryPolicy.Default;
+
+    // Existing journal deadlines are immutable here. Only the next failure reads the new policy.
+    internal void SetDownloadRetryPolicy(DownloadRetryPolicy policy) => Volatile.Write(ref _downloadRetryPolicy, policy);
 
     private MediaWork? RecordDurableResult(DownloadItem item, Exception? failure, MediaCommitResult? committed = null,
         ProfileAdmissionToken? admission = null, DownloadWorker? worker = null)
@@ -2866,6 +2869,7 @@ public partial class DownloadQueue : IAsyncDisposable
         int? status = (failure as HttpRequestException)?.StatusCode is HttpStatusCode http ? (int)http : null;
         int missing = status == 404 ? previous.ConsecutiveNotFound + 1 : 0;
         MediaDownloadPartial? reusable = null;
+        DownloadRetryPolicy retryPolicy = Volatile.Read(ref _downloadRetryPolicy);
         MediaWork next;
         if (failure == null)
         {
@@ -2914,10 +2918,10 @@ public partial class DownloadQueue : IAsyncDisposable
                 bool progressed = reusable != null && reusable.Offset > worker!.InitialPartialOffset;
                 int attempt = progressed ? previous.Attempts : previous.Attempts + 1;
                 bool intervention = !transient || !progressed && (status != 404 || resource.ArchiveOnce)
-                    && (attempt >= MaximumMediaAttempts || previous.ManualAttempt);
+                    && (attempt >= retryPolicy.Attempts || previous.ManualAttempt);
                 TimeSpan wait = status == 404
                     ? TimeSpan.FromMinutes(15 * (1 << Math.Min(4, missing - 1)))
-                    : attempt <= 1 ? TimeSpan.FromMinutes(1) : TimeSpan.FromMinutes(5);
+                    : retryPolicy.DelayAfter(attempt);
                 if (status == 429)
                 {
                     string host = worker?.TransferHost ?? item.DownloadUri.IdnHost;
@@ -2979,7 +2983,7 @@ public partial class DownloadQueue : IAsyncDisposable
             }
             if (scheduled)
             {
-                object maxAttempts = status == 404 && !resource.ArchiveOnce ? "unlimited" : MaximumMediaAttempts;
+                object maxAttempts = status == 404 && !resource.ArchiveOnce ? "unlimited" : retryPolicy.Attempts;
                 _logger.Warning(failure, "Media download from {Host} interrupted with {Attempt}/{MaxAttempts} retry failures "
                     + "({Received} of {Expected} received). Retry due at {DueAt} for {MediaId}",
                     worker?.TransferHost ?? item.DownloadUri.IdnHost, next.Attempts, maxAttempts,

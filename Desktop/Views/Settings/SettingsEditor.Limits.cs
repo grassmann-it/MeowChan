@@ -35,6 +35,18 @@ public partial class SettingsEditor
 
     private void InitializeCatalogLimitRows()
     {
+        AddCatalogLimitRow(nameof(Config.DownloadAttemptsPerFile), "settings.downloadAttemptsPerFile",
+            Config.DownloadAttemptsPerFileDefault, Config.DownloadAttemptsPerFileMinimum, Config.DownloadAttemptsPerFileMaximum,
+            config => config.DownloadAttemptsPerFile, (config, value) => config.DownloadAttemptsPerFile = value,
+            host: SettingsDownloadsPerformanceBody, scope: SettingsResetScope.DownloadsPerformance);
+        AddCatalogLimitRow(nameof(Config.DownloadFirstRetryMinutes), "settings.downloadFirstRetryMinutes",
+            Config.DownloadFirstRetryMinutesDefault, Config.DownloadRetryMinutesMinimum, Config.DownloadRetryMinutesMaximum,
+            config => config.DownloadFirstRetryMinutes, (config, value) => config.DownloadFirstRetryMinutes = value,
+            "settings.unitMinutes", host: SettingsDownloadsPerformanceBody, scope: SettingsResetScope.DownloadsPerformance);
+        AddCatalogLimitRow(nameof(Config.DownloadLaterRetryMinutes), "settings.downloadLaterRetryMinutes",
+            Config.DownloadLaterRetryMinutesDefault, Config.DownloadRetryMinutesMinimum, Config.DownloadRetryMinutesMaximum,
+            config => config.DownloadLaterRetryMinutes, (config, value) => config.DownloadLaterRetryMinutes = value,
+            "settings.unitMinutes", host: SettingsDownloadsPerformanceBody, scope: SettingsResetScope.DownloadsPerformance);
         AddCatalogLimitRow(nameof(Config.BoardArchiveCacheLimit), "budgets.boardArchiveCacheLimit",
             Config.BoardArchiveCacheLimitDefault, Config.BoardArchiveCacheLimitMinimum, Config.BoardArchiveCacheLimitMaximum,
             config => config.BoardArchiveCacheLimit, (config, value) => config.BoardArchiveCacheLimit = value,
@@ -348,10 +360,12 @@ public partial class SettingsEditor
     }
 
     // Separate category resets must not reset the Interface switch with the storage limits.
-    private void LoadLimitNumbersDraft(Config config)
+    private void LoadLimitNumbersDraft(Config config, bool includeDownloads = true)
     {
         if (_catalogLimitRows.Count == 0) InitializeCatalogLimitRows();
-        foreach (LimitRow row in _catalogLimitRows) ResetNumber(row.Input, row.Read(config));
+        foreach (LimitRow row in _catalogLimitRows)
+            if (includeDownloads || row.GroupScope != SettingsResetScope.DownloadsPerformance)
+                ResetNumber(row.Input, row.Read(config));
         foreach (ToggleRow row in _catalogToggleRows) row.Input.IsChecked = row.Read(config);
         ArchiveTagFilterTagsPerList = config.ArchiveTagFilterTagsPerList;
         ResetNumber(ArchiveTagFilterTagsPerListInput, config.ArchiveTagFilterTagsPerList);
