@@ -1217,6 +1217,7 @@
     <Style Selector="TextBlock.page-title"><Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Title.Size}" /><Setter Property="FontWeight" Value="{DynamicResource Workspace.Type.Title.Weight}" /><Setter Property="TextWrapping" Value="Wrap" /></Style>
     <Style Selector="TextBlock.section-title"><Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Section}" /><Setter Property="FontWeight" Value="SemiBold" /></Style>
     <Style Selector="TextBlock.mono"><Setter Property="FontFamily" Value="{DynamicResource Workspace.Font.Mono}" /></Style>
+    <Style Selector="TextBox.mono"><Setter Property="FontFamily" Value="{DynamicResource Workspace.Font.Mono}" /></Style>
     <Style Selector="SelectableTextBlock.reader-body"><Setter Property="FontFamily" Value="{DynamicResource Workspace.Font.Reading}" /></Style>
     <Style Selector="Window.workspace-advanced TextBlock.inline-thread-id"><Setter Property="IsVisible" Value="False" /></Style>
     <Style Selector="Border.shell-bar">

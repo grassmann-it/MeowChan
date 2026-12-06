@@ -88,7 +88,7 @@ internal sealed partial class ThemeColorsDialog
     /// <summary>A scrolling page of setting rows, the shape every dimension tab uses.</summary>
     private static Control StudioPageOf(string name, params Control[] rows)
     {
-        StackPanel stack = new() { Spacing = 16, Margin = new Thickness(0, 12, 8, 0) };
+        StackPanel stack = new() { Spacing = WorkspaceMetrics.Space16, Margin = new Thickness(0, WorkspaceMetrics.Space12, WorkspaceMetrics.Space8, 0) };
         foreach (Control row in rows) stack.Children.Add(row);
         return new ScrollViewer
         {
@@ -105,7 +105,7 @@ internal sealed partial class ThemeColorsDialog
         label.TextWrapping = TextWrapping.Wrap;
         label.Classes.Add("workspace-field-label");
         box.HorizontalAlignment = HorizontalAlignment.Stretch;
-        return new StackPanel { Spacing = 4, Children = { label, box, hint } };
+        return new StackPanel { Spacing = WorkspaceMetrics.Space4, Children = { label, box, hint } };
     }
 
     private void OnStudioChanged(ThemeChangeKind kind)

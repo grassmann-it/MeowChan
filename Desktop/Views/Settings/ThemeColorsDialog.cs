@@ -32,6 +32,8 @@ internal sealed partial class ThemeColorsDialog : Window
         ThemePackageMetadata? PackageMetadata = null, bool PackHasReferencedAssets = false,
         ThemeImportReport? ImportReport = null, string? ReaderPaletteName = null);
 
+    private const double PresetTileMinWidth = 72;
+
     private readonly ThemeConfiguratorModel _model;
     private readonly Func<string?, ThemeColorOverrides?, ThemeStudioDimensions?, Task> _commit;
     private readonly NamedTheme? _namedTheme;
@@ -46,7 +48,7 @@ internal sealed partial class ThemeColorsDialog : Window
     private readonly Expander _importReportExpander = new() { Name = "ThemeImportReportExpander", IsVisible = false, IsExpanded = false, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch };
     private readonly TextBlock _presetsLabel = new() { TextWrapping = TextWrapping.Wrap, Classes = { "workspace-field-label" } };
     private readonly TextBlock _presetsHint = new() { TextWrapping = TextWrapping.Wrap, Classes = { "muted" } };
-    private readonly WrapPanel _presetRow = new() { Name = "ThemeAccentPresets", ItemSpacing = 8, LineSpacing = 8 };
+    private readonly WrapPanel _presetRow = new() { Name = "ThemeAccentPresets", ItemSpacing = WorkspaceMetrics.Space8, LineSpacing = WorkspaceMetrics.Space8 };
     private readonly List<PresetButton> _presets = new();
     private readonly List<ThemeColorRow> _rows = new();
     private readonly ThemeColorPreviewCard _preview = new();
@@ -115,18 +117,19 @@ internal sealed partial class ThemeColorsDialog : Window
         }
 
         // The intro and the help button share the first row; the button stays at the top edge when the intro wraps.
-        Grid introRow = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
+        Grid introRow = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8 };
         introRow.Children.Add(_intro);
         Grid.SetColumn(_help, 1); introRow.Children.Add(_help);
         // The variant choice and "Try in window" share a row: what is edited, and whether the window shows it.
-        Grid variantRow = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 16 };
+        Grid variantRow = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = WorkspaceMetrics.Space16 };
         _variant.IsVisible = namedTheme == null;
         variantRow.Children.Add(_variant);
         _try.HorizontalAlignment = HorizontalAlignment.Right; _try.VerticalAlignment = VerticalAlignment.Center; _try.IsVisible = _trial != null;
         variantRow.IsVisible = _variant.IsVisible || _try.IsVisible;
         Grid.SetColumn(_try, 1); variantRow.Children.Add(_try);
         // The presets' label and its hint share one line: every row of the fixed header costs the colour list height.
-        Grid presetsHead = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 8 };
+        Grid presetsHead = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = WorkspaceMetrics.Space8 };
+        _presetsLabel.VerticalAlignment = _presetsHint.VerticalAlignment = VerticalAlignment.Center;
         presetsHead.Children.Add(_presetsLabel);
         Grid.SetColumn(_presetsHint, 1); presetsHead.Children.Add(_presetsHint);
         _importReportExpander.Header = _importReportSummary;
@@ -139,13 +142,13 @@ internal sealed partial class ThemeColorsDialog : Window
         };
         StackPanel header = new()
         {
-            Spacing = 8,
+            Spacing = WorkspaceMetrics.Space8,
             Children =
             {
                 introRow,
                 _readerNotice,
                 _importReportExpander,
-                new StackPanel { Spacing = 4, Children = { presetsHead, _presetRow } },
+                new StackPanel { Spacing = WorkspaceMetrics.Space4, Children = { presetsHead, _presetRow } },
                 variantRow
             }
         };
@@ -153,30 +156,30 @@ internal sealed partial class ThemeColorsDialog : Window
         {
             _name.Text = namedTheme.Name;
             AutomationProperties.SetLabeledBy(_name, _nameLabel);
-            header.Children.Insert(1, new StackPanel { Spacing = 4, Children = { _nameLabel, _name } });
+            header.Children.Insert(1, new StackPanel { Spacing = WorkspaceMetrics.Space4, Children = { _nameLabel, _name } });
             _name.TextChanged += (_, _) => RefreshApplyState();
         }
-        StackPanel rows = new() { Name = "ThemeColorRows", Margin = new Thickness(0, 0, 8, 0) };
+        StackPanel rows = new() { Name = "ThemeColorRows", Margin = new Thickness(0, 0, WorkspaceMetrics.Space8, 0) };
         foreach (ThemeColorRow row in _rows) rows.Children.Add(row);
         ScrollViewer list = new()
         {
             Name = "ThemeColorRowsScroll", Content = rows, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto
         };
-        Grid body = new() { Margin = new Thickness(16, 0, 16, 16), ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = ThemeColorsMetrics.ColumnGap };
+        Grid body = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = ThemeColorsMetrics.ColumnGap };
         body.Children.Add(BuildStudioTabs(list));
         Control previewContent = _preview;
         if (namedTheme is { DualVariant: true, PackageMetadata: not null })
         {
             _alternatePreview = new ThemeColorPreviewCard { Name = "ThemePackAlternatePreview" };
-            previewContent = new StackPanel { Spacing = 12, Children = { _preview, _alternatePreview } };
+            previewContent = new StackPanel { Spacing = WorkspaceMetrics.Space12, Children = { _preview, _alternatePreview } };
         }
         if (fonts != null)
         {
             _fontNotices = new TextBlock { Name = "ThemeFontNotices", Width = ThemeColorsMetrics.PreviewWidth,
                 TextWrapping = TextWrapping.Wrap, Classes = { "muted" } };
             AutomationProperties.SetLiveSetting(_fontNotices, AutomationLiveSetting.Polite);
-            previewContent = new StackPanel { Spacing = 12, Children = { previewContent, _fontNotices } };
+            previewContent = new StackPanel { Spacing = WorkspaceMetrics.Space12, Children = { previewContent, _fontNotices } };
         }
         Control preview = _namedTheme == null ? previewContent : new ScrollViewer
         {
@@ -187,7 +190,7 @@ internal sealed partial class ThemeColorsDialog : Window
         // The reason Apply is off is a full-width line above the actions, so a long sentence never squeezes the buttons.
         Border footer = DialogFooter.Build(_apply, [_cancel], _status, statusAbove: true,
             leading: studio == null ? [_resetAll] : [_resetAll, _fixContrast]);
-        DialogWindow.Frame(this, DialogFrame.Build(header, body, footer, DialogFrame.ErrorStrip(_error), fillBody: true), modal: true, captionName: "ThemeColorsChrome");
+        DialogWindow.Frame(this, DialogFrame.Build(header, DialogFrame.Body(body), footer, DialogFrame.ErrorStrip(_error), fillBody: true), modal: true, captionName: "ThemeColorsChrome");
 
         _variant.SelectedIndex = initialVariant == ThemeTokenTheme.Light ? 0 : 1;
         _variant.SelectionChanged += (_, _) =>
@@ -286,8 +289,12 @@ internal sealed partial class ThemeColorsDialog : Window
         TextBlock caption = new() { TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Classes = { "workspace-meta" } };
         ToggleButton button = new()
         {
-            Name = "ThemeAccentPreset_" + preset.Id, Padding = new Thickness(8, 4), HorizontalContentAlignment = HorizontalAlignment.Center,
-            Content = new StackPanel { Spacing = 4, Children = { swatch, caption } }, Classes = { "accent-preset" }
+            Name = "ThemeAccentPreset_" + preset.Id,
+            MinWidth = PresetTileMinWidth,
+            Padding = new Thickness(WorkspaceMetrics.Space8, WorkspaceMetrics.Space4),
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            Content = new StackPanel { Spacing = WorkspaceMetrics.Space4, Children = { swatch, caption } },
+            Classes = { "accent-preset" }
         };
         button.Click += (_, _) =>
         {

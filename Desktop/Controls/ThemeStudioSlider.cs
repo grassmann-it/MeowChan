@@ -17,7 +17,7 @@ namespace MeowChan.Desktop.Controls;
 internal sealed class ThemeStudioSlider : StackPanel
 {
     private readonly TextBlock _label = new() { TextWrapping = TextWrapping.Wrap, Classes = { "workspace-field-label" } };
-    private readonly TextBlock _value = new() { MinWidth = 56, TextAlignment = TextAlignment.End, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock _value = new() { MinWidth = 56, TextAlignment = TextAlignment.End, VerticalAlignment = VerticalAlignment.Center, Classes = { "workspace-meta", "tnum" } };
     private readonly TextBlock _hint = new() { TextWrapping = TextWrapping.Wrap, Classes = { "muted" } };
     private readonly Slider _slider = new() { TickFrequency = 1, IsSnapToTickEnabled = true, HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly int _default;
@@ -27,7 +27,7 @@ internal sealed class ThemeStudioSlider : StackPanel
     internal ThemeStudioSlider(string name, string labelKey, string hintKey, int minimum, int maximum, int defaultValue)
     {
         Name = name;
-        Spacing = 4;
+        Spacing = WorkspaceMetrics.Space4;
         _labelKey = labelKey; _hintKey = hintKey; _default = defaultValue;
         _slider.Name = name + "Slider";
         _slider.Minimum = minimum; _slider.Maximum = maximum; _slider.Value = defaultValue;
@@ -39,7 +39,7 @@ internal sealed class ThemeStudioSlider : StackPanel
         };
         _slider.AddHandler(Thumb.DragStartedEvent, (_, _) => DragStarted?.Invoke(), handledEventsToo: true);
         _slider.AddHandler(Thumb.DragCompletedEvent, (_, _) => DragCompleted?.Invoke(), handledEventsToo: true);
-        Grid row = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 12 };
+        Grid row = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space12 };
         row.Children.Add(_slider);
         Grid.SetColumn(_value, 1); row.Children.Add(_value);
         Children.Add(_label); Children.Add(row); Children.Add(_hint);
@@ -50,6 +50,7 @@ internal sealed class ThemeStudioSlider : StackPanel
     internal event Action? DragStarted, DragCompleted;
 
     internal Slider Slider => _slider;
+    internal TextBlock ValueText => _value;
     internal TextBlock HintText => _hint;
 
     internal int Value

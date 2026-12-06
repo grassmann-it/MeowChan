@@ -23,8 +23,14 @@ internal sealed class ThemeColorRow : Border
     private readonly ThemeUserColor _role;
     private readonly Button _swatch;
     private readonly Border _swatchFill = new();
-    private readonly TextBlock _name = new() { TextTrimming = TextTrimming.CharacterEllipsis };
-    private readonly TextBlock _state = new();
+    private readonly TextBlock _name = new()
+    {
+        TextTrimming = TextTrimming.CharacterEllipsis,
+        TextWrapping = TextWrapping.NoWrap,
+        MaxLines = 1,
+        VerticalAlignment = VerticalAlignment.Center
+    };
+    private readonly TextBlock _state = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _contrast = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _extra = new() { TextWrapping = TextWrapping.Wrap, IsVisible = false };
     private readonly TextBlock _hexError = new() { TextWrapping = TextWrapping.Wrap, IsVisible = false };
@@ -45,28 +51,33 @@ internal sealed class ThemeColorRow : Border
     {
         _role = role ?? throw new ArgumentNullException(nameof(role));
         Name = "ThemeColorRow_" + role.Id;
-        Padding = new Thickness(0, 8);
+        Padding = new Thickness(0, WorkspaceMetrics.Space8);
         BorderThickness = new Thickness(0, 0, 0, 1);
         this[!BorderBrushProperty] = new DynamicResourceExtension("Workspace.Border");
         _swatch = new Button { Name = "ThemeColorSwatch_" + role.Id, Padding = new Thickness(0), Width = ThemeColorsMetrics.Swatch, Height = ThemeColorsMetrics.Swatch,
             HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Top, Content = _swatchFill };
-        _swatchFill.Margin = new Thickness(4);
+        _swatchFill.Margin = new Thickness(WorkspaceMetrics.Space4);
         _swatchFill.BorderThickness = new Thickness(1);
         _swatchFill[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Badge");
         _swatchFill[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.ControlBorder");
         _hex = new TextBox { Name = "ThemeColorHex_" + role.Id, Width = ThemeColorsMetrics.HexField, MaxLength = 7, VerticalAlignment = VerticalAlignment.Top };
         _reset = new Button { Name = "ThemeColorReset_" + role.Id, VerticalAlignment = VerticalAlignment.Top };
         _name.Classes.Add("workspace-field-label");
+        _hex.Classes.Add("mono");
         _state.Classes.Add("muted");
+        _contrast.Classes.Add("tnum");
         _extra.Classes.Add("muted");
         _hexError.Classes.Add("workspace-error");
         AutomationProperties.SetLiveSetting(_hexError, AutomationLiveSetting.Assertive);
         AutomationProperties.SetLiveSetting(_contrast, AutomationLiveSetting.Polite);
 
-        Grid layout = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto"), ColumnSpacing = 8 };
+        Grid layout = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto"), ColumnSpacing = WorkspaceMetrics.Space8 };
+        Grid nameRow = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8 };
+        nameRow.Children.Add(_name);
+        Grid.SetColumn(_state, 1); nameRow.Children.Add(_state);
         StackPanel texts = new() { Spacing = 2, VerticalAlignment = VerticalAlignment.Top,
-            Children = { new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { _name, _state } }, _contrast, _extra, _hexError } };
+            Children = { nameRow, _contrast, _extra, _hexError } };
         layout.Children.Add(_swatch);
         Grid.SetColumn(texts, 1); layout.Children.Add(texts);
         Grid.SetColumn(_hex, 2); layout.Children.Add(_hex);
@@ -95,6 +106,7 @@ internal sealed class ThemeColorRow : Border
     internal Button ResetButton => _reset;
     internal Flyout PickerFlyout => _flyout;
     internal ThemeColorPicker Picker => _picker;
+    internal TextBlock NameText => _name;
     internal TextBlock ContrastText => _contrast;
     internal TextBlock StateText => _state;
     internal TextBlock HexError => _hexError;
@@ -113,6 +125,7 @@ internal sealed class ThemeColorRow : Border
         _view = view;
         string name = ThemeColorsText.RoleName(_role.Id);
         _name.Text = name;
+        ToolTip.SetTip(_name, name);
         _state.Text = ThemeColorsText.State(view);
         _swatchFill.Background = new SolidColorBrush(view.Color);
         // Typing keeps its own text while the field has the focus and holds the colour that is shown.
