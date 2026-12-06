@@ -131,6 +131,16 @@ public partial class SettingsEditor
             PluginWorkerOptions.SharedCrashIsolationThresholdMaximum,
             config => config.PluginSharedCrashIsolationThreshold, (config, value) => config.PluginSharedCrashIsolationThreshold = value,
             host: SettingsWorkerBudgetsDynamicRows, scope: SettingsResetScope.LimitsWorkerBudgets);
+        AddCatalogLimitRow(nameof(Config.PluginConsecutiveFailedStartLimit), "budgets.pluginConsecutiveFailedStarts",
+            PluginWorkerOptions.ConsecutiveFailedStartsDefault, PluginWorkerOptions.ConsecutiveFailedStartsMinimum,
+            PluginWorkerOptions.ConsecutiveFailedStartsMaximum,
+            config => config.PluginConsecutiveFailedStartLimit, (config, value) => config.PluginConsecutiveFailedStartLimit = value,
+            host: SettingsWorkerBudgetsDynamicRows, scope: SettingsResetScope.LimitsWorkerBudgets);
+        AddCatalogLimitRow(nameof(Config.PluginExitDrainGraceSeconds), "budgets.pluginExitDrainGraceSeconds",
+            PluginWorkerOptions.ExitDrainGraceSecondsDefault, PluginWorkerOptions.ExitDrainGraceSecondsMinimum,
+            PluginWorkerOptions.ExitDrainGraceSecondsMaximum,
+            config => config.PluginExitDrainGraceSeconds, (config, value) => config.PluginExitDrainGraceSeconds = value,
+            "settings.unitSeconds", host: SettingsWorkerBudgetsDynamicRows, scope: SettingsResetScope.LimitsWorkerBudgets);
         // P53-PERF-V3 operating limits: grouped under "Advanced: background, tray & pacing", reset/exported with the other limits.
         AddCatalogLimitRow(nameof(Config.BooruWatcherIntervalMinutes), "budgets.booruWatcherInterval",
             Config.BooruWatcherIntervalMinutesDefault, Config.BooruWatcherIntervalMinutesMinimum, Config.BooruWatcherIntervalMinutesMaximum,

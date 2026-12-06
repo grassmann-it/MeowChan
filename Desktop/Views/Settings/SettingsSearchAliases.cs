@@ -148,6 +148,8 @@ internal static class SettingsSearchAliases
         ["PhotoHashMegapixels"] = "phash similar photos max resolution megapixels mp pixel auflösung",
         ["PhotoHashDecodeMiB"] = "phash similar photos decoder buffer memory ram mib puffer speicher",
         ["PhotoHashCacheMiB"] = "phash similar photos index cache database disk size mib datenbank speicher",
+        ["PluginConsecutiveFailedStartLimit"] = "plugin worker consecutive failed start retry intervention restart limit startversuche neustart fehlgeschlagen",
+        ["PluginExitDrainGraceSeconds"] = "plugin worker exit drain grace timeout kill process tree seconds beenden prozessbaum wartezeit sekunden",
     };
 
     public static IReadOnlyList<string> For(string? key, string categoryId)

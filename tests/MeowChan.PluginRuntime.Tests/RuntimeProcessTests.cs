@@ -701,6 +701,112 @@ public sealed class RuntimeProcessTests
         });
     }
 
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, true)]
+    [InlineData(10, true)]
+    [InlineData(11, false)]
+    public async Task ConsecutiveFailedStartsEnforcesItsBounds(int limit, bool valid)
+    {
+        PluginWorkerOptions options = new() { MaximumConsecutiveFailedStarts = limit };
+        if (!valid)
+        {
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () =>
+            {
+                await using PluginWorkerManager invalid = new(options);
+            });
+            return;
+        }
+        await using PluginWorkerManager manager = new(options);
+    }
+
+    [Fact]
+    public async Task ConsecutiveFailedStartLimitStopsAfterConfiguredAttempts()
+    {
+        using Workspace workspace = new();
+        int starts = 0;
+        await using PluginWorkerManager manager = new(new()
+        {
+            MaximumAutomaticRestarts = 3,
+            MaximumConsecutiveFailedStarts = 1
+        })
+        {
+            PrepareArtifactForStartAsync = (artifact, _) =>
+            {
+                Interlocked.Increment(ref starts);
+                return Task.FromResult(artifact);
+            }
+        };
+        PluginWorkerLaunch normal = Launch(workspace.Path);
+        List<string> arguments = [.. normal.Arguments];
+        await using IPluginWorkerClient worker = await manager.StartAsync(normal with { Arguments = arguments }, Artifact(), Configuration, new Services());
+        arguments.Clear();
+        arguments.AddRange(Launch(workspace.Path, "version").Arguments);
+        await Assert.ThrowsAsync<PluginWorkerException>(() => worker.ReadThreadAsync(Thread("crash"), Operation));
+        await WaitUntilAsync(() => worker.Snapshot.State == "intervention-required", HangGuard);
+        Assert.Equal(2, Volatile.Read(ref starts));
+        Assert.Equal(0L, worker.Snapshot.RecoveryCount);
+    }
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, true)]
+    [InlineData(30, true)]
+    [InlineData(31, false)]
+    public async Task ExitDrainGraceSecondsEnforcesItsBounds(int seconds, bool valid)
+    {
+        PluginWorkerOptions options = new() { ExitDrainGraceSeconds = seconds };
+        if (!valid)
+        {
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () =>
+            {
+                await using PluginWorkerManager invalid = new(options);
+            });
+            return;
+        }
+        await using PluginWorkerManager manager = new(options);
+    }
+
+    [Fact]
+    public async Task MonitorExitCoreHonorsConfiguredExitDrainGrace()
+    {
+        ManualClock longerClock = new();
+        TaskCompletionSource longerReader = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int longerTimeouts = 0;
+        Task longerMonitor = WorkerConnection.MonitorExitCoreAsync(
+            Task.CompletedTask,
+            longerReader.Task,
+            new PluginWorkerOptions { ExitDrainGraceSeconds = 5 },
+            longerClock,
+            () => Interlocked.Increment(ref longerTimeouts),
+            CancellationToken.None);
+
+        await longerClock.WaitForTimerAsync(TimeSpan.FromSeconds(5), HangGuard);
+        longerClock.Advance(TimeSpan.FromSeconds(2));
+        Assert.Equal(0, Volatile.Read(ref longerTimeouts));
+        Assert.False(longerMonitor.IsCompleted);
+        longerClock.Advance(TimeSpan.FromSeconds(1));
+        longerReader.TrySetResult();
+        await longerMonitor.WaitAsync(HangGuard);
+        Assert.Equal(0, Volatile.Read(ref longerTimeouts));
+
+        ManualClock shorterClock = new();
+        TaskCompletionSource shorterReader = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int shorterTimeouts = 0;
+        Task shorterMonitor = WorkerConnection.MonitorExitCoreAsync(
+            Task.CompletedTask,
+            shorterReader.Task,
+            new PluginWorkerOptions { ExitDrainGraceSeconds = 1 },
+            shorterClock,
+            () => Interlocked.Increment(ref shorterTimeouts),
+            CancellationToken.None);
+
+        await shorterClock.WaitForTimerAsync(TimeSpan.FromSeconds(1), HangGuard);
+        shorterClock.Advance(TimeSpan.FromSeconds(1));
+        await shorterMonitor.WaitAsync(HangGuard);
+        Assert.Equal(1, Volatile.Read(ref shorterTimeouts));
+    }
+
     [Fact]
     public async Task CancellationWhileWaitingForWorkerCapacityRemovesTheQueuedStart()
     {

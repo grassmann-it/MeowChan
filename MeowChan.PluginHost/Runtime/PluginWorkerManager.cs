@@ -11,6 +11,7 @@ namespace MeowChan.PluginHost.Runtime;
 public sealed class PluginWorkerManager : IAsyncDisposable
 {
     private readonly PluginWorkerOptions _options;
+    internal PluginWorkerOptions Options => _options;
     internal FilterTemporaryBudget TemporaryBudget { get; }
     private readonly AsyncAdmission _temporaryInventoryGate;
     private readonly HashSet<string> _inventoriedRoots = new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
@@ -477,8 +478,10 @@ public sealed class PluginWorkerManager : IAsyncDisposable
             || options.WorkspaceByteQuota is < 1 or > 2L * 1024 * 1024 * 1024
             || options.MaximumTemporaryBytes < 1 || options.MaximumTemporaryBytes > 2L * 1024 * 1024 * 1024
             || options.MaximumAutomaticRestarts is < PluginWorkerOptions.AutomaticRestartsMinimum or > PluginWorkerOptions.AutomaticRestartsMaximum
+            || options.MaximumConsecutiveFailedStarts is < PluginWorkerOptions.ConsecutiveFailedStartsMinimum or > PluginWorkerOptions.ConsecutiveFailedStartsMaximum
             || options.RestartWindowMinutes is < PluginWorkerOptions.RestartWindowMinutesMinimum or > PluginWorkerOptions.RestartWindowMinutesMaximum
             || options.SharedCrashIsolationThreshold is < PluginWorkerOptions.SharedCrashIsolationThresholdMinimum or > PluginWorkerOptions.SharedCrashIsolationThresholdMaximum
+            || options.ExitDrainGraceSeconds is < PluginWorkerOptions.ExitDrainGraceSecondsMinimum or > PluginWorkerOptions.ExitDrainGraceSecondsMaximum
             || options.HandshakeTimeout <= TimeSpan.Zero || options.OperationTimeout <= TimeSpan.Zero
             || options.CancellationGrace <= TimeSpan.Zero || options.IdleTimeout <= TimeSpan.Zero)
             throw new ArgumentOutOfRangeException(nameof(options), "Invalid or unbounded plugin runtime limits.");
