@@ -14,6 +14,7 @@ using Serilog;
 using MeowChan.Archive;
 using MeowChan.Boards.Base;
 using MeowChan.Rules;
+using MeowChan.Desktop.Feedback;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Updates;
 using MeowChan.PluginHost.Sources;
@@ -558,7 +559,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
 
     // Caller holds _viewCapture. The registry is read before _projection is taken, so handle-map lookups
     // made from the UI (CanRequestCheck, command resolution) never wait for engine reads.
-    private DesktopSessionView GetViewCore()
+    private DesktopSessionView GetViewCore(DownloadCompletionTracker? downloadTracking)
     {
         DesktopThreadEntry[] threads;
         DesktopBoardEntry[] boards;
@@ -567,9 +568,12 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         RegistryView view = _registry.GetView();
         lock (_projection)
         {
+            downloadTracking?.BeginCapture(_threadHandles);
             foreach (IThread thread in _threads.Keys.Where(thread => !view.Threads.ContainsKey(thread)).ToArray())
             {
-                _threadHandles.Remove(_threads[thread].Id);
+                long watchId = _threads[thread].Id;
+                downloadTracking?.Forget(watchId);
+                _threadHandles.Remove(watchId);
                 _threads.Remove(thread);
             }
             foreach (IBoard board in _boards.Keys.Where(board => !view.Boards.ContainsKey(board)).ToArray())
@@ -588,6 +592,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                     _threadHandles.Add(identity.Id, item.Key);
                 }
                 threadEntries.Add(new DesktopThreadEntry(identity.Id, item.Value, identity.HostName, item.Key.Board.NiceName));
+                downloadTracking?.Observe(identity.Id, item.Value);
             }
             List<DesktopBoardEntry> boardEntries = new List<DesktopBoardEntry>(view.Boards.Count);
             foreach (KeyValuePair<IBoard, BoardSnapshot> item in view.Boards)

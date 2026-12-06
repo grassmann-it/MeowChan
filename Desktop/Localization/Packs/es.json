@@ -7549,7 +7549,7 @@
     "systemNotify.export.collectionBody": "Exportación de colección finalizada · Hilos: {0} · Archivos: {1}",
     "systemNotify.export.transferBody": "Exportación de transferencia de archivo finalizada · Paquetes: {0}",
     "systemNotify.export.originalsBody": "Exportación de originales finalizada · Copiados: {0}",
-    "systemNotify.export.linksBody": "Exportación de lista de enlaces finalizada · Enlaces: {0}",
+    "systemNotify.export.linksBody": "Exportación de lista de enlaces finalizada",
     "settings.effects": "Efectos",
     "settings.viewerBackdrop": "Fondo del visor",
     "settings.viewerBackdrop.hint": "Elige si el visor de la galería mantiene franjas de color sólido, las rellena con una copia desenfocada o irradia un resplandor ambiental desde los bordes del medio. El visor y el vídeo permanecen siempre opacos.",

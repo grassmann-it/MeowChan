@@ -7599,7 +7599,7 @@
     "systemNotify.export.collectionBody": "Экспорт коллекции завершён · Тредов: {0} · Файлов: {1}",
     "systemNotify.export.transferBody": "Экспорт переноса архива завершён · Пакетов: {0}",
     "systemNotify.export.originalsBody": "Экспорт оригиналов завершён · Скопировано: {0}",
-    "systemNotify.export.linksBody": "Экспорт списка ссылок завершён · Ссылок: {0}",
+    "systemNotify.export.linksBody": "Экспорт списка ссылок завершён",
     "settings.effects": "Эффекты",
     "settings.viewerBackdrop": "Фон просмотрщика",
     "settings.viewerBackdrop.hint": "Выбирает, оставляет ли просмотрщик однотонные поля, заполняет их размытой копией или добавляет мягкое фоновое свечение за краями медиафайла. Просмотрщик и видео всегда остаются непрозрачными.",

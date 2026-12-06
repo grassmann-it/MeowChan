@@ -7555,7 +7555,7 @@
     "systemNotify.export.collectionBody": "Esportazione raccolta completata · Thread: {0} · File: {1}",
     "systemNotify.export.transferBody": "Esportazione trasferimento archivio completata · Pacchetti: {0}",
     "systemNotify.export.originalsBody": "Esportazione originali completata · Copiati: {0}",
-    "systemNotify.export.linksBody": "Esportazione elenco link completata · Link: {0}",
+    "systemNotify.export.linksBody": "Esportazione elenco link completata",
     "settings.effects": "Effetti",
     "settings.viewerBackdrop": "Sfondo del visualizzatore",
     "settings.viewerBackdrop.hint": "Sceglie se il visualizzatore della galleria mantiene bande a tinta unita, le riempie con una copia sfocata o diffonde un bagliore ambientale oltre i bordi del contenuto. Visualizzatore e video restano sempre opachi.",

@@ -95,7 +95,7 @@ internal static class SystemNotificationCatalog
             "Originals export finished · Copied: {0}",
             "Originalexport fertig · Kopiert: {0}"),
         ("systemNotify.export.linksBody",
-            "Link list export finished · Links: {0}",
-            "Linklisten-Export fertig · Links: {0}")
+            "Link list export finished",
+            "Linklisten-Export fertig")
     };
 }

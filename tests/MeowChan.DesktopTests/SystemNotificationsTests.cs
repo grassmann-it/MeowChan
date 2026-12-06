@@ -325,66 +325,128 @@ public sealed class SystemNotificationsTests
     // ---- Download completion transition tracker ------------------------------------------------------------------
 
     [Fact]
+    public void SessionUiRefreshDoesNotScanThreadsForDownloadCompletions()
+    {
+        string shell = File.ReadAllText(Path.Combine(FindRepository(), "Desktop", "Shell", "MainWindow.axaml.cs"));
+        int start = shell.IndexOf("private void RefreshSession()", StringComparison.Ordinal);
+        int end = shell.IndexOf("private const int MaxAbandonedRowFrameRetries", StringComparison.Ordinal);
+        Assert.True(start >= 0 && end > start);
+        Assert.DoesNotContain("ObserveDownloadCompletions", shell[start..end], StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void DownloadCompletionTrackerSeedsWithoutFloodAndNotifiesOnlyRealTransitions()
     {
-        DownloadCompletionTracker tracker = new();
         DesktopThreadEntry alreadyDone = MakeThread(1, "Already Finished", ThreadActivity.Finished, completedMedia: 10);
         DesktopThreadEntry downloading = MakeThread(2, "Active Thread", ThreadActivity.Downloading, completedMedia: 3, active: 1);
 
+        DownloadCompletionTracker tracker = new([alreadyDone, downloading]);
+
         // Seed on startup restore: zero notifications even for already-finished threads.
-        Assert.Empty(tracker.Observe([alreadyDone, downloading], enabled: true));
-        Assert.Empty(tracker.Observe([alreadyDone, downloading], enabled: true));
+        Assert.Empty(CaptureDownloads(tracker, [alreadyDone, downloading]));
+        Assert.Empty(CaptureDownloads(tracker, [alreadyDone, downloading]));
 
         // Thread 2 finishes saving 5 media items -> notifies once.
         DesktopThreadEntry finishedNow = MakeThread(2, "Active Thread", ThreadActivity.Finished, completedMedia: 5);
-        IReadOnlyList<CompletedThreadDownload> first = tracker.Observe([alreadyDone, finishedNow], enabled: true);
+        IReadOnlyList<CompletedThreadDownload> first = CaptureDownloads(tracker, [alreadyDone, finishedNow]);
         CompletedThreadDownload hit = Assert.Single(first);
         Assert.Equal((2L, "Active Thread", 5), (hit.WatchId, hit.Label, hit.CompletedMedia));
 
         // Idle recheck (Checking -> Finished with same 5 items) -> zero notifications.
-        Assert.Empty(tracker.Observe([alreadyDone, MakeThread(2, "Active Thread", ThreadActivity.Checking, completedMedia: 5)], enabled: true));
-        Assert.Empty(tracker.Observe([alreadyDone, finishedNow], enabled: true));
+        Assert.Empty(CaptureDownloads(tracker, [alreadyDone, MakeThread(2, "Active Thread", ThreadActivity.Checking, completedMedia: 5)]));
+        Assert.Empty(CaptureDownloads(tracker, [alreadyDone, finishedNow]));
 
         // New posts bring 2 more media items -> Downloading -> Finished at 7 -> notifies again.
-        Assert.Empty(tracker.Observe([alreadyDone, MakeThread(2, "Active Thread", ThreadActivity.Downloading, completedMedia: 6, active: 1)], enabled: true));
-        IReadOnlyList<CompletedThreadDownload> second = tracker.Observe([alreadyDone, MakeThread(2, "Active Thread", ThreadActivity.Finished, completedMedia: 7)], enabled: true);
+        Assert.Empty(CaptureDownloads(tracker, [alreadyDone, MakeThread(2, "Active Thread", ThreadActivity.Downloading, completedMedia: 6, active: 1)]));
+        IReadOnlyList<CompletedThreadDownload> second = CaptureDownloads(tracker, [alreadyDone, MakeThread(2, "Active Thread", ThreadActivity.Finished, completedMedia: 7)]);
         Assert.Equal(7, Assert.Single(second).CompletedMedia);
 
         // Brand-new thread added after restore that finishes immediately before intermediate snapshot -> notifies once.
         DesktopThreadEntry fastNew = MakeThread(3, "", ThreadActivity.Finished, completedMedia: 2, board: "wg", threadId: "999");
-        IReadOnlyList<CompletedThreadDownload> third = tracker.Observe([alreadyDone, MakeThread(2, "Active Thread", ThreadActivity.Finished, completedMedia: 7), fastNew], enabled: true);
+        IReadOnlyList<CompletedThreadDownload> third = CaptureDownloads(tracker, [alreadyDone, MakeThread(2, "Active Thread", ThreadActivity.Finished, completedMedia: 7), fastNew]);
         CompletedThreadDownload fastHit = Assert.Single(third);
         Assert.Equal((3L, "/wg/999", 2), (fastHit.WatchId, fastHit.Label, fastHit.CompletedMedia));
 
         // Transition to WorkIntent.Completed with ArchiveOnce notifies once.
         DesktopThreadEntry archiveOnce = MakeThread(4, "Archive Once", ThreadActivity.Checking, completedMedia: 0, archiveOnce: true);
-        Assert.Empty(tracker.Observe([archiveOnce], enabled: true));
+        Assert.Empty(CaptureDownloads(tracker, [archiveOnce]));
         DesktopThreadEntry archiveOnceDone = MakeThread(4, "Archive Once", ThreadActivity.NoMedia, completedMedia: 0, intent: WorkIntent.Completed, archiveOnce: true);
-        Assert.Single(tracker.Observe([archiveOnceDone], enabled: true));
-        Assert.Empty(tracker.Observe([archiveOnceDone], enabled: true));
+        Assert.Single(CaptureDownloads(tracker, [archiveOnceDone]));
+        Assert.Empty(CaptureDownloads(tracker, [archiveOnceDone]));
     }
 
     [Fact]
-    public void DisabledDownloadTrackingSkipsSnapshotsAndDoesNotReplayCompletionsWhenReenabled()
+    public void ReenabledDownloadTrackingSeedsFromCurrentSnapshotInsteadOfReplayingCompletions()
     {
-        DownloadCompletionTracker tracker = new();
-        UnreadableThreadList disabledSnapshot = new();
-        Assert.Empty(tracker.Observe(disabledSnapshot, enabled: false));
-        Assert.Empty(tracker.Observe([MakeThread(1, "Watched", ThreadActivity.Downloading, completedMedia: 1, active: 1)], enabled: true));
-
-        Assert.Empty(tracker.Observe(disabledSnapshot, enabled: false));
-        Assert.Empty(tracker.Observe(disabledSnapshot, enabled: false));
-
         DesktopThreadEntry oldCompletion = MakeThread(1, "Watched", ThreadActivity.Finished, completedMedia: 3);
         DesktopThreadEntry oldDownloadRechecking = MakeThread(2, "Rechecking", ThreadActivity.Checking, completedMedia: 5);
-        Assert.Empty(tracker.Observe([oldCompletion, oldDownloadRechecking], enabled: true));
+        DownloadCompletionTracker tracker = new([oldCompletion, oldDownloadRechecking]);
+        Assert.Empty(CaptureDownloads(tracker, [oldCompletion, oldDownloadRechecking]));
         DesktopThreadEntry oldRecheckFinished = MakeThread(2, "Rechecking", ThreadActivity.Finished, completedMedia: 5);
-        Assert.Empty(tracker.Observe([oldCompletion, oldRecheckFinished], enabled: true));
+        Assert.Empty(CaptureDownloads(tracker, [oldCompletion, oldRecheckFinished]));
 
         DesktopThreadEntry newCompletion = MakeThread(1, "Watched", ThreadActivity.Finished, completedMedia: 4);
-        CompletedThreadDownload completed = Assert.Single(tracker.Observe([newCompletion, oldRecheckFinished], enabled: true));
+        CompletedThreadDownload completed = Assert.Single(CaptureDownloads(tracker, [newCompletion, oldRecheckFinished]));
         Assert.Equal((1L, 4), (completed.WatchId, completed.CompletedMedia));
-        Assert.Empty(tracker.Observe([newCompletion, oldRecheckFinished], enabled: true));
+        Assert.Empty(CaptureDownloads(tracker, [newCompletion, oldRecheckFinished]));
+    }
+
+    [Fact]
+    public void LargeDownloadProjectionStagesOnlyRelevantChangesAcrossIrrelevantUpdates()
+    {
+        const int threadCount = 8192;
+        DesktopThreadEntry[] finished = Enumerable.Range(1, threadCount)
+            .Select(id => MakeThread(id, "Existing thread", ThreadActivity.Finished, completedMedia: 5)).ToArray();
+        DesktopThreadEntry[] checking = finished.Select(entry => entry with
+        {
+            Snapshot = entry.Snapshot with { Activity = ThreadActivity.Checking }
+        }).ToArray();
+        DesktopThreadEntry downloading = MakeThread(threadCount + 1, "Downloading", ThreadActivity.Downloading, completedMedia: 2, active: 1);
+        var watches = finished.Append(downloading).ToDictionary(entry => entry.WatchId);
+        DownloadCompletionTracker tracker = new(finished.Append(downloading).ToArray());
+        Assert.Empty(CaptureDownloads(tracker, finished.Append(downloading).ToArray()));
+        Assert.Empty(CaptureDownloads(tracker, checking.Append(downloading).ToArray()));
+
+        int completions = 0;
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int frame = 0; frame < 128; frame++)
+        {
+            tracker.BeginCapture(watches);
+            foreach (DesktopThreadEntry entry in frame % 2 == 0 ? finished : checking)
+                tracker.Observe(entry.WatchId, entry.Snapshot);
+            tracker.Observe(downloading.WatchId, downloading.Snapshot);
+            completions += tracker.CommitCapture()?.Count ?? 0;
+        }
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Equal(0, completions);
+        Assert.InRange(allocated, 0L, 4096L);
+
+        DesktopThreadEntry saved = MakeThread(downloading.WatchId, "Downloading", ThreadActivity.Finished, completedMedia: 6);
+        CompletedThreadDownload completed = Assert.Single(CaptureDownloads(tracker, finished.Append(saved).ToArray()));
+        Assert.Equal((downloading.WatchId, "Downloading", 6), (completed.WatchId, completed.Label, completed.CompletedMedia));
+        Assert.Empty(CaptureDownloads(tracker, finished.Append(saved).ToArray()));
+    }
+
+    [Fact]
+    public void FailedDownloadCaptureDoesNotConsumeATransitionBeforePublication()
+    {
+        DesktopThreadEntry pending = MakeThread(1, "Thread", ThreadActivity.Downloading, completedMedia: 1, active: 1);
+        DesktopThreadEntry saved = MakeThread(1, "Thread", ThreadActivity.Finished, completedMedia: 2);
+        DownloadCompletionTracker tracker = new([pending]);
+        tracker.BeginCapture(new Dictionary<long, DesktopThreadEntry> { [pending.WatchId] = pending });
+        tracker.Observe(saved.WatchId, saved.Snapshot);
+
+        Assert.Equal(2, Assert.Single(CaptureDownloads(tracker, [saved])).CompletedMedia);
+        Assert.Empty(CaptureDownloads(tracker, [saved]));
+    }
+
+    private static IReadOnlyList<CompletedThreadDownload> CaptureDownloads(DownloadCompletionTracker tracker,
+        IReadOnlyList<DesktopThreadEntry> threads)
+    {
+        tracker.BeginCapture(threads.ToDictionary(thread => thread.WatchId));
+        foreach (DesktopThreadEntry thread in threads)
+            tracker.Observe(thread.WatchId, thread.Snapshot);
+        return tracker.CommitCapture() ?? [];
     }
 
     // ---- Config persistence, validation, normalization, portable export ------------------------------------------
@@ -535,14 +597,6 @@ public sealed class SystemNotificationsTests
         if (!File.Exists(Path.Combine(root, "THIRD-PARTY-NOTICES.md")))
             throw new DirectoryNotFoundException("Repository root not found at " + root);
         return root;
-    }
-
-    private sealed class UnreadableThreadList : IReadOnlyList<DesktopThreadEntry>
-    {
-        public int Count => throw new InvalidOperationException("Disabled tracking read the snapshot.");
-        public DesktopThreadEntry this[int index] => throw new InvalidOperationException("Disabled tracking read the snapshot.");
-        public IEnumerator<DesktopThreadEntry> GetEnumerator() => throw new InvalidOperationException("Disabled tracking read the snapshot.");
-        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
     private sealed class FakeBackend : ISystemNotificationBackend

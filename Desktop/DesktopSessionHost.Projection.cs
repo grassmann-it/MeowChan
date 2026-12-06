@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Downloader;
+using MeowChan.Desktop.Feedback;
 
 namespace MeowChan.Desktop;
 
@@ -144,7 +145,9 @@ internal sealed partial class DesktopSessionHost
     private volatile bool _projectionClosed;
     private long _captureCount, _coalescedRequests, _captureFailures, _lastCaptureTicks, _maxCaptureTicks;
     private DesktopSessionProjection? _published;
+    private DownloadCompletionTracker? _downloadCompletionTracking;
     public event Action? ProjectionPublished;
+    internal event Action<DownloadCompletionTracker, IReadOnlyList<CompletedThreadDownload>>? ThreadDownloadsCompleted;
     internal DesktopSessionProjection Projection => Volatile.Read(ref _published) ?? InitialProjection();
     internal DesktopProjectionStats ProjectionStats => new(Interlocked.Read(ref _captureCount),
         Interlocked.Read(ref _coalescedRequests), Interlocked.Read(ref _captureFailures),
@@ -171,6 +174,18 @@ internal sealed partial class DesktopSessionHost
 
     /// <summary>All callers, including forced startup/command captures, share one worker and one pending batch.</summary>
     internal Task<DesktopSessionProjection> CaptureProjectionAsync() => QueueProjection(urgent: true);
+
+    // Called by the shell after restore or a setting change. The worker seeds from this exact
+    // published snapshot on its next capture. A fresh tracker also invalidates queued deliveries.
+    internal void SetDownloadCompletionTracking(bool enabled)
+    {
+        if (enabled == (Volatile.Read(ref _downloadCompletionTracking) != null)) return;
+        Volatile.Write(ref _downloadCompletionTracking, enabled ? new DownloadCompletionTracker(Projection.View.Threads) : null);
+        if (enabled) _ = QueueProjection(urgent: true);
+    }
+
+    internal bool IsCurrentDownloadCompletionTracking(DownloadCompletionTracker tracker) =>
+        ReferenceEquals(Volatile.Read(ref _downloadCompletionTracking), tracker);
 
     private DownloadWaveMemoryCoordinator EnsureDownloadWaveMemory()
     {
@@ -273,15 +288,18 @@ internal sealed partial class DesktopSessionHost
     private DesktopSessionProjection CaptureAndPublish()
     {
         DesktopSessionProjection result;
+        DownloadCompletionTracker? downloadTracking;
+        IReadOnlyList<CompletedThreadDownload>? completed = null;
         long started = Stopwatch.GetTimestamp();
         long request = MeowChan.Diagnostics.PerformanceDiagnostics.NextId();
         using var measurement = MeowChan.Diagnostics.PerformanceDiagnostics.Measure("host.projection.capture", request, epoch: _epoch);
         lock (_viewCapture)
         {
+            downloadTracking = Volatile.Read(ref _downloadCompletionTracking);
             DesktopSessionProjection previous = Projection;
             try
             {
-                DesktopSessionView view = WithBoardWatcherNames(GetViewCore());
+                DesktopSessionView view = WithBoardWatcherNames(GetViewCore(downloadTracking));
                 if (previous.View.State == DesktopSessionState.Ready && _state == DesktopSessionState.Ready)
                     _completedThreads.Observe(view.Threads, () => _registry.GetWorkSnapshots());
                 else if (_state == DesktopSessionState.Ready && previous.View.State != DesktopSessionState.Ready)
@@ -333,6 +351,9 @@ internal sealed partial class DesktopSessionHost
                 if (_projectionClosed) return Projection;
                 result = result with { Version = ++_projectionVersion,
                     View = result.View with { State = _state, StartupError = _startupError } };
+                if (!result.IsStale && _state == DesktopSessionState.Ready && downloadTracking != null
+                    && IsCurrentDownloadCompletionTracking(downloadTracking))
+                    completed = downloadTracking.CommitCapture();
                 Volatile.Write(ref _published, result);
             }
             long elapsed = Stopwatch.GetTimestamp() - started;
@@ -343,6 +364,11 @@ internal sealed partial class DesktopSessionHost
                 && Interlocked.CompareExchange(ref _maxCaptureTicks, elapsed, max) != max) { }
             MeowChan.Diagnostics.PerformanceDiagnostics.Record("host.projection.publish", result.IsStale ? "stale" : "complete",
                 request, epoch: _epoch, revision: result.Version, value: elapsed);
+        }
+        if (downloadTracking != null && completed != null)
+        {
+            try { ThreadDownloadsCompleted?.Invoke(downloadTracking, completed); }
+            catch (Exception exception) { _logger.Error(exception, "Desktop download completion observer failed."); }
         }
         NotifyProjectionObservers();
         return result;

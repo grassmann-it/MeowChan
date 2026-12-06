@@ -119,6 +119,7 @@ public partial class MainWindow : Window
             // lifecycle, pause, warnings, watch-set and failure changes use RequestImmediate.
             _sessionRefresh = new CoalescedUiUpdate(RefreshSession, SessionProgressIntervalForTests);
             _session.ProjectionPublished += OnSessionChanged;
+            _session.ThreadDownloadsCompleted += OnThreadDownloadsCompleted;
             _session.StartupPreviewChanged += OnStartupPreviewChanged;
             _session.CatalogReadableChanged += OnCatalogReadableChanged;
             DataContext = this;
@@ -191,6 +192,8 @@ public partial class MainWindow : Window
                 ReleaseWindowMaterial();
                 Texts.Changed -= OnLanguageChanged;
                 _session.ProjectionPublished -= OnSessionChanged;
+                _session.ThreadDownloadsCompleted -= OnThreadDownloadsCompleted;
+                _session.SetDownloadCompletionTracking(false);
                 DisposeHiddenShell();
                 DisposeSystemNotifications();
                 _session.StartupPreviewChanged -= OnStartupPreviewChanged;
@@ -413,7 +416,6 @@ public partial class MainWindow : Window
         RefreshTray();
         NotifyNewWarnings(projection.View);
         RefreshDownloadTargetWaitBanner(projection.TargetWaitStates);
-        ObserveDownloadCompletions(projection.View);
         SyncCompletedThreadsEpoch(projection);
         // P-008: hidden in the tray or minimized only the tray and urgent notices stay current; restore applies once.
         if (DeferSessionWhileHidden()) return;
@@ -593,7 +595,7 @@ public partial class MainWindow : Window
             if (_isClosing) return;
             RefreshSession();
             _restoreCompleted = _session.Projection.View.State == DesktopSessionState.Ready;
-            ObserveDownloadCompletions(_session.Projection.View);
+            _session.SetDownloadCompletionTracking(_restoreCompleted && _config.SystemNotifyDownloads);
             if (_restoreCompleted) StartPluginRecoveryNotices();
             if (_selectedPage == WorkspacePage.Settings) _settingsEditor?.RefreshVisibleBooruAccounts();
             if (!_restoreCompleted)
@@ -1414,10 +1416,8 @@ public partial class MainWindow : Window
             await FlushGalleryPreferencesAsync();
             int mediaTagListWidthBefore = ConfiguredMediaTagListWidth();
             string readerColorSchemeBefore = _config.ReaderColorScheme;
-            bool downloadNotificationsWereEnabled = _config.SystemNotifyDownloads;
             bool readingFilesCleanedUp = await _session.ApplySettingsAsync(candidate);
-            if (downloadNotificationsWereEnabled != _config.SystemNotifyDownloads)
-                ObserveDownloadCompletions(_session.Projection.View);
+            _session.SetDownloadCompletionTracking(!_isClosing && _config.SystemNotifyDownloads);
             if (_session.BackgroundWork.DeferBackgroundWork) _mediaPage?.DeferAudioProbe();
             _booruPage?.View.RefreshTabTitles();
             ApplyMediaTagListWidthAfterSettings(mediaTagListWidthBefore);

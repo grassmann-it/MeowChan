@@ -7555,7 +7555,7 @@
     "systemNotify.export.collectionBody": "Exportação de coleção concluída · Tópicos: {0} · Arquivos: {1}",
     "systemNotify.export.transferBody": "Exportação de transferência do acervo concluída · Pacotes: {0}",
     "systemNotify.export.originalsBody": "Exportação de originais concluída · Copiados: {0}",
-    "systemNotify.export.linksBody": "Exportação da lista de links concluída · Links: {0}",
+    "systemNotify.export.linksBody": "Exportação da lista de links concluída",
     "settings.effects": "Efeitos",
     "settings.viewerBackdrop": "Fundo do visualizador",
     "settings.viewerBackdrop.hint": "Escolhe se o visualizador da galeria mantém faixas em cor sólida, as preenche com uma cópia desfocada ou irradia um brilho ambiente além das bordas da mídia. O visualizador e o vídeo permanecem sempre opacos.",

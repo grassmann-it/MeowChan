@@ -7414,7 +7414,7 @@
     "systemNotify.export.collectionBody": "合集导出已完成 · 串数：{0} · 文件：{1}",
     "systemNotify.export.transferBody": "归档传输导出已完成 · 传输包：{0}",
     "systemNotify.export.originalsBody": "原图导出已完成 · 已复制：{0}",
-    "systemNotify.export.linksBody": "链接列表导出已完成 · 链接：{0}",
+    "systemNotify.export.linksBody": "链接列表导出已完成",
     "settings.effects": "效果",
     "settings.viewerBackdrop": "查看器背景",
     "settings.viewerBackdrop.hint": "选择画廊查看器是保留纯色留白、用当前媒体的模糊副本填充，还是在媒体边缘外散发环境光晕。查看器和视频始终保持不透明。",

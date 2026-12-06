@@ -7549,7 +7549,7 @@
     "systemNotify.export.collectionBody": "Exportation de collection terminée · Fils : {0} · Fichiers : {1}",
     "systemNotify.export.transferBody": "Exportation du transfert d’archive terminée · Paquets : {0}",
     "systemNotify.export.originalsBody": "Exportation des originaux terminée · Copiés : {0}",
-    "systemNotify.export.linksBody": "Exportation de la liste de liens terminée · Liens : {0}",
+    "systemNotify.export.linksBody": "Exportation de la liste de liens terminée",
     "settings.effects": "Effets",
     "settings.viewerBackdrop": "Arrière-plan de la visionneuse",
     "settings.viewerBackdrop.hint": "Choisit si la visionneuse conserve des bandes unies, les remplit avec une copie floutée ou diffuse une lueur ambiante au-delà des bords du média. La visionneuse et la vidéo restent toujours opaques.",

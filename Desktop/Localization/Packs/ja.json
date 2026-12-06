@@ -7414,7 +7414,7 @@
     "systemNotify.export.collectionBody": "コレクションのエクスポート完了 · スレッド: {0} · ファイル: {1}",
     "systemNotify.export.transferBody": "アーカイブ転送のエクスポート完了 · パッケージ: {0}",
     "systemNotify.export.originalsBody": "オリジナルのエクスポート完了 · コピー済み: {0}",
-    "systemNotify.export.linksBody": "リンク一覧のエクスポート完了 · リンク: {0}",
+    "systemNotify.export.linksBody": "リンク一覧のエクスポート完了",
     "settings.effects": "エフェクト",
     "settings.viewerBackdrop": "ビューアーの背景",
     "settings.viewerBackdrop.hint": "ギャラリービューアーの余白を単色のままにするか、現在のメディアをぼかした背景で埋めるか、端から広がるアンビエントグローを表示するかを選択します。ビューアーと動画は常に不透明のままです。",

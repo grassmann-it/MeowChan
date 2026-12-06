@@ -7621,7 +7621,7 @@
     "systemNotify.export.collectionBody": "Eksport kolekcji zakończony · Wątki: {0} · Pliki: {1}",
     "systemNotify.export.transferBody": "Eksport transferu archiwum zakończony · Pakiety: {0}",
     "systemNotify.export.originalsBody": "Eksport oryginałów zakończony · Skopiowano: {0}",
-    "systemNotify.export.linksBody": "Eksport listy linków zakończony · Linki: {0}",
+    "systemNotify.export.linksBody": "Eksport listy linków zakończony",
     "settings.effects": "Efekty",
     "settings.viewerBackdrop": "Tło przeglądarki mediów",
     "settings.viewerBackdrop.hint": "Wybiera, czy przeglądarka galerii zachowuje jednolite marginesy, wypełnia je rozmytym obrazem, czy roztacza kolorową poświatę otoczenia poza krawędzie pliku. Przeglądarka i wideo zawsze pozostają nieprzezroczyste.",
