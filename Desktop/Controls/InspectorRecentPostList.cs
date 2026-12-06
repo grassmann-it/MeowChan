@@ -547,7 +547,7 @@ internal sealed class InspectorRecentPostList : ListBox
     {
         private const int ThumbnailSize = 44;
         private readonly InspectorRecentPostList _owner;
-        private readonly TextBlock _metadata = new() { Classes = { "workspace-meta" }, TextTrimming = TextTrimming.CharacterEllipsis };
+        private readonly TextBlock _metadata = new() { Classes = { "workspace-meta", "inspector-recent-meta" }, TextTrimming = TextTrimming.CharacterEllipsis };
         private readonly TextBlock _excerpt = new() { TextWrapping = TextWrapping.Wrap, MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis };
         private readonly Image _thumbnail = new()
         {
@@ -642,7 +642,7 @@ internal sealed class InspectorRecentPostList : ListBox
             _nested.Classes.Add("inspector-nested-post");
             _nested.Padding = new Thickness(8);
             _nested.CornerRadius = new CornerRadius(4);
-            _nested[!Border.BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Raised");
+            _nested[!Border.BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Elevated");
             var nestedHeader = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), ColumnSpacing = 4, Children = { _nestedMeta, NestedOpen, NestedClose } };
             SetColumn(NestedOpen, 1);
             SetColumn(NestedClose, 2);
