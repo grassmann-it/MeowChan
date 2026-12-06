@@ -95,8 +95,7 @@ public sealed class ToolbarLabelTiersTests
         Button reader = Tool("reader.expand", "read"), gallery = Tool("gallery.open", "gallery"), display = Tool("reader.quick-settings", "settings");
         Button find = Tool("reader.find"), thread = Tool("reader.thread-menu"), full = Tool("window.fullscreen");
         thread.Content = Texts.T("reader.thread.menu");
-        CommandBindings.ShowIconBeforeText(thread, "file-text");
-        ArchivePage.AddReaderMenuChevron(thread);
+        CommandBindings.ShowIconBeforeText(thread, "file-text", opensMenu: true);
         Button historyBack = Tool("reader.history-back", "history-back"), historyForward = Tool("reader.history-forward", "history-forward");
         full.Classes.Add("bar-flat");
         full.Classes.Add("icon-square");
@@ -120,7 +119,7 @@ public sealed class ToolbarLabelTiersTests
             AssertThreadChevron(hasLabel: true);
             var needs = bar.LabelNeeds.ToArray();
             Assert.All(needs.Zip(needs.Skip(1)), pair => Assert.True(pair.First > pair.Second));
-            Assert.Equal(Texts.T("command.reader.expand.compact"), Assert.IsType<TextBlock>(((StackPanel)reader.Content!).Children[1]).Text);
+            Assert.Equal(Texts.T("command.reader.expand.compact"), Assert.IsType<IconLabel>(reader.Content).Label.Text);
 
             ArrangeAt(needs[3] - 1);
             Assert.Equal(4, bar.LabelTier);
@@ -166,7 +165,6 @@ public sealed class ToolbarLabelTiersTests
             ArrangeAt(1600);
             Assert.Equal(3, bar.LabelTier);
             Assert.False(sidebars.ShowLabels);
-            Assert.Contains(ToolbarBarPresenter.IconsOnlyClass, thread.Classes);
             AssertThreadChevron(hasLabel: false);
         }
         finally
@@ -201,13 +199,13 @@ public sealed class ToolbarLabelTiersTests
 
         void AssertThreadChevron(bool hasLabel)
         {
-            var chevron = Assert.Single(thread.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>(),
-                path => WorkspaceIcons.KeyOf(path) == WorkspaceIcons.ChevronDown && path.IsEffectivelyVisible);
-            Assert.Equal(new Size(12, 12), chevron.Bounds.Size);
+            var chevron = Assert.Single(thread.GetVisualDescendants().OfType<IconGlyph>(),
+                icon => icon.Role == WorkspaceIcons.ChevronDown && icon.IsEffectivelyVisible);
+            Assert.Equal(new Size(WorkspaceMetrics.ChevronNormal, WorkspaceMetrics.ChevronNormal), chevron.Bounds.Size);
             var label = Assert.Single(thread.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == Texts.T("reader.thread.menu"));
             Assert.Equal(hasLabel, label.IsEffectivelyVisible);
             if (hasLabel)
-                Assert.Equal(6, chevron.TranslatePoint(default, thread)!.Value.X
+                Assert.Equal(WorkspaceMetrics.IconTextGap, chevron.TranslatePoint(default, thread)!.Value.X
                     - label.TranslatePoint(new Point(label.Bounds.Width, 0), thread)!.Value.X, 0.5);
         }
 

@@ -246,8 +246,6 @@ public partial class MainWindow
         InspectorMediaSection.IsVisible = !_inspectorHeaderCompact && GetWorkspaceSelection() is ThreadRow;
     }
 
-    private void OnInspectorSourceDetailsMenuClick(object? sender, RoutedEventArgs e) => SetInspectorSourceDetailsOpen(!_inspectorSourceDetailsOpen);
-
     internal void OpenInspectorSourceDetails() => SetInspectorSourceDetailsOpen(true);
 
     private void SetInspectorSourceDetailsOpen(bool open)

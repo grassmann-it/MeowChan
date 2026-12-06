@@ -12,8 +12,7 @@ namespace MeowChan.DesktopSmoke;
 
 /// <summary>
 /// INT-R10 native acceptance for the Downloads inspector action row (<see cref="ActionLabelRow"/>):
-/// primary action labels beside icons while room allows, strict left-to-right label prefix,
-/// and the actions available in More for single and multiple selections.
+/// Primary labels while room allows, optional actions placed by the measured room, and menu availability for single and multiple selections.
 /// Passive synthetic snapshots only; no network or provider activity.
 /// </summary>
 internal static class DetailsActionRowChecks
@@ -98,7 +97,7 @@ internal static class DetailsActionRowChecks
                 Require(!checkButton.IsEffectivelyVisible && !retryOption.IsEffectivelyVisible,
                     "The clean captured thread offered extra primary actions.");
                 IReadOnlyList<bool> wideLabels = row.ShownLabels;
-                Require(wideLabels.SequenceEqual([true]), $"The primary Read label did not fit at 520 dip ({language}).");
+                Require(HasLabel(readButton), $"The primary Read label did not fit at 520 dip ({language}).");
                 await CheckMenuAsync(exportExpected: true, retryExpected: false, context: $"wide single ({language})");
                 if (language == "en")
                     Program.CaptureWindow(window, "smoke-details-action-row-wide-en.png");
@@ -108,8 +107,7 @@ internal static class DetailsActionRowChecks
                 await SmokeDispatcher.SettleAsync(2);
 
                 IReadOnlyList<bool> narrowLabels = row.ShownLabels;
-                Require(narrowLabels.Count == wideLabels.Count, "Narrowing the inspector changed which primary action is offered.");
-                RequireMonotonicPrefix(narrowLabels, $"narrow single thread ({language})");
+                Require(narrowLabels.Count <= wideLabels.Count, "The narrow inspector admitted more actions than the wide inspector.");
                 Require(narrowLabels.Count(shown => shown) <= wideLabels.Count(shown => shown),
                     $"Narrow inspector ({language}) showed more labels than wide inspector.");
                 Require(readButton.IsEffectivelyVisible && moreButton.IsEffectivelyVisible,
@@ -149,8 +147,7 @@ internal static class DetailsActionRowChecks
                 boards.SelectedItem = synthetic.Boards[0];
                 await SmokeDispatcher.SettleAsync(2);
                 window.UpdateLayout();
-                IReadOnlyList<bool> boardLabels = row.ShownLabels;
-                Require(checkButton.IsEffectivelyVisible && boardLabels.SequenceEqual([true]),
+                Require(checkButton.IsEffectivelyVisible && HasLabel(checkButton),
                     $"The board Check label did not fit at 520 dip ({language}).");
                 await CheckMenuAsync(exportExpected: false, retryExpected: false, context: $"wide board ({language})", boardSelection: true);
                 tabs.SelectedIndex = 0;
@@ -188,10 +185,21 @@ internal static class DetailsActionRowChecks
                             && AutomationProperties.GetName(item) == CommandCatalog.Label(command),
                             name + " lost its command label or accessible name for " + context);
                 }
+                void CheckAdaptive(string inlineName, string menuName, string command, bool offered)
+                {
+                    var inline = window.FindControl<Button>(inlineName)!;
+                    MenuItem item = Item(menuName);
+                    bool inlineExpected = offered && item.IsEnabled;
+                    Require(inline.IsEffectivelyVisible == inlineExpected, $"{inlineName} did not use the available width for {context}.");
+                    CheckAction(menuName, command, offered && !inlineExpected);
+                    if (inlineExpected)
+                        Require(AutomationProperties.GetName(inline) == CommandCatalog.Label(command),
+                            $"{inlineName} lost its accessible name for {context}.");
+                }
                 CheckAction("InspectorHtmlExport", "export.open-html-dialog", exportExpected);
-                CheckAction("InspectorGallery", "gallery.open", exportExpected);
-                CheckAction("InspectorOpenFolderButton", "location.open-folder", exportExpected || boardSelection);
-                CheckAction("InspectorOpenBrowserButton", "location.open-source", exportExpected || boardSelection);
+                CheckAdaptive("InspectorGalleryInline", "InspectorGallery", "gallery.open", exportExpected);
+                CheckAdaptive("InspectorFolderInline", "InspectorOpenFolderButton", "location.open-folder", exportExpected || boardSelection);
+                CheckAdaptive("InspectorBrowserInline", "InspectorOpenBrowserButton", "location.open-source", exportExpected || boardSelection);
                 MenuItem retry = Item("InspectorRetryMenu");
                 Require((retry.IsEffectivelyVisible && retry.IsEnabled) == retryExpected,
                     "More offered the wrong Retry availability for " + context);
@@ -214,16 +222,7 @@ internal static class DetailsActionRowChecks
         }, () => $"requestedInspectorWidth={width}, actual={inspector.Bounds.Width}, window={window.Bounds}");
     }
 
-    private static void RequireMonotonicPrefix(IReadOnlyList<bool> shown, string context)
-    {
-        bool seenHidden = false;
-        foreach (bool visible in shown)
-        {
-            if (!visible) seenHidden = true;
-            else if (seenHidden)
-                throw new InvalidOperationException($"ActionLabelRow broke strict left-to-right label order ({context}): [{string.Join(", ", shown)}].");
-        }
-    }
+    private static bool HasLabel(Button button) => button.Content is GalleryToolbarActionContent { ShowLabel: true };
 
     private static void Require(bool condition, string message)
     {

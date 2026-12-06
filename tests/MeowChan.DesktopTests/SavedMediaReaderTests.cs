@@ -1061,6 +1061,7 @@ public sealed class SavedMediaReaderTests
         foreach (Button action in bar.DirectHost.Children.OfType<Button>()) AssertSameLine(action);
 
         BooruReviewTestPlatform.Resize(window, 760);
+        bar.MaxWidth = bar.MeasureMinimumInlineWidth();
         Layout(window);
         Assert.True(bar.More.IsVisible);
         Assert.NotEmpty(bar.OverflowHost!.Children);

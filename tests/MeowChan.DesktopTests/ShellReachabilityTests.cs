@@ -225,10 +225,11 @@ public sealed class ShellReachabilityTests : IDisposable
     }
 
     [Fact]
-    public void AVeryNarrowFooterMovesTheRightmostPagesToMoreThenShrinksSettingsDownloadsAndMore()
+    public void AVeryNarrowFooterCompactsFixedButtonsBeforeMovingTheRightmostPagesToMore()
     {
         FooterFitResult tight = Plan(240, DefaultPages());
         Assert.True(tight.PagesIconOnly);
+        Assert.True(tight.SettingsIconOnly && tight.DownloadsIconOnly && tight.ToolsIconOnly);
         Assert.NotEmpty(tight.MovedToMore);
         Assert.DoesNotContain("navigation.downloads", tight.MovedToMore);
         // The rightmost page leaves first: what moved is a suffix of the order.
@@ -239,6 +240,15 @@ public sealed class ShellReachabilityTests : IDisposable
         FooterFitResult tiny = Plan(110, DefaultPages());
         Assert.True(tiny.SettingsIconOnly && tiny.DownloadsIconOnly && tiny.ToolsIconOnly);
         Assert.Equal(order.Length, tiny.MovedToMore.Count);
+    }
+
+    [Fact]
+    public void TheFooterKeepsAllPagesWhenTheFixedLabelsAreTheOnlyPartThatDoesNotFit()
+    {
+        FooterFitResult footer = Plan(270, DefaultPages());
+        Assert.True(footer.PagesIconOnly && footer.SettingsIconOnly && footer.DownloadsIconOnly);
+        Assert.Empty(footer.MovedToMore);
+        Assert.InRange(footer.RequiredWidth, 0, 270);
     }
 
     [Fact]

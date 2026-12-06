@@ -148,6 +148,9 @@ public sealed class ArchiveReaderPopupToggleTests
         fixture.Window.Width = 920;
         var toolbar = Find<ActionToolBar>(fixture.Window, "ReaderToolbar");
         toolbar.MaxWidth = 480;
+        // Exercise the same popup anchors with an explicit menu placement, independent of how much text fits.
+        Ursa.Controls.ToolBar.SetOverflowMode(Find<Button>(fixture.Window, "ReaderThreadOpen"), Ursa.Controls.OverflowMode.Always);
+        Ursa.Controls.ToolBar.SetOverflowMode(Find<Button>(fixture.Window, "ReaderSettingsOpen"), Ursa.Controls.OverflowMode.Always);
         fixture.Layout();
         var more = Find<ToggleButton>(fixture.Window, "ReaderToolbarMore");
 

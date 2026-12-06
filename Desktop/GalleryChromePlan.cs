@@ -152,7 +152,7 @@ internal sealed record GalleryChromePlan(bool Filmstrip, GalleryFilmstripDock Fi
     /// <summary>The mode switch shows icons instead of words (S2 stage 2: the bar is narrower than <see cref="CompactWidth"/>).</summary>
     public bool ModeIcons { get; init; }
     public bool PanelToggle { get; init; }
-    public bool CollectionOnBar { get; init; }
+    public bool CollectionOffered { get; init; }
     public bool MoveToTrash { get; init; }
     public bool Favorite { get; init; }
     public bool Tags { get; init; }
@@ -290,7 +290,7 @@ internal sealed record GalleryChromePlan(bool Filmstrip, GalleryFilmstripDock Fi
             // S2 stage 2: below CompactWidth the mode switch shows its icons (eye | tag) instead of its words.
             ModeIcons = UseIcons(input.Width, input.ToolbarLayout),
             PanelToggle = bar && !tagInput,
-            CollectionOnBar = bar && !input.MediaFocus && stage < 2,
+            CollectionOffered = bar && !input.MediaFocus,
             MoveToTrash = bar && input.CanMoveToTrash,
             // E1: with the panel's decision row on the screen, the panel is the one favourite surface; without it (panel closed) the
             // button comes back in the tagging mode too, so changing the favourite is never only a key away while the tools show.

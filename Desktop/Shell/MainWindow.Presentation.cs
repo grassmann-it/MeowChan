@@ -62,6 +62,7 @@ public partial class MainWindow
         WorkspaceHeader.SizeChanged += OnWorkspaceHeaderSizeChanged;
         InitializeInspectorMedia();
         WorkspaceInspector.SizeChanged += OnInspectorSizeChanged;
+        InitializeInspectorActionFit();
         ApplyWorkspacePreferences();
         InitializeWindowPreferences();
         InstallMacMenu();

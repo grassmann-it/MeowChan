@@ -114,6 +114,10 @@ public sealed partial class MediaPage
         PageHeader.SetRole(_more, PageHeaderRole.More);
         _mediaTitleBar.Children.AddRange([_mediaHeaderContext, _mediaHeaderActions, _more]);
         _mediaTitleBar.SizeChanged += (_, e) => { if (e.WidthChanged) ScheduleHeaderFit(); };
+        _mediaHeaderContext.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == TextBlock.TextProperty) ScheduleHeaderFit();
+        };
         AttachToolbarCustomizer(_mediaTitleBar);
         AutomationProperties.SetAutomationId(_managedImages, _managedImages.Name);
         _managedImages.Click += (_, _) =>

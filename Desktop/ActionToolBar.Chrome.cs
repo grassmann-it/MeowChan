@@ -88,6 +88,7 @@ public sealed partial class ActionToolBar
             _presenter.Arrange(new Rect(header, 0, width, finalSize.Height));
             double more = _toolbar.DirectHost?.ArrangedMoreWidth ?? 0;
             double offset = _toolbar.DirectHost?.MoreOffset ?? Math.Max(0, width - more);
+            if (!_popupHost.IsMeasureValid) _popupHost.Measure(finalSize);
             _popupHost.Arrange(new Rect(header + offset, 0, more, finalSize.Height));
             return finalSize;
         }

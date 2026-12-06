@@ -1,20 +1,18 @@
 using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
-using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.WorkViews;
+using Ursa.Controls;
 
 namespace MeowChan;
 
 public sealed partial class MediaPage
 {
-    private static readonly StyledProperty<bool> ShowSelectionActionLabelsProperty =
-        AvaloniaProperty.Register<MediaPage, bool>("ShowSelectionActionLabels", defaultValue: true);
-
     private List<Control> _selectionOverflow = new();
     private Control? _selectionOverflowFocus;
 
@@ -55,38 +53,45 @@ public sealed partial class MediaPage
             .OrderBy(button => Required(button) ? 0 : WorkViewGate.Visible(button, _workView) ? 1 : 2)
             .ThenBy(button => Required(button) ? 0 : ToolbarCustomization.Priority(Id(button), Array.IndexOf(available, button)))
             .ToArray();
+        Button[] ranked = [.. candidates, .. available.Except(candidates)];
         int required = candidates.Count(Required);
         double width = _selectionRow.Bounds.Width;
-        SetSelectionActionLabels(preferred, show: true);
         foreach (Button button in available)
         {
             button.IsVisible = true;
             button.Classes.Set("primary", button == primary);
+            SetToolbarActionLabel(button, show: true);
         }
         bool compact = width > 0 && width < MediaToolbarLayout.CompactWidth;
         double space = width > 0 ? FitSelectionEnd(width, compact) : double.PositiveInfinity;
         double menuWidth = MenuButtonWidth(_selMore);
-        double[] widths = candidates.Select(NaturalWidth).ToArray();
-        int count = SelectionActionCount(widths, required, available.Length, space, menuWidth);
-        if (count == required && required > 0)
+        int count = ranked.Length;
+        double[] labelled = ranked.Select(NaturalWidth).ToArray();
+        bool[] parked = new bool[count];
+        double occupied = SelectionOccupied(labelled.Take(candidates.Length).Sum(), candidates.Length, count, menuWidth);
+        if (occupied > space)
         {
-            double requiredWidth = SelectionOccupied(widths.Take(required).Sum(), required, available.Length, menuWidth);
-            if (requiredWidth > space)
+            foreach (Button button in candidates) SetToolbarActionLabel(button, show: false);
+            double[] compactWidths = ranked.Select(NaturalWidth).ToArray();
+            double minimum = SelectionOccupied(compactWidths.Take(required).Sum(), required, count, menuWidth);
+            if (minimum > space) space = FitSelectionEnd(width, compact, minimum);
+            OverflowMode[] modes = ranked.Select((_, i) => i < required ? OverflowMode.Never
+                : i < candidates.Length ? OverflowMode.AsNeeded : OverflowMode.Always).ToArray();
+            double toolsWidth = ActionOverflowLayout.Fit(count, compactWidths, new int[count], new bool[count], modes,
+                Enumerable.Repeat(true, count).ToArray(), space, menuWidth + ToolbarGap, null, parked,
+                new int[count], new bool[count], new bool[count], 0);
+            double labelRoom = space - toolsWidth - ActionOverflowLayout.MenuSlot(parked.Contains(true), toolsWidth, menuWidth + ToolbarGap);
+            for (int i = 0; i < candidates.Length; i++)
             {
-                SetSelectionActionLabels(preferred, show: false);
-                widths = candidates.Select(NaturalWidth).ToArray();
-                double minimum = SelectionOccupied(widths.Take(required).Sum(), required, available.Length, menuWidth);
-                if (minimum > space) space = FitSelectionEnd(width, compact, minimum);
-                count = SelectionActionCount(widths, required, available.Length, space, menuWidth);
+                double extra = labelled[i] - compactWidths[i];
+                if (parked[i] || extra > labelRoom) continue;
+                SetToolbarActionLabel(candidates[i], show: true);
+                labelRoom -= extra;
             }
         }
-        List<Button> direct = candidates.Take(count).ToList();
+        else Array.Fill(parked, true, candidates.Length, count - candidates.Length);
+        List<Button> direct = [.. ranked.Where((_, i) => !parked[i])];
         List<Control> overflow = [.. available.Except(direct)];
-        if (overflow.Count == 1)
-        {
-            direct.Add((Button)overflow[0]);
-            overflow.Clear();
-        }
         bool menuChanged = !_selectionOverflow.SequenceEqual(overflow) && _selMore.Flyout?.IsOpen == true;
         Control? openedAction = menuChanged
             ? _selectionMenuSources.FirstOrDefault(pair => pair.Key.IsKeyboardFocusWithin).Value
@@ -127,24 +132,14 @@ public sealed partial class MediaPage
         else if (!_selClear.Focus(method)) FocusGrid(method: method);
     }
 
-    internal static int SelectionActionCount(double[] widths, int required, int total, double available, double menuWidth)
-    {
-        double actions = widths.Sum();
-        for (int count = widths.Length; count > required; count--)
-        {
-            if (total - count != 1 && SelectionOccupied(actions, count, total, menuWidth) <= available) return count;
-            actions -= widths[count - 1];
-        }
-        return required;
-    }
-
     private static double SelectionOccupied(double actions, int count, int total, double menuWidth) =>
         actions + Math.Max(0, count - 1) * ToolbarGap + (count < total ? menuWidth + (count > 0 ? ToolbarGap : 0) : 0);
 
-    private void SetSelectionActionLabels(IEnumerable<Button> buttons, bool show)
+    private static void SetToolbarActionLabel(Button button, bool show)
     {
-        SetValue(ShowSelectionActionLabelsProperty, show);
-        foreach (Button button in buttons) button.Classes.Set(WorkspaceIcons.SquareClass, !show);
+        if (!ToolbarBarPresenter.IsLabelled(button)) return;
+        button.Classes.Set(ToolbarBarPresenter.IconsOnlyClass, !show);
+        button.Classes.Set(WorkspaceIcons.SquareClass, !show);
     }
 
     private double FitSelectionEnd(double width, bool compact, double actionWidth = 0)

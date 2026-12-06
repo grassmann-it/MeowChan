@@ -72,7 +72,7 @@ public sealed class MediaPageSelectionLayoutTests
                 Assert.Equal(order.Take(2), inline.Take(2));
                 Assert.Equal(order.Concat(secondary).Concat(contextual).Order(),
                     inline.Concat(page.SelectionMoreIds).Order());
-                Assert.NotEqual(1, page.SelectionMoreIds.Count);
+                HoldNoFittingActionInMore();
                 Assert.DoesNotContain("media.toolbar.export-all", page.SelectionMoreIds);
                 Assert.Contains("media.toolbar.export-all", page.HeaderMoreIds);
                 Assert.DoesNotContain("media.selection.export", page.HeaderMoreIds);
@@ -85,6 +85,37 @@ public sealed class MediaPageSelectionLayoutTests
                 {
                     Grid end = Assert.Single(row.Children.OfType<Grid>(), control => control.Name == "MediaSelectionEnd");
                     Assert.True(actions.Bounds.Right <= end.Bounds.Left + 0.5);
+                }
+            }
+
+            void HoldNoFittingActionInMore()
+            {
+                if (page.SelectionMoreIds.Count == 0) return;
+                Grid end = Assert.Single(row.Children.OfType<Grid>(), control => control.Name == "MediaSelectionEnd");
+                Button more = Assert.Single(actions.Children.OfType<Button>(), button => button.Name == "MediaSelectionMore");
+                double free = end.Bounds.Left - 2 * row.ColumnSpacing - actions.Bounds.Right;
+                foreach (Button button in page.SelectionActionsMovedByWidth.OfType<Button>())
+                {
+                    bool hadIconLabel = button.Classes.Contains(ToolbarBarPresenter.IconsOnlyClass);
+                    bool wasSquare = button.Classes.Contains(WorkspaceIcons.SquareClass);
+                    try
+                    {
+                        if (ToolbarBarPresenter.IsLabelled(button))
+                        {
+                            button.Classes.Add(ToolbarBarPresenter.IconsOnlyClass);
+                            button.Classes.Add(WorkspaceIcons.SquareClass);
+                        }
+                        button.IsVisible = true;
+                        button.Measure(Size.Infinity);
+                        double cost = button.DesiredSize.Width + (page.SelectionMoreIds.Count == 1 ? -more.DesiredSize.Width : actions.Spacing);
+                        Assert.True(cost > free - 0.5, $"{button.Name} needs {cost} DIP with {free} DIP free.");
+                    }
+                    finally
+                    {
+                        button.IsVisible = false;
+                        button.Classes.Set(ToolbarBarPresenter.IconsOnlyClass, hadIconLabel);
+                        button.Classes.Set(WorkspaceIcons.SquareClass, wasSquare);
+                    }
                 }
             }
 
@@ -103,7 +134,7 @@ public sealed class MediaPageSelectionLayoutTests
             }
             Assert.True(fromWide[800].Actions.Length > 2);
             Assert.True(fromWide[1280].Actions.Length >= fromWide[800].Actions.Length);
-            Assert.True(fromWide[1920].Actions.Length > fromWide[800].Actions.Length);
+            Assert.Equal(priority.Length + secondary.Length + 1, fromWide[1920].Actions.Length);
             Assert.Contains("media.selection.copy-table", fromWide[1920].Actions);
             foreach (int width in widths.Reverse())
             {
@@ -150,18 +181,6 @@ public sealed class MediaPageSelectionLayoutTests
         }
         finally { window.Close(); }
     });
-
-    [Theory]
-    [InlineData(800, 6)]
-    [InlineData(1280, 10)]
-    [InlineData(1920, 12)]
-    public void SelectionBudgetSpendsOnlyTheMeasuredRoomOnActions(int width, int expected)
-    {
-        double[] actions = Enumerable.Repeat(100d, 12).ToArray();
-        const int trailingControls = 100;
-        const int menu = 32;
-        Assert.Equal(expected, MediaPage.SelectionActionCount(actions, 2, actions.Length, width - trailingControls, menu));
-    }
 
     [Theory]
     [InlineData(760)]

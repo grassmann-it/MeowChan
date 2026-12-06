@@ -587,8 +587,10 @@ public sealed class ToolbarLayoutTests : IDisposable
     {
         string styles = Read("Desktop/WorkspaceStyles.axaml");
         Assert.Contains("Button.bar-icons-only:not(:in-overflow) StackPanel > TextBlock", styles);
+        Assert.Contains("Button).bar-icons-only:not(:in-overflow) controls|IconLabel > TextBlock", styles);
         string presenter = Read("Desktop/WorkViews/ToolbarBarPresenter.cs");
-        Assert.Contains("IconButtons.KeyOf(button) != null && button.Content is string", presenter); // only an icon-and-text button may lose its text
+        Assert.Contains("button.Content is IconLabel", presenter);
+        Assert.Contains("button.Content is string && button.ContentTemplate != null && IconButtons.KeyOf(button) != null", presenter);
         Assert.Contains("AutomationProperties.SetName(item, text)", presenter); // the name stays for assistive technology
         Assert.Contains("ToolTip.SetTip(item, text)", presenter);
     }

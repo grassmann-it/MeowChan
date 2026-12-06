@@ -570,6 +570,12 @@
                                                 Classes="subtle detail-action" Click="OnCheckSelectionClick" />
                                         <Button x:Name="InspectorRetryAction" Classes="subtle detail-action"
                                                 IsVisible="False" Click="OnInspectorRetryActionClick" />
+                                        <Button x:Name="InspectorGalleryInline" Classes="ghost detail-action" IsVisible="False"
+                                                controls:ActionLabelRow.Optional="True" controls:ActionLabelRow.Offered="False" />
+                                        <Button x:Name="InspectorFolderInline" Classes="ghost detail-action" IsVisible="False"
+                                                controls:ActionLabelRow.Optional="True" controls:ActionLabelRow.Offered="False" />
+                                        <Button x:Name="InspectorBrowserInline" Classes="ghost detail-action" IsVisible="False"
+                                                controls:ActionLabelRow.Optional="True" controls:ActionLabelRow.Offered="False" />
                                         <Button x:Name="InspectorMoreActions" Classes="ghost icon-square">
                                             <Button.Flyout>
                                                 <MenuFlyout Placement="BottomEdgeAlignedRight" Opening="OnInspectorMoreActionsOpening" Closed="OnInspectorMoreActionsClosed">

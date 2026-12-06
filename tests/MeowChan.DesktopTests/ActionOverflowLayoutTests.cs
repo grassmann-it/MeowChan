@@ -5,6 +5,21 @@ namespace MeowChan.DesktopTests;
 
 public sealed class ActionOverflowLayoutTests
 {
+    [Theory]
+    [InlineData(144, 104, false, true)]
+    [InlineData(188, 148, false, false)]
+    [InlineData(376, 376, true, false)]
+    public void TheRenderedFitUsesRoomLeftByAWideActionAndDropsTheToggleWhenAllFit(int available,
+        int expectedWidth, bool wideInline, bool lastParked)
+    {
+        bool[] parked = new bool[4];
+        double width = ActionOverflowLayout.Fit(4, [60, 220, 36, 36], [0, 0, 0, 0], new bool[4],
+            [OverflowMode.Never, OverflowMode.AsNeeded, OverflowMode.AsNeeded, OverflowMode.AsNeeded],
+            [true, true, true, true], available, 40, null, parked, new int[4], new bool[4], new bool[4], 0);
+        Assert.Equal(expectedWidth, width);
+        Assert.Equal(new[] { false, !wideInline, false, lastParked }, parked);
+    }
+
     [Fact]
     public void BroadToolbarHasNoOverflowOrReservedButton()
     {

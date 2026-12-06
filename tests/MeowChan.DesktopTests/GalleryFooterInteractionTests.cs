@@ -7,6 +7,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
+using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
@@ -177,7 +178,8 @@ public sealed class GalleryFooterInteractionTests
                 var collection = Find<Button>(viewer, "GalleryCollectionDrag");
                 var panel = Find<Button>(viewer, "GalleryToggleContext");
                 Assert.Single(toolbar.GetVisualDescendants().OfType<Button>(), button => button.Name == "GalleryMore" && button.IsEffectivelyVisible);
-                Assert.Equal(width >= 1280, collection.IsEffectivelyVisible);
+                bool collectionFits = CollectionFitsBesidePager();
+                Assert.Equal(collectionFits, collection.IsEffectivelyVisible);
                 Assert.Equal(width >= 1280, viewer.LayoutButton.IsEffectivelyVisible);
                 Assert.Equal(Texts.T("gallery.toolbar.album"), album.Content);
                 Assert.Equal(Texts.T("media.albums.addToAlbum"), AutomationProperties.GetName(album));
@@ -186,10 +188,13 @@ public sealed class GalleryFooterInteractionTests
                 AssertBefore(viewer.OverflowButton, panel);
                 Assert.InRange(Math.Abs(Bounds(panel).Right - toolbar.Bounds.Width), 0, 1);
                 Assert.True(panel.Focusable && panel.IsTabStop);
-                if (width >= 1280)
+                if (collectionFits)
                 {
                     AssertBefore(album, collection);
                     AssertBefore(collection, viewer.OverflowButton);
+                }
+                if (width >= 1280)
+                {
                     AssertBefore(viewer.OverflowButton, viewer.LayoutButton);
                     AssertBefore(viewer.LayoutButton, panel);
                 }
@@ -197,7 +202,7 @@ public sealed class GalleryFooterInteractionTests
                 Assert.True(album.Focus(NavigationMethod.Tab));
                 host.KeyPressQwerty(PhysicalKey.Tab, RawInputModifiers.None);
                 host.KeyReleaseQwerty(PhysicalKey.Tab, RawInputModifiers.None);
-                Assert.Same(width >= 1280 ? collection : viewer.OverflowButton, host.FocusManager!.GetFocusedElement());
+                Assert.Same(collectionFits ? collection : viewer.OverflowButton, host.FocusManager!.GetFocusedElement());
                 BooruResultActionsTests.Click(album);
                 Assert.Same(owner.Entries[0], albumEntry);
                 BooruResultActionsTests.Click(panel);
@@ -246,6 +251,25 @@ public sealed class GalleryFooterInteractionTests
                 Assert.True(viewer.IsEffectivelyVisible);
 
                 Rect Bounds(Control control) => new(control.TranslatePoint(default, toolbar)!.Value, control.Bounds.Size);
+                bool CollectionFitsBesidePager()
+                {
+                    bool inline = collection.IsVisible;
+                    var right = toolbar.Children[2];
+                    double room = (toolbar.Bounds.Width - toolbar.Children[1].DesiredSize.Width) / 2 - WorkspaceMetrics.Space8;
+                    collection.IsVisible = true;
+                    try
+                    {
+                        right.Measure(Size.Infinity);
+                        double labels = right.GetLogicalDescendants().OfType<GalleryToolbarActionContent>()
+                            .Where(content => content.IsEffectivelyVisible && content.ShowLabel).Sum(content => content.LabelWidth);
+                        return right.DesiredSize.Width - labels <= room;
+                    }
+                    finally
+                    {
+                        collection.IsVisible = inline;
+                        host.UpdateLayout();
+                    }
+                }
                 void AssertBefore(Control first, Control second) => Assert.True(
                     Bounds(second).Left - Bounds(first).Right >= WorkspaceMetrics.Space8 - 1);
                 void AssertPagerCentred() => Assert.InRange(Math.Abs(

@@ -31,7 +31,6 @@ public partial class ArchivePage
     private QuickTagStamp? _archiveStamp;
     private ArchiveStampRun? _archiveStampRun;
     private ThreadMediaTarget? _threadMediaTarget;
-    private bool _compactMediaSelection;
 
     private sealed record ArchiveStampRun(ResourceId Thread, MediaStampRun Stamp);
 
@@ -53,7 +52,6 @@ public partial class ArchivePage
 
     private void InitializeMediaSelection()
     {
-        ArchiveMediaSelectionStrip.SizeChanged += (_, _) => RefreshMediaSelectionLabels();
         foreach (Control list in new Control[] { ArchiveMediaTiles, ArchiveMediaGrid })
         {
             // The focused file is the one single-file actions use while several are selected; a click or the keyboard moves it.
@@ -75,22 +73,6 @@ public partial class ArchivePage
         };
         CommandBindings.ObservePresentation(ArchiveMediaSelectionTag, UpdateMediaSelectionBar);
         CommandBindings.ObservePresentation(ArchiveMediaTiles, () => { if (!_ended) RefreshMediaSelectionHelp(); });
-    }
-
-    private void RefreshMediaSelectionLabels()
-    {
-        double width = ArchiveMediaSelectionStrip.Bounds.Width;
-        // The narrow reader needs room for both primary actions, More, and the trailing selection count.
-        if (width > 0) _compactMediaSelection = width < (_compactMediaSelection ? 456 : 440);
-        bool icons = _compactMediaSelection || ToolbarCustomization.Current.For("ReaderMediaActions").Labels == ToolbarLabels.Icons;
-        foreach (Button button in new[] { ArchiveMediaSelectionGallery, ArchiveEditRatingButton })
-        {
-            if (button.Classes.Contains(ToolbarBarPresenter.IconsOnlyClass) == icons) continue;
-            button.Classes.Set(ToolbarBarPresenter.IconsOnlyClass, icons);
-            ActionToolBarPanel.ForgetBarWidth(button);
-            ReaderMediaActions.DirectHost?.InvalidateMeasure();
-            ReaderMediaActions.InvalidateMeasure();
-        }
     }
 
     private void CloseMediaSelectionOverflow()
@@ -271,7 +253,6 @@ public partial class ArchivePage
         ToolTip.SetTip(ArchiveMediaSelectionClear, clear);
         RefreshMediaSelectionHelp();
         AutomationProperties.SetName(ArchiveMediaSelectionBar, Texts.T("archive.media.selection.name"));
-        RefreshMediaSelectionLabels();
         UpdateMediaSelectionBar();
     }
 

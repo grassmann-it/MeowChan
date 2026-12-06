@@ -225,18 +225,37 @@ public sealed partial class MediaPage
     {
         double width = _mediaTitleBar.Bounds.Width;
         if (!double.IsFinite(width) || width <= 0) return;
-        double available = _mediaTitleBar.ToolbarActionsRoom(width, MenuButtonWidth(_more));
+        Button[] tools = PageHeaderTools().Where(tool => tool.IsVisible)
+            .OrderBy(tool => ToolbarCustomization.OrderOf(WorkViewElement.GetId(tool)!)).ToArray();
+        bool needsMenu = HeaderOverflow().Count > 0;
+        double context = NaturalWidth(_mediaHeaderContext);
+        double Room(bool menu) => _mediaTitleBar.ToolbarActionsRoom(width, menu ? MenuButtonWidth(_more) : 0,
+            hasMore: menu, contextWidth: context);
+        double occupiedGaps = Math.Max(0, tools.Length - 1) * ToolbarGap;
+        foreach (Button tool in tools) SetToolbarActionLabel(tool, show: true);
+        double[] labelled = tools.Select(NaturalWidth).ToArray();
+        if (labelled.Sum() + occupiedGaps <= Room(needsMenu)) return;
+
+        foreach (Button tool in tools) SetToolbarActionLabel(tool, show: false);
+        double[] compact = tools.Select(NaturalWidth).ToArray();
+        double available = Room(needsMenu || compact.Sum() + occupiedGaps > Room(false));
         double gap = 0;
-        foreach (Control tool in PageHeaderTools().Where(tool => tool.IsVisible)
-            .OrderBy(tool => ToolbarCustomization.OrderOf(WorkViewElement.GetId(tool)!)))
+        for (int i = 0; i < tools.Length; i++)
         {
-            double cost = NaturalWidth(tool) + gap;
+            double cost = compact[i] + gap;
             if (cost <= available)
             {
                 available -= cost;
                 gap = ToolbarGap;
             }
-            else tool.IsVisible = false;
+            else tools[i].IsVisible = false;
+        }
+        for (int i = 0; i < tools.Length; i++)
+        {
+            double extra = labelled[i] - compact[i];
+            if (!tools[i].IsVisible || extra > available) continue;
+            SetToolbarActionLabel(tools[i], show: true);
+            available -= extra;
         }
     }
 

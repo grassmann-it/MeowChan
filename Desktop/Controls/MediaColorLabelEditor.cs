@@ -53,12 +53,7 @@ internal sealed class MediaColorLabelEditor : Button
         Focusable = IsTabStop = true;
         Padding = new Thickness(WorkspaceMetrics.Space8, 0);
         var chevron = WorkspaceIcons.CreateChevron();
-        Content = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = WorkspaceMetrics.IconTextGap,
-            Children = { _swatch, _caption, chevron }
-        };
+        Content = new IconLabel(_swatch, _caption, trailingIcon: chevron);
         Flyout = _menu;
         _menu.Opened += (_, _) => chevron.Role = WorkspaceIcons.ChevronUp;
         _menu.Closed += (_, _) => chevron.Role = WorkspaceIcons.ChevronDown;

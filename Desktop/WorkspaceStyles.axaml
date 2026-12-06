@@ -2824,7 +2824,11 @@
     </Style>
     <!-- R15: a bar set to "icons only" (Customize toolbar…) hides the text beside the icon of its icon-and-text buttons (ToolbarBarPresenter);
          under "More" (:in-overflow) the entry keeps its text. A button without an icon in front of its text is never given this class. -->
-    <Style Selector="Button.bar-icons-only:not(:in-overflow) StackPanel > TextBlock, ToggleButton.bar-icons-only:not(:in-overflow) StackPanel > TextBlock">
+    <Style Selector="Button.bar-icons-only:not(:in-overflow) StackPanel > TextBlock,
+                     ToggleButton.bar-icons-only:not(:in-overflow) StackPanel > TextBlock,
+                     :is(Button).bar-icons-only:not(:in-overflow) controls|IconLabel > TextBlock,
+                     :is(Button).bar-label-compact:not(:in-overflow) StackPanel > TextBlock,
+                     :is(Button).bar-label-compact:not(:in-overflow) controls|IconLabel > TextBlock">
         <Setter Property="IsVisible" Value="False" />
     </Style>
     <!-- Toolbar switches share the flat action styles until checked. Segments use the shared segment states. -->

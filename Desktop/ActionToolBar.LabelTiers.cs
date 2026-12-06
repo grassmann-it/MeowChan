@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using MeowChan.Desktop.Controls;
@@ -11,6 +12,7 @@ namespace MeowChan.Desktop;
 public sealed partial class ActionToolBar
 {
     private const int CompactLabelTier = 3;
+    private const string CompactLabelClass = "bar-label-compact";
     private readonly double[] _labelNeeds = new double[CompactLabelTier + 1];
     private (Control Item, int CompactFrom)[]? _tierItems;
     private double[,]? _tierWidths;
@@ -20,7 +22,6 @@ public sealed partial class ActionToolBar
     internal bool UsesLabelTiers => _tierItems != null;
     internal int LabelTier { get; private set; }
     internal double LabelDecisionWidth { get; private set; } = double.PositiveInfinity;
-    internal double LabelMoreWidth { get; private set; }
     internal IReadOnlyList<double> LabelNeeds => _labelNeeds;
 
     internal void UseLabelTiers(params (Control Item, int CompactFrom)[] items)
@@ -29,8 +30,6 @@ public sealed partial class ActionToolBar
         foreach (var (item, _) in items)
             if (item is SidebarToggleGroup group)
                 foreach (Control segment in group.Children) segment.PropertyChanged += OnLabelSegmentChanged;
-        ActualThemeVariantChanged += (_, _) => InvalidateLabelWidths();
-        Theming.ThemeRuntime.FollowApplied(this, InvalidateLabelWidths);
         InvalidateLabelWidths();
     }
 
@@ -52,29 +51,36 @@ public sealed partial class ActionToolBar
 
     internal void InvalidateLabelWidths()
     {
-        if (!UsesLabelTiers) return;
         _tierWidths = null;
         DirectHost?.InvalidateMeasure();
         InvalidateMeasure();
     }
 
-    private void ApplyLabelTier(int tier)
+    private void ApplyLabelTier(int tier, (Control Item, int CompactFrom)[] items)
     {
-        foreach (var (item, compactFrom) in _tierItems!)
+        foreach (var (item, compactFrom) in items)
         {
             bool compact = tier >= compactFrom;
             if (item is SidebarToggleGroup sidebars) sidebars.ShowLabels = !compact;
-            else item.Classes.Set(ToolbarBarPresenter.IconsOnlyClass, compact);
+            else item.Classes.Set(CompactLabelClass, compact);
         }
     }
 
-    private void MeasureLabelWidths()
+    private (Control Item, int CompactFrom)[] GetLabelItems()
+    {
+        if (_tierItems != null) return _tierItems;
+        var labelled = GeneratedItems.Where(ToolbarBarPresenter.IsLabelled);
+        Control[] ranked = (PrioritizedOverflow ? labelled.OrderBy(GetOverflowPriority) : labelled).ToArray();
+        return ranked.Select((item, index) => (item, CompactLabelTier - index * CompactLabelTier / ranked.Length)).ToArray();
+    }
+
+    private void MeasureLabelWidths((Control Item, int CompactFrom)[] items)
     {
         var widths = new double[_labelNeeds.Length, GeneratedItems.Length];
-        LabelMoreWidth = MoreWidth();
+        double moreWidth = MoreWidth();
         for (int tier = 0; tier < _labelNeeds.Length; tier++)
         {
-            ApplyLabelTier(tier);
+            ApplyLabelTier(tier, items);
             double need = 0;
             Control? previous = null;
             int menu = 0;
@@ -90,16 +96,17 @@ public sealed partial class ActionToolBar
                 item.Measure(Size.Infinity);
                 widths[tier, i] = item.DesiredSize.Width;
                 if (reduced) ActionToolBarPanel.MarkReduced(item, true);
-                if (!IsRequiredInline(item) && ToolBar.GetOverflowMode(item) == OverflowMode.Always)
+                if (!IsRequiredInline(item) && ToolBar.GetOverflowMode(item) == OverflowMode.Always
+                    && !item.GetValue(PreferOverflowProperty))
                 {
                     menu++;
-                    singleWidth = widths[tier, i] + ActionToolBarPanel.ItemGap;
+                    singleWidth = IsExplicitMenuAction(item) ? moreWidth : widths[tier, i] + ActionToolBarPanel.ItemGap;
                     continue;
                 }
                 need += ActionToolBarPanel.LeadingGap(previous, item) + widths[tier, i];
                 previous = item;
             }
-            _labelNeeds[tier] = Math.Ceiling(need + (menu > 1 ? LabelMoreWidth : menu == 1 ? singleWidth : 0));
+            _labelNeeds[tier] = need + (menu > 1 ? ActionOverflowLayout.MenuSlot(true, need, moreWidth) : menu == 1 ? singleWidth : 0);
         }
         _tierWidths = widths;
     }
@@ -107,32 +114,29 @@ public sealed partial class ActionToolBar
     internal double TierDecisionWidth(int itemIndex) =>
         _tierWidths![Math.Min(LabelTier, CompactLabelTier), itemIndex];
 
-    protected override Size MeasureOverride(Size availableSize)
+    private double CompactDecisionWidth(int itemIndex, Control item) =>
+        _tierWidths is { } widths ? widths[CompactLabelTier, itemIndex] : ActionToolBarPanel.DecisionWidth(item);
+
+    internal bool PrepareLabelProjection(ActionToolBarPanel panel, double width)
     {
-        if (UsesLabelTiers)
+        double scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
+        bool remeasure = _tierWidths == null || _labelMeasureScale != scale;
+        if (remeasure)
         {
-            ApplyTemplate();
-            double scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
-            bool remeasure = _tierWidths == null || _labelMeasureScale != scale;
-            if (remeasure)
-            {
-                _labelMeasureScale = scale;
-                MeasureLabelWidths();
-            }
-            int tier = double.IsFinite(availableSize.Width)
-                ? ToolbarLabelTiers.Resolve(availableSize.Width, LabelTier, _labelNeeds, _minimumLabelTier)
-                : Math.Max(LabelTier, _minimumLabelTier);
-            if (remeasure || tier != LabelTier) ApplyLabelTier(tier);
-            bool projectionChanged = remeasure || tier != LabelTier || LabelDecisionWidth != availableSize.Width;
-            LabelTier = tier;
-            LabelDecisionWidth = availableSize.Width;
-            if (projectionChanged && DirectHost is { } panel)
-            {
-                // Commit More before Ursa measures its presenter and the overflow toggle.
-                panel.PrepareTieredActions(this);
-                panel.InvalidateMeasure();
-            }
+            _labelItems = GetLabelItems();
+            if (_labelItems.Length == 0) return false;
+            _labelMeasureScale = scale;
+            MeasureLabelWidths(_labelItems);
         }
-        return base.MeasureOverride(availableSize);
+        int tier = double.IsFinite(width)
+            ? ToolbarLabelTiers.Resolve(width, LabelTier, _labelNeeds, _minimumLabelTier)
+            : Math.Max(LabelTier, _minimumLabelTier);
+        if (remeasure || tier != LabelTier) ApplyLabelTier(tier, _labelItems!);
+        LabelTier = tier;
+        LabelDecisionWidth = width;
+        panel.PrepareTieredActions(this);
+        return true;
     }
+
+    private (Control Item, int CompactFrom)[]? _labelItems;
 }
