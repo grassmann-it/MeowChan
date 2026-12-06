@@ -1,9 +1,12 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
+using MeowChan.Downloader;
+using MeowChan.Http;
 using MeowChan.Persistence;
 using System.Security.Cryptography;
 using System.Threading;
@@ -238,9 +241,34 @@ public sealed class MediaAssetSnapshot
 
     internal static async Task<byte[]> HashAssetAsync(string path, Stream stream, CancellationToken token, Action<string>? hashed)
     {
-        byte[] digest = await SHA256.HashDataAsync(stream, token).ConfigureAwait(false);
+        byte[] digest = IntegrityReadMeter.ReadLimit is { } limit
+            ? await HashBudgetedAssetAsync(stream, limit, token).ConfigureAwait(false)
+            : await SHA256.HashDataAsync(stream, token).ConfigureAwait(false);
         hashed?.Invoke(path);
         return digest;
+    }
+
+    private static async Task<byte[]> HashBudgetedAssetAsync(Stream stream, BandwidthLimiter limit, CancellationToken token)
+    {
+        const int blockSize = 64 * 1024;
+        using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        SourceCounters? counters = stream is FileStream ? TransferMeter.For(TransferMeter.LocalKey) : null;
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(blockSize);
+        try
+        {
+            while (true)
+            {
+                int read = await stream.ReadAsync(buffer.AsMemory(0, blockSize), token).ConfigureAwait(false);
+                if (read == 0) break;
+                if (counters != null) Interlocked.Add(ref counters.DiskRead, read);
+                IntegrityReadMeter.Add(read);
+                hash.AppendData(buffer, 0, read);
+                await limit.ThrottleAsync(read, token).ConfigureAwait(false);
+            }
+            token.ThrowIfCancellationRequested();
+            return hash.GetHashAndReset();
+        }
+        finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
     }
 
     private FileStream OpenAssetStream(string path, ProfileDirectoryIdentity? directoryIdentity)

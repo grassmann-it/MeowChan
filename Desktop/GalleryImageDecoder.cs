@@ -7,6 +7,8 @@ using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using MeowChan.Gallery;
 using MeowChan.Diagnostics;
+using MeowChan.Downloader;
+using MeowChan.Storage;
 using SkiaSharp;
 
 namespace MeowChan.Desktop;
@@ -118,6 +120,44 @@ internal static class GalleryImageDecoder
         GalleryDecodeRequest request, bool background, CancellationToken cancellationToken,
         int? previewMaximumPixels = null, Action? verified = null) => Task.Run(async () =>
     {
+        // Skia pulls and seeks synchronously. Read the bounded encoded source in budgeted blocks
+        // before taking the shared codec gate, so no budget wait can hold up the shown image.
+        if (background && !previewMaximumPixels.HasValue && IntegrityReadMeter.ReadLimit is { } limit)
+        {
+            RequireImageLength(entry);
+            byte[] bytes;
+            await using (Stream raw = await entry.Manifest.OpenVerifiedReadAsync(entry.Asset.AssetId, cancellationToken).ConfigureAwait(false))
+                bytes = await BufferBudgetedSourceAsync(raw, entry.Asset.Length, limit, cancellationToken).ConfigureAwait(false);
+            using MemoryStream input = new(bytes, writable: false);
+            await EnterGateAsync(entry, background, cancellationToken).ConfigureAwait(false);
+            try { return DecodeVerified(input, entry, request, previewMaximumPixels, cancellationToken); }
+            finally { Gate.Release(); }
+        }
+
+        await EnterGateAsync(entry, background, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (!background) DecodeStarted?.Invoke(request);
+            if (!previewMaximumPixels.HasValue) RequireImageLength(entry);
+            await using Stream raw = await (previewMaximumPixels.HasValue
+                ? GallerySidebarOriginal.OpenAsync(entry, cancellationToken)
+                : entry.Manifest.OpenVerifiedReadAsync(entry.Asset.AssetId, cancellationToken)).ConfigureAwait(false);
+            using GalleryDiskReadStream? metered = GalleryDiskReadStream.TryWrapFile(raw);
+            verified?.Invoke();
+            if (entry.Asset.Length > MaximumBytes) throw new GalleryPreviewTooLargeException();
+            return DecodeVerified(metered ?? raw, entry, request, previewMaximumPixels, cancellationToken);
+        }
+        finally { Gate.Release(); }
+    }, cancellationToken);
+
+    private static void RequireImageLength(GalleryEntry entry)
+    {
+        if (entry.Asset.Length > MaximumBytes)
+            throw new InvalidDataException(Localization.Texts.T("gallery.image.error.fileLimit"));
+    }
+
+    private static async Task EnterGateAsync(GalleryEntry entry, bool background, CancellationToken cancellationToken)
+    {
         if (background)
         {
             while (Volatile.Read(ref _foregroundWaiting) > 0) await Task.Delay(20, cancellationToken).ConfigureAwait(false);
@@ -129,37 +169,56 @@ internal static class GalleryImageDecoder
                 await Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
         finally { if (!background) Interlocked.Decrement(ref _foregroundWaiting); }
-        try
+    }
+
+    private static (Bitmap Bitmap, GalleryImageInfo Info) DecodeVerified(Stream stream, GalleryEntry entry,
+        GalleryDecodeRequest request, int? previewMaximumPixels, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        GalleryImageInfo info;
+        using (PerformanceDiagnostics.Measure("gallery.decoder.inspect", asset: entry.Asset.AssetId))
+            info = Inspect(stream, previewMaximumPixels ?? ImageOrientation.MaximumPixels, preview: previewMaximumPixels.HasValue,
+                inspectApng: !previewMaximumPixels.HasValue, token: cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        stream.Position = 0;
+        PixelSize target = request is GalleryDecodeRequest.Fit fit
+            ? GalleryFitTarget.Calculate(info, fit) : new PixelSize(info.Width, info.Height);
+        Bitmap bitmap;
+        using (PerformanceDiagnostics.Measure(request is GalleryDecodeRequest.Original
+            ? "gallery.decoder.original" : "gallery.decoder.fit", asset: entry.Asset.AssetId))
+            bitmap = request is GalleryDecodeRequest.Original ? ImageOrientation.DecodeOriginal(stream) : DecodeFit(stream, target);
+        PerformanceDiagnostics.Record("gallery.decoder.pixels", "decoded", asset: entry.Asset.AssetId,
+            value: (long)bitmap.PixelSize.Width * bitmap.PixelSize.Height);
+        if (cancellationToken.IsCancellationRequested) { bitmap.Dispose(); cancellationToken.ThrowIfCancellationRequested(); }
+        return (bitmap, info);
+    }
+
+    internal static async Task<byte[]> BufferBudgetedSourceAsync(Stream raw, long length, BandwidthLimiter limit, CancellationToken token)
+    {
+        using GalleryDiskReadStream? metered = GalleryDiskReadStream.TryWrapFile(raw);
+        Stream stream = metered ?? raw;
+        byte[] bytes = GC.AllocateUninitializedArray<byte>(checked((int)length));
+        int offset = 0;
+        while (offset < bytes.Length)
         {
-            if (!background) DecodeStarted?.Invoke(request);
-            if (previewMaximumPixels == null && entry.Asset.Length > MaximumBytes)
-                throw new InvalidDataException(Localization.Texts.T("gallery.image.error.fileLimit"));
-            await using Stream raw = await (previewMaximumPixels.HasValue
-                ? GallerySidebarOriginal.OpenAsync(entry, cancellationToken)
-                : entry.Manifest.OpenVerifiedReadAsync(entry.Asset.AssetId, cancellationToken)).ConfigureAwait(false);
-            using GalleryDiskReadStream? metered = GalleryDiskReadStream.TryWrapFile(raw);
-            Stream stream = metered ?? raw;
-            verified?.Invoke();
-            if (entry.Asset.Length > MaximumBytes) throw new GalleryPreviewTooLargeException();
-            GalleryImageInfo info;
-            using (PerformanceDiagnostics.Measure("gallery.decoder.inspect", asset: entry.Asset.AssetId))
-                info = Inspect(stream, previewMaximumPixels ?? ImageOrientation.MaximumPixels, preview: previewMaximumPixels.HasValue,
-                    inspectApng: !previewMaximumPixels.HasValue, token: cancellationToken);
-            cancellationToken.ThrowIfCancellationRequested();
-            stream.Position = 0;
-            PixelSize target = request is GalleryDecodeRequest.Fit fit
-                ? GalleryFitTarget.Calculate(info, fit) : new PixelSize(info.Width, info.Height);
-            Bitmap bitmap;
-            using (PerformanceDiagnostics.Measure(request is GalleryDecodeRequest.Original
-                ? "gallery.decoder.original" : "gallery.decoder.fit", asset: entry.Asset.AssetId))
-                bitmap = request is GalleryDecodeRequest.Original ? ImageOrientation.DecodeOriginal(stream) : DecodeFit(stream, target);
-            PerformanceDiagnostics.Record("gallery.decoder.pixels", "decoded", asset: entry.Asset.AssetId,
-                value: (long)bitmap.PixelSize.Width * bitmap.PixelSize.Height);
-            if (cancellationToken.IsCancellationRequested) { bitmap.Dispose(); cancellationToken.ThrowIfCancellationRequested(); }
-            return (bitmap, info);
+            int read = await ReadBudgetedAsync(stream, bytes.AsMemory(offset, Math.Min(64 * 1024, bytes.Length - offset)),
+                limit, token).ConfigureAwait(false);
+            if (read == 0) throw new EndOfStreamException();
+            offset += read;
         }
-        finally { Gate.Release(); }
-    }, cancellationToken);
+        if (await ReadBudgetedAsync(stream, new byte[1], limit, token).ConfigureAwait(false) != 0)
+            throw new InvalidDataException(Localization.Texts.T("gallery.image.error.unsupported"));
+        return bytes;
+    }
+
+    // The caller already metered the file stream; only charge the shared budget here.
+    internal static async ValueTask<int> ReadBudgetedAsync(Stream stream, Memory<byte> buffer, BandwidthLimiter limit, CancellationToken token)
+    {
+        int read = await stream.ReadAsync(buffer, token).ConfigureAwait(false);
+        IntegrityReadMeter.Add(read);
+        if (read > 0) await limit.ThrottleAsync(read, token).ConfigureAwait(false);
+        return read;
+    }
 
     // Avalonia's width/height convenience decoders truncate the other dimension
     // to zero on very thin images. Explicit dimensions keep the published Fit

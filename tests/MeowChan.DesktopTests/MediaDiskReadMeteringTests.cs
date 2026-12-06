@@ -1,6 +1,8 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Avalonia;
+using Avalonia.Media.Imaging;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Downloader;
@@ -14,8 +16,63 @@ using SkiaSharp;
 
 namespace MeowChan.DesktopTests;
 
+[Collection("Avalonia global state")]
 public sealed class MediaDiskReadMeteringTests
 {
+    [Fact]
+    public async Task GalleryPreloadBudgetsVerificationAndDecoderInputWithoutHoldingTheForegroundGate()
+    {
+        using IDisposable platform = AvaloniaTestPlatform.EnterSkia();
+        using TempDirectory temp = new();
+        byte[] png = EncodePng(40, 20);
+        Assert.InRange(png.Length, 1, 64 * 1024);
+        GalleryEntry shown = await CreateImageEntryAsync(temp.Path, "shown", png);
+        GalleryEntry neighbor = await CreateImageEntryAsync(temp.Path, "neighbor", png);
+        GalleryImageCache<Bitmap> cache = new(bitmap => bitmap.PixelSize);
+        GalleryPreloader<Bitmap> preloader = new(cache, GalleryImageDecoder.DecodeBackgroundAsync, TimeSpan.Zero);
+        GalleryPreloadWindow window = GalleryPreloadWindow.Capture([shown, neighbor], 0, ahead: 1, behind: 0);
+        GalleryDecodeRequest.Fit fit = new(40, 20);
+        CountingClock clock = new();
+        BandwidthLimiter limiter = new(1, clock);
+        Func<long>? counted = null;
+        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(10));
+        Task preload = preloader.Schedule(window, fit, measureBackgroundReads: () =>
+        {
+            IntegrityReadMeter.Scope scope = IntegrityReadMeter.Measure(limiter);
+            counted = () => scope.Bytes;
+            return scope;
+        });
+
+        try
+        {
+            await AssertBudgetPauseAsync(1, png.LongLength); // full verification hash
+            await AssertBudgetPauseAsync(2, 2 * png.LongLength); // separately read the verified input for Skia
+            await preload.WaitAsync(timeout.Token);
+            Assert.Equal(1, preloader.Decoded);
+            Assert.Equal(2 * png.LongLength, counted!());
+        }
+        finally
+        {
+            preloader.Cancel();
+            await preload;
+            cache.Clear();
+        }
+
+        async Task AssertBudgetPauseAsync(int timerCount, long expectedBytes)
+        {
+            Task timer = clock.WaitForTimerCountAsync(timerCount, timeout.Token);
+            Assert.Same(timer, await Task.WhenAny(timer, preload));
+            await timer;
+            Assert.NotNull(counted);
+            Assert.Equal(expectedBytes, counted!());
+            Assert.Equal(0, preloader.Decoded);
+            (Bitmap image, _) = await GalleryImageDecoder.DecodeAsync(shown, fit, timeout.Token);
+            using (image) Assert.Equal(new PixelSize(40, 20), image.PixelSize);
+            Assert.False(preload.IsCompleted);
+            clock.Advance(TimeSpan.FromSeconds(png.Length + 1));
+        }
+    }
+
     [Fact]
     public async Task ReaderPreviewHeaderProbeAndOrientationFilterCountAndThrottleDiskReads()
     {
@@ -349,6 +406,33 @@ public sealed class MediaDiskReadMeteringTests
         for (int index = 0; index < frames; index++) bytes.Write(frame);
         bytes.WriteByte(59);
         return bytes.ToArray();
+    }
+
+    private static async Task<GalleryEntry> CreateImageEntryAsync(string profile, string name, byte[] png)
+    {
+        string directory = Directory.CreateDirectory(Path.Combine(profile, name)).FullName;
+        string file = name + ".png";
+        await File.WriteAllBytesAsync(Path.Combine(directory, file), png);
+        await File.WriteAllTextAsync(Path.Combine(directory, MediaStore.ManifestFileName), JsonSerializer.Serialize(new
+        {
+            Version = 1,
+            Entries = new Dictionary<string, object>
+            {
+                [file] = new
+                {
+                    MediaIdentifier = name,
+                    SourceUrl = "https://offline.invalid/" + file,
+                    FileName = file,
+                    Length = png.Length,
+                    Sha256 = Convert.ToHexString(SHA256.HashData(png)),
+                    Md5 = Convert.ToBase64String(MD5.HashData(png))
+                }
+            }
+        }));
+        MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(directory, profile, CancellationToken.None);
+        MediaAssetReference asset = Assert.Single(manifest.GetPage());
+        return new(new GalleryAssetKey(new ResourceId("s", "b", "1"), directory, asset.AssetId),
+            manifest, asset, null, null, false, false);
     }
 
     private static byte[] EncodePng(int width, int height)
