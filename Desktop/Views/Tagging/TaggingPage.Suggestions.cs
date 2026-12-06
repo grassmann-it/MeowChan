@@ -88,7 +88,7 @@ public sealed partial class TaggingPage
         if (suggestions.Count == 0) return null;
         string title = Texts.T("tagging.page.suggestions.title");
         Window dialog = DialogWindow.Create(title, DialogSize.M, modal: true);
-        TextBlock medium = new() { Text = mediaName, TextWrapping = TextWrapping.Wrap };
+        TextBlock medium = DialogSections.Subtitle(mediaName);
         SuggestionPresentation[] rows = suggestions.Select(PresentSuggestion).ToArray();
         ListBox body = new()
         {
@@ -99,10 +99,9 @@ public sealed partial class TaggingPage
         body.ContainerPrepared += (_, e) => AutomationProperties.SetName(e.Container, rows[e.Index].AccessibleName);
         ScrollViewer.SetHorizontalScrollBarVisibility(body, Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled);
         AutomationProperties.SetName(body, title);
-        body.Margin = new Thickness(WorkspaceMetrics.SectionInset, 0, WorkspaceMetrics.SectionInset, WorkspaceMetrics.SectionInset);
         Button close = new() { Content = Texts.T("action.close") };
         close.Click += (_, _) => dialog.Close();
-        DialogWindow.Frame(dialog, DialogFrame.Build(medium, body, DialogFooter.Build(close), fillBody: true), modal: true);
+        DialogWindow.Frame(dialog, DialogFrame.Build(medium, DialogFrame.Body(body), DialogFooter.Build(close), fillBody: true), modal: true);
         DialogEscape.Attach(dialog, close: () => dialog.Close());
         dialog.Opened += (_, _) => body.Focus();
         return dialog;
@@ -128,6 +127,8 @@ public sealed partial class TaggingPage
 
     private static StackPanel SuggestionRow(SuggestionPresentation row) => new()
         {
+            Spacing = WorkspaceMetrics.Space4,
+            Margin = new Thickness(WorkspaceMetrics.Space4),
             Children =
             {
                 new TextBlock { Text = row.Name, TextWrapping = TextWrapping.Wrap },

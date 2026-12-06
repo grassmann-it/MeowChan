@@ -44,7 +44,20 @@ internal sealed class MediaRatingsManagerDialog : Window, IDisposable
     private readonly ListBox _list = new() { Name = "MediaRatingsList" };
     private readonly WorkspaceEmptyState _empty = WorkspaceEmptyState.Create("MediaRatingsEmpty", string.Empty, sentenceName: "MediaRatingsEmptyText");
     private readonly Button _clearSearch = new() { Name = "MediaRatingsClearSearch" };
-    private readonly TextBox _identity = new() { Name = "MediaRatingsIdentity", IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, IsVisible = false };
+    private readonly TextBlock _identityHeading = new() { Classes = { "workspace-field-label" } };
+    private readonly TextBox _identity = new()
+    {
+        Name = "MediaRatingsIdentity",
+        IsReadOnly = true,
+        AcceptsReturn = true,
+        TextWrapping = TextWrapping.Wrap,
+        BorderThickness = new Thickness(0),
+        Background = Brushes.Transparent,
+        Padding = new Thickness(0),
+        Classes = { "tnum" },
+        IsVisible = false
+    };
+    private readonly Border _identityCard;
     private readonly TextBlock _summary = new() { Name = "MediaRatingsSummary", TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _error = new() { Name = "MediaRatingsError", TextWrapping = TextWrapping.Wrap };
     private readonly Button _remove;
@@ -104,21 +117,29 @@ internal sealed class MediaRatingsManagerDialog : Window, IDisposable
         AutomationProperties.SetLiveSetting(_error, AutomationLiveSetting.Assertive); _error.Classes.Add("workspace-error");
         _remove.Classes.Add("danger"); _confirm.Classes.Add("danger");
         _identity.MaxHeight = 120;
-        _identity.Margin = new Thickness(0, WorkspaceMetrics.Space12, 0, 0);
+        AutomationProperties.SetLabeledBy(_identity, _identityHeading);
+        _identityCard = new Border
+        {
+            Name = "MediaRatingsIdentityCard",
+            Classes = { "dialog-section-card" },
+            Margin = new Thickness(0, WorkspaceMetrics.Space8, 0, 0),
+            IsVisible = false,
+            Child = new StackPanel { Spacing = WorkspaceMetrics.Space4, Children = { _identityHeading, _identity } }
+        };
+        _identity.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == Visual.IsVisibleProperty) _identityCard.IsVisible = _identity.IsVisible;
+        };
         ScrollViewer.SetHorizontalScrollBarVisibility(_list, Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled);
         ScrollViewer.SetVerticalScrollBarVisibility(_identity, Avalonia.Controls.Primitives.ScrollBarVisibility.Auto);
         // Normal mode: Remove leads on the left and Close stands right-most; confirmation hides both so only Cancel and Remove-this remain.
         Border buttons = DialogFooter.Build(_confirm, new Control[] { _close, _cancel }, leading: new Control[] { _remove });
-        // UX103 P7: search draft and summary fixed on top, the load/remove error in the local
-        // strip below them, list (or centered empty state) plus selected identity in the body, and the actions in the footer.
-        // The list scrolls itself, so the body only bounds it and keeps the identity in view.
-        StackPanel header = new() { Spacing = 8, Children = { _search, _summary } };
-        Grid body = new() { Margin = new Thickness(16, 0, 16, 16), RowDefinitions = new RowDefinitions("*,Auto") };
+        // R15 modal pass: fillBody gives the virtualized list exact height without a post-build ScrollViewer override.
+        StackPanel header = new() { Spacing = WorkspaceMetrics.Space8, Children = { _search, _summary } };
+        Grid body = new() { RowDefinitions = new RowDefinitions("*,Auto") };
         _empty.IsVisible = false;
-        body.Children.Add(_list); body.Children.Add(_empty); body.Children.Add(_identity); Grid.SetRow(_identity, 1);
-        Grid frame = DialogFrame.Build(header, body, buttons, DialogFrame.ErrorStrip(_error));
-        frame.Children.OfType<ScrollViewer>().Single(child => child.Name == DialogFrame.BodyName).VerticalScrollBarVisibility =
-            Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled;
+        body.Children.Add(_list); body.Children.Add(_empty); body.Children.Add(_identityCard); Grid.SetRow(_identityCard, 1);
+        Grid frame = DialogFrame.Build(header, DialogFrame.Body(body), buttons, DialogFrame.ErrorStrip(_error), fillBody: true);
         DialogWindow.Frame(this, frame, modal: true);
         _router = new(this);
         _router.RegisterOwned(new("media.rating.remove-selected", this, () => IsVisible,
@@ -163,6 +184,7 @@ internal sealed class MediaRatingsManagerDialog : Window, IDisposable
         _search.PlaceholderText = MediaRatingText.Catalog("media.rating.search");
         AutomationProperties.SetName(_search, _search.PlaceholderText);
         AutomationProperties.SetName(_list, Title);
+        _identityHeading.Text = MediaRatingText.LocalizedLabel;
         AutomationProperties.SetName(_identity, MediaRatingText.LocalizedLabel);
         CommandBindings.Apply(_remove, "media.rating.remove-selected", RemoveUnavailableReason);
         _confirm.Content = MediaRatingText.Catalog("media.rating.removeThis");
@@ -259,6 +281,7 @@ internal sealed class MediaRatingsManagerDialog : Window, IDisposable
         _search.IsEnabled = false;
         _identity.Text = string.Empty;
         _identity.IsVisible = false;
+        SetIdentityConfirmationStyle(false);
         _empty.IsVisible = false;
         _list.IsVisible = true;
         _summary.IsVisible = false;
@@ -301,11 +324,19 @@ internal sealed class MediaRatingsManagerDialog : Window, IDisposable
         }
         RefreshRemoveState();
     }
+    private void SetIdentityConfirmationStyle(bool confirming)
+    {
+        _identityCard.Classes.Set("dialog-section-card", !confirming);
+        _identityCard.Classes.Set("workspace-warning", confirming);
+        _identityCard.Classes.Set("dialog-banner", confirming);
+    }
+
     private void BeginRemove()
     {
         if (!CanRemoveSelected() || _list.SelectedItem is not Row selected) return;
         _confirmationOrigin = FocusManager?.GetFocusedElement() as Control;
         _frozen = selected.Entry;
+        SetIdentityConfirmationStyle(true);
         _identity.Text = MediaRatingText.Catalog("media.rating.confirmRemove") + "\n" + selected;
         _identity.IsVisible = true;
         _list.IsEnabled = _search.IsEnabled = _remove.IsEnabled = false;
@@ -319,6 +350,7 @@ internal sealed class MediaRatingsManagerDialog : Window, IDisposable
         _confirm.IsEnabled = false;
         _remove.IsVisible = _close.IsVisible = true;
         _list.IsEnabled = _search.IsEnabled = _loaded;
+        SetIdentityConfirmationStyle(false);
         Row? selected = _loaded ? _list.SelectedItem as Row : null;
         _identity.Text = selected?.ToString() ?? string.Empty;
         _identity.IsVisible = selected != null;
