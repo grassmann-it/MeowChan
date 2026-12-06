@@ -190,7 +190,7 @@ public sealed class ReadingHistoryAndYtDlpDialogTests : IDisposable
             async (_, progress, token) =>
             {
                 progress.Report(new(YtDlpImportStage.Downloading, 42));
-                using CancellationTokenRegistration _ = token.Register(() => importGate.TrySetCanceled(token));
+                using CancellationTokenRegistration registration = token.Register(() => importGate.TrySetCanceled(token));
                 return await importGate.Task;
             },
             () => Task.FromResult(clipboardText));
