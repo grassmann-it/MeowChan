@@ -119,6 +119,7 @@ internal static class MotionPolicy
         ArgumentNullException.ThrowIfNull(element);
         StyledElement target = element is Visual visual && TopLevel.GetTopLevel(visual) is { } top ? top : element;
         target.Classes.Set(OffClass, DecorationsOff);
+        MotionRuntime.ApplyClasses(target);
     }
 
     /// <summary>

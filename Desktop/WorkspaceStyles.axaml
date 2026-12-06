@@ -3233,13 +3233,15 @@
 
     <!-- D1 motion (design language 4.5, E4/E5). Every rule below applies only under a TopLevel WITHOUT the class motion-off
          (MotionPolicy puts it on windows when the environment, the "Animations" setting or the operating system says off), so
-         switching at run time needs no restart. Only Opacity and Background/BorderBrush/Foreground move; nothing
+         switching at run time needs no restart. TS-25: three category switches (Feedback = hover/press brush fades, Surfaces =
+         overlay/bar/chevron fades, Content = image, chip and toast entrances) put motion-off-feedback/-surfaces/-content on the
+         TopLevel the same way and silence only their own group. Only Opacity and Background/BorderBrush/Foreground move; nothing
          changes size, margin or radius, and nothing here targets virtualised rows or tiles (selection and recycling stay instant).
          Durations and entry easing come from the versioned design tokens. Progress and spinners keep their own visual state. -->
-    <Style Selector=":is(TopLevel):not(.motion-off) Button /template/ ContentPresenter#PART_ContentPresenter">
+    <Style Selector=":is(TopLevel):not(.motion-off):not(.motion-off-feedback) Button /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Transitions" Value="{DynamicResource Workspace.Motion.BrushTransitions}" />
     </Style>
-    <Style Selector=":is(TopLevel):not(.motion-off) ToggleButton /template/ ContentPresenter#PART_ContentPresenter">
+    <Style Selector=":is(TopLevel):not(.motion-off):not(.motion-off-feedback) ToggleButton /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Transitions" Value="{DynamicResource Workspace.Motion.BrushTransitions}" />
     </Style>
     <!-- E6: buttons inside virtualised containers (tile chips, favourite stars, reader quote buttons) never transition: recycling
@@ -3251,15 +3253,15 @@
     <Style Selector=":is(TopLevel):not(.motion-off) DataGridRow Button /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Transitions"><Transitions /></Setter></Style>
     <Style Selector=":is(TopLevel):not(.motion-off) DataGridRow ToggleButton /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Transitions"><Transitions /></Setter></Style>
     <!-- The filter chip is a control that tints itself (no template part), so the control carries the transition. -->
-    <Style Selector=":is(TopLevel):not(.motion-off) ursa|ClosableTag.chip">
+    <Style Selector=":is(TopLevel):not(.motion-off):not(.motion-off-feedback) ursa|ClosableTag.chip">
         <Setter Property="Transitions" Value="{DynamicResource Workspace.Motion.ChipTransitions}" />
     </Style>
     <!-- The reader navigation bar fades in and out with the pointer's idle state; under reduced motion it switches at once. -->
-    <Style Selector=":is(TopLevel):not(.motion-off) WrapPanel.reader-cross, :is(TopLevel):not(.motion-off) Border.media-sidebar-overlay">
+    <Style Selector=":is(TopLevel):not(.motion-off):not(.motion-off-surfaces) WrapPanel.reader-cross, :is(TopLevel):not(.motion-off):not(.motion-off-surfaces) Border.media-sidebar-overlay">
         <Setter Property="Transitions" Value="{DynamicResource Workspace.Motion.NormalOpacity}" />
     </Style>
     <!-- A filter chip appears with a short fade (the tag bar's own chips are rebuilt often and tile chips are recycled: no fade there). -->
-    <Style Selector=":is(TopLevel):not(.motion-off) ursa|ClosableTag.chip.chip-filter">
+    <Style Selector=":is(TopLevel):not(.motion-off):not(.motion-off-content) ursa|ClosableTag.chip.chip-filter">
         <Style.Animations>
             <Animation Duration="{DynamicResource Workspace.Motion.NormalDuration}" Easing="{DynamicResource Workspace.Motion.EnterEasing}">
                 <KeyFrame Cue="0%"><Setter Property="Opacity" Value="0" /></KeyFrame>
@@ -3273,7 +3275,7 @@
         </Setter>
     </Style>
     <!-- Toast (FeedbackToastContent): slow fade on arrival (opacity only: no RenderTransform keyframes, Avalonia has no animator for them); the live region carries the message either way. -->
-    <Style Selector=":is(TopLevel):not(.motion-off) Grid.toast-content">
+    <Style Selector=":is(TopLevel):not(.motion-off):not(.motion-off-content) Grid.toast-content">
         <Style.Animations>
             <Animation Duration="{DynamicResource Workspace.Motion.SlowDuration}" Easing="{DynamicResource Workspace.Motion.EnterEasing}">
                 <KeyFrame Cue="0%"><Setter Property="Opacity" Value="0" /></KeyFrame>
@@ -3282,25 +3284,25 @@
         </Style.Animations>
     </Style>
     <!-- In-window overlay (filter surface, bars): .shown starts the normal entrance fade. The owner hides it immediately on dismissal. -->
-    <Style Selector=":is(TopLevel):not(.motion-off) Border.motion-overlay">
+    <Style Selector=":is(TopLevel):not(.motion-off):not(.motion-off-surfaces) Border.motion-overlay">
         <Setter Property="Opacity" Value="0" />
         <Setter Property="Transitions" Value="{DynamicResource Workspace.Motion.NormalOpacity}" />
     </Style>
-    <Style Selector=":is(TopLevel):not(.motion-off) Border.motion-overlay.shown">
+    <Style Selector=":is(TopLevel):not(.motion-off):not(.motion-off-surfaces) Border.motion-overlay.shown">
         <Setter Property="Opacity" Value="1" />
     </Style>
     <!-- Image that arrives asynchronously (see ImageFade): 150 ms fade of Opacity. Never used on recycled tiles or cache hits. -->
-    <Style Selector=":is(TopLevel):not(.motion-off) Image.motion-fade-in">
+    <Style Selector=":is(TopLevel):not(.motion-off):not(.motion-off-content) Image.motion-fade-in">
         <Setter Property="Transitions" Value="{DynamicResource Workspace.Motion.NormalOpacity}" />
     </Style>
     <!-- GL6: the filmstrip's scroll arrows fade in and out with the pointer or keyboard in the band (Hover 80 ms); under reduced motion they switch at once.
          The control keeps IsVisible while there is somewhere to scroll and moves only Opacity (code: GalleryFilmstrip.UpdateChevrons). -->
-    <Style Selector=":is(TopLevel):not(.motion-off) Button.filmstrip-chevron">
+    <Style Selector=":is(TopLevel):not(.motion-off):not(.motion-off-surfaces) Button.filmstrip-chevron">
         <Setter Property="Transitions" Value="{DynamicResource Workspace.Motion.FastOpacity}" />
     </Style>
     <!-- E5: motion-off also silences transitions the theme brings along on the roles above. -->
-    <Style Selector=":is(TopLevel).motion-off Button /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Transitions" Value="{x:Null}" /></Style>
-    <Style Selector=":is(TopLevel).motion-off ToggleButton /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Transitions" Value="{x:Null}" /></Style>
+    <Style Selector=":is(TopLevel).motion-off Button /template/ ContentPresenter#PART_ContentPresenter, :is(TopLevel).motion-off-feedback Button /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Transitions" Value="{x:Null}" /></Style>
+    <Style Selector=":is(TopLevel).motion-off ToggleButton /template/ ContentPresenter#PART_ContentPresenter, :is(TopLevel).motion-off-feedback ToggleButton /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Transitions" Value="{x:Null}" /></Style>
     <Style Selector="ListBox.plugin-data-list">
         <Setter Property="Background" Value="{DynamicResource Workspace.Panel}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Border}" />

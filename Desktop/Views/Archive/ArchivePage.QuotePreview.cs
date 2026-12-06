@@ -482,10 +482,10 @@ public partial class ArchivePage
             // The start value must be rendered once before the transition animates away from it.
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Render);
             if (revision != _jumpFlashRevision) return;
-            flash.Transitions = [new DoubleTransition { Property = Visual.OpacityProperty, Duration = ReaderMotion.Highlight }];
+            flash.Transitions = [new DoubleTransition { Property = Visual.OpacityProperty, Duration = ReaderMotion.HighlightDuration }];
             flash.Opacity = 0;
         }
-        await Task.Delay(ReaderMotion.Highlight + TimeSpan.FromMilliseconds(60));
+        await Task.Delay((ReaderMotion.Reduced ? ReaderMotion.Highlight : ReaderMotion.HighlightDuration) + TimeSpan.FromMilliseconds(60));
         if (revision != _jumpFlashRevision) return;
         flash.IsVisible = false;
         flash.Transitions = null;

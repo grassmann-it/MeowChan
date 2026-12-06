@@ -2974,6 +2974,8 @@ namespace MeowChan
                 Animations = Animations,
                 UiTextPercent = UiTextPercent,
                 MotionDurationPercent = MotionDurationPercent,
+                MotionEasing = MotionEasing,
+                MotionCategories = MotionCategories,
                 OverlayDepth = OverlayDepth,
                 Language = Language,
                 WorkspaceMode = WorkspaceMode,
@@ -3382,6 +3384,8 @@ namespace MeowChan
             Animations = source.Animations;
             UiTextPercent = source.UiTextPercent;
             MotionDurationPercent = source.MotionDurationPercent;
+            MotionEasing = source.MotionEasing;
+            MotionCategories = source.MotionCategories;
             OverlayDepth = source.OverlayDepth;
             Language = source.Language;
             WorkspaceMode = source.WorkspaceMode;
@@ -3760,6 +3764,8 @@ namespace MeowChan
             Animations = source.Animations;
             UiTextPercent = source.UiTextPercent;
             MotionDurationPercent = source.MotionDurationPercent;
+            MotionEasing = source.MotionEasing;
+            MotionCategories = source.MotionCategories;
             OverlayDepth = source.OverlayDepth;
             Language = source.Language;
             foreach (string mode in new[] { "Barebones", "Simple", "Advanced" })

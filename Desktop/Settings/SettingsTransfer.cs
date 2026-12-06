@@ -417,6 +417,8 @@ public static class SettingsTransfer
             Animations = source.Animations,
             UiTextPercent = source.UiTextPercent,
             MotionDurationPercent = source.MotionDurationPercent,
+            MotionEasing = source.MotionEasing,
+            MotionCategories = source.MotionCategories,
             OverlayDepth = source.OverlayDepth,
             Language = source.Language,
             WorkspaceMode = source.WorkspaceMode,

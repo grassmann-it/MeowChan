@@ -32,7 +32,7 @@ internal static class OverlayReveal
             overlay.Classes.Set(ShownClass, false);
             return;
         }
-        if (!animate || MotionPolicy.DecorationsOff)
+        if (!animate || MotionRuntime.IsOff(MotionCategory.Surfaces))
         {
             overlay.Classes.Set(ShownClass, true);
             return;

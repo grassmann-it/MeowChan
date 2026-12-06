@@ -339,6 +339,54 @@
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="MotionEasingFieldLabel" Text="{Binding MotionEasingLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding MotionEasingHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ComboBox x:Name="MotionEasingInput" Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Center" ItemsSource="{Binding MotionEasingChoices}" SelectedItem="{Binding SelectedMotionEasing, Mode=TwoWay}" AutomationProperties.LabeledBy="{Binding ElementName=MotionEasingFieldLabel}" AutomationProperties.Name="{Binding MotionEasingLabel}" AutomationProperties.HelpText="{Binding MotionEasingHint}">
+                                <ComboBox.ItemTemplate><DataTemplate x:DataType="local:SettingsChoice"><TextBlock Text="{Binding Label}" TextWrapping="Wrap" /></DataTemplate></ComboBox.ItemTemplate>
+                            </ComboBox>
+                        </Grid>
+                    </Border>
+                    <TextBlock Text="{Binding MotionCategoriesHint}" Classes="workspace-help" TextWrapping="Wrap" Margin="0,4,0,4" />
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}">
+                                <TextBlock x:Name="MotionFeedbackFieldLabel" Text="{Binding MotionFeedbackLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding MotionFeedbackHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ToggleSwitch x:Name="MotionFeedbackInput" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                          OnContent="{x:Null}" OffContent="{x:Null}" IsChecked="{Binding MotionFeedback, Mode=TwoWay}"
+                                          AutomationProperties.LabeledBy="{Binding ElementName=MotionFeedbackFieldLabel}"
+                                          AutomationProperties.Name="{Binding MotionFeedbackLabel}" AutomationProperties.HelpText="{Binding MotionFeedbackHint}" />
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}">
+                                <TextBlock x:Name="MotionSurfacesFieldLabel" Text="{Binding MotionSurfacesLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding MotionSurfacesHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ToggleSwitch x:Name="MotionSurfacesInput" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                          OnContent="{x:Null}" OffContent="{x:Null}" IsChecked="{Binding MotionSurfaces, Mode=TwoWay}"
+                                          AutomationProperties.LabeledBy="{Binding ElementName=MotionSurfacesFieldLabel}"
+                                          AutomationProperties.Name="{Binding MotionSurfacesLabel}" AutomationProperties.HelpText="{Binding MotionSurfacesHint}" />
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}">
+                                <TextBlock x:Name="MotionContentFieldLabel" Text="{Binding MotionContentLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding MotionContentHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ToggleSwitch x:Name="MotionContentInput" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                          OnContent="{x:Null}" OffContent="{x:Null}" IsChecked="{Binding MotionContent, Mode=TwoWay}"
+                                          AutomationProperties.LabeledBy="{Binding ElementName=MotionContentFieldLabel}"
+                                          AutomationProperties.Name="{Binding MotionContentLabel}" AutomationProperties.HelpText="{Binding MotionContentHint}" />
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="UiTextPercentFieldLabel" Text="{Binding UiTextPercentLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding UiTextPercentHint}" Classes="workspace-help" TextWrapping="Wrap" />
                             </StackPanel>

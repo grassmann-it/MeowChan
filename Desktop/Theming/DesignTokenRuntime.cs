@@ -90,18 +90,18 @@ internal static class DesignTokenRuntime
         resources[DesignTokenKeys.MotionSlowExitDuration] = motion.Exit(MotionRole.Slow);
         resources[DesignTokenKeys.MotionBrushTransitions] = new Transitions
         {
-            new BrushTransition { Property = ContentPresenter.BackgroundProperty, Duration = motion.Fast },
-            new BrushTransition { Property = ContentPresenter.BorderBrushProperty, Duration = motion.Fast },
-            new BrushTransition { Property = ContentPresenter.ForegroundProperty, Duration = motion.Fast }
+            new BrushTransition { Property = ContentPresenter.BackgroundProperty, Duration = motion.Fast, Easing = easing },
+            new BrushTransition { Property = ContentPresenter.BorderBrushProperty, Duration = motion.Fast, Easing = easing },
+            new BrushTransition { Property = ContentPresenter.ForegroundProperty, Duration = motion.Fast, Easing = easing }
         };
         resources[DesignTokenKeys.MotionChipTransitions] = new Transitions
         {
-            new BrushTransition { Property = TemplatedControl.BackgroundProperty, Duration = motion.Fast },
-            new BrushTransition { Property = TemplatedControl.BorderBrushProperty, Duration = motion.Fast }
+            new BrushTransition { Property = TemplatedControl.BackgroundProperty, Duration = motion.Fast, Easing = easing },
+            new BrushTransition { Property = TemplatedControl.BorderBrushProperty, Duration = motion.Fast, Easing = easing }
         };
         resources[DesignTokenKeys.MotionFastOpacity] = new Transitions
         {
-            new DoubleTransition { Property = Visual.OpacityProperty, Duration = motion.Fast }
+            new DoubleTransition { Property = Visual.OpacityProperty, Duration = motion.Fast, Easing = easing }
         };
         resources[DesignTokenKeys.MotionNormalOpacity] = new Transitions
         {
