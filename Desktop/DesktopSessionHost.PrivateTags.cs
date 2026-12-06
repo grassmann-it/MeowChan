@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Archive;
+using MeowChan.Booru;
 using MeowChan.Gallery;
 using MeowChan.Persistence;
 using MeowChan.Storage;
@@ -260,16 +261,36 @@ internal sealed partial class DesktopSessionHost
 
     /// <summary>Test seam: replaces the catalog/manifest revalidation of local subjects before an add.</summary>
     internal Func<IReadOnlyList<LocalMediaObservation>, CancellationToken, Task<IReadOnlyList<LocalMediaCheck>>>? LocalMediaChecksForTests { get; set; }
+    internal Func<string, CancellationToken, Task<MediaAssetSnapshot>>? OpenLocalTagManifestForTests { get; set; }
+    internal Action<LocalMediaObservation>? LocalTagOriginalOpenedForTests { get; set; }
 
     private async Task RevalidateLocalSubjectsAsync(IReadOnlyList<MediaTagSubject> subjects, CancellationToken token)
     {
         LocalMediaObservation[] local = subjects.OfType<MediaTagSubject.Local>().Select(item => item.Observation).Distinct().ToArray();
         if (local.Length == 0) return;
         IReadOnlyList<LocalMediaCheck> checks = LocalMediaChecksForTests is { } seam ? await seam(local, token).ConfigureAwait(false)
-            : await LocalMediaTagRevalidation.CheckAsync(local, OpenArchiveReaderAsync, OpenMediaManifestAsync,
-                verifyBytes: true, token, ReadManualImportCatalog, ReadBooruCatalog).ConfigureAwait(false);
+            : await LocalMediaTagRevalidation.CheckAsync(local, OpenArchiveReaderAsync, OpenLocalTagManifestForTests ?? OpenMediaManifestAsync,
+                verifyBytes: true, token, ReadManualImportCatalog, ReadBooruCatalog, OpenBooruOriginal).ConfigureAwait(false);
         if (checks.Count != local.Length || checks.Any(check => check != LocalMediaCheck.Verified))
             throw new PrivateTagStoreException(PrivateTagStoreError.TargetUnavailable);
+
+        FileStream OpenBooruOriginal(LocalMediaObservation observation, Func<FileStream> open)
+        {
+            // Catalog changes and saved content rules share the profile lease with this original open.
+            // Release it before hashing the bytes.
+            FileStream stream = _profileLease.RunExclusive(() =>
+            {
+                if (!BooruMediaIdentity.TryGetPostKey(observation.Locator.Thread, out BooruPostKey post)
+                    || ReadBooruCatalog()?.VisiblePost(post) is not { } current
+                    || current.LocalAssetId != observation.AssetId
+                    || !string.Equals(BooruMediaProjection.DirectoryOf(current), observation.Locator.Directory, StringComparison.Ordinal))
+                    throw new PrivateTagStoreException(PrivateTagStoreError.TargetUnavailable);
+                token.ThrowIfCancellationRequested();
+                return open();
+            });
+            try { LocalTagOriginalOpenedForTests?.Invoke(observation); return stream; }
+            catch { stream.Dispose(); throw; }
+        }
     }
 
     // Diagnostics name the count and kinds only; never paths or file names.

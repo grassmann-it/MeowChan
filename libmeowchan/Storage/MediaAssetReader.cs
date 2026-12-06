@@ -160,6 +160,9 @@ public sealed class MediaAssetSnapshot
     public Task<Stream> OpenVerifiedReadAsync(string assetId, CancellationToken cancellationToken = default) =>
         OpenVerifiedReadCoreAsync(assetId, null, cancellationToken);
 
+    internal Task<Stream> OpenVerifiedReadGuardedAsync(string assetId, Func<Func<FileStream>, FileStream> guardedOpen,
+        CancellationToken token) => OpenVerifiedReadCoreAsync(assetId, null, token, guardedOpen: guardedOpen);
+
     internal Task<Stream> OpenVerifiedReadInDirectoryAsync(string assetId, ProfileDirectoryIdentity identity,
         CancellationToken token) => OpenVerifiedReadCoreAsync(assetId, null, token, identity);
 
@@ -204,7 +207,9 @@ public sealed class MediaAssetSnapshot
                 RegularProfileFileIdentity? identity = useIdentityMemo && !windows ? RegularProfileFile.TryGetIdentity(asset.Path) : null;
                 long? changeSequence = null;
 #pragma warning disable CA2000 // The finally closes ownedStream unless successful verification transfers it to the caller.
-                if (reserveRead == null) ownedStream = OpenAssetStream(asset.Path, directoryIdentity);
+                if (reserveRead == null)
+                    ownedStream = guardedOpen == null ? OpenAssetStream(asset.Path, directoryIdentity)
+                        : guardedOpen(() => OpenAssetStream(asset.Path, directoryIdentity));
 #pragma warning restore CA2000
                 else
                 {
