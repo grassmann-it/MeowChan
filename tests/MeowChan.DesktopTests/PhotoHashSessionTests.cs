@@ -24,9 +24,10 @@ public sealed class PhotoHashSessionTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task AContentChangeRevokesPriorHitsAndCancelsAWaitingOriginalOpen(bool changeRating)
+    [InlineData("profile")]
+    [InlineData("rating")]
+    [InlineData("observed-page")]
+    public async Task AContentChangeRevokesPriorHitsAndCancelsAWaitingOriginalOpen(string change)
     {
         using TempDirectory profile = new();
         string downloads = Path.Combine(profile.Path, "downloads");
@@ -40,10 +41,10 @@ public sealed class PhotoHashSessionTests
         Assert.Equal(DesktopSessionState.Ready, host.State);
 
         BooruCatalogStore catalog = Assert.IsType<BooruCatalogStore>(host.LocalMediaCatalog);
-        SetCeiling(changeRating ? BooruPostClaimRating.General : BooruPostClaimRating.Explicit);
+        SetCeiling(change == "profile" ? BooruPostClaimRating.Explicit : BooruPostClaimRating.General);
         byte[] png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGMQMgnDihiGlgQALKknAeyzZJgAAAAASUVORK5CYII=");
         await SeedAsync("101", BooruPostClaimRating.General);
-        await SeedAsync("102", changeRating ? BooruPostClaimRating.General : BooruPostClaimRating.Explicit);
+        await SeedAsync("102", change == "profile" ? BooruPostClaimRating.Explicit : BooruPostClaimRating.General);
 
         var (entries, _) = await BooruMediaProjection.EntriesAsync(host.ReadBooruCatalog()!, host.OpenMediaManifestAsync);
         MediaLibraryEntry source = Assert.Single(entries, entry => entry.BooruPostId == "101");
@@ -65,7 +66,13 @@ public sealed class PhotoHashSessionTests
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource withdrawn = new(TaskCreationOptions.RunContinuationsAsynchronously);
         int opens = 0;
-        host.PhotoHashContentChanged += () => withdrawn.TrySetResult();
+        // Model the open dialog's subscription: it keeps its displayed hit until the session withdraws it.
+        IReadOnlyList<PhotoHashMatch> displayed = visible.Matches;
+        host.PhotoHashContentChanged += () =>
+        {
+            displayed = [];
+            withdrawn.TrySetResult();
+        };
         host.BeforePhotoOriginalForTests = async (entry, token) =>
         {
             if (entry.BooruPostId != "102") return;
@@ -78,22 +85,28 @@ public sealed class PhotoHashSessionTests
         try
         {
             await waiting.Task.WaitAsync(deadline.Token);
-            if (changeRating) SetRating("102", BooruPostClaimRating.Explicit);
-            else SetCeiling(BooruPostClaimRating.General);
+            using IDisposable? page = change == "observed-page"
+                ? catalog.HoldObservedPage([new("danbooru", "102", BooruPostClaimPresence.Rating,
+                    Rating: BooruPostClaimRating.Explicit, RawRating: "e")])
+                : null;
+            if (change == "rating") SetRating("102", BooruPostClaimRating.Explicit);
+            if (change == "profile") SetCeiling(BooruPostClaimRating.General);
+            if (page != null) Assert.True(withdrawn.Task.IsCompletedSuccessfully); // no catalog write or page disposal yet
             await withdrawn.Task.WaitAsync(deadline.Token);
+            Assert.Empty(displayed);
             Assert.NotEqual(visible.ContentGeneration, host.PhotoHashContentGeneration);
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
             Assert.Equal(0, Volatile.Read(ref opens));
+
+            PhotoHashSearchResult blocked = await host.FindSimilarPhotosAsync(target, deadline.Token);
+            Assert.Equal(PhotoHashSearchStatus.SourceUnavailable, blocked.Status);
+            Assert.Empty(blocked.Matches);
+            PhotoHashSearchResult filtered = await host.FindSimilarPhotosAsync(source, deadline.Token);
+            Assert.Empty(filtered.Matches);
+            Assert.Equal(0, filtered.EligibleCount);
+            Assert.Equal(0, Volatile.Read(ref opens));
         }
         finally { release.TrySetResult(); }
-
-        PhotoHashSearchResult blocked = await host.FindSimilarPhotosAsync(target, deadline.Token);
-        Assert.Equal(PhotoHashSearchStatus.SourceUnavailable, blocked.Status);
-        Assert.Empty(blocked.Matches);
-        PhotoHashSearchResult filtered = await host.FindSimilarPhotosAsync(source, deadline.Token);
-        Assert.Empty(filtered.Matches);
-        Assert.Equal(0, filtered.EligibleCount);
-        Assert.Equal(0, Volatile.Read(ref opens));
 
         async Task SeedAsync(string id, BooruPostClaimRating rating)
         {

@@ -114,7 +114,11 @@ internal sealed partial class DesktopSessionHost
             _photoContent = content;
             _photoContent.Changed += InvalidatePhotoHashContent;
             _photoCatalog = catalog;
-            if (_photoCatalog is not null) _photoCatalog.LocalRatingChanged += InvalidatePhotoHashContent;
+            if (_photoCatalog is not null)
+            {
+                _photoCatalog.LocalRatingChanged += InvalidatePhotoHashContent;
+                _photoCatalog.ObservedPageStarted += InvalidatePhotoHashContent;
+            }
             _photoWorker = Task.Run(() => RunPhotoWorkerAsync(_startupCancellation.Token));
         }
     }
@@ -154,7 +158,11 @@ internal sealed partial class DesktopSessionHost
         {
             _photoStopped = true;
             if (_photoContent != null) _photoContent.Changed -= InvalidatePhotoHashContent;
-            if (_photoCatalog != null) _photoCatalog.LocalRatingChanged -= InvalidatePhotoHashContent;
+            if (_photoCatalog != null)
+            {
+                _photoCatalog.LocalRatingChanged -= InvalidatePhotoHashContent;
+                _photoCatalog.ObservedPageStarted -= InvalidatePhotoHashContent;
+            }
             RevokePhotoHashLocked();
             pending = [.. _photoSearches, _photoWorker ?? Task.CompletedTask];
         }
