@@ -66,7 +66,7 @@ internal static class ThemeTokenResolver
         // 1. Elevation (surfaces E0..E5, text hierarchy, hairlines, own-surface shadows, material fallback & tint hint).
         ElevationTokens elevation = ResolveElevation(builtIn.Elevation, layer?.Elevation, layer?.Surface, personal, system);
 
-        // 2. Typography (both layers allow 90–150%; an explicit personal scale wins).
+        // 2. Typography (theme and personal factors multiply up to 150%).
         TypographyTokens typography = ResolveTypography(builtIn.Typography, layer?.Typography, personal);
 
         // 3. Motion (scale [0.00..1.50], hard 300 ms ceiling, exit ~30% shorter; ReducedMotion forces 0 ms).
@@ -75,14 +75,14 @@ internal static class ThemeTokenResolver
         // 4. Inner shape radii (scale [0.00..1.50]; outer window and bands remain 0 DIP unconditionally).
         ShapeTokens shape = ResolveShape(builtIn.Shape, layer?.Shape, personal);
 
-        // 5. Layout / density (75–125%; hit targets >= 28 DIP, band heights stay fixed).
+        // 5. Layout / density (80–125%; hit targets >= 28 DIP, band heights stay fixed).
         LayoutTokens layout = ResolveLayout(builtIn.Layout, layer?.Density, personal);
 
         // 6. Curated component accent-budget metrics.
         AccentRoleTokens accentRole = ResolveAccentRole(builtIn.AccentRole, layer?.Components);
 
         // 7. WCAG 4.5:1 text contrast gate across all elevation surfaces E0..E5.
-        CheckElevationTextContrast(elevation, diagnostics);
+        CheckElevationTextContrast(elevation, diagnostics, layer?.Elevation?.TextTertiary != null);
 
         // 8. Build color seed overrides for the matching variant (keeps compatibility with ThemePalette / ThemeCustomization).
         ThemeColorOverrides colorOverrides = BuildColorOverrides(theme, layer);
@@ -162,7 +162,7 @@ internal static class ThemeTokenResolver
             DesignTokenBounds.TypeThemeScaleMin, DesignTokenBounds.TypeThemeScaleMax);
         double personalScale = Math.Clamp(personal.TypePersonalScale ?? builtIn.PersonalScale,
             DesignTokenBounds.TypePersonalScaleMin, DesignTokenBounds.TypePersonalScaleMax);
-        double effective = personal.TypePersonalScale.HasValue ? personalScale : themeScale;
+        double effective = Math.Min(themeScale * personalScale, DesignTokenBounds.TypePersonalScaleMax);
 
         TypographyRoleTokens ScaleRole(TypographyRoleTokens role) => role with
         {
@@ -249,7 +249,8 @@ internal static class ThemeTokenResolver
         PersonalDesignOverrides personal)
     {
         DensityPreset preset = personal.DensityPreset ?? themeSection?.Preset ?? builtIn.Preset;
-        double scale = Math.Clamp(personal.DensityScale ?? themeSection?.Scale ?? builtIn.DensityScale,
+        double scale = Math.Clamp(personal.DensityScale ?? (themeSection != null && personal.DensityPreset is { } personalPreset ? PresetScale(personalPreset) :
+                themeSection?.Scale ?? (themeSection?.Preset is { } themePreset ? PresetScale(themePreset) : builtIn.DensityScale)),
             DesignTokenBounds.DensityScaleMin, DesignTokenBounds.DensityScaleMax);
 
         double ScaleSpace(double value) => Math.Round(value * scale, 1, MidpointRounding.AwayFromZero);
@@ -275,6 +276,13 @@ internal static class ThemeTokenResolver
         };
     }
 
+    private static double PresetScale(DensityPreset preset) => preset switch
+    {
+        DensityPreset.Compact => 0.85,
+        DensityPreset.Comfortable => 1.15,
+        _ => 1.0,
+    };
+
     private static AccentRoleTokens ResolveAccentRole(AccentRoleTokens builtIn, ThemeComponentSection? components)
     {
         if (components == null) return builtIn;
@@ -285,7 +293,8 @@ internal static class ThemeTokenResolver
             FocusRingWidthDip: Math.Clamp(components.FocusRingWidthDip ?? builtIn.FocusRingWidthDip, 1.0, 4.0));
     }
 
-    internal static void CheckElevationTextContrast(ElevationTokens elevation, ICollection<ThemeTokenDiagnostic> diagnostics)
+    internal static void CheckElevationTextContrast(ElevationTokens elevation, ICollection<ThemeTokenDiagnostic> diagnostics,
+        bool checkTertiary = false)
     {
         string primaryHex = ThemePalette.Hex(elevation.TextPrimary);
         string secondaryHex = ThemePalette.Hex(elevation.TextSecondary);
@@ -295,6 +304,8 @@ internal static class ThemeTokenResolver
             string surfacePath = "elevation." + level.ToString().ToLowerInvariant();
             VerifyPair("elevation.text.primary", primaryHex, surfacePath, surfaceHex, diagnostics);
             VerifyPair("elevation.text.secondary", secondaryHex, surfacePath, surfaceHex, diagnostics);
+            if (checkTertiary)
+                VerifyPair("elevation.text.tertiary", ThemePalette.Hex(elevation.TextTertiary), surfacePath, surfaceHex, diagnostics);
         }
     }
 
@@ -313,6 +324,14 @@ internal static class ThemeTokenResolver
             ThemeTokenDiagnosticCode.InsufficientContrast,
             string.Create(CultureInfo.InvariantCulture,
                 $"{fgPath} on {bgPath} has contrast {ratio:0.00}:1 (minimum {ContrastGate.TextMinimum:0.0}:1).")));
+    }
+
+    internal static ThemeColorOverrides ColorOverrides(ThemeTokenDocument document)
+    {
+        static IEnumerable<KeyValuePair<string, string?>>? Seeds(ThemeVariantLayer? layer) =>
+            layer?.Colors.Select(pair => new KeyValuePair<string, string?>(pair.Key, pair.Value));
+        return ThemeColorOverrides.Create(Seeds(document.VariantOrNull(ThemeTokenTheme.Light)),
+            Seeds(document.VariantOrNull(ThemeTokenTheme.Dark)));
     }
 
     private static ThemeColorOverrides BuildColorOverrides(ThemeTokenTheme theme, ThemeVariantLayer? layer)

@@ -70,8 +70,8 @@ public sealed class DesignTokenContractTests
     public void PersonalOverridesAndSystemSignalsKeepTheirPrecedence()
     {
         ThemeTokenDocument document = Parse("""
-            "elevation":{"profile":"subtle"},"typography":{"scale":0.9},"motion":{"scale":0.5},
-            "shape":{"scale":1.5},"density":{"scale":0.75},"surface":{"tintHint":0.8}
+            "elevation":{"profile":"subtle"},"typography":{"scale":1.1},"motion":{"scale":0.5},
+            "shape":{"scale":1.5},"density":{"scale":0.80},"surface":{"tintHint":0.8}
             """).Document!;
         var personal = new PersonalDesignOverrides(ElevationProfile: ElevationProfile.Standard, TypePersonalScale: 1.5, MotionScale: 1.5);
         ResolvedDesignTokens resolved = ThemeTokenResolver.Resolve(document, ThemeTokenTheme.Dark, personal).Tokens!;
@@ -162,25 +162,25 @@ public sealed class DesignTokenContractTests
     public void PublicationIsAtomicAndAnUnchangedPreferenceKeepsTheSameSnapshot()
     {
         var resources = new ResourceDictionary();
-        var runtime = new DesignTokenRuntime(resources);
+        var runtime = new ThemeRuntimeHost(resources, ThemePaletteTests.Base(ThemeTokenTheme.Dark), ThemePaletteTests.Base(ThemeTokenTheme.Light));
         var personal = new PersonalDesignOverrides(MotionScale: 1.5);
-        Assert.True(runtime.TryApply(null, personal, SystemDesignSignals.None));
+        Assert.True(runtime.TryApplyConfiguration(null, ThemeColorOverrides.Empty, personal, SystemDesignSignals.None, out _));
         var published = Assert.IsType<ResourceDictionary>(Assert.Single(resources.MergedDictionaries));
         var dark = Assert.IsType<ResourceDictionary>(published.ThemeDictionaries[ThemeVariant.Dark]);
         Assert.Equal(300d, Assert.IsType<double>(dark[DesignTokenKeys.MotionSlowMs]));
         var transitions = Assert.IsType<Transitions>(dark[DesignTokenKeys.MotionNormalOpacity]);
         Assert.Equal(TimeSpan.FromMilliseconds(225), Assert.IsType<DoubleTransition>(Assert.Single(transitions)).Duration);
         Assert.Equal(TimeSpan.FromMilliseconds(210), Assert.IsType<TimeSpan>(dark[DesignTokenKeys.MotionSlowExitDuration]));
-        ResolvedDesignTokens? before = runtime.Get(ThemeTokenTheme.Dark);
+        ResolvedDesignTokens? before = runtime.CurrentTokens(ThemeTokenTheme.Dark);
 
-        Assert.True(runtime.TryApply(null, personal, SystemDesignSignals.None));
-        Assert.Same(before, runtime.Get(ThemeTokenTheme.Dark));
+        Assert.True(runtime.TryApplyConfiguration(null, ThemeColorOverrides.Empty, personal, SystemDesignSignals.None, out _));
+        Assert.Same(before, runtime.CurrentTokens(ThemeTokenTheme.Dark));
         ThemeTokenDocument bad = ThemeTokenDocumentFile.Parse("""
             {"format":"meowchan-theme","version":2,"tokens":1,"meta":{"id":"example.test","name":"Test","version":"1.0.0"},
              "variants":{"Dark":{"elevation":{"e0":"#151515"}},"Light":{"elevation":{"e0":"#1D1C1A"}}}}
             """u8.ToArray()).Document!;
-        Assert.False(runtime.TryApply(bad, personal, SystemDesignSignals.None));
-        Assert.Same(before, runtime.Get(ThemeTokenTheme.Dark));
+        Assert.False(runtime.TryApplyConfiguration(bad, ThemeColorOverrides.Empty, personal, SystemDesignSignals.None, out _));
+        Assert.Same(before, runtime.CurrentTokens(ThemeTokenTheme.Dark));
         Assert.Same(published, Assert.Single(resources.MergedDictionaries));
     }
 

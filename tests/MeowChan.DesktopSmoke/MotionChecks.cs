@@ -85,13 +85,13 @@ internal static class MotionChecks
             // Personal token changes apply to the existing presenter. The policy still takes precedence.
             try
             {
-                DesignTokenRuntime.ApplyPreferences(new Config { MotionDurationPercent = 150 });
+                ThemeRuntime.TryApplyConfiguration(new Config { MotionDurationPercent = 150 }, out _);
                 await UntilAsync(() => Presenter().Transitions is { Count: 3 } scaled &&
                     scaled.OfType<BrushTransition>().All(item => item.Duration == TimeSpan.FromMilliseconds(120)), "the saved duration scale did not reach the hover transitions");
-                DesignTokenRuntime.ApplyPreferences(new Config { MotionDurationPercent = 0 });
+                ThemeRuntime.TryApplyConfiguration(new Config { MotionDurationPercent = 0 }, out _);
                 await UntilAsync(() => window.Classes.Contains("motion-off") && Presenter().Transitions == null, "zero duration did not silence decorative transitions");
             }
-            finally { DesignTokenRuntime.ApplyPreferences(new Config()); }
+            finally { ThemeRuntime.TryApplyConfiguration(new Config(), out _); }
             await UntilAsync(() => overlay.Transitions?.OfType<DoubleTransition>().SingleOrDefault()?.Duration == TimeSpan.FromMilliseconds(150), "the normal duration did not reach the open overlay");
 
             // Overlay: hidden until .shown, then the normal transition runs to full opacity; under motion-off the class does nothing.

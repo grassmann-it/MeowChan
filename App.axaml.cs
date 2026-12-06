@@ -35,7 +35,6 @@ public partial class App : Application
         using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("startup.app.xaml")) AvaloniaXamlLoader.Load(this);
         // TH1: the theme dictionaries come from the runtime palette (no overrides yet, so exactly the XAML colours).
         using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("startup.app.theme-palette")) MeowChan.Desktop.Theming.ThemeRuntime.Install(this);
-        MeowChan.Desktop.Theming.DesignTokenRuntime.Install(this);
         MeowChan.Desktop.Controls.HeadingLevels.Install(Styles);
         ThemeLogo.FollowAllWindows();
         TransientPopupPolicy.Install();

@@ -1,17 +1,25 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "MeowChan theme format 2, design token catalog 1",
-  "description": "Canonical JSON for MeowChan. The loader also validates byte and entry limits, duplicated keys, aliases and contrast.",
+  "description": "Canonical MeowChan theme JSON. The app also checks stream and entry limits, duplicate keys, alias targets, resource contrast and package references.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["format", "version", "tokens", "meta"],
+  "required": [
+    "format",
+    "version",
+    "tokens",
+    "meta"
+  ],
   "properties": {
     "format": {"const": "meowchan-theme"},
     "version": {"const": 2},
     "tokens": {"const": 1},
     "meta": {"$ref": "#/$defs/meta"},
     "base": {
-      "enum": ["Dark", "Light"]
+      "enum": [
+        "Dark",
+        "Light"
+      ]
     },
     "variants": {"$ref": "#/$defs/variants"},
     "assets": {"$ref": "#/$defs/assets"},
@@ -24,69 +32,140 @@
     "density": {"$ref": "#/$defs/density"},
     "surface": {"$ref": "#/$defs/surface"},
     "components": {"$ref": "#/$defs/components"},
-    "reader": {"$ref": "#/$defs/reader"}
+    "reader": {"$ref": "#/$defs/reader"},
+    "type": {"$ref": "#/$defs/type"}
   },
   "oneOf": [
     {
-      "required": ["base"],
+      "required": [
+        "base"
+      ],
       "not": {
-        "required": ["variants"]
+        "required": [
+          "variants"
+        ]
       }
     },
     {
-      "required": ["variants"],
+      "required": [
+        "variants"
+      ],
       "not": {
         "anyOf": [
           {
-            "required": ["base"]
+            "required": [
+              "base"
+            ]
           },
           {
-            "required": ["palette"]
+            "required": [
+              "palette"
+            ]
           },
           {
-            "required": ["colors"]
+            "required": [
+              "colors"
+            ]
           },
           {
-            "required": ["elevation"]
+            "required": [
+              "elevation"
+            ]
           },
           {
-            "required": ["typography"]
+            "required": [
+              "typography"
+            ]
           },
           {
-            "required": ["motion"]
+            "required": [
+              "motion"
+            ]
           },
           {
-            "required": ["shape"]
+            "required": [
+              "shape"
+            ]
           },
           {
-            "required": ["density"]
+            "required": [
+              "density"
+            ]
           },
           {
-            "required": ["surface"]
+            "required": [
+              "surface"
+            ]
           },
           {
-            "required": ["components"]
+            "required": [
+              "components"
+            ]
           },
           {
-            "required": ["reader"]
+            "required": [
+              "reader"
+            ]
+          },
+          {
+            "required": [
+              "type"
+            ]
           }
         ]
       }
     }
   ],
   "$defs": {
-    "color": {"type": "string", "pattern": "^(?:#[0-9A-Fa-f]{6}|#[Ff]{2}[0-9A-Fa-f]{6}|\\{palette\\.[^{}]+\\})$"},
+    "color": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^#[A-Fa-f0-9]{6}$"
+        },
+        {"$ref": "#/$defs/alias"}
+      ]
+    },
     "meta": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "name", "version"],
+      "required": [
+        "id",
+        "name",
+        "version"
+      ],
       "properties": {
-        "id": {"type": "string", "minLength": 1, "maxLength": 80, "pattern": "^(?!.*\\.\\.)[a-z0-9][a-z0-9._-]*$"},
-        "name": {"type": "string", "minLength": 1, "maxLength": 80},
-        "version": {"type": "string", "minLength": 1, "maxLength": 32},
-        "author": {"type": "string", "minLength": 1, "maxLength": 128},
-        "license": {"type": "string", "minLength": 1, "maxLength": 128},
-        "minApp": {"type": "string", "minLength": 1, "maxLength": 32}
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^(?!.*\\.\\.)[a-z0-9][a-z0-9._-]*$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "author": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "license": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "minApp": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        }
       }
     },
     "variants": {
@@ -96,7 +175,10 @@
         "Dark": {"$ref": "#/$defs/variant"},
         "Light": {"$ref": "#/$defs/variant"}
       },
-      "minProperties": 1
+      "required": [
+        "Dark",
+        "Light"
+      ]
     },
     "variant": {
       "type": "object",
@@ -111,20 +193,55 @@
         "density": {"$ref": "#/$defs/density"},
         "surface": {"$ref": "#/$defs/surface"},
         "components": {"$ref": "#/$defs/components"},
-        "reader": {"$ref": "#/$defs/reader"}
+        "reader": {"$ref": "#/$defs/reader"},
+        "type": {"$ref": "#/$defs/type"}
+      },
+      "not": {
+        "required": [
+          "type",
+          "typography"
+        ]
       }
     },
     "assets": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "icons": {"type": "string", "minLength": 1, "maxLength": 128},
-        "mascot": {"type": "string", "minLength": 1, "maxLength": 128}
+        "icons": {
+          "anyOf": [
+            {
+              "enum": [
+                "builtin:feather"
+              ]
+            },
+            {
+              "type": "string",
+              "maxLength": 128,
+              "pattern": "^pack:(?:(?!\\.{1,2}(?:/|$))[A-Za-z0-9._-]+/)*(?!\\.{1,2}$)[A-Za-z0-9._-]+$"
+            }
+          ]
+        },
+        "mascot": {
+          "anyOf": [
+            {
+              "enum": [
+                "builtin:mila",
+                "builtin:simba"
+              ]
+            },
+            {
+              "type": "string",
+              "maxLength": 128,
+              "pattern": "^pack:(?:(?!\\.{1,2}(?:/|$))[A-Za-z0-9._-]+/)*(?!\\.{1,2}$)[A-Za-z0-9._-]+$"
+            }
+          ]
+        }
       }
     },
     "palette": {
       "type": "object",
-      "additionalProperties": {"$ref": "#/$defs/color"}
+      "additionalProperties": {"$ref": "#/$defs/color"},
+      "propertyNames": {"pattern": "^[A-Za-z0-9._-]{1,80}$"}
     },
     "colors": {
       "type": "object",
@@ -173,7 +290,6 @@
           "Workspace.TagCategory.Character",
           "Workspace.TagCategory.Meta",
           "Workspace.TagCategory.General",
-          "Workspace.CaptionCloseEdge",
           "Workspace.Favorite",
           "Workspace.Rating"
         ]
@@ -185,7 +301,11 @@
       "additionalProperties": false,
       "properties": {
         "profile": {
-          "enum": ["flat", "subtle", "standard"]
+          "enum": [
+            "flat",
+            "subtle",
+            "standard"
+          ]
         },
         "e0": {"$ref": "#/$defs/color"},
         "e1": {"$ref": "#/$defs/color"},
@@ -202,20 +322,47 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "scale": {"type": "number", "minimum": 0.9, "maximum": 1.5, "default": 1},
-        "uiFamily": {"type": "string", "minLength": 1, "maxLength": 128},
-        "readingFamily": {"type": "string", "minLength": 1, "maxLength": 128},
-        "monoFamily": {"type": "string", "minLength": 1, "maxLength": 128},
+        "scale": {
+          "type": "number",
+          "minimum": 0.9,
+          "maximum": 1.3,
+          "default": 1
+        },
+        "uiFamily": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "readingFamily": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "monoFamily": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
         "italicInChrome": {"const": false}
-      }
+      },
+      "deprecated": true
     },
     "motion": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "scale": {"type": "number", "minimum": 0, "maximum": 1.5, "default": 1},
+        "scale": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1.5,
+          "default": 1
+        },
         "easing": {
-          "enum": ["standard", "cubicOut", "linear"]
+          "enum": [
+            "standard",
+            "cubicOut",
+            "linear"
+          ]
         }
       }
     },
@@ -223,8 +370,35 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "scale": {"type": "number", "minimum": 0, "maximum": 1.5, "default": 1},
-        "keepPill": {"type": "boolean", "default": true}
+        "scale": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1.5,
+          "default": 1
+        },
+        "keepPill": {
+          "type": "boolean",
+          "default": true,
+          "deprecated": true
+        },
+        "overrides": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "pill": {
+              "enum": [
+                "keep",
+                "scale"
+              ]
+            }
+          }
+        }
+      },
+      "not": {
+        "required": [
+          "keepPill",
+          "overrides"
+        ]
       }
     },
     "density": {
@@ -232,33 +406,293 @@
       "additionalProperties": false,
       "properties": {
         "preset": {
-          "enum": ["compact", "normal", "comfortable"]
+          "enum": [
+            "compact",
+            "normal",
+            "comfortable"
+          ]
         },
-        "scale": {"type": "number", "minimum": 0.75, "maximum": 1.25, "default": 1}
+        "scale": {
+          "type": "number",
+          "minimum": 0.8,
+          "maximum": 1.25,
+          "default": 1
+        }
       }
     },
     "surface": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "tintHint": {"type": "number", "minimum": 0.8, "maximum": 1, "default": 1}
+        "tintHint": {
+          "type": "number",
+          "minimum": 0.72,
+          "maximum": 1,
+          "default": 1
+        }
       }
     },
     "components": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "selectionTintOpacity": {"type": "number", "minimum": 0.16, "maximum": 0.2, "default": 0.18},
-        "selectionBarWidth": {"type": "number", "minimum": 1, "maximum": 4, "default": 2},
-        "focusRingWidth": {"type": "number", "minimum": 1, "maximum": 4, "default": 2}
+        "selectionTintOpacity": {
+          "type": "number",
+          "minimum": 0.16,
+          "maximum": 0.2,
+          "default": 0.18
+        },
+        "selectionBarWidth": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 4,
+          "default": 2,
+          "description": "Device-independent pixels (DIP)."
+        },
+        "focusRingWidth": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 4,
+          "default": 2,
+          "description": "Device-independent pixels (DIP)."
+        },
+        "cardBorder": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 4,
+          "description": "Card border width in DIP."
+        },
+        "tagPillShape": {
+          "enum": [
+            "pill",
+            "square"
+          ]
+        }
       }
     },
     "reader": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "mode": {"type": "string", "minLength": 1, "maxLength": 128}
+        "mode": {"const": "AppTheme"},
+        "colors": {
+          "type": "object",
+          "propertyNames": {
+            "enum": [
+              "Reader.Canvas",
+              "Reader.Card",
+              "Reader.Selected",
+              "Reader.Hover",
+              "Reader.HoverCard",
+              "Reader.Edge",
+              "Reader.Text",
+              "Reader.Muted",
+              "Reader.Author",
+              "Reader.Link",
+              "Reader.Greentext",
+              "Reader.Code",
+              "Reader.Spoiler",
+              "Reader.Border",
+              "Reader.OnLink",
+              "Reader.Warning",
+              "Reader.Error",
+              "Reader.Favorite"
+            ]
+          },
+          "additionalProperties": {"$ref": "#/$defs/alias"}
+        }
       }
+    },
+    "alias": {
+      "type": "string",
+      "pattern": "^\\{palette\\.[A-Za-z0-9._-]{1,80}\\}$"
+    },
+    "type": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ui": {"$ref": "#/$defs/uiFont"},
+        "reading": {"$ref": "#/$defs/font"},
+        "mono": {"$ref": "#/$defs/font"}
+      }
+    },
+    "fontFamily": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[^/\\\\:#,\\u0000-\\u001F\\u007F\\u2028\\u2029]+$"
+    },
+    "font": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source"
+      ],
+      "properties": {
+        "source": {
+          "enum": [
+            "builtin",
+            "system",
+            "family",
+            "bundled"
+          ]
+        },
+        "family": {"$ref": "#/$defs/fontFamily"},
+        "asset": {
+          "type": "string",
+          "pattern": "^pack:(?:(?!\\.{1,2}/)[A-Za-z0-9._-]+/)*[A-Za-z0-9._-]+\\.(?:[tT][tT][fF]|[oO][tT][fF])$",
+          "maxLength": 128
+        },
+        "fallback": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {"$ref": "#/$defs/fontFamily"}
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "source": {
+                "enum": [
+                  "family",
+                  "bundled"
+                ]
+              }
+            },
+            "required": [
+              "source"
+            ]
+          },
+          "then": {
+            "required": [
+              "family"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "family"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "source": {"const": "bundled"}
+            },
+            "required": [
+              "source"
+            ]
+          },
+          "then": {
+            "required": [
+              "asset"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "asset"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "uiFont": {
+      "type": "object",
+      "additionalProperties": false,
+      "dependentRequired": {
+        "fallback": [
+          "source"
+        ]
+      },
+      "properties": {
+        "source": {
+          "enum": [
+            "builtin",
+            "system",
+            "family",
+            "bundled"
+          ]
+        },
+        "family": {"$ref": "#/$defs/fontFamily"},
+        "asset": {
+          "type": "string",
+          "pattern": "^pack:(?:(?!\\.{1,2}/)[A-Za-z0-9._-]+/)*[A-Za-z0-9._-]+\\.(?:[tT][tT][fF]|[oO][tT][fF])$",
+          "maxLength": 128
+        },
+        "fallback": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {"$ref": "#/$defs/fontFamily"}
+        },
+        "scale": {
+          "type": "number",
+          "minimum": 0.9,
+          "maximum": 1.3,
+          "default": 1
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "source": {
+                "enum": [
+                  "family",
+                  "bundled"
+                ]
+              }
+            },
+            "required": [
+              "source"
+            ]
+          },
+          "then": {
+            "required": [
+              "family"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "family"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "source": {"const": "bundled"}
+            },
+            "required": [
+              "source"
+            ]
+          },
+          "then": {
+            "required": [
+              "asset"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "asset"
+              ]
+            }
+          }
+        }
+      ]
     }
+  },
+  "not": {
+    "required": [
+      "type",
+      "typography"
+    ]
   }
 }

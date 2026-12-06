@@ -45,7 +45,8 @@ internal static class ThemePreference
     };
 
     internal static ThemeVariant Variant(Config config) => config.ActiveUserTheme is { } theme
-        ? ThemeRuntime.Variant(theme.BaseTheme) : Variant(config.Theme);
+        ? theme.FollowsSystem ? ThemeVariant.Default : ThemeRuntime.Variant(theme.BaseTheme)
+        : Variant(config.Theme);
 
     internal static bool IsDark(ThemeVariant? variant)
     {

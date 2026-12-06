@@ -10,6 +10,7 @@ using Avalonia.Media;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Theming;
 using MeowChan.PluginHost.Contracts;
 
 namespace MeowChan;
@@ -35,6 +36,30 @@ public partial class SettingsEditor
 
     private void InitializeCatalogLimitRows()
     {
+        AddCatalogLimitRow(nameof(Config.ThemeManifestKiB), "budgets.themeManifest",
+            DesignTokenBounds.ThemeFileLimitKiBDefault, DesignTokenBounds.ThemeFileLimitKiBMinimum, DesignTokenBounds.ThemeFileLimitKiBMaximum,
+            config => config.ThemeManifestKiB, (config, value) => config.ThemeManifestKiB = value,
+            "settings.unitKiB", host: LimitsCatalogsDynamicRows, scope: SettingsResetScope.LimitsCatalogs, hintKey: "budgets.themeRange");
+        AddCatalogLimitRow(nameof(Config.ThemeTokenEntries), "budgets.themeTokenEntries",
+            DesignTokenBounds.ThemeTokenMaxEntriesDefault, DesignTokenBounds.ThemeTokenMaxEntriesMinimum, DesignTokenBounds.ThemeTokenMaxEntriesMaximum,
+            config => config.ThemeTokenEntries, (config, value) => config.ThemeTokenEntries = value,
+            "settings.unitCount", host: LimitsCatalogsDynamicRows, scope: SettingsResetScope.LimitsCatalogs, hintKey: "budgets.themeRange");
+        AddCatalogLimitRow(nameof(Config.ThemePackMiB), "budgets.themePack",
+            ThemePackageLimits.PackDefault, ThemePackageLimits.PackMinimum, ThemePackageLimits.PackMaximum,
+            config => config.ThemePackMiB, (config, value) => config.ThemePackMiB = value,
+            "settings.unitMiB", host: LimitsCatalogsDynamicRows, scope: SettingsResetScope.LimitsCatalogs, hintKey: "budgets.themeRange");
+        AddCatalogLimitRow(nameof(Config.ThemeFontsMiB), "budgets.themeFonts",
+            ThemePackageLimits.FontsDefault, ThemePackageLimits.FontsMinimum, ThemePackageLimits.FontsMaximum,
+            config => config.ThemeFontsMiB, (config, value) => config.ThemeFontsMiB = value,
+            "settings.unitMiB", host: LimitsCatalogsDynamicRows, scope: SettingsResetScope.LimitsCatalogs, hintKey: "budgets.themeRange");
+        AddCatalogLimitRow(nameof(Config.ThemeFontFileKiB), "budgets.themeFontFile",
+            ThemePackageLimits.FontFileDefault, ThemePackageLimits.FontFileMinimum, ThemePackageLimits.FontFileMaximum,
+            config => config.ThemeFontFileKiB, (config, value) => config.ThemeFontFileKiB = value,
+            "settings.unitKiB", host: LimitsCatalogsDynamicRows, scope: SettingsResetScope.LimitsCatalogs, hintKey: "budgets.themeRange");
+        AddCatalogLimitRow(nameof(Config.ThemeFontFiles), "budgets.themeFontFiles",
+            ThemePackageLimits.FontFilesDefault, ThemePackageLimits.FontFilesMinimum, ThemePackageLimits.FontFilesMaximum,
+            config => config.ThemeFontFiles, (config, value) => config.ThemeFontFiles = value,
+            "settings.unitCount", host: LimitsCatalogsDynamicRows, scope: SettingsResetScope.LimitsCatalogs, hintKey: "budgets.themeRange");
         AddCatalogLimitRow(nameof(Config.DownloadAttemptsPerFile), "settings.downloadAttemptsPerFile",
             Config.DownloadAttemptsPerFileDefault, Config.DownloadAttemptsPerFileMinimum, Config.DownloadAttemptsPerFileMaximum,
             config => config.DownloadAttemptsPerFile, (config, value) => config.DownloadAttemptsPerFile = value,

@@ -7,82 +7,24 @@ using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Media;
 using Avalonia.Styling;
-using Avalonia.Threading;
-using MeowChan.Desktop.Effects;
 
 namespace MeowChan.Desktop.Theming;
 
 /// <summary>Publishes the same resolved snapshot to C# and DynamicResource consumers.</summary>
-internal sealed class DesignTokenRuntime(IResourceDictionary target)
+internal static class DesignTokenRuntime
 {
-    private static DesignTokenRuntime? s_application;
-    private ResourceDictionary? _published;
-    private PersonalDesignOverrides _personal = PersonalDesignOverrides.Empty;
-    private SystemDesignSignals _system = SystemDesignSignals.None;
-    private ThemeTokenDocument? _document;
-    private ResolvedDesignTokens? _dark, _light;
-
-    internal static void Install(Application application)
-    {
-        var runtime = new DesignTokenRuntime(application.Resources);
-        runtime.TryApply(null, PersonalDesignOverrides.Empty, ReadSystemSignals());
-        s_application = runtime;
-        if (application.PlatformSettings is { } platform)
-            platform.ColorValuesChanged += (_, _) => Dispatcher.UIThread.Post(runtime.RefreshSystemSignals);
-    }
-
-    private static SystemDesignSignals ReadSystemSignals() => new(HighContrast: EffectsEnvironment.ReadHighContrast());
-
-    private void RefreshSystemSignals() => TryApply(_document, _personal, ReadSystemSignals());
-
-    internal static void ApplyPreferences(Config config)
-    {
-        if (s_application is { } runtime)
-        {
-            bool wasOff = PersonalMotionOff;
-            runtime.TryApply(runtime._document, config.PersonalDesignTokens, ReadSystemSignals());
-            if (PersonalMotionOff != wasOff) Motion.MotionPolicy.Refresh();
-        }
-    }
-
-    internal static bool PersonalMotionOff => s_application?._personal.MotionScale is 0;
+    internal static bool PersonalMotionOff => ThemeRuntime.PersonalMotionOff;
 
     internal static ResolvedDesignTokens Current(ThemeVariant variant)
     {
         if (variant == ThemeVariant.Default)
             variant = Application.Current?.ActualThemeVariant is { } actual && actual != ThemeVariant.Default ? actual : ThemeVariant.Light;
         ThemeTokenTheme theme = ThemeRuntime.Base(variant);
-        return s_application?.Get(theme) ?? DesignTokenCatalog.BuiltIn(theme);
+        return ThemeRuntime.CurrentTokens(theme) ?? DesignTokenCatalog.BuiltIn(theme);
     }
 
-    internal ResolvedDesignTokens? Get(ThemeTokenTheme theme) => theme == ThemeTokenTheme.Light ? _light : _dark;
-
-    /// <summary>Resolve both variants before publishing either. A failed document leaves the current snapshot intact.</summary>
-    internal bool TryApply(ThemeTokenDocument? document, PersonalDesignOverrides personal, SystemDesignSignals system)
+    internal static void WriteResources(ResourceDictionary resources, ResolvedDesignTokens tokens)
     {
-        if (_published != null && ReferenceEquals(document, _document) && personal == _personal && system == _system) return true;
-
-        ThemeTokenResolutionResult dark = ThemeTokenResolver.Resolve(document, ThemeTokenTheme.Dark, personal, system);
-        ThemeTokenResolutionResult light = ThemeTokenResolver.Resolve(document, ThemeTokenTheme.Light, personal, system);
-        if (dark.Tokens is not { } darkTokens || light.Tokens is not { } lightTokens) return false;
-
-        var next = new ResourceDictionary();
-        next.ThemeDictionaries[ThemeVariant.Dark] = VariantResources(darkTokens);
-        next.ThemeDictionaries[ThemeVariant.Light] = VariantResources(lightTokens);
-        _dark = darkTokens;
-        _light = lightTokens;
-        _document = document;
-        _personal = personal;
-        _system = system;
-        target.MergedDictionaries.Add(next);
-        if (_published != null) target.MergedDictionaries.Remove(_published);
-        _published = next;
-        return true;
-    }
-
-    private static ResourceDictionary VariantResources(ResolvedDesignTokens tokens)
-    {
-        var resources = new ResourceDictionary();
         tokens.WriteThemeResources(resources);
         tokens.WriteSharedResources(resources);
         resources[DesignTokenKeys.TypeTabularFontFeatures] = FontFeatureCollection.Parse(tokens.Typography.TabularFeatures);
@@ -115,6 +57,5 @@ internal sealed class DesignTokenRuntime(IResourceDictionary target)
         {
             new DoubleTransition { Property = Visual.OpacityProperty, Duration = motion.Normal, Easing = easing }
         };
-        return resources;
     }
 }

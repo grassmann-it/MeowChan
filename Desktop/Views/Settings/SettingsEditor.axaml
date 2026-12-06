@@ -2060,6 +2060,7 @@
                             </StackPanel>
                         </Grid>
                     </Border>
+                    <StackPanel x:Name="LimitsCatalogsDynamicRows" Spacing="0" />
                     <Grid Classes="settings-group-header" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
                         <TextBlock x:Name="LimitsListsHeading" Text="{Binding ListsGroupLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
                         <Button x:Name="LimitsListsGroupResetButton" Tag="settings.group-reset.limits-lists" Classes="subtle" Content="{Binding ResetGroupLabel}" AutomationProperties.Name="{Binding ResetListsGroupLabel}" ToolTip.Tip="{Binding ResetListsGroupLabel}" Click="OnResetCategoryClick" IsEnabled="{Binding IsEditable}" VerticalAlignment="Center" Grid.Column="1" />

@@ -5,8 +5,6 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -36,6 +34,7 @@ public enum ThemeTokenDiagnosticCode
     OuterChromeForbidden,
     ElevationShadowForbidden,
     InsufficientContrast,
+    DeferredSection,
 }
 
 /// <summary>One structured diagnostic naming the exact token path that caused a warning or rejection.</summary>
@@ -43,7 +42,10 @@ public sealed record ThemeTokenDiagnostic(
     ThemeTokenDiagnosticSeverity Severity,
     string TokenPath,
     ThemeTokenDiagnosticCode Code,
-    string Message);
+    string Message)
+{
+    internal (double Value, double Minimum, double Maximum)? Range { get; init; }
+}
 
 /// <summary>Result of parsing and validating a v1/v2 theme document. Partially valid documents are never accepted.</summary>
 internal sealed record ThemeTokenParseResult(
@@ -55,135 +57,12 @@ internal sealed record ThemeTokenParseResult(
     internal IEnumerable<ThemeTokenDiagnostic> Warnings => Diagnostics.Where(d => d.Severity == ThemeTokenDiagnosticSeverity.Warning);
 }
 
-/// <summary>Package metadata separated cleanly from format version, token catalog version and local profile GUID.</summary>
-internal sealed record ThemePackageMetadata(
-    string Id,
-    string Name,
-    string Version,
-    string? Author = null,
-    string? License = null,
-    string? MinApp = null);
-
-/// <summary>Elevation overrides for one theme variant (E0..E5 surfaces, text hierarchy and own-surface shadow profile).</summary>
-internal sealed record ThemeElevationSection(
-    ElevationProfile? Profile,
-    IReadOnlyDictionary<ElevationLevel, string> Surfaces,
-    string? TextPrimary = null,
-    string? TextSecondary = null,
-    string? TextTertiary = null);
-
-/// <summary>Typography overrides for one theme variant (scale bounded to [0.90, 1.50]; optional family hints).</summary>
-internal sealed record ThemeTypographySection(
-    double? UiScale = null,
-    string? UiFontFamily = null,
-    string? ReadingFontFamily = null,
-    string? MonoFontFamily = null);
-
-/// <summary>Motion overrides for one theme variant (scale bounded to [0.00, 1.50]; absolute 300 ms cap enforced at resolve time).</summary>
-internal sealed record ThemeMotionSection(
-    double? Scale = null,
-    MotionEasingPreset? Easing = null);
-
-/// <summary>Inner shape radius overrides (scale bounded to [0.00, 1.50]; outer window corners stay 0 DIP).</summary>
-internal sealed record ThemeShapeSection(
-    double? Scale = null,
-    bool? KeepPill = null);
-
-/// <summary>Density preset and scale overrides (bounded to [0.75, 1.25]; hit targets stay >= 28 DIP and bands stay fixed).</summary>
-internal sealed record ThemeDensitySection(
-    DensityPreset? Preset = null,
-    double? Scale = null);
-
-/// <summary>Optional surface tint hint (material itself remains a user/device setting; contrast gate always applies).</summary>
-internal sealed record ThemeSurfaceSection(double? TintHint = null);
-
-/// <summary>Small curated whitelist of component-level overrides (layer 3).</summary>
-internal sealed record ThemeComponentSection(
-    double? SelectionTintOpacity = null,
-    double? SelectionBarWidthDip = null,
-    double? FocusRingWidthDip = null);
-
-/// <summary>Declarative asset references (icons and mascot ids only; never executable code or external stylesheets).</summary>
-internal sealed record ThemeAssetsSection(string? Icons = null, string? Mascot = null);
-
-/// <summary>One theme variant layer (Dark or Light) inside a v2 theme document.</summary>
-internal sealed record ThemeVariantLayer(
-    IReadOnlyDictionary<string, string> Palette,
-    IReadOnlyDictionary<string, string> Colors,
-    ThemeElevationSection? Elevation = null,
-    ThemeTypographySection? Typography = null,
-    ThemeMotionSection? Motion = null,
-    ThemeShapeSection? Shape = null,
-    ThemeDensitySection? Density = null,
-    ThemeSurfaceSection? Surface = null,
-    ThemeComponentSection? Components = null,
-    string? ReaderMode = null);
-
-/// <summary>
-/// Declarative <c>meowchan-theme</c> v2 document with three explicit layers (basis palette, semantic roles and curated component whitelist),
-/// independent format version (<c>version: 2</c>), token catalog version (<c>tokens: 1</c>) and package metadata (<c>meta</c>).
-/// Supports both single-variant (<c>base</c>) and dual-variant (<c>variants.Dark/Light</c>) themes, plus lossless in-memory mapping from v1.
-/// </summary>
-internal sealed record ThemeTokenDocument(
-    int SourceFormatVersion,
-    int TokenCatalogVersion,
-    ThemePackageMetadata Meta,
-    ThemeTokenTheme DefaultBase,
-    IReadOnlyDictionary<ThemeTokenTheme, ThemeVariantLayer> Variants,
-    ThemeAssetsSection? Assets = null)
-{
-    internal bool HasVariant(ThemeTokenTheme theme) => Variants.ContainsKey(theme);
-    internal ThemeVariantLayer? VariantOrNull(ThemeTokenTheme theme) => Variants.GetValueOrDefault(theme);
-
-    /// <summary>Maps an existing v1 theme file into a v2 document in memory without modifying or rewriting the source file.</summary>
-    internal static ThemeTokenDocument FromV1(ThemeFileData v1)
-    {
-        ArgumentNullException.ThrowIfNull(v1);
-        var colors = v1.Overrides.For(v1.BaseTheme).ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
-        var layer = new ThemeVariantLayer(
-            Palette: FrozenDictionary<string, string>.Empty,
-            Colors: colors.ToFrozenDictionary(StringComparer.Ordinal));
-        var variants = new Dictionary<ThemeTokenTheme, ThemeVariantLayer> { [v1.BaseTheme] = layer }.ToFrozenDictionary();
-        string suffix = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(v1.Name)).AsSpan(0, 6));
-        string packageId = $"v1.{Slug(v1.Name)}.{suffix}";
-        return new ThemeTokenDocument(
-            SourceFormatVersion: DesignTokenContract.FormatVersionV1,
-            TokenCatalogVersion: DesignTokenContract.TokenCatalogVersion,
-            Meta: new ThemePackageMetadata(packageId, v1.Name, "1.0.0"),
-            DefaultBase: v1.BaseTheme,
-            Variants: variants);
-    }
-
-    private static string Slug(string name)
-    {
-        Span<char> buffer = stackalloc char[Math.Min(name.Length, 48)];
-        int written = 0;
-        bool lastDash = true;
-        foreach (char c in name)
-        {
-            if (written >= buffer.Length) break;
-            if (char.IsAsciiLetterOrDigit(c))
-            {
-                buffer[written++] = char.ToLowerInvariant(c);
-                lastDash = false;
-            }
-            else if (!lastDash)
-            {
-                buffer[written++] = '-';
-                lastDash = true;
-            }
-        }
-        while (written > 0 && buffer[written - 1] == '-') written--;
-        return written == 0 ? "theme" : new string(buffer[..written]);
-    }
-}
-
 /// <summary>
 /// Bounded reader, strict validator and deterministic serializer for <c>meowchan-theme</c> v2 documents (and transparent v1 reader).
 /// Duplicate keys, alias cycles, missing references, out-of-range values, non-opaque colors, outer-chrome overrides and E0..E3 shadows
 /// fail atomically with token-path diagnostics; unknown optional fields in known v2 sections emit warnings for forward compatibility.
 /// </summary>
-internal static class ThemeTokenDocumentFile
+internal static partial class ThemeTokenDocumentFile
 {
     private static readonly FrozenSet<string> ForbiddenChromeFields = new[]
     {
@@ -208,11 +87,11 @@ internal static class ThemeTokenDocumentFile
         int boundedEntries = Math.Clamp(maxEntries, DesignTokenBounds.ThemeTokenMaxEntriesMinimum, DesignTokenBounds.ThemeTokenMaxEntriesMaximum);
 
         // Read one byte past the limit so non-seekable streams (such as document portals) obey the exact same ceiling.
-        byte[] buffer = new byte[boundedBytes + 1];
+        byte[] buffer = new byte[Math.Max(ThemeFile.MaximumBytes, boundedBytes) + 1];
         int length = await source.ReadAtLeastAsync(buffer, buffer.Length, throwOnEndOfStream: false, cancellationToken).ConfigureAwait(false);
         if (length > 0 && source is FileStream)
             Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, length);
-        if (length > boundedBytes)
+        if (length == buffer.Length)
             return Fail("$", ThemeTokenDiagnosticCode.TooLarge, $"Theme file exceeds the configured limit of {boundedBytes / 1024} KiB.");
         cancellationToken.ThrowIfCancellationRequested();
         return Parse(buffer.AsMemory(0, length), boundedEntries, boundedBytes);
@@ -224,7 +103,7 @@ internal static class ThemeTokenDocumentFile
         int maxBytes = DesignTokenBounds.ThemeFileLimitKiBDefault * 1024)
     {
         int boundedBytes = Math.Clamp(maxBytes, DesignTokenBounds.ThemeFileLimitKiBMinimum * 1024, DesignTokenBounds.ThemeFileLimitKiBMaximum * 1024);
-        if (bytes.Length > boundedBytes)
+        if (bytes.Length > Math.Max(ThemeFile.MaximumBytes, boundedBytes))
             return Fail("$", ThemeTokenDiagnosticCode.TooLarge, $"Theme file exceeds the configured limit of {boundedBytes / 1024} KiB.");
         int boundedEntries = Math.Clamp(maxEntries, DesignTokenBounds.ThemeTokenMaxEntriesMinimum, DesignTokenBounds.ThemeTokenMaxEntriesMaximum);
         ReadOnlyMemory<byte> json = bytes.Span.StartsWith("\uFEFF"u8) ? bytes[3..] : bytes;
@@ -258,11 +137,15 @@ internal static class ThemeTokenDocumentFile
                 return Fail("version", ThemeTokenDiagnosticCode.UnsupportedFormatVersion,
                     $"Format version {version} is not supported (supported: 1 or {DesignTokenContract.FormatVersionV2}).");
 
+            if (bytes.Length > boundedBytes)
+                return Fail("$", ThemeTokenDiagnosticCode.TooLarge, $"Theme file exceeds the configured limit of {boundedBytes / 1024} KiB.");
+            CheckNestedDuplicates(document.RootElement, "$", diagnostics);
+            if (HasError(diagnostics)) return new(null, diagnostics.AsReadOnly());
             return ParseV2(root, boundedEntries, diagnostics);
         }
         catch (Exception error) when (error is JsonException or InvalidOperationException)
         {
-            return Fail("$", ThemeTokenDiagnosticCode.InvalidFormat, "Theme JSON could not be parsed: " + error.Message);
+            return Fail("$", ThemeTokenDiagnosticCode.InvalidFormat, "Theme JSON could not be parsed.");
         }
     }
 
@@ -270,7 +153,7 @@ internal static class ThemeTokenDocumentFile
     {
         ArgumentNullException.ThrowIfNull(document);
         var output = new ArrayBufferWriter<byte>();
-        using var writer = new Utf8JsonWriter(output, new JsonWriterOptions { Indented = true });
+        using var writer = new Utf8JsonWriter(output, new JsonWriterOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
         writer.WriteStartObject();
         writer.WriteString("format", DesignTokenContract.FormatName);
         writer.WriteNumber("version", DesignTokenContract.FormatVersionV2);
@@ -346,11 +229,10 @@ internal static class ThemeTokenDocumentFile
         }
         if (layer.Typography is { } type)
         {
-            writer.WriteStartObject("typography");
-            if (type.UiScale is { } uiScale) writer.WriteNumber("scale", uiScale);
-            if (type.UiFontFamily != null) writer.WriteString("uiFamily", type.UiFontFamily);
-            if (type.ReadingFontFamily != null) writer.WriteString("readingFamily", type.ReadingFontFamily);
-            if (type.MonoFontFamily != null) writer.WriteString("monoFamily", type.MonoFontFamily);
+            writer.WriteStartObject("type");
+            WriteFont(writer, "ui", type.Ui, type.UiFontFamily, type.UiScale);
+            WriteFont(writer, "reading", type.Reading, type.ReadingFontFamily, null);
+            WriteFont(writer, "mono", type.Mono, type.MonoFontFamily, null);
             writer.WriteEndObject();
         }
         if (layer.Motion is { } motion)
@@ -364,7 +246,12 @@ internal static class ThemeTokenDocumentFile
         {
             writer.WriteStartObject("shape");
             if (shape.Scale is { } shapeScale) writer.WriteNumber("scale", shapeScale);
-            if (shape.KeepPill is { } keepPill) writer.WriteBoolean("keepPill", keepPill);
+            if (shape.KeepPill is { } keepPill)
+            {
+                writer.WriteStartObject("overrides");
+                writer.WriteString("pill", keepPill ? "keep" : "scale");
+                writer.WriteEndObject();
+            }
             writer.WriteEndObject();
         }
         if (layer.Density is { } density)
@@ -386,12 +273,25 @@ internal static class ThemeTokenDocumentFile
             if (components.SelectionTintOpacity is { } opacity) writer.WriteNumber("selectionTintOpacity", opacity);
             if (components.SelectionBarWidthDip is { } bar) writer.WriteNumber("selectionBarWidth", bar);
             if (components.FocusRingWidthDip is { } ring) writer.WriteNumber("focusRingWidth", ring);
+            if (components.CardBorderDip is { } border) writer.WriteNumber("cardBorder", border);
+            if (components.TagPillShape is { } pill) writer.WriteString("tagPillShape", pill);
             writer.WriteEndObject();
         }
-        if (layer.ReaderMode != null)
+        if (layer.Reader is { } reader)
         {
             writer.WriteStartObject("reader");
-            writer.WriteString("mode", layer.ReaderMode);
+            if (reader.Mode != null) writer.WriteString("mode", reader.Mode);
+            if (reader.Colors.Count > 0)
+            {
+                // Canonical output preserves the resolved aliases as palette references.
+                writer.WriteStartObject("colors");
+                foreach (var (key, hex) in reader.Colors.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+                {
+                    string alias = layer.Palette.Where(pair => pair.Value == hex).Select(pair => pair.Key).Order(StringComparer.Ordinal).First();
+                    writer.WriteString(key, "{palette." + alias + "}");
+                }
+                writer.WriteEndObject();
+            }
             writer.WriteEndObject();
         }
     }
@@ -402,7 +302,7 @@ internal static class ThemeTokenDocumentFile
             return Fail("$", ThemeTokenDiagnosticCode.TooLarge, $"v1 theme file exceeds the v1 limit of {ThemeFile.MaximumBytes / 1024} KiB.");
         try
         {
-            return new ThemeTokenParseResult(ThemeTokenDocument.FromV1(ThemeFile.Parse(bytes)), diagnostics.AsReadOnly());
+            return new ThemeTokenParseResult(ThemeTokenDocument.FromV1(ThemeFile.ParseV1(bytes)), diagnostics.AsReadOnly());
         }
         catch (ThemeFileException error)
         {
@@ -475,15 +375,15 @@ internal static class ThemeTokenDocumentFile
             if (variantsEl.ValueKind != JsonValueKind.Object)
             {
                 diagnostics.Add(new(ThemeTokenDiagnosticSeverity.Error, "variants", ThemeTokenDiagnosticCode.InvalidType,
-                    "Field \"variants\" must be an object with \"Dark\" and/or \"Light\"."));
+                    "Field \"variants\" must be an object with \"Dark\" and \"Light\"."));
             }
             else
             {
                 Dictionary<string, JsonElement> variantMap = ReadObject(variantsEl, "variants", diagnostics);
-                if (variantMap.Count == 0)
+                if (variantMap.Count != 2)
                 {
                     diagnostics.Add(new(ThemeTokenDiagnosticSeverity.Error, "variants", ThemeTokenDiagnosticCode.InvalidValue,
-                        "\"variants\" must declare at least one of \"Dark\" or \"Light\"."));
+                        "\"variants\" must declare both \"Dark\" and \"Light\"."));
                 }
                 foreach (var (variantKey, value) in variantMap)
                 {
@@ -500,17 +400,44 @@ internal static class ThemeTokenDocumentFile
                         continue;
                     }
                     Dictionary<string, JsonElement> layerFields = ReadObject(value, "variants." + variantKey, diagnostics);
-                    variants[theme] = ParseVariantLayer(layerFields, "variants." + variantKey, ref entryCount, maxEntries, diagnostics, isRootSingleVariant: false);
+                    if (variants.ContainsKey(theme))
+                    {
+                        diagnostics.Add(new(ThemeTokenDiagnosticSeverity.Error, "variants." + variantKey, ThemeTokenDiagnosticCode.DuplicateKey,
+                            "The same variant was declared twice."));
+                        continue;
+                    }
+                    variants.Add(theme, ParseVariantLayer(layerFields, "variants." + variantKey, ref entryCount, maxEntries, diagnostics, isRootSingleVariant: false));
                 }
                 defaultBase = variants.ContainsKey(ThemeTokenTheme.Dark) ? ThemeTokenTheme.Dark : ThemeTokenTheme.Light;
             }
         }
 
         ThemeAssetsSection? assets = ParseAssets(root, diagnostics);
+        bool hasPackageAssets = assets?.Icons?.StartsWith("pack:", StringComparison.Ordinal) == true
+            || assets?.Mascot?.StartsWith("pack:", StringComparison.Ordinal) == true
+            || variants.Values.Any(layer => layer.Typography is { } type
+                && (type.Ui?.Source == "bundled" || type.Reading?.Source == "bundled" || type.Mono?.Source == "bundled"));
+        if (assets?.Icons is { } iconRef && iconRef != "builtin:feather") WarnDeferred("assets.icons", diagnostics);
+        if (assets?.Mascot != null) WarnDeferred("assets.mascot", diagnostics);
+        foreach (var (theme, layer) in variants)
+        {
+            string prefix = hasBase ? "" : "variants." + theme + ".";
+            if (layer.Typography is { } type)
+            {
+                if (type.Ui != null || type.UiFontFamily != null) WarnDeferred(prefix + "type.ui.source", diagnostics);
+                if (type.Reading != null || type.ReadingFontFamily != null) WarnDeferred(prefix + "type.reading", diagnostics);
+                if (type.Mono != null || type.MonoFontFamily != null) WarnDeferred(prefix + "type.mono", diagnostics);
+            }
+            if (layer.Components?.CardBorderDip != null) WarnDeferred(prefix + "components.cardBorder", diagnostics);
+            if (layer.Components?.TagPillShape != null) WarnDeferred(prefix + "components.tagPillShape", diagnostics);
+        }
+        if (hasPackageAssets && meta?.License == null)
+            diagnostics.Add(new(ThemeTokenDiagnosticSeverity.Error, "meta.license", ThemeTokenDiagnosticCode.InvalidValue,
+                "A theme referencing package assets must declare their license."));
 
         // Warn on unknown optional top-level fields (forward compatibility) unless already rejected as forbidden chrome.
         string[] knownRoot = hasBase
-            ? ["format", "version", "tokens", "meta", "base", "palette", "colors", "elevation", "typography", "motion", "shape", "density", "surface", "components", "reader", "assets"]
+            ? ["format", "version", "tokens", "meta", "base", "palette", "colors", "elevation", "type", "typography", "motion", "shape", "density", "surface", "components", "reader", "assets"]
             : ["format", "version", "tokens", "meta", "variants", "assets"];
         foreach (string key in root.Keys)
         {
@@ -531,6 +458,10 @@ internal static class ThemeTokenDocumentFile
             Assets: assets);
         return new(parsed, diagnostics.AsReadOnly());
     }
+
+    private static void WarnDeferred(string path, List<ThemeTokenDiagnostic> diagnostics) =>
+        diagnostics.Add(new(ThemeTokenDiagnosticSeverity.Warning, path, ThemeTokenDiagnosticCode.DeferredSection,
+            "This version retains the field for export and uses the built-in appearance."));
 
     private static ThemePackageMetadata? ParseMeta(Dictionary<string, JsonElement> root, List<ThemeTokenDiagnostic> diagnostics)
     {
@@ -603,12 +534,20 @@ internal static class ThemeTokenDocumentFile
                             $"Palette entry \"{key}\" must be a hex color or alias string."));
                         continue;
                     }
+                    if (key.Length is 0 or > 80 || !key.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.'))
+                    {
+                        diagnostics.Add(new(ThemeTokenDiagnosticSeverity.Error, PathOf("palette." + key), ThemeTokenDiagnosticCode.InvalidValue,
+                            "Palette keys must use ASCII letters, digits, '.', '-' or '_'."));
+                        continue;
+                    }
                     rawPalette[key] = value.GetString()!.Trim();
                 }
             }
         }
 
         Dictionary<string, string> resolvedPalette = ResolvePalette(rawPalette, PathOf("palette"), diagnostics);
+        var referencePalette = resolvedPalette.Where(pair => !TryExtractAlias(rawPalette[pair.Key], out _))
+            .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
 
         // Layer 2: Workspace.* semantic color seeds.
         var colors = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -622,23 +561,36 @@ internal static class ThemeTokenDocumentFile
                 foreach (var (key, value) in ReadObject(colorsEl, PathOf("colors"), diagnostics))
                 {
                     if (!CountEntry(ref entryCount, maxEntries, PathOf("colors." + key), diagnostics)) break;
-                    if (!ThemeTokens.Seeds.Contains(key))
+                    if (key == "Workspace.CaptionCloseEdge")
                     {
-                        diagnostics.Add(new(ThemeTokenDiagnosticSeverity.Error, PathOf("colors." + key), ThemeTokenDiagnosticCode.InvalidValue,
-                            $"\"{key}\" is not a recognized Workspace.* color seed."));
+                        diagnostics.Add(new(ThemeTokenDiagnosticSeverity.Error, PathOf("colors." + key), ThemeTokenDiagnosticCode.OuterChromeForbidden,
+                            "Caption button colors are owned by WindowChrome."));
                         continue;
                     }
-                    if (TryResolveOpaqueColor(value, resolvedPalette, PathOf("colors." + key), diagnostics, out string hex))
+                    if (!ThemeTokens.Seeds.Contains(key))
+                    {
+                        diagnostics.Add(new(ThemeTokenDiagnosticSeverity.Warning, PathOf("colors." + key), ThemeTokenDiagnosticCode.UnknownField,
+                            $"Unknown color seed \"{key}\" was ignored."));
+                        continue;
+                    }
+                    if (TryResolveOpaqueColor(value, referencePalette, PathOf("colors." + key), diagnostics, out string hex))
                         colors[key] = hex;
                 }
             }
         }
 
         // Layer 2: Elevation E0..E5 + text hierarchy + shadow profile.
-        ThemeElevationSection? elevation = ParseElevation(scope, PathOf("elevation"), resolvedPalette, ref entryCount, maxEntries, diagnostics);
+        ThemeElevationSection? elevation = ParseElevation(scope, PathOf("elevation"), referencePalette, ref entryCount, maxEntries, diagnostics);
 
         // Layer 2: Typography scale & optional families.
         ThemeTypographySection? typography = ParseTypography(scope, PathOf("typography"), diagnostics);
+        if (scope.TryGetValue("type", out JsonElement typeEl))
+        {
+            if (typography != null)
+                diagnostics.Add(new(ThemeTokenDiagnosticSeverity.Error, PathOf("type"), ThemeTokenDiagnosticCode.InvalidValue,
+                    "Use a single typography section."));
+            typography = ParseType(typeEl, PathOf("type"), diagnostics);
+        }
 
         // Layer 2: Motion scale & easing preset.
         ThemeMotionSection? motion = ParseMotion(scope, PathOf("motion"), diagnostics);
@@ -656,11 +608,11 @@ internal static class ThemeTokenDocumentFile
         ThemeComponentSection? components = ParseComponents(scope, PathOf("components"), diagnostics);
 
         // Optional Reader mode hint (never overwrites an explicit user Reader preset at runtime).
-        string? readerMode = ParseReader(scope, PathOf("reader"), diagnostics);
+        ThemeReaderSection? reader = ParseReader(scope, PathOf("reader"), referencePalette, ref entryCount, maxEntries, diagnostics);
 
         if (!isRootSingleVariant)
         {
-            string[] knownVariant = ["palette", "colors", "elevation", "typography", "motion", "shape", "density", "surface", "components", "reader"];
+            string[] knownVariant = ["palette", "colors", "elevation", "type", "typography", "motion", "shape", "density", "surface", "components", "reader"];
             foreach (string key in scope.Keys)
             {
                 if (ForbiddenChromeFields.Contains(key) || knownVariant.Contains(key, StringComparer.Ordinal)) continue;
@@ -679,7 +631,7 @@ internal static class ThemeTokenDocumentFile
             Density: density,
             Surface: surface,
             Components: components,
-            ReaderMode: readerMode);
+            Reader: reader);
     }
 
     private static Dictionary<string, string> ResolvePalette(
@@ -843,6 +795,11 @@ internal static class ThemeTokenDocumentFile
         string? readingFamily = ValidateBoundedString(fields, "readingFamily", path + ".readingFamily", required: false, DesignTokenBounds.MaxMetadataLength, diagnostics);
         string? monoFamily = ValidateBoundedString(fields, "monoFamily", path + ".monoFamily", required: false, DesignTokenBounds.MaxMetadataLength, diagnostics);
 
+        foreach (var (key, family) in new[] { ("uiFamily", uiFamily), ("readingFamily", readingFamily), ("monoFamily", monoFamily) })
+            if (family != null && !IsFontFamily(family))
+                diagnostics.Add(new(ThemeTokenDiagnosticSeverity.Error, path + "." + key, ThemeTokenDiagnosticCode.InvalidValue,
+                    "Expected a printable font family name."));
+
         // Guard against bold (700) or chrome italics in typography overrides.
         if (fields.TryGetValue("italicInChrome", out JsonElement italicEl))
         {
@@ -919,7 +876,17 @@ internal static class ThemeTokenDocumentFile
                     $"\"{path}.keepPill\" must be a boolean."));
             else keepPill = pillEl.GetBoolean();
         }
-        string[] known = ["scale", "keepPill"];
+        if (fields.TryGetValue("overrides", out JsonElement overrides))
+        {
+            Dictionary<string, JsonElement> shapeOverrides = ReadSection(overrides, path + ".overrides", diagnostics);
+            string? pill = ReadChoice(shapeOverrides, "pill", path + ".overrides", ["keep", "scale"], diagnostics);
+            if (keepPill.HasValue)
+                diagnostics.Add(new(ThemeTokenDiagnosticSeverity.Error, path + ".overrides.pill", ThemeTokenDiagnosticCode.InvalidValue,
+                    "The pill override was specified twice."));
+            if (pill != null) keepPill = pill == "keep";
+            WarnUnknown(shapeOverrides, path + ".overrides", ["pill"], diagnostics);
+        }
+        string[] known = ["scale", "keepPill", "overrides"];
         foreach (string key in fields.Keys)
             if (!ForbiddenChromeFields.Contains(key) && !known.Contains(key, StringComparer.Ordinal))
                 diagnostics.Add(new(ThemeTokenDiagnosticSeverity.Warning, path + "." + key, ThemeTokenDiagnosticCode.UnknownField,
@@ -998,45 +965,42 @@ internal static class ThemeTokenDocumentFile
         double? barWidth = ReadBoundedDouble(fields, "selectionBarWidth", path + ".selectionBarWidth", 1.0, 4.0, diagnostics);
         double? focusWidth = ReadBoundedDouble(fields, "focusRingWidth", path + ".focusRingWidth", 1.0, 4.0, diagnostics);
 
-        string[] known = ["selectionTintOpacity", "selectionBarWidth", "focusRingWidth"];
+        double? cardBorder = ReadBoundedDouble(fields, "cardBorder", path + ".cardBorder", 0, 4, diagnostics);
+        string? tagPill = ReadChoice(fields, "tagPillShape", path, ["pill", "square"], diagnostics);
+
+        string[] known = ["selectionTintOpacity", "selectionBarWidth", "focusRingWidth", "cardBorder", "tagPillShape"];
         foreach (string key in fields.Keys)
             if (!known.Contains(key, StringComparer.Ordinal))
                 diagnostics.Add(new(ThemeTokenDiagnosticSeverity.Warning, path + "." + key, ThemeTokenDiagnosticCode.UnknownField,
                     $"Unknown optional component field \"{path}.{key}\" was ignored."));
-        return new ThemeComponentSection(tintOpacity, barWidth, focusWidth);
+        return new ThemeComponentSection(tintOpacity, barWidth, focusWidth, cardBorder, tagPill);
     }
 
-    private static string? ParseReader(Dictionary<string, JsonElement> scope, string path, List<ThemeTokenDiagnostic> diagnostics)
+    private static ThemeReaderSection? ParseReader(Dictionary<string, JsonElement> scope, string path,
+        Dictionary<string, string> palette, ref int entryCount, int maxEntries, List<ThemeTokenDiagnostic> diagnostics)
     {
         if (!scope.TryGetValue("reader", out JsonElement element)) return null;
-        if (element.ValueKind != JsonValueKind.Object)
+        Dictionary<string, JsonElement> fields = ReadSection(element, path, diagnostics);
+        string? mode = ReadChoice(fields, "mode", path, [ReaderPalette.AppTheme], diagnostics);
+        var colors = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (fields.TryGetValue("colors", out JsonElement colorsEl))
         {
-            diagnostics.Add(new(ThemeTokenDiagnosticSeverity.Error, path, ThemeTokenDiagnosticCode.InvalidType,
-                $"\"{path}\" must be a JSON object."));
-            return null;
-        }
-        Dictionary<string, JsonElement> fields = ReadObject(element, path, diagnostics);
-        string? mode = null;
-        if (fields.TryGetValue("mode", out JsonElement modeEl))
-        {
-            if (modeEl.ValueKind != JsonValueKind.String)
-                diagnostics.Add(new(ThemeTokenDiagnosticSeverity.Error, path + ".mode", ThemeTokenDiagnosticCode.InvalidType,
-                    $"\"{path}.mode\" must be a string."));
-            else
+            foreach (var (key, value) in ReadSection(colorsEl, path + ".colors", diagnostics))
             {
-                string raw = modeEl.GetString()!.Trim();
-                bool recognized = string.Equals(raw, ReaderPalette.AppTheme, StringComparison.Ordinal) || ReaderPalette.Find(raw) != null;
-                if (!recognized)
-                    diagnostics.Add(new(ThemeTokenDiagnosticSeverity.Error, path + ".mode", ThemeTokenDiagnosticCode.InvalidValue,
-                        $"\"{path}.mode\" must be \"AppTheme\" or a built-in reader palette name."));
-                else mode = ReaderPalette.Normalize(raw);
+                string colorPath = path + ".colors." + key;
+                if (!CountEntry(ref entryCount, maxEntries, colorPath, diagnostics)) break;
+                if (!key.StartsWith("Reader.", StringComparison.Ordinal) || !ThemeTokens.ForTheme(ThemeTokenTheme.Dark).Mirrors.ContainsKey(key))
+                    diagnostics.Add(new(ThemeTokenDiagnosticSeverity.Warning, colorPath, ThemeTokenDiagnosticCode.UnknownField,
+                        $"Unknown Reader role \"{key}\" was ignored."));
+                else if (value.ValueKind != JsonValueKind.String || !TryExtractAlias(value.GetString()!, out _))
+                    diagnostics.Add(new(ThemeTokenDiagnosticSeverity.Error, colorPath, ThemeTokenDiagnosticCode.InvalidValue,
+                        "Reader colors must reference palette roles."));
+                else if (TryResolveOpaqueColor(value, palette, colorPath, diagnostics, out string hex))
+                    colors.Add(key, hex);
             }
         }
-        foreach (string key in fields.Keys)
-            if (key != "mode")
-                diagnostics.Add(new(ThemeTokenDiagnosticSeverity.Warning, path + "." + key, ThemeTokenDiagnosticCode.UnknownField,
-                    $"Unknown optional field \"{path}.{key}\" was ignored."));
-        return mode;
+        WarnUnknown(fields, path, ["mode", "colors"], diagnostics);
+        return new ThemeReaderSection(mode, colors.ToFrozenDictionary(StringComparer.Ordinal));
     }
 
     private static ThemeAssetsSection? ParseAssets(Dictionary<string, JsonElement> root, List<ThemeTokenDiagnostic> diagnostics)
@@ -1051,6 +1015,10 @@ internal static class ThemeTokenDocumentFile
         Dictionary<string, JsonElement> fields = ReadObject(element, "assets", diagnostics);
         string? icons = ValidateBoundedString(fields, "icons", "assets.icons", required: false, DesignTokenBounds.MaxMetadataLength, diagnostics);
         string? mascot = ValidateBoundedString(fields, "mascot", "assets.mascot", required: false, DesignTokenBounds.MaxMetadataLength, diagnostics);
+        if (icons != null && icons != "builtin:feather" && !IsPackageReference(icons))
+            diagnostics.Add(new(ThemeTokenDiagnosticSeverity.Error, "assets.icons", ThemeTokenDiagnosticCode.InvalidValue, "Expected builtin:feather or a package-relative reference."));
+        if (mascot != null && !IsPackageReference(mascot) && mascot is not ("builtin:mila" or "builtin:simba"))
+            diagnostics.Add(new(ThemeTokenDiagnosticSeverity.Error, "assets.mascot", ThemeTokenDiagnosticCode.InvalidValue, "Expected a built-in mascot or a package-relative reference."));
         string[] known = ["icons", "mascot"];
         foreach (string key in fields.Keys)
             if (!known.Contains(key, StringComparer.Ordinal))
@@ -1097,7 +1065,8 @@ internal static class ThemeTokenDocumentFile
 
     private static bool TryNormalizeOpaqueOrReport(string raw, string path, List<ThemeTokenDiagnostic> diagnostics, out string hex)
     {
-        if (ThemeColorOverrides.TryNormalizeOpaqueHex(raw, out hex)) return true;
+        if (raw.Length == 7 && ThemeColorOverrides.TryNormalizeOpaqueHex(raw, out hex)) return true;
+        hex = string.Empty;
         if (ThemeColorOverrides.TryNormalizeHex(raw, out _))
         {
             diagnostics.Add(new(ThemeTokenDiagnosticSeverity.Error, path, ThemeTokenDiagnosticCode.NonOpaqueColor,
@@ -1127,7 +1096,8 @@ internal static class ThemeTokenDocumentFile
         if (number < min || number > max)
         {
             diagnostics.Add(new(ThemeTokenDiagnosticSeverity.Error, path, ThemeTokenDiagnosticCode.OutOfRange,
-                string.Create(CultureInfo.InvariantCulture, $"\"{path}\" value {number:0.###} is outside allowed range [{min:0.###}, {max:0.###}].")));
+                string.Create(CultureInfo.InvariantCulture, $"\"{path}\" value {number:0.###} is outside allowed range [{min:0.###}, {max:0.###}]."))
+                { Range = (number, min, max) });
             return null;
         }
         return number;
@@ -1162,6 +1132,28 @@ internal static class ThemeTokenDocumentFile
             return null;
         }
         return trimmed;
+    }
+
+    private static void CheckNestedDuplicates(JsonElement element, string path, List<ThemeTokenDiagnostic> diagnostics)
+    {
+        if (element.ValueKind == JsonValueKind.Object)
+        {
+            var names = new HashSet<string>(StringComparer.Ordinal);
+            foreach (JsonProperty property in element.EnumerateObject())
+            {
+                string child = path == "$" ? property.Name : path + "." + property.Name;
+                if (!names.Add(property.Name))
+                    diagnostics.Add(new(ThemeTokenDiagnosticSeverity.Error, child, ThemeTokenDiagnosticCode.DuplicateKey,
+                        $"Duplicate key \"{child}\"."));
+                CheckNestedDuplicates(property.Value, child, diagnostics);
+            }
+        }
+        else if (element.ValueKind == JsonValueKind.Array)
+        {
+            int index = 0;
+            foreach (JsonElement item in element.EnumerateArray())
+                CheckNestedDuplicates(item, $"{path}[{index++}]", diagnostics);
+        }
     }
 
     private static Dictionary<string, JsonElement> ReadObject(JsonElement element, string path, List<ThemeTokenDiagnostic> diagnostics)

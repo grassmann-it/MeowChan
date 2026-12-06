@@ -145,13 +145,13 @@ internal static class DesignTokenContract
 internal static class DesignTokenBounds
 {
     internal const double ShapeScaleDefault = 1.0, ShapeScaleMin = 0.0, ShapeScaleMax = 1.5;
-    internal const double DensityScaleDefault = 1.0, DensityScaleMin = 0.75, DensityScaleMax = 1.25;
-    internal const double TypeThemeScaleDefault = 1.0, TypeThemeScaleMin = 0.9, TypeThemeScaleMax = 1.5;
+    internal const double DensityScaleDefault = 1.0, DensityScaleMin = 0.80, DensityScaleMax = 1.25;
+    internal const double TypeThemeScaleDefault = 1.0, TypeThemeScaleMin = 0.9, TypeThemeScaleMax = 1.3;
     internal const double TypePersonalScaleDefault = 1.0, TypePersonalScaleMin = 0.9, TypePersonalScaleMax = 1.5;
     internal const double MotionScaleDefault = 1.0, MotionScaleMin = 0.0, MotionScaleMax = 1.5;
     internal const int MotionMaxDurationMs = 300;
     internal const double MotionExitFactorDefault = 0.7;
-    internal const double SurfaceTintHintDefault = 1.0, SurfaceTintHintMin = 0.8, SurfaceTintHintMax = 1.0;
+    internal const double SurfaceTintHintDefault = 1.0, SurfaceTintHintMin = 0.72, SurfaceTintHintMax = 1.0;
     internal const double MinimumHitTargetDip = 28;
     internal const double LineSubtleOpacity = 0.08;
     internal const double LineStrongOpacity = 0.14;
@@ -171,7 +171,7 @@ internal static class DesignTokenBounds
 
     // Structural parser guards (fixed technical ceilings).
     internal const int MaxJsonDepth = 8;
-    internal const int MaxAliasDepth = 4;
+    internal const int MaxAliasDepth = 2;
     internal const int MaxMetadataLength = 128;
     internal const int MaxPackageIdLength = 80;
     internal const int MaxVersionLength = 32;
