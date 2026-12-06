@@ -8,6 +8,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Threading;
 using MeowChan.Desktop;
@@ -136,7 +137,7 @@ public sealed partial class TaggingPage
         body.ContainerPrepared += (_, e) => AutomationProperties.SetName(e.Container, rows[e.Index].AccessibleName);
         ScrollViewer.SetHorizontalScrollBarVisibility(body, Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled);
         AutomationProperties.SetName(body, title);
-        Button close = new() { Content = Texts.T("action.close") };
+        Button close = new() { Content = Texts.T("action.close"), Classes = { "subtle" } };
         close.Click += (_, _) => dialog.Close();
         Control footer = DialogFooter.Build(close);
         if (actions is not null)
@@ -146,9 +147,14 @@ public sealed partial class TaggingPage
             bool busy = false;
             TextBlock status = new() { TextWrapping = TextWrapping.Wrap };
             AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
-            Button preview = new() { Name = "PreviewModelTagPromotion", Content = Texts.T("tags.promotion.preview") };
+            Button preview = new() { Name = "PreviewModelTagPromotion", Content = Texts.T("tags.promotion.preview"), Classes = { "primary" } };
             Button reject = new() { Name = "RejectModelTagSuggestion", Content = Texts.T("tags.promotion.reject") };
             Button undo = new() { Name = "UndoModelTagReview", Content = Texts.T("tags.promotion.undo") };
+            IconButtons.WithText(reject, "x");
+            IconButtons.WithText(undo, "corner-up-left");
+            ToolTip.SetShowOnDisabled(preview, true);
+            ToolTip.SetShowOnDisabled(reject, true);
+            ToolTip.SetShowOnDisabled(undo, true);
             StoredTagSuggestion[] Selected() => body.SelectedItems?.OfType<SuggestionPresentation>()
                 .Select(row => row.Source).ToArray() ?? [];
             void Update()
@@ -197,7 +203,7 @@ public sealed partial class TaggingPage
             };
             body.SelectionChanged += (_, _) => Update();
             Update();
-            footer = DialogFooter.Build(preview, [close, undo, reject], status, statusAbove: true);
+            footer = DialogFooter.Build(preview, [close], status, statusAbove: true, leading: [reject, undo]);
         }
         DialogWindow.Frame(dialog, DialogFrame.Build(medium, DialogFrame.Body(body), footer, fillBody: true), modal: true);
         DialogEscape.Attach(dialog, close: () => dialog.Close());
@@ -223,15 +229,28 @@ public sealed partial class TaggingPage
         return new(row.Name, details, origin, row);
     }
 
+    // Three distinct tiers per row (D0): the tag in its category colour and semi-bold, the meta line (category · confidence ·
+    // state) small with tabular figures, the model provenance quiet in caption size.
     private static StackPanel SuggestionRow(SuggestionPresentation row) => new()
         {
             Spacing = WorkspaceMetrics.Space4,
             Margin = new Thickness(WorkspaceMetrics.Space4),
             Children =
             {
-                new TextBlock { Text = row.Name, TextWrapping = TextWrapping.Wrap },
-                new TextBlock { Text = row.Details, TextWrapping = TextWrapping.Wrap, Classes = { "muted" } },
-                new TextBlock { Text = row.Origin, TextWrapping = TextWrapping.Wrap, Classes = { "muted" } }
+                TagName(row),
+                new TextBlock { Text = row.Details, TextWrapping = TextWrapping.Wrap, Classes = { "workspace-meta", "tnum" } },
+                new TextBlock { Text = row.Origin, TextWrapping = TextWrapping.Wrap, Classes = { "muted" } }.CaptionText()
             }
         };
+
+    private static TextBlock TagName(SuggestionPresentation row)
+    {
+        TextBlock name = new() { Text = row.Name, TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold };
+        name[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.TagCategory." + CategoryToken(row.Source.Category));
+        return name;
+    }
+
+    // Artist, Copyright, Character and Meta carry their own colour; everything else (Rating, Unknown) reads as General.
+    private static string CategoryToken(string category) =>
+        category is "Artist" or "Copyright" or "Character" or "Meta" ? category : "General";
 }

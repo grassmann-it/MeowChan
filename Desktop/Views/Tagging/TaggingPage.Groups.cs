@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -68,7 +69,10 @@ public sealed partial class TaggingPage
     private void InitializeGroups()
     {
         AutomationProperties.SetAutomationId(_group, "tagging.group");
-        _group.ItemTemplate = GroupChoiceTemplate();
+        // Closed field: one line trimmed with the tooltip (TrimTipTextBlock, kept for callers and tests); the open drop-down
+        // wraps the whole name instead, so long DE/RU group names stay readable there (like TagManagerDialog's merge target).
+        _group.ItemTemplate = new FuncDataTemplate<TaggingGroupChoice>((choice, _) => new TextBlock { Text = choice?.Label, TextWrapping = TextWrapping.Wrap });
+        _group.SelectionBoxItemTemplate = GroupChoiceTemplate();
         _group.SelectionChanged += (_, _) =>
         {
             if (_groupLocalizing || _group.SelectedItem is not TaggingGroupChoice choice) return;
@@ -78,6 +82,7 @@ public sealed partial class TaggingPage
             Render();
         };
         PopupToggle.Prepare(_groupManage);
+        ToolTip.SetShowOnDisabled(_groupManage, true);
         _groupManageHost = new ContextMenuHost(_group, ComposeGroupManageMenu, fallbackFocus: () => FocusContent(),
             resolveOrigin: () => _groupManage.IsEffectivelyVisible && _groupManage.IsAttachedToVisualTree() ? _groupManage : _group,
             acceptSource: _ => !_group.IsDropDownOpen, toggle: true, allowNativeContextKey: true);
@@ -180,13 +185,14 @@ public sealed partial class TaggingPage
         TextBox input = new()
         {
             Text = string.Join(Environment.NewLine, _queueWork.Queue.ChecklistFor(groupId)),
-            AcceptsReturn = true, MinHeight = 120, MaxHeight = 220
+            AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 120, MaxHeight = 220
         };
+        ScrollViewer.SetHorizontalScrollBarVisibility(input, ScrollBarVisibility.Disabled);
         TextBlock error = new() { TextWrapping = TextWrapping.Wrap };
         input.TextChanged += (_, _) => error.Text = string.Empty;
         StackPanel field = DialogSections.Field(Texts.T("tagging.checklist.title"), input, hint);
         Button save = new() { Content = Texts.T("tagging.checklist.save"), Classes = { "primary" } };
-        Button cancel = new() { Content = Texts.T("action.cancel") };
+        Button cancel = new() { Content = Texts.T("action.cancel"), Classes = { "subtle" } };
         save.Click += (_, _) =>
         {
             string[] names = (input.Text ?? string.Empty).Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -237,7 +243,7 @@ public sealed partial class TaggingPage
             string label = Texts.T("tagging.page.group.name");
             TextBox input = new() { Text = initial, PlaceholderText = label };
             StackPanel field = DialogSections.Field(label, input);
-            Button cancel = new() { Content = Texts.T("action.cancel") };
+            Button cancel = new() { Content = Texts.T("action.cancel"), Classes = { "subtle" } };
             Button accept = new() { Content = Texts.T("queue.ask.yes"), Classes = { "primary" } };
             accept.Click += (_, _) => dialog.Close((input.Text ?? string.Empty).Trim());
             cancel.Click += (_, _) => dialog.Close(null);
