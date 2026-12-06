@@ -61,7 +61,8 @@ public partial class MainWindow
         InitializeWorkViews();
         WorkspaceHeader.SizeChanged += OnWorkspaceHeaderSizeChanged;
         InitializeInspectorMedia();
-        WorkspaceInspector.SizeChanged += OnInspectorSizeChanged;
+        InitializeInspectorActions();
+        InspectorLayout.SizeChanged += OnInspectorSizeChanged;
         ApplyWorkspacePreferences();
         InitializeWindowPreferences();
         InstallMacMenu();
@@ -236,7 +237,6 @@ public partial class MainWindow
                 }
                 _appliedWorkspaceMode = mode;
                 InspectorPreviewTabs.SelectedIndex = _config.GetLayoutProfile(mode).InspectorShowsMedia ? 1 : 0;
-                if (_downloadsDockActive) DownloadsDock.SelectTab(DockPreviewTab(InspectorPreviewTabs.SelectedIndex));
                 _workViews.Set(view);
                 ApplyArchiveModePreferences();
             }
@@ -478,7 +478,6 @@ public partial class MainWindow
             InspectorSummaryScroll.IsVisible = InspectorFooter.IsVisible = false;
             InspectorMediaBody.IsVisible = InspectorPostBody.IsVisible = InspectorPreviewHeader.IsVisible = _inspectorPostsWanted = false;
             ApplyInspectorSplit();
-            SetInspectorRepliesVisible(false);
             SizeInspectorSummary();
             ClearInspectorPreviews();
             BindInspectorCopyValues(null, null, null);
@@ -513,7 +512,6 @@ public partial class MainWindow
         RefreshInspectorPreviews(selected, single);
         if (selected == null)
         {
-            RefreshDownloadsDockHeading(Texts.T("detail.title"), string.Empty);
             InspectorActionRow.IsVisible = false;
             BindInspectorCopyValues(null, null, null);
             RefreshInspectorOptions([], 0, false);
@@ -526,7 +524,7 @@ public partial class MainWindow
         WorkViewGate.Apply(InspectorSourceDetails, ConfiguredWorkView, single && (_inspectorSourceDetailsOpen || !isThread));
         InspectorMediaSection.IsVisible = isThread;
         InspectorStatusChip.IsVisible = single;
-        InspectorOpenBrowserButton.IsEnabled = !WorkspaceCommandBusy;
+        InspectorBrowserAction.IsEnabled = InspectorOpenBrowserButton.IsEnabled = _restoreCompleted && !WorkspaceCommandBusy;
 
         string title, source, status, error, context, url, directory;
         if (selected is ThreadRow thread)
@@ -542,7 +540,8 @@ public partial class MainWindow
             (title, source, status, error, context, url, directory) =
                 (board.NiceName, board.HostName, board.Status, board.ErrorDetails, string.Empty, board.Url, board.DownloadDirectory);
         }
-        InspectorOpenFolderButton.IsEnabled = !WorkspaceCommandBusy && !string.IsNullOrWhiteSpace(directory);
+        InspectorFolderAction.IsEnabled = InspectorOpenFolderButton.IsEnabled =
+            _restoreCompleted && !WorkspaceCommandBusy && !string.IsNullOrWhiteSpace(directory);
         ApplyInspectorOpenFolder(single, directory);
 
         if (!single)
@@ -551,9 +550,6 @@ public partial class MainWindow
             source = status = error = context = string.Empty;
         }
         if (single && _session.Projection.IsPaused) status = Texts.T("work.paused");
-        string dockTitle = single && selected is ThreadRow lead && !string.IsNullOrWhiteSpace(lead.Title)
-            ? title + " · #" + lead.ThreadId : title;
-        RefreshDownloadsDockHeading(dockTitle, status);
         InspectorTitle.Text = title;
         ToolTip.SetTip(InspectorTitle, title);
         InspectorSource.Text = source;
@@ -714,8 +710,7 @@ public partial class MainWindow
                 DownloadsDock.Suppressed = false;
                 ApplyDownloadsDockLayout(slot == ThreadPreviewSlot.Bottom);
             }
-            bool visible = IsDownloadsWatcherTab ? _downloadsWatcherDetailsOpen : slot == ThreadPreviewSlot.Right
-                || (_downloadsDockActive && !narrow && !_summaryInDownloadsDock && !DownloadsDock.Plan.IsFull && !DownloadsDock.Plan.IsOverlay);
+            bool visible = IsDownloadsWatcherTab ? _downloadsWatcherDetailsOpen : slot == ThreadPreviewSlot.Right;
             if (inspector.IsVisible != visible)
             {
                 inspector.IsVisible = visible;

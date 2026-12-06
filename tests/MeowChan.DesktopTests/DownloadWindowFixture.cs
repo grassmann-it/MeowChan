@@ -1,5 +1,6 @@
 using System.Reflection;
 using Avalonia.Controls;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Motion;
@@ -27,6 +28,14 @@ internal sealed class DownloadWindowFixture(MainWindow window, DesktopSessionHos
         Layout();
         Assert.True(menu.IsOpen);
         return menu;
+    }
+
+    internal void ExpandInspectorPreview()
+    {
+        if (!Find<Control>("InspectorPreviewGrip").IsVisible)
+            Find<Button>("InspectorPreviewCollapse").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Layout();
+        Assert.True(Find<Control>("InspectorPreviewGrip").IsEffectivelyVisible);
     }
 
     internal static void Run(Func<DownloadWindowFixture, Task> exercise, Action? preparePlatform = null,

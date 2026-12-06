@@ -85,15 +85,13 @@ public partial class MainWindow
     {
         _inspectorRequestedPostMedia = media;
         InspectorRecentList.SetMaximumPreviewPixels(_config.SidebarPreviewMaximumPixels);
-        int cachedLimit = _inspectorPostStamp is { } current && current.Capture == media.Content ? current.Limit : 0;
-        int limit = InspectorPostBody.IsVisible ? _config.InspectorPostLimit : cachedLimit;
+        int limit = _config.InspectorPostLimit;
         InspectorPostStamp stamp = new(media.Content, filters, limit,
             ReaderSettingsPreferences.DateStyle(_config), ReaderSettingsPreferences.Spoilers(_config), Texts.Language,
             InspectorMediaOnly, _inspectorPinnedPostId);
         if (_inspectorPostStamp == stamp)
         {
             RefreshInspectorPostMedia();
-            RefreshInspectorRepliesTab();
             return;
         }
 
@@ -155,7 +153,6 @@ public partial class MainWindow
             if (result != null && InspectorPostBody.IsVisible && InspectorRecentList.OpenPostId is { } open)
                 OpenActions.Start(() => LoadInspectorRepliesAsync(open), "inspector.replies");
             RefreshInspectorPostMedia();
-            RefreshInspectorRepliesTab();
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested || generation != InspectorReads.Generation)
         {
@@ -314,7 +311,7 @@ public partial class MainWindow
         InspectorRecentList.SetExcerptLines(_config.InspectorExcerptLines);
         InspectorRecentList.SetMediaLimits(_config.InspectorMediaHeightPercent, _config.InspectorMediaStrip);
         InspectorRecentPosts.IsVisible = opening != null || result?.Projection.Recent.Count > 0;
-        bool openFirstPost = (InspectorPreviewHeader.IsVisible || DownloadsDockBodyOpen) && InspectorPostBody.IsVisible
+        bool openFirstPost = InspectorPostBody.IsVisible
             && _inspectorPostResult?.Stamp.Limit is null or 0;
         IReadOnlyList<InspectorRecentPost>? posts = result?.Projection.DockPosts;
         if (opening != null && ShouldShowInspectorPostSubject(opening.Post.Subject, InspectorTitle.Text))
@@ -327,7 +324,6 @@ public partial class MainWindow
             {
                 if (ReferenceEquals(_inspectorPostResult, result)) recentScroll.Offset = recentOffset;
             }, DispatcherPriority.Loaded);
-        UpdateInspectorHeaderCompact();
         TryFocusInspectorPosts();
 
         SetInspectorPostNotice(opening == null
@@ -458,7 +454,6 @@ public partial class MainWindow
         _inspectorPostVisit?.Cancel();
         _inspectorPostVisit?.Dispose();
         _inspectorPostVisit = null;
-        ClearInspectorRepliesTab();
     }
 
     private bool CurrentInspectorPost(InspectorPostRead result, CancellationToken token) =>

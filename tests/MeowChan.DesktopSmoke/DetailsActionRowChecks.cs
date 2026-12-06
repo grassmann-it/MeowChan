@@ -62,6 +62,9 @@ internal static class DetailsActionRowChecks
         ActionLabelRow row = window.FindControl<ActionLabelRow>("InspectorActionRow")!;
         Button readButton = window.FindControl<Button>("InspectorReadPosts")!;
         Button checkButton = window.FindControl<Button>("InspectorCheckButton")!;
+        Button pauseButton = window.FindControl<Button>("InspectorPauseButton")!;
+        Button folderButton = window.FindControl<Button>("InspectorFolderAction")!;
+        Button browserButton = window.FindControl<Button>("InspectorBrowserAction")!;
         Button retryOption = window.FindControl<Button>("InspectorRetryAction")!;
         Button moreButton = window.FindControl<Button>("InspectorMoreActions")!;
         Button errorSectionRetry = window.FindControl<Button>("InspectorMediaRetryButton")!;
@@ -95,10 +98,12 @@ internal static class DetailsActionRowChecks
 
                 Require(readButton.IsEffectivelyVisible && AutomationProperties.GetName(readButton) == CommandCatalog.Label("thread.read"),
                     $"The wide inspector lost its primary Read action in {language}.");
-                Require(!checkButton.IsEffectivelyVisible && !retryOption.IsEffectivelyVisible,
-                    "The clean captured thread offered extra primary actions.");
+                Require(checkButton.IsEffectivelyVisible && pauseButton.IsEffectivelyVisible
+                    && folderButton.IsEffectivelyVisible && browserButton.IsEffectivelyVisible && !retryOption.IsEffectivelyVisible,
+                    "The captured thread did not keep its five primary actions visible.");
                 IReadOnlyList<bool> wideLabels = row.ShownLabels;
-                Require(wideLabels.SequenceEqual([true]), $"The primary Read label did not fit at 520 dip ({language}).");
+                Require(wideLabels.Count == 5 && wideLabels[0], $"The five wide actions or the primary Read label did not fit ({language}).");
+                RequireMonotonicPrefix(wideLabels, $"wide single thread ({language})");
                 await CheckMenuAsync(exportExpected: true, retryExpected: false, context: $"wide single ({language})");
                 if (language == "en")
                     Program.CaptureWindow(window, "smoke-details-action-row-wide-en.png");
@@ -139,20 +144,20 @@ internal static class DetailsActionRowChecks
                 window.UpdateLayout();
                 Require(checkButton.IsEffectivelyVisible && !retryOption.IsEffectivelyVisible && !errorSectionRetry.IsEffectivelyVisible,
                     "The thread batch did not give Check the primary slot and Retry to More.");
-                Require(row.ShownLabels.SequenceEqual([true]), $"The primary Check label did not fit at 520 dip ({language}).");
+                Require(row.ShownLabels.SequenceEqual([true, true]), $"The Pause and Check labels did not fit at 520 dip ({language}).");
                 await CheckMenuAsync(exportExpected: false, retryExpected: true, context: $"wide multi ({language})");
                 if (language == "de")
                     Program.CaptureWindow(window, "smoke-details-action-row-multi-de.png");
 
-                // 5. The board keeps its primary Check label and single-target navigation in More.
+                // 5. The board keeps its Check label and single-target navigation in the row.
                 tabs.SelectedIndex = 1;
                 boards.SelectedItem = synthetic.Boards[0];
                 await SmokeDispatcher.SettleAsync(2);
                 window.UpdateLayout();
                 IReadOnlyList<bool> boardLabels = row.ShownLabels;
-                Require(checkButton.IsEffectivelyVisible && boardLabels.SequenceEqual([true]),
-                    $"The board Check label did not fit at 520 dip ({language}).");
-                await CheckMenuAsync(exportExpected: false, retryExpected: false, context: $"wide board ({language})", boardSelection: true);
+                Require(checkButton.IsEffectivelyVisible && folderButton.IsEffectivelyVisible && browserButton.IsEffectivelyVisible
+                    && boardLabels.SequenceEqual([true, true, true]), $"The three board actions did not fit at 520 dip ({language}).");
+                await CheckMenuAsync(exportExpected: false, retryExpected: false, context: $"wide board ({language})");
                 tabs.SelectedIndex = 0;
             }
 
@@ -171,7 +176,7 @@ internal static class DetailsActionRowChecks
             await WorkViewCaptures.ResizeAsync(window, originalWidth, originalHeight);
         }
 
-        async Task CheckMenuAsync(bool exportExpected, bool retryExpected, string context, bool boardSelection = false)
+        async Task CheckMenuAsync(bool exportExpected, bool retryExpected, string context)
         {
             moreFlyout.ShowAt(moreButton);
             try
@@ -190,8 +195,8 @@ internal static class DetailsActionRowChecks
                 }
                 CheckAction("InspectorHtmlExport", "export.open-html-dialog", exportExpected);
                 CheckAction("InspectorGallery", "gallery.open", exportExpected);
-                CheckAction("InspectorOpenFolderButton", "location.open-folder", exportExpected || boardSelection);
-                CheckAction("InspectorOpenBrowserButton", "location.open-source", exportExpected || boardSelection);
+                CheckAction("InspectorOpenFolderButton", "location.open-folder", false);
+                CheckAction("InspectorOpenBrowserButton", "location.open-source", false);
                 MenuItem retry = Item("InspectorRetryMenu");
                 Require((retry.IsEffectivelyVisible && retry.IsEnabled) == retryExpected,
                     "More offered the wrong Retry availability for " + context);

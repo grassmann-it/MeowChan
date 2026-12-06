@@ -29,8 +29,8 @@ public static partial class WorkViewPolicy
         Same("downloads.inspector.check", WorkViewPage.Downloads, WorkViewKind.Action, Required, "watch.check", safety: true),
         Same("downloads.inspector.retry-media", WorkViewPage.Downloads, WorkViewKind.Action, Required, "watch.retry-media", safety: true),
         Same("downloads.inspector.local-actions", WorkViewPage.Downloads, WorkViewKind.Element, Direct),
-        Same("downloads.inspector.folder", WorkViewPage.Downloads, WorkViewKind.Action, Overflow, "location.open-folder"),
-        Same("downloads.inspector.browser", WorkViewPage.Downloads, WorkViewKind.Action, Overflow, "location.open-source"),
+        Same("downloads.inspector.folder", WorkViewPage.Downloads, WorkViewKind.Action, Direct, "location.open-folder"),
+        Same("downloads.inspector.browser", WorkViewPage.Downloads, WorkViewKind.Action, Direct, "location.open-source"),
         Same("downloads.inspector.remove", WorkViewPage.Downloads, WorkViewKind.Action, Overflow, "watch.remove"),
         Same("downloads.inspector.source-details", WorkViewPage.Downloads, WorkViewKind.Section, Direct),
         // Thread table: title and progress carry identity and state in every view (R4, RequiredDownloadIdentityToRestore).

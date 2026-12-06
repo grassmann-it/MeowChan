@@ -40,7 +40,7 @@ public sealed class InspectorMiniReaderHeaderTests
         fixture.ShowThreads([Thread(1)]);
         fixture.Select(1);
         fixture.CallWindow("OpenWorkspaceDetails");
-        fixture.Layout();
+        fixture.ExpandInspectorPreview();
         Assert.Null(fixture.Window.FindControl<Control>("InspectorPreviewToggle"));
         Assert.True(fixture.Find<Button>("InspectorPreviewCollapse").IsEffectivelyVisible);
         Assert.True(fixture.Find<PanelResizeGrip>("InspectorPreviewGrip").IsEffectivelyVisible);
@@ -54,20 +54,20 @@ public sealed class InspectorMiniReaderHeaderTests
         Assert.True(fixture.Find<Grid>("InspectorPostBody").Bounds.Height >= panel.Bounds.Height * .55);
         // URL and folder do not take header room until the "..." menu asks for them.
         Assert.False(fixture.Find<StackPanel>("InspectorSourceDetails").IsEffectivelyVisible);
-        // The header details give way as one block.
-        Assert.True(fixture.Find<StackPanel>("InspectorHeaderDetails").IsEffectivelyVisible);
+        Assert.True(fixture.Find<SelectableTextBlock>("InspectorProgress").IsEffectivelyVisible);
+        Assert.True(fixture.Find<ActionLabelRow>("InspectorActionRow").IsEffectivelyVisible);
         return Task.CompletedTask;
     });
 
     [Fact]
-    public void ThePreviewGripResizesAndPersistsTheShareEvenWithACompactHeader() => RunWithGrid(async fixture =>
+    public void ThePreviewGripResizesAndPersistsTheShareWhileTheHeaderStaysComplete() => RunWithGrid(async fixture =>
     {
         MainWindow window = fixture.Window;
         window.PlatformImpl!.Resize(new Size(1240, 1000), WindowResizeReason.User);
         fixture.ShowThreads([Thread(1)]);
         fixture.Select(1);
         fixture.CallWindow("OpenWorkspaceDetails");
-        fixture.Layout();
+        fixture.ExpandInspectorPreview();
         Config config = window.SessionHost.Config;
         PanelResizeGrip grip = fixture.Find<PanelResizeGrip>("InspectorPreviewGrip");
         ScrollViewer summary = fixture.Find<ScrollViewer>("InspectorSummaryScroll");
@@ -121,7 +121,8 @@ public sealed class InspectorMiniReaderHeaderTests
 
         InspectorRecentPost post = new("1", "Post", "", "Excerpt", "Body", "");
         fixture.Find<InspectorRecentPostList>("InspectorRecentList").SetPosts([post], post);
-        Assert.Equal(1, fixture.Find<TextBlock>("InspectorTitle").MaxLines);
+        Assert.Equal(2, fixture.Find<TextBlock>("InspectorTitle").MaxLines);
+        Assert.True(fixture.Find<SelectableTextBlock>("InspectorProgress").IsEffectivelyVisible);
         Check(resizedPercent);
 
         window.PlatformImpl!.Resize(new Size(1240, 840), WindowResizeReason.User);

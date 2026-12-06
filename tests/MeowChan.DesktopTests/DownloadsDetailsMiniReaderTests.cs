@@ -59,10 +59,12 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
     });
 
     [Fact]
-    public void DownloadsStartsWithTheMiniReaderInDetailsAndTheFullHeightForTheTable() => RunWithGrid(fixture =>
+    public void DownloadsStartsWithCollapsedPreviewAndTheFullHeightForTheTable() => RunWithGrid(fixture =>
     {
         fixture.ShowThreads([Thread(1)]);
         fixture.Select(1);
+        InspectorThreadReads reads = fixture.Window.InspectorReads;
+        long before = reads.FullReads + reads.ExcerptReads + reads.ManifestReads;
         fixture.CallWindow("OpenWorkspaceDetails");
         fixture.Layout();
 
@@ -78,15 +80,79 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
         var posts = fixture.Find<InspectorRecentPostList>("InspectorRecentList");
         Assert.True(panel.IsVisualAncestorOf(tabs));
         Assert.True(panel.IsVisualAncestorOf(posts));
-        Assert.True(fixture.Find<Grid>("InspectorPostBody").IsEffectivelyVisible);
-        Assert.Equal(new[] { "InspectorPostTab", "InspectorMediaTab", "InspectorRepliesTab" },
+        Assert.True(fixture.Find<Control>("InspectorPreviewHeader").IsEffectivelyVisible);
+        Assert.True(fixture.Find<Control>("InspectorProgress").IsEffectivelyVisible);
+        Assert.Equal(before, reads.FullReads + reads.ExcerptReads + reads.ManifestReads);
+        Assert.False(fixture.Find<Grid>("InspectorPostBody").IsEffectivelyVisible);
+        Assert.False(fixture.Find<Control>("InspectorPreviewGrip").IsEffectivelyVisible);
+        Assert.Equal(new[] { "InspectorPostTab", "InspectorMediaTab" },
             tabs.Items.OfType<TabItem>().Select(tab => tab.Name));
         Assert.Null(fixture.Window.FindControl<Control>("InspectorDockLink"));
+
+        Assert.True(((TabItem)tabs.Items[0]!).Focus());
+        fixture.Window.KeyPress(Key.P, RawInputModifiers.Alt | RawInputModifiers.Shift, PhysicalKey.None, null);
+        fixture.Window.KeyRelease(Key.P, RawInputModifiers.Alt | RawInputModifiers.Shift, PhysicalKey.None, null);
+        fixture.Layout();
+        Assert.True(fixture.Find<Grid>("InspectorPostBody").IsEffectivelyVisible);
+        return Task.CompletedTask;
+    });
+
+    [Theory]
+    [InlineData(InspectorPreviewStartup.Last, false, false)]
+    [InlineData(InspectorPreviewStartup.Last, true, true)]
+    [InlineData(InspectorPreviewStartup.Collapsed, true, false)]
+    [InlineData(InspectorPreviewStartup.Expanded, false, true)]
+    public void StartupPreferenceAppliesOnceAndManualChoiceSurvivesReopening(
+        InspectorPreviewStartup startup, bool lastExpanded, bool startsExpanded) => RunWithGrid(fixture =>
+    {
+        Config config = fixture.Window.SessionHost.Config;
+        config.InspectorPreviewStartup = startup;
+        config.GetLayoutProfile(config.WorkspaceMode).InspectorPreviewExpanded = lastExpanded;
+        fixture.ShowThreads([Thread(1)]);
+        fixture.Select(1);
+        fixture.CallWindow("OpenWorkspaceDetails");
+        fixture.Layout();
+
+        Grid preview = fixture.Find<Grid>("InspectorPostBody");
+        Button chevron = fixture.Find<Button>("InspectorPreviewCollapse");
+        Assert.Equal(startsExpanded, preview.IsEffectivelyVisible);
+        chevron.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        fixture.Layout();
+        Assert.Equal(!startsExpanded, preview.IsEffectivelyVisible);
+
+        fixture.CallWindow("ToggleWorkspaceDetails");
+        fixture.CallWindow("OpenWorkspaceDetails");
+        fixture.Layout();
+        Assert.Equal(!startsExpanded, preview.IsEffectivelyVisible);
         return Task.CompletedTask;
     });
 
     [Fact]
-    public void TheBottomPlacementGripResizesTheDockAndGivesItsPreviewTheExtraSpace() => RunWithGrid(async fixture =>
+    public void PreviewSettingsSaveTheStartupPolicy() => RunWithGrid(async fixture =>
+    {
+        fixture.ShowThreads([Thread(1)]);
+        fixture.Select(1);
+        fixture.CallWindow("OpenWorkspaceDetails");
+        fixture.Layout();
+
+        Button settings = fixture.Find<Button>("InspectorMediaSettings");
+        settings.Flyout!.ShowAt(settings);
+        fixture.Layout();
+        ComboBox policy = fixture.Find<ComboBox>("InspectorPreviewStartupChoice");
+        Assert.Equal((int)InspectorPreviewStartup.Last, policy.SelectedIndex);
+        policy.SelectedIndex = (int)InspectorPreviewStartup.Expanded;
+        fixture.Find<Button>("InspectorMediaApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await BooruTestSupport.WaitAsync(() =>
+        {
+            fixture.Layout();
+            return !settings.Flyout.IsOpen && fixture.Find<Grid>("InspectorPostBody").IsEffectivelyVisible;
+        }, "the expanded preview policy to apply");
+        Assert.Equal(InspectorPreviewStartup.Expanded,
+            Config.LoadConfig(fixture.Window.SessionHost.ProfileDirectory).InspectorPreviewStartup);
+    });
+
+    [Fact]
+    public void TheBottomPlacementSharesTheHeaderAndBothGripsResizeTheExpectedRows() => RunWithGrid(async fixture =>
     {
         MainWindow window = fixture.Window;
         Config config = window.SessionHost.Config;
@@ -104,6 +170,11 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
         Border frame = dock.GetVisualDescendants().OfType<Border>().Single(child => child.Name == "BottomDockFrame");
         Grid preview = fixture.Find<Grid>("InspectorPostBody");
         Assert.True(frame.IsVisualAncestorOf(preview));
+        Assert.False(preview.IsEffectivelyVisible);
+        Assert.True(frame.IsVisualAncestorOf(fixture.Find<ScrollViewer>("InspectorSummaryScroll")));
+        Assert.True(frame.IsVisualAncestorOf(fixture.Find<ActionLabelRow>("InspectorActionRow")));
+        Assert.False(dock.TabStrip.IsEffectivelyVisible);
+        fixture.ExpandInspectorPreview();
         Border table = fixture.Find<Border>("DownloadsPanel");
         double startFrame = frame.Bounds.Height;
         double startPreview = preview.Bounds.Height;
@@ -119,13 +190,20 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
         fixture.Layout();
 
         Assert.InRange(frame.Bounds.Height - startFrame, 199, 201);
-        Assert.InRange(preview.Bounds.Height - startPreview, 199, 201);
+        Assert.True(preview.Bounds.Height > startPreview);
+        PanelResizeGrip previewGrip = fixture.Find<PanelResizeGrip>("InspectorPreviewGrip");
+        double readyPreview = preview.Bounds.Height;
+        Assert.True(previewGrip.Focus());
+        window.KeyPress(Key.End, RawInputModifiers.None, PhysicalKey.None, null);
+        window.KeyRelease(Key.End, RawInputModifiers.None, PhysicalKey.None, null);
+        fixture.Layout();
+        Assert.Equal(Config.InspectorHeaderPercentMaximum, config.InspectorHeaderPercent);
+        Assert.True(preview.Bounds.Height < readyPreview);
         Assert.InRange(startTable - table.Bounds.Height, 199, 201);
         Assert.InRange(dock.Wish.Extent, startFrame + 199, startFrame + 201);
         double tableEnd = table.TranslatePoint(new Point(0, table.Bounds.Height), window)!.Value.Y;
         double frameStart = frame.TranslatePoint(default, window)!.Value.Y;
         Assert.InRange(frameStart - tableEnd, -1, 1);
-        Assert.Equal(Config.InspectorHeaderPercentDefault, config.InspectorHeaderPercent);
         await (Task)fixture.CallWindow("FlushWindowPreferencesAsync")!;
         await window.SessionHost.FlushPreferencesAsync();
         Assert.Equal(dock.Wish.Extent, Config.LoadConfig(config.ProfileDirectory!).DownloadsPreviewDockHeight, 5);
@@ -153,7 +231,7 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
         Grid workspace = fixture.Find<Grid>("WorkspaceContentGrid");
         ColumnDefinition width = workspace.ColumnDefinitions[2];
         width.Width = new GridLength(880);
-        fixture.Layout();
+        fixture.ExpandInspectorPreview();
         var list = fixture.Find<InspectorRecentPostList>("InspectorRecentList");
         Grid recent = fixture.Find<Grid>("InspectorRecentPosts");
         PanelResizeGrip grip = fixture.Find<PanelResizeGrip>("InspectorSplitGrip");
@@ -189,6 +267,11 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
             Assert.Equal(expected, config.InspectorSplitPostsPercent);
         }
 
+        await window.SessionHost.FlushPreferencesAsync();
+        Config remembered = Config.LoadConfig(config.ProfileDirectory!);
+        Assert.True(remembered.GetLayoutProfile("Advanced").InspectorPreviewExpanded);
+        Assert.False(remembered.GetLayoutProfile("Simple").InspectorPreviewExpanded);
+
         Button collapse = fixture.Find<Button>("InspectorPreviewCollapse");
         collapse.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         fixture.Layout();
@@ -200,15 +283,14 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
         Assert.False(fixture.Find<PanelResizeGrip>("InspectorPreviewGrip").IsVisible);
         await window.SessionHost.FlushPreferencesAsync();
         Config saved = Config.LoadConfig(config.ProfileDirectory!);
-        Assert.True(saved.GetLayoutProfile("Advanced").InspectorPreviewCollapsed);
-        Assert.False(saved.GetLayoutProfile("Simple").InspectorPreviewCollapsed);
+        Assert.False(saved.GetLayoutProfile("Advanced").InspectorPreviewExpanded);
+        Assert.False(saved.GetLayoutProfile("Simple").InspectorPreviewExpanded);
 
         collapse.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         width.Width = new GridLength(320);
         fixture.Layout();
         Assert.True(layout.RowDefinitions[3].Height.IsStar);
         Assert.False(list.SplitMode);
-        Assert.False(fixture.Find<ToggleButton>("InspectorSplitToggle").IsVisible);
 
         config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right;
         BooruReviewTestPlatform.Resize(window, 800);
@@ -245,7 +327,7 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
         fixture.ShowThreads(rows);
         fixture.Select(1);
         fixture.CallWindow("OpenWorkspaceDetails");
-        fixture.Layout();
+        fixture.ExpandInspectorPreview();
         var posts = fixture.Find<InspectorRecentPostList>("InspectorRecentList");
         await BooruTestSupport.WaitAsync(() => (posts.Items.OfType<InspectorRecentPost>().FirstOrDefault())?.ExpandedText == "Opening 101",
             "the opening post of the first thread");
@@ -265,7 +347,8 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
         foreach (string code in new[] { "en", "de" }.Concat(Texts.BundledPackCodes()))
         {
             Texts.SetLanguage(code);
-            foreach (string key in new[] { "detail.postsTab", "detail.mediaTab", "detail.repliesLabel", "detail.previewTabs", "bottomDock.noReplies",
+            foreach (string key in new[] { "detail.postsTab", "detail.mediaTab", "detail.repliesLabel", "detail.previewTabs", "detail.watchSettings", "command.inspector.preview-toggle",
+                "detail.previewStartup", "detail.previewStartupLast", "detail.previewStartupCollapsed", "detail.previewStartupExpanded",
                 "detail.split", "detail.splitMode", "detail.splitAuto", "detail.splitOn", "detail.splitOff", "detail.splitShare", "detail.excerptLines",
                 "detail.previewResize", "detail.previewResizeHint", "detail.splitResize", "detail.splitResizeHint", "detail.mediaPane", "detail.mediaPaneEmpty",
                 "detail.previewCollapse", "detail.previewExpand" })

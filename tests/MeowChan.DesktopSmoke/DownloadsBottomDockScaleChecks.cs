@@ -99,8 +99,13 @@ internal static class DownloadsBottomDockScaleChecks
         Require(grid.ItemCount == 0, "Media loaded before the cold open.");
         Compositor compositor = ElementComposition.GetElementVisual(window)?.Compositor
             ?? throw new InvalidOperationException("The native smoke window has no compositor.");
-        long opened = Stopwatch.GetTimestamp();
         WorkViewCaptures.Click(toggle);
+        var collapse = window.FindControl<Button>("InspectorPreviewCollapse")!;
+        var previewTabs = window.FindControl<TabControl>("InspectorPreviewTabs")!;
+        await Program.WaitUntilAsync(() => collapse.IsEffectivelyVisible);
+        Require(!grid.IsEffectivelyVisible && grid.ItemCount == 0, "Opening Details started the collapsed preview.");
+        long opened = Stopwatch.GetTimestamp();
+        WorkViewCaptures.Click(collapse);
         long firstFrame = await WaitForFirstImageAsync(compositor, grid, opened);
         double openMs = Stopwatch.GetElapsedTime(opened, firstFrame).TotalMilliseconds;
         Console.WriteLine($"BD-07 {PostCount} posts, {MediaCount} files: cold open to rendered image {openMs:F1} ms");
@@ -110,7 +115,7 @@ internal static class DownloadsBottomDockScaleChecks
         await Program.WaitUntilAsync(() => grid.ItemCount == Config.InspectorTileCountMaximum);
         double mediaMs = await MeasureScrollFramesAsync(compositor, grid);
 
-        ClickTab(MainWindow.DockPostsTab);
+        previewTabs.SelectedIndex = 0;
         var posts = window.FindControl<ListBox>("InspectorRecentList")!;
         await Program.WaitUntilAsync(() => posts.IsEffectivelyVisible && posts.ItemCount >= Config.InspectorPostLimitMaximum
             && window.InspectorSplitMedia.IsEffectivelyVisible);
@@ -132,26 +137,27 @@ internal static class DownloadsBottomDockScaleChecks
             Rect media = BoundsIn(window.InspectorSplitMedia, dock);
             Require(list.Bottom <= media.Top + 1 && media.Right <= dock.Bounds.Width + 1
                 && media.Bottom <= dock.Bounds.Height + 1, $"The preview overlaps the list or overflows at {width} DIP.");
-            Require(inspector.IsEffectivelyVisible == (width >= 1120), $"Unexpected right-hand summary at {width} DIP.");
+            Require(!inspector.IsEffectivelyVisible, $"A second summary is visible at {width} DIP.");
             Program.CaptureWindow(window, $"downloads-bottom-dock-{width}x{height}.png");
         }
 
-        ClickTab(MainWindow.DockDetailsTab);
+        WorkViewCaptures.Click(collapse);
+        await Program.WaitUntilAsync(() => !posts.IsEffectivelyVisible);
         var summary = window.FindControl<ScrollViewer>("InspectorSummaryScroll")!;
         Require(summary.IsEffectivelyVisible && dock.IsDockInput(summary) && !posts.IsEffectivelyVisible,
-            "The Details tab did not use the same summary.");
+            "Collapsing the preview hid the bottom Details summary.");
         var tabs = window.FindControl<TabControl>("DownloadsTabs")!;
         tabs.SelectedItem = window.FindControl<TabItem>("BooruWatchersTab")!;
         await Program.WaitUntilAsync(() => dock.Suppressed && !dock.Plan.IsVisible);
         tabs.SelectedIndex = 0;
         await Program.WaitUntilAsync(() => dock.Plan.IsPinned && !dock.Suppressed);
-        ClickTab(MainWindow.DockPostsTab);
+        WorkViewCaptures.Click(collapse);
 
         // Constrain the available height independently of window-manager minimum sizes.
         dock.MaxHeight = BottomDockPlan.MinMainHeight + Config.DownloadsPreviewDockLimits.MinHeight - 1;
         await Program.WaitUntilAsync(() => dock.Plan.IsOverlay);
         Require(!inspector.IsEffectivelyVisible, "The overlay and right inspector are visible together.");
-        Require(dock.TabStrip.FocusActiveTab(), "The active overlay tab could not take focus.");
+        Require(collapse.Focus(), "The preview chevron could not take focus in the overlay.");
         var focused = (Control)window.FocusManager!.GetFocusedElement()!;
         Press(focused, Key.Escape);
         await Program.WaitUntilAsync(() => !dock.Plan.IsVisible && threads.IsKeyboardFocusWithin);
@@ -177,8 +183,6 @@ internal static class DownloadsBottomDockScaleChecks
         Press(grip, Key.Enter);
         await Program.WaitUntilAsync(() => Config.LoadConfig(profile).DownloadsPreviewDockHeight == Config.DownloadsPreviewDockLimits.DefaultHeight);
 
-        void ClickTab(string tab) => WorkViewCaptures.Click(dock.GetVisualDescendants().OfType<Button>()
-            .Single(button => button.Name == "BottomDockTab_" + tab));
     }
 
     private static Rect BoundsIn(Control control, Visual root) =>

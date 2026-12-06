@@ -48,10 +48,15 @@ public partial class MainWindow
             NavigateWorkspace(WorkspacePage.Archive);
             return;
         }
+        await ShowThreadInArchiveAsync(completed[0].Id);
+    }
+
+    private async Task ShowThreadInArchiveAsync(ResourceId thread)
+    {
         if (!NavigateWorkspace(WorkspacePage.Archive, activateArchive: false)) return;
         await ArchivePage.ActivateAsync();
         if (_isClosing || _selectedPage != WorkspacePage.Archive) return;
-        ArchivePage.ThreadReveal reveal = await ArchivePage.RevealThreadInListAsync(completed[0].Id);
-        if (reveal.RestoreSearch is { } restore && !_isClosing) ShowRevealedSearchToast(completed[0].Id, restore);
+        ArchivePage.ThreadReveal reveal = await ArchivePage.RevealThreadInListAsync(thread);
+        if (reveal.RestoreSearch is { } restore && !_isClosing) ShowRevealedSearchToast(thread, restore);
     }
 }

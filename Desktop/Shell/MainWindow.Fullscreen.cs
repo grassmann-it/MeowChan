@@ -886,12 +886,17 @@ public partial class MainWindow
             { e.Handled = true; return; }
             if (_selectedPage == WorkspacePage.Downloads && _gallery == null && !_largeReaderOpen)
             {
-                if (InspectorSplitMedia?.InvalidateTagEditor() == true || TryDismissDownloadsDock(e) || WorkspaceInspector.IsKeyboardFocusWithin
+                if (InspectorSplitMedia?.InvalidateTagEditor() == true || InspectorLayout.IsKeyboardFocusWithin
                     && (InspectorMediaGrid.TryDismissKeyboardPreview(e.Source) || InspectorRecentList.FoldOpenPost()))
                 {
                     e.Handled = true;
                     return;
                 }
+            }
+            if (CanFocusDownloadSearch && TryDismissDownloadsDock())
+            {
+                e.Handled = true;
+                return;
             }
             if (DownloadsWatcherTabShowing && WorkspaceInspector.IsVisible)
             {
@@ -989,6 +994,20 @@ public partial class MainWindow
                 return;
             }
             if (RouteDownloadsWatcherKey(e)) return;
+            if (CanFocusDownloadSearch && InspectorPreviewHeader.IsEffectivelyVisible && DownloadsMatches(e, "inspector.preview-toggle"))
+            {
+                ToggleInspectorPreview();
+                e.Handled = true;
+                return;
+            }
+            if (CanFocusDownloadSearch && InspectorPreviewHeader.IsEffectivelyVisible && InspectorLayout.IsKeyboardFocusWithin
+                && MeowChan.Desktop.Controls.Docking.BottomDockPlatform.IsTabCycleShortcut(e, out _))
+            {
+                InspectorPreviewTabs.SelectedIndex = 1 - InspectorPreviewTabs.SelectedIndex;
+                FocusInspectorPreviewTabs();
+                e.Handled = true;
+                return;
+            }
             if (CanFocusDownloadSearch && DownloadsMatches(e, "input.focus-download-search"))
             {
                 e.Handled = true;

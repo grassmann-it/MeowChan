@@ -137,13 +137,11 @@ public partial class MainWindow
         };
         InspectorSplitGrip.ResizeKey = ResizeInspectorSplitWithKey;
         InspectorSplitGrip.ResetRequested = () => ResizeInspectorSplitWithKey(Key.Enter);
-        InspectorSplitToggle.Click += (_, _) => ToggleInspectorSplit();
         InspectorPostBody.SizeChanged += (_, e) => { if (e.WidthChanged) ApplyInspectorSplit(); };
     }
 
     private void LocalizeInspectorSplit()
     {
-        SetInspectorIcon(InspectorSplitToggle, "columns", "detail.split");
         InspectorSplitGrip.SetText(Texts.T("detail.splitResize"), Texts.T("detail.splitResizeHint"));
         string name = Texts.T("detail.mediaPane");
         AutomationProperties.SetName(InspectorSplitPane, name);
@@ -170,8 +168,6 @@ public partial class MainWindow
         InspectorSplitMode mode = InspectorReadingLayout;
         bool available = InspectorPostBody.IsVisible && !InspectorHidesMedia;
         bool split = available && ThreadPreviewRules.Split(mode, width);
-        InspectorSplitToggle.IsVisible = available && ThreadPreviewRules.Split(InspectorSplitMode.On, width);
-        InspectorSplitToggle.IsChecked = split;
 
         ColumnDefinitions columns = InspectorRecentPosts.ColumnDefinitions;
         columns[0].MinWidth = split ? ThreadPreviewRules.SplitPostsMinimum : 0;
@@ -190,17 +186,6 @@ public partial class MainWindow
         InspectorRecentList.SetExcerptLines(_config.InspectorExcerptLines);
         if (split && !InspectorRecentList.DecodePaused && CanShowInspectorPreviews()) SetInspectorSplitPaused(false);
         if (!split && focusedMedia) InspectorRecentList.FocusPosts();
-    }
-
-    private void ToggleInspectorSplit()
-    {
-        string profile = _config.WorkspaceMode;
-        InspectorSplitMode mode = InspectorReadingLayout == InspectorSplitMode.On ? InspectorSplitMode.Off : InspectorSplitMode.On;
-        _config.GetLayoutProfile(profile).InspectorSplitModeOverride = mode;
-        ApplyInspectorSplit();
-        if (!InspectorSplitToggle.IsEffectivelyVisible) FocusInspectorPreviewTabs();
-        OpenActions.Start(() => _session.SaveViewPreferencesAsync(config => config.GetLayoutProfile(profile).InspectorSplitModeOverride = mode),
-            "inspector.split-mode");
     }
 
     private void SetInspectorSplitPercent(int percent)
@@ -546,8 +531,7 @@ public partial class MainWindow
 
         _inspectorMediaJump = entry.EntryKey;
         _inspectorPinnedPostId = post.PostId;
-        if (_inspectorInDownloadsDock) DownloadsDock.SelectTab(DockPostsTab);
-        else InspectorPreviewTabs.SelectedIndex = 0;
+        InspectorPreviewTabs.SelectedIndex = 0;
         InspectorRecentList.TrySelectPost(post.PostId);
         FocusInspectorPreviewTabs();
         RequestInspectorPostFocus();

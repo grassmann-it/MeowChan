@@ -73,6 +73,7 @@ internal static class CommandLabelCatalog
         ("command.gallery.open-results", "All matches in gallery", "Alle Treffer in der Galerie"),
         ("command.archive.open-results-in-media", "All matches in Media", "Alle Treffer in Medien"),
         ("command.thread.details", "Show details", "Details anzeigen"),
+        ("command.inspector.preview-toggle", "Expand or collapse thread preview", "Thread-Vorschau ein- oder ausklappen"),
         ("command.inspector.close", "Close details", "Details schließen"),
         ("command.watch.check", "Check now", "Jetzt prüfen"),
         ("command.archive.check-local-files", "Check local files…", "Lokale Dateien prüfen…"),

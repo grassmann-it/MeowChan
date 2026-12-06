@@ -202,7 +202,7 @@ public partial class MainWindow
     }
 
     private bool ShowsDownloadDetails(DownloadMenuTarget target) =>
-        WorkspaceInspector.IsEffectivelyVisible && (GetWorkspaceSelection() switch
+        InspectorSummaryScroll.IsEffectivelyVisible && (GetWorkspaceSelection() switch
         {
             BoardRow selected => target.Boards && selected.WatchId == target.LeadWatch,
             ThreadRow selected => !target.Boards && selected.WatchId == target.LeadWatch,

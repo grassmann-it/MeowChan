@@ -7,6 +7,9 @@ namespace MeowChan;
 [JsonConverter(typeof(InspectorSplitModeConverter))]
 public enum InspectorSplitMode { Auto, On, Off }
 
+[JsonConverter(typeof(InspectorPreviewStartupConverter))]
+public enum InspectorPreviewStartup { Last, Collapsed, Expanded }
+
 public partial class Config
 {
     internal const int InspectorTileCountDefault = 48, InspectorTileCountMinimum = 6, InspectorTileCountMaximum = 240;
@@ -59,6 +62,15 @@ public partial class Config
             ? Math.Clamp(value, InspectorHeaderPercentMinimum, InspectorHeaderPercentMaximum)
             : InspectorHeaderPercentDefault;
     }
+
+    public InspectorPreviewStartup InspectorPreviewStartup { get; set; }
+
+    internal bool GetInspectorPreviewStartupExpanded() => InspectorPreviewStartup switch
+    {
+        InspectorPreviewStartup.Expanded => true,
+        InspectorPreviewStartup.Collapsed => false,
+        _ => GetLayoutProfile(WorkspaceMode).InspectorPreviewExpanded
+    };
 
     public InspectorSplitMode InspectorSplitMode
     {
@@ -146,5 +158,23 @@ internal sealed class InspectorSplitModeConverter : JsonConverter<InspectorSplit
     }
 
     public override void Write(Utf8JsonWriter writer, InspectorSplitMode value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(value.ToString());
+}
+
+internal sealed class InspectorPreviewStartupConverter : JsonConverter<InspectorPreviewStartup>
+{
+    public override bool HandleNull => true;
+
+    public override InspectorPreviewStartup Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType == JsonTokenType.String && Enum.TryParse(reader.GetString(), ignoreCase: true, out InspectorPreviewStartup mode)
+            && Enum.IsDefined(mode)) return mode;
+        if (reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out int value)
+            && Enum.IsDefined((InspectorPreviewStartup)value)) return (InspectorPreviewStartup)value;
+        reader.Skip();
+        return InspectorPreviewStartup.Last;
+    }
+
+    public override void Write(Utf8JsonWriter writer, InspectorPreviewStartup value, JsonSerializerOptions options) =>
         writer.WriteStringValue(value.ToString());
 }

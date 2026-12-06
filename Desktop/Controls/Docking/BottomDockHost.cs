@@ -185,6 +185,8 @@ internal sealed class BottomDockHost : Decorator
     internal bool ContainsDockPoint(PixelPoint screenPoint) => _dockFrame.IsEffectivelyVisible && _dockFrame.IsAttachedToVisualTree()
         && new Rect(_dockFrame.Bounds.Size).Contains(_dockFrame.PointToClient(screenPoint));
 
+    internal bool HideOpenTabStrip { get; init; }
+
     internal Func<Size, string?, BottomDockFitContext>? FitContext { get; set; }
     internal Func<bool>? KeepOverlayOnUnpin { get; set; }
     internal Action? FocusMainFallback { get; set; }
@@ -688,8 +690,9 @@ internal sealed class BottomDockHost : Decorator
         PositionDockFrame(Plan);
         _grip.IsVisible = Plan.ShowsGrip;
         _dockGrid.RowDefinitions[0].Height = new GridLength(Plan.ShowsGrip ? BottomDockPlan.GripHeight : 0);
-        _headerRule.IsVisible = Plan.IsBodyOpen;
-        _dockGrid.RowDefinitions[3].Height = new GridLength(Plan.IsBodyOpen ? 1 : 0);
+        _tabStrip.IsVisible = !HideOpenTabStrip || !Plan.IsBodyOpen;
+        _headerRule.IsVisible = Plan.IsBodyOpen && !HideOpenTabStrip;
+        _dockGrid.RowDefinitions[3].Height = new GridLength(_headerRule.IsVisible ? 1 : 0);
         _header.IsVisible = _header.Child != null && Plan.IsBodyOpen;
 
         _activeTabId = ResolveActiveTabId(_activeTabId);

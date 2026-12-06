@@ -233,7 +233,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     });
 
     [Fact]
-    public void AQuoteOpensThePostInsideTheReplyRepliesListWhoAnswersAndEscapeFoldsTheQuotedPostFirst() => RunAsync(async (window, downloads, recent) =>
+    public void QuoteAndReplyLinksOpenPostsInlineAndEscapeFoldsTheQuotedPostFirst() => RunAsync(async (window, downloads, recent) =>
     {
         Border panel = downloads.Find<Border>("WorkspaceInspector");
         await OpenByKeyboardAsync(window, downloads, recent, panel);
@@ -301,12 +301,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Press(window, Key.Tab, KeyModifiers.Shift);
         Assert.True(answered.IsFocused);
 
-        downloads.Find<TabControl>("InspectorPreviewTabs").SelectedIndex = 2;
-        var replyList = panel.GetVisualDescendants().OfType<DockReplyList>().Single();
-        var repliesForSelection = replyList.Children.OfType<ListBox>().Single();
-        await UntilAsync(downloads, () => replyList.IsEffectivelyVisible && repliesForSelection.ItemCount == 1,
-            "the Replies tab in Details");
-        Assert.Equal("103", Assert.IsType<InspectorReplyRef>(repliesForSelection.Items[0]).Id);
+        Assert.Equal(2, downloads.Find<TabControl>("InspectorPreviewTabs").ItemCount);
     });
 
     [Fact]
@@ -463,7 +458,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
 
         await UntilAsync(downloads, () => recent.SplitMode && recent.OpenPostId == "104"
             && window.InspectorSplitCurrent?.EntryKey == expected.EntryKey, "the post and its second attachment");
-        Assert.Equal(MainWindow.DockPostsTab, window.DownloadsDock.ActiveTabId);
+        Assert.Equal(0, downloads.Find<TabControl>("InspectorPreviewTabs").SelectedIndex);
         Assert.Equal(2, window.InspectorSplitPosition);
         Assert.False(downloads.Find<ContentControl>("GalleryHost").IsVisible);
     });
@@ -519,7 +514,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             {
                 DownloadPath = Path.Combine(profile.Path, "Downloads"), FirstRunSetupVersion = 1,
                 DownloadsPaused = true, WorkspaceMode = "Advanced", Language = "en", SaveUrlsOnExit = false,
-                WindowWidth = 1440, WindowHeight = 920
+                WindowWidth = 1440, WindowHeight = 920, InspectorPreviewStartup = InspectorPreviewStartup.Expanded
             }.SaveConfig(profile.Path);
 
             const string url = "https://boards.4chan.org/g/thread/43";

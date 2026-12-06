@@ -412,6 +412,7 @@ internal static partial class SmokeScenarios
             Seed = DownloadsInspectorScaleChecks.SeedAsync,
             Configure = config =>
             {
+                config.InspectorPreviewStartup = InspectorPreviewStartup.Expanded;
                 config.InspectorPostLimit = Config.InspectorPostLimitMaximum;
                 config.InspectorTileCount = Config.InspectorTileCountMaximum;
             }
