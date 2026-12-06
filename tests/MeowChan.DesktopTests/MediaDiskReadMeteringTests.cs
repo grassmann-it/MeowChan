@@ -272,7 +272,7 @@ public sealed class MediaDiskReadMeteringTests
     }
 
     [Fact]
-    public async Task GalleryInspectGifFrameDecoderAndSidecarImportCountDiskReads()
+    public async Task GalleryInspectAndGifFrameDecoderCountDiskReads()
     {
         using TempDirectory temp = new();
         SourceCounters local = TransferMeter.For(TransferMeter.LocalKey);
@@ -321,14 +321,20 @@ public sealed class MediaDiskReadMeteringTests
             Assert.Equal(2, decoder!.FrameCount);
         }
         Assert.True(Volatile.Read(ref local.DiskRead) - beforeGif >= gif.Length);
+    }
 
+    [Fact]
+    public async Task SidecarImportCountsExactlyOneReadOfThePayload()
+    {
+        using TempDirectory temp = new();
         string sidecarPath = Path.Combine(temp.Path, "tags.png.json");
         byte[] sidecarBytes = Encoding.UTF8.GetBytes("""{"metadata":{"tags":["landscape","night"]}}""");
         await File.WriteAllBytesAsync(sidecarPath, sidecarBytes);
+        SourceCounters local = TransferMeter.For(TransferMeter.LocalKey);
         long beforeSidecar = Volatile.Read(ref local.DiskRead);
         MediaSidecarImport importedSidecar = await MediaSidecarImport.ReadAsync(sidecarPath, CancellationToken.None);
         Assert.Equal(new[] { "landscape", "night" }, importedSidecar.Tags);
-        Assert.True(Volatile.Read(ref local.DiskRead) - beforeSidecar >= sidecarBytes.Length);
+        Assert.Equal(sidecarBytes.LongLength, Volatile.Read(ref local.DiskRead) - beforeSidecar);
     }
 
     [Fact]
@@ -383,14 +389,16 @@ public sealed class MediaDiskReadMeteringTests
             Assert.Equal(0, raw.Position);
             Assert.True(File.Exists(copy.Path));
         }
-        Assert.True(Volatile.Read(ref local.DiskRead) - beforeRaw >= payload.Length);
+        Assert.Equal(payload.LongLength, Volatile.Read(ref local.DiskRead) - beforeRaw);
 
         // An already-metered stream (such as GalleryVideoPlayer's stream) must not be double-counted.
         SourceCounters isolated = new();
         await using FileStream second = File.OpenRead(path);
         await using GalleryDiskReadStream metered = new(second, isolated, leaveOpen: true);
+        long beforeMetered = Volatile.Read(ref local.DiskRead);
         using VerifiedVideoFile secondCopy = await VideoNativeInput.MaterializeAsync(metered, "clip.webm", CancellationToken.None);
-        Assert.Equal(payload.Length, Volatile.Read(ref isolated.DiskRead));
+        Assert.Equal(payload.LongLength, Volatile.Read(ref isolated.DiskRead));
+        Assert.Equal(0L, Volatile.Read(ref local.DiskRead) - beforeMetered);
         Assert.Equal(0, metered.Position);
     }
 

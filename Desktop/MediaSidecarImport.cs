@@ -26,12 +26,12 @@ internal sealed record MediaSidecarImport(IReadOnlyList<string> Tags, bool IsXmp
         if (length > (xmp ? DigiKamXmpCodec.MaxPayloadBytes : PassiveSidecarCodec.MaxPayloadBytes))
             throw new InvalidDataException("The selected sidecar exceeds its size limit.");
         byte[] content = new byte[(int)length];
-        int read = await file.ReadAtLeastAsync(content, content.Length, throwOnEndOfStream: false, token).ConfigureAwait(false);
-        GalleryDiskReadStream.Count(read);
+        // The adapter is the sole accounting point, including partial reads and the EOF probe.
+        using GalleryDiskReadStream input = new(file, leaveOpen: true);
+        int read = await input.ReadAtLeastAsync(content, content.Length, throwOnEndOfStream: false, token).ConfigureAwait(false);
         if (read < content.Length) throw new EndOfStreamException();
         byte[] end = new byte[1];
-        int extra = await file.ReadAsync(end, token).ConfigureAwait(false);
-        GalleryDiskReadStream.Count(extra);
+        int extra = await input.ReadAsync(end, token).ConfigureAwait(false);
         if (extra != 0)
             throw new InvalidDataException("The selected sidecar changed while reading.");
         if (xmp)
