@@ -69,11 +69,13 @@ public sealed class WorkspaceControlThemeTests
                 var label = Assert.IsAssignableFrom<TextBlock>(Part<ContentPresenter>(button, "PART_ContentPresenter").Child);
                 var state = (IPseudoClasses)button.Classes;
                 state.Set(":pointerover", false);
+                Settle(dialog);
                 Assert.False(IsUnderlined(label));
                 state.Set(":pointerover", true);
+                Settle(dialog);
                 Assert.True(IsUnderlined(label));
                 button.IsEnabled = false;
-                state.Set(":pointerover", true);
+                Settle(dialog);
                 Assert.False(IsUnderlined(label));
             }
         }

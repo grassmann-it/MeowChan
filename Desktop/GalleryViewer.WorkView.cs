@@ -123,7 +123,7 @@ internal sealed partial class GalleryViewer
         WorkViewElement.SetId(_slideshowStatus, "gallery.status.slideshow"); Mark(_slideshowStatus);
         WorkViewElement.SetId(_overlayFallbackNotice, "gallery.status.overlay-fallback"); Mark(_overlayFallbackNotice);
         WorkViewElement.SetId(_favoriteConfirmPanel, "gallery.favorite.confirm"); Mark(_favoriteConfirmPanel);
-        // The scope line is registered first in the constructor (its gate runs before this method); the transport when the player exists.
+        // The scope line gets its id at the start of the constructor; the transport is registered when the player exists.
         Mark(_scope);
     }
 
