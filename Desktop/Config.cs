@@ -2962,6 +2962,7 @@ namespace MeowChan
                 DisableEffectsOnBatteryOrRemoteDesktop = DisableEffectsOnBatteryOrRemoteDesktop,
                 UserThemes = UserThemes,
                 ThemeOverrides = ThemeOverrides,
+                PersonalAppearance = PersonalAppearance,
                 ThemeManifestKiB = ThemeManifestKiB,
                 ThemeTokenEntries = ThemeTokenEntries,
                 ThemePackMiB = ThemePackMiB,
@@ -3387,6 +3388,7 @@ namespace MeowChan
             ArchiveMediaTiles = source.ArchiveMediaTiles;
             ArchiveThreadLayout = source.ArchiveThreadLayout;
             ReadingFontSize = source.ReadingFontSize;
+            PersonalAppearance = source.PersonalAppearance;
             ReaderPostWidth = source.ReaderPostWidth;
             VideoAutoplay = source.VideoAutoplay;
             VideoStartMuted = source.VideoStartMuted;
@@ -3743,6 +3745,7 @@ namespace MeowChan
             DisableEffectsOnBatteryOrRemoteDesktop = source.DisableEffectsOnBatteryOrRemoteDesktop;
             UserThemes = source.UserThemes;
             ThemeOverrides = source.ThemeOverrides;
+            PersonalAppearance = source.PersonalAppearance;
             ThemeManifestKiB = source.ThemeManifestKiB;
             ThemeTokenEntries = source.ThemeTokenEntries;
             ThemePackMiB = source.ThemePackMiB;

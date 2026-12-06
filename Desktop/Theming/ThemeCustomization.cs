@@ -169,6 +169,32 @@ internal static class ThemeCustomization
         }
     }
 
+    /// <summary>The legacy reader size choice that a profile without a personal size uses.</summary>
+    internal const string DefaultReadingFontSize = "Normal";
+
+    /// <summary>
+    /// TS-11 migration of <c>ReadingFontSize</c>: Small/Normal/Large map to 13/15/18 DIP exactly as before; a personal size
+    /// (<see cref="PersonalAppearance.ReaderFontDip"/>, 11-24) replaces them.
+    /// </summary>
+    internal static double EffectiveReaderFontDip(string? legacy, int? personalDip) => personalDip is { } dip
+        ? Math.Clamp(dip, PersonalAppearance.ReaderFontDipMinimum, PersonalAppearance.ReaderFontDipMaximum)
+        : legacy switch { "Small" => 13, "Large" => 18, _ => 15 };
+
+    /// <summary>
+    /// The personal part of the resolution order for shape and density: a personal value replaces the one in <paramref name="overrides"/>;
+    /// nothing personal leaves it untouched. Never reads the theme, so the result is the same for every theme.
+    /// </summary>
+    internal static PersonalDesignOverrides WithAppearance(PersonalDesignOverrides overrides, PersonalAppearance appearance)
+    {
+        ArgumentNullException.ThrowIfNull(overrides);
+        ArgumentNullException.ThrowIfNull(appearance);
+        return overrides with
+        {
+            ShapeScale = appearance.ShapePercent / 100d ?? overrides.ShapeScale,
+            DensityScale = appearance.DensityPercent / 100d ?? overrides.DensityScale,
+        };
+    }
+
     internal static Color White { get; } = Color.FromArgb(255, 255, 255, 255);
     internal static Color Black { get; } = Color.FromArgb(255, 0, 0, 0);
 
