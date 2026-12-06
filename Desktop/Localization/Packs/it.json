@@ -4273,6 +4273,7 @@
     "media.selection.tag.noneChosen": "Spunta prima almeno un’occorrenza.",
     "archive.media.selection.name": "Selezione nella scheda dei media",
     "archive.media.selection.help": "{0}+clic aggiunge un file, Maiusc+clic o Maiusc+frecce selezionano un intervallo, {1} seleziona tutto, Esc annulla la selezione. Il menu contestuale agisce sul file con il focus; le sue azioni di selezione agiscono su tutti i file selezionati.",
+    "archive.media.selection.quickView": "Premi {0} per aprire un’anteprima rapida del file selezionato.",
     "media.group.favorite.all": "Preferito: tutti",
     "media.group.favorite.some": "Preferito: alcuni",
     "media.group.favorite.none": "Preferito: nessuno",

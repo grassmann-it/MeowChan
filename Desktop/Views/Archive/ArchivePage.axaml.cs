@@ -854,7 +854,6 @@ public partial class ArchivePage : UserControl
         RefreshArchiveButton.IsEnabled = readReady;
         PreviousThreadsButton.IsEnabled = readReady && _listOffset > 0;
         NextThreadsButton.IsEnabled = readReady && _listOffset + _archivePageSize < _listTotal;
-        PreviewArchiveMediaButton.IsEnabled = ready && SelectedMediaRow() != null;
         ArchiveOpenGallery.IsEnabled = ready && _selectedThread != null;
         ArchiveReadPosts.IsEnabled = CanExpandReader;
         ArchiveResultsGallery.IsEnabled = ready && _listTotal > 0;
@@ -1190,12 +1189,6 @@ public partial class ArchivePage : UserControl
             return result;
         }
         finally { bitmap?.Dispose(); }
-    }
-
-    private async void OnPreviewClick(object? sender, RoutedEventArgs e)
-    {
-        if (_ended || _busy || !_available || SelectedMediaRow() is not ArchiveAssetRow row) return;
-        await OpenAssetGalleryAsync(row, sender as Control);
     }
 
     private void ClosePreview()

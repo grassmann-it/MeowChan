@@ -683,7 +683,7 @@ internal static class ReaderNavigationOverlayChecks
             .Select(control => Bounds(control, window).Intersect(visibleViewport)).ToArray();
         string[] controlNames = { "ArchiveMediaLayoutTiles", "ArchiveMediaLayoutTable", "ArchiveMediaColumnsButton",
             "ArchiveFavoritesFilter", "ArchiveRatingFilter", "ArchiveMediaSort", "ArchiveVersionScope",
-            "ArchiveEditRatingButton", "PreviewArchiveMediaButton" };
+            "ArchiveEditRatingButton", "ArchiveManageRatingsButton" };
         // A control the bar moved under "More" is detached while the popup is closed (and keeps a stale IsEffectivelyVisible); only
         // the controls on the bar take part in the viewport geometry, the others are checked as "on the bar or under More" below.
         var controls = controlNames.Select(name => page.FindControl<Control>(name))
@@ -712,8 +712,8 @@ internal static class ReaderNavigationOverlayChecks
         }
         // WV3: on the bar, or under the media actions' More where the view (Barebones) or the width moved them.
         Require(ReaderWorkViewChecks.OnBarOrUnderMore(page, "ArchiveEditRatingButton")
-            && ReaderWorkViewChecks.OnBarOrUnderMore(page, "PreviewArchiveMediaButton"),
-            "Small reader media tab lost its rating or preview actions.");
+            && ReaderWorkViewChecks.OnBarOrUnderMore(page, "ArchiveManageRatingsButton"),
+            "Small reader media tab lost an action for saved ratings.");
         foreach (string bar in new[] { "ReaderMediaTools", "ReaderMediaActions" })
             ReaderWorkViewChecks.RequireOverflowFollowsPolicy(page, page.FindControl<ActionToolBar>(bar)!, () => bar + " on the small media tab");
         for (int first = 0; first < controls.Length; first++)

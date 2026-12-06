@@ -40,7 +40,7 @@ public sealed class SavedMediaReaderTests
 {
     private static readonly ResourceId ThreadId = new("fixture", "g", "42");
     private static readonly ResourceId NextThreadId = new("fixture", "g", "50");
-    private static readonly string[] FooterActions = ["ArchiveEditRatingButton", "PreviewArchiveMediaButton", "ArchiveManageRatingsButton"];
+    private static readonly string[] FooterActions = ["ArchiveEditRatingButton", "ArchiveManageRatingsButton"];
 
     [Fact]
     public void NavigationModesFollowTheReaderTabAndAutoRevealsThenHides() => RunWithShell(async (page, window, host, _) =>
@@ -379,35 +379,39 @@ public sealed class SavedMediaReaderTests
         Assert.Equal("42", page.CurrentReaderPostId);
     });
 
-    [Fact]
-    public void FooterPreviewReturnsKeyboardFocusToTheRevisionItOpened() => CheckFooterPreviewFocus();
-
-    internal static void CheckFooterPreviewFocus(Action<ActionToolBar, Button>? reduce = null) => RunWithShell(async (page, window, _, _) =>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public void SavedMediaGalleryReturnsFocusToTheRevisionItOpened(bool tilesShown, bool quickView) => RunWithShell(async (page, window, _, _) =>
     {
         page.ArchiveColumnModePreference = WorkViewSetting.AdvancedName;
+        page.MediaTilesPreference = tilesShown;
         SelectTab(window, ById<TabItem>(window, "ArchiveMediaTab"));
         ListBox tiles = ById<ListBox>(window, "ArchiveMediaTiles");
-        ArchiveAssetRow row = tiles.Items.OfType<ArchiveAssetRow>().Single(item => !item.Asset.IsCurrent);
-        Control lead = Assert.IsAssignableFrom<Control>(tiles.ContainerFromItem(row));
-        Click(window, lead);
-        Button preview = VisibleById<Button>(window, "PreviewArchiveMediaButton");
-        if (reduce == null) Click(window, preview);
-        else
-        {
-            Assert.False(preview.Focusable);
-            reduce(ById<ActionToolBar>(window, "ReaderMediaActions"), preview);
-            // A reduced command invokes the original action while its toolbar presentation is closed.
-            preview.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        }
-        await BooruTestSupport.WaitAsync(() => window.GetVisualDescendants().OfType<GalleryViewer>()
-            .Any(viewer => viewer.IsEffectivelyVisible && viewer.CurrentEntry?.Asset.AssetId == row.Asset.AssetId), "the selected revision in the gallery");
+        RowFocusDataGrid table = ById<RowFocusDataGrid>(window, "ArchiveMediaGrid");
+        ArchiveAssetRow row = ShownRows(page, tilesShown).Single(item => !item.Asset.IsCurrent);
+        if (tilesShown) Click(window, Assert.IsAssignableFrom<Control>(tiles.ContainerFromItem(row)));
+        else SelectTableRow(window, table, row);
+
+        Assert.Null(page.FindControl<Button>("PreviewArchiveMediaButton"));
+        Button gallery = page.FindControl<Button>("ArchiveMediaSelectionGallery")!;
+        Assert.True(gallery.IsEffectivelyVisible && gallery.IsEnabled);
+        if (quickView) PressKey(window, PhysicalKey.Space);
+        else Click(window, gallery);
+
+        ContentControl host = window.FindControl<ContentControl>("GalleryHost")!;
+        await BooruTestSupport.WaitAsync(() => host.IsEffectivelyVisible && host.Content is GalleryViewer viewer
+            && viewer.CurrentEntry?.Asset.AssetId == row.Asset.AssetId && viewer.Filmstrip.Count == 1,
+            "the selected revision as the only item in the gallery");
         PressKey(window, PhysicalKey.Escape);
         await BooruTestSupport.WaitAsync(() =>
         {
             Layout(window);
-            return tiles.ContainerFromItem(row) is Control restored && restored.IsFocused;
-        }, "keyboard focus on the saved media tile after closing the gallery");
-        Assert.Same(row, tiles.SelectedItem);
+            return tilesShown ? tiles.ContainerFromItem(row) is Control restored && restored.IsFocused
+                : table.IsKeyboardFocusWithin && ReferenceEquals(table.CurrentRowItem, row);
+        }, "keyboard focus on the saved revision after closing the gallery");
+        Assert.Same(row, Assert.Single(page.SelectedMediaRows()));
     });
 
     [Fact]
@@ -1298,9 +1302,9 @@ public sealed class SavedMediaReaderTests
         ListBox tiles = ById<ListBox>(window, "ArchiveMediaTiles");
         Click(window, Assert.IsAssignableFrom<Control>(tiles.ContainerFromIndex(0)));
         Button[] actions = bar.Items.OfType<Button>().ToArray();
-        Button preview = ById<Button>(window, "PreviewArchiveMediaButton");
         Button manage = ById<Button>(window, "ArchiveManageRatingsButton");
-        Assert.True(preview.IsEnabled);
+        Assert.Equal(FooterActions, actions.Select(action => action.Name));
+        Assert.True(manage.IsEnabled);
         Assert.All(actions, action => Assert.False(action.Focusable || action.IsTabStop));
 
         bar.Width = bar.MoreWidth();

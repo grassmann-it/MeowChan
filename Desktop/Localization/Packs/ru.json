@@ -4540,6 +4540,7 @@
     "media.selection.tag.noneChosen": "Сначала отметьте хотя бы одно вхождение.",
     "archive.media.selection.name": "Выделение на вкладке «Медиа»",
     "archive.media.selection.help": "{0}+щелчок добавляет файл, Shift+щелчок или Shift+стрелки выделяют диапазон, {1} выделяет всё, Esc снимает выделение. Контекстное меню действует на файл в фокусе; его действия над выделением действуют на все выделенные файлы.",
+    "archive.media.selection.quickView": "Нажмите {0}, чтобы быстро просмотреть выбранный файл.",
     "media.group.favorite.all": "Избранное: все",
     "media.group.favorite.some": "Избранное: некоторые",
     "media.group.favorite.none": "Избранное: нет",

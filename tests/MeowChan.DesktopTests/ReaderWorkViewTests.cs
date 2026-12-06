@@ -214,7 +214,7 @@ public sealed class ReaderWorkViewTests
             ("reader.media.version-scope", Presence.Overflow, Presence.Overflow, Presence.Direct),
             ("reader.media.thread-media-menu", Presence.Overflow, Presence.Direct, Presence.Direct),
             ("reader.media.edit-rating", Presence.Overflow, Presence.Direct, Presence.Direct),
-            ("reader.media.preview", Presence.Overflow, Presence.Direct, Presence.Direct),
+            ("reader.media.manage-ratings", Presence.Overflow, Presence.Overflow, Presence.Direct),
         ];
         foreach (var row in matrix)
         {

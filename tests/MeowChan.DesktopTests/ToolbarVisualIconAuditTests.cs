@@ -196,7 +196,7 @@ public sealed class ToolbarVisualIconAuditTests
             Audit(Bar(page, "ReaderToolbar"), "ArchiveOpenGallery", "ReaderFindOpen", "ReaderTagsOpen");
             ActionToolBar mediaTools = Bar<ActionToolBar>(page, "ReaderMediaTools");
             Audit(mediaTools, "ArchiveMediaLayoutTiles", "ArchiveMediaLayoutTable");
-            Audit(Bar(page, "ReaderMediaActions"), "PreviewArchiveMediaButton");
+            Audit(Bar(page, "ReaderMediaActions"), "ArchiveEditRatingButton", "ArchiveManageRatingsButton");
 
             page.ArchiveColumnModePreference = WorkView.Barebones.ToSetting();
             Settle(window);

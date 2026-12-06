@@ -10,6 +10,7 @@ using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Gallery;
 using MeowChan.Interfaces;
 
@@ -382,7 +383,19 @@ public partial class ArchivePage
     {
         if (e.Handled || !_available || _ended || _lifetime.IsCancellationRequested || _busy || IsReaderDialogOpen || sender is not Control list) return;
         if (TryRouteFavoriteKey(list, e) || TryRouteArchiveMediaShortcut(list, e)) return;
-        if (!MeowChan.Desktop.Commands.CommandBindings.Matches(e, "gallery.open") || !MainWindow.IsListCommandSource(e.Source, list)) return;
+        if (!MainWindow.IsListCommandSource(e.Source, list)) return;
+        if (!ShortcutService.IsCapturing && IsReaderMediaGesture(e, ShortcutService.Current))
+        {
+            if (!MediaSelectionReady || _obscuredByGallery || !ReferenceEquals(list, VisibleMediaList) || OpenMediaGallery == null
+                || !CommandRouter.IsRoutingContextActive(list, e.Source) || SelectedMediaRow() is not { } selected) return;
+            e.Handled = true;
+            await OpenActions.RunAsync(() => OpenAssetGalleryAsync(selected, e.Source as Control, [selected],
+                () => MediaSelectionReady && !_obscuredByGallery && ReferenceEquals(list, VisibleMediaList)
+                    && ReferenceEquals(SelectedMediaRow(), selected)),
+                "archive.media.open");
+            return;
+        }
+        if (!CommandBindings.Matches(e, "gallery.open")) return;
         ArchiveAssetRow? row = (e.Source as Visual)?.GetSelfAndVisualAncestors().OfType<Control>()
             .Select(control => control.DataContext).OfType<ArchiveAssetRow>().FirstOrDefault() ?? SelectedMediaRow();
         if (row == null) return;

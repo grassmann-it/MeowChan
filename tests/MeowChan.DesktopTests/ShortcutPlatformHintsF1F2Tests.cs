@@ -212,6 +212,7 @@ public sealed class ShortcutPlatformHintsF1F2Tests : IDisposable
             }
             Assert.Contains("⌫ / ⌦", macKeysHelp, StringComparison.Ordinal);
             Assert.Contains("⌥↓", macAdmission, StringComparison.Ordinal);
+            Assert.Contains(Texts.T("archive.media.selection.quickView", "␣"), macArchiveHelp, StringComparison.Ordinal);
             Assert.DoesNotContain("F6", macAdmission, StringComparison.Ordinal);
             foreach (string cmdText in new[] { macKeysHelp, macCardHint, macTagMerge, macMediaHowTo, macArchiveHelp, macFooterHelp, macBooru })
                 Assert.Contains("⌘", cmdText, StringComparison.Ordinal);

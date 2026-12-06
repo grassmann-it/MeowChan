@@ -353,7 +353,7 @@ public partial class ArchivePage
         ArchiveMediaSelectionStatus.Text = ArchiveMediaSelection.Status(count);
         bool ready = MediaSelectionReady;
         ArchiveMediaSelectionGallery.IsVisible = count == 1 && OpenMediaGallery != null;
-        ArchiveMediaSelectionGallery.Content = count == 1 ? CommandCatalog.Label("gallery.open") : Texts.T("media.selection.gallery");
+        ArchiveMediaSelectionGallery.Content = Texts.T(count == 1 ? "media.selection.openGallery" : "media.selection.gallery");
         ArchiveMediaSelectionQueue.IsVisible = count > 1 && AddToTagQueue != null;
         _readerMediaSelectionMenu.IsEnabled = ready;
         IconButtons.Apply(_readerMediaSelectionMenu, "more-horizontal", ReaderMediaSelectionMenuName(count));

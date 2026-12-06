@@ -4315,6 +4315,7 @@
     "media.selection.tag.noneChosen": "请先至少勾选一个出现位置。",
     "archive.media.selection.name": "媒体选项卡中的选择",
     "archive.media.selection.help": "{0}+单击添加一个文件，Shift+单击或 Shift+方向键选择一个范围，{1} 全选，Esc 清除选择。上下文菜单作用于获得焦点的文件；其中的选择操作作用于所有已选文件。",
+    "archive.media.selection.quickView": "按{0}快速查看所选文件。",
     "media.group.favorite.all": "收藏：全部",
     "media.group.favorite.some": "收藏：部分",
     "media.group.favorite.none": "收藏：无",

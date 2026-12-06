@@ -1,9 +1,11 @@
 using System.Runtime.CompilerServices;
 using Avalonia.Controls;
 using Avalonia.Controls.Notifications;
+using Avalonia.Interactivity;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.WorkViews;
 
 namespace MeowChan.DesktopTests;
 
@@ -101,15 +103,29 @@ public sealed class A11ySollteTests : IDisposable
     [InlineData(true, true)]
     [InlineData(true, false)]
     public void AReducedMediaActionReturnsFocusToTheSelectedRevision(bool omitted, bool moreVisible) =>
-        SavedMediaReaderTests.CheckFooterPreviewFocus((bar, preview) =>
+        SavedMediaReaderTests.Run((page, window) =>
         {
+            page.ArchiveColumnModePreference = WorkViewSetting.AdvancedName;
+            page.MediaTilesPreference = true;
+            int calls = 0;
+            page.ManageMediaRatingsAsync = () => { calls++; return Task.CompletedTask; };
+            ListBox tiles = page.FindControl<ListBox>("ArchiveMediaTiles")!;
+            ArchiveAssetRow selected = tiles.Items.OfType<ArchiveAssetRow>().Single(row => !row.Asset.IsCurrent);
+            tiles.SelectedItem = selected;
+            ActionToolBar bar = page.FindControl<ActionToolBar>("ReaderMediaActions")!;
+            Button manage = page.FindControl<Button>("ArchiveManageRatingsButton")!;
             // FOK review §1: “Fokus beim Klick bzw. nach Dialogschluss auf das Leitelement zurückgeben.”
-            ActionToolBar.SetOmitted(preview, omitted);
+            Assert.False(manage.Focusable);
+            ActionToolBar.SetOmitted(manage, omitted);
             bar.Width = moreVisible ? 64 : 1600;
-            TopLevel.GetTopLevel(bar)!.UpdateLayout();
-            Assert.Contains(preview, omitted ? bar.OmittedHost.Children : bar.OverflowHost!.Children);
+            window.UpdateLayout();
+            Assert.Contains(manage, omitted ? bar.OmittedHost.Children : bar.OverflowHost!.Children);
             Assert.Equal(moreVisible, bar.More!.IsEffectivelyVisible);
             Assert.False(bar.More.IsChecked == true);
+            manage.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(1, calls);
+            Assert.Same(selected, tiles.SelectedItem);
+            Assert.True(Assert.IsAssignableFrom<Control>(tiles.ContainerFromItem(selected)).IsFocused);
         });
 
     private static string Source(string relative, [CallerFilePath] string file = "") =>

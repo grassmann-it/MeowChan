@@ -4315,6 +4315,7 @@
     "media.selection.tag.noneChosen": "먼저 위치를 하나 이상 체크하세요.",
     "archive.media.selection.name": "미디어 탭의 선택 항목",
     "archive.media.selection.help": "{0}+클릭으로 파일 추가, Shift+클릭 또는 Shift+화살표 키로 범위 선택, {1}(으)로 모두 선택, Esc로 선택을 해제합니다. 컨텍스트 메뉴는 포커스된 파일에 작동하며, 메뉴의 선택 동작은 선택한 모든 파일에 작동합니다.",
+    "archive.media.selection.quickView": "선택한 파일을 빠르게 보려면 {0} 키를 누르세요.",
     "media.group.favorite.all": "즐겨찾기: 모두",
     "media.group.favorite.some": "즐겨찾기: 일부",
     "media.group.favorite.none": "즐겨찾기: 없음",

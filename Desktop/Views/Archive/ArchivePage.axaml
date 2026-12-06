@@ -999,7 +999,6 @@
                                                         </Style>
                                                     </desktop:ActionToolBar.Styles>
                                                     <Button x:Name="ArchiveEditRatingButton" AutomationProperties.AutomationId="ArchiveEditRatingButton" Classes="reader-media-footer-action" wv:WorkViewElement.Id="reader.media.edit-rating" IsEnabled="False" Click="OnEditMediaRatingClick" />
-                                                    <Button x:Name="PreviewArchiveMediaButton" AutomationProperties.AutomationId="PreviewArchiveMediaButton" wv:WorkViewElement.Id="reader.media.preview" Tag="archive.preview" Classes="localized reader-media-footer-action" Click="OnPreviewClick" />
                                                     <Button x:Name="ArchiveManageRatingsButton" AutomationProperties.AutomationId="ArchiveManageRatingsButton" Classes="reader-media-footer-action" wv:WorkViewElement.Id="reader.media.manage-ratings" Click="OnManageMediaRatingsClick" />
                                                 </desktop:ActionToolBar>
                                             </Grid>

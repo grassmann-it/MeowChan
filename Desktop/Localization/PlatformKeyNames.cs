@@ -66,7 +66,8 @@ internal static class PlatformKeyNames
     internal static string ArchiveMediaSelectionHelp(ShortcutPlatform? platform = null, EffectiveShortcutBindings? bindings = null)
     {
         ShortcutPlatform p = platform ?? EffectiveShortcutBindings.CurrentPlatform;
-        return Texts.T("archive.media.selection.help", Primary(p), SelectAllGesture(p, bindings));
+        return Texts.T("archive.media.selection.help", Primary(p), SelectAllGesture(p, bindings)) + " "
+            + Texts.T("archive.media.selection.quickView", new ShortcutGesture("Space", []).Display(p));
     }
 
     internal static string FooterShortcutsHelp(ShortcutPlatform? platform = null)

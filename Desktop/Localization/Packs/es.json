@@ -4519,6 +4519,7 @@
     "media.selection.tag.noneChosen": "Marque primero al menos una aparición.",
     "archive.media.selection.name": "Selección en la pestaña Medios",
     "archive.media.selection.help": "{0}+clic añade un archivo, Mayús+clic o Mayús+flechas seleccionan un rango, {1} selecciona todo, Esc borra la selección. El menú contextual actúa sobre el archivo enfocado; sus acciones de selección actúan sobre todos los archivos seleccionados.",
+    "archive.media.selection.quickView": "Pulsa {0} para ver una vista rápida del archivo seleccionado.",
     "media.group.favorite.all": "Favorito: todos",
     "media.group.favorite.some": "Favorito: algunos",
     "media.group.favorite.none": "Favorito: ninguno",
