@@ -1,6 +1,5 @@
 using System.Security.Cryptography;
 using System.Text.Json;
-using MeowChan.Http;
 using MeowChan.Persistence;
 using MeowChan.PluginHost.Activation;
 using MeowChan.PluginHost.Contracts;
@@ -974,8 +973,8 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
         await using FileStream stream = new(file, FileMode.Open, FileAccess.Read, FileShare.Read);
         if (stream.Length > limit) throw new IOException("Plugin state backup size limit exceeded.");
         byte[] bytes = new byte[checked((int)stream.Length)];
-        await stream.ReadExactlyAsync(bytes, token).ConfigureAwait(false);
-        if (bytes.Length > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, bytes.Length);
+        try { await stream.ReadExactlyAsync(bytes, token).ConfigureAwait(false); }
+        finally { RegularProfileFile.CountLocalDiskRead(stream.Position); }
         return bytes;
     }
 
@@ -1068,8 +1067,8 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                 await using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                 if (stream.Length > MaximumStoreBytes) throw new JsonException("Store size limit exceeded.");
                 bytes = new byte[checked((int)stream.Length)];
-                await stream.ReadExactlyAsync(bytes, cancellationToken).ConfigureAwait(false);
-                if (bytes.Length > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, bytes.Length);
+                try { await stream.ReadExactlyAsync(bytes, cancellationToken).ConfigureAwait(false); }
+                finally { RegularProfileFile.CountLocalDiskRead(stream.Position); }
             }
             catch (FileNotFoundException) { return new(Empty(), [], [], []); }
             catch (DirectoryNotFoundException) { return new(Empty(), [], [], []); }

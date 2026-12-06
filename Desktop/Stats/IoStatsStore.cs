@@ -96,7 +96,8 @@ internal sealed class IoStatsStore
         {
             if (stream.Length > MaximumFileBytes) { error = "file larger than " + MaximumFileBytes / (1024 * 1024) + " MiB"; return false; }
             bytes = new byte[stream.Length];
-            stream.ReadExactly(bytes);
+            try { stream.ReadExactly(bytes); }
+            finally { RegularProfileFile.CountLocalDiskRead(stream.Position); }
         }
         try
         {

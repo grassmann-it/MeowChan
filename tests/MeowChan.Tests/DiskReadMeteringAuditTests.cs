@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using MeowChan.Downloader;
 using MeowChan.Http;
 using MeowChan.Interfaces;
+using MeowChan.Lifecycle;
 using MeowChan.Persistence;
 using MeowChan.Storage;
 
@@ -419,6 +420,87 @@ public sealed class DiskReadMeteringAuditTests
     }
 
     [Fact]
+    public async Task ManagedMediaCountsOnlyTheFileImportPassAndStoredBlobBeforeMemoryReads()
+    {
+        using TempDirectory temp = new();
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        lease.Admission.CompleteStartup();
+        using ProfileAdmissionToken admission = lease.Admission.EnterOrdinaryWriter();
+        ManagedMediaStore store = new(lease);
+        byte[] original = ManagedMediaBmpCodecTests.Bmp(topDown: true);
+        string path = Path.Combine(temp.Path, "input.bmp");
+        await File.WriteAllBytesAsync(path, original);
+        string digest = Convert.ToHexString(SHA256.HashData(original));
+        SourceCounters local = TransferMeter.For(TransferMeter.LocalKey);
+        using FileStream input = File.OpenRead(path);
+
+        long before = Volatile.Read(ref local.DiskRead);
+        ManagedMediaEntry item = await store.ImportAsync(input, "input.bmp", "image/bmp", original.Length, digest, admission);
+        long identityBytes = new FileInfo(Path.Combine(temp.Path, ProfileInstanceIdentity.FileName)).Length;
+        Assert.Equal(identityBytes + original.LongLength, Volatile.Read(ref local.DiskRead) - before);
+        var compressed = Assert.IsType<ManagedMediaEntry>((await store.CompressAsync(item.Id, item.Revision, admission)).Entry);
+        Assert.True(compressed.StoredLength < original.Length);
+
+        before = Volatile.Read(ref local.DiskRead);
+        await using Stream opened = await store.OpenOriginalAsync(compressed.Id, compressed.Revision);
+        Assert.Equal(identityBytes + compressed.StoredLength, Volatile.Read(ref local.DiskRead) - before);
+        using MemoryStream destination = new();
+        await opened.CopyToAsync(destination);
+        Assert.Equal(original, destination.ToArray());
+        Assert.Equal(identityBytes + compressed.StoredLength, Volatile.Read(ref local.DiskRead) - before);
+    }
+
+    [Fact]
+    public async Task IncompleteManagedImportStillCountsTheBytesItRead()
+    {
+        using TempDirectory temp = new();
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        lease.Admission.CompleteStartup();
+        using ProfileAdmissionToken admission = lease.Admission.EnterOrdinaryWriter();
+        ManagedMediaStore store = new(lease);
+        byte[] bytes = [1, 2, 3];
+        string path = Path.Combine(temp.Path, "truncated.png");
+        await File.WriteAllBytesAsync(path, bytes);
+        using FileStream input = File.OpenRead(path);
+        SourceCounters local = TransferMeter.For(TransferMeter.LocalKey);
+        long before = Volatile.Read(ref local.DiskRead);
+        await Assert.ThrowsAsync<EndOfStreamException>(() => store.ImportAsync(input, "truncated.png", "image/png", 4,
+            Convert.ToHexString(SHA256.HashData(bytes)), admission));
+        Assert.Equal(bytes.LongLength, Volatile.Read(ref local.DiskRead) - before);
+    }
+
+    [Fact]
+    public void AtomicRecoveryCopiesAttributeThePreservedDocumentOnce()
+    {
+        using TempDirectory temp = new();
+        string path = Path.Combine(temp.Path, "profile.json");
+        byte[] original = new byte[256 * 1024];
+        File.WriteAllBytes(path, original);
+        SourceCounters local = TransferMeter.For(TransferMeter.LocalKey);
+        long before = Volatile.Read(ref local.DiskRead);
+        string sidecar = AtomicJsonFile.PreserveFile(path);
+        Assert.Equal(original.LongLength, Volatile.Read(ref local.DiskRead) - before);
+        Assert.Equal(original, File.ReadAllBytes(sidecar));
+        Assert.Equal(original, File.ReadAllBytes(path));
+    }
+
+    [Fact]
+    public async Task MeasurementWithoutLimiterCountsOriginalAndManifestPasses()
+    {
+        using TempDirectory directory = new();
+        using StubImageBoard board = new();
+        byte[] payload = [1, 2, 3, 4];
+        using MemoryStream source = new(payload);
+        await new MediaStore().CommitAsync(CreateItem(board, directory.Path, "probe", payload), source, CancellationToken.None);
+        long length = new FileInfo(Path.Combine(directory.Path, MediaStore.ManifestFileName)).Length;
+        using var reads = IntegrityReadMeter.Measure();
+        var snapshot = await MediaAssetReader.OpenBudgetedAsync(directory.Path, CancellationToken.None);
+        Assert.Equal(length, reads.Bytes);
+        await using Stream verified = await snapshot.OpenVerifiedReadAsync(Assert.Single(snapshot.GetPage()).AssetId);
+        Assert.Equal(length + payload.Length, reads.Bytes);
+    }
+
+    [Fact]
     public async Task PersistenceDocumentsAndStoresCountLocalDiskRead()
     {
         using TempDirectory directory = new();
@@ -426,12 +508,12 @@ public sealed class DiskReadMeteringAuditTests
         string pad = new(' ', 256 * 1024);
         SourceCounters local = TransferMeter.For(TransferMeter.LocalKey);
 
-        // RegularProfileFile opt-in read counts local disk bytes.
+        // RegularProfileFile counts local disk bytes by default.
         string rawDoc = Path.Combine(directory.Path, "bounded.txt");
         File.WriteAllText(rawDoc, pad);
         long rawLen = new FileInfo(rawDoc).Length;
         long beforeBounded = Volatile.Read(ref local.DiskRead);
-        byte[]? bounded = RegularProfileFile.ReadBoundedBytes(rawDoc, 512 * 1024, countDiskRead: true);
+        byte[]? bounded = RegularProfileFile.ReadBoundedBytes(rawDoc, 512 * 1024);
         Assert.NotNull(bounded);
         Assert.Equal(rawLen, bounded!.Length);
         Assert.True(Volatile.Read(ref local.DiskRead) - beforeBounded >= rawLen);

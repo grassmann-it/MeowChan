@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Gallery;
 using MeowChan.Persistence;
 using MeowChan.Storage;
 using Microsoft.Data.Sqlite;
@@ -129,8 +130,10 @@ internal sealed class ManagedMediaStore(ProfileLease lease, Func<long>? reserveB
         if (expectedLength is < 1 or > MaximumPayloadBytes || !IsDigest(expectedSha256) || operationId == Guid.Empty)
             throw new InvalidDataException("The managed import lacks a valid bounded original.");
         byte[] bytes = new byte[(int)expectedLength];
-        await original.ReadExactlyAsync(bytes, token).ConfigureAwait(false);
-        if (await original.ReadAsync(new byte[1], token).ConfigureAwait(false) != 0)
+        using GalleryDiskReadStream? metered = GalleryDiskReadStream.TryWrapFile(original);
+        Stream input = metered ?? original;
+        await input.ReadExactlyAsync(bytes, token).ConfigureAwait(false);
+        if (await input.ReadAsync(new byte[1], token).ConfigureAwait(false) != 0)
             throw new InvalidDataException("The managed import length changed.");
         VerifyBytes(bytes, expectedLength, expectedSha256, token);
         string hash = expectedSha256.ToLowerInvariant();
@@ -360,7 +363,10 @@ internal sealed class ManagedMediaStore(ProfileLease lease, Func<long>? reserveB
         using SqliteCommand command = Command(db, tx, "SELECT " + Columns + ",payload FROM managed_media WHERE id=$id", ("$id", Id(id)));
         using SqliteDataReader row = command.ExecuteReader();
         ManagedMediaEntry entry = RequireEntry(row.Read() ? ReadEntry(row) : null, revision, trashed: false);
-        return new(entry, row.GetFieldValue<byte[]>(11));
+        byte[] bytes = row.GetFieldValue<byte[]>(11);
+        // Attribute the stored BLOB once, not the decoded in-memory original or SQLite page overhead.
+        RegularProfileFile.CountLocalDiskRead(bytes.LongLength);
+        return new(entry, bytes);
     }
 
     private static byte[] Unpack(Payload payload, CancellationToken token)

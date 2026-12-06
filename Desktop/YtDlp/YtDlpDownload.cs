@@ -314,7 +314,8 @@ internal static class YtDlpDownload
                 if (!string.Equals(entry, path, comparison)) throw NoVideo();
             using FileStream stream = ManualImportPlanner.OpenSource(path);
             if (stream.Length > maximumBytes) throw new YtDlpImportException(YtDlpImportError.TooLarge);
-            if (!YtDlpVideoValidation.IsCompleteVideo(stream, extension.ToLowerInvariant())) throw NoVideo();
+            using GalleryDiskReadStream metered = new(stream, leaveOpen: true);
+            if (!YtDlpVideoValidation.IsCompleteVideo(metered, extension.ToLowerInvariant())) throw NoVideo();
             return new(path, Field(metadata, "title"), Field(metadata, "uploader"));
         }
         catch (Exception error) when (error is JsonException or IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)

@@ -227,7 +227,8 @@ public sealed class MediaRatingStore
     {
         RejectLink(path);
         if (new FileInfo(path).Length > ProfileStoreLimits.FavoriteFileCeilingBytes) throw new InvalidDataException("The ratings index exceeds its size limit.");
-        return ParseDocument(File.ReadAllBytes(path), reportNewerVersion);
+        return ParseDocument(RegularProfileFile.ReadBoundedBytes(path, ProfileStoreLimits.FavoriteFileCeilingBytes)
+            ?? throw new FileNotFoundException(), reportNewerVersion);
     }
 
     internal static (IReadOnlyList<MediaRatingEntry> Ratings, IReadOnlyList<MediaLabelEntry> Labels) ReadCleanupIndexes(byte[] bytes)

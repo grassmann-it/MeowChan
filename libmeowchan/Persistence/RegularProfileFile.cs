@@ -42,7 +42,7 @@ internal static partial class RegularProfileFile
         if (bytes > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, bytes);
     }
 
-    internal static byte[]? ReadBoundedBytes(string path, int maximumBytes, bool countDiskRead = false)
+    internal static byte[]? ReadBoundedBytes(string path, int maximumBytes, bool countDiskRead = true)
     {
         try
         {
@@ -84,7 +84,7 @@ internal static partial class RegularProfileFile
         return bytes;
     }
 
-    internal static string? ReadBoundedText(string path, int maximumBytes, bool countDiskRead = false)
+    internal static string? ReadBoundedText(string path, int maximumBytes, bool countDiskRead = true)
     {
         byte[]? bytes = ReadBoundedBytes(path, maximumBytes, countDiskRead);
         if (bytes is null) return null;

@@ -125,7 +125,6 @@ internal sealed class BooruSearchMemoryStore(ProfileLease lease)
         lease.EnsureDirectoryIdentity();
         byte[]? bytes = RegularProfileFile.ReadBoundedBytes(path, MaximumFileBytes);
         if (bytes is null) return new(Version, []);
-        if (bytes.Length > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, bytes.Length);
         string text;
         using (MemoryStream input = new(bytes, writable: false))
         using (StreamReader reader = new(input, Encoding.UTF8))

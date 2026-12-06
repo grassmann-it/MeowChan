@@ -343,8 +343,12 @@ internal sealed partial class TagSuggestionStore
             long length = file.Length;
             if (length > MaximumBytes) return _current = Failed("The tag suggestion file exceeds its read ceiling.");
             byte[] bytes = new byte[(int)length];
-            file.ReadExactly(bytes);
-            if (file.ReadByte() != -1) return _current = Failed("The tag suggestion file changed during reading.");
+            try
+            {
+                file.ReadExactly(bytes);
+                if (file.ReadByte() != -1) return _current = Failed("The tag suggestion file changed during reading.");
+            }
+            finally { RegularProfileFile.CountLocalDiskRead(file.Position); }
             Document? document = JsonSerializer.Deserialize<Document>(bytes, JsonOptions);
             if (document is null || document.Format != Format || document.Version is null)
                 return _current = Failed("The tag suggestion file has an unknown format.");

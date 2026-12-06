@@ -8,7 +8,6 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using MeowChan.Booru;
-using MeowChan.Http;
 using MeowChan.Persistence;
 
 namespace MeowChan.Archive;
@@ -490,8 +489,6 @@ internal sealed class BooruPendingContentStore(ProfileLease lease)
     private static byte[]? ReadMeteredBytes(string path, int maximumBytes)
     {
         byte[]? bytes = RegularProfileFile.ReadBoundedBytes(path, maximumBytes);
-        if (bytes is { Length: > 0 })
-            Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, bytes.Length);
         return bytes;
     }
 

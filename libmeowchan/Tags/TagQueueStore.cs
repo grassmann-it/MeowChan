@@ -552,7 +552,7 @@ internal sealed class TagQueueStore
         { throw new TagQueueReadException(error); }
         if (length > ProfileStoreLimits.TagQueueFileCeilingBytes) throw new InvalidDataException("The tagging queue exceeds its size limit.");
         byte[] bytes;
-        try { bytes = File.ReadAllBytes(path); }
+        try { bytes = RegularProfileFile.ReadBoundedBytes(path, ProfileStoreLimits.TagQueueFileCeilingBytes) ?? throw new FileNotFoundException(); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         { throw new TagQueueReadException(error); }
         return bytes;

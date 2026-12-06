@@ -37,7 +37,6 @@ internal sealed class DanbooruUserAgentPreference
                 lease.EnsureDirectoryIdentity();
                 byte[]? bytes = RegularProfileFile.ReadBoundedBytes(_path, MaximumBytes);
                 if (bytes is null) return null;
-                if (bytes.Length > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, bytes.Length);
                 string json;
                 using (MemoryStream input = new(bytes, writable: false))
                 using (StreamReader reader = new(input, Encoding.UTF8))
