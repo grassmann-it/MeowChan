@@ -235,11 +235,13 @@ internal sealed class BottomDockTabStrip : Border
         AutomationProperties.SetName(this, Texts.T("bottomDock.name"));
         AutomationProperties.SetName(_tabsPanel, tabsLabel);
 
-        string toggleShortcut = BottomDockPlatform.ToggleShortcutDisplay();
+        string? toggleShortcut = ShortcutService.Current.For("dock.bottom.toggle").FirstOrDefault()
+            ?.Display(BottomDockPlatform.CurrentShortcutPlatform);
         LocalizeAction(_expandButton, Texts.T("bottomDock.expand"), toggleShortcut);
         LocalizeAction(_railButton, Texts.T("bottomDock.rail"), toggleShortcut);
         LocalizeAction(_halfButton, Texts.T("bottomDock.half"), shortcut: null);
-        LocalizeAction(_fullButton, Texts.T("bottomDock.full"), shortcut: null);
+        LocalizeAction(_fullButton, Texts.T("bottomDock.full"),
+            ShortcutService.Current.For("dock.bottom.toggle-full").FirstOrDefault()?.Display(BottomDockPlatform.CurrentShortcutPlatform));
         LocalizeAction(_closeButton, Texts.T("bottomDock.close"), shortcut: null);
 
         UpdateTabs();
@@ -267,13 +269,15 @@ internal sealed class BottomDockTabStrip : Border
         _expandButton.IsVisible = !open;
         _railButton.IsVisible = open;
         _halfButton.IsVisible = open;
-        _fullButton.IsVisible = open;
-        _closeButton.IsVisible = open;
+        _fullButton.IsVisible = open || ShowRailActions;
+        _closeButton.IsVisible = open || ShowRailActions;
 
         SetActiveAction(_halfButton, isHalf);
         SetActiveAction(_fullButton, isFull);
         UpdateHintVisibility();
     }
+
+    internal bool ShowRailActions { get; set; }
 
     private void UpdateHintVisibility() =>
         _hint.IsVisible = IsBodyOpen && !string.IsNullOrWhiteSpace(_hintText);
