@@ -116,8 +116,8 @@ internal static class SystemAccentService
     {
         if (ProbeForTests is { } probe)
         {
-            var (accent, highContrast, source) = probe();
-            return Evaluate(accent, highContrast, source);
+            var (accent, probeHighContrast, source) = probe();
+            return Evaluate(accent, probeHighContrast, source);
         }
 
         PlatformColorValues? values = null;
