@@ -115,7 +115,8 @@ internal static class DiagnosticFailurePresentation
                 : failure.Kind == FailureKind.Storage ? Next("diagnostics.observed.checkStorage", retry)
                 : IsWaiting(progress) ? Next("diagnostics.observed.wait")
                 : failure.Kind == FailureKind.InvalidData
-                    || failure.HttpStatusCode is System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.NotFound
+                    || (failure.NetworkStage != FailureNetworkStage.ProxyTunnel
+                        && failure.HttpStatusCode is System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.NotFound)
                     ? Next("diagnostics.observed.checkSourceRetry", retry)
                 : Next("diagnostics.observed.retry", retry));
         return Redact(string.Join(Environment.NewLine, lines));
@@ -221,6 +222,9 @@ internal static class DiagnosticFailurePresentation
     {
         if (failure.DiagnosticCode == BrowserChallengeException.Code)
             return [Of("work.browserChallenge", "work.browserChallenge")];
+        // An HTTP status on a typed tunnel failure describes the proxy, not the destination.
+        if (failure.NetworkStage == FailureNetworkStage.ProxyTunnel)
+            return [Of("diagnostics.observed.proxyTunnel", "failure.short.proxyTunnel")];
         List<Fact> facts = new();
         if (operation == DiagnosticOperation.Media && failure.DiagnosticCode == FailureDiagnostics.ResponseEndedCode)
             facts.Add(Of("work.responseEnded", "work.responseEnded"));

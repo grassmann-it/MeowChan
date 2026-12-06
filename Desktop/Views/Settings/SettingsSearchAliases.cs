@@ -130,6 +130,7 @@ internal static class SettingsSearchAliases
         ["FolderSourceHashReadMiBPerMinute"] = "folder phash perceptual hash similarity throughput read budget bandwidth mib min ordner foto ähnlichkeit durchsatz lesebudget",
         ["PhotoHashEnabled"] = "phash perceptual hash similar photos duplicate visual similarity index foto ähnlich ähnliche duplikat wahrnehmung",
         ["PhotoHashDistance"] = "phash perceptual hash hamming distance bits threshold similar photos abstand schwelle bit ähnlich",
+        ["BooruWatcherIntervalMinutes"] = "booru watcher polling schedule next check intervall taktung suchbeobachtung nächste prüfung",
         ["PhotoHashMaxResults"] = "phash similar photos max results limit count treffer ergebnisse anzahl",
         ["PhotoHashCpuPercent"] = "phash similar photos cpu target background throttle prozent hintergrund drosseln",
         ["PhotoHashParallelism"] = "phash similar photos concurrent jobs workers threads parallel gleichzeitig aufträge",

@@ -147,6 +147,7 @@ internal sealed class BooruSessionComposition : IAsyncDisposable
     private readonly TaskCompletionSource _stopCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TimeProvider? _clock;
     private readonly DanbooruWatcherSchedulerOptions? _options;
+    private readonly Func<TimeSpan>? _getWatcherInterval;
     private bool _started;
     private bool _watcherStopped;
     private int _enabled;
@@ -154,7 +155,7 @@ internal sealed class BooruSessionComposition : IAsyncDisposable
 
     private BooruSessionComposition(BooruProviderBinding binding, DownloadQueue queue, BooruCatalogStore catalog,
         Func<DownloadRootBinding?> getConfirmedRoot, BooruProducerLifecycle producers, TimeProvider? clock, DanbooruWatcherSchedulerOptions? options,
-        BooruWorkspaceContent? content)
+        BooruWorkspaceContent? content, Func<TimeSpan>? getWatcherInterval)
     {
         _binding = binding;
         _content = content;
@@ -162,6 +163,7 @@ internal sealed class BooruSessionComposition : IAsyncDisposable
         _producers = producers;
         _clock = clock;
         _options = options;
+        _getWatcherInterval = getWatcherInterval;
         _enabled = binding.IsSourceEnabled ? 1 : 0;
         _availability = new BooruPortAvailabilityGate(() => binding.IsSourceEnabled
             && catalog.ProfileLease.Admission.Phase == ProfileAdmissionPhase.Ready);
@@ -249,7 +251,7 @@ internal sealed class BooruSessionComposition : IAsyncDisposable
 
     internal static BooruSessionComposition Create(BooruProviderBinding binding, DownloadQueue queue, BooruCatalogStore catalog,
         Func<DownloadRootBinding?> getConfirmedRoot, BooruProducerLifecycle producers, TimeProvider? clock = null, DanbooruWatcherSchedulerOptions? options = null,
-        BooruWorkspaceContent? content = null)
+        BooruWorkspaceContent? content = null, Func<TimeSpan>? getWatcherInterval = null)
     {
         ArgumentNullException.ThrowIfNull(binding);
         ArgumentNullException.ThrowIfNull(queue);
@@ -258,7 +260,7 @@ internal sealed class BooruSessionComposition : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(getConfirmedRoot);
         if (content is null && binding.PluginId is not null)
             content = BooruWorkspaceContent.ForProfile(catalog.ProfileLease);
-        return new BooruSessionComposition(binding, queue, catalog, getConfirmedRoot, producers, clock, options, content);
+        return new BooruSessionComposition(binding, queue, catalog, getConfirmedRoot, producers, clock, options, content, getWatcherInterval);
     }
 
     /// <summary>
@@ -292,8 +294,20 @@ internal sealed class BooruSessionComposition : IAsyncDisposable
     {
         // SyncSessionPause is called before either the first Start or an F4 replacement can start its loop.
         _watcherSearch = new BooruAvailabilityWatcherSearchPort(SearchPort, _availability);
-        return new DanbooruWatcherHost(Catalog, Originals, _watcherSearch, _clock, _options, _producers,
+        DanbooruWatcherSchedulerOptions? options = _options;
+        if (_getWatcherInterval is { } getInterval)
+            options = (options ?? new DanbooruWatcherSchedulerOptions()) with { Interval = getInterval() };
+        return new DanbooruWatcherHost(Catalog, Originals, _watcherSearch, _clock, options, _producers,
             _binding.Source.SourceId, startWatchers: _binding.RunsWatchers);
+    }
+
+    internal void SyncWatcherInterval()
+    {
+        if (_getWatcherInterval is not { } getInterval) return;
+        // Re-read under the same lock on startup, settings save and host replacement. This prevents an older
+        // refresh from overwriting the latest setting when two of those paths race.
+        lock (_sessionPauseSync)
+            WatcherHost.Scheduler.SetInterval(getInterval());
     }
 
     /// <summary>Read the confirmed shared queue state afresh, including during a concurrent F4 host replacement.</summary>
@@ -355,6 +369,7 @@ internal sealed class BooruSessionComposition : IAsyncDisposable
             // StopAsync is terminal in B5. Recreate only its lifecycle owner, after a real drain, over the SAME
             // OriginalQueue/catalog/search services. Never reuse pending manual requests from the disabled run.
             Volatile.Write(ref _watcherHost, CreateWatcherHost());
+            SyncWatcherInterval();
             SyncSessionPause();
             _watcherPort.ReplaceScheduler(WatcherHost.Scheduler);
             _watcherStopped = false;

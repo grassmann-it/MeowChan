@@ -1177,6 +1177,12 @@ a **⋯** (**More actions**) menu. Right-click a row, or focus it and press
 **Open in Booru** use the watcher's source and instance; **Open in Booru** takes
 you to its card. If available, **Account…** opens the account for that source.
 
+Under **Settings → Storage and limits → Advanced: background, tray & pacing**,
+set **Booru watcher interval** to change the time between regular automatic
+checks (default: 60 minutes; range: 60–10,080 minutes). Saving updates **Next
+check** immediately. For example, 360 minutes means about six hours after the
+last check. Manual checks, pauses and provider cooldowns still apply as before.
+
 MeowChan 1.2.0 does not run or create Gelbooru.com watchers. Existing watchers
 remain listed, but **Check now** is disabled and **Account…** is not offered
 for them. The API key and numeric user ID are still required for search and
@@ -1255,6 +1261,13 @@ Per Rechtsklick oder mit **Shift+F10** bzw. der **Menütaste** auf der fokussier
 Zeile öffnest du das Kontextmenü dieser Zeile. **Jetzt prüfen** und **In Booru
 öffnen** verwenden Quelle und Instanz der Suchbeobachtung; **In Booru öffnen**
 führt zu ihrer Karte. Falls vorhanden, öffnet **Konto…** das Konto dieser Quelle.
+
+Unter **Einstellungen → Speicher und Grenzen → Erweitert: Hintergrund, Tray &
+Taktung** stellst du das **Intervall der Booru-Suchbeobachtungen** für reguläre
+automatische Prüfungen ein (Standard: 60 Minuten; Bereich: 60–10.080 Minuten).
+Speichern aktualisiert **Nächste Prüfung** sofort. Bei 360 Minuten liegt sie
+etwa sechs Stunden nach der letzten Prüfung. Manuelle Prüfungen, Pausen und
+Anbieter-Wartezeiten gelten unverändert.
 
 MeowChan 1.2.0 legt keine Watcher für Gelbooru.com an und führt keine aus.
 Gespeicherte Watcher bleiben sichtbar, aber **Jetzt prüfen** ist deaktiviert und
@@ -2688,6 +2701,20 @@ der Fußleiste folgen, stehen in der Tabelle unter
 [Seitentasten und Fußleistenzählung](#page-shortcuts-and-footer-numbering). Der
 [Booru-Anzeigeschalter und der gespeicherte Plugins-Kürzelvorrang](#booru-page-and-display-switch)
 sind davon getrennt; der Schalter pausiert keine Suchbeobachtungen.
+
+#### System proxy / Systemproxy
+
+Normal HTTP traffic uses the system proxy settings. Booru requests that carry
+account credentials (including account verification) and requests to the
+plugin marketplace connect directly, without using the system proxy. If the
+HTTP client cannot establish a proxy tunnel, **Status → Diagnostics** shows
+**Proxy tunnel failed** separately from failures reaching the destination.
+
+Normale HTTP-Anfragen folgen den Systemproxy-Einstellungen. Booru-Anfragen mit
+Kontozugangsdaten (einschließlich Kontoprüfungen) und Anfragen an den
+Plugin-Marktplatz gehen direkt und nutzen den Systemproxy nicht. Kann der
+HTTP-Client keinen Proxy-Tunnel aufbauen, zeigt **Status → Diagnose** getrennt
+von Fehlern am Ziel **Proxy-Tunnel fehlgeschlagen** an.
 
 <!-- RELEASE-GALLERY-1.2.0:START:help-status -->
 <!--
