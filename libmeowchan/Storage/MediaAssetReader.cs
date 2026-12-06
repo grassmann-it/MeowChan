@@ -177,9 +177,27 @@ public sealed class MediaAssetSnapshot
         Func<int, CancellationToken, Task> reserveRead, Func<Func<FileStream>, FileStream> guardedOpen, CancellationToken token) =>
         OpenVerifiedReadCoreAsync(assetId, memo, token, reserveRead: reserveRead, guardedOpen: guardedOpen);
 
+    internal async Task<Stream> OpenBufferedVerifiedReadAsync(string assetId, long maximumBytes, CancellationToken token,
+        VerifiedFileMemo? memo = null)
+    {
+        var buffered = new PooledMediaSource();
+        try
+        {
+            await using (await OpenVerifiedReadCoreAsync(assetId, memo, token, buffered: buffered, maximumBytes: maximumBytes)
+                .ConfigureAwait(false)) { }
+            return buffered;
+        }
+        catch
+        {
+            buffered.Dispose();
+            throw;
+        }
+    }
+
     private async Task<Stream> OpenVerifiedReadCoreAsync(string assetId, VerifiedFileMemo? memo,
         CancellationToken cancellationToken, ProfileDirectoryIdentity? directoryIdentity = null, Action<string>? hashed = null,
-        Func<int, CancellationToken, Task>? reserveRead = null, Func<Func<FileStream>, FileStream>? guardedOpen = null)
+        Func<int, CancellationToken, Task>? reserveRead = null, Func<Func<FileStream>, FileStream>? guardedOpen = null,
+        PooledMediaSource? buffered = null, long maximumBytes = 0)
     {
         cancellationToken.ThrowIfCancellationRequested();
         FileStream? ownedStream = null;
@@ -190,6 +208,8 @@ public sealed class MediaAssetSnapshot
             {
                 MediaAssetReference asset = FindById(assetId)
                     ?? throw new ArgumentException("The asset does not belong to this manifest snapshot.", nameof(assetId));
+                if (buffered != null && (asset.Length < 0 || asset.Length > maximumBytes))
+                    throw new InvalidDataException();
                 RequireReadableOriginal(asset.Path);
                 if (directoryIdentity == null && (File.GetAttributes(asset.Path) & FileAttributes.ReparsePoint) != 0)
                     throw new InvalidDataException("A recorded media asset must not be a symbolic link.");
@@ -201,39 +221,50 @@ public sealed class MediaAssetSnapshot
                 // that handle. Without such an identity (another file system, refused query) the file is hashed as before.
                 bool windows = OperatingSystem.IsWindows();
                 bool useIdentityMemo = memo != null && (!windows || directoryIdentity == null);
-                RegularProfileFileIdentity? identity = useIdentityMemo && !windows ? RegularProfileFile.TryGetIdentity(asset.Path) : null;
+                RegularProfileFileIdentity? identity = null;
                 long? changeSequence = null;
 #pragma warning disable CA2000 // The finally closes ownedStream unless successful verification transfers it to the caller.
-                if (reserveRead == null) ownedStream = OpenAssetStream(asset.Path, directoryIdentity);
+                if (reserveRead == null) ownedStream = OpenAssetStream(asset.Path, directoryIdentity, buffered != null);
 #pragma warning restore CA2000
                 else
                 {
                     using var parent = ProfileDirectoryIdentity.OpenDirectory(Path.GetDirectoryName(asset.Path)!);
                     ownedStream = guardedOpen!(() => RegularProfileFile.OpenReadRelative(parent, Path.GetFileName(asset.Path),
                         allowRecall: false, bufferSize: 1));
-                    if (identity != RegularProfileFile.TryGetIdentity(ownedStream)) identity = null;
                 }
-                if (useIdentityMemo && windows
-                    && RegularProfileFile.TryGetStableWindowsHandleIdentity(ownedStream, deniesWriters: true) is { } stable)
-                    (identity, changeSequence) = (stable.Identity, stable.ChangeSequence);
+                if (useIdentityMemo)
+                {
+                    if (!windows) identity = RegularProfileFile.TryGetIdentity(ownedStream);
+                    else if (RegularProfileFile.TryGetStableWindowsHandleIdentity(ownedStream, deniesWriters: true) is { } stable)
+                        (identity, changeSequence) = (stable.Identity, stable.ChangeSequence);
+                }
                 RequireReadableOriginal(asset.Path);
                 if (ownedStream.Length != asset.Length)
                     throw new InvalidDataException("The recorded media asset has changed length.");
                 // The identity is confirmed once more after the open, so a file swapped in between is hashed like any other.
                 if (useIdentityMemo && memo!.IsVerified(asset.Path, identity, asset.Sha256, changeSequence) && RegularProfileFile.TryGetIdentity(asset.Path) == identity)
                 {
+                    if (buffered != null)
+                    {
+                        await buffered.LoadAsync(ownedStream, asset.Length, cancellationToken).ConfigureAwait(false);
+                        if (RegularProfileFile.TryGetIdentity(ownedStream) != identity || RegularProfileFile.TryGetIdentity(asset.Path) != identity)
+                            throw new IOException("The recorded media file changed while it was being opened.");
+                    }
                     Diagnostics.PerformanceDiagnostics.Record("media.original.verify", "remembered", asset: assetId, value: asset.Length);
                 }
                 else
                 {
                     using var budgeted = reserveRead == null ? null : new BudgetedMediaReadStream(ownedStream, reserveRead, cancellationToken);
-                    byte[] digest = await HashAssetAsync(asset.Path, budgeted ?? (Stream)ownedStream, cancellationToken, hashed).ConfigureAwait(false);
+                    byte[] digest = buffered != null
+                        ? await buffered.LoadAndHashAsync(ownedStream, asset.Length, cancellationToken).ConfigureAwait(false)
+                        : await HashAssetAsync(asset.Path, budgeted ?? (Stream)ownedStream, cancellationToken, hashed).ConfigureAwait(false);
                     if (!string.Equals(Convert.ToHexString(digest), asset.Sha256, StringComparison.OrdinalIgnoreCase))
                         throw new InvalidDataException("The recorded media asset no longer matches its committed checksum.");
                     cancellationToken.ThrowIfCancellationRequested();
-                    if (useIdentityMemo && identity is { } before && before.Size == asset.Length && RegularProfileFile.TryGetIdentity(asset.Path) == before)
+                    if (useIdentityMemo && identity is { } before && before.Size == asset.Length
+                        && RegularProfileFile.TryGetIdentity(ownedStream) == before && RegularProfileFile.TryGetIdentity(asset.Path) == before)
                         memo!.Remember(asset.Path, before, asset.Sha256, changeSequence);
-                    ownedStream.Position = 0;
+                    if (buffered == null) ownedStream.Position = 0;
                     Diagnostics.PerformanceDiagnostics.Record("media.original.verify", "verified", asset: assetId, value: asset.Length);
                 }
                 RequireReadableOriginal(asset.Path);
@@ -256,22 +287,13 @@ public sealed class MediaAssetSnapshot
     internal static async Task<byte[]> HashAssetAsync(string path, Stream stream, CancellationToken token, Action<string>? hashed)
     {
         using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        SourceCounters? counters = stream is FileStream ? TransferMeter.For(TransferMeter.LocalKey) : null;
-        var readLimit = stream is FileStream ? IntegrityReadMeter.ReadLimit : null;
+        var meter = new AssetReadMeter(stream);
         byte[] buffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
         try
         {
             int read;
-            while ((read = await stream.ReadAsync(buffer.AsMemory(0, 64 * 1024), token).ConfigureAwait(false)) != 0)
-            {
-                if (counters != null)
-                {
-                    Interlocked.Add(ref counters.DiskRead, read);
-                    IntegrityReadMeter.Add(read);
-                }
-                if (readLimit != null) await readLimit.ThrottleAsync(read, token).ConfigureAwait(false);
+            while ((read = await meter.ReadAsync(buffer.AsMemory(0, 64 * 1024), token).ConfigureAwait(false)) != 0)
                 hash.AppendData(buffer, 0, read);
-            }
             token.ThrowIfCancellationRequested();
             byte[] digest = hash.GetHashAndReset();
             hashed?.Invoke(path);
@@ -280,10 +302,28 @@ public sealed class MediaAssetSnapshot
         finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
     }
 
-    private FileStream OpenAssetStream(string path, ProfileDirectoryIdentity? directoryIdentity)
+    internal readonly struct AssetReadMeter(Stream stream)
+    {
+        private readonly SourceCounters? _counters = stream is FileStream ? TransferMeter.For(TransferMeter.LocalKey) : null;
+        private readonly Downloader.BandwidthLimiter? _limit = stream is FileStream ? IntegrityReadMeter.ReadLimit : null;
+
+        internal async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token)
+        {
+            int read = await stream.ReadAsync(buffer, token).ConfigureAwait(false);
+            if (_counters != null)
+            {
+                Interlocked.Add(ref _counters.DiskRead, read);
+                IntegrityReadMeter.Add(read);
+            }
+            if (read > 0 && _limit != null) await _limit.ThrottleAsync(read, token).ConfigureAwait(false);
+            return read;
+        }
+    }
+
+    private FileStream OpenAssetStream(string path, ProfileDirectoryIdentity? directoryIdentity, bool buffered)
     {
         if (directoryIdentity != null) return directoryIdentity.OpenRegularFile(Directory, Path.GetFileName(path));
-        if (ProfileDirectory != null) return RegularProfileFile.OpenRead(path);
+        if (ProfileDirectory != null || buffered) return RegularProfileFile.OpenRead(path);
         return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
             81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
     }

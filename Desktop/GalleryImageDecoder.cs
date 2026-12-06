@@ -122,16 +122,13 @@ internal static class GalleryImageDecoder
     {
         // Skia pulls and seeks synchronously. Read the bounded encoded source in budgeted blocks
         // before taking the shared codec gate, so no budget wait can hold up the shown image.
-        if (background && IntegrityReadMeter.ReadLimit is { } limit)
+        if (background && IntegrityReadMeter.ReadLimit != null)
         {
             if (!previewMaximumPixels.HasValue) RequireImageLength(entry);
             if (entry.Asset.Length > MaximumBytes) throw new GalleryPreviewTooLargeException();
-            byte[] bytes;
-            await using (Stream raw = await (previewMaximumPixels.HasValue
-                ? GallerySidebarOriginal.OpenAsync(entry, cancellationToken)
-                : entry.Manifest.OpenVerifiedReadAsync(entry.Asset.AssetId, cancellationToken)).ConfigureAwait(false))
-                bytes = await BufferBudgetedSourceAsync(raw, entry.Asset.Length, limit, cancellationToken).ConfigureAwait(false);
-            using MemoryStream input = new(bytes, writable: false);
+            using Stream input = await (previewMaximumPixels.HasValue
+                ? GallerySidebarOriginal.OpenBufferedAsync(entry, MaximumBytes, cancellationToken)
+                : entry.Manifest.OpenBufferedVerifiedReadAsync(entry.Asset.AssetId, MaximumBytes, cancellationToken)).ConfigureAwait(false);
             await EnterGateAsync(entry, background, cancellationToken).ConfigureAwait(false);
             try { return DecodeVerified(input, entry, request, previewMaximumPixels, cancellationToken); }
             finally { Gate.Release(); }
