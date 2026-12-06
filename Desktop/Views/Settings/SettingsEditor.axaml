@@ -227,6 +227,7 @@
                                     <Button x:Name="CreateThemeButton" Classes="settings-action-text" Content="{Binding CreateThemeLabel}" AutomationProperties.Name="{Binding CreateThemeLabel}" Click="OnCreateThemeClick" />
                                     <Button x:Name="ImportThemeButton" Classes="settings-action-text" Grid.Column="1" Content="{Binding ImportThemeLabel}" AutomationProperties.Name="{Binding ImportThemeLabel}" Click="OnImportThemeClick" />
                                 </Grid>
+                                <Button x:Name="ImportDesktopThemeButton" Classes="settings-action-text" Content="{Binding ImportDesktopThemeLabel}" AutomationProperties.Name="{Binding ImportDesktopThemeLabel}" Click="OnImportDesktopThemeClick" IsVisible="{Binding CanImportDesktopTheme}" HorizontalAlignment="Stretch" />
                                 <Grid Classes="settings-actions" ColumnDefinitions="*,*" IsVisible="{Binding HasSelectedUserTheme}">
                                     <Button x:Name="ExportThemeButton" Classes="settings-action-text" Content="{Binding ExportThemeLabel}" AutomationProperties.Name="{Binding ExportThemeLabel}" Click="OnExportThemeClick" />
                                     <Button x:Name="RemoveThemeButton" Classes="settings-action-text" Grid.Column="1" Content="{Binding RemoveThemeLabel}" AutomationProperties.Name="{Binding RemoveThemeLabel}" Click="OnRemoveThemeClick" />
@@ -2630,6 +2631,7 @@
                             </StackPanel>
                         </Grid>
                     </Border>
+                    <StackPanel x:Name="LimitsThemeImportRows" Spacing="0" />
                     <Grid Classes="settings-group-header" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
                         <TextBlock x:Name="LimitsFolderSourcesHeading" Text="{Binding FolderSourcesGroupLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
                         <Button x:Name="LimitsFolderSourcesGroupResetButton" Tag="settings.group-reset.limits-folder-sources" Classes="subtle" Content="{Binding ResetGroupLabel}" AutomationProperties.Name="{Binding ResetFolderSourcesGroupLabel}" ToolTip.Tip="{Binding ResetFolderSourcesGroupLabel}" Click="OnResetCategoryClick" IsEnabled="{Binding IsEditable}" VerticalAlignment="Center" Grid.Column="1" />

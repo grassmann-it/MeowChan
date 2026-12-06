@@ -36,7 +36,7 @@ public sealed class ThemeFilePickerTests
         Assert.True(source.Disposed);
         Assert.False(input.CanRead);
         Assert.False(picker.OpenOptions?.AllowMultiple);
-        Assert.Equal(["*.json", "*.colors", "*.yaml", "*.yml"], Assert.Single(picker.OpenOptions!.FileTypeFilter!).Patterns);
+        Assert.Equal(["*.json", "*.colors", "*.yaml", "*.yml", "*.css"], Assert.Single(picker.OpenOptions!.FileTypeFilter!).Patterns);
     }
 
     [Theory]
@@ -160,6 +160,23 @@ public sealed class ThemeFilePickerTests
         Assert.NotNull(imported);
         Assert.Equal("Example", imported.Name);
         Assert.Equal(ThemeImportOrigin.Kde, imported.Origin);
+        Assert.True(source.Disposed);
+        Assert.False(input.CanRead);
+    }
+
+    [Fact]
+    public async Task PathlessCssUsesTheScanLimitAndLeavesImportsUnopened()
+    {
+        const string css = "@import \"colors.css\"; @define-color theme_bg_color black;";
+        using var input = new MemoryStream(Encoding.UTF8.GetBytes(css.PadRight(40 * 1024)), writable: false);
+        using var source = new PickedFile(openRead: () => input) { Name = "GTK.css" };
+        var picker = new Picker { Sources = [source] };
+
+        ThemeFileData? imported = await ThemeFilePicker.ImportAsync(picker, "Open theme", "Theme files", gtkCssLimitKiB: 64);
+        Assert.NotNull(imported);
+        Assert.Equal(ThemeImportOrigin.Gtk, imported.Origin);
+        Assert.Equal("#000000", imported.Overrides.Dark["Workspace.Background"]);
+        Assert.NotNull(imported.ImportReport?.ForSource("@import"));
         Assert.True(source.Disposed);
         Assert.False(input.CanRead);
     }

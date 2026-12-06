@@ -8,7 +8,7 @@ using System.Text.Json;
 
 namespace MeowChan.Desktop.Theming;
 
-internal enum ThemeImportOrigin { Kde, Base16, Base16Inferred, Base24, Base24Inferred }
+internal enum ThemeImportOrigin { Kde, Base16, Base16Inferred, Base24, Base24Inferred, Gtk }
 
 internal static class ExternalThemeFile
 {

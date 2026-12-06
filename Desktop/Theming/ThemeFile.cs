@@ -10,7 +10,7 @@ using MeowChan.Http;
 
 namespace MeowChan.Desktop.Theming;
 
-internal enum ThemeFileError { Invalid, UnsupportedVersion, TooLarge }
+internal enum ThemeFileError { Invalid, UnsupportedVersion, TooLarge, GtkResources }
 
 internal sealed class ThemeFileException(ThemeFileError reason) : Exception(reason.ToString())
 {
@@ -34,8 +34,13 @@ internal static class ThemeFile
     internal static Task<ThemeFileData> ReadAsync(Stream source, CancellationToken cancellationToken = default) =>
         ReadAsync(source, fileName: null, cancellationToken);
 
-    internal static async Task<ThemeFileData> ReadAsync(Stream source, string? fileName, CancellationToken cancellationToken = default)
+    internal static async Task<ThemeFileData> ReadAsync(Stream source, string? fileName, CancellationToken cancellationToken = default,
+        int gtkCssLimitKiB = GtkCssColorExtractor.DefaultKiB)
     {
+        string? extension = Path.GetExtension(fileName)?.ToLowerInvariant();
+        if (extension == ".css")
+            return await GtkCssColorExtractor.ReadManualAsync(source, fileName, gtkCssLimitKiB, cancellationToken).ConfigureAwait(false);
+
         // Read one byte past the limit so the same bound applies to portal and other non-seekable streams.
         var buffer = new byte[MaximumBytes + 1];
         int length = await source.ReadAtLeastAsync(buffer, buffer.Length, throwOnEndOfStream: false, cancellationToken)
@@ -44,7 +49,7 @@ internal static class ThemeFile
             Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, length);
         if (length > MaximumBytes) throw new ThemeFileException(ThemeFileError.TooLarge);
         cancellationToken.ThrowIfCancellationRequested();
-        return Path.GetExtension(fileName)?.ToLowerInvariant() switch
+        return extension switch
         {
             ".colors" => ExternalThemeFile.ReadKde(buffer.AsSpan(0, length), fileName!),
             ".yaml" or ".yml" => ExternalThemeFile.ReadBase16(buffer.AsSpan(0, length)),
