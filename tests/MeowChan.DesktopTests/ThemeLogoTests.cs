@@ -10,6 +10,7 @@ using Avalonia.Threading;
 using MeowChan;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Theming;
 using SkiaSharp;
 
 namespace MeowChan.DesktopTests;
@@ -19,10 +20,13 @@ namespace MeowChan.DesktopTests;
 public sealed class ThemeLogoCollection;
 
 [Collection("Theme logo")]
-public sealed class ThemeLogoTests
+public sealed class ThemeLogoTests : IDisposable
 {
     private const string Orange = "avares://MeowChan/Assets/meowchan.png";
     private const string Grey = "avares://MeowChan/Assets/meowchan-dark.png";
+
+    // The mascot store is process-wide; every test here leaves it unbound so the next one starts with the built-in cats.
+    public void Dispose() => MascotStore.Unbind();
 
     [Fact]
     public void LightShowsTheOrangeCatAndDarkTheGreyCat()
@@ -170,6 +174,139 @@ public sealed class ThemeLogoTests
             foreach (string code in new[] { "es", "fr", "ru" })
                 Assert.Contains($"\"{key}\": \"", File.ReadAllText(Path.Combine(repository, $"Desktop/Localization/Packs/{code}.json")));
         }
+    }
+
+    // TS-30: an own mascot replaces the header, the windows and the tray; the asset mapping and the About pair stay as they are.
+    [Fact]
+    public void AnOwnMascotReplacesTheSurfacesButNotTheAboutPairOrTheAssetMapping()
+    {
+        using IDisposable assets = AssetScope();
+        using TempDirectory directory = new();
+        StoreMascot(directory.Path, (MascotSlot.Light, "light.png"), (MascotSlot.Dark, "dark.png"));
+        MascotStore.Bind(directory.Path, Config.MascotModeCustom);
+
+        Assert.NotSame(ThemeLogo.BuiltInBitmapFor(ThemeVariant.Light), ThemeLogo.BitmapFor(ThemeVariant.Light));
+        Assert.NotSame(ThemeLogo.BuiltInBitmapFor(ThemeVariant.Dark), ThemeLogo.BitmapFor(ThemeVariant.Dark));
+        Assert.NotSame(ThemeLogo.BuiltInIconFor(ThemeVariant.Light), ThemeLogo.IconFor(ThemeVariant.Light));
+        Assert.Equal(Orange, ThemeLogo.AssetFor(ThemeVariant.Light));
+        Assert.Equal(Grey, ThemeLogo.AssetFor(ThemeVariant.Dark));
+
+        var orange = new Image();
+        var grey = new Image();
+        ThemeLogo.ShowPair(orange, grey);
+        Assert.Same(ThemeLogo.BuiltInBitmapFor(ThemeVariant.Light), orange.Source);
+        Assert.Same(ThemeLogo.BuiltInBitmapFor(ThemeVariant.Dark), grey.Source);
+    }
+
+    // A single picture serves both variants, and the tray follows the window picture of its variant when it has no slot of its own.
+    [Fact]
+    public void ASinglePictureServesBothVariantsAndTheTray()
+    {
+        using IDisposable assets = AssetScope();
+        using TempDirectory directory = new();
+        StoreMascot(directory.Path, (MascotSlot.Light, "light.png"));
+        MascotStore.Bind(directory.Path, Config.MascotModeCustom);
+
+        Assert.NotSame(ThemeLogo.BuiltInBitmapFor(ThemeVariant.Light), ThemeLogo.BitmapFor(ThemeVariant.Light));
+        Assert.NotSame(ThemeLogo.BuiltInBitmapFor(ThemeVariant.Dark), ThemeLogo.BitmapFor(ThemeVariant.Dark));
+        Assert.NotSame(ThemeLogo.BuiltInBitmapFor(ThemeVariant.Light), ThemeLogo.BitmapFor(ThemeVariant.Light, tray: true));
+        Assert.NotSame(ThemeLogo.BuiltInBitmapFor(ThemeVariant.Dark), ThemeLogo.BitmapFor(ThemeVariant.Dark, tray: true));
+        Assert.Same(MascotStore.TryBitmap(MascotSlot.Light), ThemeLogo.BitmapFor(ThemeVariant.Dark));
+    }
+
+    // A package without a filled slot and the built-in mode both keep the cats, so an incomplete package never hides them.
+    [Fact]
+    public void APackageWithoutAFilledSlotAndTheBuiltInModeKeepTheCats()
+    {
+        using IDisposable assets = AssetScope();
+        using TempDirectory directory = new();
+        StoreMascot(directory.Path);
+        MascotStore.Bind(directory.Path, Config.MascotModeCustom);
+        Assert.False(MascotStore.HasOwnMascot);
+        Assert.Same(ThemeLogo.BuiltInBitmapFor(ThemeVariant.Light), ThemeLogo.BitmapFor(ThemeVariant.Light));
+        Assert.Same(ThemeLogo.BuiltInBitmapFor(ThemeVariant.Dark), ThemeLogo.BitmapFor(ThemeVariant.Dark));
+
+        StoreMascot(directory.Path, (MascotSlot.Light, "light.png"));
+        MascotStore.Bind(directory.Path, Config.MascotModeBuiltin);
+        Assert.Same(ThemeLogo.BuiltInBitmapFor(ThemeVariant.Light), ThemeLogo.BitmapFor(ThemeVariant.Light));
+    }
+
+    // The sepia slot answers in the sepia theme only; the light and dark slots stay what they are.
+    [Fact]
+    public void TheSepiaSlotAnswersInTheSepiaThemeOnly()
+    {
+        using IDisposable assets = AssetScope();
+        using TempDirectory directory = new();
+        StoreMascot(directory.Path, (MascotSlot.Light, "light.png"), (MascotSlot.Sepia, "sepia.png"));
+        MascotStore.Bind(directory.Path, Config.MascotModeCustom);
+
+        Assert.Same(MascotStore.TryBitmap(MascotSlot.Sepia), ThemeLogo.BitmapFor(ThemePreference.SepiaVariant));
+        Assert.Same(MascotStore.TryBitmap(MascotSlot.Light), ThemeLogo.BitmapFor(ThemeVariant.Light));
+        Assert.Same(MascotStore.TryBitmap(MascotSlot.Light), ThemeLogo.BitmapFor(ThemeVariant.Dark));
+    }
+
+    // The "no mascot" mode hides the header picture and nothing else: windows and the tray keep the built-in cat.
+    [Fact]
+    public void TheNoMascotModeHidesOnlyTheHeaderPicture() => OnOwnedDispatcher(() =>
+    {
+        using IDisposable assets = AssetScope();
+        var header = new Border();
+        ThemeLogo.FollowVisibility(header);
+        Assert.True(header.IsVisible);
+
+        MascotStore.SetMode(Config.MascotModeHidden);
+        Assert.False(header.IsVisible);
+        Assert.Same(ThemeLogo.BuiltInIconFor(ThemeVariant.Light), ThemeLogo.IconFor(ThemeVariant.Light));
+
+        MascotStore.SetMode(Config.MascotModeBuiltin);
+        Assert.True(header.IsVisible);
+    });
+
+    // Header, every open window and the tray follow a mascot change at once, without a restart.
+    [Fact]
+    public void EveryFollowerReappliesWhenTheMascotChanges() => OnOwnedDispatcher(() =>
+    {
+        using IDisposable assets = AssetScope();
+        using TempDirectory directory = new();
+        StoreMascot(directory.Path, (MascotSlot.Light, "light.png"));
+        MascotStore.Bind(directory.Path, Config.MascotModeBuiltin);
+
+        var scope = new ThemeVariantScope { RequestedThemeVariant = ThemeVariant.Light };
+        var consumer = new Border();
+        scope.Child = consumer;
+        List<bool> own = [];
+        ThemeLogo.Follow(consumer, variant => own.Add(!ReferenceEquals(ThemeLogo.BitmapFor(variant), ThemeLogo.BuiltInBitmapFor(variant))));
+        Assert.Equal([false], own);
+
+        MascotStore.SetMode(Config.MascotModeCustom);
+        Assert.Equal([false, true], own);
+
+        MascotStore.SetMode(Config.MascotModeBuiltin);
+        Assert.Equal([false, true, false], own);
+    });
+
+    private static IDisposable AssetScope()
+    {
+        IDisposable scope = AvaloniaLocator.EnterScope();
+        AvaloniaLocator.CurrentMutable.Bind<IAssetLoader>().ToConstant(new StandardAssetLoader());
+        return scope;
+    }
+
+    private static void StoreMascot(string profile, params (MascotSlot Slot, string File)[] slots)
+    {
+        string root = Path.Combine(profile, MascotStore.DirectoryName);
+        Directory.CreateDirectory(root);
+        var builder = System.Collections.Immutable.ImmutableDictionary.CreateBuilder<MascotSlot, string>();
+        foreach ((MascotSlot slot, string file) in slots)
+        {
+            byte[] source = MascotStoreTests.Png(320, 320, new SkiaSharp.SKColor(40, 90, 160, 255));
+            byte[] normalized = MascotStore.Normalize(new MemoryStream(source), source.Length,
+                fileCeilingBytes: 8 * 1024 * 1024, sourceEdgePx: 4096, edge: MascotStore.EdgeFor(slot), token: CancellationToken.None);
+            File.WriteAllBytes(Path.Combine(root, file), normalized);
+            builder.Add(slot, file);
+        }
+        byte[] manifest = MascotStore.SerializeManifest(new MascotManifest("test", "Test", "1.0.0", "Tester", "CC0-1.0", string.Empty, builder.ToImmutable()));
+        File.WriteAllBytes(Path.Combine(root, MascotStore.ManifestFileName), manifest);
     }
 
     // Without a platform there is no registered loader; the standard one reads the same compiled resources.
