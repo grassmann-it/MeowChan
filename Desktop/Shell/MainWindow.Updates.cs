@@ -112,6 +112,7 @@ public partial class MainWindow
     {
         if (_isClosing || !IsVisible || HasVisibleShellDialog()) return;
         AboutWindow about = new(_session.Updates);
+        WindowsShellBorderColor.Apply(about, _config);
         Task dialog = about.ShowDialog(this);
         if (check) await about.CheckUpdatesAsync();
         await dialog;

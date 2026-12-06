@@ -27,6 +27,7 @@ public partial class SettingsWindow : Window
         Editor.Saved += OnFinished;
         Editor.Cancelled += OnFinished;
         DialogEscape.Attach(this, isBusy: () => Editor.IsBusy);
+        WindowsShellBorderColor.Apply(this, config);
     }
 
     private bool _asking;

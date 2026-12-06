@@ -172,6 +172,7 @@ public partial class MainWindow : Window
             Opened += OnMainWindowOpened;
             UpdateInteractionState();
             _restoreTask = RestoreSessionAsync();
+            WindowsShellBorderColor.Apply(this, _config);
             RecordStartupTiming(StartupTimingPoint.ConstructorEnd);
         }
         catch
@@ -1356,6 +1357,7 @@ public partial class MainWindow : Window
                 if (app != null && next != null) app.RequestedThemeVariant = next;
             });
         if (OperatingSystem.IsWindows()) RefreshTrayMenuIcons();
+        WindowsShellBorderColor.Apply(this, _config);
         MeowChan.Desktop.Motion.MotionPolicy.SetSetting(_config.Animations);
         Texts.SetLanguage(_config.Language);
         NotifyThemeContrastFallback(applied);

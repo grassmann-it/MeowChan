@@ -326,6 +326,7 @@ namespace MeowChan
             LoadMediaVerificationDraft(config);
             LoadArchiveThumbnailsDraft(config);
             LoadFooterDraft(config);
+            LoadEffectsDraft(config);
             RefreshChoices(config.Theme, config.WorkspaceMode, config.Language);
             DataContext = this;
             ApplyCommandIcons();
@@ -952,6 +953,7 @@ namespace MeowChan
             LoadMediaVerificationDraft(_config);
             LoadArchiveThumbnailsDraft(_config);
             LoadFooterDraft(_config);
+            LoadEffectsDraft(_config);
             RefreshChoices(_config.Theme, _config.WorkspaceMode, _config.Language);
             ResetNumber(RecheckTimerInput, RecheckTimer!.Value);
             ResetNumber(ParallelDownloadsInput, MaxParallelDownloads!.Value);
@@ -1193,6 +1195,7 @@ namespace MeowChan
             try
             {
                 RefreshChoices(theme, mode, language, readingFontSize, animations, statsHeaderGraph, readerPostWidth, headerTagline, headerTaglineFixed);
+                RefreshEffectsTexts();
                 RefreshBooruSearchLabels();
             }
             finally { _refreshingLanguageLabels = wasRefreshing; }
@@ -1285,7 +1288,11 @@ namespace MeowChan
         private async void OnAboutButtonClick(object? sender, RoutedEventArgs e)
         {
             if (TopLevel.GetTopLevel(this) is Window owner)
-                await new AboutWindow(Updates).ShowDialog(owner);
+            {
+                AboutWindow about = new(Updates);
+                WindowsShellBorderColor.Apply(about, _config);
+                await about.ShowDialog(owner);
+            }
         }
 
         private async void OnBrowseButtonClick(object? sender, RoutedEventArgs e)
@@ -1375,6 +1382,8 @@ namespace MeowChan
                 candidate.MinimizeToTray = MinimizeToTray;
                 candidate.CloseToTray = CloseToTray;
                 candidate.Theme = SelectedTheme?.Value ?? _config.Theme;
+                candidate.WindowBorderColor = SelectedWindowBorderColor?.Value ?? _config.WindowBorderColor;
+                candidate.DisableEffectsOnBatteryOrRemoteDesktop = DisableEffectsOnBatteryOrRemoteDesktop;
                 candidate.Animations = SelectedAnimations?.Value ?? _config.Animations;
                 candidate.StatsHeaderGraph = SelectedStatsHeaderGraph?.Value ?? _config.StatsHeaderGraph;
                 candidate.HeaderTagline = SelectedHeaderTagline?.Value ?? _config.HeaderTagline;
@@ -1578,6 +1587,7 @@ namespace MeowChan
             LoadMediaVerificationDraft(_config);
             LoadArchiveThumbnailsDraft(_config);
             LoadFooterDraft(_config);
+            LoadEffectsDraft(_config);
             RefreshChoices(_config.Theme, _config.WorkspaceMode, _config.Language);
             ResetNumber(RecheckTimerInput, RecheckTimer!.Value);
             ResetNumber(ParallelDownloadsInput, MaxParallelDownloads!.Value);
@@ -1654,7 +1664,7 @@ namespace MeowChan
             {
                 field = value;
                 bool rebindingChoice = _refreshingLanguageLabels && propertyName is
-                    nameof(SelectedTheme) or nameof(SelectedAnimations) or nameof(SelectedWorkspaceMode) or nameof(SelectedLanguage) or
+                    nameof(SelectedTheme) or nameof(SelectedWindowBorderColor) or nameof(SelectedAnimations) or nameof(SelectedWorkspaceMode) or nameof(SelectedLanguage) or
                     nameof(SelectedReadingFontSize) or nameof(SelectedReaderPostWidth) or nameof(SelectedGalleryPlaybackMode) or nameof(SelectedStatsHeaderGraph) or nameof(SelectedHeaderTagline) or nameof(SelectedHeaderTaglineFixed) or nameof(SelectedReaderDateStyle) or nameof(SelectedReaderColorScheme) or nameof(SelectedReaderSpoilers) or nameof(SelectedGalleryFitUpscale)
                     or nameof(SelectedGallerySlideshowVideoRule) or nameof(SelectedVideoDecoding) or nameof(SelectedReaderMediaSidebarSide) or nameof(SelectedReaderMediaSidebarScope) or nameof(SelectedReaderMediaClick) or nameof(SelectedReaderNavigationMode) or nameof(SelectedGalleryFilmstripFlagUntagged) or nameof(SelectedGalleryWheelMode)
                     or nameof(SelectedTaggingCard1) or nameof(SelectedTaggingCard2) or nameof(SelectedTaggingCard3) or nameof(SelectedTaggingCard4) or nameof(SelectedTaggingCard5);
