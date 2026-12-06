@@ -35,6 +35,8 @@ internal sealed class InspectorRecentPostList : ListBox
     // The row visual can be recycled while the same reply remains expanded.
     private string? _expandedPost;
     private bool _paused = true;
+    // MR-04 follow mode: while the list's own arrow navigation runs for one key, a moved selection takes the opening with it.
+    private bool _followSelection;
 
     protected override Type StyleKeyOverride => typeof(ListBox);
     internal event Action<InspectorRecentPost, ListBoxItem>? OpenRequested;
@@ -43,6 +45,12 @@ internal sealed class InspectorRecentPostList : ListBox
     /// <summary>A quote in an opened reply was clicked (the owner opens the reader there).</summary>
     internal event Action<ReaderQuoteInvokedEventArgs, ListBoxItem>? QuoteInvoked;
     internal event Action<ReaderLinkInvokedEventArgs, ListBoxItem>? LinkInvoked;
+    /// <summary>MR-04: an image of the opened reply is to be shown in the gallery, at exactly this image.</summary>
+    internal event Action<GalleryEntry, ListBoxItem>? MediaOpenRequested;
+    /// <summary>
+    /// MR-04: Tab leaves the list toward the tabs of the panel. It answers false when nothing took the focus, so the key keeps its own route.
+    /// </summary>
+    internal Func<bool>? TabOut { get; set; }
     private ScrollViewer? _outerScroll;
     private ReaderSpoilerMode _spoilers = ReaderSpoilerMode.Hide;
 
@@ -111,6 +119,20 @@ internal sealed class InspectorRecentPostList : ListBox
             if (e.Container.DataContext is InspectorRecentPost post) SetRowAutomation(e.Container, post);
         };
         AddHandler(KeyDownEvent, OnRecentKey, RoutingStrategies.Tunnel);
+        AddHandler(KeyDownEvent, OnRecentKeyDone, RoutingStrategies.Bubble, handledEventsToo: true);
+        AddHandler(PointerPressedEvent, OnRecentPointerPressed, RoutingStrategies.Tunnel);
+        GotFocus += (_, e) =>
+        {
+            // The list itself got the focus (Tab, its owner): a row takes it, the arrow keys need a focused row.
+            if (ReferenceEquals(e.Source, this) && e.NavigationMethod != NavigationMethod.Pointer) FocusPosts();
+        };
+    }
+
+    protected override void OnSelectionChanged(SelectionChangedEventArgs e)
+    {
+        base.OnSelectionChanged(e);
+        // Follow mode (MR-04): the arrow keys moved the selection while a reply was open; the opening moves with it.
+        if (_followSelection && e.AddedItems.OfType<InspectorRecentPost>().FirstOrDefault() is { } selected) Expand(selected);
     }
 
     internal void UseDecodeGate(ThumbnailDecodeGate gate) => _gate = gate;
@@ -241,24 +263,90 @@ internal sealed class InspectorRecentPostList : ListBox
         _preloaded = null;
     }
 
+    private int ImageCount(InspectorRecentPost post) => _thumbnails?.GetValueOrDefault(post.Id)?.Count ?? 0;
+
     private void SetRowAutomation(Control owner, InspectorRecentPost post)
     {
         AutomationProperties.SetName(owner, post.AccessibleName);
-        AutomationProperties.SetHelpText(owner, Texts.T(post.Id == _expandedPost ? "detail.collapseRecentPost" : "detail.expandRecentPost"));
-        ToolTip.SetTip(owner, post.PostedFull);
+        // MR-04: rows carry no tooltip (it covered the list while reading). Screen readers get the keys and the full date as help text.
+        string help = InspectorPostKeys.RowHelp(post.Id == _expandedPost, ImageCount(post));
+        if (post.PostedFull.Length > 0) help += " · " + post.PostedFull;
+        AutomationProperties.SetHelpText(owner, help);
+    }
+
+    private InspectorRecentPost? Find(string id) => _posts?.FirstOrDefault(post => post.Id == id);
+
+    private static Row? RowOf(ListBoxItem item) => item.GetVisualDescendants().OfType<Row>().FirstOrDefault();
+
+    /// <summary>
+    /// The one opened reply (null folds it). An opened reply is selected too, the rows of the previous and of the new reply are refreshed,
+    /// and an opened reply is scrolled to the top of the visible list when it would otherwise reach past an edge.
+    /// </summary>
+    private void Expand(InspectorRecentPost? post)
+    {
+        string? previous = _expandedPost;
+        string? next = post?.Id;
+        if (next == previous) return;
+        _expandedPost = next;
+        if (post != null && !ReferenceEquals(SelectedItem, post)) SelectedItem = post;
+        foreach (Row row in _realized)
+            if (row.DataContext is InspectorRecentPost reply && (reply.Id == next || reply.Id == previous)) row.RefreshExpansion();
+        if (post != null && ContainerFromItem(post) is ListBoxItem item) RevealOpenPost(item);
+        StateChanged?.Invoke();
+        Dispatcher.UIThread.Post(UpdatePreload, DispatcherPriority.Loaded);
     }
 
     private void TogglePost(InspectorRecentPost post, ListBoxItem item)
     {
-        string? previous = _expandedPost;
-        _expandedPost = previous == post.Id ? null : post.Id;
-        SelectedItem = post;
+        bool open = _expandedPost != post.Id;
+        Expand(open ? post : null);
         item.Focus();
-        foreach (Row row in _realized)
-            if (row.DataContext is InspectorRecentPost reply && (reply.Id == post.Id || reply.Id == previous)) row.RefreshExpansion();
-        if (_expandedPost != null) RevealOpenPost(item);
-        StateChanged?.Invoke();
-        Dispatcher.UIThread.Post(UpdatePreload, DispatcherPriority.Loaded);
+    }
+
+    /// <summary>Space (MR-04: the ladder): a closed reply opens, an opened one shows its current image in the gallery.</summary>
+    private void Activate(InspectorRecentPost post, ListBoxItem item)
+    {
+        if (_expandedPost != post.Id) TogglePost(post, item);
+        else if (RowOf(item)?.Media.Current is { } entry) MediaOpenRequested?.Invoke(entry, item);
+    }
+
+    /// <summary>
+    /// MR-04: Esc folds the opened reply (one step back) before the shell closes the details panel. False when no reply is open or the
+    /// list is not in view.
+    /// </summary>
+    internal bool FoldOpenPost()
+    {
+        if (_expandedPost is not { } open || !IsEffectivelyVisible) return false;
+        // The focus that was inside the folded reply (its button) stays with the row.
+        bool hadFocus = IsKeyboardFocusWithin;
+        Expand(null);
+        if (hadFocus && Find(open) is { } post && ContainerFromItem(post) is ListBoxItem item) item.Focus();
+        return true;
+    }
+
+    /// <summary>
+    /// MR-04: the list takes the keyboard focus on one of its rows (the selected one, else the newest post), so its keys work at once.
+    /// False when there is nothing to focus.
+    /// </summary>
+    internal bool FocusPosts()
+    {
+        if (!IsEffectivelyVisible || ItemCount == 0) return false;
+        int index = SelectedIndex >= 0 && SelectedIndex < ItemCount ? SelectedIndex : 0;
+        SelectedIndex = index;
+        IInputElement? origin = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
+        if (ContainerFromIndex(index) is ListBoxItem { IsEffectivelyVisible: true } row && row.Focus(NavigationMethod.Tab)) return true;
+        // The row is not realized yet (scrolled out of the list): bring it in and focus it after the layout pass.
+        ScrollIntoView(index);
+        Dispatcher.UIThread.Post(() =>
+        {
+            // The person moved on in the meantime: the focus is not taken away a second time.
+            IInputElement? focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
+            if (!IsEffectivelyVisible || !(ReferenceEquals(focused, origin)
+                || focused is Visual inner && origin is Visual outer && outer.IsVisualAncestorOf(inner))
+                || ContainerFromIndex(SelectedIndex) is not ListBoxItem late) return;
+            late.Focus(NavigationMethod.Tab);
+        }, DispatcherPriority.Loaded);
+        return true;
     }
 
     /// <summary>The opened post scrolls to the top of the visible list, but only when it would otherwise reach past an edge.</summary>
@@ -279,29 +367,69 @@ internal sealed class InspectorRecentPostList : ListBox
 
     private void OnRecentKey(object? sender, KeyEventArgs e)
     {
-        if (e.Source is ListBoxItem { DataContext: InspectorRecentPost post } item)
+        // The follow flag belongs to one key (it is cleared again when this key's route ends).
+        _followSelection = false;
+        if (e.Source is Visual source && source.FindAncestorOfType<ListBoxItem>(includeSelf: true) is { } item
+            && item.DataContext is InspectorRecentPost post)
         {
+            bool open = _expandedPost == post.Id;
+            // The row itself has the focus. (Inside an opened reply only its button is focusable; a button keeps its own Space and Enter.)
+            bool onRow = ReferenceEquals(e.Source, item);
             switch (e.Key, e.KeyModifiers)
             {
-                case (Key.Space, KeyModifiers.None):
+                case (Key.Space, KeyModifiers.None) when onRow:
                     e.Handled = true;
-                    TogglePost(post, item);
+                    Activate(post, item);
                     return;
-                case (Key.Enter, KeyModifiers.None):
+                case (Key.Enter, KeyModifiers.None) when onRow:
                     e.Handled = true;
                     OpenPost(post, item);
                     return;
-                case (Key.Tab, KeyModifiers.None) when _expandedPost == post.Id:
-                    if (item.GetVisualDescendants().OfType<Row>().FirstOrDefault() is { } current)
-                        e.Handled = current.ReadButton.Focus(NavigationMethod.Tab);
+                // Esc folds the opened reply (MR-04); the shell closes the details panel only when no reply is open.
+                case (Key.Escape, KeyModifiers.None) when open:
+                    e.Handled = true;
+                    Expand(null);
+                    item.Focus();
+                    return;
+                // Left and Right switch between the images of the opened reply (MR-04).
+                case (Key.Left, KeyModifiers.None) when open && onRow:
+                case (Key.Right, KeyModifiers.None) when open && onRow:
+                    e.Handled = true;
+                    RowOf(item)?.Media.Step(e.Key == Key.Right ? 1 : -1);
+                    return;
+                case (Key.Tab, KeyModifiers.None):
+                    // MR-04: Tab steps into the opened reply's button and leaves the list from there toward the tabs of the panel; a closed
+                    // row leaves the list at once. The button below the list is never the next stop.
+                    if (!open) e.Handled = TabOut?.Invoke() == true;
+                    else if (RowOf(item) is { } opened)
+                        e.Handled = ReferenceEquals(e.Source, opened.ReadButton) ? TabOut?.Invoke() == true
+                            : opened.ReadButton.Focus(NavigationMethod.Tab);
                     return;
             }
+            // Follow mode (MR-04): the list's own navigation moves the selection; OnSelectionChanged moves the opening with it.
+            if (_expandedPost != null && e.KeyModifiers == KeyModifiers.None
+                && e.Key is Key.Up or Key.Down or Key.Home or Key.End or Key.PageUp or Key.PageDown)
+            {
+                // A control inside the opened reply had the focus: its row is where the navigation starts.
+                if (!onRow) item.Focus();
+                _followSelection = true;
+                return;
+            }
         }
-        if (e.Source == this && e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.None
+        if (e.Source == this && e.KeyModifiers == KeyModifiers.None
             && SelectedItem is InspectorRecentPost selected && ContainerFromItem(selected) is ListBoxItem origin)
         {
-            e.Handled = true;
-            OpenPost(selected, origin);
+            if (e.Key == Key.Enter)
+            {
+                e.Handled = true;
+                OpenPost(selected, origin);
+            }
+            else if (e.Key == Key.Space)
+            {
+                // The list itself has the focus: Space acts on the selected reply, it never reaches the shell.
+                e.Handled = true;
+                Activate(selected, origin);
+            }
         }
         else if (e.Key == Key.Tab && e.KeyModifiers == KeyModifiers.Shift && e.Source is Button button
             && button.FindAncestorOfType<ListBoxItem>() is { } parent && button.FindAncestorOfType<Row>() is { } row
@@ -310,6 +438,12 @@ internal sealed class InspectorRecentPostList : ListBox
             e.Handled = parent.Focus(NavigationMethod.Tab, e.KeyModifiers);
         }
     }
+
+    // The end of the key's route, after the list's own navigation ran: the follow flag never outlives its key.
+    private void OnRecentKeyDone(object? sender, KeyEventArgs e) => _followSelection = false;
+
+    // A click moves the selection on its own (the header of a row folds and unfolds); it never follows a stale flag.
+    private void OnRecentPointerPressed(object? sender, PointerPressedEventArgs e) => _followSelection = false;
 
     private sealed class Row : Grid, IDisposable
     {
@@ -365,9 +499,14 @@ internal sealed class InspectorRecentPostList : ListBox
             {
                 if (Item is { } item) _owner.LinkInvoked?.Invoke(e, item);
             };
+            // MR-04: a click on an image of the opened reply shows the gallery at that image.
+            _media.OpenRequested += entry =>
+            {
+                if (Item is { } item) _owner.MediaOpenRequested?.Invoke(entry, item);
+            };
             _details = new StackPanel
             {
-                Name = "RecentPostDetails", Margin = new Thickness(0, 6, 0, 2), Spacing = 6, IsVisible = false,
+                Name = "RecentPostDetails", Margin = new Thickness(0, 8, 0, 2), Spacing = 8, IsVisible = false,
                 Children = { _media, _body, ReadButton }
             };
             ReadButton.Click += OnReadClicked;
@@ -458,6 +597,8 @@ internal sealed class InspectorRecentPostList : ListBox
             _media.Configure(_owner._gate, _owner._previewGate, _owner.MediaLimits, _owner.TakePreloaded);
             _media.SetDecodePaused(_owner._paused);
             _media.SetEntries(expanded && !_owner._paused ? images : null);
+            // The help text of the opened reply names Space for its images; they can arrive after the reply opened.
+            if (expanded && post != null && Item is { } item) _owner.SetRowAutomation(item, post);
             GalleryEntry? next = !_owner._paused && !expanded ? images?.FirstOrDefault() : null;
             if (next?.EntryKey == _entry?.EntryKey && next?.Asset == _entry?.Asset) return;
             ReleaseImage();

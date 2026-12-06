@@ -741,6 +741,7 @@ public partial class MainWindow
         else _workspaceInspectorVisible = true;
         UpdateWorkspaceLayout();
         RefreshWorkspace();
+        RequestInspectorPostFocus();
     }
 
     private void OnDetailsToggleClick(object? sender, RoutedEventArgs e)
@@ -772,6 +773,7 @@ public partial class MainWindow
         else _workspaceInspectorVisible = !_workspaceInspectorVisible;
         UpdateWorkspaceLayout();
         RefreshWorkspace();
+        if (!closing) RequestInspectorPostFocus();
     }
 
     private void OnWorkspaceTabChanged(object? sender, SelectionChangedEventArgs e)

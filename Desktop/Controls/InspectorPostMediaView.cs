@@ -1,14 +1,18 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
@@ -19,6 +23,8 @@ namespace MeowChan.Desktop.Controls;
 /// MR-02: every image of one opened post in the full width of the details panel (see <see cref="InspectorPostMediaLayout"/>).
 /// Only an opened row owns one with entries; a collapsed or recycled row releases every bitmap, so the virtualized list keeps its cost.
 /// MR-03: the small archive thumbnail is the placeholder; large cells are then decoded at their physical panel size.
+/// MR-04: one image is the current one (the first, or wherever Left and Right moved it): Space and a click open it in the gallery, and from
+/// three images on it is the one shown large.
 /// </summary>
 internal sealed class InspectorPostMediaView : Panel
 {
@@ -29,10 +35,21 @@ internal sealed class InspectorPostMediaView : Panel
     private ThumbnailDecodeGate? _previewGate;
     private Func<(double MaxHeight, int Strip)>? _limits;
     private Func<GalleryEntry, Size, double, InspectorPostMediaPreload?>? _takePreload;
+    private int _current;
     private bool _paused = true;
 
+    /// <summary>A click on an image: the owner opens the gallery at exactly this image.</summary>
+    internal event Action<GalleryEntry>? OpenRequested;
+    /// <summary>The current image changed (Left and Right).</summary>
+    internal event Action? CurrentChanged;
+
     internal int SlotCount => _slots.Count;
+    internal int ImageCount => _entries.Count;
     internal IReadOnlyList<InspectorMediaCell> Cells => _cells;
+    /// <summary>The image Space opens in the gallery.</summary>
+    internal GalleryEntry? Current => _entries.Count == 0 ? null : _entries[Math.Clamp(_current, 0, _entries.Count - 1)];
+
+    public InspectorPostMediaView() => AddHandler(TappedEvent, OnImageTapped, RoutingStrategies.Tunnel);
 
     internal void Configure(ThumbnailDecodeGate? thumbnailGate, ThumbnailDecodeGate? previewGate,
         Func<(double MaxHeight, int Strip)> limits, Func<GalleryEntry, Size, double, InspectorPostMediaPreload?>? takePreload)
@@ -44,11 +61,26 @@ internal sealed class InspectorPostMediaView : Panel
         foreach (Slot slot in _slots) slot.Refresh(_paused);
     }
 
+    /// <summary>
+    /// Shows <paramref name="entries"/> (null: none). A paused view only parks its images (the gallery covers the panel): the cells go, the
+    /// current image stays. A collapsed or detached row forgets them.
+    /// </summary>
     internal void SetEntries(IReadOnlyList<GalleryEntry>? entries)
     {
         entries ??= Array.Empty<GalleryEntry>();
-        if (SameEntries(entries)) return;
+        if (SameEntries(entries))
+        {
+            // The same images come back after a pause: the cells are rebuilt around the image that stayed current.
+            if (_slots.Count == 0 && entries.Count > 0) Rebuild();
+            return;
+        }
+        if (_paused && entries.Count == 0)
+        {
+            ClearSlots();
+            return;
+        }
         _entries = entries;
+        _current = 0;
         Rebuild();
     }
 
@@ -59,11 +91,12 @@ internal sealed class InspectorPostMediaView : Panel
         foreach (Slot slot in _slots) slot.Refresh(_paused);
     }
 
-    /// <summary>A collapsed row keeps nothing: bitmaps go back, decodes stop.</summary>
+    /// <summary>A collapsed row keeps nothing: bitmaps go back, decodes stop, the images are forgotten.</summary>
     internal void Release()
     {
         _entries = Array.Empty<GalleryEntry>();
-        Rebuild();
+        _current = 0;
+        ClearSlots();
     }
 
     private bool SameEntries(IReadOnlyList<GalleryEntry> next)
@@ -77,23 +110,87 @@ internal sealed class InspectorPostMediaView : Panel
 
     private int VisibleCount(int strip) => _entries.Count < 3 ? _entries.Count : 1 + Math.Min(_entries.Count - 1, strip);
 
-    private void Rebuild()
+    /// <summary>
+    /// The display order of <paramref name="count"/> images while image <paramref name="current"/> is the current one (MR-04): the current
+    /// image first, the others after it around the end of the post. So the large cell (from three images on) always shows the current image
+    /// and the strip the rest. One or two images keep their places: two are shown alike, the current one carries the bar.
+    /// </summary>
+    internal static int[] DisplayOrder(int count, int current)
+    {
+        int[] order = new int[Math.Max(0, count)];
+        int start = count < 3 ? 0 : Math.Clamp(current, 0, count - 1);
+        for (int i = 0; i < order.Length; i++) order[i] = (start + i) % order.Length;
+        return order;
+    }
+
+    /// <summary>Left and Right: the previous or the next image of the post becomes the current one, around the ends.</summary>
+    internal bool Step(int delta)
+    {
+        if (_entries.Count < 2 || delta == 0) return false;
+        int next = ((_current + Math.Sign(delta)) % _entries.Count + _entries.Count) % _entries.Count;
+        if (next == _current) return false;
+        SetCurrent(next);
+        return true;
+    }
+
+    private void SetCurrent(int index)
+    {
+        if (_entries.Count == 0) return;
+        index = Math.Clamp(index, 0, _entries.Count - 1);
+        if (index == _current) return;
+        // Two equally large images only move the bar; from three on another image is the large one and the cells are rebuilt.
+        if (_entries.Count == 2 && _slots.Count == 2)
+        {
+            _slots[_current].Mark(false);
+            _current = index;
+            _slots[_current].Mark(true);
+        }
+        else
+        {
+            _current = index;
+            Rebuild();
+        }
+        CurrentChanged?.Invoke();
+    }
+
+    // A click on an image opens the gallery there (the header of the row above still folds and unfolds the post).
+    private void OnImageTapped(object? sender, TappedEventArgs e)
+    {
+        if (e.Source is not Visual source || source.FindAncestorOfType<Slot>(includeSelf: true) is not { } slot) return;
+        e.Handled = true;
+        GalleryEntry entry = slot.Entry;
+        SetCurrent(slot.Index);
+        OpenRequested?.Invoke(entry);
+    }
+
+    private void ClearSlots()
     {
         foreach (Slot slot in _slots) slot.Dispose();
         _slots.Clear();
         Children.Clear();
         _cells = Array.Empty<InspectorMediaCell>();
+        IsVisible = false;
+        InvalidateMeasure();
+    }
+
+    private void Rebuild()
+    {
+        ClearSlots();
+        if (_entries.Count == 0) return;
         int strip = _limits?.Invoke().Strip ?? Config.InspectorMediaStripDefault;
         int visible = VisibleCount(strip);
-        for (int i = 0; i < visible; i++)
+        int[] order = DisplayOrder(_entries.Count, _current);
+        for (int position = 0; position < visible; position++)
         {
-            Slot slot = new(this, _entries[i], i, _entries.Count, i < InspectorPostMedia.LargeSlotCount(_entries.Count));
+            int index = order[position];
+            Slot slot = new(this, _entries[index], index, _entries.Count, position < InspectorPostMedia.LargeSlotCount(_entries.Count));
             _slots.Add(slot);
             Children.Add(slot);
             slot.Refresh(_paused);
         }
+        if (_entries.Count == 2) _slots[_current].Mark(true);
         if (_entries.Count >= 3 && _entries.Count > visible) _slots[^1].ShowMoreBadge(_entries.Count - visible);
-        IsVisible = visible > 0;
+        IsVisible = true;
         InvalidateMeasure();
     }
 
@@ -101,11 +198,11 @@ internal sealed class InspectorPostMediaView : Panel
     {
         (double maxHeight, int strip) = _limits?.Invoke() ?? (480, Config.InspectorMediaStripDefault);
         List<double?> aspects = new(_entries.Count);
-        foreach (GalleryEntry entry in _entries)
-            aspects.Add(InspectorPostMediaLayout.Aspect(entry.Attachment?.Width, entry.Attachment?.Height));
         // A decoded bitmap knows its real shape when the capture did not record one.
-        for (int i = 0; i < _slots.Count; i++)
-            if (aspects[i] == null && _slots[i].BitmapAspect is { } real) aspects[i] = real;
+        foreach (Slot slot in _slots)
+            aspects.Add(InspectorPostMediaLayout.Aspect(slot.Entry.Attachment?.Width, slot.Entry.Attachment?.Height) ?? slot.BitmapAspect);
+        // The layout counts every image of the post (the "+n" of the last strip tile); the hidden ones need no shape.
+        while (aspects.Count < _entries.Count) aspects.Add(null);
         return InspectorPostMediaLayout.Arrange(aspects, width, maxHeight, strip);
     }
 
@@ -142,12 +239,28 @@ internal sealed class InspectorPostMediaView : Panel
     private sealed class Slot : Border, IDisposable
     {
         private readonly InspectorPostMediaView _owner;
-        private readonly GalleryEntry _entry;
         private readonly bool _decodePreview;
         private readonly Image _image = new()
         {
             Stretch = Stretch.Uniform, IsHitTestVisible = false, HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center
+        };
+        // "+n": how many images of the post stay behind the last strip tile. It lies on arbitrary pictures, so it takes the media
+        // scrim and its text colour of the theme instead of fixed colours.
+        private readonly Border _more = new()
+        {
+            IsHitTestVisible = false, IsVisible = false,
+            Child = new TextBlock
+            {
+                FontWeight = FontWeight.SemiBold, IsHitTestVisible = false,
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+            }
+        };
+        // MR-04: the current one of two equally large images.
+        private readonly Border _mark = new()
+        {
+            Height = 2, Margin = new Thickness(4, 0, 4, 4), CornerRadius = new CornerRadius(1), VerticalAlignment = VerticalAlignment.Bottom,
+            IsVisible = false, IsHitTestVisible = false
         };
         private readonly InspectorPostMediaLease<Bitmap> _placeholder = new(MediaTileThumbnails.Release);
         private readonly InspectorPostMediaLease<Bitmap> _preview = new(GalleryImageCache.Shared.Release);
@@ -159,21 +272,34 @@ internal sealed class InspectorPostMediaView : Panel
         private bool _previewRefreshQueued;
         private bool _disposed;
 
+        internal GalleryEntry Entry { get; }
+        /// <summary>The place of the image in its post (the large cell shows another one after Left and Right).</summary>
+        internal int Index { get; }
         internal double? BitmapAspect => (_preview.Value ?? _placeholder.Value) is { Size: { Width: > 0, Height: > 0 } size }
             ? size.Width / size.Height : null;
 
         internal Slot(InspectorPostMediaView owner, GalleryEntry entry, int index, int total, bool decodePreview)
         {
             _owner = owner;
-            _entry = entry;
+            Entry = entry;
+            Index = index;
             _decodePreview = decodePreview;
             ClipToBounds = true;
-            IsHitTestVisible = false;
+            Cursor = PointerCursors.Hand;
             this[!BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Background");
             this[!CornerRadiusProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Radius.Control");
-            Child = _image;
+            // Flächen statt Linien: the accent bar marks the current image, nothing frames the cell.
+            _mark[!BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Accent");
+            _more[!BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.MediaScrim");
+            ((TextBlock)_more.Child)[!TextBlock.ForegroundProperty] =
+                new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Media.PlaceholderText");
+            Child = new Panel { Children = { _image, _more, _mark } };
             AutomationProperties.SetName(this, Texts.T("detail.postImage", index + 1, total));
+            AutomationProperties.SetHelpText(this, InspectorPostKeys.ImageHelp(total));
         }
+
+        /// <summary>The bar of the current image (only two equally large images need it: the large cell is obviously the current one).</summary>
+        internal void Mark(bool current) => _mark.IsVisible = current;
 
         internal void Refresh(bool paused)
         {
@@ -218,7 +344,7 @@ internal sealed class InspectorPostMediaView : Panel
                 ApplyImageSize();
                 return;
             }
-            if (_owner._takePreload?.Invoke(_entry, _cellSize, _scaling) is { } preloaded)
+            if (_owner._takePreload?.Invoke(Entry, _cellSize, _scaling) is { } preloaded)
             {
                 AcceptPreview(preloaded.Bitmap, preloaded.Info);
                 return;
@@ -234,7 +360,7 @@ internal sealed class InspectorPostMediaView : Panel
             bool handled = false;
             try
             {
-                Bitmap? bitmap = await Task.Run(() => ArchiveListThumbnails.LoadAsync(new(_entry.Manifest, _entry.Asset),
+                Bitmap? bitmap = await Task.Run(() => ArchiveListThumbnails.LoadAsync(new(Entry.Manifest, Entry.Asset),
                     posterCacheDirectory: null, token, gate, lowPriority: true), token);
                 if (bitmap == null) return;
                 handled = true;
@@ -274,7 +400,7 @@ internal sealed class InspectorPostMediaView : Panel
             {
                 GalleryDecodeRequest.Fit fit = InspectorPostMedia.Request(_cellSize, _scaling);
                 (Bitmap bitmap, GalleryImageInfo info) = await gate.RunAsync(ThumbnailDecodePriority.Image,
-                    () => GalleryImageDecoder.DecodePreviewAsync(_entry, fit, (int)ImageOrientation.MaximumPixels,
+                    () => GalleryImageDecoder.DecodePreviewAsync(Entry, fit, (int)ImageOrientation.MaximumPixels,
                         static () => { }, token), token);
                 if (token.IsCancellationRequested || _disposed)
                 {
@@ -353,23 +479,8 @@ internal sealed class InspectorPostMediaView : Panel
         internal void ShowMoreBadge(int hidden)
         {
             if (hidden <= 0) return;
-            Child = null;
-            Child = new Panel
-            {
-                Children =
-                {
-                    _image,
-                    new Border
-                    {
-                        Background = new SolidColorBrush(Colors.Black, .55), IsHitTestVisible = false,
-                        Child = new TextBlock
-                        {
-                            Text = "+" + hidden, Foreground = Brushes.White, FontWeight = FontWeight.SemiBold,
-                            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
-                        }
-                    }
-                }
-            };
+            ((TextBlock)_more.Child!).Text = "+" + hidden;
+            _more.IsVisible = true;
             AutomationProperties.SetHelpText(this, Texts.T("detail.moreMedia", hidden));
         }
     }

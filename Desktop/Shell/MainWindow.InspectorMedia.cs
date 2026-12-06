@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
@@ -76,6 +77,12 @@ public partial class MainWindow
             () => _config.TileHoverPreview);
         InspectorPreviewTabs.AddHandler(KeyDownEvent, OnInspectorPreviewTabKey, RoutingStrategies.Tunnel);
         InspectorRecentList.StateChanged += UpdateInspectorHeaderCompact;
+        // MR-04: details opened by keyboard land in the post list. A key dispatch is what makes an opening a keyboard opening (a click on the
+        // same button asks for nothing): the window's tunnel handlers see every key first, its last bubble handlers end the dispatch.
+        AddHandler(KeyDownEvent, OnInspectorKeyDown, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(KeyUpEvent, OnInspectorKeyUp, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(KeyDownEvent, OnInspectorKeyDone, RoutingStrategies.Bubble, handledEventsToo: true);
+        AddHandler(KeyUpEvent, OnInspectorKeyDone, RoutingStrategies.Bubble, handledEventsToo: true);
         InitializeInspectorPosts(gate);
         InspectorTileCount.Minimum = Config.InspectorTileCountMinimum;
         InspectorTileCount.Maximum = Config.InspectorTileCountMaximum;
@@ -176,6 +183,61 @@ public partial class MainWindow
     {
         InspectorSourceDetailsMenu.Header = Texts.T(_inspectorSourceDetailsOpen ? "detail.hideSource" : "detail.showSource");
         InspectorSourceDetailsMenu.Icon ??= CommandBindings.NamedIcon("link");
+    }
+
+    // MR-04: Details opened by keyboard land in the post list, which loads after the panel opened.
+    private bool _keyDispatch;
+    private bool _inspectorFocusPosts;
+    private IInputElement? _inspectorFocusPostsOrigin;
+
+    private void OnInspectorKeyDown(object? sender, KeyEventArgs e)
+    {
+        // A key pressed outside the panel means the person moved on (the thread list, a field): a list that is still loading no
+        // longer takes the focus. Keys pressed where the panel parked the focus keep the request.
+        if (!WorkspaceInspector.IsKeyboardFocusWithin) _inspectorFocusPosts = false;
+        _keyDispatch = true;
+    }
+
+    private void OnInspectorKeyUp(object? sender, KeyEventArgs e) => _keyDispatch = true;
+
+    private void OnInspectorKeyDone(object? sender, KeyEventArgs e) => _keyDispatch = false;
+
+    /// <summary>Details opens: a keyboard opening puts the focus into the panel, into the post list as soon as it has posts.</summary>
+    private void RequestInspectorPostFocus()
+    {
+        if (!_keyDispatch) return;
+        // The toggle keeps the focus until the posts are there: Space must not press it again and close the panel.
+        if (DetailsToggleButton.IsKeyboardFocusWithin) FocusInspectorPreviewTabs();
+        _inspectorFocusPosts = true;
+        _inspectorFocusPostsOrigin = FocusManager?.GetFocusedElement();
+        TryFocusInspectorPosts();
+    }
+
+    private void TryFocusInspectorPosts()
+    {
+        if (!_inspectorFocusPosts) return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!_inspectorFocusPosts || _isClosing) return;
+            // The focus moved on in the meantime (a click, another control): it is not taken away a second time.
+            if (!FocusStaysAt(FocusManager?.GetFocusedElement(), _inspectorFocusPostsOrigin))
+            {
+                _inspectorFocusPosts = false;
+                return;
+            }
+            if (InspectorRecentPosts.IsEffectivelyVisible && InspectorRecentList.FocusPosts()) _inspectorFocusPosts = false;
+        }, DispatcherPriority.Loaded);
+    }
+
+    // The focus is still where the request left it, or inside that element (a cell of the focused thread table).
+    private static bool FocusStaysAt(IInputElement? focused, IInputElement? origin) =>
+        ReferenceEquals(focused, origin) || focused is Visual inner && origin is Visual outer && outer.IsVisualAncestorOf(inner);
+
+    // MR-04: Tab leaves the post list toward the tabs of the panel; the tabs also hold the focus while Details opens by keyboard.
+    private bool FocusInspectorPreviewTabs()
+    {
+        if (!InspectorPreviewHeader.IsEffectivelyVisible) return false;
+        return ((InspectorPreviewTabs.SelectedItem as TabItem) ?? InspectorPostTab).Focus(NavigationMethod.Tab);
     }
 
     private bool InspectorShowsMedia => InspectorPreviewTabs.SelectedIndex == 1;
@@ -507,6 +569,7 @@ public partial class MainWindow
         ClearInspectorMedia();
         ClearInspectorPosts();
         SetInspectorHeaderCompact(false);
+        _inspectorFocusPosts = false;
         _inspectorThreadReads?.Reset();
         _inspectorSelectionWatch = null;
         _inspectorSelectionThread = null;

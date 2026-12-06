@@ -60,6 +60,11 @@ public partial class MainWindow
         InspectorRecentList.UseDecodeGate(gate);
         InspectorRecentList.OpenRequested += (post, origin) =>
             OpenActions.Start(() => OpenInspectorPostAsync(post.Id, origin), "inspector.read-post");
+        // MR-04: an image of an opened reply opens the thread's gallery at exactly this image, like the opening post's image does.
+        InspectorRecentList.MediaOpenRequested += (entry, origin) =>
+            OpenActions.Start(() => OpenInspectorGalleryAsync(entry, origin), "inspector.post-gallery");
+        // MR-04: Tab leaves the post list toward the tabs of the panel, never toward the button below the list.
+        InspectorRecentList.TabOut = FocusInspectorPreviewTabs;
         InspectorRecentList.QuoteInvoked += OnInspectorReplyQuoteInvoked;
         InspectorRecentList.LinkInvoked += OnInspectorReplyLinkInvoked;
     }
@@ -321,6 +326,8 @@ public partial class MainWindow
                 if (recentScroll is not null) recentScroll.Offset = recentOffset;
             }, DispatcherPriority.Loaded);
         InspectorRecentPosts.IsVisible = result?.Projection.Recent.Count > 0;
+        // MR-04: details opened by keyboard land here; the list takes the focus now that it has posts.
+        TryFocusInspectorPosts();
 
         SetInspectorPostNotice(opening == null
             ? InspectorRecentPosts.IsVisible ? "detail.openingPostUnavailable" : "detail.postsEmpty"
@@ -499,7 +506,12 @@ public partial class MainWindow
         }, "inspector.open-link");
     }
 
-    private async void OpenInspectorOpeningMedia(GalleryEntry entry, ListBoxItem origin)
+    private void OpenInspectorOpeningMedia(GalleryEntry entry, ListBoxItem origin) =>
+        OpenActions.Start(() => OpenInspectorGalleryAsync(entry, origin), "inspector.opening-gallery");
+
+    // MR-04: the opening post's image and every image of an opened reply share this way into the gallery: the thread's images only,
+    // starting at the image that was asked for.
+    private async Task OpenInspectorGalleryAsync(GalleryEntry entry, ListBoxItem origin)
     {
         if (InspectorHidesMedia || _inspectorPostStamp is not { } stamp || !CanActivateInspectorPost(stamp)
             || _inspectorPostResult is not { } result || _inspectorOpeningGalleryRequest != null) return;
@@ -520,8 +532,6 @@ public partial class MainWindow
             if (Current() && Array.Exists(entries, item => item.EntryKey == entry.EntryKey))
                 await OpenMediaGalleryAsync(entries, entry.EntryKey, origin, stillRequested: Current);
         }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        catch (Exception error) when (UnhandledErrors.TryRecover(error, "inspector.opening-gallery")) { }
         finally { if (ReferenceEquals(_inspectorOpeningGalleryRequest, request)) _inspectorOpeningGalleryRequest = null; }
     }
 

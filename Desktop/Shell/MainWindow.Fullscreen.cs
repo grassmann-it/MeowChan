@@ -877,8 +877,10 @@ public partial class MainWindow
             { _pluginsPage.CancelDiscardConfirmation(); e.Handled = true; return; }
             if (_selectedPage == WorkspacePage.Sources && _gallery == null && !_largeReaderOpen && _sourcesPage?.TryDismissMergedLayer() == true)
             { e.Handled = true; return; }
+            // MR-04: one step back at a time; an opened reply folds before the details panel closes.
             if (CanFocusDownloadSearch && WorkspaceInspector.IsVisible
-                && (InspectorMediaGrid.TryDismissKeyboardPreview(e.Source) || InspectorOpeningMedia.TryDismissKeyboardPreview(e.Source)))
+                && (InspectorMediaGrid.TryDismissKeyboardPreview(e.Source) || InspectorOpeningMedia.TryDismissKeyboardPreview(e.Source)
+                    || InspectorRecentList.FoldOpenPost()))
             { e.Handled = true; return; }
             if (DownloadsWatcherTabShowing && WorkspaceInspector.IsVisible)
             {

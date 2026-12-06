@@ -446,11 +446,10 @@ echten Bildern braucht es ein separat freigegebenes Modell und einen CPU-Inferen
    to open the Reader, or right-click for **Read posts**, **Open in gallery** and
    **Export as HTML**. Downloads thread rows also open the reader on double-click;
    use Shift+Enter or the context menu for the gallery. Board rows open their
-   details instead. Under **Recent posts** in the Downloads thread details, click a
-   reply or press Space on its row to expand it in place. For a long reply, Tab
-   moves into the text. Use the arrow keys, Page Up, Page Down, Home or End to
-   scroll, then Tab to **Open in reader**. Double-click the row or press Enter
-   to jump straight to that reply. Opening local
+   details instead. Under **Recent posts** in the Downloads thread details, press
+   Space on a reply to open it in place with its images, and Space again to show
+   an image in the gallery (see [Replies in the details panel](#replies-in-the-details-panel)).
+   Double-click the row or press Enter to jump straight to that reply. Opening local
    content never initiates a download. Saved media remain usable offline. Reading
    requires captured posts.
 
@@ -1870,6 +1869,41 @@ If letter keys trigger actions by mistake, for example with speech input, turn o
 shortcuts** in Settings. Shortcuts with Ctrl or ⌘, the F-keys, Enter, Space and the
 arrow keys stay, and so do your own bindings.
 
+#### Replies in the details panel
+
+**Show details** opens the panel of the selected Downloads thread. Opened by
+keyboard, the focus moves into **Recent posts** as soon as the replies are loaded,
+so the next key works on the replies. Space never closes the panel. The keys are the
+same on every platform; macOS shows its glyphs for them (␣ ⎋ ↩ ← →).
+
+| Key | Action |
+| --- | --- |
+| Space | A closed reply opens in place with every image. Space again shows the current image in the gallery, limited to this thread. |
+| Left / Right | Switch between the images of an opened reply. With three or more, the current image is the large one. |
+| Up / Down | Select the previous or next reply. While a reply is open, the opening moves with the selection. |
+| Enter / double-click | Open the reply in the reader. |
+| Esc | One step back: the gallery, then the opened reply, then the details panel. |
+| Tab | From a closed reply to the **Post** and **Media** tabs; from an opened reply first to **Open in reader**, then to the tabs. Never to **Stop watching**. |
+
+A click on the head of a reply opens or folds it. A click on one of its images
+opens the gallery at that image. Rows carry no tooltip; screen readers read the
+keys and the full date of a reply as its help text.
+
+**Deutsch:** **Details anzeigen** öffnet die Leiste des in Downloads ausgewählten
+Threads. Wird sie per Tastatur geöffnet, springt der Fokus in **Letzte Posts**,
+sobald die Posts geladen sind. Die Leertaste schließt die Leiste nie. **Leertaste**
+klappt einen Post mit allen Bildern auf; ein zweites Mal zeigt sie das aktuelle
+Bild in der Galerie, beschränkt auf diesen Thread. **Links** und **Rechts** wechseln
+zwischen den Bildern eines offenen Posts (ab drei Bildern ist das aktuelle das
+große). **Hoch** und **Runter** wählen den vorigen oder nächsten Post; ist einer
+offen, wandert das Offene mit. **Eingabetaste** oder Doppelklick öffnet den Post im
+Reader. **Esc** geht eine Stufe zurück: Galerie, offener Post, Details-Leiste.
+**Tab** führt von einem geschlossenen Post zu den Tabs **Post** und **Medien**, von
+einem offenen Post zuerst zu **Im Reader öffnen** und dann zu den Tabs, nie zu
+**Beobachtung beenden**. Ein Klick auf den Kopf eines Posts klappt ihn auf oder zu,
+ein Klick auf ein Bild öffnet die Galerie bei diesem Bild. Zeilen zeigen keinen
+Tooltip; Screenreader lesen die Tasten und das volle Datum als Hilfetext.
+
 ### Header tagline and help notes
 
 In Settings → **Interface → Header tagline**, choose a fixed line, one per day,
@@ -2028,7 +2062,9 @@ The gallery keeps **Back to {target}** at the far left, followed by the favorite
 heart and, when there is room, the rating stars. Tooltips and screen-reader names
 keep the full action and target, including in narrow rows. **Esc** first dismisses
 open controls such as a menu or help, then leaves fullscreen, and only then
-closes the gallery or the large Reader.
+closes the gallery or the large Reader. In the Downloads details panel, **Esc**
+closes the gallery, then folds the opened reply, and closes the panel only when no
+reply is open (see [Replies in the details panel](#replies-in-the-details-panel)).
 
 Dialogs keep their title-bar × at the right; information windows such as media
 details and About have no extra Close button. Esc first ends a local edit, recording

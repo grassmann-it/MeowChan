@@ -2102,6 +2102,32 @@ public sealed class HelpDocumentationTests
         return matches[0];
     }
 
+    // MR-04: the keys of the mini-reader (Space ladder, arrows, Esc one step back, Tab toward the tabs) in English and German. The keys
+    // themselves run in InspectorMiniReaderKeysTests.
+    [Fact]
+    public void RepliesInTheDetailsPanelHelpNamesTheKeysAndTheLadderInBothLanguages()
+    {
+        string text = Plain(Section(Read(Help), "Replies in the details panel"));
+        foreach (string phrase in new[]
+        {
+            "Opened by keyboard, the focus moves into Recent posts as soon as the replies are loaded",
+            "Space never closes the panel", "Space again shows the current image in the gallery, limited to this thread",
+            "While a reply is open, the opening moves with the selection", "One step back: the gallery, then the opened reply, then the details panel",
+            "Never to Stop watching", "Rows carry no tooltip; screen readers read the keys and the full date of a reply as its help text",
+            "Die Leertaste schließt die Leiste nie", "Esc geht eine Stufe zurück: Galerie, offener Post, Details-Leiste", "nie zu Beobachtung beenden"
+        })
+            Assert.Contains(phrase, text, StringComparison.Ordinal);
+        foreach (string key in new[] { "detail.recentPosts", "detail.openRecentPost", "command.thread.details", "command.watch.remove", "detail.post", "detail.media" })
+        {
+            Assert.Contains(BuiltInCatalog.English[key], text);
+            Assert.Contains(BuiltInCatalog.German[key], text);
+        }
+        Assert.Contains("press Space on a reply to open it in place with its images",
+            Plain(Section(Read(Help), "From a package to an offline picture")), StringComparison.Ordinal);
+        Assert.Contains("In the Downloads details panel, Esc closes the gallery, then folds the opened reply, and closes the panel only when no reply is open",
+            Plain(Section(Read(Help), "Back and Close")), StringComparison.Ordinal);
+    }
+
     private static string Plain(string text) => Regex.Replace(text.Replace("**", "").Replace("`", ""), @"\s+", " ").Trim();
 
     private static string Section(string markdown, string heading)
