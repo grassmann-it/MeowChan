@@ -2104,7 +2104,7 @@ to the same post in the Archive preview.
 **Im großen Reader weiterlesen** den aktuellen Thread. Mit **Esc** kehrst du
 zum selben Beitrag in der Archivvorschau zurück.
 
-### Mini reader and bottom dock
+### Downloads mini reader
 
 **English:** The details panel of **Downloads** shows the recent posts of the
 selected thread (**Preview settings** under the gear set how many, the tile size
@@ -2119,8 +2119,8 @@ inline; the **Replies** row lists the posts that answer it. The panel is 320 px
 wide by default (288–720 px); double-click its edge to switch between 320 and
 560 px.
 
-The recent-post list, the media and the replies sit in the **bottom dock**
-described next; the panel keeps the thread header, status and actions.
+The **Posts**, **Media**, and **Replies** tabs are in the right-hand **Details**
+panel.
 
 **Deutsch:** Der Detailbereich der **Downloads** zeigt die neuesten Posts des
 gewählten Threads (**Vorschau-Einstellungen** unter dem Zahnrad legen Anzahl,
@@ -2135,68 +2135,20 @@ ein `>>`-Zitat klappt den zitierten Post direkt auf; die Zeile **Antworten** lis
 die Posts, die darauf antworten. Der Bereich ist standardmäßig 320 px breit
 (288–720 px); ein Doppelklick auf den Rand wechselt zwischen 320 und 560 px.
 
-Die Liste der neuesten Posts, die Medien und die Antworten liegen im **unteren
-Dock**, das als Nächstes beschrieben wird; der Bereich behält Thread-Kopf, Status
-und Aktionen.
+Die Tabs **Posts**, **Medien** und **Antworten** stehen rechts unter **Details**.
 
-### Bottom dock / Unteres Dock
+### Gallery filmstrip / Filmstreifen in der Galerie
 
-Press **Ctrl+Shift+Y** (**⌘⇧Y** on macOS) to open the bottom dock and move
-focus into it. Press it again while focus is inside the dock to collapse it to
-its rail and return focus. The close button hides the dock. The separate
-half/full height command has no default shortcut.
+**English:** Press **Shift+L** to show or hide the filmstrip. The gallery layout
+menu places it at the top or bottom. **Show in thread** opens the current
+medium’s post in the Reader. **Ctrl+Shift+T** (**⌘⇧T** on macOS) reopens the tag
+input for the current medium after the tag panel has been collapsed.
 
-In the gallery, **Ctrl+Tab** switches tabs while focus is inside the dock.
-**Esc** goes from full to half height, collapses a temporary overlay to the
-rail, or returns focus to the gallery. A new profile starts with **Media**
-and **Posts** on the 32 px rail. From 1000 px of gallery width, the dock opens
-at half height in the left column if there is enough room for the **Minimum
-picture height in the gallery (px)** (Settings → Interface, default 240 px,
-range 160–480 px). With less room it opens as an overlay and keeps the saved
-height. From 900 to 999 px the right inspector stays docked and the bottom dock
-opens as an overlay in the left column. Below 900 px one overlay can be open at
-a time. If the tag panel collapses, **Ctrl+Shift+T** (**⌘⇧T** on macOS) reopens
-tag input for the current medium.
-
-The filmstrip stays in its own band while the dock is on the rail and moves
-into the open **Media** tab. **Shift+L** toggles the filmstrip. **Posts** loads
-the archived thread when opened. Selecting a row shows the full post in the
-right inspector. **Show in thread** jumps to the Reader.
-
-On Windows, the expanded dock has its own row under the native video. If there
-is too little room for both, the dock stays on its rail. You can still open it
-at full height. Full height hides the video surface and its companion window
-together and restores both on return.
-
-**Deutsch.** Drücke **Strg+Umschalt+Y** (**⌘⇧Y** auf macOS), um das untere Dock
-zu öffnen und den Fokus hineinzusetzen. Liegt der Fokus schon im Dock, klappt
-dieselbe Tastenkombination das Dock auf die Schiene zurück und gibt den Fokus
-zurück. Die Schließen-Schaltfläche blendet das Dock aus. Der separate Befehl für
-halbe und volle Höhe hat standardmäßig kein Kürzel.
-
-In der Galerie wechselt **Strg+Tab** bei Fokus im Dock zwischen den Tabs.
-**Esc** wechselt von voller auf halbe Höhe, klappt ein temporäres Overlay auf
-die Schiene zurück oder gibt der Galerie den Fokus zurück. Ein neues Profil
-startet mit **Medien** und **Posts** auf der 32-px-Schiene. Ab 1000 px
-Galeriebreite öffnet das Dock auf halber Höhe in der linken Spalte, wenn genug
-Platz für die **Mindestbildhöhe in der Galerie (px)** bleibt (Einstellungen →
-Oberfläche, Standard 240 px, Bereich 160–480 px). Bei weniger Platz öffnet es als
-Overlay und behält die gespeicherte Höhe. Zwischen 900 und 999 px bleibt der
-rechte Inspector angeheftet und das untere Dock öffnet als Overlay in der linken
-Spalte. Unter 900 px kann jeweils ein Overlay offen sein. Wenn das Tag-Panel
-eingeklappt wird, öffnet **Strg+Umschalt+T** (**⌘⇧T** auf macOS) die Tag-Eingabe
-für das aktuelle Medium erneut.
-
-Der Filmstreifen behält sein eigenes Band, solange das Dock auf der Schiene
-liegt, und wandert in den geöffneten Tab **Medien**. **Umschalt+L** schaltet ihn
-ein oder aus. **Posts** lädt den archivierten Thread beim Öffnen. Wählst du eine
-Zeile, erscheint der vollständige Post rechts im Inspector. **Im Thread
-anzeigen** wechselt zum Reader.
-
-Unter Windows liegt das aufgeklappte Dock in einer eigenen Zeile unter dem
-nativen Video. Fehlt der Platz für beide, bleibt das Dock auf der Schiene. Du
-kannst es weiterhin auf voller Höhe öffnen. Volle Höhe blendet Videooberfläche
-und Begleitfenster gemeinsam aus und stellt beide beim Zurückwechseln wieder her.
+**Deutsch:** **Umschalt+L** zeigt oder verbirgt den Filmstreifen. Im Layout-Menü
+der Galerie lässt er sich oben oder unten platzieren. **Im Thread anzeigen**
+öffnet den Post des aktuellen Mediums im Reader. **Strg+Umschalt+T** (**⌘⇧T**
+auf macOS) öffnet nach dem Einklappen des Tag-Panels wieder die Tag-Eingabe für
+das aktuelle Medium.
 
 Back and **Back to …** for pages and overlays stand at the far left of their
 header row, before the title, separated by a gap and thin divider, and come first

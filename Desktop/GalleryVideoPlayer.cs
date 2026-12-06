@@ -36,7 +36,6 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
     internal const double NativeMinimumHeight = 100;
     private readonly VideoView _video = new() { Name = "GalleryNativeVideo", MinHeight = NativeMinimumHeight };
     private readonly Image _softwareVideo = new() { Name = "GallerySoftwareVideo", MinHeight = NativeMinimumHeight, Stretch = Avalonia.Media.Stretch.Uniform };
-    private bool _nativeSurfaceCovered;
     // Status and time belong to the themed transport below the black media viewport.
     private readonly TextBlock _status = new TextBlock { Name = "GalleryVideoStatus", Margin = new Thickness(0, 4, 0, 0), TextWrapping = Avalonia.Media.TextWrapping.Wrap, [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Text") }.MetaText();
     private readonly TextBlock _time = new TextBlock { Name = "GalleryVideoTime", MinWidth = 76, TextAlignment = Avalonia.Media.TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center, [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Muted") }.MetaText();
@@ -204,24 +203,13 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
         }
     }
 
-    internal void SetNativeSurfaceCovered(bool covered)
-    {
-        if (!OperatingSystem.IsWindows() || _nativeSurfaceCovered == covered) return;
-        _nativeSurfaceCovered = covered;
-        SynchronizeNativeOverlaySurfaceVisibility();
-    }
-
     private void SynchronizeNativeOverlaySurfaceVisibility()
     {
         if (UsesSoftwareVideo || IsDisposed) return;
         bool playerVisible = _ownerWindow is MainWindow ? IsEffectivelyVisible : IsVisible;
-        if (_video.Content == null)
-        {
-            // In the transparency fallback only full dock coverage must hide the native drawable itself.
-            _video.IsVisible = !_nativeSurfaceCovered;
-        }
+        if (_video.Content == null) _video.IsVisible = true;
         else SynchronizeNativeOverlaySurfaceVisibility(_video, softwareVideo: false, disposing: false,
-            hasOverlay: true, playerVisible: playerVisible && !_nativeSurfaceCovered);
+            hasOverlay: true, playerVisible: playerVisible);
     }
 
     internal static void SynchronizeNativeOverlaySurfaceVisibility(Control surface, bool softwareVideo,

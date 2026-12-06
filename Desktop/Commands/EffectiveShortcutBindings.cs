@@ -163,13 +163,14 @@ public sealed class EffectiveShortcutBindings
     private static long _nextVersion;
     /// <summary>Revision of the default table. Raise it, and list the command in
     /// <see cref="DefaultChangedInRevision"/>, whenever a default gesture is added to or changed on a command.</summary>
-    public const int DefaultsRevision = 41;
+    public const int DefaultsRevision = 40;
     /// <summary>Command ids that existed in an earlier build and were removed on purpose.
     /// A saved binding for one is dead data, not a typo: <see cref="Build"/> skips it without an issue and the next save drops it
     /// (<see cref="ShortcutBindingsSection.WithoutRetired"/>). A truly unknown id is still reported and kept. The defaults revision does not change.</summary>
     internal static readonly IReadOnlySet<string> RetiredCommands = new HashSet<string>(StringComparer.Ordinal)
     {
         "media.panel.previous", "media.panel.next", CommandCatalog.RetiredArchiveDelete,
+        "dock.bottom.toggle", "dock.bottom.toggle-full",
     };
     /// <summary>Commands whose default gesture set was introduced or changed after profiles with saved
     /// bindings may already exist, with the revision that did it. A new default on such a command yields to
@@ -180,8 +181,6 @@ public sealed class EffectiveShortcutBindings
         // Revision 40: the Media default moves a file to trash. The tagging list keeps its queue default.
         [CommandCatalog.MoveMediaToTrash] = 40, ["tagging.remove"] = 40,
         ["gallery.first"] = 38, ["gallery.last"] = 38,
-        // Revision 41: the bottom dock default moves to Primary+Shift+Y to keep the fixed Booru page shortcut.
-        ["dock.bottom.toggle"] = 41,
         // Revision 38 (K1): macOS tag suggestions move from Option+1..9 (types text in the field) to Control+1..9;
         // the four previously unbound tagging commands and the new "Copy tags from previous media" command get yielding defaults.
         ["tagging.start"] = 38, ["tagging.mark-open"] = 38, ["tagging.tag-together"] = 38,

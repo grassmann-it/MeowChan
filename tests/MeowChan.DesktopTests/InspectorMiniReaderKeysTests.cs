@@ -15,6 +15,7 @@ using MeowChan.Boards.FourChan;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Updates;
@@ -30,7 +31,7 @@ namespace MeowChan.DesktopTests;
 /// <summary>
 /// MR-04, the keys of the mini-reader: details opened by keyboard land in the post list, Space opens a reply and then its image in the
 /// gallery, Esc walks back one level at a time, the arrows move the opening with the selection, Left and Right switch the images, Tab leaves
-/// the list toward the tabs of the bottom dock. The window runs on the real shell with a captured thread of six images.
+/// the list toward the tabs of the Details panel. The window runs on the real shell with a captured thread of six images.
 /// </summary>
 [Collection("Localization")]
 public sealed class InspectorMiniReaderKeysTests : IDisposable
@@ -113,6 +114,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         ContentControl gallery = downloads.Find<ContentControl>("GalleryHost");
         await OpenByKeyboardAsync(window, downloads, recent, panel);
         Assert.True(Row(recent, "43").IsFocused);
+        if (recent.HasOpenPost) Press(window, Key.Escape);
         Press(window, Key.Down);
         ListBoxItem row = Row(recent, "105");
         Assert.True(row.IsFocused);
@@ -145,12 +147,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.False(Details(row).IsVisible);
         Assert.True(panel.IsVisible);
         Assert.True(row.IsFocused);
-        // BD-04: the dock never closes by Esc; with nothing left to fold the focus goes back to the table, and the next Esc closes the panel.
         Press(window, Key.Escape);
-        Assert.True(panel.IsVisible);
-        Assert.True(window.DownloadsDock.Plan.IsBodyOpen);
-        Assert.True(downloads.Threads.IsKeyboardFocusWithin);
-        Press(window, Key.Escape);
+        Assert.Empty(window.GetVisualDescendants().OfType<BottomDockHost>());
         Assert.False(panel.IsVisible);
         Assert.True(downloads.Threads.IsKeyboardFocusWithin);
     });
@@ -163,8 +161,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         await OpenByKeyboardAsync(window, downloads, recent, panel);
         // Tab leaves a closed row toward the tabs of the panel, not toward the button below the list.
         Press(window, Key.Tab);
-        Assert.True(DockTabFocused(window));
-        Assert.False(downloads.Find<Button>("InspectorRemoveButton").IsFocused);
+        Assert.True(DetailsTabFocused(downloads));
+        Assert.False(downloads.Find<MenuItem>("InspectorRemoveButton").IsFocused);
         Assert.True(panel.IsVisible);
         Assert.True(recent.FocusPosts());
 
@@ -221,19 +219,15 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Press(window, Key.Tab);
         Assert.True(Part<Button>(row, "RecentPostRead").IsFocused);
         Press(window, Key.Tab);
-        Assert.True(DockTabFocused(window));
-        Assert.False(downloads.Find<Button>("InspectorRemoveButton").IsFocused);
+        Assert.True(DetailsTabFocused(downloads));
+        Assert.False(downloads.Find<MenuItem>("InspectorRemoveButton").IsFocused);
 
-        // Esc from the tabs folds the opened reply first; then the focus goes back to the table (the dock stays open) and the next Esc
-        // closes the panel.
+        // Esc from the tabs folds the opened reply first and then closes Details.
         Press(window, Key.Escape);
         Assert.False(Details(row).IsVisible);
         Assert.True(panel.IsVisible);
         Press(window, Key.Escape);
-        Assert.True(panel.IsVisible);
-        Assert.True(window.DownloadsDock.Plan.IsBodyOpen);
-        Assert.True(downloads.Threads.IsKeyboardFocusWithin);
-        Press(window, Key.Escape);
+        Assert.Empty(window.GetVisualDescendants().OfType<BottomDockHost>());
         Assert.False(panel.IsVisible);
         Assert.True(downloads.Threads.IsKeyboardFocusWithin);
     });
@@ -243,6 +237,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     {
         Border panel = downloads.Find<Border>("WorkspaceInspector");
         await OpenByKeyboardAsync(window, downloads, recent, panel);
+        Press(window, Key.Down);
         Press(window, Key.Down);
         Press(window, Key.Down);
         ListBoxItem quoting = Row(recent, "103");
@@ -305,6 +300,13 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.True(Part<Button>(answered, "RecentPostNestedOpen").IsFocused);
         Press(window, Key.Tab, KeyModifiers.Shift);
         Assert.True(answered.IsFocused);
+
+        downloads.Find<TabControl>("InspectorPreviewTabs").SelectedIndex = 2;
+        var replyList = panel.GetVisualDescendants().OfType<DockReplyList>().Single();
+        var repliesForSelection = replyList.Children.OfType<ListBox>().Single();
+        await UntilAsync(downloads, () => replyList.IsEffectivelyVisible && repliesForSelection.ItemCount == 1,
+            "the Replies tab in Details");
+        Assert.Equal("103", Assert.IsType<InspectorReplyRef>(repliesForSelection.Items[0]).Id);
     });
 
     [Fact]
@@ -322,11 +324,12 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.True(panel.IsVisible);
         // The toggle no longer holds the focus: a second Space cannot press it again while the posts load.
         Assert.False(toggle.IsFocused);
-        Assert.True(DockTabFocused(window));
+        Assert.True(DetailsTabFocused(downloads));
         Press(window, Key.Space);
         Assert.True(panel.IsVisible);
         await UntilAsync(downloads, () => recent.ItemCount == 6 && recent.IsKeyboardFocusWithin, "the focus in the post list");
         Assert.True(Row(recent, "43").IsFocused);
+        if (recent.HasOpenPost) Press(window, Key.Escape);
         Press(window, Key.Down);
         ListBoxItem row = Row(recent, "105");
         Assert.True(row.IsFocused);
@@ -335,8 +338,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.True(panel.IsVisible && Details(row).IsVisible);
     });
 
-    // BD-04: the tabs of the post list are the bottom dock's tabs now.
-    private static bool DockTabFocused(MainWindow window) => window.DownloadsDock.TabStrip.IsKeyboardFocusWithin;
+    private static bool DetailsTabFocused(DownloadWindowFixture downloads) =>
+        downloads.Find<TabControl>("InspectorPreviewTabs").IsKeyboardFocusWithin;
 
     private static Task UntilAsync(DownloadWindowFixture downloads, Func<bool> condition, string what) =>
         BooruTestSupport.WaitAsync(() => { downloads.Layout(); return condition(); }, what);
@@ -363,6 +366,10 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         await UntilAsync(downloads, () => recent.ItemCount == 6, "the recent posts");
         await UntilAsync(downloads, () => recent.IsKeyboardFocusWithin, "the keyboard focus in the post list");
         Assert.False(downloads.Threads.IsKeyboardFocusWithin);
+        Assert.Equal("43", recent.OpenPostId);
+        Press(window, Key.Escape);
+        Assert.Null(recent.OpenPostId);
+        Assert.True(panel.IsVisible);
     }
 
     private static int Index(ListBox recent, string id) => recent.Items.OfType<InspectorRecentPost>().ToList().FindIndex(post => post.Id == id);

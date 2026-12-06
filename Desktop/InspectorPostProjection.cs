@@ -11,9 +11,9 @@ namespace MeowChan.Desktop;
 internal sealed record InspectorOpeningPost(CapturedPost Post, ReaderBodyDocument Body, string Metadata, string PostedFull, InspectorRecentPost Row);
 
 internal sealed record InspectorRecentPost(string Id, string Metadata, string PostedFull, string Excerpt, string ExpandedText, string MediaCount,
-    Lazy<ReaderBodyDocument>? Body = null)
+    Lazy<ReaderBodyDocument>? Body = null, string? Subject = null)
 {
-    public string AccessibleName => string.Join(" · ", new[] { Metadata, MediaCount, Excerpt }.Where(part => part.Length != 0));
+    public string AccessibleName => string.Join(" · ", new[] { Metadata, MediaCount, Subject, Excerpt }.Where(part => !string.IsNullOrEmpty(part)));
 }
 
 internal sealed record InspectorPostProjection(InspectorOpeningPost? Opening, IReadOnlyList<InspectorRecentPost> Recent)

@@ -11,7 +11,7 @@ public partial class MainWindow
     private string? _inspectorReplyAnchor;
     private bool InspectorRepliesVisible => _inspectorRepliesTab?.IsVisible == true;
 
-    private DockReplyList BuildInspectorReplies() => _inspectorRepliesTab = new DockReplyList("DownloadsDockReplies",
+    private DockReplyList BuildInspectorReplies() => _inspectorRepliesTab = new DockReplyList("InspectorRepliesList",
         (post, origin) => OpenActions.Start(() => OpenInspectorPostAsync(post, origin), "inspector.read-reply"))
         { IsVisible = false };
 

@@ -121,16 +121,6 @@ public partial class MainWindow
                 shellActions.TryAdd(id, action);
         }
 
-        if (ActiveBottomDock() is { } dock)
-        {
-            Add("dock.bottom.toggle", () => ActiveBottomDock()?.ToggleFocusOrCollapse());
-            if (dock.Plan.IsBodyOpen)
-                Add("dock.bottom.toggle-full", () =>
-                {
-                    if (ActiveBottomDock() is { Plan.IsBodyOpen: true } active) active.ToggleFull();
-                });
-        }
-
         if (_restoreCompleted && !WorkspaceEditorBusy && !_session.Projection.IsPauseTransitioning && PauseButton.IsEnabled)
             Add("session.pause", () => OnPauseClick(this, new RoutedEventArgs()));
         if (CanChangeFullscreen && _archivePage?.IsReaderDialogOpen != true)

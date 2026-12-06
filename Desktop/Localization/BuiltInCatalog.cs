@@ -315,6 +315,8 @@ internal static class BuiltInCatalog
         ("detail.boardSelection", "Selected boards ({0})", "Ausgewählte Boards ({0})"),
         ("detail.post", "Post", "Post"),
         ("detail.previewTabs", "Thread previews", "Thread-Vorschau"),
+        ("detail.postsTab", "Posts", "Posts"),
+        ("detail.mediaTab", "Media", "Medien"),
         ("detail.recentPosts", "Recent posts", "Letzte Posts"),
         // MR-04: the keys of a reply's row and images (Space, Enter, Esc, Left, Right) are the {0}…{4} of these texts (InspectorPostKeys),
         // so macOS shows its glyphs and the other platforms their key names.

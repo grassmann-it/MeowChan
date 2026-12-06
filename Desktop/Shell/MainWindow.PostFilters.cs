@@ -12,14 +12,13 @@ public partial class MainWindow
     private PostFilterSession? _postFilterSession;
     private bool _postFiltersLoading;
 
-    private bool DockPostFiltersReady => _postFilterSession == null
+    private bool InspectorPostFiltersReady => _postFilterSession == null
         || _postFilterSession.CurrentForSettings is { State: PostFilterStoreState.Ready };
 
     private void InitializePostFilters()
     {
         PostFilterSession filters = new(_session.PostFilterService);
         _postFilterSession = filters;
-        ArchivePage.DockPostFiltersReady = () => DockPostFiltersReady;
         ArchivePage.PostFilters = filters;
         filters.Changed += OnPostFiltersChanged;
         ArchivePage.ReaderView.Changed += OnInspectorReaderViewChanged;
@@ -37,14 +36,12 @@ public partial class MainWindow
 
     private void OnInspectorReaderViewChanged(object? sender, EventArgs e)
     {
-        _mediaPage?.RefreshMediaDockPolicy();
         if (CanShowInspectorPreviews()) RefreshWorkspaceInspector();
     }
 
     private void OnInspectorPostFiltersChanged(object? sender, EventArgs e)
     {
         if (!_workspaceInitialized || _isClosing) return;
-        _mediaPage?.RefreshMediaDockPolicy();
         InvalidateInspectorPreviews();
     }
 
@@ -58,9 +55,7 @@ public partial class MainWindow
     {
         if (_postFilterSession?.Current != null)
             _session.StateChanged -= OnPostFilterSessionStateChanged;
-        _archivePage?.RefreshArchiveDockPresentation();
-        _mediaPage?.RefreshMediaDockPolicy();
-        if (_workspaceInitialized && !_isClosing && !DockPostFiltersReady) ClearInspectorPreviews();
+        if (_workspaceInitialized && !_isClosing && !InspectorPostFiltersReady) ClearInspectorPreviews();
         if (CanShowInspectorPreviews()) RefreshWorkspaceInspector();
         RefreshSettingsPostFilters();
     }

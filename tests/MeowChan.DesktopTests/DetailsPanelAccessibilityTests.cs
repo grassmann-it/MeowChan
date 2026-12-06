@@ -139,9 +139,10 @@ public sealed class DetailsPanelAccessibilityTests : IDisposable
             Assert.Equal("Raw", (string?)icon.Attribute("AutomationProperties.AccessibilityView"));
         }
 
-        XElement postScroll = Assert.Single(window.Descendants(A + "ScrollViewer"), el => (string?)el.Attribute(X + "Name") == "InspectorPostScroll");
-        Assert.Contains("inspector-post-text", ((string?)postScroll.Attribute("Classes")) ?? string.Empty);
-        Assert.Equal("{Binding ElementName=InspectorPostMetadata}", (string?)postScroll.Attribute("AutomationProperties.LabeledBy"));
+        XElement posts = Assert.Single(window.Descendants(), el => (string?)el.Attribute(X + "Name") == "InspectorRecentList");
+        Assert.Contains("inspector-recent-posts", ((string?)posts.Attribute("Classes")) ?? string.Empty);
+        Assert.Equal("Once", (string?)posts.Attribute("KeyboardNavigation.TabNavigation"));
+        Assert.Equal("Auto", (string?)posts.Attribute("ScrollViewer.VerticalScrollBarVisibility"));
 
         XElement settingsButton = Assert.Single(window.Descendants(A + "Button"), el => (string?)el.Attribute(X + "Name") == "InspectorMediaSettings");
         XElement flyout = Assert.Single(settingsButton.Descendants(A + "Flyout"));

@@ -213,7 +213,6 @@ public partial class SettingsEditor
         NotifyReaderTagHelpChanged();
         NotifyShutdownLimitHelpChanged();
         NotifyBulkRetryHelpChanged();
-        NotifyBottomDockHelpChanged();
         NotifyAdaptiveRecheckHelpChanged();
         NotifyViewerBackdropHelpChanged();
         NotifyAccentEffectsHelpChanged();
@@ -372,7 +371,6 @@ public partial class SettingsEditor
         foreach (var field in BooruListNumericFields()) yield return field;
         foreach (var field in ViewerNumericFields()) yield return field;
         foreach (var field in HeaderTaglineNumericFields()) yield return field;
-        foreach (var field in BottomDockNumericFields()) yield return field;
         foreach (var field in AccentEffectsNumericFields()) yield return field;
         foreach (var field in DesignTokenNumericFields()) yield return field;
         foreach (var field in QuickTagNumericFields()) yield return field;
@@ -516,7 +514,6 @@ public partial class SettingsEditor
             _firstInvalidInput ??= field.Input;
         }
         ValidateAdaptiveRecheckOrder();
-        ValidateBottomDockOrder();
         return FinishFieldValidation(focusError) && ValidateBooruListDraft(focusError) && ValidateYtDlpPath(focusError);
     }
 

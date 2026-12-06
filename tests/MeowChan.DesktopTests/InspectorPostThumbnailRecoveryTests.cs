@@ -74,12 +74,12 @@ public sealed class InspectorPostThumbnailRecoveryTests
                 window.MouseUp(point, MouseButton.Left);
             }
 
-            InspectorMediaGrid openingMedia = downloads.Find<InspectorMediaGrid>("InspectorOpeningMedia");
             ListBox recent = downloads.Find<ListBox>("InspectorRecentList");
             await BooruTestSupport.WaitAsync(() =>
             {
                 downloads.Layout();
-                return openingMedia.ItemCount == 1 && recent.ContainerFromIndex(1) != null;
+                return recent.ContainerFromIndex(0) is Control openingRow && HasBitmap(openingRow)
+                    && recent.ContainerFromIndex(1) != null;
             }, "the inspector to apply the available opening thumbnail and show the reply");
             Assert.False(HasBitmap((Control)recent.ContainerFromIndex(1)!));
             object? posts = recent.ItemsSource;
@@ -90,7 +90,8 @@ public sealed class InspectorPostThumbnailRecoveryTests
             await BooruTestSupport.WaitAsync(() =>
             {
                 downloads.Layout();
-                return recent.ContainerFromIndex(1) is Control replyRow && HasBitmap(replyRow) && HasBitmap(openingMedia);
+                return recent.ContainerFromIndex(1) is Control replyRow && HasBitmap(replyRow)
+                    && recent.ContainerFromIndex(0) is Control openingRow && HasBitmap(openingRow);
             }, "the inspector to display the recovered reply bitmap on the same selection");
             Assert.Same(posts, recent.ItemsSource);
             ThreadRow after = Assert.IsType<ThreadRow>(downloads.Threads.SelectedItem);
