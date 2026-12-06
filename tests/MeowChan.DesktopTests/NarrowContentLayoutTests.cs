@@ -253,4 +253,54 @@ public sealed class NarrowContentLayoutTests
         // "Show more replies" and its range share a line while they fit and wrap in a narrow card.
         Assert.Contains("<WrapPanel ItemSpacing=\"{StaticResource Workspace.Space.8}\" LineSpacing=\"{StaticResource Workspace.Space.4}\" IsVisible=\"{Binding HasMoreReplies}\">", archive);
     }
+
+    // ---- the head of the tag sidebar (narrow-window sweep) ----------------------------------------------------------
+
+    [Theory]
+    [InlineData("de")]
+    [InlineData("ru")]
+    public void TheSortSwitchOfTheTagSidebarTakesItsOwnLineWhileTheListIsNarrow(string language) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        string previousLanguage = Texts.Language;
+        try
+        {
+            Texts.SetLanguage(language);
+            Assert.False(string.IsNullOrWhiteSpace(Texts.T("media.tags.sort.count")));
+
+            // 180 dip is the minimum the list edge can be dragged to: the title and the order box no longer share a line.
+            (TrimTipTextBlock narrowTitle, TwoWayToggle narrowSort, Grid narrowHead) = TagSidebarHead(180);
+            Assert.Equal(2, narrowHead.RowDefinitions.Count);
+            Assert.Equal(WorkspaceMetrics.Space8, narrowHead.ColumnSpacing);
+            Assert.Equal(WorkspaceMetrics.Space4, narrowHead.RowSpacing);
+            Assert.Equal(1, Grid.GetRow(narrowSort));
+            Assert.Equal(0, Grid.GetColumn(narrowSort));
+            Assert.Equal(2, Grid.GetColumnSpan(narrowSort));
+            Assert.False(narrowTitle.Bounds.Intersects(narrowSort.Bounds),
+                $"the title {narrowTitle.Bounds} and the sort switch {narrowSort.Bounds} must not share a line at 180 dip ({language}).");
+            Assert.True(narrowSort.Bounds.Right <= narrowHead.Bounds.Width,
+                $"the sort switch {narrowSort.Bounds} must stay inside the head {narrowHead.Bounds} at 180 dip ({language}).");
+            Assert.False(narrowTitle.IsTrimmed, $"the title must keep its full text on its own line at 180 dip ({language}).");
+
+            // 280 dip is room enough for both again: back on one line, title left, sort switch right.
+            (TrimTipTextBlock wideTitle, TwoWayToggle wideSort, Grid wideHead) = TagSidebarHead(280);
+            Assert.Equal(0, Grid.GetRow(wideSort));
+            Assert.Equal(1, Grid.GetColumn(wideSort));
+            Assert.Equal(1, Grid.GetColumnSpan(wideSort));
+            Assert.True(wideTitle.Bounds.Right <= wideSort.Bounds.Left,
+                $"the title {wideTitle.Bounds} and the sort switch {wideSort.Bounds} must sit side by side at 280 dip ({language}).");
+            Assert.True(wideSort.Bounds.Right <= wideHead.Bounds.Width,
+                $"the sort switch {wideSort.Bounds} must stay inside the head {wideHead.Bounds} at 280 dip ({language}).");
+        }
+        finally { Texts.SetLanguage(previousLanguage); }
+    });
+
+    private static (TrimTipTextBlock Title, TwoWayToggle Sort, Grid Head) TagSidebarHead(double width)
+    {
+        MediaTagSidebar sidebar = new();
+        TrimTipTextBlock title = sidebar.GetLogicalDescendants().OfType<TrimTipTextBlock>().Single(text => text.Name == "MediaTagSidebarTitle");
+        TwoWayToggle sort = sidebar.GetLogicalDescendants().OfType<TwoWayToggle>().Single(toggle => toggle.Name == "MediaTagSidebarSort");
+        Layout(sidebar, width);
+        return (title, sort, Assert.IsType<Grid>(sort.Parent));
+    }
 }

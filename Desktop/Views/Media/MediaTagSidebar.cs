@@ -9,6 +9,7 @@ using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -32,12 +33,28 @@ internal sealed class MediaTagSidebar : UserControl
     /// <summary>The default width of the column in dip (MP5: the user's width is a setting, <see cref="MeowChan.Config.MediaTagListWidthMinimum"/> to <see cref="MeowChan.Config.MediaTagListWidthMaximum"/>; the page's body row sets it).</summary>
     internal const double ColumnWidth = MeowChan.Config.MediaTagListWidthDefault;
 
+    /// <summary>
+    /// The head width in dip under which the order box leaves the title's row and takes a full line of its own: the default 256 dip list
+    /// (232 dip of head) stays on one line, the 180–210 dip range cannot hold the title and the widest order box ("Anzahl | Name",
+    /// RU "Количество | Имя") side by side.
+    /// </summary>
+    private const double SharedHeadWidth = 224;
+
     // Narrow-window sweep: the title shares the head with the order box in a list that can be 180 dip narrow; trimmed, its full text is the tooltip.
     private readonly TextBlock _title = new TrimTipTextBlock { Name = "MediaTagSidebarTitle", Classes = { "section-title" }, VerticalAlignment = VerticalAlignment.Center };
     private readonly TwoWayToggle _sort = new() { Name = "MediaTagSidebarSort", VerticalAlignment = VerticalAlignment.Center };
     private readonly SearchBox _search = new() { Name = "MediaTagSidebarSearch", Debounce = TimeSpan.FromMilliseconds(150), MaxLength = MediaFilterTerm.MaximumSourceTagLength };
     private readonly TextBlock _status = new() { Name = "MediaTagSidebarStatus", Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap, IsVisible = false };
     private readonly ListBox _list = new() { Name = "MediaTagSidebarList", SelectionMode = SelectionMode.Single };
+    /// <summary>The title and the order box: one row while they fit, two when the list is narrow (decided in MeasureOverride).</summary>
+    private readonly Grid _head = new()
+    {
+        RowDefinitions = new RowDefinitions("Auto,Auto"),
+        ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+        ColumnSpacing = WorkspaceMetrics.Space8,
+        RowSpacing = WorkspaceMetrics.Space4
+    };
+    private readonly Border _body;
     private readonly HashSet<MediaTagGroup> _showAll = new();
     private readonly HashSet<MediaTagGroup> _collapsed = new();
     private MediaTagCountResult? _counts;
@@ -83,21 +100,21 @@ internal sealed class MediaTagSidebar : UserControl
         _search.ShowSearchIcon = true;
         _search.HorizontalAlignment = HorizontalAlignment.Stretch;
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
-        Grid head = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
-        head.Children.Add(_title);
-        head.Children.Add(_sort); Grid.SetColumn(_sort, 1);
+        _head.Children.Add(_title);
+        _head.Children.Add(_sort); Grid.SetColumn(_sort, 1);
         _list.ItemTemplate = new FuncDataTemplate<MediaTagListItem>((_, _) => new MediaTagListRowView(), supportsRecycling: true);
         _list.ContainerPrepared += (_, e) =>
         {
             if (e.Index >= 0 && e.Index < _items.Count) Describe(e.Container, _items[e.Index]);
         };
         ScrollViewer.SetHorizontalScrollBarVisibility(_list, Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled);
-        Grid layout = new() { RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*"), RowSpacing = 8 };
-        layout.Children.Add(head);
+        Grid layout = new() { RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*"), RowSpacing = WorkspaceMetrics.Space8 };
+        layout.Children.Add(_head);
         layout.Children.Add(_search); Grid.SetRow(_search, 1);
         layout.Children.Add(_status); Grid.SetRow(_status, 2);
         layout.Children.Add(_list); Grid.SetRow(_list, 3);
-        Content = new Border { Child = layout, Padding = new Thickness(8, 12, 8, 8), Classes = { "workspace-section-flush" } };
+        _body = new Border { Child = layout, Padding = new Thickness(WorkspaceMetrics.Space12), Classes = { "workspace-section-flush" } };
+        Content = _body;
         _sort.SelectionChanged += (_, _) =>
         {
             if (_localizing) return;
@@ -119,6 +136,24 @@ internal sealed class MediaTagSidebar : UserControl
             _menuTarget = null;
         };
         Localize();
+    }
+
+    /// <summary>
+    /// The head shares one row with the order box while there is room and gives the box a full line under the title below
+    /// <see cref="SharedHeadWidth"/>. The decision is taken before the children are measured, so one layout pass already shows
+    /// the narrow arrangement; a new width always measures this control again, so dragging the list edge re-evaluates it.
+    /// </summary>
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        bool shared = availableSize.Width - _body.Padding.Left - _body.Padding.Right >= SharedHeadWidth;
+        Grid.SetRow(_sort, shared ? 0 : 1);
+        Grid.SetColumn(_sort, shared ? 1 : 0);
+        Grid.SetColumnSpan(_sort, shared ? 1 : 2);
+        _sort.HorizontalAlignment = shared ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
+        // On its own line the box is the only content of the right column: zero it so the title keeps the whole width instead of
+        // sharing it with a column nothing stands in.
+        _head.ColumnDefinitions[1].Width = shared ? GridLength.Auto : new GridLength(0);
+        return base.MeasureOverride(availableSize);
     }
 
     internal void Localize()
@@ -290,12 +325,13 @@ internal sealed class MediaTagListRowView : Border
     private readonly TextBlock _name = new() { Name = "MediaTagRowName", Classes = { "workspace-body-text" }, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _count = new() { Name = "MediaTagRowCount", Classes = { "workspace-meta", "tnum" }, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
     private string? _geometry;
+    private string? _markColorKey;
 
     public MediaTagListRowView()
     {
         AutomationProperties.SetAccessibilityView(_mark, AccessibilityView.Raw);
         _mark.Bind(Avalonia.Controls.Shapes.Shape.StrokeProperty, this.GetObservable(TextElement.ForegroundProperty));
-        Grid grid = new() { ColumnDefinitions = new ColumnDefinitions("16,*,Auto"), ColumnSpacing = 4, MinHeight = 24 };
+        Grid grid = new() { ColumnDefinitions = new ColumnDefinitions("16,*,Auto"), ColumnSpacing = WorkspaceMetrics.Space4, MinHeight = WorkspaceMetrics.Space24 };
         grid.Children.Add(_mark);
         grid.Children.Add(_name); Grid.SetColumn(_name, 1);
         grid.Children.Add(_count); Grid.SetColumn(_count, 2);
@@ -321,8 +357,32 @@ internal sealed class MediaTagListRowView : Border
             { Kind: MediaTagListKind.Tag, Polarity: < 0 } => WorkspaceChips.MarkMissing,
             _ => null
         };
+        ApplyMarkColor(row);
         ApplyMark();
-        ToolTip.SetTip(this, row?.Kind == MediaTagListKind.Tag ? row.AccessibleName : null);
+        // The trimmed group heads carry the same full name as their screen reader text.
+        ToolTip.SetTip(this, row?.Kind is MediaTagListKind.Tag or MediaTagListKind.Header ? row?.AccessibleName : null);
+    }
+
+    /// <summary>
+    /// Colours the state mark by what the row says: an included tag in the accent colour, an excluded one in the error colour and a group
+    /// head quiet, so a long list scans by colour instead of by glyph; a row without a mark (note, "Show all") goes back to the row's text
+    /// colour. Both bindings are local values on the stroke, so the last one wins and a theme change re-resolves the token.
+    /// </summary>
+    private void ApplyMarkColor(MediaTagListItem? row)
+    {
+        string? key = row switch
+        {
+            { Kind: MediaTagListKind.Tag, Polarity: > 0 } => "Workspace.Accent",
+            { Kind: MediaTagListKind.Tag, Polarity: < 0 } => "Workspace.Error",
+            { Kind: MediaTagListKind.Header } => "Workspace.Muted",
+            _ => null
+        };
+        if (key == _markColorKey) return;
+        _markColorKey = key;
+        if (key is null)
+            _mark.Bind(Avalonia.Controls.Shapes.Shape.StrokeProperty, this.GetObservable(TextElement.ForegroundProperty));
+        else
+            _mark[!Avalonia.Controls.Shapes.Shape.StrokeProperty] = new DynamicResourceExtension(key);
     }
 
     private void ApplyMark()
