@@ -446,6 +446,8 @@ public partial class ArchivePage
         CancellationToken token = run.Token;
         bool CanUpdateDialog() => dialog.IsVisible && !token.IsCancellationRequested;
         bool running = false;
+        bool exportStarted = false;
+        bool CanEditExport() => !running && !exportStarted && CanUpdateDialog();
         dialog.Closing += (_, args) =>
         {
             if (!running) return;
@@ -481,7 +483,7 @@ public partial class ArchivePage
         };
         browse.Click += async (_, _) =>
         {
-            if (!browse.IsEnabled || !CanUpdateDialog()) return;
+            if (!browse.IsEnabled || !CanEditExport()) return;
             bool canStart = start.IsEnabled;
             browse.IsEnabled = start.IsEnabled = false;
             try
@@ -489,7 +491,7 @@ public partial class ArchivePage
                 LocalFolderPickResult result;
                 try { result = await LocalFolderPicker.PickAsync(owner.StorageProvider, Texts.T("viewer.export.destination")); }
                 catch (Exception ex) { result = new(LocalFolderPickStatus.Failed, Error: ex.Message); }
-                if (!CanUpdateDialog()) return;
+                if (!CanEditExport()) return;
                 switch (result.Status)
                 {
                     case LocalFolderPickStatus.Unavailable: Fail(Texts.T("settings.pickerUnavailable")); return;
@@ -500,10 +502,10 @@ public partial class ArchivePage
                 try { await RememberExportDirectoryAsync(path); }
                 catch (Exception ex)
                 {
-                    if (CanUpdateDialog()) Fail(Texts.T("export.rememberDirectoryFailed", ex.Message));
+                    if (CanEditExport()) Fail(Texts.T("export.rememberDirectoryFailed", ex.Message));
                     return;
                 }
-                if (!CanUpdateDialog()) return;
+                if (!CanEditExport()) return;
                 destination.Text = path;
                 canStart = true;
                 openFolder.IsEnabled = true;
@@ -511,7 +513,7 @@ public partial class ArchivePage
             }
             finally
             {
-                if (CanUpdateDialog())
+                if (CanEditExport())
                 {
                     browse.IsEnabled = true;
                     start.IsEnabled = canStart;
@@ -520,7 +522,7 @@ public partial class ArchivePage
         };
         start.Click += async (_, _) =>
         {
-            if (running || !start.IsEnabled || string.IsNullOrWhiteSpace(destination.Text)) return;
+            if (!CanEditExport() || !start.IsEnabled || string.IsNullOrWhiteSpace(destination.Text)) return;
             bool xmp = writeXmp.IsChecked == true;
             bool withSidecar = xmp || writeSidecar.IsChecked == true;
             bool withRatings = xmp && ratingsOption.IsChecked == true;
@@ -544,7 +546,6 @@ public partial class ArchivePage
             CommandBindings.Apply(cancel, "export.cancel");
             cancel.Focus();
             Notice(Texts.T("viewer.export.running"));
-            bool exportStarted = false;
             try
             {
                 OriginalExportSidecarOptions? sidecar = null;
@@ -592,11 +593,12 @@ public partial class ArchivePage
                 running = false;
                 if (dialog.Content is null) dialog.Close();
                 CommandBindings.Apply(cancel, "export.close");
-                sidecarFields.IsEnabled = !exportStarted && !run.IsCancellationRequested;
+                bool canEdit = CanEditExport();
+                sidecarFields.IsEnabled = canEdit;
                 writeSidecar.IsEnabled = sidecarAvailable && sidecarFields.IsEnabled;
                 writeXmp.IsEnabled = xmpAvailable && sidecarFields.IsEnabled;
-                start.IsEnabled = !exportStarted && !run.IsCancellationRequested;
-                browse.IsEnabled = assets.Length > 0;
+                start.IsEnabled = canEdit;
+                browse.IsEnabled = assets.Length > 0 && canEdit;
                 openFolder.IsEnabled = !string.IsNullOrWhiteSpace(destination.Text);
             }
         };
