@@ -23,7 +23,7 @@
         </ControlTheme>
     </UserControl.Resources>
     <UserControl.Styles>
-        <Style Selector="DataGridCell TextBlock"><Setter Property="TextWrapping" Value="NoWrap" /></Style>
+        <Style Selector="DataGridCell TextBlock"><Setter Property="TextWrapping" Value="NoWrap" /><Setter Property="TextTrimming" Value="CharacterEllipsis" /></Style>
         <Style Selector="DataGridColumnHeader TextBlock"><Setter Property="TextWrapping" Value="NoWrap" /></Style>
         <Style Selector="Button.diagnostic-group-toggle">
             <Setter Property="Background" Value="Transparent" />
@@ -56,7 +56,7 @@
                 <Button x:Name="RetryDiagnosticButton" wv:WorkViewElement.Id="diagnostics.toolbar.check-now" Tag="check.action" Classes="localized primary" Click="OnRetryClick" ToolTip.ShowOnDisabled="True" />
                 <Button x:Name="RetryDiagnosticSelectionButton" wv:WorkViewElement.Id="diagnostics.toolbar.retry-selection" Click="OnRetryDiagnosticSelection" />
                 <Button x:Name="RetryDiagnosticFilteredButton" wv:WorkViewElement.Id="diagnostics.toolbar.retry-filtered" Click="OnRetryDiagnosticFiltered" />
-                <Button x:Name="CopyDiagnosticButton" wv:WorkViewElement.Id="diagnostics.toolbar.copy" Tag="diagnostics.copy" Classes="localized bar-flat" Click="OnCopyClick" />
+                <Button x:Name="CopyDiagnosticButton" wv:WorkViewElement.Id="diagnostics.toolbar.copy" Tag="diagnostics.copy" Classes="localized bar-flat" Click="OnCopyClick" ToolTip.ShowOnDisabled="True" />
                 <Button x:Name="OpenDiagnosticWatchButton" wv:WorkViewElement.Id="diagnostics.toolbar.show-in-downloads" Tag="diagnostics.openWatch" Classes="localized bar-flat" Click="OnOpenWatchClick" ToolTip.ShowOnDisabled="True" />
                 <Button x:Name="DiagnosticMoreButton" Classes="bar-flat" wv:WorkViewElement.Id="diagnostics.toolbar.more" IsVisible="False" Click="OnDiagnosticMoreClick" />
             </WrapPanel>

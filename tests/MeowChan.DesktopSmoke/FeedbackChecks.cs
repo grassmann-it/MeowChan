@@ -72,7 +72,7 @@ internal static class FeedbackChecks
                 "A feedback refresh replaced the selected operation with a newer unrelated context.");
             page.FindControl<Button>("CopySessionFeedbackButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Program.WaitUntilAsync(() => store.Entries.Any(entry => entry.Operation == "diagnostics.copy-message"));
-            Require(page.FindControl<TextBlock>("DiagnosticsActionError")!.Text == Texts.T("clipboard.writeFailed"), "Copy failure is not locally visible.");
+            Require(page.FindControl<TextBlock>("DiagnosticsActionError")!.Text == Texts.T("ctxmenu.copyFailed"), "Copy failure is not locally visible.");
             page.EndLifetime();
             page = new DiagnosticsPage(); page.AttachFeedback(store); host.Content = page;
             Require(page.FindControl<DataGrid>("SessionFeedbackGrid")!.ItemsSource!.Cast<SessionFeedback>().Count() == store.Entries.Count, "Rebuilding Diagnostics lost session feedback.");

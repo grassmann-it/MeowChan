@@ -8,6 +8,7 @@ using Avalonia.Interactivity;
 using Avalonia.Automation;
 using Avalonia.Styling;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Http;
 using MeowChan.Interfaces;
@@ -185,8 +186,9 @@ internal static class DiagnosticsChecks
                         foreach (string removedAction in new[] { "RetryDiagnosticButton", "OpenDiagnosticWatchButton", "RetryDiagnosticSelectionButton" })
                             Require(!page.FindControl<Button>(removedAction)!.IsEnabled,
                                 removedAction + " stayed enabled for a watch the host reported as removed.");
-                        Require(ToolTip.GetTip(page.FindControl<Button>("RetryDiagnosticButton")!) as string == Texts.T("diagnostics.removed"),
-                            "The disabled check action does not say that the watch was removed.");
+                        Require(ToolTip.GetTip(page.FindControl<Button>("RetryDiagnosticButton")!) as string
+                            == CommandBindings.Tooltip("watch.check", Texts.T("diagnostics.removed"), Texts.T("check.action"), "diagnostics"),
+                            "The disabled check action does not keep its shortcut and say that the watch was removed.");
                         Program.CaptureWindow(window, $"smoke-diagnostics-removed-{theme.ToLowerInvariant()}-{mode.ToLowerInvariant()}-{language}.png");
                         await Program.WaitUntilAsync(() => VisibleHeight(window.StatusPage.DiagnosticsHost, page.FindControl<TextBlock>("DiagnosticsActionError")!) >= 16);
                         Require(FitsDiagnosticsSegment(window, page, page.FindControl<Button>("RetryDiagnosticButton")!),
