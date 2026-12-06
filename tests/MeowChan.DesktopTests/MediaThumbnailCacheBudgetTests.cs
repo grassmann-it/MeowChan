@@ -14,6 +14,19 @@ public sealed class MediaThumbnailCacheBudgetTests
     private static MediaThumbnailCache<Preview> Cache(int capacity, long budget) =>
         new(preview => preview.Bytes, capacity, budget);
 
+    private static Preview Add(MediaThumbnailCache<Preview> cache, string key, long bytes)
+    {
+        Preview? incoming = null;
+        try
+        {
+            incoming = new Preview(bytes);
+            Preview result = cache.Add(key, incoming);
+            incoming = null; // The cache owns the incoming preview after Add returns.
+            return result;
+        }
+        finally { incoming?.Dispose(); }
+    }
+
     [Theory]
     [InlineData(240, 180, 172_800L)]
     [InlineData(480, 360, 691_200L)]
@@ -36,9 +49,9 @@ public sealed class MediaThumbnailCacheBudgetTests
 
         long bytes = MediaThumbnailCache.ByteBudget(8);
         var cache = Cache(tiles, bytes);
-        Preview first = cache.Add("a", new(bytes));
+        Preview first = Add(cache, "a", bytes);
         cache.Release(first);
-        Preview second = cache.Add("b", new(bytes));
+        Preview second = Add(cache, "b", bytes);
         Assert.Equal(tiles, cache.Capacity);
         Assert.Equal(bytes, cache.BudgetBytes);
         Assert.Equal(1, cache.Count);
@@ -55,9 +68,9 @@ public sealed class MediaThumbnailCacheBudgetTests
     public void SameBytesAtTwoDecodeSizesShareTheByteBudgetButKeepSeparateKeys()
     {
         MediaThumbnailCache<Preview> cache = Cache(4, 10);
-        Preview normal = cache.Add("sha:length@reader240x180", new(4));
+        Preview normal = Add(cache, "sha:length@reader240x180", 4);
         cache.Release(normal);
-        Preview wide = cache.Add("sha:length@reader480x360", new(6));
+        Preview wide = Add(cache, "sha:length@reader480x360", 6);
         cache.Release(wide);
 
         Assert.Equal(2, cache.Count);
@@ -72,13 +85,13 @@ public sealed class MediaThumbnailCacheBudgetTests
     {
         long budget = MediaTileThumbnails.BitmapBytes(240, 180) + MediaTileThumbnails.BitmapBytes(480, 360);
         MediaThumbnailCache<Preview> cache = Cache(8, budget);
-        Preview normal = cache.Add("normal", new(MediaTileThumbnails.BitmapBytes(240, 180)));
+        Preview normal = Add(cache, "normal", MediaTileThumbnails.BitmapBytes(240, 180));
         cache.Release(normal);
-        Preview wide = cache.Add("wide", new(MediaTileThumbnails.BitmapBytes(480, 360)));
+        Preview wide = Add(cache, "wide", MediaTileThumbnails.BitmapBytes(480, 360));
         cache.Release(wide);
         Assert.Equal(MediaTileThumbnails.BitmapBytes(240, 180) + MediaTileThumbnails.BitmapBytes(480, 360), cache.Bytes);
 
-        Preview large = cache.Add("large-reader", new(MediaTileThumbnails.BitmapBytes(1040, 720)));
+        Preview large = Add(cache, "large-reader", MediaTileThumbnails.BitmapBytes(1040, 720));
         Assert.Equal(2, cache.Count);
         Assert.Null(cache.TryAcquire("large-reader"));
         Assert.False(large.Disposed); // it is caller-owned until its lease is released
@@ -91,9 +104,9 @@ public sealed class MediaThumbnailCacheBudgetTests
     public void LoweringTheBudgetEvictsImmediatelyInLruOrderButNeverDisposesActiveLeases()
     {
         MediaThumbnailCache<Preview> cache = Cache(4, 8);
-        Preview oldest = cache.Add("oldest", new(4));
+        Preview oldest = Add(cache, "oldest", 4);
         cache.Release(oldest);
-        Preview active = cache.Add("active", new(4));
+        Preview active = Add(cache, "active", 4);
         Preview activeLease = Assert.IsType<Preview>(cache.TryAcquire("active"));
 
         cache.BudgetBytes = 4;
@@ -118,9 +131,9 @@ public sealed class MediaThumbnailCacheBudgetTests
     public void CountDowngradeAndByteDowngradeBothDisposeOnlyUnleasedLruEntries()
     {
         MediaThumbnailCache<Preview> cache = Cache(3, 12);
-        Preview a = cache.Add("a", new(4)); cache.Release(a);
-        Preview b = cache.Add("b", new(4)); cache.Release(b);
-        Preview c = cache.Add("c", new(4)); cache.Release(c);
+        Preview a = Add(cache, "a", 4); cache.Release(a);
+        Preview b = Add(cache, "b", 4); cache.Release(b);
+        Preview c = Add(cache, "c", 4); cache.Release(c);
 
         cache.Capacity = 2;
         Assert.Equal(2, cache.Count);

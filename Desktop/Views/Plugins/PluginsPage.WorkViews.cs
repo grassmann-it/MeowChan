@@ -87,7 +87,7 @@ public partial class PluginsPage
                 if (_ended || _pluginSurfaceMenu != null || PluginActionMenu != null || !origin.IsEffectivelyVisible
                     || !origin.IsEffectivelyEnabled) return;
                 var focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
-                if (focused is null || ReferenceEquals(focused, origin) || focused is MenuItem or ContextMenu)
+                if (focused is null || ReferenceEquals(focused, origin) || focused is MenuItem or Avalonia.Controls.ContextMenu)
                     origin.Focus(NavigationMethod.Tab);
             }, DispatcherPriority.Loaded);
         };

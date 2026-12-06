@@ -93,7 +93,7 @@ public partial class MainWindow
         _archivePage.AttachPrivateTags(_session);
         _archivePage.AttachArchiveCleanup(_session, () => _gallery == null && _galleryCleanupTask.IsCompletedSuccessfully
             ? Array.Empty<ResourceId>() : _galleryThreads.Concat(_galleryEntries.Select(entry => entry.Key.Thread)).Distinct().ToArray(),
-            () => _gallery == null && _galleryCleanupTask.IsCompletedSuccessfully && !_largeReaderOpen && !_archiveDeletionOpen);
+            () => _gallery == null && _galleryCleanupTask.IsCompletedSuccessfully && !_largeReaderOpen);
         _archivePage.ExportHistory = _session.ExportHistory;
         _archivePage.CollectionExportHistory = _session.CollectionExportHistory;
         _archivePage.BackgroundNotification = request => NotifyBackgroundOperation(request);
@@ -102,7 +102,7 @@ public partial class MainWindow
         _archivePage.OpenBooruLinkAsync = OpenBooruLinkFromReaderAsync;
         _archivePage.GetWorkSnapshots = _session.GetThreadWorkSnapshots;
         _archivePage.CanFollowLive = id => !_sessionRowsApplying && _threadRows.Values.Any(row => row.Snapshot.Id == id);
-        _archivePage.ReaderRefreshAllowed = () => !_isClosing && _gallery == null && !_archiveDeletionOpen;
+        _archivePage.ReaderRefreshAllowed = () => !_isClosing && _gallery == null && _archivePage?.IsArchiveCleanupOpen != true;
         _archivePage.LastExportDirectoryPreference = _config.LastExportDirectory;
         _archivePage.ExportFilenameTemplate = () => _config.ExportFilenameTemplate;
         _archivePage.ReaderNavigationIdleDelayMs = _config.ControlsIdleHideMs;

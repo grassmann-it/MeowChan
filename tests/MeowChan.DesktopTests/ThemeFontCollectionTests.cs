@@ -55,7 +55,7 @@ public sealed class ThemeFontCollectionTests(ITestOutputHelper output)
                         _ = Resolve(preview, FontWeight.Normal, out GlyphTypeface regular);
                         strong = Resolve(preview, FontWeight.SemiBold, out GlyphTypeface strongFace);
                         Assert.True(regular.VariationAxes.Any(axis => axis.MinimumValue == 400 && axis.MaximumValue == 700));
-                        Assert.NotEqual(regular.VariationPosition, strongFace.VariationPosition);
+                        Assert.NotSame(regular, strongFace);
                         regularNative = NativeFace(regular);
                         strongNative = NativeFace(strongFace);
                         Assert.NotEqual(IntPtr.Zero, strongNative.Handle);

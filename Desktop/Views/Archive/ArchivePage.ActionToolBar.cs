@@ -95,7 +95,7 @@ public partial class ArchivePage
     // A-AR: the page and hits menus replace the always-visible administrative/result actions. The old buttons stay in their
     // toolbars as command/shortcut executors and for saved layouts; a person who explicitly put one back on the bar keeps it there.
     private static bool PinnedToBar(string barKey, string id) =>
-        ToolbarCustomization.Current.For(barKey).ChoiceOf(id)?.Placement == ToolbarPlacement.Bar;
+        ToolbarCustomization.Current.For(barKey).Choice(id)?.Placement == ToolbarPlacement.Bar;
 
     private bool InPageMenu(string id) => !PinnedToBar("ArchiveHeaderActions", id);
     private bool InResultsMenu(string id) => !PinnedToBar("ArchiveResultActions", id);
@@ -200,7 +200,7 @@ public partial class ArchivePage
             AddPageCommand(builder, "archive.transfer-preview", () => CanOpenTransferPreview,
                 () => _ = OpenTransferPreviewAsync());
         if (InPageMenu("archive.header.transfer-export"))
-            AddPageCommand(builder, "archive.transfer-export", () => CanOpenTransferExport,
+            AddPageCommand(builder, "archive.transfer-export", CanOpenTransferExport,
                 () => _ = OpenTransferExportAsync());
         builder.Section();
         if (InPageMenu("archive.header.refresh"))

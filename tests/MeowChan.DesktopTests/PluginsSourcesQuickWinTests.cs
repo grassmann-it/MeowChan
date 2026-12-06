@@ -58,7 +58,7 @@ public sealed class PluginsSourcesQuickWinTests
         string source = Read("Desktop/Views/Sources/SourcesPage.axaml.cs");
         Assert.Contains("Spacing = WorkspaceMetrics.Space4", source);
         Assert.Contains("[!Border.BackgroundProperty] = new DynamicResourceExtension(\"Workspace.Card\")", source);
-        Assert.Contains("BorderThickness = 0", source);
+        Assert.Contains("BorderThickness = new Thickness(0)", source);
         Assert.Contains("[!Border.CornerRadiusProperty] = new DynamicResourceExtension(\"Workspace.Shape.Radius.Control\")", source);
         Assert.Contains("Padding = new Thickness(WorkspaceMetrics.Space12, WorkspaceMetrics.Space8)", source);
     }

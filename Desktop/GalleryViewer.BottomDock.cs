@@ -11,6 +11,7 @@ using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
+using MeowChan.Gallery;
 
 namespace MeowChan.Desktop;
 

@@ -20,6 +20,8 @@ using MeowChan.Persistence;
 using MeowChan.Storage;
 using SkiaSharp;
 
+using ArchiveCatalog = MeowChan.Archive.ArchiveCatalog;
+
 namespace MeowChan.DesktopSmoke;
 
 // Root dispatch only: MEOWCHAN_GALLERY_BOTTOM_DOCK_VIDEO_ONLY.
@@ -157,7 +159,8 @@ internal static class GalleryBottomDockVideoChecks
             Window? companion = null;
             if (OperatingSystem.IsWindows())
             {
-                await UntilAsync(() => CompanionWindow(viewer) is { IsVisible: true, ActualTransparencyLevel: WindowTransparencyLevel.Transparent });
+                await UntilAsync(() => CompanionWindow(viewer) is { IsVisible: true } windowOverlay
+                    && windowOverlay.ActualTransparencyLevel == WindowTransparencyLevel.Transparent);
                 companion = CompanionWindow(viewer)!;
             }
             await ExercisePresentationPassAsync(window, viewer, dock, player, native, primaryPass, output, companion, expectFallback: false);

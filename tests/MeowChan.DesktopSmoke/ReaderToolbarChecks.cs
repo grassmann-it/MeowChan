@@ -17,6 +17,7 @@ using MeowChan.Desktop.WorkViews;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using MeowChan.Testing;
+using MeowChan.Tests.Shared;
 using Texts = MeowChan.Desktop.Localization.Texts;
 
 namespace MeowChan.DesktopSmoke;

@@ -87,7 +87,7 @@ internal sealed partial class ReaderMediaSidebar
         [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Overlay"),
         [!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.Elevation.E4.Contour"),
         [!Border.BoxShadowProperty] = new DynamicResourceExtension("Workspace.Elevation.E4.Shadow"),
-        [!Border.PaddingProperty] = new Thickness(WorkspaceMetrics.Space8, WorkspaceMetrics.Space4)
+        Padding = new Thickness(WorkspaceMetrics.Space8, WorkspaceMetrics.Space4)
     };
     private readonly Popup _hoverPopup = new() { Placement = PlacementMode.TopEdgeAlignedLeft, IsLightDismissEnabled = false };
     private readonly MenuFlyout _settingsMenu = new() { Placement = PlacementMode.BottomEdgeAlignedRight };

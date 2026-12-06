@@ -67,11 +67,13 @@ internal sealed class ContextMenuHost : IDisposable
     /// <summary>The menu that is open now, if any.</summary>
     internal ContextMenu? OpenMenu => _menu is { IsOpen: true } ? _menu : null;
 
-    internal static void Install(Control origin, Func<ContextMenuBuilder?> compose, Action? fallbackFocus = null)
+    internal static ContextMenuHost Install(Control origin, Func<ContextMenuBuilder?> compose,
+        Action? fallbackFocus = null, bool toggle = false)
     {
         Uninstall(origin);
-        Installed.GetValue(origin, control => new ContextMenuHost(control, compose, fallbackFocus));
+        ContextMenuHost host = Installed.GetValue(origin, control => new ContextMenuHost(control, compose, fallbackFocus, toggle: toggle));
         origin.DetachedFromVisualTree += UninstallOnDetach;
+        return host;
     }
 
     internal static void Uninstall(Control origin)

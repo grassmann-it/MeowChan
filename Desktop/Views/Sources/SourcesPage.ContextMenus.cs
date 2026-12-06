@@ -124,7 +124,7 @@ public partial class SourcesPage
             {
                 var focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
                 if (!_ended && _sourceContextMenu == null && SourceList.IsEffectivelyVisible
-                    && focused is null or MenuItem or ContextMenu)
+                    && focused is null or MenuItem or Avalonia.Controls.ContextMenu)
                     SourceList.FocusCursor();
             }, Avalonia.Threading.DispatcherPriority.Loaded);
         };

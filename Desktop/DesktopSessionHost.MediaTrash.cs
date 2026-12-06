@@ -98,7 +98,7 @@ internal sealed partial class DesktopSessionHost
                 candidates.AddRange(GallerySelection.BuildCancellable(thread, manifests, allSavedVersions: true,
                     includeOtherMedia: true, token: token).Entries
                     .Where(entry => MediaRejectStore.KeyOf(entry) == key)
-                    .Select(entry => MediaLibraryIndex.EntryOf(thread.Summary, entry)));
+                    .Select(entry => MediaLibraryIndexBuilder.EntryOf(thread.Summary, entry)));
             }
         }
         // Check uniqueness before checking eligibility. An ineligible second occurrence still makes a Q3 identity ambiguous.

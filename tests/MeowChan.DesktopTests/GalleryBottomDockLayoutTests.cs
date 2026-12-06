@@ -22,6 +22,8 @@ using MeowChan.Persistence;
 using MeowChan.Storage;
 using SkiaSharp;
 
+using ArchiveCatalog = MeowChan.Archive.ArchiveCatalog;
+
 namespace MeowChan.DesktopTests;
 
 /// <summary>

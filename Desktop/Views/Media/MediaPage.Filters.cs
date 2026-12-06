@@ -309,7 +309,6 @@ public sealed partial class MediaPage
             _favoritesOnly.IsChecked = HasField(MediaFilterField.Favorite);
             _withoutMediaTags.IsChecked = HasField(MediaFilterField.Untagged);
             _missing.IsChecked = HasField(MediaFilterField.Missing);
-            SyncRejectControls();
             RenderSourceOptions();
         }
         finally { _localizing = localizing; }

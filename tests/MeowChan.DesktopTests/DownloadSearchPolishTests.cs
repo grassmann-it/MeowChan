@@ -35,9 +35,10 @@ public sealed class DownloadSearchPolishTests
                 Assert.Contains("tnum", summary.Classes);
                 Assert.NotNull(summary.FontFeatures);
                 Assert.NotEmpty(summary.FontFeatures);
-                Assert.True(summary.TryFindResource("Workspace.Text.Meta", summary.ActualThemeVariant, out object? meta) && meta is double metaSize);
-                Assert.Equal(metaSize, summary.FontSize);
-                Assert.True(summary.TryFindResource("Workspace.Muted", summary.ActualThemeVariant, out object? muted) && muted is ISolidColorBrush mutedBrush);
+                Assert.True(summary.TryFindResource("Workspace.Text.Meta", summary.ActualThemeVariant, out object? meta));
+                Assert.Equal(Assert.IsType<double>(meta), summary.FontSize);
+                Assert.True(summary.TryFindResource("Workspace.Muted", summary.ActualThemeVariant, out object? muted));
+                ISolidColorBrush mutedBrush = Assert.IsAssignableFrom<ISolidColorBrush>(muted);
                 Assert.Equal(mutedBrush.Color, Assert.IsAssignableFrom<ISolidColorBrush>(summary.Foreground).Color);
                 Assert.Equal(expectedSummary, summary.Text);
                 Assert.False(summary.IsTrimmed, $"Expected '{summary.Text}' not to trim at 220 DIP (width={summary.Bounds.Width}).");

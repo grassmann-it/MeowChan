@@ -203,7 +203,7 @@ internal sealed partial class BooruWorkbenchView
         return menu;
     }
 
-    private bool CanCreateCurrentWatcher() => IsCurrentSearchSurface() && _model.CanCreateWatcher && !_model.Watchers.View.Creating;
+    private bool CanCreateCurrentWatcher() => IsCurrentSearchSurface() && _model.Search.CanCreateWatcher && !_model.Watchers.View.Creating;
 
     private async Task CreateCurrentWatcherAsync()
     {

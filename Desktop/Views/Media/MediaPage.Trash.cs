@@ -69,7 +69,7 @@ public sealed partial class MediaPage
         long revision = _queryVersion, selection = _selectionStamp;
         bool Current() => _available && !_lifetime.IsCancellationRequested
             && revision == _queryVersion && selection == _selectionStamp;
-        OpenActions.Start(() => move(entries, Current, _lifetime.Token), "media-trash.move");
+        OpenActions.Start(() => move(entries, Current, _lifetime), "media-trash.move");
     }
 
     private void AddMediaTrashMenuItem(List<Control> items, MediaMenuSession session, MediaLibraryEntry entry,

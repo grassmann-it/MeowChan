@@ -144,6 +144,8 @@ internal sealed class PhotoLibraryProjection : IDisposable
 
     private sealed class Lease(PhotoLibraryProjection owner) : IDisposable
     {
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213",
+            Justification = "The lease releases one retained reference. The projection closes only when its last reference is released.")]
         private PhotoLibraryProjection? _owner = owner;
         public void Dispose() => Interlocked.Exchange(ref _owner, null)?.Release();
     }

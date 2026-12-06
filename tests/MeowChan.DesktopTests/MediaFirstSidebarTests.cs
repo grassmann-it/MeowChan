@@ -182,7 +182,9 @@ public sealed class MediaFirstSidebarTests
             MotionRuntime.SetCategories(MotionCategorySwitches.Default);
             ResolvedDesignTokens tokens = ThemeTokenResolver.Resolve(null, ThemeTokenTheme.Dark,
                 new PersonalDesignOverrides(MotionScale: 1.5)).Tokens!;
-            DesignTokenRuntime.WriteResources(window.Resources, tokens);
+            ResourceDictionary resources = new();
+            DesignTokenRuntime.WriteResources(resources, tokens);
+            window.Resources.MergedDictionaries.Add(resources);
             Assert.True(tokens.Motion.Normal > TimeSpan.FromMilliseconds(120));
             window.Show();
             Settle(window);

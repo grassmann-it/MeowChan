@@ -13,6 +13,8 @@ using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using MeowChan.Storage;
 
+using ArchiveCatalog = MeowChan.Archive.ArchiveCatalog;
+
 namespace MeowChan.DesktopTests;
 
 [Collection("Avalonia global state")]

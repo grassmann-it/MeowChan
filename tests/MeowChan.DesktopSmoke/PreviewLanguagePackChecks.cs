@@ -131,8 +131,8 @@ internal static class PreviewLanguagePackChecks
         }
 
         var typeface = new Typeface(new FontFamily(ReaderFonts.ReadingFamily("en")));
-        var sample = new TextLayout("A😀 A ☀A", typeface, 15, Brushes.Black);
-        var reference = new TextLayout("AA A ☀A", typeface, 15, Brushes.Black);
+        using var sample = new TextLayout("A😀 A ☀A", typeface, 15, Brushes.Black);
+        using var reference = new TextLayout("AA A ☀A", typeface, 15, Brushes.Black);
         ShapedTextRun[] runs = sample.TextLines.Single().TextRuns.OfType<ShapedTextRun>().ToArray();
         ShapedTextRun emojiRun = runs.Single(run => run.Text.ToString().Contains("😀", StringComparison.Ordinal));
         ShapedTextRun symbolRun = runs.Single(run => run.Text.ToString().Contains('☀'));

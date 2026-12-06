@@ -332,7 +332,7 @@ public sealed class ReaderDayCalendarTests
 
         Avalonia.Controls.Border host = view.Children.OfType<Avalonia.Controls.Border>().Single(border =>
             Avalonia.Automation.AutomationProperties.GetAutomationId(border) == "ReaderDayCalendarGrid");
-        Assert.Equal(new Avalonia.Thickness(MeowChan.Desktop.Controls.WorkspaceMetrics.Space8), host.Padding);
+        Assert.Equal(new Avalonia.Thickness(MeowChan.Desktop.WorkspaceMetrics.Space8), host.Padding);
 
         Avalonia.Controls.Grid grid = Assert.IsType<Avalonia.Controls.Grid>(host.Child);
         // Header row + 5 week rows for December 2026 (row 0 is weekday headers; row 1 col 0 is 2026-11-30 out-of-month).

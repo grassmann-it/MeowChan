@@ -306,7 +306,7 @@
                                         Value="{Binding WindowMaterialOpacity, Mode=TwoWay}" TickFrequency="1" IsSnapToTickEnabled="True" SmallChange="1" LargeChange="5"
                                         AutomationProperties.LabeledBy="{Binding ElementName=WindowMaterialOpacityFieldLabel}" AutomationProperties.Name="{Binding WindowMaterialOpacityLabel}"
                                         AutomationProperties.HelpText="{Binding WindowMaterialOpacityHint}" />
-                                <TextBlock x:Name="WindowMaterialOpacityDisplay" Grid.Column="1" Classes="workspace-meta tnum" VerticalAlignment="Center" MinWidth="44" TextAlignment="Right" Text="{Binding WindowMaterialOpacityDisplay}" />
+                                <TextBlock x:Name="WindowMaterialOpacityDisplay" Grid.Column="1" Classes="workspace-meta tnum" VerticalAlignment="Center" MinWidth="44" TextAlignment="Right" Text="{Binding WindowMaterialOpacityDisplayText}" />
                             </Grid>
                         </Grid>
                     </Border>

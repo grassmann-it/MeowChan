@@ -19,6 +19,8 @@ public partial class MainWindow
     private bool _existingMediaTrashOpen;
     private Window? _trashMoveConfirmation;
     private DispatcherTimer? _mediaTrashTimer;
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213",
+        Justification = "RunMediaTrashRetentionAsync owns the source in a using declaration. Window shutdown borrows it to cancel the sweep.")]
     private CancellationTokenSource? _mediaTrashSweep;
 
     internal Task TrashExistingMediaAsync(IReadOnlyList<MediaLibraryEntry> occurrences, Func<bool> isCurrent,

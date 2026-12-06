@@ -262,7 +262,7 @@ public partial class SourcesPage : UserControl
             {
                 Child = labels,
                 [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Card"),
-                BorderThickness = 0,
+                BorderThickness = new Thickness(0),
                 [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control"),
                 Padding = new Thickness(WorkspaceMetrics.Space12, WorkspaceMetrics.Space8),
                 Width = 205

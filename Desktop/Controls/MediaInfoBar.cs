@@ -258,7 +258,7 @@ internal sealed class MediaInfoBar : Grid
             _rest.Focusable = _rest.IsTabStop = false;
             // The overflow counter ("+2") writes its digits in one column, like the tag count beside it: the
             // button's content is a plain string, so the tnum class alone would not reach its text.
-            _rest[!TextElement.FontFeaturesProperty] = FontFeatureCollection.Parse("tnum");
+            _rest.SetValue(TextElement.FontFeaturesProperty, FontFeatureCollection.Parse("tnum"));
             Children.Add(_rest);
             Height = 24;
             Orientation = Orientation.Horizontal;

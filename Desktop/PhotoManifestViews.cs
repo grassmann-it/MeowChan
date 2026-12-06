@@ -21,6 +21,8 @@ internal sealed class PhotoManifestViews
     // Parallel page workers share the scope, but hold their in-use view locally.
     private sealed class ActiveView(PhotoManifestViews owner) : IDisposable
     {
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213",
+            Justification = "The enclosing scope owns the parent. Disposal restores that scope without disposing it.")]
         private readonly ActiveView? _parent = owner._active.Value;
         internal View? Current { get; set; }
         public void Dispose()

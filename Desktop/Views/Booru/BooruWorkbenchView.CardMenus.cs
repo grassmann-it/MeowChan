@@ -42,7 +42,8 @@ internal sealed partial class BooruWorkbenchView
         {
             PopupToggle.Prepare(trigger);
             trigger.Focusable = true;
-            ContextMenuHost menu = new(card, compose, fallbackFocus, toggle: true);
+            ContextMenuHost menu = ContextMenuHost.Install(card, compose, fallbackFocus, toggle: true);
+            card.AttachedToVisualTree += (_, _) => menu = ContextMenuHost.Install(card, compose, fallbackFocus, toggle: true);
             trigger.Click += (_, _) =>
             {
                 if (PopupToggle.ConsumeActivation(trigger)) return;

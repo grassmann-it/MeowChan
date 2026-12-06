@@ -1076,6 +1076,11 @@
         <Thickness x:Key="ExpanderContentPadding">0,4</Thickness>
         <!-- The track of a ToggleSwitch (Semi's default size); a switch without on/off text is exactly this wide. -->
         <x:Double x:Key="Workspace.Size.SwitchTrack">40</x:Double>
+        <Thickness x:Key="Workspace.Inset.Top4">0,4,0,0</Thickness>
+        <Thickness x:Key="Workspace.Inset.Top8">0,8,0,0</Thickness>
+        <Thickness x:Key="Workspace.Inset.Top12">0,12,0,0</Thickness>
+        <Thickness x:Key="Workspace.Inset.Right12">0,0,12,0</Thickness>
+        <Thickness x:Key="Workspace.Inset.Vertical4">0,4,0,4</Thickness>
         <Thickness x:Key="Workspace.Inset.Section">16</Thickness>
         <Thickness x:Key="Workspace.Inset.DialogBody">16,0,16,16</Thickness>
         <Thickness x:Key="Workspace.Inset.DialogHeader">16,16,16,8</Thickness>

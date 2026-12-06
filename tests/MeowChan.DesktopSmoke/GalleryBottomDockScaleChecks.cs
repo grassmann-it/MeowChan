@@ -20,6 +20,8 @@ using MeowChan.Persistence;
 using MeowChan.Storage;
 using SkiaSharp;
 
+using ArchiveCatalog = MeowChan.Archive.ArchiveCatalog;
+
 namespace MeowChan.DesktopSmoke;
 
 // Root dispatch only: MEOWCHAN_GALLERY_BOTTOM_DOCK_SCALE_ONLY.

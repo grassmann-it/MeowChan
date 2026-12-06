@@ -42,27 +42,31 @@ public sealed class FirstRunEmptyStateTests : IDisposable
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
             using TempDirectory folder = new();
-            using FirstRunSetupWindow window = new(new Config { DownloadPath = "" },
+            FirstRunSetupWindow window = new(new Config { DownloadPath = "" },
                 _ => Task.FromResult(new FirstRunSetupCommitResult(false))) { Classes = { MotionPolicy.OffClass } };
-            window.Show();
-            window.UpdateLayout();
-            WorkspaceEmptyState state = window.FindControl<WorkspaceEmptyState>("SetupEmptyState")!;
-            TextBox path = window.FindControl<TextBox>("SetupFolderInput")!;
+            try
+            {
+                window.Show();
+                window.UpdateLayout();
+                WorkspaceEmptyState state = window.FindControl<WorkspaceEmptyState>("SetupEmptyState")!;
+                TextBox path = window.FindControl<TextBox>("SetupFolderInput")!;
 
-            await BooruTestSupport.WaitAsync(() => path.IsKeyboardFocusWithin, "the path input focused on open");
-            Assert.True(state.IsVisible);
-            Assert.True(state.IsCompact);
-            Assert.NotNull(state.Mascot);
-            Assert.Equal(Texts.T("emptyState.welcome.title"), state.Title);
-            Assert.Equal(Texts.T("emptyState.welcome.description"), state.Sentence!.Text);
-            // A-FR: the focused input is the one focusable entry to fill the empty path.
-            Assert.Null(state.Action);
-            Assert.Single(window.GetVisualDescendants().OfType<WorkspaceEmptyState>(), candidate => ReferenceEquals(candidate, state));
+                await BooruTestSupport.WaitAsync(() => path.IsKeyboardFocusWithin, "the path input focused on open");
+                Assert.True(state.IsVisible);
+                Assert.True(state.IsCompact);
+                Assert.NotNull(state.Mascot);
+                Assert.Equal(Texts.T("emptyState.welcome.title"), state.Title);
+                Assert.Equal(Texts.T("emptyState.welcome.description"), state.Sentence!.Text);
+                // A-FR: the focused input is the one focusable entry to fill the empty path.
+                Assert.Null(state.Action);
+                Assert.Single(window.GetVisualDescendants().OfType<WorkspaceEmptyState>(), candidate => ReferenceEquals(candidate, state));
 
-            path.Text = folder.Path;
-            Assert.False(state.IsVisible); // the empty state yields once a path text exists
-            path.Text = string.Empty;
-            Assert.True(state.IsVisible); // and returns only for a really empty draft
+                path.Text = folder.Path;
+                Assert.False(state.IsVisible); // the empty state yields once a path text exists
+                path.Text = string.Empty;
+                Assert.True(state.IsVisible); // and returns only for a really empty draft
+            }
+            finally { window.Close(); }
         });
 
     [Fact]
@@ -71,7 +75,7 @@ public sealed class FirstRunEmptyStateTests : IDisposable
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
             int attempts = 0;
-            using FirstRunSetupWindow window = new(new Config { DownloadPath = "" }, _ =>
+            FirstRunSetupWindow window = new(new Config { DownloadPath = "" }, _ =>
             {
                 attempts++;
                 return Task.FromResult(new FirstRunSetupCommitResult(false));
@@ -106,7 +110,7 @@ public sealed class FirstRunEmptyStateTests : IDisposable
             int attempts = 0;
             string missing = Path.Combine(folder.Path, "does not exist");
             var probe = new DownloadDestinationValidator(1, (path, _) => new(DownloadDestinationStatus.Missing, path));
-            using FirstRunSetupWindow window = new(new Config { DownloadPath = "" }, _ =>
+            FirstRunSetupWindow window = new(new Config { DownloadPath = "" }, _ =>
             {
                 attempts++;
                 return Task.FromResult(new FirstRunSetupCommitResult(false));
@@ -144,7 +148,7 @@ public sealed class FirstRunEmptyStateTests : IDisposable
             using IDisposable platform = BooruReviewTestPlatform.Enter();
             using TempDirectory folder = new();
             BlockingProbe probe = new();
-            using FirstRunSetupWindow window = new(new Config { DownloadPath = "" },
+            FirstRunSetupWindow window = new(new Config { DownloadPath = "" },
                 _ => Task.FromResult(new FirstRunSetupCommitResult(false)), probe.Validator)
             { Classes = { MotionPolicy.OffClass } };
             window.Show();
@@ -185,8 +189,8 @@ public sealed class FirstRunEmptyStateTests : IDisposable
             using TempDirectory folder = new();
             BlockingProbe probe = new();
             int attempts = 0;
-            using Window owner = new() { Width = 900, Height = 650 };
-            using FirstRunSetupWindow window = new(new Config { DownloadPath = "" }, _ =>
+            Window owner = new() { Width = 900, Height = 650 };
+            FirstRunSetupWindow window = new(new Config { DownloadPath = "" }, _ =>
             {
                 attempts++;
                 return Task.FromResult(new FirstRunSetupCommitResult(false));
@@ -240,8 +244,8 @@ public sealed class FirstRunEmptyStateTests : IDisposable
             ];
             List<FirstRunSetupValues> accepted = [];
             var answers = new Queue<FirstRunSetupCommitResult>([new(false), new(true)]);
-            using Window owner = new() { Width = 900, Height = 650 };
-            using FirstRunSetupWindow window = new(new Config { DownloadPath = "" }, values =>
+            Window owner = new() { Width = 900, Height = 650 };
+            FirstRunSetupWindow window = new(new Config { DownloadPath = "" }, values =>
             {
                 accepted.Add(values);
                 return Task.FromResult(answers.Dequeue());
@@ -309,7 +313,7 @@ public sealed class FirstRunEmptyStateTests : IDisposable
             AvaloniaLocator.CurrentMutable.Bind<IStorageProviderFactory>().ToConstant(
                 new FixedStorageProviderFactory(picker));
             int attempts = 0;
-            using FirstRunSetupWindow window = new(new Config { DownloadPath = "" }, _ =>
+            FirstRunSetupWindow window = new(new Config { DownloadPath = "" }, _ =>
             {
                 attempts++;
                 return Task.FromResult(new FirstRunSetupCommitResult(false));
@@ -349,8 +353,8 @@ public sealed class FirstRunEmptyStateTests : IDisposable
             using IDisposable platform = BooruReviewTestPlatform.Enter();
             using TempDirectory folder = new();
             int attempts = 0;
-            using Window owner = new() { Width = 900, Height = 650 };
-            using FirstRunSetupWindow window = new(new Config { DownloadPath = "" }, _ =>
+            Window owner = new() { Width = 900, Height = 650 };
+            FirstRunSetupWindow window = new(new Config { DownloadPath = "" }, _ =>
             {
                 attempts++;
                 return Task.FromResult(new FirstRunSetupCommitResult(true, "fixture activation warning"));
@@ -396,8 +400,8 @@ public sealed class FirstRunEmptyStateTests : IDisposable
             using TempDirectory folder = new();
             int attempts = 0;
             var pendingWrite = new TaskCompletionSource<FirstRunSetupCommitResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-            using Window owner = new() { Width = 900, Height = 650 };
-            using FirstRunSetupWindow window = new(new Config { DownloadPath = "" }, _ =>
+            Window owner = new() { Width = 900, Height = 650 };
+            FirstRunSetupWindow window = new(new Config { DownloadPath = "" }, _ =>
             {
                 attempts++;
                 return attempts == 1
@@ -451,7 +455,7 @@ public sealed class FirstRunEmptyStateTests : IDisposable
         BooruComponentDispatcher.Run(() =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
-            using FirstRunSetupWindow window = new(new Config { DownloadPath = "" },
+            FirstRunSetupWindow window = new(new Config { DownloadPath = "" },
                 _ => Task.FromResult(new FirstRunSetupCommitResult(false))) { Classes = { MotionPolicy.OffClass } };
             window.Show();
             window.UpdateLayout();
@@ -488,8 +492,8 @@ public sealed class FirstRunEmptyStateTests : IDisposable
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
             int attempts = 0;
-            using Window owner = new() { Width = 900, Height = 650 };
-            using FirstRunSetupWindow window = new(new Config { DownloadPath = "" }, _ =>
+            Window owner = new() { Width = 900, Height = 650 };
+            FirstRunSetupWindow window = new(new Config { DownloadPath = "" }, _ =>
             {
                 attempts++;
                 return Task.FromResult(new FirstRunSetupCommitResult(false));
@@ -535,17 +539,16 @@ public sealed class FirstRunEmptyStateTests : IDisposable
 
         internal DownloadDestinationValidator Validator { get; }
 
-        /// <summary>The release capture owns the event, so this fixture class itself owns no disposable field.</summary>
         internal Action Release { get; }
 
         internal BlockingProbe()
         {
-            ManualResetEventSlim release = new();
-            Release = release.Set;
+            TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            Release = () => release.TrySetResult();
             Validator = new DownloadDestinationValidator(1, (path, _) =>
             {
                 _entered.TrySetResult();
-                release.Wait();
+                release.Task.GetAwaiter().GetResult();
                 _unwound.TrySetResult();
                 return new(DownloadDestinationStatus.Ready, path);
             });

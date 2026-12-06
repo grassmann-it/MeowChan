@@ -16,6 +16,8 @@ public sealed class ArchiveDateEditor : UserControl
 {
     // The ISO pattern is digits only: tabular figures keep them from wandering between the two fields while typing.
     private readonly TextBox _raw = new() { PlaceholderText = Texts.T("archive.datePattern"), Classes = { "tnum" } };
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001",
+        Justification = "Template replacement disposes the calendar helper. The helper unsubscribes from shared language events whenever the picker detaches.")]
     private sealed class CalendarPicker : DateOnlyPicker
     {
         private CalendarDisplayCulture? _displayCulture;
@@ -38,6 +40,7 @@ public sealed class ArchiveDateEditor : UserControl
         protected override void OnApplyTemplate(TemplateAppliedEventArgs e)
         {
             _displayCulture?.Dispose();
+            _displayCulture = null;
             base.OnApplyTemplate(e);
             if (e.NameScope.Find<DatePickerCalendarView>(DatePickerBase.PART_Calendar) is { } view
                 && e.NameScope.Find<Popup>(DatePickerBase.PART_Popup) is { } popup)

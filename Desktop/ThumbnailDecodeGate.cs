@@ -296,8 +296,13 @@ internal sealed class PixelDecodeAdmission
             if (!rejected && !Fits(request.Bytes)) return;
             _waiting.RemoveFirst();
             request.Node = null;
-            Lease? lease = rejected ? null : Take(request.Bytes);
-            if (!request.Granted.TrySetResult(lease)) lease?.Dispose();
+            Lease? lease = null;
+            try
+            {
+                if (!rejected) lease = Take(request.Bytes);
+                if (request.Granted.TrySetResult(lease)) lease = null;
+            }
+            finally { lease?.Dispose(); }
         }
     }
 }

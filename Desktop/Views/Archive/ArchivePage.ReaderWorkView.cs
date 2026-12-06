@@ -101,22 +101,7 @@ public partial class ArchivePage
         _readerSearchActiveFilters = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Classes = { "workspace-meta" } };
         Grid.SetColumn(_readerSearchActiveFilters, 2);
         ReaderFindInputGroup.Children.Add(_readerSearchActiveFilters);
-        ReaderFindInputGroup.ColumnDefinitions[0].MinWidth = 0;
         ReaderFindInputGroup.HorizontalAlignment = HorizontalAlignment.Stretch;
-        foreach (SearchBox field in new[] { ReaderFindQuery, ReaderFilenameQuery, ReaderHashQuery }) field.MinWidth = 0;
-        ReaderFindMainRow.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-        ReaderFindMainRow.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-        ReaderFindMainRow.RowSpacing = 4;
-
-        // Keep the text box in the same visual tree and leave its selection and focus alone during a resize.
-        ReaderFindMainRow.PropertyChanged += (_, e) =>
-        {
-            if (e.Property != BoundsProperty) return;
-            bool compact = ReaderFindMainRow.Bounds.Width < 540;
-            Grid.SetRow(ReaderFindActions, compact ? 1 : 0);
-            Grid.SetColumn(ReaderFindActions, compact ? 0 : 1);
-            Grid.SetColumnSpan(ReaderFindInputGroup, compact ? 2 : 1);
-        };
         ReaderFindBar.PropertyChanged += (_, e) =>
         {
             if (e.Property == IsVisibleProperty && !ReaderFindBar.IsVisible) CloseReaderFindOptions(restoreFocus: false);

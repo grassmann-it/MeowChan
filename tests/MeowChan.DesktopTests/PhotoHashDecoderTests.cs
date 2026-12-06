@@ -58,6 +58,7 @@ public sealed class PhotoHashDecoderTests
         using MemoryStream stream = new(bytes);
         using BudgetedMediaReadStream budgeted = new(stream, (_, _) => Task.CompletedTask, CancellationToken.None, nativeCallbacks: true);
         var local = new PixelDecodeAdmission(maxBytes);
-        return await PhotoHashDecoder.DecodeAsync(budgeted, maxPixels, maxBytes, local.AcquireAsync, CancellationToken.None);
+        return await PhotoHashDecoder.DecodeAsync(budgeted, maxPixels, maxBytes,
+            (reservedBytes, token) => local.AcquireAsync(reservedBytes, token), CancellationToken.None);
     }
 }

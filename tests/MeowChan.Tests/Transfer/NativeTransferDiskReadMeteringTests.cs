@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using MeowChan.Archive;
 using MeowChan.Http;
 using MeowChan.Persistence;
+using MeowChan.Tests.GoalFixtures;
 using MeowChan.Transfer;
 
 namespace MeowChan.Tests.Transfer;
