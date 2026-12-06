@@ -166,7 +166,7 @@ internal sealed partial class GalleryViewer
                 if (request == _request && !_viewerInteractionStopped)
                     await RequestDecodeAsync(CurrentFitRequest(), debounce: false, retry: true);
             }
-            else await SetMediaUnavailable(error.Message, request);
+            else await SetMediaUnavailable(error.Message, request, displayReason: SafeMediaFailureReason(error));
         }
         catch (Exception cleanup)
         {

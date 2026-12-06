@@ -1,5 +1,6 @@
 using System;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
@@ -20,7 +21,6 @@ internal sealed partial class GalleryViewer
     private Button _openExternalButton = null!;
     private Button _fileOnlyFolderButton = null!;
     private Button _retryMediaButton = null!;
-    private TextBlock _retryMediaLabel = null!;
     private bool _errorPlateShown;
     private string _errorPlateReason = string.Empty;
 
@@ -47,11 +47,11 @@ internal sealed partial class GalleryViewer
         _fileOnlyFolderButton = CommandBindings.CreateButton("media.show-in-folder",
             () => { if (_entry != null) ShowInFolderRequested?.Invoke(_entry); }, () => _entry != null && ShowInFolderRequested != null, iconWithLabel: true);
         _fileOnlyFolderButton.Name = "GalleryFileOnlyFolder";
-        _retryMediaLabel = new TextBlock { Text = Texts.T("media.filter.retry"), VerticalAlignment = VerticalAlignment.Center };
-        StackPanel retryContent = new() { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
-        retryContent.Children.Add(CommandBindings.NamedIcon("refresh-cw", 16));
-        retryContent.Children.Add(_retryMediaLabel);
-        _retryMediaButton = new Button { Name = "GalleryRetryMedia", Content = retryContent, IsVisible = false };
+        string retryLabel = Texts.T("media.filter.retry");
+        _retryMediaButton = new Button { Name = "GalleryRetryMedia", Content = retryLabel, IsVisible = false };
+        AutomationProperties.SetName(_retryMediaButton, retryLabel);
+        ToolTip.SetTip(_retryMediaButton, retryLabel);
+        CommandBindings.EnsureIconBeforeText(_retryMediaButton, "refresh-cw");
         _retryMediaButton.Click += (_, _) => RetryCurrentMedia();
         StackPanel buttons = new() { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center };
         buttons.Children.Add(_openExternalButton);
@@ -93,15 +93,18 @@ internal sealed partial class GalleryViewer
         _errorPlateReason = reason;
         _status.Text = string.Empty;
         _status.IsVisible = false;
-        _fileOnlyText.Text = reason;
         _retryMediaButton.IsVisible = true;
-        RefreshErrorButtons();
+        RefreshErrorPlateText(entry);
         _fileOnlyPlate.IsVisible = true;
     }
 
-    private void RefreshErrorPlateText()
+    private void RefreshErrorPlateText(GalleryEntry? entry = null)
     {
-        _fileOnlyText.Text = _errorPlateReason;
+        GalleryEntry? current = entry ?? _entry;
+        string text = _errorPlateReason;
+        if (current != null && !MediaFileActions.CanOpenWithDefaultProgram(current.Asset.Path))
+            text += Environment.NewLine + Texts.T("gallery.fileOnly.blocked");
+        _fileOnlyText.Text = text;
         RefreshErrorButtons();
     }
 
@@ -109,7 +112,11 @@ internal sealed partial class GalleryViewer
     {
         CommandBindings.Refresh(_openExternalButton);
         CommandBindings.Refresh(_fileOnlyFolderButton);
-        _retryMediaLabel.Text = Texts.T("media.filter.retry");
+        string retryLabel = Texts.T("media.filter.retry");
+        _retryMediaButton.Content = retryLabel;
+        AutomationProperties.SetName(_retryMediaButton, retryLabel);
+        ToolTip.SetTip(_retryMediaButton, retryLabel);
+        CommandBindings.EnsureIconBeforeText(_retryMediaButton, "refresh-cw");
         _retryMediaButton.IsEnabled = _entry != null && !_navigationPending;
     }
 
@@ -117,7 +124,7 @@ internal sealed partial class GalleryViewer
     {
         if (_entry is not { } entry || _navigationPending) return;
         if (RetryMediaRequested is { } retry) { retry(); return; }
-        if (!_sessionCancellation.IsCancellationRequested) _ = ShowMediaAsync(entry, _sessionCancellation);
+        if (!_sessionCancellation.IsCancellationRequested) OpenActions.Start(() => ShowMediaAsync(entry, _sessionCancellation), "gallery.retry");
     }
 
     private void RefreshFileOnlyText()

@@ -25,7 +25,8 @@ public sealed class MediaMenuCompositionTests : IDisposable
     private static MediaMenuFacts Full(MediaMenuSurface surface) => new(surface, Target())
     {
         Favorite = MediaMenuFavorite.Off,
-        Posts = MediaMenuPostScope.Single
+        Posts = MediaMenuPostScope.Single,
+        CopyFileWired = true
     };
 
     private static string[] Ids(MediaMenuModel model) => model.Items.Select(item => item.Id).ToArray();

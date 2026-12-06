@@ -1051,7 +1051,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
 
     // Capture expectedRequestGeneration before asynchronous shell resolution. Admission
     // and native retirement happen synchronously; only the guarded UI teardown awaits.
-    internal Task SetMediaUnavailable(string diagnosis, int? expectedRequestGeneration = null, string? displayReason = null)
+    internal Task SetMediaUnavailable(string diagnosis, int? expectedRequestGeneration = null, bool showDiagnosis = false, string? displayReason = null)
     {
         if (_viewerInteractionStopped || _sessionCancellation.IsCancellationRequested
             || expectedRequestGeneration is int expected && expected != _request) return Task.CompletedTask;
@@ -1068,10 +1068,15 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         StopSlideshow();
         HideFileOnlyPlate();
         if (_entry != null && _fileOnlyPlate != null)
-            ShowErrorPlate(_entry, displayReason ?? SafeMediaUnavailableReason(diagnosis));
+        {
+            string reason = displayReason ?? (showDiagnosis && !string.IsNullOrWhiteSpace(diagnosis)
+                ? diagnosis : SafeMediaUnavailableReason(diagnosis));
+            ShowErrorPlate(_entry, reason);
+        }
         else if (_status != null)
         {
-            _status.Text = Texts.T("gallery.mediaUnavailable");
+            _status.Text = showDiagnosis && !string.IsNullOrWhiteSpace(diagnosis)
+                ? diagnosis : Texts.T("gallery.mediaUnavailable");
             _status.IsVisible = true;
         }
         GalleryVideoPlayer? retiring = _video;
@@ -1641,7 +1646,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
                 {
                     // Preserve the existing failed-decode progression guard, including
                     // an original/detail decode failure with older safe fit pixels present.
-                    await SetMediaUnavailable(error.Message, session, SafeMediaFailureReason(error));
+                    await SetMediaUnavailable(error.Message, session, displayReason: SafeMediaFailureReason(error));
                 }
             }
             finally

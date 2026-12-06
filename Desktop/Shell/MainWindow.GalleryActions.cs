@@ -130,7 +130,7 @@ public partial class MainWindow
             new[] { FavoriteExportAsset.From(entry.Key.Thread, entry.Manifest, entry.Asset) }, _gallery), entry.Key.ToString());
         _gallery.ShowInFolderRequested += ShowMediaFolder;
         _gallery.CopyPathRequested += entry => _ = RunGalleryActionAsync(() => CopyMediaPathAsync(entry), entry.Key.ToString());
-        _gallery.CopyFileRequested += entry => _ = RunGalleryActionAsync(() => CopyMediaFileAsync(entry), entry.Key.ToString());
+        _gallery.CopyFileRequested += entry => OpenActions.Start(() => RunGalleryActionAsync(() => CopyMediaFileAsync(entry), entry.Key.ToString()), "media.copy-file");
         _gallery.OpenExternalRequested += entry => _ = RunGalleryActionAsync(() => OpenMediaFileExternallyAsync(entry), entry.Key.ToString());
         _gallery.DetailsRequested += entry => _ = RunGalleryActionAsync(() => ShowGalleryDetailsAsync(entry), entry.Key.ToString());
         _gallery.TagsRequested += entry => _ = RunGalleryActionAsync(() => { OpenGalleryTagPanel(); return Task.CompletedTask; }, entry.Key.ToString());
