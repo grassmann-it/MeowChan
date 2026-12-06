@@ -43,6 +43,10 @@ internal sealed class NativeTransferPreviewDialog : Window
     private long _operation;
     private bool _closed, _pickerPending, _pickerCanceled;
     private string? _attemptFileName;
+    // Inventory text is rebuilt only for a new inventory object or a language/label change.
+    private TransferImportPreview? _formattedInventory;
+    private long _languageVersion, _formattedVersion = -1;
+    private string _formattedSummary = string.Empty, _formattedDetails = string.Empty;
     private Task? _cleanupTask;
 
     internal NativeTransferPreviewDialog(NativeTransferPreviewSession session, Func<Task<string?>> chooseFile,
@@ -187,6 +191,8 @@ internal sealed class NativeTransferPreviewDialog : Window
         if (_closed) return;
         if (_pickerCanceled || string.IsNullOrWhiteSpace(path))
         {
+            if (pickerFailed && !_pickerCanceled && _display.State != NativeTransferPreviewState.Reading)
+                _attemptFileName = null; // A picker failure names no file; never blame the previous attempt.
             Render(pickerFailed && !_pickerCanceled && _display.State != NativeTransferPreviewState.Reading
                 ? _display with { State = NativeTransferPreviewState.Rejected, Error = NativeTransferPreviewError.ReadFailure }
                 : _display);
@@ -257,35 +263,56 @@ internal sealed class NativeTransferPreviewDialog : Window
         RefreshControls();
         Title = Label("transfer.preview.title");
         string? displayedFileName = _completed is { } completed ? completed.FileName : _attemptFileName;
-        _source.Text = displayedFileName == null ? Label("transfer.preview.noSource") : Label("transfer.preview.source", displayedFileName);
-        _state.Text = Label(IsChoosing ? "transfer.preview.choosing" : StateKey(snapshot));
+        // A failed or running replacement names its own file; the kept inventory is labelled as the last successful preview.
+        bool replacementShown = _completed != null && snapshot.State != NativeTransferPreviewState.Inventory;
+        string? attempt = snapshot.State is NativeTransferPreviewState.Reading or NativeTransferPreviewState.Rejected ? _attemptFileName : null;
+        _source.Text = displayedFileName == null ? Label("transfer.preview.noSource")
+            : Label(replacementShown ? "transfer.preview.lastSuccessful" : "transfer.preview.source", displayedFileName);
+        _state.Text = IsChoosing ? Label("transfer.preview.choosing")
+            : attempt != null && snapshot.State == NativeTransferPreviewState.Reading ? Label("transfer.preview.readingFile", attempt)
+            : attempt != null ? Label("transfer.preview.rejectedFile", attempt)
+            : Label(StateKey(snapshot));
         _notice.Text = snapshot.CleanupRetained
             ? Label("transfer.preview.inventoryOnly") + Environment.NewLine + Label("transfer.preview.cleanupRetained")
             : Label("transfer.preview.inventoryOnly");
-        _error.Text = snapshot.Error == NativeTransferPreviewError.None ? string.Empty : Label(ErrorKey(snapshot.Error));
+        _error.Text = snapshot.Error == NativeTransferPreviewError.None ? string.Empty
+            : attempt != null ? Label("transfer.preview.errorFile", attempt, Label(ErrorKey(snapshot.Error)))
+            : Label(ErrorKey(snapshot.Error));
         if ((_completed?.Inventory ?? snapshot.Inventory) is not { } inventory)
         {
             _summary.Text = string.Empty;
             _details.Text = string.Empty;
+            _formattedInventory = null;
             return;
         }
 
-        _summary.Text = string.Join(Environment.NewLine,
+        bool derived = inventory.DerivedPreviews.Total + inventory.VideoPosters.Total > 0;
+        if (derived) _notice.Text += Environment.NewLine + Label("transfer.preview.derivedNotice");
+        if (ReferenceEquals(_formattedInventory, inventory) && _formattedVersion == _languageVersion)
+        {
+            _summary.Text = _formattedSummary;
+            _details.Text = _formattedDetails;
+            return;
+        }
+
+        _formattedSummary = string.Join(Environment.NewLine,
             Label("transfer.preview.summaryWithSize", inventory.Threads.Length, inventory.Posts,
                 inventory.UniquePayloads, SizeText.Format(inventory.UniquePayloadBytes)),
             Counts("transfer.preview.originals", inventory.CurrentOriginals),
             Counts("transfer.preview.previews", inventory.CurrentPreviews),
             Counts("transfer.preview.retained", inventory.RetainedBindings))
             + DerivedCounts(inventory.DerivedPreviews, inventory.VideoPosters);
-        if (inventory.DerivedPreviews.Total + inventory.VideoPosters.Total > 0)
-            _notice.Text += Environment.NewLine + Label("transfer.preview.derivedNotice");
         // Plain TextBlocks only: no post HTML, media, title, hyperlinks or source activation.
-        _details.Text = string.Join(Environment.NewLine, inventory.Threads.Select(thread =>
+        _formattedDetails = string.Join(Environment.NewLine, inventory.Threads.Select(thread =>
             Label("transfer.preview.thread", thread.Id.Source, thread.Id.Board, thread.Id.Thread, thread.Posts,
                 Counts("transfer.preview.originals", thread.CurrentOriginals),
                 Counts("transfer.preview.previews", thread.CurrentPreviews),
                 Counts("transfer.preview.retained", thread.RetainedBindings))
             + DerivedCounts(thread.DerivedPreviews, thread.VideoPosters)));
+        _formattedInventory = inventory;
+        _formattedVersion = _languageVersion;
+        _summary.Text = _formattedSummary;
+        _details.Text = _formattedDetails;
     }
 
     private string DerivedCounts(TransferImportStatusCounts previews, TransferImportStatusCounts posters) =>
@@ -331,6 +358,7 @@ internal sealed class NativeTransferPreviewDialog : Window
         void Refresh()
         {
             if (_closed) return;
+            ++_languageVersion;
             ApplyLabels();
             Render(_display);
         }
