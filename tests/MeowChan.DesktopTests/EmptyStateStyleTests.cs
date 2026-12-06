@@ -82,6 +82,18 @@ public sealed class EmptyStateStyleTests
         Assert.Contains("SetupEmptyState.IsCompact = true;", File.ReadAllText(Root("Desktop/Views/Settings/FirstRunSetupWindow.axaml.cs")));
     }
 
+    [Fact]
+    public void TheMediaPanelOffersAnExecutableActionForEveryEmptyState()
+    {
+        string panel = File.ReadAllText(Root("Desktop/Views/Media/MediaPage.Panel.cs"));
+        Assert.Contains("_panel.EmptyActionEnabled = true;", panel);
+        Assert.DoesNotContain("EmptyActionEnabled = _shown.Count > 0", panel);
+        Assert.Contains("ActiveFilterCount > 0 ? \"media.filter.reset\" : \"media.refresh\"", panel);
+        Assert.Contains("else if (ActiveFilterCount > 0) ResetFilters();", panel);
+        Assert.Contains("else BuildTask = BuildAsync(force: true);", panel);
+        Assert.Contains("RunPanelEmptyAction()", panel);
+    }
+
     private static IEnumerable<XElement> Styles() => XDocument.Load(Root("Desktop/WorkspaceStyles.axaml")).Root!.Elements(A + "Style");
 
     private static XElement Style(string selector) =>

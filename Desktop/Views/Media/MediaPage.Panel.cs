@@ -121,7 +121,7 @@ public sealed partial class MediaPage
         ReaderMediaSidebar panel = _panel = new ReaderMediaSidebar(colorLabelActions: true)
         {
             Name = "MediaPanel", IsVisible = false, UseGalleryCursor = true, TitleKey = "media.layout.panel", EmptyKey = "emptyState.media.description",
-            EmptyActionKey = "emptyState.media.selectFirst", EmptyActionEnabled = _shown.Count > 0,
+            EmptyActionKey = "emptyState.media.selectFirst", EmptyActionEnabled = true,
             CloseKey = "media.panel.close", ToggleCommandId = "media.panel.toggle",
             ShowEmptyTitle = true, DecisionKeyContext = "media", BuildTagMenu = BuildPanelTagMenu
         };
@@ -136,8 +136,9 @@ public sealed partial class MediaPage
             SavePanelSetting?.Invoke(update);
         };
         panel.Localize();
-        panel.EmptyActionRequested += (_, _) => SelectFirstShownMedium();
+        panel.EmptyActionRequested += (_, _) => RunPanelEmptyAction();
         panel.ShowEmpty();
+        UpdatePanelEmptyAction();
         // The drag handle's name and tip exist from the start, not only after the first language change.
         string resize = Texts.T("media.panel.resize");
         Avalonia.Automation.AutomationProperties.SetName(_panelHandle, resize);
@@ -179,8 +180,19 @@ public sealed partial class MediaPage
     private void UpdatePanelEmptyAction()
     {
         if (_panel == null) return;
-        _panel.EmptyActionEnabled = _shown.Count > 0;
+        // Never a disabled button: with media shown the action selects the first one, with filters hiding everything it resets them,
+        // and in an empty library it refreshes the library.
+        _panel.EmptyActionKey = _shown.Count > 0 ? "emptyState.media.selectFirst" : ActiveFilterCount > 0 ? "media.filter.reset" : "media.refresh";
+        _panel.EmptyActionEnabled = true;
         _panel.RefreshEmptyState();
+    }
+
+    private void RunPanelEmptyAction()
+    {
+        if (_lifetime.IsCancellationRequested) return;
+        if (_shown.Count > 0) SelectFirstShownMedium();
+        else if (ActiveFilterCount > 0) ResetFilters();
+        else BuildTask = BuildAsync(force: true);
     }
 
     // Up, Down and the page keys pressed in the panel's video controls move the grid's selection (the panel follows it), as they do with the focus on the grid:
