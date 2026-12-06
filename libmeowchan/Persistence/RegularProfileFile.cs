@@ -317,18 +317,7 @@ internal static partial class RegularProfileFile
             if ((status.Mode & UnixSpecialFileMask) != UnixRegularFileMode)
                 throw new InvalidDataException("The profile file is not a regular file.");
 
-            // Match FileStream's cooperative sharing boundary. Constructing a
-            // stream from an existing handle does not acquire its usual shared
-            // advisory lock, so acquire a nonblocking PAL LOCK_SH ourselves.
-            if (lockShared && !FileLockingDisabled && UnixFLock(handle, 1 | 4 /* LOCK_SH | LOCK_NB */) != 0)
-            {
-                int error = Marshal.GetLastPInvokeError();
-                // Like .NET FileStream, sharing locks are best-effort on Unix.
-                // Unsupported/denied advisory locking must not break readable
-                // regular files; only actual contention rejects this read.
-                if (error == (OperatingSystem.IsMacOS() ? 35 : 11) /* EWOULDBLOCK */)
-                    throw new IOException("The profile file could not be read.");
-            }
+            if (lockShared) LockUnixRead(handle);
 
             // The descriptor points at the object validated by fstat, not merely at
             // the name that happened to pass lstat. FileStream owns this handle.
@@ -337,6 +326,15 @@ internal static partial class RegularProfileFile
             return stream;
         }
         finally { handle?.Dispose(); }
+    }
+
+    private static void LockUnixRead(SafeFileHandle handle)
+    {
+        // Match FileStream's cooperative sharing boundary for streams built from existing handles.
+        // Like FileStream, only actual contention rejects the read.
+        if (!FileLockingDisabled && UnixFLock(handle, 1 | 4 /* LOCK_SH | LOCK_NB */) != 0
+            && Marshal.GetLastPInvokeError() == (OperatingSystem.IsMacOS() ? 35 : 11) /* EWOULDBLOCK */)
+            throw new IOException("The profile file could not be read.");
     }
 
     private static bool ReadFileLockingDisabled()

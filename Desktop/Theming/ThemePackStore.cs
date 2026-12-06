@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using MeowChan.Persistence;
+using Microsoft.Win32.SafeHandles;
 using Serilog;
 
 namespace MeowChan.Desktop.Theming;
@@ -44,10 +45,13 @@ internal static class ThemePackStore
     }
 
     internal static IReadOnlyDictionary<string, byte[]> Read(string profile, Guid id, ThemePackageLimits limits,
-        CancellationToken token)
+        CancellationToken token, Action<string>? directoryOpenedForTests = null)
     {
-        string directory = Path.Combine(Root(profile, create: false), id.ToString("N"));
-        EnsureDirectory(directory, create: false);
+        token.ThrowIfCancellationRequested();
+        using SafeFileHandle profileDirectory = RegularProfileFile.OpenReadDirectory(profile);
+        using SafeFileHandle distribution = RegularProfileFile.OpenReadDirectoryRelative(profileDirectory, "distribution");
+        using SafeFileHandle themes = RegularProfileFile.OpenReadDirectoryRelative(distribution, "themes");
+        using SafeFileHandle directory = RegularProfileFile.OpenReadDirectoryRelative(themes, id.ToString("N"));
         var files = new Dictionary<string, byte[]>(StringComparer.Ordinal);
         var paths = new ThemePackArchive.EntryPaths();
         var budget = new ThemePackageLimits.Budget(limits);
@@ -55,23 +59,22 @@ internal static class ThemePackStore
         ThemePackArchive.ValidateFiles(files, limits);
         return files;
 
-        void ReadDirectory(string folder, string prefix)
+        void ReadDirectory(SafeFileHandle folder, string prefix)
         {
-            foreach (string path in Directory.EnumerateFileSystemEntries(folder))
+            directoryOpenedForTests?.Invoke(prefix);
+            foreach (string leaf in RegularProfileFile.EnumerateReadDirectoryNames(folder))
             {
                 token.ThrowIfCancellationRequested();
-                FileAttributes attributes = File.GetAttributes(path);
-                if ((attributes & FileAttributes.ReparsePoint) != 0) throw ThemePackArchive.Invalid();
-                bool isDirectory = (attributes & FileAttributes.Directory) != 0;
-                string name = prefix + Path.GetFileName(path);
+                using SafeFileHandle entry = RegularProfileFile.OpenReadEntryRelative(folder, leaf, out bool isDirectory);
+                string name = prefix + leaf;
                 paths.Add(name, isDirectory);
                 if (isDirectory)
                 {
-                    ReadDirectory(path, name + "/");
+                    ReadDirectory(entry, name + "/");
                     continue;
                 }
 
-                using FileStream input = RegularProfileFile.OpenRead(path);
+                using FileStream input = new(entry, FileAccess.Read, bufferSize: 4096, isAsync: false);
                 long length = input.Length;
                 ThemePackArchive.Admit(budget, limits, name, length);
                 var content = new byte[(int)length];
