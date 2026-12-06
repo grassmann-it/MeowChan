@@ -248,6 +248,7 @@ public partial class DownloadQueue : IAsyncDisposable
         catch (ProducerSuspendedException) { }
     }
     internal DownloadTargetGate TargetGate => _targets;
+    internal void UpdateTargetGateLimits(TimeSpan recheckInterval, int maximumTargets) => _targets.UpdateLimits(recheckInterval, maximumTargets);
 
     // Probe the same filesystem as the file-write fence, including mounts below the watch root.
     private static string TargetPath(DownloadItem item) => Path.GetDirectoryName(item.DestinationPath)!;
@@ -344,7 +345,7 @@ public partial class DownloadQueue : IAsyncDisposable
                     catch (ProducerSuspendedException)
                     {
                         // Suspension can win between the resume wait and acquiring a Use.
-                        await Task.Delay(DownloadTargetGate.RecheckInterval, _timeProvider, StoppingToken).ConfigureAwait(false);
+                        await Task.Delay(_targets.EffectiveRecheckInterval, _timeProvider, StoppingToken).ConfigureAwait(false);
                     }
                 }
                 lock (_stateLock) _targetPollingFailures = 0;
