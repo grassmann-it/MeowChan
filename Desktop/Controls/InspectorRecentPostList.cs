@@ -24,9 +24,14 @@ namespace MeowChan.Desktop.Controls;
 internal sealed class InspectorRecentPostList : ListBox
 {
     private readonly HashSet<Row> _realized = new();
+    private IReadOnlyList<InspectorRecentPost>? _posts;
     private IReadOnlyDictionary<string, IReadOnlyList<GalleryEntry>>? _thumbnails;
     private int _mediaHeightPercent = Config.InspectorMediaHeightPercentDefault, _mediaStrip = Config.InspectorMediaStripDefault;
     private ThumbnailDecodeGate? _gate;
+    // MR-03: panel-sized previews have their own two-slot gate, shared by the opened post and its next-post preload.
+    private readonly ThumbnailDecodeGate _previewGate = new(ThumbnailDecodeGate.InspectorPostMediaSlots);
+    private CancellationTokenSource? _preload;
+    private InspectorPostMediaPreload? _preloaded;
     // The row visual can be recycled while the same reply remains expanded.
     private string? _expandedPost;
     private bool _paused = true;
@@ -54,6 +59,18 @@ internal sealed class InspectorRecentPostList : ListBox
         if (_outerScroll != null) _outerScroll.ScrollChanged += OnOuterScrollChanged;
     }
 
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        UpdatePreload();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        CancelPreload();
+        base.OnDetachedFromVisualTree(e);
+    }
+
     private void OnOuterScrollChanged(object? sender, ScrollChangedEventArgs e)
     {
         // A taller or shorter visible list moves the share an opened image may take.
@@ -74,6 +91,7 @@ internal sealed class InspectorRecentPostList : ListBox
         _mediaHeightPercent = heightPercent;
         _mediaStrip = strip;
         foreach (Row row in _realized) row.RefreshExpansion();
+        UpdatePreload();
     }
 
     internal void SetSpoilerMode(ReaderSpoilerMode spoilers)
@@ -104,7 +122,9 @@ internal sealed class InspectorRecentPostList : ListBox
         bool hadFocus = IsKeyboardFocusWithin;
         bool hadOpen = _expandedPost != null;
         if (_expandedPost != null && posts?.Any(post => post.Id == _expandedPost) != true) _expandedPost = null;
+        _posts = posts;
         ItemsSource = posts;
+        UpdatePreload();
         if (hadOpen && _expandedPost == null) StateChanged?.Invoke();
         if (posts == null || selected == null) return;
         for (int i = 0; i < posts.Count; i++)
@@ -128,6 +148,7 @@ internal sealed class InspectorRecentPostList : ListBox
         if (ReferenceEquals(_thumbnails, thumbnails)) return;
         _thumbnails = thumbnails;
         foreach (Row row in _realized) row.RefreshImage();
+        UpdatePreload();
     }
 
     internal void SetDecodePaused(bool paused)
@@ -135,6 +156,89 @@ internal sealed class InspectorRecentPostList : ListBox
         if (_paused == paused) return;
         _paused = paused;
         foreach (Row row in _realized) row.RefreshImage();
+        UpdatePreload();
+    }
+
+    // MR-03: only the post after the opened one is preloaded, and only its first image. The bitmap is handed to that
+    // post's media slot when it opens; selection changes, collapse and detach release it without touching the list virtualization.
+    private void UpdatePreload()
+    {
+        CancelPreload();
+        if (_paused || _expandedPost == null || _posts is not { } posts) return;
+        int index = -1;
+        for (int i = 0; i < posts.Count; i++)
+            if (posts[i].Id == _expandedPost) { index = i; break; }
+        if (index < 0 || index + 1 >= posts.Count) return;
+        InspectorRecentPost next = posts[index + 1];
+        if (_thumbnails?.GetValueOrDefault(next.Id) is not { Count: > 0 } entries) return;
+        (Size box, double scaling) = PreloadBox(entries);
+        CancellationTokenSource request = new();
+        _preload = request;
+        OpenActions.Start(() => PreloadNextAsync(entries[0], box, scaling, request), "inspector.post-media-preload");
+    }
+
+    private (Size Box, double Scaling) PreloadBox(IReadOnlyList<GalleryEntry> entries)
+    {
+        (double maxHeight, int strip) = MediaLimits();
+        double width = Bounds.Width > 0 && double.IsFinite(Bounds.Width) ? Bounds.Width : Config.DownloadsInspectorDockWidthDefault;
+        double?[] aspects = entries.Select(entry => InspectorPostMediaLayout.Aspect(entry.Attachment?.Width, entry.Attachment?.Height)).ToArray();
+        IReadOnlyList<InspectorMediaCell> cells = InspectorPostMediaLayout.Arrange(aspects, width, maxHeight, strip);
+        Size box = cells.Count > 0 ? cells[0].Bounds.Size : new Size(width, maxHeight);
+        return (box, TopLevel.GetTopLevel(this)?.RenderScaling ?? 1);
+    }
+
+    private async Task PreloadNextAsync(GalleryEntry entry, Size box, double scaling, CancellationTokenSource request)
+    {
+        CancellationToken token = request.Token;
+        try
+        {
+            GalleryDecodeRequest.Fit fit = InspectorPostMedia.Request(box, scaling);
+            (Bitmap bitmap, GalleryImageInfo info) = await _previewGate.RunAsync(ThumbnailDecodePriority.Prefetch,
+                () => GalleryImageDecoder.DecodeBackgroundPreviewAsync(entry, fit, (int)ImageOrientation.MaximumPixels, token), token);
+            if (token.IsCancellationRequested || !ReferenceEquals(_preload, request))
+            {
+                GalleryImageCache.Shared.Release(bitmap);
+                return;
+            }
+            _preloaded = new(entry.EntryKey, bitmap, info);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception error)
+        {
+            if (!token.IsCancellationRequested)
+                Serilog.Log.Debug("Could not preload the next Downloads post image ({FailureType}).", error.GetType().Name);
+        }
+        finally
+        {
+            if (ReferenceEquals(_preload, request))
+            {
+                _preload = null;
+                request.Dispose();
+            }
+        }
+    }
+
+    internal InspectorPostMediaPreload? TakePreloaded(GalleryEntry entry, Size box, double scaling)
+    {
+        if (_preloaded is not { } preloaded || preloaded.Entry != entry.EntryKey) return null;
+        if (!preloaded.Covers(box, scaling))
+        {
+            GalleryImageCache.Shared.Release(preloaded.Bitmap);
+            _preloaded = null;
+            return null;
+        }
+        _preloaded = null;
+        return preloaded;
+    }
+
+    private void CancelPreload()
+    {
+        _preload?.Cancel();
+        _preload?.Dispose();
+        _preload = null;
+        if (_preloaded == null) return;
+        GalleryImageCache.Shared.Release(_preloaded.Bitmap);
+        _preloaded = null;
     }
 
     private void SetRowAutomation(Control owner, InspectorRecentPost post)
@@ -154,6 +258,7 @@ internal sealed class InspectorRecentPostList : ListBox
             if (row.DataContext is InspectorRecentPost reply && (reply.Id == post.Id || reply.Id == previous)) row.RefreshExpansion();
         if (_expandedPost != null) RevealOpenPost(item);
         StateChanged?.Invoke();
+        Dispatcher.UIThread.Post(UpdatePreload, DispatcherPriority.Loaded);
     }
 
     /// <summary>The opened post scrolls to the top of the visible list, but only when it would otherwise reach past an edge.</summary>
@@ -350,7 +455,7 @@ internal sealed class InspectorRecentPostList : ListBox
             bool expanded = post != null && _owner._expandedPost == post.Id;
             IReadOnlyList<GalleryEntry>? images = post == null ? null : _owner._thumbnails?.GetValueOrDefault(post.Id);
             // An opened post shows its images in the media area; only a closed row keeps the 44 px thumbnail of its first image.
-            _media.Configure(_owner._gate, _owner.MediaLimits);
+            _media.Configure(_owner._gate, _owner._previewGate, _owner.MediaLimits, _owner.TakePreloaded);
             _media.SetDecodePaused(_owner._paused);
             _media.SetEntries(expanded && !_owner._paused ? images : null);
             GalleryEntry? next = !_owner._paused && !expanded ? images?.FirstOrDefault() : null;
