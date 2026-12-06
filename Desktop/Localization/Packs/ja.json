@@ -2857,6 +2857,7 @@
     "about.licenseHint": "同梱の通知ファイルに含まれる全文と、ソース／代替の参照先です。コンポーネントを選ぶとオフラインで読めます。",
     "about.licenseReadFailed": "同梱のライセンス一覧を読み取れませんでした: {0}",
     "about.licenseIncompleteRuntimeRow": "THIRD-PARTY-NOTICES.md の .NET ランタイムの行が不完全です。",
+    "about.licenseIncompleteLinuxInventory": "linux-video-runtime-inventory.json の Linux パッケージ一覧が不完全です。",
     "about.sources": "ソースコードと置き換え",
     "about.licenseList": "ライセンス対象のコンポーネント",
     "about.licenseText": "ライセンス文",

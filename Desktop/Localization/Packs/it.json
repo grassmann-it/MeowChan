@@ -2532,6 +2532,7 @@
     "about.licenseHint": "Testi locali completi e riferimenti a sorgenti/sostituzioni dalle note incluse nel pacchetto. Seleziona un componente per leggerlo offline.",
     "about.licenseReadFailed": "Impossibile leggere l’inventario delle licenze incluso nel pacchetto: {0}",
     "about.licenseIncompleteRuntimeRow": "La riga relativa al runtime .NET in THIRD-PARTY-NOTICES.md è incompleta.",
+    "about.licenseIncompleteLinuxInventory": "L’inventario dei pacchetti Linux in linux-video-runtime-inventory.json è incompleto.",
     "about.sources": "Sorgenti e sostituzione",
     "about.licenseList": "Componenti con licenza",
     "about.licenseText": "Testo della licenza",

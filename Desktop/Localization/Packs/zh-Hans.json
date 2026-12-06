@@ -2857,6 +2857,7 @@
     "about.licenseHint": "来自打包声明的完整本地文本以及源代码/替换指引。选择一个组件即可离线阅读。",
     "about.licenseReadFailed": "无法读取打包的许可证清单：{0}",
     "about.licenseIncompleteRuntimeRow": "THIRD-PARTY-NOTICES.md 中的 .NET 运行时条目不完整。",
+    "about.licenseIncompleteLinuxInventory": "linux-video-runtime-inventory.json 中的 Linux 软件包清单不完整。",
     "about.sources": "源代码和替换",
     "about.licenseList": "已授权的组件",
     "about.licenseText": "许可证文本",

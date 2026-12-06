@@ -3080,6 +3080,7 @@
     "about.licenseHint": "Полные локальные тексты и указатели исходников/замены из уведомлений комплекта. Выберите компонент для чтения без сети.",
     "about.licenseReadFailed": "Не удалось прочитать список лицензий из комплекта: {0}",
     "about.licenseIncompleteRuntimeRow": "Строка о среде выполнения .NET в файле THIRD-PARTY-NOTICES.md неполная.",
+    "about.licenseIncompleteLinuxInventory": "Список пакетов Linux в файле linux-video-runtime-inventory.json неполный.",
     "about.sources": "Исходники и замена",
     "about.licenseList": "Компоненты с лицензиями",
     "about.licenseText": "Текст лицензии",
