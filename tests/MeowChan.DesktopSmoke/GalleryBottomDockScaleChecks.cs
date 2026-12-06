@@ -5,6 +5,8 @@ using System.Text;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Media.Imaging;
+using Avalonia.Rendering.Composition;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
@@ -66,16 +68,18 @@ internal static class GalleryBottomDockScaleChecks
             BottomDockTab postsTab = FindTab(dock, "post");
             BottomDockTab mediaTab = FindTab(dock, "media");
             Border dockBody = Find<Border>(dock, "BottomDockBody");
+            Compositor compositor = ElementComposition.GetElementVisual(window)?.Compositor
+                ?? throw new InvalidOperationException("The gallery smoke window has no compositor.");
 
             // 1. Rail starts with zero Posts tab realization.
             Require(dock.Plan.IsRail, $"Expected gallery dock to start on rail, got {dock.Plan.Placement.Mode}.");
             Require(!dock.IsTabRealized(postsTab.Id), "Posts tab must not realize while resting on the rail.");
 
             // 2. Open Posts tab -> first displayed row <= 100 ms, virtualized, no outer ScrollViewer.
-            Stopwatch firstPostsWatch = Stopwatch.StartNew();
+            long openedPosts = Stopwatch.GetTimestamp();
             dock.Open(postsTab.Id, focusDock: true);
-            await UntilAsync(() => CountRealizedRows(dockBody) >= 4);
-            double firstPostsMs = firstPostsWatch.Elapsed.TotalMilliseconds;
+            await WaitForRenderedContentAsync(compositor, () => CountRealizedRows(dockBody) >= 4);
+            double firstPostsMs = Stopwatch.GetElapsedTime(openedPosts).TotalMilliseconds;
             Require(firstPostsMs <= FirstDisplayBudgetMs,
                 $"BD-08 scale bar breached (Posts first display): {firstPostsMs:0.0} ms > {FirstDisplayBudgetMs:0} ms.");
 
@@ -88,7 +92,7 @@ internal static class GalleryBottomDockScaleChecks
             // 3. Scroll across all 1,000 posts -> every step <= 50 ms and bounded realization.
             ListBox postsList = dockBody.GetVisualDescendants().OfType<ListBox>().FirstOrDefault()
                 ?? throw new InvalidOperationException("Posts tab did not render a virtualized ListBox.");
-            double worstPostScrollMs = await MeasurePostScrollAsync(window, postsList, PostCount);
+            double worstPostScrollMs = await MeasurePostScrollAsync(compositor, postsList, PostCount);
             Require(worstPostScrollMs <= ScrollStepBudgetMs,
                 $"BD-08 scale bar breached (Posts scroll step): {worstPostScrollMs:0.0} ms > {ScrollStepBudgetMs:0} ms.");
             int realizedPostsAfterScroll = CountRealizedRows(dockBody);
@@ -96,14 +100,14 @@ internal static class GalleryBottomDockScaleChecks
                 $"Posts virtualization breached after scroll: {realizedPostsAfterScroll} realized containers.");
 
             // 4. Switch to Media tab (3,000 media) -> first frame <= 100 ms, every scroll step <= 50 ms, bounded live tiles.
-            Stopwatch firstMediaWatch = Stopwatch.StartNew();
+            long openedMedia = Stopwatch.GetTimestamp();
             dock.SelectTab(mediaTab.Id);
-            await UntilAsync(() => dockBody.IsVisualAncestorOf(viewer.Filmstrip) && viewer.Filmstrip.LiveTileIndices.Count > 0);
-            double firstMediaMs = firstMediaWatch.Elapsed.TotalMilliseconds;
+            await WaitForRenderedContentAsync(compositor, () => HasFilmstripImage(dockBody, viewer.Filmstrip));
+            double firstMediaMs = Stopwatch.GetElapsedTime(openedMedia).TotalMilliseconds;
             Require(firstMediaMs <= FirstDisplayBudgetMs,
                 $"BD-08 scale bar breached (Media first display): {firstMediaMs:0.0} ms > {FirstDisplayBudgetMs:0} ms.");
 
-            double worstMediaScrollMs = await MeasureFilmstripScrollAsync(window, viewer.Filmstrip);
+            double worstMediaScrollMs = await MeasureFilmstripScrollAsync(compositor, viewer.Filmstrip);
             Require(worstMediaScrollMs <= ScrollStepBudgetMs,
                 $"BD-08 scale bar breached (Media scroll step): {worstMediaScrollMs:0.0} ms > {ScrollStepBudgetMs:0} ms.");
             int liveTiles = viewer.Filmstrip.LiveTileIndices.Count;
@@ -147,7 +151,7 @@ internal static class GalleryBottomDockScaleChecks
         }
     }
 
-    private static async Task<double> MeasurePostScrollAsync(MainWindow window, ListBox list, int count)
+    private static async Task<double> MeasurePostScrollAsync(Compositor compositor, ListBox list, int count)
     {
         double worst = 0;
         for (int step = 0; step <= 20; step++)
@@ -155,13 +159,13 @@ internal static class GalleryBottomDockScaleChecks
             int index = step * (count - 1) / 20;
             Stopwatch watch = Stopwatch.StartNew();
             list.ScrollIntoView(index);
-            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Render);
+            await ObserveFrameAsync(compositor);
             worst = Math.Max(worst, watch.Elapsed.TotalMilliseconds);
         }
         return worst;
     }
 
-    private static async Task<double> MeasureFilmstripScrollAsync(MainWindow window, GalleryFilmstrip filmstrip)
+    private static async Task<double> MeasureFilmstripScrollAsync(Compositor compositor, GalleryFilmstrip filmstrip)
     {
         double maxOffset = GalleryFilmstripPlan.MaximumOffset(
             filmstrip.Count, filmstrip.TileSize, Math.Max(1, filmstrip.ViewportWidth), filmstrip.TileGapSize);
@@ -171,10 +175,39 @@ internal static class GalleryBottomDockScaleChecks
             double offset = maxOffset * step / 20.0;
             Stopwatch watch = Stopwatch.StartNew();
             filmstrip.ScrollTo(offset);
-            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Render);
+            await ObserveFrameAsync(compositor);
             worst = Math.Max(worst, watch.Elapsed.TotalMilliseconds);
         }
         return worst;
+    }
+
+    private static bool HasFilmstripImage(Border dockBody, GalleryFilmstrip filmstrip) =>
+        dockBody.IsVisualAncestorOf(filmstrip) && filmstrip.GetVisualDescendants().OfType<Image>().Any(image =>
+            image is { Source: Bitmap, IsEffectivelyVisible: true }
+            && image.Bounds.Width > 0 && image.Bounds.Height > 0
+            && image.TranslatePoint(default, filmstrip) is { } origin
+            && new Rect(filmstrip.Bounds.Size).Intersects(new Rect(origin, image.Bounds.Size)));
+
+    private static async Task WaitForRenderedContentAsync(Compositor compositor, Func<bool> observe)
+    {
+        long start = Stopwatch.GetTimestamp();
+        while (Stopwatch.GetElapsedTime(start) < Deadline)
+            if (await ObserveFrameAsync(compositor, observe)) return;
+        throw new TimeoutException("Gallery bottom dock content did not reach a rendered frame.");
+    }
+
+    private static async Task<bool> ObserveFrameAsync(Compositor compositor, Func<bool>? observe = null)
+    {
+        var observed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var batch = compositor.RequestCompositionBatchCommitAsync();
+        compositor.RequestCompositionUpdate(() =>
+        {
+            try { observed.TrySetResult(observe?.Invoke() ?? true); }
+            catch (Exception error) { observed.TrySetException(error); }
+        });
+        bool contentVisible = await observed.Task.WaitAsync(Deadline);
+        await batch.Rendered.WaitAsync(Deadline);
+        return contentVisible;
     }
 
     private static async Task SeedThreadAsync(string profile, ResourceId threadId, string folderName,

@@ -6,7 +6,6 @@ using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
-using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using LibVLCSharp.Avalonia;
@@ -37,7 +36,6 @@ namespace MeowChan.DesktopSmoke;
 internal static class GalleryBottomDockVideoChecks
 {
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
-    private const double OverlapTolerancePx = 1.0;
     private const double MinNativeVideoHeightDip = 100.0;
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(30);
     internal static readonly ResourceId ThreadId = new("4chan", "g", "8500");
@@ -119,17 +117,17 @@ internal static class GalleryBottomDockVideoChecks
         string output = Environment.GetEnvironmentVariable("MEOWCHAN_GALLERY_BOTTOM_DOCK_OUTPUT") ?? AppContext.BaseDirectory;
         Directory.CreateDirectory(output);
 
-        if (Environment.GetEnvironmentVariable("MEOWCHAN_GALLERY_BOTTOM_DOCK_EXPECT_SCALE") is { Length: > 0 } scaleSpec
-            && double.TryParse(scaleSpec, NumberStyles.Float, CultureInfo.InvariantCulture, out double expectedScale))
+        if (Environment.GetEnvironmentVariable("MEOWCHAN_GALLERY_BOTTOM_DOCK_EXPECT_SCALE") is { Length: > 0 } scaleSpec)
         {
+            Require(double.TryParse(scaleSpec, NumberStyles.Float, CultureInfo.InvariantCulture, out double expectedScale)
+                && double.IsFinite(expectedScale) && expectedScale > 0, $"Invalid expected scale: {scaleSpec}.");
             Require(Math.Abs(window.RenderScaling - expectedScale) <= 0.05,
                 $"Expected display scale {expectedScale:0.##}, actual {window.RenderScaling:0.##}.");
         }
 
         string originalLanguage = Texts.Language;
         Size originalSize = window.ClientSize;
-        using MediaNativeInput? native = TryCreateNativeInput(window);
-        string inputMode = native == null ? "managed" : native.Backend;
+        using MediaNativeInput native = new(window);
 
         try
         {
@@ -156,22 +154,28 @@ internal static class GalleryBottomDockVideoChecks
 
             // Pass 1: primary platform presentation (transparent companion overlay on Windows, software surface on Linux/macOS).
             string primaryPass = OperatingSystem.IsWindows() ? "windows-transparent" : "software-video";
-            await ExercisePresentationPassAsync(window, viewer, dock, player, native, primaryPass, output, expectFallback: false);
-
-            // Pass 2 (Windows only, or when explicitly forced): productive transparency-fallback layout.
-            bool runFallbackPass = OperatingSystem.IsWindows()
-                || Environment.GetEnvironmentVariable("MEOWCHAN_GALLERY_BOTTOM_DOCK_FORCE_FALLBACK") == "1";
-            if (runFallbackPass)
+            Window? companion = null;
+            if (OperatingSystem.IsWindows())
             {
-                EnterProductionTransparencyFallback(viewer);
-                await LayoutAsync(window);
+                await UntilAsync(() => CompanionWindow(viewer) is { IsVisible: true, ActualTransparencyLevel: WindowTransparencyLevel.Transparent });
+                companion = CompanionWindow(viewer)!;
+            }
+            await ExercisePresentationPassAsync(window, viewer, dock, player, native, primaryPass, output, companion, expectFallback: false);
+
+            // Withdraw transparency and let the production check move the controls.
+            if (companion != null)
+            {
+                companion.TransparencyLevelHint = [WindowTransparencyLevel.None];
+                await UntilAsync(() => companion.ActualTransparencyLevel != WindowTransparencyLevel.Transparent);
+                typeof(GalleryViewer).GetMethod("CheckNativeOverlayTransparency", Private)!.Invoke(viewer, null);
+                await UntilAsync(() => !companion.IsVisible && !viewer.OwnsOverlayWindow(companion));
                 await ExercisePresentationPassAsync(window, viewer, dock, player, native,
-                    OperatingSystem.IsWindows() ? "windows-fallback" : "forced-fallback", output, expectFallback: true);
+                    "windows-fallback", output, companion, expectFallback: true);
             }
 
             string claimScope = OperatingSystem.IsWindows()
-                ? $"real Windows LibVLC (transparent + fallback), scale={window.RenderScaling:0.##}, input={inputMode}"
-                : $"non-Windows software video only (NO Windows airspace acceptance claimed), scale={window.RenderScaling:0.##}, input={inputMode}";
+                ? $"real Windows LibVLC (transparent + fallback), scale={window.RenderScaling:0.##}, input={native.Backend}"
+                : $"software video, scale={window.RenderScaling:0.##}, input={native.Backend}";
             Console.WriteLine($"SMOKE gallery bottom dock video PASS: {claimScope}.");
         }
         finally
@@ -184,7 +188,7 @@ internal static class GalleryBottomDockVideoChecks
     }
 
     private static async Task ExercisePresentationPassAsync(MainWindow window, GalleryViewer viewer, BottomDockHost dock,
-        GalleryVideoPlayer initialPlayer, MediaNativeInput? native, string passTag, string output, bool expectFallback)
+        GalleryVideoPlayer initialPlayer, MediaNativeInput native, string passTag, string output, Window? companion, bool expectFallback)
     {
         BottomDockTab postsTab = FindTab(dock, "post");
         Border dockFrame = Find<Border>(dock, "BottomDockFrame");
@@ -194,11 +198,10 @@ internal static class GalleryBottomDockVideoChecks
         GalleryVideoPlayer.PlaybackEvidence start = await InspectAsync(initialPlayer);
         if (start.State != "Playing")
         {
-            await ClickControlAsync(native, Find<Button>(viewer, "GalleryVideoPlayPause"));
+            await ClickControlAsync(native, viewer, Find<Button>(viewer, "GalleryVideoPlayPause"));
             await UntilAsync(async () => (await InspectAsync(initialPlayer)).State == "Playing");
             start = await InspectAsync(initialPlayer);
         }
-        bool initialMuted = start.Muted;
 
         // ---- 1. Running video: 1280x720 Half, 800x600 Overlay, Resize across 1000 DIP, Full and Return ----
         await ResizeWindowAsync(window, 1280, 720);
@@ -206,7 +209,7 @@ internal static class GalleryBottomDockVideoChecks
         await LayoutAsync(window);
 
         // Open half pinned at 1280x720 while Playing.
-        await ClickControlAsync(native, Find<Button>(dock, "BottomDockTab_" + postsTab.Id));
+        await ClickControlAsync(native, viewer, Find<Button>(dock, "BottomDockTab_" + postsTab.Id));
         await LayoutAsync(window);
         Require(dock.Plan.IsPinned, $"{passTag}: expected pinned half at 1280x720 while playing, got {dock.Plan.Placement.Mode}.");
         AssertSamePlayer(viewer, initialPlayer, $"{passTag}/playing-1280-half");
@@ -220,7 +223,9 @@ internal static class GalleryBottomDockVideoChecks
             .Where(item => item.IsEffectivelyVisible && item.Bounds.Height > 0)
             .Skip(1).FirstOrDefault()
             ?? dockBody.GetVisualDescendants().OfType<ListBoxItem>().First(item => item.IsEffectivelyVisible);
-        await ClickControlAsync(native, targetRow);
+        long contextBuilds = viewer.ContextBuildCount;
+        await ClickControlAsync(native, viewer, targetRow);
+        await UntilAsync(() => viewer.ContextBuildCount > contextBuilds);
         await LayoutAsync(window);
         AssertSamePlayer(viewer, initialPlayer, $"{passTag}/playing-dock-row-click");
 
@@ -238,13 +243,14 @@ internal static class GalleryBottomDockVideoChecks
         dock.ToggleFull();
         await LayoutAsync(window);
         Require(dock.Plan.IsFull, $"{passTag}: expected Full state.");
-        AssertFullHidesNativeVideo(viewer, initialPlayer, $"{passTag}-playing-full");
+        AssertFullHidesNativeVideo(initialPlayer, companion, $"{passTag}-playing-full");
         AssertSamePlayer(viewer, initialPlayer, $"{passTag}/playing-full");
+        await MediaInteractionSmokeHelpers.HoldStateAsync(initialPlayer, "Playing", $"{passTag} playing full");
 
         dock.ToggleFull();
         await LayoutAsync(window);
         Require(!dock.Plan.IsFull, $"{passTag}: failed to exit Full state.");
-        AssertNativeVideoRestored(viewer, initialPlayer, $"{passTag}-playing-return", expectFallback);
+        AssertNativeVideoRestored(initialPlayer, companion, $"{passTag}-playing-return", expectFallback);
         AssertSamePlayer(viewer, initialPlayer, $"{passTag}/playing-return");
         await MediaInteractionSmokeHelpers.HoldStateAsync(initialPlayer, "Playing", $"{passTag} return from full");
 
@@ -257,7 +263,7 @@ internal static class GalleryBottomDockVideoChecks
 
         // ---- 2. Paused video + real click reachability to transport and tag input ----
         Button playPause = Find<Button>(viewer, "GalleryVideoPlayPause");
-        await ClickControlAsync(native, playPause);
+        await ClickControlAsync(native, viewer, playPause);
         await UntilAsync(async () => (await InspectAsync(initialPlayer)).State == "Paused");
         await MediaInteractionSmokeHelpers.HoldStateAsync(initialPlayer, "Paused", $"{passTag} paused at 1280x720 half");
 
@@ -265,22 +271,26 @@ internal static class GalleryBottomDockVideoChecks
         await ResizeWindowAsync(window, 800, 600);
         dock.Open(postsTab.Id, focusDock: true);
         await LayoutAsync(window);
+        Require(dock.Plan.IsOverlay, $"{passTag}: expected overlay at 800x600 while paused.");
         AssertNoAirspaceOverlap(window, viewer, initialPlayer, dockFrame, $"{passTag}-paused-800-overlay", expectFallback);
         await MediaInteractionSmokeHelpers.HoldStateAsync(initialPlayer, "Paused", $"{passTag} paused 800x600 overlay");
 
         dock.ToggleFull();
         await LayoutAsync(window);
-        AssertFullHidesNativeVideo(viewer, initialPlayer, $"{passTag}-paused-full");
+        Require(dock.Plan.IsFull, $"{passTag}: expected Full state while paused.");
+        AssertFullHidesNativeVideo(initialPlayer, companion, $"{passTag}-paused-full");
+        await MediaInteractionSmokeHelpers.HoldStateAsync(initialPlayer, "Paused", $"{passTag} paused full");
         dock.ToggleFull();
         await LayoutAsync(window);
-        AssertNativeVideoRestored(viewer, initialPlayer, $"{passTag}-paused-return", expectFallback);
+        Require(!dock.Plan.IsFull, $"{passTag}: failed to exit Full state while paused.");
+        AssertNativeVideoRestored(initialPlayer, companion, $"{passTag}-paused-return", expectFallback);
         await MediaInteractionSmokeHelpers.HoldStateAsync(initialPlayer, "Paused", $"{passTag} paused return from full");
 
         // Verify real click reaches Tag input (dismissing narrow bottom overlay first) and Video transport.
-        await ClickControlAsync(native, viewer.ModeTagButton);
+        await ClickControlAsync(native, viewer, viewer.ModeTagButton);
         await UntilAsync(() => viewer.IsTagPanelOpen && viewer.TagSurface != null);
         Require(!dock.IsOverlayOpen, $"{passTag}: opening Tag panel at 800x600 did not dismiss bottom dock overlay.");
-        await ClickControlAsync(native, viewer.TagSurface!.Input);
+        await ClickControlAsync(native, viewer, viewer.TagSurface!.Input);
         await LayoutAsync(window);
         Require(viewer.TagSurface.Input.IsKeyboardFocusWithin, $"{passTag}: click did not focus tag input.");
         viewer.EndFreeTagMode();
@@ -290,10 +300,11 @@ internal static class GalleryBottomDockVideoChecks
         await ResizeWindowAsync(window, 1280, 720);
         dock.CollapseToRail();
         await LayoutAsync(window);
-        await ClickControlAsync(native, Find<Button>(viewer, "GalleryVideoPlayPause"));
+        await ClickControlAsync(native, viewer, Find<Button>(viewer, "GalleryVideoPlayPause"));
         await UntilAsync(async () => (await InspectAsync(initialPlayer)).State == "Playing");
         GalleryVideoPlayer.PlaybackEvidence resumed = await InspectAsync(initialPlayer);
-        Require(resumed.Muted == initialMuted, $"{passTag}: mute state drifted ({initialMuted} -> {resumed.Muted}).");
+        Require((resumed.Muted, resumed.Volume, resumed.AudioAvailable, resumed.AudioTracks)
+            == (start.Muted, start.Volume, start.AudioAvailable, start.AudioTracks), $"{passTag}: audio state changed during dock transitions.");
         AssertSamePlayer(viewer, initialPlayer, $"{passTag}/end");
     }
 
@@ -309,9 +320,7 @@ internal static class GalleryBottomDockVideoChecks
         PixelRect dockScreen = ScreenPixelRect(dockFrame);
         PixelRect videoScreen = ScreenPixelRect(surface);
         PixelRect videoIntersection = dockScreen.Intersect(videoScreen);
-        bool nativeOverlayActive = (bool)typeof(GalleryViewer).GetField("_nativeOverlayActive", Private)!.GetValue(viewer)!;
-        Grid nativeOverlayRoot = (Grid)typeof(GalleryViewer).GetField("_nativeVideoOverlay", Private)!.GetValue(viewer)!;
-        Window? companionWindow = nativeOverlayActive ? TopLevel.GetTopLevel(nativeOverlayRoot) as Window : null;
+        Window? companionWindow = CompanionWindow(viewer);
         PixelRect? companionScreen = companionWindow is { IsVisible: true } ? ScreenPixelRect(companionWindow) : null;
         PixelRect? companionIntersection = companionScreen is { } cs ? dockScreen.Intersect(cs) : null;
 
@@ -320,7 +329,6 @@ internal static class GalleryBottomDockVideoChecks
             tag,
             scale = window.RenderScaling,
             expectFallback,
-            nativeOverlayActive,
             videoDipHeight = Math.Round(surface.Bounds.Height, 2),
             dockScreen = dockScreen.ToString(),
             videoScreen = videoScreen.ToString(),
@@ -331,45 +339,35 @@ internal static class GalleryBottomDockVideoChecks
 
         if (OperatingSystem.IsWindows())
         {
-            Require(videoIntersection.Width <= OverlapTolerancePx || videoIntersection.Height <= OverlapTolerancePx,
+            Require(companionScreen.HasValue == !expectFallback, $"{tag}: unexpected companion visibility.");
+            Require(videoIntersection.Width == 0 || videoIntersection.Height == 0,
                 $"{tag}: Windows airspace violation — dock ({dockScreen}) overlaps native video ({videoScreen}) by {videoIntersection}.");
             if (companionIntersection is { } ci)
-                Require(ci.Width <= OverlapTolerancePx || ci.Height <= OverlapTolerancePx,
+                Require(ci.Width == 0 || ci.Height == 0,
                     $"{tag}: Windows airspace violation — dock ({dockScreen}) overlaps companion overlay ({companionScreen}) by {ci}.");
         }
     }
 
-    private static void AssertFullHidesNativeVideo(GalleryViewer viewer, GalleryVideoPlayer player, string tag)
+    private static void AssertFullHidesNativeVideo(GalleryVideoPlayer player, Window? companion, string tag)
     {
         if (!OperatingSystem.IsWindows()) return;
         Control surface = VideoSurface(player);
         Require(!surface.IsVisible, $"{tag}: VideoView.IsVisible stayed true in Full mode.");
-        Grid nativeOverlayRoot = (Grid)typeof(GalleryViewer).GetField("_nativeVideoOverlay", Private)!.GetValue(viewer)!;
-        if (TopLevel.GetTopLevel(nativeOverlayRoot) is Window companion)
-            Require(!companion.IsVisible, $"{tag}: companion native overlay window stayed visible in Full mode.");
+        Require(companion is { IsVisible: false }, $"{tag}: companion native overlay window stayed visible in Full mode.");
     }
 
-    private static void AssertNativeVideoRestored(GalleryViewer viewer, GalleryVideoPlayer player, string tag, bool expectFallback)
+    private static void AssertNativeVideoRestored(GalleryVideoPlayer player, Window? companion, string tag, bool expectFallback)
     {
         Control surface = VideoSurface(player);
         Require(surface.IsVisible && surface.IsEffectivelyVisible, $"{tag}: video surface was not restored after Full.");
         if (!OperatingSystem.IsWindows()) return;
-        Grid nativeOverlayRoot = (Grid)typeof(GalleryViewer).GetField("_nativeVideoOverlay", Private)!.GetValue(viewer)!;
-        bool nativeOverlayActive = (bool)typeof(GalleryViewer).GetField("_nativeOverlayActive", Private)!.GetValue(viewer)!;
-        if (!expectFallback && nativeOverlayActive && TopLevel.GetTopLevel(nativeOverlayRoot) is Window companion)
-            Require(companion.IsVisible, $"{tag}: companion native overlay window did not restore after Full.");
+        Require(companion != null && companion.IsVisible == !expectFallback,
+            $"{tag}: unexpected companion visibility after leaving Full.");
     }
 
-    private static void EnterProductionTransparencyFallback(GalleryViewer viewer)
-    {
-        Grid nativeOverlayRoot = (Grid)typeof(GalleryViewer).GetField("_nativeVideoOverlay", Private)!.GetValue(viewer)!;
-        Window? companion = TopLevel.GetTopLevel(nativeOverlayRoot) as Window;
-        typeof(GalleryViewer).GetField("_nativeOverlayUnsupported", Private)!.SetValue(viewer, true);
-        typeof(GalleryViewer).GetMethod("UseNativeVideoOverlay", Private)!.Invoke(viewer, [false]);
-        typeof(GalleryViewer).GetMethod("SetVideoFallbackLayout", Private)!.Invoke(viewer, [true]);
-        if (companion != null && !ReferenceEquals(companion, TopLevel.GetTopLevel(viewer)))
-            companion.Hide();
-    }
+    private static Window? CompanionWindow(GalleryViewer viewer) =>
+        TopLevel.GetTopLevel((Grid)typeof(GalleryViewer).GetField("_nativeVideoOverlay", Private)!.GetValue(viewer)!) is Window window
+            && viewer.OwnsOverlayWindow(window) ? window : null;
 
     private static Control VideoSurface(GalleryVideoPlayer player) =>
         OperatingSystem.IsWindows()
@@ -391,28 +389,12 @@ internal static class GalleryBottomDockVideoChecks
         Require(ReferenceEquals(expected, current), $"{tag}: GalleryVideoPlayer instance was replaced during dock transition.");
     }
 
-    private static async Task ClickControlAsync(MediaNativeInput? native, Control target)
+    private static async Task ClickControlAsync(MediaNativeInput native, GalleryViewer viewer, Control target)
     {
-        if (native != null && MediaInteractionSmokeHelpers.IsPointerTargetReady(target))
-        {
-            if (target is Button button) await native.ClickButtonAsync(button);
-            else await native.ClickAsync(target);
-            return;
-        }
-        if (target is Button managedButton)
-            managedButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        else
-            target.Focus();
-    }
-
-    private static MediaNativeInput? TryCreateNativeInput(Window window)
-    {
-        bool allowed = OperatingSystem.IsLinux()
-            ? Environment.GetEnvironmentVariable("MEOWCHAN_DESKTOP_SMOKE_XVFB") == "1"
-            : Environment.GetEnvironmentVariable("MEOWCHAN_DESKTOP_SMOKE_NATIVE_ALLOWED") == "1";
-        if (!allowed) return null;
-        try { return new MediaNativeInput(window); }
-        catch (PlatformNotSupportedException) { return null; }
+        await MediaInteractionSmokeHelpers.WaitForNativeTargetAsync(native, viewer, target,
+            "Gallery bottom dock click target is unavailable: " + target.Name);
+        if (target is Button button) await native.ClickButtonAsync(button);
+        else await native.ClickAsync(target);
     }
 
     private static async Task WaitForDecodedFramesAsync(GalleryVideoPlayer player)
