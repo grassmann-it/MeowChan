@@ -53,6 +53,7 @@ public partial class SettingsEditor
     internal bool HasUnsavedChanges => !_isClosed && (
         _downloadRootReselected || !string.Equals(DownloadPath, _config.DownloadPath, StringComparison.Ordinal)
         || (SelectedTheme is { } theme && theme.Value != _config.Theme)
+        || WindowMaterialDraft != Desktop.WindowMaterialPreferences.FromConfig(_config)
         || NumberDraftChanged(BandwidthInput, BandwidthLimiterMB, _config.BandwidthLimiter / (1024m * 1024m))
         || NumberDraftChanged(ParallelDownloadsInput, MaxParallelDownloads, _config.MaxParallelDownloads)
         || _groupSlots?.Any(slot => ChangedCount(slot) > 0) == true);

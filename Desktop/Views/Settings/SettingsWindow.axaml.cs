@@ -22,12 +22,32 @@ public partial class SettingsWindow : Window
         AppCaption.Attach(this);
         ThemeLogo.Follow(this);
         Editor = new SettingsEditor(config, applySettings, closeOnDiscard: true);
+        Editor.WindowMaterialDraftChanged += UpdateWindowMaterial;
         EditorHost.Content = Editor;
         DataContext = Editor;
         Editor.Saved += OnFinished;
         Editor.Cancelled += OnFinished;
         DialogEscape.Attach(this, isBusy: () => Editor.IsBusy);
+        UpdateWindowMaterial();
     }
+
+    private WindowMaterialPresentation? _windowMaterial;
+
+    private void UpdateWindowMaterial()
+    {
+        WindowMaterialPreferences settings = Editor.WindowMaterialDraft;
+        if (settings.Mode != WindowMaterialMode.Off)
+            _windowMaterial ??= new(this, SettingsWindowRoot, RefreshWindowMaterialStatus, AppCaption.MaterialFrame);
+        _windowMaterial?.Update(settings);
+        if (settings.Mode == WindowMaterialMode.Off)
+        {
+            _windowMaterial?.Dispose();
+            _windowMaterial = null;
+        }
+        RefreshWindowMaterialStatus();
+    }
+
+    private void RefreshWindowMaterialStatus() => Editor.ShowWindowMaterialLevel(ActualTransparencyLevel, hasVideo: false);
 
     private bool _asking;
     private bool _allowClose;
@@ -67,6 +87,8 @@ public partial class SettingsWindow : Window
     }
     protected override void OnClosed(EventArgs e)
     {
+        _windowMaterial?.Dispose();
+        Editor.WindowMaterialDraftChanged -= UpdateWindowMaterial;
         Editor.Saved -= OnFinished;
         Editor.Cancelled -= OnFinished;
         Editor.EndLifetime();

@@ -267,6 +267,7 @@ public partial class MainWindow
         if (_isClosing || _settingsEditor != null) return;
         _settingsEditor = new SettingsEditor(_config, ApplySettingsAsync, ForgetReadingPositionAsync,
             closeOnDiscard: false, applySettingsPublishesConfig: true);
+        _settingsEditor.WindowMaterialDraftChanged += UpdateWindowMaterial;
         _settingsEditor.ConnectDownloadStorage(CreateDownloadStorageActions);
         _settingsEditor.SetBooruTabSources(_session.ActiveBooruServices.Select(source => source.Search));
         RefreshSettingsPostFilters();
@@ -442,7 +443,12 @@ public partial class MainWindow
         WorkspaceBody.IsVisible = page == WorkspacePage.Downloads;
         if (page == WorkspacePage.Downloads) RefreshWorkspaceInspector();
         else if (_workspaceInitialized) ClearInspectorPreviews();
-        SettingsPageHost.IsVisible = page == WorkspacePage.Settings;
+        if (SettingsPageHost.IsVisible != (page == WorkspacePage.Settings))
+        {
+            SettingsPageHost.IsVisible = page == WorkspacePage.Settings;
+            if (!SettingsPageHost.IsVisible) _settingsEditor?.CloseWindowMaterialDemo();
+            UpdateWindowMaterial();
+        }
         StatusPageHost.IsVisible = page == WorkspacePage.Status;
         RulesPageHost.IsVisible = page == WorkspacePage.Rules;
         ArchivePageHost.IsVisible = page == WorkspacePage.Archive;
@@ -899,6 +905,7 @@ public partial class MainWindow
     private void DisposeSettingsEditor()
     {
         if (_settingsEditor == null) return;
+        _settingsEditor.WindowMaterialDraftChanged -= UpdateWindowMaterial;
         _settingsEditor.BusyChanged -= OnSettingsBusyChanged;
         _settingsEditor.HeaderMonitorToggled -= OnSettingsHeaderMonitorToggled;
         _workViews.Changed -= OnSettingsWorkViewChanged;

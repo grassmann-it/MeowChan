@@ -326,6 +326,7 @@ namespace MeowChan
             LoadMediaVerificationDraft(config);
             LoadArchiveThumbnailsDraft(config);
             LoadFooterDraft(config);
+            LoadWindowMaterialDraft(config);
             RefreshChoices(config.Theme, config.WorkspaceMode, config.Language);
             DataContext = this;
             ApplyCommandIcons();
@@ -861,6 +862,7 @@ namespace MeowChan
             _destinationWait = null;
             EndSettingsTransferLifetime();
             EndThemeEditorLifetime();
+            CloseWindowMaterialDemo();
             EndBooruAccounts();
             EndSearchVisit();
             _conditionalReveal.Release(keepEdited: false);
@@ -952,6 +954,7 @@ namespace MeowChan
             LoadMediaVerificationDraft(_config);
             LoadArchiveThumbnailsDraft(_config);
             LoadFooterDraft(_config);
+            LoadWindowMaterialDraft(_config);
             RefreshChoices(_config.Theme, _config.WorkspaceMode, _config.Language);
             ResetNumber(RecheckTimerInput, RecheckTimer!.Value);
             ResetNumber(ParallelDownloadsInput, MaxParallelDownloads!.Value);
@@ -1194,6 +1197,7 @@ namespace MeowChan
             {
                 RefreshChoices(theme, mode, language, readingFontSize, animations, statsHeaderGraph, readerPostWidth, headerTagline, headerTaglineFixed);
                 RefreshBooruSearchLabels();
+                RefreshWindowMaterialLabels();
             }
             finally { _refreshingLanguageLabels = wasRefreshing; }
         }
@@ -1375,6 +1379,7 @@ namespace MeowChan
                 candidate.MinimizeToTray = MinimizeToTray;
                 candidate.CloseToTray = CloseToTray;
                 candidate.Theme = SelectedTheme?.Value ?? _config.Theme;
+                WindowMaterialDraft.ApplyTo(candidate);
                 candidate.Animations = SelectedAnimations?.Value ?? _config.Animations;
                 candidate.StatsHeaderGraph = SelectedStatsHeaderGraph?.Value ?? _config.StatsHeaderGraph;
                 candidate.HeaderTagline = SelectedHeaderTagline?.Value ?? _config.HeaderTagline;
@@ -1578,6 +1583,7 @@ namespace MeowChan
             LoadMediaVerificationDraft(_config);
             LoadArchiveThumbnailsDraft(_config);
             LoadFooterDraft(_config);
+            LoadWindowMaterialDraft(_config);
             RefreshChoices(_config.Theme, _config.WorkspaceMode, _config.Language);
             ResetNumber(RecheckTimerInput, RecheckTimer!.Value);
             ResetNumber(ParallelDownloadsInput, MaxParallelDownloads!.Value);

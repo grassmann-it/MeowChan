@@ -171,6 +171,7 @@ public partial class MainWindow : Window
             InitializeHiddenShell();
             Opened += OnMainWindowOpened;
             UpdateInteractionState();
+            UpdateWindowMaterial();
             _restoreTask = RestoreSessionAsync();
             RecordStartupTiming(StartupTimingPoint.ConstructorEnd);
         }
@@ -179,6 +180,7 @@ public partial class MainWindow : Window
             try
             {
                 DetachStartupTiming();
+                ReleaseWindowMaterial();
                 Texts.Changed -= OnLanguageChanged;
                 _session.ProjectionPublished -= OnSessionChanged;
                 DisposeHiddenShell();
@@ -1358,6 +1360,7 @@ public partial class MainWindow : Window
         if (OperatingSystem.IsWindows()) RefreshTrayMenuIcons();
         MeowChan.Desktop.Motion.MotionPolicy.SetSetting(_config.Animations);
         Texts.SetLanguage(_config.Language);
+        UpdateWindowMaterial();
         NotifyThemeContrastFallback(applied);
         ApplyWorkspacePreferences();
         ApplyHeaderGraphMode();
