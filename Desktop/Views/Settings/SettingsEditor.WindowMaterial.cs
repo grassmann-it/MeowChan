@@ -59,7 +59,7 @@ public partial class SettingsEditor
             int next = SliderPercent(value, OpacityMinimum, OpacityMaximum, OpacityDefault);
             if (_windowMaterialOpacity == next) return;
             SetField(ref _windowMaterialOpacity, next, nameof(WindowMaterialOpacity));
-            Raise([nameof(WindowMaterialOpacityHint)]);
+            Raise([nameof(WindowMaterialOpacityHint), nameof(WindowMaterialOpacityDisplay)]);
             UpdateWindowMaterialPreview();
         }
     }
@@ -149,6 +149,7 @@ public partial class SettingsEditor
     public string WindowMaterialOpacityLabel => Texts.T(MaterialText + "tint");
     public string WindowMaterialOpacityHint => Texts.T(MaterialText + "percent", _windowMaterialOpacity, OpacityMinimum, OpacityMaximum, OpacityDefault)
         + " " + Texts.T(MaterialText + "contrast");
+    public string WindowMaterialOpacityDisplay => Texts.T("theme.colors.picker.percent", _windowMaterialOpacity);
     public string WindowMaterialGrainLabel => Texts.T(MaterialText + "grain");
     public string WindowMaterialGrainHint => Texts.T(MaterialText + "grainHint");
     public string WindowMaterialStatus => WindowMaterialTexts.Status(WindowMaterialDraft, _windowMaterialState, _windowMaterialTint);
@@ -190,7 +191,7 @@ public partial class SettingsEditor
         Raise([nameof(WindowMaterialEffectsLabel), nameof(WindowMaterialLabel), nameof(WindowMaterialHint), nameof(WindowMaterialPlatformHint),
             nameof(WindowMaterialZonesLabel), nameof(WindowMaterialZonesHint), nameof(WindowMaterialTitleBarLabel), nameof(WindowMaterialNavigationLabel),
             nameof(WindowMaterialDocksLabel), nameof(WindowMaterialPopupsLabel), nameof(WindowMaterialSettingsAndAboutLabel),
-            nameof(WindowMaterialOpacityLabel), nameof(WindowMaterialOpacityHint), nameof(WindowMaterialGrainLabel),
+            nameof(WindowMaterialOpacityLabel), nameof(WindowMaterialOpacityHint), nameof(WindowMaterialOpacityDisplay), nameof(WindowMaterialGrainLabel),
             nameof(WindowMaterialGrainHint),
             nameof(WindowMaterialStatus), nameof(WindowMaterialDemoLabel)]);
         _windowMaterialDemo?.RefreshLabels();
