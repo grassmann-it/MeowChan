@@ -305,6 +305,12 @@ public partial class SettingsEditor
             Downloader.DownloadQueue.HostBackoffQuietDefaultMinutes, Downloader.DownloadQueue.HostBackoffQuietMinMinutes,
             Downloader.DownloadQueue.HostBackoffQuietMaxMinutes, config => config.HostBackoffQuietMinutes,
             (config, value) => config.HostBackoffQuietMinutes = value, "settings.unitMinutes");
+        AddCatalogLimitRow(nameof(Config.TargetGateRecheckSeconds), "budgets.targetGateRecheckSeconds",
+            Config.TargetGateRecheckSecondsDefault, Config.TargetGateRecheckSecondsMinimum, Config.TargetGateRecheckSecondsMaximum,
+            config => config.TargetGateRecheckSeconds, (config, value) => config.TargetGateRecheckSeconds = value, "settings.unitSeconds");
+        AddCatalogLimitRow(nameof(Config.TargetGateMaximumTargets), "budgets.targetGateMaximumTargets",
+            Config.TargetGateMaximumTargetsDefault, Config.TargetGateMaximumTargetsMinimum, Config.TargetGateMaximumTargetsMaximum,
+            config => config.TargetGateMaximumTargets, (config, value) => config.TargetGateMaximumTargets = value);
         AddCatalogLimitRow(nameof(Config.FollowUpJitterSeconds), "budgets.followUpJitterSeconds",
             Config.FollowUpJitterSecondsDefault, Config.FollowUpJitterSecondsMinimum, Config.FollowUpJitterSecondsMaximum,
             config => config.FollowUpJitterSeconds, (config, value) => config.FollowUpJitterSeconds = value, "settings.unitSeconds");

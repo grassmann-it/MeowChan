@@ -771,7 +771,7 @@ public partial class DownloadQueue
     // Drop the active key and keep the first hash in the due queue, without monopolizing the lane
     // when the volume is offline or an explicit check has reserved the row.
     private void DelayProvisionalRenewalLocked(IThread? thread, MediaWork row) =>
-        _provisionalRenewals.Enqueue((thread, row), _timeProvider.GetUtcNow() + DownloadTargetGate.RecheckInterval);
+        _provisionalRenewals.Enqueue((thread, row), _timeProvider.GetUtcNow() + _targets.EffectiveRecheckInterval);
 
     private bool CheckDeferredLegacyTarget(DeferredLegacyTarget deferred, CancellationToken token)
     {

@@ -228,6 +228,8 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             queue.SetDownloadRetryPolicy(Config.GetDownloadRetryPolicy());
             _downloadQueue = queue;
             queue.UpdateMinimumFreeSpaceBytes((long)Config.MinimumFreeSpaceGiB * 1024 * 1024 * 1024);
+            Config.TargetGateLimitOptions targetGate = Config.GetTargetGateLimitOptions().Clamped();
+            queue.UpdateTargetGateLimits(TimeSpan.FromSeconds(targetGate.RecheckSeconds), targetGate.MaximumTargets);
             ApplyPrivateTagLimits();
             ApplyStoreLimits();
             queue.PrivateTagLimits = _privateTagLimits;
@@ -890,6 +892,8 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             readingFilesCleanedUp = candidate.TryCleanUpReadingPositionAfterOptOut();
             Commands.ShortcutService.Publish(Config.ShortcutBindings);
             _downloadQueue.UpdateMinimumFreeSpaceBytes((long)Config.MinimumFreeSpaceGiB * 1024 * 1024 * 1024);
+            Config.TargetGateLimitOptions targetGate = Config.GetTargetGateLimitOptions().Clamped();
+            _downloadQueue.UpdateTargetGateLimits(TimeSpan.FromSeconds(targetGate.RecheckSeconds), targetGate.MaximumTargets);
             ApplyBooruCatalogLimit();
             ApplyBooruWatcherInterval();
             ApplyOperatingLimits(candidate);

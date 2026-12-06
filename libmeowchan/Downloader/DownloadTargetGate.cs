@@ -23,7 +23,10 @@ internal sealed class DownloadTargetGate
 {
     internal const long DefaultReserveBytes = 1L << 30;
     internal static readonly TimeSpan RecheckInterval = TimeSpan.FromSeconds(60);
-    private const int MaximumTargets = 1024;
+    internal const int RecheckIntervalSecondsDefault = 60, RecheckIntervalSecondsMinimum = 10, RecheckIntervalSecondsMaximum = 3600;
+    internal const int MaximumTargetsDefault = 1024, MaximumTargetsMinimum = 16, MaximumTargetsMaximum = 16384;
+    private TimeSpan _recheckInterval = RecheckInterval;
+    private int _maximumTargets = MaximumTargetsDefault;
     private readonly object _sync = new();
     private readonly TimeProvider _clock;
     private readonly Dictionary<(string Path, string? Volume, bool CaptureVolume), Entry> _targets = new();
@@ -60,6 +63,8 @@ internal sealed class DownloadTargetGate
     }
     public event Action? Changed;
     public long Reserve { get { lock (_sync) return _reserve; } }
+    internal TimeSpan EffectiveRecheckInterval { get { lock (_sync) return _recheckInterval; } }
+    internal int EffectiveMaximumTargets { get { lock (_sync) return _maximumTargets; } }
     public Task ChangeTask { get { lock (_sync) return _changed.Task; } }
 
     public DownloadTargetGate(TimeProvider clock, CancellationToken lifetime) => (_clock, _lifetime) = (clock, lifetime);
@@ -110,6 +115,27 @@ internal sealed class DownloadTargetGate
                 entry.Revision++;
                 if (entry.Reason != null) entry.NextCheckAt = _clock.GetUtcNow();
             }
+            PulseLocked();
+        }
+        Changed?.Invoke();
+    }
+
+    // Live-applies the configured recheck interval and tracked-target cap (clamped to the supported bounds).
+    internal void UpdateLimits(TimeSpan recheckInterval, int maximumTargets)
+    {
+        TimeSpan interval = TimeSpan.FromSeconds(Math.Clamp(recheckInterval.TotalSeconds,
+            RecheckIntervalSecondsMinimum, RecheckIntervalSecondsMaximum));
+        int max = Math.Clamp(maximumTargets, MaximumTargetsMinimum, MaximumTargetsMaximum);
+        lock (_sync)
+        {
+            if (_recheckInterval == interval && _maximumTargets == max) return;
+            bool shorter = interval < _recheckInterval;
+            _recheckInterval = interval;
+            _maximumTargets = max;
+            if (!shorter) return;
+            DateTimeOffset limit = _clock.GetUtcNow() + interval;
+            foreach (Entry entry in _targets.Values)
+                if (entry.Reason != null && entry.NextCheckAt > limit) entry.NextCheckAt = limit;
             PulseLocked();
         }
         Changed?.Invoke();
@@ -224,7 +250,7 @@ internal sealed class DownloadTargetGate
                     {
                         if (force) break;
                         WaitState previous = entry.State;
-                        entry.NextCheckAt = _clock.GetUtcNow() + RecheckInterval;
+                        entry.NextCheckAt = _clock.GetUtcNow() + _recheckInterval;
                         changed = PublishChangeLocked(entry, previous);
                     }
                     else
@@ -263,7 +289,7 @@ internal sealed class DownloadTargetGate
             entry.BlockedProfile = profile;
             entry.ReadyThrough = null;
             entry.Reason = IsDiskFull(failure) ? "disk-full" : "target-unavailable";
-            if (!entry.RevisedDemand) entry.NextCheckAt = _clock.GetUtcNow() + RecheckInterval;
+            if (!entry.RevisedDemand) entry.NextCheckAt = _clock.GetUtcNow() + _recheckInterval;
             changed = PublishChangeLocked(entry, previous);
         }
         if (changed) Changed?.Invoke();
@@ -400,7 +426,7 @@ internal sealed class DownloadTargetGate
         else if (reason != "free-space-reserve" || size == 0) entry.ReadyThrough = null;
         else if (entry.ReadyThrough >= size) entry.ReadyThrough = size - 1;
         entry.LastUsed = _clock.GetUtcNow();
-        entry.NextCheckAt = entry.LastUsed + RecheckInterval;
+        entry.NextCheckAt = entry.LastUsed + _recheckInterval;
     }
 
     private bool PublishChangeLocked(Entry entry, WaitState previous)
@@ -453,7 +479,7 @@ internal sealed class DownloadTargetGate
     {
         var key = Key(path, volume, captureVolume);
         if (_targets.TryGetValue(key, out Entry? entry)) return entry;
-        if (_targets.Count >= MaximumTargets)
+        if (_targets.Count >= _maximumTargets)
         {
             Entry? oldest = _targets.Values.Where(e => e.Reason == null && e.Probe == null).MinBy(e => e.LastUsed);
             if (oldest != null) _targets.Remove(Key(oldest.Path, oldest.ExpectedVolume, oldest.CaptureVolume));
