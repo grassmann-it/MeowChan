@@ -107,7 +107,7 @@ public partial class MainWindow
             new Border
             {
                 Classes = { "inspector-preview-tile" }, Width = size, Height = size,
-                Margin = new Avalonia.Thickness(0, 0, 4, 4), ClipToBounds = true,
+                Margin = new Thickness(0, 0, WorkspaceMetrics.Space4, WorkspaceMetrics.Space4), ClipToBounds = true,
                 Child = new TileLoadingSkeleton { Delay = TimeSpan.Zero, IsLoading = true }
             });
     }
@@ -117,6 +117,7 @@ public partial class MainWindow
         SetInspectorIcon(InspectorMediaSettings, "sliders", "detail.previewSettings");
         IconButtons.WithText(InspectorPostMore, "chevron-down");
         IconButtons.WithText(InspectorMediaShowAll, CommandCatalog.Get("thread.show-in-media").Icon);
+        CommandBindings.EnsureIconBeforeText(InspectorDockLink, "arrow-down", wrapLabel: true);
         InspectorDockLink.Content = Texts.T("bottomDock.openPostsMedia");
         ToolTip.SetTip(InspectorDockLink, CommandBindings.Tooltip("dock.bottom.toggle"));
         AutomationProperties.SetName(InspectorDockLink, Texts.T("bottomDock.openPostsMedia"));
@@ -455,9 +456,19 @@ public partial class MainWindow
         InspectorMediaGrid.IsVisible = InspectorMediaShowAll.IsVisible = _inspectorMediaEntries.Length > 0;
         bool loading = key == "detail.previewLoading";
         InspectorMediaSkeleton.IsVisible = loading;
-        InspectorMediaSkeleton.ItemsSource = loading ? Enumerable.Repeat(_config.InspectorTileSize, 3).ToArray() : null;
+        InspectorMediaSkeleton.ItemsSource = loading ? Enumerable.Repeat(_config.InspectorTileSize, ComputeInspectorMediaSkeletonCount()).ToArray() : null;
         InspectorMediaNotice.IsVisible = key != null;
         InspectorMediaNotice.Text = key == null ? string.Empty : Texts.T(key);
+    }
+
+    internal int ComputeInspectorMediaSkeletonCount() =>
+        ComputeInspectorMediaSkeletonCount(_config.InspectorTileSize, _config.InspectorTileCount,
+            InspectorMediaBody.Bounds.Width > 0 ? InspectorMediaBody.Bounds.Width : DownloadsDock?.Bounds.Width ?? 0);
+
+    internal static int ComputeInspectorMediaSkeletonCount(int tileSize, int tileCountLimit, double availableWidth)
+    {
+        int tileStep = tileSize + (int)WorkspaceMetrics.Space4;
+        return availableWidth > 0 ? Math.Clamp((int)Math.Floor(availableWidth / tileStep), 3, Math.Min(tileCountLimit, 12)) : 3;
     }
 
     // A discarded answer of an ended selection state must not leave this read pending: the next refresh reads again.

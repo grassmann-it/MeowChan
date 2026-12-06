@@ -349,7 +349,7 @@ public partial class MainWindow
         if (opening != null)
         {
             InspectorPostSubject.Text = opening.Post.Subject;
-            InspectorPostSubject.IsVisible = !string.IsNullOrWhiteSpace(opening.Post.Subject);
+            InspectorPostSubject.IsVisible = ShouldShowInspectorPostSubject(opening.Post.Subject, InspectorTitle.Text);
             InspectorPostMetadata.Text = opening.Metadata;
             ToolTip.SetTip(InspectorPostMetadata, opening.PostedFull);
             InspectorPostScroll.IsVisible = opening.Body.Text.Length > 0;
@@ -376,6 +376,10 @@ public partial class MainWindow
             : null);
         InspectorRecentHeading.IsVisible = false;
     }
+
+    internal static bool ShouldShowInspectorPostSubject(string? subject, string? headerTitle) =>
+        !string.IsNullOrWhiteSpace(subject)
+        && !string.Equals(subject.Trim(), headerTitle?.Trim(), StringComparison.OrdinalIgnoreCase);
 
     private void SetInspectorPostNotice(string? key)
     {
