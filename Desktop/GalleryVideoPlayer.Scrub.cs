@@ -38,8 +38,10 @@ internal sealed partial class GalleryVideoPlayer
     private readonly TextBlock _scrubTime = new()
     {
         Name = "GalleryVideoScrubTime",
+        Classes = { "workspace-meta", "tnum" },
+        FontWeight = FontWeight.SemiBold,
         HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
-        [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Muted"),
+        [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Text"),
         IsHitTestVisible = false
     };
     private readonly Border _scrubPreviewFrame = new()
@@ -96,13 +98,22 @@ internal sealed partial class GalleryVideoPlayer
 
     private void InitializeScrubPreview()
     {
+        Border imageFrame = new()
+        {
+            Name = "GalleryVideoScrubImageFrame",
+            ClipToBounds = true,
+            IsHitTestVisible = false,
+            [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control"),
+            [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E0"),
+            Child = _scrubImage
+        };
         StackPanel content = new() { IsHitTestVisible = false };
-        content[!StackPanel.SpacingProperty] = new DynamicResourceExtension("Workspace.Space.8");
-        content.Children.Add(_scrubImage);
+        content[!StackPanel.SpacingProperty] = new DynamicResourceExtension("Workspace.Space.4");
+        content.Children.Add(imageFrame);
         content.Children.Add(_scrubTime);
         // E4 overlay (Overlay surface, overlay edge, radius 8); the popup it sits in carries no shadow of its own.
         _scrubPreviewFrame.Classes.Add("workspace-overlay");
-        _scrubPreviewFrame[!Border.PaddingProperty] = new DynamicResourceExtension("Workspace.Inset.Chip");
+        _scrubPreviewFrame.Padding = new Thickness(WorkspaceMetrics.Space8);
         _scrubPreviewFrame.Child = content;
         _scrubPopup.Child = _scrubPreviewFrame;
         _scrubPopup.PlacementTarget = _seek;

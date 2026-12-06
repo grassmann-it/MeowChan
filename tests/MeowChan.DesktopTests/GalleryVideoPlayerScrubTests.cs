@@ -59,6 +59,23 @@ public sealed class GalleryVideoPlayerScrubTests
         Assert.Equal("1:01:05", GalleryVideoPlayer.FormatVideoTime(3_665_000));
     }
 
+    [Fact]
+    public void ScrubPreviewUsesTabularHighContrastTimeRoundedImageFrameAndTokenSpacing()
+    {
+        string source = ReadDesktopSource("GalleryVideoPlayer.Scrub.cs");
+        Assert.Contains("Classes = { \"workspace-meta\", \"tnum\" }", source);
+        Assert.Contains("FontWeight = FontWeight.SemiBold", source);
+        Assert.Contains("[!TextBlock.ForegroundProperty] = new DynamicResourceExtension(\"Workspace.Text\")", source);
+        Assert.Contains("ClipToBounds = true", source);
+        Assert.Contains("[!Border.CornerRadiusProperty] = new DynamicResourceExtension(\"Workspace.Shape.Radius.Control\")", source);
+        Assert.Contains("[!Border.BackgroundProperty] = new DynamicResourceExtension(\"Workspace.Elevation.E0\")", source);
+        Assert.Contains("Child = _scrubImage", source);
+        Assert.Contains("content[!StackPanel.SpacingProperty] = new DynamicResourceExtension(\"Workspace.Space.4\")", source);
+        Assert.Contains("_scrubPreviewFrame.Padding = new Thickness(WorkspaceMetrics.Space8);", source);
+        Assert.DoesNotContain("Workspace.Inset.Chip", source);
+        Assert.DoesNotContain("Workspace.Muted", source);
+    }
+
     private static string ReadDesktopSource(string name, [CallerFilePath] string testPath = "") =>
         File.ReadAllText(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(testPath)!, "..", "..", "Desktop", name)));
 }
