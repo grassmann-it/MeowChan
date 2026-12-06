@@ -225,6 +225,15 @@ public sealed class PhotoSimilarityUiTests : IDisposable
                     openSettings.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     Assert.Equal(1, settingsOpened);
                 }
+                if (status == PhotoHashSearchStatus.SourceUnavailable)
+                {
+                    string neutral = Texts.T("phash.window.titleUnnamed");
+                    StackPanel rowsPanel = ByName<StackPanel>(window, "SimilarPhotosRows");
+                    Assert.Equal(neutral, window.Title);
+                    Assert.Equal(neutral, AutomationProperties.GetName(window));
+                    Assert.Equal(neutral, AutomationProperties.GetName(rowsPanel));
+                    Assert.DoesNotContain("target.jpg", window.Title ?? string.Empty, StringComparison.Ordinal);
+                }
             }
             finally
             {
@@ -849,6 +858,96 @@ public sealed class PhotoSimilarityUiTests : IDisposable
             access => access.Expression is IdentifierNameSyntax { Identifier.ValueText: nameof(CancellationToken) }
                 && access.Name.Identifier.ValueText == nameof(CancellationToken.None));
     }
+
+    [Fact]
+    public void RevocationReplacesSourceFilenameInWindowTitleAndAccessibilityNameAcrossLanguageSwitches() =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            const string sourceFileName = "restricted_source_42.jpg";
+            long generation = 1;
+            bool allowSource = true;
+            Action? contentChanged = null;
+            MediaLibraryEntry booru = BooruPhoto("b42", "4242", "match_42.jpg");
+
+            SimilarPhotosServices services = new(
+                SearchAsync: _ =>
+                {
+                    long current = Volatile.Read(ref generation);
+                    return Task.FromResult(Volatile.Read(ref allowSource)
+                        ? new PhotoHashSearchResult(PhotoHashSearchStatus.Ready, current, [new PhotoHashMatch(booru, 1, 1)], 10, 10)
+                        : new PhotoHashSearchResult(PhotoHashSearchStatus.SourceUnavailable, current, [], 10, 10));
+                },
+                ReadContentGeneration: () => Volatile.Read(ref generation),
+                SubscribeContentChanged: handler =>
+                {
+                    contentChanged += handler;
+                    return new CallbackDisposable(() => contentChanged -= handler);
+                },
+                AllowsEntry: _ => Volatile.Read(ref allowSource),
+                PreviewTreatment: _ => BooruPreviewTreatment.Hide,
+                DecodeThumbnailAsync: null,
+                ReleaseThumbnail: null,
+                OpenEntryAsync: null,
+                ShowInThreadAsync: null,
+                OpenSettings: null,
+                SourceName: sourceFileName);
+
+            using SimilarPhotosWindow window = new(services);
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                await window.ActiveSearchTask.WaitAsync(BooruComponentDispatcher.Cancellation);
+                Dispatcher.UIThread.RunJobs();
+
+                StackPanel rowsPanel = ByName<StackPanel>(window, "SimilarPhotosRows");
+                string namedEnglish = Texts.T("phash.window.title", sourceFileName);
+                Assert.Equal(namedEnglish, window.Title);
+                Assert.Equal(namedEnglish, AutomationProperties.GetName(window));
+                Assert.Equal(namedEnglish, AutomationProperties.GetName(rowsPanel));
+
+                // Revoke from a background thread: window title and accessibility names must switch to the neutral title.
+                Volatile.Write(ref allowSource, false);
+                Interlocked.Increment(ref generation);
+                await Task.Run(() => contentChanged?.Invoke(), BooruComponentDispatcher.Cancellation);
+
+                string neutralEnglish = Texts.T("phash.window.titleUnnamed");
+                await BooruTestSupport.WaitAsync(
+                    () => window.ViewState == SimilarPhotosViewState.Withdrawn && window.Title == neutralEnglish,
+                    "neutral title on withdrawal");
+                Assert.Equal(neutralEnglish, AutomationProperties.GetName(window));
+                Assert.Equal(neutralEnglish, AutomationProperties.GetName(rowsPanel));
+                Assert.DoesNotContain(sourceFileName, window.Title ?? string.Empty, StringComparison.Ordinal);
+                Assert.DoesNotContain(sourceFileName, AutomationProperties.GetName(window) ?? string.Empty, StringComparison.Ordinal);
+                Assert.DoesNotContain(sourceFileName, AutomationProperties.GetName(rowsPanel) ?? string.Empty, StringComparison.Ordinal);
+
+                // Live language switch after withdrawal must localize the neutral title and never restore the revoked filename.
+                Texts.SetLanguage("de");
+                string neutralGerman = Texts.T("phash.window.titleUnnamed");
+                Assert.NotEqual(neutralEnglish, neutralGerman);
+                await BooruTestSupport.WaitAsync(() => window.Title == neutralGerman, "German neutral title after withdrawal");
+                Assert.Equal(neutralGerman, AutomationProperties.GetName(window));
+                Assert.Equal(neutralGerman, AutomationProperties.GetName(rowsPanel));
+                Assert.DoesNotContain(sourceFileName, window.Title ?? string.Empty, StringComparison.Ordinal);
+                Assert.DoesNotContain(sourceFileName, AutomationProperties.GetName(window) ?? string.Empty, StringComparison.Ordinal);
+                Assert.DoesNotContain(sourceFileName, AutomationProperties.GetName(rowsPanel) ?? string.Empty, StringComparison.Ordinal);
+
+                // Refreshing into SourceUnavailable must keep the neutral title and accessibility names.
+                await window.StartSearch().WaitAsync(BooruComponentDispatcher.Cancellation);
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(SimilarPhotosViewState.SourceUnavailable, window.ViewState);
+                Assert.Equal(neutralGerman, window.Title);
+                Assert.Equal(neutralGerman, AutomationProperties.GetName(window));
+                Assert.Equal(neutralGerman, AutomationProperties.GetName(rowsPanel));
+                Assert.DoesNotContain(sourceFileName, window.Title ?? string.Empty, StringComparison.Ordinal);
+            }
+            finally
+            {
+                window.Close();
+                Dispatcher.UIThread.RunJobs();
+            }
+        });
 
     [Fact]
     public void PreviewTreatmentHidePreventsDecodeBlurPermitsDecodeAndSwitchingBackToHideReleasesBitmap() =>
