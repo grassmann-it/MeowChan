@@ -657,7 +657,7 @@ public sealed partial class MediaPage
             _sourceFilter.SelectedItem = summary ?? options.FirstOrDefault(option => option.Value == selected) ?? options[0];
         }
         finally { _localizing = localizing; }
-        RenderBoardOptions();
+        RenderBoardOptions(entries);
     }
 
     // The provider source is shown by its name; chan sources keep their identifier.
@@ -676,9 +676,11 @@ public sealed partial class MediaPage
         return withSource ? Texts.T("media.filter.boardOfSource", board, source) : "/" + board + "/";
     }
 
-    private void RenderBoardOptions()
+    private void RenderBoardOptions() =>
+        RenderBoardOptions(BoundaryVisibleEntries(_snapshot?.Entries ?? Array.Empty<MediaLibraryEntry>()));
+
+    private void RenderBoardOptions(IReadOnlyList<MediaLibraryEntry> entries)
     {
-        IReadOnlyList<MediaLibraryEntry> entries = BoundaryVisibleEntries(_snapshot?.Entries ?? Array.Empty<MediaLibraryEntry>());
         string? source = Included(MediaFilterField.Source)?.Value;
         BoardChoice? selected = Included(MediaFilterField.Board) is { Scope: { } boardSource } board ? new BoardChoice(boardSource, board.Value, board.Value) : null;
         List<BoardChoice> options = new[] { new BoardChoice(null, null, Texts.T("media.filter.anyBoard")) }
