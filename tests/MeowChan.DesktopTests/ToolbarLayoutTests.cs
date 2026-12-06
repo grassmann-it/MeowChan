@@ -1,11 +1,8 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
 using Avalonia.Controls;
-<<<<<<< HEAD
 using Avalonia.Input;
 using Avalonia.Interactivity;
-=======
->>>>>>> 87b6fc978c81a66fae8453128d01ce3ccb197fe7
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;

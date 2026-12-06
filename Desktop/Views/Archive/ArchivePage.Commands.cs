@@ -212,10 +212,6 @@ public partial class ArchivePage
             if (eligible.Length > 0 && RemoveSelectedWatches != null) await RemoveSelectedWatches(eligible);
         }, () => RemoveSelectedWatches != null && ids.Any(id => CanRemoveWatch?.Invoke(id) == true), Texts.T("archive.command.noWatch"),
             count: () => ids.Count(id => CanRemoveWatch?.Invoke(id) == true));
-        Add("archive.delete-permanently", async () =>
-        {
-            if (DeletePermanentlyRequested != null) await DeletePermanentlyRequested(ids, origin);
-        }, () => DeletePermanentlyRequested != null, count: () => ids.Length);
 
         if (ids.Length > 1)
         {

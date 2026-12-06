@@ -72,7 +72,6 @@ public partial class ArchivePage
         try
         {
             await dialog.ShowDialog(owner);
-            if (!_ended && dialog.ArchiveChanged) await ActivateAsync();
         }
         catch (Exception error) { if (!_ended) Message(error.Message, true); }
         finally
@@ -82,15 +81,13 @@ public partial class ArchivePage
             {
                 UpdateArchiveCleanupAction();
                 // A view may keep the button under the header's More: focus returns to that More.
-                if (ActionOriginFocusTarget(origin) is { IsEffectivelyEnabled: true } target) target.Focus();
-                else ArchiveThreads.Focus();
+                if (ActionOriginFocusTarget(origin) is not { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } target
+                    || !target.Focus()) ArchiveSelectionList.Focus();
             }
         }
     }
     /// <summary>
-    /// S4 F4: the app is quitting. A running preview, preparation or cleanup of the cleanup dialog is cancelled now (a cleanup stops
-    /// before its next step; what it committed stays), so the session's stop does not wait for it until the shutdown time limit ends
-    /// the process in its middle. The dialog itself closes with the page (ui-teardown), so nothing reloads the archive meanwhile.
+    /// Cancel a running inventory scan before the session stops. The dialog closes with the page.
     /// </summary>
     internal void CancelLongOperations() => _cleanupDialog?.CancelForShutdown();
 

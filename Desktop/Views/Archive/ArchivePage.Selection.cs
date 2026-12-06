@@ -21,7 +21,8 @@ public partial class ArchivePage
     private readonly HashSet<Control> _archivePointerContextHandled = new();
     private ResourceId? _archiveLeadId;
     internal Func<IReadOnlyList<ResourceId>, Task>? RemoveSelectedWatches { get; set; }
-    internal Func<IReadOnlyList<ResourceId>, Control?, Task>? DeletePermanentlyRequested { get; set; }
+    // The existing shell wiring can still assign this callback while the old route is retired.
+    internal Func<IReadOnlyList<ResourceId>, Control?, Task>? DeletePermanentlyRequested { get => null; set { } }
     internal Func<ResourceId, bool>? CanRemoveWatch { get; set; }
     internal Func<ResourceId, bool>? CanCheckWatch { get; set; }
     internal Func<ResourceId, bool>? CanRetryWatch { get; set; }
@@ -347,13 +348,6 @@ public partial class ArchivePage
         { e.Handled = true; await CopyArchiveSelectionAsync(); return; }
         if (MatchesArchiveCommand(e, "export.open-html-dialog"))
         { e.Handled = true; ResourceId[] ids = FrozenArchiveSelection(); if (ids.Length > 0) await OpenExportForThreadsAsync(ids, list, offerResults: true); return; }
-        if (MatchesArchiveCommand(e, "archive.delete-permanently"))
-        {
-            e.Handled = true;
-            ResourceId[] ids = FrozenArchiveSelection();
-            if (ids.Length > 0 && DeletePermanentlyRequested != null) await DeletePermanentlyRequested(ids, list);
-            return;
-        }
         if (MatchesArchiveCommand(e, "watch.remove"))
         { e.Handled = true; await RemoveArchiveSelectionAsync(); return; }
         if (MatchesArchiveCommand(e, "watch.check") || MatchesArchiveCommand(e, "watch.retry-media"))
