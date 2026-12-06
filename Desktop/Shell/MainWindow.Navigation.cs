@@ -372,6 +372,7 @@ public partial class MainWindow
         _archivePage.ArchiveLayoutPreference = _config.ArchiveThreadLayout;
         _archivePage.ArchiveSplitPreference = _config.GetLayoutProfile(_config.WorkspaceMode).ArchiveSplitWidthOverride;
         _archivePage.ReadingFontSizePreference = ReadingFontSize();
+        _archivePage.ReaderLineHeightFactorPreference = _config.EffectiveReaderLineHeightFactor;
     }
 
     private static bool IsArchiveColumnKey(string key) =>

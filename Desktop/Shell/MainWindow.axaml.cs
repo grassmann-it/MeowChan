@@ -1417,6 +1417,7 @@ public partial class MainWindow : Window
             await FlushGalleryPreferencesAsync();
             int mediaTagListWidthBefore = ConfiguredMediaTagListWidth();
             string readerColorSchemeBefore = _config.ReaderColorScheme;
+            double readerFontDipBefore = _config.EffectiveReaderFontDip;
             bool readingFilesCleanedUp = await _session.ApplySettingsAsync(candidate);
             _session.SetDownloadCompletionTracking(!_isClosing && _config.SystemNotifyDownloads);
             if (_session.BackgroundWork.DeferBackgroundWork) _mediaPage?.DeferAudioProbe();
@@ -1425,7 +1426,8 @@ public partial class MainWindow : Window
             ForgetDesiredGalleryLayout(); // N3: the applied settings hold the layout now (a failed earlier write must not mask a reset)
             InvalidateReadingResumeState();
             ApplyAppearance();
-            if (readerColorSchemeBefore != _config.ReaderColorScheme && _archivePage?.ReaderQuickSettings is { IsOpen: true } readerSettings)
+            if ((readerColorSchemeBefore != _config.ReaderColorScheme || readerFontDipBefore != _config.EffectiveReaderFontDip)
+                && _archivePage?.ReaderQuickSettings is { IsOpen: true } readerSettings)
                 readerSettings.Surface.SyncFromConfig();
             RefreshStoreLimitWarning(force: true);
             if (!readingFilesCleanedUp)
@@ -1464,6 +1466,7 @@ public partial class MainWindow : Window
         MeowChan.Desktop.Motion.MotionPolicy.SetDisableEffectsOnBatteryOrRdp(_config.DisableEffectsOnBatteryOrRdp);
         MeowChan.Desktop.Theming.DesignEffectsPolicy.SetSettings(_config.ElevationAndFocusGlow, _config.DisableEffectsOnBatteryOrRdp);
         Texts.SetLanguage(_config.Language);
+        if (app != null) ReaderFonts.Apply(app, Texts.Language);
         UpdateWindowMaterial();
         NotifyThemeContrastFallback(applied);
         ApplyWorkspacePreferences();

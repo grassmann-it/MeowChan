@@ -16,7 +16,12 @@ internal sealed record PersonalDesignOverrides(
     MotionEasingPreset? MotionEasing = null,
     double? ShapeScale = null,
     DensityPreset? DensityPreset = null,
-    double? DensityScale = null)
+    double? DensityScale = null,
+    string? UiFontFamily = null,
+    string? ReadingFontFamily = null,
+    string? MonoFontFamily = null,
+    double? ReaderFontDip = null,
+    double? ReaderLineHeightScale = null)
 {
     internal static PersonalDesignOverrides Empty { get; } = new();
 }
@@ -170,6 +175,19 @@ internal static class ThemeTokenResolver
             LineHeightDip = Math.Round(role.LineHeightDip * effective, 1, MidpointRounding.AwayFromZero),
         };
 
+        string? uiFont = PersonalAppearance.NormalizeFontFamily(personal.UiFontFamily)
+            ?? ThemeFontName(themeSection?.Ui, themeSection?.UiFontFamily) ?? builtIn.UiFontFamily;
+        string? readingFont = PersonalAppearance.NormalizeFontFamily(personal.ReadingFontFamily)
+            ?? ThemeFontName(themeSection?.Reading, themeSection?.ReadingFontFamily) ?? builtIn.ReadingFontFamily;
+        string? monoFont = PersonalAppearance.NormalizeFontFamily(personal.MonoFontFamily)
+            ?? ThemeFontName(themeSection?.Mono, themeSection?.MonoFontFamily) ?? builtIn.MonoFontFamily;
+        double readerFontDip = personal.ReaderFontDip is { } dip && double.IsFinite(dip)
+            ? Math.Clamp(dip, PersonalAppearance.ReaderFontDipMinimum, PersonalAppearance.ReaderFontDipMaximum)
+            : builtIn.ReaderFontDip;
+        double readerLineHeightScale = personal.ReaderLineHeightScale is { } lh && double.IsFinite(lh)
+            ? Math.Clamp(lh, PersonalAppearance.ReaderLineHeightPercentMinimum / 100d, PersonalAppearance.ReaderLineHeightPercentMaximum / 100d)
+            : builtIn.ReaderLineHeightScale;
+
         return builtIn with
         {
             ThemeScale = themeScale,
@@ -182,8 +200,18 @@ internal static class ThemeTokenResolver
             Subtitle = ScaleRole(builtIn.Subtitle),
             Title = ScaleRole(builtIn.Title),
             Display = ScaleRole(builtIn.Display),
+            UiFontFamily = uiFont,
+            ReadingFontFamily = readingFont,
+            MonoFontFamily = monoFont,
+            ReaderFontDip = readerFontDip,
+            ReaderLineHeightScale = readerLineHeightScale,
         };
     }
+
+    private static string? ThemeFontName(ThemeFontReference? reference, string? legacy) =>
+        PersonalAppearance.NormalizeFontFamily(reference != null
+            ? (reference.Source is "family" or "bundled" ? reference.Family : null)
+            : legacy);
 
     private static MotionTokens ResolveMotion(
         MotionTokens builtIn,

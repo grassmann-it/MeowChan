@@ -40,9 +40,12 @@ internal sealed class ThemeConfiguratorModel
     private readonly IReadOnlyList<ThemeTokenTheme> _variants;
     private readonly Dictionary<ThemeTokenTheme, ThemePreview> _previews = new();
     private ThemeColorOverrides _draft;
+    private PersonalAppearance _appearance;
 
-    internal ThemeConfiguratorModel(ThemeColorOverrides saved, Func<ThemeTokenTheme, ThemePaletteBase> baseOf, ThemeTokenTheme? fixedVariant = null)
+    internal ThemeConfiguratorModel(ThemeColorOverrides saved, Func<ThemeTokenTheme, ThemePaletteBase> baseOf, ThemeTokenTheme? fixedVariant = null,
+        PersonalAppearance? appearance = null)
     {
+        SavedAppearance = _appearance = (appearance ?? PersonalAppearance.Default).Normalize();
         Saved = saved ?? throw new ArgumentNullException(nameof(saved));
         _baseOf = baseOf ?? throw new ArgumentNullException(nameof(baseOf));
         _variants = fixedVariant is { } variant ? new[] { variant } : BothVariants;
@@ -58,7 +61,25 @@ internal sealed class ThemeConfiguratorModel
     /// <summary>What the dialog shows and would apply.</summary>
     internal ThemeColorOverrides Draft => _draft;
 
-    internal bool IsDirty => !_draft.Equals(Saved);
+    internal bool IsDirty => !_draft.Equals(Saved) || AppearanceIsDirty;
+
+    /// <summary>TS-11: the personal shape/density/font/reader choices of the profile. They belong to the user, not to a theme.</summary>
+    internal PersonalAppearance SavedAppearance { get; private set; }
+
+    /// <summary>The personal choices the dialog shows; a different selected theme never changes them.</summary>
+    internal PersonalAppearance Appearance => _appearance;
+
+    internal bool AppearanceIsDirty => !_appearance.Equals(SavedAppearance);
+
+    /// <summary>Takes a personal choice into the draft (normalized into its bounds). False when nothing changed.</summary>
+    internal bool SetAppearance(PersonalAppearance appearance) => ReplaceAppearance((appearance ?? throw new ArgumentNullException(nameof(appearance))).Normalize());
+
+    /// <summary>Resets one area to "the theme decides"; the other areas and all colours stay.</summary>
+    internal bool ResetAppearance(PersonalAppearanceArea area) => ReplaceAppearance(_appearance.Reset(area));
+
+    /// <summary>The personal choices of the draft as overrides for the resolver, on top of <paramref name="overrides"/>.</summary>
+    internal PersonalDesignOverrides PersonalOverrides(PersonalDesignOverrides? overrides = null) =>
+        ThemeCustomization.WithAppearance(overrides ?? PersonalDesignOverrides.Empty, _appearance);
 
     /// <summary>The built-in colour of a role's primary seed in a variant (what "reset" returns to).</summary>
     internal Color BuiltIn(ThemeTokenTheme theme, string roleId) => _baseOf(theme).Colors[ThemeUserColors.Require(roleId).Seed];
@@ -131,6 +152,14 @@ internal sealed class ThemeConfiguratorModel
     /// <summary>"Reset all": both variants back to the built-in colours.</summary>
     internal bool ResetAll() => Replace(ThemeColorOverrides.Empty);
 
+    private bool ReplaceAppearance(PersonalAppearance next)
+    {
+        if (next.Equals(_appearance)) return false;
+        _appearance = next;
+        Changed?.Invoke(this, EventArgs.Empty);
+        return true;
+    }
+
     /// <summary>Sets the accent of the editable variants to a preset.</summary>
     internal bool ApplyPreset(ThemeAccentPreset preset) => Replace(ThemeAccentPresets.Apply(_draft, preset, BuiltInAccent, _variants));
 
@@ -167,6 +196,7 @@ internal sealed class ThemeConfiguratorModel
     internal void MarkSaved(ThemeColorOverrides saved)
     {
         Saved = saved ?? throw new ArgumentNullException(nameof(saved));
+        SavedAppearance = _appearance;
         Changed?.Invoke(this, EventArgs.Empty);
     }
 

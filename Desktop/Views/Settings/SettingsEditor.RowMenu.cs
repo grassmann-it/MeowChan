@@ -12,6 +12,7 @@ using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Stats;
+using MeowChan.Desktop.Theming;
 
 namespace MeowChan;
 
@@ -201,7 +202,8 @@ public partial class SettingsEditor
             Flag(MinimizeToTrayInput, () => MinimizeToTray, value => MinimizeToTray = value, config => config.MinimizeToTray),
             Flag(CloseToTrayInput, () => CloseToTray, value => CloseToTray = value, config => config.CloseToTray),
             Flag(StartInTrayInput, () => StartInTray, value => StartInTray = value, config => config.StartInTray),
-            Flag(CompactDensityInput, () => CompactDensity, value => CompactDensity = value, config => config.CompactDensity),
+            new(CompactDensityInput.Name!, config => CompactDensity == config.CompactDensity && PersonalAppearanceDraft.DensityPercent == null,
+                _ => ResetPersonalAppearanceDraft(PersonalAppearanceArea.Density)),
             Flag(ShowFooterNetworkInput, () => ShowFooterNetwork, value => ShowFooterNetwork = value, config => config.ShowFooterNetwork),
             Flag(ShowFooterDiskInput, () => ShowFooterDisk, value => ShowFooterDisk = value, config => config.ShowFooterDisk),
             Flag(ShowFooterStatusInput, () => ShowFooterStatus, value => ShowFooterStatus = value, config => config.ShowFooterStatus),
@@ -259,7 +261,8 @@ public partial class SettingsEditor
             Number(MotionDurationPercentInput, () => MotionDurationPercent, value => MotionDurationPercent = value, config => config.MotionDurationPercent),
             Choice(OverlayDepthInput, () => SelectedOverlayDepth?.Value, value => SelectedOverlayDepth = Choice(OverlayDepthChoices, value), config => config.OverlayDepth.ToString(System.Globalization.CultureInfo.InvariantCulture)),
             Choice(WorkspaceModeInput, () => SelectedWorkspaceMode?.Value, value => SelectedWorkspaceMode = WorkspaceChoices.FirstOrDefault(item => item.Value == value) ?? SelectedWorkspaceMode, config => config.WorkspaceMode),
-            Choice(ReadingFontSizeInput, () => SelectedReadingFontSize?.Value, value => SelectedReadingFontSize = ReadingFontSizeChoices.FirstOrDefault(item => item.Value == value) ?? SelectedReadingFontSize, config => config.ReadingFontSize),
+            new(ReadingFontSizeInput.Name!, config => string.Equals(SelectedReadingFontSize?.Value, config.ReadingFontSize, StringComparison.Ordinal)
+                && PersonalAppearanceDraft.ReaderFontDip == null, ResetReadingFontSizeRowDraft),
             Choice(ReaderColorSchemeInput, () => SelectedReaderColorScheme?.Value, value => SelectedReaderColorScheme = Choice(ReaderColorSchemeChoices, value), config => config.ReaderColorScheme),
             Choice(ReaderPostWidthInput, () => SelectedReaderPostWidth?.Value, value => SelectedReaderPostWidth = ReaderPostWidthChoices.FirstOrDefault(item => item.Value == value) ?? SelectedReaderPostWidth, config => config.ReaderPostWidth),
             Choice(StatsHeaderGraphInput, () => SelectedStatsHeaderGraph?.Value, value => SelectedStatsHeaderGraph = StatsHeaderGraphChoices.FirstOrDefault(item => item.Value == value) ?? SelectedStatsHeaderGraph, config => config.StatsHeaderGraph),

@@ -58,6 +58,7 @@ public partial class SettingsEditor
         || WindowMaterialDraft != Desktop.WindowMaterialPreferences.FromConfig(_config)
         || NumberDraftChanged(BandwidthInput, BandwidthLimiterMB, _config.BandwidthLimiter / (1024m * 1024m))
         || NumberDraftChanged(ParallelDownloadsInput, MaxParallelDownloads, _config.MaxParallelDownloads)
+        || !PersonalAppearanceDraft.Equals(_config.PersonalAppearance)
         || _groupSlots?.Any(slot => ChangedCount(slot) > 0) == true);
 
     private static bool NumberDraftChanged(NumericUpDown input, decimal? value, decimal confirmed) =>

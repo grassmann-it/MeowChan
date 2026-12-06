@@ -393,7 +393,11 @@ internal static class ThemeRuntime
             ReadSystemSignals(config.Animations), out result, document == null ? s_appearance?.Accent : null)) return false;
         if (document != null) StopFollowingSystemAccent();
         s_motionSetting = config.Animations;
-        if (!ReferenceEquals(previous, host.Generated)) Applied?.Invoke();
+        if (!ReferenceEquals(previous, host.Generated))
+        {
+            if (Application.Current is { } app) ReaderFonts.Apply(app, Localization.Texts.Language);
+            Applied?.Invoke();
+        }
         if (host.PersonalMotionOff != motionOff) MotionPolicy.Refresh();
         if (result != null) LogRejected(result);
         return true;
@@ -411,7 +415,11 @@ internal static class ThemeRuntime
         if (s_host is not { } host) return;
         ResourceDictionary? previous = host.Generated;
         host.RefreshSystemSignals(ReadSystemSignals(s_motionSetting));
-        if (!ReferenceEquals(previous, host.Generated)) Applied?.Invoke();
+        if (!ReferenceEquals(previous, host.Generated))
+        {
+            if (Application.Current is { } app) ReaderFonts.Apply(app, Localization.Texts.Language);
+            Applied?.Invoke();
+        }
     }
 
     /// <summary>

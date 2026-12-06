@@ -874,6 +874,7 @@
              platform's installed CJK families appended, the active UI language's regional variant first. -->
         <FontFamily x:Key="Workspace.Font.UI">avares://Avalonia.Fonts.Inter/Assets#Inter</FontFamily>
         <FontFamily x:Key="Workspace.Font.Reading">avares://MeowChan/Assets/Fonts#Noto Sans, avares://Avalonia.Fonts.Inter/Assets#Inter</FontFamily>
+        <FontFamily x:Key="Workspace.Font.Mono">monospace</FontFamily>
         <x:Double x:Key="Workspace.Text.Body">13</x:Double>
         <x:Double x:Key="Workspace.Text.Meta">12</x:Double>
         <x:Double x:Key="Workspace.Text.Section">14</x:Double>
@@ -1023,7 +1024,7 @@
          takes a second line instead of being cut at the edge. No page title trims; a local TextWrapping still wins. -->
     <Style Selector="TextBlock.page-title"><Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Title.Size}" /><Setter Property="FontWeight" Value="{DynamicResource Workspace.Type.Title.Weight}" /><Setter Property="TextWrapping" Value="Wrap" /></Style>
     <Style Selector="TextBlock.section-title"><Setter Property="FontSize" Value="{StaticResource Workspace.Text.Section}" /><Setter Property="FontWeight" Value="SemiBold" /></Style>
-    <Style Selector="TextBlock.mono"><Setter Property="FontFamily" Value="monospace" /></Style>
+    <Style Selector="TextBlock.mono"><Setter Property="FontFamily" Value="{DynamicResource Workspace.Font.Mono}" /></Style>
     <Style Selector="SelectableTextBlock.reader-body"><Setter Property="FontFamily" Value="{DynamicResource Workspace.Font.Reading}" /></Style>
     <Style Selector="Window.workspace-advanced TextBlock.inline-thread-id"><Setter Property="IsVisible" Value="False" /></Style>
     <Style Selector="Border.shell-bar">

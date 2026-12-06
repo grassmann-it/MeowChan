@@ -33,8 +33,9 @@ public static class Texts
 
     // Bound the uncompressed input before parsing, and bound the number of entries even for small files.
     internal const int MaximumPackBytes = 2 * 1024 * 1024;
-    // The cs/pl packs already exceeded the 75 % inventory guard at 10000 keys.
-    // Allow headroom for 1.2.0 while retaining the uncompressed byte limit.
+    // Raised from 10000: cs and pl already exceeded the 75 % headroom guard (7500) at the base commit
+    // and this branch adds v2 theme/design-token texts across every pack. 12000 leaves headroom while
+    // keeping the byte ceiling unchanged as the tighter bound.
     internal const int MaximumPackKeys = 12000;
     internal const string BundledPackResourcePrefix = "MeowChan.Desktop.Localization.Packs.";
     private static readonly CultureInfo EnglishCulture = CultureInfo.GetCultureInfo("en");

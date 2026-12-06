@@ -672,6 +672,7 @@ public static class SettingsTransfer
             ThemeFontsMiB = source.ThemeFontsMiB,
             ThemeFontFileKiB = source.ThemeFontFileKiB,
             ThemeFontFiles = source.ThemeFontFiles,
+            PersonalAppearance = source.PersonalAppearance, // immutable record
             Animations = source.Animations,
             AccentColorMode = source.AccentColorMode,
             MediaAccentTransitionMs = source.MediaAccentTransitionMs,

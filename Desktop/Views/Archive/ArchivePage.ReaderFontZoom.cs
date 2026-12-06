@@ -56,16 +56,26 @@ public partial class ArchivePage
     }
 
     /// <summary>One step larger (positive) or smaller; false at the end of the range, without a host that saves the setting, or after the page ended.</summary>
-    internal bool StepReaderFontSize(int steps) => steps != 0 && ApplyReaderFontSize(ReaderFontSizeSteps.Step(CurrentReaderFontSize(), steps));
+    internal bool StepReaderFontSize(int steps)
+    {
+        if (steps == 0 || _ended || QuickSettingsHost is not { } host) return false;
+        string? next = _readerFontTarget != null
+            ? ReaderFontSizeSteps.Step(_readerFontTarget, steps)
+            : ReaderFontSizeSteps.Step(host.CurrentConfig(), steps);
+        return next != null && ApplyReaderFontSize(next);
+    }
 
-    /// <summary>Back to Normal; false when it already is.</summary>
+    /// <summary>Back to Normal; false when it already is (and no personal DIP override is active).</summary>
     internal bool ResetReaderFontSize() => ApplyReaderFontSize(ReaderFontSizeSteps.Default);
 
-    private string CurrentReaderFontSize() => _readerFontTarget ?? QuickSettingsHost?.CurrentConfig().ReadingFontSize ?? ReaderFontSizeSteps.Default;
+    private bool IsCurrentReaderFontSize(Config config, string candidate) => _readerFontTarget != null
+        ? string.Equals(candidate, _readerFontTarget, StringComparison.Ordinal)
+        : config.PersonalAppearance.ReaderFontDip == null
+            && string.Equals(candidate, config.ReadingFontSize, StringComparison.Ordinal);
 
     private bool ApplyReaderFontSize(string next)
     {
-        if (_ended || QuickSettingsHost is not { } host || string.Equals(next, CurrentReaderFontSize(), StringComparison.Ordinal)) return false;
+        if (_ended || QuickSettingsHost is not { } host || IsCurrentReaderFontSize(host.CurrentConfig(), next)) return false;
         QuickSettingsApplier applier = _readerFontApplier ??= CreateReaderFontApplier(host);
         if (!applier.Set(ReaderFontSizeSteps.Field, next)) return false;
         _readerFontTarget = next;

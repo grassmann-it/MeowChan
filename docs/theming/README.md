@@ -47,3 +47,11 @@ Unter **Speicher und Grenzen** gelten folgende Werte.
 Manifest- und Eintragsgrenzen gelten für neue Dateiimporte. Bibliothekseinträge bleiben bei einer späteren Absenkung erhalten. Die Paket- und Schriftgrenzen stehen dem Paketimport zur Prüfung der unkomprimierten Inhalte zur Verfügung. Schrift-, Symbol- und Maskottchenreferenzen werden im Format gespeichert. Solange die entsprechende Laufzeit fehlt, zeigt die Importvorschau dafür einen Hinweis und die App verwendet die eingebaute Darstellung.
 
 Unbekannte v2-Felder werden mit einer Warnung übergangen. Doppelte Schlüssel, unzulässige Fensterfelder, Aliase ohne Ziel, Aliaszyklen und Werte mit falschem Typ oder außerhalb der Grenzen führen zu einem Fehler mit Tokenpfad. Die Laufzeit prüft beide Varianten auf Textkontrast, bevor sie Palette und Tokens gemeinsam veröffentlicht.
+
+## Personal overrides (TS-11)
+
+Shape, density, font and reader choices of the user are stored in the profile (`Config.PersonalAppearance`), never inside a theme. They
+sit above the selected theme variant, so switching from theme A to theme B keeps them; `null` means "the theme decides". Each of the four
+areas (shape, density, font, reader) resets on its own. Bounds: shape 0-150 %, density 80-125 %, reader size 11-24 DIP, reader line height
+115-185 %. `CompactDensity` and `ReadingFontSize` (Small/Normal/Large = 13/15/18 DIP) stay as they are and keep their meaning; a personal
+density scale or reader size outranks them. Font names are stored but only applied once the font runtime of a later package reads them.

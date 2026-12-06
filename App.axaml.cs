@@ -40,7 +40,10 @@ public partial class App : Application
         TransientPopupPolicy.Install();
         ApplyControlLanguage();
         Texts.Changed += OnLanguageChanged;
+        ActualThemeVariantChanged += OnActualThemeVariantChanged;
     }
+
+    private void OnActualThemeVariantChanged(object? sender, EventArgs args) => ReaderFonts.Apply(this, Texts.Language);
 
     private void OnLanguageChanged(object? sender, EventArgs args)
     {
@@ -99,6 +102,7 @@ public partial class App : Application
             {
                 reopenSubscription?.Dispose();
                 Texts.Changed -= OnLanguageChanged;
+                ActualThemeVariantChanged -= OnActualThemeVariantChanged;
             };
 #pragma warning disable CA2000 // The registered desktop exit handler owns the subscription.
             reopenSubscription = AttachReopenActivation(TryGetFeature(typeof(IActivatableLifetime)) as IActivatableLifetime, desktop);

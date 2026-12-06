@@ -5,6 +5,7 @@ using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using MeowChan.Desktop.Theming;
 
 namespace MeowChan.Desktop;
 
@@ -24,9 +25,11 @@ internal static class ReaderFonts
 {
     internal const string InterFamily = "avares://Avalonia.Fonts.Inter/Assets#Inter";
     internal const string NotoSansFamily = "avares://MeowChan/Assets/Fonts#Noto Sans";
-    /// <summary>Resource keys the Window and reader-body styles bind with DynamicResource; Apply refreshes them.</summary>
+    internal const string DefaultMonoFamily = "monospace";
+    /// <summary>Resource keys the Window, reader-body and mono styles bind with DynamicResource; Apply refreshes them.</summary>
     internal const string UiFamilyResource = "Workspace.Font.UI";
     internal const string ReadingFamilyResource = "Workspace.Font.Reading";
+    internal const string MonoFamilyResource = "Workspace.Font.Mono";
 
     // CJK radicals, symbols and punctuation, kana, bopomofo, hangul, enclosed/compatibility forms,
     // unified ideographs (incl. extension A), compatibility ideographs, vertical and fullwidth forms.
@@ -112,13 +115,26 @@ internal static class ReaderFonts
             .SelectMany(script => FamilyNames(script, platform)).ToArray();
     }
 
-    /// <summary>The UI font: Inter, then the CJK families. Glyphs Inter lacks come from the first family that has them.</summary>
-    internal static string UiFamily(string? uiLanguage = null) =>
-        InterFamily + ", " + string.Join(", ", CjkFallbackFamilies(uiLanguage));
+    /// <summary>The UI font: optional primary family, Inter, then the CJK families. Glyphs the primary lacks come from the first family that has them.</summary>
+    internal static string UiFamily(string? uiLanguage = null) => UiFamily(uiLanguage, primaryFamily: null);
 
-    /// <summary>The reading font of post bodies: the bundled Noto Sans subset, Inter (arrows, symbols), then CJK.</summary>
-    internal static string ReadingFamily(string? uiLanguage = null) =>
-        NotoSansFamily + ", " + InterFamily + ", " + string.Join(", ", CjkFallbackFamilies(uiLanguage));
+    internal static string UiFamily(string? uiLanguage, string? primaryFamily) =>
+        Prefix(primaryFamily, InterFamily + ", " + string.Join(", ", CjkFallbackFamilies(uiLanguage)));
+
+    /// <summary>The reading font of post bodies: optional primary family, the bundled Noto Sans subset, Inter (arrows, symbols), then CJK.</summary>
+    internal static string ReadingFamily(string? uiLanguage = null) => ReadingFamily(uiLanguage, primaryFamily: null);
+
+    internal static string ReadingFamily(string? uiLanguage, string? primaryFamily) =>
+        Prefix(primaryFamily, NotoSansFamily + ", " + InterFamily + ", " + string.Join(", ", CjkFallbackFamilies(uiLanguage)));
+
+    /// <summary>The monospace font for code and technical text: optional primary family, monospace, then CJK.</summary>
+    internal static string MonoFamily(string? uiLanguage = null) => MonoFamily(uiLanguage, primaryFamily: null);
+
+    internal static string MonoFamily(string? uiLanguage, string? primaryFamily) =>
+        Prefix(primaryFamily, DefaultMonoFamily + ", " + string.Join(", ", CjkFallbackFamilies(uiLanguage)));
+
+    private static string Prefix(string? primaryFamily, string fallbackChain) =>
+        PersonalAppearance.NormalizeFontFamily(primaryFamily) is { } family ? family + ", " + fallbackChain : fallbackChain;
 
     /// <summary>
     /// The FontManager's global CJK fallbacks. Avalonia consults FontManagerOptions.FontFallbacks before a
@@ -154,22 +170,37 @@ internal static class ReaderFonts
     }
 
     /// <summary>
-    /// Publishes the UI and reading families for <paramref name="uiLanguage"/> as application resources. The
-    /// Window and reader-body styles bind them dynamically, so a language change re-orders the CJK fallback live.
-    /// Call on the UI thread.
+    /// Publishes the UI, reading and mono families for <paramref name="uiLanguage"/> as application resources, honoring any
+    /// active resolved theme/personal font family above the built-in fallback chains. Call on the UI thread.
     /// </summary>
-    internal static void Apply(Application application, string? uiLanguage) => Apply(application.Resources, uiLanguage);
-
-    internal static void Apply(IResourceDictionary resources, string? uiLanguage)
+    internal static void Apply(Application application, string? uiLanguage)
     {
+        ArgumentNullException.ThrowIfNull(application);
+        TypographyTokens? typography = ThemeRuntime.IsInstalled
+            ? DesignTokenRuntime.Current(application.ActualThemeVariant).Typography
+            : null;
+        Apply(application.Resources, uiLanguage, typography?.UiFontFamily, typography?.ReadingFontFamily, typography?.MonoFontFamily);
+    }
+
+    internal static void Apply(IResourceDictionary resources, string? uiLanguage) =>
+        Apply(resources, uiLanguage, uiFontFamily: null, readingFontFamily: null, monoFontFamily: null);
+
+    internal static void Apply(IResourceDictionary resources, string? uiLanguage,
+        string? uiFontFamily, string? readingFontFamily, string? monoFontFamily)
+    {
+        ArgumentNullException.ThrowIfNull(resources);
         SharedFallbacks.Reorder(uiLanguage);
-        FontFamily ui = new FontFamily(UiFamily(uiLanguage));
-        FontFamily reading = new FontFamily(ReadingFamily(uiLanguage));
-        // FontFamily.Name is only the first family (always Inter), so compare the whole fallback order.
-        if (resources.TryGetValue(UiFamilyResource, out object? current) && current is FontFamily existing
-            && existing.FamilyNames.SequenceEqual(ui.FamilyNames))
+        SetIfChanged(resources, UiFamilyResource, new FontFamily(UiFamily(uiLanguage, uiFontFamily)));
+        SetIfChanged(resources, ReadingFamilyResource, new FontFamily(ReadingFamily(uiLanguage, readingFontFamily)));
+        SetIfChanged(resources, MonoFamilyResource, new FontFamily(MonoFamily(uiLanguage, monoFontFamily)));
+    }
+
+    private static void SetIfChanged(IResourceDictionary resources, string key, FontFamily next)
+    {
+        // FontFamily.Name is only the first family, so compare the whole fallback order before skipping republish.
+        if (resources.TryGetValue(key, out object? current) && current is FontFamily existing
+            && existing.FamilyNames.SequenceEqual(next.FamilyNames))
             return;
-        resources[UiFamilyResource] = ui;
-        resources[ReadingFamilyResource] = reading;
+        resources[key] = next;
     }
 }

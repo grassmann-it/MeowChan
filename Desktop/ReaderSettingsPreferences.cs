@@ -22,6 +22,8 @@ internal static class ReaderSettingsPreferences
         reader.FilenameSearchPageSize = pageLimits.FilenameSearchPageSize;
         reader.MediaHashSearchPageSize = pageLimits.MediaHashSearchPageSize;
         reader.ApplyReaderColorScheme(config.ReaderColorScheme);
+        reader.ReadingFontSizePreference = config.EffectiveReaderFontDip;
+        reader.ReaderLineHeightFactorPreference = config.EffectiveReaderLineHeightFactor;
         reader.ReaderFoldLinesPreference = config.ReaderFoldLines;
         reader.ReaderSpoilerModePreference = Spoilers(config);
         reader.ReaderFindHistoryLimitPreference = config.ReaderFindHistoryLimit;

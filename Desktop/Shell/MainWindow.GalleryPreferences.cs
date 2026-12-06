@@ -30,7 +30,7 @@ public partial class MainWindow
     private Task _galleryPreferenceSave = Task.CompletedTask;
     private Task _galleryPreferenceWrite = Task.CompletedTask;
 
-    private double ReadingFontSize() => _config.ReadingFontSize switch { "Small" => 13, "Large" => 18, _ => 15 };
+    private double ReadingFontSize() => _config.EffectiveReaderFontDip;
 
     private void ApplyGalleryPreferences()
     {

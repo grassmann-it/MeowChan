@@ -12,6 +12,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Theming;
 
 namespace MeowChan;
 
@@ -282,7 +283,7 @@ public partial class SettingsEditor
         Config defaults = source ?? ResetDefaults.Values;
         SelectedTheme = Choice(ThemeChoices, defaults.Theme) ?? ThemeChoices.FirstOrDefault();
         FollowSystemAccent = defaults.FollowSystemAccent;
-        LoadEffectsDraft(defaults);
+        LoadEffectsDraft(defaults, captureBaseline: false);
         LoadWindowMaterialDraft(defaults);
         LoadDesignEffectsDraft(defaults);
         SelectedAnimations = Choice(AnimationsChoices, defaults.Animations) ?? AnimationsChoices.FirstOrDefault();
@@ -299,7 +300,10 @@ public partial class SettingsEditor
         }
         SelectedLanguage = selectedLanguage;
         SelectedWorkspaceMode = Choice(WorkspaceChoices, defaults.WorkspaceMode) ?? WorkspaceChoices.FirstOrDefault();
-        CompactDensity = defaults.CompactDensity;
+        ResetPersonalAppearanceDraft(PersonalAppearanceArea.Shape);
+        if (!ResetPersonalAppearanceDraft(PersonalAppearanceArea.Density))
+            CompactDensity = defaults.CompactDensity;
+        ResetPersonalAppearanceDraft(PersonalAppearanceArea.Font);
         ShrinkWindowForBarebones = defaults.ShrinkWindowForBarebones;
         ResetFooterDraft(source);
         // The header tagline (mode and fixed quip) and the header monitor switch are shown in this section. The monitor switch and the
@@ -315,7 +319,8 @@ public partial class SettingsEditor
     private void ResetReadingMediaDraft(Config? source = null)
     {
         Config defaults = source ?? ResetDefaults.Values;
-        SelectedReadingFontSize = Choice(ReadingFontSizeChoices, defaults.ReadingFontSize);
+        if (!ResetPersonalAppearanceDraft(PersonalAppearanceArea.Reader))
+            SelectedReadingFontSize = Choice(ReadingFontSizeChoices, defaults.ReadingFontSize);
         SelectedReaderPostWidth = Choice(ReaderPostWidthChoices, defaults.ReaderPostWidth);
         SelectVideoDecoding(defaults.VideoHardwareDecoding);
         VideoAutoplay = defaults.VideoAutoplay;

@@ -15,6 +15,7 @@ using Avalonia.Media;
 using Avalonia.Media.Immutable;
 using Avalonia.Media.TextFormatting;
 using MeowChan.Archive;
+using MeowChan.Desktop.Theming;
 
 namespace MeowChan.Desktop;
 
@@ -91,6 +92,16 @@ internal sealed class ReaderBodyTextBlock : SelectableTextBlock
         AvaloniaProperty.RegisterAttached<ReaderBodyTextBlock, Control, int>("FoldThresholdLines", ReaderDisplayLimits.FoldLinesDefault,
             inherits: true, coerce: (_, value) => ReaderDisplayLimits.ClampFoldLines(value));
 
+    internal const double DefaultLineHeightFactor = PersonalAppearance.DefaultReaderLineHeightFactor;
+
+    /// <summary>
+    /// Reader body line-height factor (1.15–1.85; default 1.45). Inherited, so one value set on the post list
+    /// (or reader reference pane) updates every realized and future body live.
+    /// </summary>
+    public static readonly AttachedProperty<double> LineHeightFactorProperty =
+        AvaloniaProperty.RegisterAttached<ReaderBodyTextBlock, Control, double>("LineHeightFactor", DefaultLineHeightFactor,
+            inherits: true, coerce: (_, value) => ClampLineHeightFactor(value));
+
     /// <summary>
     /// The outline of a hidden spoiler: the interactive outline colour of the theme (Light/Dark review 2026-11-13, item 8).
     /// Bound to <c>Workspace.ControlBorder</c> in the constructor, so a theme switch repaints it.
@@ -102,6 +113,12 @@ internal sealed class ReaderBodyTextBlock : SelectableTextBlock
     public static void SetSpoilerMode(Control control, ReaderSpoilerMode value) => control.SetValue(SpoilerModeProperty, value);
     public static int GetFoldThresholdLines(Control control) => control.GetValue(FoldThresholdLinesProperty);
     public static void SetFoldThresholdLines(Control control, int value) => control.SetValue(FoldThresholdLinesProperty, value);
+    public static double GetLineHeightFactor(Control control) => control.GetValue(LineHeightFactorProperty);
+    public static void SetLineHeightFactor(Control control, double value) => control.SetValue(LineHeightFactorProperty, value);
+
+    internal static double ClampLineHeightFactor(double value) => double.IsFinite(value)
+        ? Math.Clamp(value, PersonalAppearance.ReaderLineHeightPercentMinimum / 100d, PersonalAppearance.ReaderLineHeightPercentMaximum / 100d)
+        : DefaultLineHeightFactor;
 
     // Fade of the last lines of a folded body: the surface behind (card, active card or page) shows through.
     private static readonly IBrush FoldFade = new LinearGradientBrush
@@ -309,8 +326,9 @@ internal sealed class ReaderBodyTextBlock : SelectableTextBlock
             }
     }
 
-    // Reading line height follows the reading size (13/15/18 px -> 19/22/26 px), never a fixed gap.
-    internal static double ReadingLineHeight(double fontSize) => Math.Round(fontSize * 1.45);
+    // Reading line height follows the reading size and personal line-height factor (default 1.45: 13/15/18 px -> 19/22/26 px).
+    internal static double ReadingLineHeight(double fontSize) => ReadingLineHeight(fontSize, DefaultLineHeightFactor);
+    internal static double ReadingLineHeight(double fontSize, double factor) => Math.Round(fontSize * ClampLineHeightFactor(factor));
 
     private static readonly FontFamily CodeFont = new("monospace");
     private ReaderBodySegment? _pressedQuote;
@@ -378,7 +396,7 @@ internal sealed class ReaderBodyTextBlock : SelectableTextBlock
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (change.Property == IsTextOnlyProperty || change.Property == FontSizeProperty) UpdateReadingMetrics();
+        if (change.Property == IsTextOnlyProperty || change.Property == FontSizeProperty || change.Property == LineHeightFactorProperty) UpdateReadingMetrics();
         if (change.Property == SpoilerOutlineBrushProperty)
             _spoilerOutlinePen = change.GetNewValue<IBrush?>() is { } outline ? new ImmutablePen(outline.ToImmutable(), 1) : null;
         if (change.Property == DocumentProperty) ShowDocument(change.GetNewValue<ReaderBodyDocument?>());
@@ -395,7 +413,7 @@ internal sealed class ReaderBodyTextBlock : SelectableTextBlock
         // Roughly 80 typical Latin characters at the configured reading size.
         MaxWidth = IsTextOnly ? FontSize * 44 : double.PositiveInfinity;
         HorizontalAlignment = IsTextOnly ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
-        LineHeight = ReadingLineHeight(FontSize);
+        LineHeight = ReadingLineHeight(FontSize, GetValue(LineHeightFactorProperty));
     }
 
     private void ShowDocument(ReaderBodyDocument? document)
@@ -457,6 +475,7 @@ internal sealed class ReaderBodyTextBlock : SelectableTextBlock
             if ((segment.Style & ArchiveTextStyle.Code) != 0)
             {
                 run.FontFamily = CodeFont;
+                run[!TextElement.FontFamilyProperty] = new DynamicResourceExtension(ReaderFonts.MonoFamilyResource);
                 run[!TextElement.BackgroundProperty] = new DynamicResourceExtension("Reader.Code");
             }
             if (segment.IsSpoiler)
