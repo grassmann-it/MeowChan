@@ -100,6 +100,32 @@ public sealed class ClipboardLimitSettingsTests
     }
 
     [Fact]
+    public async Task LoweringTheUrlLimitDoesNotReviveADismissedOfferForUnchangedText()
+    {
+        ClipboardUrlMonitor monitor = new();
+        monitor.SetEnabled(true);
+        monitor.Configure(3, 4 * 1024);
+        string[] urls = [Url + "1", Url + "2", Url + "3"];
+        string text = string.Join('\n', urls);
+        Task Poll(string clipboard) =>
+            monitor.PollAsync(() => true, () => Task.FromResult<string?>(clipboard), Hosts, Classify);
+
+        await Poll(text);
+        Assert.Equal(urls, monitor.Pending);
+        monitor.Dismiss();
+
+        monitor.Configure(1, 4 * 1024);
+        await Poll(text);
+        Assert.Empty(monitor.Pending);
+        Assert.Equal(ClipboardNotice.None, monitor.Notice);
+
+        // The first URL is not banned from a different clipboard text.
+        await Poll(urls[0] + "\n" + urls[2]);
+        Assert.Equal(urls[0], Assert.Single(monitor.Pending));
+        Assert.Equal(ClipboardNotice.UrlsCut, monitor.Notice);
+    }
+
+    [Fact]
     public async Task LateClassificationUnderTheOldLimitCannotReplaceTheNewOffer()
     {
         ClipboardUrlMonitor monitor = new();

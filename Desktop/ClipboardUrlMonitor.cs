@@ -41,6 +41,8 @@ internal sealed class ClipboardUrlMonitor
     private int _ownWritesInProgress;
     private (int Length, string Digest)? _ownText;
     private string? _lastTextHash, _pendingHash, _supportedHostsHash, _startupBaselineTextHash;
+    private string? _lastOfferedTextHash;
+    private (string TextHash, int UrlLimit)? _dismissedOffer;
     internal IReadOnlyList<string> Pending { get; private set; } = Array.Empty<string>();
     /// <summary>Most URLs of one text that are checked (the "Clipboard: URLs checked per read" setting).</summary>
     internal int UrlLimit { get; private set; } = MaximumUrls;
@@ -65,7 +67,7 @@ internal sealed class ClipboardUrlMonitor
         // Recompute a visible size notice, but do not revive a dismissed oversized episode.
         if (Notice == ClipboardNotice.TextTooLong) _oversized = false;
         Notice = ClipboardNotice.None;
-        // Startup and own-write digests, and history of dismissed URL batches, are independent of the limits.
+        // Startup and own-write digests and dismissed offers survive a limits change.
     }
 
     /// <summary>The localized sentence for <see cref="Notice"/>, naming the setting and its page; null when nothing was left out.</summary>
@@ -87,6 +89,8 @@ internal sealed class ClipboardUrlMonitor
         Pending = Array.Empty<string>();
         Notice = ClipboardNotice.None; _oversized = false;
         _pendingHash = _lastTextHash = _startupBaselineTextHash = null;
+        _lastOfferedTextHash = null;
+        _dismissedOffer = null;
         _ownText = null;
         _seen.Clear(); _seenOrder.Clear();
     }
@@ -104,6 +108,8 @@ internal sealed class ClipboardUrlMonitor
             _ownText = text.Length <= MaximumTextLimitKiB * 1024 ? (text.Length, OwnTextDigest(text)) : null;
             _startupBaselinePending = false;
             _startupBaselineTextHash = _lastTextHash = _pendingHash = null;
+            _lastOfferedTextHash = null;
+            _dismissedOffer = null;
             Pending = Array.Empty<string>();
             Notice = ClipboardNotice.None;
             _oversized = false;
@@ -129,10 +135,14 @@ internal sealed class ClipboardUrlMonitor
     internal void Dismiss()
     {
         ++_generation;
-        if (_pendingHash is string hash && _seen.Add(hash))
+        if (_pendingHash is string hash)
         {
-            _seenOrder.Enqueue(hash);
-            if (_seenOrder.Count > 64) _seen.Remove(_seenOrder.Dequeue());
+            if (_lastOfferedTextHash is string textHash) _dismissedOffer = (textHash, UrlLimit);
+            if (_seen.Add(hash))
+            {
+                _seenOrder.Enqueue(hash);
+                if (_seenOrder.Count > 64) _seen.Remove(_seenOrder.Dequeue());
+            }
         }
         // A dismissed notice stays away until the clipboard changes (an oversized text stays "seen" while it stays oversized).
         Pending = Array.Empty<string>(); _pendingHash = null; Notice = ClipboardNotice.None;
@@ -206,12 +216,25 @@ internal sealed class ClipboardUrlMonitor
             if (string.IsNullOrWhiteSpace(text))
             {
                 Pending = Array.Empty<string>(); _pendingHash = _lastTextHash = null; Notice = ClipboardNotice.None;
+                _dismissedOffer = null;
                 return;
             }
             string hash = Hash(text + "\n" + _supportedHostsHash);
             if (hash == _lastTextHash) return;
             // A newer clipboard never leaves an older suggestion actionable during classification.
             Pending = Array.Empty<string>(); _pendingHash = null; Notice = ClipboardNotice.None;
+            string? textHash = null;
+            if (_dismissedOffer is { } dismissed)
+            {
+                textHash = Hash(text);
+                if (textHash != dismissed.TextHash) _dismissedOffer = null;
+                else if (UrlLimit < dismissed.UrlLimit)
+                {
+                    // A lower limit must not revive the offer (or its notice) with a different batch hash.
+                    _lastTextHash = hash;
+                    return;
+                }
+            }
             List<string> accepted = new();
             IReadOnlyList<string> candidates = ExtractCandidates(text, hosts, UrlLimit, TextLimit, out bool truncated);
             foreach (string url in candidates)
@@ -232,6 +255,7 @@ internal sealed class ClipboardUrlMonitor
             string batchHash = Hash(string.Join('\n', accepted));
             if (_seen.Contains(batchHash)) return;
             Pending = Array.AsReadOnly(accepted.ToArray()); _pendingHash = batchHash;
+            _lastOfferedTextHash = textHash ?? Hash(text);
             if (truncated) Notice = ClipboardNotice.UrlsCut;
         }
         catch
