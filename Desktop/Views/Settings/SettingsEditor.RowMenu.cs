@@ -123,6 +123,8 @@ public partial class SettingsEditor
             Number(BooruSearchPagesInput, () => BooruSearchPages, value => BooruSearchPages = value, config => config.BooruSearchPages),
             Number(BooruLocalTagSuggestionCountInput, () => BooruLocalTagSuggestionCount, value => BooruLocalTagSuggestionCount = value, config => config.BooruLocalTagSuggestionCount),
             Number(BooruClosedTabsDepthInput, () => BooruClosedTabsDepth, value => BooruClosedTabsDepth = value, config => config.BooruClosedTabsDepth),
+            Number(BooruTabMinWidthInput, () => BooruTabMinWidth, value => BooruTabMinWidth = value, config => config.BooruTabMinWidth),
+            Number(BooruTabMaxWidthInput, () => BooruTabMaxWidth, value => BooruTabMaxWidth = value, config => config.BooruTabMaxWidth),
             Number(BooruSearchPostsPerPageInput, () => BooruSearchPostsPerPage, value => BooruSearchPostsPerPage = value, config => config.BooruSearchPostsPerPage),
             Number(BooruSavedTabsInput, () => BooruSavedTabs, value => BooruSavedTabs = value, config => config.BooruSavedTabs),
             Number(BooruSavedResultsPerTabInput, () => BooruSavedResultsPerTab, value => BooruSavedResultsPerTab = value, config => config.BooruSavedResultsPerTab),

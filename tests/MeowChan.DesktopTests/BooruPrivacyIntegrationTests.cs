@@ -43,7 +43,7 @@ public sealed class BooruPrivacyIntegrationTests
             ToggleButton toggle = ById<ToggleButton>(page.View.Header, PrivacyAction);
             ContentPresenter presenter = Assert.Single(toggle.GetVisualDescendants().OfType<ContentPresenter>(),
                 descendant => descendant.Name == "PART_ContentPresenter");
-            Assert.Equal("shield", IconButtons.KeyOf(toggle));
+            Assert.Equal("image", IconButtons.KeyOf(toggle));
             Assert.Equal(Colors.Transparent, Assert.IsAssignableFrom<ISolidColorBrush>(presenter.Background).Color);
             ContextGestures.Click(toggle);
             window.MouseMove(new Point(window.ClientSize.Width / 2, window.ClientSize.Height / 2));
@@ -57,7 +57,7 @@ public sealed class BooruPrivacyIntegrationTests
             ContextGestures.KeyStroke(toggle, Key.Space, PhysicalKey.Space);
             Assert.False(content.PreviewPrivacyEnabled);
             Assert.False(toggle.IsChecked);
-            Assert.Equal("shield", IconButtons.KeyOf(toggle));
+            Assert.Equal("image", IconButtons.KeyOf(toggle));
 
             void AssertActive()
             {

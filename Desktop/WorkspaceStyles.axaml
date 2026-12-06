@@ -2290,16 +2290,22 @@
         <Setter Property="Height" Value="{DynamicResource Workspace.Size.Control}" />
         <Setter Property="MinHeight" Value="0" />
         <Setter Property="Padding" Value="8,0,0,0" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="TabControl.booru-page-tabs TabItem.booru-tab-drop-target">
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
+    </Style>
+    <Style Selector="TabControl.booru-page-tabs TabItem.booru-tab-clipped">
+        <Setter Property="Opacity" Value="0" />
+        <Setter Property="IsHitTestVisible" Value="False" />
     </Style>
     <Style Selector="TabItem.booru-add-tab">
+        <Setter Property="Padding" Value="0" />
         <Setter Property="Template">
             <ControlTemplate>
                 <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Header}" />
             </ControlTemplate>
         </Setter>
-    </Style>
-    <Style Selector="Button.booru-add-tab-button">
-        <Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Nav}" />
     </Style>
     <Style Selector="Button.booru-tab-close, Button.booru-pager-button">
         <Setter Property="Padding" Value="0" />
@@ -2307,8 +2313,9 @@
         <Setter Property="HorizontalContentAlignment" Value="Center" /><Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
     <Style Selector="Button.booru-tab-close">
-        <Setter Property="MinWidth" Value="{DynamicResource Workspace.Layout.ControlHeight.Compact}" />
-        <Setter Property="MinHeight" Value="{DynamicResource Workspace.Layout.ControlHeight.Compact}" />
+        <Setter Property="Width" Value="{DynamicResource Workspace.Layout.ControlHeight.Compact}" />
+        <Setter Property="Height" Value="{DynamicResource Workspace.Layout.ControlHeight.Compact}" />
+        <Setter Property="MinWidth" Value="0" /><Setter Property="MinHeight" Value="0" />
     </Style>
     <Style Selector="Button.booru-pager-button">
         <Setter Property="Width" Value="{StaticResource Workspace.Size.ControlCompact}" />

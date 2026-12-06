@@ -27,6 +27,7 @@ internal sealed class ContextMenuHost : IDisposable
     private readonly Func<Control>? _resolveOrigin;
     private readonly Func<object?, bool>? _acceptSource;
     private readonly bool _toggle;
+    private readonly PlacementMode _placement;
     private readonly Button? _toggleAnchor;
     private readonly bool _allowNativeContextKey;
     private Control? _openOn;
@@ -44,10 +45,13 @@ internal sealed class ContextMenuHost : IDisposable
     /// <param name="toggle">Whether explicit activations toggle a button menu on the same anchor.</param>
     /// <param name="allowNativeContextKey">Whether the origin owns the menu gesture even when it is normally a native input.</param>
     /// <param name="toggleAnchor">A separate toggle button for the origin's menu, such as a button inside a card.</param>
+    /// <param name="placement">Placement for keyboard activation and button menus, relative to their anchor.</param>
     internal ContextMenuHost(Control origin, Func<ContextMenuBuilder?> compose, Action? fallbackFocus = null, Func<Control>? resolveOrigin = null,
-        Func<object?, bool>? acceptSource = null, bool toggle = false, bool allowNativeContextKey = false, Button? toggleAnchor = null)
+        Func<object?, bool>? acceptSource = null, bool toggle = false, bool allowNativeContextKey = false, Button? toggleAnchor = null,
+        PlacementMode placement = PlacementMode.BottomEdgeAlignedLeft)
     {
         _toggle = toggle;
+        _placement = placement;
         _toggleAnchor = toggleAnchor;
         _allowNativeContextKey = allowNativeContextKey;
         _resolveOrigin = resolveOrigin;
@@ -142,7 +146,7 @@ internal sealed class ContextMenuHost : IDisposable
         object? previousFocus = TopLevel.GetTopLevel(origin)?.FocusManager?.GetFocusedElement();
         if (!atPointer)
         {
-            menu.Placement = PlacementMode.BottomEdgeAlignedLeft;
+            menu.Placement = _placement;
             if (_toggleAnchor is not null) menu.PlacementTarget = _toggleAnchor;
         }
         _menu = menu;

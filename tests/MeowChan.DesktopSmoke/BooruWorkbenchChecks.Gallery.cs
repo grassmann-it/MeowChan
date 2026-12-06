@@ -405,7 +405,7 @@ internal static partial class BooruWorkbenchChecks
             await Program.WaitUntilAsync(() => Math.Abs(window.ClientSize.Width - 1920) <= 1);
             await SettleAsync(window);
             Require(strip.Viewport.Width > 200 && SearchLayoutBounds(add, window).Right < window.ClientSize.Width,
-                "The wider tab strip displaced the fixed add button.");
+                "The wider tab strip displaced the trailing add button.");
             window.Width = 760;
             await Program.WaitUntilAsync(() => Math.Abs(window.ClientSize.Width - 760) <= 1);
             await SettleAsync(window);

@@ -16,6 +16,7 @@ namespace MeowChan.Desktop.Booru;
 internal sealed partial class BooruWorkbenchView
 {
     private readonly Button _more = new() { Name = "BooruMore", IsVisible = false };
+    private readonly Button _contentRules = new() { Name = "BooruContentSettings", IsVisible = false };
     private readonly List<Button> _resultWorkViewButtons = new();
     private readonly List<ResultActions> _resultActions = new();
     private readonly List<Button> _watcherWorkViewActions = new();
@@ -54,26 +55,15 @@ internal sealed partial class BooruWorkbenchView
         WorkViewElement.SetId(_storageHost, "booru.catalog.usage");
         PopupToggle.Prepare(_more);
         _more.Focusable = true;
-        _pageMenu = new ContextMenuHost(_more, ComposePageMenu, toggle: true);
-        _more.Click += (_, _) =>
+        _pageMenu = new ContextMenuHost(_more, BuildPageMenu, toggle: true, placement: PlacementMode.BottomEdgeAlignedRight);
+        _more.Click += (_, _) => _pageMenu.Activate();
+        AutomationProperties.SetAutomationId(_contentRules, _contentRules.Name);
+        _contentRules.Click += (_, _) =>
         {
-            ContextMenuEntry[] actions = PageMenuActions();
-            if (actions.Length == 1 && actions[0].Invoke != null)
-                WorkViewMoreSurface.Open(_more, WorkViewMoreSurface.Entries(BuildPageMenu()!.ToModel()));
-            else if (actions.Length > 0) _pageMenu.Activate();
+            if (!_closed && _contentRules.IsEffectivelyVisible && _contentRules.IsEffectivelyEnabled
+                && _model.Services.Content is not null) EditContent?.Invoke();
         };
         _workViewRegistered = true;
-    }
-
-    private ContextMenuEntry[] PageMenuActions() => BuildPageMenu()?.ToModel().Entries
-        .Where(entry => entry.Invoke != null || entry.Children is { Count: > 0 }).ToArray() ?? [];
-
-    private ContextMenuBuilder? ComposePageMenu()
-    {
-        ContextMenuBuilder? builder = BuildPageMenu();
-        if (builder?.ToModel().Entries.ToArray() is [ContextMenuEntry { Children: { Count: > 0 } children } entry])
-            return new ContextMenuBuilder().Named(entry.Label).Append(ContextMenuBuilder.BuildItems(new ContextMenuModel(children)).ToArray());
-        return builder;
     }
 
     private ContextMenuBuilder? BuildPageMenu()
@@ -85,10 +75,6 @@ internal sealed partial class BooruWorkbenchView
         bool Current() => !_closed && IsEffectivelyVisible && Header.IsEffectivelyEnabled
             && ReferenceEquals(tab, _tabs.SelectedItem) && ReferenceEquals(snapshot, _model.Services.Content?.Snapshot);
         ContextMenuBuilder menu = new ContextMenuBuilder().Named(AutomationProperties.GetName(_more) ?? TitleText);
-        if (content is not null && EditContent is not null)
-            menu.Command("rules.edit-scope", () => EditContent?.Invoke(),
-                label: Texts.T("booru.content.title"), entryId: "BooruContentSettings", showShortcut: false,
-                availableWhen: () => Current() && ReferenceEquals(content, _model.Services.Content) && EditContent is not null);
         if (IsSearchItem(tab) && _renderedSearchAccount is { } account)
         {
             bool AccountCurrent() => Current() && ReferenceEquals(account.View, _model.Search.View)
@@ -130,21 +116,12 @@ internal sealed partial class BooruWorkbenchView
         foreach (Button button in _resultWorkViewButtons.Concat(_sidebarWorkViewButtons).Concat(_watcherWorkViewActions))
             WorkViewGate.Apply(button, _workView, WorkViewElement.GetStateVisible(button));
 
-        ContextMenuEntry[] actions = PageMenuActions();
-        if (actions is [ContextMenuEntry action])
-        {
-            if (action.Invoke != null)
-                WorkViewMoreSurface.Configure(_more, WorkViewMoreSurface.Entries(new ContextMenuModel([actions])));
-            else
-                WorkViewMoreSurface.Configure(_more, [new(0, null, () => action.Label, () => { }, () => action.Available, "sliders")]);
-        }
-        else
-        {
-            _more.IsVisible = actions.Length > 0;
-            _more.IsEnabled = true;
-            WorkViewMoreSurface.Apply(_more, ActionToolBar.OverflowAccessibleName(actions.Length));
-        }
-        if (actions.Length < 2) _pageMenu.Close();
+        _contentRules.IsVisible = _model.Services.Content is not null && EditContent is not null;
+        IconButtons.Apply(_contentRules, "shield", Texts.T("booru.content.title"));
+        int actions = BuildPageMenu()?.ToModel().Entries.Count(entry => entry.Invoke != null || entry.Children is { Count: > 0 }) ?? 0;
+        _more.IsVisible = actions > 0;
+        WorkViewMoreSurface.Apply(_more, ActionToolBar.OverflowAccessibleName(actions));
+        if (actions == 0) _pageMenu.Close();
     }
 
     private void DismissActionMenus()

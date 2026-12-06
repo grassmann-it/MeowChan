@@ -42,7 +42,7 @@ internal sealed partial class BooruWorkbenchView
     private readonly StackPanel _pagerRow = new() { Name = "BooruPagerRow", Spacing = WorkspaceMetrics.Space8 };
     private readonly Button _position = new() { Name = "BooruResultPosition" };
     private readonly TextBlock _singlePostPosition = new() { Classes = { "workspace-meta", "tnum" }, VerticalAlignment = VerticalAlignment.Center };
-    private readonly ToolbarLabel _positionLabel = new("chevron-down", 14, iconAfterLabel: true);
+    private readonly ToolbarLabel _positionLabel = new(WorkspaceIcons.ChevronDown, iconAfterLabel: true);
     private readonly Button _previousResultPage = new() { Name = "BooruPreviousPageInFlyout" };
     private readonly Button _nextResultPage = new() { Name = "BooruNextPageInFlyout" };
     private readonly TextBlock _pageRange = new() { Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap };

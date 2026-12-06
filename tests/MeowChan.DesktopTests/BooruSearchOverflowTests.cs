@@ -35,7 +35,10 @@ public sealed class BooruSearchOverflowTests
         TextBox input = Find<TextBox>(page, BooruWorkbenchView.InputName);
         Button submit = Find<Button>(page, BooruWorkbenchView.SubmitName);
         Button filter = Find<Button>(page, BooruWorkbenchView.SearchOverflowName);
-        Assert.InRange(input.Bounds.Width, 160, 512);
+        Control row = Find<Control>(page, "BooruSearchToolbar");
+        Assert.True(input.Bounds.Width >= 160);
+        Assert.InRange(InWindow(row).Right - InWindow(filter).Right, -1, 1);
+        Assert.InRange(InWindow(submit).Left - InWindow(input).Right, 5, 7);
         Assert.InRange(InWindow(filter).Left - InWindow(submit).Right, 5, 7);
         Assert.InRange(Math.Abs(InWindow(filter).Center.Y - InWindow(submit).Center.Y), 0, 1);
         Assert.True(filter.Focusable && filter.IsTabStop);
@@ -143,7 +146,7 @@ public sealed class BooruSearchOverflowTests
         Assert.Empty(harness.Search.Searches);
         wideMenu.Hide();
 
-        BooruReviewTestPlatform.Resize(window, 800);
+        BooruReviewTestPlatform.Resize(window, 420);
         Assert.False(mode.IsEffectivelyVisible);
         Assert.InRange(input.Bounds.Width, 160, 512);
         Assert.Equal(Texts.T("booru.ui.input.placeholder.post"), input.PlaceholderText);

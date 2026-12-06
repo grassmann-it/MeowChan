@@ -37,7 +37,8 @@ internal sealed partial class BooruWorkbenchView
 
     private void OnPreviewPrivacyKey(object? sender, KeyEventArgs e)
     {
-        if (e.Handled || !_previewPrivacyButton.IsEffectivelyVisible || ShortcutServiceCapturing()
+        if (e.Handled || !_previewPrivacyButton.IsEffectivelyVisible || !_previewPrivacyButton.IsEffectivelyEnabled
+            || ShortcutServiceCapturing()
             || CommandRouter.IsNativeInput(e.Source, e.Key) || !CommandRouter.IsRoutingContextActive(this, e.Source)
             || !ShortcutService.Current.Matches(e, PreviewPrivacyCommand, "booru")) return;
         e.Handled = true;

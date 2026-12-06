@@ -120,21 +120,11 @@ internal sealed partial class BooruWorkbenchView
         AutomationProperties.SetAutomationId(_downloadAll, DownloadAllName);
         AutomationProperties.SetAutomationId(_downloadPage, DownloadPageName);
         AutomationProperties.SetAutomationId(_bulkHost, BulkStatusName);
+        AutomationProperties.SetAccessibilityView(_addTab, AccessibilityView.Raw);
         _tabs.Items.Add(_addTab);
         ViewportToolTip.OpenAbove(_newTabButton);
         _newTabButton.Click += (_, _) => OpenNewSearchTab();
-        _tabs.SizeChanged += (_, e) => { if (e.WidthChanged) QueueActiveTabReveal(); };
-        _tabs.TemplateApplied += (_, e) =>
-        {
-            if (e.NameScope.Find<ScrollViewer>("BooruTabStrip") is not { } strip) return;
-            strip.AddHandler(PointerWheelChangedEvent, (_, wheel) =>
-            {
-                if (wheel.Handled || wheel.KeyModifiers != KeyModifiers.None || strip.Extent.Width <= strip.Viewport.Width) return;
-                double direction = wheel.Delta.X == 0 ? wheel.Delta.Y : wheel.Delta.X;
-                strip.Offset = new Vector(strip.Offset.X - direction * WorkspaceTokens.Space(32), 0);
-                wheel.Handled = true;
-            }, RoutingStrategies.Tunnel);
-        };
+        InitializeTabStrip();
         _watcherHeader = MakeClosableHeader(_watchersTab, CloseWatchers, CloseWatchersName);
         _searchTabs.Changed += SyncSearchTabs;
         _tabs.SelectionChanged += OnTabsSelectionChanged;
@@ -146,7 +136,9 @@ internal sealed partial class BooruWorkbenchView
 
     private void OnTabPointerPressed(object? sender, PointerPressedEventArgs e)
     {
+        BeginTabDrag(e);
         TabItem? target = MiddleClickTracker.IsPress(e, _tabs) ? ClosableTabAt(e.Source) : null;
+        if (target is not null) CancelTabDrag();
         _tabMiddleClick.Pressed(target);
         _backgroundTabFocus = target is { IsSelected: false } ? TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() : null;
         if (target is not null) e.Handled = true;
@@ -154,12 +146,11 @@ internal sealed partial class BooruWorkbenchView
 
     private void OnTabPointerReleased(object? sender, PointerReleasedEventArgs e)
     {
+        if (CompleteTabDrag(e)) return;
         if (_closed || !MiddleClickTracker.IsRelease(e)) return;
         IInputElement? focus = _backgroundTabFocus;
         _backgroundTabFocus = null;
-        TabItem? tab = ClosableTabAt(e.Source);
-        // The release can still be routed to the pressed header through pointer capture.
-        if (tab is null || !new Rect(tab.Bounds.Size).Contains(e.GetPosition(tab))) tab = null;
+        TabItem? tab = ClosableTabAt(MiddleClickTracker.HitAt(e, _tabs));
         if (!_tabMiddleClick.Released(tab)) return;
         e.Handled = true;
         if (tab?.Tag is int id) CloseSearchTab(id);
@@ -836,11 +827,14 @@ internal sealed partial class BooruWorkbenchView
 
     private TabHeader MakeClosableHeader(TabItem item, Action closeTab, string? closeName = null)
     {
-        TextBlock title = new() { MaxWidth = 56, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+        TextBlock title = new()
+        {
+            MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center
+        };
         closeName ??= CloseSearchTabName;
         Button close = new() { Name = closeName, Focusable = false, IsTabStop = false, Classes = { "ghost", "booru-tab-close" } };
         AutomationProperties.SetAutomationId(close, closeName);
-        close.AttachedToVisualTree += (_, _) => { if (close.Content is not Control) close.Content = CommandBindings.NamedIcon("x", 12); };
+        close.Content = WorkspaceIcons.Create(WorkspaceIcons.CloseSmall);
         close.Click += (_, e) => { e.Handled = true; closeTab(); };
         ContentControl draft = new()
         {
@@ -849,17 +843,15 @@ internal sealed partial class BooruWorkbenchView
         AutomationProperties.SetAutomationId(draft, TabDraftMarkerName);
         AutomationProperties.SetAccessibilityView(draft, AccessibilityView.Raw);
         draft.AttachedToVisualTree += (_, _) => draft.Content ??= CommandBindings.NamedIcon("edit-2", 12);
-        StackPanel header = new() { Orientation = Orientation.Horizontal, Spacing = WorkspaceTokens.Space(4), Children = { title, draft, close } };
+        Grid header = new() { ColumnDefinitions = new("*,Auto,Auto"), Children = { title, draft, close } };
+        Grid.SetColumn(draft, 1);
+        Grid.SetColumn(close, 2);
+        draft.Margin = new Thickness(WorkspaceTokens.Space(4), 0);
         item.Header = header;
+        ApplyTabWidth(item);
         item.SizeChanged += (_, e) => { if (e.WidthChanged && item.IsSelected) QueueActiveTabReveal(); };
         return new TabHeader(title, close, draft);
     }
-
-    private void QueueActiveTabReveal() => Dispatcher.UIThread.Post(() =>
-    {
-        if (_closed || _tabs.SelectedItem is not TabItem { IsEffectivelyVisible: true } item) return;
-        item.BringIntoView();
-    }, DispatcherPriority.Loaded);
 
     internal bool TryCloseActiveTab(KeyEventArgs e)
     {
@@ -883,8 +875,9 @@ internal sealed partial class BooruWorkbenchView
         if (wasActive && IsSearchItem(_tabs.SelectedItem)) QueueSearchInputFocus(tabs.ActiveId);
     }
 
-    private static void RenderTabHeader(TabItem item, TabHeader header, string title, BooruSearchView? search = null)
+    private void RenderTabHeader(TabItem item, TabHeader header, string title, BooruSearchView? search = null)
     {
+        ApplyTabWidth(item);
         header.Title.Text = title;
         string accessibleTitle = search is { ProviderId: AIBooruSource.Id or "safebooruorg" or "gelbooru"
             or "konachan" or "yandere" or DerpibooruRules.SourceId }
@@ -931,12 +924,13 @@ internal sealed partial class BooruWorkbenchView
         int activeWatchers = buttonWatchers.Rows.Count(row => row.Watcher.Status is not (BooruWatcherStatus.Paused or BooruWatcherStatus.Removed));
         string watchersLabel = Texts.Count("booru.ui.tab.watchers", activeWatchers);
         string watchersTip = Texts.Count("booru.tabs.watchersTip", activeWatchers);
-        _openWatchers.IsVisible = _model.Search.SupportsWatchers(view);
+        _openWatchers.IsVisible = IsWatchersTabSelected || _model.Search.SupportsWatchers(view);
         _watcherLabel.Text = watchersLabel;
         AutomationProperties.SetName(_openWatchers, watchersLabel);
         AutomationProperties.SetHelpText(_openWatchers, watchersTip);
         ToolTip.SetTip(_openWatchers, watchersTip);
         RenderTabLimitNotice();
+        RenderTabScrollButtons();
         string newTabName = Texts.T("booru.tabs.new");
         IconButtons.Apply(_newTabButton, "plus", newTabName);
         ToolTip.SetTip(_newTabButton, AddSearchShortcut(newTabName, NewSearchTabCommand));

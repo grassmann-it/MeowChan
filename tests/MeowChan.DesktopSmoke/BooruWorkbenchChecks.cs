@@ -765,7 +765,7 @@ internal static partial class BooruWorkbenchChecks
             MenuFlyout menu = (MenuFlyout)overflow.Flyout!;
             foreach ((string nextLanguage, bool post, int narrowWidth) in new[]
             {
-                ("en", false, 800), ("de", false, 800), ("ru", true, 640)
+                ("en", false, 800), ("de", false, 800), ("ru", true, 420)
             })
             {
                 Texts.SetLanguage(nextLanguage);
@@ -778,16 +778,17 @@ internal static partial class BooruWorkbenchChecks
                 foreach (int requestedWidth in new[] { 1920, narrowWidth, 1920 })
                 {
                     await ResizeAsync(requestedWidth);
-                    bool wide = requestedWidth == 1920;
+                    bool showMode = requestedWidth >= 800;
                     Rect inputBounds = SearchLayoutBounds(input, window);
                     Rect submitBounds = SearchLayoutBounds(submit, window);
                     Rect filterBounds = SearchLayoutBounds(overflow, window);
                     Rect rowBounds = SearchLayoutBounds(row, window).Inflate(1);
                     string measured = $"{nextLanguage}/{requestedWidth}: input={inputBounds}, search={submitBounds}, filter={filterBounds}";
-                    Require(input.IsEffectivelyVisible && inputBounds.Width is >= 160 and <= 512
+                    Require(input.IsEffectivelyVisible && inputBounds.Width >= 160
                         && submit.IsEffectivelyEnabled && AutomationProperties.GetName(submit) == Texts.T(submitKey)
-                        && mode.IsEffectivelyVisible == wide && !alternate.IsEffectivelyVisible, measured);
+                        && mode.IsEffectivelyVisible == showMode && !alternate.IsEffectivelyVisible, measured);
                     Require(rowBounds.Contains(inputBounds) && rowBounds.Contains(submitBounds) && rowBounds.Contains(filterBounds)
+                        && Math.Abs(rowBounds.Right - 1 - filterBounds.Right) <= 1
                         && Math.Abs(submitBounds.Left - inputBounds.Right - 6) <= 1
                         && Math.Abs(filterBounds.Left - submitBounds.Right - 6) <= 1
                         && Math.Abs(submitBounds.Center.Y - inputBounds.Center.Y) <= 1
@@ -795,7 +796,7 @@ internal static partial class BooruWorkbenchChecks
                     Require(overflow.Focus(NavigationMethod.Tab), "The filter cannot take focus.");
                     menu.ShowAt(overflow);
                     await Program.WaitUntilAsync(() => menu.IsOpen);
-                    Require(menu.Items.OfType<MenuItem>().Any(item => Equals(item.Header, Texts.T(modeKey))) == !wide,
+                    Require(menu.Items.OfType<MenuItem>().Any(item => Equals(item.Header, Texts.T(modeKey))) == !showMode,
                         "The mode must appear in the filter when its picker is hidden.");
                     menu.Hide();
                     if (pass == 0) wideWidth = inputBounds.Width;

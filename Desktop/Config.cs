@@ -2968,6 +2968,8 @@ namespace MeowChan
                 BooruTabSourcePrefixes = new(BooruTabSourcePrefixes, StringComparer.Ordinal),
                 WhatsNewSeenVersion = WhatsNewSeenVersion,
                 BooruClosedTabsDepth = BooruClosedTabsDepth,
+                BooruTabMinWidth = BooruTabMinWidth,
+                BooruTabMaxWidth = BooruTabMaxWidth,
                 BooruSavedTabs = BooruSavedTabs,
                 BooruMd5BatchEnabled = BooruMd5BatchEnabled,
                 BooruSavedResultsPerTab = BooruSavedResultsPerTab,

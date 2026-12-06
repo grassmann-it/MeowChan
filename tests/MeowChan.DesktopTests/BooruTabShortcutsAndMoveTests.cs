@@ -1,7 +1,10 @@
 using System.Text.Json;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan;
@@ -286,6 +289,78 @@ public sealed class BooruTabShortcutsAndMoveTests
             }
         }
     });
+
+    [Fact]
+    public void DragMovesTheTabAndSwitchingStillRestoresItsSourceModeAndInput() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruUiHarness harness = new();
+        FakeBooruSearchPort other = new() { ProviderId = "konachan", ProviderName = "Konachan" };
+        BooruWorkbenchServices alternate = new(other, harness.Queue, harness.Watchers, harness.Previews, harness.Clock);
+        using BooruPage page = new(harness.Services, [harness.Services, alternate]);
+        BooruWorkbenchView view = page.View;
+        Window window = new() { Content = page, Width = 1280, Height = 620 };
+        try
+        {
+            window.Show();
+            window.Activate();
+            Assert.True(view.TryShowQueryInNewTab("cat"));
+            int first = Assert.IsType<int>(view.SearchTabs.ActiveId);
+            Assert.True(view.TryShowQueryInNewTab("dog"));
+            int second = Assert.IsType<int>(view.SearchTabs.ActiveId);
+            Assert.True(view.TryShowQueryInNewTab("101", other));
+            int third = Assert.IsType<int>(view.SearchTabs.ActiveId);
+            page.Model.Search.SetMode(BooruInputMode.Post);
+            ContextGestures.Settle(window);
+
+            TabItem Tab(int id) => Assert.Single(view.Tabs.Items.OfType<TabItem>(), tab => Equals(tab.Tag, id));
+            Point TitlePoint(TabItem tab, double inset) => tab.TranslatePoint(new Point(inset, tab.Bounds.Height / 2), window)!.Value;
+            Point start = TitlePoint(Tab(first), 18);
+            Point end = TitlePoint(Tab(third), Tab(third).Bounds.Width / 2 + 5);
+            window.MouseDown(start, MouseButton.Left);
+            window.MouseMove(end, RawInputModifiers.LeftMouseButton);
+            window.MouseUp(end, MouseButton.Left);
+            ContextGestures.Settle(window);
+
+            Assert.Equal([second, third, first], view.SearchTabs.Ids);
+            Assert.Equal([second, third, first], view.Tabs.Items.OfType<TabItem>()
+                .Where(tab => tab.Tag is int).Select(tab => (int)tab.Tag!));
+            view.Tabs.SelectedItem = Tab(third);
+            ContextGestures.Settle(window);
+            Assert.Equal(other.ProviderId, page.Model.Search.View.ProviderId);
+            Assert.Equal(BooruInputMode.Post, page.Model.Search.View.Mode);
+            TextBox input = Assert.Single(page.GetVisualDescendants().OfType<TextBox>(), control => control.Name == BooruWorkbenchView.InputName);
+            Assert.Equal("101", input.Text);
+            view.Tabs.SelectedItem = Tab(first);
+            ContextGestures.Settle(window);
+            Assert.Equal(harness.Search.ProviderId, page.Model.Search.View.ProviderId);
+            Assert.Equal(BooruInputMode.Tags, page.Model.Search.View.Mode);
+            Assert.Equal("cat", input.Text);
+            Assert.Equal(0, harness.ProviderRequests + other.Requests);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public void TabWidthSettingsValidateAndSurviveConfigCopiesAndTransfer()
+    {
+        Config source = new() { BooruTabMinWidth = 130, BooruTabMaxWidth = 190 };
+        source.Validate();
+        Assert.Throws<ArgumentOutOfRangeException>(() => new Config { BooruTabMinWidth = 220, BooruTabMaxWidth = 190 }.Validate());
+        Assert.Throws<ArgumentOutOfRangeException>(() => new Config { BooruTabMinWidth = 20 }.Validate());
+        Assert.Throws<ArgumentOutOfRangeException>(() => new Config { BooruTabMaxWidth = 800 }.Validate());
+
+        Config normalized = JsonSerializer.Deserialize("""{"BooruTabMinWidth":700,"BooruTabMaxWidth":150}""", ConfigJsonContext.Default.Config)!;
+        Assert.Equal((150, 150), (normalized.BooruTabMinWidth, normalized.BooruTabMaxWidth));
+        Config copied = new();
+        copied.CopyFrom(source);
+        Config settingsCopy = new();
+        settingsCopy.CopySettingsFieldsFrom(source);
+        Config transferred = JsonSerializer.Deserialize(SettingsTransfer.Export(source, "1.2.0").ToJsonString(),
+            ConfigJsonContext.Default.Config)!;
+        Assert.All(new[] { source.Clone(), copied, settingsCopy, transferred },
+            config => Assert.Equal((130, 190), (config.BooruTabMinWidth, config.BooruTabMaxWidth)));
+    }
 
     [Fact]
     public void ClosedTabsDepthConfigValidatesNormalizesClonesCopiesAndTransfers()
