@@ -11,6 +11,4 @@ public partial class Config
         get => _windowBorderColor;
         set => _windowBorderColor = WindowBorderColorPreference.Normalize(value);
     }
-
-    public bool DisableEffectsOnBatteryOrRemoteDesktop { get; set; } = true;
 }

@@ -27,19 +27,31 @@ public partial class SettingsEditor
     public SettingsChoice? SelectedUiFont
     {
         get => _selectedUiFont;
-        set => SetField(ref _selectedUiFont, value, nameof(SelectedUiFont));
+        set
+        {
+            SetField(ref _selectedUiFont, value, nameof(SelectedUiFont));
+            Raise([nameof(CanResetPersonalFont)]);
+        }
     }
 
     public SettingsChoice? SelectedReadingFont
     {
         get => _selectedReadingFont;
-        set => SetField(ref _selectedReadingFont, value, nameof(SelectedReadingFont));
+        set
+        {
+            SetField(ref _selectedReadingFont, value, nameof(SelectedReadingFont));
+            Raise([nameof(CanResetPersonalFont)]);
+        }
     }
 
     public SettingsChoice? SelectedMonoFont
     {
         get => _selectedMonoFont;
-        set => SetField(ref _selectedMonoFont, value, nameof(SelectedMonoFont));
+        set
+        {
+            SetField(ref _selectedMonoFont, value, nameof(SelectedMonoFont));
+            Raise([nameof(CanResetPersonalFont)]);
+        }
     }
 
     public string UiFontLabel => Texts.T("settings.font.ui");
@@ -80,15 +92,15 @@ public partial class SettingsEditor
 
     private void RebuildFontChoices(string ui, string reading, string mono)
     {
-        UiFontChoices = BuildFontChoices(ui);
-        ReadingFontChoices = BuildFontChoices(reading);
-        MonoFontChoices = BuildFontChoices(mono);
-        Raise([nameof(UiFontChoices), nameof(ReadingFontChoices), nameof(MonoFontChoices)]);
         // Rebuilding the lists re-selects the same values as new items; that is not a user edit and must not mark the draft dirty.
         bool wasRefreshing = _refreshingLanguageLabels;
         _refreshingLanguageLabels = true;
         try
         {
+            UiFontChoices = BuildFontChoices(ui);
+            ReadingFontChoices = BuildFontChoices(reading);
+            MonoFontChoices = BuildFontChoices(mono);
+            Raise([nameof(UiFontChoices), nameof(ReadingFontChoices), nameof(MonoFontChoices)]);
             SelectedUiFont = Choice(UiFontChoices, ui);
             SelectedReadingFont = Choice(ReadingFontChoices, reading);
             SelectedMonoFont = Choice(MonoFontChoices, mono);
@@ -119,15 +131,20 @@ public partial class SettingsEditor
         return choices;
     }
 
-    private void ApplyFontPickerDraft(Config candidate)
+    private void ResetFontPickerDraft()
     {
-        candidate.PersonalAppearance = candidate.PersonalAppearance with
-        {
-            UiFontFamily = FontOverride(SelectedUiFont, _loadedUiFont, candidate.PersonalAppearance.UiFontFamily),
-            ReadingFontFamily = FontOverride(SelectedReadingFont, _loadedReadingFont, candidate.PersonalAppearance.ReadingFontFamily),
-            MonoFontFamily = FontOverride(SelectedMonoFont, _loadedMonoFont, candidate.PersonalAppearance.MonoFontFamily)
-        };
+        _loadedUiFont = _loadedReadingFont = _loadedMonoFont = string.Empty;
+        SelectedUiFont = Choice(UiFontChoices, _loadedUiFont);
+        SelectedReadingFont = Choice(ReadingFontChoices, _loadedReadingFont);
+        SelectedMonoFont = Choice(MonoFontChoices, _loadedMonoFont);
     }
+
+    private PersonalAppearance WithFontPickerDraft(PersonalAppearance appearance) => appearance with
+    {
+        UiFontFamily = FontOverride(SelectedUiFont, _loadedUiFont, appearance.UiFontFamily),
+        ReadingFontFamily = FontOverride(SelectedReadingFont, _loadedReadingFont, appearance.ReadingFontFamily),
+        MonoFontFamily = FontOverride(SelectedMonoFont, _loadedMonoFont, appearance.MonoFontFamily)
+    };
 
     // An untouched picker keeps whatever another surface (import, theme studio) wrote since the dialog opened.
     private static string? FontOverride(SettingsChoice? selected, string loaded, string? saved)

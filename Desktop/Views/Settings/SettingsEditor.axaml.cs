@@ -402,6 +402,7 @@ namespace MeowChan
             RefreshChoices(config.Theme, config.WorkspaceMode, config.Language);
             InitializeAccentColorPicker();
             DataContext = this;
+            InitializePersonalAppearanceInputs();
             ApplyCommandIcons();
             InitializeSectionNavigation();
             InitializeSearch();
@@ -860,7 +861,7 @@ namespace MeowChan
                 if (_selectedReadingFontSize == value) return;
                 SetField(ref _selectedReadingFontSize, value, nameof(SelectedReadingFontSize));
                 if (!_syncingPersonalAppearanceDraft && !_refreshingLanguageLabels && value != null)
-                    OnReadingFontSizeDraftEdited();
+                    OnReadingFontSizeDraftEdited(value.Value);
             }
         }
         public SettingsChoice? SelectedReaderPostWidth
@@ -1500,7 +1501,8 @@ namespace MeowChan
             string theme = SelectedTheme?.Value ?? _config.Theme;
             string mode = SelectedWorkspaceMode?.Value ?? _config.WorkspaceMode;
             string language = SelectedLanguage?.Code ?? _config.Language;
-            string? readingFontSize = SelectedReadingFontSize?.Value ?? ThemeCustomization.EffectiveReadingFontSizeChoice(_config.ReadingFontSize, PersonalAppearanceDraft.ReaderFontDip);
+            string? readingFontSize = SelectedReadingFontSize?.Value ?? ThemeCustomization.EffectiveReadingFontSizeChoice(
+                PendingImportedReadingFontSize ?? _config.ReadingFontSize, PersonalAppearanceDraft.ReaderFontDip);
             string animations = SelectedAnimations?.Value ?? _config.Animations;
             string statsHeaderGraph = SelectedStatsHeaderGraph?.Value ?? _config.StatsHeaderGraph;
             string readerPostWidth = SelectedReaderPostWidth?.Value ?? _config.ReaderPostWidth;
@@ -1577,7 +1579,7 @@ namespace MeowChan
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(LanguageChoices)));
             SelectedAnimations = AnimationsChoices.First(item => item.Value == MeowChan.Desktop.Motion.MotionPolicy.NormalizeSetting(animations ?? _config.Animations));
             string? effectiveReadingFontSize = readingFontSize
-                ?? ThemeCustomization.EffectiveReadingFontSizeChoice(_config.ReadingFontSize, PersonalAppearanceDraft.ReaderFontDip);
+                ?? ThemeCustomization.EffectiveReadingFontSizeChoice(PendingImportedReadingFontSize ?? _config.ReadingFontSize, PersonalAppearanceDraft.ReaderFontDip);
             SetReadingFontSizeChoiceWithoutDraftEdit(effectiveReadingFontSize == null
                 ? null
                 : Choice(ReadingFontSizeChoices, effectiveReadingFontSize));
@@ -1720,19 +1722,20 @@ namespace MeowChan
                 candidate.Theme = SelectedTheme?.Value ?? _config.Theme;
                 candidate.IconPreference = SelectedIconPack?.Value ?? _config.IconPreference;
                 candidate.WindowBorderColor = SelectedWindowBorderColor?.Value ?? _config.WindowBorderColor;
-                candidate.DisableEffectsOnBatteryOrRemoteDesktop = DisableEffectsOnBatteryOrRemoteDesktop;
                 WindowMaterialDraft.ApplyTo(candidate);
                 ApplyPlatformMannersDraft(candidate);
                 candidate.Animations = SelectedAnimations?.Value ?? _config.Animations;
                 ApplyDesignEffectsDraft(candidate);
+                candidate.WorkspaceMode = SelectedWorkspaceMode?.Value ?? _config.WorkspaceMode;
+                if (CompactDensity != _initialCompactDensity || (_importedReadingFontSize != null && candidate.WorkspaceMode != _initialWorkspaceMode))
+                    candidate.CompactDensity = CompactDensity;
+                if (PendingImportedReadingFontSize is { } importedSize && (candidate.WorkspaceMode != _initialWorkspaceMode || importedSize != _initialReadingFontSize))
+                    candidate.ReadingFontSize = importedSize;
                 SaveDesignTokenDraft(candidate);
                 candidate.StatsHeaderGraph = SelectedStatsHeaderGraph?.Value ?? _config.StatsHeaderGraph;
                 candidate.HeaderTagline = SelectedHeaderTagline?.Value ?? _config.HeaderTagline;
                 candidate.HeaderTaglineFixedId = HeaderTaglineFixedEnabled ? SelectedHeaderTaglineFixed?.Value ?? _config.HeaderTaglineFixedId : _config.HeaderTaglineFixedId;
                 candidate.Language = SelectedLanguage?.Code ?? _config.Language;
-                candidate.WorkspaceMode = SelectedWorkspaceMode?.Value ?? _config.WorkspaceMode;
-                if (CompactDensity != _initialCompactDensity)
-                    candidate.ChooseCompactDensity(CompactDensity);
                 candidate.SettingsBaselineCompactDensity = _initialCompactDensity;
                 if (_readingFontSizeEdited && SelectedReadingFontSize?.Value is { } selectedReadingFontSize)
                     candidate.ChooseReadingFontSize(selectedReadingFontSize);
@@ -2045,6 +2048,7 @@ namespace MeowChan
                     nameof(SelectedReadingFontSize) or nameof(SelectedReaderPostWidth) or nameof(SelectedGalleryPlaybackMode) or nameof(SelectedStatsHeaderGraph) or nameof(SelectedHeaderTagline) or nameof(SelectedHeaderTaglineFixed) or nameof(SelectedReaderDateStyle) or nameof(SelectedReaderColorScheme) or nameof(SelectedReaderSpoilers) or nameof(SelectedGalleryFitUpscale)
                     or nameof(SelectedGallerySlideshowVideoRule) or nameof(SelectedVideoDecoding) or nameof(SelectedReaderMediaSidebarSide) or nameof(SelectedReaderMediaSidebarScope) or nameof(SelectedReaderMediaClick) or nameof(SelectedReaderNavigationMode) or nameof(SelectedGalleryFilmstripFlagUntagged) or nameof(SelectedGalleryWheelMode) or nameof(SelectedViewerBackdropMode)
                     or nameof(SelectedTaggingCard1) or nameof(SelectedTaggingCard2) or nameof(SelectedTaggingCard3) or nameof(SelectedTaggingCard4) or nameof(SelectedTaggingCard5)
+                    or nameof(SelectedUiFont) or nameof(SelectedReadingFont) or nameof(SelectedMonoFont)
                     or nameof(SelectedMascotMode);
                 if (!rebindingChoice && propertyName is not (nameof(IsBusy) or nameof(ErrorMessage) or nameof(ErrorDetails) or nameof(StatusMessage)))
                 {
