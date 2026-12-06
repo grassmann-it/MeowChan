@@ -147,6 +147,12 @@ public sealed partial class MediaPage
         // The drawn "more" icon in the one icon-only square button (P6); the count in the name is set by UpdateMore.
         WorkViewMoreSurface.Apply(_more, Texts.T("workview.more"));
         WorkViewMoreSurface.Apply(_selMore, Texts.T("workview.more"));
+        // The "⋯" buttons show their open state like every other button that owns a popup; they stay on the keyboard path.
+        foreach (Button more in new[] { _more, _selMore })
+        {
+            PopupToggle.BindFlyout(more, more.Flyout!);
+            more.Focusable = true;
+        }
         _workViewRegistered = true;
     }
 

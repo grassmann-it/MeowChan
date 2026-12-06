@@ -96,7 +96,7 @@ public sealed partial class MediaPage
         CommandBindings.EnsureIconBeforeText(_selTag, CommandCatalog.Get("tagging.tag-together").Icon);
         CommandBindings.EnsureIconBeforeText(_selGallery, CommandCatalog.Get("gallery.open").Icon);
         CommandBindings.EnsureIconBeforeText(_selExport, CommandCatalog.Get("media.export-original").Icon);
-        CommandBindings.EnsureIconBeforeText(_selContactSheet, CommandCatalog.Get("media.export-original").Icon);
+        CommandBindings.EnsureIconBeforeText(_selContactSheet, "grid"); // not the icon of Export beside it
         ToolTip.SetShowOnDisabled(_selContactSheet, true);
         CommandBindings.EnsureIconBeforeText(_selAddToAlbum, "plus");
         CommandBindings.EnsureIconBeforeText(_selCopyTable, "copy");

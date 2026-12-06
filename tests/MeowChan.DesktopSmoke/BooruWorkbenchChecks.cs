@@ -807,7 +807,7 @@ internal static partial class BooruWorkbenchChecks
                         Button lastInline = inlineCount == 0 ? submit : secondary[inlineCount - 1];
                         Require(Math.Abs(SearchLayoutBounds(overflow, window).Left - SearchLayoutBounds(lastInline, window).Right - 8) <= 1,
                             "The overflow button is not next to the last inline action: " + measured);
-                        Require(ToolTip.GetTip(overflow) as string == Texts.T("workview.more"),
+                        Require(ToolTip.GetTip(overflow) as string == Texts.T("booru.search.options"),
                             "The overflow button has the wrong tooltip: " + measured);
                     }
 

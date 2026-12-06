@@ -49,7 +49,15 @@ public sealed partial class MediaPage
         _exportAll.Click += async (_, _) => await ExportAllAsync();
         _exportAllYes.Click += async (_, _) => await ConfirmExportAllAsync();
         _exportAllNo.Click += (_, _) => DismissExportAllAsk();
-        return _exportAllAsk;
+        return WarningCard(_exportAllAsk);
+    }
+
+    /// <summary>An inline question as a warning card (a surface, not a bare row of text and buttons); it shows exactly while its content does.</summary>
+    private static Border WarningCard(Panel content)
+    {
+        Border card = new() { Classes = { "workspace-warning" }, Margin = new Thickness(0, 4), Child = content };
+        card.Bind(Visual.IsVisibleProperty, content.GetObservable(Visual.IsVisibleProperty));
+        return card;
     }
 
     private void LocalizeExportAll()

@@ -1,4 +1,6 @@
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Layout;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
@@ -17,6 +19,7 @@ public partial class ArchivePage
 
     private void InitializeFilterSurface()
     {
+        ShapeFilterSurface();
         PopupToggle.Prepare(ArchiveFilters);
         ArchiveFilters.Classes.Add("surface-toggle");
         ArchiveSourceFilter.ReleaseEscape = true;
@@ -26,6 +29,22 @@ public partial class ArchivePage
         _filterSurface = new FilterSurfaceController(this, ArchiveFilters, ArchiveFilterSurface, () => _ended,
             drivesVisibility: false, restoreContentFocus: RestoreArchiveFilterFocus);
         ArchiveFilters.IsCheckedChanged += (_, _) => PopupToggle.Present(ArchiveFilters, IsFilterSurfaceOpen);
+    }
+
+    // The surface in the narrow results column (about 330 dip): sections named like every other field, one loud button (Apply, at the
+    // right edge like a dialog's primary action), and a frame that neither collapses below a usable width nor outgrows the page.
+    // The fields scroll inside it (ArchiveFilterSurfaceScroll), so the ceiling keeps the results visible beneath.
+    internal const double FilterSurfaceMinWidth = 300, FilterSurfaceMaxHeight = 560;
+
+    private void ShapeFilterSurface()
+    {
+        foreach (var label in new[] { ArchiveDateTitle, ArchiveDateFromLabel, ArchiveDateToLabel })
+            if (!label.Classes.Contains("workspace-field-label")) label.Classes.Add("workspace-field-label");
+        ArchiveFilterApply.Classes.Add("primary");
+        ArchiveFilterApply.HorizontalAlignment = HorizontalAlignment.Right;
+        ArchiveFilterSurface.MinWidth = FilterSurfaceMinWidth;
+        ArchiveFilterSurface.MaxHeight = FilterSurfaceMaxHeight;
+        ArchiveFilterSurface.Margin = new Thickness(4, 4, 4, 0);
     }
 
     private void RestoreArchiveFilterFocus() => Dispatcher.UIThread.Post(() =>
