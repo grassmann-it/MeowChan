@@ -123,6 +123,7 @@ public sealed class SourcesFolderSourceUxTests : IDisposable
             window.Show();
             try
             {
+                ShortcutService.Publish(new ShortcutBindingsSection());
                 ProviderDescriptor provider = new("4chan", "4chan", new Uri("https://boards.4chan.org/"),
                     ProviderCapabilities.ThreadWatch | ProviderCapabilities.BoardCatalog,
                     ["boards.4chan.org"], null, true);
@@ -153,24 +154,40 @@ public sealed class SourcesFolderSourceUxTests : IDisposable
                 Assert.True(ToolTip.GetShowOnDisabled(booruWatchers));
                 Assert.Contains(Texts.T("menu.unavailable.target"), ToolTip.GetTip(booruWatchers)?.ToString() ?? string.Empty, StringComparison.Ordinal);
 
-                ShortcutBindingsSection rebound = previousBindings
-                    .Set("location.open-source", [ShortcutGesture.Parse("Primary+Alt+F11")])
-                    .Set("input.focus-url", [ShortcutGesture.Parse("Primary+Alt+F12")]);
+                ShortcutGesture websiteGesture = ShortcutGesture.Parse("Primary+Shift+F11");
+                ShortcutGesture addGesture = ShortcutGesture.Parse("Primary+Shift+F12");
+                ShortcutBindingsSection rebound = new ShortcutBindingsSection()
+                    .Set("location.open-source", [websiteGesture])
+                    .Set("input.focus-url", [addGesture]);
+
+                foreach (ShortcutPlatform targetPlatform in new[] { ShortcutPlatform.Windows, ShortcutPlatform.Linux, ShortcutPlatform.MacOS })
+                {
+                    EffectiveShortcutBindings validated = EffectiveShortcutBindings.Build(rebound, targetPlatform);
+                    Assert.Empty(validated.Issues);
+                    Assert.Equal(targetPlatform == ShortcutPlatform.MacOS ? "⇧⌘F11 (Fn)" : "Ctrl+Shift+F11", validated.Display("location.open-source"));
+                    Assert.Equal(targetPlatform == ShortcutPlatform.MacOS ? "⇧⌘F12 (Fn)" : "Ctrl+Shift+F12", validated.Display("input.focus-url"));
+                }
+
                 ShortcutService.Publish(rebound);
                 Dispatcher.UIThread.RunJobs();
 
-                string websiteShortcut = CommandCatalog.ShortcutTooltipDisplay("location.open-source")!;
-                string addShortcut = CommandCatalog.ShortcutTooltipDisplay("input.focus-url")!;
+                Assert.Empty(ShortcutService.Current.Issues);
+                string expectedWebsiteShortcut = OperatingSystem.IsMacOS() ? "⇧⌘F11 (Fn)" : "Ctrl+Shift+F11";
+                string expectedAddShortcut = OperatingSystem.IsMacOS() ? "⇧⌘F12 (Fn)" : "Ctrl+Shift+F12";
+                Assert.Equal(expectedWebsiteShortcut, CommandCatalog.ShortcutTooltipDisplay("location.open-source"));
+                Assert.Equal(expectedAddShortcut, CommandCatalog.ShortcutTooltipDisplay("input.focus-url"));
 
                 string websiteTip = Assert.IsType<string>(ToolTip.GetTip(website));
-                Assert.Contains("https://boards.4chan.org/", websiteTip, StringComparison.Ordinal);
-                Assert.Contains(websiteShortcut, websiteTip, StringComparison.Ordinal);
-                Assert.Contains("https://boards.4chan.org/", AutomationProperties.GetHelpText(website) ?? string.Empty, StringComparison.Ordinal);
+                Assert.Equal(
+                    Texts.T("sources.website") + " · " + expectedWebsiteShortcut + "\nhttps://boards.4chan.org/",
+                    websiteTip);
+                Assert.Equal(websiteTip, AutomationProperties.GetHelpText(website));
 
                 string addTip = Assert.IsType<string>(ToolTip.GetTip(addToDownloads));
-                Assert.Contains(Texts.T("sources.addInDownloadsHint"), addTip, StringComparison.Ordinal);
-                Assert.Contains(addShortcut, addTip, StringComparison.Ordinal);
-                Assert.Contains(addShortcut, AutomationProperties.GetHelpText(addToDownloads) ?? string.Empty, StringComparison.Ordinal);
+                Assert.Equal(
+                    Texts.T("sources.addInDownloads") + " · " + expectedAddShortcut + "\n" + Texts.T("sources.addInDownloadsHint"),
+                    addTip);
+                Assert.Equal(addTip, AutomationProperties.GetHelpText(addToDownloads));
             }
             finally
             {
