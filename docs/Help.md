@@ -1510,8 +1510,8 @@ adding a file is not permission to activate it or bypass a required review or
 restart. Image-filter access is still granted per rule scope, not by opening
 this page.
 
-The **Marketplace** button appears on this page with `MEOWCHAN_ENABLE_MARKETPLACE=1`.
-Under Marketplace settings, **Maximum repositories** defaults to **8** (range **1–32**).
+The plugin marketplace is not part of 1.2.0 and arrives with 1.4.0. Installing a
+local `.cs` plugin and your existing plugins work as before.
 
 Bundled source plugins can share one worker process: up to the configured
 number of delivered source plugins run as separate slots in the same host and
@@ -1585,9 +1585,9 @@ eine vertrauenswürdige `.cs`-Quelldatei aus. Das Hinzufügen aktiviert nichts u
 ersetzt weder Prüfung noch nötigen Neustart. Bildfilterzugriff erteilst du nach
 wie vor je Regelbereich, nicht durch Öffnen der Seite.
 
-Mit `MEOWCHAN_ENABLE_MARKETPLACE=1` erscheint auf der Seite **Marktplatz**.
-In den Marktplatz-Einstellungen lässt sich **Maximale Anzahl an Repositories**
-einstellen (Standard **8**, Bereich **1–32**).
+Der Plugin-Marktplatz ist nicht Teil von 1.2.0 und kommt mit 1.4.0. Das
+Installieren lokaler `.cs`-Plugins und deine vorhandenen Plugins funktionieren
+wie bisher.
 
 Mitgelieferte Quell-Plugins können sich einen Worker-Prozess teilen: Bis zur
 eingestellten Zahl laufen mitgelieferte Quell-Plugins als getrennte Slots im

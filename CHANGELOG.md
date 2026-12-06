@@ -125,8 +125,9 @@
   **Settings → Storage and limits → Advanced: plugin processes** (default 2,
   range 2–10; applies after restart). The Plugins page distinguishes live
   isolation from pending isolation for the next start.
-- Under Marketplace settings (when `MEOWCHAN_ENABLE_MARKETPLACE=1` is enabled),
-  **Maximum repositories** is now configurable (default 8, range 1–32).
+- The plugin marketplace is not part of 1.2.0 and arrives with 1.4.0. Local
+  plugin installation and existing plugins are unchanged; saved marketplace
+  settings are kept.
 - Repeated HTTP 429 responses without `Retry-After` now keep escalating across
   host cooldown expirations until the host has stayed quiet for **Quiet period
   for resetting the HTTP 429 counter** (default 10 min, range 1–60 min),

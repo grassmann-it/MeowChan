@@ -10,11 +10,11 @@ public sealed class DesktopFeatureFlagsTests
 
     [Theory]
     [InlineData(null, null, false, false)]
-    [InlineData("1", "TRUE", true, true)]
-    [InlineData("true", "0", true, false)]
+    [InlineData("1", "TRUE", false, true)]
+    [InlineData("true", "0", false, false)]
     [InlineData("yes", "1", false, true)]
     [InlineData(" true", "false", false, false)]
-    public void OnlyExplicitEnvironmentOptInsEnableTheFeatures(string? marketplace, string? tagger,
+    public void MarketplaceIsOffInThisReleaseEvenWithTheOldEnvironmentOptIn(string? marketplace, string? tagger,
         bool marketplaceEnabled, bool taggerEnabled)
     {
         string? oldMarketplace = Environment.GetEnvironmentVariable(Marketplace);
@@ -38,5 +38,14 @@ public sealed class DesktopFeatureFlagsTests
             Environment.SetEnvironmentVariable(Marketplace, oldMarketplace);
             Environment.SetEnvironmentVariable(LocalTagger, oldTagger);
         }
+    }
+
+    [Fact]
+    public void DisabledMarketplaceCreatesNoNetworkClient()
+    {
+        Assert.False(DesktopFeatureFlags.MarketplaceEnabled);
+        Assert.Throws<InvalidOperationException>(() => MeowChan.Desktop.Distribution.MarketplaceHttp.CreateClient());
+        using (DesktopFeatureFlags.OverrideForTests(marketplace: true, localTagger: false))
+            MeowChan.Desktop.Distribution.MarketplaceHttp.CreateClient().Dispose();
     }
 }

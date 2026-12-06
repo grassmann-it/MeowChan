@@ -7,7 +7,11 @@ internal static class DesktopFeatureFlags
 {
     private static readonly AsyncLocal<(bool Marketplace, bool LocalTagger)?> TestOverride = new();
 
-    internal static bool MarketplaceEnabled => TestOverride.Value?.Marketplace ?? Enabled("MEOWCHAN_ENABLE_MARKETPLACE");
+    // The marketplace ships in 1.4.0. Until then this is a build-time switch: no user setting, no environment opt-in.
+    // All marketplace UI and network access stay behind it; the code is kept for 1.4.0.
+    private const bool MarketplaceShipped = false;
+
+    internal static bool MarketplaceEnabled => TestOverride.Value?.Marketplace ?? MarketplaceShipped;
     internal static bool LocalTaggerEnabled => TestOverride.Value?.LocalTagger ?? Enabled("MEOWCHAN_ENABLE_LOCAL_TAGGER");
 
     private static bool Enabled(string variable) =>

@@ -157,7 +157,8 @@ internal static class StartupPluginRepairChecks
 
     private static async Task CheckFeatureVisibilityAsync(MainWindow window, PluginsPage plugins)
     {
-        bool marketplace = Environment.GetEnvironmentVariable("MEOWCHAN_REPAIR_UX_EXPECT_MARKETPLACE") == "1";
+        // The marketplace is hidden in 1.2.0 (planned for 1.4.0); no environment variable can enable it.
+        bool marketplace = false;
         bool localTagger = Environment.GetEnvironmentVariable("MEOWCHAN_REPAIR_UX_EXPECT_LOCAL_TAGGER") == "1";
         var features = new[]
         {
