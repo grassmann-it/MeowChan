@@ -131,8 +131,7 @@ public sealed partial class MediaPage
             || !ReferenceEquals(input.Audio, before.Audio)) return null;
         if (input.Sort == MediaLibrarySort.TagCount || filter.TextWords.Count > 0 || old.BoundaryHidden > 0) return null;
         if (input.PageTerms != null || before.PageTerms != null || input.ResolveAlbum != null || before.ResolveAlbum != null
-            || input.OrientationMatches != null || before.OrientationMatches != null
-            || input.RejectsOnly || before.RejectsOnly) return null;
+            || input.OrientationMatches != null || before.OrientationMatches != null) return null;
         if (MediaLibraryTagDelta.Between(before.UserData, input.UserData) is not { } delta) return null;
 
         HashSet<MediaLibraryEntry> left = new(ReferenceEqualityComparer.Instance);

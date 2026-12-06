@@ -85,7 +85,8 @@ public partial class MainWindow
         if (!Current() || snapshot is null) return true;
         if (_galleryContent?.Generation == snapshot.Generation) return false;
         Volatile.Write(ref _galleryContent, snapshot);
-        viewer.NotifyMediaRejectStateChanged();
+        viewer.InvalidateMediaMenu();
+        viewer.RefreshTrashAction();
         // Tag surfaces opened under the previous boundary are closed before the gallery filters its entries.
         CloseMediaTagSurfaces();
         viewer.Filmstrip.RefreshPreviewTreatment();
@@ -95,12 +96,17 @@ public partial class MainWindow
             return false;
         }
 
-        List<GalleryEntry> entries = _galleryEntries.Where(entry => boundary.Allows(entry.Key.Thread)).ToList();
+        RefreshGalleryWithEntries(viewer, _galleryEntries.Where(entry => boundary.Allows(entry.Key.Thread)).ToList());
+        return true;
+    }
+
+    private void RefreshGalleryWithEntries(GalleryViewer viewer, List<GalleryEntry> entries)
+    {
         int index = entries.FindIndex(entry => entry.EntryKey == viewer.CurrentEntry?.EntryKey);
         if (index < 0)
         {
             CloseGallery();
-            return true;
+            return;
         }
 
         CancelGalleryPreload();
@@ -114,7 +120,6 @@ public partial class MainWindow
         UpdateGalleryScope();
         UpdateGalleryPosition();
         StartGalleryPreload(viewer);
-        return true;
     }
 
     private void WireGalleryActions()
@@ -152,7 +157,8 @@ public partial class MainWindow
                 entry.Key.ToString());
         };
         _gallery.FindSimilarPhotosRequested += OpenSimilarPhotos;
-        WireGalleryRejectActions();
+        var trashViewer = _gallery;
+        trashViewer.TrashRequested = (entry, current) => TrashGalleryMediaAsync(trashViewer, entry, current);
         _gallery.SaveFrameRequested += (entry, request) => _ = RunGalleryActionAsync(() => SaveGalleryFrameAsync(entry, request), entry.Key.ToString());
         // L repeats the shown video: a short status says what the key did ("Repeat on / off", or that a running slideshow decides).
         _gallery.VideoLoopKeyed += (result, reason) => ShowNotification(

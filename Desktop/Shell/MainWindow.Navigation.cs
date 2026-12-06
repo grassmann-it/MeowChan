@@ -80,6 +80,7 @@ public partial class MainWindow
         InitializeUpdates();
         InitializeMediaFocusChrome();
         _archivePage = new ArchivePage(_session.OpenArchiveReaderAsync, _session.SetCaptureEnabledAsync, directory => OpenDirectory(directory, _archivePage?.CaptureActionErrorReporter()), _session.OpenMediaManifestAsync);
+        _archivePage.ReadParkedMedia = _session.ReadThreadParkedMediaAsync;
         _archivePage.ReadArchiveMediaInventoryAsync = (directories, token) =>
             ArchiveThreadMediaInventory.ReadAsync(directories, token, _session.OpenMediaManifestAsync);
         _archivePage.CheckLocalFiles = OpenArchiveLocalFileCheckAsync;

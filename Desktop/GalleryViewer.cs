@@ -469,6 +469,9 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         _actual = Command(zoom, "GalleryActual", "1:1", ActualPixels);
         _contextToggle = (ToggleButton)Command(media, "GalleryToggleContext", Texts.T("gallery.context"), ToggleContext);
         _favorite = (ToggleButton)Command(media, "GalleryFavorite", Texts.T("viewer.favorite.add"), ToggleFavorite);
+        _trashCurrent = Command(media, "GalleryTrashCurrent", Texts.T("existingMediaTrash.action"), StartTrashCurrent);
+        IconButtons.Apply(_trashCurrent, "trash-2", Texts.T("existingMediaTrash.action"));
+        RefreshTrashAction();
         _readPosts = Command(view, "GalleryReadPosts", Texts.T("gallery.read"), () => { PauseSlideshow(); ReadPostsRequested?.Invoke(); });
         _readPosts.IsVisible = false;
         view.Children.Add(_overflowButton);
@@ -712,6 +715,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         RefreshAppearanceMenuText();
         RefreshSpreadMenu();
         RefreshTaggingTexts();
+        RefreshTrashAction();
         UpdateGalleryStampBar();
         PresentModeSwitch();
     }
@@ -1284,6 +1288,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
                 "gallery.post-overlay-toggle" => PostPanelPlacementHelp(),
                 _ => CommandBindings.Tooltip(id)
             }, [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Text"), TextWrapping = TextWrapping.Wrap });
+        _helpContent.Children.Add(new TextBlock { Text = TrashShortcutHelp(), TextWrapping = TextWrapping.Wrap });
         AddTaggingHelp();
         _helpContent.Children.Add(new TextBlock { Text = Texts.T(EscapeHelpKey), Classes = { "workspace-help" } });
         WrapPanel actions = new() { Classes = { "workspace-toolbar" } };
@@ -1474,6 +1479,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         ReleaseTransientOverlays();
         TrackFocusTagTransfer(entry, _entry);
         _entry = entry; _manualZoom = _actualZoom = false; _panX = _panY = 0;
+        RefreshTrashAction();
         UpdateAlbumDragControls();
         RefreshSpread();
         RefreshFitModeRows();
@@ -1815,6 +1821,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             {
                 if (generation != _contextGeneration || !_contextOpen || selector.SelectedIndex < 0 || selector.SelectedIndex >= associations.Count) return;
                 InvalidateMediaMenu(); _entry = associations[selector.SelectedIndex];
+                RefreshTrashAction();
                 UpdateAlbumDragControls(); UpdateContext(); AssociationRequested?.Invoke(_entry);
             };
             info.Children.Add(selector);
@@ -2023,6 +2030,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         if (_contextOpen && _sidePanel.RouteSegmentKey(e)) return;
         if (_tagging != null && RouteTaggingKey(e)) return; // the tagging mode's keys come first (PT3)
         if (_tagPanelOpen && RouteTagPanelKey(e)) return;
+        if (TryTrashCurrentKey(e)) return;
         // This is part of the existing gallery handler, not a second router. Only
         // actual owned transport sliders may opt into these four effective commands.
         if (_entry?.Kind == SavedMediaKind.Video && _video?.IsTransportInput(e.Source) == true)

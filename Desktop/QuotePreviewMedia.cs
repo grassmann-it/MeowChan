@@ -373,6 +373,10 @@ internal sealed class QuotePreviewMedia : IReaderInlineVideoOwner
             }
         }
         catch (OperationCanceledException) { }
+        catch (ArchiveAttachmentNotSavedException error) when (error.Key == "mediaTrash.inTrash")
+        {
+            if (IsCurrent(request, loading)) Unavailable(request, error.Message);
+        }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
             // The reader's own sentence when the file is not saved (or saved in another version); anything else is the generic one, the cause in the log.

@@ -30,7 +30,7 @@ internal sealed record LegacyTrashSelection(string Root, string Path, string Own
         && entry.Directory is { Length: > 0 } directory && System.IO.Path.IsPathFullyQualified(directory)
         && !VirtualMediaManifests.OwnsDirectory(directory) && entry.FolderItemId == null
         && entry.AssetId is { Length: > 0 } && entry.Sha256 is { Length: 64 } hash && hash.All(Uri.IsHexDigit)
-        && entry.Length >= 0 && (entry.IsCatalogMedium
+        && entry.Length >= 0 && !ArchivePreviewMedia.IsPreviewVariant(entry.Variant) && (entry.IsCatalogMedium
             ? entry.BooruIdentity != null || ManualImportIdentity.IsImportThread(entry.Thread)
                 && ManualImportIdentity.TryParseId(entry.ImportItemId, out _)
             : entry.ThreadRevision > 0 && entry.PostId != null && entry.Position >= 0 && !entry.Unassigned);
@@ -259,6 +259,12 @@ internal sealed record LegacyTrashSelection(string Root, string Path, string Own
         }
         return visible == null ? (entries, 0) : (visible, entries.Count - visible.Count);
     }
+
+    internal static bool MatchesAttachment(MediaLibraryEntry occurrence, string postId, CapturedAttachment attachment) =>
+        !attachment.IsDeleted && occurrence.PostId == postId && occurrence.Position == attachment.Position
+        && occurrence.MediaId == attachment.MediaId && occurrence.Variant == attachment.Variant
+        && occurrence.AttachmentRevisionKey == attachment.AttachmentRevisionKey
+        && (attachment.ExpectedSha256 == null || string.Equals(occurrence.Sha256, attachment.ExpectedSha256, StringComparison.OrdinalIgnoreCase));
 
     internal static InvalidDataException Unavailable() => new("The selected media occurrence is no longer uniquely authorized.");
 }

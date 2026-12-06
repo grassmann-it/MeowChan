@@ -43,6 +43,7 @@ public sealed partial class MediaPage
                 for (int index = direct.Count - 1; index >= 0; index--)
                 {
                     Button button = direct[index];
+                    if (button == _selTrash) break;
                     overflow.Add(button);
                     direct.RemoveAt(index);
                     total -= widths[button];

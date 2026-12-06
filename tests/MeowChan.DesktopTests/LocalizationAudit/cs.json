@@ -130,5 +130,14 @@
   "perf.span.seconds": {"text": "−{0} s", "reason": "Minus sign, count and the SI second symbol “s”."},
   "perf.duration.hoursMinutes": {"text": "{0} h {1} min", "reason": "Hour symbol “h” and minute abbreviation “min” are identical in this language."},
   "perf.duration.minutesSeconds": {"text": "{0} min {1} s", "reason": "Minute abbreviation “min” and SI second symbol “s” are identical in this language."},
-  "perf.duration.seconds": {"text": "{0} s", "reason": "Count and the SI second symbol “s”."}
+  "perf.duration.seconds": {"text": "{0} s", "reason": "Count and the SI second symbol “s”."},
+  "effects.linux.compositor.gnome": {"text": "GNOME (Mutter)", "reason": "Proper name of the Linux compositor."},
+  "effects.linux.compositor.hyprland": {"text": "Hyprland", "reason": "Proper name of the Linux compositor."},
+  "effects.linux.compositor.kwin": {"text": "KDE / KWin", "reason": "Proper name of the Linux compositor."},
+  "effects.linux.compositor.niri": {"text": "niri", "reason": "Proper name of the Linux compositor."},
+  "effects.linux.compositor.picom": {"text": "picom (X11)", "reason": "Proper name of the Linux compositor."},
+  "effects.linux.compositor.sway": {"text": "Sway / SwayFX", "reason": "Proper name of the Linux compositor."},
+  "effects.linux.compositor.wayfire": {"text": "Wayfire", "reason": "Proper name of the Linux compositor."},
+  "mediaTrash.deleteKey": {"text": "Delete", "reason": "Name printed on the Delete key."},
+  "mediaTrash.pendingRow": {"text": "{0} · {1} /{2}/ {3}", "reason": "Formatting template consisting of placeholders and punctuation."}
 }

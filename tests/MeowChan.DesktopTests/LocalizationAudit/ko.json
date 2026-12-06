@@ -86,5 +86,14 @@
   "gallery.post.associationPost": {"text": "#{0}", "reason": "Formatting template consisting of placeholders and punctuation."},
   "gallery.quality.zoomPercent": {"text": "{0}%", "reason": "Number formatted with a percent sign matching locale convention."},
   "gallery.quality.dimensions": {"text": "{0} × {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
-  "gallery.quality.segment": {"text": "{0} · {1}", "reason": "Formatting template consisting of placeholders and punctuation."}
+  "gallery.quality.segment": {"text": "{0} · {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
+  "effects.linux.compositor.gnome": {"text": "GNOME (Mutter)", "reason": "Proper name of the Linux compositor."},
+  "effects.linux.compositor.hyprland": {"text": "Hyprland", "reason": "Proper name of the Linux compositor."},
+  "effects.linux.compositor.kwin": {"text": "KDE / KWin", "reason": "Proper name of the Linux compositor."},
+  "effects.linux.compositor.niri": {"text": "niri", "reason": "Proper name of the Linux compositor."},
+  "effects.linux.compositor.picom": {"text": "picom (X11)", "reason": "Proper name of the Linux compositor."},
+  "effects.linux.compositor.sway": {"text": "Sway / SwayFX", "reason": "Proper name of the Linux compositor."},
+  "effects.linux.compositor.wayfire": {"text": "Wayfire", "reason": "Proper name of the Linux compositor."},
+  "mediaTrash.deleteKey": {"text": "Delete", "reason": "Name printed on the Delete key."},
+  "mediaTrash.pendingRow": {"text": "{0} · {1} /{2}/ {3}", "reason": "Formatting template consisting of placeholders and punctuation."}
 }

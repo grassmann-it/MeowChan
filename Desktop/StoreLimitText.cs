@@ -27,8 +27,7 @@ internal static class StoreLimitText
             PrivateStoreLimitKind.TagQueueFile => Texts.T("limit.tagQueueFile", SizeText.Format(limit, Texts.Culture), Texts.T("settings.limits.tagQueueFile"), page),
             PrivateStoreLimitKind.TagQueueEntries => Texts.T("limit.tagQueueEntries", limit, Texts.T("settings.limits.tagQueue"), page),
             PrivateStoreLimitKind.HiddenPosts => Texts.Count("limit.hiddenPosts", limit, limit, Texts.T("budgets.hiddenPosts"), page),
-            PrivateStoreLimitKind.DeletionMarkEntries => Texts.T("limit.deletionMarkEntries", limit, Texts.T("budgets.deletionMarkLimit"), page),
-            PrivateStoreLimitKind.DeletionMarkFile => Texts.T("limit.deletionMarkFile", SizeText.Format(limit, Texts.Culture), Texts.T("budgets.deletionMarkFileLimitMiB"), page),
+            PrivateStoreLimitKind.DeletionMarkEntries or PrivateStoreLimitKind.DeletionMarkFile => Texts.T("mediaTrash.migrationReadFailed"),
             _ => error.Message
         };
     }

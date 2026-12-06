@@ -1575,6 +1575,7 @@ namespace MeowChan
             SetMediaDecoderOptions(GetMediaDecoderOptions().Clamped());
             SetBooruSearchMemoryLimits(ClampBooruSearchMemoryLimits(GetBooruSearchMemoryLimits()));
             NormalizeMediaContactSheetLimits();
+            NormalizeMediaTrashSettings();
             SetArchiveLimitsOptions(GetArchiveLimitsOptions().Clamped());
             SetIntakeLimitOptions(GetIntakeLimitOptions().Clamped());
             SetTargetGateLimitOptions(GetTargetGateLimitOptions().Clamped());
@@ -2729,6 +2730,7 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(DroppedLinkFileMaxKiB),
                     "DroppedLinkFileMaxKiB is outside its supported range (" + DroppedLinkFileMaxKiBMinimum + " to " + DroppedLinkFileMaxKiBMaximum + ").");
             ValidateMediaContactSheetLimits();
+            ValidateMediaTrashSettings();
             ArchiveLimitsOptions archiveLimits = GetArchiveLimitsOptions();
             if (archiveLimits != archiveLimits.Clamped())
                 throw new ArgumentOutOfRangeException(nameof(archiveLimits));
@@ -3086,6 +3088,9 @@ namespace MeowChan
                 PhotoHashFailureEntries = PhotoHashFailureEntries,
                 DroppedLinkFileMaxKiB = DroppedLinkFileMaxKiB,
                 ContactSheetMaxTiles = ContactSheetMaxTiles,
+                MediaTrashDays = MediaTrashDays,
+                MediaTrashGiB = MediaTrashGiB,
+                MediaTrashWarning = MediaTrashWarning,
                 ArchivePageSize = ArchivePageSize,
                 ReaderFindMaxPosts = ReaderFindMaxPosts,
                 ReaderFindMaxHits = ReaderFindMaxHits,
@@ -3562,6 +3567,7 @@ namespace MeowChan
             SetBooruSearchMemoryLimits(source.GetBooruSearchMemoryLimits());
             DroppedLinkFileMaxKiB = source.DroppedLinkFileMaxKiB;
             ContactSheetMaxTiles = source.ContactSheetMaxTiles;
+            CopyMediaTrashSettings(source);
             SetArchiveLimitsOptions(source.GetArchiveLimitsOptions());
             SetIntakeLimitOptions(source.GetIntakeLimitOptions());
             SetTargetGateLimitOptions(source.GetTargetGateLimitOptions());
@@ -3999,6 +4005,7 @@ namespace MeowChan
             SetBooruSearchMemoryLimits(source.GetBooruSearchMemoryLimits());
             DroppedLinkFileMaxKiB = source.DroppedLinkFileMaxKiB;
             ContactSheetMaxTiles = source.ContactSheetMaxTiles;
+            CopyMediaTrashSettings(source);
             SetArchiveLimitsOptions(source.GetArchiveLimitsOptions());
             SetIntakeLimitOptions(source.GetIntakeLimitOptions());
             SetTargetGateLimitOptions(source.GetTargetGateLimitOptions());

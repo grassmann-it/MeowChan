@@ -352,6 +352,49 @@ public sealed class LegacyTrashServiceTests
         Assert.Empty(LegacyTrashService.ReadReservedPaths(profile, backend.Root));
     });
 
+    [Fact]
+    public void RetentionPurgesOnlyAnExpiredAuthorizedEntryAndKeepsItsReservation() => WithFixture((service, backend, admission) =>
+    {
+        LegacyTrashEntry parked = Park(service, Prepare(service, backend), admission);
+        MediaTrashPolicy enabled = new(7, 1, 80);
+        DateTimeOffset expires = parked.DeletedAt.AddDays(7);
+        List<Exception> errors = new();
+
+        IReadOnlyList<LegacyTrashEntry> Sweep(DateTimeOffset now, MediaTrashPolicy policy, Action authorize,
+            MediaTrashPolicy? revised = null, bool visible = true)
+        {
+            int reads = 0;
+            return service.PurgeExpired(visible ? [parked] : [], () => reads++ == 0 ? policy : revised ?? policy,
+                now, (_, _) => authorize(), errors.Add, admission, default);
+        }
+
+        Assert.Empty(Sweep(expires.AddTicks(-1), enabled, () => Assert.Fail("Unexpired entry was authorized.")));
+        Assert.Empty(Sweep(expires, enabled with { Days = 0 }, () => Assert.Fail("Disabled retention authorized a purge.")));
+        Assert.Empty(Sweep(expires, enabled, () => Assert.Fail("A hidden entry was authorized."), visible: false));
+        Assert.Empty(Sweep(expires, enabled, () => Assert.Fail("Stale settings authorized a purge."), revised: enabled with { Days = 8 }));
+        Assert.IsType<InvalidDataException>(Assert.Single(errors));
+        errors.Clear();
+        Assert.Empty(Sweep(expires, enabled, () => throw new UnauthorizedAccessException()));
+        Assert.IsType<UnauthorizedAccessException>(Assert.Single(errors));
+        Assert.Equal(Original, backend.Get(Path.Combine(parked.Payload.AbsoluteDirectory, parked.Payload.Name)));
+        Assert.Equal(parked.Id, Assert.Single(Sweep(expires, enabled, () => { })).Id);
+        Assert.Empty(service.Read());
+        Assert.Equal(LegacyTrashPhase.Purged, service.FindByOriginalPath(backend.OriginalPath)?.Phase);
+        Assert.Null(backend.Get(Path.Combine(parked.Payload.AbsoluteDirectory, parked.Payload.Name)));
+    });
+
+    [Fact]
+    public void MaximumSizeAndWarningHaveInclusiveBoundaries()
+    {
+        MediaTrashPolicy policy = new(30, 2, 80);
+        Assert.True(policy.CanAdd(10, policy.Capacity - 10));
+        Assert.False(policy.CanAdd(11, policy.Capacity - 10));
+        Assert.False(policy.CanAdd(0, policy.Capacity + 1));
+        long threshold = policy.Capacity * 80 / 100;
+        Assert.False(policy.WarnsAt(threshold - 1));
+        Assert.True(policy.WarnsAt(threshold));
+    }
+
     private static readonly LegacyTrashFileEvidence Original = new(new("volume", "inode-original", "birth"), 1024, new string('A', 64), 1);
     private static readonly LegacyTrashFileEvidence Replacement = Original with { Identity = Original.Identity with { FileId = "inode-replacement" } };
     private static readonly LegacyTrashFileEvidence OtherOccupant = Original with { Identity = Original.Identity with { FileId = "other-occupant" } };

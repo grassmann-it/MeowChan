@@ -73,6 +73,7 @@ public static partial class WorkViewPolicy
             Alternative: "media.filter.without-media-tags"),
         // The selection layout always shows the count and Clear. The selection bar owns the action priority at narrow widths.
         Same("media.selection.status", WorkViewPage.Media, WorkViewKind.Element, Required),
+        Same("media.selection.trash", WorkViewPage.Media, WorkViewKind.Action, Required),
         Same("media.selection.gallery", WorkViewPage.Media, WorkViewKind.Action, Required),
         new("media.selection.similar", WorkViewPage.Media, WorkViewKind.Action, Overflow, Direct, Direct,
             CommandId: "media.similar.find", OverflowOrder: 15),

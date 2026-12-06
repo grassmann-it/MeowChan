@@ -31,7 +31,6 @@ public partial class MainWindow
         _gallery.ConfigureFilmstrip(layout.View.Filmstrip != false, _config.GalleryFilmstripHeight, _config.GalleryFilmstripPreload, _config.GalleryFilmstripTileGap);
         _gallery.ConfigureFilmstripFlags(FilmstripFlagSettings.FromConfig(_config));
         _gallery.SetFilmstripFlagSource(ReadFilmstripFlagFacts);
-        _gallery.SetFilmstripRejectSource(ReadFilmstripRejected);
         // Both modes are loaded here: the viewer shows the choice of the mode it is in and switches without another load.
         _gallery.SetLayoutChoice(GalleryChromeMode.View, layout.View);
         _gallery.SetLayoutChoice(GalleryChromeMode.Tag, layout.Tag);
@@ -90,37 +89,27 @@ public partial class MainWindow
         return _filmstripTagIndex.LacksMediaTags(MediaTagSubjects.Of(entry));
     }
 
-    /// <summary>Reads the persistent deletion-mark status from the published in-memory index and gallery content snapshot (no disk access).</summary>
-    private bool ReadFilmstripRejected(GalleryEntry entry) => ReadGalleryMediaRejected(entry) == true;
-
     private FilmstripFlagSources CurrentFilmstripFlagSources()
     {
         object? tags = null, favorites = null, ratings = null;
-        long? rejectRevision = null;
         try { PrivateTagLoadSnapshot loaded = _session.GetPublishedPrivateTagSnapshot(); tags = loaded.State == PrivateTagLoadState.Ready ? loaded.Snapshot : null; }
         catch (ObjectDisposedException) { }
         try { favorites = _session.GetFavorites(); } catch (Exception error) when (error is InvalidDataException or ObjectDisposedException) { }
         try { ratings = _session.GetMediaRatings(); } catch (Exception error) when (error is InvalidDataException or ObjectDisposedException) { }
-        try { rejectRevision = _session.MediaRejectRevision; } catch (ObjectDisposedException) { }
-        return new FilmstripFlagSources(tags, favorites, ratings, rejectRevision);
+        return new FilmstripFlagSources(tags, favorites, ratings);
     }
 
     /// <summary>
     /// The tiles of the open filmstrip read their flags again. After an action of the gallery itself (a favourite, a rating, tags) it always does; for a
-    /// session notification (<paramref name="onlyIfSourcesChanged"/>) only when the favourite list, the rating list, the tag snapshot or the deletion-mark revision changed.
+    /// session notification (<paramref name="onlyIfSourcesChanged"/>) only when the favourite list, the rating list, the tag snapshot changed.
     /// </summary>
     private void RefreshGalleryFilmstripFlags(bool onlyIfSourcesChanged = false)
     {
         if (_gallery == null || _isClosing) return;
         FilmstripFlagSources now = CurrentFilmstripFlagSources();
         bool flagsSame = now.SameFlags(_filmstripFlagSources);
-        bool rejectsSame = now.RejectRevision == _filmstripFlagSources.RejectRevision;
         _filmstripFlagSources = now;
-        if (onlyIfSourcesChanged && flagsSame && rejectsSame) return;
-        bool refreshFlags = !onlyIfSourcesChanged || !flagsSame;
-        if (refreshFlags) _gallery.RefreshFilmstripFlags();
-        if (!rejectsSame && (!refreshFlags || _gallery.Filmstrip.ShownFlags == FilmstripFlagKinds.None))
-            _gallery.RefreshFilmstripRejects();
+        if (!onlyIfSourcesChanged || !flagsSame) _gallery.RefreshFilmstripFlags();
     }
 
     private void OnGalleryLayoutChoiceChanged(GalleryViewer owner, GalleryChromeMode mode, GalleryLayoutChoice choice)
