@@ -5,9 +5,11 @@ using System.Linq;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Threading;
 using MeowChan.Archive;
 using MeowChan.Desktop;
@@ -85,8 +87,10 @@ public sealed partial class MediaPage
     private Window? _owner;
 
     // Summary: the entry a combo shows while the set holds more than one value of its field ("2 types", "Excluded: 1"); it adds nothing.
-    private sealed record SourceChoice(MediaFilterTerm? Term, string Label, MediaSourceKind? Group = null, bool Summary = false)
-    { public override string ToString() => Label; }
+    private sealed record SourceChoice(MediaFilterTerm? Term, string Label, MediaSourceKind? Group = null, bool Summary = false, int? Count = null)
+    {
+        public override string ToString() => Count is { } count ? Texts.T("media.filter.sourceKind.count", Label, count) : Label;
+    }
     private sealed record BoardChoice(string? Source, string? Board, string Label, bool Summary = false) { public override string ToString() => Label; }
 
     internal bool PersonFilterEnabled { get; set; }
@@ -172,10 +176,18 @@ public sealed partial class MediaPage
             EditTerms(terms => _soundFilter.SelectedIndex == 0 ? MediaFilterTermSet.WithoutField(terms, MediaFilterField.Sound)
                 : MediaFilterTermSet.With(terms, MediaFilterTerm.Sound((MediaLibrarySoundFilter)_soundFilter.SelectedIndex)));
         };
-        _sourceFilter.ItemTemplate = new FuncDataTemplate<SourceChoice>((choice, _) => new TextBlock
+        _sourceFilter.SelectionBoxItemTemplate = new FuncDataTemplate<SourceChoice>((choice, _) => new TextBlock { Text = choice?.ToString() });
+        _sourceFilter.ItemTemplate = new FuncDataTemplate<SourceChoice>((choice, _) =>
         {
-            Text = choice?.Label,
-            Margin = choice is { Term.Field: MediaFilterField.Source, Group: not null } ? new Thickness(16, 0, 0, 0) : default
+            CountedPopupOption option = new();
+            option.Update(choice?.Label ?? string.Empty, choice?.Count);
+            return new ContentPresenter
+            {
+                Content = option,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                Margin = choice is { Term.Field: MediaFilterField.Source, Group: not null } ? new Thickness(16, 0, 0, 0) : default,
+                [!ContentPresenter.ContentTemplateProperty] = new DynamicResourceExtension("Workspace.CountedPopupOption")
+            };
         });
         _sourceFilter.SelectionChanged += (_, _) =>
         {
@@ -696,7 +708,7 @@ public sealed partial class MediaPage
             MediaFilterTerm term = MediaFilterTerm.SourceKind(kind);
             string label = SourceLabel(term);
             bool countKnown = showCounts && (kind != MediaSourceKind.Local || ReadManagedSource == null || _managedSourceEntries != null);
-            yield return new SourceChoice(term, countKnown ? Texts.T("media.filter.sourceKind.count", label, counts.GetValueOrDefault(kind)) : label, kind);
+            yield return new SourceChoice(term, label, kind, Count: countKnown ? counts.GetValueOrDefault(kind) : null);
             if (sources.TryGetValue(kind, out HashSet<string>? ids))
                 foreach (string id in ids.Order(StringComparer.Ordinal))
                     yield return new SourceChoice(MediaFilterTerm.Source(id), SourceLabel(id), kind);

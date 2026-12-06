@@ -54,8 +54,18 @@ public sealed class DownloadsLayoutPolishTests
     public void DownloadSearchAlignsWithTheTableAndStatusFiltersStayInTheirFlyout()
     {
         XDocument window = LoadMainWindow();
+        XElement filter = Named(window, "DownloadFilterButton");
+        XElement flyout = Assert.Single(filter.Descendants(A + "Flyout"));
         XElement statusFilters = Named(window, "DownloadStatusFilterBar");
-        Assert.Contains(statusFilters, Named(window, "DownloadFilterButton").Descendants(A + "WrapPanel"));
+        Assert.Equal(A + "StackPanel", statusFilters.Name);
+        Assert.Same(flyout, statusFilters.Parent);
+        Assert.Equal("{StaticResource Workspace.ChoiceFlyout}", (string?)flyout.Attribute("FlyoutPresenterTheme"));
+        Assert.Equal(4, statusFilters.Elements().Count());
+        Assert.All(statusFilters.Elements(), row =>
+        {
+            Assert.Equal(A + "RadioButton", row.Name);
+            Assert.Equal("{StaticResource Workspace.FilterChoice}", (string?)row.Attribute("Theme"));
+        });
         Assert.Equal("12,4,12,8", (string?)Named(window, "DownloadSearchBar").Attribute("Margin"));
     }
 

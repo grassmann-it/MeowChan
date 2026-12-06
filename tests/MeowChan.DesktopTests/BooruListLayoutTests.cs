@@ -410,6 +410,8 @@ public sealed class BooruListLayoutTests
             BooruComponentDispatcher.Wait(page.Model.Search.RefreshLocalStatesAsync());
             Dispatcher.UIThread.RunJobs();
             ComboBox filter = Find<ComboBox>(page, "BooruLoadFilter");
+            var options = Assert.IsType<CountedPopupOption[]>(filter.ItemsSource);
+            Assert.Equal(new[] { "3", "2", "1" }, options.Select(option => option.Count));
 
             filter.SelectedIndex = (int)BooruLoadFilter.Saved;
             AssertStatus(["101"], 3, "booru.ui.loadFilter.saved");
@@ -418,6 +420,9 @@ public sealed class BooruListLayoutTests
             AssertStatus(["102", "103"], 3, "booru.ui.loadFilter.toLoad");
 
             BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(page.Model.Search, "dog"));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Same(options, filter.ItemsSource);
+            Assert.Equal(new[] { "2", "2", "0" }, options.Select(option => option.Count));
             filter.SelectedIndex = (int)BooruLoadFilter.Saved;
             AssertStatus([], 2, "booru.ui.loadFilter.saved");
             BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(page.Model.Search, "bird"));

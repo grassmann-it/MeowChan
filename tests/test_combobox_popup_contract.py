@@ -59,6 +59,35 @@ class ComboBoxPopupContractTests(unittest.TestCase):
                         any(local_name(child) == "Setter" and child.get("Property") in OVERRIDES for child in node), file
                     )
 
+    def test_download_status_flyout_shares_the_dropdown_row_and_frame(self):
+        markup = {node.get(XAML_KEY): node for node in nodes(THEME) if node.get(XAML_KEY)}
+        combo = markup["{x:Type ComboBox}"]
+        flyout = markup["Workspace.ChoiceFlyout"]
+        for surface in (combo, flyout):
+            self.assertTrue(any(local_name(node) == "Border" and node.get("Theme") == "{StaticResource Workspace.ChoicePopupFrame}"
+                                for node in surface.iter()))
+
+        combo_row = markup["Workspace.ComboBoxItem"]
+        filter_row = markup["Workspace.FilterChoice"]
+        for row in (combo_row, filter_row):
+            self.assertEqual("{StaticResource Workspace.ChoicePopupRow}", row.get("BasedOn"))
+            self.assertTrue(any(node.get("Property") == "Template" and node.get("Value") == "{StaticResource Workspace.ChoicePopupRowTemplate}"
+                                for node in row))
+
+        count = next(node for node in markup["Workspace.CountedPopupOption"].iter() if node.get("Text") == "{Binding Count}")
+        self.assertEqual("1", count.get("Grid.Column"))
+        self.assertEqual("Right", count.get("TextAlignment"))
+        self.assertIn("tnum", count.get("Classes", "").split())
+
+        xaml_name = "{http://schemas.microsoft.com/winfx/2006/xaml}Name"
+        button = next(node for node in nodes(DESKTOP / "Shell/MainWindow.axaml") if node.get(xaml_name) == "DownloadFilterButton")
+        popup = next(node for node in button.iter() if local_name(node) == "Flyout")
+        self.assertEqual("{StaticResource Workspace.ChoiceFlyout}", popup.get("FlyoutPresenterTheme"))
+        status_rows, = popup
+        self.assertEqual("StackPanel", local_name(status_rows))
+        self.assertEqual(["RadioButton"] * 4, [local_name(row) for row in status_rows])
+        self.assertTrue(all(row.get("Theme") == "{StaticResource Workspace.FilterChoice}" for row in status_rows))
+
     def test_desktop_subclasses_inherit_the_combo_box_style_keys(self):
         for file in DESKTOP.rglob("*.cs"):
             source = file.read_text(encoding="utf-8-sig")

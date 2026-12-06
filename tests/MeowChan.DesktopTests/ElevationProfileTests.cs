@@ -101,6 +101,7 @@ public sealed partial class ElevationProfileTests
     // ---- D6 guard: shadows only on own surfaces (menus, popups, tooltips, toasts, dialogs), never on cards, rows, thumbnails or in-window overlays.
 
     private const string PopupShadow = "{DynamicResource Workspace.Elevation.E4.Shadow}";
+    private const string ChoicePopupFrame = "Workspace.ChoicePopupFrame";
 
     private static IEnumerable<string> AxamlFiles() =>
         Directory.EnumerateFiles(Root("Desktop"), "*.axaml", SearchOption.AllDirectories)
@@ -114,10 +115,14 @@ public sealed partial class ElevationProfileTests
         int count = 0;
         foreach (string path in AxamlFiles())
         {
-            var uses = ShadowAssignments(XDocument.Load(path)).ToArray();
+            XDocument document = XDocument.Load(path);
+            var uses = ShadowAssignments(document).ToArray();
             count += uses.Length;
             Assert.All(uses, use => Assert.True(IsPopupShadow(use),
                 $"{Relative(path)}: <{use.Target.Name.LocalName}> draws a shadow outside the popup surface or without the live E4 token."));
+            Assert.All(document.Descendants().Where(element => (string?)element.Attribute("Theme") is
+                "{StaticResource Workspace.ChoicePopupFrame}" or "{DynamicResource Workspace.ChoicePopupFrame}"), frame =>
+                Assert.True(IsPopupBorder(frame), $"{Relative(path)}: the choice frame is only for popups."));
         }
         Assert.True(count > 0);
     }
@@ -139,16 +144,23 @@ public sealed partial class ElevationProfileTests
         name[(name.LastIndexOf('.') + 1)..] is "BoxShadow" or "BoxShadows";
 
     private static bool IsPopupShadow((XElement Target, string Value) use) =>
-        use.Target.Name == A + "Border"
-        && (use.Target.Parent?.Name == A + "Popup"
-            || (use.Target.Parent?.Name == A + "Popup.Child" && use.Target.Parent.Parent?.Name == A + "Popup"))
-        && use.Value.Trim() == PopupShadow;
+        use.Value.Trim() == PopupShadow
+        && (IsPopupBorder(use.Target) || (use.Target.Name == A + "Setter"
+            && use.Target.Parent?.Name == A + "ControlTheme"
+            && (string?)use.Target.Parent.Attribute(X + "Key") == ChoicePopupFrame
+            && (string?)use.Target.Parent.Attribute("TargetType") == "Border"));
+
+    private static bool IsPopupBorder(XElement border) =>
+        border.Name == A + "Border"
+        && (border.Parent?.Name == A + "Popup"
+            || (border.Parent?.Name == A + "Popup.Child" && border.Parent.Parent?.Name == A + "Popup")
+            || (border.Parent?.Name == A + "ControlTemplate" && (string?)border.Parent.Attribute("TargetType") == "FlyoutPresenter"));
 
     [Fact]
     public void TheClosedComboBoxFrameCannotBorrowThePopupShadow()
     {
         XDocument template = XDocument.Load(Root("Desktop/Theming/Controls/ComboBox.axaml"));
-        XElement closedFrame = template.Descendants(A + "Border").First(border => !border.Ancestors(A + "Popup").Any());
+        XElement closedFrame = Assert.Single(template.Descendants(A + "Border"), border => (string?)border.Attribute("Name") == "Background");
         closedFrame.SetAttributeValue("BoxShadow", PopupShadow);
         Assert.Same(closedFrame, Assert.Single(ShadowAssignments(template), use => !IsPopupShadow(use)).Target);
     }
