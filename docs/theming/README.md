@@ -47,3 +47,17 @@ Unter **Speicher und Grenzen** gelten folgende Werte.
 Manifest- und Eintragsgrenzen gelten für neue Dateiimporte. Bibliothekseinträge bleiben bei einer späteren Absenkung erhalten. Die Paket- und Schriftgrenzen stehen dem Paketimport zur Prüfung der unkomprimierten Inhalte zur Verfügung. Schrift-, Symbol- und Maskottchenreferenzen werden im Format gespeichert. Solange die entsprechende Laufzeit fehlt, zeigt die Importvorschau dafür einen Hinweis und die App verwendet die eingebaute Darstellung.
 
 Unbekannte v2-Felder werden mit einer Warnung übergangen. Doppelte Schlüssel, unzulässige Fensterfelder, Aliase ohne Ziel, Aliaszyklen und Werte mit falschem Typ oder außerhalb der Grenzen führen zu einem Fehler mit Tokenpfad. Die Laufzeit prüft beide Varianten auf Textkontrast, bevor sie Palette und Tokens gemeinsam veröffentlicht.
+
+## Theme-Studio
+
+Unter **Oberfläche › Farben anpassen** öffnet das Theme-Studio. Es hat sieben Tabs: Farben, Form & Dichte, Schrift, Tiefe & Material, Bewegung, Icons & Maskottchen und Reader. Rechts zeigt eine Vorschaukarte den Entwurf mit Schaltfläche, Fokusring, Tabelle, Dialog, Reader-Beitrag und Overlay. Sie zeichnet aus dem Entwurf und nicht aus dem, was das Fenster gerade zeigt.
+
+| Regel | Verhalten |
+| --- | --- |
+| Entwurf | Jeder Wert liegt immer in seinen Grenzen. Nur Farben kann das Kontrasttor ablehnen. |
+| Ablehnung | Der Satz unter **Übernehmen** nennt Variante, Textrolle, Fläche, gemessenes Verhältnis und die geforderten 4,5 : 1. **Kontrast korrigieren** verschiebt nur Farben, die das Tor ablehnt, gerade so weit, dass es sie annimmt. |
+| Ausprobieren im Fenster | Farben folgen höchstens alle 120 ms, strukturelle Werte (Form, Schrift, Tiefe, Bewegung, Reader) höchstens alle 250 ms. Die Dichte folgt erst, wenn der Regler losgelassen wird. Solange das Tor den Entwurf ablehnt, ändert sich das laufende Fenster nicht. |
+| Zurücknehmen | Abbrechen, Esc, Schließen und das Schließen des Besitzerfensters stellen Farben, Maße, Schrift, Tiefe, Bewegung, Reader-Schema sowie Maskottchen- und Icon-Wahl wieder her. Nach **Übernehmen** gilt der Entwurf als gespeichert. |
+| Reihenfolge | Eingebaute Basis, Theme, persönliche Werte, Systemsignale. Das Studio schreibt nur die persönliche Ebene und verändert keine Themefarben. |
+
+Jeder Tab ist eine eigene Datei (`ThemeColorsDialog.Tab*.cs`). Ein Dimensionspaket (TS-20 Form, TS-21 Dichte, TS-22 Schrift, TS-25 Bewegung, TS-30 Maskottchen, TS-31 Icons) erweitert nur seine Datei und schaltet sein Steuerelement über `ThemeStudioCapabilities` frei. Bis dahin sind Rundung, Dichtefaktor, Maskottchen und Icon-Paket sichtbar, aber gesperrt und nennen den Grund. Das eingebaute Icon-Set und die eingebauten Katzen bleiben der Standard. Material (Transluzenz) bleibt eine Geräteeinstellung und gehört nicht zum Theme. Fensterrahmen, Titelleiste und Fensterknöpfe sind keine Tokens und bleiben eckig.
