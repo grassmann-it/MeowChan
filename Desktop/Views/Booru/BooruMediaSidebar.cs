@@ -24,7 +24,7 @@ namespace MeowChan.Desktop.Booru;
 
 internal sealed class BooruMediaSidebar : Grid, IDisposable
 {
-    private const double Inset = 8;
+    private const double Inset = WorkspaceMetrics.Space8;
     internal const double HandleMargin = 2;
     private const double TagRoom = 96;
     private const double FactsHeight = 112;
@@ -44,8 +44,8 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
     private readonly TextBlock _ratingStat = StatText("BooruMediaStatRating");
     private readonly TextBlock _scoreStat = StatText("BooruMediaStatScore");
     private readonly TextBlock _tagCount = StatText("BooruMediaStatTagCount");
-    private readonly StackPanel _tagStat = new() { Name = "BooruMediaStatTags", Orientation = Orientation.Horizontal, Spacing = 4 };
-    private readonly WrapPanel _stats = new() { Name = "BooruMediaStats", ItemSpacing = 16, LineSpacing = 4, Margin = new Thickness(Inset, 0) };
+    private readonly StackPanel _tagStat = new() { Name = "BooruMediaStatTags", Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space4 };
+    private readonly WrapPanel _stats = new() { Name = "BooruMediaStats", ItemSpacing = WorkspaceMetrics.Space16, LineSpacing = WorkspaceMetrics.Space4, Margin = new Thickness(Inset, 0) };
     private readonly Image _image = new() { Name = "BooruMediaPreview", Stretch = Stretch.Uniform };
     private readonly SidebarGifPlayback _gif;
     private readonly TextBlock _placeholder = new()
@@ -106,17 +106,23 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         ClipToBounds = true;
         _header = new MediaCompactHeader(_title, _position, _favorite, Info, open: null, settings: null, close: Close, infoKeyContext: "booru")
         {
-            Margin = new Thickness(Inset, 4), FileNameReserve = 40
+            Margin = new Thickness(Inset, WorkspaceMetrics.Space4), FileNameReserve = 40
         };
         _header.Meta.Name = "BooruMediaSummary";
         _tagStat.Children.AddRange([CommandBindings.FollowLabel(CommandBindings.IconFromKey("tag", 16), _tagCount), _tagCount]);
         _stats.Children.AddRange([_ratingStat, _scoreStat, _tagStat]);
         Info.Click += (_, _) => ToggleFacts();
-        _kind.Margin = new Thickness(0, 4, 4, 0);
+        _kind.Margin = new Thickness(0, WorkspaceMetrics.Space4, WorkspaceMetrics.Space4, 0);
         _sample.AllowsMedia = post => AllowsMedia?.Invoke(post) != false && Treatment?.Invoke(post) != BooruPreviewTreatment.Hide;
         _presentation = new(_image, () => _target is { } target && AllowsMedia?.Invoke(target.Post) != false
             && Treatment?.Invoke(target.Post) != BooruPreviewTreatment.Hide);
-        OpenGallery.Content = new Panel { Children = { _presentation, _placeholder, _kind } };
+        OpenGallery.Content = new Border
+        {
+            ClipToBounds = true,
+            [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E0"),
+            [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Micro"),
+            Child = new Panel { Children = { _presentation, _placeholder, _kind } }
+        };
         AutomationProperties.SetAccessibilityView(_image, AccessibilityView.Raw);
         foreach (Control control in new Control[] { this, _title, _header.Meta, _favorite, Info, Close, OpenGallery, _image, Actions, _stats, _ratingStat, _scoreStat, _tagStat, _tagCount, Tags, _facts })
             AutomationProperties.SetAutomationId(control, control.Name);
@@ -205,7 +211,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         string? favorites = post.FavoriteCount?.ToString(Texts.Culture);
         string file = post.Original?.Url is { IsAbsoluteUri: true } url
             ? Uri.UnescapeDataString(Path.GetFileName(url.AbsolutePath)) : "";
-        _header.Describe(file.Length > 0 ? file : extension ?? "",
+        _header.Describe(file.Length > 0 ? file : extension?.ToUpperInvariant() ?? "",
             string.Join(" · ", new[] { provider, bytesText }.Where(part => !string.IsNullOrWhiteSpace(part))), hasPostTitle: true);
         string ratingLabel = Texts.T("booru.rating.label");
         string? ratingName = rating is null ? null : Texts.T("booru.rating.badge", rating);
@@ -481,9 +487,9 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
 /// </summary>
 internal sealed class BooruActionRow : Panel
 {
-    internal const double Gap = 8;
-    private const double LabelPadding = 8;
-    private const double IconGap = 4;
+    internal const double Gap = WorkspaceMetrics.Space8;
+    private const double LabelPadding = WorkspaceMetrics.Space8;
+    private const double IconGap = WorkspaceMetrics.Space4;
     private readonly List<Entry> _actions = new();
 
     private sealed record Entry(Button Button, TextBlock Label, string Full, string? Short, bool Compact);
