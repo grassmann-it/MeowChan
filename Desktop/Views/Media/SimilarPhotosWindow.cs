@@ -149,6 +149,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
     private PhotoHashSearchResult? _lastResult;
     private bool _languageSubscribed;
     private Task _activeSearchTask = Task.CompletedTask;
+    private Func<string>? _actionStatusSource;
 
     private readonly TextBlock _indexStatus = new()
     {
@@ -366,8 +367,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         _lastResult = null;
         _activeGeneration = null;
         _state = SimilarPhotosViewState.Withdrawn;
-        _actionStatus.IsVisible = false;
-        _actionStatus.Text = string.Empty;
+        ClearActionStatus();
         ApplyStateText();
     }
 
@@ -383,8 +383,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         _lastResult = null;
         _activeGeneration = expectedGeneration;
         _state = SimilarPhotosViewState.Searching;
-        _actionStatus.IsVisible = false;
-        _actionStatus.Text = string.Empty;
+        ClearActionStatus();
         ApplyStateText();
 
         try
@@ -555,24 +554,23 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         _services.PreviewTreatment?.Invoke(entry) ?? BooruPreviewTreatment.Show;
 
     private Task OpenMatchAsync(MediaLibraryEntry entry, long expectedGeneration, long revision, long revocation, CancellationToken token) =>
-        RunRowActionAsync(entry, expectedGeneration, revision, revocation, token, _services.OpenEntryAsync);
+        RunRowActionAsync(entry, expectedGeneration, revision, revocation, token, _services.OpenEntryAsync, "Opening a similar photo match");
 
     private Task ShowMatchInThreadAsync(MediaLibraryEntry entry, long expectedGeneration, long revision, long revocation, CancellationToken token) =>
-        RunRowActionAsync(entry, expectedGeneration, revision, revocation, token, _services.ShowInThreadAsync);
+        RunRowActionAsync(entry, expectedGeneration, revision, revocation, token, _services.ShowInThreadAsync, "Showing a similar photo match in its thread");
 
     private async Task RunRowActionAsync(MediaLibraryEntry entry, long expectedGeneration, long revision, long revocation,
-        CancellationToken token, Func<MediaLibraryEntry, long, CancellationToken, Task>? action)
+        CancellationToken token, Func<MediaLibraryEntry, long, CancellationToken, Task>? action, string logContext)
     {
         if (action == null || Volatile.Read(ref _disposed) != 0) return;
         if (token.IsCancellationRequested || revision != _searchRevision || revocation != Volatile.Read(ref _revocationVersion)
             || expectedGeneration != _services.ReadContentGeneration() || _services.AllowsEntry?.Invoke(entry) == false)
         {
             WithdrawDisplayedResults();
-            ShowActionStatus(Texts.T("phash.action.entryUnavailable"));
+            ShowActionStatus(static () => Texts.T("phash.action.entryUnavailable"));
             return;
         }
-        _actionStatus.IsVisible = false;
-        _actionStatus.Text = string.Empty;
+        ClearActionStatus();
         try
         {
             await action(entry, expectedGeneration, token);
@@ -582,12 +580,30 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
         {
-            if (Volatile.Read(ref _disposed) == 0) ShowActionStatus(error.Message);
+            if (Volatile.Read(ref _disposed) == 0)
+            {
+                _ = UserFacingError.Report(error, logContext);
+                ShowActionStatus(() => UserFacingError.Describe(error));
+            }
         }
     }
 
-    private void ShowActionStatus(string message)
+    private void ClearActionStatus()
     {
+        _actionStatusSource = null;
+        _actionStatus.IsVisible = false;
+        _actionStatus.Text = string.Empty;
+    }
+
+    private void ShowActionStatus(Func<string> source)
+    {
+        _actionStatusSource = source;
+        ApplyActionStatus();
+    }
+
+    private void ApplyActionStatus()
+    {
+        string message = _actionStatusSource?.Invoke() ?? string.Empty;
         _actionStatus.Text = message;
         _actionStatus.IsVisible = !string.IsNullOrWhiteSpace(message);
     }
@@ -620,6 +636,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         AutomationProperties.SetName(_closeButton, Texts.T("action.close"));
 
         ApplyStateText();
+        ApplyActionStatus();
         foreach (SimilarPhotoRowView row in _rows) row.Localize();
     }
 
@@ -788,6 +805,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        _actionStatusSource = null;
         if (_languageSubscribed)
         {
             Texts.Changed -= OnLanguageChanged;
@@ -818,6 +836,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         private readonly Image _image = new() { Stretch = Stretch.Uniform };
         private readonly TextBlock _placeholder = new()
         {
+            Name = "SimilarPhotoPlaceholder",
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
             TextAlignment = TextAlignment.Center,
@@ -836,6 +855,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         private CancellationTokenSource? _decodeCts;
 #pragma warning restore CA2213
         private Bitmap? _bitmap;
+        private string? _placeholderKey;
         private Task _decodeTask = Task.CompletedTask;
         private bool _disposed;
 
@@ -881,6 +901,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
             _threadButton.IsEnabled = canShowInThread;
             _threadButton.Click += (_, _) => OpenActions.Start(showInThread, "phash.showInThread");
 
+            AutomationProperties.SetAutomationId(_placeholder, _placeholder.Name!);
             AutomationProperties.SetAutomationId(_where, _where.Name!);
             AutomationProperties.SetAutomationId(_file, _file.Name!);
             AutomationProperties.SetAutomationId(_distance, _distance.Name!);
@@ -915,7 +936,8 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         {
             CancelDecode();
             _decodeCts = CancellationTokenSource.CreateLinkedTokenSource(parentToken);
-            _placeholder.Text = Texts.T("archive.loadingThumbnail");
+            _placeholderKey = "archive.loadingThumbnail";
+            _placeholder.Text = Texts.T(_placeholderKey);
             _placeholder.IsVisible = true;
             return _decodeCts.Token;
         }
@@ -942,6 +964,8 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
             ClearBitmap();
             _bitmap = bitmap;
             _image.Source = bitmap;
+            _placeholderKey = null;
+            _placeholder.Text = string.Empty;
             _placeholder.IsVisible = false;
             _preview.SetTreatment(treatment, resetReveal: false);
         }
@@ -949,7 +973,8 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         internal void ShowPreviewUnavailable()
         {
             if (_disposed || _bitmap != null) return;
-            _placeholder.Text = Texts.T("archive.previewUnavailable");
+            _placeholderKey = "archive.previewUnavailable";
+            _placeholder.Text = Texts.T(_placeholderKey);
             _placeholder.IsVisible = true;
         }
 
@@ -960,6 +985,8 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
             {
                 CancelDecode();
                 ClearBitmap();
+                _placeholderKey = null;
+                _placeholder.Text = string.Empty;
                 _placeholder.IsVisible = false;
             }
         }
@@ -973,6 +1000,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
             _occurrences.Text = Match.OccurrenceCount > 1
                 ? Texts.Count("phash.match.occurrences", Match.OccurrenceCount)
                 : string.Empty;
+            _placeholder.Text = _placeholderKey is { } placeholderKey ? Texts.T(placeholderKey) : string.Empty;
             string openLabel = Texts.T("phash.action.open");
             string threadLabel = Texts.T("media.showInThread");
             _openButton.Content = openLabel;
@@ -1011,6 +1039,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         {
             if (_disposed) return;
             _disposed = true;
+            _placeholderKey = null;
             CancelDecode();
             ClearBitmap();
             _bitmap?.Dispose();

@@ -1110,6 +1110,244 @@ public sealed class PhotoSimilarityUiTests : IDisposable
             }
         });
 
+    [Theory]
+    [InlineData("io", "SimilarPhotoOpen", "error.cause.io")]
+    [InlineData("access", "SimilarPhotoOpen", "error.cause.access")]
+    [InlineData("data", "SimilarPhotoOpen", "error.cause.other")]
+    [InlineData("io", "SimilarPhotoShowInThread", "error.cause.io")]
+    public void RowActionFailuresShowLocalizedCauseWithoutRawExceptionMessageAndRefreshOnLanguageSwitch(
+        string failureKind, string buttonName, string expectedCauseKey) =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            const string rawSecret = "Raw OS detail for /private/secret-profile/match.jpg";
+            MediaLibraryEntry match = ChanPhoto("c7", "match.jpg", "7", "p7");
+            Exception CreateFailure() => failureKind switch
+            {
+                "access" => new UnauthorizedAccessException(rawSecret),
+                "data" => new InvalidDataException(rawSecret),
+                _ => new IOException(rawSecret)
+            };
+
+            SimilarPhotosServices services = new(
+                SearchAsync: _ => Task.FromResult(new PhotoHashSearchResult(PhotoHashSearchStatus.Ready, 1,
+                    [new PhotoHashMatch(match, 2, 1)], 10, 10)),
+                ReadContentGeneration: () => 1,
+                SubscribeContentChanged: null,
+                AllowsEntry: null,
+                PreviewTreatment: null,
+                DecodeThumbnailAsync: null,
+                ReleaseThumbnail: null,
+                OpenEntryAsync: (_, _, _) => Task.FromException(CreateFailure()),
+                ShowInThreadAsync: (_, _, _) => Task.FromException(CreateFailure()),
+                OpenSettings: null,
+                SourceName: "origin.jpg");
+
+            using SimilarPhotosWindow window = new(services);
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                await window.ActiveSearchTask.WaitAsync(BooruComponentDispatcher.Cancellation);
+                Dispatcher.UIThread.RunJobs();
+
+                TextBlock actionStatus = ByName<TextBlock>(window, "SimilarPhotosActionStatus");
+                Button actionButton = Assert.Single(window.GetLogicalDescendants().OfType<Button>(),
+                    button => button.Name == buttonName);
+                actionButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+                string englishCause = Texts.T(expectedCauseKey);
+                await BooruTestSupport.WaitAsync(() => actionStatus.IsVisible && actionStatus.Text == englishCause,
+                    "localized row action error status");
+                Assert.DoesNotContain(rawSecret, actionStatus.Text ?? string.Empty, StringComparison.Ordinal);
+                Assert.DoesNotContain("/private/secret-profile", actionStatus.Text ?? string.Empty, StringComparison.Ordinal);
+
+                Texts.SetLanguage("de");
+                string germanCause = Texts.T(expectedCauseKey);
+                Assert.NotEqual(englishCause, germanCause);
+                await BooruTestSupport.WaitAsync(() => actionStatus.Text == germanCause,
+                    "German row action error status after live language switch");
+                Assert.True(actionStatus.IsVisible);
+                Assert.DoesNotContain(rawSecret, actionStatus.Text ?? string.Empty, StringComparison.Ordinal);
+
+                await window.StartSearch().WaitAsync(BooruComponentDispatcher.Cancellation);
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(actionStatus.IsVisible);
+                Assert.Equal(string.Empty, actionStatus.Text);
+
+                Texts.SetLanguage("en");
+                await BooruTestSupport.WaitAsync(() => window.Title == Texts.T("phash.window.title", "origin.jpg"),
+                    "English title refresh after cleared action status");
+                Assert.False(actionStatus.IsVisible);
+                Assert.Equal(string.Empty, actionStatus.Text);
+            }
+            finally
+            {
+                window.Close();
+                Dispatcher.UIThread.RunJobs();
+            }
+        });
+
+    [Fact]
+    public void UnavailableRowActionStatusRefreshesOnLiveLanguageSwitchAndClearsOnRefresh() =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            long generation = 1;
+            MediaLibraryEntry match = ChanPhoto("c8", "stale_match.jpg", "8", "p8");
+
+            SimilarPhotosServices services = new(
+                SearchAsync: _ => Task.FromResult(new PhotoHashSearchResult(PhotoHashSearchStatus.Ready,
+                    Volatile.Read(ref generation), [new PhotoHashMatch(match, 1, 1)], 10, 10)),
+                ReadContentGeneration: () => Volatile.Read(ref generation),
+                SubscribeContentChanged: null,
+                AllowsEntry: null,
+                PreviewTreatment: null,
+                DecodeThumbnailAsync: null,
+                ReleaseThumbnail: null,
+                OpenEntryAsync: (_, _, _) => Task.CompletedTask,
+                ShowInThreadAsync: null,
+                OpenSettings: null,
+                SourceName: "origin.jpg");
+
+            using SimilarPhotosWindow window = new(services);
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                await window.ActiveSearchTask.WaitAsync(BooruComponentDispatcher.Cancellation);
+                Dispatcher.UIThread.RunJobs();
+
+                TextBlock actionStatus = ByName<TextBlock>(window, "SimilarPhotosActionStatus");
+                Interlocked.Increment(ref generation);
+                Button open = Assert.Single(window.GetLogicalDescendants().OfType<Button>(), b => b.Name == "SimilarPhotoOpen");
+                open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+
+                string englishUnavailable = Texts.T("phash.action.entryUnavailable");
+                Assert.True(actionStatus.IsVisible);
+                Assert.Equal(englishUnavailable, actionStatus.Text);
+
+                Texts.SetLanguage("de");
+                string germanUnavailable = Texts.T("phash.action.entryUnavailable");
+                Assert.NotEqual(englishUnavailable, germanUnavailable);
+                await BooruTestSupport.WaitAsync(() => actionStatus.Text == germanUnavailable,
+                    "German entry-unavailable status after live language switch");
+                Assert.True(actionStatus.IsVisible);
+
+                await window.StartSearch().WaitAsync(BooruComponentDispatcher.Cancellation);
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(actionStatus.IsVisible);
+                Assert.Equal(string.Empty, actionStatus.Text);
+
+                Texts.SetLanguage("en");
+                await BooruTestSupport.WaitAsync(() => window.Title == Texts.T("phash.window.titleUnnamed"),
+                    "English title refresh after cleared unavailable status");
+                Assert.False(actionStatus.IsVisible);
+                Assert.Equal(string.Empty, actionStatus.Text);
+            }
+            finally
+            {
+                window.Close();
+                Dispatcher.UIThread.RunJobs();
+            }
+        });
+
+    [Fact]
+    public void ThumbnailPlaceholdersRefreshOnLiveLanguageSwitchAndClearWhenResolvedOrHidden() =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using WriteableBitmap preview = CreateBitmap();
+            MediaLibraryEntry loadingMatch = ChanPhoto("c9a", "loading.jpg", "9", "p91");
+            MediaLibraryEntry unavailableMatch = ChanPhoto("c9b", "broken.jpg", "9", "p92");
+            BooruPreviewTreatment unavailableTreatment = BooruPreviewTreatment.Show;
+            TaskCompletionSource decodeEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource<Bitmap?> pendingDecode = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            SimilarPhotosServices services = new(
+                SearchAsync: _ => Task.FromResult(new PhotoHashSearchResult(PhotoHashSearchStatus.Ready, 1,
+                    [new PhotoHashMatch(loadingMatch, 1, 1), new PhotoHashMatch(unavailableMatch, 3, 1)], 10, 10)),
+                ReadContentGeneration: () => 1,
+                SubscribeContentChanged: null,
+                AllowsEntry: _ => true,
+                PreviewTreatment: entry => entry.AssetId == unavailableMatch.AssetId
+                    ? unavailableTreatment
+                    : BooruPreviewTreatment.Show,
+                DecodeThumbnailAsync: async (entry, _, _) =>
+                {
+                    if (entry.AssetId == loadingMatch.AssetId)
+                    {
+                        decodeEntered.TrySetResult();
+                        return await pendingDecode.Task;
+                    }
+                    return null;
+                },
+                ReleaseThumbnail: _ => { },
+                OpenEntryAsync: null,
+                ShowInThreadAsync: null,
+                OpenSettings: null,
+                SourceName: "origin.jpg");
+
+            using SimilarPhotosWindow window = new(services);
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                await window.ActiveSearchTask.WaitAsync(BooruComponentDispatcher.Cancellation);
+                await decodeEntered.Task.WaitAsync(BooruComponentDispatcher.Cancellation);
+
+                TextBlock[] placeholders = window.GetLogicalDescendants().OfType<TextBlock>()
+                    .Where(block => block.Name == "SimilarPhotoPlaceholder").ToArray();
+                Assert.Equal(2, placeholders.Length);
+                TextBlock loadingPlaceholder = placeholders[0];
+                TextBlock unavailablePlaceholder = placeholders[1];
+
+                string englishLoading = Texts.T("archive.loadingThumbnail");
+                string englishUnavailable = Texts.T("archive.previewUnavailable");
+                await BooruTestSupport.WaitAsync(
+                    () => loadingPlaceholder.IsVisible && loadingPlaceholder.Text == englishLoading
+                        && unavailablePlaceholder.IsVisible && unavailablePlaceholder.Text == englishUnavailable,
+                    "initial English thumbnail placeholders");
+
+                Texts.SetLanguage("de");
+                string germanLoading = Texts.T("archive.loadingThumbnail");
+                string germanUnavailable = Texts.T("archive.previewUnavailable");
+                Assert.NotEqual(englishLoading, germanLoading);
+                Assert.NotEqual(englishUnavailable, germanUnavailable);
+                await BooruTestSupport.WaitAsync(
+                    () => loadingPlaceholder.Text == germanLoading && unavailablePlaceholder.Text == germanUnavailable,
+                    "German thumbnail placeholders after live language switch");
+                Assert.True(loadingPlaceholder.IsVisible);
+                Assert.True(unavailablePlaceholder.IsVisible);
+
+                pendingDecode.TrySetResult(preview);
+                await BooruTestSupport.WaitAsync(() => window.DecodedPreviewCount == 1, "loading thumbnail to resolve");
+                Assert.False(loadingPlaceholder.IsVisible);
+                Assert.Equal(string.Empty, loadingPlaceholder.Text);
+
+                unavailableTreatment = BooruPreviewTreatment.Hide;
+                window.RefreshPreviewPresentation();
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(unavailablePlaceholder.IsVisible);
+                Assert.Equal(string.Empty, unavailablePlaceholder.Text);
+
+                Texts.SetLanguage("en");
+                await BooruTestSupport.WaitAsync(() => window.Title == Texts.T("phash.window.title", "origin.jpg"),
+                    "English title after placeholders cleared");
+                Assert.False(loadingPlaceholder.IsVisible);
+                Assert.Equal(string.Empty, loadingPlaceholder.Text);
+                Assert.False(unavailablePlaceholder.IsVisible);
+                Assert.Equal(string.Empty, unavailablePlaceholder.Text);
+            }
+            finally
+            {
+                pendingDecode.TrySetResult(null);
+                window.Close();
+                Dispatcher.UIThread.RunJobs();
+            }
+        });
+
     [Fact]
     public void ContextMenuEligibilityCoversStaticPhotosVideosMissingPreviewOnlyAndMultiSelection()
     {
