@@ -246,8 +246,12 @@ internal static class DesignTokenKeys
     internal const string MotionDockShiftDip = "Workspace.Motion.DockShiftDip";
     internal const string MotionEasingEnter = "Workspace.Motion.Easing.Enter";
     internal const string MotionEnterEasing = "Workspace.Motion.EnterEasing";
+    internal const string MotionFastDuration = "Workspace.Motion.FastDuration";
     internal const string MotionNormalDuration = "Workspace.Motion.NormalDuration";
     internal const string MotionSlowDuration = "Workspace.Motion.SlowDuration";
+    internal const string MotionFastExitDuration = "Workspace.Motion.FastExitDuration";
+    internal const string MotionNormalExitDuration = "Workspace.Motion.NormalExitDuration";
+    internal const string MotionSlowExitDuration = "Workspace.Motion.SlowExitDuration";
     internal const string MotionBrushTransitions = "Workspace.Motion.BrushTransitions";
     internal const string MotionChipTransitions = "Workspace.Motion.ChipTransitions";
     internal const string MotionFastOpacity = "Workspace.Motion.FastOpacity";

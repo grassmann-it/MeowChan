@@ -5,6 +5,8 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -142,7 +144,8 @@ internal sealed record ThemeTokenDocument(
             Palette: FrozenDictionary<string, string>.Empty,
             Colors: colors.ToFrozenDictionary(StringComparer.Ordinal));
         var variants = new Dictionary<ThemeTokenTheme, ThemeVariantLayer> { [v1.BaseTheme] = layer }.ToFrozenDictionary();
-        string packageId = "v1." + Slug(v1.Name);
+        string suffix = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(v1.Name)).AsSpan(0, 6));
+        string packageId = $"v1.{Slug(v1.Name)}.{suffix}";
         return new ThemeTokenDocument(
             SourceFormatVersion: DesignTokenContract.FormatVersionV1,
             TokenCatalogVersion: DesignTokenContract.TokenCatalogVersion,

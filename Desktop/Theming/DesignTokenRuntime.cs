@@ -90,8 +90,12 @@ internal sealed class DesignTokenRuntime(IResourceDictionary target)
         var curve = motion.Easing;
         var easing = new SplineEasing { X1 = curve.X1, Y1 = curve.Y1, X2 = curve.X2, Y2 = curve.Y2 };
         resources[DesignTokenKeys.MotionEnterEasing] = easing;
+        resources[DesignTokenKeys.MotionFastDuration] = motion.Fast;
         resources[DesignTokenKeys.MotionNormalDuration] = motion.Normal;
         resources[DesignTokenKeys.MotionSlowDuration] = motion.Slow;
+        resources[DesignTokenKeys.MotionFastExitDuration] = motion.Exit(MotionRole.Fast);
+        resources[DesignTokenKeys.MotionNormalExitDuration] = motion.Exit(MotionRole.Normal);
+        resources[DesignTokenKeys.MotionSlowExitDuration] = motion.Exit(MotionRole.Slow);
         resources[DesignTokenKeys.MotionBrushTransitions] = new Transitions
         {
             new BrushTransition { Property = ContentPresenter.BackgroundProperty, Duration = motion.Fast },
