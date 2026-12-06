@@ -9,6 +9,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.Desktop.Controls;
@@ -68,6 +69,7 @@ internal sealed class HelpPopover : Flyout
 
     private StackPanel? _body;
     private Func<HelpContent?>? _provider;
+    private bool _returnFocusOnClose;
 
     /// <summary>Where the content comes from; asked each time the popover opens, so it follows the language and the state of the page.</summary>
     internal Func<HelpContent?>? Provider { get => _provider; set => _provider = value; }
@@ -76,9 +78,16 @@ internal sealed class HelpPopover : Flyout
     {
         Placement = PlacementMode.BottomEdgeAlignedRight;
         FlyoutPresenterClasses.Add("help-popover");
-        Opened += (_, _) => Dispatcher.UIThread.Post(() => _body?.Focus(), DispatcherPriority.Input);
+        Opened += (_, _) => Dispatcher.UIThread.Post(() =>
+        {
+            if (IsOpen && _body is { IsEffectivelyVisible: true } body) body.Focus();
+        }, DispatcherPriority.Input);
         Closed += (_, _) => ReturnFocus();
-        Opening += (_, _) => { if (_provider?.Invoke() is { } content) Render(content); };
+        Opening += (_, _) =>
+        {
+            _returnFocusOnClose = false;
+            if (_provider?.Invoke() is { } content) Render(content);
+        };
     }
 
     /// <summary>Builds the column for <paramref name="content"/> and makes it the flyout content (also while it is open: language change).</summary>
@@ -88,7 +97,9 @@ internal sealed class HelpPopover : Flyout
         _body.KeyDown += (_, e) =>
         {
             if (e.Key != Key.Escape || e.KeyModifiers != KeyModifiers.None) return;
+            _returnFocusOnClose = true;
             Hide();
+            if (IsOpen) _returnFocusOnClose = false;
             e.Handled = true;
         };
         Content = _body;
@@ -137,8 +148,22 @@ internal sealed class HelpPopover : Flyout
 
     private void ReturnFocus()
     {
+        bool shouldReturn = _returnFocusOnClose;
+        _returnFocusOnClose = false;
+        if (!shouldReturn) return;
         Control? opener = Target;
-        if (opener is { IsEffectivelyVisible: true })
-            Dispatcher.UIThread.Post(() => opener.Focus(), DispatcherPriority.Input);
+        if (opener is not { IsEffectivelyVisible: true, IsEffectivelyEnabled: true }) return;
+        TopLevel? top = TopLevel.GetTopLevel(opener);
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (IsOpen || opener is not { IsEffectivelyVisible: true, IsEffectivelyEnabled: true }) return;
+            IInputElement? current = top?.FocusManager?.GetFocusedElement();
+            StackPanel? body = _body;
+            // Do not overwrite focus that moved to another control outside the popover in the meantime.
+            if (current != null && !ReferenceEquals(current, top) && !ReferenceEquals(current, opener)
+                && (body == null || current is not Visual v || (!body.IsVisualAncestorOf(v) && !ReferenceEquals(v, body))))
+                return;
+            opener.Focus(NavigationMethod.Directional);
+        }, DispatcherPriority.Input);
     }
 }
