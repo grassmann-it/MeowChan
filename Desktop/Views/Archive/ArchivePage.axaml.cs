@@ -1375,6 +1375,7 @@ public partial class ArchivePage : UserControl
         CommandBindings.ShowIconBeforeText(ReaderUnreadReturn, CommandCatalog.Get("reader.history-back").Icon);
         CommandBindings.ShowIconBeforeText(ReaderSkipUnavailableGroupMember, CommandCatalog.Get("reader.skip-unavailable-group-member").Icon);
         InitializeToolButtonIcons();
+        InitializeReaderLabelTiers();
     }
 
     // R15: "Thread" opens a menu, not an action; the small chevron after its label says so (the settings gear opens a popover and has none).
@@ -1430,7 +1431,7 @@ public partial class ArchivePage : UserControl
         CommandBindings.Apply(NextReferences, "pagination.next", iconOnly: true);
         CommandBindings.Apply(ArchiveHistoryBack, "reader.history-back", iconWithLabel: true);
         CommandBindings.Apply(ArchiveHistoryForward, "reader.history-forward", iconWithLabel: true);
-        CommandBindings.Apply(ArchiveReaderFullscreen, "window.fullscreen", iconWithLabel: true);
+        CommandBindings.Apply(ArchiveReaderFullscreen, "window.fullscreen", iconOnly: true);
         ApplyReaderCloseLabel();
         CommandBindings.Apply(ArchiveOpenGallery, "gallery.open", NoThreadSelectedReason, iconWithLabel: true);
         ApplyReaderExpandCommand();
@@ -1463,6 +1464,7 @@ public partial class ArchivePage : UserControl
         UpdateReaderNavigation();
         UpdateActions();
         RefreshMediaSidebarToggle();
+        ReaderToolbar.InvalidateLabelWidths();
     }
     private void Message(string text, bool error = false) => OperationMessage("action", text, error);
     private T Control<T>(string name) where T : Control => this.FindControl<T>(name)!;

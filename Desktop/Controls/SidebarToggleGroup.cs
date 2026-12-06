@@ -14,9 +14,6 @@ namespace MeowChan.Desktop.Controls;
 /// <summary>Adjacent sidebar switches that can be on independently.</summary>
 internal sealed class SidebarToggleGroup : StackPanel
 {
-    // Room for the labelled group beside the reader actions in the post column.
-    internal const double ReaderLabelWidth = 768;
-
     private readonly Dictionary<ToggleButton, (string Name, string Tip)> _descriptions = new();
 
     public SidebarToggleGroup()

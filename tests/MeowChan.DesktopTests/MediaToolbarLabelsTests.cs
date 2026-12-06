@@ -21,20 +21,6 @@ namespace MeowChan.DesktopTests;
 public sealed class MediaToolbarLabelsTests
 {
     [Fact]
-    public void LabelsDependOnTheRowWidthOnlyAndTheFilterTextLeavesBeforeTheSidebarWordsAppear()
-    {
-        Assert.True(MediaToolbarLabels.FilterLabelWidth < MediaToolbarLabels.SidebarLabelsWidth);
-        Assert.True(MediaToolbarLabels.FilterLabelWidth < MediaToolbarLayout.CompactWidth);
-        Assert.True(MediaToolbarLabels.ShowsFilterLabel(0));
-        Assert.False(MediaToolbarLabels.ShowsSidebarLabels(0));
-        Assert.False(MediaToolbarLabels.ShowsFilterLabel(MediaToolbarLabels.FilterLabelWidth - 1));
-        Assert.True(MediaToolbarLabels.ShowsFilterLabel(MediaToolbarLabels.FilterLabelWidth));
-        Assert.False(MediaToolbarLabels.ShowsSidebarLabels(MediaToolbarLabels.SidebarLabelsWidth - 1));
-        Assert.True(MediaToolbarLabels.ShowsSidebarLabels(MediaToolbarLabels.SidebarLabelsWidth));
-        Assert.False(MediaToolbarLabels.ShowsSidebarLabels(double.NaN));
-    }
-
-    [Fact]
     public void TheDisplayedSidebarIconsKeepTheirParentsAndBothLabelsFollowResize() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -59,10 +45,11 @@ public sealed class MediaToolbarLabelsTests
 
             var group = Assert.IsType<SidebarToggleGroup>(page.BooruModeButton.Parent);
             Assert.Same(group, page.PanelToggleButton.Parent);
+            Assert.True(page.ToolbarLabelNeeds[0] > page.ToolbarLabelNeeds[1]);
             foreach ((double width, bool showsLabels) in new[] { (950d, false), (1800d, true), (640d, false), (1800d, true) })
             {
                 BooruReviewTestPlatform.Resize(window, width);
-                Assert.Equal(showsLabels, page.ToolbarRow.Bounds.Width >= MediaToolbarLabels.SidebarLabelsWidth);
+                Assert.Equal(showsLabels, page.SidebarLabelsShown);
                 Assert.True(page.BooruModeButton.IsEffectivelyVisible);
                 Assert.True(page.PanelToggleButton.IsEffectivelyVisible);
                 Assert.InRange(group.TranslatePoint(new Point(group.Bounds.Width, 0), page.ToolbarRow)!.Value.X, 0, page.ToolbarRow.Bounds.Width);
@@ -70,6 +57,25 @@ public sealed class MediaToolbarLabelsTests
                 Assert.Equal(showsLabels, mediaLabel.IsVisible);
                 Assert.Same(tagsParent, tagsIcon.GetVisualParent());
                 Assert.Same(mediaParent, mediaIcon.GetVisualParent());
+            }
+
+            double sidebarNeed = page.ToolbarLabelNeeds[0], filterNeed = page.ToolbarLabelNeeds[1];
+            At(sidebarNeed - 1, tier: 1);
+            At(sidebarNeed + 15, tier: 1);
+            At(sidebarNeed + 16, tier: 0);
+            At(filterNeed - 1, tier: 2);
+            At(filterNeed + 15, tier: 2);
+            At(filterNeed + 16, tier: 1);
+
+            void At(double width, int tier)
+            {
+                page.ToolbarRow.Width = width;
+                window.UpdateLayout();
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                Assert.Equal(tier, page.ToolbarLabelTier);
+                Assert.Equal(tier < 1, page.SidebarLabelsShown);
+                Assert.Equal(tier < 2, page.FilterLabelShown);
             }
         }
         finally

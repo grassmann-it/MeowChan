@@ -14,6 +14,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Theming;
 using Ursa.Controls;
 
@@ -24,7 +25,7 @@ namespace MeowChan.Desktop;
 /// Reparents the original controls: commands, disabled reasons and live gestures have
 /// exactly one presentation. No command routing or shortcut resolution lives here.
 /// </summary>
-public sealed class ActionToolBar : ToolBar, Controls.IPageHeaderOverflowActions
+public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflowActions
 {
     protected override Type StyleKeyOverride => typeof(ToolBar);
     internal Panel? OverflowHost;
@@ -128,7 +129,11 @@ public sealed class ActionToolBar : ToolBar, Controls.IPageHeaderOverflowActions
         // Items keep the toolbar as their logical parent wherever their panel is. The overflow mode counts too: a work-view switch
         // that only turns an item from Always into AsNeeded (Simple → Advanced: full screen) must re-run the bar's measure, else the
         // item stays under More at an unchanged width.
-        GroupProperty.Changed.AddClassHandler<Control>((item, _) => (item.Parent as Panel)?.InvalidateArrange());
+        GroupProperty.Changed.AddClassHandler<Control>((item, _) =>
+        {
+            (item.Parent as Panel)?.InvalidateArrange();
+            (item.Parent as ActionToolBar)?.InvalidateLabelWidths();
+        });
         StretchProperty.Changed.AddClassHandler<Control>((item, _) => (item.Parent as Panel)?.InvalidateArrange());
         EndProperty.Changed.AddClassHandler<Control>((item, _) =>
         {
@@ -139,6 +144,7 @@ public sealed class ActionToolBar : ToolBar, Controls.IPageHeaderOverflowActions
             property.Changed.AddClassHandler<Control>((item, _) =>
             {
                 if (item.Parent is not ActionToolBar toolbar) return;
+                toolbar.InvalidateLabelWidths();
                 toolbar.DirectHost?.RefreshOverflow();
                 toolbar.DirectHost?.InvalidateMeasure();
                 toolbar.InvalidateMeasure();
@@ -178,6 +184,7 @@ public sealed class ActionToolBar : ToolBar, Controls.IPageHeaderOverflowActions
             ActionToolBarPanel.MarkReduced(item, false);
         }
         DirectHost?.RefreshOverflow();
+        InvalidateLabelWidths();
         if (ownedFocus) QueueAvailableActionFocus(focused);
     }
 
@@ -189,6 +196,9 @@ public sealed class ActionToolBar : ToolBar, Controls.IPageHeaderOverflowActions
 
     private void OnActionPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
+        if (e.Property == IsVisibleProperty || e.Property == ContentControl.ContentProperty
+            || e.Property == ContentControl.ContentTemplateProperty || e.Property == ToggleButton.IsCheckedProperty)
+            InvalidateLabelWidths();
         if (sender is Control item && item.Classes.Contains(ActionToolBarPanel.ReducedPseudoClass)
             && (e.Property == ContentControl.ContentProperty || e.Property == ContentControl.ContentTemplateProperty))
         {
@@ -243,9 +253,15 @@ public sealed class ActionToolBar : ToolBar, Controls.IPageHeaderOverflowActions
         // shrinks our panel's arrange slot to its natural width, leaving the stretch
         // segments no room to use beside the right-docked More button. Keep natural
         // measurement for overflow decisions; only give arrangement the full slot.
-        foreach (ItemsPresenter presenter in this.GetVisualDescendants().OfType<ItemsPresenter>())
-            if (ReferenceEquals(presenter.TemplatedParent, this))
-                presenter.HorizontalAlignment = HorizontalAlignment.Stretch;
+        if (UsesLabelTiers) DirectHost = null;
+        foreach (ItemsPresenter presenter in this.GetVisualDescendants().OfType<ItemsPresenter>()
+            .Where(presenter => ReferenceEquals(presenter.TemplatedParent, this)).ToArray())
+        {
+            presenter.HorizontalAlignment = HorizontalAlignment.Stretch;
+            if (!UsesLabelTiers) continue;
+            presenter.ApplyTemplate();
+            DirectHost = presenter.GetVisualChildren().OfType<ActionToolBarPanel>().FirstOrDefault();
+        }
         OverflowHost = e.NameScope.Find<Panel>(PART_OverflowPanel);
         More = e.NameScope.Find<ToggleButton>("button");
         // Toolbar UX review 15.11.: "More" stands one item gap after the last item on the bar, with no line before it. The gap is the
@@ -265,6 +281,7 @@ public sealed class ActionToolBar : ToolBar, Controls.IPageHeaderOverflowActions
         if (More != null) More.IsCheckedChanged += OnMoreCheckedChanged;
         SetOverflow(_overflowCount);
         RefreshOverflowLabel();
+        InvalidateLabelWidths();
     }
 
     private void OnMoreCheckedChanged(object? sender, RoutedEventArgs e)
@@ -563,6 +580,9 @@ public sealed class ActionToolBarPanel : StackPanel
     private bool[] _ends = Array.Empty<bool>();
     private bool _hasPreferredOverflow;
     private bool _needsArrangedProjection;
+    private bool _hasLabelProjection;
+    private double _labelDesiredWidth;
+    internal int MeasurePassCount { get; private set; }
 
     private void EnsureScratch(int count)
     {
@@ -674,7 +694,20 @@ public sealed class ActionToolBarPanel : StackPanel
     {
         ActionToolBar? owner = Owner;
         if (owner == null) return base.MeasureOverride(availableSize);
+        MeasurePassCount++;
         owner.DirectHost = this;
+        if (owner.UsesLabelTiers)
+        {
+            if (!_hasLabelProjection) PrepareTieredActions(owner);
+            double tierHeight = 0;
+            foreach (Control item in owner.GeneratedItems)
+            {
+                if (!item.IsVisible || ActionToolBar.GetOmitted(item) || _overflow.Contains(item)) continue;
+                item.Measure(Size.Infinity);
+                tierHeight = Math.Max(tierHeight, item.DesiredSize.Height);
+            }
+            return new Size(_labelDesiredWidth, tierHeight);
+        }
         Control[] items = owner.GeneratedItems;
         int count = items.Length;
         EnsureScratch(count);
@@ -685,8 +718,6 @@ public sealed class ActionToolBarPanel : StackPanel
         for (int i = 0; i < count; i++)
         {
             Control item = items[i];
-            if (item is Controls.SidebarToggleGroup sidebars)
-                sidebars.ShowLabels = availableSize.Width >= Controls.SidebarToggleGroup.ReaderLabelWidth;
             item.Measure(unbounded);
             // An omitted item takes part like an invisible one: no width, never in the overflow.
             bool visible = item.IsVisible && !ActionToolBar.GetOmitted(item);
@@ -707,6 +738,51 @@ public sealed class ActionToolBarPanel : StackPanel
         _needsArrangedProjection = _hasPreferredOverflow && double.IsPositiveInfinity(availableSize.Width);
         double width = LayoutActions(owner, items, availableSize.Width, commit: !_needsArrangedProjection);
         return new Size(width, height);
+    }
+
+    internal void PrepareTieredActions(ActionToolBar owner)
+    {
+        Control[] items = owner.GeneratedItems;
+        int count = items.Length;
+        EnsureScratch(count);
+        _hasLabelProjection = true;
+        int menuCount = 0, returning = 0;
+        for (int i = 0; i < count; i++)
+        {
+            Control item = items[i];
+            _visible[i] = item.IsVisible && !ActionToolBar.GetOmitted(item);
+            _modes[i] = ActionToolBar.IsRequiredInline(item) ? OverflowMode.Never : ToolBar.GetOverflowMode(item);
+            _itemWidths[i] = owner.TierDecisionWidth(i);
+            _groups[i] = ActionToolBar.GetGroup(item);
+            _segments[i] = IsSegment(item);
+            _priorities[i] = ActionToolBar.GetOverflowPriority(item);
+            _overflowed[i] = _visible[i] && _modes[i] == OverflowMode.Always;
+            _previous[i] = _visible[i] && _modes[i] == OverflowMode.AsNeeded && _overflow.Contains(item);
+            if (_overflowed[i]) menuCount++;
+            if (_previous[i]) returning++;
+            _order[i] = i;
+        }
+
+        _labelDesiredWidth = ActionOverflowLayout.BarWidth(count, _itemWidths, _groups, _segments, _visible, _overflowed);
+        if (!double.IsFinite(owner.LabelDecisionWidth)) return;
+        if (owner.LabelTier == owner.LabelNeeds.Count)
+        {
+            // Start with all eligible tools and remove the lowest-priority ones in order.
+            // Every candidate gets its actual group gaps and includes More only when needed.
+            if (owner.PrioritizedOverflow) ActionOverflowLayout.SortByPriority(count, _priorities, _order);
+            for (int k = count - 1; k >= 0; k--)
+            {
+                double occupied = _labelDesiredWidth + (menuCount > 0 ? owner.LabelMoreWidth : 0);
+                if (occupied + (returning > 0 ? ToolbarLabelTiers.OverflowReturnRoom : 0) <= owner.LabelDecisionWidth) break;
+                int i = _order[k];
+                if (!_visible[i] || _modes[i] != OverflowMode.AsNeeded) continue;
+                _overflowed[i] = true;
+                menuCount++;
+                if (_previous[i]) returning--;
+                _labelDesiredWidth = ActionOverflowLayout.BarWidth(count, _itemWidths, _groups, _segments, _visible, _overflowed);
+            }
+        }
+        CommitProjection(owner, items);
     }
 
     private double LayoutActions(ActionToolBar owner, Control[] items, double directSlot, bool commit)
@@ -734,16 +810,21 @@ public sealed class ActionToolBarPanel : StackPanel
             owner.PrioritizedOverflow ? _priorities : null, _overflowed, _gaps, _widths, _previous, _order,
             _hasPreferredOverflow ? _preferred : null);
         if (!commit) return width;
+        CommitProjection(owner, items);
+        return width;
+    }
+
+    private void CommitProjection(ActionToolBar owner, Control[] items)
+    {
         _overflow.Clear();
         _omitted.Clear();
-        for (int i = 0; i < count; i++)
+        for (int i = 0; i < items.Length; i++)
         {
             Control item = items[i];
             if (_overflowed[i]) _overflow.Add(item);
             if (ActionToolBar.GetOmitted(item)) _omitted.Add(item);
         }
         owner.SetOverflow(_overflow.Count);
-        return width;
     }
 
     protected override Size ArrangeOverride(Size finalSize)
@@ -766,6 +847,7 @@ public sealed class ActionToolBarPanel : StackPanel
                 Children.Remove(item); popup.Children.Remove(item); owner.OmittedHost.Children.Remove(item);
                 destination.Children.Insert(Math.Min(index, destination.Children.Count), item);
                 MarkReduced(item, overflow || omitted);
+                if (owner.UsesLabelTiers && destination == this) item.Measure(Size.Infinity);
             }
             else if (currentIndex != index)
             {
@@ -1145,16 +1227,7 @@ public static class ActionOverflowLayout
             if (modes[i] == OverflowMode.Never) required += widths[i];
         }
         double budget = Math.Max(0, available - (forced || total > available ? moreWidth : 0));
-        if (priorities != null)
-        {
-            // Stable insertion sort by (priority, item index): ties keep item order, no LINQ, no allocation.
-            for (int i = 1; i < count; i++)
-            {
-                int current = order[i], j = i - 1;
-                while (j >= 0 && priorities[order[j]] > priorities[current]) { order[j + 1] = order[j]; j--; }
-                order[j + 1] = current;
-            }
-        }
+        if (priorities != null) SortByPriority(count, priorities, order);
         bool spilling = false;
         for (int k = 0; k < count; k++)
         {
@@ -1185,6 +1258,17 @@ public static class ActionOverflowLayout
             if (head != i) continue;
             if (spilling || required + unit > budget) { SetUnit(start, end, visible, result, true); spilling = true; }
             else required += unit;
+        }
+    }
+
+    internal static void SortByPriority(int count, int[] priorities, int[] order)
+    {
+        // Stable insertion sort by (priority, item index): ties keep item order.
+        for (int i = 1; i < count; i++)
+        {
+            int current = order[i], j = i - 1;
+            while (j >= 0 && priorities[order[j]] > priorities[current]) { order[j + 1] = order[j]; j--; }
+            order[j + 1] = current;
         }
     }
 }

@@ -7,12 +7,6 @@ namespace MeowChan;
 
 internal static class MediaToolbarLabels
 {
-    internal const double FilterLabelWidth = 760;
-    internal const double SidebarLabelsWidth = 1280;
-
-    internal static bool ShowsFilterLabel(double rowWidth) => !double.IsFinite(rowWidth) || rowWidth <= 0 || rowWidth >= FilterLabelWidth;
-    internal static bool ShowsSidebarLabels(double rowWidth) => double.IsFinite(rowWidth) && rowWidth >= SidebarLabelsWidth;
-
     internal sealed class SidebarContent : Grid
     {
         private readonly ContentControl _icon = new();

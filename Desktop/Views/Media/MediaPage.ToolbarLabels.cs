@@ -1,8 +1,11 @@
+using System;
+using System.Collections.Generic;
 using Avalonia.Controls;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.WorkViews;
 
 namespace MeowChan;
 
@@ -11,29 +14,68 @@ public sealed partial class MediaPage
 {
     private readonly MediaToolbarLabels.SidebarContent _tagsLabelContent = new();
     private readonly MediaToolbarLabels.SidebarContent _mediaLabelContent = new();
-    private bool _filterLabelShown = true, _sidebarLabelsShown;
     private string? _labelsKey;
+    private int _toolbarLabelTier;
+    private readonly double[] _toolbarLabelNeeds = new double[2];
+    private readonly record struct LabelInputs(string Language, WorkView View, ToolbarLayoutSet Layouts,
+        MediaTagListSide TagsSide, MediaPanelSide PanelSide, bool Shuffle, string Badge, double Scale);
+    private LabelInputs? _labelInputs;
 
     /// <summary>Whether the filter toggle shows its text now (tests and smokes).</summary>
-    internal bool FilterLabelShown => _filterLabelShown;
+    internal bool FilterLabelShown => _filters.LabelVisible;
 
     /// <summary>Whether the tag list and media panel switches show their words now (tests and smokes).</summary>
-    internal bool SidebarLabelsShown => _sidebarLabelsShown;
+    internal bool SidebarLabelsShown => _sidebarToggles.ShowLabels;
+    internal int ToolbarLabelTier => _toolbarLabelTier;
+    internal IReadOnlyList<double> ToolbarLabelNeeds => _toolbarLabelNeeds;
 
-    /// <summary>Applies the label rules for a row width.</summary>
-    internal void ApplyToolbarLabels(double rowWidth)
+    private void ApplyToolbarLabels(double rowWidth)
     {
-        if (_lifetime.IsCancellationRequested) return;
-        _filterLabelShown = MediaToolbarLabels.ShowsFilterLabel(rowWidth);
-        _filters.LabelVisible = _filterLabelShown;
-        SetSidebarLabelsVisible(MediaToolbarLabels.ShowsSidebarLabels(rowWidth));
-        ReapplyToolbarLabels(force: false);
+        if (!_workViewRegistered || _toolbarQuery is not { } query || _toolbarView is not { } view) return;
+        bool shuffle = _scopedAlbum is null && Sort == MediaLibrarySort.Random && WorkViewGate.Visible(_shuffle, _workView);
+        var inputs = new LabelInputs(Texts.Language, _workView, ToolbarCustomization.Current, _layout.TagListSide,
+            _layout.PanelSide, shuffle, _filters.BadgeText, TopLevel.GetTopLevel(this)?.RenderScaling ?? 1);
+        if (_labelInputs != inputs)
+        {
+            MeasureToolbarLabelNeeds(query, view, shuffle);
+            _labelInputs = inputs;
+        }
+        if (double.IsFinite(rowWidth))
+            _toolbarLabelTier = ToolbarLabelTiers.Resolve(rowWidth, _toolbarLabelTier, _toolbarLabelNeeds);
+        ApplyToolbarLabelTier(_toolbarLabelTier);
     }
 
-    private void SetSidebarLabelsVisible(bool visible)
+    private void MeasureToolbarLabelNeeds(Control query, Control view, bool shuffle)
     {
-        _sidebarLabelsShown = visible;
-        _sidebarToggles.ShowLabels = visible;
+        // Measure the full controls without the row's current narrow-width reductions.
+        var layout = (_layoutButton.IsVisible, _layoutLabel.IsVisible);
+        var sort = (_sort.ShowsPrefix, _sort.MinWidth, _sort.MaxWidth, _shuffle.IsVisible, _sortDirection.IsVisible);
+        _layoutButton.IsVisible = WorkViewGate.Visible(_layoutButton, _workView);
+        _layoutLabel.IsVisible = true;
+        _shuffle.IsVisible = shuffle;
+        _sortDirection.IsVisible = !shuffle;
+        ApplySortPrefix(true, MediaToolbarLayout.Level.Wide);
+        for (int tier = 0; tier < _toolbarLabelNeeds.Length; tier++)
+        {
+            ApplyToolbarLabelTier(tier);
+            // The optional sidebar words use surplus room after the search field has reached its preferred width.
+            double search = tier == 0 ? MediaToolbarLayout.SearchMaxWidth : MediaToolbarLayout.SearchMinWidth;
+            _toolbarLabelNeeds[tier] = Math.Ceiling(search + MediaToolbarLayout.GroupGap + NaturalWidth(query) + NaturalWidth(view));
+        }
+        (_layoutButton.IsVisible, _layoutLabel.IsVisible) = layout;
+        (_sort.ShowsPrefix, _sort.MinWidth, _sort.MaxWidth, _shuffle.IsVisible, _sortDirection.IsVisible) = sort;
+    }
+
+    private void ApplyToolbarLabelTier(int tier)
+    {
+        _sidebarToggles.ShowLabels = tier == 0;
+        _filters.LabelVisible = tier <= 1;
+    }
+
+    private void InvalidateToolbarLabelNeeds()
+    {
+        _labelInputs = null;
+        _toolbar?.InvalidateMeasure();
     }
 
     private void ReapplyToolbarLabels(bool force = true)
@@ -41,7 +83,7 @@ public sealed partial class MediaPage
         _sidebarToggles.Describe(_booruMode, Texts.T("media.tagList"), Texts.T("media.tagList.tip", PlatformKeyNames.Alt()));
         _sidebarToggles.Describe(_panelToggle, CommandCatalog.Label(MediaPanelKeys.ToggleCommandId),
             CommandBindings.Tooltip(MediaPanelKeys.ToggleCommandId, PanelHint()));
-        string key = _layout.PanelSide.ToString() + _layout.TagListSide;
+        string key = Texts.Language + _layout.PanelSide + _layout.TagListSide;
         if (!force && key == _labelsKey) return;
         _labelsKey = key;
         bool tagsRight = _layout.TagListSide == MediaTagListSide.Right;
@@ -54,5 +96,6 @@ public sealed partial class MediaPage
         }
         _tagsLabelContent.Apply(Texts.T("media.toolbar.tagsLabel"), tagsRight);
         _mediaLabelContent.Apply(Texts.T("media.toolbar.mediaLabel"), _layout.PanelSide == MediaPanelSide.Right);
+        InvalidateToolbarLabelNeeds();
     }
 }

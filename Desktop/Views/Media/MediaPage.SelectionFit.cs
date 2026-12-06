@@ -55,7 +55,8 @@ public sealed partial class MediaPage
         if (_selectionRow.IsVisible)
         {
             bool compact = width > 0 && width < MediaToolbarLayout.CompactWidth;
-            int limit = compact ? Math.Max(1, required) : width < MediaToolbarLabels.SidebarLabelsWidth ? 2 : 3;
+            const double threeSelectionActionsWidth = 1280;
+            int limit = compact ? Math.Max(1, required) : width < threeSelectionActionsWidth ? 2 : 3;
             if (direct.Count > limit) direct.RemoveRange(limit, direct.Count - limit);
             double space = width > 0 ? FitSelectionEnd(width, compact) : double.PositiveInfinity;
             foreach (Button button in direct)

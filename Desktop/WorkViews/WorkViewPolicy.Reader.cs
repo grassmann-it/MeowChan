@@ -9,16 +9,15 @@ namespace MeowChan.Desktop.WorkViews;
 public static partial class WorkViewPolicy
 {
     /// <summary>
-    /// The reader toolbar's one keep-visible order (OverflowOrder, lower stays on the bar longer). The toolbar has
-    /// PrioritizedOverflow moves actions from the tail of this list into "More" as room runs out.
-    /// Find and the Thread menu keep their places while the remaining actions respond to the available width.
+    /// The reader toolbar keeps the lowest OverflowOrder on the bar longest.
+    /// In T4, history yields before Display, Reader and Gallery.
     /// </summary>
     public static IReadOnlyList<string> ReaderToolbarKeepVisibleOrder => ReaderKeepVisible();
 
     // A method, not a static field: partial files have no defined field initialization order.
     private static string[] ReaderKeepVisible() =>
     [
-        "reader.toolbar.find", "reader.toolbar.thread", "reader.toolbar.gallery", "reader.toolbar.read", "reader.toolbar.settings",
+        "reader.toolbar.gallery", "reader.toolbar.read", "reader.toolbar.settings",
         "reader.toolbar.history-back", "reader.toolbar.history-forward",
         "reader.toolbar.tags", "reader.toolbar.thread-favorite", "reader.toolbar.thread-info", "reader.toolbar.thread-day", "reader.toolbar.export"
     ];
@@ -40,6 +39,8 @@ public static partial class WorkViewPolicy
         Same("reader.toolbar.skip-unavailable", WorkViewPage.Reader, WorkViewKind.Action, Required, "reader.skip-unavailable-group-member"),
 
         Same("reader.toolbar.fullscreen", WorkViewPage.Reader, WorkViewKind.Action, Required, "window.fullscreen"),
+        Same("reader.toolbar.find", WorkViewPage.Reader, WorkViewKind.Action, Required, "reader.find"),
+        Same("reader.toolbar.thread", WorkViewPage.Reader, WorkViewKind.Action, Required, "reader.thread-menu"),
         // Threads is offered only in the embedded reader.
         Same("reader.toolbar.media-sidebar", WorkViewPage.Reader, WorkViewKind.Action, Required),
         Same("reader.toolbar.thread-list", WorkViewPage.Reader, WorkViewKind.Action, Required, "archive.thread-list.toggle"),
@@ -47,8 +48,6 @@ public static partial class WorkViewPolicy
         // ---- Tools, in ReaderToolbarKeepVisibleOrder. ----
         ReaderTool("reader.toolbar.gallery", Direct, Direct, Direct, "gallery.open"),
         ReaderTool("reader.toolbar.read", Direct, Direct, Direct, "reader.expand"),
-        ReaderTool("reader.toolbar.find", Direct, Direct, Direct, "reader.find"),
-        ReaderTool("reader.toolbar.thread", Direct, Direct, Direct, "reader.thread-menu"),
         // The Thread menu supplies these default entries. Keep the existing IDs and policy for explicitly placed actions.
         ReaderTool("reader.toolbar.thread-day", Overflow, Overflow, Overflow, "reader.jump-to-day"),
         ReaderTool("reader.toolbar.tags", Overflow, Overflow, Overflow, "thread.tags"),

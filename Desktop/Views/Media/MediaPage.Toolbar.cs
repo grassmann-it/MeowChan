@@ -75,7 +75,7 @@ public sealed partial class MediaPage
         _nameFilter.HorizontalAlignment = HorizontalAlignment.Stretch;
         _nameFilter.MinWidth = MediaToolbarLayout.SearchMinWidth;
         _nameFilter.VerticalAlignment = VerticalAlignment.Center;
-        Grid tools = new() { Name = "MediaToolbar", ColumnDefinitions = new("1000*,Auto,*,Auto"), RowDefinitions = new("Auto,Auto") };
+        Grid tools = new MediaToolbarGrid(this) { Name = "MediaToolbar", ColumnDefinitions = new("1000*,Auto,*,Auto"), RowDefinitions = new("Auto,Auto") };
         _toolbar = tools;
         tools.ColumnDefinitions[0].MinWidth = MediaToolbarLayout.SearchMinWidth;
         tools.ColumnDefinitions[0].MaxWidth = MediaToolbarLayout.SearchMaxWidth;
@@ -104,8 +104,21 @@ public sealed partial class MediaPage
         Avalonia.Controls.Grid.SetColumn(query, 1);
         InstallToolbarAlignment(query, view);
         AttachToolbarCustomizer(tools);
-        tools.SizeChanged += (_, e) => { if (e.WidthChanged) ApplyToolbarWidth(e.NewSize.Width); };
+        tools.ActualThemeVariantChanged += (_, _) => InvalidateToolbarLabelNeeds();
+        MeowChan.Desktop.Theming.ThemeRuntime.FollowApplied(tools, InvalidateToolbarLabelNeeds);
         return tools;
+    }
+
+    private sealed class MediaToolbarGrid(MediaPage page) : Grid
+    {
+        protected override Type StyleKeyOverride => typeof(Grid);
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            page.ApplyToolbarWidth(availableSize.Width);
+            page.ApplyToolbarLabels(availableSize.Width);
+            return base.MeasureOverride(availableSize);
+        }
     }
 
     private static void StyleToolbarButton(Button button)
@@ -119,9 +132,9 @@ public sealed partial class MediaPage
         ToolbarCustomizer.Attach(host, ToolbarCustomizer.MediaBarKey, () => _workView, () => CustomizableHeaderTools()
             .Select(control => (Id: WorkViewElement.GetId(control)!, Control: control)));
 
-    internal void ApplyToolbarWidth(double width)
+    private void ApplyToolbarWidth(double width)
     {
-        if (_lifetime.IsCancellationRequested || width == _toolbarWidth) return;
+        if (_lifetime.IsCancellationRequested || !double.IsFinite(width) || width == _toolbarWidth) return;
         _toolbarWidth = width;
         _toolbarLevel = MediaToolbarLayout.For(width);
         ScheduleHeaderFit();
@@ -141,17 +154,14 @@ public sealed partial class MediaPage
     private void FitViewTools()
     {
         if (_toolbarView is not { } view || _toolbarQuery is not { } query) return;
-        ApplyToolbarLabels(_toolbarWidth);
         SetLayoutLabelVisible(true);
-        ApplySortPrefix(MediaToolbarLayout.ShowsSortLabel(_toolbarLevel));
+        ApplySortPrefix(MediaToolbarLayout.ShowsSortLabel(_toolbarLevel), _toolbarLevel);
         bool measured = double.IsFinite(_toolbarWidth) && _toolbarWidth > 0;
         bool stacked = false;
         if (measured && _headerBody.IsVisible)
         {
             bool Fits() => MediaToolbarLayout.Fits(_toolbarWidth, NaturalWidth(query), NaturalWidth(view));
-            if (!Fits()) ApplySortPrefix(false);
-            if (!Fits()) SetSidebarLabelsVisible(false);
-            if (!Fits()) _filters.LabelVisible = _filterLabelShown = false;
+            if (!Fits()) ApplySortPrefix(false, _toolbarLevel);
             if (!Fits()) SetLayoutLabelVisible(false);
             if (!Fits()) _sort.MaxWidth = _sort.MinWidth;
             if (!Fits()) _layoutButton.IsVisible = false;
@@ -160,10 +170,10 @@ public sealed partial class MediaPage
         ApplyToolbarAlignment(stacked);
     }
 
-    private void ApplySortPrefix(bool show)
+    private void ApplySortPrefix(bool show, MediaToolbarLayout.Level level)
     {
         _sort.ShowsPrefix = show;
-        _sort.MinWidth = PrefixedComboBox.MinWidthFor(MediaToolbarLayout.SortMin(_toolbarLevel), show, _sort.PrefixRoom);
+        _sort.MinWidth = PrefixedComboBox.MinWidthFor(MediaToolbarLayout.SortMin(level), show, _sort.PrefixRoom);
         _sort.MaxWidth = Math.Max(240, _sort.MinWidth);
     }
 

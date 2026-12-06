@@ -163,9 +163,10 @@ public partial class ArchivePage
         bool continueReading = IsThreadListHiddenBySwitch;
         if (continueReading)
         {
-            // Same action, with an explicit destination. Only advertise the reader shortcut here, not Enter in the hidden list.
-            CommandBindings.ApplyLabeled(ArchiveReadPosts, "reader.expand", Texts.T("archive.reader.continue"),
-                tip => NoThreadSelectedReason() is { } reason ? tip + "\n" + reason : tip, keyContext: "reader");
+            // Keep the inline label and explain the destination in the tooltip.
+            CommandBindings.ApplyLabeled(ArchiveReadPosts, "reader.expand", Texts.T("command.reader.expand.compact"),
+                _ => CommandBindings.Tooltip("reader.expand", NoThreadSelectedReason(), Texts.T("archive.reader.continue"), "reader"),
+                keyContext: "reader");
         }
         else CommandBindings.Apply(ArchiveReadPosts, "reader.expand", NoThreadSelectedReason, iconWithLabel: true);
         _readerExpandShowsContinuation = continueReading;
