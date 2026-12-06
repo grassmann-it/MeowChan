@@ -265,11 +265,11 @@ namespace MeowChan
             InitializeResetIcons();
             CommandBindings.EnsureIconBeforeText(ThemeColorsButton, "sliders", wrapLabel: true);
             CommandBindings.EnsureIconBeforeText(SettingsReaderReturn, "arrow-left");
-            CommandBindings.ShowIconBeforeText(CreateThemeButton, "plus", wrapLabel: true);
-            CommandBindings.ShowIconBeforeText(ImportThemeButton, "download-cloud", wrapLabel: true);
-            CommandBindings.ShowIconBeforeText(ExportThemeButton, "download", wrapLabel: true);
-            CommandBindings.ShowIconBeforeText(ExportThemePackButton, "download", wrapLabel: true);
-            CommandBindings.ShowIconBeforeText(RemoveThemeButton, "minus", wrapLabel: true);
+            CommandBindings.ShowIconBeforeText(CreateThemeButton, "plus");
+            CommandBindings.ShowIconBeforeText(ImportThemeButton, "download-cloud");
+            CommandBindings.ShowIconBeforeText(ExportThemeButton, "download");
+            CommandBindings.ShowIconBeforeText(ExportThemePackButton, "download");
+            CommandBindings.ShowIconBeforeText(RemoveThemeButton, "minus");
             CommandBindings.EnsureIconBeforeText(ManageDownloadStorageButton, "hard-drive");
             CommandBindings.EnsureIconBeforeText(MarketplaceSettingsButton, CommandCatalog.Get("navigation.sources").Icon);
             CommandBindings.EnsureIconBeforeText(GalleryLayoutResetButton, "rotate-ccw");
@@ -1117,7 +1117,7 @@ namespace MeowChan
                 // A switch stays at the end of its row, also in a narrow page; every other control goes under the label.
                 bool inline = editor is ToggleSwitch;
                 bool below = narrow && !inline;
-                double editorWidth = row.Classes.Contains("theme-actions-row") ? 340 : 280;
+                double editorWidth = 340;
                 row.ColumnDefinitions[1].Width = below ? new GridLength(0) : inline && narrow ? GridLength.Auto : new GridLength(editorWidth);
                 row.RowSpacing = below ? 6 : 0;
                 row.ColumnSpacing = below ? 0 : narrow ? 12 : 24;
@@ -1125,13 +1125,13 @@ namespace MeowChan
                 Grid.SetRow(editor, below ? 1 : 0);
                 row.ColumnDefinitions[0].Width = new GridLength(1, GridUnitType.Star);
             }
-            DownloadPathRow.ColumnDefinitions[1].Width = new GridLength(Math.Min(width, 280));
+            DownloadPathRow.ColumnDefinitions[1].Width = new GridLength(Math.Min(width, 340));
             DownloadPathRow.RowSpacing = narrow ? 8 : 0;
             Grid.SetColumnSpan(DownloadPathInput, narrow ? 2 : 1);
             Grid.SetRow(DownloadPathActions, narrow ? 1 : 0);
-            // At least the value column (280), so Discard and Save line up with the editors above; a longer label (German "Entwurf verwerfen")
+            // At least the value column (340), so Discard and Save line up with the editors above; a longer label (German "Entwurf verwerfen")
             // widens both equal columns instead of wrapping inside a fixed 136-dip half (polish 05.12.).
-            SettingsFooterActions.MinWidth = Math.Min(width, 280);
+            SettingsFooterActions.MinWidth = Math.Min(width, 340);
             Grid.SetColumn(SettingsFooterActions, narrow ? 0 : 1);
             Grid.SetRow(SettingsFooterActions, narrow ? 1 : 0);
             Grid.SetColumnSpan(SettingsFooterActions, narrow ? 2 : 1);

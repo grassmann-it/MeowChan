@@ -116,7 +116,7 @@ public sealed class SettingsUniformLayoutTests
         {
             string where = " (line " + ((System.Xml.IXmlLineInfo)row).LineNumber + ")";
             Assert.True(row.Parent is { } parent && parent.Name.LocalName == "Border" && HasClass(parent, "settings-divider"), "A row needs its divider border" + where);
-            Assert.Equal(HasClass(row, "theme-actions-row") ? "*,340" : "*,280", (string?)row.Attribute("ColumnDefinitions"));
+            Assert.Equal("*,340", (string?)row.Attribute("ColumnDefinitions"));
             XElement[] cells = row.Elements().ToArray();
             Assert.True(cells.Length == 2, "A row is a label cell and one control" + where);
             Assert.True(cells[0].Name.LocalName == "StackPanel" && HasClass(cells[0], "settings-label"), "The first cell is the label cell" + where);
@@ -279,7 +279,7 @@ public sealed class SettingsUniformLayoutTests
         foreach (Match m in Regex.Matches(markup, @"(?:Spacing|ColumnSpacing|RowSpacing)=""(?<v>[0-9.]+)"""))
             Assert.True(double.Parse(m.Groups["v"].Value, System.Globalization.CultureInfo.InvariantCulture) % 4 == 0, "Off the 4/8 dip grid: " + m.Value);
         Assert.Matches(@"ColumnSpacing=""\{StaticResource Workspace\.Space\.24\}""", markup);
-        Assert.Equal("280", MeowChan.Desktop.SettingsRowFactory.ControlColumnWidth);
+        Assert.Equal("340", MeowChan.Desktop.SettingsRowFactory.ControlColumnWidth);
     }
 
     private static bool IsHelp(XElement e) => e.Name.LocalName == "HelpButton";
