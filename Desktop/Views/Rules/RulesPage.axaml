@@ -323,11 +323,13 @@
             <controls:DialogFooterRow x:Name="RulesFooter" HorizontalSpacing="{StaticResource Workspace.Space.BarGap}"
                                        HorizontalAlignment="Center">
                 <WrapPanel x:Name="RulesFooterActions" Classes="workspace-actions" DockPanel.Dock="Right" VerticalAlignment="Center" IsVisible="{Binding IsWizardOpen}">
+                    <!-- A-RU (Aktions-Audit 1.2.0): one forward action per step. The emphasis follows the step (RefreshWizardPresentation):
+                         "Next" leads step 1, "Review" leads step 2, only the review step concludes with the primary Save. -->
                     <Button x:Name="RuleWizardBackButton" wv:WorkViewElement.Id="rules.wizard.back" Click="OnWizardBack" />
                     <Button x:Name="DiscardRuleButton" wv:WorkViewElement.Id="rules.footer.discard" IsEnabled="{Binding IsEditable}" Click="OnDiscardDraft" />
                     <Button x:Name="RuleWizardNextButton" wv:WorkViewElement.Id="rules.wizard.next" Click="OnWizardNext" />
-                    <Button x:Name="OpenNewRuleScopeButton" Classes="primary" IsEnabled="{Binding IsEditable}" Click="OnOpenNewScope" />
-                    <Button x:Name="SaveRuleButton" wv:WorkViewElement.Id="rules.footer.save" Classes="primary" IsEnabled="{Binding CanSave}" Click="OnSaveRule" />
+                    <Button x:Name="OpenNewRuleScopeButton" IsEnabled="{Binding IsEditable}" Click="OnOpenNewScope" />
+                    <Button x:Name="SaveRuleButton" wv:WorkViewElement.Id="rules.footer.save" IsEnabled="{Binding CanSave}" Click="OnSaveRule" />
                 </WrapPanel>
                 <ScrollViewer MaxHeight="80" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel VerticalAlignment="Center">
