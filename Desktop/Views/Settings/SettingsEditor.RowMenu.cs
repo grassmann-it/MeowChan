@@ -201,6 +201,8 @@ public partial class SettingsEditor
             Flag(InformationNotificationsInput, () => ShowInformationNotifications, value => ShowInformationNotifications = value, config => config.ShowInformationNotifications),
             Flag(WarningNotificationsInput, () => ShowWarningNotifications, value => ShowWarningNotifications = value, config => config.ShowWarningNotifications),
             Flag(ErrorNotificationsInput, () => ShowErrorNotifications, value => ShowErrorNotifications = value, config => config.ShowErrorNotifications),
+            Number(ReaderFindHistoryLimitInput, () => ReaderFindHistoryLimit, value => ReaderFindHistoryLimit = value,
+                config => config.ReaderFindHistoryLimit),
             Number(WorkViewSwitchNoticeSecondsInput, () => WorkViewSwitchNoticeSeconds, value => WorkViewSwitchNoticeSeconds = value,
                 config => config.WorkViewSwitchNoticeSeconds),
             Flag(ShowShortcutHelpInput, () => ShowShortcutHelp, value => ShowShortcutHelp = value, config => config.ShowShortcutHelp),
