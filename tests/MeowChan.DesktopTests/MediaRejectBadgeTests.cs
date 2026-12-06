@@ -403,7 +403,8 @@ public sealed class MediaRejectBadgeUnitTests : IDisposable
             Assert.Empty(DesignLintScanner.ScanFile(relative, content, scale));
         }
 
-        Assert.Contains("WorkspaceMetrics.Space8", File.ReadAllText(Path.Combine(root, "Desktop/MediaLibraryTileView.cs")), StringComparison.Ordinal);
+        Assert.Contains("_appearance.Gap / 2", File.ReadAllText(Path.Combine(root, "Desktop/MediaLibraryTileView.cs")), StringComparison.Ordinal);
+        Assert.Contains("Config.MediaTileGapDefault", File.ReadAllText(Path.Combine(root, "Desktop/Config.cs")), StringComparison.Ordinal);
         Assert.Contains("WorkspaceMetrics.InputHeight", File.ReadAllText(Path.Combine(root, "Desktop/Views/Media/MediaPage.Rejects.cs")), StringComparison.Ordinal);
 
         Assert.DoesNotContain(CommandCatalog.All, command => command.Id.StartsWith("gallery.delete-mark.", StringComparison.Ordinal));

@@ -261,8 +261,12 @@ public sealed class MediaLibraryBadgeTests : IDisposable
             MediaBadgeView badges = Assert.Single(frame.GetVisualDescendants().OfType<MediaBadgeView>());
             Control slot = Assert.IsAssignableFrom<Control>(badges.GetVisualParent());
             Border check = Assert.Single(slot.GetVisualDescendants().OfType<Border>(), mark => mark.Name == "MediaTileSelected");
+            Border ring = Assert.Single(frame.GetVisualDescendants().OfType<Border>(), mark => mark.Name == "MediaTileSelectedRing");
             Assert.Equal(new Rect(slot.Bounds.Size), badges.Bounds);
-            Assert.True(check.IsVisible);
+            Assert.True(check.IsVisible && ring.IsVisible);
+            Assert.Equal(new Thickness(2), ring.BorderThickness);
+            Assert.Equal(new CornerRadius(0), ring.CornerRadius);
+            Assert.Equal(frame.Bounds.Width, ring.Bounds.Width, 1);
             Assert.Equal(2, view.FavoriteToggleButton.Bounds.Top);
             Assert.Equal(2, view.FavoriteToggleButton.Bounds.Left);
 
@@ -303,10 +307,12 @@ public sealed class MediaLibraryBadgeTests : IDisposable
                     Control chip = ById<Control>(content, "MediaTileTag0");
                     Point inset = content.TranslatePoint(default, view)!.Value;
                     Point chipEnd = chip.TranslatePoint(new Point(chip.Bounds.Width, chip.Bounds.Height), content)!.Value;
-                    Assert.Equal(new Point(8, 8), inset);
-                    Assert.Equal(8, view.Bounds.Width - inset.X - content.Bounds.Width, 1);
-                    Assert.Equal(8, view.Bounds.Height - inset.Y - content.Bounds.Height, 1);
-                    Assert.True(chip.IsEffectivelyVisible && new Rect(content.Bounds.Size).Contains(chipEnd));
+                    bool details = ((MediaTileCaption)flags).HasFlag(MediaTileCaption.Details);
+                    Assert.Equal(new Point(4, 4), inset);
+                    Assert.Equal(4, view.Bounds.Width - inset.X - content.Bounds.Width, 1);
+                    Assert.Equal(4, view.Bounds.Height - inset.Y - content.Bounds.Height, 1);
+                    Assert.Equal(details, chip.IsEffectivelyVisible);
+                    if (details) Assert.True(new Rect(content.Bounds.Size).Contains(chipEnd));
                 }
             }
         }
@@ -314,6 +320,78 @@ public sealed class MediaLibraryBadgeTests : IDisposable
 
         static T ById<T>(Visual root, string id) where T : Control =>
             Assert.Single(root.GetVisualDescendants().OfType<T>(), control => AutomationProperties.GetAutomationId(control) == id);
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheSelectionRingUsesTheAccentInBothThemesAndStaysSquare(bool dark) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        MediaLibraryTileView view = new() { DataContext = Row(Entry()) };
+        Window window = new() { Width = 500, Height = 400, Content = new ListBoxItem { Content = view, IsSelected = true },
+            RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            Border ring = Assert.Single(view.GetVisualDescendants().OfType<Border>(), mark => mark.Name == "MediaTileSelectedRing");
+            Color accent = Assert.IsAssignableFrom<ISolidColorBrush>(window.FindResource(window.ActualThemeVariant, "Workspace.Accent")!).Color;
+            Assert.Equal(accent, Assert.IsAssignableFrom<ISolidColorBrush>(ring.BorderBrush).Color);
+            Assert.Equal(new CornerRadius(0), ring.CornerRadius);
+            Assert.Equal(new Thickness(2), ring.BorderThickness);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public void TheFillingTileTurnsHalfTheGapOnEachSideIntoTheExactVisualGap() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        MediaLibraryTileView view = new() { StretchToCell = true, DataContext = Row(Entry()) };
+        Border cell = new() { Width = 380, Height = 300, Child = view };
+        Window window = new() { Width = 500, Height = 400, Content = cell };
+        try
+        {
+            window.Show();
+            foreach (int gap in new[] { 0, 8, 32 })
+            {
+                view.Appearance = MediaTileMetrics.For(MediaTileSize.Medium, MediaTileCaption.All, gap);
+                window.UpdateLayout();
+                MediaTileView frame = Assert.Single(view.GetVisualDescendants().OfType<MediaTileView>());
+                Assert.True(double.IsPositiveInfinity(view.MaxWidth));
+                Assert.Equal(gap / 2d, frame.Margin.Left);
+                Assert.Equal(gap / 2d, frame.Margin.Right);
+                Assert.Equal(view.Bounds.Width - gap, frame.PictureSlot.Bounds.Width, 1);
+                Assert.Equal(view.Bounds.Width - gap, frame.Bounds.Width, 1);
+            }
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public void TheExtraRowsAreOptionalWithoutLosingTheAccessibleDescription() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        MediaLibraryTileView view = new() { DataContext = Row(Entry(), tags: 2) };
+        Window window = new() { Width = 500, Height = 400, Content = view };
+        try
+        {
+            window.Show();
+            string name = AutomationProperties.GetName(view)!;
+            Control details = view.GetVisualDescendants().OfType<Control>().Single(control => control.Name == "MediaTileDetails");
+            Control tags = view.GetVisualDescendants().OfType<Control>().Single(control => control.Name == "MediaTileTags");
+            view.Appearance = MediaTileMetrics.For(MediaTileSize.Medium, MediaTileCaption.All);
+            window.UpdateLayout();
+            Assert.True(details.IsVisible && tags.IsVisible);
+            view.Appearance = MediaTileMetrics.For(MediaTileSize.Medium, MediaTileCaption.All & ~MediaTileCaption.Details);
+            window.UpdateLayout();
+            Assert.False(details.IsVisible || tags.IsVisible);
+            Assert.Equal(name, AutomationProperties.GetName(view));
+            Assert.Equal(MediaTileMetrics.DetailsLine, MediaTileMetrics.For(MediaTileSize.Medium, MediaTileCaption.All).CellHeight
+                - MediaTileMetrics.For(MediaTileSize.Medium, MediaTileCaption.All & ~MediaTileCaption.Details).CellHeight);
+        }
+        finally { window.Close(); }
     });
 
     [Fact]

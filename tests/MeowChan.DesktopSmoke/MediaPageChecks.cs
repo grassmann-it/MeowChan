@@ -414,6 +414,7 @@ internal static partial class MediaPageChecks
             List<MediaLibraryEntry> edited = new();
             MediaPage page = new(host.OpenArchiveReaderAsync) { ReadUserData = () => UserData(host), EditTags = entry => { edited.Add(entry); return Task.CompletedTask; } };
             page.InitializeSharedMediaMenus();
+            page.ApplyLayout(MediaPageLayout.Standard with { Caption = MediaTileCaption.All }, save: false);
             Window window = new() { Width = 1400, Height = 900, Content = page, Title = "Synthetic media state", ShowInTaskbar = false };
             try
             {
@@ -447,7 +448,7 @@ internal static partial class MediaPageChecks
                 MediaLibraryTileView chipTile = chip.FindAncestorOfType<MediaLibraryTileView>()!;
                 Point? chipEnd = chip.TranslatePoint(new Point(chip.Bounds.Width, chip.Bounds.Height), chipTile);
                 Require(chipEnd is { } end && end.Y <= chipTile.Bounds.Height && end.X <= chipTile.Bounds.Width
-                    && (chipTile.Content as Control)!.DesiredSize.Height <= MediaLibraryTileView.TileHeight, "The tag chip must fit inside its tile: " + chipEnd);
+                    && (chipTile.Content as Control)!.DesiredSize.Height <= page.TileAppearance.CellHeight, "The tag chip must fit inside its tile: " + chipEnd);
                 Program.CaptureWindow(window, "smoke-media-tag-chips.png");
                 Require(!chip.Focus(), "A tag chip must leave focus on the tile.");
                 await UseTileTagMenuAsync(TagPickerMenu.Include);
