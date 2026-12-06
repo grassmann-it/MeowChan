@@ -41,10 +41,10 @@ public enum ElevationProfile
     Standard = 2,
 }
 
-/// <summary>Typography roles of the UIX-10 type scale (Inter; regular 400 and strong 600, caption 500 with fallback; tabular figures).</summary>
+/// <summary>Typography roles of the UIX-10 type scale (Inter; regular 400 and strong 600; tabular figures).</summary>
 public enum TypographyRole
 {
-    /// <summary>11 / 14 DIP, weight 500 (meters, badges; smallest size).</summary>
+    /// <summary>11 / 14 DIP, weight 400 (meters, badges; smallest size).</summary>
     Caption = 0,
     /// <summary>12 / 16 DIP, weight 400 (secondary text, metadata).</summary>
     Small = 1,
@@ -483,7 +483,7 @@ internal sealed record TypographyRoleTokens(
 {
     /// <summary>
     /// Maps a role's weight when a custom theme font only supplies Regular (400) and SemiBold (600):
-    /// 400 stays 400, 600 stays 600, and Caption 500 falls back to 600 if strong caption weight is requested or 400 otherwise.
+    /// 400 stays 400, 600 stays 600, and a Medium (500) role falls back to 600 if strong weight is requested or 400 otherwise.
     /// Bold (700) is never produced by the contract.
     /// </summary>
     internal FontWeight ResolveWeight(bool fontSupportsMedium, bool preferStrongForMedium = true) => Weight switch
