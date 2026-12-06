@@ -109,21 +109,67 @@ public sealed class DroppedLinksTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void ExistingPathWithCommaIsPassedIntactForImport(bool includeFolder)
+    public void ExistingPathAndFileUriWithCommaArePassedIntactForImport(bool includeFolder)
     {
         using TempDirectory folder = new();
         string file = Path.Combine(folder.Path, "cat, red.png");
         File.WriteAllText(file, "x");
-        string text = includeFolder ? $"{file}\r\n{folder.Path}" : file;
+        string literalUri = new Uri(file).AbsoluteUri.Replace("%2C", ",", StringComparison.OrdinalIgnoreCase);
+        string escapedUri = literalUri.Replace(",", "%2C", StringComparison.Ordinal);
         string[] expectedPaths = includeFolder ? [file, folder.Path] : [file];
-        using DataTransfer transfer = Transfer(DataTransferItem.CreateText(text));
+        foreach (string entry in new[] { file, literalUri, escapedUri })
+        {
+            string text = includeFolder ? $"{entry}\r\n{folder.Path}" : entry;
+            using DataTransfer transfer = Transfer(DataTransferItem.CreateText(text));
 
-        DroppedContent content = DroppedLinks.Read(transfer);
+            DroppedContent content = DroppedLinks.Read(transfer);
+
+            Assert.Equal(DroppedContentKind.Files, content.Kind);
+            Assert.Equal(expectedPaths.Length, content.FileCount);
+            Assert.Equal(expectedPaths, content.Paths);
+            Assert.Null(content.Text);
+        }
+    }
+
+    [Theory]
+    [InlineData("file://server.invalid/share/cat, red.png")]
+    [InlineData("file://server.invalid/share/cat%2C%20red.png")]
+    [InlineData(@"\\server.invalid\share\cat, red.png")]
+    public void UncTargetWithCommaStaysIntactWithoutProbingTheShare(string text)
+    {
+        DroppedContent content = DroppedLinks.Classify(text, [], NoPathProbe);
 
         Assert.Equal(DroppedContentKind.Files, content.Kind);
-        Assert.Equal(expectedPaths.Length, content.FileCount);
-        Assert.Equal(expectedPaths, content.Paths);
+        Assert.Equal(1, content.FileCount);
         Assert.Null(content.Text);
+        if (OperatingSystem.IsWindows())
+            Assert.Equal(new[] { @"\\server.invalid\share\cat, red.png" }, content.Paths);
+    }
+
+    [Theory]
+    [InlineData(", ")]
+    [InlineData("\r\n")]
+    public void UncUrisWithCommasStillAllowMultipleEntries(string separator)
+    {
+        string text = "file://server.invalid/share/cat, red.png" + separator + "file://server.invalid/share/dog, blue.png";
+
+        DroppedContent content = DroppedLinks.Classify(text, [], NoPathProbe);
+
+        Assert.Equal(DroppedContentKind.Files, content.Kind);
+        Assert.Equal(2, content.FileCount);
+        if (OperatingSystem.IsWindows())
+            Assert.Equal(new[] { @"\\server.invalid\share\cat, red.png", @"\\server.invalid\share\dog, blue.png" }, content.Paths);
+    }
+
+    [Fact]
+    public void AUrlAfterACommaInAUncUriStillGoesToAdmission()
+    {
+        const string text = "file://server.invalid/share/cat, red.png, https://boards.4chan.org/g/thread/1";
+
+        DroppedContent content = DroppedLinks.Classify(text, [], NoPathProbe);
+
+        Assert.Equal(DroppedContentKind.Links, content.Kind);
+        Assert.Equal(text, content.Text);
     }
 
     [Theory]
@@ -201,6 +247,8 @@ public sealed class DroppedLinksTests
     [InlineData(DragDropEffects.Move | DragDropEffects.Link, DragDropEffects.Link)]
     public void DropsCopyOrLinkButNeverMove(DragDropEffects requested, DragDropEffects expected)
         => Assert.Equal(expected, DroppedLinks.AcceptedEffect(requested));
+
+    private static bool NoPathProbe(string _) => throw new InvalidOperationException("UNC classification must not probe the file system.");
 
     private static DataTransfer Transfer(params DataTransferItem[] items)
     {

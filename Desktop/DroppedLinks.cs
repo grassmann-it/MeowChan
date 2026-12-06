@@ -52,21 +52,59 @@ internal static class DroppedLinks
     /// Local files or folders win over text, because file managers also offer their paths as text.
     /// Text whose every entry is a local path or file: URI counts as files too.
     /// </summary>
-    public static DroppedContent Classify(string? text, IReadOnlyList<Uri> items)
+    public static DroppedContent Classify(string? text, IReadOnlyList<Uri> items) =>
+        Classify(text, items, path => File.Exists(path) || Directory.Exists(path));
+
+    internal static DroppedContent Classify(string? text, IReadOnlyList<Uri> items, Func<string, bool> pathExists)
     {
         Uri[] local = items.Where(uri => !uri.IsAbsoluteUri || uri.IsFile).ToArray();
         if (local.Length > 0)
             return new(DroppedContentKind.Files, FileCount: local.Length) { Paths = local.Select(LocalPath).Where(path => path != null).Select(path => path!).ToArray() };
-        // A comma can belong to an existing path rather than separate entries on the line.
         string[] entries = (text ?? string.Empty).Split(LineSeparators, EntryOptions)
-            .SelectMany(line => line.Contains(',') && IsExistingPath(line) ? [line] : line.Split(',', EntryOptions))
+            .SelectMany(line => SplitLine(line, pathExists))
             .ToArray();
-        if (entries.Length > 0 && entries.All(IsLocalPath))
+        if (entries.Length > 0 && entries.All(entry => IsLocalPath(entry, pathExists)))
             return new(DroppedContentKind.Files, FileCount: entries.Length)
             { Paths = entries.Select(entry => Uri.TryCreate(entry, UriKind.Absolute, out Uri? uri) ? LocalPath(uri) : null).Where(path => path != null).Select(path => path!).ToArray() };
         if (!string.IsNullOrWhiteSpace(text)) return new(DroppedContentKind.Links, text);
         string[] remote = items.Select(uri => uri.AbsoluteUri).ToArray();
         return remote.Length > 0 ? new(DroppedContentKind.Links, string.Join("\n", remote)) : DroppedContent.Empty;
+    }
+
+    private static IEnumerable<string> SplitLine(string line, Func<string, bool> pathExists)
+    {
+        while (line.Contains(','))
+        {
+            if (!IsUncTarget(line))
+            {
+                // A comma can belong to an existing local path or file URI.
+                if (IsExistingPath(line, pathExists) || IsExistingFileUri(line, pathExists)) break;
+                foreach (string entry in line.Split(',', EntryOptions)) yield return entry;
+                yield break;
+            }
+
+            // DragOver runs on the UI thread: never probe a share. For UNC targets a comma
+            // stays in the name unless it introduces another explicit path or URI.
+            int separator = FindUncListSeparator(line);
+            if (separator < 0) break;
+            yield return line[..separator].TrimEnd();
+            line = line[(separator + 1)..].TrimStart();
+        }
+        yield return line;
+    }
+
+    private static int FindUncListSeparator(string line)
+    {
+        for (int comma = line.IndexOf(','); comma >= 0; comma = line.IndexOf(',', comma + 1))
+        {
+            string remainder = line[(comma + 1)..];
+            string next = remainder.TrimStart();
+            if (IsWindowsDrivePath(next) || IsUncPath(next)
+                || (next.Length < remainder.Length && Path.IsPathFullyQualified(next))
+                || Uri.TryCreate(next, UriKind.Absolute, out Uri? uri) && (!uri.IsFile || HasFileScheme(next)))
+                return comma;
+        }
+        return -1;
     }
 
     /// <summary>A drop adds links but never moves them: Move could delete the source's text.</summary>
@@ -79,20 +117,36 @@ internal static class DroppedLinks
     // .NET on Unix reads any string that starts with '/' ("/g/", "/rpt/") as an implicit file:// URI, so Uri alone cannot
     // tell a dragged board name from a path. Text counts as a local path only when it says so (a file: URI, a Windows
     // drive or UNC path) or names something that exists here.
-    private static bool IsLocalPath(string entry)
+    private static bool IsLocalPath(string entry, Func<string, bool> pathExists)
     {
-        if (entry.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
+        if (HasFileScheme(entry))
             return Uri.TryCreate(entry, UriKind.Absolute, out Uri? uri) && uri.IsFile;
-        if (IsWindowsPath(entry)) return true;
-        return IsExistingPath(entry);
+        if (IsWindowsDrivePath(entry) || IsUncPath(entry)) return true;
+        return IsExistingPath(entry, pathExists);
     }
 
-    private static bool IsExistingPath(string entry) =>
-        Path.IsPathRooted(entry) && (File.Exists(entry) || Directory.Exists(entry));
+    private static bool HasFileScheme(string entry) => entry.StartsWith("file:", StringComparison.OrdinalIgnoreCase);
 
-    private static bool IsWindowsPath(string entry) =>
-        entry.Length >= 3 && char.IsAsciiLetter(entry[0]) && entry[1] == ':' && (entry[2] == '\\' || entry[2] == '/')
-        || entry.StartsWith(@"\\", StringComparison.Ordinal);
+    private static bool IsUncTarget(string entry) =>
+        IsUncPath(entry)
+        || HasFileScheme(entry)
+        && Uri.TryCreate(entry, UriKind.Absolute, out Uri? uri) && uri.IsFile
+        && (uri.IsUnc || uri.Host.Length > 0 || LocalPath(uri) is { } path && IsUncPath(path));
+
+    private static bool IsExistingFileUri(string entry, Func<string, bool> pathExists) =>
+        HasFileScheme(entry)
+        && Uri.TryCreate(entry, UriKind.Absolute, out Uri? uri) && uri.IsFile
+        && LocalPath(uri) is { } path && IsExistingPath(path, pathExists);
+
+    private static bool IsExistingPath(string entry, Func<string, bool> pathExists) =>
+        !IsUncPath(entry) && Path.IsPathRooted(entry) && pathExists(entry);
+
+    private static bool IsUncPath(string entry) =>
+        entry.StartsWith(@"\\", StringComparison.Ordinal)
+        || OperatingSystem.IsWindows() && entry.Length >= 2 && (entry[0] is '/' or '\\') && (entry[1] is '/' or '\\');
+
+    private static bool IsWindowsDrivePath(string entry) =>
+        entry.Length >= 3 && char.IsAsciiLetter(entry[0]) && entry[1] == ':' && (entry[2] == '\\' || entry[2] == '/');
 
     /// <summary>The local file system path of a dropped item; null when it names none (a relative or empty reference).</summary>
     private static string? LocalPath(Uri uri)
