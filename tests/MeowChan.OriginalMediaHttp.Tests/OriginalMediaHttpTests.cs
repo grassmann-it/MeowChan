@@ -117,6 +117,35 @@ public sealed class OriginalMediaHttpTests
     }
 
     [Theory]
+    [InlineData(200)]
+    [InlineData(302)]
+    [InlineData(503)]
+    public async Task BrowserChallengeIsDisposedWithoutRedirectRetryOrBodyValidation(int status)
+    {
+        using TrackingContent content = new([1, 2, 3]);
+        int sent = 0;
+        using HttpClient transport = CreateTransport((request, _) =>
+        {
+            sent++;
+            HttpResponseMessage response = Response(request, status, content);
+            try
+            {
+                response.Headers.TryAddWithoutValidation("cf-mitigated", "challenge");
+                response.Headers.Location = new Uri("https://2ch.su/demo/src/123/file.png");
+                response.Content.Headers.ContentEncoding.Add("gzip");
+                return Task.FromResult(response);
+            }
+            catch { response.Dispose(); throw; }
+        });
+        using HttpClient client = Client(transport);
+        BrowserChallengeException failure = await Assert.ThrowsAsync<BrowserChallengeException>(() =>
+            client.GetAsync(Initial, HttpCompletionOption.ResponseHeadersRead).WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal(status, (int)failure.ObservedStatus);
+        Assert.True(content.Disposed);
+        Assert.Equal(1, sent);
+    }
+
+    [Theory]
     [InlineData(404)]
     [InlineData(416)]
     [InlineData(429)]

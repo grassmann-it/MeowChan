@@ -164,10 +164,13 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
                 {
                     if (!_destinationFailures.TryGetValue(item.MediaIdentifier, out Dictionary<string, FailureInfo>? failures))
                         _destinationFailures[item.MediaIdentifier] = failures = new Dictionary<string, FailureInfo>(DestinationComparer);
-                    failures[item.DestinationPath] = item.FailureReason == MediaWorkFailureReason.ResponseEnded
-                        ? new FailureInfo(FailureKind.Network, string.Empty) { DiagnosticCode = FailureDiagnostics.ResponseEndedCode }
-                        : new FailureInfo(item.HttpStatus != null ? FailureKind.Http : FailureKind.Unknown,
-                            item.Failure ?? string.Empty, item.HttpStatus is int status ? (System.Net.HttpStatusCode)status : null);
+                    failures[item.DestinationPath] = item.FailureReason switch
+                    {
+                        MediaWorkFailureReason.ResponseEnded => new(FailureKind.Network, string.Empty) { DiagnosticCode = FailureDiagnostics.ResponseEndedCode },
+                        MediaWorkFailureReason.BrowserChallenge => new(FailureKind.Http, string.Empty) { DiagnosticCode = BrowserChallengeException.Code },
+                        _ => new(item.HttpStatus != null ? FailureKind.Http : FailureKind.Unknown,
+                            item.Failure ?? string.Empty, item.HttpStatus is int status ? (System.Net.HttpStatusCode)status : null)
+                    };
                     RefreshMediaFailureLocked(item.MediaIdentifier);
                 }
             }

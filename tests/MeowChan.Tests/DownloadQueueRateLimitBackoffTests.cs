@@ -12,6 +12,151 @@ public sealed class DownloadQueueRateLimitBackoffTests
     private const long UnthrottledBandwidth = 1L << 30;
     private const string ThreadUrl = "https://stub.test/g/thread/4290";
 
+    [Theory]
+    [InlineData(true, 10)]
+    [InlineData(false, 10)]
+    [InlineData(false, 2)]
+    [InlineData(false, 12)]
+    public async Task Repeated429EscalatesAcrossExpiryAndResetsAfterNetworkSuccessOrQuietPeriod(bool recoverWithSuccess, int quietMinutes)
+    {
+        using TempDirectory directory = new();
+        BudgetTime clock = new();
+        using StubImageBoard board = new((request, token) =>
+        {
+            token.ThrowIfCancellationRequested();
+            string path = request.RequestUri!.AbsolutePath;
+            if (path == "/ok.jpg")
+            {
+                HttpResponseMessage ok = new(HttpStatusCode.OK) { RequestMessage = request };
+                try
+                {
+                    ByteArrayContent body = new(ChanImageFixture.Jpeg);
+                    try { ok.Content = body; }
+                    catch { body.Dispose(); throw; }
+                    return Task.FromResult(ok);
+                }
+                catch { ok.Dispose(); throw; }
+            }
+            HttpResponseMessage response = new(HttpStatusCode.TooManyRequests) { RequestMessage = request };
+            try
+            {
+                if (path == "/provider.jpg")
+                    response.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(90));
+                return Task.FromResult(response);
+            }
+            catch { response.Dispose(); throw; }
+        });
+        ProbeThread thread = new(board.Board, new Uri(ThreadUrl));
+        await using DownloadQueue queue = new(1, UnthrottledBandwidth, timeProvider: clock);
+        queue.UpdateMinimumFreeSpaceBytes(0);
+        queue.UpdateHostBackoffSettings(25, 65, quietMinutes);
+        DateTimeOffset start = clock.GetUtcNow();
+        DownloadItem Item(string id) => new(new Uri($"https://burst.test/{id}.jpg"),
+            Path.Combine(directory.Path, $"{id}.jpg"), board, thread, id);
+
+        async Task<DateTimeOffset> ExpectBackoff(string id, DateTimeOffset sentAt, int seconds)
+        {
+            DateTimeOffset until = sentAt.AddSeconds(seconds);
+            Assert.True(await queue.EnqueueAsync(Item(id)));
+            await TestWait.UntilAsync(() => queue.GetHostBackoffUntilForTests("burst.test") == until,
+                $"Expected {seconds}s backoff for {id}.");
+            await clock.WaitForTimerAtAsync(until - start);
+            return until;
+        }
+
+        try
+        {
+            DateTimeOffset until = await ExpectBackoff("first", start, 25);
+            foreach ((string id, int expected) in new[] { ("second", 50), ("capped", 65), ("provider", 90) })
+            {
+                clock.Advance(until - clock.GetUtcNow());
+                until = await ExpectBackoff(id, until, expected);
+            }
+
+            if (recoverWithSuccess)
+            {
+                clock.Advance(until - clock.GetUtcNow());
+                Assert.True(await queue.EnqueueAsync(Item("ok")));
+                await TestWait.UntilAsync(() => queue.GetMemoryTrimProgress().Finished == 5,
+                    "The post-cooldown network transfer did not finish.");
+                Assert.True(File.Exists(Item("ok").DestinationPath));
+            }
+            else
+            {
+                clock.Advance(until - clock.GetUtcNow());
+                DateTimeOffset forgetAt = until.AddMinutes(quietMinutes);
+                await clock.WaitForTimerAtAsync(forgetAt - start);
+                DateTimeOffset beforeReset = forgetAt.AddSeconds(-1);
+                clock.Advance(beforeReset - clock.GetUtcNow());
+                until = await ExpectBackoff("still-escalating", beforeReset, 65);
+
+                clock.Advance(until - clock.GetUtcNow());
+                forgetAt = until.AddMinutes(quietMinutes);
+                await clock.WaitForTimerAtAsync(forgetAt - start);
+                clock.Advance(forgetAt - clock.GetUtcNow());
+            }
+            await ExpectBackoff("reset", clock.GetUtcNow(), 25);
+        }
+        finally { await queue.StopAllAsync().WaitAsync(TestWait.Timeout); }
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.OK)]
+    [InlineData(HttpStatusCode.NotFound)]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    public async Task MarkedBrowserChallengeNeedsInterventionWithoutPublishingOrBackingOff(HttpStatusCode status)
+    {
+        using TempDirectory directory = new();
+        BudgetTime clock = new();
+        MemoryWorkStateStore store = new();
+        WorkResource owner = store.CommitIntent(new WorkResource
+        {
+            Url = ThreadUrl, OutputRoot = directory.Path, Generation = 1, Intent = WorkIntent.Watching, IsThread = true,
+            Source = ThreadSourceStateValue.Archived
+        });
+        int requests = 0;
+        using StubImageBoard board = new((request, token) =>
+        {
+            token.ThrowIfCancellationRequested();
+            Interlocked.Increment(ref requests);
+            HttpResponseMessage response = new(status) { RequestMessage = request };
+            try
+            {
+                ByteArrayContent body = new(ChanImageFixture.Jpeg);
+                try { response.Content = body; }
+                catch { body.Dispose(); throw; }
+                response.Headers.TryAddWithoutValidation("cf-mitigated", "challenge");
+                return Task.FromResult(response);
+            }
+            catch { response.Dispose(); throw; }
+        });
+        ProbeThread thread = new(board.Board, new Uri(ThreadUrl));
+        await using DownloadQueue queue = new(1, UnthrottledBandwidth, timeProvider: clock);
+        queue.UpdateMinimumFreeSpaceBytes(0);
+        string volume = Assert.IsType<DownloadRootBinding>(DownloadRootBinding.Capture(directory.Path)).Volume;
+        queue.TargetGate.VolumeOverride = _ => volume;
+        queue.TargetGate.MeasureOverride = (_, _) => Task.FromResult<long?>(long.MaxValue);
+        queue.ConfigureWorkState(store);
+        try
+        {
+            queue.BindWork(thread, owner);
+            string destination = Path.Combine(directory.Path, "challenge.jpg");
+            Assert.True(await queue.EnqueueAsync(new DownloadItem(new Uri("https://burst.test/challenge.jpg"),
+                destination, board, thread, "challenge")));
+            await TestWait.UntilAsync(() => queue.GetMemoryTrimProgress().Finished == 1, "The challenged job did not finish.");
+            MediaWork result = Assert.Single(store.LoadMedia(ThreadUrl, 1));
+            Assert.Equal(MediaWorkStatus.NeedsIntervention, result.Status);
+            Assert.Equal(MediaWorkFailureReason.BrowserChallenge, result.FailureReason);
+            Assert.Null(result.DueAt);
+            Assert.Null(result.CommittedAssetId);
+            Assert.Null(queue.GetHostBackoffUntilForTests("burst.test"));
+            Assert.False(File.Exists(destination));
+            Assert.Equal(1, Volatile.Read(ref requests));
+        }
+        finally { await queue.StopAllAsync().WaitAsync(TestWait.Timeout); }
+    }
+
     [Fact]
     public async Task Http429RespectsRetryAfterAndBacksOffOnlyTheRateLimitedHost()
     {

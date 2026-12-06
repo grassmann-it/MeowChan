@@ -156,6 +156,7 @@ public sealed class DownloadWorker
         using HttpResponseMessage response = await client.SendAsync(request,
             HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
         TransferHost = response.RequestMessage?.RequestUri?.IdnHost;
+        MeowChan.Http.BrowserChallengeException.ThrowIfPresent(response);
         MediaRangeValidator? validator = resumable ? MediaRangeValidator.FromResponse(response, acquiringItem.DownloadUri) : null;
         long? contentLength = response.Content.Headers.ContentLength;
         if (prefix != null)

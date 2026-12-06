@@ -34,6 +34,48 @@ public sealed class PluginHostHttpDiagnosticFactsTests
     }
 
     [Theory]
+    [InlineData(200, true)]
+    [InlineData(429, true)]
+    [InlineData(503, true)]
+    [InlineData(403, false)]
+    [InlineData(200, false)]
+    public async Task OnlyAnExplicitChallengeHeaderProducesBrowserChallenge(int status, bool marked)
+    {
+        const string html = "<form><label>Captcha</label></form>";
+        using Probe probe = new((request, _) =>
+        {
+            HttpResponseMessage response = new((HttpStatusCode)status) { RequestMessage = request };
+            try
+            {
+                HttpContent body = marked ? new StreamContent(new BrokenBody(new IOException(Secret))) : new StringContent(html);
+                try { response.Content = body; }
+                catch { body.Dispose(); throw; }
+                response.Headers.TryAddWithoutValidation("cf-mitigated", marked ? "ChAlLeNgE" : "not-a-challenge");
+                return Task.FromResult(response);
+            }
+            catch { response.Dispose(); throw; }
+        });
+        using HttpClient transport = new(probe, disposeHandler: false);
+        using PluginHostHttp host = Create(transport);
+        using IDisposable history = Begin();
+        HostHttpResult result = await host.SendAsync(Request).WaitAsync(TimeSpan.FromSeconds(5));
+        if (marked)
+        {
+            var failure = Assert.IsType<HostHttpFailure>(result);
+            Assert.Equal("browser-challenge", failure.Failure.Code);
+            Assert.Equal((HttpStatusCode)status, Facts(history).HttpStatusCode);
+            Assert.Equal("browser-challenge", Facts(history).DiagnosticCode);
+        }
+        else
+        {
+            var response = Assert.IsType<HostHttpResponse>(result);
+            Assert.Equal(status, response.StatusCode);
+            Assert.Equal(html, System.Text.Encoding.UTF8.GetString(response.Body));
+        }
+        Assert.Equal(1, probe.Sends);
+    }
+
+    [Theory]
     [InlineData(429)]
     [InlineData(503)]
     public async Task ThirtyWaitingWatchesRedeemSeparateSlotsAfterServerCooldown(int status)

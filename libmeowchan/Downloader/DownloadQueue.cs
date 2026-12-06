@@ -2383,6 +2383,7 @@ public partial class DownloadQueue : IAsyncDisposable
             }
             // Use only an actual consumer/runtime lease, never a token-self check
             // or a lookup of whichever producer epoch happens to be installed now.
+            DateTimeOffset transferStarted = _timeProvider.GetUtcNow();
             await worker.ExecuteAdmittedAsync(expectedLease, producerAdmission, cancellation.Token).ConfigureAwait(false);
             if (worker.TargetBlocked)
             {
@@ -2392,6 +2393,8 @@ public partial class DownloadQueue : IAsyncDisposable
             }
             committed = worker.CompletedResult ?? throw new InvalidDataException("Media worker returned without a committed asset receipt.");
             committed.RequirePublishedFile();
+            if (worker.DownloadedFromNetwork)
+                RecordHostTransferSuccess(worker.TransferHost ?? job.Item.DownloadUri.IdnHost, transferStarted);
             succeeded = true;
         }
         catch (LegacyTrashMediaUnavailableException)
@@ -2887,8 +2890,9 @@ public partial class DownloadQueue : IAsyncDisposable
             }
             else
             {
-                bool transient = status == 404 || status is 429 or >= 500 and <= 599
-                    || failure is HttpRequestException { StatusCode: null } or HttpIOException or TimeoutException;
+                var challenge = failure as MeowChan.Http.BrowserChallengeException;
+                bool transient = challenge == null && (status == 404 || status is 429 or >= 500 and <= 599
+                    || failure is HttpRequestException { StatusCode: null } or HttpIOException or TimeoutException);
                 if (transient && status != 404 && worker?.PartialDownload is { } partial
                     && _mediaStore.CanResumeDownload(item, partial, ResolveExecutionProfileLease(item))) reusable = partial;
                 bool progressed = reusable != null && reusable.Offset > worker!.InitialPartialOffset;
@@ -2909,7 +2913,8 @@ public partial class DownloadQueue : IAsyncDisposable
                 DateTimeOffset? due = intervention ? null : now + wait;
                 bool expired = status == 404 && resource.EndObservedAt is DateTimeOffset end && now >= end.AddHours(12);
                 if (intervention || expired) reusable = null;
-                MediaWorkFailureReason? reason = failure is HttpIOException { HttpRequestError: HttpRequestError.ResponseEnded }
+                MediaWorkFailureReason? reason = challenge != null ? MediaWorkFailureReason.BrowserChallenge
+                    : failure is HttpIOException { HttpRequestError: HttpRequestError.ResponseEnded }
                     or HttpRequestException { HttpRequestError: HttpRequestError.ResponseEnded } ? MediaWorkFailureReason.ResponseEnded : null;
                 next = basis with { Status = intervention ? MediaWorkStatus.NeedsIntervention
                         : expired ? MediaWorkStatus.Expired : MediaWorkStatus.Waiting,

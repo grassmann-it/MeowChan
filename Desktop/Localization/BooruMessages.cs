@@ -36,6 +36,7 @@ internal static class BooruMessages
         // Older providers use this code with a separate status. If it is absent, give the generic request-failure text.
         ["http-status"] = "booru.failure.unknownNoCode",
         ["http-challenge"] = "booru.failure.http-challenge",
+        [MeowChan.Http.BrowserChallengeException.Code] = "work.browserChallenge",
         ["invalid-request"] = "booru.failure.invalid-request",
         ["post-id"] = "booru.failure.postId",
         ["post_id"] = "booru.failure.postId",

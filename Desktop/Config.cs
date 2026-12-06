@@ -395,6 +395,12 @@ namespace MeowChan
         internal const int HostRecoverySecondsMinimum = MeowChan.Http.RequestPolicyState.RecoveryQuietSecondsMinimum;
         internal const int HostRecoverySecondsMaximum = MeowChan.Http.RequestPolicyState.RecoveryQuietSecondsMaximum;
         [JsonInclude]
+        internal int HostBackoffStartSeconds { get; set; } = Downloader.DownloadQueue.HostBackoffStartDefaultSeconds;
+        [JsonInclude]
+        internal int HostBackoffCapSeconds { get; set; } = Downloader.DownloadQueue.HostBackoffCapDefaultSeconds;
+        [JsonInclude]
+        internal int HostBackoffQuietMinutes { get; set; } = Downloader.DownloadQueue.HostBackoffQuietDefaultMinutes;
+        [JsonInclude]
         internal int DirtyResourceBudget { get; set; } = DirtyResourceBudgetDefault;
         internal const int DirtyResourceBudgetDefault = WorkStateAccess.DirtyResourceBudgetDefault;
         internal const int DirtyResourceBudgetMinimum = WorkStateAccess.DirtyResourceBudgetMinimum;
@@ -1436,6 +1442,9 @@ namespace MeowChan
             BooruHiddenTagTooltipLimit = Math.Clamp(BooruHiddenTagTooltipLimit, BooruHiddenTagTooltipLimitMinimum, BooruHiddenTagTooltipLimitMaximum);
             FollowUpJitterSeconds = Math.Clamp(FollowUpJitterSeconds, FollowUpJitterSecondsMinimum, FollowUpJitterSecondsMaximum);
             HostRecoverySeconds = Math.Clamp(HostRecoverySeconds, HostRecoverySecondsMinimum, HostRecoverySecondsMaximum);
+            HostBackoffStartSeconds = Math.Clamp(HostBackoffStartSeconds, Downloader.DownloadQueue.HostBackoffStartMinSeconds, Downloader.DownloadQueue.HostBackoffStartMaxSeconds);
+            HostBackoffCapSeconds = Math.Clamp(HostBackoffCapSeconds, Downloader.DownloadQueue.HostBackoffCapMinSeconds, Downloader.DownloadQueue.HostBackoffCapMaxSeconds);
+            HostBackoffQuietMinutes = Math.Clamp(HostBackoffQuietMinutes, Downloader.DownloadQueue.HostBackoffQuietMinMinutes, Downloader.DownloadQueue.HostBackoffQuietMaxMinutes);
             DirtyResourceBudget = Math.Clamp(DirtyResourceBudget, DirtyResourceBudgetMinimum, DirtyResourceBudgetMaximum);
             CompletedMediaVerificationBacklog = Math.Clamp(CompletedMediaVerificationBacklog,
                 CompletedMediaVerificationBacklogMinimum, CompletedMediaVerificationBacklogMaximum);
@@ -2212,6 +2221,12 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(FollowUpJitterSeconds), $"The follow-up check jitter must be between {FollowUpJitterSecondsMinimum} and {FollowUpJitterSecondsMaximum} seconds.");
             if (HostRecoverySeconds is < HostRecoverySecondsMinimum or > HostRecoverySecondsMaximum)
                 throw new ArgumentOutOfRangeException(nameof(HostRecoverySeconds), $"The host recovery time must be between {HostRecoverySecondsMinimum} and {HostRecoverySecondsMaximum} seconds.");
+            if (HostBackoffStartSeconds is < Downloader.DownloadQueue.HostBackoffStartMinSeconds or > Downloader.DownloadQueue.HostBackoffStartMaxSeconds)
+                throw new ArgumentOutOfRangeException(nameof(HostBackoffStartSeconds));
+            if (HostBackoffCapSeconds is < Downloader.DownloadQueue.HostBackoffCapMinSeconds or > Downloader.DownloadQueue.HostBackoffCapMaxSeconds)
+                throw new ArgumentOutOfRangeException(nameof(HostBackoffCapSeconds));
+            if (HostBackoffQuietMinutes is < Downloader.DownloadQueue.HostBackoffQuietMinMinutes or > Downloader.DownloadQueue.HostBackoffQuietMaxMinutes)
+                throw new ArgumentOutOfRangeException(nameof(HostBackoffQuietMinutes));
             if (DirtyResourceBudget is < DirtyResourceBudgetMinimum or > DirtyResourceBudgetMaximum)
                 throw new ArgumentOutOfRangeException(nameof(DirtyResourceBudget), $"The dirty resource budget must be between {DirtyResourceBudgetMinimum} and {DirtyResourceBudgetMaximum} resources.");
             if (CompletedMediaVerificationBacklog is < CompletedMediaVerificationBacklogMinimum or > CompletedMediaVerificationBacklogMaximum)
@@ -2608,6 +2623,9 @@ namespace MeowChan
                 BackgroundProfileEnabled = BackgroundProfileEnabled,
                 FollowUpJitterSeconds = FollowUpJitterSeconds,
                 HostRecoverySeconds = HostRecoverySeconds,
+                HostBackoffStartSeconds = HostBackoffStartSeconds,
+                HostBackoffCapSeconds = HostBackoffCapSeconds,
+                HostBackoffQuietMinutes = HostBackoffQuietMinutes,
                 DirtyResourceBudget = DirtyResourceBudget,
                 CompletedMediaVerificationBacklog = CompletedMediaVerificationBacklog,
                 SessionVerifiedMediaHours = SessionVerifiedMediaHours,
@@ -2988,6 +3006,9 @@ namespace MeowChan
             BackgroundProfileEnabled = source.BackgroundProfileEnabled;
             FollowUpJitterSeconds = source.FollowUpJitterSeconds;
             HostRecoverySeconds = source.HostRecoverySeconds;
+            HostBackoffStartSeconds = source.HostBackoffStartSeconds;
+            HostBackoffCapSeconds = source.HostBackoffCapSeconds;
+            HostBackoffQuietMinutes = source.HostBackoffQuietMinutes;
             DirtyResourceBudget = source.DirtyResourceBudget;
             CompletedMediaVerificationBacklog = source.CompletedMediaVerificationBacklog;
             SessionVerifiedMediaHours = source.SessionVerifiedMediaHours;
@@ -3314,6 +3335,9 @@ namespace MeowChan
             BackgroundProfileEnabled = source.BackgroundProfileEnabled;
             FollowUpJitterSeconds = source.FollowUpJitterSeconds;
             HostRecoverySeconds = source.HostRecoverySeconds;
+            HostBackoffStartSeconds = source.HostBackoffStartSeconds;
+            HostBackoffCapSeconds = source.HostBackoffCapSeconds;
+            HostBackoffQuietMinutes = source.HostBackoffQuietMinutes;
             DirtyResourceBudget = source.DirtyResourceBudget;
             CompletedMediaVerificationBacklog = source.CompletedMediaVerificationBacklog;
             SessionVerifiedMediaHours = source.SessionVerifiedMediaHours;

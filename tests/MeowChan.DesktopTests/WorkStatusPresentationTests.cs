@@ -9,6 +9,34 @@ public sealed class WorkStatusPresentationTests
 {
     private static readonly DateTimeOffset End = new(2026, 10, 20, 10, 0, 0, TimeSpan.Zero);
 
+    [Fact]
+    public void BrowserChallengeUsesItsOwnTextInEveryLanguage()
+    {
+        string previous = Texts.Language;
+        try
+        {
+            Texts.Initialize();
+            var work = Work(WorkIntent.Watching, MediaWorkStatus.NeedsIntervention);
+            work = work with { Media = work.Media.Select(item => item.Status == MediaWorkStatus.NeedsIntervention
+                ? item with { HttpStatus = null, Failure = null, FailureReason = MediaWorkFailureReason.BrowserChallenge }
+                : item).ToArray() };
+            var failure = new FailureInfo(FailureKind.Http, "", System.Net.HttpStatusCode.Forbidden)
+                { DiagnosticCode = "browser-challenge" };
+            HashSet<string> translations = new(StringComparer.Ordinal);
+            foreach (LanguageInfo language in Texts.Languages)
+            {
+                Texts.SetLanguage(language.Code);
+                string text = Texts.T("work.browserChallenge");
+                Assert.True(translations.Add(text), language.Code);
+                Assert.Equal(text, BooruMessages.Failure("browser-challenge"));
+                Assert.Equal(text, DiagnosticFailurePresentation.Short(failure, DiagnosticOperation.Thread));
+                Assert.Contains(text, WorkStatusFormatter.Format(work).IssueDetails);
+            }
+            Assert.Equal(12, translations.Count);
+        }
+        finally { Texts.SetLanguage(previous); }
+    }
+
     [Theory]
     [InlineData("de", "Speicherort bestätigen")]
     [InlineData("en", "Confirm storage location")]

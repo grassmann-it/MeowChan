@@ -93,6 +93,7 @@ public class FourChanThread : BaseThread, IThread
             using HttpResponseMessage response = await Board.ImageBoard.GetHttpClient()
                 .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
+            BrowserChallengeException.ThrowIfPresent(response);
             if (response.StatusCode == HttpStatusCode.NotModified)
             {
                 if (!hasSnapshot) throw new InvalidDataException("A thread returned 304 before a successful snapshot was available.");

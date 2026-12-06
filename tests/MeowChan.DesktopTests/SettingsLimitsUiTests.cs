@@ -139,10 +139,46 @@ public sealed class SettingsLimitsUiTests
     }
 
     [Fact]
+    public void HostBackoffSettingsSurviveCopiesAndTransferAndRejectInvalidInput()
+    {
+        Config source = new() { DownloadPath = Path.GetTempPath() };
+        Assert.Equal(15, source.HostBackoffStartSeconds);
+        Assert.Equal(300, source.HostBackoffCapSeconds);
+        Assert.Equal(10, source.HostBackoffQuietMinutes);
+        source.HostBackoffStartSeconds = 60;
+        source.HostBackoffCapSeconds = 3600;
+        source.HostBackoffQuietMinutes = 60;
+        source.Validate();
+        Config fullCopy = new();
+        fullCopy.CopyFrom(source);
+        Config settingsCopy = new();
+        settingsCopy.CopySettingsFieldsFrom(source);
+        Config portable = JsonSerializer.Deserialize(SettingsTransfer.Export(source).ToJsonString(), ConfigJsonContext.Default.Config)!;
+        foreach (Config copy in new[] { source.Clone(), fullCopy, settingsCopy, portable })
+        {
+            Assert.Equal(60, copy.HostBackoffStartSeconds);
+            Assert.Equal(3600, copy.HostBackoffCapSeconds);
+            Assert.Equal(60, copy.HostBackoffQuietMinutes);
+        }
+        source.HostBackoffStartSeconds = 0;
+        Assert.Equal(nameof(Config.HostBackoffStartSeconds), Assert.Throws<ArgumentOutOfRangeException>(source.Validate).ParamName);
+        source.HostBackoffStartSeconds = 1;
+        source.HostBackoffCapSeconds = 59;
+        Assert.Equal(nameof(Config.HostBackoffCapSeconds), Assert.Throws<ArgumentOutOfRangeException>(source.Validate).ParamName);
+        source.HostBackoffCapSeconds = 60;
+        source.HostBackoffQuietMinutes = 1;
+        source.Validate();
+        source.HostBackoffQuietMinutes = 0;
+        Assert.Equal(nameof(Config.HostBackoffQuietMinutes), Assert.Throws<ArgumentOutOfRangeException>(source.Validate).ParamName);
+        source.HostBackoffQuietMinutes = 61;
+        Assert.Equal(nameof(Config.HostBackoffQuietMinutes), Assert.Throws<ArgumentOutOfRangeException>(source.Validate).ParamName);
+    }
+
+    [Fact]
     public void CatalogHasUniqueBilingualLabelsAndConfigFormattedBounds()
     {
         var entries = SettingsLimitsCatalog.Entries;
-        Assert.Equal(20, entries.Length);
+        Assert.Equal(26, entries.Length);
         Assert.Equal(entries.Length, entries.Select(e => e.Key).Distinct().Count());
         Assert.All(entries, entry =>
         {
