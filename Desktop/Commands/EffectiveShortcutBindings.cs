@@ -170,6 +170,7 @@ public sealed class EffectiveShortcutBindings
     internal static readonly IReadOnlySet<string> RetiredCommands = new HashSet<string>(StringComparer.Ordinal)
     {
         "media.panel.previous", "media.panel.next", CommandCatalog.RetiredArchiveDelete,
+        "dock.bottom.toggle", "dock.bottom.toggle-full",
     };
     /// <summary>Commands whose default gesture set was introduced or changed after profiles with saved
     /// bindings may already exist, with the revision that did it. A new default on such a command yields to
@@ -180,8 +181,6 @@ public sealed class EffectiveShortcutBindings
         // Revision 40: the Media default moves a file to trash. The tagging list keeps its queue default.
         [CommandCatalog.MoveMediaToTrash] = 40, ["tagging.remove"] = 40,
         ["gallery.first"] = 38, ["gallery.last"] = 38,
-        // Revision 39 (BD-03): the bottom dock toggle (⌘⇧B / Strg+Umschalt+B) gets a yielding default.
-        ["dock.bottom.toggle"] = 39,
         // Revision 38 (K1): macOS tag suggestions move from Option+1..9 (types text in the field) to Control+1..9;
         // the four previously unbound tagging commands and the new "Copy tags from previous media" command get yielding defaults.
         ["tagging.start"] = 38, ["tagging.mark-open"] = 38, ["tagging.tag-together"] = 38,

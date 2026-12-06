@@ -121,11 +121,11 @@ public sealed class BottomDockTests
         Assert.Equal(snaps, BottomDockPlan.ShouldSnapToRail(raw, BottomDockLimits.Default));
 
     [Fact]
-    public void DownloadsStartsHalfAndEveryOtherViewStartsOnTheRail()
+    public void TheDefaultForEveryViewIsHidden()
     {
         Assert.Equal(DockMode.Hidden, BottomDockPlan.DefaultMode(BottomDockViewKind.Downloads));
         foreach (BottomDockViewKind view in new[] { BottomDockViewKind.Archive, BottomDockViewKind.Media, BottomDockViewKind.Gallery })
-            Assert.Equal(DockMode.Rail, BottomDockPlan.DefaultMode(view));
+            Assert.Equal(DockMode.Hidden, BottomDockPlan.DefaultMode(view));
         Assert.Equal(280, BottomDockPlan.DefaultWish(BottomDockViewKind.Downloads, BottomDockLimits.Default).Extent);
     }
 
@@ -245,109 +245,49 @@ public sealed class BottomDockTests
     }
 
     [Fact]
-    public void ToggleShortcutOpensAndFocusesThenCollapsesAndRestoresFocus()
+    public void ProgrammaticToggleStillOpensAndRestoresFocus()
     {
         Show((window, host) =>
         {
             Button main = Find<Button>(host, "MainButton");
             Assert.True(main.Focus(NavigationMethod.Tab));
-            Assert.Equal(DockMode.Rail, host.Plan.Placement.Mode);
-
-            Press(window, Key.B, PhysicalKey.B, RawInputModifiers.Control | RawInputModifiers.Shift);
-            Assert.Equal(DockMode.Pinned, host.Plan.Placement.Mode);
+            host.ToggleFocusOrCollapse();
+            Settle(window);
+            Assert.True(host.Plan.IsPinned);
             Assert.True(host.IsFocusWithinDock);
 
-            Press(window, Key.B, PhysicalKey.B, RawInputModifiers.Control | RawInputModifiers.Shift);
-            Assert.Equal(DockMode.Rail, host.Plan.Placement.Mode);
+            host.ToggleFocusOrCollapse();
+            Settle(window);
+            Assert.True(host.Plan.IsRail);
             Assert.False(host.IsFocusWithinDock);
             Assert.Same(main, window.FocusManager!.GetFocusedElement());
         });
     }
 
-    [Fact]
-    public void MacOsToggleUsesCommandAndIgnoresControlChord()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BottomDockCommandsAreAbsentAndTheOldShortcutDoesNothingInsideTheHost(bool macOS)
     {
         Show((window, host) =>
         {
-            Press(window, Key.B, PhysicalKey.B, RawInputModifiers.Control | RawInputModifiers.Shift);
-            Assert.Equal(DockMode.Rail, host.Plan.Placement.Mode);
-
-            Press(window, Key.B, PhysicalKey.B, RawInputModifiers.Meta | RawInputModifiers.Shift);
-            Assert.Equal(DockMode.Pinned, host.Plan.Placement.Mode);
-            Assert.True(host.IsFocusWithinDock);
-            Assert.EndsWith("⇧⌘B", AutomationProperties.GetHelpText(Find<Button>(host, "BottomDockRail")));
-        }, macOS: true);
-    }
-
-    [Fact]
-    public void RebindingUpdatesTheDockHintsAndRoutesOnlyTheEffectiveKeys()
-    {
-        Show((window, host) =>
-        {
-            var original = ShortcutService.CurrentSection;
-            try
-            {
-                var expand = Find<Button>(host, "BottomDockExpand");
-                var full = Find<Button>(host, "BottomDockFull");
-                Assert.Empty(EffectiveShortcutBindings.Defaults(CommandCatalog.Get(BottomDockHost.ToggleFullCommandId)));
-                ShortcutService.Publish(new ShortcutBindingsSection()
-                    .Set(BottomDockHost.ToggleCommandId, [ShortcutGesture.Parse("Primary+Shift+F8")])
-                    .Set(BottomDockHost.ToggleFullCommandId, [ShortcutGesture.Parse("Primary+Shift+F9")]));
-                Assert.Equal(Texts.T("bottomDock.expand") + " · " + CommandCatalog.ShortcutDisplay(BottomDockHost.ToggleCommandId, false),
-                    ToolTip.GetTip(expand));
-                Assert.Equal(Texts.T("bottomDock.full") + " · " + CommandCatalog.ShortcutDisplay(BottomDockHost.ToggleFullCommandId, false),
-                    AutomationProperties.GetHelpText(full));
-
-                const RawInputModifiers modifiers = RawInputModifiers.Control | RawInputModifiers.Shift;
-                Press(window, Key.B, PhysicalKey.B, modifiers);
-                Assert.Equal(DockMode.Rail, host.Plan.Placement.Mode);
-                Press(window, Key.F8, PhysicalKey.F8, modifiers);
-                Assert.Equal(DockMode.Pinned, host.Plan.Placement.Mode);
-                Press(window, Key.F9, PhysicalKey.F9, modifiers);
-                Assert.True(host.Plan.IsFull);
-                Assert.Equal(Texts.T("bottomDock.full"), ToolTip.GetTip(full));
-                Assert.Equal(Texts.T("bottomDock.half") + " · " + CommandCatalog.ShortcutDisplay(BottomDockHost.ToggleFullCommandId, false),
-                    ToolTip.GetTip(Find<Button>(host, "BottomDockHalf")));
-                Press(window, Key.F9, PhysicalKey.F9, modifiers);
-                Assert.Equal(DockMode.Pinned, host.Plan.Placement.Mode);
-
-                host.CollapseToRail();
-                ShortcutService.Publish(new ShortcutBindingsSection().Set(BottomDockHost.ToggleCommandId, []));
-                Assert.Equal(Texts.T("bottomDock.expand"), ToolTip.GetTip(expand));
-                Press(window, Key.B, PhysicalKey.B, modifiers);
-                Press(window, Key.F8, PhysicalKey.F8, modifiers);
-                Assert.True(host.Plan.IsRail);
-            }
-            finally { ShortcutService.Publish(original); }
-        });
-    }
-
-    [Fact]
-    public void PaletteExecutesBothDockActionsOnlyWhileTheOwnerIsActive()
-    {
-        Show((window, host) =>
-        {
-            using CommandRouter router = new(window);
-            bool workspaceActive = true;
-            host.RegisterCommands(router, () => workspaceActive, "downloads");
-            var actions = router.AvailableActions().ToDictionary(action => action.CommandId);
-            Assert.True(router.TryExecuteAvailable(actions[BottomDockHost.ToggleCommandId]));
-            Assert.Equal(DockMode.Pinned, host.Plan.Placement.Mode);
+            Assert.False(CommandCatalog.TryGet("dock.bottom.toggle", out _));
+            Assert.False(CommandCatalog.TryGet("dock.bottom.toggle-full", out _));
+            ShortcutBindingsSection saved = new ShortcutBindingsSection()
+                .Set("dock.bottom.toggle", [ShortcutGesture.Parse("Primary+Shift+B")])
+                .Set("dock.bottom.toggle-full", [ShortcutGesture.Parse("Primary+Shift+F9")]);
+            var bindings = EffectiveShortcutBindings.Build(saved, macOS ? ShortcutPlatform.MacOS : ShortcutPlatform.Windows);
+            Assert.Empty(bindings.For("dock.bottom.toggle"));
+            Assert.Empty(bindings.For("dock.bottom.toggle-full"));
+            Assert.DoesNotContain(bindings.Issues, issue => issue.CommandId.StartsWith("dock.bottom.", StringComparison.Ordinal));
+            Assert.False(saved.WithoutRetired().HasRetiredOverrides);
             Assert.True(Find<Button>(host, "MainButton").Focus());
-            Assert.True(router.TryExecuteAvailable(actions[BottomDockHost.ToggleFullCommandId]));
-            Assert.True(host.Plan.IsFull);
-            Assert.True(host.IsFocusWithinDock);
-            Assert.True(router.TryExecuteAvailable(actions[BottomDockHost.ToggleFullCommandId]));
-            Assert.Equal(DockMode.Pinned, host.Plan.Placement.Mode);
-
-            workspaceActive = false;
-            Assert.Empty(router.AvailableActions());
-            Assert.False(router.TryExecuteAvailable(actions[BottomDockHost.ToggleCommandId]));
-            workspaceActive = true;
-            host.Suppressed = true;
-            Assert.Empty(router.AvailableActions());
-            Assert.False(router.TryExecuteAvailable(actions[BottomDockHost.ToggleFullCommandId]));
-        });
+            RawInputModifiers primary = macOS ? RawInputModifiers.Meta : RawInputModifiers.Control;
+            Press(window, Key.B, PhysicalKey.B, primary | RawInputModifiers.Shift);
+            Assert.True(host.Plan.IsRail);
+            Assert.False(host.IsFocusWithinDock);
+            Assert.Equal(Texts.T("bottomDock.expand"), ToolTip.GetTip(Find<Button>(host, "BottomDockExpand")));
+        }, macOS: macOS);
     }
 
     [Fact]
@@ -584,10 +524,7 @@ public sealed class BottomDockTests
             [
                 "bottomDock.name", "bottomDock.tabs", "bottomDock.expand", "bottomDock.rail",
                 "bottomDock.half", "bottomDock.full", "bottomDock.close", "bottomDock.resize", "bottomDock.resizeHint",
-                "command.dock.bottom.toggle-full", "bottomDock.tab.media", "bottomDock.tab.posts",
-                "bottomDock.gallery.media.empty", "bottomDock.gallery.posts.empty", "bottomDock.gallery.posts.loading",
-                "bottomDock.gallery.posts.failed", "settings.bottomDock.galleryMinPictureHeight",
-                "settings.bottomDock.galleryMinPictureHeightHint"
+                "bottomDock.tab.media", "bottomDock.tab.posts"
             ];
             foreach (string code in codes)
             {

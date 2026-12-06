@@ -3,10 +3,8 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Avalonia;
-using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
-using Avalonia.Input;
 using Avalonia.Styling;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
@@ -20,7 +18,7 @@ using SkiaSharp;
 
 namespace MeowChan.DesktopSmoke;
 
-internal static class DownloadsDockScaleChecks
+internal static class DownloadsInspectorScaleChecks
 {
     private const int PostCount = 1000;
     private const int MediaCount = 3 * PostCount;
@@ -78,20 +76,20 @@ internal static class DownloadsDockScaleChecks
         }
         await File.WriteAllTextAsync(Path.Combine(directory, ".meowchan-manifest.json"),
             JsonSerializer.Serialize(new { Version = 1, Entries = entries }));
-        await archive.CapturePreservingRevisionsAsync(new(thread, "https://boards.4chan.org/g/thread/" + threadId, "Downloads dock scale",
+        await archive.CapturePreservingRevisionsAsync(new(thread, "https://boards.4chan.org/g/thread/" + threadId, "Downloads Details scale",
             ThreadSourceState.Archived, DateTimeOffset.UnixEpoch, directory, posts));
     }
 
     internal static async Task RunAsync(MainWindow window)
     {
         await WorkViewCaptures.ResizeAsync(window, 1280, 720);
-        BottomDockHost dock = window.DownloadsDock;
-        dock.Close();
         Border inspector = window.FindControl<Border>("WorkspaceInspector")!;
         if (inspector.IsVisible) SmokeActionClick.Execute(window.FindControl<Button>("InspectorCloseButton")!);
+        var tabs = window.FindControl<TabControl>("InspectorPreviewTabs")!;
+        Require(!window.GetVisualDescendants().OfType<BottomDockHost>().Any(), "Downloads has a bottom dock.");
 
-        DesktopThreadEntry entry = SnapshotFixtures.Thread(980022000, ThreadId, "Downloads dock scale", MediaCount, MediaCount);
-        DesktopThreadEntry second = SnapshotFixtures.Thread(980032000, SecondThreadId, "Downloads dock media scale", MediaCount, MediaCount);
+        DesktopThreadEntry entry = SnapshotFixtures.Thread(980022000, ThreadId, "Downloads Details scale", MediaCount, MediaCount);
+        DesktopThreadEntry second = SnapshotFixtures.Thread(980032000, SecondThreadId, "Downloads Details media scale", MediaCount, MediaCount);
         await using SyntheticShellRows rows = await SyntheticShellRows.CreateAsync(window, [entry, second], []);
         DataGrid threads = window.FindControl<DataGrid>("ThreadsDataGrid")!;
         threads.SelectedItem = rows.Threads[0];
@@ -102,23 +100,23 @@ internal static class DownloadsDockScaleChecks
         var reads = window.InspectorReads;
         long before = reads.FullReads + reads.ExcerptReads + reads.ManifestReads;
         await NextFrameAsync(window);
-        Require(reads.FullReads + reads.ExcerptReads + reads.ManifestReads == before, "The closed Downloads dock read the archive.");
+        Require(reads.FullReads + reads.ExcerptReads + reads.ManifestReads == before, "Downloads read the archive with Details closed.");
 
-        (double postsOpen, double postsFrame) = await MeasureTabAsync(window, dock, MainWindow.DockPostsTab, posts);
-        dock.Close();
+        (double postsOpen, double postsFrame) = await MeasureTabAsync(window, inspector, tabs, 0, posts);
+        SmokeActionClick.Execute(window.FindControl<Button>("InspectorCloseButton")!);
         threads.SelectedItem = rows.Threads[1];
         long excerpts = reads.ExcerptReads;
-        (double mediaOpen, double mediaFrame) = await MeasureTabAsync(window, dock, MainWindow.DockMediaTab, media);
-        Require(reads.ExcerptReads == excerpts, "Opening Media with the right inspector closed read a post excerpt.");
+        (double mediaOpen, double mediaFrame) = await MeasureTabAsync(window, inspector, tabs, 1, media);
+        Require(reads.ExcerptReads == excerpts, "Opening Details on Media read a post excerpt.");
         Console.WriteLine(FormattableString.Invariant(
-            $"Downloads dock 1000/3000: posts first={postsOpen:F1} ms, frames={postsFrame:F1} ms; media first={mediaOpen:F1} ms, frames={mediaFrame:F1} ms."));
-        await CheckLayoutMatrixAsync(window, dock, posts, inspector);
+            $"Downloads Details 1000/3000: posts first={postsOpen:F1} ms, frames={postsFrame:F1} ms; media first={mediaOpen:F1} ms, frames={mediaFrame:F1} ms."));
+        await CheckLayoutMatrixAsync(window, tabs, posts, inspector);
         await CheckArchiveRecyclingAsync(window);
         Require(postsOpen <= 100 && mediaOpen <= 100, "Cold first-image latency exceeded 100 ms.");
         Require(postsFrame <= 50 && mediaFrame <= 50, "A scrolling frame gap exceeded 50 ms.");
     }
 
-    private static async Task CheckLayoutMatrixAsync(MainWindow window, BottomDockHost dock, ListBox posts, Border inspector)
+    private static async Task CheckLayoutMatrixAsync(MainWindow window, TabControl tabs, ListBox posts, Border inspector)
     {
         if (!inspector.IsVisible) SmokeActionClick.Execute(window.FindControl<Button>("DetailsToggleButton")!);
         string originalTheme = window.SessionHost.Config.Theme;
@@ -133,8 +131,7 @@ internal static class DownloadsDockScaleChecks
                 foreach (int width in new[] { 288, 480 })
                 {
                     column.Width = new GridLength(width);
-                    dock.SelectTab(MainWindow.DockPostsTab);
-                    dock.Open();
+                    tabs.SelectedIndex = 0;
                     await Program.WaitUntilAsync(() => window.ActualThemeVariant == variant
                         && Math.Abs(inspector.Bounds.Width - width) < 1 && posts.IsEffectivelyVisible && posts.ItemCount > 4);
                     posts.ScrollIntoView(0);
@@ -144,7 +141,7 @@ internal static class DownloadsDockScaleChecks
                         row.TranslatePoint(default, viewport) is { } location && location.Y >= -1
                         && location.Y + row.Bounds.Height <= viewport.Bounds.Height + 1);
                     Require(fullyVisible >= 4, $"{theme}, {width} DIP: only {fullyVisible} fully visible posts at 1280 × 720.");
-                    Program.CaptureWindow(window, $"downloads-dock-1280x720-{width}-{theme.ToLowerInvariant()}.png");
+                    Program.CaptureWindow(window, $"downloads-inspector-1280x720-{width}-{theme.ToLowerInvariant()}.png");
                 }
             }
         }
@@ -161,55 +158,42 @@ internal static class DownloadsDockScaleChecks
         ArchivePage page = window.ArchivePage;
         ResourceId thread = new("4chan", "g", ThreadId);
         await page.LoadThreadAsync(thread);
-        string filtered = (int.Parse(ThreadId, CultureInfo.InvariantCulture) + 980).ToString(CultureInfo.InvariantCulture);
+        const int filteredIndex = 42;
+        string filtered = (int.Parse(ThreadId, CultureInfo.InvariantCulture) + filteredIndex).ToString(CultureInfo.InvariantCulture);
         await Program.WaitUntilAsync(() => page.PostFilters?.Current?.CanWrite == true);
         await page.PostFilters!.SetHiddenPostsActionAsync(HiddenPostsAction.Stub);
         Require(await page.HidePostAsync(thread, filtered, replies: false), "The Archive post filter could not be saved.");
         await Program.WaitUntilAsync(() => page.VisibleThreadProjection?.IsConcealed(filtered) == true);
-        page.FindControl<TabControl>("ArchiveContentTabs")!.SelectedIndex = ArchiveDockRules.MediaTabIndex;
-        page.Dock.Open();
-        ListBox? list = null;
-        await Program.WaitUntilAsync(() =>
-        {
-            list = page.Dock.GetVisualDescendants().OfType<ListBox>().FirstOrDefault(control => control.Name == "ArchiveDockPosts");
-            return list?.ItemCount == PostCount;
-        });
-        ListBox posts = list!;
-        foreach (int index in new[] { 4, 240, 560, 980 })
+        ListBox posts = page.FindControl<ListBox>("ArchivePosts")!;
+        Require(!page.GetVisualDescendants().OfType<BottomDockHost>().Any(), "The Archive reader has a bottom dock.");
+        foreach (int index in new[] { 4, 20, filteredIndex })
         {
             posts.ScrollIntoView(index);
-            var expected = (ArchiveDockPostLine)posts.Items[index]!;
+            var expected = (ArchivePostRow)posts.Items[index]!;
             await Program.WaitUntilAsync(() => posts.ContainerFromIndex(index) is ListBoxItem);
             var container = (ListBoxItem)posts.ContainerFromIndex(index)!;
-            StackPanel row = container.GetVisualDescendants().OfType<StackPanel>()
-                .Single(panel => Equals(panel.DataContext, expected) && panel.Children.Count == 2
-                    && panel.Children.All(child => child is TextBlock));
-            Require(AutomationProperties.GetName(row) == expected.Description && Equals(ToolTip.GetTip(row), expected.Description)
-                && ((TextBlock)row.Children[0]).Text == expected.Header && ((TextBlock)row.Children[1]).Text == expected.Body,
-                "A recycled Archive dock row described a different post from its selection.");
+            Require(Equals(container.DataContext, expected), "A recycled Reader row described a different post.");
+            if (index != filteredIndex) continue;
+            Require(expected.Id == filtered && expected.IsStub && expected.Body.Length == 0 && !expected.HasAttachments,
+                "The Reader row exposed filtered post content.");
+            Require(container.GetVisualDescendants().OfType<TextBlock>().Any(text =>
+                text.IsEffectivelyVisible && text.Text == expected.StubText), "The Reader did not render the filtered post placeholder.");
         }
-        posts.SelectedIndex = 980;
-        var selected = (ArchiveDockPostLine)posts.SelectedItem!;
-        Require(selected.PostId == filtered && selected.Body.Length == 0 && selected.MediaCount == 0
-            && !selected.Description.Contains("Locally captured", StringComparison.Ordinal),
-            "The Archive dock leaked filtered post content through its row, tooltip, or accessible name.");
-        posts.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
-        await Program.WaitUntilAsync(() => page.FindControl<ListBox>("ArchivePosts")!.SelectedItem is ArchivePostRow post
-            && post.Id == selected.PostId && post.IsStub);
     }
 
-    private static async Task<(double Open, double Frame)> MeasureTabAsync(MainWindow window, BottomDockHost dock,
-        string tab, ListBox list)
+    private static async Task<(double Open, double Frame)> MeasureTabAsync(MainWindow window, Border inspector,
+        TabControl tabs, int tab, ListBox list)
     {
-        dock.SelectTab(tab);
+        tabs.SelectedIndex = tab;
         await NextFrameAsync(window);
         long opened = Stopwatch.GetTimestamp();
-        dock.Open();
+        SmokeActionClick.Execute(window.FindControl<Button>("DetailsToggleButton")!);
+        Require(inspector.IsVisualAncestorOf(list), "The preview is outside the right Details panel.");
         long painted;
         do
         {
             painted = await NextFrameAsync(window);
-            Require(Stopwatch.GetElapsedTime(opened, painted) < TimeSpan.FromSeconds(5), "No Downloads dock thumbnail became visible.");
+            Require(Stopwatch.GetElapsedTime(opened, painted) < TimeSpan.FromSeconds(5), "No Downloads Details thumbnail became visible.");
         }
         while (!list.GetVisualDescendants().OfType<Image>().Any(image => image.IsEffectivelyVisible && image.Source is Bitmap
             && image.Bounds.Width > 0 && image.Bounds.Height > 0));

@@ -31,7 +31,7 @@ namespace MeowChan.DesktopTests;
 /// <summary>
 /// MR-04, the keys of the mini-reader: details opened by keyboard land in the post list, Space opens a reply and then its image in the
 /// gallery, Esc walks back one level at a time, the arrows move the opening with the selection, Left and Right switch the images, Tab leaves
-/// the list toward the tabs of the bottom dock. The window runs on the real shell with a captured thread of six images.
+/// the list toward the tabs of the Details panel. The window runs on the real shell with a captured thread of six images.
 /// </summary>
 [Collection("Localization")]
 public sealed class InspectorMiniReaderKeysTests : IDisposable
@@ -148,7 +148,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.True(panel.IsVisible);
         Assert.True(row.IsFocused);
         Press(window, Key.Escape);
-        Assert.False(window.DownloadsDock.Plan.IsVisible);
+        Assert.Empty(window.GetVisualDescendants().OfType<BottomDockHost>());
         Assert.False(panel.IsVisible);
         Assert.True(downloads.Threads.IsKeyboardFocusWithin);
     });
@@ -227,7 +227,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.False(Details(row).IsVisible);
         Assert.True(panel.IsVisible);
         Press(window, Key.Escape);
-        Assert.False(window.DownloadsDock.Plan.IsVisible);
+        Assert.Empty(window.GetVisualDescendants().OfType<BottomDockHost>());
         Assert.False(panel.IsVisible);
         Assert.True(downloads.Threads.IsKeyboardFocusWithin);
     });

@@ -46,7 +46,6 @@ internal static class SettingsSearchAliases
         ["GalleryOverlayPostContext"] = "post context kontext text",
         ["GalleryThreadDockHeight"] = "gallery thread dock height panel sidebar bottom tags galerie thread-dock höhe seitenleiste unten",
         ["MediaFocusHidesHeader"] = "media focus mode fullscreen header title bar hide immersive medien fokusmodus vollbild kopfzeile titelleiste ausblenden",
-        ["GalleryMinPictureHeight"] = "gallery bottom dock minimum picture height dip galerie unteres dock mindestbildhöhe",
         ["GalleryFilmstrip"] = "filmstrip thumbnails strip thumbnail preview filmstreifen vorschau vorschaubilder miniaturen layout reset gallery layout blocks galerie-layout zurücksetzen blöcke",
         ["GalleryFilmstripFlagFavorite"] = "filmstrip thumbnails heart favorite favourite flag badge mark filmstreifen vorschau herz favorit markierung abzeichen",
         ["GalleryFilmstripFlagRating"] = "filmstrip thumbnails rating stars number flag badge mark filmstreifen vorschau bewertung sterne zahl markierung abzeichen",
@@ -142,9 +141,6 @@ internal static class SettingsSearchAliases
         ["HeaderTagline"] = "tagline slogan quip fortune motto header title bar spruch kopfleiste titelleiste kopfzeile",
         ["HeaderTaglineIntervalMinutes"] = "tagline slogan quip interval rotate rotation minutes change spruch intervall wechsel wechseln minuten",
         // BD-02: the three limits of the bottom dock (words for the dock and what it shows, in English and German).
-        ["BottomDockDefaultHeight"] = "bottom dock panel posts media answers half height size default size unteres dock leiste bereich posts medien antworten halb höhe größe standard",
-        ["BottomDockMinHeight"] = "bottom dock panel posts media minimum height smallest snap rail unteres dock leiste bereich posts medien mindesthöhe kleinst einrasten schiene",
-        ["BottomDockMaxHeightPercent"] = "bottom dock panel posts media maximum height share percent content area unteres dock leiste bereich posts medien maximalhöhe anteil prozent inhalthöhe",
         ["HeaderTaglineFixedId"] = "tagline slogan quip fortune motto fixed spruch fest",
         ["StatsHeaderGraph"] = "statistics graph network disk traffic statistik diagramm netz platte",
         ["StatsPersist"] = "statistics history save verlauf speichern statistik",

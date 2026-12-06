@@ -70,7 +70,7 @@ internal sealed partial class GalleryViewer
     /// True while a favorite and rating row is on the screen: the Tags segment's row (PT6) or the Post segment's (review 15.11.). The row then
     /// shows the rating, the info line does not (QW5); with no panel open the info line is the only place that shows it.
     /// </summary>
-    internal bool DecisionRowVisible => _tagPanelOpen ? _decisionRow != null : PostContextVisible && _entry != null && _bottomDockSelectedPost == null;
+    internal bool DecisionRowVisible => _tagPanelOpen ? _decisionRow != null : PostContextVisible && _entry != null;
 
     // While the tag panel holds the slot the post context is neither built nor current.
     private bool PostContextVisible => _contextOpen && !_tagPanelOpen;
@@ -83,10 +83,6 @@ internal sealed partial class GalleryViewer
     {
         ArgumentNullException.ThrowIfNull(owner);
         if (_terminalRetirement || _entry is not { } entry) return;
-        PrepareRightOverlayForOpen(hover: false);
-        bool focusAfterPlacement = focusField && BottomDock != null && ContextOverPicture;
-        _bottomDockSelectedPost = null;
-        _contextDirty = true;
         _tagOwner = owner;
         if (_tagPanelOpen)
         {
@@ -111,7 +107,7 @@ internal sealed partial class GalleryViewer
             FillSuggestions = true,
             ReadSourceTags = owner.ReadSourceTags,
             WriteToken = controller.WriteToken,
-            FocusOnAttach = focusField && !focusAfterPlacement && !focusThreadSection
+            FocusOnAttach = focusField && !focusThreadSection
         };
         surface.FilterMediaByTag = MediaTagFilterRequested;
         surface.Suggestions = controller.Suggestions;
@@ -172,14 +168,7 @@ internal sealed partial class GalleryViewer
             RefreshPlaybackControls();
         }
         else SetContextOpen(true, notify: false);
-        if (focusAfterPlacement)
-            FocusRightOverlayAfterPlacement(surface, () =>
-            {
-                if (!ReferenceEquals(_tagSurface, surface)) return;
-                if (focusThreadSection) FocusThreadDockTarget();
-                else surface.FocusField();
-            });
-        else if (focusThreadSection) FocusThreadDockTarget();
+        if (focusThreadSection) FocusThreadDockTarget();
     }
 
     /// <summary>Collapses the tag panel and gives the focus back to the picture. A Tag mode stays (Q1-L); <see cref="EndFreeTagMode"/> leaves it.</summary>

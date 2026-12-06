@@ -600,7 +600,7 @@
                                 CornerRadius="{DynamicResource Workspace.Shape.Radius.Control}" IsVisible="False">
                             <Grid x:Name="InspectorPreviewHeaderGrid" ColumnDefinitions="*,Auto">
                                 <TabControl x:Name="InspectorPreviewTabs" Classes="workspace-tab-headers" Padding="0"
-                                            SelectionChanged="OnInspectorPreviewTabChanged" SelectedIndex="0">
+                                            SelectedIndex="0">
                                     <TabControl.ItemsPanel>
                                         <ItemsPanelTemplate><UniformGrid Rows="1" Columns="3" /></ItemsPanelTemplate>
                                     </TabControl.ItemsPanel>

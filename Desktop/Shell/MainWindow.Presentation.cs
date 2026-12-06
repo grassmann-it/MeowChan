@@ -180,7 +180,6 @@ public partial class MainWindow
             }
             if (_mediaPage != null) _mediaPage.ArchiveTagFilterTagsPerListPreference = _config.ArchiveTagFilterTagsPerList;
             ApplyFooterDisplayPreferences();
-            ApplyDownloadsDockPreferences();
             RefreshSubmitOnPaste();
             UpdateMediaFocusChrome(); // the "hide the app header" setting applies to a focus mode that is already on
             if (_gallery?.TagPanelController is { } tagPanel
@@ -734,14 +733,12 @@ public partial class MainWindow
                 {
                     UpdateInspectorPreviewVisibility();
                     MeowChan.Desktop.Motion.CompositionMotion.RevealDock(inspector, MeowChan.Desktop.Motion.DockEdge.Right);
-                    if (narrow) DownloadsDock?.DismissOverlay();
                 }
                 else
                 {
                     MeowChan.Desktop.Motion.CompositionMotion.ResetDock(inspector);
                 }
             }
-            ApplyDownloadsDockLayout(narrow);
             bool docked = visible && !narrow;
             bool overlay = visible && narrow;
             if (_workspaceInspectorOverlayStyle != overlay)

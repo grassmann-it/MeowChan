@@ -886,7 +886,6 @@ public partial class MainWindow
             { e.Handled = true; return; }
             if (_selectedPage == WorkspacePage.Downloads)
             {
-                if (DownloadsDock?.IsFocusWithinDock == true) return;
                 if (WorkspaceInspector.IsKeyboardFocusWithin
                     && (InspectorMediaGrid.TryDismissKeyboardPreview(e.Source) || InspectorRecentList.FoldOpenPost()))
                 {
@@ -951,7 +950,6 @@ public partial class MainWindow
         if (CanExecuteShellPowerCommand(e))
         {
             if (TryOpenCommandPaletteByKey(e)) return;
-            if (TryToggleDownloadsDockFromOutside(e)) return;
             if (ShellPageCommand(e, CanOpenBooru) is { } pageCommand)
             {
                 bool enteringMedia = pageCommand == "navigation.media" && _selectedPage != WorkspacePage.Media;

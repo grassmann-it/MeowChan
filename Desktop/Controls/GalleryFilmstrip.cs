@@ -321,14 +321,13 @@ internal sealed class GalleryFilmstrip : Border
     }
 
     /// <summary>Tile size (the height setting) and preload (tiles decoded in advance on each side), both clamped to their ranges.</summary>
-    internal void Configure(int height, int preload, int gap = Config.GalleryFilmstripTileGapDefault, bool preserveScrollAnchor = false)
+    internal void Configure(int height, int preload, int gap = Config.GalleryFilmstripTileGapDefault)
     {
         height = GalleryFilmstripPlan.ClampHeight(height);
         preload = GalleryFilmstripPlan.ClampPreload(preload);
         gap = GalleryFilmstripPlan.ClampGap(gap);
         bool resized = height != (int)_tile || gap != (int)_gap;
         if (!resized && preload == _preload) return;
-        double anchor = _offset / GalleryFilmstripPlan.Pitch(_tile, _gap);
         _preload = preload;
         _gap = gap;
         if (resized)
@@ -336,11 +335,6 @@ internal sealed class GalleryFilmstrip : Border
             _tile = height;
             Height = GalleryFilmstripPlan.BandHeight(_tile);
             ClearTiles();
-            if (preserveScrollAnchor && !_followCurrent)
-            {
-                ScrollTo(anchor * GalleryFilmstripPlan.Pitch(_tile, _gap));
-                return;
-            }
         }
         ScrollTo(_current >= 0 && resized ? GalleryFilmstripPlan.CentreOffset(_current, Slots, _tile, _viewport, _gap) : _offset);
     }

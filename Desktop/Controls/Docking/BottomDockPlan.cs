@@ -1,16 +1,14 @@
 using System;
 using Avalonia;
 using Avalonia.Input;
-using MeowChan.Desktop.Commands;
 
 namespace MeowChan.Desktop.Controls.Docking;
 
-/// <summary>Workspace views that host a bottom dock in 1.2.0 (Reader follows in 1.3).</summary>
+/// <summary>Workspace contexts for resetting an internal bottom dock.</summary>
 internal enum BottomDockViewKind { Downloads, Archive, Media, Gallery }
 
 /// <summary>
 /// Configurable bounds of the bottom dock (default, minimum and maximum share of content height).
-/// Persisted settings (BD-02) supply instances of this type instead of hardcoding pixel ceilings.
 /// </summary>
 internal readonly record struct BottomDockLimits(double DefaultHeight, double MinHeight, int MaxHeightPercent)
 {
@@ -92,8 +90,7 @@ internal readonly record struct BottomDockPlan(
     internal bool UsesOverlayWhenOpened => !CanPinHalf;
 
     /// <summary>Downloads starts hidden; every other view starts on the rail.</summary>
-    internal static DockMode DefaultMode(BottomDockViewKind view) =>
-        view == BottomDockViewKind.Downloads ? DockMode.Hidden : DockMode.Rail;
+    internal static DockMode DefaultMode(BottomDockViewKind view) => DockMode.Hidden;
 
     internal static DockWish DefaultWish(BottomDockViewKind view, BottomDockLimits limits) =>
         new(DefaultMode(view), limits.Normalize().DefaultHeight);
@@ -209,24 +206,9 @@ internal readonly record struct BottomDockPlan(
     private static double Dimension(double value) => double.IsFinite(value) ? Math.Max(0, value) : 0;
 }
 
-/// <summary>Platform-aware shortcut matching and display for the bottom dock (respecting headless macOS test overrides).</summary>
+/// <summary>Keyboard gestures local to a bottom dock.</summary>
 internal static class BottomDockPlatform
 {
-    internal static bool IsMacOS => ContextClick.MacOSForTests ?? OperatingSystem.IsMacOS();
-
-    internal static ShortcutPlatform CurrentShortcutPlatform =>
-        IsMacOS ? ShortcutPlatform.MacOS
-        : OperatingSystem.IsWindows() ? ShortcutPlatform.Windows
-        : ShortcutPlatform.Linux;
-
-    internal static bool Matches(KeyEventArgs e, string commandId)
-    {
-        EffectiveShortcutBindings bindings = ShortcutService.Current;
-        if (bindings.Platform != CurrentShortcutPlatform)
-            bindings = EffectiveShortcutBindings.Build(ShortcutService.CurrentSection, CurrentShortcutPlatform);
-        return bindings.Matches(e, commandId);
-    }
-
     internal static bool IsTabCycleShortcut(KeyEventArgs e, out bool backward)
     {
         backward = (e.KeyModifiers & KeyModifiers.Shift) != 0;

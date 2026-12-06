@@ -4,7 +4,6 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
-using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Theming;
 
 namespace MeowChan.DesktopTests;
@@ -25,7 +24,6 @@ public sealed class SettingsTransferTests
         nameof(Config.StatusPageSegment),
         nameof(Config.LastTaglineVersion),
         nameof(Config.HeaderTaglineHistory),
-        nameof(Config.BottomDockViews),
     ];
 
     [Fact]
@@ -58,30 +56,25 @@ public sealed class SettingsTransferTests
     }
 
     [Fact]
-    public void BottomDockLimitsArePortableWhileTheRememberedDockStateStaysInTheProfile()
+    public void ImportDropsOldBottomDockPreferencesAndKeepsTheDetailsWidth()
     {
-        Config source = new() { BottomDockDefaultHeight = 360, BottomDockMinHeight = 150, BottomDockMaxHeightPercent = 55 };
-        source.SetBottomDockState(BottomDockViewKind.Downloads, new BottomDockViewState(DockMode.Pinned, 360, "media"));
-        source.SetBottomDockState(BottomDockViewKind.Archive, new BottomDockViewState(DockMode.Hidden, 280, null));
-        JsonObject export = SettingsTransfer.Export(source, "1.2.0");
+        SettingsImportResult imported = SettingsTransfer.TryImport("""
+            {
+                "DownloadsInspectorDockWidth": 480,
+                "BottomDockDefaultHeight": 360,
+                "BottomDockMinHeight": 150,
+                "BottomDockMaxHeightPercent": 55,
+                "GalleryMinPictureHeight": 300,
+                "BottomDockViews": { "Archive": { "Mode": "Pinned", "Height": 360, "TabId": "posts" } }
+            }
+            """);
 
-        Assert.Equal((360, 150, 55), (export[nameof(Config.BottomDockDefaultHeight)]!.GetValue<int>(),
-            export[nameof(Config.BottomDockMinHeight)]!.GetValue<int>(), export[nameof(Config.BottomDockMaxHeightPercent)]!.GetValue<int>()));
-        Assert.False(export.ContainsKey(nameof(Config.BottomDockViews)));
-        Config restored = export.Deserialize(ConfigJsonContext.Default.Config)!;
-        Assert.Empty(restored.BottomDockViews);
-        Assert.Equal(new BottomDockViewState(DockMode.Hidden, 360, null), restored.GetBottomDockState(BottomDockViewKind.Downloads));
-
-        // The editor's export snapshot carries the limits too; an unchanged settings draft leaves the profile's own dock state alone.
-        Config snapshot = SettingsExportUi.CaptureSavedSnapshot(source);
-        Assert.Equal((360, 150, 55), (snapshot.BottomDockDefaultHeight, snapshot.BottomDockMinHeight, snapshot.BottomDockMaxHeightPercent));
-        Assert.Empty(snapshot.BottomDockViews);
-        Config live = new();
-        live.SetBottomDockState(BottomDockViewKind.Archive, new BottomDockViewState(DockMode.Rail, 420, "posts"));
-        live.CopySettingsFieldsFrom(restored);
-        Assert.Equal((360, 150, 55), (live.BottomDockDefaultHeight, live.BottomDockMinHeight, live.BottomDockMaxHeightPercent));
-        Assert.Equal(new BottomDockViewState(DockMode.Rail, 420, "posts"), live.GetBottomDockState(BottomDockViewKind.Archive));
-        Assert.Equal(new BottomDockViewState(DockMode.Pinned, 360, "media"), source.GetBottomDockState(BottomDockViewKind.Downloads));
+        Assert.True(imported.IsSuccess);
+        JsonObject export = SettingsTransfer.Export(Assert.IsType<Config>(imported.Settings), "1.2.0");
+        Assert.Equal(480, export[nameof(Config.DownloadsInspectorDockWidth)]!.GetValue<double>());
+        foreach (string key in new[] { "BottomDockViews", "BottomDockDefaultHeight", "BottomDockMinHeight",
+            "BottomDockMaxHeightPercent", "GalleryMinPictureHeight" })
+            Assert.False(export.ContainsKey(key), key);
     }
 
     [Fact]

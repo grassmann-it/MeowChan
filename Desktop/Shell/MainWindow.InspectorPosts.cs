@@ -400,7 +400,7 @@ public partial class MainWindow
     private bool InspectorPostSettingsCurrent(InspectorPostStamp stamp) =>
         ReferenceEquals(stamp.Filters, InspectorPostFilters) && stamp.MediaOnly == InspectorMediaOnly
         && stamp.Spoilers == ReaderSettingsPreferences.Spoilers(_config)
-        && DockPostFiltersReady;
+        && InspectorPostFiltersReady;
 
     private async Task<bool> OpenInspectorPostAsync(string post, Control origin)
     {

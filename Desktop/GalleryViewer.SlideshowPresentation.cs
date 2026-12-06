@@ -96,7 +96,6 @@ internal sealed partial class GalleryViewer
         }
 
         _dockStack.IsVisible = !active;
-        BottomDock?.SetPresentationSuppressed(active);
         _overlayFooter.IsVisible = !active && OverlayControlsEffective && !_overlayHidden;
         if (_video != null) _video.TransportControl.IsVisible = !active;
         RefreshMediaStatusPlate();

@@ -6,7 +6,6 @@ using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Commands;
-using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.MediaActions;
 using MeowChan.Desktop.WorkViews;
 
@@ -43,19 +42,6 @@ public partial class MainWindow
             () => _booruPage?.View.CanFindSimilarCursor() == true, () => _booruPage?.View.TryFindSimilarCursor(),
             Priority: 100));
         ShortcutService.Changed += OnShortcutsChanged;
-    }
-
-    internal void RegisterBottomDockCommands(BottomDockHost host)
-    {
-        if (_shortcutRouter is not { } router) return;
-        WorkspacePage page = host.GetVisualAncestors().FirstOrDefault(owner => owner is global::MeowChan.ArchivePage or global::MeowChan.MediaPage) switch
-        {
-            global::MeowChan.ArchivePage => WorkspacePage.Archive,
-            global::MeowChan.MediaPage => WorkspacePage.Media,
-            _ => WorkspacePage.Downloads
-        };
-        host.RegisterCommands(router, () => !_isClosing && _gallery == null && !_largeReaderOpen && _selectedPage == page,
-            ShellKeyContext(null, page, false, false, StatusSegment.Statistics));
     }
 
     private void RegisterSettingsCommands()

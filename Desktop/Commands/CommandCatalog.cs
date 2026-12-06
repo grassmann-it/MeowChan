@@ -503,13 +503,6 @@ public static class CommandCatalog
         new("settings.copy-id", "command.settings.copy-id", "Copy setting id", "Einstellungs-ID kopieren", "copy", null, CommandScope.Settings, new[] { "settings-row" }),
         // "sources": the merged Sources page's watch rows and source cards open their menu with it too (SourcesPage.ItemEnter, SourcesPage.Plugins).
         new("menu.context-open", "command.menu.context-open", "Open context menu", "Kontextmenü öffnen", "more-horizontal", "Shift+F10", CommandScope.Archive | CommandScope.Downloads | CommandScope.Settings, new[] { "downloads-thread-list", "downloads-board-list", "archive-card-list", "archive-table", "plugins-list", "header-io-monitor", "rules-overview-row", "statistics-table", "settings-row", "archive-active-filter-chip", "tag-filter-picker", "notification", "media-filter-chip", "media-filter-row", "diagnostics-table", "booru-hit", "post-bookmarks-list", "reader-groups-list", "saved-searches-list" }, new[] { "downloads", "archive", "sources", "plugins", "header-io-monitor", "rules", "statistics", "settings", "notification", "diagnostics", "booru", "dialog:post-bookmarks", "dialog:reader-groups", "dialog:saved-searches" }),
-        // BD-03: opens the bottom dock and focuses it; when focus is already inside an open dock, collapses it to the rail and returns focus (BottomDockHost.ToggleFocusOrCollapse). Bound by default to ⌘⇧B / Strg+Umschalt+B.
-        new("dock.bottom.toggle", "command.dock.bottom.toggle", "Toggle bottom dock", "Unteres Dock umschalten", "panel-bottom", "Primary+Shift+B",
-            CommandScope.Downloads | CommandScope.Archive | CommandScope.Media | CommandScope.Gallery,
-            new[] { "shell", "gallery-keyboard" }, new[] { "downloads", "archive", "media", "gallery" }),
-        new("dock.bottom.toggle-full", "command.dock.bottom.toggle-full", "Switch bottom dock between half and full height", "Unteres Dock zwischen halber und voller Höhe umschalten", "panel-bottom", null,
-            CommandScope.Downloads | CommandScope.Archive | CommandScope.Media | CommandScope.Gallery,
-            new[] { "shell", "gallery-keyboard" }, new[] { "downloads", "archive", "media", "gallery" }),
     };
     // Keep presentation lookups working for archive callers while the old surfaces are removed.
     private static readonly CommandDefinition ArchiveDeletePresentation = new(RetiredArchiveDelete, "command.archive.delete-permanently",

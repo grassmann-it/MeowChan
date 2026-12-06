@@ -163,11 +163,6 @@ public partial class MainWindow
             ReadManagedSource = token => _session.ListManagedImagesAsync(trashed: false, token),
             OpenManagedMatches = ids => OpenManagedImagesAsync(matching: ids),
             ReadContentProfile = _session.ReadLocalMediaContentProfile,
-            ReadDockPostFilters = () => DockPostFiltersReady ? InspectorPostFilters : null,
-            DockMediaOnly = () => InspectorMediaOnly,
-            DockHidesMedia = () => InspectorHidesMedia,
-            DockExcerptSettings = () => (ArchivePage.QuotePreviewMaxLines, ArchivePage.QuotePreviewMaxCharacters,
-                ReaderSettingsPreferences.Spoilers(_config)),
             TryReadThumbnailBoundary = _session.TryReadLocalThumbnailBoundary,
             OccurrenceProfileDirectory = _session.ProfileDirectory,
             CacheLimitBytes = () => (long)_session.Config.MediaIndexCacheLimitMiB * 1024 * 1024,
@@ -211,7 +206,6 @@ public partial class MainWindow
             ManageMediaRatingsAsync = ManageMediaRatingsAsync,
             PanelMinimumPageWidthSource = () => _session.Config.MediaPanelMinimumPageWidth
         };
-        InitializeMediaDock(_mediaPage);
         _mediaPage.AttachCollections(_session.MediaCollections);
         _mediaPage.AttachAlbums(_session.MediaAlbums, (entries, start, current, token) =>
             OpenMediaLibraryGalleryAsync(entries, start, current, useThreadCount: false, fromAlbum: true, cancellationToken: token),

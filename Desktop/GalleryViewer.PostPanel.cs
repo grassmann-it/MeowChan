@@ -9,8 +9,6 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
-using MeowChan.Archive;
-using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
@@ -25,27 +23,6 @@ namespace MeowChan.Desktop;
 // "Rate and tag") opens the Tags segment with its tag field focused (RequestRateAndTag); a medium that cannot be tagged gets this segment's stars instead.
 internal sealed partial class GalleryViewer
 {
-    private GalleryPostParts BuildBottomDockPostParts(GalleryEntry entry, CapturedPost post,
-        Func<Panel, string, string, Action, Button> command)
-    {
-        StackPanel info = new() { Name = "GalleryPostInfo", Spacing = WorkspaceMetrics.Space8 };
-        AddContext(info, Texts.T("reader.postNumber", post.PostId), "workspace-panel-title", "GalleryBottomDockPostNumber");
-        AddPostContent(entry, post, info, command);
-
-        PanelActionStack actions = new("GalleryPostActions") { KeepPairOnOneLine = true };
-        Button show = command(actions, "GalleryReadPost", Texts.T("gallery.viewer10"),
-            () => RequestBottomDockPostInThread(entry, post));
-        PanelActionStack.Present(show, CommandCatalog.Get("gallery.show-in-thread").Icon,
-            compactLabel: true, compactSpacing: true, allowIconOnly: true);
-        return new(info, actions);
-    }
-
-    private void RequestBottomDockPostInThread(GalleryEntry entry, CapturedPost post)
-    {
-        PauseSlideshow();
-        ReadBottomDockPostRequested?.Invoke(new ArchivePostId(entry.Key.Thread, post.PostId));
-    }
-
     internal const string PostDecisionName = "GalleryPostDecision";
     private int _postTagChipLimit = Config.GalleryPostTagChipLimitDefault;
     /// <summary>The most tags the Post segment lists as chips; the rest is one "+N more" chip (the full list is one click away in Tags).
@@ -211,12 +188,6 @@ internal sealed partial class GalleryViewer
     {
         if (_entry == null || _terminalRetirement || !_ratingAvailable) return false;
         if (_tagPanelOpen && _decisionRow is { } tagsRow) return _contextOpen && tagsRow.FocusRating();
-        if (_bottomDockSelectedPost != null)
-        {
-            _bottomDockSelectedPost = null;
-            _contextDirty = true;
-            ++_contextGeneration;
-        }
         if (!_contextOpen) SetContextOpen(true); // notify: R is an explicit open, the saved panel-open preference follows like the Post toggle
         if (!_contextOpen || _tagPanelOpen) return false;
         EnsureContextCurrent();

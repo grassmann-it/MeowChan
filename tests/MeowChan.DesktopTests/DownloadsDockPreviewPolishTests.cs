@@ -76,12 +76,14 @@ public sealed class DownloadsDockPreviewPolishTests : IDisposable
     }
 
     [Fact]
-    public void WideBottomDockMediaLoadingShowsMoreThanThreeSkeletonTiles() => RunWithGrid(fixture =>
+    public void WideDetailsMediaLoadingShowsMoreThanThreeSkeletonTiles() => RunWithGrid(fixture =>
     {
         MainWindow window = fixture.Window;
-        window.DownloadsDock.Open(MainWindow.DockMediaTab);
         fixture.ShowThreads([Thread(1)]);
         fixture.Select(1);
+        fixture.CallWindow("OpenWorkspaceDetails");
+        fixture.Find<Grid>("WorkspaceContentGrid").ColumnDefinitions[2].Width = new GridLength(560);
+        fixture.Find<TabControl>("InspectorPreviewTabs").SelectedIndex = 1;
         fixture.Layout();
 
         typeof(MainWindow).GetMethod("SetInspectorMediaNotice", PrivateInstance)!.Invoke(window, ["detail.previewLoading"]);
@@ -101,7 +103,7 @@ public sealed class DownloadsDockPreviewPolishTests : IDisposable
         fixture.CallWindow("LocalizeInspectorMedia");
 
         foreach (var (name, label) in new[] { ("InspectorPostTab", "Посты"), ("InspectorMediaTab", "Медиа"),
-            ("InspectorRepliesTab", Texts.T("bottomDock.tab.replies")) })
+            ("InspectorRepliesTab", Texts.T("detail.repliesLabel")) })
         {
             TabItem tab = fixture.Find<TabItem>(name);
             Assert.Equal(label, Assert.IsType<TextBlock>(tab.Header).Text);

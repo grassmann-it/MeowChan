@@ -143,21 +143,6 @@ internal static partial class SmokeScenarios
             // The busiest bar by default (Advanced, window minimum 760); MEOWCHAN_GALLERY_NARROW_VIEW=Barebones reaches the 640 dip window of the compact density.
             Configure = config => { config.WorkspaceMode = Environment.GetEnvironmentVariable("MEOWCHAN_GALLERY_NARROW_VIEW") ?? "Advanced"; config.DownloadsPaused = true; config.SaveUrlsOnExit = false; }
         },
-        ["gallery-bottom-dock-geometry"] = new(SmokeStage.Ready, mainWindow => GalleryBottomDockGeometryChecks.RunAsync(mainWindow))
-        {
-            Seed = GalleryBottomDockGeometryChecks.SeedAsync,
-            Configure = config => { config.WorkspaceMode = "Advanced"; config.DownloadsPaused = true; config.SaveUrlsOnExit = false; }
-        },
-        ["gallery-bottom-dock-video"] = new(SmokeStage.Ready, mainWindow => GalleryBottomDockVideoChecks.RunAsync(mainWindow))
-        {
-            Seed = GalleryBottomDockVideoChecks.SeedAsync,
-            Configure = config => { config.WorkspaceMode = "Advanced"; config.DownloadsPaused = true; config.SaveUrlsOnExit = false; }
-        },
-        ["gallery-bottom-dock-scale"] = new(SmokeStage.Ready, mainWindow => GalleryBottomDockScaleChecks.RunAsync(mainWindow))
-        {
-            Seed = GalleryBottomDockScaleChecks.SeedAsync,
-            Configure = config => { config.WorkspaceMode = "Advanced"; config.DownloadsPaused = true; config.SaveUrlsOnExit = false; }
-        },
         ["theme-colors"] = new(SmokeStage.Ready, mainWindow => ThemeColorsChecks.RunAsync(mainWindow)),
         ["theme-palettes"] = new(SmokeStage.Ready, ThemePresetChecks.RunAsync)
         {
@@ -420,22 +405,15 @@ internal static partial class SmokeScenarios
             App = AppBuilder.Configure<ShowcaseSmokeApp>,
             Seed = ShowcaseData.SeedDownloadsInspectorAsync
         },
-        ["downloads-bottom-dock-scale"] = new(SmokeStage.Ready, DownloadsBottomDockScaleChecks.RunAsync)
+        ["downloads-inspector-scale"] = new(SmokeStage.AfterCommandRefresh, DownloadsInspectorScaleChecks.RunAsync)
         {
             App = AppBuilder.Configure<ShowcaseSmokeApp>,
-            Seed = DownloadsBottomDockScaleChecks.SeedAsync,
+            Seed = DownloadsInspectorScaleChecks.SeedAsync,
             Configure = config =>
             {
-                config.SetBottomDockState(MeowChan.Desktop.Controls.Docking.BottomDockViewKind.Downloads,
-                    new(MeowChan.Desktop.Controls.Docking.DockMode.Rail, 280, "media"));
                 config.InspectorPostLimit = Config.InspectorPostLimitMaximum;
                 config.InspectorTileCount = Config.InspectorTileCountMaximum;
             }
-        },
-        ["downloads-dock-scale"] = new(SmokeStage.AfterCommandRefresh, DownloadsDockScaleChecks.RunAsync)
-        {
-            App = AppBuilder.Configure<ShowcaseSmokeApp>,
-            Seed = DownloadsDockScaleChecks.SeedAsync
         },
         ["details-action-row"] = new(SmokeStage.AfterCommandRefresh, mainWindow => DetailsActionRowChecks.RunAsync(mainWindow)),
         ["storage-confirmation-surfaces"] = new(SmokeStage.AfterCommandRefresh, mainWindow => StorageConfirmationSurfaceChecks.RunAsync(mainWindow)),
