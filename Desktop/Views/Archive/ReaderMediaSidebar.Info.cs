@@ -77,7 +77,17 @@ internal sealed partial class ReaderMediaSidebar
         [!BorderBrushProperty] = new DynamicResourceExtension("Workspace.CardEdge")
     };
     private readonly Border _dockedExpansion = new();
-    private readonly Border _hoverSurface = new() { [!BackgroundProperty] = new DynamicResourceExtension("Workspace.Card") };
+    // E4 popup overlay: the hovering facts are an own surface above the picture (overlay fill, overlay radius, E4 contour and shadow).
+    // The class carries the fill and the edge; the shadow sits on this popup child, never on the in-window overlay class.
+    private readonly Border _hoverSurface = new()
+    {
+        Name = "ReaderMediaSidebarHoverSurface", Classes = { "workspace-overlay" },
+        BorderThickness = new Thickness(1),
+        [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Overlay"),
+        [!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.Elevation.E4.Contour"),
+        [!Border.BoxShadowProperty] = new DynamicResourceExtension("Workspace.Elevation.E4.Shadow"),
+        [!Border.PaddingProperty] = new Thickness(WorkspaceMetrics.Space8, WorkspaceMetrics.Space4)
+    };
     private readonly Popup _hoverPopup = new() { Placement = PlacementMode.TopEdgeAlignedLeft, IsLightDismissEnabled = false };
     private readonly MenuFlyout _settingsMenu = new() { Placement = PlacementMode.BottomEdgeAlignedRight };
     private bool _hovered;

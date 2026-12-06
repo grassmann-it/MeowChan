@@ -266,14 +266,16 @@ internal sealed partial class ReaderMediaSidebar : Border
     private Action? _cancelTagEditor;
     private Control? _tagEditorAnchor;
     private string _postLine = string.Empty, _fileName = string.Empty, _detail = string.Empty;
-    private readonly Grid _frame = new() { ClipToBounds = true, Background = Brushes.Transparent };
+    // The media canvas (E0): the letterbox around a picture is the canvas, not the page behind it.
+    private readonly Grid _frame = new() { ClipToBounds = true };
     private readonly Image _image = new() { Stretch = Stretch.Uniform, IsVisible = false, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     private readonly SidebarGifPlayback _gif;
     private readonly Border _placeholder = new() { IsHitTestVisible = false };
     private readonly TextBlock _status = new TextBlock
     {
         TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center,
-        HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16)
+        HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+        Margin = new Thickness(WorkspaceMetrics.SectionInset)
     }.MetaText();
     private readonly WorkspaceEmptyState _emptyState = new() { Name = "ReaderMediaSidebarEmptyState", IsVisible = false };
     private readonly Button _emptyAction = new() { Name = "ReaderMediaSidebarEmptyAction", HorizontalAlignment = HorizontalAlignment.Center, IsVisible = false };
@@ -495,8 +497,10 @@ internal sealed partial class ReaderMediaSidebar : Border
         this[!PaddingProperty] = new DynamicResourceExtension("Workspace.Inset.MediaCard");
         PropertyChanged += (_, change) => { if (change.Property == PaddingProperty) UpdateCardInsets(); };
         this[!BackgroundProperty] = new DynamicResourceExtension("Workspace.Background");
+        // E0: the media stands on the canvas behind it, not on the reader's surface (design language §3).
+        _frame[!Panel.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E0");
         _placeholder[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Card");
-        _placeholder[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control");
+        _placeholder[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
         _play.VerticalAlignment = VerticalAlignment.Center;
         _image.SizeChanged += (_, e) =>
         {
