@@ -691,6 +691,53 @@ public sealed class RuntimeProcessTests
         });
     }
 
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, true)]
+    [InlineData(10, true)]
+    [InlineData(11, false)]
+    public async Task ConsecutiveFailedStartsEnforcesItsBounds(int limit, bool valid)
+    {
+        PluginWorkerOptions options = new() { MaximumConsecutiveFailedStarts = limit };
+        if (!valid)
+        {
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () =>
+            {
+                await using PluginWorkerManager invalid = new(options);
+            });
+            return;
+        }
+        await using PluginWorkerManager manager = new(options);
+    }
+
+    [Fact]
+    public async Task ConsecutiveFailedStartLimitStopsAfterConfiguredAttempts()
+    {
+        using Workspace workspace = new();
+        int starts = 0;
+        await using PluginWorkerManager manager = new(new()
+        {
+            MaximumAutomaticRestarts = 3,
+            MaximumConsecutiveFailedStarts = 1
+        })
+        {
+            PrepareArtifactForStartAsync = (artifact, _) =>
+            {
+                Interlocked.Increment(ref starts);
+                return Task.FromResult(artifact);
+            }
+        };
+        PluginWorkerLaunch normal = Launch(workspace.Path);
+        List<string> arguments = [.. normal.Arguments];
+        await using IPluginWorkerClient worker = await manager.StartAsync(normal with { Arguments = arguments }, Artifact(), Configuration, new Services());
+        arguments.Clear();
+        arguments.AddRange(Launch(workspace.Path, "version").Arguments);
+        await Assert.ThrowsAsync<PluginWorkerException>(() => worker.ReadThreadAsync(Thread("crash"), Operation));
+        await WaitUntilAsync(() => worker.Snapshot.State == "intervention-required", HangGuard);
+        Assert.Equal(2, Volatile.Read(ref starts));
+        Assert.Equal(0L, worker.Snapshot.RecoveryCount);
+    }
+
     [Fact]
     public async Task CancellationWhileWaitingForWorkerCapacityRemovesTheQueuedStart()
     {

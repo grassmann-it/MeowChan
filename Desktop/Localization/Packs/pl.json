@@ -362,6 +362,8 @@
     "budgets.pluginSourcesPerWorker": "Dołączone wtyczki źródłowe na proces roboczy",
     "budgets.pluginSharedCrashIsolation": "Liczba awarii wspólnego procesu przed izolacją",
     "budgets.pluginSharedCrashIsolationHint": "Po tylu awariach powiązanych z tą samą wtyczką w oknie ponownych uruchomień wtyczka działa we własnym procesie do końca sesji. Zmiany obowiązują po ponownym uruchomieniu aplikacji. Domyślnie: {0}. Zakres: {1}–{2}.",
+    "budgets.pluginConsecutiveFailedStarts": "Nieudane uruchomienia procesu z rzędu przed wstrzymaniem",
+    "budgets.pluginConsecutiveFailedStartsHint": "Po tylu kolejnych nieudanych automatycznych uruchomieniach procesu wtyczki automatyczne restarty są wstrzymywane do czasu ręcznej próby. Zmiany obowiązują po ponownym uruchomieniu aplikacji. Domyślnie: {0}. Zakres: {1}–{2}.",
     "budgets.pluginSourcesPerWorkerHint": "Ile wbudowanych wtyczek źródłowych może współdzielić jeden proces roboczy dla oszczędności RAM przy zachowaniu osobnych uprawnień i kontekstów (własne kompilacje, pakiety ze sklepu z dodatkami, filtry i taggery działają zawsze w osobnym procesie; działa po ponownym uruchomieniu). Ustaw 1 dla ścisłej izolacji; zwiększ przy wielu źródłach i małej ilości RAM. Domyślnie: {0}. Zakres: {1}–{2}.",
     "budgets.trayHostProbeMinutes": "Awaryjna kontrola usługi zasobnika w systemie Linux (minuty)",
     "budgets.trayHostProbeMinutesHint": "Tylko Linux: awaryjny odstęp podczas ukrycia w zasobniku sprawdzający dostępność panelu pulpitu, gdy nie wysyła on sygnałów D-Bus (zwykłe restarty panelu są wykrywane od razu). Zmniejsz tylko na niestandardowych paskach Linuksa, z których ikony cicho znikają. Domyślnie: {0} min. Zakres: {1}–{2} min.",

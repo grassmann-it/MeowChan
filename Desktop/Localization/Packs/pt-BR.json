@@ -358,6 +358,8 @@
     "budgets.pluginSourcesPerWorker": "Plugins de fonte incluídos por processo worker",
     "budgets.pluginSharedCrashIsolation": "Falhas do processo compartilhado antes do isolamento",
     "budgets.pluginSharedCrashIsolationHint": "Após esse número de falhas associadas ao mesmo plugin na janela de reinicialização, o plugin roda em processo próprio pelo resto da sessão. As alterações se aplicam após reiniciar o aplicativo. Padrão: {0}. Faixa: {1}–{2}.",
+    "budgets.pluginConsecutiveFailedStarts": "Falhas seguidas ao iniciar o processo antes de pausar",
+    "budgets.pluginConsecutiveFailedStartsHint": "Após esse número de falhas consecutivas na inicialização automática de um processo de plugin, as reinicializações automáticas pausam até uma tentativa manual. As alterações se aplicam após reiniciar o aplicativo. Padrão: {0}. Faixa: {1}–{2}.",
     "budgets.pluginSourcesPerWorkerHint": "Quantos plugins de origem integrados podem compartilhar um mesmo processo worker para economizar RAM mantendo permissões e contextos separados (builds próprias, pacotes do catálogo de extensões, filtros e taggers sempre rodam em processo próprio; vale após reiniciar). Use 1 para isolamento estrito por plugin; aumente ao usar muitas fontes integradas com pouca RAM. Padrão: {0}. Faixa: {1}–{2}.",
     "budgets.trayHostProbeMinutes": "Verificação reserva do serviço de bandeja no Linux (minutos)",
     "budgets.trayHostProbeMinutesHint": "Somente Linux: intervalo reserva enquanto oculto na bandeja para confirmar se o painel da área de trabalho continua acessível caso não envie sinais D-Bus (reinícios normais do painel são detectados na hora). Reduza apenas em barras personalizadas do Linux que percam o ícone silenciosamente. Padrão: {0} min. Faixa: {1}–{2} min.",

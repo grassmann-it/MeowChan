@@ -61,6 +61,9 @@ public sealed record PluginWorkerOptions
     public const int SharedCrashIsolationThresholdDefault = 2;
     public const int SharedCrashIsolationThresholdMinimum = 2;
     public const int SharedCrashIsolationThresholdMaximum = 10;
+    public const int ConsecutiveFailedStartsDefault = 3;
+    public const int ConsecutiveFailedStartsMinimum = 1;
+    public const int ConsecutiveFailedStartsMaximum = 10;
     internal const int AutomaticRestartsDefault = 3;
     internal const int AutomaticRestartsMinimum = 0;
     internal const int AutomaticRestartsMaximum = 10;
@@ -73,6 +76,8 @@ public sealed record PluginWorkerOptions
 
     /// <summary>Automatic process start attempts after failure. Zero requires explicit retry after each failure.</summary>
     public int MaximumAutomaticRestarts { get; init; } = AutomaticRestartsDefault;
+    /// <summary>Consecutive failed automatic worker starts before explicit retry is required.</summary>
+    public int MaximumConsecutiveFailedStarts { get; init; } = ConsecutiveFailedStartsDefault;
     /// <summary>Length of the rolling window in which automatic start attempts count toward the limit.</summary>
     public int RestartWindowMinutes { get; init; } = RestartWindowMinutesDefault;
     /// <summary>Attributed crashes in the restart window before a shared plugin moves to a dedicated process.</summary>

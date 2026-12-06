@@ -6,6 +6,8 @@ using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
+using MeowChan.Downloader;
+using MeowChan.Persistence;
 using MeowChan.PluginHost.Contracts;
 using Microsoft.Extensions.Time.Testing;
 
@@ -301,6 +303,9 @@ public sealed class BackgroundPolicySettingsTests
         [nameof(Config.PluginSharedCrashIsolationThreshold)] = new(config => config.PluginSharedCrashIsolationThreshold,
             (config, value) => config.PluginSharedCrashIsolationThreshold = value, PluginWorkerOptions.SharedCrashIsolationThresholdDefault,
             PluginWorkerOptions.SharedCrashIsolationThresholdMinimum, PluginWorkerOptions.SharedCrashIsolationThresholdMaximum),
+        [nameof(Config.PluginConsecutiveFailedStartLimit)] = new(config => config.PluginConsecutiveFailedStartLimit,
+            (config, value) => config.PluginConsecutiveFailedStartLimit = value, PluginWorkerOptions.ConsecutiveFailedStartsDefault,
+            PluginWorkerOptions.ConsecutiveFailedStartsMinimum, PluginWorkerOptions.ConsecutiveFailedStartsMaximum),
         [nameof(Config.DownloadTrimAfterJobs)] = new(config => config.DownloadTrimAfterJobs, (config, value) => config.DownloadTrimAfterJobs = value,
             Config.DownloadTrimAfterJobsDefault, Config.DownloadTrimAfterJobsMinimum, Config.DownloadTrimAfterJobsMaximum),
         [nameof(Config.TrayHostProbeMinutes)] = new(config => config.TrayHostProbeMinutes, (config, value) => config.TrayHostProbeMinutes = value,
@@ -338,6 +343,7 @@ public sealed class BackgroundPolicySettingsTests
     {
         { nameof(Config.PluginSourcesPerWorker), 8, 1, 32 },
         { nameof(Config.PluginSharedCrashIsolationThreshold), 2, 2, 10 },
+        { nameof(Config.PluginConsecutiveFailedStartLimit), 3, 1, 10 },
         { nameof(Config.DownloadTrimAfterJobs), 32, 0, 4_096 },
         { nameof(Config.TrayHostProbeMinutes), 5, 1, 60 },
         { nameof(Config.CompletionScanVisibleMilliseconds), 200, 50, 2_000 },
@@ -494,6 +500,8 @@ public sealed class BackgroundPolicySettingsTests
     [InlineData("budgets.pluginSourcesPerWorkerHint")]
     [InlineData("budgets.pluginSharedCrashIsolation")]
     [InlineData("budgets.pluginSharedCrashIsolationHint")]
+    [InlineData("budgets.pluginConsecutiveFailedStarts")]
+    [InlineData("budgets.pluginConsecutiveFailedStartsHint")]
     [InlineData("budgets.downloadTrimAfterJobs")]
     [InlineData("budgets.downloadTrimAfterJobsHint")]
     [InlineData("budgets.trayHostProbeMinutes")]
@@ -556,6 +564,21 @@ public sealed class BackgroundPolicySettingsTests
     {
         Assert.False(string.IsNullOrWhiteSpace(BuiltInCatalog.English[key]));
         Assert.False(string.IsNullOrWhiteSpace(BuiltInCatalog.German[key]));
+    }
+
+    [Theory]
+    [InlineData(1, 3, 1)]
+    [InlineData(3, 3, 3)]
+    [InlineData(6, 6, 6)]
+    public async Task PluginSessionAppliesConsecutiveFailedStartLimitToWorkerOptions(int configured, int expectedAutomaticRestarts, int expectedConsecutiveLimit)
+    {
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        await using DownloadQueue queue = new(1, 1024 * 1024);
+        Config config = new() { DownloadPath = Path.Combine(profile.Path, "media"), PluginConsecutiveFailedStartLimit = configured };
+        await using PluginSession session = new(profile.Path, lease, config, queue, Serilog.Core.Logger.None);
+        Assert.Equal(expectedConsecutiveLimit, session.Runtime.Options.MaximumConsecutiveFailedStarts);
+        Assert.Equal(expectedAutomaticRestarts, session.Runtime.Options.MaximumAutomaticRestarts);
     }
 
     private static async Task Eventually(Func<bool> condition, string what)

@@ -6,9 +6,6 @@ namespace MeowChan.PluginHost.Runtime;
 
 internal sealed class PluginWorkerClient : IPluginWorkerClient
 {
-    // Independent of the sliding rate limit: a broken startup must stop even
-    // when the backoff ages earlier attempts out of that window.
-    private const int MaximumConsecutiveFailedStarts = 3;
     private readonly PluginWorkerManager _manager;
     private readonly PluginWorkerLaunch _launch;
     private readonly PluginArtifact _artifact;
@@ -121,8 +118,10 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
         {
             if (_state == "waiting-for-worker" && _hadFailure && _lastSnapshot != null && exception is PluginWorkerException failure)
                 _lastSnapshot = _lastSnapshot with { FailureCode = failure.Code, FailureMessage = failure.Message };
+            // Independent of the sliding rate limit: a broken startup must stop even
+            // when the backoff ages earlier attempts out of that window.
             if (_automaticAttempts != attemptsBefore && !token.IsCancellationRequested && exception is not OperationCanceledException
-                && ++_consecutiveFailedStarts >= Math.Min(MaximumConsecutiveFailedStarts, _options.MaximumAutomaticRestarts))
+                && ++_consecutiveFailedStarts >= Math.Min(_options.MaximumConsecutiveFailedStarts, _options.MaximumAutomaticRestarts))
                 _state = "intervention-required";
             if (!_disposed && _state != "intervention-required") _state = "unavailable";
             throw;
