@@ -208,7 +208,8 @@ public sealed class DiagnosticsKeyboardMenuTests
                     new DownloadCounts(0, 0)), "fixture", "b");
 
             DesktopSessionView view = new(
-                [Thread(11, "Provider bucket A throttled"), Thread(12, "Provider bucket B slow down")],
+                [Thread(11, "Provider bucket A throttled at https://danbooru.donmai.us/posts?api_key=bucket-canary"),
+                 Thread(12, "Provider bucket B slow down")],
                 [], [], DesktopSessionState.Ready, null);
             page.Refresh(view, available: true);
 
@@ -236,7 +237,7 @@ public sealed class DiagnosticsKeyboardMenuTests
 
             grid.SelectedItem = first;
             page.Refresh(view, available: true);
-            Assert.Contains("Provider bucket A throttled", details.Text);
+            Assert.Contains("Provider bucket A throttled at [Danbooru address]", details.Text);
             Assert.True(retryButton.IsEnabled);
             retryButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
@@ -247,6 +248,16 @@ public sealed class DiagnosticsKeyboardMenuTests
             retryButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
             Assert.Equal([firstTarget, secondTarget], retried);
+
+            TextBox filter = page.FindControl<TextBox>("DiagnosticTextFilter")!;
+            filter.Text = "bucket A";
+            Dispatcher.UIThread.RunJobs();
+            DiagnosticEntry match = Assert.Single(grid.ItemsSource!.Cast<DiagnosticEntry>());
+            Assert.Equal(firstTarget, match.Target);
+
+            filter.Text = "bucket-canary";
+            Dispatcher.UIThread.RunJobs();
+            Assert.Empty(grid.ItemsSource!.Cast<DiagnosticEntry>());
         }, canRetry: _ => true, retry: target => { retried.Add(target); return Task.FromResult(CheckRequestStatus.Scheduled); });
     }
 

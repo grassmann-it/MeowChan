@@ -12,6 +12,7 @@ internal sealed record DiagnosticEntry(string Key, string Category, string Resou
     string Details, DiagnosticTarget? Target, string? DownloadTargetPath = null)
 {
     public ResourceId? ResourceId { get; init; }
+    public string? OriginalFailureMessage { get; init; }
     public DiagnosticKind Kind { get; init; }
     public bool CheckAlso { get; init; }
     public bool NeedsStorageConfirmation { get; init; }
@@ -79,10 +80,12 @@ internal sealed record DiagnosticsSnapshot(long Queued, long Active, int Threads
             }
             if (snapshot.Content?.CaptureFailure is FailureInfo capture)
                 entries.Add(new DiagnosticEntry($"thread:{thread.WatchId}:capture", Texts.T("nav.archive"), snapshot.Title,
-                    FailureSummary(capture, DiagnosticOperation.Capture), DiagnosticFailurePresentation.WatchUrl(snapshot.Url) + Environment.NewLine + DiagnosticFailurePresentation.Format(capture, DiagnosticOperation.Capture), target) { ResourceId = snapshot.Id, Kind = DiagnosticKind.Capture });
+                    FailureSummary(capture, DiagnosticOperation.Capture), DiagnosticFailurePresentation.WatchUrl(snapshot.Url) + Environment.NewLine + DiagnosticFailurePresentation.Format(capture, DiagnosticOperation.Capture), target)
+                    { ResourceId = snapshot.Id, Kind = DiagnosticKind.Capture, OriginalFailureMessage = capture.Message });
             if (snapshot.Content?.SelectionFailure is FailureInfo selection)
                 entries.Add(new DiagnosticEntry($"thread:{thread.WatchId}:selection", Texts.T("nav.rules"), snapshot.Title,
-                    FailureSummary(selection, DiagnosticOperation.Selection), DiagnosticFailurePresentation.WatchUrl(snapshot.Url) + Environment.NewLine + DiagnosticFailurePresentation.Format(selection, DiagnosticOperation.Selection), target) { ResourceId = snapshot.Id, Kind = DiagnosticKind.Selection });
+                    FailureSummary(selection, DiagnosticOperation.Selection), DiagnosticFailurePresentation.WatchUrl(snapshot.Url) + Environment.NewLine + DiagnosticFailurePresentation.Format(selection, DiagnosticOperation.Selection), target)
+                    { ResourceId = snapshot.Id, Kind = DiagnosticKind.Selection, OriginalFailureMessage = selection.Message });
             List<KeyValuePair<string, FailureInfo>>? archivedNotFoundFailures = null;
             foreach (KeyValuePair<string, FailureInfo> failure in snapshot.MediaFailures.OrderBy(pair => pair.Key, StringComparer.Ordinal))
             {
@@ -96,7 +99,8 @@ internal sealed record DiagnosticsSnapshot(long Queued, long Active, int Threads
                     + Texts.T("diagnostics.observed.mediaItem") + ": " + failure.Key + Environment.NewLine
                     + DiagnosticFailurePresentation.Format(failure.Value, DiagnosticOperation.Media);
                 entries.Add(new DiagnosticEntry($"thread:{thread.WatchId}:media:{failure.Key}", Texts.T("diagnostics.media"),
-                    snapshot.Title, FailureSummary(failure.Value, DiagnosticOperation.Media), details, target) { ResourceId = snapshot.Id, Kind = DiagnosticKind.Media });
+                    snapshot.Title, FailureSummary(failure.Value, DiagnosticOperation.Media), details, target)
+                    { ResourceId = snapshot.Id, Kind = DiagnosticKind.Media, OriginalFailureMessage = failure.Value.Message });
             }
             if (archivedNotFoundFailures is { Count: > 0 })
             {
@@ -120,12 +124,13 @@ internal sealed record DiagnosticsSnapshot(long Queued, long Active, int Threads
                 board.HostName + " /" + board.Snapshot.Id.Board + "/", board.Snapshot.RequestProgress, board.Snapshot.LastCheckFailure, board.Snapshot.Id);
         return new DiagnosticsSnapshot(view.Threads.Sum(thread => (long)thread.Snapshot.Downloads.Queued),
             view.Threads.Sum(thread => (long)thread.Snapshot.Downloads.Active), view.Threads.Count, view.Boards.Count,
-            // Only outward text is redacted. Keys, action targets and source snapshots stay unchanged.
+            // Redact display and search text. Keys, action targets and source snapshots stay unchanged.
             Array.AsReadOnly(entries.Select(entry => entry with
             {
                 Resource = DesktopLog.RedactText(entry.Resource),
                 Summary = DesktopLog.RedactText(entry.Summary),
-                Details = DesktopLog.RedactText(entry.Details)
+                Details = DesktopLog.RedactText(entry.Details),
+                OriginalFailureMessage = entry.OriginalFailureMessage is string message ? DesktopLog.RedactText(message) : null
             }).ToArray()));
     }
 
@@ -147,7 +152,8 @@ internal sealed record DiagnosticsSnapshot(long Queued, long Active, int Threads
             ? DiagnosticOperation.Thread : DiagnosticOperation.Board;
         if (failure != null)
             entries.Add(new DiagnosticEntry(key + ":check", Texts.T("diagnostics.check"), title, FailureSummary(failure, operation),
-                DiagnosticFailurePresentation.WatchUrl(url) + Environment.NewLine + DiagnosticFailurePresentation.Format(failure, operation, progress), target) { ResourceId = id, Kind = DiagnosticKind.Check });
+                DiagnosticFailurePresentation.WatchUrl(url) + Environment.NewLine + DiagnosticFailurePresentation.Format(failure, operation, progress), target)
+                { ResourceId = id, Kind = DiagnosticKind.Check, OriginalFailureMessage = failure.Message });
         if (RequestStatus.Format(progress) is string status)
             entries.Add(new DiagnosticEntry(key + ":request", Texts.T("diagnostics.request"), title, status,
                 DiagnosticFailurePresentation.WatchUrl(url) + Environment.NewLine + DiagnosticFailurePresentation.FormatRequest(operation, progress!, status), target) { ResourceId = id, Kind = DiagnosticKind.Request });
