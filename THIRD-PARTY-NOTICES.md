@@ -335,6 +335,7 @@ proprietary theme assemblies are no longer dependencies or distributed assets.
 | [Avalonia.FreeDesktop](https://www.nuget.org/packages/Avalonia.FreeDesktop/12.2.1) | 12.2.1 | MIT | Copyright 2013-2026 © The AvaloniaUI Project |
 | [Avalonia.FreeDesktop.AtSpi](https://www.nuget.org/packages/Avalonia.FreeDesktop.AtSpi/12.2.1) | 12.2.1 | MIT | Copyright 2013-2026 © The AvaloniaUI Project |
 | [Avalonia.HarfBuzz](https://www.nuget.org/packages/Avalonia.HarfBuzz/12.2.1) | 12.2.1 | MIT | Copyright 2013-2026 © The AvaloniaUI Project |
+| [Avalonia.Labs.Notifications](https://www.nuget.org/packages/Avalonia.Labs.Notifications/12.2.0) | 12.2.0 | MIT | Copyright 2019-2026 © AvaloniaUI OÜ |
 | [Avalonia.Native](https://www.nuget.org/packages/Avalonia.Native/12.2.1) | 12.2.1 | MIT | Copyright 2013-2026 © The AvaloniaUI Project |
 | [Avalonia.Remote.Protocol](https://www.nuget.org/packages/Avalonia.Remote.Protocol/12.2.1) | 12.2.1 | MIT | Copyright 2013-2026 © The AvaloniaUI Project |
 | [Avalonia.Skia](https://www.nuget.org/packages/Avalonia.Skia/12.2.1) | 12.2.1 | MIT | Copyright 2013-2026 © The AvaloniaUI Project |
@@ -571,6 +572,39 @@ The NuSpec records [upstream commit 3514e169](https://github.com/irihitech/Irihi
 MIT License
 
 Copyright (c) 2023 iriHi Technology
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+````
+
+## Avalonia.Labs.Notifications — MIT
+
+Source: [LICENSE](https://raw.githubusercontent.com/AvaloniaUI/Avalonia.Labs/6f7ec1eb12ff25a3ead5c7bfe3a3c8bfde52748b/LICENSE).
+
+Original SHA-256: `9343eac764128c40f09ce5fa0086325d178ce10c16b2c2353adb7571363b202c`.
+NuGet archive SHA-256 (`Avalonia.Labs.Notifications` 12.2.0): `36e87fa1259e67b0423c46e5dc951c0a905fc557f5c7c852ae4ba0f294933be4`.
+
+The commit is recorded in the 12.2.0 package metadata. The package metadata additionally states: Copyright 2019-2026 © AvaloniaUI OÜ.
+
+````text
+MIT License
+
+Copyright (c) 2023 AvaloniaUI
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

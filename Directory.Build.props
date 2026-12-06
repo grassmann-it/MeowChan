@@ -25,6 +25,8 @@
     <AvaloniaDataGridVersion>12.1.2</AvaloniaDataGridVersion>
     <SemiAvaloniaVersion>12.1.0.2</SemiAvaloniaVersion>
     <UrsaVersion>2.3.1</UrsaVersion>
+    <!-- Experimental Labs package; kept behind MeowChan.Desktop.Feedback.ISystemNotificationBackend. -->
+    <AvaloniaLabsNotificationsVersion>12.2.0</AvaloniaLabsNotificationsVersion>
     <MeowChanUsesReleaseLock Condition="('$(Configuration)' == 'Release' or ('$(Configuration)' == 'Debug' and '$(MeowChanAcceptancePublish)' == 'true')) and ('$(MSBuildProjectName)' == 'MeowChan' or '$(MSBuildProjectName)' == 'libmeowchan' or '$(MSBuildProjectName)' == 'MeowChan.Tests' or '$(MSBuildProjectName)' == 'MeowChan.DesktopTests' or '$(MSBuildProjectName)' == 'MeowChan.DesktopSmoke' or '$(MSBuildProjectName)' == 'MeowChan.PluginSdk' or '$(MSBuildProjectName)' == 'MeowChan.PluginSdk.Tests')">true</MeowChanUsesReleaseLock>
   </PropertyGroup>
   <PropertyGroup Condition="'$(MeowChanUsesReleaseLock)' == 'true'">
