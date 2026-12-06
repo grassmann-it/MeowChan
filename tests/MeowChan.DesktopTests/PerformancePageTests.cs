@@ -1,4 +1,5 @@
 using System.Text;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
@@ -290,8 +291,10 @@ public sealed class PerformancePageTests
             TextBlock diagnosticsBadgeText = Assert.IsType<TextBlock>(diagnosticsBadge.Child);
             Assert.Equal(VerticalAlignment.Center, diagnosticsLabel.VerticalAlignment);
             Assert.Equal(VerticalAlignment.Center, diagnosticsBadge.VerticalAlignment);
+            Assert.Contains("tnum", diagnosticsBadgeText.Classes);
             Assert.Equal(Texts.T("nav.diagnostics"), diagnosticsLabel.Text);
             Assert.False(diagnosticsBadge.IsVisible);
+            Assert.DoesNotContain("workspace-status-warning", diagnosticsBadge.Classes);
             Assert.Equal(StatusPage.DiagnosticsHeader(0), AutomationProperties.GetName(status.DiagnosticsTab));
 
             TextBlock performanceHeader = Assert.IsType<TextBlock>(status.PerformanceTab.Header);
@@ -301,8 +304,16 @@ public sealed class PerformancePageTests
 
             status.ApplyCounts(1, 2, 7);
             Assert.True(diagnosticsBadge.IsVisible);
+            Assert.Contains("workspace-status-warning", diagnosticsBadge.Classes);
             Assert.Equal(7.ToString(Texts.Culture), diagnosticsBadgeText.Text);
             Assert.Equal(StatusPage.DiagnosticsHeader(7), AutomationProperties.GetName(status.DiagnosticsTab));
+
+            status.ApplyCounts(1, 2, 0);
+            Assert.False(diagnosticsBadge.IsVisible);
+            Assert.DoesNotContain("workspace-status-warning", diagnosticsBadge.Classes);
+            Assert.Equal(StatusPage.DiagnosticsHeader(0), AutomationProperties.GetName(status.DiagnosticsTab));
+
+            status.ApplyCounts(1, 2, 7);
 
             Texts.SetLanguage("de");
             Assert.Equal(Texts.T("nav.statistics"), statisticsHeader.Text);
@@ -311,6 +322,107 @@ public sealed class PerformancePageTests
             Assert.Equal(StatusPage.DiagnosticsHeader(7), AutomationProperties.GetName(status.DiagnosticsTab));
             Assert.Equal(Texts.T("nav.performance"), performanceHeader.Text);
             Assert.Equal(performanceHeader.Text, AutomationProperties.GetName(status.PerformanceTab));
+        }
+        finally
+        {
+            status.EndLifetime();
+        }
+    });
+
+    [Fact]
+    public void PairedCardsUseAutoStarAutoLayoutAndKeepSparklinesLevelAcrossLanguages() => Run(() =>
+    {
+        using PerformancePage page = new();
+        using PageHostWindow window = new(page);
+
+        foreach (string cardName in new[] { "CpuCard", "MemoryCard", "DiskCard", "WorkersCard", "DownloadsCard", "ThreadsCard" })
+        {
+            Border card = page.FindControl<Border>(cardName)!;
+            Grid layout = Assert.IsType<Grid>(card.Child);
+            Assert.Equal(3, layout.RowDefinitions.Count);
+            Assert.True(layout.RowDefinitions[0].Height.IsAuto, cardName);
+            Assert.True(layout.RowDefinitions[1].Height.IsStar, cardName);
+            Assert.True(layout.RowDefinitions[2].Height.IsAuto, cardName);
+        }
+
+        foreach (string language in new[] { "en", "de", "ru" })
+        {
+            Texts.SetLanguage(language);
+            page.Apply(BuildSnapshot(deferredInTray: false, paused: false, readBudgetMiB: 64, materialLoad: true));
+            Settle(window);
+
+            AssertPairBaseline("TopCardsGrid", page.CpuSparkline, page.MemorySparkline);
+            AssertPairBaseline("MiddleCardsGrid", page.DiskSparkline, page.WorkersSparkline);
+            AssertPairBaseline("BottomCardsGrid", page.DownloadsSparkline, page.ThreadsSparkline);
+        }
+
+        void AssertPairBaseline(string gridName, MetricSparkline first, MetricSparkline second)
+        {
+            Grid host = page.FindControl<Grid>(gridName)!;
+            double firstBottom = first.TranslatePoint(new Point(0, first.Bounds.Height), host)!.Value.Y;
+            double secondBottom = second.TranslatePoint(new Point(0, second.Bounds.Height), host)!.Value.Y;
+            Assert.Equal(firstBottom, secondBottom, precision: 1);
+        }
+    });
+
+    [Fact]
+    public void ChartAxesAndMetadataUseWorkspaceMetaTypographyAndWrapRecheckValues() => Run(() =>
+    {
+        using PerformancePage page = new();
+        using PageHostWindow window = new(page);
+
+        foreach (string prefix in new[] { "Cpu", "Memory", "Disk", "Recheck", "Workers", "Downloads", "Threads" })
+        {
+            foreach (string suffix in new[] { "AxisTop", "AxisHalf", "AxisStart", "AxisEnd" })
+            {
+                TextBlock label = page.FindControl<TextBlock>(prefix + suffix)!;
+                Assert.Contains("workspace-meta", label.Classes);
+                Assert.Contains("tnum", label.Classes);
+            }
+
+            TextBlock half = page.FindControl<TextBlock>(prefix + "AxisHalf")!;
+            Assert.Equal(VerticalAlignment.Center, half.VerticalAlignment);
+        }
+
+        Assert.Contains("workspace-meta", page.FindControl<TextBlock>("RecordingTrayHintText")!.Classes);
+        Assert.Contains("workspace-meta", page.FindControl<TextBlock>("VerificationStateText")!.Classes);
+        Assert.Equal(TextWrapping.Wrap, page.FindControl<TextBlock>("RecheckRoundValue")!.TextWrapping);
+        Assert.Equal(TextWrapping.Wrap, page.FindControl<TextBlock>("RecheckBudgetValue")!.TextWrapping);
+    });
+
+    [Fact]
+    public void StatusStripCentersInHeaderAndDiagnosticsBadgeUsesWarningColorsInLightAndDark() => Run(() =>
+    {
+        StatusPage status = new();
+        using PageHostWindow window = new(status);
+        try
+        {
+            TextBlock strip = status.FindControl<TextBlock>("StatusStrip")!;
+            Assert.Equal(PageHeaderRole.Aside, PageHeader.GetRole(strip));
+            Assert.Equal(VerticalAlignment.Center, strip.VerticalAlignment);
+            Assert.Equal(default, strip.Margin);
+
+            StackPanel diagnosticsHeader = Assert.IsType<StackPanel>(status.DiagnosticsTab.Header);
+            Assert.Equal(WorkspaceMetrics.Space8, diagnosticsHeader.Spacing);
+            Border badge = Assert.IsType<Border>(diagnosticsHeader.Children[1]);
+            TextBlock badgeText = Assert.IsType<TextBlock>(badge.Child);
+
+            status.ApplyCounts(1, 2, 4);
+            Assert.True(badge.IsVisible);
+            Assert.Contains("workspace-status-warning", badge.Classes);
+            Assert.Contains("tnum", badgeText.Classes);
+
+            foreach (ThemeVariant theme in new[] { ThemeVariant.Light, ThemeVariant.Dark })
+            {
+                window.RequestedThemeVariant = theme;
+                Settle(window);
+
+                Color Resource(string key) => Assert.IsAssignableFrom<ISolidColorBrush>(
+                    window.FindResource(window.ActualThemeVariant, key)).Color;
+                Assert.Equal(Resource("Workspace.WarningSurface"), Assert.IsAssignableFrom<ISolidColorBrush>(badge.Background).Color);
+                Assert.Equal(Resource("Workspace.Warning"), Assert.IsAssignableFrom<ISolidColorBrush>(badge.BorderBrush).Color);
+                Assert.Equal(Resource("Workspace.Warning"), Assert.IsAssignableFrom<ISolidColorBrush>(badgeText.Foreground).Color);
+            }
         }
         finally
         {
