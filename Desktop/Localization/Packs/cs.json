@@ -3812,6 +3812,8 @@
     "media.occurrence.tags": "Štítky: {0}",
     "media.occurrence.noTags": "Bez štítků",
     "media.occurrence.tagsUnavailable": "Štítky nejsou k dispozici",
+    "media.occurrence.copy": "Kopírovat umístění a název souboru",
+    "media.occurrence.copied": "Umístění a název souboru byly zkopírovány.",
     "media.filter.name": "Soubor, vlákno nebo board…",
     "media.filter.kind": "Typ média",
     "media.filter.anyKind": "Všechny typy",

@@ -3849,6 +3849,8 @@
     "media.occurrence.tags": "标签：{0}",
     "media.occurrence.noTags": "无标签",
     "media.occurrence.tagsUnavailable": "标签不可用",
+    "media.occurrence.copy": "复制位置和文件名",
+    "media.occurrence.copied": "已复制位置和文件名。",
     "media.filter.name": "文件、串或版块…",
     "media.filter.kind": "媒体类型",
     "media.filter.anyKind": "所有类型",

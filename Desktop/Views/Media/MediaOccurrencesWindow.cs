@@ -6,13 +6,16 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Input.Platform;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop.Booru;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
@@ -25,9 +28,12 @@ namespace MeowChan.Desktop;
 /// </summary>
 internal sealed class MediaOccurrencesWindow : Window
 {
+    private enum CopyFeedback { None, SourceTagsCopied, SourceTagsFailed, OccurrenceCopied, OccurrenceFailed }
+
     internal bool HasProviderEntries { get; }
     private readonly Func<MediaLibraryEntry, bool>? _allowsEntry;
     private readonly Func<bool, CancellationToken, Task<Dictionary<MediaLibraryEntry, IReadOnlyList<BooruPostClaimTag>>?>>? _readSourceTags;
+    private readonly Func<IClipboard?> _getClipboard;
     private sealed record SourceTagRow(StackPanel Row, Button Show, TextBlock Text, Button Copy, TextBlock Where)
     {
         internal string Description { get; set; } = string.Empty;
@@ -39,16 +45,21 @@ internal sealed class MediaOccurrencesWindow : Window
         TextWrapping = Avalonia.Media.TextWrapping.Wrap, Classes = { "workspace-meta" }, IsVisible = false
     };
     private CancellationTokenSource? _sourceTagRead;
-    private int? _copiedCount;
+    private CopyFeedback _copyFeedback;
+    private int _copiedCount;
+    private int _copyGeneration;
+    private bool _closed;
 
     internal MediaOccurrencesWindow(MediaLibraryTile tile, Func<MediaLibraryEntry, string> tagsOf, Func<MediaLibraryEntry, bool> canJump,
         Action<MediaLibraryEntry> showInThread, Func<MediaLibraryEntry, string?>? providerOf = null,
         Func<MediaLibraryEntry, Action, Control?>? extraOf = null,
         Func<bool, CancellationToken, Task<Dictionary<MediaLibraryEntry, IReadOnlyList<BooruPostClaimTag>>?>>? readSourceTags = null,
-        Func<MediaLibraryEntry, bool>? allowsEntry = null)
+        Func<MediaLibraryEntry, bool>? allowsEntry = null,
+        Func<IClipboard?>? getClipboard = null)
     {
         _readSourceTags = readSourceTags;
         _allowsEntry = allowsEntry;
+        _getClipboard = getClipboard ?? (() => Clipboard);
         HasProviderEntries = tile.Entry.BooruPostId != null || tile.Occurrences.Any(entry => entry.BooruPostId != null);
         Name = "MediaOccurrences";
         // Modals plan MD1: modeless (minimize and taskbar stay), the list step, fitted to the screen.
@@ -63,6 +74,7 @@ internal sealed class MediaOccurrencesWindow : Window
             Margin = new Thickness(WorkspaceMetrics.SectionInset, 0, WorkspaceMetrics.SectionInset, WorkspaceMetrics.SectionInset)
         };
         List<FolderVersionNoticeControl> versionNotices = [];
+        HashSet<Control> occurrenceCopyButtons = [];
         List<Action> localizeRows = new(tile.Occurrences.Count);
         foreach (MediaLibraryEntry entry in tile.Occurrences)
         {
@@ -99,9 +111,27 @@ internal sealed class MediaOccurrencesWindow : Window
             };
             ToolTip.SetShowOnDisabled(show, true);
             show.Click += (_, _) => showInThread(entry);
+            // Keyboard-reachable copy action for this occurrence's origin and file name.
+            // Wrapped in a panel so MediaOccurrenceShow stays the sole direct Button child of row.
+            Button copyDetails = new()
+            {
+                Name = "MediaOccurrenceCopy",
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Classes = { "subtle" }
+            };
+            CommandBindings.ShowIconBeforeText(copyDetails, "copy", wrapLabel: true);
+            AutomationProperties.SetAutomationId(copyDetails, "MediaOccurrenceCopy");
+            copyDetails.Click += (_, _) => CopyOccurrence(where.Text, file.Text);
+            WrapPanel copyHost = new()
+            {
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Classes = { "workspace-tool-group" },
+                Children = { copyDetails }
+            };
+            occurrenceCopyButtons.Add(copyDetails);
             // Every row has its own Show in thread: the name says which occurrence it opens.
             string Description() => string.Join(Environment.NewLine, new[] { where.Text, file.Text, tags.Text, claims.Text }.Where(part => !string.IsNullOrEmpty(part)));
-            StackPanel row = new() { Name = "MediaOccurrence", Spacing = WorkspaceMetrics.Space4, Children = { where, file, claims, tags, show } };
+            StackPanel row = new() { Name = "MediaOccurrence", Spacing = WorkspaceMetrics.Space4, Children = { where, file, claims, tags, show, copyHost } };
             // Extra content of a row (the hint about a changed folder file) can ask for the row's own tags to be shown again.
             if (extraOf?.Invoke(entry, () => { tags.Text = tagsOf(entry); AutomationProperties.SetName(row, Description()); }) is { } extra)
             {
@@ -131,6 +161,8 @@ internal sealed class MediaOccurrencesWindow : Window
                 claims.IsVisible = !string.IsNullOrEmpty(claims.Text);
                 show.Content = Texts.T("media.showInThread");
                 AutomationProperties.SetName(show, ShowName((string)show.Content, where.Text));
+                copyDetails.Content = Texts.T("media.occurrence.copy");
+                AutomationProperties.SetName(copyDetails, ShowName((string)copyDetails.Content, where.Text));
                 string? showUnavailable = threadOccurrence && !show.IsEnabled && entry.PostId == null
                     ? Texts.T("media.tile.unassigned") : null;
                 ToolTip.SetTip(show, showUnavailable);
@@ -153,17 +185,36 @@ internal sealed class MediaOccurrencesWindow : Window
         AutomationProperties.SetAutomationId(_copyStatus, "MediaOccurrenceCopyStatus");
         AutomationProperties.SetLiveSetting(_copyStatus, AutomationLiveSetting.Polite);
         header.Children.Add(_copyStatus);
-        DialogWindow.Frame(this, DialogFrame.Build(header, rows, footer: null), modal: false);
+        Control frame = DialogFrame.Build(header, rows, footer: null);
+        // Primary row actions (Show in thread, Booru source-tag copy, version notices) keep their direct
+        // Tab / Shift+Tab order; per-occurrence copy actions follow right behind them in the same cycle.
+        frame.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+        {
+            if (e.Handled || e.Key != Key.Tab || e.KeyModifiers is not (KeyModifiers.None or KeyModifiers.Shift)) return;
+            List<Control> stops = CollectTabStops(rows, occurrenceCopyButtons);
+            if (stops.Count == 0) return;
+            bool reverse = e.KeyModifiers == KeyModifiers.Shift;
+            IInputElement? focused = FocusManager?.GetFocusedElement();
+            int current = focused is Control control ? stops.IndexOf(control) : -1;
+            Control target = current >= 0
+                ? stops[reverse ? (current - 1 + stops.Count) % stops.Count : (current + 1) % stops.Count]
+                : stops[reverse ? ^1 : 0];
+            if (target.Focus(NavigationMethod.Tab, e.KeyModifiers) || target.IsFocused) e.Handled = true;
+        }, RoutingStrategies.Tunnel);
+        DialogWindow.Frame(this, frame, modal: false);
         DialogEscape.Attach(this, tryCancelLocal: () => versionNotices.Any(notice => notice.TryCancel()));
         Localize();
         Opened += (_, _) =>
         {
             Texts.Changed += OnLanguageChanged;
-            Control? firstAction = rows.GetVisualDescendants().OfType<Button>()
-                .FirstOrDefault(button => button.IsEffectivelyVisible && button.IsEffectivelyEnabled && button.Focusable && button.IsTabStop);
+            Control? firstAction = CollectTabStops(rows, occurrenceCopyButtons).FirstOrDefault();
             if (firstAction == null || !firstAction.Focus()) Focus();
         };
-        Closed += (_, _) => Texts.Changed -= OnLanguageChanged;
+        Closed += (_, _) =>
+        {
+            _closed = true;
+            Texts.Changed -= OnLanguageChanged;
+        };
 
         if (_sourceTagRows.Count != 0)
         {
@@ -174,7 +225,7 @@ internal sealed class MediaOccurrencesWindow : Window
             Closed += (_, _) => { timer.Stop(); _sourceTagRead?.Cancel(); };
         }
 
-        void OnLanguageChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(() => { if (IsVisible) Localize(); });
+        void OnLanguageChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(() => { if (!_closed && IsVisible) Localize(); });
 
         void Localize()
         {
@@ -185,7 +236,7 @@ internal sealed class MediaOccurrencesWindow : Window
                 : Texts.T("booru.media.occurrences.summaryMixed", tile.Occurrences.Count, tile.ArchivedThreadCount, tile.ProviderPostCount);
             favorite.Text = MediaLibraryStateText.Favorite(tile.Favorite);
             foreach (Action localizeRow in localizeRows) localizeRow();
-            if (_copyStatus.IsVisible) RenderCopyStatus();
+            if (_copyFeedback != CopyFeedback.None) RenderCopyStatus();
         }
     }
 
@@ -203,19 +254,41 @@ internal sealed class MediaOccurrencesWindow : Window
         _sourceTagRows.Add(entry, new(row, show, text, copy, where));
     }
 
+    private void CopyOccurrence(string? where, string? file) =>
+        OpenActions.Start(() => CopyOccurrenceAsync(where, file), "media.occurrences.copy");
+
+    private async Task CopyOccurrenceAsync(string? where, string? file)
+    {
+        if (_closed || !IsVisible) return;
+        int generation = ++_copyGeneration;
+        _copyFeedback = CopyFeedback.None;
+        RenderCopyStatus();
+        string text = OccurrenceCopyText(where, file);
+        bool success = text.Length > 0 && await CopyTextAsync(text);
+        if (_closed || !IsVisible || _copyGeneration != generation) return;
+        _copyFeedback = success ? CopyFeedback.OccurrenceCopied : CopyFeedback.OccurrenceFailed;
+        RenderCopyStatus();
+    }
+
     private void RefreshSourceTags(MediaLibraryEntry? copy = null) =>
         OpenActions.Start(() => RefreshSourceTagsAsync(copy), "media.occurrences.sourceTags");
 
     private async Task RefreshSourceTagsAsync(MediaLibraryEntry? copy)
     {
-        if (_readSourceTags == null || !IsVisible || (copy == null && _sourceTagRead != null)) return;
+        if (_readSourceTags == null || _closed || !IsVisible || (copy == null && _sourceTagRead != null)) return;
         // Copy starts a new local read even if a periodic refresh is already in flight.
         _sourceTagRead?.Cancel();
         using CancellationTokenSource reading = new();
         _sourceTagRead = reading;
+        int copyGeneration = 0;
         try
         {
-            if (copy != null) _copyStatus.IsVisible = false;
+            if (copy != null)
+            {
+                copyGeneration = ++_copyGeneration;
+                _copyFeedback = CopyFeedback.None;
+                RenderCopyStatus();
+            }
             Dictionary<MediaLibraryEntry, IReadOnlyList<BooruPostClaimTag>>? tags = await _readSourceTags(copy != null, reading.Token);
             reading.Token.ThrowIfCancellationRequested();
             if (tags == null) return;
@@ -227,10 +300,10 @@ internal sealed class MediaOccurrencesWindow : Window
             if (copy == null) return;
             bool success = tags.TryGetValue(copy, out IReadOnlyList<BooruPostClaimTag>? copied) && _allowsEntry?.Invoke(copy) != false
                 && await CopyTextAsync(BooruSourceTagSearch.Written(copied.Select(tag => tag.Name)));
-            if (!reading.IsCancellationRequested)
+            if (!reading.IsCancellationRequested && !_closed && _copyGeneration == copyGeneration)
             {
-                _copyStatus.IsVisible = true;
-                _copiedCount = success ? copied!.Count : null;
+                _copiedCount = success ? copied!.Count : 0;
+                _copyFeedback = success ? CopyFeedback.SourceTagsCopied : CopyFeedback.SourceTagsFailed;
                 RenderCopyStatus();
             }
         }
@@ -254,15 +327,26 @@ internal sealed class MediaOccurrencesWindow : Window
         row.Text.IsVisible = row.Copy.IsVisible = row.Copy.IsEnabled = available;
     }
 
-    private void RenderCopyStatus() => _copyStatus.Text = _copiedCount is { } count
-        ? Texts.Count("booru.media.tags.copied", count) : Texts.T("booru.media.tags.copyFailed");
+    private void RenderCopyStatus()
+    {
+        _copyStatus.IsVisible = _copyFeedback != CopyFeedback.None;
+        _copyStatus.Classes.Set("workspace-error", _copyFeedback == CopyFeedback.OccurrenceFailed);
+        _copyStatus.Text = _copyFeedback switch
+        {
+            CopyFeedback.SourceTagsCopied => Texts.Count("booru.media.tags.copied", _copiedCount),
+            CopyFeedback.SourceTagsFailed => Texts.T("booru.media.tags.copyFailed"),
+            CopyFeedback.OccurrenceCopied => Texts.T("media.occurrence.copied"),
+            CopyFeedback.OccurrenceFailed => Texts.T("ctxmenu.copyFailed"),
+            _ => null
+        };
+    }
 
     // A refused or failing clipboard is told in words (copyFailed); it never throws into the caller.
     private async Task<bool> CopyTextAsync(string text)
     {
         try
         {
-            if (Clipboard is not { } clipboard) return false;
+            if (_getClipboard() is not { } clipboard) return false;
             await clipboard.SetTextAsync(text);
             return true;
         }
@@ -271,6 +355,27 @@ internal sealed class MediaOccurrencesWindow : Window
             return false;
         }
     }
+
+    private static bool IsReachableTabStop(Control control) =>
+        control.IsEffectivelyVisible && control.IsEffectivelyEnabled && control.Focusable && control.IsTabStop;
+
+    private static List<Control> CollectTabStops(Control root, HashSet<Control> occurrenceCopyButtons)
+    {
+        List<Control> primary = [];
+        List<Control> copyActions = [];
+        foreach (Control control in root.GetVisualDescendants().OfType<Control>())
+        {
+            if (!IsReachableTabStop(control)) continue;
+            if (occurrenceCopyButtons.Contains(control)) copyActions.Add(control);
+            else primary.Add(control);
+        }
+        primary.AddRange(copyActions);
+        return primary;
+    }
+
+    /// <summary>The clipboard text of a single occurrence: its visible location and file name.</summary>
+    internal static string OccurrenceCopyText(string? where, string? file) =>
+        string.Join(Environment.NewLine, new[] { where, file }.Where(part => !string.IsNullOrWhiteSpace(part)));
 
     private static string SourceTagText(string? source, IReadOnlyList<BooruPostClaimTag> tags) => string.Join(Environment.NewLine,
         tags.GroupBy(tag => tag.Category).Select(group => BooruMessages.TagCategory(group.Key) + " · " + string.Join(", ", group.Select(tag => tag.Name)))

@@ -3787,6 +3787,8 @@
     "media.occurrence.tags": "Tag: {0}",
     "media.occurrence.noTags": "Nessun tag",
     "media.occurrence.tagsUnavailable": "Tag non disponibili",
+    "media.occurrence.copy": "Copia posizione e nome file",
+    "media.occurrence.copied": "Posizione e nome file copiati.",
     "media.filter.name": "File, thread o board…",
     "media.filter.kind": "Tipo di media",
     "media.filter.anyKind": "Tutti i tipi",
