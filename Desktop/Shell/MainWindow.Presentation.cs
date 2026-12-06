@@ -46,6 +46,7 @@ public partial class MainWindow
         Texts.Changed += OnWorkspaceLanguageChanged;
         SizeChanged += OnWorkspaceSizeChanged;
         WorkspaceBody.SizeChanged += OnWorkspaceBodySizeChanged;
+        WorkspaceContentGrid.SizeChanged += OnWorkspaceContentSizeChanged;
         ThemeRuntime.FollowApplied(this, UpdateWorkspaceLayout);
         ActualThemeVariantChanged += OnWorkspaceThemeVariantChanged;
         DownloadsListHeader.SizeChanged += OnDownloadsWatcherHeaderSizeChanged;
@@ -96,6 +97,7 @@ public partial class MainWindow
         Texts.Changed -= OnWorkspaceLanguageChanged;
         SizeChanged -= OnWorkspaceSizeChanged;
         WorkspaceBody.SizeChanged -= OnWorkspaceBodySizeChanged;
+        WorkspaceContentGrid.SizeChanged -= OnWorkspaceContentSizeChanged;
         ActualThemeVariantChanged -= OnWorkspaceThemeVariantChanged;
         DownloadsListHeader.SizeChanged -= OnDownloadsWatcherHeaderSizeChanged;
         ShellActionErrorBanner.PropertyChanged -= OnShellFeedbackVisibilityChanged;
@@ -118,6 +120,11 @@ public partial class MainWindow
     {
         UpdateWorkspaceLayout();
         KeepSelectedDownloadVisible();
+    }
+
+    private void OnWorkspaceContentSizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        if (e.WidthChanged) UpdateWorkspaceLayout();
     }
 
     private void OnDownloadsWatcherHeaderSizeChanged(object? sender, SizeChangedEventArgs e)
@@ -687,7 +694,7 @@ public partial class MainWindow
             Grid content = WorkspaceContentGrid;
             Border inspector = WorkspaceInspector;
             GridSplitter splitter = WorkspaceInspectorSplitter;
-            bool narrow = Bounds.Width > 0 && Bounds.Width < 1120;
+            bool narrow = Bounds.Width > 0 && Bounds.Width < ThreadPreviewRules.NarrowWidth;
             bool shortWindow = Bounds.Height > 0 && Bounds.Height < 760;
             WorkView view = ConfiguredWorkView;
             bool barebones = WorkViewDensity.Compact(view);
@@ -765,12 +772,12 @@ public partial class MainWindow
             Grid.SetColumn(inspector, narrow ? 0 : 2);
             Grid.SetColumnSpan(inspector, narrow ? 3 : 1);
             inspector.HorizontalAlignment = narrow ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
-            inspector.Width = narrow ? Math.Clamp(Bounds.Width - body.Margin.Left - body.Margin.Right, 0, 320) : double.NaN;
+            inspector.Width = narrow ? Math.Clamp(Bounds.Width - body.Margin.Left - body.Margin.Right, 0, Config.DownloadsInspectorDockWidthDefault) : double.NaN;
             // Watcher Details stays clickable in the tabs row when its inspector is open.
             inspector.Margin = narrow && IsDownloadsWatcherTab ? new Thickness(0, DownloadsListHeader.Bounds.Height, 0, 0) : default;
             content.ColumnDefinitions[1].Width = new GridLength(docked ? splitter.Width : 0);
             inspectorColumn.MinWidth = docked ? Config.DownloadsInspectorDockWidthMinimum : 0;
-            inspectorColumn.MaxWidth = docked ? Config.DownloadsInspectorDockWidthMaximum : double.PositiveInfinity;
+            inspectorColumn.MaxWidth = docked ? ThreadPreviewRules.MaximumDockWidth(content.Bounds.Width) : double.PositiveInfinity;
             inspectorColumn.Width = new GridLength(docked ? _workspaceInspectorWidth : 0);
             content.RowDefinitions[1].Height = new GridLength(0);
             RefreshDetailsToggleIcon();
@@ -778,18 +785,21 @@ public partial class MainWindow
         finally { _updatingWorkspaceLayout = false; }
     }
 
-    // MR-06: double-click on the dock grip alternates the compact default and the wide reading step.
-    // Any other dragged width jumps to Wide first; the column change feeds the shared width persistence.
-    internal static double NextInspectorDockWidth(double current) =>
-        Math.Abs(current - Config.DownloadsInspectorDockWidthWide) < 0.5
-            ? Config.DownloadsInspectorDockWidthDefault
-            : Config.DownloadsInspectorDockWidthWide;
+    internal static double NextInspectorDockWidth(double current, double contentWidth)
+    {
+        double maximum = ThreadPreviewRules.MaximumDockWidth(contentWidth);
+        double wide = Math.Min(Config.DownloadsInspectorDockWidthWide, maximum);
+        double reading = Math.Min(Config.DownloadsInspectorDockWidthReading, maximum);
+        if (reading > wide && Math.Abs(current - wide) < 0.5) return reading;
+        if (Math.Abs(current - reading) < 0.5 || Math.Abs(current - Config.DownloadsInspectorDockWidthReading) < 0.5) return Math.Min(Config.DownloadsInspectorDockWidthDefault, maximum);
+        return wide;
+    }
 
     private void OnInspectorSplitterDoubleTapped(object? sender, TappedEventArgs e)
     {
         if (!WorkspaceInspectorSplitter.IsEffectivelyVisible) return;
         e.Handled = true;
-        WorkspaceContentGrid.ColumnDefinitions[2].Width = new GridLength(NextInspectorDockWidth(_workspaceInspectorWidth));
+        WorkspaceContentGrid.ColumnDefinitions[2].Width = new GridLength(NextInspectorDockWidth(_workspaceInspectorWidth, WorkspaceContentGrid.Bounds.Width));
     }
 
     private void OpenWorkspaceDetails()

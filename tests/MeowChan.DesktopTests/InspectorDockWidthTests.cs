@@ -13,23 +13,20 @@ using MeowChan.Desktop.Updates;
 
 namespace MeowChan.DesktopTests;
 
-// MR-06 (Tom 06.12.2026): the inspector dock reads up to 720 dip, the grip's double-click alternates
-// 320 and 560, and the dragged width survives a restart. Mirrors the archive splitter's drag/restart
-// scene (ArchiveTableSplitterTests) on the downloads inspector with an offline thread.
 [Collection("Localization")]
 public sealed class InspectorDockWidthTests
 {
     private const BindingFlags PrivateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
 
     [Fact]
-    public void DoubleClickTogglesTheDockWidthAndTheDraggedMaximumSurvivesARestart() => BooruComponentDispatcher.Run(async () =>
+    public void DoubleClickCyclesTheDockWidthAndTheDraggedMaximumSurvivesARestart() => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using TempDirectory profile = new();
         new Config
         {
             DownloadPath = Path.Combine(profile.Path, "Downloads"), FirstRunSetupVersion = 1,
-            WorkspaceMode = "Advanced", WindowWidth = 1400, WindowHeight = 900, SaveUrlsOnExit = false
+            WorkspaceMode = "Advanced", WindowWidth = 1920, WindowHeight = 900, SaveUrlsOnExit = false
         }.SaveConfig(profile.Path);
 
         await WithDownloadsAsync(profile.Path, async (fixture, session) =>
@@ -49,11 +46,14 @@ public sealed class InspectorDockWidthTests
 
             DoubleTap(splitter);
             fixture.Layout();
+            Assert.Equal(Config.DownloadsInspectorDockWidthReading, column.Width.Value);
+            DoubleTap(splitter);
+            fixture.Layout();
             Assert.Equal(Config.DownloadsInspectorDockWidthDefault, column.Width.Value);
 
-            // Drag far past the maximum: the column clamps at 720 and the width reaches the profile.
+            // Drag far past the maximum: the column clamps at 1200 and the width reaches the profile.
             Point start = splitter.TranslatePoint(new Rect(splitter.Bounds.Size).Center, window)!.Value;
-            Point end = new(start.X - 600, start.Y);
+            Point end = new(start.X - 1150, start.Y);
             window.MouseDown(start, MouseButton.Left);
             window.MouseMove(end, RawInputModifiers.LeftMouseButton);
             fixture.Layout();
@@ -66,11 +66,20 @@ public sealed class InspectorDockWidthTests
             Assert.Equal(Config.DownloadsInspectorDockWidthMaximum, Config.LoadConfig(profile.Path).DownloadsInspectorDockWidth);
         });
 
-        // Restart: the saved width returns, and a double-click from 720 first steps to the wide reading width.
+        // Restart: the saved width returns, and a double-click from 1200 first steps to the wide reading width.
         await WithDownloadsAsync(profile.Path, (fixture, _) =>
         {
             ColumnDefinition column = fixture.Find<Grid>("WorkspaceContentGrid").ColumnDefinitions[2];
             Assert.Equal(Config.DownloadsInspectorDockWidthMaximum, column.Width.Value);
+            Grid grid = fixture.Find<Grid>("WorkspaceContentGrid");
+            BooruReviewTestPlatform.Resize(fixture.Window, 1280);
+            fixture.Layout();
+            Assert.Equal(grid.Bounds.Width - 486, column.MaxWidth);
+            Assert.True(grid.ColumnDefinitions[0].ActualWidth >= 480);
+            Assert.Equal(1200, column.Width.Value);
+            BooruReviewTestPlatform.Resize(fixture.Window, 1920);
+            fixture.Layout();
+            Assert.Equal(1200, column.ActualWidth);
             DoubleTap(fixture.Find<GridSplitter>("WorkspaceInspectorSplitter"));
             fixture.Layout();
             Assert.Equal(Config.DownloadsInspectorDockWidthWide, column.Width.Value);
@@ -114,7 +123,7 @@ public sealed class InspectorDockWidthTests
         window.Show();
         window.PlatformImpl!.Activated?.Invoke();
         await window.StartupTimingRestoreTask;
-        BooruReviewTestPlatform.Resize(window, 1400);
+        BooruReviewTestPlatform.Resize(window, 1920);
         // Keep the real host ready while the fixture publishes one controlled offline thread.
         await (Task)typeof(DesktopSessionHost).GetMethod("CloseProjectionAsync", PrivateInstance)!.Invoke(session, null)!;
         DesktopSessionProjection original = session.Projection;

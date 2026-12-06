@@ -1,0 +1,22 @@
+using System;
+
+namespace MeowChan;
+
+internal static class ThreadPreviewRules
+{
+    internal const double NarrowWidth = 1120;
+    internal const double SplitAutoWidth = 600;
+    internal const double SplitPostsMinimum = 240, SplitMediaMinimum = 300, SplitGrip = 6;
+    internal const double ListMinimumWidth = 480;
+
+    internal static bool Split(InspectorSplitMode mode, double previewWidth) => mode switch
+    {
+        InspectorSplitMode.On => previewWidth >= SplitPostsMinimum + SplitGrip + SplitMediaMinimum,
+        InspectorSplitMode.Off => false,
+        _ => previewWidth >= SplitAutoWidth
+    };
+
+    internal static double MaximumDockWidth(double contentWidth) =>
+        Math.Clamp(contentWidth - ListMinimumWidth - SplitGrip,
+            Config.DownloadsInspectorDockWidthMinimum, Config.DownloadsInspectorDockWidthMaximum);
+}
