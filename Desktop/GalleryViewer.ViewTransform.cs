@@ -212,6 +212,7 @@ internal sealed partial class GalleryViewer
             ApplyTransform();
             if (!IsVideoView) _ = EnsureDetailAsync();
         }
+        RefreshBlurredBackdropForCurrentMedia();
         AnnounceView(zoom: true, rotation: true);
     }
 
@@ -224,6 +225,7 @@ internal sealed partial class GalleryViewer
             SetFlipped(!_flipped);
             _panX = -_panX;
             ApplyPan();
+            RefreshBlurredBackdropForCurrentMedia();
         }
         else _flipHorizontal.IsChecked = _flipped;
     }

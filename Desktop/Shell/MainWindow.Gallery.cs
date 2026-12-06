@@ -248,6 +248,7 @@ public partial class MainWindow
         _gallery = new GalleryViewer
         {
             ReturnTarget = GalleryReturnTargetFor(origin, readerOrigin, originPage),
+            PosterCacheDirectory = Path.Combine(_session.ProfileDirectory, "cache", "video-posters-v1"),
             FileMetadata = _session.GalleryFileMetadata,
             VideoDecoding = _session.VideoDecoding,
             ProviderContext = BooruGalleryContext,
