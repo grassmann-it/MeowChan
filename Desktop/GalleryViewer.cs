@@ -1876,7 +1876,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             return;
         }
         // The panel handle owns its arrow keys: the gallery must not page while the splitter resizes the panel.
-        if (_panelSplitter.IsFocused && e.KeyModifiers == KeyModifiers.None && (e.Key == Key.Left || e.Key == Key.Right)) return;
+        if ((_panelSplitter.IsFocused || _overlayGrip.IsFocused) && e.KeyModifiers == KeyModifiers.None && (e.Key == Key.Left || e.Key == Key.Right)) return;
         if (QuickTagFieldOwnsKey(e)) return;
         if (RevealForKeyboard(e)) return;
         if (CommandBindings.Matches(e, "window.fullscreen")) { FullscreenRequested?.Invoke(); e.Handled = true; return; }
