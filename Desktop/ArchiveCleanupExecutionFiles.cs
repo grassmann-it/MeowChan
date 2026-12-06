@@ -403,7 +403,7 @@ internal static class ArchiveCleanupExecutionFiles
         return identity;
     }
 
-    private static async Task<byte[]> HashCleanupFileAsync(FileStream stream, CancellationToken token)
+    internal static async Task<byte[]> HashCleanupFileAsync(FileStream stream, CancellationToken token, bool synchronousRead = false)
     {
         const int bufferSize = 64 * 1024;
         SourceCounters counters = TransferMeter.For(TransferMeter.LocalKey);
@@ -416,7 +416,8 @@ internal static class ArchiveCleanupExecutionFiles
             while (true)
             {
                 token.ThrowIfCancellationRequested();
-                int read = await stream.ReadAsync(buffer.AsMemory(0, bufferSize), token).ConfigureAwait(false);
+                int read = synchronousRead ? stream.Read(buffer, 0, bufferSize)
+                    : await stream.ReadAsync(buffer.AsMemory(0, bufferSize), token).ConfigureAwait(false);
                 if (read == 0) break;
                 Interlocked.Add(ref counters.DiskRead, read);
                 total += read;

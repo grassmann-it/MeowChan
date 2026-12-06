@@ -8,14 +8,25 @@ namespace MeowChan.Storage;
 
 /// <summary>Non-owning, seekable view. A rewind never restores read credit.</summary>
 internal sealed class BudgetedMediaReadStream(Stream source, Func<int, CancellationToken, Task> reserve,
-    CancellationToken lifetime, bool nativeCallbacks = false) : Stream
+    CancellationToken lifetime, bool nativeCallbacks = false, bool chargeAfterRead = false) : Stream
 {
+    // LibVLC invokes reads on native threads, without the caller's ExecutionContext.
+    internal static BudgetedMediaReadStream? ForVerification(Stream source, CancellationToken token, bool nativeCallbacks = false)
+    {
+        if (IntegrityReadMeter.ActiveScope is not { Limiter: { } limit } scope) return null;
+        return new(source, (count, cancel) =>
+        {
+            scope.Record(count);
+            return limit.ThrottleAsync(count, cancel);
+        }, token, nativeCallbacks, chargeAfterRead: true);
+    }
+
     private Exception? _readError;
     private readonly SourceCounters? _counters = source is FileStream ? TransferMeter.For(TransferMeter.LocalKey) : null;
     internal void CheckRead()
     {
         lifetime.ThrowIfCancellationRequested();
-        if (_readError is { } error) throw new IOException("The photo stream could not be read.", error);
+        if (_readError is { } error) throw new IOException("The budgeted media stream could not be read.", error);
     }
     public override bool CanRead => true;
     public override bool CanSeek => true;
@@ -38,11 +49,12 @@ internal sealed class BudgetedMediaReadStream(Stream source, Func<int, Cancellat
             {
                 int count = Count(buffer.Length - total);
                 if (count == 0) break;
-                reserve(count, lifetime).GetAwaiter().GetResult();
+                if (!chargeAfterRead) reserve(count, lifetime).GetAwaiter().GetResult();
                 lifetime.ThrowIfCancellationRequested();
                 int read = source.Read(buffer.Slice(total, count));
                 if (read == 0) break;
                 CountDiskRead(read);
+                if (chargeAfterRead) reserve(read, lifetime).GetAwaiter().GetResult();
                 total += read;
             }
         }
@@ -54,16 +66,20 @@ internal sealed class BudgetedMediaReadStream(Stream source, Func<int, Cancellat
         return total;
     }
 
+    public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+        ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
     public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
     {
         lifetime.ThrowIfCancellationRequested();
         cancellationToken.ThrowIfCancellationRequested();
         int count = Count(buffer.Length);
         if (count == 0) return 0;
-        await reserve(count, cancellationToken).ConfigureAwait(false);
+        if (!chargeAfterRead) await reserve(count, cancellationToken).ConfigureAwait(false);
         lifetime.ThrowIfCancellationRequested();
         int read = await source.ReadAsync(buffer[..count], cancellationToken).ConfigureAwait(false);
         CountDiskRead(read);
+        if (chargeAfterRead && read > 0) await reserve(read, cancellationToken).ConfigureAwait(false);
         return read;
     }
 

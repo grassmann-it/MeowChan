@@ -46,7 +46,7 @@ internal static class ArchiveCleanupMediaInventory
             if (staged != null)
                 await ArchiveCleanupExecutionFiles.VerifyAsync(journal!.PendingFile, token,
                     Path.Combine(directory, journal.StageName!, ArchiveCleanupJournal.StageEntryName), staged).ConfigureAwait(false);
-            MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(directory, token).ConfigureAwait(false);
+            MediaAssetSnapshot manifest = await MediaAssetReader.OpenBudgetedAsync(directory, token).ConfigureAwait(false);
             string? observedGeneration = manifest.Generation;
             MediaManifestStatus observedStatus = manifest.Status;
             bool current = before.Any(entry => entry.Name == ".meowchan-manifest.json");
@@ -77,7 +77,7 @@ internal static class ArchiveCleanupMediaInventory
                 throw new InvalidDataException("The directory contains unowned files, stages or subdirectories.");
             Entry[] after = ReadEntries(directory, token, journal?.StageName);
             if (!before.SequenceEqual(after)) throw new InvalidDataException("The media directory changed during inventory.");
-            MediaAssetSnapshot final = await MediaAssetReader.OpenAsync(directory, token).ConfigureAwait(false);
+            MediaAssetSnapshot final = await MediaAssetReader.OpenBudgetedAsync(directory, token).ConfigureAwait(false);
             if (final.Generation != observedGeneration || final.Status != observedStatus)
                 throw new InvalidDataException("The media manifest changed during inventory.");
             if (journal != null)

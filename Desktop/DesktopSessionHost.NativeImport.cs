@@ -44,6 +44,7 @@ internal sealed partial class DesktopSessionHost
         PrepareNativeImportAsync(NativeTransferImportStage stage, CancellationToken token)
     {
         EnsureReady();
+        using var reads = _downloadQueue.MeasureVerificationReads();
         NativeMediaMergePreparation merge = await _content.Catalog.PrepareNativeMediaMergeAsync(stage, token).ConfigureAwait(false);
         if (merge.Plan is { } existing) return BuildMerge(existing);
         if (merge.Error != NativeMediaMergeError.MissingTarget)
@@ -95,6 +96,7 @@ internal sealed partial class DesktopSessionHost
         PrepareNativeImportNewAsync(NativeTransferImportStage stage, CancellationToken token)
     {
         EnsureReady();
+        using var reads = _downloadQueue.MeasureVerificationReads();
         // No receiving-consent path is wired through the dialog yet. The core's implicit public-only decision must
         // not turn an explicit New into a silent public-only import of a private package; Merge and the scope-less
         // path already reject it (native-private-batch-apply-v1 §3.3, private-package-component-v1).
@@ -111,6 +113,7 @@ internal sealed partial class DesktopSessionHost
         PrepareNativeImportMergeAsync(NativeTransferImportStage stage, CancellationToken token)
     {
         EnsureReady();
+        using var reads = _downloadQueue.MeasureVerificationReads();
         NativeMediaMergePreparation merge = await _content.Catalog.PrepareNativeMediaMergeAsync(stage, token).ConfigureAwait(false);
         if (merge.Plan is { } existing) return BuildMerge(existing);
         return merge.Error == NativeMediaMergeError.MissingTarget
@@ -176,6 +179,7 @@ internal sealed partial class DesktopSessionHost
             return await RunWithProfileProducerExclusiveAsync(async admission =>
             {
                 entered = true;
+                using var reads = _downloadQueue.MeasureVerificationReads();
                 try
                 {
                     if (BeforeNativeImportCommitForTests is { } before) await before().ConfigureAwait(false);

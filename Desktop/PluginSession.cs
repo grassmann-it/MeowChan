@@ -96,7 +96,7 @@ internal sealed partial class PluginSession : IAsyncDisposable
         _sourceMediaIntegrityPolicyFactory = sourceMediaIntegrityPolicyFactory;
         string applicationDirectory = ProcessEntry.PayloadDirectory();
         PluginDirectory = Path.Combine(profileDirectory, "plugins");
-        LocalTaggerModels = new(profileLease, config.LocalTaggerSettings());
+        LocalTaggerModels = new(profileLease, config.LocalTaggerSettings()) { MeasureVerificationReads = queue.MeasureVerificationReads };
         SiteSwitches = new ChanSiteSwitches(profileDirectory, logger);
         _shippedDirectory = Path.Combine(applicationDirectory, "plugins");
         _savedSourcePermissions = config.SourceMediaIntegrityPermissions.Values.Where(permission => permission.AllowProviderSizeMd5Mismatch).ToArray();
@@ -140,7 +140,11 @@ internal sealed partial class PluginSession : IAsyncDisposable
             FilterHeapLimitBytes = (long)config.PluginFilterHeapMiB * 1024 * 1024,
             Gen0BudgetBytes = (long)config.PluginWorkerGen0BudgetMiB * 1024 * 1024,
             ExternalTemporaryBytes = () => _filterStages?.Snapshot.StagedBytes ?? 0
-        }) { PrepareArtifactForStartAsync = Marketplace.PrepareArtifactForStartAsync };
+        })
+        {
+            MeasureRecoveryReads = queue.MeasureVerificationReads,
+            PrepareArtifactForStartAsync = Marketplace.PrepareArtifactForStartAsync
+        };
         _filterStages = new FilterStageCoordinator(profileDirectory, profileLease,
             new FilterStageOptions { WorkerTemporaryBytes = Runtime.GetTemporaryBytes });
         string working = Path.Combine(profileDirectory, "plugin-workers");

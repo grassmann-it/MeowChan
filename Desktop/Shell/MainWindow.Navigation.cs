@@ -87,6 +87,7 @@ public partial class MainWindow
         _archivePage.AttachTransferImport(_session);
         _archivePage.AttachTransferExport(_session);
         _archivePage.AttachSavedSearches(_session);
+        _archivePage.MeasurePreviewReads = _session.MeasureBackgroundMediaReads;
         _archivePage.AttachThreadFavorites(_session);
         _archivePage.AttachPrivateTags(_session);
         _archivePage.AttachArchiveCleanup(_session, () => _gallery == null && _galleryCleanupTask.IsCompletedSuccessfully

@@ -175,6 +175,7 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
                 bool tryAgain = false;
                 try
                 {
+                    using var reads = _manager.MeasureRecoveryReads?.Invoke();
                     await EnsureConnectionAsync(_lifetimeToken, background: true).ConfigureAwait(false);
                 }
                 catch (Exception exception) when (_automaticAttempts != attemptsBefore && exception is not OperationCanceledException

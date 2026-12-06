@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using MeowChan.Diagnostics;
+using MeowChan.Storage;
 using MeowChan.PluginHost.Contracts;
 using MeowChan.PluginSdk;
 using MeowChan.PluginHost.Filters;
@@ -31,6 +32,7 @@ public sealed class PluginWorkerManager : IAsyncDisposable
     private Task? _recoveryStopped;
     internal CancellationToken RecoveryToken { get; }
 
+    internal Func<IntegrityReadMeter.Scope>? MeasureRecoveryReads { get; init; }
     internal Func<PluginArtifact, CancellationToken, Task<PluginArtifact>>? PrepareArtifactForStartAsync { get; init; }
     internal Action<ProcessStartInfo>? BeforeWorkerProcessSpawn { get; init; }
 

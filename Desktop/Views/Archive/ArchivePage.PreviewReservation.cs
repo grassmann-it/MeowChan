@@ -18,6 +18,8 @@ namespace MeowChan;
 // around the viewport, under the existing prefetch setting and decode/cache budgets.
 public partial class ArchivePage
 {
+    internal Func<IntegrityReadMeter.Scope>? MeasurePreviewReads { get; set; }
+
     private readonly record struct PendingSize(string PostId, string Key, ArchiveAttachmentRow Row);
 
     private int _readerPreviewPrefetchPosts = ReaderPreviewReservation.PrefetchPostsDefault;
@@ -98,7 +100,7 @@ public partial class ArchivePage
             });
     }
 
-    private static async Task ReadPreviewSizesAsync(ResourceId resource, PendingSize[] pending,
+    private async Task ReadPreviewSizesAsync(ResourceId resource, PendingSize[] pending,
         Task<IReadOnlyList<ArchiveAssetRow>> ready, CancellationToken token)
     {
         try
@@ -107,6 +109,7 @@ public partial class ArchivePage
             IReadOnlyList<ArchiveAssetRow> assets = await ready.WaitAsync(token).ConfigureAwait(false);
             await Task.Run(() =>
             {
+                using var reads = MeasurePreviewReads?.Invoke();
                 MediaAssetSnapshot[] manifests = assets.Select(asset => asset.Manifest).Distinct().ToArray();
                 List<(ArchiveAttachmentRow Row, double Aspect)> batch = new();
                 foreach (PendingSize item in pending)
@@ -254,6 +257,7 @@ public partial class ArchivePage
     {
         try
         {
+            using var reads = MeasurePreviewReads?.Invoke();
             Bitmap? bitmap = await row.PrefetchThumbnail!(cancellation.Token);
             // Kept in the preview cache under its bytes; this lease is only given back.
             if (bitmap != null)

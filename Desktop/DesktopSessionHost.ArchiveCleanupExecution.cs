@@ -65,6 +65,7 @@ internal sealed partial class DesktopSessionHost
         IReadOnlyCollection<ResourceId> selectedIds, CancellationToken token = default,
         IReadOnlyCollection<ResourceId>? currentOpenThreadIds = null)
     {
+        using var reads = _downloadQueue.MeasureVerificationReads();
         ArgumentNullException.ThrowIfNull(preview);
         ArgumentNullException.ThrowIfNull(selectedIds);
         ResourceId[] selected = selectedIds.ToArray();
@@ -119,6 +120,7 @@ internal sealed partial class DesktopSessionHost
     private async Task<ArchiveCleanupExecutionResult> ExecuteArchiveCleanupAdmittedCoreAsync(ArchiveCleanupExecutionPlan plan,
         ProfileAdmissionToken admission, CancellationToken token = default, IReadOnlyCollection<ResourceId>? currentOpenThreadIds = null)
     {
+        using var reads = _downloadQueue.MeasureVerificationReads();
         ArgumentNullException.ThrowIfNull(plan);
         ResourceId[] currentOpen = (currentOpenThreadIds ?? Array.Empty<ResourceId>()).ToArray();
         List<ResourceId> deleted = new();

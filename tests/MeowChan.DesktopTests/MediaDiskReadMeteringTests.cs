@@ -20,8 +20,10 @@ namespace MeowChan.DesktopTests;
 [Collection("Avalonia global state")]
 public sealed class MediaDiskReadMeteringTests
 {
-    [Fact]
-    public async Task GalleryPreloadBudgetsVerificationAndDecoderInputWithoutHoldingTheForegroundGate()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GalleryPreloadBudgetsVerificationAndDecoderInputWithoutHoldingTheForegroundGate(bool sidebar)
     {
         using IDisposable platform = AvaloniaTestPlatform.EnterSkia();
         using TempDirectory temp = new();
@@ -30,7 +32,9 @@ public sealed class MediaDiskReadMeteringTests
         GalleryEntry shown = await CreateImageEntryAsync(temp.Path, "shown", png);
         GalleryEntry neighbor = await CreateImageEntryAsync(temp.Path, "neighbor", png);
         GalleryImageCache<Bitmap> cache = new(bitmap => bitmap.PixelSize);
-        GalleryPreloader<Bitmap> preloader = new(cache, GalleryImageDecoder.DecodeBackgroundAsync, TimeSpan.Zero);
+        GalleryPreloader<Bitmap> preloader = new(cache, sidebar
+            ? (entry, request, token) => GalleryImageDecoder.DecodeBackgroundPreviewAsync(entry, request, 1_000_000, token)
+            : GalleryImageDecoder.DecodeBackgroundAsync, TimeSpan.Zero);
         GalleryPreloadWindow window = GalleryPreloadWindow.Capture([shown, neighbor], 0, ahead: 1, behind: 0);
         GalleryDecodeRequest.Fit fit = new(40, 20);
         CountingClock clock = new();

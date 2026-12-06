@@ -236,6 +236,7 @@ internal sealed partial class DesktopSessionHost
         if (frozen.Length == 0)
             return new FavoriteResolutionSnapshot(Array.Empty<FavoriteExportAsset>(), Array.Empty<FavoriteEntry>());
 
+        using var reads = _downloadQueue.MeasureVerificationReads();
         Dictionary<FavoriteAssetKey, FavoriteExportAsset> found = new();
         ArchiveReader? reader = null;
         // The catalog is one JSON document that is parsed and validated whole on every read: read it once for all provider
@@ -303,7 +304,7 @@ internal sealed partial class DesktopSessionHost
                     if (wanted.All(found.ContainsKey)) break;
                     token.ThrowIfCancellationRequested();
                     MediaAssetSnapshot manifest;
-                    try { manifest = await OpenMediaManifestAsync(directory, token).ConfigureAwait(false); }
+                    try { manifest = await MediaAssetReader.OpenAsync(directory, ProfileDirectory, token, throttle: true).ConfigureAwait(false); }
                     catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
                     { continue; }
                     if (manifest.Status != MediaManifestStatus.Available) continue;

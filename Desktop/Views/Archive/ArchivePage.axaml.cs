@@ -1100,9 +1100,12 @@ public partial class ArchivePage : UserControl
             }
         }
         using var decode = PerformanceDiagnostics.Measure("gallery.thumbnail.decode", request, asset: row.Asset.AssetId);
-        using GalleryDiskReadStream? metered = GalleryDiskReadStream.TryWrapFile(stream);
-        using SKManagedStream managed = new(metered ?? stream, disposeManagedStream: false);
+        using BudgetedMediaReadStream? budgeted = stream is FileStream
+            ? BudgetedMediaReadStream.ForVerification(stream, cancellationToken, nativeCallbacks: true) : null;
+        using GalleryDiskReadStream? metered = budgeted == null ? GalleryDiskReadStream.TryWrapFile(stream) : null;
+        using SKManagedStream managed = new((Stream?)budgeted ?? metered ?? stream, disposeManagedStream: false);
         using SKCodec? codec = SKCodec.Create(managed);
+        budgeted?.CheckRead();
         if (codec == null) throw new InvalidDataException(Texts.T("archive.invalidImage"));
         PixelSize shown = ImageOrientation.DisplaySize(codec); // as displayed: a rotated photo has its width and height exchanged
         if ((long)shown.Width * shown.Height > 40_000_000)
@@ -1123,6 +1126,7 @@ public partial class ArchivePage : UserControl
         try
         {
             bitmap = ImageOrientation.DecodeScaled(codec, target);
+            budgeted?.CheckRead();
             cancellationToken.ThrowIfCancellationRequested();
             if (allowsMedia?.Invoke() == false) return null;
             if (tilePath != null) ImageTileDiskCache.TrySave(tilePath, bitmap);

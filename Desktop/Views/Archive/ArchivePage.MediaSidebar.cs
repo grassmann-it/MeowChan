@@ -1190,6 +1190,7 @@ public partial class ArchivePage
     // (they wait while a shown image is decoded) and given back at once: one step later they show from memory.
     private async Task PreloadMediaSidebarNeighboursAsync(ArchivePostRow post, (double Width, double Height) target, CancellationToken token)
     {
+        using var reads = MeasurePreviewReads?.Invoke();
         List<ArchiveAttachmentRow> neighbours = new();
         if (_sidebarIndex + 1 < post.Attachments.Count) neighbours.Add(post.Attachments[_sidebarIndex + 1]);
         if (ArchivePosts.ItemsSource is ReaderPostRows rows && rows.IndexOf(post) is >= 0 and var at)

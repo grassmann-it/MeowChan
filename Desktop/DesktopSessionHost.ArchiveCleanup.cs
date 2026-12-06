@@ -66,6 +66,7 @@ internal sealed partial class DesktopSessionHost
         IReadOnlyCollection<ResourceId> openThreadIds, CancellationToken token, ArchiveCleanupPreviewRow? scope = null,
         ProfileAdmissionToken? retireJournalsUnder = null)
     {
+        using var reads = _downloadQueue.MeasureVerificationReads();
         List<string> errors = new();
         ResourceId[] open = OrderedCleanupIds(openThreadIds);
         ArchiveCleanupGuards before = await ReadArchiveCleanupGuardTokensAsync(open, token).ConfigureAwait(false);

@@ -2,7 +2,7 @@ using MeowChan.Downloader;
 using System;
 using System.IO;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
+using System.Threading;
 using MeowChan.Persistence;
 using MeowChan.Storage;
 using Microsoft.Win32.SafeHandles;
@@ -68,7 +68,10 @@ internal static class ArchiveCleanupPosixStage
                 || !LegacyMediaPosixFile.HasSingleLink(held.SafeFileHandle))
                 throw new InvalidDataException("Owned media changed at the deletion boundary.");
             held.Position = 0;
-            if (!string.Equals(Convert.ToHexString(SHA256.HashData(held)), file.Sha256, StringComparison.OrdinalIgnoreCase)
+            // The destructive commit fence completes the current file even if the batch is canceled.
+            byte[] digest = ArchiveCleanupExecutionFiles.HashCleanupFileAsync(held, CancellationToken.None, synchronousRead: true)
+                .GetAwaiter().GetResult();
+            if (!string.Equals(Convert.ToHexString(digest), file.Sha256, StringComparison.OrdinalIgnoreCase)
                 || RegularProfileFile.TryGetIdentity(held) != actual)
                 throw new InvalidDataException("Owned media bytes changed at the deletion boundary.");
             staged = actual;

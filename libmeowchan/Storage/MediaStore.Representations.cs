@@ -225,11 +225,8 @@ public sealed partial class MediaStore
             while ((count = await stream.ReadAsync(buffer, ct).ConfigureAwait(false)) != 0)
             {
                 Interlocked.Add(ref counters.DiskRead, count);
-                if (readLimit != null)
-                {
-                    IntegrityReadMeter.Add(count);
-                    await readLimit.ThrottleAsync(count, ct).ConfigureAwait(false);
-                }
+                IntegrityReadMeter.Add(count);
+                if (readLimit != null) await readLimit.ThrottleAsync(count, ct).ConfigureAwait(false);
                 total = checked(total + count);
                 if (total > actual.Length) throw new InvalidDataException("The derived file changed length.");
                 sha256.AppendData(buffer, 0, count); md5.AppendData(buffer, 0, count); sha1.AppendData(buffer, 0, count);

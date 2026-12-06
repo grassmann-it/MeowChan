@@ -42,7 +42,7 @@ internal sealed class PhotoManifestViews
         && Probe(Path.Combine(directory, view.Name)) == view.Identity;
 
     internal async Task<MediaAssetSnapshot> ReadAsync(string directory, string profile, Func<Func<FileStream>, FileStream> guard,
-        Action? parsing, CancellationToken token)
+        Action? parsing, CancellationToken token, Func<int, CancellationToken, Task> chargeRead)
     {
         string full = Path.GetFullPath(directory);
         token.ThrowIfCancellationRequested();
@@ -69,7 +69,8 @@ internal sealed class PhotoManifestViews
         string? name = null;
         RegularProfileFileIdentity identity = default;
         MediaAssetSnapshot snapshot = await MediaAssetReader.OpenLocalForPhotoHashAsync(full, profile, token, guard,
-            includeReservations: false, onManifestRead: (fileName, pinned) => (name, identity) = (fileName, pinned)).ConfigureAwait(false);
+            includeReservations: false, onManifestRead: (fileName, pinned) => (name, identity) = (fileName, pinned),
+            chargeRead: chargeRead).ConfigureAwait(false);
         if (name != null)
         {
             View view = new(name, identity, snapshot);
