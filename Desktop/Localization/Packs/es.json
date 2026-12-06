@@ -7387,6 +7387,7 @@
     "phash.match.occurrences": "{0} apariciones idénticas",
     "phash.match.occurrences.one": "{0} aparición",
     "phash.action.open": "Abrir en la galería",
+    "phash.action.compare": "Comparar",
     "phash.action.refresh": "Actualizar",
     "phash.action.openSettings": "Abrir configuración…",
     "phash.action.entryUnavailable": "Esta coincidencia ya no está disponible según las reglas o los archivos actuales.",

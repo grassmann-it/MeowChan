@@ -7459,6 +7459,7 @@
     "phash.match.occurrences.one": "{0} wystąpienie",
     "phash.match.occurrences.few": "{0} identyczne wystąpienia",
     "phash.action.open": "Otwórz w galerii",
+    "phash.action.compare": "Porównaj",
     "phash.action.refresh": "Odśwież",
     "phash.action.openSettings": "Otwórz ustawienia…",
     "phash.action.entryUnavailable": "To dopasowanie nie jest już dostępne przy obecnych zasadach lub plikach.",

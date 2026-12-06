@@ -7252,6 +7252,7 @@
     "phash.match.distance": "距离：{0} 位 · 相似度 {1}%",
     "phash.match.occurrences": "{0} 处相同文件",
     "phash.action.open": "在画廊中打开",
+    "phash.action.compare": "比较",
     "phash.action.refresh": "刷新",
     "phash.action.openSettings": "打开设置…",
     "phash.action.entryUnavailable": "在当前规则或文件状态下，此匹配项已不再可用。",

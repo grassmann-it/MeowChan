@@ -40,6 +40,7 @@ internal static class PhotoHashCatalog
         ("phash.match.videoPoster", "Video (poster image)", "Video (Posterbild)"),
 
         ("phash.action.open", "Open in gallery", "In Galerie öffnen"),
+        ("phash.action.compare", "Compare", "Vergleichen"),
         ("phash.action.refresh", "Refresh", "Aktualisieren"),
         ("phash.action.openSettings", "Open settings…", "Einstellungen öffnen…"),
         ("phash.action.entryUnavailable", "This match is no longer available under the current rules or files.", "Dieser Treffer ist unter den aktuellen Regeln oder Dateien nicht mehr verfügbar."),

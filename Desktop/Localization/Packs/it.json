@@ -7393,6 +7393,7 @@
     "phash.match.occurrences": "{0} occorrenze identiche",
     "phash.match.occurrences.one": "{0} occorrenza",
     "phash.action.open": "Apri nella galleria",
+    "phash.action.compare": "Confronta",
     "phash.action.refresh": "Aggiorna",
     "phash.action.openSettings": "Apri impostazioni…",
     "phash.action.entryUnavailable": "Questa corrispondenza non è più disponibile in base alle regole o ai file attuali.",

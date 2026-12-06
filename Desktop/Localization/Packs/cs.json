@@ -7459,6 +7459,7 @@
     "phash.match.occurrences.one": "{0} výskyt",
     "phash.match.occurrences.few": "{0} shodné výskyty",
     "phash.action.open": "Otevřít v galerii",
+    "phash.action.compare": "Porovnat",
     "phash.action.refresh": "Obnovit",
     "phash.action.openSettings": "Otevřít nastavení…",
     "phash.action.entryUnavailable": "Tento výsledek už podle současných pravidel nebo souborů není dostupný.",
