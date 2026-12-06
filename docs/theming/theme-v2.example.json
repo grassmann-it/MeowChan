@@ -12,13 +12,13 @@
     "Dark": {
       "palette": { "canvas": "#131315" },
       "elevation": { "e0": "{palette.canvas}", "profile": "standard" },
-      "typography": { "scale": 1 },
+      "type": { "ui": { "scale": 1 } },
       "motion": { "scale": 1, "easing": "standard" }
     },
     "Light": {
       "palette": { "canvas": "#E9E7E3" },
       "elevation": { "e0": "{palette.canvas}", "profile": "standard" },
-      "typography": { "scale": 1 },
+      "type": { "ui": { "scale": 1 } },
       "motion": { "scale": 1, "easing": "standard" }
     }
   }

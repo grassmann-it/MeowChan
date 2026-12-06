@@ -27,8 +27,23 @@ Dezent halbiert Versatz, Unschärfe und Alpha der E4-/E5-Schatten. Bei Hochkontr
 
 `format` ist `meowchan-theme`. `version` versioniert die Datei, `tokens` den Katalog und `meta.version` das Paket. `meta.id` bezeichnet das Paket unabhängig von der Profil-ID. Ein Dokument hat `base` für eine Variante oder `variants.Dark` und/oder `variants.Light`. Fehlende Rollen erben den eingebauten Wert ihrer Variante.
 
-Der [JSON-Dateivertrag](theme-v2.schema.json) beschreibt die kanonischen Felder und Einheiten. Das [Beispiel](theme-v2.example.json) zeigt eine gemeinsame Paket-ID mit zwei Varianten. `palette` kann benannte Farben und Verweise wie `{palette.canvas}` enthalten. `elevation` und `colors` können dieselben Verweise nutzen. Der Parser löst sie einmalig auf. Der kanonische Export erhält die aufgelösten Werte.
+Der [JSON-Dateivertrag](theme-v2.schema.json) beschreibt die kanonischen Felder und Einheiten. Das [Beispiel](theme-v2.example.json) enthält beide Varianten. Ein Theme mit beiden Varianten folgt der Systemdarstellung. Fehlende Theme-Werte erben die eingebaute Variante. Danach gelten persönliche Einstellungen und zuletzt die Systemsignale. Die persönliche UI-Skalierung und die Theme-Skalierung werden multipliziert. Das Ergebnis ist auf 150 % begrenzt.
 
-`ThemeTokenDocumentFile` liest und schreibt dieses v2-Format für Desktop-Pakete und ordnet v1-Farbdateien im Speicher zu. Der vorhandene Dateidialog für Farbthemes verwendet weiterhin seinen v1-Vertrag. Familien-, Reader- und Asset-Hinweise bleiben deklarative Daten für die zugehörigen Theming-Pakete.
+`palette` enthält benannte, deckende Farben. `colors`, `elevation` und die Farbhinweise in `reader` können eine Palette-Farbe über `{palette.name}` referenzieren. Ein Verweis führt in einer Stufe zu einem Farbwert. Der kanonische Export erhält die aufgelösten Farben und alle bekannten Theme-Einstellungen. Eigene Farbpaletten des Readers sind persönliche Einstellungen. Theme-Hinweise für Reader-Rollen werden beim Farbschema **App-Theme** sichtbar.
 
-Dateigröße und Anzahl der Farb- und Flächentokens sind begrenzt. Die Vorgaben sind 64 KiB und 256 Einträge. Aufrufer können 16–256 KiB und 64–1024 Einträge vorgeben. Doppelte Schlüssel, unzulässige Fensterfelder, Aliase ohne Ziel, Aliaszyklen und Werte mit falschem Typ oder außerhalb der Grenzen führen zu einem Fehler mit Tokenpfad. Kontrastprüfungen folgen im Resolver. Ein fehlgeschlagener Variantenwechsel veröffentlicht keine Teilwerte. Alte Farbdateien behalten ihre bisherige 32-KiB-Grenze.
+Unter **Oberfläche** importiert die Theme-Bibliothek `*.meowtheme.json` und zeigt den Entwurf vor dem Speichern an. Der Export eines v2-Themes enthält Metadaten und beide Varianten, falls vorhanden. Alte v1-Farbdateien bleiben auf eine Variante und 32 KiB begrenzt und werden weiterhin in v1 exportiert. Datei- und Profileinträge verwenden getrennte Paket- und Profil-IDs.
+
+Unter **Speicher und Grenzen** gelten folgende Werte.
+
+| Grenze | Standard | Minimum | Maximum |
+| --- | ---: | ---: | ---: |
+| v2-Manifest | 64 KiB | 16 KiB | 256 KiB |
+| Farb- und Höheneinträge | 256 | 64 | 1.024 |
+| Entpacktes Theme-Paket | 8 MiB | 1 MiB | 32 MiB |
+| Schriftdateien insgesamt | 4 MiB | 1 MiB | 32 MiB |
+| Einzelne Schriftdatei | 1.024 KiB | 128 KiB | 8.192 KiB |
+| Anzahl der Schriftdateien | 12 | 1 | 12 |
+
+Manifest- und Eintragsgrenzen gelten für neue Dateiimporte. Bibliothekseinträge bleiben bei einer späteren Absenkung erhalten. Die Paket- und Schriftgrenzen stehen dem Paketimport zur Prüfung der unkomprimierten Inhalte zur Verfügung. Schrift-, Symbol- und Maskottchenreferenzen werden im Format gespeichert. Solange die entsprechende Laufzeit fehlt, zeigt die Importvorschau dafür einen Hinweis und die App verwendet die eingebaute Darstellung.
+
+Unbekannte v2-Felder werden mit einer Warnung übergangen. Doppelte Schlüssel, unzulässige Fensterfelder, Aliase ohne Ziel, Aliaszyklen und Werte mit falschem Typ oder außerhalb der Grenzen führen zu einem Fehler mit Tokenpfad. Die Laufzeit prüft beide Varianten auf Textkontrast, bevor sie Palette und Tokens gemeinsam veröffentlicht.
