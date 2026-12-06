@@ -1,4 +1,5 @@
 using System;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -24,14 +25,18 @@ internal sealed class BooruPreviewPresentation : Panel
     };
     private readonly Border _noticePill;
     private readonly Func<bool>? _canReveal;
+    private readonly Func<Task<bool>>? _authorizeReveal;
+    private long _revealRevision;
+    private bool? _revealApproved;
     private bool _keyboard, _hover;
     private Point? _lastPointer;
     private Window? _window;
     private string? _language;
 
-    internal BooruPreviewPresentation(Control preview, Func<bool>? canReveal = null)
+    internal BooruPreviewPresentation(Control preview, Func<bool>? canReveal = null, Func<Task<bool>>? authorizeReveal = null)
     {
         _canReveal = canReveal;
+        _authorizeReveal = authorizeReveal;
         Classes.Add("booru-preview-blur");
         ClipToBounds = true;
         Background = Brushes.Transparent;
@@ -136,7 +141,28 @@ internal sealed class BooruPreviewPresentation : Panel
 
     private void Apply()
     {
-        bool reveal = Treatment == BooruPreviewTreatment.Blur && (_keyboard || _hover) && _canReveal?.Invoke() != false;
+        bool requested = Treatment == BooruPreviewTreatment.Blur && (_keyboard || _hover) && _canReveal?.Invoke() != false;
+        if (_authorizeReveal is { } authorize)
+        {
+            if (!requested)
+            {
+                _revealRevision++;
+                _revealApproved = null;
+            }
+            else if (_revealApproved == null)
+            {
+                long revision = ++_revealRevision;
+                _revealApproved = false; // Stay blurred while the authorization is in flight.
+                OpenActions.Start(async () =>
+                {
+                    bool approved = await authorize();
+                    if (revision != _revealRevision) return;
+                    _revealApproved = approved;
+                    Apply();
+                }, "booru.previewReveal");
+            }
+        }
+        bool reveal = requested && (_authorizeReveal == null || _revealApproved == true);
         bool hidden = Treatment == BooruPreviewTreatment.Hide;
         bool blurred = Treatment == BooruPreviewTreatment.Blur && !reveal;
         _picture.Effect = blurred ? (_blur ??= new BlurEffect { Radius = 22 }) : null;
