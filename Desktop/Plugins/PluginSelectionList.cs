@@ -306,7 +306,12 @@ public sealed class PluginSelectionList : ListBox
             };
             var groupGrid = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8, Children = { _groupName, _groupCount } };
             Grid.SetColumn(_groupCount, 1);
-            var groupBody = new Border { Child = groupGrid, MinHeight = WorkspaceMetrics.CompactRowHeight, Padding = new Thickness(WorkspaceMetrics.Space12, 0) };
+            var groupBody = new Border
+            {
+                Child = groupGrid,
+                [!MinHeightProperty] = new DynamicResourceExtension("Workspace.Layout.RowHeight.Active"),
+                Padding = new Thickness(WorkspaceMetrics.Space12, 0)
+            };
             Children.AddRange([rowBody, groupBody]);
             AutomationProperties.SetAutomationId(_toggle, "PluginRowSwitch");
             AutomationProperties.SetAutomationId(_mark, "PluginRowMark");
