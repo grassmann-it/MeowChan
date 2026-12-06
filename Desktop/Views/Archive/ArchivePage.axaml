@@ -371,36 +371,19 @@
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
                 <StackPanel x:Name="ReaderHeaderRows" Spacing="{StaticResource Workspace.Space.4}">
-                    <!-- Tom's rule (14.11. evening): the ways back of the reader stand at the far left of its header row, before the title and
-                         apart from it by a gap and a thin separator (HeaderBar back slot), first in the row's tab order: the state returns,
+                    <!-- Tom's rule (14.11. evening): the ways back of the reader stand at the far left of its header row, before the tabs and title,
+                         separated by a gap and a thin separator (HeaderBar back slot), first in the row's tab order: the state returns,
                          the narrow "Back to thread list" and the large reader's "Back to {origin}". The toolbar below keeps only the
                          reader's own actions. -->
-                    <controls:HeaderBar x:Name="ReaderHeaderBar" ConstrainEnd="True">
+                    <controls:HeaderBar x:Name="ReaderHeaderBar">
                         <Button x:Name="ArchiveGalleryReturn" controls:HeaderBar.IsBack="True" wv:WorkViewElement.Id="reader.toolbar.gallery-return" Content="Back to gallery" IsVisible="False" Click="OnGalleryReturnClick" />
                         <!-- MEDIA103-NAV: shown instead of the gallery return while a "show in thread" from the Medien page can go back. -->
                         <Button x:Name="ArchiveMediaReturn" controls:HeaderBar.IsBack="True" wv:WorkViewElement.Id="reader.toolbar.media-return" Content="Back to media" IsVisible="False" Click="OnMediaReturnClick" />
                         <Button x:Name="ArchiveBackButton" AutomationProperties.AutomationId="ArchiveBackButton" controls:HeaderBar.IsBack="True" wv:WorkViewElement.Id="reader.header.back" Tag="archive.back" Classes="localized" Click="OnBackClick" />
                         <Button x:Name="ArchiveCloseReader" controls:HeaderBar.IsBack="True" wv:WorkViewElement.Id="reader.toolbar.close" Tag="reader.close" Classes="localized" IsVisible="False" Click="OnCloseReaderClick" />
-                        <!-- Narrow-window sweep: the thread title trims beside the ways back; trimmed, its full text is the tooltip (TrimTipTextBlock). -->
-                        <controls:ReaderHeaderDetails ClipToBounds="True">
-                            <controls:TrimTipTextBlock x:Name="ArchiveReaderTitle" Classes="section-title" VerticalAlignment="Center" />
-                            <DockPanel x:Name="ReaderHeaderMetadataLine" LastChildFill="False" VerticalAlignment="Center" ClipToBounds="True" Margin="8,0,0,0">
-                                <TextBlock x:Name="ArchiveReaderStatus" wv:WorkViewElement.Id="reader.status.capture"
-                                           Classes="workspace-meta tnum" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                                <DockPanel x:Name="ReaderStatusLine" LastChildFill="False" ClipToBounds="True">
-                                    <TextBlock x:Name="ReaderLiveState" wv:WorkViewElement.Id="reader.status.follow-live" Classes="workspace-meta"
-                                               IsVisible="False" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="8,0,0,0"
-                                               ToolTip.Tip="{Binding #ReaderLiveState.Text}"
-                                               AutomationProperties.LiveSetting="Polite" />
-                                    <Border x:Name="ReaderThumbnailsOnlyNotice" Classes="workspace-status-chip" IsVisible="False"
-                                            VerticalAlignment="Center" Margin="8,0,0,0" AutomationProperties.LiveSetting="Polite">
-                                        <TextBlock x:Name="ReaderThumbnailsOnlyText" Classes="workspace-meta" TextTrimming="CharacterEllipsis" />
-                                    </Border>
-                                </DockPanel>
-                            </DockPanel>
-                        </controls:ReaderHeaderDetails>
-                        <!-- Native tab selection, with the selected page presented below the toolbar. -->
-                        <TabControl x:Name="ArchiveContentTabs" controls:HeaderBar.IsEnd="True" AutomationProperties.AutomationId="ArchiveContentTabs" IsVisible="False">
+                        <controls:PageHeader>
+                            <!-- Native tab selection, with the selected page presented below the toolbar. -->
+                            <TabControl x:Name="ArchiveContentTabs" controls:PageHeader.Role="LeadingTabs" AutomationProperties.AutomationId="ArchiveContentTabs" IsVisible="False">
                                 <TabControl.ItemsPanel>
                                     <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
                                 </TabControl.ItemsPanel>
@@ -904,7 +887,26 @@
                                         </Grid>
                                     </Grid>
                                 </TabItem>
-                        </TabControl>
+                            </TabControl>
+                            <!-- Narrow-window sweep: the thread title trims beside the tabs; trimmed, its full text is the tooltip (TrimTipTextBlock). -->
+                            <controls:ReaderHeaderDetails controls:PageHeader.Role="Context" ClipToBounds="True">
+                                <controls:TrimTipTextBlock x:Name="ArchiveReaderTitle" Classes="section-title" VerticalAlignment="Center" />
+                                <DockPanel x:Name="ReaderHeaderMetadataLine" LastChildFill="False" VerticalAlignment="Center" ClipToBounds="True" Margin="8,0,0,0">
+                                    <TextBlock x:Name="ArchiveReaderStatus" wv:WorkViewElement.Id="reader.status.capture"
+                                               Classes="workspace-meta tnum" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                    <DockPanel x:Name="ReaderStatusLine" LastChildFill="False" ClipToBounds="True">
+                                        <TextBlock x:Name="ReaderLiveState" wv:WorkViewElement.Id="reader.status.follow-live" Classes="workspace-meta"
+                                                   IsVisible="False" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="8,0,0,0"
+                                                   ToolTip.Tip="{Binding #ReaderLiveState.Text}"
+                                                   AutomationProperties.LiveSetting="Polite" />
+                                        <Border x:Name="ReaderThumbnailsOnlyNotice" Classes="workspace-status-chip" IsVisible="False"
+                                                VerticalAlignment="Center" Margin="8,0,0,0" AutomationProperties.LiveSetting="Polite">
+                                            <TextBlock x:Name="ReaderThumbnailsOnlyText" Classes="workspace-meta" TextTrimming="CharacterEllipsis" />
+                                        </Border>
+                                    </DockPanel>
+                                </DockPanel>
+                            </controls:ReaderHeaderDetails>
+                        </controls:PageHeader>
                     </controls:HeaderBar>
                     <!-- The panel switches stay on the edge where their panels open. -->
                     <desktop:ActionToolBar x:Name="ReaderToolbar" AutomationProperties.AutomationId="ReaderToolbar" PrioritizedOverflow="True">

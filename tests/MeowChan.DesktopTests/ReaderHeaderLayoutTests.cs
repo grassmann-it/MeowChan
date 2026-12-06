@@ -57,7 +57,7 @@ public sealed class ReaderHeaderLayoutTests
         string previous = Texts.Language;
         Texts.SetLanguage(language);
         ArchivePage page = ReaderMediaSidebarLayoutTests.Page();
-        Window window = new() { Content = page, Width = 1720, Height = 820 };
+        Window window = new() { Content = page, Width = 2160, Height = 820 };
         try
         {
             window.Show();
@@ -88,19 +88,29 @@ public sealed class ReaderHeaderLayoutTests
             Assert.Equal(Texts.T("archive.posts"), posts.Header);
             Assert.Equal(Texts.T("archive.media"), media.Header);
             Assert.Equal(CommandCatalog.Label("archive.back-to-list"), AutomationProperties.GetName(back));
-            Assert.Same(tabs, Assert.Single(header.EndChildren));
+            Assert.Empty(header.EndChildren);
+            Assert.Equal(PageHeaderRole.LeadingTabs, PageHeader.GetRole(tabs));
             Assert.True(header.BackSlotIsFirst && header.EndSlotIsLast);
             int previousTier = int.MaxValue;
-            foreach (double width in new[] { 400d, 500d, 776d, 800d, 1280d })
+            foreach (double width in new[] { 400d, 500d, 776d, 800d, 1280d, 1920d })
             {
                 pane.Width = width;
                 Layout();
                 Rect titleBox = Within(title, header), statusBox = Within(status, header);
                 Rect tabsBox = Within(tabs, header), backBox = Within(back, header);
                 Assert.InRange(header.Bounds.Height, 28, 40);
-                Assert.Equal(header.Bounds.Width, tabsBox.Right, precision: 1);
-                Assert.True(backBox.Right <= titleBox.Left && titleBox.Right <= statusBox.Left + 1
-                    && statusBox.Width > 0 && statusBox.Right <= tabsBox.Left);
+                Assert.InRange(tabsBox.Left - backBox.Right, HeaderBar.BackGap - 1, HeaderBar.BackGap + 1);
+                Assert.True(tabsBox.Right <= titleBox.Left && titleBox.Right <= statusBox.Left + 1
+                    && statusBox.Width > 0 && statusBox.Right <= header.Bounds.Width + 1);
+                if (width >= 1280)
+                {
+                    foreach (TabItem tab in new[] { posts, media })
+                    {
+                        Assert.True(tab.IsEffectivelyVisible && tab.Bounds.Width > 0);
+                        double x = Within(tab, header).Left;
+                        Assert.True(x >= 0 && x < header.Bounds.Width / 3, $"{tab.Name} starts at {x} in a header {header.Bounds.Width} wide.");
+                    }
+                }
                 Assert.All(new[] { titleBox, statusBox, tabsBox }, box =>
                 {
                     Assert.True(box.Top >= 0);
@@ -148,7 +158,7 @@ public sealed class ReaderHeaderLayoutTests
             Button galleryReturn = Find<Button>("ArchiveGalleryReturn");
             Rect narrowTabs = Within(tabs, header);
             Assert.True(Within(galleryReturn, header).Right <= narrowTabs.Left);
-            Assert.Equal(header.Bounds.Width, narrowTabs.Right, precision: 1);
+            Assert.True(narrowTabs.Width > 0 && narrowTabs.Right <= header.Bounds.Width + 1);
             Assert.Same(references.Content, body.Child);
 
             (int Tier, bool More, string Overflow) ToolbarState() => (toolbar.LabelTier, toolbar.More!.IsVisible,

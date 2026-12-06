@@ -18,10 +18,12 @@ public enum PageHeaderRole
     Aside,
     /// <summary>The help button, displayed at the right edge and declared after the action row for keyboard navigation.</summary>
     Help,
-    /// <summary>The trimmable leading context of a toolbar-only header.</summary>
+    /// <summary>The trimmable context of a toolbar-only header.</summary>
     Context,
     /// <summary>The trailing menu button of a toolbar-only header.</summary>
-    More
+    More,
+    /// <summary>The page's content tabs, at the start edge before the toolbar context.</summary>
+    LeadingTabs
 }
 
 /// <summary>
@@ -42,8 +44,8 @@ internal interface IPageHeaderOverflowActions
 /// The help button has a separate column at the right edge, alongside the final line of actions when stacked.
 /// </summary>
 /// <remarks>
-/// <para>Headers with a <see cref="PageHeaderRole.Context"/> or <see cref="PageHeaderRole.More"/> slot use a fixed toolbar row.
-/// Only the context is trimmable. The action slot is measured from the parent's width before the context is measured.</para>
+/// <para>Headers with a <see cref="PageHeaderRole.LeadingTabs"/>, <see cref="PageHeaderRole.Context"/> or <see cref="PageHeaderRole.More"/> slot
+/// use a toolbar row. Tabs start the row, the menu and actions stay at the end, and the trimmable context uses the space between them.</para>
 /// <para>The bug it replaces: a plain <c>Grid ColumnDefinitions="*,Auto"</c> measures the Auto action column at infinity, so a long action row
 /// (Sources: "Show [Sources ▾] [+ Add plugin…] [Refresh status] [Open plugin folder] [Review bundled repairs] [?]", longer in German) took the
 /// whole width; the star column of the title became 0 dip wide, and a title block with a MinWidth was then centred on that empty column, i.e.
@@ -217,42 +219,55 @@ public sealed class PageHeader : Grid
         return base.MeasureOverride(constraint);
     }
 
-    private bool ToolbarOnly => Children.Any(child => GetRole(child) is PageHeaderRole.Context or PageHeaderRole.More);
+    private bool ToolbarOnly => Children.Any(child => GetRole(child) is PageHeaderRole.LeadingTabs or PageHeaderRole.Context or PageHeaderRole.More);
 
-    private (Control? Context, Control? Actions, Control? More) ToolbarSlots() =>
-        (Children.FirstOrDefault(child => child.IsVisible && GetRole(child) == PageHeaderRole.Context),
-         Children.FirstOrDefault(child => child.IsVisible && GetRole(child) == PageHeaderRole.Actions),
-         Children.FirstOrDefault(child => child.IsVisible && GetRole(child) == PageHeaderRole.More));
+    private Control? VisibleSlot(PageHeaderRole role) => Children.FirstOrDefault(child => child.IsVisible && GetRole(child) == role);
+
+    private (Control? Tabs, Control? Context, Control? Actions, Control? More, double TabGap, double ContextGap) ToolbarSlots()
+    {
+        Control? tabs = VisibleSlot(PageHeaderRole.LeadingTabs);
+        Control? context = VisibleSlot(PageHeaderRole.Context);
+        Control? actions = VisibleSlot(PageHeaderRole.Actions);
+        Control? more = VisibleSlot(PageHeaderRole.More);
+        bool hasTrailingControls = actions != null || more != null;
+        return (tabs, context, actions, more,
+            tabs != null && (context != null || hasTrailingControls) ? Spacing : 0,
+            context != null && hasTrailingControls ? Spacing : 0);
+    }
 
     private Size MeasureToolbarRow(Size constraint)
     {
-        var (context, actions, more) = ToolbarSlots();
+        var (tabs, context, actions, more, tabGap, contextGap) = ToolbarSlots();
         more?.Measure(constraint);
         Size moreSize = more?.DesiredSize ?? default;
-        double gaps = (context != null ? Spacing : 0) + (actions != null && more != null ? ActionToolBarPanel.ItemGap : 0);
+        double gaps = tabGap + contextGap + (actions != null && more != null ? ActionToolBarPanel.ItemGap : 0);
         double room = Math.Max(0, constraint.Width - moreSize.Width - gaps);
-        // Reserve room from the parent's width before measuring actions. Neither
-        // the trimmed context nor the toolbar's own overflow can change this slot.
-        actions?.Measure(new Size(ToolbarActionsRoom(constraint.Width, moreSize.Width, context != null, more != null), constraint.Height));
+        double contextRoom = MinimumToolbarContextRoom(room, context != null);
+        tabs?.Measure(new Size(room - contextRoom, constraint.Height));
+        Size tabsSize = tabs?.DesiredSize ?? default;
+        room = Math.Max(0, room - tabsSize.Width);
+        actions?.Measure(new Size(room - MinimumToolbarContextRoom(room, context != null), constraint.Height));
         Size actionsSize = actions?.DesiredSize ?? default;
         context?.Measure(new Size(Math.Max(0, room - actionsSize.Width), constraint.Height));
         Size contextSize = context?.DesiredSize ?? default;
-        return new Size(contextSize.Width + actionsSize.Width + moreSize.Width + gaps,
-            Math.Max(contextSize.Height, Math.Max(actionsSize.Height, moreSize.Height)));
+        return new Size(tabsSize.Width + contextSize.Width + actionsSize.Width + moreSize.Width + gaps,
+            Math.Max(Math.Max(tabsSize.Height, contextSize.Height), Math.Max(actionsSize.Height, moreSize.Height)));
     }
 
     internal double ToolbarActionsRoom(double width, double moreWidth, bool hasContext = true, bool hasMore = true)
     {
         double gaps = (hasContext ? Spacing : 0) + (hasMore ? ActionToolBarPanel.ItemGap : 0);
         double room = Math.Max(0, width - moreWidth - gaps);
-        double context = hasContext ? Math.Min(ToolbarContextRoom, room / 6) : 0;
-        return room - context;
+        return room - MinimumToolbarContextRoom(room, hasContext);
     }
+
+    private static double MinimumToolbarContextRoom(double room, bool hasContext) =>
+        hasContext ? Math.Min(ToolbarContextRoom, room / 6) : 0;
 
     protected override Size ArrangeOverride(Size finalSize)
     {
         if (!ToolbarOnly) return base.ArrangeOverride(finalSize);
-        var (context, actions, more) = ToolbarSlots();
+        var (tabs, context, actions, more, tabGap, contextGap) = ToolbarSlots();
         double edge = finalSize.Width;
         if (more != null)
         {
@@ -267,7 +282,14 @@ public sealed class PageHeader : Grid
             edge -= width;
             actions.Arrange(new Rect(edge, 0, width, finalSize.Height));
         }
-        context?.Arrange(new Rect(0, 0, Math.Max(0, edge - Spacing), finalSize.Height));
+        double start = 0;
+        if (tabs != null)
+        {
+            double width = Math.Min(tabs.DesiredSize.Width, Math.Max(0, edge - tabGap - contextGap));
+            tabs.Arrange(new Rect(0, 0, width, finalSize.Height));
+            start = width + tabGap;
+        }
+        context?.Arrange(new Rect(start, 0, Math.Max(0, edge - start - contextGap), finalSize.Height));
         return finalSize;
     }
 

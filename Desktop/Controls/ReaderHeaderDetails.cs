@@ -4,7 +4,7 @@ using Avalonia.Controls;
 
 namespace MeowChan.Desktop.Controls;
 
-/// <summary>Fits the reader title and metadata into the single space left between the back and tab slots.</summary>
+/// <summary>Fits the reader title and metadata into the space after the tabs.</summary>
 internal sealed class ReaderHeaderDetails : Panel
 {
     protected override Size MeasureOverride(Size availableSize)

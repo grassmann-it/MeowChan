@@ -51,6 +51,34 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         return Task.CompletedTask;
     });
 
+    [Theory]
+    [InlineData(1280)]
+    [InlineData(1920)]
+    public void DownloadsKeepAllResultTabsAtTheStart(double width) => RunWithGrid(fixture =>
+    {
+        fixture.Window.SessionHost.Config.ShowBooruTools = true;
+        fixture.CallWindow("RefreshWorkspace");
+        BooruReviewTestPlatform.Resize(fixture.Window, width);
+
+        Border header = fixture.Find<Border>("DownloadsListHeader");
+        TabControl tabs = fixture.Find<TabControl>("DownloadsTabs");
+        TabItem[] items = tabs.Items.OfType<TabItem>().ToArray();
+        Assert.Equal(3, items.Length);
+        foreach (TabItem selected in items)
+        {
+            tabs.SelectedItem = selected;
+            fixture.Layout();
+            Assert.Same(selected, tabs.SelectedItem);
+            foreach (TabItem tab in items)
+            {
+                Assert.True(tab.IsEffectivelyVisible && tab.Bounds.Width > 0);
+                double x = tab.TranslatePoint(default, header)!.Value.X;
+                Assert.True(x >= 0 && x < header.Bounds.Width / 3, $"{tab.Name} starts at {x} in a header {header.Bounds.Width} wide.");
+            }
+        }
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public void SearchClickShortcutAndEscapeFoldOnlyTheEditor() => RunWithGrid(async fixture =>
     {

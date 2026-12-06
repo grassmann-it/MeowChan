@@ -389,7 +389,7 @@ public sealed class PageHeaderToolbarTests
     [InlineData(800)]
     [InlineData(1280)]
     [InlineData(1920)]
-    public void StatusKeepsItsSegmentsAndOneMoreBesideTheTrimmableStrip(double width) => BooruComponentDispatcher.Run(() =>
+    public void StatusKeepsItsSegmentsAtTheStartAndOneMoreAtTheEnd(double width) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         StatusPage page = new();
@@ -406,13 +406,23 @@ public sealed class PageHeaderToolbarTests
             TrimTipTextBlock strip = page.FindControl<TrimTipTextBlock>("StatusStrip")!;
             Button more = page.FindControl<Button>("StatusMoreButton")!;
             Assert.Equal(PageHeaderRole.Context, PageHeader.GetRole(strip));
-            Assert.Equal(PageHeaderRole.Actions, PageHeader.GetRole(page.Segments));
+            Assert.Equal(PageHeaderRole.LeadingTabs, PageHeader.GetRole(page.Segments));
             Assert.Equal(PageHeaderRole.More, PageHeader.GetRole(more));
             Assert.False(header.IsStacked);
             Assert.InRange(header.Bounds.Height, 1, 36);
             Assert.Equal(header.Bounds.Width, more.Bounds.Right, precision: 0);
-            Assert.True(strip.Bounds.Width > 0 && strip.Bounds.Right <= page.Segments.Bounds.Left);
-            Assert.True(page.Segments.Bounds.Right <= more.Bounds.Left);
+            Assert.Equal(0, page.Segments.Bounds.Left, precision: 1);
+            Assert.True(page.Segments.Bounds.Right <= strip.Bounds.Left && strip.Bounds.Width > 0);
+            Assert.True(strip.Bounds.Right <= more.Bounds.Left);
+            if (width >= 1280)
+            {
+                foreach (TabItem tab in new[] { page.StatisticsTab, page.DiagnosticsTab, page.PerformanceTab })
+                {
+                    Assert.True(tab.IsEffectivelyVisible && tab.Bounds.Width > 0);
+                    double x = tab.TranslatePoint(default, header)!.Value.X;
+                    Assert.True(x >= 0 && x < header.Bounds.Width / 3, $"{tab.Name} starts at {x} in a header {header.Bounds.Width} wide.");
+                }
+            }
             Assert.Equal(0, page.Segments.SelectedIndex);
             Assert.Contains(Texts.T("nav.status"), AutomationProperties.GetName(more));
             Assert.True(more.Focusable && more.IsTabStop);

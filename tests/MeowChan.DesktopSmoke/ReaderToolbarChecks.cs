@@ -963,10 +963,13 @@ internal static class ReaderToolbarChecks
         Control pane = page.FindControl<Control>("ArchiveReaderPane")!;
         Control header = page.FindControl<Control>("ReaderHeaderBar")!;
         Control tabs = page.FindControl<Control>("ArchiveContentTabs")!;
+        Control title = page.FindControl<Control>("ArchiveReaderTitle")!;
+        Control tabRow = (PageHeader)tabs.Parent!;
         Rect tabBox = new(tabs.TranslatePoint(default, header)!.Value, tabs.Bounds.Size);
-        Require(tabs.IsEffectivelyVisible && tabBox.Height > 0 && tabBox.Top >= 0
-            && tabBox.Bottom <= header.Bounds.Height + 1 && Math.Abs(tabBox.Right - header.Bounds.Width) <= 1,
-            "The Reader tabs left the title row.");
+        Require(tabs.IsEffectivelyVisible && tabBox.Width > 0 && tabBox.Height > 0 && tabBox.Top >= 0
+            && tabBox.Bottom <= header.Bounds.Height + 1 && Math.Abs(tabBox.Left - tabRow.TranslatePoint(default, header)!.Value.X) <= 1
+            && tabBox.Right <= title.TranslatePoint(default, header)!.Value.X + 1,
+            "The Reader tabs left the start of the title row.");
         return (header.Bounds.Height, Bar(page).TranslatePoint(default, pane)!.Value.Y,
             page.FindControl<Control>("ReaderTabContent")!.TranslatePoint(default, pane)!.Value.Y);
     }
