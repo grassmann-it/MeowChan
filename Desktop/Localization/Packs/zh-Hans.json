@@ -1624,6 +1624,7 @@
     "preferences.failed": "无法保存显示偏好：{0}",
     "tray.tooltipPaused": "已暂停",
     "tray.tooltipActive": "活动下载：{0}",
+    "tray.clipboardResult": "剪贴板：{0}",
     "admission.added": "已添加",
     "admission.alreadyPresent": "已在关注",
     "admission.invalid": "无效的 URL",

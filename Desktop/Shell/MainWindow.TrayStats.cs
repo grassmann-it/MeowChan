@@ -29,7 +29,8 @@ public partial class MainWindow
             Downloads: TrayDownloadState,
             SetTooltip: tip => { if (_trayIcon != null && _trayIcon.ToolTipText != tip) _trayIcon.ToolTipText = tip; },
             OpenStatistics: () => { RestoreWindow(); ShowStatisticsFromTray(); },
-            Post: action => Dispatcher.UIThread.Post(action)),
+            Post: action => Dispatcher.UIThread.Post(action),
+            ExtraStatus: () => TrayClipboardTooltipStatus()),
             // DBusMenu resets the root layout on property changes and provides no menu lifecycle events.
             // Windows keeps the existing three-line live mode through header bindings, without menu lifecycle events.
             useStatisticsShortcut: OperatingSystem.IsLinux());

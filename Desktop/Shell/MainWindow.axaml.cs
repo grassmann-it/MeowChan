@@ -41,6 +41,8 @@ public partial class MainWindow : Window
     private IDisposable? _trayLogo;
     private TrayIcons? _applicationTrayIcons;
     private NativeMenuItem? _clipboardMenuItem;
+    // The last clean clipboard import from the tray, kept as raw counts so it re-renders in the current language.
+    private TrayMenuModel.TrayClipboardResult? _trayClipboardOutcome;
     // P-083: one held session-bus connection with owner-change signals and a rare control probe while hidden.
     private LinuxTrayHostMonitor? _trayHost;
     private CancellationTokenSource? _trayHostLifetime = new();
@@ -826,14 +828,22 @@ public partial class MainWindow : Window
     // The Downloads empty state offers the same clipboard import as the tray item and the paste shortcut.
     private async void OnEmptyStateImportClick(object? sender, RoutedEventArgs e) => await ImportClipboardAsync();
 
-    private async Task ImportClipboardAsync()
+    private Task ImportClipboardAsync() => ImportClipboardCoreAsync(fromTray: false);
+
+    private Task ImportClipboardFromTrayAsync() => ImportClipboardCoreAsync(fromTray: true);
+
+    private async Task ImportClipboardCoreAsync(bool fromTray)
     {
         if (!_restoreCompleted || _importing || WorkspaceCommandBusy)
         {
             return;
         }
 
-        NavigateWorkspace(WorkspacePage.Downloads);
+        // A tray import into a hidden or minimized window must not silently resize the page: keep the window quiet on a clean
+        // match and only reveal it when the result (empty, rejected, failed, disabled source, opened page) needs to be seen.
+        bool hiddenBefore = fromTray && !TrayWindowShown;
+        if (_trayClipboardOutcome != null) _trayClipboardOutcome = null;
+        if (!hiddenBefore) NavigateWorkspace(WorkspacePage.Downloads);
         _importing = true;
         try
         {
@@ -846,6 +856,40 @@ public partial class MainWindow : Window
             UpdateInteractionState();
             RefreshDownloadsDisabledSourceBar();
         }
+        if (hiddenBefore && !_isClosing) ApplyTrayClipboardOutcome();
+    }
+
+    // Maps the finished import to the tray so a hidden window shows its result in the tooltip and the clipboard entry, or
+    // restores so the user can read a rejection, empty clipboard or error (and does not leave a freshly opened page).
+    private void ApplyTrayClipboardOutcome()
+    {
+        TrayMenuModel.TrayClipboardResult result = new(_admissionAdded, _admissionDuplicate, _admissionRejected,
+            _admissionFailure, _admissionDisabledSourceOffered, _admissionBooruOpened || _admissionArchiveOpened,
+            _admissionBatchCanceled);
+        switch (TrayMenuModel.DecideHiddenAction(result))
+        {
+            case TrayMenuModel.TrayClipboardAction.RestoreToDownloads:
+                _trayClipboardOutcome = null;
+                NavigateWorkspace(WorkspacePage.Downloads);
+                RestoreWindow();
+                break;
+            case TrayMenuModel.TrayClipboardAction.RestoreCurrentPage:
+                _trayClipboardOutcome = null;
+                RestoreWindow();
+                break;
+            default:
+                // A window restored during the import already shows the result itself: keep the tray quiet then.
+                _trayClipboardOutcome = !TrayWindowShown && result.HasCleanMatches ? result : null;
+                RefreshTray();
+                break;
+        }
+    }
+
+    // The localized "2 added" for the tray, or null when the last tray import did not cleanly match anything.
+    private string? TrayClipboardTooltipStatus()
+    {
+        string? outcome = TrayMenuModel.FormatClipboardOutcome(_trayClipboardOutcome);
+        return outcome == null ? null : Texts.T("tray.clipboardResult", outcome);
     }
 
     // P-065: a hidden or minimized window lets PixelBufferRelease drop unleased decoded previews after the configured delay.
@@ -927,7 +971,7 @@ public partial class MainWindow : Window
         folderItem.Click += (sender, e) => OpenDirectory(_config.DownloadPath);
         menu.Items.Add(folderItem);
         _clipboardMenuItem = CreateTrayCommandItem("watch.import-clipboard");
-        _clipboardMenuItem.Click += async (sender, e) => await ImportClipboardAsync();
+        _clipboardMenuItem.Click += async (sender, e) => await ImportClipboardFromTrayAsync();
         menu.Items.Add(_clipboardMenuItem);
         // Pause stays reachable while the window lives in the tray; the entry names the action it will perform.
         _trayPauseItem = new NativeMenuItem();
@@ -963,6 +1007,12 @@ public partial class MainWindow : Window
     {
         // The window hides when the shutdown starts; the tray must not bring back a window whose controls have stopped answering.
         if (_shutdownRunning) return;
+        // A restored window no longer needs the last tray import result in tooltip and menu.
+        if (_trayClipboardOutcome != null)
+        {
+            _trayClipboardOutcome = null;
+            RefreshTray();
+        }
         _trayMinimizeRequest++;
         _trayHost?.StopWatching();
         ShowInTaskbar = true;
@@ -1029,6 +1079,13 @@ public partial class MainWindow : Window
         if (e.Property == WindowStateProperty && !Equals(e.OldValue, e.NewValue)
             && WindowState != WindowState.Minimized && IsVisible)
             _trayMinimizeRequest++;
+        // Any way back to a shown window retires the last tray import result, exactly like the tray's own restore.
+        if ((e.Property == IsVisibleProperty || e.Property == WindowStateProperty)
+            && TrayWindowShown && _trayClipboardOutcome != null)
+        {
+            _trayClipboardOutcome = null;
+            RefreshTray();
+        }
     }
 
     private void DisposeTrayIcon()
@@ -1160,6 +1217,8 @@ public partial class MainWindow : Window
         {
             bool clipboardEnabled = TrayMenuModel.ClipboardEnabled(_restoreCompleted, _importing, WorkspaceCommandBusy);
             if (clipboardItem.IsEnabled != clipboardEnabled) clipboardItem.IsEnabled = clipboardEnabled;
+            string header = TrayMenuModel.ClipboardHeader(TrayMenuModel.FormatClipboardOutcome(_trayClipboardOutcome));
+            if (!Equals(clipboardItem.Header, header)) clipboardItem.Header = header;
         }
         if (_trayUpdateItem is NativeMenuItem updateItem)
         {
