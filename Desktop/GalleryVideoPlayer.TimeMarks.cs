@@ -77,14 +77,20 @@ internal sealed partial class GalleryVideoPlayer
             (position, label, ct) => store.AddVideoMarkAsync(entry, position, label, ct),
             (id, ct) => store.RemoveVideoMarkAsync(entry, id, ct));
 
-        StackPanel addForm = new() { Spacing = 8, IsVisible = addPosition.HasValue, Children = { state.Name, state.Add } };
-        Grid body = new() { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 8, Margin = new Thickness(16, 0, 16, 12) };
+        Grid addForm = new()
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8,
+            IsVisible = addPosition.HasValue, Children = { state.Name, state.Add }
+        };
+        Grid.SetColumn(state.Add, 1);
+        Grid body = new() { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = WorkspaceMetrics.Space8 };
         body.Children.Add(state.List);
         body.Children.Add(state.Empty);
-        StackPanel editor = new() { Spacing = 8, Children = { addForm, state.Pause } };
+        StackPanel editor = new() { Spacing = WorkspaceMetrics.Space8, Children = { addForm, state.Pause } };
         Grid.SetRow(editor, 1);
         body.Children.Add(editor);
-        DialogWindow.Frame(dialog, DialogFrame.Build(null, body, DialogFooter.Build(state.Jump, new Control[] { state.Close, state.Remove, state.Undo }),
+        DialogWindow.Frame(dialog, DialogFrame.Build(null, DialogFrame.Body(body),
+            DialogFooter.Build(state.Jump, new Control[] { state.Close }, leading: new Control[] { state.Remove, state.Undo }),
             DialogFrame.ErrorStrip(state.Error), fillBody: true), modal: true);
         DialogEscape.Attach(dialog, close: () => dialog.Close(null));
 
@@ -157,7 +163,8 @@ internal sealed partial class GalleryVideoPlayer
 
             List = new ListBox { MinHeight = 100 };
             AutomationProperties.SetName(List, Texts.T("gallery.video.timeMarks.list"));
-            Empty = new TextBlock { Text = Texts.T("gallery.video.timeMarks.empty"), IsVisible = false };
+            Empty = WorkspaceEmptyState.Create("GalleryVideoMarksEmpty", Texts.T("gallery.video.timeMarks.empty"));
+            Empty.IsVisible = false;
             Name = new TextBox
             {
                 PlaceholderText = Texts.T("gallery.video.timeMarks.name"),
@@ -200,7 +207,7 @@ internal sealed partial class GalleryVideoPlayer
         }
 
         internal ListBox List { get; }
-        internal TextBlock Empty { get; }
+        internal WorkspaceEmptyState Empty { get; }
         internal TextBox Name { get; }
         internal Button Add { get; }
         internal Button Jump { get; }

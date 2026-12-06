@@ -30,9 +30,10 @@ internal sealed class MediaSizeOverviewWindow : Window
     private readonly TextBlock _formatLabel = Text("MediaSizeFormatLabel");
     private readonly ComboBox _format = new() { Name = "MediaSizeFormat", HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly TextBlock _listLabel = Text("MediaSizeLargestLabel");
-    private readonly ListBox _largest = new() { Name = "MediaSizeLargest", MaxHeight = 260 };
+    private readonly ListBox _largest = new() { Name = "MediaSizeLargest", MinHeight = 96 };
     private readonly SelectableTextBlock _details = new() { Name = "MediaSizeDetails", TextWrapping = TextWrapping.Wrap, Focusable = true };
-    private readonly TextBlock _empty = Text("MediaSizeEmpty");
+    private readonly WorkspaceEmptyState _empty = WorkspaceEmptyState.Create("MediaSizeEmpty", Texts.T("media.sizes.noSizes"),
+        sentenceName: "MediaSizeEmptyText");
 
     private IReadOnlyList<MediaLibraryEntry>? _matches;
     private bool _includeMissing;
@@ -49,9 +50,15 @@ internal sealed class MediaSizeOverviewWindow : Window
         DialogWindow.Configure(this, DialogSize.M, modal: false);
         _totals.Classes.Add("section-title");
         _listLabel.Classes.Add("section-title");
+        _basis.Classes.Add("workspace-help");
+        _status.Classes.Add("workspace-meta");
+        _formatLabel.Classes.Add("workspace-field-label");
+        _totals.Classes.Add("tnum");
         _coverage.Classes.Add("workspace-meta");
+        _coverage.Classes.Add("tnum");
         _aliases.Classes.Add("workspace-meta");
         _details.Classes.Add("workspace-meta");
+        _details.Classes.Add("tnum");
         AutomationProperties.SetAutomationId(this, Name);
         foreach (Control control in new Control[] { _format, _largest, _totals, _coverage, _details, _status })
             AutomationProperties.SetAutomationId(control, control.Name);
@@ -63,14 +70,19 @@ internal sealed class MediaSizeOverviewWindow : Window
             ToolTip.SetTip(text, string.IsNullOrEmpty(value) ? null : value);
             return text;
         });
-        StackPanel body = new()
+        // The ranked list takes the room that is left (and scrolls itself); the summary above and the details below keep their size.
+        StackPanel top = new() { Spacing = WorkspaceMetrics.Space8 };
+        foreach (Control control in new Control[] { _basis, _status, _formatLabel, _format, _totals, _coverage, _aliases, _listLabel })
+            top.Children.Add(control);
+        Grid listHost = new() { Children = { _largest, _empty } };
+        Grid.SetRow(listHost, 1);
+        Grid.SetRow(_details, 2);
+        Grid body = new()
         {
-            Margin = new Thickness(WorkspaceMetrics.SectionInset, 0, WorkspaceMetrics.SectionInset, WorkspaceMetrics.SectionInset),
-            Spacing = WorkspaceMetrics.Space8
+            RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = WorkspaceMetrics.Space8,
+            Children = { top, listHost, _details }
         };
-        foreach (Control control in new Control[] { _basis, _status, _formatLabel, _format, _totals, _coverage, _aliases, _listLabel, _largest, _empty, _details })
-            body.Children.Add(control);
-        DialogWindow.Frame(this, DialogFrame.Build(null, body, footer: null), modal: false);
+        DialogWindow.Frame(this, DialogFrame.Build(null, DialogFrame.Body(body), footer: null, fillBody: true), modal: false);
         DialogEscape.Attach(this);
         _format.SelectionChanged += (_, _) =>
         {
@@ -188,7 +200,7 @@ internal sealed class MediaSizeOverviewWindow : Window
             _format.IsVisible = _formatLabel.IsVisible = _totals.IsVisible = _coverage.IsVisible = _listLabel.IsVisible = model != null;
             _aliases.IsVisible = model?.Formats.Any(row => row.Key.Kind == MediaLibrarySizeFormatKind.Mixed) == true;
             _aliases.Text = Texts.T("media.sizes.aliases");
-            _empty.Text = Texts.T("media.sizes.noSizes");
+            _empty.Show(Texts.T("media.sizes.noSizes"));
             _empty.IsVisible = model != null && _read == null && _ranked.Count == 0;
             _largest.IsVisible = model != null && _ranked.Count > 0;
             int fileIndex = _largest.SelectedIndex;

@@ -181,7 +181,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
     private readonly TextBlock _indexStatus = new()
     {
         Name = "SimilarPhotosIndexStatus",
-        Classes = { "workspace-meta" },
+        Classes = { "workspace-meta", "tnum" },
         TextWrapping = TextWrapping.Wrap
     };
     private readonly ProgressBar _indexProgress = new()
@@ -196,16 +196,8 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
     private readonly TextBlock _summary = new()
     {
         Name = "SimilarPhotosSummary",
+        Classes = { "workspace-meta", "tnum" },
         TextWrapping = TextWrapping.Wrap
-    };
-    private readonly TextBlock _emptyMessage = new()
-    {
-        Name = "SimilarPhotosEmptyMessage",
-        Classes = { "workspace-meta" },
-        TextWrapping = TextWrapping.Wrap,
-        HorizontalAlignment = HorizontalAlignment.Center,
-        TextAlignment = TextAlignment.Center,
-        MaxWidth = 480
     };
     private readonly Button _disabledSettingsButton = new()
     {
@@ -214,13 +206,14 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         HorizontalAlignment = HorizontalAlignment.Center,
         IsVisible = false
     };
-    private readonly StackPanel _emptyPanel;
+    private readonly WorkspaceEmptyState _emptyPanel;
+    // Virtualized: only the rows in view are realized; the list scrolls inside the dialog body (fillBody).
     private readonly ListBox _rowsPanel = new()
     {
         Name = "SimilarPhotosRows",
         ItemsPanel = new FuncTemplate<Panel?>(() => new VirtualizingStackPanel()),
         AutoScrollToSelectedItem = false,
-        Margin = new Thickness(WorkspaceMetrics.Space16, 0, WorkspaceMetrics.Space16, WorkspaceMetrics.Space16)
+        SelectionMode = SelectionMode.Single
     };
     private readonly Button _refreshButton = new() { Name = "SimilarPhotosRefresh" };
     private readonly Button _settingsButton = new() { Name = "SimilarPhotosSettings" };
@@ -270,7 +263,6 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         AutomationProperties.SetAutomationId(_indexProgress, _indexProgress.Name!);
         AutomationProperties.SetAutomationId(_summary, _summary.Name!);
         AutomationProperties.SetLiveSetting(_summary, AutomationLiveSetting.Polite);
-        AutomationProperties.SetAutomationId(_emptyMessage, _emptyMessage.Name!);
         AutomationProperties.SetAutomationId(_disabledSettingsButton, _disabledSettingsButton.Name!);
         AutomationProperties.SetAutomationId(_rowsPanel, _rowsPanel.Name!);
         ScrollViewer.SetHorizontalScrollBarVisibility(_rowsPanel, ScrollBarVisibility.Disabled);
@@ -303,27 +295,19 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         _closeButton.Click += (_, _) => Close();
         _settingsButton.IsVisible = _services.OpenSettings != null;
 
-        _emptyPanel = new StackPanel
-        {
-            Name = "SimilarPhotosEmptyPanel",
-            Spacing = WorkspaceMetrics.Space12,
-            Margin = new Thickness(WorkspaceMetrics.Space16, WorkspaceMetrics.Space16),
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            IsVisible = false,
-            Children = { _emptyMessage, _disabledSettingsButton }
-        };
+        _emptyPanel = WorkspaceEmptyState.Create("SimilarPhotosEmptyPanel", string.Empty, _disabledSettingsButton, "SimilarPhotosEmptyMessage");
+        _emptyPanel.IsVisible = false;
         AutomationProperties.SetAutomationId(_emptyPanel, _emptyPanel.Name!);
+        if (_emptyPanel.Sentence is { } emptySentence) AutomationProperties.SetAutomationId(emptySentence, "SimilarPhotosEmptyMessage");
 
         StackPanel header = new()
         {
             Spacing = WorkspaceMetrics.Space4,
             Children = { _indexStatus, _indexProgress, _summary }
         };
-        Grid body = new()
-        {
-            Children = { _rowsPanel, _emptyPanel }
-        };
+        // The list and the empty state share the one body cell: the state shows only while the list has no rows.
+        Grid listHost = new() { Children = { _rowsPanel, _emptyPanel } };
+        Control body = DialogFrame.Body(listHost);
         List<Control> leading = new() { _refreshButton };
         if (_services.OpenSettings != null) leading.Add(_settingsButton);
         Control footer = DialogFooter.Build(_closeButton, status: _actionStatus, leading: leading);
@@ -824,9 +808,9 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
             case SimilarPhotosViewState.Ready when _lastResult is { } ready:
                 _indexStatus.Text = SimilarPhotoFormatting.IndexStatusText(PhotoHashSearchStatus.Ready, ready.IndexedCount, ready.EligibleCount);
                 _summary.Text = SimilarPhotoFormatting.ResultSummaryText(PhotoHashSearchStatus.Ready, _items.Length);
-                _summary.IsVisible = !string.IsNullOrEmpty(_summary.Text);
+                _summary.IsVisible = _rows.Count > 0 && !string.IsNullOrEmpty(_summary.Text);
                 _indexProgress.IsVisible = false;
-                _emptyMessage.Text = Texts.T("phash.results.empty");
+                SetEmptyText(Texts.T("phash.results.empty"));
                 _disabledSettingsButton.IsVisible = false;
                 _emptyPanel.IsVisible = _items.Length == 0;
                 break;
@@ -834,13 +818,13 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
             case SimilarPhotosViewState.Indexing when _lastResult is { } indexing:
                 _indexStatus.Text = SimilarPhotoFormatting.IndexStatusText(PhotoHashSearchStatus.Indexing, indexing.IndexedCount, indexing.EligibleCount);
                 _summary.Text = SimilarPhotoFormatting.ResultSummaryText(PhotoHashSearchStatus.Indexing, _items.Length);
-                _summary.IsVisible = !string.IsNullOrEmpty(_summary.Text);
+                _summary.IsVisible = _rows.Count > 0 && !string.IsNullOrEmpty(_summary.Text);
                 int total = indexing.EligibleCount + (indexing.VideoPosters?.WithPoster ?? 0);
                 int indexed = indexing.IndexedCount + (indexing.VideoPosters?.Indexed ?? 0);
                 _indexProgress.Maximum = Math.Max(1, total);
                 _indexProgress.Value = Math.Clamp(indexed, 0, Math.Max(1, total));
                 _indexProgress.IsVisible = total > 0;
-                _emptyMessage.Text = Texts.T("phash.results.indexingEmpty");
+                SetEmptyText(Texts.T("phash.results.indexingEmpty"));
                 _disabledSettingsButton.IsVisible = false;
                 _emptyPanel.IsVisible = _items.Length == 0;
                 break;
@@ -850,7 +834,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
                 _summary.Text = string.Empty;
                 _summary.IsVisible = false;
                 _indexProgress.IsVisible = false;
-                _emptyMessage.Text = Texts.T("phash.results.disabledHint");
+                SetEmptyText(Texts.T("phash.results.disabledHint"));
                 _disabledSettingsButton.IsVisible = _services.OpenSettings != null;
                 _emptyPanel.IsVisible = true;
                 break;
@@ -860,7 +844,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
                 _summary.Text = string.Empty;
                 _summary.IsVisible = false;
                 _indexProgress.IsVisible = false;
-                _emptyMessage.Text = Texts.T("phash.status.sourceUnavailable");
+                SetEmptyText(Texts.T("phash.status.sourceUnavailable"));
                 _disabledSettingsButton.IsVisible = false;
                 _emptyPanel.IsVisible = true;
                 break;
@@ -881,7 +865,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
                 _summary.Text = string.Empty;
                 _summary.IsVisible = false;
                 _indexProgress.IsVisible = false;
-                _emptyMessage.Text = Texts.T("phash.status.indexUnavailable");
+                SetEmptyText(Texts.T("phash.status.indexUnavailable"));
                 _disabledSettingsButton.IsVisible = false;
                 _emptyPanel.IsVisible = true;
                 break;
@@ -891,7 +875,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
                 _summary.Text = string.Empty;
                 _summary.IsVisible = false;
                 _indexProgress.IsVisible = false;
-                _emptyMessage.Text = Texts.T("phash.status.withdrawn");
+                SetEmptyText(Texts.T("phash.status.withdrawn"));
                 _disabledSettingsButton.IsVisible = false;
                 _emptyPanel.IsVisible = true;
                 break;
@@ -901,7 +885,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
                 _summary.Text = string.Empty;
                 _summary.IsVisible = false;
                 _indexProgress.IsVisible = false;
-                _emptyMessage.Text = Texts.T("phash.status.failed");
+                SetEmptyText(Texts.T("phash.status.failed"));
                 _disabledSettingsButton.IsVisible = false;
                 _emptyPanel.IsVisible = true;
                 break;
@@ -909,6 +893,8 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         if (_lastResult?.VideoPosters is { } coverage)
             _indexStatus.Text += "\n" + Texts.T("phash.status.videoCoverage", coverage.Indexed, coverage.WithPoster, coverage.WithoutPoster);
     }
+
+    private void SetEmptyText(string text) => _emptyPanel.Show(text, _disabledSettingsButton);
 
     private void ClearRows()
     {
@@ -1013,8 +999,8 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         private readonly TextBlock _where = new() { Name = "SimilarPhotoWhere", Classes = { "section-title" }, TextWrapping = TextWrapping.Wrap };
         private readonly TextBlock _file = new() { Name = "SimilarPhotoFile", Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap };
         private readonly TextBlock _metrics = new() { Name = "SimilarPhotoMetrics", Classes = { "workspace-meta", "tnum" }, TextWrapping = TextWrapping.Wrap };
-        private readonly TextBlock _distance = new() { Name = "SimilarPhotoDistance", Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap };
-        private readonly TextBlock _occurrences = new() { Name = "SimilarPhotoOccurrences", Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap };
+        private readonly TextBlock _distance = new() { Name = "SimilarPhotoDistance", Classes = { "workspace-meta", "tnum" }, TextWrapping = TextWrapping.Wrap };
+        private readonly TextBlock _occurrences = new() { Name = "SimilarPhotoOccurrences", Classes = { "workspace-meta", "tnum" }, TextWrapping = TextWrapping.Wrap };
         private readonly Button _openButton = new() { Name = "SimilarPhotoOpen" };
         private readonly Button _compareButton = new() { Name = "SimilarPhotoCompare" };
         private readonly Button _threadButton = new() { Name = "SimilarPhotoShowInThread" };

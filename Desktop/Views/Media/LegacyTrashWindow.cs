@@ -35,7 +35,8 @@ internal sealed class LegacyTrashWindow : Window, IDisposable
 
     private readonly Actions _actions;
     private readonly CancellationTokenSource _lifetime = new();
-    private readonly ListBox _entries = new() { MaxHeight = 208 };
+    private readonly ListBox _entries = new() { MinHeight = 96 };
+    private readonly Border _detailCard = new() { IsVisible = false, Classes = { "dialog-section-card" } };
     private readonly StackPanel _details = new() { Spacing = WorkspaceMetrics.Space8 };
     private readonly Expander _recoveryDetails = new()
     {
@@ -49,10 +50,10 @@ internal sealed class LegacyTrashWindow : Window, IDisposable
     private readonly TextBlock _error = Line("LegacyTrashError");
     private readonly Button _refresh = IconButtons.WithText(Button("LegacyTrashRefresh", "legacyTrash.refresh"), "refresh-cw");
     private readonly Button _recheck = IconButtons.WithText(Button("LegacyTrashRecheck", "legacyTrash.recheck"), "refresh-cw");
-    private readonly Button _return = IconButtons.WithText(Button("LegacyTrashReturn", "legacyTrash.returnChoose"), "corner-up-left");
+    private readonly Button _return = Button("LegacyTrashReturn", "legacyTrash.returnChoose");
     private readonly Button _release = IconButtons.WithText(Button("LegacyTrashRelease", "legacyTrash.releaseCheck"), "minus");
     private readonly Button _restore = IconButtons.WithText(Button("LegacyTrashRestore", "legacyTrash.restore"), "rotate-ccw");
-    private readonly Button _emptyBin = IconButtons.WithText(Button("LegacyTrashPurge", "legacyTrash.emptyBin"), "x-circle");
+    private readonly Button _emptyBin = Button("LegacyTrashPurge", "legacyTrash.emptyBin");
     private readonly Button _close = Button("LegacyTrashClose", "action.close");
     private IReadOnlyList<LegacyTrashEntry> _shown = [];
     private int _hidden;
@@ -107,14 +108,24 @@ internal sealed class LegacyTrashWindow : Window, IDisposable
             LineSpacing = WorkspaceMetrics.Space8,
             Children = { _return, _recheck, _restore, _release }
         };
-        var body = new StackPanel
+        // The entry list takes all the room that is left and grows with the window; the details and the actions of the
+        // selected entry stand below it on one quiet card (no list that shrinks when an entry is selected).
+        _detailCard.Child = new StackPanel
         {
-            Margin = new Thickness(WorkspaceMetrics.SectionInset, 0, WorkspaceMetrics.SectionInset, WorkspaceMetrics.SectionInset),
             Spacing = WorkspaceMetrics.Space12,
-            Children = { _emptyState, _hiddenNotice, _entries, _details, entryActions, _recoveryDetails, _purgeUnavailable }
+            Children = { _details, entryActions, _recoveryDetails, _purgeUnavailable }
         };
-        DialogWindow.Frame(this, DialogFrame.Build(null, body, DialogFooter.Build(
-            _close, status: _status, statusAbove: true, leading: [_refresh, _emptyBin]), _error), modal: true);
+        Grid listHost = new() { Children = { _entries, _emptyState } };
+        Grid.SetRow(listHost, 1);
+        Grid.SetRow(_detailCard, 2);
+        Grid body = new()
+        {
+            RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = WorkspaceMetrics.Space12,
+            Children = { _hiddenNotice, listHost, _detailCard }
+        };
+        DialogWindow.Frame(this, DialogFrame.Build(null, DialogFrame.Body(body), DialogFooter.Build(
+            _close, status: _status, statusAbove: true, leading: [_refresh, _emptyBin]), DialogFrame.ErrorStrip(_error),
+            fillBody: true), modal: true);
         DialogEscape.Attach(this, isBusy: () => _busy);
         Opened += (_, _) =>
         {
@@ -137,7 +148,6 @@ internal sealed class LegacyTrashWindow : Window, IDisposable
         _recoveryDetails.Content = null;
         _recoveryDetails.IsExpanded = false;
         _recoveryDetails.IsVisible = false;
-        _entries.MaxHeight = entry is { CanReturn: true } ? 104 : 208;
         _entries.IsVisible = _shown.Count > 0;
         bool empty = _loaded && _shown.Count == 0 && _hidden == 0;
         _emptyState.IsVisible = empty;
@@ -154,6 +164,7 @@ internal sealed class LegacyTrashWindow : Window, IDisposable
             else
                 RenderRecoveryDetails(entry);
         }
+        _detailCard.IsVisible = entry != null || _purgeUnavailable.IsVisible;
         UpdateActions();
     }
 
