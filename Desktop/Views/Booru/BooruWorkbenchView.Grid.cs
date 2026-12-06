@@ -154,12 +154,9 @@ internal sealed partial class BooruWorkbenchView
     private readonly ToggleButton _sizeMedium = new() { Name = "BooruTileMedium", Classes = { "segment" } };
     private readonly ToggleButton _sizeLarge = new() { Name = "BooruTileLarge", Classes = { "segment", "segment-last" } };
     private readonly StackPanel _sizeGroup = new() { Name = "BooruTileSize", Orientation = Orientation.Horizontal };
-    private readonly WrapPanel _viewBar = new() { Name = "BooruViewBar", ItemSpacing = WorkspaceMetrics.Space8, LineSpacing = WorkspaceMetrics.Space4, HorizontalAlignment = HorizontalAlignment.Right, IsVisible = false };
-    private readonly ComboBox _loadFilter = new()
+    private readonly StackPanel _viewBar = new()
     {
-        Name = "BooruLoadFilter",
-        VerticalAlignment = VerticalAlignment.Center,
-        SelectionBoxItemTemplate = new FuncDataTemplate<object>((value, _) => new TrimTipTextBlock { Text = value?.ToString() })
+        Name = "BooruViewBar", Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space8, IsVisible = false
     };
     private BooruResultView _resultView = BooruResultView.List;
     private MediaTileSize _tileSize = MediaTileSize.Medium;
@@ -233,7 +230,7 @@ internal sealed partial class BooruWorkbenchView
         return true;
     }
 
-    private WrapPanel BuildResultViewBar()
+    private void BuildResultViewBar()
     {
         _sizeGroup.Children.Add(_sizeSmall);
         _sizeGroup.Children.Add(_sizeMedium);
@@ -245,41 +242,38 @@ internal sealed partial class BooruWorkbenchView
         {
             if (!_syncingView) SetResultView(_viewToggle.SelectedIndex switch { 1 => BooruResultView.Grid, 2 => BooruResultView.Gallery, _ => BooruResultView.List }, save: true);
         };
-        AutomationProperties.SetAutomationId(_loadFilter, _loadFilter.Name);
-        _loadFilter.SelectionChanged += (_, _) =>
+        _viewBar.Children.AddRange([_sizeGroup, _viewToggle, _panelSlot]);
+        _panelSlot.Children.AddRange([_mediaToggle, _tagsToggle]);
+        foreach ((ToggleButton button, ToolbarLabel label, _) in ResultSegments())
         {
-            if (!_applying && _loadFilter.SelectedIndex >= 0)
-                _model.Search.SetLoadFilter((BooruLoadFilter)_loadFilter.SelectedIndex);
-        };
-        _viewBar.Children.Add(_downloadPage);
-        _viewBar.Children.Add(_loadFilter);
-        _viewBar.Children.Add(_sizeGroup);
-        _viewBar.Children.Add(_viewToggle);
-        _viewBar.Children.Add(_mediaToggle);
-        return _viewBar;
+            button.Content = label;
+            button.Padding = default;
+            button.MinWidth = button.MinHeight = 0;
+            button[!HeightProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension(WorkspaceTokens.SizeControl);
+        }
     }
 
     private void RenderResultViewBar(BooruSearchView view)
     {
         _viewBar.IsVisible = view.Rows.Any() || _pager.IsVisible;
-        _loadFilter.IsVisible = view.Status is BooruSearchStatus.Results or BooruSearchStatus.Empty;
-        string filterName = Texts.T("booru.ui.loadFilter.name");
-        AutomationProperties.SetName(_loadFilter, filterName);
-        ToolTip.SetTip(_loadFilter, filterName);
-        string all = Texts.T("booru.ui.loadFilter.all");
-        if (_loadFilter.ItemsSource is not string[] items || items[0] != all
-            || items[1] != Texts.T("booru.ui.loadFilter.toLoad") || items[2] != Texts.T("booru.ui.loadFilter.saved"))
-            _loadFilter.ItemsSource = new[] { all, Texts.T("booru.ui.loadFilter.toLoad"), Texts.T("booru.ui.loadFilter.saved") };
-        if (_loadFilter.SelectedIndex != (int)view.LoadFilter) _loadFilter.SelectedIndex = (int)view.LoadFilter;
-        _viewToggle.SetIconItem(0, "list", Texts.T("tagging.page.view.list"), Texts.T("booru.ui.view.listHint"));
-        _viewToggle.SetIconItem(1, "grid", Texts.T("tagging.page.view.grid"), Texts.T("booru.ui.view.gridHint"));
-        _viewToggle.SetIconItem(2, "image", Texts.T("booru.gallery.name"), Texts.T("booru.gallery.hint"));
+        foreach ((ToggleButton button, ToolbarLabel content, string key) in ResultSegments())
+        {
+            string label = Texts.T(key);
+            string hint = Texts.T(button == _viewToggle.First ? "booru.ui.view.listHint"
+                : button == _viewToggle.Second ? "booru.ui.view.gridHint" : "booru.gallery.hint");
+            content.Text = label;
+            AutomationProperties.SetName(button, label);
+            ToolTip.SetTip(button, label + " · " + hint);
+            AutomationProperties.SetHelpText(button, hint);
+        }
         AutomationProperties.SetName(_viewToggle, Texts.T("tagging.page.view"));
         AutomationProperties.SetName(_sizeGroup, Texts.T("booru.ui.tile.sizeName"));
         Describe(_sizeSmall, "S", "media.layout.size.small");
         Describe(_sizeMedium, "M", "media.layout.size.medium");
         Describe(_sizeLarge, "L", "media.layout.size.large");
-        _sizeGroup.IsVisible = _resultView == BooruResultView.Grid;
+        _sizeGroup.IsVisible = _resultView == BooruResultView.Grid && !_compactTileSizes;
+        _resultScroll.VerticalScrollBarVisibility = _resultView == BooruResultView.Gallery
+            ? ScrollBarVisibility.Hidden : ScrollBarVisibility.Auto;
         SyncViewBar();
 
         // The letters S, M and L are the size marks themselves (the same in every language); the words are the tooltip and the accessible name.

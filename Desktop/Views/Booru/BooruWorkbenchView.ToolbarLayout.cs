@@ -30,9 +30,9 @@ internal sealed partial class BooruWorkbenchView
     {
         _tabs.Classes.Add("booru-page-tabs");
         _tabs.ClipToBounds = true;
-        DockPanel tabs = new() { Name = "BooruHeaderTabs", LastChildFill = true, HorizontalAlignment = HorizontalAlignment.Left };
-        DockPanel.SetDock(_newTabButton, Dock.Right);
-        tabs.Children.AddRange([_newTabButton, _tabs]);
+        Grid tabs = new() { Name = "BooruHeaderTabs", ColumnDefinitions = new("*,Auto"), HorizontalAlignment = HorizontalAlignment.Left };
+        Grid.SetColumn(_newTabButton, 1);
+        tabs.Children.AddRange([_tabs, _newTabButton]);
         _searchHead.ColumnDefinitions = new("0,0,*,0,0");
         AutomationProperties.SetAutomationId(_searchHead, _searchHead.Name);
         _sourcePicker.HorizontalAlignment = HorizontalAlignment.Stretch;
@@ -53,14 +53,21 @@ internal sealed partial class BooruWorkbenchView
         _previewPrivacyButton.Classes.Add("toolbar-toggle");
         _submit.Content = _submitLabel;
         _cancel.Content = _cancelLabel;
-        _searchOverflow.Content = _filterLabel;
+        _searchOverflow.Content = new Panel { Children = { _filterLabel, _filterMark } };
+        _searchOverflow.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        _searchOverflow.VerticalContentAlignment = VerticalAlignment.Stretch;
         foreach (TemplatedControl control in new TemplatedControl[]
                  { _sourcePicker, _mode, _input, _submit, _cancel, _searchOverflow,
                      _openWatchers, _previewPrivacyButton, _more, _searchHelp, _newTabButton })
         {
             control[!HeightProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeControl);
             // Controls with fixed slots take their horizontal padding from the slot.
-            if (control is Button button) button.Padding = default;
+            control.MinHeight = 0;
+            if (control is Button button)
+            {
+                button.Padding = default;
+                button.MinWidth = 0;
+            }
         }
         _pageActions.Children.AddRange([_openWatchers, _previewPrivacyButton, _more, _searchHelp]);
         return new SearchHeaderLayout(this, tabs);
@@ -73,13 +80,15 @@ internal sealed partial class BooruWorkbenchView
             TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center
         };
 
-        internal ToolbarLabel(string icon, int iconSize = 16)
+        internal ToolbarLabel(string icon, int iconSize = 16, bool iconAfterLabel = false)
         {
-            ColumnDefinitions = new("Auto,*");
+            ColumnDefinitions = iconAfterLabel ? new("*,Auto") : new("Auto,*");
             VerticalAlignment = VerticalAlignment.Center;
             HorizontalAlignment = HorizontalAlignment.Center;
             Icon = CommandBindings.ButtonIcon(icon, iconSize, _label, byKey: true);
-            Grid.SetColumn(_label, 1);
+            Grid.SetColumn(Icon, iconAfterLabel ? 1 : 0);
+            Grid.SetColumn(_label, iconAfterLabel ? 0 : 1);
+            ColumnSpacing = ToolbarGap;
             AutomationProperties.SetAccessibilityView(_label, AccessibilityView.Raw);
             Children.Add(_label);
         }
@@ -118,12 +127,12 @@ internal sealed partial class BooruWorkbenchView
     private sealed class SearchHeaderLayout : Panel
     {
         private readonly BooruWorkbenchView _view;
-        private readonly DockPanel _tabs;
+        private readonly Grid _tabs;
         private int _tier = -1;
         private double _tabsWidth, _searchWidth, _searchX, _height;
         private bool _wrap;
 
-        internal SearchHeaderLayout(BooruWorkbenchView view, DockPanel tabs)
+        internal SearchHeaderLayout(BooruWorkbenchView view, Grid tabs)
         {
             Name = "BooruPageToolbar";
             (_view, _tabs) = (view, tabs);
@@ -149,16 +158,15 @@ internal sealed partial class BooruWorkbenchView
             _view._pageActions.Measure(Size.Infinity);
 
             bool search = _view._searchHead.IsVisible;
-            double actionBudget = _tier == 1 ? 284 : _tier >= 2 ? 148 : 336;
+            double actionBudget = _tier == 0 ? 336 : _tier == 1 ? 284 : 148;
             double actions = _view._pageActions.DesiredSize.Width;
             double desiredTabs = width <= 1256 ? 140 + (width - 776) / 6 : 220 + (width - 1256) * 132 / 640;
             _tabsWidth = Math.Clamp(desiredTabs, 108, 352);
-            bool compact = _tier >= 2;
+            bool compact = _tier == 3;
             double source = !_view._sourcePicker.IsVisible ? 0 : _tier == 0 ? 168 : compact ? 96 : 144;
             double mode = _tier == 0 ? 136 : 0;
-            double submit = compact ? _height : Math.Clamp(
-                Math.Max(_view._submitLabel.NaturalWidth(_height), _view._cancelLabel.NaturalWidth(_height)), 80, 120);
-            double filter = compact ? _height : Math.Clamp(_view._filterLabel.NaturalWidth(_height), 96, 116);
+            double submit = compact ? _height : 80;
+            double filter = compact ? _height : 96;
             double gaps = ToolbarGap * (2 + (source > 0 ? 1 : 0) + (mode > 0 ? 1 : 0));
             double minSearch = source + mode + submit + filter + gaps + MinimumQueryWidth;
             double gap = _tier == 0 ? 0 : ToolbarGroupGap;
@@ -206,11 +214,99 @@ internal sealed partial class BooruWorkbenchView
 
         protected override Size ArrangeOverride(Size finalSize)
         {
-            _view._title.Arrange(new Rect(finalSize.Width, 0));
+            _view._title.Arrange(new Rect(new Size(finalSize.Width, 0)));
             _tabs.Arrange(new Rect(0, 0, _tabsWidth, _height));
             double actions = _view._pageActions.DesiredSize.Width;
             _view._pageActions.Arrange(new Rect(Math.Max(0, finalSize.Width - actions), 0, actions, _height));
             _view._searchHead.Arrange(new Rect(_searchX, _wrap ? _height + WorkspaceTokens.Space(8) : 0, _searchWidth, _height));
+            return finalSize;
+        }
+    }
+
+    private readonly Panel _panelSlot = new() { Name = "BooruResultPanelSlot" };
+    private readonly ToolbarLabel _listLabel = new("list");
+    private readonly ToolbarLabel _gridLabel = new("grid");
+    private readonly ToolbarLabel _galleryLabel = new("image");
+    private bool _compactResults;
+    private bool _compactTileSizes;
+
+    private (ToggleButton Button, ToolbarLabel Label, string Key)[] ResultSegments() =>
+        [(_viewToggle.First, _listLabel, "tagging.page.view.list"),
+         (_viewToggle.Second, _gridLabel, "tagging.page.view.grid"),
+         (_viewToggle.Third, _galleryLabel, "booru.gallery.name")];
+
+    private sealed class ResultsToolbarLayout : Panel
+    {
+        private readonly BooruWorkbenchView _view;
+        private readonly WrapPanel _leading;
+        private int _tier = -1;
+        private bool _wrap;
+        private double _height;
+
+        internal ResultsToolbarLayout(BooruWorkbenchView view, WrapPanel leading)
+        {
+            Name = "BooruResultTools";
+            (_view, _leading) = (view, leading);
+            Children.AddRange([leading, view._viewBar]);
+        }
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            bool visible = _view._pager.IsVisible || _view._viewBar.IsVisible;
+            double width = double.IsFinite(availableSize.Width) ? availableSize.Width : 1256;
+            if (!visible) return new Size(width, 0);
+
+            _view._position.Measure(Size.Infinity);
+            _view._viewToggle.First.Measure(Size.Infinity);
+            _height = Math.Max(_view._position.DesiredSize.Height, _view._viewToggle.First.DesiredSize.Height);
+            if (_height <= 0) _height = 32;
+            var segments = _view.ResultSegments();
+            double[] labelWidths = Array.ConvertAll(segments, item => Math.Clamp(item.Label.NaturalWidth(_height), 92, 130));
+            double tagsWidth = _view._tagsToggle.IsVisible ? Math.Clamp(_view._tagsLabel.NaturalWidth(_height), 92, 134) : 0;
+            double panelWidth = _view._mediaToggle.IsVisible ? _height : tagsWidth;
+            double leadingWidth = (_view._pager.IsVisible ? 268 : 0) + (_view._gallerySplit.IsVisible ? 204 + ToolbarGroupGap : 0);
+            double trailingWidth = 0;
+            foreach (double labelWidth in labelWidths) trailingWidth += labelWidth;
+            if (panelWidth > 0) trailingWidth += panelWidth + WorkspaceTokens.Space(8);
+            _tier = ToolbarLabelTiers.Resolve(width, _tier, [Math.Max(868, leadingWidth + trailingWidth + ToolbarGroupGap)]);
+            bool compact = _tier != 0;
+            _view._compactResults = compact;
+            _view._compactTileSizes = width < 536;
+            _view._sizeGroup.IsVisible = _view._resultView == BooruResultView.Grid && !_view._compactTileSizes;
+            _view._panelSlot.IsVisible = panelWidth > 0;
+            _view._tagsLabel.ShowLabel = !compact;
+            _view._tagsToggle.Width = compact ? _height : Math.Max(_height, tagsWidth);
+            _view._previous.Width = _view._next.Width = _height;
+            _view._pager.ColumnSpacing = ToolbarGap;
+            _view._position.Width = (compact ? 184 : 268) - 2 * (_height + ToolbarGap);
+            _view._positionLabel.Icon.Width = _view._positionLabel.Icon.Height = _height <= 28 ? 12 : 14;
+            _view._gallery.DownloadButton.Width = (compact ? 132 : 204) - _height + 1;
+            _view._gallery.DownloadButton.Padding = new Thickness(WorkspaceTokens.Space(4), 0);
+            _view.RenderResultPosition(_view._model.Search.View, compact);
+            if (_view._gallery.CurrentPostId is { } id && _view.CurrentGalleryTarget(id) is { } target
+                && _view._model.Search.ResultRow(target) is { } row)
+                _view.RenderDownloadLabel(row, compact);
+            for (int i = 0; i < segments.Length; i++)
+            {
+                segments[i].Label.ShowLabel = !compact;
+                segments[i].Button.Width = compact ? _height : labelWidths[i];
+            }
+
+            _leading.Measure(new Size(width, double.PositiveInfinity));
+            _view._viewBar.Measure(new Size(width, _height));
+            _wrap = _leading.DesiredSize.Width > 0 && _view._viewBar.DesiredSize.Width > 0
+                && (_leading.DesiredSize.Height > _height
+                    || width < _leading.DesiredSize.Width + _view._viewBar.DesiredSize.Width + ToolbarGroupGap);
+            double resultHeight = Math.Max(_height, _leading.DesiredSize.Height);
+            return new Size(width, _wrap ? resultHeight + _height + WorkspaceTokens.Space(8) : resultHeight);
+        }
+
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            _leading.Arrange(new Rect(0, 0, Math.Min(_leading.DesiredSize.Width, finalSize.Width), _leading.DesiredSize.Height));
+            double trailing = Math.Min(_view._viewBar.DesiredSize.Width, finalSize.Width);
+            _view._viewBar.Arrange(new Rect(finalSize.Width - trailing,
+                _wrap ? Math.Max(_height, _leading.DesiredSize.Height) + WorkspaceTokens.Space(8) : 0, trailing, _height));
             return finalSize;
         }
     }

@@ -18,7 +18,7 @@ namespace MeowChan.Desktop.Booru;
 /// </summary>
 internal sealed partial class BooruWorkbenchView
 {
-    private readonly BooruGalleryPanel _gallery = new();
+    private readonly BooruGalleryPanel _gallery = new(inline: true);
     private readonly ScrollViewer _resultScroll = new()
     {
         Name = "BooruResultScroll", HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
@@ -93,7 +93,8 @@ internal sealed partial class BooruWorkbenchView
         GalleryTimeoutSeconds?.Invoke());
 
     private BooruResultTarget? CurrentGalleryTarget(string postId) =>
-        !_closed && IsSearchItem(_tabs.SelectedItem) && _gallery.TargetFor(postId) is { } target
+        IsCurrentSearchSurface() && _resultView == BooruResultView.Gallery
+            && _gallery.TargetFor(postId) is { } target
             && _model.Search.ResultRow(target) is not null ? target : null;
 
     private async Task DownloadOriginalAsync(BooruResultTarget target)
@@ -107,8 +108,7 @@ internal sealed partial class BooruWorkbenchView
     private void UpdateGalleryStageHeight()
     {
         if (_resultView != BooruResultView.Gallery || !ReferenceEquals(_gallery.Parent, _results)) return;
-        double galleryChrome = _gallery.Bounds.Height - _gallery.Stage.Bounds.Height;
-        _gallery.StageHeight = _resultScroll.Viewport.Height - galleryChrome;
+        _gallery.StageHeight = _resultScroll.Viewport.Height - _gallery.StageChromeHeight;
     }
 
     // ---- cursor ---------------------------------------------------------------------------------------------
@@ -198,7 +198,12 @@ internal sealed partial class BooruWorkbenchView
         if (_bitmapsHidden) return;
         BooruSearchView visible = view with { Rows = view.VisibleRows };
         _gallery.Show(visible, ResolveGalleryPost(visible), requestSample);
-        if (!_applying) RenderSearchNotice(view, visible.Rows);
+        if (!_applying)
+        {
+            RenderPager(view);
+            RenderGalleryActions(view);
+            RenderSearchNotice(view, visible.Rows);
+        }
     }
 
     /// <summary>Builds the gallery view of <paramref name="view"/>: the one persistent panel, put under the results host once and then only updated.</summary>

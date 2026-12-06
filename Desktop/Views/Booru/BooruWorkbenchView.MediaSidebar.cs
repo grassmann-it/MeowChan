@@ -24,7 +24,7 @@ internal sealed partial class BooruWorkbenchView
     private const double SidebarPageMinimum = SidebarHitsMinimum + SidebarGap + Config.MediaPanelWidthDefault;
 
     private readonly BooruMediaSidebar _mediaSidebar = new();
-    private readonly ToggleButton _mediaToggle = new() { Name = "BooruMediaToggle", Focusable = false, IsTabStop = false };
+    private readonly ToggleButton _mediaToggle = new() { Name = "BooruMediaToggle" };
     private readonly List<Button> _sidebarWorkViewButtons = new();
     private readonly List<ContextMenuHost> _sidebarTagMenus = new();
     private readonly List<(Button Button, ChipOutline Outline, BooruTag Tag, string Category)> _sidebarTags = new();
@@ -103,10 +103,7 @@ internal sealed partial class BooruWorkbenchView
             if (!_closed) RenderMediaSidebar(_model.Search.View);
         };
         _mediaToggle.Click += (_, _) => ToggleMediaSidebar();
-        _sidebarViewMenu = new ContextMenuHost(_viewBar, () => _mediaToggle.IsVisible
-            ? new ContextMenuBuilder().Check("booru.sidebar.toggle", Texts.T("media.layout.panel"), _mediaSidebarOpen,
-                ToggleMediaSidebar, icon: "panel-right")
-            : null, resolveOrigin: () => _viewToggle);
+        _sidebarViewMenu = new ContextMenuHost(_viewBar, ComposeViewOptions, resolveOrigin: () => _viewToggle);
         _mediaSidebar.Close.Click += (_, _) => SetMediaSidebarOpen(open: false, returnFocus: true);
         KeyDown += OnMediaSidebarKeyDown;
         _mediaSidebar.KeyDown += (_, e) =>
@@ -153,6 +150,25 @@ internal sealed partial class BooruWorkbenchView
         return SidebarResultIsCurrent(result) ? result : null;
     }
 
+    private ContextMenuBuilder? ComposeViewOptions()
+    {
+        if (!IsCurrentSearchSurface()) return null;
+        ContextMenuBuilder menu = new();
+        if (_mediaToggle.IsVisible)
+            menu.Check("booru.sidebar.toggle", Texts.T("media.layout.panel"), _mediaSidebarOpen,
+                ToggleMediaSidebar, icon: "panel-right");
+        if (_resultView == BooruResultView.Grid)
+        {
+            SearchMenuTarget target = CaptureSearchMenuTarget();
+            menu.Section().GroupHeading("booru.tiles.heading", Texts.T("booru.ui.tile.sizeName"));
+            foreach ((MediaTileSize size, string key) in new[]
+                     { (MediaTileSize.Small, "small"), (MediaTileSize.Medium, "medium"), (MediaTileSize.Large, "large") })
+                menu.Radio("BooruTileSize", "booru.tiles." + key, Texts.T("media.layout.size." + key), size == _tileSize,
+                    () => { if (IsCurrentSearchMenuTarget(target) && _resultView == BooruResultView.Grid) ChooseTileSize(size); });
+        }
+        return menu;
+    }
+
     private void RefreshSidebarFacts()
     {
         if (!_closed && _savingSidebarFacts == 0 && (MediaSidebarSettings?.CurrentConfig() ?? _listProfile) is { } config)
@@ -169,6 +185,14 @@ internal sealed partial class BooruWorkbenchView
         {
             e.Handled = true;
             TryRunFindSimilar(similarTarget);
+            return;
+        }
+        if (_tagsToggle.IsEffectivelyVisible && bindings.Matches(e, "media.panel.toggle", "booru"))
+        {
+            if (CaptureGalleryMenuTarget() is null) return;
+            e.Handled = true;
+            _gallery.ToggleSourceTags();
+            RenderGalleryActions(_model.Search.View);
             return;
         }
         if (!_mediaToggle.IsEffectivelyVisible) return;

@@ -1971,6 +1971,11 @@
         <Setter Property="HorizontalContentAlignment" Value="Center" /><Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Body}" /><Setter Property="FontWeight" Value="Normal" />
     </Style>
+    <Style Selector="Button.split-main.primary">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Accent}" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.OnAccent}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
+    </Style>
     <Style Selector="Button.split-main, ToggleButton.split-main"><Setter Property="Padding" Value="10,0" /><Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.ControlStart}" /></Style>
     <Style Selector="Button.split-menu">
         <Setter Property="Width" Value="{DynamicResource Workspace.Size.Control}" /><Setter Property="MinWidth" Value="0" /><Setter Property="Padding" Value="0" />
@@ -2753,9 +2758,6 @@
     <!-- The Booru toolbar measures these text actions to decide when they enter the overflow menu. -->
     <Style Selector="Button.booru-search-action">
         <Setter Property="Padding" Value="{DynamicResource Workspace.Inset.Button}" />
-    </Style>
-    <Style Selector="Button.booru-search-compact">
-        <Setter Property="Padding" Value="6,5" />
     </Style>
     <Style Selector="ursa|ToolBar > SplitButton:not(:in-overflow)">
         <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" />

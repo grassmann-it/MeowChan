@@ -96,6 +96,7 @@ internal sealed partial class BooruWorkbenchView
     {
         Body.IsEnabled = Header.IsEnabled = !restoring;
         if (restoring) DismissSearchPopups();
+        else Render(force: false);
     }
 
     internal void RestoreSearchTabs(BooruSearchTabState state, int tabLimit, int resultLimit)
@@ -199,15 +200,11 @@ internal sealed partial class BooruWorkbenchView
 
     private readonly Border _bottomStatusHost = new() { Name = "BooruResultsLine", IsVisible = false };
     private readonly TextBlock _bottomStatusText = new() { TextWrapping = TextWrapping.Wrap };
-    private bool _wideViewToggle;
-    private string? _viewToggleKey;
     private readonly Button _resetLoadFilter = new()
     {
         Name = "BooruResetLoadFilter", Classes = { "primary" }, HorizontalAlignment = HorizontalAlignment.Center, IsVisible = false
     };
     private WorkspaceEmptyState _emptySearchResults = null!;
-    /// <summary>The page is wide enough for the words "List" and "Grid" beside the icons of the view switch (dip).</summary>
-    private const double ViewToggleLabelsMinimumWidth = 720;
 
     /// <summary>The status of the visible results.</summary>
     private Control BuildBottomBar()
@@ -227,7 +224,7 @@ internal sealed partial class BooruWorkbenchView
         CommandBindings.EnsureIconBeforeText(_resetLoadFilter, "filter", wrapLabel: true);
         _resetLoadFilter.Click += (_, _) =>
         {
-            _loadFilter.Focus(NavigationMethod.Tab);
+            _searchOverflow.Focus(NavigationMethod.Tab);
             _model.Search.SetLoadFilter(BooruLoadFilter.All);
         };
         return _emptySearchResults;
@@ -249,7 +246,8 @@ internal sealed partial class BooruWorkbenchView
             _resetLoadFilter.Content = Texts.T("booru.ui.loadFilter.all");
         }
         _bottomStatusHost.IsVisible = below && !empty && (!compact || filterSummary is not null);
-        _bottomBar.IsVisible = _bottomStatusHost.IsVisible;
+        _bottomBar.IsVisible = _bottomStatusHost.IsVisible
+            || !SelectionInGallery(view) && _resultSelection.IsVisible;
         WorkViewElement.SetStateVisible(_statusHost, !below && !_disabledSourceHost.IsVisible);
         string? executed = ExecutedSearchText(view);
         string? summary = compact ? string.Join(Environment.NewLine, _statusText.Text, executed) : executed;
@@ -269,27 +267,6 @@ internal sealed partial class BooruWorkbenchView
         string filter = Texts.T(view.LoadFilter == BooruLoadFilter.ToLoad ? "booru.ui.loadFilter.toLoad" : "booru.ui.loadFilter.saved");
         string counts = Texts.T("booru.ui.loadFilter.summary", visibleCount, view.Rows.Length, filter, view.Rows.Length - visibleCount);
         return visibleCount == 0 ? Texts.T("booru.ui.loadFilter.noMatches", filter) + Environment.NewLine + counts : counts;
-    }
-
-    /// <summary>The List/Grid switch shows the words next to its icons while there is room; narrow, it is the icons alone (the words stay tooltip and name).</summary>
-    internal void RenderViewToggleLabels(double width)
-    {
-        _wideViewToggle = width >= ViewToggleLabelsMinimumWidth;
-        string key = Texts.Language + "|" + _wideViewToggle;
-        foreach ((ToggleButton button, string icon, string textKey) in new[] { (_viewToggle.First, "list", "tagging.page.view.list"), (_viewToggle.Second, "grid", "tagging.page.view.grid"), (_viewToggle.Third, "image", "booru.gallery.name") })
-        {
-            if (!_wideViewToggle)
-            {
-                // Narrow: the icon alone. The switch leaves Content empty until it is attached, so never rely on an earlier wide pass.
-                if (_viewToggleKey != key || button.Content is not Control) button.Content = CommandBindings.NamedIcon(icon);
-                continue;
-            }
-            StackPanel content = new() { Orientation = Orientation.Horizontal, Spacing = 8 };
-            content.Children.Add(CommandBindings.NamedIcon(icon));
-            content.Children.Add(new TextBlock { Text = Texts.T(textKey), VerticalAlignment = VerticalAlignment.Center });
-            button.Content = content;
-        }
-        _viewToggleKey = key;
     }
 
     // ---- tabs ------------------------------------------------------------------------------------------
@@ -432,7 +409,6 @@ internal sealed partial class BooruWorkbenchView
         {
             _refusedTabLimit = tabs.Limit;
             RenderTabLimitNotice();
-        Footer.IsVisible = _linkNote.IsVisible || _tabLimitHost.IsVisible;
             return false;
         }
         ClearTabLimitNotice();
@@ -579,6 +555,7 @@ internal sealed partial class BooruWorkbenchView
     {
         _tabLimitText.Text = _refusedTabLimit is { } limit ? Texts.T("booru.tabs.limit", limit) : string.Empty;
         _tabLimitHost.IsVisible = _refusedTabLimit.HasValue;
+        if (Footer is not null) Footer.IsVisible = _linkNote.IsVisible || _tabLimitHost.IsVisible;
     }
 
     private TabItem ActiveSearchItem => SearchTabs.ActiveId is { } id ? _searchItems[id].Item : _addTab;
@@ -689,7 +666,11 @@ internal sealed partial class BooruWorkbenchView
     {
         bool showWatchers = IsWatchersTabSelected;
         if (_watchersContent.IsVisible == showWatchers) return;
-        if (showWatchers) DismissSearchPopups();
+        if (showWatchers)
+        {
+            DismissSearchPopups();
+            _inputIssue.IsVisible = false;
+        }
         SearchContent.IsVisible = _searchHead.IsVisible = !showWatchers;
         _watchersContent.IsVisible = showWatchers;
         WatchersTabChanged?.Invoke();
@@ -1021,7 +1002,7 @@ internal sealed partial class BooruWorkbenchView
             AutomationProperties.SetName(button, label);
             ToolTip.SetTip(button, tip);
         }
-        else if (hadFocus && !_resultMenuButton.Focus())
+        else if (hadFocus && !_searchOverflow.Focus())
             FocusSearchInput();
     }
 

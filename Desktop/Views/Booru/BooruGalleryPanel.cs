@@ -82,8 +82,11 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         TextWrapping = TextWrapping.Wrap, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     private readonly Border _stage = new() { Name = "BooruGalleryStage", Focusable = true, IsTabStop = true, ClipToBounds = true, MinHeight = 320 };
     internal const string StageBackground = "Workspace.Elevation.E0";
-    private readonly BooruGalleryToolbar _toolbar = new("BooruGallery") { IsVisible = false };
-    private readonly PointerFocusReclaim _toolbarFocus;
+    private readonly BooruGalleryToolbar _toolbar;
+    private readonly PointerFocusReclaim? _toolbarFocus;
+    private readonly StackPanel _selection = new() { Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space8 };
+    private readonly Grid _statusRow = new() { ColumnDefinitions = new("Auto,*"), ColumnSpacing = WorkspaceMetrics.Space8 };
+    private bool _tagsOpen = true;
     private readonly BooruGalleryTags _tags = new();
     private readonly TextBlock _status = new() { Name = "BooruGalleryStatus", TextWrapping = TextWrapping.Wrap, Classes = { "workspace-meta", "tnum" } };
     private readonly ContentControl _left = new() { Name = "BooruGalleryDockLeft", IsVisible = false };
@@ -101,8 +104,9 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
     private bool _samplesSuspended;
     private bool _disposed;
 
-    internal BooruGalleryPanel()
+    internal BooruGalleryPanel(bool inline = false)
     {
+        _toolbar = new BooruGalleryToolbar("BooruGallery", inline: inline) { IsVisible = false };
         Name = PanelName;
         Classes.Add("booru-gallery");
         Focusable = false;
@@ -133,7 +137,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         _toolbar.OpenPost = () => { if (_currentPost is not null) OpenPostRequested?.Invoke(); };
         _toolbar.OpenWindow = () => { if (_currentId is { } id) OpenWindowRequested?.Invoke(id); };
         _toolbar.Close = () => LeaveRequested?.Invoke();
-        _toolbarFocus = PointerFocusReclaim.Attach(_toolbar, FocusStage);
+        if (!inline) _toolbarFocus = PointerFocusReclaim.Attach(_toolbar, FocusStage);
         SetDock(BooruGalleryDock.Right, _tags);
 
         Grid middle = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
@@ -146,7 +150,21 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         _right.VerticalContentAlignment = VerticalAlignment.Stretch;
         _tags.StackWhenNarrow(middle, _right, 2, inline: true);
 
-        StackPanel frame = new() { Spacing = WorkspaceTokens.Space(8), Children = { _toolbar, middle, _attribution, _bottom, _status } };
+        StackPanel frame = new() { Spacing = WorkspaceTokens.Space(8) };
+        if (inline)
+        {
+            _selection.Children.Add(_toolbar.Select);
+            _status.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(_status, 1);
+            _statusRow.Children.AddRange([_selection, _status]);
+        }
+        else
+        {
+            frame.Children.Add(_toolbar);
+            Grid.SetColumnSpan(_status, 2);
+            _statusRow.Children.Add(_status);
+        }
+        frame.Children.AddRange([middle, _statusRow, _attribution, _bottom]);
         Child = frame;
         AttachedToVisualTree += (_, _) => ObserveVisibility();
         DetachedFromVisualTree += (_, _) => StopObservingVisibility();
@@ -164,6 +182,34 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
     internal Button PreviousButton => _toolbar.Previous;
     internal Button NextButton => _toolbar.Next;
     internal CheckBox SelectBox => _toolbar.Select;
+    internal int CurrentIndex => IndexOf(_currentId);
+    internal int VisiblePostCount => _rows.Length;
+    internal bool HasSourceTags => _tags.IsVisible;
+    internal bool SourceTagsOpen => _tagsOpen;
+    internal void ToggleFullscreen() => _toolbar.ToggleFullscreen();
+
+    internal void AddSelectionStatus(Control status) => _selection.Children.Add(status);
+    internal void RemoveSelectionStatus(Control status) => _selection.Children.Remove(status);
+
+    internal double StageChromeHeight => Chrome(_statusRow) + Chrome(_attribution) + Chrome(_bottom);
+
+    private static double Chrome(Control control) =>
+        control.IsVisible ? control.Bounds.Height + WorkspaceTokens.Space(8) : 0;
+
+    internal void ToggleSourceTags()
+    {
+        if (!_tags.IsVisible) return;
+        _tagsOpen = !_tagsOpen;
+        UpdateTagsDock();
+    }
+
+    private void UpdateTagsDock()
+    {
+        bool visible = _tagsOpen && _tags.IsVisible;
+        bool returnFocus = !visible && _right.IsKeyboardFocusWithin;
+        _right.IsVisible = visible;
+        if (returnFocus) FocusStage();
+    }
 
     internal BooruResultTarget? TargetFor(string postId) =>
         _resultView is { } view && _rows.FirstOrDefault(row => row.Post.PostId == postId) is { } row
@@ -293,7 +339,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         {
             _attribution.Present(null);
             _tags.Present(null);
-            _right.IsVisible = false;
+            UpdateTagsDock();
         }
         _previewBytes = null;
         _picture = BooruGalleryPicture.None;
@@ -406,7 +452,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         _toolbar.Present(row, IndexOf(id), _rows.Length, IsSelected?.Invoke(id) == true);
         _tags.Present(row.Post);
         _attribution.Present(row.Post);
-        _right.IsVisible = _tags.IsVisible;
+        UpdateTagsDock();
 
         _placeholder.IsVisible = _picture == BooruGalleryPicture.None && _presentation.Treatment != BooruPreviewTreatment.Hide;
         _placeholder.Text = Texts.T(row.Preview == BooruPreviewState.Loading ? "booru.ui.post.previewLoading"
@@ -421,7 +467,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         if (focusedNavigation is { IsEnabled: false }) FocusStage();
     }
 
-    private void Move(int delta)
+    internal void Move(int delta)
     {
         if (_currentId is null) return;
         int index = IndexOf(_currentId);
@@ -470,7 +516,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         if (_disposed) return;
         _disposed = true;
         BooruPreviewWork.Cancel(ref _previewDecode);
-        _toolbarFocus.Dispose();
+        _toolbarFocus?.Dispose();
         _sample.Pause();
         // May run on any thread (the page is disposed by its host): only what is not a control is touched here.
         Release(_previewBitmap);

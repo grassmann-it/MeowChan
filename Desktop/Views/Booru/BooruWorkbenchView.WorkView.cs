@@ -123,8 +123,9 @@ internal sealed partial class BooruWorkbenchView
     private void DismissActionMenus()
     {
         _searchOverflow.Flyout?.Hide();
-        _resultMenuTarget = null;
-        _resultMenu?.Close();
+        _pageFlyout?.Hide();
+        _galleryMenuTarget = null;
+        _galleryMenu?.Close();
         _pageMenu?.Close();
         CloseObjectMenus();
     }

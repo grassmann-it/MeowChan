@@ -29,9 +29,11 @@ internal sealed class BooruGalleryToolbar : Border
     private string _openPostLabel = string.Empty;
     private string _openWindowLabel = string.Empty;
     private WindowState _beforeFullscreen;
+    private readonly bool _inline;
 
-    internal BooruGalleryToolbar(string prefix, bool popout = false)
+    internal BooruGalleryToolbar(string prefix, bool popout = false, bool inline = false)
     {
+        _inline = inline;
         Name = prefix + "Bar";
         Previous = new() { Name = prefix + "Previous" };
         Next = new() { Name = prefix + "Next" };
@@ -45,14 +47,15 @@ internal sealed class BooruGalleryToolbar : Border
 
         Border keycap = new() { Classes = { KeyCapText.CapClass }, Child = _selectionKey, VerticalAlignment = VerticalAlignment.Center };
         AutomationProperties.SetAccessibilityView(keycap, AccessibilityView.Raw);
-        Select.Content = Group(_selectionLabel, keycap);
+        Select.Content = inline ? _selectionLabel : Group(_selectionLabel, keycap);
         Select.VerticalAlignment = VerticalAlignment.Center;
 
-        Child = new GalleryToolbarPanel
-        {
-            WrapWhenNarrow = true,
-            Children = { Group(_close, Select), Group(Previous, _position, Next), Group(Download, _openPost, _openWindow, _fullscreen) }
-        };
+        if (!inline)
+            Child = new GalleryToolbarPanel
+            {
+                WrapWhenNarrow = true,
+                Children = { Group(_close, Select), Group(Previous, _position, Next), Group(Download, _openPost, _openWindow, _fullscreen) }
+            };
         Previous.Click += (_, _) => Move?.Invoke(-1);
         Next.Click += (_, _) => Move?.Invoke(1);
         Select.Click += (_, _) => ToggleSelection?.Invoke();
@@ -84,7 +87,7 @@ internal sealed class BooruGalleryToolbar : Border
             _openWindowContent = new GalleryToolbarActionContent(CommandBindings.NamedIcon("monitor"), _openWindowLabel);
             _openWindow.Content = _openWindowContent;
         };
-        Download.AttachedToVisualTree += (_, _) =>
+        if (!inline) Download.AttachedToVisualTree += (_, _) =>
         {
             if (_downloadContent is not null) return;
             _downloadContent = new GalleryToolbarActionContent(CommandBindings.NamedIcon(IconButtons.KeyOf(Download) ?? "download-cloud"), _downloadLabel);
@@ -142,7 +145,7 @@ internal sealed class BooruGalleryToolbar : Border
             content.Text = _downloadLabel;
             if (iconChanged) content.Icon = CommandBindings.NamedIcon(downloadIcon);
         }
-        else Download.Content = _downloadLabel;
+        else if (!_inline) Download.Content = _downloadLabel;
         Download.IsEnabled = row.CanLoad || row.CanRetry;
         string action = row.CanRetry ? _downloadLabel + ": " + title : Texts.T("booru.ui.loadFor", row.Post.PostId);
         string? reason = BooruText.LocalLoad(row) ?? BooruText.Original(row.Post.OriginalAccess, row.Post.IsDeleted || row.Post.IsBanned, row.Post.SourceId);
@@ -190,8 +193,9 @@ internal sealed class BooruGalleryToolbar : Border
 
     internal void ToggleFullscreen()
     {
-        if (TopLevel.GetTopLevel(this) is MainWindow shell) shell.ToggleFullscreen();
-        else if (TopLevel.GetTopLevel(this) is Window window)
+        TopLevel? top = TopLevel.GetTopLevel(_inline ? Download : this);
+        if (top is MainWindow shell) shell.ToggleFullscreen();
+        else if (top is Window window)
         {
             if (window.WindowState == WindowState.FullScreen) window.WindowState = _beforeFullscreen;
             else
@@ -215,7 +219,7 @@ internal sealed class BooruGalleryToolbar : Border
         EffectiveShortcutBindings bindings = ShortcutService.Current;
         bool plain = e.KeyModifiers == KeyModifiers.None;
         // Window actions also work from the tag list and selectable caption.
-        if (plain && e.Key == Key.Escape && TopLevel.GetTopLevel(this) is Window { WindowState: WindowState.FullScreen })
+        if (plain && e.Key == Key.Escape && TopLevel.GetTopLevel(stage) is Window { WindowState: WindowState.FullScreen })
             ToggleFullscreen();
         else if (plain && e.Key == Key.Escape || bindings.Matches(e, "gallery.close")) Close?.Invoke();
         else if (CommandBindings.Matches(e, "window.fullscreen")) ToggleFullscreen();

@@ -96,7 +96,9 @@ internal sealed partial class BooruWorkbenchView
             : item.Tag is BooruDisabledSourceInfo declared && declared.Source.SourceId == view.ProviderId
                 && view.InstanceId == BooruPostKey.DefaultInstance);
         _sourcePicker.SelectedItem = selection;
-        ToolTip.SetTip(_sourcePicker, selection?.Content as string ?? label);
+        string selectedName = selection?.Content as string ?? label;
+        AutomationProperties.SetName(_sourcePicker, label + " · " + selectedName);
+        ToolTip.SetTip(_sourcePicker, selectedName);
         // A restored draft can refer to a removed source or instance. Let the user choose its replacement.
         bool visible = items.Length > 1 || (items.Length == 1 && selection is null);
         if (!visible && _sourcePicker.IsVisible)
@@ -121,20 +123,23 @@ internal sealed partial class BooruWorkbenchView
     private readonly Button _openSearch = new() { Name = OpenSearchName, Classes = { "icon-square" } };
     private readonly MenuItem _openSearchItem = new();
     private StackPanel _ratingButtons = null!;
-    private readonly TextBlock _contentLimit = new()
+    private readonly MenuItem[] _loadFilters = [new(), new(), new()];
+    private readonly Border _filterMark = new()
     {
-        Name = "BooruSearchContentLimit", Classes = { "workspace-meta" },
-        TextWrapping = Avalonia.Media.TextWrapping.Wrap, IsVisible = false
+        Width = 6, Height = 6, CornerRadius = new(3),
+        HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
+        Margin = new(0, 4, 4, 0), IsHitTestVisible = false, IsVisible = false,
+        [!Border.BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Accent")
     };
+    private string _ratingSummary = string.Empty;
     private SearchAction[] _searchOptions = [];
     private SearchMenuTarget? _searchOptionsTarget;
     private readonly MenuItem[] _inputModes = [new(), new()];
     private readonly RatingSwitch[] _ratings = BooruRatingDraft.Codes.Select(code => new RatingSwitch(code)).ToArray();
 
-    private Control BuildSearchToolbar()
+    private void BuildSearchToolbar()
     {
         AutomationProperties.SetAutomationId(_alternateSubmit, AlternateSubmitName);
-        AutomationProperties.SetAutomationId(_contentLimit, _contentLimit.Name);
         CommandBindings.EnsureIconBeforeText(_alternateSubmit, CommandCatalog.Get(AlternateSubmitCommand).Icon);
         _alternateSubmit.Click += async (_, _) => await SubmitSearchAsync(alternate: true);
 
@@ -173,9 +178,16 @@ internal sealed partial class BooruWorkbenchView
             item.ToggleType = MenuItemToggleType.Radio;
             item.GroupName = "BooruInputMode";
             item.Click += (_, _) => { if (SearchOptionsCurrent()) _mode.SelectedIndex = index; };
-            menu.Items.Add(item);
         }
-        menu.Items.Add(new Separator());
+        for (int i = 0; i < _loadFilters.Length; i++)
+        {
+            BooruLoadFilter filter = (BooruLoadFilter)i;
+            MenuItem item = _loadFilters[i];
+            item.ToggleType = MenuItemToggleType.Radio;
+            item.GroupName = "BooruDisplayedResults";
+            AutomationProperties.SetAutomationId(item, "BooruLoadFilter:" + filter);
+            item.Click += (_, _) => { if (SearchOptionsCurrent()) _model.Search.SetLoadFilter(filter); };
+        }
         _searchOptions =
         [
             new(_searchHistory, _searchHistoryItem),
@@ -193,6 +205,7 @@ internal sealed partial class BooruWorkbenchView
             pointerActivation = false;
             EffectiveShortcutBindings bindings = ShortcutService.Current;
             foreach (SearchAction action in _searchOptions) action.RefreshGesture(bindings);
+            PopulateSearchOptions(menu, _searchOptionsTarget);
         };
         menu.Closed += (_, _) =>
         {
@@ -212,10 +225,33 @@ internal sealed partial class BooruWorkbenchView
         {
             // Keep the command controls attached for their shared action and automation state.
             _searchHead.Children.Add(new Border { Child = action.Control, IsVisible = false });
-            foreach (MenuItem item in action.Items) menu.Items.Add(item);
         }
         BuildSourcePicker();
-        return _searchHead;
+    }
+
+    private void PopulateSearchOptions(MenuFlyout menu, SearchMenuTarget target)
+    {
+        menu.Items.Clear();
+        MenuItem[] draft = _inputModes.Concat(_ratings.Select(rating => rating.Item))
+            .Where(item => item.IsVisible).ToArray();
+        AddSection("booru.toolbar.draft", draft, _ratingSummary);
+        if (target.View.Status is BooruSearchStatus.Results or BooruSearchStatus.Empty || target.View.LoadFilter != BooruLoadFilter.All)
+            AddSection("booru.toolbar.displayed", _loadFilters);
+        ContextMenuBuilder actions = new();
+        ComposeSearchScopeActions(actions, target);
+        AddSection("booru.toolbar.searchActions", actions.ComposeItems().Concat(
+            _searchOptions.Where(option => !ReferenceEquals(option.Control, _ratingButtons))
+                .SelectMany(option => option.Items).Where(item => item.IsVisible)));
+
+        void AddSection(string heading, IEnumerable<Control> items, string? note = null)
+        {
+            Control[] entries = items.ToArray();
+            if (entries.Length == 0 && string.IsNullOrEmpty(note)) return;
+            if (menu.Items.Count > 0) menu.Items.Add(new Separator());
+            ContextMenuBuilder section = new ContextMenuBuilder().GroupHeading(heading, Texts.T(heading));
+            if (!string.IsNullOrEmpty(note)) section.Note(note);
+            foreach (Control row in section.ComposeItems().Concat(entries)) menu.Items.Add(row);
+        }
     }
 
     private void RenderSearchToolbar(BooruSearchView view)
@@ -223,13 +259,17 @@ internal sealed partial class BooruWorkbenchView
         if (_searchOptionsTarget is { } target && !IsCurrentSearchMenuTarget(target))
             _searchOverflow.Flyout?.Hide();
         RenderSearchMemoryActions(view);
-        string label = Texts.T("booru.search.options");
-        ToolTip.SetTip(_searchOverflow, label);
-        AutomationProperties.SetName(_searchOverflow, label);
         _inputModes[0].Header = Texts.T("booru.ui.mode.tags");
         _inputModes[1].Header = Texts.T("booru.ui.mode.post");
         _inputModes[0].IsChecked = view.Mode == BooruInputMode.Tags;
         _inputModes[1].IsChecked = view.Mode == BooruInputMode.Post;
+        foreach (MenuItem mode in _inputModes) mode.IsVisible = !_mode.IsVisible;
+        string[] loadKeys = ["booru.ui.loadFilter.all", "booru.ui.loadFilter.toLoad", "booru.ui.loadFilter.saved"];
+        for (int i = 0; i < loadKeys.Length; i++)
+        {
+            _loadFilters[i].Header = Texts.T(loadKeys[i]);
+            _loadFilters[i].IsChecked = i == (int)view.LoadFilter;
+        }
 
         string open = Texts.T("booru.tabs.openSearch");
         bool canOpen = BooruSearchLinks.CanOpen(view);
@@ -253,7 +293,8 @@ internal sealed partial class BooruWorkbenchView
                 SupportsRating(view, rating.Code), CanRate(view), safeRating: !danbooru && !sensitive);
         foreach (SearchAction action in _searchOptions) action.RefreshVisibility();
 
-        string? ceiling = _model.Search.PreviewContent?.Snapshot.Settings.MaximumRating switch
+        BooruPostClaimRating? maximum = _model.Search.PreviewContent?.Snapshot.Settings.MaximumRating;
+        string? ceiling = maximum switch
         {
             BooruPostClaimRating.General => Texts.T("booru.content.general"),
             BooruPostClaimRating.Sensitive => Texts.T("booru.content.sensitive"),
@@ -261,10 +302,23 @@ internal sealed partial class BooruWorkbenchView
             BooruPostClaimRating.Explicit => Texts.T("booru.content.explicit"),
             _ => null
         };
-        string limits = string.Join(" · ", _ratings.Where(rating => rating.Button.IsVisible && rating.Button.IsChecked == true)
-            .Select(rating => AutomationProperties.GetName(rating.Button)).Prepend(ceiling).Where(label => !string.IsNullOrEmpty(label)));
-        _contentLimit.Text = limits;
-        _contentLimit.IsVisible = limits.Length > 0;
+        string[] selectedRatings = _ratings.Where(rating => rating.Button.IsVisible && rating.Button.IsChecked == true)
+            .Select(rating => AutomationProperties.GetName(rating.Button) ?? string.Empty).ToArray();
+        string effective = selectedRatings.Length > 0 ? string.Join(", ", selectedRatings)
+            : view.AIBooruGeneralOnly ? Texts.T("booru.content.general") : Texts.T("booru.toolbar.ratingDefault");
+        _ratingSummary = ceiling is not null ? Texts.T("booru.toolbar.ratingLimit", ceiling, effective)
+            : _ratingButtons.IsVisible ? Texts.T("booru.toolbar.ratingSelection", effective) : string.Empty;
+        bool active = view.LoadFilter != BooruLoadFilter.All || selectedRatings.Length > 0 || view.AIBooruGeneralOnly
+            || maximum is not (null or BooruPostClaimRating.Explicit);
+        string label = Texts.T("booru.toolbar.filter");
+        string name = active ? Texts.T("booru.toolbar.filterActive") : label;
+        _filterLabel.Text = label;
+        _filterMark.IsVisible = active;
+        string tip = string.Join(Environment.NewLine, new[] { name, _ratingSummary, Texts.T(loadKeys[(int)view.LoadFilter]) }
+            .Where(part => !string.IsNullOrEmpty(part)));
+        ToolTip.SetTip(_searchOverflow, tip);
+        AutomationProperties.SetName(_searchOverflow, name);
+        AutomationProperties.SetHelpText(_searchOverflow, tip);
     }
 
     private bool SearchOptionsCurrent() =>

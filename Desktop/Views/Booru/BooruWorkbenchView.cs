@@ -423,7 +423,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
 
         AutomationProperties.SetAutomationId(_localTagStatus, LocalTagStatusName);
         AutomationProperties.SetLiveSetting(_localTagStatus, AutomationLiveSetting.Polite);
-        return BuildToolbarHeader();
+        AutomationProperties.SetLiveSetting(_inputIssue, AutomationLiveSetting.Polite);
+        return new StackPanel { Spacing = WorkspaceTokens.Space(4), Children = { BuildToolbarHeader(), _inputIssue } };
     }
 
     private Control BuildBody() => new Grid
@@ -485,8 +486,6 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         };
         _cancel.Click += (_, _) => _model.Search.Cancel();
         _retry.Click += async (_, _) => await RetrySearchAsync();
-        _previous.Click += async (_, _) => { if (IsCurrentSearchSurface()) await ChangePageAsync(-1, fromPagerButton: true); };
-        _next.Click += async (_, _) => { if (IsCurrentSearchSurface()) await ChangePageAsync(1, fromPagerButton: true); };
 
         StackPanel status = new() { Spacing = WorkspaceTokens.Space(8) };
         status.Children.Add(_statusText);
@@ -498,21 +497,15 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         AutomationProperties.SetLiveSetting(_statusText, AutomationLiveSetting.Polite);
 
         InitializePager();
-        _pager.Children.Add(_previous);
-        Grid.SetColumn(_pageInfo, 1);
-        _pager.Children.Add(_pageInfo);
-        Grid.SetColumn(_next, 2);
-        _pager.Children.Add(_next);
 
         _noticeHost.Child = _noticeText;
         AutomationProperties.SetLiveSetting(_noticeText, AutomationLiveSetting.Polite);
 
-        AutomationProperties.SetLiveSetting(_inputIssue, AutomationLiveSetting.Polite);
         Control resultTools = BuildResultTools();
         StackPanel statusLines = new()
         {
             Spacing = WorkspaceTokens.Space(4),
-            Children = { _inputIssue, _noticeHost, BuildBulkStatus(), BuildDisabledSourcePanel(), _statusHost }
+            Children = { _noticeHost, BuildBulkStatus(), BuildDisabledSourcePanel(), _statusHost }
         };
         Grid.SetIsSharedSizeScope(_results, true);
         AutomationProperties.SetAutomationId(_resultScroll, _resultScroll.Name);
@@ -983,7 +976,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         _input.Classes.Set("workspace-invalid", invalid);
         string issue = invalid ? BooruText.Issue(view.Parsed.Issue) : string.Empty;
         _inputIssue.Text = issue;
-        _inputIssue.IsVisible = invalid;
+        _inputIssue.IsVisible = invalid && !IsWatchersTabSelected;
 
         RenderSearchActions(view);
         RenderSearchToolbar(view);
@@ -1035,18 +1028,6 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         RenderSearchAccount(view);
         RenderRepairControls(_searchRepair, repairShown);
 
-        bool paging = view.Status is BooruSearchStatus.Results or BooruSearchStatus.Empty && view.ExecutedQuery is not null && !view.IsPostResult;
-        // Keep recovery navigation reachable even when the failed/cancelled page has no results.
-        _pagerRow.IsVisible = _pager.IsVisible = paging || view.HasPreviousPage;
-        // The pager is icon-only like the Archive's: the chevron, with the text as tooltip and accessible name.
-        IconButtons.Apply(_previous, "chevron-left", Texts.T("booru.ui.page.previous"));
-        _previous.IsEnabled = view.HasPreviousPage && !paused;
-        IconButtons.Apply(_next, "chevron-right", Texts.T("booru.ui.page.next"));
-        _next.IsEnabled = view.HasNextPage && !paused;
-        RenderPager(view);
-        RenderResultViewBar(view);
-        RenderResultTools(view);
-
         int decodeEdge = _resultView == BooruResultView.List ? ListDecodeEdge : 0;
         BooruGallerySampleLimits previews = ReadGallerySampleSettings();
         var layout = (Texts.Language, view.Status, view.Page, view.ExecutedPostId, ListLayout, TagsShown(),
@@ -1075,6 +1056,9 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
                 if (_resultPreviews.TryGetValue(row.Post.Identity, out ResultPreview? preview)) UpdatePreview(row, preview, previews);
             if (!rebuild && _resultView == BooruResultView.Gallery && !shown.IsEmpty) ShowInGallery(view);
         }
+        RenderPager(view);
+        RenderGalleryActions(view);
+        RenderResultViewBar(view);
         RenderTagDraft(view);
         RenderMediaSidebar(view);
         RenderSearchNotice(view, shown);
@@ -2013,7 +1997,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         CloseSearchMemory();
         DismissSearchPopups();
         _pageMenu.Dispose();
-        _resultMenu.Dispose();
+        _galleryMenu.Dispose();
         DismissResultViewer();
         _gallery.Dispose();
         DisposeMediaSidebar();
