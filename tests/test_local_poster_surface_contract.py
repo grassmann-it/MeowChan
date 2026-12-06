@@ -29,6 +29,7 @@ class LocalPosterSurfaceContractTests(unittest.TestCase):
         cls.archive_list = source("ArchiveListThumbnails.cs")
         cls.archive_tile = source("ArchiveMediaTileView.cs")
         cls.media = source("MediaTileThumbnails.cs")
+        cls.archive_page = source("Views/Archive/ArchivePage.axaml.cs")
 
     def assert_ordered(self, text, *fragments):
         position = 0
@@ -63,13 +64,29 @@ class LocalPosterSurfaceContractTests(unittest.TestCase):
         self.assertIn("UsesVideoPoster(row) ? MediaTileThumbnails.LoadPosterAsync(row.Manifest, row.Asset, "
                       "posterCacheDirectory, PosterWidth, PosterHeight, "
                       "MediaTileThumbnails.PosterKey(row.Asset, PosterWidth, PosterHeight), token) "
-                      ": ArchivePage.DecodeThumbnailAsync(row, token, verifiedFiles: MediaTileThumbnails.Verified, persistTile: true);", decode)
+                       ": ArchivePage.DecodeThumbnailAsync(row, token, verifiedFiles: MediaTileThumbnails.Verified, "
+                       "persistTile: true, distinguishVerificationFailure: true);", decode)
         # A poster already carries a lease. The immediate acquire/Add path is not for videos or injected decoders.
         load = section(self.archive_tile, "private async Task LoadAsync()", "private void UpdateDescription()")
         self.assertIn("string? key = ReferenceEquals(decode, DefaultThumbnailDecoder) && !UsesVideoPoster(row) "
                       "? MediaTileThumbnails.ByteKey(row.Asset) : null;", load)
         self.assertIn("if (key != null && MediaTileThumbnails.Cache.TryAcquire(key)", load)
         self.assertIn("if (key != null && bitmap != null) bitmap = MediaTileThumbnails.Cache.Add(key, bitmap);", load)
+
+    def test_archive_tile_classifies_verification_failure_before_image_decode_failure(self):
+        classify = section(self.archive_tile, "internal static string FailureKey(", "private static bool IsTooLargeMessage(")
+        self.assert_ordered(classify,
+            'if (ArchiveMediaBadges.IsMissingFile(exception)) return "media.badge.missing";',
+            'if (current is ArchivePage.ThumbnailVerificationException) return "archive.previewLoadFailed";',
+            "else if (current is InvalidDataException)",
+            'return "archive.invalidImage";')
+        decode = section(self.archive_page, "internal static async Task<Bitmap?> DecodeThumbnailAsync(",
+                         "private async void OnPreviewClick(")
+        self.assert_ordered(decode,
+            "bool distinguishVerificationFailure = false",
+            "await row.Manifest.OpenSessionVerifiedReadAsync(row.Asset.AssetId, verifiedFiles, cancellationToken)",
+            "catch (InvalidDataException error) when (distinguishVerificationFailure) { throw new ThumbnailVerificationException(error); }",
+            "using SKCodec? codec = SKCodec.Create(managed);")
 
     def test_library_video_and_manifest_video_both_use_verified_poster_loading(self):
         load = section(self.media, "internal static async Task<Bitmap?> LoadAsync(",

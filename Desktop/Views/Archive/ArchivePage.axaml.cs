@@ -1037,10 +1037,13 @@ public partial class ArchivePage : UserControl
         return resolved == null ? null : assets.FirstOrDefault(asset => ReferenceEquals(asset.Manifest, resolved.Snapshot) && asset.Asset == resolved.Asset);
     }
 
+    internal sealed class ThumbnailVerificationException(InvalidDataException inner) : IOException(null, inner);
+
     /// <param name="persistTile">P-042: keep the decoded tile on disk (<see cref="ImageTileDiskCache"/>) and use a stored one after the
     /// original verified. Only for tile-sized decodes that are also kept in memory.</param>
+    /// <param name="distinguishVerificationFailure">Keep manifest verification failures distinct from decoder errors for the archive tile.</param>
     internal static async Task<Bitmap?> DecodeThumbnailAsync(ArchiveAssetRow row, CancellationToken cancellationToken, int maximumWidth = 240, int maximumHeight = 180,
-        VerifiedFileMemo? verifiedFiles = null, bool persistTile = false)
+        VerifiedFileMemo? verifiedFiles = null, bool persistTile = false, bool distinguishVerificationFailure = false)
     {
         if (maximumWidth <= 0 || maximumHeight <= 0)
             throw new ArgumentOutOfRangeException(maximumWidth <= 0 ? nameof(maximumWidth) : nameof(maximumHeight));
@@ -1050,7 +1053,13 @@ public partial class ArchivePage : UserControl
         long request = PerformanceDiagnostics.NextId();
         Stream verified;
         using (PerformanceDiagnostics.Measure("gallery.thumbnail.verify", request, asset: row.Asset.AssetId))
-            verified = await row.Manifest.OpenSessionVerifiedReadAsync(row.Asset.AssetId, verifiedFiles, cancellationToken).ConfigureAwait(false);
+        {
+            try
+            {
+                verified = await row.Manifest.OpenSessionVerifiedReadAsync(row.Asset.AssetId, verifiedFiles, cancellationToken).ConfigureAwait(false);
+            }
+            catch (InvalidDataException error) when (distinguishVerificationFailure) { throw new ThumbnailVerificationException(error); }
+        }
         PerformanceDiagnostics.Record("gallery.thumbnail.verified-bytes", request: request, asset: row.Asset.AssetId, value: row.Asset.Length);
         await using Stream stream = verified;
         // P-042: the original is verified (above, through the session memo) before a stored tile may stand in for its pixels.

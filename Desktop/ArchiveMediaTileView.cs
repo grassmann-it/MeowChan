@@ -93,6 +93,7 @@ public sealed class ArchiveMediaTileView : UserControl
         for (Exception? current = exception; current != null && depth < 8; depth++, current = current.InnerException)
         {
             if (current is UnauthorizedAccessException) return "error.cause.access";
+            if (current is ArchivePage.ThumbnailVerificationException) return "archive.previewLoadFailed";
             if (current is GalleryPreviewTooLargeException) tooLarge = true;
             else if (current is InvalidDataException)
             {
@@ -113,7 +114,8 @@ public sealed class ArchiveMediaTileView : UserControl
         UsesVideoPoster(row)
             ? MediaTileThumbnails.LoadPosterAsync(row.Manifest, row.Asset, posterCacheDirectory, PosterWidth, PosterHeight,
                 MediaTileThumbnails.PosterKey(row.Asset, PosterWidth, PosterHeight), token)
-            : ArchivePage.DecodeThumbnailAsync(row, token, verifiedFiles: MediaTileThumbnails.Verified, persistTile: true); // P-041/P-042
+            : ArchivePage.DecodeThumbnailAsync(row, token, verifiedFiles: MediaTileThumbnails.Verified,
+                persistTile: true, distinguishVerificationFailure: true); // P-041/P-042
 
     public ArchiveMediaTileView()
     {

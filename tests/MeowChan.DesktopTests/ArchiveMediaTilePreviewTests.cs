@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text.Json;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Media.Imaging;
@@ -160,6 +162,62 @@ public sealed class ArchiveMediaTileTextTests : IDisposable
             }
         }
     }
+
+    [Theory]
+    [InlineData("en")]
+    [InlineData("de")]
+    public void ReplacingSavedPngWithSameLengthPngShowsPreviewLoadFailureWithoutMissingBadge(string language) =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            Texts.SetLanguage(language);
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using TempDirectory temp = new();
+            // Valid 1×1 RGB PNGs, red and blue. Equal lengths force the manifest's checksum check.
+            byte[] original = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC");
+            byte[] replacement = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYPgPAAEDAQAIicLsAAAAAElFTkSuQmCC");
+            Assert.Equal(original.Length, replacement.Length);
+            string sha = Convert.ToHexString(SHA256.HashData(original));
+            Assert.NotEqual(sha, Convert.ToHexString(SHA256.HashData(replacement)));
+            using var replacementStream = new MemoryStream(replacement, writable: false);
+            using var replacementImage = new Bitmap(replacementStream);
+            Assert.Equal(new Avalonia.PixelSize(1, 1), replacementImage.PixelSize);
+
+            const string name = "saved.png";
+            string path = Path.Combine(temp.Path, name);
+            await File.WriteAllBytesAsync(path, original);
+            var document = new { Version = 1, Entries = new Dictionary<string, object> { [name] = new
+            {
+                MediaIdentifier = "saved", SourceUrl = "https://offline.invalid/saved.png", FileName = name,
+                OriginalFileName = name, Variant = "original", Length = original.Length, Sha256 = sha,
+                Md5 = Convert.ToBase64String(MD5.HashData(original))
+            } } };
+            await File.WriteAllTextAsync(Path.Combine(temp.Path, ".meowchan-manifest.json"), JsonSerializer.Serialize(document));
+            MediaAssetSnapshot manifest = (await MediaAssetReader.OpenAsync(temp.Path)).ForProfile(temp.Path);
+            ArchiveAssetRow row = new(manifest, Assert.Single(manifest.GetPage()));
+            await File.WriteAllBytesAsync(path, replacement);
+            await Assert.ThrowsAsync<InvalidDataException>(() => manifest.OpenVerifiedReadAsync(row.Asset.AssetId));
+
+            ArchiveMediaTileView tile = new() { DataContext = row };
+            Window window = new() { Width = 500, Height = 400, Content = new ListBoxItem { Content = tile } };
+            try
+            {
+                window.Show();
+                window.UpdateLayout();
+                BooruComponentDispatcher.WaitUntil(
+                    () => !string.IsNullOrEmpty(tile.PreviewMessage.Text)
+                        && tile.PreviewMessage.Text != Texts.T("archive.loadingThumbnail"),
+                    "the preview failure after the saved PNG's checksum changed");
+
+                string text = Texts.T("archive.previewLoadFailed");
+                Assert.Equal(text, tile.PreviewMessage.Text);
+                Assert.False(tile.HasThumbnail);
+                Assert.False(tile.Badges.State.Missing);
+                Assert.DoesNotContain(tile.Badges.Plan.Badges, badge => badge.Badge.Id == MediaBadgeId.Missing);
+                Assert.Contains(text, AutomationProperties.GetName(tile) ?? string.Empty);
+                Assert.Contains(text, Assert.IsType<string>(ToolTip.GetTip(tile)));
+            }
+            finally { window.Close(); }
+        });
 
     [Theory]
     [InlineData("en")]
