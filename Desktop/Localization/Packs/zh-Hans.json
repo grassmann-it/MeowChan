@@ -7548,6 +7548,19 @@
     "tags.undoHint": "把标签 {0} 重新加到此主题",
     "tags.quickSuggestions": "常用标签：",
     "tags.quickLimit": "标签快捷建议",
-    "tags.quickLimitHint": "主题标签栏提供的、可一键添加的常用自有标签数量。0 表示关闭。"
+    "tags.quickLimitHint": "主题标签栏提供的、可一键添加的常用自有标签数量。0 表示关闭。",
+    "viewer.playback.group.zoom": "适应与缩放",
+    "viewer.playback.group.rotate": "旋转与背景",
+    "viewer.playback.group.spread": "双页",
+    "viewer.playback.group.tags": "标签与元数据",
+    "viewer.playback.group.file": "文件与导出",
+    "media.layout.group.sidebars": "侧边栏",
+    "media.layout.group.meta": "行与元数据",
+    "media.layout.group.cards": "卡片",
+    "media.layout.group.grid": "网格",
+    "media.layout.group.presets": "预设布局",
+    "media.layout.side.needsTagList": "开启标签列表后才能选择它的位置。",
+    "media.layout.panelSide.needsPanel": "开启媒体侧栏后才能选择它的位置。",
+    "booru.search.options": "搜索选项"
   }
 }

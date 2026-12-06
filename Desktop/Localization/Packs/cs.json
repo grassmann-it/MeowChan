@@ -7759,6 +7759,19 @@
     "tags.undoHint": "Vrátit štítek {0} zpět k tomuto vláknu",
     "tags.quickSuggestions": "Často používané:",
     "tags.quickLimit": "Rychlé návrhy štítků",
-    "tags.quickLimitHint": "Kolik často používaných vlastních štítků nabízí lišta štítků vlákna k přidání jedním kliknutím. 0 je vypne."
+    "tags.quickLimitHint": "Kolik často používaných vlastních štítků nabízí lišta štítků vlákna k přidání jedním kliknutím. 0 je vypne.",
+    "viewer.playback.group.zoom": "Přizpůsobení a zoom",
+    "viewer.playback.group.rotate": "Otočení a pozadí",
+    "viewer.playback.group.spread": "Dvoustrana",
+    "viewer.playback.group.tags": "Tagy a metadata",
+    "viewer.playback.group.file": "Soubor a export",
+    "media.layout.group.sidebars": "Boční panely",
+    "media.layout.group.meta": "Řádky a metadata",
+    "media.layout.group.cards": "Karty",
+    "media.layout.group.grid": "Mřížka",
+    "media.layout.group.presets": "Hotová rozvržení",
+    "media.layout.side.needsTagList": "Zapni seznam tagů, abys mohl vybrat jeho stranu.",
+    "media.layout.panelSide.needsPanel": "Zapni lištu médií, abys mohl vybrat její stranu.",
+    "booru.search.options": "Možnosti hledání"
   }
 }

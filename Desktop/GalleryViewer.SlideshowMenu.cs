@@ -84,6 +84,7 @@ internal sealed partial class GalleryViewer
             _slideshowMenuHadFocus = false;
             HoldSlideshowAdvance();
             _slideshowLoan.Lend(); // the settings panel comes from "⋯" and goes back when the flyout closes
+            SetSlideshowHomeLent(true); // titled "Slideshow"; the video repeat row is no slideshow setting
             _slideshowFlyoutHost.MaxHeight = Math.Max(160, Bounds.Height - 72);
             RefreshOverflowItems(); // the captions and the rows follow the language and the state at this moment
         };
@@ -145,7 +146,11 @@ internal sealed partial class GalleryViewer
 
     private static Control ChevronDown() => MeowChan.Desktop.Controls.WorkspaceIcons.CreateChevron();
 
-    private void ReturnSlideshowHome() => _slideshowLoan?.Return();
+    private void ReturnSlideshowHome()
+    {
+        _slideshowLoan?.Return();
+        SetSlideshowHomeLent(false);
+    }
 
     /// <summary>Closes the flyout and gives the panel back at once (the bar changed under it, or the viewer ends).</summary>
     private void CloseSlideshowMenu()

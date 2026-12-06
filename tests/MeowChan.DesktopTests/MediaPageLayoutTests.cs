@@ -341,7 +341,8 @@ public sealed class MediaPageLayoutTests : IDisposable
     {
         LayoutMenuModel rows = MediaLayoutMenu.Rows(MediaPageLayout.Standard);
         ContextMenuModel model = LayoutMenuBuilder.ToContextMenu(rows, _ => { }, MediaLayoutMenu.MenuName).ToModel();
-        string[] ids = model.Entries.Select(entry => entry.Id).ToArray();
+        // The group headings are notes (no id a person can choose): the choosable entries are the interactive rows.
+        string[] ids = model.Entries.Where(entry => entry.Kind != ContextMenuEntryKind.Note).Select(entry => entry.Id).ToArray();
         Assert.Equal(
         [
             MediaLayoutMenu.TagListId, MediaLayoutMenu.SideLeftId, MediaLayoutMenu.SideRightId,
@@ -351,11 +352,12 @@ public sealed class MediaPageLayoutTests : IDisposable
             MediaLayoutMenu.SizeSmallId, MediaLayoutMenu.SizeMediumId, MediaLayoutMenu.SizeLargeId,
             MediaLayoutMenu.PresetStandardId, MediaLayoutMenu.PresetBooruId, MediaLayoutMenu.PresetGridSidebarId, MediaLayoutMenu.ResetId
         ], ids);
-        // The flyout reads the same rows: the interactive ones are the context menu's entries, in order, without a title line.
+        // The flyout reads the same rows: the interactive ones are the context menu's entries, in order. The menu is titled and each group names itself.
         Assert.Equal(ids, rows.Interactive.Select(row => row.Id).ToArray());
-        Assert.Equal(string.Empty, rows.Title);
+        Assert.Equal(MediaLayoutMenu.MenuName, rows.Title);
+        Assert.Equal(5, rows.Rows.Count(row => row.Kind == LayoutMenuRowKind.Note && row.Label.Length > 0));
         Assert.Empty(model.OversizedSections);
-        Assert.Equal(7, model.Sections.Count);
+        Assert.Equal(8, model.Sections.Count); // the title, then the seven groups
         // The state of today's page: tag list off, left side, all rows and captions on, medium tiles, Standard preset.
         Dictionary<string, bool> checkedState = model.Entries.ToDictionary(entry => entry.Id, entry => entry.Checked);
         Assert.False(checkedState[MediaLayoutMenu.TagListId]);
@@ -364,8 +366,20 @@ public sealed class MediaPageLayoutTests : IDisposable
         Assert.True(checkedState[MediaLayoutMenu.CaptionNameId] && checkedState[MediaLayoutMenu.CaptionTagsId] && checkedState[MediaLayoutMenu.CaptionQueueId] && checkedState[MediaLayoutMenu.CaptionSourceId]);
         Assert.True(checkedState[MediaLayoutMenu.SizeMediumId] && !checkedState[MediaLayoutMenu.SizeSmallId] && !checkedState[MediaLayoutMenu.SizeLargeId]);
         Assert.True(checkedState[MediaLayoutMenu.PresetStandardId] && !checkedState[MediaLayoutMenu.PresetBooruId] && !checkedState[MediaLayoutMenu.PresetGridSidebarId]);
-        Assert.All(model.Entries, entry => Assert.True(entry.Available && entry.Label.Length > 0 && entry.Label != entry.Id, entry.Id));
-        Assert.All(rows.Interactive, row => Assert.True(row.Enabled && row.DisabledReason == null, row.Id));
+        Assert.All(model.Entries.Where(entry => entry.Kind != ContextMenuEntryKind.Note && entry.Id is not (MediaLayoutMenu.SideLeftId or MediaLayoutMenu.SideRightId)),
+            entry => Assert.True(entry.Available && entry.Label.Length > 0 && entry.Label != entry.Id, entry.Id));
+        // The tag list is off: its side has no meaning yet and says why; the media panel is on, so its side is a choice.
+        Assert.All(new[] { MediaLayoutMenu.SideLeftId, MediaLayoutMenu.SideRightId }, id =>
+            Assert.False(string.IsNullOrEmpty(rows.Find(id)!.DisabledReason) || rows.Find(id)!.Enabled, id));
+        Assert.All(rows.Interactive.Where(row => row.Id is not (MediaLayoutMenu.SideLeftId or MediaLayoutMenu.SideRightId)),
+            row => Assert.True(row.Enabled && row.DisabledReason == null, row.Id));
+        // With both bars on, every row is a choice.
+        Assert.All(MediaLayoutMenu.Rows(MediaPageLayout.Standard with { TagList = true, Panel = true }).Interactive,
+            row => Assert.True(row.Enabled && row.DisabledReason == null, row.Id));
+        // A side of a bar that is off is disabled with a reason, never silently inert.
+        LayoutMenuModel bothOff = MediaLayoutMenu.Rows(MediaPageLayout.Standard with { TagList = false, Panel = false });
+        Assert.All(new[] { MediaLayoutMenu.SideLeftId, MediaLayoutMenu.SideRightId, MediaLayoutMenu.PanelSideLeftId, MediaLayoutMenu.PanelSideRightId },
+            id => Assert.False(bothOff.Find(id)!.Enabled || string.IsNullOrEmpty(bothOff.Find(id)!.DisabledReason), id));
     }
 
     [Fact]

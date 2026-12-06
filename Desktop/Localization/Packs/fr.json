@@ -7685,6 +7685,19 @@
     "tags.undoHint": "Remettre l’étiquette {0} sur ce fil",
     "tags.quickSuggestions": "Souvent utilisées :",
     "tags.quickLimit": "Suggestions rapides d’étiquettes",
-    "tags.quickLimitHint": "Nombre d’étiquettes personnelles fréquemment utilisées que la barre d’étiquettes du fil propose pour un ajout en un clic. 0 les désactive."
+    "tags.quickLimitHint": "Nombre d’étiquettes personnelles fréquemment utilisées que la barre d’étiquettes du fil propose pour un ajout en un clic. 0 les désactive.",
+    "viewer.playback.group.zoom": "Ajustement et zoom",
+    "viewer.playback.group.rotate": "Rotation et arrière-plan",
+    "viewer.playback.group.spread": "Mode double page",
+    "viewer.playback.group.tags": "Tags et métadonnées",
+    "viewer.playback.group.file": "Fichier et export",
+    "media.layout.group.sidebars": "Barres latérales",
+    "media.layout.group.meta": "Lignes et métadonnées",
+    "media.layout.group.cards": "Cartes",
+    "media.layout.group.grid": "Grille",
+    "media.layout.group.presets": "Dispositions prédéfinies",
+    "media.layout.side.needsTagList": "Active la liste de tags pour choisir son côté.",
+    "media.layout.panelSide.needsPanel": "Active la barre des médias pour choisir son côté.",
+    "booru.search.options": "Options de recherche"
   }
 }

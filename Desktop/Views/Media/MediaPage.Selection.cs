@@ -102,7 +102,7 @@ public sealed partial class MediaPage
         AutomationProperties.SetAutomationId(_selSimilar, _selSimilar.Name);
         CommandBindings.ObservePresentation(_selSimilar, UpdateSelectionSimilarPresentation);
         CommandBindings.EnsureIconBeforeText(_selExport, CommandCatalog.Get("media.export-original").Icon);
-        CommandBindings.EnsureIconBeforeText(_selContactSheet, CommandCatalog.Get("media.export-original").Icon);
+        CommandBindings.EnsureIconBeforeText(_selContactSheet, "grid"); // not the icon of Export beside it
         ToolTip.SetShowOnDisabled(_selContactSheet, true);
         CommandBindings.EnsureIconBeforeText(_selAddToAlbum, "plus");
         CommandBindings.EnsureIconBeforeText(_checkCollection, "search");

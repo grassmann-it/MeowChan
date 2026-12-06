@@ -7548,6 +7548,19 @@
     "tags.undoHint": "태그 {0}을(를) 이 스레드에 다시 붙이기",
     "tags.quickSuggestions": "자주 쓰는 태그:",
     "tags.quickLimit": "태그 빠른 제안",
-    "tags.quickLimitHint": "스레드 태그 바가 한 번 클릭으로 추가하도록 보여 주는 자주 쓰는 내 태그의 수입니다. 0이면 끕니다."
+    "tags.quickLimitHint": "스레드 태그 바가 한 번 클릭으로 추가하도록 보여 주는 자주 쓰는 내 태그의 수입니다. 0이면 끕니다.",
+    "viewer.playback.group.zoom": "맞춤 및 확대/축소",
+    "viewer.playback.group.rotate": "회전 및 배경",
+    "viewer.playback.group.spread": "두 쪽 보기",
+    "viewer.playback.group.tags": "태그 및 메타데이터",
+    "viewer.playback.group.file": "파일 및 내보내기",
+    "media.layout.group.sidebars": "사이드바",
+    "media.layout.group.meta": "행 및 메타데이터",
+    "media.layout.group.cards": "카드",
+    "media.layout.group.grid": "그리드",
+    "media.layout.group.presets": "기본 제공 레이아웃",
+    "media.layout.side.needsTagList": "위치를 고르려면 태그 목록을 켜세요.",
+    "media.layout.panelSide.needsPanel": "위치를 고르려면 미디어 사이드바를 켜세요.",
+    "booru.search.options": "검색 옵션"
   }
 }

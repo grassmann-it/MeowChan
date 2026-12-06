@@ -114,7 +114,13 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     private readonly ToggleButton _contextToggle;
     private readonly Button _helpButton;
     private Button _fullscreenButton = null!;
-    private readonly Border _helpPanel = new() { Name = "GalleryShortcutHelp", Classes = { "workspace-section" }, IsVisible = false };
+    // E4 overlay (Overlay surface, radius 8, the overlay shadow): the help floats over the picture like every in-window overlay.
+    private readonly Border _helpPanel = new()
+    {
+        Name = "GalleryShortcutHelp", Classes = { "workspace-overlay" }, IsVisible = false,
+        [!Border.PaddingProperty] = new DynamicResourceExtension("Workspace.Inset.Overlay"),
+        [!Border.BoxShadowProperty] = new DynamicResourceExtension("Workspace.Shadow.Overlay")
+    };
     private readonly StackPanel _helpContent = new() { Spacing = WorkspaceMetrics.Space8 };
     private readonly TextBlock _helpTitle = new();
     private readonly PanelCloseButton _helpClose;
@@ -386,13 +392,13 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         WorkViewElement.SetId(_scope, "gallery.info.scope");
         // Subscribe before any of these subtrees can enter a presentation root.
         foreach (Control control in new Control[] { _overlayFooter, _chrome, _infoOverlay,
-            _contextPanel, _helpPanel, _favoriteConfirmPanel, _controlsEdgeIndicator, _postEdgeIndicator })
+            _contextPanel, _helpPanel, _favoriteConfirmScrim, _favoriteConfirmPanel, _controlsEdgeIndicator, _postEdgeIndicator })
             GalleryControlTransfer.Track(control, () => !_terminalRetirement);
         foreach (Control indicator in new Control[] { _controlsEdgeIndicator, _postEdgeIndicator })
             GalleryControlTransfer.Track(indicator, () => !_terminalRetirement && !_viewerInteractionStopped);
         // Where the keys of a surface of their own (the filmstrip, the tagging strip, the info line's rating, the post and help panels, the
         // question) or the edge handles take the click, the focus is theirs: the pointer reclaim below leaves these subtrees alone.
-        foreach (Control region in new Control[] { _filmstrip, _taggingStrip, _infoOverlay, _contextPanel, _helpPanel, _favoriteConfirmPanel,
+        foreach (Control region in new Control[] { _filmstrip, _taggingStrip, _infoOverlay, _contextPanel, _helpPanel, _favoriteConfirmScrim, _favoriteConfirmPanel,
             _controlsEdgeIndicator, _postEdgeIndicator })
             PointerFocusReclaim.SetExempt(region, true);
         AttachedToVisualTree += (_, _) =>
@@ -517,6 +523,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         _fullscreenButton = Command(_overflowPanel, "GalleryFullscreen", Texts.T("viewer.fullscreen"), () => FullscreenRequested?.Invoke(), overflow: true);
         _helpButton = Command(_overflowPanel, "GalleryHelp", Texts.T("viewer.help"), RequestShortcutHelp, overflow: true);
         InitializeOverflowMenu();
+        InitializeOverflowHeadings();
         InitializeLayoutMenu();
         PlaceSlideshowToggle();
         UpdateMediaFocusPresentation();

@@ -7691,6 +7691,19 @@
     "tags.undoHint": "Colocar a tag {0} de volta neste thread",
     "tags.quickSuggestions": "Mais usadas:",
     "tags.quickLimit": "Sugestões rápidas de tags",
-    "tags.quickLimitHint": "Quantas tags próprias muito usadas a barra de tags do thread oferece para adicionar com um clique. 0 desativa."
+    "tags.quickLimitHint": "Quantas tags próprias muito usadas a barra de tags do thread oferece para adicionar com um clique. 0 desativa.",
+    "viewer.playback.group.zoom": "Ajustar e zoom",
+    "viewer.playback.group.rotate": "Girar e plano de fundo",
+    "viewer.playback.group.spread": "Página dupla",
+    "viewer.playback.group.tags": "Tags e metadados",
+    "viewer.playback.group.file": "Arquivo e exportação",
+    "media.layout.group.sidebars": "Barras laterais",
+    "media.layout.group.meta": "Linhas e metadados",
+    "media.layout.group.cards": "Cartões",
+    "media.layout.group.grid": "Grade",
+    "media.layout.group.presets": "Layouts prontos",
+    "media.layout.side.needsTagList": "Ative a lista de tags para escolher o lado dela.",
+    "media.layout.panelSide.needsPanel": "Ative a barra de mídia para escolher o lado dela.",
+    "booru.search.options": "Opções de pesquisa"
   }
 }

@@ -7685,6 +7685,19 @@
     "tags.undoHint": "Volver a poner la etiqueta {0} en este hilo",
     "tags.quickSuggestions": "Más usadas:",
     "tags.quickLimit": "Sugerencias rápidas de etiquetas",
-    "tags.quickLimitHint": "Cuántas etiquetas propias de uso frecuente ofrece la barra de etiquetas del hilo para añadir con un clic. 0 las desactiva."
+    "tags.quickLimitHint": "Cuántas etiquetas propias de uso frecuente ofrece la barra de etiquetas del hilo para añadir con un clic. 0 las desactiva.",
+    "viewer.playback.group.zoom": "Ajuste y zoom",
+    "viewer.playback.group.rotate": "Girar y fondo",
+    "viewer.playback.group.spread": "Doble página",
+    "viewer.playback.group.tags": "Etiquetas y metadatos",
+    "viewer.playback.group.file": "Archivo y exportación",
+    "media.layout.group.sidebars": "Barras laterales",
+    "media.layout.group.meta": "Filas y metadatos",
+    "media.layout.group.cards": "Tarjetas",
+    "media.layout.group.grid": "Cuadrícula",
+    "media.layout.group.presets": "Diseños predefinidos",
+    "media.layout.side.needsTagList": "Activa la lista de etiquetas para elegir su lado.",
+    "media.layout.panelSide.needsPanel": "Activa la barra de medios para elegir su lado.",
+    "booru.search.options": "Opciones de búsqueda"
   }
 }

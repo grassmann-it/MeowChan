@@ -45,7 +45,8 @@ public sealed partial class MediaPage
         if (!force && key == _labelsKey) return;
         _labelsKey = key;
         bool tagsRight = _layout.TagListSide == MediaTagListSide.Right;
-        string tagsIcon = tagsRight ? "panel-right" : "panel-left";
+        // The tag list is a tag icon (the media panel keeps its half-frame icon), so the two switches differ even when their labels are hidden.
+        const string tagsIcon = "tag";
         if (IconButtons.KeyOf(_booruMode) != tagsIcon)
         {
             IconButtons.Record(_booruMode, tagsIcon);

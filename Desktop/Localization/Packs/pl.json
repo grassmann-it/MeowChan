@@ -7759,6 +7759,19 @@
     "tags.undoHint": "Przywróć tag {0} w tym wątku",
     "tags.quickSuggestions": "Często używane:",
     "tags.quickLimit": "Szybkie podpowiedzi tagów",
-    "tags.quickLimitHint": "Ile często używanych własnych tagów pasek tagów wątku proponuje do dodania jednym kliknięciem. 0 wyłącza podpowiedzi."
+    "tags.quickLimitHint": "Ile często używanych własnych tagów pasek tagów wątku proponuje do dodania jednym kliknięciem. 0 wyłącza podpowiedzi.",
+    "viewer.playback.group.zoom": "Dopasowanie i powiększenie",
+    "viewer.playback.group.rotate": "Obrót i tło",
+    "viewer.playback.group.spread": "Dwie strony",
+    "viewer.playback.group.tags": "Tagi i metadane",
+    "viewer.playback.group.file": "Plik i eksport",
+    "media.layout.group.sidebars": "Panele boczne",
+    "media.layout.group.meta": "Wiersze i metadane",
+    "media.layout.group.cards": "Karty",
+    "media.layout.group.grid": "Siatka",
+    "media.layout.group.presets": "Gotowe układy",
+    "media.layout.side.needsTagList": "Włącz listę tagów, aby wybrać jej stronę.",
+    "media.layout.panelSide.needsPanel": "Włącz panel mediów, aby wybrać jego stronę.",
+    "booru.search.options": "Opcje wyszukiwania"
   }
 }

@@ -67,11 +67,10 @@ internal sealed partial class GalleryVideoPlayer
     private readonly Canvas _volumeCanvas = new();
     private readonly Border _volumePopup = new()
     {
-        Name = "GalleryVideoVolumePopup", IsVisible = false, Width = 32, BorderThickness = new Thickness(1),
+        // E4 overlay: Overlay surface, the overlay edge and radius from the workspace-overlay class, the overlay shadow.
+        Name = "GalleryVideoVolumePopup", Classes = { "workspace-overlay" }, IsVisible = false, Width = 32,
         [!Border.PaddingProperty] = new DynamicResourceExtension("Workspace.Inset.VolumePopup"),
-        [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Panel"),
-        [!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.ControlBorder"),
-        [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control")
+        [!Border.BoxShadowProperty] = new DynamicResourceExtension("Workspace.Shadow.Overlay")
     };
     private readonly DispatcherTimer _volumeCloseTimer = new() { Interval = TimeSpan.FromMilliseconds(VolumePopupCloseDelayMs) };
     private bool _volumeAsPopup = true;
@@ -488,7 +487,8 @@ internal sealed partial class GalleryVideoPlayer
 
     private void BuildPlayerMenu()
     {
-        _playerMenuButton.Content = WorkspaceIcons.Create(WorkspaceIcons.More);
+        // The sliders, not a second "⋯": the video options (speed, audio track, repeat, frame) never look like the viewer's own "More" below them.
+        _playerMenuButton.Content = CommandBindings.NamedIcon("sliders", 16);
         _playerMenuSpeed.Icon = CommandBindings.Icon("video.speed-choose");
         _playerMenuAudio.Icon = CommandBindings.Icon("video.audio-track");
         _playerMenuSaveFrame = CommandBindings.CreateMenuItem("video.snapshot", () => SaveFrameRequested?.Invoke(), () => CanSaveFrame);

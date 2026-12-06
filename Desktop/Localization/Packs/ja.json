@@ -7548,6 +7548,19 @@
     "tags.undoHint": "タグ {0} をこのスレッドに付け直す",
     "tags.quickSuggestions": "よく使うタグ:",
     "tags.quickLimit": "タグのクイック候補",
-    "tags.quickLimitHint": "スレッドのタグバーが1クリックで追加できるよう表示する、よく使う自分のタグの数です。0にすると表示しません。"
+    "tags.quickLimitHint": "スレッドのタグバーが1クリックで追加できるよう表示する、よく使う自分のタグの数です。0にすると表示しません。",
+    "viewer.playback.group.zoom": "フィットとズーム",
+    "viewer.playback.group.rotate": "回転と背景",
+    "viewer.playback.group.spread": "見開き",
+    "viewer.playback.group.tags": "タグとメタデータ",
+    "viewer.playback.group.file": "ファイルとエクスポート",
+    "media.layout.group.sidebars": "サイドバー",
+    "media.layout.group.meta": "行とメタデータ",
+    "media.layout.group.cards": "カード",
+    "media.layout.group.grid": "グリッド",
+    "media.layout.group.presets": "既定のレイアウト",
+    "media.layout.side.needsTagList": "辺を選ぶには、タグリストをオンにしてください。",
+    "media.layout.panelSide.needsPanel": "辺を選ぶには、メディアサイドバーをオンにしてください。",
+    "booru.search.options": "検索オプション"
   }
 }

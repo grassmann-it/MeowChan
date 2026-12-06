@@ -38,6 +38,7 @@ internal static class BooruSearchTabsCatalog
         ("booru.tabs.searchCurrent", "Search in current tab", "Im aktuellen Tab suchen"),
         ("booru.tabs.searchNewShort", "In new tab", "In neuem Tab"),
         ("booru.tabs.openSearch", "Open search in browser", "Suche im Browser öffnen"),
+        ("booru.search.options", "Search options", "Suchoptionen"),
         ("booru.tabs.openSearchNeedsQuery", "Run a tag search first.", "Führe zuerst eine Tag-Suche aus."),
         ("booru.tabs.openSearchFailed", "Could not open the search in the browser.", "Die Suche konnte nicht im Browser geöffnet werden."),
         ("booru.tabs.rating.g", "General", "Allgemein"),

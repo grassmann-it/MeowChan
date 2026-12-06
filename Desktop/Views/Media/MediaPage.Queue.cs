@@ -167,7 +167,7 @@ public sealed partial class MediaPage
         _selQueue.Click += async (_, _) => await AddSelectionToQueueAsync();
         _queueAskYes.Click += async (_, _) => await ConfirmQueueAsync();
         _queueAskNo.Click += (_, _) => DismissQueueAsk();
-        return _queueAsk;
+        return WarningCard(_queueAsk);
     }
 
     private void LocalizeQueue()
