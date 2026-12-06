@@ -1565,6 +1565,7 @@
     "command.diagnostics.retry-filtered": "Ponów przefiltrowane cele",
     "command.diagnostics.retry-selection": "Ponów wybrane cele",
     "command.dock.bottom.toggle": "Przełącz dolny doku",
+    "command.dock.bottom.toggle-full": "Przełącz dolny panel między połową a pełną wysokością",
     "command.export.associate": "Powiąż folder eksportu…",
     "command.export.associate-legacy": "Powiąż starszy eksport z tym wątkiem",
     "command.export.browse-parent": "Wybierz folder nadrzędny",

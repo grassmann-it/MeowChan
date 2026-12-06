@@ -1558,6 +1558,7 @@
     "command.diagnostics.retry-filtered": "Réessayer les cibles filtrées",
     "command.diagnostics.retry-selection": "Réessayer les cibles sélectionnées",
     "command.dock.bottom.toggle": "Basculer le dock inférieur",
+    "command.dock.bottom.toggle-full": "Basculer le panneau inférieur entre mi-hauteur et pleine hauteur",
     "command.export.associate": "Associer le dossier d’exportation…",
     "command.export.associate-legacy": "Associer une ancienne exportation à ce fil",
     "command.export.browse-parent": "Choisir le dossier parent",

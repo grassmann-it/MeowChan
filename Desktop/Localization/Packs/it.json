@@ -1558,6 +1558,7 @@
     "command.diagnostics.retry-filtered": "Riprova destinazioni filtrate",
     "command.diagnostics.retry-selection": "Riprova destinazioni selezionate",
     "command.dock.bottom.toggle": "Attiva/disabilita dock inferiore",
+    "command.dock.bottom.toggle-full": "Alterna il pannello inferiore tra metà altezza e altezza intera",
     "command.export.associate": "Associa cartella di esportazione…",
     "command.export.associate-legacy": "Associa l’esportazione precedente a questo thread",
     "command.export.browse-parent": "Scegli cartella superiore",

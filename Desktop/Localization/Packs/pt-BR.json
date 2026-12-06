@@ -1558,6 +1558,7 @@
     "command.diagnostics.retry-filtered": "Tentar de novo os alvos filtrados",
     "command.diagnostics.retry-selection": "Tentar de novo os alvos selecionados",
     "command.dock.bottom.toggle": "Alternar dock inferior",
+    "command.dock.bottom.toggle-full": "Alternar o painel inferior entre meia altura e altura total",
     "command.export.associate": "Associar pasta de exportação…",
     "command.export.associate-legacy": "Associar exportação antiga a este tópico",
     "command.export.browse-parent": "Escolher pasta superior",

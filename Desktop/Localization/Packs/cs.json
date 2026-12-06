@@ -1564,6 +1564,7 @@
     "command.diagnostics.retry-filtered": "Zkusit znovu filtrované cíle",
     "command.diagnostics.retry-selection": "Zkusit znovu vybrané cíle",
     "command.dock.bottom.toggle": "Přepnout spodní dock",
+    "command.dock.bottom.toggle-full": "Přepnout dolní dok mezi poloviční a plnou výškou",
     "command.export.associate": "Přiřadit složku exportu…",
     "command.export.associate-legacy": "Přiřadit starší export k tomuto vláknu",
     "command.export.browse-parent": "Zvolit nadřazenou složku",

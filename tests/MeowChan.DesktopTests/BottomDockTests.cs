@@ -6,6 +6,7 @@ using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
 
@@ -218,8 +219,74 @@ public sealed class BottomDockTests
             Press(window, Key.B, PhysicalKey.B, RawInputModifiers.Meta | RawInputModifiers.Shift);
             Assert.Equal(DockMode.Pinned, host.Plan.Placement.Mode);
             Assert.True(host.IsFocusWithinDock);
-            Assert.Equal("⇧⌘B", BottomDockPlatform.ToggleShortcutDisplay());
+            Assert.EndsWith("⇧⌘B", AutomationProperties.GetHelpText(Find<Button>(host, "BottomDockRail")));
         }, macOS: true);
+    }
+
+    [Fact]
+    public void RebindingUpdatesTheDockHintsAndRoutesOnlyTheEffectiveKeys()
+    {
+        Show((window, host) =>
+        {
+            var original = ShortcutService.CurrentSection;
+            try
+            {
+                var expand = Find<Button>(host, "BottomDockExpand");
+                var full = Find<Button>(host, "BottomDockFull");
+                Assert.Empty(EffectiveShortcutBindings.Defaults(CommandCatalog.Get(BottomDockHost.ToggleFullCommandId)));
+                ShortcutService.Publish(new ShortcutBindingsSection()
+                    .Set(BottomDockHost.ToggleCommandId, [ShortcutGesture.Parse("Primary+Shift+F8")])
+                    .Set(BottomDockHost.ToggleFullCommandId, [ShortcutGesture.Parse("Primary+Shift+F9")]));
+                Assert.Equal(Texts.T("bottomDock.expand") + " · " + CommandCatalog.ShortcutDisplay(BottomDockHost.ToggleCommandId, false),
+                    ToolTip.GetTip(expand));
+                Assert.Equal(Texts.T("bottomDock.full") + " · " + CommandCatalog.ShortcutDisplay(BottomDockHost.ToggleFullCommandId, false),
+                    AutomationProperties.GetHelpText(full));
+
+                const RawInputModifiers modifiers = RawInputModifiers.Control | RawInputModifiers.Shift;
+                Press(window, Key.B, PhysicalKey.B, modifiers);
+                Assert.Equal(DockMode.Rail, host.Plan.Placement.Mode);
+                Press(window, Key.F8, PhysicalKey.F8, modifiers);
+                Assert.Equal(DockMode.Pinned, host.Plan.Placement.Mode);
+                Press(window, Key.F9, PhysicalKey.F9, modifiers);
+                Assert.True(host.Plan.IsFull);
+                Press(window, Key.F9, PhysicalKey.F9, modifiers);
+                Assert.Equal(DockMode.Pinned, host.Plan.Placement.Mode);
+
+                host.CollapseToRail();
+                ShortcutService.Publish(new ShortcutBindingsSection().Set(BottomDockHost.ToggleCommandId, []));
+                Assert.Equal(Texts.T("bottomDock.expand"), ToolTip.GetTip(expand));
+                Press(window, Key.B, PhysicalKey.B, modifiers);
+                Press(window, Key.F8, PhysicalKey.F8, modifiers);
+                Assert.True(host.Plan.IsRail);
+            }
+            finally { ShortcutService.Publish(original); }
+        });
+    }
+
+    [Fact]
+    public void PaletteExecutesBothDockActionsOnlyWhileTheOwnerIsActive()
+    {
+        Show((window, host) =>
+        {
+            using CommandRouter router = new(window);
+            bool workspaceActive = true;
+            host.RegisterCommands(router, () => workspaceActive, "downloads");
+            var actions = router.AvailableActions().ToDictionary(action => action.CommandId);
+            Assert.True(router.TryExecuteAvailable(actions[BottomDockHost.ToggleCommandId]));
+            Assert.Equal(DockMode.Pinned, host.Plan.Placement.Mode);
+            Assert.True(router.TryExecuteAvailable(actions[BottomDockHost.ToggleFullCommandId]));
+            Assert.True(host.Plan.IsFull);
+            Assert.True(router.TryExecuteAvailable(actions[BottomDockHost.ToggleFullCommandId]));
+            Assert.Equal(DockMode.Pinned, host.Plan.Placement.Mode);
+
+            workspaceActive = false;
+            Assert.Empty(router.AvailableActions());
+            Assert.False(router.TryExecuteAvailable(actions[BottomDockHost.ToggleCommandId]));
+            workspaceActive = true;
+            host.Suppressed = true;
+            Assert.Empty(router.AvailableActions());
+            Assert.False(router.TryExecuteAvailable(actions[BottomDockHost.ToggleFullCommandId]));
+        });
     }
 
     [Fact]

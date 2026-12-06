@@ -1531,6 +1531,7 @@
     "command.diagnostics.retry-filtered": "絞り込んだ対象を再試行",
     "command.diagnostics.retry-selection": "選択した対象を再試行",
     "command.dock.bottom.toggle": "下部ドックを切り替える",
+    "command.dock.bottom.toggle-full": "下部ドックを半分の高さと全高で切り替える",
     "command.export.associate": "エクスポートフォルダーを関連付け…",
     "command.export.associate-legacy": "古いエクスポートをこのスレッドに関連付ける",
     "command.export.browse-parent": "親フォルダーを選択",

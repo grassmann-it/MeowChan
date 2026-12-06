@@ -1561,6 +1561,7 @@
     "command.diagnostics.retry-filtered": "Повторить для отфильтрованных целей",
     "command.diagnostics.retry-selection": "Повторить для выбранных целей",
     "command.dock.bottom.toggle": "Переключить нижний док",
+    "command.dock.bottom.toggle-full": "Переключить нижнюю панель между половинной и полной высотой",
     "command.export.associate": "Связать папку экспорта…",
     "command.export.associate-legacy": "Связать старый экспорт с этим тредом",
     "command.export.browse-parent": "Выбрать родительскую папку",

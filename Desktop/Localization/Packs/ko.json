@@ -1531,6 +1531,7 @@
     "command.diagnostics.retry-filtered": "필터링된 대상 재시도",
     "command.diagnostics.retry-selection": "선택한 대상 재시도",
     "command.dock.bottom.toggle": "하단 도크 토글",
+    "command.dock.bottom.toggle-full": "하단 독의 높이를 절반과 전체 사이에서 전환",
     "command.export.associate": "내보내기 폴더 연결…",
     "command.export.associate-legacy": "이전 내보내기를 이 스레드에 연결",
     "command.export.browse-parent": "상위 폴더 선택",

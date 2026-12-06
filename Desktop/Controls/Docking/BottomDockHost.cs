@@ -29,6 +29,9 @@ namespace MeowChan.Desktop.Controls.Docking;
 [SuppressMessage("Design", "CA1001", Justification = "CancelActiveTabLoad cancels, disposes and clears _activeTabLoad on tab switch, collapse, close and visual-tree detach.")]
 internal sealed class BottomDockHost : Decorator
 {
+    internal const string ToggleCommandId = "dock.bottom.toggle";
+    internal const string ToggleFullCommandId = "dock.bottom.toggle-full";
+
     private const int MainRow = 0, DockRow = 1;
     private readonly Grid _grid = new() { RowDefinitions = new RowDefinitions("*,0") };
     private readonly Border _mainSlot;
@@ -53,6 +56,9 @@ internal sealed class BottomDockHost : Decorator
     private bool _wasOverlay;
     private Control? _lastMainFocus;
     private Control? _focusBeforeDock;
+    private IDisposable? _toggleRegistration;
+    private IDisposable? _toggleFullRegistration;
+    private bool _suppressed;
 
     internal BottomDockHost()
     {
@@ -166,6 +172,24 @@ internal sealed class BottomDockHost : Decorator
         get => _tabStrip.HintText;
         set => _tabStrip.HintText = value;
     }
+
+    /// <summary>
+    /// Takes the dock away without touching the remembered wish: a view that has nothing to show in it for now (Downloads on its
+    /// watcher list) lays out the main area over the full height and gets its dock back unchanged (BD-04).
+    /// </summary>
+    internal bool Suppressed
+    {
+        get => _suppressed;
+        set
+        {
+            if (_suppressed == value) return;
+            _suppressed = value;
+            _overlayOpen = false;
+            ReapplyIfLaidOut();
+        }
+    }
+
+    private DockWish EffectiveWish => _suppressed ? _wish with { Mode = DockMode.Hidden } : _wish;
 
     internal bool ForceOverlay
     {
@@ -387,13 +411,21 @@ internal sealed class BottomDockHost : Decorator
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
+        if (TopLevel.GetTopLevel(this) is MainWindow shell)
+            shell.RegisterBottomDockCommands(this);
         Texts.Changed += OnLanguageChanged;
+        ShortcutService.Changed += OnShortcutBindingsChanged;
         RefreshText();
         if (_viewport is { } size) Apply(size);
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        _toggleRegistration?.Dispose();
+        _toggleRegistration = null;
+        _toggleFullRegistration?.Dispose();
+        _toggleFullRegistration = null;
+        ShortcutService.Changed -= OnShortcutBindingsChanged;
         Texts.Changed -= OnLanguageChanged;
         _grip.StopDrag();
         _overlayOpen = false;
@@ -402,6 +434,24 @@ internal sealed class BottomDockHost : Decorator
         CancelActiveTabLoad(deactivatePrevious: true);
         SyncOverlayReveal(isOverlay: false);
         base.OnDetachedFromVisualTree(e);
+    }
+
+    internal void RegisterCommands(CommandRouter router, Func<bool> workspaceActive, string? keyContext)
+    {
+        _tabStrip.ShortcutContext = keyContext;
+        bool IsActive() => CanUseDockCommands && workspaceActive();
+        _toggleRegistration = router.Register(new CommandRegistration(ToggleCommandId, this,
+            IsActive, () => true, ToggleFocusOrCollapse));
+        _toggleFullRegistration = router.Register(new CommandRegistration(ToggleFullCommandId, this,
+            IsActive, () => true, ToggleFull));
+    }
+
+    private bool CanUseDockCommands => !Suppressed && IsEffectivelyEnabled && IsEffectivelyVisible && _activeTabId != null;
+
+    private void OnShortcutBindingsChanged()
+    {
+        if (Dispatcher.CheckAccess()) _tabStrip.RefreshShortcuts();
+        else Dispatcher.Post(() => { if (this.IsAttachedToVisualTree()) _tabStrip.RefreshShortcuts(); });
     }
 
     private void OnLanguageChanged(object? sender, EventArgs e)
@@ -521,11 +571,11 @@ internal sealed class BottomDockHost : Decorator
         _viewport = viewport;
 
         // If the viewport grew enough to dock half cleanly, promote a Pinned wish out of transient overlay.
-        BottomDockPlan probe = BottomDockPlan.Fit(viewport, _wish, _limits, _overlayOpen, _forceOverlay);
+        BottomDockPlan probe = BottomDockPlan.Fit(viewport, EffectiveWish, _limits, _overlayOpen, _forceOverlay);
         if (_overlayOpen && probe.CanPinHalf && _wish.Mode == DockMode.Pinned)
         {
             _overlayOpen = false;
-            probe = BottomDockPlan.Fit(viewport, _wish, _limits, overlayOpen: false, _forceOverlay);
+            probe = BottomDockPlan.Fit(viewport, EffectiveWish, _limits, overlayOpen: false, _forceOverlay);
         }
 
         Plan = probe;
@@ -762,9 +812,18 @@ internal sealed class BottomDockHost : Decorator
             return;
         }
 
-        if (HandleToggleShortcut && !ShortcutService.IsCapturing && BottomDockPlatform.IsToggleShortcut(e))
+        if (!HandleToggleShortcut || _toggleRegistration != null || !CanUseDockCommands || ShortcutService.IsCapturing
+            || CommandRouter.IsNativeInput(e.Source, e.Key) || !CommandRouter.IsRoutingContextActive(this, e.Source))
+            return;
+
+        if (BottomDockPlatform.Matches(e, ToggleCommandId))
         {
             ToggleFocusOrCollapse();
+            e.Handled = true;
+        }
+        else if (BottomDockPlatform.Matches(e, ToggleFullCommandId))
+        {
+            ToggleFull();
             e.Handled = true;
         }
     }

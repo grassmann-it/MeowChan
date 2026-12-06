@@ -1558,6 +1558,7 @@
     "command.diagnostics.retry-filtered": "Reintentar destinos filtrados",
     "command.diagnostics.retry-selection": "Reintentar destinos seleccionados",
     "command.dock.bottom.toggle": "Alternar dock inferior",
+    "command.dock.bottom.toggle-full": "Cambiar el panel inferior entre media altura y altura completa",
     "command.export.associate": "Asociar carpeta de exportación…",
     "command.export.associate-legacy": "Asociar una exportación antigua a este hilo",
     "command.export.browse-parent": "Elegir carpeta principal",

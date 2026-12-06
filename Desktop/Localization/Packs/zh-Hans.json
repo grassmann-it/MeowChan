@@ -1531,6 +1531,7 @@
     "command.diagnostics.retry-filtered": "重试过滤后的目标",
     "command.diagnostics.retry-selection": "重试所选目标",
     "command.dock.bottom.toggle": "切换底部停靠栏",
+    "command.dock.bottom.toggle-full": "在半高和全高之间切换底部停靠栏",
     "command.export.associate": "关联导出文件夹…",
     "command.export.associate-legacy": "将旧导出与此串关联",
     "command.export.browse-parent": "选择父文件夹",

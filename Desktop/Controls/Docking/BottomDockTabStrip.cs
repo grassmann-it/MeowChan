@@ -15,6 +15,7 @@ using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.Desktop.Controls.Docking;
@@ -234,15 +235,21 @@ internal sealed class BottomDockTabStrip : Border
         string tabsLabel = Texts.T("bottomDock.tabs");
         AutomationProperties.SetName(this, Texts.T("bottomDock.name"));
         AutomationProperties.SetName(_tabsPanel, tabsLabel);
+        RefreshShortcuts();
+        UpdateTabs();
+    }
 
-        string toggleShortcut = BottomDockPlatform.ToggleShortcutDisplay();
+    internal string? ShortcutContext { get; set; }
+
+    internal void RefreshShortcuts()
+    {
+        string? toggleShortcut = CommandCatalog.ShortcutTooltipDisplay(BottomDockHost.ToggleCommandId, BottomDockPlatform.IsMacOS, ShortcutContext);
+        string? heightShortcut = CommandCatalog.ShortcutTooltipDisplay(BottomDockHost.ToggleFullCommandId, BottomDockPlatform.IsMacOS, ShortcutContext);
         LocalizeAction(_expandButton, Texts.T("bottomDock.expand"), toggleShortcut);
         LocalizeAction(_railButton, Texts.T("bottomDock.rail"), toggleShortcut);
-        LocalizeAction(_halfButton, Texts.T("bottomDock.half"), shortcut: null);
-        LocalizeAction(_fullButton, Texts.T("bottomDock.full"), shortcut: null);
+        LocalizeAction(_halfButton, Texts.T("bottomDock.half"), heightShortcut);
+        LocalizeAction(_fullButton, Texts.T("bottomDock.full"), heightShortcut);
         LocalizeAction(_closeButton, Texts.T("bottomDock.close"), shortcut: null);
-
-        UpdateTabs();
     }
 
     internal bool FocusActiveTab()

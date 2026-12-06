@@ -1936,7 +1936,7 @@ zum selben Beitrag in der Archivvorschau zurück.
 
 ### Bottom dock / Unteres Dock
 
-Press **Ctrl+Shift+B** (**⌘⇧B** on macOS) to open the bottom dock and move focus into it. When focus is already inside an open dock, the same key collapses it back to its rail and returns focus to the previous element. The dock never closes fully with this key; use its close action or the rail to collapse it. The half/full toggle is a separate command without a default key.
+Press **Ctrl+Shift+B** (**⌘⇧B** on macOS) to open the bottom dock and move focus into it. When focus is already inside an open dock, the same key collapses it back to its rail and returns focus to the previous element. Use the close button to hide the dock. **Toggle bottom dock** and **Switch bottom dock between half and full height** are available in the Command Palette for the active view. You can change both bindings in Settings. The height command starts without a shortcut.
 
 **Deutsch:** Drücke **Strg+Umschalt+B** (**⌘⇧B** auf macOS), um das untere Dock zu öffnen und den Fokus hineinzubewegen. Befindet sich der Fokus bereits in einem geöffneten Dock, klappt derselbe Tastenkombination es zurück auf die Schiene und gibt den Fokus an das vorherige Element zurück. Das Dock schließt sich mit dieser Taste nie vollständig; nutze seine Schließen-Aktion oder die Schiene, um es einzuklappen. Der Halb-/Voll-Umschalt ist ein separater Befehl ohne Standardtaste.
 
