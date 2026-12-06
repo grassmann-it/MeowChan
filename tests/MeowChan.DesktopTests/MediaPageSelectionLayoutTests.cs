@@ -86,7 +86,10 @@ public sealed class MediaPageSelectionLayoutTests
             AvaloniaLocator.CurrentMutable.Bind<Avalonia.Platform.ICursorFactory>().ToConstant(new DeadAffordanceGuard.RecordingCursorFactory());
             TokenApplication.Bind();
             Texts.Initialize();
+            string previousLanguage = Texts.Language;
             Texts.SetLanguage("en");
+            try
+            {
             using MediaTileEnterTests.Fixture fixture = new();
             MediaPage page = fixture.Page;
             // The fixture's bare visual root has no application resource parent. Supply the same
@@ -117,14 +120,10 @@ public sealed class MediaPageSelectionLayoutTests
             Assert.False(frame.IsHitTestVisible);
             Assert.Equal(3, Grid.GetColumnSpan(frame));
             Assert.Equal(AutomationLiveSetting.Polite, AutomationProperties.GetLiveSetting(count));
+            Assert.Equal(new Thickness(WorkspaceMetrics.Space8, 0), count.Padding);
 
-            void Layout()
-            {
-                foreach (Layoutable child in page.GetVisualDescendants().OfType<Layoutable>().Reverse()) child.InvalidateMeasure();
-                page.InvalidateMeasure();
-                page.Measure(new Size(width, 900));
-                page.Arrange(new Rect(0, 0, width, 900));
-            }
+            void Layout() => LayoutPage(page, width);
+            PillEdges MeasurePill() => MeasureSelectionPill(row, end, frame, count, clear);
             fixture.Grid.Selection.Clear();
             Layout();
             Assert.False(row.IsEffectivelyVisible);
@@ -148,27 +147,71 @@ public sealed class MediaPageSelectionLayoutTests
             }
             Assert.Equal(0, actions.Bounds.X);
             Assert.True(actions.Bounds.Right <= end.Bounds.X);
-            Assert.Equal(row.Bounds.Width, clear.TranslatePoint(new Point(clear.Bounds.Width, 0), row)!.Value.X, 0);
-            Assert.Equal(MediaLibraryCatalog.SelectionCount(MediaPage.CounterReserveSample(fixture.Rows.Length)), count.ReserveText);
-            double reserved = count.DesiredSize.Width;
+            int fixtureSample = MediaPage.CounterReserveSample(fixture.Rows.Length);
+            Assert.Equal(MediaLibraryCatalog.SelectionCount(fixtureSample), count.ReserveText);
+            Assert.Equal(MediaPage.SelectionNotSavedReserveTexts(fixtureSample), count.ReserveTexts);
+            var savedPill = MeasurePill();
+            Assert.Equal(row.Bounds.Width, savedPill.EndRight, 0);
+            Assert.Equal(row.Bounds.Width, savedPill.FrameRight, 0);
+            Assert.Equal(row.Bounds.Width, savedPill.ClearRight, 0);
+            Assert.Equal(savedPill.EndLeft, savedPill.FrameLeft, 0);
+            Assert.Equal(savedPill.EndLeft, savedPill.CountLeft, 0);
+
+            // Switching between saved and unsaved selections must keep both edges of the pill fixed.
+            fixture.Grid.Selection.Clear();
+            fixture.Grid.SelectedIndex = MediaTileEnterTests.Fixture.MissingIndex;
+            Layout();
+            Assert.Equal(Texts.T("media.selection.oneNotSaved", 1.ToString("N0", Texts.Culture)), count.Text);
+            Assert.Equal(savedPill, MeasurePill());
+            Assert.Equal(32, row.Bounds.Height);
+
+            fixture.Grid.Selection.SelectRange(0, 3);
+            Layout();
+            Assert.Equal(Texts.T("media.selection.countNotSaved", 4.ToString("N0", Texts.Culture), 1.ToString("N0", Texts.Culture)), count.Text);
+            Assert.Equal(savedPill, MeasurePill());
+            Assert.Equal(32, row.Bounds.Height);
+
+            fixture.Grid.Selection.Clear();
             fixture.Grid.Selection.SelectRange(0, 2);
             Layout();
-            Assert.Equal(reserved, count.DesiredSize.Width);
+            Assert.Equal(MediaLibraryCatalog.SelectionCount(3), count.Text);
+            Assert.Equal(savedPill, MeasurePill());
             Assert.Equal(32, row.Bounds.Height);
+
             // Exercise digit boundaries on the actual status control with the four-digit
             // reservation used for larger libraries, without manufacturing thousands of tiles.
-            count.ReserveText = MediaLibraryCatalog.SelectionCount(MediaPage.CounterReserveSample(1000));
+            int sample1000 = MediaPage.CounterReserveSample(1000);
+            count.ReserveText = MediaLibraryCatalog.SelectionCount(sample1000);
+            count.ReserveTexts = null;
             count.Text = MediaLibraryCatalog.SelectionCount(1);
             Layout();
-            double fourDigitWidth = count.DesiredSize.Width;
-            double clearX = clear.TranslatePoint(default, row)!.Value.X;
+            var fourDigitPill = MeasurePill();
             foreach (int selected in new[] { 9, 10, 99, 100, 999, 1000 })
             {
                 count.Text = MediaLibraryCatalog.SelectionCount(selected);
                 Layout();
-                Assert.Equal(fourDigitWidth, count.DesiredSize.Width);
+                Assert.Equal(fourDigitPill, MeasurePill());
                 Assert.Equal(32, row.Bounds.Height);
-                Assert.Equal(clearX, clear.TranslatePoint(default, row)!.Value.X);
+            }
+
+            // Exercise both status variants and digit boundaries together under the four-digit reservation.
+            count.ReserveTexts = MediaPage.SelectionNotSavedReserveTexts(sample1000);
+            count.Text = MediaLibraryCatalog.SelectionCount(1);
+            Layout();
+            var fourDigitNotSavedPill = MeasurePill();
+            foreach (string status in new[]
+            {
+                Texts.T("media.selection.oneNotSaved", 1.ToString("N0", Texts.Culture)),
+                Texts.T("media.selection.countNotSaved", 2.ToString("N0", Texts.Culture), 1.ToString("N0", Texts.Culture)),
+                Texts.T("media.selection.countNotSaved", 99.ToString("N0", Texts.Culture), 10.ToString("N0", Texts.Culture)),
+                Texts.T("media.selection.countNotSaved", 1000.ToString("N0", Texts.Culture), 1000.ToString("N0", Texts.Culture)),
+                MediaLibraryCatalog.SelectionCount(1000)
+            })
+            {
+                count.Text = status;
+                Layout();
+                Assert.Equal(fourDigitNotSavedPill, MeasurePill());
+                Assert.Equal(32, row.Bounds.Height);
             }
             fixture.Grid.Selection.Clear();
             Layout();
@@ -200,6 +243,112 @@ public sealed class MediaPageSelectionLayoutTests
             Layout();
             Assert.False(matchScope.IsEffectivelyVisible);
             Assert.False(chipRow.IsEffectivelyVisible);
+            }
+            finally { Texts.SetLanguage(previousLanguage); }
         });
     }
+
+    [Theory]
+    [InlineData("en")]
+    [InlineData("de")]
+    [InlineData("pl")]
+    [InlineData("ru")]
+    public void SelectionPillKeepsMeasuredEdgesAcrossLocalizedStatusVariantsAndDigitChanges(string language)
+    {
+        using IDisposable platform = AvaloniaTestPlatform.EnterSkia();
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable scope = AvaloniaLocator.EnterScope();
+            AvaloniaLocator.CurrentMutable.Bind<Avalonia.Platform.ICursorFactory>().ToConstant(new DeadAffordanceGuard.RecordingCursorFactory());
+            TokenApplication.Bind();
+            Texts.Initialize();
+            string previousLanguage = Texts.Language;
+            Texts.SetLanguage(language);
+            try
+            {
+                using MediaTileEnterTests.Fixture fixture = new();
+                MediaPage page = fixture.Page;
+                page.Resources["Workspace.Size.Control"] = 32d;
+                typeof(MediaPage).GetField("_snapshot", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                    .SetValue(page, new MediaLibrarySnapshot(fixture.Entries, [], [], complete: true));
+                page.IsAvailable = true;
+
+                Grid row = page.GetLogicalDescendants().OfType<Grid>().Single(control => control.Name == "MediaSelectionRow");
+                StackPanel actions = page.GetLogicalDescendants().OfType<StackPanel>().Single(control => control.Name == "MediaSelectionActions");
+                Grid end = page.GetLogicalDescendants().OfType<Grid>().Single(control => control.Name == "MediaSelectionEnd");
+                Border frame = end.Children.OfType<Border>().Single(control => control.Name == "MediaSelectionEndFrame");
+                Button clear = Assert.Single(end.Children.OfType<Button>());
+                ReservedTextBlock count = page.GetLogicalDescendants().OfType<ReservedTextBlock>().Single(control => control.Name == "MediaSelectionStatus");
+
+                void Layout() => LayoutPage(page, 1100);
+                PillEdges MeasurePill() => MeasureSelectionPill(row, end, frame, count, clear);
+
+                Assert.Equal(new Thickness(WorkspaceMetrics.Space8, 0), count.Padding);
+
+                fixture.Grid.SelectedIndex = 0;
+                Layout();
+                var baseline = MeasurePill();
+                Assert.Equal(row.Bounds.Width, baseline.EndRight, 0);
+                Assert.Equal(row.Bounds.Width, baseline.FrameRight, 0);
+                Assert.Equal(row.Bounds.Width, baseline.ClearRight, 0);
+                Assert.True(actions.Bounds.Right <= baseline.EndLeft);
+
+                fixture.Grid.Selection.Clear();
+                fixture.Grid.SelectedIndex = MediaTileEnterTests.Fixture.MissingIndex;
+                Layout();
+                Assert.Equal(baseline, MeasurePill());
+
+                fixture.Grid.Selection.SelectRange(0, 3);
+                Layout();
+                Assert.Equal(baseline, MeasurePill());
+
+                fixture.Grid.Selection.Clear();
+                fixture.Grid.Selection.SelectRange(0, 2);
+                Layout();
+                Assert.Equal(baseline, MeasurePill());
+
+                int sample1000 = MediaPage.CounterReserveSample(1000);
+                count.ReserveText = MediaLibraryCatalog.SelectionCount(sample1000);
+                count.ReserveTexts = MediaPage.SelectionNotSavedReserveTexts(sample1000);
+                count.Text = MediaLibraryCatalog.SelectionCount(1);
+                Layout();
+                var largeBaseline = MeasurePill();
+                foreach (string status in new[]
+                {
+                    MediaLibraryCatalog.SelectionCount(1000),
+                    Texts.T("media.selection.oneNotSaved", 1.ToString("N0", Texts.Culture)),
+                    Texts.T("media.selection.countNotSaved", 2.ToString("N0", Texts.Culture), 1.ToString("N0", Texts.Culture)),
+                    Texts.T("media.selection.countNotSaved", 1000.ToString("N0", Texts.Culture), 1000.ToString("N0", Texts.Culture))
+                })
+                {
+                    count.Text = status;
+                    Layout();
+                    Assert.Equal(largeBaseline, MeasurePill());
+                }
+            }
+            finally { Texts.SetLanguage(previousLanguage); }
+        });
+    }
+
+    private readonly record struct PillEdges(
+        double EndLeft, double FrameLeft, double CountLeft, double ClearLeft,
+        double EndRight, double FrameRight, double ClearRight, double CountWidth);
+
+    private static void LayoutPage(MediaPage page, double width)
+    {
+        foreach (Layoutable child in page.GetVisualDescendants().OfType<Layoutable>().Reverse()) child.InvalidateMeasure();
+        page.InvalidateMeasure();
+        page.Measure(new Size(width, 900));
+        page.Arrange(new Rect(0, 0, width, 900));
+    }
+
+    private static PillEdges MeasureSelectionPill(Control row, Control end, Control frame, Control count, Control clear) =>
+        new(end.TranslatePoint(default, row)!.Value.X,
+            frame.TranslatePoint(default, row)!.Value.X,
+            count.TranslatePoint(default, row)!.Value.X,
+            clear.TranslatePoint(default, row)!.Value.X,
+            end.TranslatePoint(new Point(end.Bounds.Width, 0), row)!.Value.X,
+            frame.TranslatePoint(new Point(frame.Bounds.Width, 0), row)!.Value.X,
+            clear.TranslatePoint(new Point(clear.Bounds.Width, 0), row)!.Value.X,
+            count.DesiredSize.Width);
 }

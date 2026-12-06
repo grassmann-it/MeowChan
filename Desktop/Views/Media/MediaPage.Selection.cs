@@ -34,11 +34,11 @@ public sealed partial class MediaPage
     // The row trades secondary actions for overflow as the center narrows. A trailing fixed group holds the selection status and Clear.
     private readonly ReservedTextBlock _selectionText = new()
     {
-        Name = "MediaSelectionStatus", Classes = { "tnum" }, Padding = new Thickness(8, 0), IsHitTestVisible = false,
+        Name = "MediaSelectionStatus", Classes = { "tnum" }, Padding = new Thickness(WorkspaceMetrics.Space8, 0), IsHitTestVisible = false,
         TextWrapping = TextWrapping.NoWrap, VerticalAlignment = VerticalAlignment.Center
     };
     private readonly TextBlock _selectionReason = new() { Name = "MediaSelectionReason", Classes = { "muted" }, IsVisible = false, TextWrapping = Avalonia.Media.TextWrapping.NoWrap,
-        TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
+        TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center, Margin = new Thickness(WorkspaceMetrics.Space8, 0, 0, 0) };
     private readonly StackPanel _selectionActions = new() { Name = "MediaSelectionActions", Orientation = Orientation.Horizontal, Spacing = ToolbarGap };
     private readonly Grid _selectionRow = new() { Name = "MediaSelectionRow", ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = ToolbarGap };
     private readonly Grid _selectionEnd = new()
@@ -55,6 +55,11 @@ public sealed partial class MediaPage
     private bool _restoring;
     private bool _selectionBusy;
     private bool _selectionShown;
+    private IReadOnlyList<MediaLibraryTile>? _selectionReserveTiles;
+    private bool _selectionHasNotSavedTiles;
+    private int _selectionReserveSample = -1;
+    private string? _selectionReserveLanguage;
+    private IReadOnlyList<string>? _selectionReserveTexts;
 
     /// <summary>Own-tag access for the "tag together" dialog; null disables that action.</summary>
     internal MediaSelectionTagServices? TagServices { get; set; }
@@ -118,7 +123,7 @@ public sealed partial class MediaPage
         _selClear.Classes.Add("bar-flat");
         Border divider = new()
         {
-            Margin = new Thickness(0, 8), IsHitTestVisible = false,
+            Margin = new Thickness(0, WorkspaceMetrics.Space8), IsHitTestVisible = false,
             [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.ControlBorder")
         };
         // The frame is drawn over both parts, so it leaves the 32 DIP button height and hit area intact.
@@ -249,7 +254,10 @@ public sealed partial class MediaPage
             PlaceMatchScope();
             ApplyLayoutPlan();
         }
-        _selectionText.ReserveText = MediaLibraryCatalog.SelectionCount(CounterReserveSample(_tiles.Count));
+        int sample = CounterReserveSample(_tiles.Count);
+        bool hasNotSavedTiles = notSaved > 0 || HasNotSavedTilesInView();
+        _selectionText.ReserveText = MediaLibraryCatalog.SelectionCount(sample);
+        _selectionText.ReserveTexts = hasNotSavedTiles ? SelectionNotSavedReserveTextsFor(sample) : null;
         _selectionText.Text = count == 0 ? string.Empty
             : notSaved > 0 ? count == 1 ? Texts.T("media.selection.oneNotSaved", GroupCount(count))
                 : Texts.T("media.selection.countNotSaved", GroupCount(count), GroupCount(notSaved))
@@ -295,6 +303,39 @@ public sealed partial class MediaPage
         for (int remaining = shownTiles; remaining >= 10; remaining /= 10)
             sample = sample > int.MaxValue / 10 ? int.MaxValue : sample * 10 + 8;
         return sample;
+    }
+
+    /// <summary>Localized unsaved-selection status variants to reserve alongside the plain count when the view can select unsaved tiles.</summary>
+    internal static IReadOnlyList<string> SelectionNotSavedReserveTexts(int sample)
+    {
+        string digits = GroupCount(sample);
+        return
+        [
+            Texts.T("media.selection.oneNotSaved", GroupCount(1)),
+            Texts.T("media.selection.countNotSaved", digits, digits)
+        ];
+    }
+
+    private IReadOnlyList<string> SelectionNotSavedReserveTextsFor(int sample)
+    {
+        string language = Texts.Language;
+        if (_selectionReserveTexts != null && _selectionReserveSample == sample && _selectionReserveLanguage == language)
+            return _selectionReserveTexts;
+        _selectionReserveSample = sample;
+        _selectionReserveLanguage = language;
+        return _selectionReserveTexts = SelectionNotSavedReserveTexts(sample);
+    }
+
+    private bool HasNotSavedTilesInView()
+    {
+        if (ReferenceEquals(_selectionReserveTiles, _tiles)) return _selectionHasNotSavedTiles;
+        _selectionReserveTiles = _tiles;
+        if (_tiles.Count == 0) return _selectionHasNotSavedTiles = false;
+        if (PresentPositions.Length > 0) return _selectionHasNotSavedTiles = PresentPositions.Length < _tiles.Count;
+        if (_shownMissing > 0) return _selectionHasNotSavedTiles = true;
+        for (int i = 0; i < _tiles.Count; i++)
+            if (_tiles[i].Entry.Presence != MediaLibraryPresence.Present) return _selectionHasNotSavedTiles = true;
+        return _selectionHasNotSavedTiles = false;
     }
 
     private void ApplyClearLabel()
