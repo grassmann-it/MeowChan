@@ -130,6 +130,7 @@ internal sealed partial class GalleryViewer
         surface.NavigationRequested += OnTagNavigationRequested;
         surface.MarksClearRequested += OnTagMarksClearRequested;
         surface.ThreadSectionRequested += OnTagThreadSectionRequested;
+        surface.CopyPreviousRequested += OnTagCopyPreviousRequested;
         controller.Suggestions.Ready += OnTagSuggestionsReady;
         if (controller.Decisions is { } decisions)
         {
@@ -200,6 +201,7 @@ internal sealed partial class GalleryViewer
             surface.NavigationRequested -= OnTagNavigationRequested;
             surface.MarksClearRequested -= OnTagMarksClearRequested;
             surface.ThreadSectionRequested -= OnTagThreadSectionRequested;
+            surface.CopyPreviousRequested -= OnTagCopyPreviousRequested;
         }
         if (controller != null)
         {
@@ -454,6 +456,8 @@ internal sealed partial class GalleryViewer
 
     // The button and the effective shortcut toggle the section independently of which field has focus.
     private void OnTagThreadSectionRequested() => ToggleThreadDock(returnToMediaField: true);
+
+    private void OnTagCopyPreviousRequested() => RequestCopyPreviousFocusTags();
 
     private void ToggleThreadDock(bool returnToMediaField)
     {

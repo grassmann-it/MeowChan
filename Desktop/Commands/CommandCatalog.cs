@@ -28,26 +28,26 @@ public static class CommandCatalog
         new("media.tags.edit", "media.tags.edit", "Edit tags…", "Tags bearbeiten…", "edit-2", "Primary+Shift+T", CommandScope.Media | CommandScope.Reader | CommandScope.Gallery, new[] { "media-context-menu", "reader-attachment-menu" }, new[] { "media", "reader", "gallery" }),
         new("media.copy-booru-tags", "command.media.copy-booru-tags", "Copy tags as Booru text", "Tags als Booru-Text kopieren", "copy", null, CommandScope.None, new[] { "media-context-menu", "reader-attachment-menu", "gallery-menu", "booru-hit", "tagging-list-menu" }, Array.Empty<string>()),
         new("media.queue.add", "command.media.queue.add", "Add to tagging queue", "Zur Tagging-Warteschlange hinzufügen", "plus", "Q", CommandScope.Media | CommandScope.Reader | CommandScope.Gallery | CommandScope.Archive, new[] { "media-context-menu", "reader-attachment-menu", "gallery-menu" }, new[] { "media", "reader", "gallery" }),
-        // QW4: selects the next shown medium without own media tags (the rule of the "untagged" filter). Deliberately no default key: it is bound in Settings, Shortcuts.
-        new("media.next-untagged", "command.media.next-untagged", "Next untagged medium", "Nächstes Medium ohne Tags", "arrow-right", null, CommandScope.Media, new[] { "media-page" }),
+        // QW4 / K1: selects the next shown medium without own media tags (the rule of the "untagged" filter); Primary+N default since revision 38.
+        new("media.next-untagged", "command.media.next-untagged", "Next untagged medium", "Nächstes Medium ohne Tags", "arrow-right", "Primary+N", CommandScope.Media, new[] { "media-page" }),
         new("media.queue.open", "command.media.queue.open", "Walk through tagging queue", "Tagging-Warteschlange durchgehen", "list", null, CommandScope.Application, new[] { "media-page" }),
         // PT2: the tagging page and the commands of its queue list (execution context "tagging"). The page has a footer button behind
         // Media, a More entry and a ⋯ entry like every main page. The main pages carry no fixed digit here: Ctrl/Cmd+1, 2, 3 ... follow the
         // footer buttons the person chose (MainPageOrder.Numbering, EffectiveShortcutBindings.Defaults).
         new("navigation.tagging", "command.navigation.tagging", "Tagging", "Taggen", "tag", null, CommandScope.Application, new[] { "footer", "tools-menu" }),
-        new("tagging.start", "command.tagging.start", "Start tagging", "Taggen starten", "play", null, CommandScope.Media, new[] { "tagging-page" }, new[] { "tagging" }),
+        new("tagging.start", "command.tagging.start", "Start tagging", "Taggen starten", "play", "Primary+P", CommandScope.Media, new[] { "tagging-page" }, new[] { "tagging" }),
         new("tagging.continue-here", "command.tagging.continue-here", "Continue here", "Hier fortsetzen", "play", "Enter", CommandScope.Media, new[] { "tagging-list-menu" }, new[] { "tagging" }),
-        // Revision 19 (decision #125): D marks the selected entries done, S skipped, Alt+M shows them in Media (the thread's "Show in Media" key);
+        // Revision 19 (decision #125) / revision 38 (K1): D marks the selected entries done, O open, S skipped, Alt+M shows them in Media;
         // single letters only act in the queue list, never in a text field (TaggingPage.OnListKeyDown, MainWindow.IsListCommandSource).
         new("tagging.mark-done", "command.tagging.mark-done", "Mark as finished", "Als erledigt markieren", "check", "D", CommandScope.Media, new[] { "tagging-list-menu" }, new[] { "tagging" }),
-        new("tagging.mark-open", "command.tagging.mark-open", "Mark as open", "Als offen markieren", "circle", null, CommandScope.Media, new[] { "tagging-list-menu" }, new[] { "tagging" }),
+        new("tagging.mark-open", "command.tagging.mark-open", "Mark as open", "Als offen markieren", "circle", "O", CommandScope.Media, new[] { "tagging-list-menu" }, new[] { "tagging" }),
         new("tagging.mark-skipped", "command.tagging.mark-skipped", "Mark as skipped", "Als übersprungen markieren", "chevron-right", "S", CommandScope.Media, new[] { "tagging-list-menu" }, new[] { "tagging" }),
         new("tagging.move-up", "command.tagging.move-up", "Move up", "Nach oben", "arrow-up", "Alt+Up", CommandScope.Media, new[] { "tagging-list-menu" }, new[] { "tagging" }),
         new("tagging.move-down", "command.tagging.move-down", "Move down", "Nach unten", "arrow-down", "Alt+Down", CommandScope.Media, new[] { "tagging-list-menu" }, new[] { "tagging" }),
         new("tagging.remove", "command.tagging.remove", "Remove from queue", "Aus der Warteschlange entfernen", "x", "Delete", CommandScope.Media, new[] { "tagging-list-menu", "media-grid-keys" }, new[] { "tagging", "media" }),
         // TG1: the rest of the entry menu (list and grid). Tag…, the stamp, the gallery, the thread, the folder and the file path are the
         // existing commands of the media page and the gallery (one id, one key, one binding); these have no counterpart there.
-        new("tagging.tag-together", "command.tagging.tag-together", "Tag together…", "Gemeinsam taggen…", "tag", null, CommandScope.Media, new[] { "tagging-list-menu" }, new[] { "tagging" }),
+        new("tagging.tag-together", "command.tagging.tag-together", "Tag together…", "Gemeinsam taggen…", "tag", "Primary+Shift+T", CommandScope.Media, new[] { "tagging-list-menu" }, new[] { "tagging" }),
         new("tagging.show-in-media", "command.tagging.show-in-media", "Show in Media", "In Medien zeigen", "grid", "Alt+M", CommandScope.Media, new[] { "tagging-list-menu" }, new[] { "tagging" }),
         new("tagging.move-first", "command.tagging.move-first", "Move to the start", "An den Anfang", "chevrons-up", "Alt+Home", CommandScope.Media, new[] { "tagging-list-menu" }, new[] { "tagging" }),
         new("tagging.move-last", "command.tagging.move-last", "Move to the end", "Ans Ende", "chevrons-down", "Alt+End", CommandScope.Media, new[] { "tagging-list-menu" }, new[] { "tagging" }),
@@ -364,6 +364,7 @@ public static class CommandCatalog
         new("tags.quick.next", "command.tags.quick.next", "Next media (tag panel)", "Nächstes Medium (Tag-Panel)", "chevron-right", "PageDown", CommandScope.Gallery, new[] { "gallery-tag-panel" }, new[] { "gallery" }),
         new("tags.quick.previous", "command.tags.quick.previous", "Previous media (tag panel)", "Voriges Medium (Tag-Panel)", "chevron-left", "PageUp", CommandScope.Gallery, new[] { "gallery-tag-panel" }, new[] { "gallery" }),
         new("tags.quick.commit-next", "command.tags.quick.commit-next", "Apply tags and go to next media", "Tags übernehmen und zum nächsten Medium", "check", "Primary+Enter", CommandScope.Gallery, new[] { "gallery-tag-panel" }, new[] { "gallery" }),
+        new("tags.quick.copy-previous", "command.tags.quick.copy-previous", "Copy tags from previous media", "Tags vom vorigen Medium übernehmen", "copy", "Primary+Shift+V", CommandScope.Gallery, new[] { "gallery-tag-panel", "gallery-tagging" }, new[] { "gallery" }),
         new("tags.quick.mark-next", "command.tags.quick.mark-next", "Mark media for batch and go on", "Medium für Stapel markieren und weiter", "check-square", "Shift+PageDown", CommandScope.Gallery, new[] { "gallery-tag-panel" }, new[] { "gallery" }),
         new("tags.quick.mark-previous", "command.tags.quick.mark-previous", "Go back and unmark media", "Zurück und Markierung aufheben", "rotate-ccw", "Shift+PageUp", CommandScope.Gallery, new[] { "gallery-tag-panel" }, new[] { "gallery" }),
         new("tags.quick.thread-section", "command.tags.quick.thread-section", "Thread tags section", "Abschnitt Thread-Tags", "edit-2", "Primary+T", CommandScope.Gallery, new[] { "gallery-tag-panel" }, new[] { "gallery" }),

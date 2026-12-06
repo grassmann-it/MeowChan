@@ -5613,6 +5613,7 @@
     "command.tags.quick.next": "Další médium (panel štítků)",
     "command.tags.quick.previous": "Předchozí médium (panel štítků)",
     "command.tags.quick.commit-next": "Použít štítky a přejít na další médium",
+    "command.tags.quick.copy-previous": "Převzít štítky z předchozího média",
     "command.tags.quick.mark-next": "Označit médium pro dávku a pokračovat",
     "command.tags.quick.mark-previous": "Vrátit se a zrušit označení média",
     "command.tags.quick.thread-section": "Sekce štítků vlákna",

@@ -135,6 +135,10 @@ public sealed class EffectiveShortcutBindings
         ["gallery.first"] = 38, ["gallery.last"] = 38,
         // Revision 39 (BD-03): the bottom dock toggle (⌘⇧B / Strg+Umschalt+B) gets a yielding default.
         ["dock.bottom.toggle"] = 39,
+        // Revision 38 (K1): macOS tag suggestions move from Option+1..9 (types text in the field) to Control+1..9;
+        // the four previously unbound tagging commands and the new "Copy tags from previous media" command get yielding defaults.
+        ["tagging.start"] = 38, ["tagging.mark-open"] = 38, ["tagging.tag-together"] = 38,
+        ["media.next-untagged"] = 38, ["tags.quick.copy-previous"] = 38,
         ["booru.preview-privacy"] = 37,
         ["booru.tabs.reopen"] = 36,
         ["workspace.command-palette"] = 35,
@@ -188,9 +192,9 @@ public sealed class EffectiveShortcutBindings
         // commands are inactive (CommandDefinition.IsAwaitingHandler), their defaults already yield like any new default.
         ["tags.quick.next"] = 6, ["tags.quick.previous"] = 6, ["tags.quick.commit-next"] = 6, ["tags.quick.mark-next"] = 6,
         ["tags.quick.mark-previous"] = 6, ["tags.quick.undo"] = 6, ["tags.quick.thread-section"] = 6, ["tags.quick.stamp-apply"] = 6,
-        ["tags.quick.suggestion-1"] = 6, ["tags.quick.suggestion-2"] = 6, ["tags.quick.suggestion-3"] = 6,
-        ["tags.quick.suggestion-4"] = 6, ["tags.quick.suggestion-5"] = 6, ["tags.quick.suggestion-6"] = 6,
-        ["tags.quick.suggestion-7"] = 6, ["tags.quick.suggestion-8"] = 6, ["tags.quick.suggestion-9"] = 6,
+        ["tags.quick.suggestion-1"] = 38, ["tags.quick.suggestion-2"] = 38, ["tags.quick.suggestion-3"] = 38,
+        ["tags.quick.suggestion-4"] = 38, ["tags.quick.suggestion-5"] = 38, ["tags.quick.suggestion-6"] = 38,
+        ["tags.quick.suggestion-7"] = 38, ["tags.quick.suggestion-8"] = 38, ["tags.quick.suggestion-9"] = 38,
         // New in revision 7: Diagnostics and Statistics are segments of one Status page (MainPageOrder). Status takes Primary+7 and
         // yields to a saved binding of another command; Diagnostics and Statistics lose their digits (Primary+8 is free) and
         // keep any binding the user saved for them.
@@ -477,6 +481,16 @@ public sealed class EffectiveShortcutBindings
             "tags.quick.previous" => Of("Primary+Up", "PageUp"),
             "tags.quick.mark-next" => Of("Primary+Shift+Down", "Shift+PageDown"),
             "tags.quick.mark-previous" => Of("Primary+Shift+Up", "Shift+PageUp"),
+            // K1 (revision 38): Option+digit types characters in macOS text fields, so numbered suggestions use Control+1..9 on macOS.
+            "tags.quick.suggestion-1" => Of("Control+1"),
+            "tags.quick.suggestion-2" => Of("Control+2"),
+            "tags.quick.suggestion-3" => Of("Control+3"),
+            "tags.quick.suggestion-4" => Of("Control+4"),
+            "tags.quick.suggestion-5" => Of("Control+5"),
+            "tags.quick.suggestion-6" => Of("Control+6"),
+            "tags.quick.suggestion-7" => Of("Control+7"),
+            "tags.quick.suggestion-8" => Of("Control+8"),
+            "tags.quick.suggestion-9" => Of("Control+9"),
             // The Apple delete key is Key.Back; forward Delete needs Fn and stays an extra (like watch.remove).
             "tagging.remove" => Of("Primary+Back", "Delete"),
             // Revision 30: F7/F8 need Fn on an Apple keyboard, so the Booru search field's Watch and Download/Stop get ⌥⌘W / ⌥⌘L first

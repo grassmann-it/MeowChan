@@ -5547,6 +5547,7 @@
     "command.tags.quick.next": "Media successivo (pannello tag)",
     "command.tags.quick.previous": "Media precedente (pannello tag)",
     "command.tags.quick.commit-next": "Applica i tag e vai al media successivo",
+    "command.tags.quick.copy-previous": "Copia i tag dal media precedente",
     "command.tags.quick.mark-next": "Contrassegna il media per il batch e continua",
     "command.tags.quick.mark-previous": "Torna indietro e rimuovi il contrassegno",
     "command.tags.quick.thread-section": "Sezione tag del thread",

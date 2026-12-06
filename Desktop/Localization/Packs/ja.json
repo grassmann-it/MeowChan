@@ -5485,6 +5485,7 @@
     "command.tags.quick.next": "次のメディア（タグパネル）",
     "command.tags.quick.previous": "前のメディア（タグパネル）",
     "command.tags.quick.commit-next": "タグを適用して次のメディアへ",
+    "command.tags.quick.copy-previous": "前のメディアからタグをコピー",
     "command.tags.quick.mark-next": "メディアを一括用にマークして次へ",
     "command.tags.quick.mark-previous": "前へ戻ってマークを解除",
     "command.tags.quick.thread-section": "スレッドタグのセクション",

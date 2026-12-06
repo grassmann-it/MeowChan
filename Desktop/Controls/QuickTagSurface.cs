@@ -34,7 +34,7 @@ internal enum QuickTagKeyAction
     FocusField, FocusSuggestions, FocusAssigned, FocusLastAssigned, Undo, CloseList, Close,
     /// <summary>Esc with text in the field: the text goes (and its suggestion list with it); the next Esc closes the surface.</summary>
     ClearField,
-    Next, Previous, MarkNext, UnmarkPrevious, CommitAndNext, ThreadSection,
+    Next, Previous, MarkNext, UnmarkPrevious, CommitAndNext, CopyPrevious, ThreadSection,
     /// <summary>Ctrl+Shift+Enter (⌘⇧↩): give the stamp set to the shown medium or selection.</summary>
     ApplyStamp
 }
@@ -57,7 +57,7 @@ internal enum QuickTagNavigation { Next, Previous, MarkNext, UnmarkPrevious }
 /// </summary>
 internal static class QuickTagKeys
 {
-    internal static KeyModifiers ChooseModifier(ShortcutPlatform platform) => KeyModifiers.Alt;
+    internal static KeyModifiers ChooseModifier(ShortcutPlatform platform) => platform == ShortcutPlatform.MacOS ? KeyModifiers.Control : KeyModifiers.Alt;
     internal static KeyModifiers PrimaryModifier(ShortcutPlatform platform) => platform == ShortcutPlatform.MacOS ? KeyModifiers.Meta : KeyModifiers.Control;
 
     /// <summary>1–9 of the main row or the number pad, else null.</summary>
@@ -137,7 +137,8 @@ internal static class QuickTagKeys
             if (!bindings.Matches(press, id) || GalleryTagPanelCommands.RouteOf(id) is not { } route) continue;
             if (route.Action == QuickTagKeyAction.Undo && focus == QuickTagFocus.Field && !fieldEmpty) return QuickTagKeyRoute.None;
             bool moves = route.Action is QuickTagKeyAction.Next or QuickTagKeyAction.Previous or QuickTagKeyAction.MarkNext
-                or QuickTagKeyAction.UnmarkPrevious or QuickTagKeyAction.CommitAndNext or QuickTagKeyAction.ThreadSection;
+                or QuickTagKeyAction.UnmarkPrevious or QuickTagKeyAction.CommitAndNext or QuickTagKeyAction.CopyPrevious
+                or QuickTagKeyAction.ThreadSection;
             if (moves && (!navigation || focus == QuickTagFocus.Field && listOpen)) return QuickTagKeyRoute.None;
             return route;
         }
@@ -160,13 +161,35 @@ internal static class QuickTagKeys
         index is < 0 or >= QuickTagOptions.NumberedSuggestions ? null
         : BoundGesture(QuickTagCommands.Suggestion(index + 1), platform);
 
+    private static readonly object PlatformBindingsLock = new();
+    private static long _cachedRevision = -1;
+    private static ShortcutPlatform _cachedPlatform;
+    private static EffectiveShortcutBindings? _cachedBindings;
+
+    private static EffectiveShortcutBindings BindingsFor(ShortcutPlatform platform)
+    {
+        EffectiveShortcutBindings current = ShortcutService.Current;
+        if (current.Platform == platform) return current;
+        long revision = ShortcutService.Revision;
+        lock (PlatformBindingsLock)
+        {
+            if (_cachedBindings != null && _cachedRevision == revision && _cachedPlatform == platform)
+                return _cachedBindings;
+            EffectiveShortcutBindings built = EffectiveShortcutBindings.Build(ShortcutService.CurrentSection, platform);
+            _cachedRevision = revision;
+            _cachedPlatform = platform;
+            _cachedBindings = built;
+            return built;
+        }
+    }
+
     /// <summary>
     /// The shortcut text of a command as it is bound now (the person may have changed or removed it, or a default may have yielded to another
     /// command), several gestures joined by " / "; null when the command has no key. The help texts name this, never the catalog default.
     /// </summary>
     internal static string? BoundGesture(string commandId, ShortcutPlatform platform)
     {
-        IReadOnlyList<ShortcutGesture> gestures = ShortcutService.Current.For(commandId);
+        IReadOnlyList<ShortcutGesture> gestures = BindingsFor(platform).For(commandId);
         return gestures.Count == 0 ? null : string.Join(" / ", gestures.Select(gesture => gesture.Display(platform)));
     }
 
@@ -801,6 +824,8 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     internal event Action<QuickTagNavigation>? NavigationRequested;
     /// <summary>Ctrl+T while navigation is on: the panel opens or focuses its thread tags section.</summary>
     internal event Action? ThreadSectionRequested;
+    /// <summary>K1: copies net own tags added on the previous medium to the current medium in the focus walk.</summary>
+    internal event Action? CopyPreviousRequested;
     /// <summary>
     /// A stamp run was tried (key or footer button) and ended with the given outcome. The tagging mode listens to go on to the next
     /// medium, but only when the outcome is complete for the medium it still shows; a partial or refused run keeps the medium open.
@@ -1569,6 +1594,9 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
             case QuickTagKeyAction.ThreadSection:
                 ThreadSectionRequested?.Invoke();
                 return ThreadSectionRequested != null;
+            case QuickTagKeyAction.CopyPrevious:
+                CopyPreviousRequested?.Invoke();
+                return CopyPreviousRequested != null;
             default:
                 return false;
         }
@@ -1733,7 +1761,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         AttachedToVisualTree -= OnAttached;
         DetachedFromVisualTree -= OnDetached;
         ActualThemeVariantChanged -= OnActualThemeVariantChanged;
-        CloseRequested = null; AdvancedRequested = null; NavigationRequested = null; ThreadSectionRequested = null; MarksClearRequested = null; StampApplied = null;
+        CloseRequested = null; AdvancedRequested = null; NavigationRequested = null; ThreadSectionRequested = null; CopyPreviousRequested = null; MarksClearRequested = null; StampApplied = null;
     }
 
     // ---- chips --------------------------------------------------------------------------------------------------------

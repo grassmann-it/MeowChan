@@ -33,7 +33,8 @@ internal static class ShortcutMeaning
         new[] { "reader.next-thread", "gallery.next" },
         new[] { "export.open-html-dialog", "media.export-original" },
         new[] { "reader.sidebar.toggle", "media.panel.toggle" },
-        new[] { "thread.tags", "tags.quick.thread-section" }
+        new[] { "thread.tags", "tags.quick.thread-section" },
+        new[] { "media.tags.edit", "tagging.tag-together" }
     };
 
     internal static bool Same(string first, string second) => first == second

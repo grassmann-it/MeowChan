@@ -5544,6 +5544,7 @@
     "command.tags.quick.next": "Medio siguiente (panel de etiquetas)",
     "command.tags.quick.previous": "Medio anterior (panel de etiquetas)",
     "command.tags.quick.commit-next": "Aplicar etiquetas y pasar al medio siguiente",
+    "command.tags.quick.copy-previous": "Copiar etiquetas del medio anterior",
     "command.tags.quick.mark-next": "Marcar medio para el lote y continuar",
     "command.tags.quick.mark-previous": "Volver y desmarcar el medio",
     "command.tags.quick.thread-section": "Sección de etiquetas del hilo",

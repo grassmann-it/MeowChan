@@ -5594,6 +5594,7 @@
     "command.tags.quick.next": "Следующий медиафайл (панель тегов)",
     "command.tags.quick.previous": "Предыдущий медиафайл (панель тегов)",
     "command.tags.quick.commit-next": "Применить теги и перейти к следующему медиафайлу",
+    "command.tags.quick.copy-previous": "Скопировать теги с предыдущего медиафайла",
     "command.tags.quick.mark-next": "Отметить медиафайл для пакета и продолжить",
     "command.tags.quick.mark-previous": "Вернуться и снять отметку с медиафайла",
     "command.tags.quick.thread-section": "Раздел тегов треда",

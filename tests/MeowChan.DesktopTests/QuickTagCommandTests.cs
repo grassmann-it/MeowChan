@@ -20,7 +20,7 @@ public sealed class QuickTagCommandTests
     [Fact]
     public void EveryQuickTagIdIsACatalogCommandWithLabelsAndNothingElseUsesTheNamespace()
     {
-        Assert.Equal(17, QuickTagCommands.All.Count);
+        Assert.Equal(18, QuickTagCommands.All.Count);
         Assert.Equal(QuickTagCommands.All.Count, QuickTagCommands.All.Distinct().Count());
         foreach (string id in QuickTagCommands.All)
         {
@@ -53,6 +53,7 @@ public sealed class QuickTagCommandTests
             Assert.Equal("PageDown", Show(QuickTagCommands.Next, platform));
             Assert.Equal("PageUp", Show(QuickTagCommands.Previous, platform));
             Assert.Equal("Ctrl+Enter", Show(QuickTagCommands.CommitNext, platform));
+            Assert.Equal("Ctrl+Shift+V", Show(QuickTagCommands.CopyPrevious, platform));
             Assert.Equal("Shift+PageDown", Show(QuickTagCommands.MarkNext, platform));
             Assert.Equal("Shift+PageUp", Show(QuickTagCommands.MarkPrevious, platform));
             Assert.Equal("Ctrl+T", Show(QuickTagCommands.ThreadSection, platform));
@@ -65,15 +66,18 @@ public sealed class QuickTagCommandTests
     [Fact]
     public void OnMacTheArrowsAreTheFirstGestureAndPageKeysOnlyExtras()
     {
-        // ⌘1-9 would collide with the page navigation (⌘1-7, shell context), so the digits stay on ⌥ on every platform.
+        // ⌘1-9 would collide with the page navigation (⌘1-7, shell context) and ⌥1-9 types characters in macOS text fields,
+        // so macOS numbered suggestions use ⌃1-9 (K1, revision 38).
         Assert.Equal("⌘↓ / ⇟", Show(QuickTagCommands.Next, ShortcutPlatform.MacOS));
         Assert.Equal("⌘↑ / ⇞", Show(QuickTagCommands.Previous, ShortcutPlatform.MacOS));
         Assert.Equal("⇧⌘↓ / ⇧⇟", Show(QuickTagCommands.MarkNext, ShortcutPlatform.MacOS));
         Assert.Equal("⇧⌘↑ / ⇧⇞", Show(QuickTagCommands.MarkPrevious, ShortcutPlatform.MacOS));
         Assert.Equal("⌘↩", Show(QuickTagCommands.CommitNext, ShortcutPlatform.MacOS));
+        Assert.Equal("⇧⌘V", Show(QuickTagCommands.CopyPrevious, ShortcutPlatform.MacOS));
         Assert.Equal("⌘T", Show(QuickTagCommands.ThreadSection, ShortcutPlatform.MacOS));
         Assert.Equal("⌘Z", Show(QuickTagCommands.Undo, ShortcutPlatform.MacOS));
-        Assert.Equal("⌥3", Show(QuickTagCommands.Suggestion(3), ShortcutPlatform.MacOS));
+        for (int n = 1; n <= QuickTagCommands.SuggestionCount; n++)
+            Assert.Equal("⌃" + n, Show(QuickTagCommands.Suggestion(n), ShortcutPlatform.MacOS));
         foreach (string id in QuickTagCommands.All)
             Assert.False(EffectiveShortcutBindings.Defaults(CommandCatalog.Get(id), ShortcutPlatform.MacOS)
                 .All(g => g.Key is "PageUp" or "PageDown"), id);
@@ -119,8 +123,8 @@ public sealed class QuickTagCommandTests
     {
         Assert.True(CommandCatalog.Get("media.tags.edit").Scope.HasFlag(CommandScope.Gallery));
         Assert.Equal("Ctrl+Shift+T", Show("media.tags.edit", ShortcutPlatform.Linux));
-        foreach (string id in new[] { QuickTagCommands.Next, QuickTagCommands.Previous, QuickTagCommands.CommitNext, QuickTagCommands.MarkNext,
-            QuickTagCommands.MarkPrevious, QuickTagCommands.ThreadSection })
+        foreach (string id in new[] { QuickTagCommands.Next, QuickTagCommands.Previous, QuickTagCommands.CommitNext, QuickTagCommands.CopyPrevious,
+            QuickTagCommands.MarkNext, QuickTagCommands.MarkPrevious, QuickTagCommands.ThreadSection })
         {
             Assert.Equal(CommandScope.Gallery, CommandCatalog.Get(id).Scope);
             Assert.Equal(new[] { "gallery" }, CommandCatalog.Get(id).ExecutionContexts);
@@ -131,8 +135,8 @@ public sealed class QuickTagCommandTests
 
     private static readonly string[] PanelCommands =
     {
-        QuickTagCommands.Next, QuickTagCommands.Previous, QuickTagCommands.CommitNext, QuickTagCommands.MarkNext,
-        QuickTagCommands.MarkPrevious, QuickTagCommands.ThreadSection
+        QuickTagCommands.Next, QuickTagCommands.Previous, QuickTagCommands.CommitNext, QuickTagCommands.CopyPrevious,
+        QuickTagCommands.MarkNext, QuickTagCommands.MarkPrevious, QuickTagCommands.ThreadSection
     };
 
     [Fact]
@@ -154,6 +158,7 @@ public sealed class QuickTagCommandTests
         }
         var linux = EffectiveShortcutBindings.Build(null, ShortcutPlatform.Linux);
         Assert.True(linux.Matches(new KeyEventArgs { Key = Key.Enter, KeyModifiers = KeyModifiers.Control }, QuickTagCommands.CommitNext));
+        Assert.True(linux.Matches(new KeyEventArgs { Key = Key.V, KeyModifiers = KeyModifiers.Control | KeyModifiers.Shift }, QuickTagCommands.CopyPrevious));
         Assert.True(linux.Matches(new KeyEventArgs { Key = Key.Z, KeyModifiers = KeyModifiers.Control }, QuickTagCommands.Undo));
         Assert.True(linux.Matches(new KeyEventArgs { Key = Key.PageDown, KeyModifiers = KeyModifiers.Shift }, QuickTagCommands.MarkNext));
         Assert.True(linux.Matches(new KeyEventArgs { Key = Key.PageUp, KeyModifiers = KeyModifiers.Shift }, QuickTagCommands.MarkPrevious));

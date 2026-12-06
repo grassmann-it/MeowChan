@@ -277,7 +277,7 @@ public sealed class HelpDocumentationTests
         string panel = Plain(Section(Read(Help), "Gallery tag panel"));
 
         // Command/data contracts only; real host routing is pinned below without creating a gallery or tag store.
-        string[] wired = [QuickTagCommands.Next, QuickTagCommands.Previous, QuickTagCommands.CommitNext,
+        string[] wired = [QuickTagCommands.Next, QuickTagCommands.Previous, QuickTagCommands.CommitNext, QuickTagCommands.CopyPrevious,
             QuickTagCommands.MarkNext, QuickTagCommands.MarkPrevious, QuickTagCommands.ThreadSection,
             QuickTagCommands.Undo, QuickTagCommands.StampApply];
         Assert.Equal(wired.Concat(Enumerable.Range(1, QuickTagCommands.SuggestionCount).Select(QuickTagCommands.Suggestion)).Order(StringComparer.Ordinal),
@@ -287,6 +287,7 @@ public sealed class HelpDocumentationTests
         Assert.Equal(new QuickTagKeyRoute(QuickTagKeyAction.MarkNext), GalleryTagPanelCommands.RouteOf(QuickTagCommands.MarkNext));
         Assert.Equal(new QuickTagKeyRoute(QuickTagKeyAction.UnmarkPrevious), GalleryTagPanelCommands.RouteOf(QuickTagCommands.MarkPrevious));
         Assert.Equal(new QuickTagKeyRoute(QuickTagKeyAction.ApplyStamp), GalleryTagPanelCommands.RouteOf(QuickTagCommands.StampApply));
+        Assert.Equal(new QuickTagKeyRoute(QuickTagKeyAction.CopyPrevious), GalleryTagPanelCommands.RouteOf(QuickTagCommands.CopyPrevious));
         Assert.Contains("Shift+Page Down marks the shown medium and advances", panel, StringComparison.Ordinal);
         Assert.Contains("Shift+Page Up goes back and removes the mark from the medium it reaches", panel, StringComparison.Ordinal);
         Assert.Equal("Shift+PageDown", CommandCatalog.Get(QuickTagCommands.MarkNext).Shortcut);
@@ -301,6 +302,7 @@ public sealed class HelpDocumentationTests
         Assert.Equal("PageDown", CommandCatalog.Get(QuickTagCommands.Next).Shortcut);
         Assert.Equal("PageUp", CommandCatalog.Get(QuickTagCommands.Previous).Shortcut);
         Assert.Equal("Primary+Enter", CommandCatalog.Get(QuickTagCommands.CommitNext).Shortcut);
+        Assert.Equal("Primary+Shift+V", CommandCatalog.Get(QuickTagCommands.CopyPrevious).Shortcut);
         Assert.Equal("Primary+T", CommandCatalog.Get(QuickTagCommands.ThreadSection).Shortcut);
         Assert.Equal("Primary+Z", CommandCatalog.Get(QuickTagCommands.Undo).Shortcut);
         Assert.Equal("Primary+Shift+T", CommandCatalog.Get("media.tags.edit").Shortcut);
@@ -308,7 +310,7 @@ public sealed class HelpDocumentationTests
             Assert.Equal("Alt+" + number, CommandCatalog.Get(QuickTagCommands.Suggestion(number)).Shortcut);
         foreach (string phrase in new[]
         {
-            "Ctrl+Shift+T (Command+Shift+T on macOS)", "Alt+1 through Alt+9 (Option+1 through Option+9 on macOS)", "Page Down and Page Up",
+            "Ctrl+Shift+T (Command+Shift+T on macOS)", "Alt+1 through Alt+9 (Control+1 through Control+9 on macOS)", "Page Down and Page Up",
             "On macOS, Option+number in the tag field goes to text input", "digits and Shift+digits go to text input from the first character",
             "Ctrl+Enter (Command+Enter)", "Ctrl+Z (Command+Z)", "Ctrl+T (Command+T)", "Shift+P switches to the post panel"
         })
@@ -398,6 +400,7 @@ public sealed class HelpDocumentationTests
         var pendingTags = Assert.Single(applyStamp.DescendantNodes().OfType<ForEachStatementSyntax>());
         Assert.Single(Assert.Single(pendingTags.Calls("RunAsync")).Calls("AddExistingAsync"));
         Assert.Equal(new QuickTagKeyRoute(QuickTagKeyAction.ApplyStamp), GalleryTagPanelCommands.RouteOf(QuickTagCommands.StampApply));
+        Assert.Equal(new QuickTagKeyRoute(QuickTagKeyAction.CopyPrevious), GalleryTagPanelCommands.RouteOf(QuickTagCommands.CopyPrevious));
         var execute = Source("Desktop/Controls/QuickTagSurface.cs").Method("Execute");
         var stampCase = Assert.Single(execute.DescendantNodes().OfType<SwitchSectionSyntax>(), section =>
             section.Labels.OfType<CaseSwitchLabelSyntax>().Any(label =>

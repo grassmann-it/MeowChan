@@ -5544,6 +5544,7 @@
     "command.tags.quick.next": "Média suivant (panneau d’étiquettes)",
     "command.tags.quick.previous": "Média précédent (panneau d’étiquettes)",
     "command.tags.quick.commit-next": "Appliquer les étiquettes et passer au média suivant",
+    "command.tags.quick.copy-previous": "Copier les étiquettes du média précédent",
     "command.tags.quick.mark-next": "Marquer le média pour le lot et continuer",
     "command.tags.quick.mark-previous": "Revenir et démarquer le média",
     "command.tags.quick.thread-section": "Section des étiquettes du fil",

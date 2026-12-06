@@ -5505,6 +5505,7 @@
     "command.tags.quick.next": "下一个媒体（标签面板）",
     "command.tags.quick.previous": "上一个媒体（标签面板）",
     "command.tags.quick.commit-next": "应用标签并转到下一个媒体",
+    "command.tags.quick.copy-previous": "从上一个媒体复制标签",
     "command.tags.quick.mark-next": "标记媒体以便批量处理并继续",
     "command.tags.quick.mark-previous": "返回并取消标记媒体",
     "command.tags.quick.thread-section": "串标签区域",

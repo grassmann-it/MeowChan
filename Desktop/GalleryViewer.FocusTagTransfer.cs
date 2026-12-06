@@ -5,7 +5,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
-using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 using MeowChan.Tags;
@@ -18,7 +18,7 @@ internal sealed partial class GalleryViewer
     private GalleryEntry? _focusTagSource;
     private readonly Grid _previousTagsRow = new()
     {
-        Name = "GalleryFocusPreviousTags", ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8, IsVisible = false
+        Name = "GalleryFocusPreviousTags", ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8, IsVisible = false
     };
     private readonly TextBlock _previousTags = new()
     {
@@ -32,7 +32,7 @@ internal sealed partial class GalleryViewer
         _previousTagsRow.Children.Add(_previousTags);
         Grid.SetColumn(_copyPreviousTags, 1);
         _previousTagsRow.Children.Add(_copyPreviousTags);
-        _copyPreviousTags.Click += (_, _) => OpenActions.Start(CopyPreviousFocusTagsAsync, "gallery.tagging.copy-previous");
+        _copyPreviousTags.Click += (_, _) => RequestCopyPreviousFocusTags();
         ToolTip.SetShowOnDisabled(_copyPreviousTags, true);
         content.Children.Add(_previousTagsRow);
     }
@@ -83,6 +83,16 @@ internal sealed partial class GalleryViewer
             && offer.Any(tag => coverage.StateOf(tag.Id) != TagToggleState.All);
     }
 
+    private void RequestCopyPreviousFocusTags()
+    {
+        if (_tagController is not { } controller || _taggingSurface is null || !CanCopyFocusTags(controller)) return;
+        IReadOnlyList<PrivateTagDefinition> offer = PreviousFocusTags();
+        if (offer.Count == 0) return;
+        TagCoverage coverage = controller.Session.Coverage();
+        if (coverage.Total != 1 || !offer.Any(tag => coverage.StateOf(tag.Id) != TagToggleState.All)) return;
+        OpenActions.Start(CopyPreviousFocusTagsAsync, "gallery.tagging.copy-previous");
+    }
+
     private async Task CopyPreviousFocusTagsAsync()
     {
         if (_tagController is not { } controller || _taggingSurface is not { } surface || !CanCopyFocusTags(controller)) return;
@@ -101,11 +111,10 @@ internal sealed partial class GalleryViewer
     private void ApplyFocusTagTransferLabels()
     {
         string label = Texts.T("tagging.focus.copyPrevious");
-        _copyPreviousTags.Content = label;
-        IconButtons.WithText(_copyPreviousTags, "copy");
-        AutomationProperties.SetName(_copyPreviousTags, label);
         string help = Texts.T("tagging.focus.copyPreviousHelp");
-        ToolTip.SetTip(_copyPreviousTags, help);
-        AutomationProperties.SetHelpText(_copyPreviousTags, help);
+        CommandBindings.ApplyLabeled(_copyPreviousTags, QuickTagCommands.CopyPrevious, label,
+            tip => tip + "\n" + help, keyContext: "gallery");
+        AutomationProperties.SetAcceleratorKey(_copyPreviousTags,
+            CommandCatalog.ShortcutTooltipDisplay(QuickTagCommands.CopyPrevious, "gallery") ?? string.Empty);
     }
 }
