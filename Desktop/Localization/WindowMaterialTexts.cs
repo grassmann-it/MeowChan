@@ -27,7 +27,8 @@ internal static class WindowMaterialTexts
         if (state.Pause != WindowMaterialPause.None) return Texts.T(Prefix + "opaque") + " · " + Texts.T(Prefix + "pause." + state.Pause);
         if (!settings.WantsBackdrop) return Texts.T(Prefix + "opaque");
 
-        string level = state.Level == Mica ? Texts.T(Prefix + "micaActual")
+        string level = state.MicaAlt ? Choice(WindowMaterialMode.MicaAlt)
+            : state.Level == Mica ? Texts.T(Prefix + "micaActual")
             : state.Level == AcrylicBlur ? (WindowMaterialPolicy.Platform == WindowMaterialPlatform.Mac
                 ? Texts.T(Prefix + "macActual") : Choice(WindowMaterialMode.Acrylic))
             : state.Level == Blur ? Choice(WindowMaterialMode.Blur)

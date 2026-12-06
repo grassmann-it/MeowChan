@@ -31,7 +31,6 @@ public sealed class WindowMaterialTests
     [InlineData("Automatic", "Linux", false, false, true, false, "Mica,AcrylicBlur,Blur")]
     [InlineData("Automatic", "Linux", false, false, false, false, "Mica,AcrylicBlur,Blur")]
     [InlineData("Automatic", "Other", false, false, false, false, "Mica,AcrylicBlur,Blur")]
-    [InlineData("MicaAlt", "Windows", true, true, false, false, "None")]
     [InlineData("Mica", "Mac", false, false, false, false, "None")]
     [InlineData("Mica", "Linux", false, false, true, true, "None")]
     public void OrderedHintsHonorAvailability(string mode, string platform, bool windows11, bool acrylic, bool kwin, bool composited, string expected)
@@ -82,7 +81,6 @@ public sealed class WindowMaterialTests
         var other = new WindowMaterialCapabilities(WindowMaterialPlatform.Other);
 
         Assert.Equal(WindowMaterialUnavailable.None, win11.Unavailable(WindowMaterialMode.Off));
-        Assert.Equal(WindowMaterialUnavailable.LaterRelease, win11.Unavailable(WindowMaterialMode.MicaAlt));
         Assert.Equal(WindowMaterialUnavailable.Windows11, win10.Unavailable(WindowMaterialMode.Mica));
         Assert.Equal(WindowMaterialUnavailable.WindowsComposition, win10.Unavailable(WindowMaterialMode.Acrylic));
         Assert.Equal(WindowMaterialUnavailable.MacVibrancyOnly, mac.Unavailable(WindowMaterialMode.Mica));
@@ -91,6 +89,22 @@ public sealed class WindowMaterialTests
         Assert.Equal(WindowMaterialUnavailable.NeedsCompositor, linuxPlain.Unavailable(WindowMaterialMode.Transparent));
         Assert.Equal(WindowMaterialUnavailable.None, linux.Unavailable(WindowMaterialMode.Blur));
         Assert.Equal(WindowMaterialUnavailable.Platform, other.Unavailable(WindowMaterialMode.Mica));
+    }
+
+    [Theory]
+    [InlineData("Windows", false, false, false)]
+    [InlineData("Windows", true, false, false)]
+    [InlineData("Windows", true, true, true)]
+    [InlineData("Mac", false, false, false)]
+    [InlineData("Linux", false, false, false)]
+    [InlineData("Other", false, false, false)]
+    public void MicaAltRequiresWindows11Build22621(string platform, bool windows11, bool windowsMicaAlt, bool available)
+    {
+        var caps = new WindowMaterialCapabilities(Enum.Parse<WindowMaterialPlatform>(platform), Windows11: windows11,
+            WindowsMicaAlt: windowsMicaAlt);
+        Assert.Equal(available ? WindowMaterialUnavailable.None : WindowMaterialUnavailable.Windows11Build22621,
+            caps.Unavailable(WindowMaterialMode.MicaAlt));
+        Assert.Equal(available ? "Transparent,None" : "None", string.Join(",", WindowMaterialPolicy.Hints(WindowMaterialMode.MicaAlt, caps)));
     }
 
     [Fact]
@@ -239,6 +253,129 @@ public sealed class WindowMaterialTests
 [Collection("Gallery viewer construction")]
 public sealed class WindowMaterialEditorTests
 {
+    private static readonly WindowMaterialCapabilities MicaAltCapabilities = new(WindowMaterialPlatform.Windows,
+        Windows11: true, WindowsAcrylic: true, WindowsMicaAlt: true);
+
+    private sealed class RecordingBackdrop : IWindowMaterialBackdrop
+    {
+        internal List<bool> DarkMode { get; } = [];
+        internal bool Succeeds { get; set; } = true;
+        internal int Clears { get; private set; }
+
+        public bool TryApplyMicaAlt(Window window, bool dark)
+        {
+            Assert.Equal(WindowTransparencyLevel.Transparent, window.TransparencyLevelHint[0]);
+            Assert.Equal(WindowTransparencyLevel.Transparent, window.ActualTransparencyLevel);
+            DarkMode.Add(dark);
+            return Succeeds;
+        }
+
+        public void ClearMicaAlt(Window window) => Clears++;
+    }
+
+    [Fact]
+    public void MicaAltReappliesAfterAvaloniaChangesAndClearsWhenDisabled() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        var opaque = new SolidColorBrush(Colors.Black);
+        var chrome = new Border { Background = opaque };
+        var video = new Border { Background = opaque };
+        var root = new Grid { Background = opaque, Children = { chrome, video } };
+        var window = new Window { Content = root, RequestedThemeVariant = ThemeVariant.Light };
+        window.Resources["Workspace.Background"] = Brushes.Black;
+        window.Resources["Workspace.Text"] = Brushes.White;
+        window.Resources["Workspace.Muted"] = Brushes.White;
+        window.Resources["Workspace.Accent"] = Brushes.White;
+        var backdrop = new RecordingBackdrop();
+        try
+        {
+            using var material = new WindowMaterialPresentation(window, root, () => { }, new WindowMaterialSurface(WindowMaterialZones.TitleBar, chrome))
+            {
+                Backdrop = backdrop, ReadCapabilities = static () => MicaAltCapabilities, ReadEnvironment = static _ => default,
+            };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            var impl = window.PlatformImpl!;
+            impl.TransparencyLevelChanged!(WindowTransparencyLevel.Transparent);
+            var settings = new WindowMaterialPreferences(WindowMaterialMode.MicaAlt, 80, false, false, WindowMaterialZones.TitleBar);
+            material.Update(settings);
+
+            Assert.Equal(new WindowMaterialState(WindowTransparencyLevel.Transparent, MicaAlt: true), material.State);
+            Assert.Equal(new[] { false }, backdrop.DarkMode);
+            Assert.InRange(Assert.IsType<SolidColorBrush>(chrome.Background).Color.A, (byte)204, (byte)254);
+            Assert.Same(opaque, video.Background);
+
+            impl.Deactivated!();
+            Dispatcher.UIThread.RunJobs();
+            impl.Activated!();
+            Dispatcher.UIThread.RunJobs();
+            impl.ScalingChanged!(1.5);
+            Dispatcher.UIThread.RunJobs();
+            impl.TransparencyLevelChanged!(WindowTransparencyLevel.None);
+            impl.TransparencyLevelChanged!(WindowTransparencyLevel.Transparent);
+            Dispatcher.UIThread.RunJobs();
+            window.RequestedThemeVariant = ThemeVariant.Dark;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(new[] { false, false, false, false, false, true }, backdrop.DarkMode);
+
+            material.Update(settings with { Mode = WindowMaterialMode.Off });
+            Assert.Equal(1, backdrop.Clears);
+            Assert.Equal(WindowMaterialState.Opaque, material.State);
+            Assert.Same(opaque, chrome.Background);
+            Assert.Same(opaque, video.Background);
+            Assert.Same(opaque, root.Background);
+        }
+        finally { window.Close(); }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FailedMicaAltUsesAvaloniaMicaAndPublishesFallback(bool failOnReapply) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        var opaque = new SolidColorBrush(Colors.Black);
+        var chrome = new Border { Background = opaque };
+        var root = new Grid { Background = opaque, Children = { chrome } };
+        var window = new Window { Content = root, RequestedThemeVariant = ThemeVariant.Dark };
+        window.Resources["Workspace.Background"] = opaque;
+        window.Resources["Workspace.Text"] = Brushes.White;
+        window.Resources["Workspace.Muted"] = Brushes.White;
+        window.Resources["Workspace.Accent"] = Brushes.White;
+        var backdrop = new RecordingBackdrop { Succeeds = failOnReapply };
+        try
+        {
+            using var material = new WindowMaterialPresentation(window, root, () => { }, new WindowMaterialSurface(WindowMaterialZones.TitleBar, chrome))
+            {
+                Backdrop = backdrop, ReadCapabilities = static () => MicaAltCapabilities, ReadEnvironment = static _ => default,
+            };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            var impl = window.PlatformImpl!;
+            impl.TransparencyLevelChanged!(WindowTransparencyLevel.Transparent);
+            var settings = new WindowMaterialPreferences(WindowMaterialMode.MicaAlt, 80, false, false, WindowMaterialZones.TitleBar);
+            material.Update(settings);
+            if (failOnReapply)
+            {
+                Assert.True(material.State.MicaAlt);
+                backdrop.Succeeds = false;
+                impl.ScalingChanged!(1.5);
+                Dispatcher.UIThread.RunJobs();
+            }
+            Assert.Equal(1, backdrop.Clears);
+            Assert.Equal(WindowTransparencyLevel.Mica, window.TransparencyLevelHint[0]);
+            Assert.Equal(new WindowMaterialState(WindowTransparencyLevel.None, Fallback: true), material.State);
+            Assert.Same(opaque, chrome.Background);
+
+            impl.TransparencyLevelChanged!(WindowTransparencyLevel.Mica);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(new WindowMaterialState(WindowTransparencyLevel.Mica, Fallback: true), material.State);
+            Assert.Equal(failOnReapply ? 2 : 1, backdrop.DarkMode.Count);
+            Assert.NotSame(opaque, chrome.Background);
+        }
+        finally { window.Close(); }
+    });
+
     [Fact]
     public void ActiveMaterialOnlyPaintsSelectedVisibleSurfacesAndRestoresTheirBrushes() => BooruComponentDispatcher.Run(() =>
     {
@@ -303,8 +440,10 @@ public sealed class WindowMaterialEditorTests
         }
     });
 
-    [Fact]
-    public void PopupOnlyMaterialKeepsTheOwnerOpaqueAndRestoresAnOpenFlyoutWhenToggledOff() => BooruComponentDispatcher.Run(() =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PopupOnlyMaterialKeepsTheOwnerOpaqueAndRestoresAnOpenFlyoutWhenToggledOff(bool micaAlt) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter(overlayPopups: false);
         WindowMaterialPopups.Install();
@@ -317,9 +456,13 @@ public sealed class WindowMaterialEditorTests
         window.Resources["Workspace.Muted"] = Brushes.White;
         window.Resources["Workspace.Accent"] = Brushes.White;
         var flyout = new Flyout { Content = new TextBlock { Text = "Popup" } };
+        var backdrop = new RecordingBackdrop();
         try
         {
-            using var material = new WindowMaterialPresentation(window, root, () => { }) { ReadEnvironment = static _ => default };
+            using var material = new WindowMaterialPresentation(window, root, () => { })
+            {
+                Backdrop = backdrop, ReadCapabilities = static () => MicaAltCapabilities, ReadEnvironment = static _ => default,
+            };
             window.Show();
             flyout.ShowAt(anchor);
             Dispatcher.UIThread.RunJobs();
@@ -327,11 +470,15 @@ public sealed class WindowMaterialEditorTests
             var native = Assert.IsType<PopupRoot>(TopLevel.GetTopLevel(plate));
             IBrush? original = plate.Background;
 
-            var preferences = new WindowMaterialPreferences(WindowMaterialMode.Automatic, 80, false, false, WindowMaterialZones.Popups);
+            var mode = micaAlt ? WindowMaterialMode.MicaAlt : WindowMaterialMode.Automatic;
+            var preferences = new WindowMaterialPreferences(mode, 80, false, false, WindowMaterialZones.Popups);
             material.Update(preferences);
-            native.PlatformImpl!.TransparencyLevelChanged!(WindowTransparencyLevel.AcrylicBlur);
+            var actual = micaAlt ? WindowTransparencyLevel.Mica : WindowTransparencyLevel.AcrylicBlur;
+            native.PlatformImpl!.TransparencyLevelChanged!(actual);
             Dispatcher.UIThread.RunJobs();
-            Assert.Equal(WindowTransparencyLevel.AcrylicBlur, material.State.Level);
+            Assert.Equal(actual, material.State.Level);
+            Assert.True(material.State.Fallback);
+            Assert.Empty(backdrop.DarkMode);
             Assert.Equal(WindowTransparencyLevel.None, material.WindowLevel);
             Assert.Same(opaque, root.Background);
             Assert.InRange(Assert.IsType<SolidColorBrush>(plate.Background).Color.A, (byte)204, (byte)254);
@@ -376,8 +523,13 @@ public sealed class WindowMaterialEditorTests
             Assert.True(editor.WindowMaterialChoices.Single(choice => choice.Value == "Automatic").IsEnabled);
 
             var micaAlt = editor.WindowMaterialChoices.Single(choice => choice.Value == "MicaAlt");
-            Assert.False(micaAlt.IsEnabled);
-            editor.SelectedWindowMaterial = micaAlt;
+            Assert.Equal(WindowMaterialSystem.SupportsMicaAlt, micaAlt.IsEnabled);
+            var unavailable = micaAlt.IsEnabled
+                ? new SettingsEditor.WindowMaterialChoice(WindowMaterialMode.MicaAlt, WindowMaterialUnavailable.Windows11Build22621)
+                : micaAlt;
+            Assert.False(unavailable.IsEnabled);
+            Assert.Equal("Mica Alt (experimental) · Requires Windows 11 build 22621 or later", unavailable.Content);
+            editor.SelectedWindowMaterial = unavailable;
             Assert.NotEqual(WindowMaterialMode.MicaAlt, editor.WindowMaterialDraft.Mode);
 
             int changes = 0;
@@ -402,6 +554,11 @@ public sealed class WindowMaterialEditorTests
 
             editor.ShowWindowMaterialState(new WindowMaterialState(WindowTransparencyLevel.Transparent, Fallback: true));
             Assert.Equal("Active: Transparent (fallback)", editor.WindowMaterialStatus);
+            var micaAltSettings = editor.WindowMaterialDraft with { Mode = WindowMaterialMode.MicaAlt };
+            Assert.Equal("Active: Mica Alt (experimental)", WindowMaterialTexts.Status(micaAltSettings,
+                new(WindowTransparencyLevel.Transparent, MicaAlt: true)));
+            Assert.Equal("Active: System Mica (fallback)", WindowMaterialTexts.Status(micaAltSettings,
+                new(WindowTransparencyLevel.Mica, Fallback: true)));
             editor.ShowWindowMaterialState(new WindowMaterialState(WindowTransparencyLevel.None, Pause: WindowMaterialPause.Battery));
             Assert.Equal("Opaque · Battery power", editor.WindowMaterialStatus);
 

@@ -15,7 +15,7 @@ using static Avalonia.Controls.WindowTransparencyLevel;
 namespace MeowChan.Desktop;
 
 internal readonly record struct WindowMaterialState(WindowTransparencyLevel Level, WindowMaterialUnavailable Unavailable = default,
-    WindowMaterialPause Pause = default, bool Fallback = false)
+    WindowMaterialPause Pause = default, bool Fallback = false, bool MicaAlt = false)
 {
     internal static readonly WindowMaterialState Opaque = new(None);
 }
@@ -49,11 +49,16 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
     private byte _alpha;
     private List<IDisposable>? _surfaceOverrides;
     private bool _settingHint;
+    private bool _micaAltApplied;
+    private bool _micaAltFailed;
+    private bool _reapplyMicaAlt;
     private WindowTransparencyLevel _reportedWindowLevel = None;
 
     internal WindowMaterialState State { get; private set; } = WindowMaterialState.Opaque;
     internal WindowTransparencyLevel WindowLevel { get; private set; } = None;
     internal Func<bool, WindowMaterialEnvironment> ReadEnvironment { private get; init; } = WindowMaterialSystem.ReadEnvironment;
+    internal Func<WindowMaterialCapabilities> ReadCapabilities { private get; init; } = WindowMaterialSystem.Capabilities;
+    internal IWindowMaterialBackdrop Backdrop { private get; init; } = DwmWindowMaterialBackdrop.Instance;
 
     internal void Update(WindowMaterialPreferences settings, WindowMaterialZones visibleZones = WindowMaterialPreferences.AllZones)
     {
@@ -62,7 +67,8 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
         if (settings.WantsBackdrop && (!_settings.WantsBackdrop || settings.Mode != _settings.Mode))
             _capabilities = settings.Mode == WindowMaterialMode.Automatic
                 ? new(WindowMaterialPolicy.Platform)
-                : WindowMaterialSystem.Capabilities();
+                : ReadCapabilities();
+        if (settings.Mode != _settings.Mode) _micaAltFailed = false;
         _settings = settings;
         _visibleZones = visibleZones;
         _windowZones = WindowMaterialZones.None;
@@ -82,6 +88,9 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
         {
             window.PropertyChanged += OnWindowPropertyChanged;
             window.ResourcesChanged += OnResourcesChanged;
+            window.Activated += OnNativeWindowChanged;
+            window.Deactivated += OnNativeWindowChanged;
+            window.ScalingChanged += OnNativeWindowChanged;
             _platformSettings = Application.Current?.PlatformSettings;
             if (_platformSettings != null) _platformSettings.ColorValuesChanged += OnColorValuesChanged;
             _timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(2) };
@@ -120,23 +129,63 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
         }
 
         var hints = WindowMaterialPolicy.Hints(_settings.Mode, _capabilities);
-        WindowTransparencyLevel active = RefreshSurfaces(hints);
-        Publish(new(active, Fallback: active != WindowMaterialPolicy.PreferredLevel(_settings.Mode, _capabilities.Platform, hints)));
+        bool micaAlt = _settings.Mode == WindowMaterialMode.MicaAlt;
+        WindowTransparencyLevel active = RefreshSurfaces(hints, micaAlt);
+        bool fallback = micaAlt ? !_micaAltApplied
+            : active != WindowMaterialPolicy.PreferredLevel(_settings.Mode, _capabilities.Platform, hints);
+        Publish(new(active, Fallback: fallback, MicaAlt: _micaAltApplied));
     }
 
-    private WindowTransparencyLevel RefreshSurfaces(IReadOnlyList<WindowTransparencyLevel> hints)
+    private WindowTransparencyLevel RefreshSurfaces(IReadOnlyList<WindowTransparencyLevel> hints, bool micaAlt = false)
     {
-        var windowHints = _windowZones == WindowMaterialZones.None ? WindowMaterialPolicy.Opaque : hints;
+        // The tabbed system backdrop is for full windows. Native menus and flyouts use Avalonia Mica.
+        var popupHints = micaAlt ? WindowMaterialPolicy.Hints(WindowMaterialMode.Mica, _capabilities) : hints;
+        bool useWindow = _windowZones != WindowMaterialZones.None && (!micaAlt || window.IsVisible);
+        bool tryMicaAlt = useWindow && micaAlt && !_micaAltFailed;
+        var windowHints = !useWindow ? WindowMaterialPolicy.Opaque : tryMicaAlt ? hints : popupHints;
+        if (!tryMicaAlt) ClearMicaAlt();
         if (ReferenceEquals(windowHints, WindowMaterialPolicy.Opaque)) RestoreOpaqueSurfaces();
         SetHints(windowHints);
         WindowLevel = WindowMaterialPolicy.EffectiveLevel(windowHints, window.ActualTransparencyLevel);
+
+        if (tryMicaAlt && !TryApplyMicaAlt())
+        {
+            // Keep the fallback for this selection so later refreshes do not alternate the effects.
+            _micaAltFailed = true;
+            ClearMicaAlt();
+            SetHints(popupHints);
+            WindowLevel = WindowMaterialPolicy.EffectiveLevel(popupHints, window.ActualTransparencyLevel);
+        }
         if (WindowLevel == None) RestoreOpaqueSurfaces();
         else PaintSurfaces(_windowZones, MaterialBrush());
 
         WindowTransparencyLevel popupLevel = None;
         if (_popups?.HasOpenPopup == true)
-            popupLevel = _popups.Refresh(hints, ReferenceEquals(hints, WindowMaterialPolicy.Opaque) ? null : MaterialBrush());
+            popupLevel = _popups.Refresh(popupHints, ReferenceEquals(popupHints, WindowMaterialPolicy.Opaque) ? null : MaterialBrush());
         return WindowLevel != None ? WindowLevel : popupLevel;
+    }
+
+    private bool TryApplyMicaAlt()
+    {
+        if (WindowLevel != Transparent) return false;
+        if (_micaAltApplied && !_reapplyMicaAlt) return true;
+
+        _reapplyMicaAlt = false;
+        _micaAltApplied = Backdrop.TryApplyMicaAlt(window, window.ActualThemeVariant == ThemeVariant.Dark);
+        if (!_micaAltApplied)
+        {
+            RestoreOpaqueSurfaces();
+            Backdrop.ClearMicaAlt(window); // A later native call can fail after the frame was extended.
+        }
+        return _micaAltApplied;
+    }
+
+    private void ClearMicaAlt()
+    {
+        if (!_micaAltApplied) return;
+        _micaAltApplied = false;
+        RestoreOpaqueSurfaces();
+        Backdrop.ClearMicaAlt(window);
     }
 
     private void SetHints(IReadOnlyList<WindowTransparencyLevel> hints)
@@ -171,9 +220,13 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
             _platformSettings = null;
             window.PropertyChanged -= OnWindowPropertyChanged;
             window.ResourcesChanged -= OnResourcesChanged;
+            window.Activated -= OnNativeWindowChanged;
+            window.Deactivated -= OnNativeWindowChanged;
+            window.ScalingChanged -= OnNativeWindowChanged;
         }
         ReleasePopups();
         RestoreOpaqueSurfaces();
+        ClearMicaAlt();
         SetHints(WindowMaterialPolicy.Opaque);
         WindowLevel = None;
     }
@@ -188,23 +241,53 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
 
     private void OnTimerTick(object? sender, EventArgs e) => RefreshEnvironment();
 
+    private void OnNativeWindowChanged(object? sender, EventArgs e)
+    {
+        if (_settings.Mode == WindowMaterialMode.MicaAlt) QueueMicaAltRefresh();
+    }
+
+    private void QueueMicaAltRefresh()
+    {
+        _reapplyMicaAlt = true;
+        // Run after Avalonia has finished updating its transparency, frame or theme.
+        Dispatcher.UIThread.Post(RefreshEnvironment, DispatcherPriority.Send);
+    }
+
     private void OnWindowPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs change)
     {
         if (change.Property == TopLevel.ActualTransparencyLevelProperty && !_settingHint)
-            Dispatcher.UIThread.Post(RefreshEnvironment, DispatcherPriority.Send);
-        else if (change.Property == Window.WindowStateProperty) RefreshEnvironment();
-        else if (change.Property == TopLevel.ActualThemeVariantProperty) OnPaletteChanged();
+        {
+            if (_settings.Mode == WindowMaterialMode.MicaAlt) QueueMicaAltRefresh();
+            else Dispatcher.UIThread.Post(RefreshEnvironment, DispatcherPriority.Send);
+        }
+        else if (change.Property == Window.WindowStateProperty)
+        {
+            if (_settings.Mode == WindowMaterialMode.MicaAlt) QueueMicaAltRefresh();
+            else RefreshEnvironment();
+        }
+        else if (change.Property == TopLevel.ActualThemeVariantProperty)
+        {
+            OnPaletteChanged();
+            if (_settings.Mode == WindowMaterialMode.MicaAlt) QueueMicaAltRefresh();
+        }
         else if (change.Property == Visual.IsVisibleProperty)
         {
-            if (window.IsVisible) RefreshEnvironment();
+            if (_settings.Mode == WindowMaterialMode.MicaAlt) QueueMicaAltRefresh();
+            else if (window.IsVisible) RefreshEnvironment();
             else _timer?.Stop();
         }
     }
 
     private void OnColorValuesChanged(object? sender, PlatformColorValues e)
     {
-        if (Dispatcher.UIThread.CheckAccess()) RefreshEnvironment();
-        else Dispatcher.UIThread.Post(RefreshEnvironment);
+        if (Dispatcher.UIThread.CheckAccess()) OnSystemColorsChanged();
+        else Dispatcher.UIThread.Post(OnSystemColorsChanged);
+    }
+
+    private void OnSystemColorsChanged()
+    {
+        if (_settings.Mode == WindowMaterialMode.MicaAlt) QueueMicaAltRefresh();
+        else RefreshEnvironment();
     }
 
     private void OnResourcesChanged(object? sender, ResourcesChangedEventArgs e) => OnPaletteChanged();

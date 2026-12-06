@@ -75,7 +75,7 @@ internal readonly record struct WindowMaterialPreferences(WindowMaterialMode Mod
     }
 }
 
-internal enum WindowMaterialUnavailable { None, LaterRelease, Windows11, WindowsComposition, MacVibrancyOnly, NeedsKWin, NeedsCompositor, Platform }
+internal enum WindowMaterialUnavailable { None, Windows11Build22621, Windows11, WindowsComposition, MacVibrancyOnly, NeedsKWin, NeedsCompositor, Platform }
 internal enum WindowMaterialPause { None, Fullscreen, HighContrast, PowerSaver, Battery, RemoteSession }
 
 internal readonly record struct WindowMaterialEnvironment(bool HighContrast, bool PowerSaver, bool Battery, bool RemoteSession)
@@ -88,12 +88,13 @@ internal readonly record struct WindowMaterialEnvironment(bool HighContrast, boo
 }
 
 internal readonly record struct WindowMaterialCapabilities(WindowMaterialPlatform Platform, bool Windows11 = false,
-    bool WindowsAcrylic = false, bool KWinBlur = false, bool X11Composited = false)
+    bool WindowsAcrylic = false, bool KWinBlur = false, bool X11Composited = false, bool WindowsMicaAlt = false)
 {
     internal WindowMaterialUnavailable Unavailable(WindowMaterialMode mode) => mode switch
     {
         WindowMaterialMode.Off or WindowMaterialMode.Automatic => WindowMaterialUnavailable.None,
-        WindowMaterialMode.MicaAlt => WindowMaterialUnavailable.LaterRelease,
+        WindowMaterialMode.MicaAlt => Platform == WindowMaterialPlatform.Windows && WindowsMicaAlt
+            ? WindowMaterialUnavailable.None : WindowMaterialUnavailable.Windows11Build22621,
         _ => Platform switch
         {
             WindowMaterialPlatform.Windows => mode switch
@@ -138,7 +139,7 @@ internal static class WindowMaterialPolicy
             // Both choices select the same Vibrancy effect on macOS. Reapplying equivalent
             // hints to Avalonia.Native 12.2 can reset an already active AcrylicBlur to None.
             WindowMaterialMode.Blur => capabilities.Platform == WindowMaterialPlatform.Mac ? AutomaticChain : Blurred,
-            WindowMaterialMode.Transparent => Plain,
+            WindowMaterialMode.Transparent or WindowMaterialMode.MicaAlt => Plain,
             _ => Opaque,
         };
 
