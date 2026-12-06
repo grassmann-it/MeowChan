@@ -90,6 +90,7 @@ internal static partial class Program
     public static AppBuilder BuildAvaloniaApp()
         => AppBuilder.Configure<App>()
             .UsePlatformDetect()
+            .With(new X11PlatformOptions { WmClass = LinuxCompositor.WmClass })
             .WithInterFont()
             .With(MeowChan.Desktop.ReaderFonts.ManagerOptions())
             .LogToTrace();
