@@ -259,7 +259,6 @@ internal sealed class ReaderBodyTextBlock : SelectableTextBlock
     // Reading line height follows the reading size (13/15/18 px -> 19/22/26 px), never a fixed gap.
     internal static double ReadingLineHeight(double fontSize) => Math.Round(fontSize * 1.45);
 
-    private static readonly FontFamily CodeFont = new("monospace");
     private ReaderBodySegment? _pressedQuote;
     private ArchiveQuoteRow? _hoverQuote;
     private bool _linkCursor;
@@ -401,7 +400,7 @@ internal sealed class ReaderBodyTextBlock : SelectableTextBlock
             }
             if ((segment.Style & ArchiveTextStyle.Code) != 0)
             {
-                run.FontFamily = CodeFont;
+                run[!TextElement.FontFamilyProperty] = new DynamicResourceExtension(ReaderFonts.MonoFamilyResource);
                 run[!TextElement.BackgroundProperty] = new DynamicResourceExtension("Reader.Code");
             }
             if (segment.IsSpoiler)

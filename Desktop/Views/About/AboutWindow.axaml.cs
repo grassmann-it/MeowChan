@@ -4,6 +4,7 @@ using Avalonia.Controls.Documents;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Threading;
 using MeowChan.Desktop;
@@ -23,7 +24,6 @@ namespace MeowChan;
 public partial class AboutWindow : Window
 {
     private static readonly TimeSpan CopyFeedbackDuration = TimeSpan.FromSeconds(2);
-    private static readonly FontFamily CodeFont = new("monospace");
     private readonly UpdateSession? _updates;
     private readonly Func<string, Task> _openBrowser;
     private readonly Func<Task<OfflineLegalCatalog>> _loadLegal;
@@ -241,7 +241,7 @@ public partial class AboutWindow : Window
                 Run run = span.Style switch
                 {
                     AboutReleaseNoteStyle.Bold => new Run(span.Text) { FontWeight = FontWeight.SemiBold },
-                    AboutReleaseNoteStyle.Code => new Run(span.Text) { FontFamily = CodeFont },
+                    AboutReleaseNoteStyle.Code => new Run(span.Text) { [!TextElement.FontFamilyProperty] = new DynamicResourceExtension(ReaderFonts.MonoFamilyResource) },
                     _ => new Run(span.Text)
                 };
                 inlines.Add(run);

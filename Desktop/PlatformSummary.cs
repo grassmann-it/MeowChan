@@ -38,13 +38,13 @@ internal static class PlatformSummary
     }
 
     internal sealed record Facts(string App, string Os, string Runtime, string Backend, string Render, string Scaling,
-        string Chrome, string Motion, string UiFont, string PostFont, string Cjk);
+        string Chrome, string Motion, string UiFont, string PostFont, string MonoFont, string Cjk, string Emoji);
 
     internal static string Format(Facts f) => Sanitize(string.Join(" | ", new[]
     {
         "MeowChan " + f.App, "os=" + f.Os, "runtime=" + f.Runtime, "backend=" + f.Backend, "render=" + f.Render,
         "scaling=" + f.Scaling, "chrome=" + f.Chrome, "motion=" + f.Motion, "font.ui=" + f.UiFont,
-        "font.post=" + f.PostFont, "cjk=" + f.Cjk
+        "font.post=" + f.PostFont, "font.mono=" + f.MonoFont, "cjk=" + f.Cjk, "emoji=" + f.Emoji
     }));
 
     /// <summary>One line, and no home directory even if a part of the platform text contained one.</summary>
@@ -84,7 +84,10 @@ internal static class PlatformSummary
         UiFont: Safe(() => ResolvedFamily(window.FontFamily)),
         PostFont: Safe(() => Application.Current is { } app && app.TryGetResource("Workspace.Font.Reading", app.ActualThemeVariant, out object? resource)
             && resource is FontFamily reading ? ResolvedFamily(reading) : "resource missing"),
-        Cjk: Safe(Cjk));
+        MonoFont: Safe(() => Application.Current is { } app && app.TryGetResource(ReaderFonts.MonoFamilyResource, app.ActualThemeVariant, out object? monoResource)
+            && monoResource is FontFamily mono ? ResolvedFamily(mono) : "resource missing"),
+        Cjk: Safe(Cjk),
+        Emoji: Safe(Emoji));
 
     private static string Safe(Func<string> read)
     {
@@ -128,5 +131,12 @@ internal static class PlatformSummary
     {
         HashSet<string> installed = FontManager.Current.SystemFonts.Select(family => family.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         return string.Join(",", ReaderFonts.CjkFallbackFamilies().Select(family => family + (installed.Contains(family) ? "=yes" : "=missing")));
+    }
+
+    // The colour-emoji families the app asks for, and whether this machine really has them.
+    private static string Emoji()
+    {
+        HashSet<string> installed = FontManager.Current.SystemFonts.Select(family => family.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return string.Join(",", ReaderFonts.EmojiFamilies().Select(family => family + (installed.Contains(family) ? "=yes" : "=missing")));
     }
 }
