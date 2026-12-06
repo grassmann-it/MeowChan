@@ -259,6 +259,8 @@ public static class SettingsTransfer
             MediaIndexMaxEntries = source.MediaIndexMaxEntries,
             MediaIndexMaxThreads = source.MediaIndexMaxThreads,
             ImportCatalogLimitMiB = source.ImportCatalogLimitMiB,
+            YtDlpExecutablePath = source.YtDlpExecutablePath,
+            YtDlpSocketTimeoutSeconds = source.YtDlpSocketTimeoutSeconds,
             ReaderThumbnailWidth = source.ReaderThumbnailWidth,
             ReaderFoldLines = source.ReaderFoldLines,
             ReaderPreviewLines = source.ReaderPreviewLines,

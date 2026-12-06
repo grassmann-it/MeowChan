@@ -184,6 +184,8 @@ public partial class SettingsEditor
             Number(ImportMaxTotalFilesInput, () => ImportMaxTotalFiles, value => ImportMaxTotalFiles = value, config => config.ImportMaxTotalFiles),
             Number(ImportMaxTagsPerBatchInput, () => ImportMaxTagsPerBatch, value => ImportMaxTagsPerBatch = value, config => config.ImportMaxTagsPerBatch),
             Number(ImportMaxBatchesInput, () => ImportMaxBatches, value => ImportMaxBatches = value, config => config.ImportMaxBatches),
+            Text(YtDlpExecutablePathInput, () => YtDlpExecutablePath, value => { YtDlpExecutablePath = value; ClearYtDlpPathError(); }, config => config.YtDlpExecutablePath ?? string.Empty),
+            Number(YtDlpSocketTimeoutSecondsInput, () => YtDlpSocketTimeoutSeconds, value => YtDlpSocketTimeoutSeconds = value, config => config.YtDlpSocketTimeoutSeconds),
             Number(MediaIndexMaxEntriesInput, () => MediaIndexMaxEntries, value => MediaIndexMaxEntries = value, config => config.MediaIndexMaxEntries),
             Number(MediaIndexMaxThreadsInput, () => MediaIndexMaxThreads, value => MediaIndexMaxThreads = value, config => config.MediaIndexMaxThreads),
             Number(ImportCatalogLimitMiBInput, () => ImportCatalogLimitMiB, value => ImportCatalogLimitMiB = value, config => config.ImportCatalogLimitMiB),

@@ -488,6 +488,7 @@ public partial class SettingsEditor
         ResetGroupNumber(ImportCatalogLimitMiBInput, defaults.ImportCatalogLimitMiB);
         ResetGroupNumber(ImportMaxTagsPerBatchInput, defaults.ImportMaxTagsPerBatch);
         ResetGroupNumber(ImportMaxBatchesInput, defaults.ImportMaxBatches);
+        ResetYtDlpDraft(defaults);
     }
 
     private void ResetLimitsFolderSourcesGroupDraft()
@@ -590,6 +591,7 @@ public partial class SettingsEditor
         LoadTagQueueDraft(defaults, captureBaseline: false);
         LoadBooruGalleryDraft(defaults);
         LoadBooruListDraft(defaults);
+        ResetYtDlpDraft(defaults);
     }
 
     private void ResetUpdatesDraft()

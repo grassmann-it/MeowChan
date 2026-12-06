@@ -176,6 +176,8 @@ internal static class SettingsSearchAliases
         ["ReaderFindMaxPosts"] = "reader find search in thread max posts limit scanned truncated suche im thread maximale posts geprüfte suchgrenze",
         ["ReaderFindMaxHits"] = "reader find search in thread max hits matches results limit truncated suche im thread maximale treffer ergebnisse suchgrenze",
         ["ReaderFindMaxTextMiB"] = "reader find search in thread max text budget size mib megabytes truncated suche im thread textbudget textmenge größe suchgrenze",
+        ["YtDlpExecutablePath"] = "yt-dlp ytdlp video download link path executable binary program tool pfad programm datei videolink",
+        ["YtDlpSocketTimeoutSeconds"] = "yt-dlp ytdlp video download link socket timeout network wait seconds netzwerkfrist zeitlimit sekunden wartezeit",
     };
 
     public static IReadOnlyList<string> For(string? key, string categoryId)

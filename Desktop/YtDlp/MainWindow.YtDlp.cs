@@ -24,6 +24,13 @@ public partial class MainWindow
                 NotifyBackgroundVideoImportCompleted(batch);
             }
             return batch;
+        },
+        resolveExecutable: session.ResolveYtDlpExecutable,
+        saveExecutablePath: async path =>
+        {
+            await session.SaveYtDlpExecutablePathAsync(path);
+            if (!_isClosing && ReferenceEquals(session, _session))
+                _settingsEditor?.RefreshConfirmedYtDlpExecutablePath();
         });
         _videoImportDialog = dialog;
         try

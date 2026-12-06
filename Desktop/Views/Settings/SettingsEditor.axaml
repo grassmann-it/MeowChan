@@ -2707,6 +2707,33 @@
                             </StackPanel>
                         </Grid>
                     </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="YtDlpExecutablePathFieldLabel" Text="{Binding YtDlpExecutablePathLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding YtDlpExecutablePathHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
+                                    <TextBox x:Name="YtDlpExecutablePathInput" Text="{Binding YtDlpExecutablePath, Mode=TwoWay}" PlaceholderText="{Binding YtDlpExecutablePathPlaceholder}" AutomationProperties.LabeledBy="{Binding ElementName=YtDlpExecutablePathFieldLabel}" AutomationProperties.Name="{Binding YtDlpExecutablePathLabel}" AutomationProperties.HelpText="{Binding YtDlpExecutablePathHelp}" />
+                                    <Button x:Name="YtDlpExecutablePathBrowseButton" Grid.Column="1" Content="{Binding YtDlpChooseToolLabel}" AutomationProperties.Name="{Binding YtDlpChooseToolLabel}" Click="OnBrowseYtDlpExecutableClick" />
+                                </Grid>
+                                <TextBlock x:Name="YtDlpExecutablePathInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="YtDlpSocketTimeoutSecondsFieldLabel" Text="{Binding YtDlpSocketTimeoutSecondsLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding YtDlpSocketTimeoutSecondsHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <desktop:SettingsNumberInput x:Name="YtDlpSocketTimeoutSecondsInput" Value="{Binding YtDlpSocketTimeoutSeconds, Mode=TwoWay}" Minimum="{Binding YtDlpSocketTimeoutSecondsMinimum}" Maximum="{Binding YtDlpSocketTimeoutSecondsMaximum}" Increment="5" AutomationProperties.LabeledBy="{Binding ElementName=YtDlpSocketTimeoutSecondsFieldLabel}" AutomationProperties.Name="{Binding YtDlpSocketTimeoutSecondsLabel}" AutomationProperties.HelpText="{Binding YtDlpSocketTimeoutSecondsHelp}" />
+                                <TextBlock x:Name="YtDlpSocketTimeoutSecondsInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
                     <Grid Classes="settings-group-header" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
                         <TextBlock x:Name="LimitsFolderSourcesHeading" Text="{Binding FolderSourcesGroupLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
                         <Button x:Name="LimitsFolderSourcesGroupResetButton" Tag="settings.group-reset.limits-folder-sources" Classes="subtle" Content="{Binding ResetGroupLabel}" AutomationProperties.Name="{Binding ResetFolderSourcesGroupLabel}" ToolTip.Tip="{Binding ResetFolderSourcesGroupLabel}" Click="OnResetCategoryClick" IsEnabled="{Binding IsEditable}" VerticalAlignment="Center" Grid.Column="1" />

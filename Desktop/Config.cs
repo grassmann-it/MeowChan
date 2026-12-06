@@ -1522,6 +1522,7 @@ namespace MeowChan
             MediaBadgeCollapseBelow = Math.Clamp(MediaBadgeCollapseBelow, MediaBadgeCollapseBelowMinimum, MediaBadgeCollapseBelowMaximum);
             MediaBadgeHideBelow = Math.Clamp(MediaBadgeHideBelow, MediaBadgeHideBelowMinimum, MediaBadgeHideBelowMaximum);
             MediaBadgeMaxPerCorner = Math.Clamp(MediaBadgeMaxPerCorner, MediaBadgeMaxPerCornerMinimum, MediaBadgeMaxPerCornerMaximum);
+            NormalizeYtDlp();
 
             // The new profiles win even if a hand-edited file places legacy active
             // preference fields after LayoutProfiles.
@@ -2605,6 +2606,7 @@ namespace MeowChan
                 || PluginEditorArguments == null || PluginEditorArguments.Length > 32
                 || PluginEditorArguments.Any(value => value == null || value.Length > 4096 || value.Any(char.IsControl)))
                 throw new ArgumentException("The plugin editor command is invalid.", nameof(PluginEditorExecutable));
+            ValidateYtDlp();
             if (string.IsNullOrWhiteSpace(DownloadPath))
                 throw new ArgumentException("A download directory is required.", nameof(DownloadPath));
 
@@ -2994,6 +2996,8 @@ namespace MeowChan
                 ShortcutBindings = ShortcutBindings.Clone(),
                 PluginEditorExecutable = PluginEditorExecutable,
                 PluginEditorArguments = (string[])PluginEditorArguments.Clone(),
+                YtDlpExecutablePath = YtDlpExecutablePath,
+                YtDlpSocketTimeoutSeconds = YtDlpSocketTimeoutSeconds,
                 TagStamp = (string[])TagStamp.Clone(),
                 TaggingCardsDefault = TaggingCardsDefault,
                 TaggingCards = (string[])TaggingCards.Clone(),
@@ -3317,6 +3321,7 @@ namespace MeowChan
             MediaIndexMaxEntries = source.MediaIndexMaxEntries;
             MediaIndexMaxThreads = source.MediaIndexMaxThreads;
             ImportCatalogLimitMiB = source.ImportCatalogLimitMiB;
+            CopyYtDlpFrom(source);
             FolderSourceMaxFiles = source.FolderSourceMaxFiles;
             FolderSourceMaxRoots = source.FolderSourceMaxRoots;
             FolderSourceHashParallelism = source.FolderSourceHashParallelism;
@@ -3705,6 +3710,7 @@ namespace MeowChan
             MediaIndexMaxEntries = source.MediaIndexMaxEntries;
             MediaIndexMaxThreads = source.MediaIndexMaxThreads;
             ImportCatalogLimitMiB = source.ImportCatalogLimitMiB;
+            CopyYtDlpFrom(source);
             FolderSourceMaxFiles = source.FolderSourceMaxFiles;
             FolderSourceMaxRoots = source.FolderSourceMaxRoots;
             FolderSourceHashParallelism = source.FolderSourceHashParallelism;

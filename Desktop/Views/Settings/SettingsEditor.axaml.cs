@@ -319,6 +319,7 @@ namespace MeowChan
             LoadStatisticsDraft(config);
             LoadReaderDraft(config);
             LoadBooruSearchDraft(config);
+            LoadYtDlpDraft(config);
             LoadTagQueueDraft(config);
             LoadBooruGalleryDraft(config);
             LoadBooruListDraft(config);
@@ -976,6 +977,7 @@ namespace MeowChan
             LoadStatisticsDraft(_config);
             LoadReaderDraft(_config);
             LoadBooruSearchDraft(_config);
+            LoadYtDlpDraft(_config);
             LoadTagQueueDraft(_config);
             LoadBooruGalleryDraft(_config);
             LoadBooruListDraft(_config);
@@ -1246,6 +1248,7 @@ namespace MeowChan
                 RefreshEffectsTexts();
                 RefreshBooruSearchLabels();
                 RefreshWindowMaterialLabels();
+                RefreshYtDlpLabels();
             }
             finally { _refreshingLanguageLabels = wasRefreshing; }
         }
@@ -1528,6 +1531,7 @@ namespace MeowChan
                 ApplyStatisticsDraft(candidate, _config);
                 ApplyReaderDraft(candidate);
                 ApplyBooruSearchDraft(candidate);
+                ApplyYtDlpDraft(candidate);
                 ApplyTagQueueDraft(candidate);
                 ApplyBooruGalleryDraft(candidate);
                 candidate.BooruListLayout = CaptureBooruListDraft();
@@ -1630,6 +1634,7 @@ namespace MeowChan
             LoadStatisticsDraft(_config);
             LoadReaderDraft(_config);
             LoadBooruSearchDraft(_config);
+            LoadYtDlpDraft(_config);
             LoadTagQueueDraft(_config);
             LoadBooruGalleryDraft(_config);
             LoadBooruListDraft(_config);
