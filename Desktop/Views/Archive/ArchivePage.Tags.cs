@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
@@ -574,11 +575,11 @@ public partial class ArchivePage
     };
 
     // A 6 dip mark in the colour token of the kind; the kind is also named in the tooltip and the accessible name, never by colour alone.
-    private static Border KindDot(ReaderTagKind kind)
+    private static Ellipse KindDot(ReaderTagKind kind)
     {
-        Border dot = new() { Width = 6, Height = 6, CornerRadius = new CornerRadius(3), VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+        Ellipse dot = new() { Width = 6, Height = 6, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
             IsHitTestVisible = false };
-        dot.Bind(Border.BackgroundProperty, dot.GetResourceObservable(ReaderTagKinds.StyleOf(kind).BrushKey));
+        dot.Bind(Shape.FillProperty, dot.GetResourceObservable(ReaderTagKinds.StyleOf(kind).BrushKey));
         AutomationProperties.SetAccessibilityView(dot, AccessibilityView.Raw);
         return dot;
     }

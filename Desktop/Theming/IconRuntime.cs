@@ -143,7 +143,8 @@ internal static class IconRuntime
     internal static Bitmap Native(string role, bool dark)
     {
         ThemeVariant variant = dark ? ThemeVariant.Dark : ThemeVariant.Light;
-        Color ink = Application.Current is { } app && app.TryGetResource(NativeInkResource, variant, out object? value)
+        string inkKey = dark ? NativeInkResource + ".Dark" : NativeInkResource + ".Light";
+        Color ink = Application.Current is { } app && app.TryGetResource(inkKey, variant, out object? value)
             && value is Color color ? color : default;
         return GetBitmap(role, ink, NativeSize);
     }

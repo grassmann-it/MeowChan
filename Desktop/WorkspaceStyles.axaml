@@ -279,7 +279,6 @@
                     <!-- Interactive outlines use ControlBorder. Decorative lines use Border. -->
                     <SolidColorBrush x:Key="Workspace.ControlBorder">#858596</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.Text">#ECECEE</SolidColorBrush>
-                    <Color x:Key="Workspace.Icon.NativeInk">#F0F0F0</Color>
                     <SolidColorBrush x:Key="Workspace.Muted">#A9A9B2</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.Accent">#82B3FF</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.AccentSurface">#2D3549</SolidColorBrush>
@@ -575,7 +574,6 @@
                          and 5.12:1 on Card; every Light key that mirrors it below carries the same value. -->
                     <SolidColorBrush x:Key="Workspace.ControlBorder">#726858</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.Text">#1D1C1A</SolidColorBrush>
-                    <Color x:Key="Workspace.Icon.NativeInk">#1E1E1E</Color>
                     <SolidColorBrush x:Key="Workspace.Muted">#5C5A55</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.Accent">#803B06</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.AccentSurface">#E7D4BE</SolidColorBrush>
@@ -950,6 +948,8 @@
              Text: Caption 11, Meta 12, Body 13, Section 14, Subtitle 16, Title 20 (the brand's 19 is a special case).
              From code bind a resource, e.g. control[!Border.CornerRadiusProperty] = new DynamicResourceExtension(key). -->
         <!-- Shared composition values and fallbacks for dynamic appearance resources. -->
+        <Color x:Key="Workspace.Icon.NativeInk.Dark">#F0F0F0</Color>
+        <Color x:Key="Workspace.Icon.NativeInk.Light">#1E1E1E</Color>
         <x:Double x:Key="Workspace.Space.2">2</x:Double>
         <x:Double x:Key="Workspace.Space.4">4</x:Double>
         <x:Double x:Key="Workspace.Space.8">8</x:Double>
@@ -3487,6 +3487,9 @@
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
         <Setter Property="BorderThickness" Value="2" />
     </Style>
+    <Style Selector="Button.workspace-drop-target:disabled /template/ ContentPresenter">
+        <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
     <Style Selector="Border.booru-tile-bar"><Setter Property="Background" Value="{DynamicResource Workspace.Accent}" /></Style>
     <Style Selector="Border.booru-tile WrapPanel.booru-tile-actions"><Setter Property="Opacity" Value="0" /></Style>
     <Style Selector="Border.booru-tile:pointerover WrapPanel.booru-tile-actions, Border.booru-tile:focus-within WrapPanel.booru-tile-actions, Border.booru-tile.booru-tile-selected WrapPanel.booru-tile-actions">
@@ -3627,13 +3630,13 @@
     <Style Selector="Button.bottom-dock-tab.bottom-dock-tab-active /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="Transparent" />
     </Style>
-    <Style Selector="Button.bottom-dock-tab.bottom-dock-tab-active:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Style Selector="Button.bottom-dock-tab.bottom-dock-tab-active:pointerover:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
     </Style>
     <Style Selector="Button.bottom-dock-tab TextBlock.bottom-dock-tab-title">
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
     </Style>
-    <Style Selector="Button.bottom-dock-tab:pointerover TextBlock.bottom-dock-tab-title">
+    <Style Selector="Button.bottom-dock-tab:pointerover:not(:disabled) TextBlock.bottom-dock-tab-title">
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
     </Style>
     <Style Selector="Button.bottom-dock-tab.bottom-dock-tab-active TextBlock.bottom-dock-tab-title">
@@ -3647,6 +3650,12 @@
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
         <Setter Property="Opacity" Value="0.8" />
     </Style>
+    <Style Selector="Button.bottom-dock-tab:disabled /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+    <Style Selector="Button.bottom-dock-tab:disabled TextBlock.bottom-dock-tab-title, Button.bottom-dock-tab:disabled TextBlock.bottom-dock-tab-badge">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+    </Style>
     <Style Selector="TextBlock.bottom-dock-hint">
         <Setter Property="Margin" Value="8,0,0,0" />
         <Setter Property="Opacity" Value="0.9" />
@@ -3655,9 +3664,12 @@
         <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
     </Style>
-    <Style Selector="Button.bottom-dock-action.bottom-dock-action-active:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Style Selector="Button.bottom-dock-action.bottom-dock-action-active:pointerover:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
+    </Style>
+    <Style Selector="Button.bottom-dock-action:disabled /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" />
     </Style>
     <Style Selector="GridSplitter.bottom-dock-grip">
         <Setter Property="MinHeight" Value="8" />

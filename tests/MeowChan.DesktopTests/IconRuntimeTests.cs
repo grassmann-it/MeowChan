@@ -28,6 +28,24 @@ public sealed class IconRuntimeTests
     private const string Vector = """{"path":"M2,2 L14,2 L8,14 Z","viewBox":16}""";
     private const string Png = """{"file":"masks/search.png"}""";
 
+    [Theory]
+    [InlineData(true, 240)]
+    [InlineData(false, 30)]
+    public void NativeIconsUseTheInkForTheRequestedVariant(bool dark, int ink) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using var encoded = new MemoryStream();
+        IconRuntime.Native("search", dark).Save(encoded);
+        encoded.Position = 0;
+        using SKBitmap bitmap = SKBitmap.Decode(encoded);
+        SKColor pixel = bitmap.Pixels.MaxBy(color => color.Alpha);
+
+        Assert.True(pixel.Alpha > 128);
+        Assert.InRange((int)pixel.Red, ink - 2, ink + 2);
+        Assert.Equal(pixel.Red, pixel.Green);
+        Assert.Equal(pixel.Red, pixel.Blue);
+    });
+
     [Fact]
     public void OneCatalogCoversFeather_Commands_WorkspaceGlyphs_AndInlineViews() => BooruComponentDispatcher.Run(() =>
     {

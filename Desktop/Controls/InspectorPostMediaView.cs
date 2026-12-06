@@ -10,6 +10,7 @@ using Avalonia.Controls.Documents;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
@@ -271,7 +272,8 @@ internal sealed class InspectorPostMediaView : Panel
         private readonly Border _mark = new()
         {
             Height = 2, Margin = new Thickness(WorkspaceMetrics.Space4, 0, WorkspaceMetrics.Space4, WorkspaceMetrics.Space4),
-            CornerRadius = new CornerRadius(1), VerticalAlignment = VerticalAlignment.Bottom,
+            [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Badge"),
+            VerticalAlignment = VerticalAlignment.Bottom,
             IsVisible = false, IsHitTestVisible = false
         };
         private readonly InspectorPostMediaLease<Bitmap> _placeholder = new(MediaTileThumbnails.Release);

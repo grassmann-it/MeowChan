@@ -5,6 +5,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using MeowChan.Booru;
@@ -50,7 +51,11 @@ internal sealed class MediaDockThumb : Border
         Focusable = false;
         if (withName) Width = slot + 16;
         _picture = new BooruPreviewPresentation(_image, CanReveal);
-        Border frame = new() { Width = slot, Height = slot, ClipToBounds = true, CornerRadius = new CornerRadius(4), Child = _picture };
+        Border frame = new()
+        {
+            Width = slot, Height = slot, ClipToBounds = true, Child = _picture,
+            [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control")
+        };
         StackPanel stack = new() { Spacing = 2, HorizontalAlignment = HorizontalAlignment.Center, Children = { frame } };
         if (withName)
         {

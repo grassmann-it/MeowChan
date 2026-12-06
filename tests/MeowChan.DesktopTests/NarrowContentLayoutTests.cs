@@ -248,7 +248,7 @@ public sealed class NarrowContentLayoutTests
         string archive = Source("Desktop/Views/Archive/ArchivePage.axaml");
         Assert.Contains("<controls:TrimTipTextBlock x:Name=\"ArchiveReaderTitle\" Classes=\"section-title\" VerticalAlignment=\"Center\" />", archive);
         Assert.Contains("<controls:TrimTipTextBlock x:Name=\"PreviewTitle\" Classes=\"section-title\" VerticalAlignment=\"Center\" />", archive);
-        Assert.Contains("<controls:TrimTipTextBlock Text=\"{Binding Status}\" Classes=\"workspace-meta\" />", archive);
+        Assert.Contains("<controls:TrimTipTextBlock Text=\"{Binding Status}\" Classes=\"workspace-meta tnum\" />", archive);
         Assert.Contains("<controls:TrimTipTextBlock Text=\"{Binding MatchGroupHeader}\" Classes=\"workspace-meta\" FontWeight=\"SemiBold\" />", archive);
         // "Show more replies" and its range share a line while they fit and wrap in a narrow card.
         Assert.Contains("<WrapPanel ItemSpacing=\"{StaticResource Workspace.Space.8}\" LineSpacing=\"{StaticResource Workspace.Space.4}\" IsVisible=\"{Binding HasMoreReplies}\">", archive);

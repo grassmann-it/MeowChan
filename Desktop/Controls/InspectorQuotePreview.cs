@@ -19,7 +19,6 @@ internal sealed class InspectorQuotePreview
 
     internal InspectorQuotePreview()
     {
-        _header.Classes.Add("tnum");
         Border card = new()
         {
             Classes = { "workspace-overlay" }, MaxWidth = MaxCardWidth,

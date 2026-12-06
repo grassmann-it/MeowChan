@@ -71,6 +71,35 @@ public sealed class DisabledStyleTests
             + string.Join("\n", missing));
     }
 
+    [Theory]
+    [InlineData("workspace-drop-target")]
+    [InlineData("bottom-dock-tab")]
+    [InlineData("bottom-dock-action")]
+    public void DisabledDockAndDropTargetPresentersLoseTheirActiveFillAndBorder(string buttonClass)
+    {
+        string prefix = "Button." + buttonClass;
+        XElement disabled = Assert.Single(StyleElements(), style => Parts(style).Any(part =>
+            part.StartsWith(prefix + ":disabled /template/ ContentPresenter", StringComparison.Ordinal)));
+        foreach (string property in new[] { "Background", "BorderBrush" })
+            Assert.Contains(disabled.Elements(A + "Setter"), setter => (string?)setter.Attribute("Property") == property
+                && (string?)setter.Attribute("Value") == "Transparent");
+        Assert.All(StyleElements().SelectMany(Parts).Where(part =>
+            (part.StartsWith(prefix + ":", StringComparison.Ordinal) || part.StartsWith(prefix + ".", StringComparison.Ordinal))
+            && part.Contains(":pointerover", StringComparison.Ordinal)),
+            part => Assert.Contains(":not(:disabled)", part));
+    }
+
+    [Theory]
+    [InlineData("bottom-dock-tab-title")]
+    [InlineData("bottom-dock-tab-badge")]
+    public void DisabledDockTabLabelsUseMutedInk(string textClass)
+    {
+        XElement disabled = Assert.Single(StyleElements(), style =>
+            Parts(style).Contains("Button.bottom-dock-tab:disabled TextBlock." + textClass));
+        Assert.Contains(disabled.Elements(A + "Setter"), setter => (string?)setter.Attribute("Property") == "Foreground"
+            && (string?)setter.Attribute("Value") == "{DynamicResource Workspace.Muted}");
+    }
+
     [Fact]
     public void TheGuardSeesAClassWithoutADisabledRule()
     {
