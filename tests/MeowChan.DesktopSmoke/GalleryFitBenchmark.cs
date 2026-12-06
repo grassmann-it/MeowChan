@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Media.Imaging;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Desktop.WorkViews;
 using MeowChan.Gallery;
 using MeowChan.Storage;
 using MeowChan.Testing;
@@ -53,6 +54,18 @@ internal static class GalleryFitBenchmark
             await Program.WaitUntilAsync(() => viewer.GetGalleryVisualDescendants().OfType<Image>().Any(c => c.Name == "GalleryImage"));
             Grid viewport = viewer.GetGalleryVisualDescendants().OfType<Grid>().Single(c => c.Name == "GalleryViewport");
             Image displayed = viewer.GetGalleryVisualDescendants().OfType<Image>().Single(c => c.Name == "GalleryImage");
+            if (DensityScrollBenchmark.Enabled)
+            {
+                viewer.ApplyWorkView(WorkView.Advanced);
+                viewer.ConfigureFilmstrip(true, 72, Config.GalleryFilmstripPreloadDefault);
+                // One cached bitmap isolates the cost of scrolling and recycling the real filmstrip controls.
+                GalleryEntry[] entries = Enumerable.Repeat(entry, 192).ToArray();
+                await viewer.ShowAsync(entry, entries, 1, CancellationToken.None);
+                await Program.WaitUntilAsync(() => viewer.IsFilmstripVisible && viewer.Filmstrip.ViewportWidth > 100 && viewer.Filmstrip.IsTileLoaded(0));
+                await DensityScrollBenchmark.RunAsync(window, "gallery-filmstrip", 36, viewer.Filmstrip.ScrollTo,
+                    () => viewer.Filmstrip.ScrollOffset);
+                return;
+            }
             List<object> samples = new();
             for (int cycle = 0; cycle < 8; cycle++)
             {

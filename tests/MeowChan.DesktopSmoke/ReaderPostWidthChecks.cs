@@ -91,6 +91,7 @@ internal static class ReaderPostWidthChecks
         string savedLanguage = Texts.Language;
         Config saved = window.SessionHost.Config;
         Config draft = saved.Clone();
+        if (DensityScrollBenchmark.Enabled) await DensityScrollBenchmark.CheckWorkspaceAsync(window);
         SmokeNavigation.GoTo(window, MainWindow.WorkspacePage.Archive);
         ArchivePage page = window.ArchivePage;
         ReaderMediaPreferences mediaBefore = ReaderSmokeSetup.Choose(page, sidebar: false);
@@ -107,6 +108,13 @@ internal static class ReaderPostWidthChecks
             await page.MediaLoadTask;
             var list = page.FindControl<ListBox>("ArchivePosts")!;
             var scroll = list.GetVisualDescendants().OfType<ScrollViewer>().First();
+            if (DensityScrollBenchmark.Enabled)
+            {
+                await Flush(window);
+                await DensityScrollBenchmark.RunAsync(window, "reader", Math.Min(120, (scroll.Extent.Height - scroll.Viewport.Height) / 91),
+                    offset => scroll.Offset = new Vector(0, offset), () => scroll.Offset.Y);
+                return;
+            }
             var footer = window.FindControl<Border>("WorkspaceStatusBar")!;
             var footerButtons = window.FindControl<StackPanel>("WorkspaceNavigationButtons")!;
             var mode = window.FindControl<ComboBox>("WorkspaceModeComboBox")!;
