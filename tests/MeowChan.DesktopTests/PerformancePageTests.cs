@@ -32,8 +32,8 @@ public sealed class PerformancePageTests
         Settle(window);
 
         Assert.Contains("24.5\u00A0%", page.FindControl<TextBlock>("CpuValue")!.Text);
-        Assert.Contains("420\u00A0MiB", page.FindControl<TextBlock>("MemoryRssValue")!.Text);
-        Assert.Contains("180\u00A0MiB", page.FindControl<TextBlock>("MemoryHeapValue")!.Text);
+        Assert.Contains("420.0\u00A0MiB", page.FindControl<TextBlock>("MemoryRssValue")!.Text);
+        Assert.Contains("180.0\u00A0MiB", page.FindControl<TextBlock>("MemoryHeapValue")!.Text);
         Assert.Contains("64\u00A0MiB/min", page.FindControl<TextBlock>("DiskReadValue")!.Text);
         Assert.Contains("16\u00A0MiB/min", page.FindControl<TextBlock>("DiskWriteValue")!.Text);
         Assert.Contains("1.5\u00A0GiB/min", page.FindControl<TextBlock>("ProcessDiskReadText")!.Text);
@@ -47,7 +47,7 @@ public sealed class PerformancePageTests
         Assert.Contains("64\u00A0MiB/min", page.FindControl<TextBlock>("RecheckBudgetValue")!.Text);
         Assert.Equal(50.0, page.FindControl<ProgressBar>("RecheckBudgetProgress")!.Value, precision: 1);
         Assert.Equal("2", page.FindControl<TextBlock>("WorkersCountValue")!.Text);
-        Assert.Contains("96\u00A0MiB", page.FindControl<TextBlock>("WorkersRamValue")!.Text);
+        Assert.Contains("96.0\u00A0MiB", page.FindControl<TextBlock>("WorkersRamValue")!.Text);
         Assert.Equal("4", page.FindControl<TextBlock>("DownloadsActiveValue")!.Text);
         Assert.Equal("38", page.FindControl<TextBlock>("ThreadsProcessValue")!.Text);
         Assert.Contains("queue.worker:12.5ms", page.FindControl<TextBlock>("PhasesSummaryText")!.Text);

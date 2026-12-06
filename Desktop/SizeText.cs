@@ -20,8 +20,9 @@ internal static class SizeText
     /// <summary>
     /// Shared binary byte-size formatter (1 KiB = 1024 B): either file/limit style (one decimal below 10 KiB and
     /// trimmed trailing zeros from MiB) or statistics-total style (whole KiB and one fixed decimal from MiB).
+    /// <paramref name="separator"/> sits between number and unit (a non-breaking space where the pair must not wrap).
     /// </summary>
-    internal static string FormatScaled(double bytes, bool fixedMebibytes, CultureInfo? culture = null)
+    internal static string FormatScaled(double bytes, bool fixedMebibytes, CultureInfo? culture = null, char separator = ' ')
     {
         double value = double.IsFinite(bytes) && bytes > 0 ? bytes : 0;
         for (int unit = 0; ; unit++)
@@ -34,7 +35,7 @@ internal static class SizeText
             if (rounded < 1024 || unit == Units.Length - 1)
             {
                 string pattern = decimals == 0 ? "0" : fixedMebibytes ? "0.0" : "0.#";
-                return rounded.ToString(pattern, culture ?? Texts.Culture) + " " + Units[unit];
+                return rounded.ToString(pattern, culture ?? Texts.Culture) + separator + Units[unit];
             }
             value /= 1024;
         }

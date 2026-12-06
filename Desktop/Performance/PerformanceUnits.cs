@@ -16,16 +16,14 @@ internal static class PerformanceUnits
     /// <summary>Non-breaking space: keeps a number and its unit on one line.</summary>
     internal const char Nbsp = '\u00A0';
 
-    private static string Bind(string text) => text.Replace(' ', Nbsp);
-
     internal static string Size(long bytes, CultureInfo? culture = null) =>
-        Bind(ByteUnits.Size(Math.Max(0L, bytes), culture));
+        ByteUnits.Size(Math.Max(0L, bytes), culture, Nbsp);
 
     internal static string SizeFromMiB(double mib, CultureInfo? culture = null)
     {
         double clamped = double.IsFinite(mib) && mib > 0 ? mib : 0;
         double bytes = Math.Min(clamped * BytesPerMiB, long.MaxValue);
-        return Bind(ByteUnits.Size((long)Math.Round(bytes, MidpointRounding.AwayFromZero), culture));
+        return ByteUnits.Size((long)Math.Round(bytes, MidpointRounding.AwayFromZero), culture, Nbsp);
     }
 
     /// <summary>Binary per-minute rate (e.g. "0 B/min", "512 KiB/min", "64 MiB/min", "1.5 GiB/min").</summary>
