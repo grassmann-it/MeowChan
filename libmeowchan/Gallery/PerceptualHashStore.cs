@@ -1,7 +1,7 @@
 using System;
 using System.Buffers.Binary;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.IO;
 using System.Threading;
 using Microsoft.Data.Sqlite;
@@ -15,7 +15,8 @@ internal sealed class PerceptualHashStore(string profile, int maxMiB)
     internal const string FileName = "media-phash.db";
     private const int Version = 1;
     private readonly string _path = Path.Combine(profile, FileName);
-    internal ConcurrentDictionary<PhotoHashKey, ulong> Hashes { get; } = new();
+    private ImmutableDictionary<PhotoHashKey, ulong> _hashes = ImmutableDictionary<PhotoHashKey, ulong>.Empty;
+    internal ImmutableDictionary<PhotoHashKey, ulong> Hashes => Volatile.Read(ref _hashes);
     private volatile bool _full;
     internal bool Full => _full;
 
@@ -84,12 +85,14 @@ internal sealed class PerceptualHashStore(string profile, int maxMiB)
         query.CommandText = "SELECT sha, length, hash FROM photo_hashes WHERE algorithm=$algorithm AND kind='photo'";
         query.Parameters.AddWithValue("$algorithm", PerceptualHash.Algorithm);
         using SqliteDataReader rows = ReadRows(query);
+        var hashes = ImmutableDictionary.CreateBuilder<PhotoHashKey, ulong>();
         while (rows.Read())
         {
             token.ThrowIfCancellationRequested();
             if (rows.GetValue(2) is not byte[] { Length: 8 } hash) throw new InvalidDataException("Invalid photo hash.");
-            Hashes[new(rows.GetString(0), rows.GetInt64(1))] = BinaryPrimitives.ReadUInt64BigEndian(hash);
+            hashes[new(rows.GetString(0), rows.GetInt64(1))] = BinaryPrimitives.ReadUInt64BigEndian(hash);
         }
+        Volatile.Write(ref _hashes, hashes.ToImmutable());
         return true;
     }
 
@@ -130,7 +133,12 @@ internal sealed class PerceptualHashStore(string profile, int maxMiB)
             _full = true;
             return;
         }
-        foreach (var (key, hash) in inserted) Hashes.TryAdd(key, hash);
+        if (inserted.Count != 0)
+        {
+            var hashes = Hashes.ToBuilder();
+            foreach (var (key, hash) in inserted) hashes.Add(key, hash);
+            Volatile.Write(ref _hashes, hashes.ToImmutable());
+        }
     }
 
     private long PageLimit(SqliteConnection db) =>
@@ -188,6 +196,6 @@ internal sealed class PerceptualHashStore(string profile, int maxMiB)
     {
         RequirePlainFiles();
         foreach (string suffix in Suffixes) File.Delete(_path + suffix);
-        Hashes.Clear();
+        Volatile.Write(ref _hashes, ImmutableDictionary<PhotoHashKey, ulong>.Empty);
     }
 }

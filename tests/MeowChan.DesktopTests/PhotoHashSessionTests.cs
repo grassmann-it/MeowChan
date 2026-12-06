@@ -106,6 +106,7 @@ public sealed class PhotoHashSessionTests
             Assert.Empty(blocked.Matches);
             PhotoHashSearchResult filtered = await host.FindSimilarPhotosAsync(source, deadline.Token);
             Assert.Empty(filtered.Matches);
+            Assert.Equal(0, filtered.IndexedCount);
             Assert.Equal(0, filtered.EligibleCount);
             Assert.Equal(0, Volatile.Read(ref opens));
         }
@@ -214,6 +215,86 @@ public sealed class PhotoHashSessionTests
         await disabled.Task.WaitAsync(deadline.Token);
         Assert.Equal(PhotoHashSearchStatus.Disabled, (await host.FindSimilarPhotosAsync(entries[0], deadline.Token)).Status);
         Assert.True(File.Exists(cache)); // RAM eviction must not delete committed hashes.
+    }
+
+    [Fact]
+    public async Task ReplacingTheSourceDuringAColdBuildDoesNotRestartTheSnapshot()
+    {
+        using TempDirectory profile = new();
+        using TempDirectory source = new();
+        ConfigureImportProfile(profile.Path, maxResults: 10);
+        await using DesktopSessionHost host = Open(profile.Path);
+        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(30));
+        using var firstSource = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token);
+        MediaLibraryEntry[] entries = await ImportPhotosAsync(host, source.Path, count: 3, deadline.Token);
+        TaskCompletionSource building = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int builds = 0;
+        host.BeforePhotoSnapshotBuildForTests = token =>
+        {
+            Interlocked.Increment(ref builds);
+            building.TrySetResult();
+            return release.Task.WaitAsync(token);
+        };
+
+        Task<PhotoHashSearchResult> old = host.FindSimilarPhotosAsync(entries[0], firstSource.Token);
+        try
+        {
+            await building.Task.WaitAsync(deadline.Token);
+            await firstSource.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => old.WaitAsync(TimeSpan.FromSeconds(5)));
+            var latest = host.FindSimilarPhotosAsync(entries[1], deadline.Token);
+            release.TrySetResult();
+            Assert.Equal(PhotoHashSearchStatus.Indexing, (await latest).Status);
+            var next = await host.FindSimilarPhotosAsync(entries[2], deadline.Token);
+            Assert.Equal(entries[1].AssetId, Assert.Single(next.Matches).Entry.AssetId);
+            Assert.Equal(1, Volatile.Read(ref builds));
+        }
+        finally { release.TrySetResult(); }
+    }
+
+    [Fact]
+    public async Task WarmSourceChangesFinishWhileTheIndexerKeepsItsPassAndCommitsProgress()
+    {
+        using TempDirectory profile = new();
+        using TempDirectory source = new();
+        ConfigureImportProfile(profile.Path, maxResults: 10, startupSeconds: 0);
+        await using DesktopSessionHost host = Open(profile.Path);
+        host.SetWindowHiddenInTray(true);
+        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(30));
+        MediaLibraryEntry[] entries = await ImportPhotosAsync(host, source.Path, count: 6, deadline.Token);
+        await host.FindSimilarPhotosAsync(entries[0], deadline.Token);
+        await host.FindSimilarPhotosAsync(entries[1], deadline.Token);
+
+        TaskCompletionSource<CancellationToken> background = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource finished = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        host.AfterBackgroundPhotoPixelAdmissionForTests = token =>
+        {
+            background.TrySetResult(token);
+            return release.Task.WaitAsync(token);
+        };
+        host.PhotoBackgroundPassFinishedForTests = () => finished.TrySetResult();
+        host.SetWindowHiddenInTray(false);
+
+        try
+        {
+            CancellationToken pass = await background.Task.WaitAsync(deadline.Token);
+            for (int i = 0; i < 8; i++)
+            {
+                var result = await host.FindSimilarPhotosAsync(entries[i % 2], deadline.Token);
+                Assert.Equal(PhotoHashSearchStatus.Indexing, result.Status);
+                Assert.Equal(1, result.IndexedCount);
+                Assert.Equal(entries[1 - i % 2].AssetId, Assert.Single(result.Matches).Entry.AssetId);
+                Assert.False(pass.IsCancellationRequested);
+            }
+            release.TrySetResult();
+            await finished.Task.WaitAsync(deadline.Token);
+            var indexed = await host.FindSimilarPhotosAsync(entries[0], deadline.Token);
+            Assert.Equal(PhotoHashSearchStatus.Ready, indexed.Status);
+            Assert.Equal(entries.Length - 1, indexed.IndexedCount);
+        }
+        finally { release.TrySetResult(); }
     }
 
     [Fact]
@@ -332,13 +413,13 @@ public sealed class PhotoHashSessionTests
         Assert.Equal(next.AssetId, Assert.Single(after.Matches).Entry.AssetId);
     }
 
-    private static void ConfigureImportProfile(string profile, int maxResults) => new Config
+    private static void ConfigureImportProfile(string profile, int maxResults, int startupSeconds = Config.PhotoHashStartupDefault) => new Config
     {
         DownloadPath = Path.Combine(profile, "downloads"), SaveUrlsOnExit = false, PhotoHashEnabled = true,
-        BackgroundProfileEnabled = true, PhotoHashMaxResults = maxResults, PhotoHashDistance = 64
+        BackgroundProfileEnabled = true, PhotoHashMaxResults = maxResults, PhotoHashDistance = 64, PhotoHashStartupSeconds = startupSeconds
     }.SaveConfig(profile);
 
-    private static async Task<MediaLibraryEntry[]> ImportPhotosAsync(DesktopSessionHost host, string source, int count, CancellationToken token)
+    internal static async Task<MediaLibraryEntry[]> ImportPhotosAsync(DesktopSessionHost host, string source, int count, CancellationToken token)
     {
         await host.StartAsync().WaitAsync(token);
         Assert.Equal(DesktopSessionState.Ready, host.State);
@@ -346,7 +427,7 @@ public sealed class PhotoHashSessionTests
         for (int i = 0; i < count; ++i)
         {
             using SKBitmap bitmap = new(32, 32, SKColorType.Bgra8888, SKAlphaType.Premul);
-            bitmap.Erase(new SKColor((byte)(i * 13), 0, 0));
+            bitmap.Erase(new SKColor((byte)(i * 13), (byte)(i >> 8), (byte)(i >> 16)));
             using SKData encoded = bitmap.Encode(SKEncodedImageFormat.Png, 100);
             await File.WriteAllBytesAsync(Path.Combine(source, $"{i:D2}.png"), encoded.ToArray(), token);
         }
@@ -362,6 +443,6 @@ public sealed class PhotoHashSessionTests
         return entries;
     }
 
-    private static DesktopSessionHost Open(string path) => new(path, [],
+    internal static DesktopSessionHost Open(string path) => new(path, [],
         updateSessionFactory: (directory, config) => new UpdateSession(directory, config, disableEnvironment: () => "1"));
 }
