@@ -362,8 +362,8 @@ public sealed class GalleryChromePlanTests
     public void TheOverflowPriorityLetsTheLowestToolGoFirstAndNeverTheCore()
     {
         Assert.Equal(["gallery.toolbar.help", "gallery.toolbar.slideshow", "gallery.toolbar.tags"], GalleryChromePlan.OverflowOrder);
-        // The keep-visible order: navigation, More and the tools toggle first; every movable tool of the policy is in it.
-        Assert.Equal(["gallery.position", "gallery.toolbar.more", "gallery.toolbar.tools-toggle"], GalleryChromePlan.Priority.Take(3));
+        // The keep-visible order protects navigation, More and the side-panel slot.
+        Assert.Equal(["gallery.position", "gallery.toolbar.more", "gallery.toolbar.post-panel"], GalleryChromePlan.Priority.Take(3));
         Assert.All(GalleryChromePlan.OverflowOrder, id => Assert.Contains(id, WorkViewPolicy.GalleryMovableToolIds));
         Assert.All(GalleryChromePlan.Priority, id => WorkViewPolicy.Get(id));
         // Advanced on a shrinking viewer: help leaves first, then the rest; navigation and More stay.

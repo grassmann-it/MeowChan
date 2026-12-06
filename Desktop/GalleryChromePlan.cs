@@ -102,14 +102,13 @@ internal sealed record GalleryChromePlan(bool Filmstrip, GalleryFilmstripDock Fi
     internal const double FilmstripMinimumHeight = 420;
 
     /// <summary>
-    /// The keep-visible order of the bar (plan §3.2), as policy ids: the first is the last to go. The arrows with the position, "More"
-    /// and the tools toggle never go; the favourite is Required and never goes by width either. Only the movable tools
-    /// (<see cref="WorkViewPolicy.GalleryMovableToolIds"/>) move under "More" when the width is short, last first.
+    /// The keep-visible order of the toolbar entries registered in the work-view policy. Destination actions depend on the
+    /// current medium and use the destination fit rules. The position, More and the side-panel slot stay available at every width.
     /// </summary>
     internal static IReadOnlyList<string> Priority { get; } = Array.AsReadOnly(new[]
     {
-        "gallery.position", "gallery.toolbar.more", "gallery.toolbar.post-panel", "gallery.mode", "gallery.albums.add",
-        "gallery.toolbar.layout", "gallery.favorite", "gallery.collections.check", "gallery.toolbar.tools-toggle", "gallery.toolbar.fit",
+        "gallery.position", "gallery.toolbar.more", "gallery.toolbar.post-panel", "gallery.mode",
+        "gallery.toolbar.layout", "gallery.favorite", "gallery.toolbar.tools-toggle", "gallery.toolbar.fit",
         "gallery.toolbar.tags", "gallery.toolbar.slideshow",
         "gallery.toolbar.help"
     });
