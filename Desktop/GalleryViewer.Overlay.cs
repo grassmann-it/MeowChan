@@ -478,6 +478,11 @@ internal sealed partial class GalleryViewer
             Grid.SetColumn(_contextPanel, 0); Grid.SetColumnSpan(_contextPanel, 1);
             Grid.SetRow(_contextPanel, _nativeOverlayFallback && !overlayOption ? 1 : 0); Grid.SetRowSpan(_contextPanel, 1);
             ApplyPanelColumns(docked: false, top: 0, bottom: 0);
+            // The handle at the panel's left edge: the splitter has no column to sit in while the panel lies over the picture.
+            MoveOverlayControl(_overlayGrip, OverlayHost);
+            _overlayGrip.Margin = new Thickness(0, _contextPanel.Margin.Top, _contextPanel.Margin.Right + ContextOverlayWidth, _contextPanel.Margin.Bottom);
+            _overlayGrip.IsVisible = _contextPanel.IsVisible;
+            Grid.SetRow(_overlayGrip, Grid.GetRow(_contextPanel)); Grid.SetColumn(_overlayGrip, 0);
         }
         else
         {
@@ -493,6 +498,7 @@ internal sealed partial class GalleryViewer
             Grid.SetColumn(_contextPanel, 2); Grid.SetColumnSpan(_contextPanel, 1);
             Grid.SetRow(_contextPanel, 0); Grid.SetRowSpan(_contextPanel, 1);
             ApplyPanelColumns(docked: _contextPanel.IsVisible, _contextPanel.Margin.Top, _contextPanel.Margin.Bottom);
+            _overlayGrip.IsVisible = false;
         }
         _viewport.IsVisible = true; // The picture is never replaced by the panel.
         UpdateEdgeIndicators();
