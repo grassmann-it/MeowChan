@@ -257,7 +257,6 @@ internal sealed class MediaHashSearchDialog : Window
     private readonly TextBlock _status = Label("MediaHashSearchStatus");
     private readonly TextBlock _page = Label("MediaHashSearchPage");
     private readonly StackPanel _rows = new() { Name = "MediaHashSearchResults", Spacing = WorkspaceMetrics.Space8 };
-    private readonly WorkspaceEmptyState _empty = WorkspaceEmptyState.Create("MediaHashSearchEmpty", "");
     private readonly Button _search = new() { Name = "MediaHashSearchStart" };
     private readonly Button _previous = new() { Name = "MediaHashSearchPrevious" };
     private readonly Button _next = new() { Name = "MediaHashSearchNext" };
@@ -279,8 +278,7 @@ internal sealed class MediaHashSearchDialog : Window
         this[!BackgroundProperty] = new DynamicResourceExtension("Workspace.Background");
         this[!ForegroundProperty] = new DynamicResourceExtension("Workspace.Text");
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
-        // Draft and Search in one row under the label; scope, generation and page range are quiet meta lines above the result rows, which
-        // scroll in the body. The request status stands at the left of the footer (rule 2.1), paging leading, Close on the right.
+        // Keep the draft, Search and request status in the fixed header above the scrolling results.
         foreach (TextBlock meta in new[] { _scope, _generation, _page, _status }) { meta.Classes.Add("workspace-meta"); meta.Classes.Add("tnum"); }
         _inputLabel.Classes.Add("workspace-field-label");
         AutomationProperties.SetLabeledBy(_input, _inputLabel);
@@ -290,11 +288,12 @@ internal sealed class MediaHashSearchDialog : Window
         inputRow.Children.Add(_input); inputRow.Children.Add(_search);
         var header = new StackPanel { Spacing = WorkspaceMetrics.Space4 };
         header.Children.Add(_inputLabel); header.Children.Add(inputRow);
+        header.Children.Add(_status);
         _search.Classes.Add("primary");
         var body = new StackPanel { Spacing = WorkspaceMetrics.Space8 };
         body.Children.Add(_scope); body.Children.Add(_generation);
-        body.Children.Add(_page); body.Children.Add(_rows); body.Children.Add(_empty);
-        var buttons = DialogFooter.Build(_search, new Control[] { _close }, status: _status, leading: new Control[] { _previous, _next });
+        body.Children.Add(_page); body.Children.Add(_rows);
+        var buttons = DialogFooter.Build(_close, leading: new Control[] { _previous, _next });
         var frame = DialogFrame.Build(header, DialogFrame.Body(body), buttons);
         // The caption bar sits outside the frame; the window keeps cycling Tab through both.
         KeyboardNavigation.SetTabNavigation(frame, KeyboardNavigationMode.Continue);
@@ -382,9 +381,6 @@ internal sealed class MediaHashSearchDialog : Window
             };
             _rows.Children.Add(button);
         }
-        bool none = view.Status == MediaHashSearchOperation.Status.Available && view.Count == 0;
-        _empty.IsVisible = none;
-        if (none) _empty.Show(_status.Text ?? "");
     }
     private async void OnSearch(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _operation.SearchAsync(_input.Text);
     private void OnInputChanged(object? sender, AvaloniaPropertyChangedEventArgs e)

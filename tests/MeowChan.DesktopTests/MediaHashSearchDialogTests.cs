@@ -1,7 +1,17 @@
 using System.Globalization;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using MeowChan;
+using MeowChan.Archive;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Interfaces;
 using MeowChan.Storage;
+using Semi.Avalonia.DataGrid;
 using Op = MeowChan.MediaHashSearchOperation;
 
 namespace MeowChan.DesktopTests;
@@ -19,6 +29,83 @@ public sealed class MediaHashSearchDialogTests
             status == MediaManifestStatus.Available ? 4 : null, generation, assets, "PRIVATE warning");
     private static TaskCompletionSource<T> Gate<T>() => new(TaskCreationOptions.RunContinuationsAsynchronously);
     private static Op.WorkResult Work(MediaSnapshotHashQuery query) => new(query.Search(), true);
+
+    [Fact]
+    public void ArchiveOpensOneHashDialogWithFixedStatusAndIndependentPaging() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Application.Current!.Styles.Insert(1, new DataGridSemiTheme());
+        using TempDirectory profile = new();
+        MediaAssetSnapshot snapshot = Snapshot(Enumerable.Range(0, 11).Select(i => Asset($"asset-{i}")).ToArray());
+        ResourceId id = new("fixture", "board", "100");
+        ArchivedThreadView thread = new(new(id, "https://fixture.invalid/thread/100", "Fixture", snapshot.Directory,
+            ThreadSourceState.Archived, true, DateTimeOffset.UnixEpoch, null, 1, 1),
+            [new CapturedPost("100", 0, PostFieldPresence.All, Html: "fixture post")], [snapshot.Directory]);
+        ArchivePage page = new(token => ArchiveReader.OpenAsync(profile.Path, token), (_, _) => Task.CompletedTask,
+            _ => { }, (_, _) => Task.FromResult(snapshot)) { IsAvailable = true, MediaHashSearchPageSize = 10 };
+        Window owner = new() { Width = 1000, Height = 700, Content = page };
+        owner.Closed += (_, _) => page.EndLifetime();
+        try
+        {
+            owner.Show();
+            await page.LoadThreadAsync(id, preparedThread: thread);
+
+            Task shown = page.OpenHashSearchAsync();
+            MediaHashSearchDialog dialog = Assert.IsType<MediaHashSearchDialog>(Assert.Single(owner.OwnedWindows));
+            dialog.PlatformImpl!.Activated?.Invoke();
+            Assert.Equal(Op.Status.Ready, dialog.Operation.Current.Status);
+            TextBox input = Part<TextBox>(dialog, "MediaHashSearchInput");
+            Button search = Part<Button>(dialog, "MediaHashSearchStart");
+            Border header = Part<Border>(dialog, DialogFrame.HeaderName);
+            Border footer = Part<Border>(dialog, DialogFrame.FooterName);
+            Assert.True(string.IsNullOrEmpty(input.Text));
+            Assert.Same(input.Parent, search.Parent);
+            Assert.Contains(header, search.GetVisualAncestors());
+            foreach (string name in new[] { "MediaHashSearchPrevious", "MediaHashSearchNext", "MediaHashSearchClose" })
+                Assert.Contains(footer, Part<Button>(dialog, name).GetVisualAncestors());
+
+            input.Text = "invalid";
+            long draftRequest = dialog.Operation.Current.Request;
+            Click(search);
+            TextBlock status = Part<TextBlock>(dialog, "MediaHashSearchStatus");
+            await BooruTestSupport.WaitAsync(() => status.Text == MediaHashSearchCatalog.T("mediahash.invalid", 0), "invalid hash status");
+            Assert.Equal(draftRequest + 1, dialog.Operation.Current.Request);
+            Assert.Contains(header, status.GetVisualAncestors());
+            Assert.True(status.IsEffectivelyVisible);
+
+            dialog.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+            await shown.WaitAsync(BooruComponentDispatcher.Cancellation);
+            Assert.Null(page.MediaHashSearchWindow);
+
+            shown = page.OpenHashSearchAsync(hash: Hash);
+            dialog = Assert.IsType<MediaHashSearchDialog>(Assert.Single(owner.OwnedWindows));
+            Assert.Equal(Hash, Part<TextBox>(dialog, "MediaHashSearchInput").Text);
+            Button next = Part<Button>(dialog, "MediaHashSearchNext");
+            await BooruTestSupport.WaitAsync(() => next.IsEnabled, "the first hash result page");
+            Assert.Equal(1L, dialog.Operation.Current.Request);
+            Assert.Equal(11, dialog.Operation.Current.Count);
+            Click(next);
+            Assert.Equal(10, dialog.Operation.Current.Offset);
+            Assert.Single(dialog.Operation.Current.Page);
+            Click(Part<Button>(dialog, "MediaHashSearchPrevious"));
+            Assert.Equal(0, dialog.Operation.Current.Offset);
+
+            owner.Close();
+            await shown.WaitAsync(BooruComponentDispatcher.Cancellation);
+            Assert.Null(page.MediaHashSearchWindow);
+            Assert.False(dialog.IsVisible);
+            Assert.Equal(Op.Status.Closed, dialog.Operation.Current.Status);
+        }
+        finally
+        {
+            page.EndLifetime();
+            if (owner.IsVisible) owner.Close();
+        }
+
+        static T Part<T>(Window window, string name) where T : Control =>
+            Assert.Single(window.GetVisualDescendants().OfType<T>(), control => control.Name == name);
+        static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    });
 
     [Theory]
     [InlineData(null)]
