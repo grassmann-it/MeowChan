@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -20,7 +19,7 @@ internal sealed partial class DesktopSessionHost
     private readonly LocalMediaReadBudget _localMediaReads = new(TimeProvider.System);
     private readonly object _photoSync = new();
     private readonly object _photoWrites = new();
-    private readonly VerifiedFileMemo _photoVerified = new(capacity: 131_072);
+    private readonly VerifiedFileMemo _photoVerified = new(capacity: Config.PhotoHashMemoEntriesDefault);
     private readonly HashSet<CancellationTokenSource> _photoSearchTokens = [];
     private readonly HashSet<Task<PhotoHashSearchResult>> _photoSearches = [];
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213", Justification = "Released after draining the photo worker and searches in engine shutdown.")]
@@ -42,7 +41,7 @@ internal sealed partial class DesktopSessionHost
     private MediaLibrarySnapshot? _photoCompleted;
     private PerceptualHashStore? _photoStore;
     private int _photoStoreMiB;
-    private readonly ConcurrentDictionary<PhotoHashKey, byte> _photoSkipped = new();
+    private readonly BoundedPhotoSkipMemo _photoSkipped = new(Config.PhotoHashMemoEntriesDefault);
     private (int Pixels, int DecodeMiB) _photoSkipPolicy;
     private readonly PhotoManifestViews _photoManifests = new();
 
@@ -57,6 +56,10 @@ internal sealed partial class DesktopSessionHost
     internal Func<CancellationToken, Task>? AfterBackgroundPhotoPixelAdmissionForTests { get; set; }
     internal Action? PhotoSnapshotBuildingForTests { get; set; }
     internal Action? PhotoManifestParsingForTests { get; set; }
+    internal int PhotoManifestCacheMaxViewsForTests => _photoManifests.MaxViews;
+    internal long PhotoManifestCacheMaxBytesForTests => _photoManifests.MaxBytes;
+    internal int PhotoVerifiedCapacityForTests => _photoVerified.Capacity;
+    internal int PhotoSkippedCapacityForTests => _photoSkipped.Capacity;
 
     internal Task<PhotoHashSearchResult> FindSimilarPhotosAsync(MediaLibraryEntry source, CancellationToken token = default)
     {
@@ -98,10 +101,16 @@ internal sealed partial class DesktopSessionHost
         bool changed;
         lock (_photoSync)
         {
-            Config.PhotoHashOptions options = config.GetPhotoHashOptions();
+            Config.PhotoHashOptions options = config.GetPhotoHashOptions().Clamped();
             changed = _photoOptions != options;
             _photoOptions = options;
-            if (changed) RevokePhotoHashLocked();
+            if (changed)
+            {
+                _photoManifests.Configure(options.ManifestCacheViews, options.ManifestCacheBytes);
+                _photoVerified.Capacity = options.MemoEntries;
+                _photoSkipped.Capacity = options.MemoEntries;
+                RevokePhotoHashLocked();
+            }
         }
         if (changed) SignalPhotoHashRevoked();
         StartPhotoHash();
@@ -252,7 +261,7 @@ internal sealed partial class DesktopSessionHost
                     { _logger.Debug(error, "The photo hash index pass could not complete."); }
                     finally { lock (_photoSync) _photoPass = null; }
                 }
-                await Task.Delay(TimeSpan.FromSeconds(run && !pass.IsCancellationRequested ? 30 : 1), lifetime).ConfigureAwait(false);
+                await Task.Delay(TimeSpan.FromSeconds(run && !pass.IsCancellationRequested ? options.PassIntervalSeconds : 1), lifetime).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
@@ -271,7 +280,7 @@ internal sealed partial class DesktopSessionHost
         var pixelBudget = new PixelDecodeAdmission(options.DecodeBytes);
         // Candidate pages, not an unbounded job queue. A failed/replaced occurrence doesn't
         // disqualify alternatives: only a verified key or a confirmed unsupported decode does.
-        foreach (MediaLibraryEntry[] page in frame.Snapshot.Entries.Chunk(128))
+        foreach (MediaLibraryEntry[] page in frame.Snapshot.Entries.Chunk(options.BatchSize))
         {
             token.ThrowIfCancellationRequested();
             if (store.Full) break;
@@ -279,14 +288,14 @@ internal sealed partial class DesktopSessionHost
             await Parallel.ForEachAsync(groups, new ParallelOptions { MaxDegreeOfParallelism = options.Parallelism, CancellationToken = token },
                 async (pair, cancel) =>
             {
-                if (store.Full || store.Hashes.ContainsKey(pair.Key) || _photoSkipped.ContainsKey(pair.Key)) return;
+                if (store.Full || store.Hashes.ContainsKey(pair.Key) || _photoSkipped.Contains(pair.Key)) return;
                 await WaitForPhotoBackgroundAsync(cpu, options.CpuPercent, cancel).ConfigureAwait(false);
                 foreach (MediaLibraryEntry occurrence in pair.Value.Entries)
                 {
                     if (await VerifyPhotoAsync(frame, occurrence, pair.Key, options, store, pixelBudget,
                         decode: true, background: true, generation, cancel).ConfigureAwait(false))
                     {
-                        if (store.Hashes.ContainsKey(pair.Key) || _photoSkipped.ContainsKey(pair.Key)) return;
+                        if (store.Hashes.ContainsKey(pair.Key) || _photoSkipped.Contains(pair.Key)) return;
                         break;
                     }
                 }
@@ -468,7 +477,7 @@ internal sealed partial class DesktopSessionHost
         {
             token.ThrowIfCancellationRequested();
             if (PhotoHashKey.Of(entry, options.MaxFileBytes) is not { } key || !frame.Boundary.Allows(entry)
-                || GenerationOf(frame, entry) == null || _photoSkipped.ContainsKey(key)
+                || GenerationOf(frame, entry) == null || _photoSkipped.Contains(key)
                 || exclude is { } chosen && chosen.Matches(entry)) continue;
             if (groups.TryGetValue(key, out PhotoGroup? group)) group.Add(entry);
             else groups.Add(key, new(entry));
@@ -489,7 +498,7 @@ internal sealed partial class DesktopSessionHost
             PhotoFrame frame = await ReadPhotoFrameAsync(generation, token).ConfigureAwait(false);
             MediaLibraryEntry? origin = frame.Snapshot.Entries.FirstOrDefault(source.Matches);
             if (origin == null || PhotoHashKey.Of(origin, options.MaxFileBytes) is not { } key
-                || !frame.Boundary.Allows(origin) || _photoSkipped.ContainsKey(key))
+                || !frame.Boundary.Allows(origin) || _photoSkipped.Contains(key))
                 return PhotoStatus(PhotoHashSearchStatus.SourceUnavailable, generation);
             if (store.Full && !store.Hashes.ContainsKey(key))
                 return PhotoStatus(PhotoHashSearchStatus.IndexUnavailable, generation);
@@ -498,7 +507,7 @@ internal sealed partial class DesktopSessionHost
                 decode: !store.Hashes.ContainsKey(key), background: false, generation, token).ConfigureAwait(false))
                 return PhotoStatus(PhotoHashSearchStatus.SourceUnavailable, generation);
             if (!store.Hashes.TryGetValue(key, out ulong hash))
-                return PhotoStatus(_photoSkipped.ContainsKey(key) ? PhotoHashSearchStatus.SourceUnavailable : PhotoHashSearchStatus.Indexing, generation);
+                return PhotoStatus(_photoSkipped.Contains(key) ? PhotoHashSearchStatus.SourceUnavailable : PhotoHashSearchStatus.Indexing, generation);
 
             Dictionary<PhotoHashKey, PhotoGroup> groups = EnumeratePhotoGroups(frame.Snapshot.Entries, frame, options, source, token);
             int indexed = 0;
@@ -649,7 +658,7 @@ internal sealed partial class DesktopSessionHost
                 _profileLease.EnsureDirectoryIdentity();
                 store.Remember(key, value);
             }
-            else if (_photoSkipped.Count < 131_072) _photoSkipped.TryAdd(key, 0);
+            else _photoSkipped.Add(key);
         }
         return true;
     }

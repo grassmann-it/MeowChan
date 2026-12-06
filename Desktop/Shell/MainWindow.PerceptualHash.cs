@@ -53,7 +53,8 @@ public partial class MainWindow
             OpenEntryAsync: OpenSimilarMatchInGalleryAsync,
             ShowInThreadAsync: ShowSimilarMatchInThreadAsync,
             OpenSettings: OpenPhotoHashSettings,
-            SourceName: sourceName);
+            SourceName: sourceName,
+            PreviewParallelism: _config.GetPhotoHashOptions().Clamped().PreviewParallelism);
 
         SimilarPhotosWindow? created = new(services);
         try
