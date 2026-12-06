@@ -8,6 +8,7 @@ using Avalonia.Controls.Templates;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -270,8 +271,9 @@ public sealed class MediaLibraryBadgeTests : IDisposable
             Assert.Equal(new Thickness(2), ring.BorderThickness);
             Assert.Equal(new CornerRadius(0), ring.CornerRadius);
             Assert.Equal(frame.Bounds.Width, ring.Bounds.Width, 1);
-            Assert.Equal(2, view.FavoriteToggleButton.Bounds.Top);
-            Assert.Equal(2, view.FavoriteToggleButton.Bounds.Left);
+            Assert.Equal(WorkspaceMetrics.Space4, view.FavoriteToggleButton.Bounds.Top);
+            Assert.Equal(WorkspaceMetrics.Space4, view.FavoriteToggleButton.Bounds.Left);
+            Assert.Equal(WorkspaceMetrics.Space4, check.Bounds.Top);
 
             MediaLibraryTileRow rebound = new(new MediaLibraryTile(missing, [missing]), 1);
             view.DataContext = rebound;
@@ -282,10 +284,25 @@ public sealed class MediaLibraryBadgeTests : IDisposable
                 Assert.Same(rebound, view.DataContext);
                 Assert.Equal(view.Appearance.PreviewHeight, slot.Bounds.Height);
                 PlacedBadge flag = Assert.Single(badges.Plan.Badges, mark => mark.Badge.Id == MediaBadgeId.Missing);
-                Assert.True(check.Bounds.Right < flag.Bounds.Left);
+                Assert.Equal(WorkspaceMetrics.Space4, check.Bounds.Top);
+                Assert.True(flag.Bounds.Left - check.Bounds.Right >= WorkspaceMetrics.Space4 - 0.5,
+                    $"{size}: selection check {check.Bounds} keeps no gap to the corner badge {flag.Bounds}.");
             }
         }
         finally { window.Close(); }
+    });
+
+    [Fact]
+    public void TheArrivedThumbnailEndsTheLoadingSkeleton() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        MediaTileView tile = new(new Border(), new ToggleButton(), new MediaBadgeView(), "MediaTileThumbnailSelected");
+        tile.SetLoading(true);
+        Assert.True(tile.IsLoading);
+        using Bitmap bitmap = new(new MemoryStream(MeowChan.Tests.Shared.BooruUiFixtures.Png(1)));
+        tile.ShowThumbnail(bitmap, arrivedAsync: false);
+        Assert.False(tile.IsLoading);
+        Assert.False(tile.LoadingSkeleton.IsVisible);
     });
 
     [Fact]

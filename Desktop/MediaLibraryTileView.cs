@@ -220,9 +220,6 @@ internal sealed partial class MediaLibraryTileView : UserControl
         }
     }
 
-    /// <summary>The tile's inner inset: the designed <see cref="WorkspaceMetrics.Space8"/> on every side, with the reserved selection bar taken out
-    /// of the start side so the content keeps one inset on every side of the selection card.</summary>
-
     private void ApplyAppearance()
     {
         MediaTileAppearance a = _appearance;
@@ -254,7 +251,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
                 DataContext is MediaLibraryTileRow row && _bitmap is not null && CurrentThumbnailTreatment == BooruPreviewTreatment.Blur
                 && (ThumbnailAllowed is not { } allowed || allowed(row.Tile, false) == true), selectionRing: true)
         {
-            Margin = new Thickness(_appearance.Gap / 2), RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,Auto"), RowSpacing = 2
+            Margin = new Thickness(_appearance.Gap / 2), RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,Auto"), RowSpacing = WorkspaceMetrics.Space2
         };
         AutomationProperties.SetAutomationId(grid, "MediaLibraryTileContent");
         grid.SetPreviewSize(_appearance.PictureWidth, _appearance.PreviewHeight, StretchToCell);
@@ -282,7 +279,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
         // A link, not a chip: no frame (the theme's button outline made it look like a boxed chip of its own).
         _threadLink.MinHeight = 0; _threadLink.BorderThickness = new Thickness(0);
         foreach (Control part in new Control[] { _duplicatesLink, _detail }) part.VerticalAlignment = VerticalAlignment.Center;
-        WrapPanel footer = _footer = new() { Name = "MediaTileDetails", ItemSpacing = 8, LineSpacing = 0, Children = { _duplicatesLink, _detail } };
+        WrapPanel footer = _footer = new() { Name = "MediaTileDetails", ItemSpacing = WorkspaceMetrics.Space8, LineSpacing = 0, Children = { _duplicatesLink, _detail } };
         grid.Children.Add(footer); Grid.SetRow(footer, 3);
         TagRow tags = _tags = new() { Name = "MediaTileTags", ClipToBounds = true, Children = { _favorite } };
         for (int index = 0; index < _tagChips.Length; index++)
@@ -533,7 +530,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
     /// </summary>
     private sealed class TagRow : Panel
     {
-        private const double Spacing = 8;
+        private const double Spacing = WorkspaceMetrics.Space4;
 
         // The "+N" link keeps its width like the favourite; only the tag chips share what is left.
         private static bool IsChip(Control child) => child is Button button && !button.Classes.Contains("link");
