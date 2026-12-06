@@ -61,14 +61,58 @@
             <Setter Property="Background" Value="{DynamicResource ButtonSolidPrimaryPressedBackground}" />
             <Setter Property="Foreground" Value="{DynamicResource ButtonSolidPrimaryPressedForeground}" />
         </Style>
+        <Style Selector="^.link:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="Foreground" Value="{DynamicResource Workspace.AccentHoverText}" />
+        </Style>
+        <Style Selector="^.link:pointerover:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter TextBlock, ^.link:pointerover:not(:disabled) TextBlock">
+            <Setter Property="TextDecorations" Value="Underline" />
+        </Style>
+        <Style Selector="^.link:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="Foreground" Value="{DynamicResource Workspace.AccentHoverText}" />
+        </Style>
+        <Style Selector="^.danger:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource Workspace.ErrorSurface}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Error}" />
+            <Setter Property="Foreground" Value="{DynamicResource Workspace.Error}" />
+        </Style>
+        <Style Selector="^.danger:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource Workspace.Error}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Error}" />
+            <Setter Property="Foreground" Value="{DynamicResource Workspace.OnAccent}" />
+        </Style>
+        <Style Selector="^:disabled">
+            <Setter Property="Cursor" Value="Arrow" />
+        </Style>
         <Style Selector="^:disabled /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Foreground" Value="{DynamicResource ButtonDefaultDisabledForeground}" />
             <Setter Property="Background" Value="{TemplateBinding Background}" />
             <Setter Property="BorderBrush" Value="{DynamicResource ButtonDefaultDisabledBorderBrush}" />
         </Style>
-        <Style Selector="^.primary:disabled /template/ ContentPresenter#PART_ContentPresenter">
+        <Style Selector="^.primary:disabled /template/ ContentPresenter#PART_ContentPresenter, ^.primary:disabled:pointerover /template/ ContentPresenter#PART_ContentPresenter, ^.primary:disabled:pressed /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource ButtonSolidDisabledBackground}" />
             <Setter Property="Foreground" Value="{DynamicResource ButtonSolidDisabledForeground}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="BorderBrush" Value="{DynamicResource ButtonSolidDisabledBorderBrush}" />
+        </Style>
+        <Style Selector="^.link:disabled, ^.link:disabled:pointerover, ^.link:disabled:pressed">
+            <Setter Property="Opacity" Value="0.75" />
+        </Style>
+        <Style Selector="^.link:disabled /template/ ContentPresenter#PART_ContentPresenter, ^.link:disabled:pointerover /template/ ContentPresenter#PART_ContentPresenter, ^.link:disabled:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+        </Style>
+        <Style Selector="^.danger:disabled, ^.danger:disabled:pointerover, ^.danger:disabled:pressed">
+            <Setter Property="Opacity" Value="0.75" />
+        </Style>
+        <Style Selector="^.danger:disabled /template/ ContentPresenter#PART_ContentPresenter, ^.danger:disabled:pointerover /template/ ContentPresenter#PART_ContentPresenter, ^.danger:disabled:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource ButtonDefaultDisabledBorderBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource ButtonDefaultDisabledForeground}" />
         </Style>
     </ControlTheme>
 </ResourceDictionary>
