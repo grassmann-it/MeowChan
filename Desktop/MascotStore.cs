@@ -60,10 +60,13 @@ internal static class MascotStore
     private static readonly object s_gate = new();
     private static readonly Dictionary<MascotSlot, Bitmap> s_bitmaps = new();
     private static readonly Dictionary<MascotSlot, WindowIcon> s_icons = new();
+    private static readonly StringComparer s_fileNameComparer = OperatingSystem.IsWindows()
+        ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
     private static string? s_root;
     private static MascotManifest? s_active;
     private static string s_mode = Config.MascotModeBuiltin;
+    private static int s_profileRevision;
 
     /// <summary>The mascot folder of the bound profile; null until a profile is bound.</summary>
     internal static string? Root { get { lock (s_gate) return s_root; } }
@@ -84,12 +87,14 @@ internal static class MascotStore
         ArgumentException.ThrowIfNullOrWhiteSpace(profileDirectory);
         lock (s_gate)
         {
-            s_root = Path.Combine(Path.GetFullPath(profileDirectory), DirectoryName);
-            s_active = null;
+            string root = Path.Combine(Path.GetFullPath(profileDirectory), DirectoryName);
+            s_root = root;
+            s_active = ReadPublishedPackage(root);
             s_mode = Config.NormalizeMascotMode(mode);
+            s_profileRevision++;
+            DropCache();
         }
-        DropCache();
-        Reload();
+        RaiseChanged();
     }
 
     /// <summary>Switches the mode without touching the stored package; every follower hears about it.</summary>
@@ -100,8 +105,8 @@ internal static class MascotStore
         {
             if (s_mode == normalized) return;
             s_mode = normalized;
+            DropCache();
         }
-        DropCache();
         RaiseChanged();
     }
 
@@ -113,38 +118,28 @@ internal static class MascotStore
             s_root = null;
             s_active = null;
             s_mode = Config.MascotModeBuiltin;
+            s_profileRevision++;
+            DropCache();
         }
-        DropCache();
         RaiseChanged();
     }
 
-    /// <summary>Re-reads the manifest from disk and drops the decoded cache, then tells every follower.</summary>
-    internal static void Reload()
+    private static MascotManifest? ReadPublishedPackage(string root)
     {
-        string? root = Root;
-        MascotManifest? manifest = null;
-        if (root != null)
+        try
         {
-            try
-            {
-                string path = Path.Combine(root, ManifestFileName);
-                if (File.Exists(path))
-                {
-                    using FileStream file = File.OpenRead(path);
-                    if (file.Length > ManifestCeilingBytes) throw new MascotException(MascotError.TooLarge);
-                    manifest = ReadManifest(file);
-                }
-            }
-            catch (Exception error) when (error is MascotException or IOException or UnauthorizedAccessException or JsonException)
-            {
-                // A damaged package must never cost the built-in cats, and a log line must not carry the person's path.
-                Log.Warning("The own mascot manifest could not be read ({Reason}); the built-in cats stay active.", error is MascotException mascot ? mascot.Reason.ToString() : error.GetType().Name);
-                manifest = null;
-            }
+            string path = Path.Combine(root, ManifestFileName);
+            if (!File.Exists(path)) return null;
+            using FileStream file = File.OpenRead(path);
+            if (file.Length > ManifestCeilingBytes) throw new MascotException(MascotError.TooLarge);
+            return ReadManifest(file);
         }
-        lock (s_gate) s_active = manifest;
-        DropCache();
-        RaiseChanged();
+        catch (Exception error) when (error is MascotException or IOException or UnauthorizedAccessException or JsonException)
+        {
+            // A damaged package must never cost the built-in cats, and a log line must not carry the person's path.
+            Log.Warning("The own mascot manifest could not be read ({Reason}); the built-in cats stay active.", error is MascotException mascot ? mascot.Reason.ToString() : error.GetType().Name);
+            return null;
+        }
     }
 
     /// <summary>Removes the stored package. A failed reset keeps the published package and its cache.</summary>
@@ -200,6 +195,7 @@ internal static class MascotStore
             }
 
             s_active = null;
+            s_profileRevision++;
             DropCache();
             foreach (string name in backedUp) DeleteRetiredFile(Path.Combine(staging, name));
             RemoveResetDirectory(staging);
@@ -209,7 +205,7 @@ internal static class MascotStore
 
     private static IEnumerable<string> PackageFiles(MascotManifest manifest) => manifest.Slots.Values
         .Where(reference => IsSafeReference(reference) && !IsBuiltIn(reference))
-        .Distinct(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        .Distinct(s_fileNameComparer);
 
     private static void DeleteRetiredFile(string path)
     {
@@ -325,12 +321,30 @@ internal static class MascotStore
     /// Normalizes <paramref name="open"/> into the slot and stores it with the license of <paramref name="license"/>.
     /// The whole read, decode, re-encode and write runs off the UI thread; the change is announced on the UI thread.
     /// </summary>
-    internal static async Task<MascotManifest> ImportAsync(MascotSlot slot, Func<CancellationToken, Task<Stream>> open, long declaredLength,
+    internal static Task<MascotManifest> ImportAsync(MascotSlot slot, Func<CancellationToken, Task<Stream>> open, long declaredLength,
+        int fileLimitKiB, int sourceEdgePx, string license, CancellationToken token) =>
+        ImportAsync([slot], open, declaredLength, fileLimitKiB, sourceEdgePx, license, token);
+
+    /// <summary>Publishes the light and dark slots together, using the same normalized PNG.</summary>
+    internal static Task<MascotManifest> ImportForBothVariantsAsync(Func<CancellationToken, Task<Stream>> open, long declaredLength,
+        int fileLimitKiB, int sourceEdgePx, string license, CancellationToken token) =>
+        ImportAsync([MascotSlot.Light, MascotSlot.Dark], open, declaredLength, fileLimitKiB, sourceEdgePx, license, token);
+
+    private static async Task<MascotManifest> ImportAsync(MascotSlot[] slots, Func<CancellationToken, Task<Stream>> open, long declaredLength,
         int fileLimitKiB, int sourceEdgePx, string license, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(open);
         if (string.IsNullOrWhiteSpace(license)) throw new MascotException(MascotError.Unlicensed);
-        string? root = Root ?? throw new MascotException(MascotError.Unavailable);
+        license = license.Trim();
+        if (license.Length > Config.MascotLicenseMaximumLength || license.Any(char.IsControl))
+            throw new MascotException(MascotError.Unlicensed);
+        string root;
+        int profileRevision;
+        lock (s_gate)
+        {
+            root = s_root ?? throw new MascotException(MascotError.Unavailable);
+            profileRevision = s_profileRevision;
+        }
         int fileCeiling = Math.Min(Math.Clamp(fileLimitKiB, Config.MascotFileLimitKiBMinimum, Config.MascotFileLimitKiBMaximum), FileLimitKiBCeiling) * 1024;
         int edgeCeiling = Math.Min(Math.Clamp(sourceEdgePx, Config.MascotSourceEdgePxMinimum, Config.MascotSourceEdgePxMaximum), SourceEdgePxCeiling);
 
@@ -338,18 +352,42 @@ internal static class MascotStore
         {
             byte[] normalized;
             await using (Stream source = await open(token).ConfigureAwait(false))
-                normalized = Normalize(source, declaredLength, fileCeiling, edgeCeiling, EdgeFor(slot), token);
+                normalized = Normalize(source, declaredLength, fileCeiling, edgeCeiling, EdgeFor(slots[0]), token);
 
-            string fileName = SlotFileName(slot);
-            Directory.CreateDirectory(root);
-            WriteAtomically(Path.Combine(root, fileName), normalized);
-            MascotManifest current = Active ?? MascotManifest.Empty;
-            return current.With(slot, fileName, license);
+            lock (s_gate)
+            {
+                token.ThrowIfCancellationRequested();
+                if (profileRevision != s_profileRevision) throw new MascotException(MascotError.Unavailable);
+                MascotManifest previous = s_active ?? MascotManifest.Empty;
+                MascotManifest next = previous;
+                string fileName = Path.GetFileNameWithoutExtension(SlotFileName(slots[0])) + "-" + Guid.NewGuid().ToString("N") + ".png";
+                foreach (MascotSlot slot in slots) next = next.With(slot, fileName, license);
+
+                byte[] manifestBytes = SerializeManifest(next);
+                string picturePath = Path.Combine(root, fileName);
+                Directory.CreateDirectory(root);
+                // The old manifest and its pictures stay readable until the new manifest is published.
+                WriteAtomically(picturePath, normalized, overwrite: false);
+                try
+                {
+                    token.ThrowIfCancellationRequested();
+                    WriteAtomically(Path.Combine(root, ManifestFileName), manifestBytes, overwrite: true);
+                }
+                catch
+                {
+                    DeleteRetiredFile(picturePath);
+                    throw;
+                }
+
+                s_active = next;
+                DropCache();
+                foreach (string retired in PackageFiles(previous).Except(PackageFiles(next),
+                    OperatingSystem.IsMacOS() ? StringComparer.OrdinalIgnoreCase : s_fileNameComparer))
+                    DeleteRetiredFile(Path.Combine(root, retired));
+                return next;
+            }
         }, token).ConfigureAwait(false);
 
-        await WriteManifestAsync(root, manifest, token).ConfigureAwait(false);
-        lock (s_gate) s_active = manifest;
-        DropCache();
         RaiseChanged();
         return manifest;
     }
@@ -536,7 +574,7 @@ internal static class MascotStore
     {
         if (IsBuiltIn(reference)) return true;
         if (reference.Length is 0 or > 64) return false;
-        if (reference.IndexOfAny(new[] { '/', '\\', ':' }) >= 0 || reference.StartsWith('.')) return false;
+        if (reference.IndexOfAny(new[] { '/', '\\', ':', '\0' }) >= 0 || reference.StartsWith('.')) return false;
         if (!reference.EndsWith(".png", StringComparison.Ordinal)) return false;
         return string.Equals(reference, Path.GetFileName(reference), StringComparison.Ordinal);
     }
@@ -555,18 +593,8 @@ internal static class MascotStore
 
     private static void Warn(string name) => Log.Warning("An unknown own mascot slot was ignored ({Slot}).", name);
 
-    private static async Task WriteManifestAsync(string root, MascotManifest manifest, CancellationToken token)
-    {
-        byte[] bytes = SerializeManifest(manifest);
-        await Task.Run(() =>
-        {
-            Directory.CreateDirectory(root);
-            WriteAtomically(Path.Combine(root, ManifestFileName), bytes);
-        }, token).ConfigureAwait(false);
-    }
-
     /// <summary>Same-directory stage and move, so a reader never sees a half-written file.</summary>
-    private static void WriteAtomically(string path, byte[] bytes)
+    private static void WriteAtomically(string path, byte[] bytes, bool overwrite)
     {
         string directory = Path.GetDirectoryName(path) ?? throw new MascotException(MascotError.Unavailable);
         string staging = Path.Combine(directory, ".mascot-" + Guid.NewGuid().ToString("N") + ".pending");
@@ -577,7 +605,7 @@ internal static class MascotStore
                 file.Write(bytes, 0, bytes.Length);
                 file.Flush(flushToDisk: true);
             }
-            File.Move(staging, path, overwrite: true);
+            File.Move(staging, path, overwrite);
         }
         finally
         {

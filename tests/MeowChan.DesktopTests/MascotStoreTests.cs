@@ -161,11 +161,12 @@ public sealed class MascotStoreTests : IDisposable
             source.Length, Config.MascotFileLimitKiBDefault, Config.MascotSourceEdgePxDefault, "CC0-1.0", CancellationToken.None);
 
         string root = Path.Combine(directory.Path, MascotStore.DirectoryName);
-        Assert.Equal("light.png", manifest.Slots[MascotSlot.Light]);
+        string reference = manifest.Slots[MascotSlot.Light];
+        Assert.Matches(@"^light-[0-9a-f]{32}\.png$", reference);
         Assert.Equal("CC0-1.0", manifest.License);
-        Assert.True(File.Exists(Path.Combine(root, "light.png")));
+        Assert.True(File.Exists(Path.Combine(root, reference)));
         Assert.True(File.Exists(Path.Combine(root, MascotStore.ManifestFileName)));
-        byte[] stored = File.ReadAllBytes(Path.Combine(root, "light.png"));
+        byte[] stored = File.ReadAllBytes(Path.Combine(root, reference));
         Assert.Equal(MascotStore.WindowEdgePx, PngWidth(stored));
         Assert.Equal(171, PngHeight(stored));
         using IDisposable scope = AvaloniaLocator.EnterScope();
@@ -182,11 +183,11 @@ public sealed class MascotStoreTests : IDisposable
         MascotStore.Reset();
         Assert.False(MascotStore.HasOwnMascot);
         Assert.Null(MascotStore.Active);
-        Assert.False(File.Exists(Path.Combine(root, "light.png")));
+        Assert.False(File.Exists(Path.Combine(root, reference)));
         Assert.False(File.Exists(Path.Combine(root, MascotStore.ManifestFileName)));
         Assert.Equal(source, File.ReadAllBytes(unrelatedImage));
         Assert.Equal("Keep my notes", File.ReadAllText(notes));
-        Assert.Empty(Directory.GetDirectories(root));
+        Assert.Equal(new[] { "dark.png", "notes.txt" }, Directory.GetFileSystemEntries(root).Select(Path.GetFileName).Order(StringComparer.Ordinal));
     }
 
     [Fact]
@@ -226,12 +227,97 @@ public sealed class MascotStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task SinglePicturePublishesBothVariantsFromOneStreamAndKeepsOtherSlots()
+    {
+        using TempDirectory directory = new();
+        byte[] red = Png(64, 64, SKColors.Red);
+        string root = WriteLegacyPackage(directory.Path, red);
+        MascotStore.Bind(directory.Path, Config.MascotModeCustom);
+
+        byte[] green = Png(64, 64, SKColors.Green);
+        int opens = 0;
+        MascotManifest manifest = await MascotStore.ImportForBothVariantsAsync(_ =>
+        {
+            opens++;
+            return Task.FromResult<Stream>(new MemoryStream(green));
+        }, green.Length, Config.MascotFileLimitKiBDefault, Config.MascotSourceEdgePxDefault, "CC0-1.0", CancellationToken.None);
+
+        Assert.Equal(1, opens);
+        Assert.Same(manifest, MascotStore.Active);
+        string reference = manifest.Slots[MascotSlot.Light];
+        Assert.Equal(reference, manifest.Slots[MascotSlot.Dark]);
+        Assert.Equal("sepia.png", manifest.Slots[MascotSlot.Sepia]);
+        Assert.False(File.Exists(Path.Combine(root, "light.png")));
+        Assert.False(File.Exists(Path.Combine(root, "dark.png")));
+        Assert.Equal(red, File.ReadAllBytes(Path.Combine(root, "sepia.png")));
+        using SKBitmap stored = SKBitmap.Decode(File.ReadAllBytes(Path.Combine(root, reference)));
+        Assert.Equal(SKColors.Green, stored.GetPixel(0, 0));
+
+        MascotStore.Bind(directory.Path, Config.MascotModeCustom);
+        Assert.Equal(reference, MascotStore.Active!.Slots[MascotSlot.Light]);
+        Assert.Equal(reference, MascotStore.Active.Slots[MascotSlot.Dark]);
+        MascotStore.Reset();
+        Assert.Empty(Directory.GetFileSystemEntries(root));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FailedPicturePublicationLeavesBothPreviousPicturesIntact(bool bothVariants)
+    {
+        using TempDirectory directory = new();
+        byte[] before = Png(64, 64, SKColors.Red);
+        string root = WriteLegacyPackage(directory.Path, before);
+        MascotStore.Bind(directory.Path, Config.MascotModeCustom);
+        MascotManifest? previous = MascotStore.Active;
+        Assert.NotNull(previous);
+        string manifestPath = Path.Combine(root, MascotStore.ManifestFileName);
+        byte[] previousManifest = File.ReadAllBytes(manifestPath);
+        File.Delete(manifestPath);
+        Directory.CreateDirectory(manifestPath); // Same-directory publication cannot replace a directory.
+
+        byte[] replacement = Png(64, 64, SKColors.Green);
+        Task<Stream> Open(CancellationToken _) => Task.FromResult<Stream>(new MemoryStream(replacement));
+        Exception? error = await Record.ExceptionAsync(() => bothVariants
+            ? MascotStore.ImportForBothVariantsAsync(Open, replacement.Length, Config.MascotFileLimitKiBDefault,
+                Config.MascotSourceEdgePxDefault, "CC0-1.0", CancellationToken.None)
+            : MascotStore.ImportAsync(MascotSlot.Light, Open, replacement.Length, Config.MascotFileLimitKiBDefault,
+                Config.MascotSourceEdgePxDefault, "CC0-1.0", CancellationToken.None));
+
+        Assert.True(error is IOException or UnauthorizedAccessException, error?.ToString());
+        Assert.Same(previous, MascotStore.Active);
+        Assert.Equal(before, File.ReadAllBytes(Path.Combine(root, "light.png")));
+        Assert.Equal(before, File.ReadAllBytes(Path.Combine(root, "dark.png")));
+        Assert.Equal(new[] { "dark.png", "light.png", "sepia.png" }, Directory.GetFiles(root).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+        Directory.Delete(manifestPath);
+        File.WriteAllBytes(manifestPath, previousManifest);
+        MascotStore.Bind(directory.Path, Config.MascotModeCustom);
+        Assert.Equal("light.png", MascotStore.Active!.Slots[MascotSlot.Light]);
+        Assert.Equal("dark.png", MascotStore.Active.Slots[MascotSlot.Dark]);
+    }
+
+    private static string WriteLegacyPackage(string profile, byte[] png)
+    {
+        string root = Path.Combine(profile, MascotStore.DirectoryName);
+        Directory.CreateDirectory(root);
+        MascotManifest manifest = MascotManifest.Empty;
+        foreach (MascotSlot slot in new[] { MascotSlot.Light, MascotSlot.Dark, MascotSlot.Sepia })
+        {
+            string reference = MascotStore.SlotFileName(slot);
+            File.WriteAllBytes(Path.Combine(root, reference), png);
+            manifest = manifest.With(slot, reference, "CC0-1.0");
+        }
+        File.WriteAllBytes(Path.Combine(root, MascotStore.ManifestFileName), MascotStore.SerializeManifest(manifest));
+        return root;
+    }
+
+    [Fact]
     public async Task TheBuiltInCatsAreNeverCopiedIntoTheMascotFolder()
     {
         using TempDirectory directory = new();
         MascotStore.Bind(directory.Path, Config.MascotModeCustom);
         byte[] source = Png(120, 120, SKColors.Green);
-        await MascotStore.ImportAsync(MascotSlot.Light, _ => Task.FromResult<Stream>(new MemoryStream(source)),
+        MascotManifest manifest = await MascotStore.ImportAsync(MascotSlot.Light, _ => Task.FromResult<Stream>(new MemoryStream(source)),
             source.Length, Config.MascotFileLimitKiBDefault, Config.MascotSourceEdgePxDefault, "CC0-1.0", CancellationToken.None);
 
         string root = Path.Combine(directory.Path, MascotStore.DirectoryName);
@@ -248,7 +334,7 @@ public sealed class MascotStoreTests : IDisposable
         Assert.True(MascotStore.IsSafeReference(MascotStore.BuiltInLightReference));
         Assert.True(MascotStore.IsSafeReference(MascotStore.BuiltInDarkReference));
         string[] stored = Directory.GetFiles(root).Select(file => Path.GetFileName(file) ?? string.Empty).Order(StringComparer.Ordinal).ToArray();
-        Assert.Equal(new[] { "light.png", MascotStore.ManifestFileName }, stored);
+        Assert.Equal(new[] { manifest.Slots[MascotSlot.Light], MascotStore.ManifestFileName }, stored);
     }
 
     [Fact]

@@ -121,24 +121,12 @@ public partial class SettingsEditor
     private void OnMascotTrayLightClick(object? sender, RoutedEventArgs e) => _ = ImportMascotAsync(MascotSlot.TrayLight);
     private void OnMascotTrayDarkClick(object? sender, RoutedEventArgs e) => _ = ImportMascotAsync(MascotSlot.TrayDark);
 
-    private void OnMascotSingleClick(object? sender, RoutedEventArgs e) => _ = ImportMascotSingleAsync();
+    private void OnMascotSingleClick(object? sender, RoutedEventArgs e) => _ = ImportMascotAsync(slot: null);
 
-    private async Task ImportMascotSingleAsync()
+    private async Task ImportMascotAsync(MascotSlot? slot)
     {
-        MascotStore.MascotPick? pick = await PickMascotAsync().ConfigureAwait(true);
-        if (pick == null) return;
-        using (pick)
-        {
-            if (!await StoreMascotAsync(MascotSlot.Light, pick).ConfigureAwait(true)) return;
-            await StoreMascotAsync(MascotSlot.Dark, pick).ConfigureAwait(true);
-        }
-    }
-
-    private async Task ImportMascotAsync(MascotSlot slot)
-    {
-        MascotStore.MascotPick? pick = await PickMascotAsync().ConfigureAwait(true);
-        if (pick == null) return;
-        using (pick) await StoreMascotAsync(slot, pick).ConfigureAwait(true);
+        using MascotStore.MascotPick? pick = await PickMascotAsync().ConfigureAwait(true);
+        if (pick != null) await StoreMascotAsync(slot, pick).ConfigureAwait(true);
     }
 
     private async Task<MascotStore.MascotPick?> PickMascotAsync()
@@ -168,15 +156,19 @@ public partial class SettingsEditor
         }
     }
 
-    private async Task<bool> StoreMascotAsync(MascotSlot slot, MascotStore.MascotPick pick)
+    private async Task StoreMascotAsync(MascotSlot? slot, MascotStore.MascotPick pick)
     {
-        if (_isClosed || !IsEditable) return false;
+        if (_isClosed || !IsEditable) return;
         string license = MascotLicense.Trim();
         try
         {
             IsBusy = true;
-            await MascotStore.ImportAsync(slot, pick.OpenAsync, pick.Length, _config.MascotFileLimitKiB,
-                _config.MascotSourceEdgePx, license, CancellationToken.None).ConfigureAwait(true);
+            int fileLimit = _config.MascotFileLimitKiB;
+            int sourceEdge = _config.MascotSourceEdgePx;
+            Task<MascotManifest> import = slot is { } singleSlot
+                ? MascotStore.ImportAsync(singleSlot, pick.OpenAsync, pick.Length, fileLimit, sourceEdge, license, CancellationToken.None)
+                : MascotStore.ImportForBothVariantsAsync(pick.OpenAsync, pick.Length, fileLimit, sourceEdge, license, CancellationToken.None);
+            await import.ConfigureAwait(true);
         }
         catch (MascotException error)
         {
@@ -189,13 +181,13 @@ public partial class SettingsEditor
                 MascotError.Unavailable => "unavailable",
                 _ => "unreadable"
             })));
-            return false;
+            return;
         }
         catch (Exception error)
         {
             Log.Warning(error, "An own mascot picture could not be stored.");
             SetMascotStatus(Texts.T(MascotText + "error.failed"));
-            return false;
+            return;
         }
         finally { IsBusy = false; }
 
@@ -210,17 +202,16 @@ public partial class SettingsEditor
         {
             // Only the license can leave its range here; the pictures are normalized to the fixed edges.
             SetMascotStatus(Texts.T(MascotText + "error.unlicensed"));
-            return false;
+            return;
         }
         catch (Exception error)
         {
             Log.Warning(error, "The own mascot settings could not be saved.");
             SetMascotStatus(Texts.T(MascotText + "error.failed"));
-            return false;
+            return;
         }
         SelectedMascotMode = Choice(MascotModeChoices, Config.MascotModeCustom) ?? SelectedMascotMode;
         SetMascotStatus(Texts.T(MascotText + "status.imported"));
-        return true;
     }
 
     private async void OnMascotResetClick(object? sender, RoutedEventArgs e)
@@ -229,6 +220,15 @@ public partial class SettingsEditor
         try
         {
             MascotStore.Reset();
+        }
+        catch (Exception error)
+        {
+            Log.Warning("The own mascot could not be reset ({Reason}).", error.GetType().Name);
+            SetMascotStatus(Texts.T(MascotText + "error.resetFailed"));
+            return;
+        }
+        try
+        {
             Config candidate = _config.Clone();
             candidate.MascotMode = Config.MascotModeBuiltin;
             await CommitMascotSettingsAsync(candidate).ConfigureAwait(true);
@@ -237,8 +237,8 @@ public partial class SettingsEditor
         }
         catch (Exception error)
         {
-            Log.Warning("The own mascot could not be reset ({Reason}).", error.GetType().Name);
-            SetMascotStatus(Texts.T(MascotText + "error.resetFailed"));
+            Log.Warning("The own mascot settings could not be saved ({Reason}).", error.GetType().Name);
+            SetMascotStatus(Texts.T("settings.saveProblem"));
         }
     }
 
