@@ -20,6 +20,8 @@ public partial class Config
     internal const int ViewerBackdropIntensityPercentMinimum = 0;
     internal const int ViewerBackdropIntensityPercentMaximum = 100;
 
+    internal const bool DisableEffectsOnBatteryOrRdpDefault = true;
+
     internal const int ViewerBackdropCacheEntriesDefault = 64;
     internal const int ViewerBackdropCacheEntriesMinimum = 0;
     internal const int ViewerBackdropCacheEntriesMaximum = 512;
@@ -48,7 +50,7 @@ public partial class Config
 
     /// <summary>Section 5: automatically disable visual effects on battery power, power saver, or RDP sessions (default on).</summary>
     [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
-    public bool DisableEffectsOnBatteryOrRdp { get; set; } = true;
+    public bool DisableEffectsOnBatteryOrRdp { get; set; } = DisableEffectsOnBatteryOrRdpDefault;
 
     /// <summary>FX-05: maximum in-memory blurred viewer backdrop entries (default 64, range 0–512; 0 disables caching).</summary>
     [JsonConverter(typeof(DesktopPreferenceViewerBackdropCacheEntriesConverter))]

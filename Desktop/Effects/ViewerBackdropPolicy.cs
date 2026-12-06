@@ -11,7 +11,7 @@ internal readonly record struct ViewerBackdropSettings(
     internal static readonly ViewerBackdropSettings Default = new(
         Config.ViewerBackdropModeSolid,
         Config.ViewerBackdropIntensityPercentDefault,
-        DisableOnBatteryOrRdp: true);
+        DisableOnBatteryOrRdp: Config.DisableEffectsOnBatteryOrRdpDefault);
 
     internal ViewerBackdropSettings Normalize() => new(
         Config.NormalizeViewerBackdropMode(Mode),

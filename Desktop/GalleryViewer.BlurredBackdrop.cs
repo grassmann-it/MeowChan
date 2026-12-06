@@ -48,6 +48,7 @@ internal sealed partial class GalleryViewer
     private bool _effectsEnvironmentRead;
     private IPlatformSettings? _backdropPlatformSettings;
     private ViewerBlurredBackdropCache<Bitmap> _backdropCache = ViewerBlurredBackdropCache.Shared;
+    private ViewerBlurredBackdropCache<Bitmap>? _blurredBackdropOwner;
     private Bitmap? _blurredBackdropBitmap;
     private string? _blurredBackdropKey;
     // The async backdrop worker owns its CancellationTokenSource; the viewer keeps only its cancel callback.
@@ -232,7 +233,7 @@ internal sealed partial class GalleryViewer
         CancelBlurredBackdropLoad();
         if (key != null && _backdropCache.TryAcquire(key) is { } cached)
         {
-            AdoptBlurredBackdropBitmap(cached, key);
+            AdoptBlurredBackdropBitmap(cached, key, _backdropCache);
             return;
         }
 
@@ -297,7 +298,7 @@ internal sealed partial class GalleryViewer
         CancelBlurredBackdropLoad();
         if (key != null && _backdropCache.TryAcquire(key) is { } cached)
         {
-            AdoptBlurredBackdropBitmap(cached, key);
+            AdoptBlurredBackdropBitmap(cached, key, _backdropCache);
             return;
         }
 
@@ -335,7 +336,11 @@ internal sealed partial class GalleryViewer
         try
         {
             Bitmap? blurred = await Task.Run(() => ViewerBlurredBackdropRenderer.BlurPixels(tinyPixels, rotation, flipped), linked.Token);
-            if (blurred == null) return;
+            if (blurred == null)
+            {
+                if (IsStillCurrent()) ClearBlurredBackdrop();
+                return;
+            }
             Bitmap? leased = null;
             try
             {
@@ -343,7 +348,7 @@ internal sealed partial class GalleryViewer
                 leased = key != null ? cache.Add(key, blurred) : blurred;
                 blurred = null;
                 if (!IsStillCurrent()) return;
-                AdoptBlurredBackdropBitmap(leased, key);
+                AdoptBlurredBackdropBitmap(leased, key, cache);
                 leased = null;
             }
             finally
@@ -390,9 +395,18 @@ internal sealed partial class GalleryViewer
             byte[]? posterPng = customPosterLoader != null
                 ? await customPosterLoader(entry, linked.Token)
                 : await VideoPosterCache.GetPngAsync(entry.Manifest, entry.Asset, posterDirectory, linked.Token, MediaTileThumbnails.Verified);
-            if (posterPng == null || posterPng.Length == 0 || !IsStillCurrent()) return;
+            if (posterPng == null || posterPng.Length == 0)
+            {
+                if (IsStillCurrent()) ClearBlurredBackdrop();
+                return;
+            }
+            if (!IsStillCurrent()) return;
             Bitmap? blurred = await Task.Run(() => ViewerBlurredBackdropRenderer.BlurEncodedImage(posterPng, rotation, flipped), linked.Token);
-            if (blurred == null) return;
+            if (blurred == null)
+            {
+                if (IsStillCurrent()) ClearBlurredBackdrop();
+                return;
+            }
             Bitmap? leased = null;
             try
             {
@@ -400,7 +414,7 @@ internal sealed partial class GalleryViewer
                 leased = key != null ? cache.Add(key, blurred) : blurred;
                 blurred = null;
                 if (!IsStillCurrent()) return;
-                AdoptBlurredBackdropBitmap(leased, key);
+                AdoptBlurredBackdropBitmap(leased, key, cache);
                 leased = null;
             }
             finally
@@ -420,15 +434,17 @@ internal sealed partial class GalleryViewer
         }
     }
 
-    private void AdoptBlurredBackdropBitmap(Bitmap bitmap, string? key)
+    private void AdoptBlurredBackdropBitmap(Bitmap bitmap, string? key, ViewerBlurredBackdropCache<Bitmap> owner)
     {
         Bitmap? previous = _blurredBackdropBitmap;
+        ViewerBlurredBackdropCache<Bitmap>? previousOwner = _blurredBackdropOwner;
         _blurredBackdropBitmap = bitmap;
+        _blurredBackdropOwner = owner;
         _blurredBackdropKey = key;
         _blurredBackdropImage.Source = bitmap;
         _blurredBackdropHost.IsVisible = true;
-        if (previous != null && !ReferenceEquals(previous, bitmap))
-            _backdropCache.Release(previous);
+        if (previous != null)
+            (previousOwner ?? _backdropCache).Release(previous);
     }
 
     private void CancelBlurredBackdropLoad()
@@ -447,9 +463,11 @@ internal sealed partial class GalleryViewer
         _blurredBackdropHost.IsVisible = false;
         _blurredBackdropImage.Source = null;
         Bitmap? previous = _blurredBackdropBitmap;
+        ViewerBlurredBackdropCache<Bitmap>? previousOwner = _blurredBackdropOwner;
         _blurredBackdropBitmap = null;
+        _blurredBackdropOwner = null;
         _blurredBackdropKey = null;
-        if (previous != null) _backdropCache.Release(previous);
+        if (previous != null) (previousOwner ?? _backdropCache).Release(previous);
     }
 
     private void DisposeBlurredBackdrop()

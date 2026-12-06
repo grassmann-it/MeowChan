@@ -418,6 +418,7 @@ public sealed class SettingsResetCoverageTests : IDisposable
         NumericUpDown number => number.Value?.ToString(CultureInfo.InvariantCulture) ?? "(empty)",
         ToggleButton toggle => toggle.IsChecked == true ? "on" : "off",
         ComboBox box => "item " + box.SelectedIndex.ToString(CultureInfo.InvariantCulture) + (box.SelectedItem is { } item ? " (" + item + ")" : string.Empty),
+        Slider slider => slider.Value.ToString(CultureInfo.InvariantCulture),
         TextBox text => "\"" + text.Text + "\"",
         _ => throw new InvalidOperationException(input.GetType().Name + " " + input.Name + " is an input type this test does not know; teach StateOf and Perturb about it."),
     };
@@ -454,6 +455,17 @@ public sealed class SettingsResetCoverageTests : IDisposable
                 int wanted = shown == 0 ? 1 : 0;
                 box.SelectedIndex = wanted;
                 return box.SelectedIndex == wanted;
+            }
+            case Slider slider:
+            {
+                double shown = ((Slider)twin).Value;
+                foreach (double candidate in new[] { slider.Maximum, slider.Minimum, shown + 10d, shown - 10d })
+                {
+                    if (Math.Abs(candidate - shown) < 1e-9 || candidate < slider.Minimum || candidate > slider.Maximum) continue;
+                    slider.Value = candidate;
+                    if (Math.Abs(slider.Value - shown) > 1e-9) return true;
+                }
+                return false;
             }
             case TextBox text:
                 text.Text = "meowchan-reset-probe";
