@@ -202,6 +202,7 @@ public partial class SettingsEditor
         NotifyShutdownLimitHelpChanged();
         NotifyBulkRetryHelpChanged();
         NotifyAdaptiveRecheckHelpChanged();
+        NotifyViewerBackdropHelpChanged();
     }
 
     private void SetFieldErrorHelp(Control input, Func<string> message)
@@ -347,6 +348,7 @@ public partial class SettingsEditor
         foreach (var field in QuickTagNumericFields()) yield return field;
         foreach (var field in LimitsNumericFields()) yield return field;
         foreach (var field in BoardSuggestionNumericFields()) yield return field;
+        foreach (var field in ViewerBackdropNumericFields()) yield return field;
     }
 
     private void ClearFieldErrors()

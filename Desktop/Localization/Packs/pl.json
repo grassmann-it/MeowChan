@@ -7285,6 +7285,17 @@
     "budgets.photoHashDecodeMiB": "Podobieństwo zdjęć: limit buforów dekodera (MiB)",
     "budgets.photoHashDecodeMiBHint": "Maksymalna szacowana natywna pamięć bufora dekodera zarezerwowana łącznie dla uruchomionych zadań podobieństwa zdjęć. Domyślnie: {0} MiB. Zakres: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Podobieństwo zdjęć: limit pamięci podręcznej indeksu (MiB)",
-    "budgets.photoHashCacheMiBHint": "Maksymalny rozmiar na dysku pochodnej lokalnej bazy podobieństwa zdjęć w tym profilu; oryginalne pliki multimediów pozostają nienaruszone. Domyślnie: {0} MiB. Zakres: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Maksymalny rozmiar na dysku pochodnej lokalnej bazy podobieństwa zdjęć w tym profilu; oryginalne pliki multimediów pozostają nienaruszone. Domyślnie: {0} MiB. Zakres: {1}–{2} MiB.",
+    "settings.effects": "Efekty",
+    "settings.viewerBackdrop": "Tło przeglądarki mediów",
+    "settings.viewerBackdrop.hint": "Wybiera, czy przeglądarka galerii zachowuje jednolite tło marginesów, czy wypełnia je rozmytym i przyciemnionym obrazem bieżącego pliku. Przeglądarka i wideo zawsze pozostają nieprzezroczyste.",
+    "settings.viewerBackdrop.solid": "Jednolite",
+    "settings.viewerBackdrop.blurredMedia": "Rozmyte medium",
+    "settings.viewerBackdropIntensity": "Intensywność rozmycia",
+    "settings.viewerBackdropIntensity.hint": "Natężenie rozmytego tła w obszarze marginesów przeglądarki (domyślnie {0} %, {1}–{2} %; 0 % ukrywa efekt).",
+    "settings.effects.disableOnBatteryOrRdp": "Wyłącz efekty na baterii lub pulpicie zdalnym",
+    "settings.effects.disableOnBatteryOrRdp.hint": "Automatycznie wyłącza efekty wizualne podczas pracy na baterii, w trybie oszczędzania energii lub w sesjach pulpitu zdalnego (RDP).",
+    "budgets.viewerBackdropCacheEntries": "Pamięć podręczna rozmytego tła przeglądarki",
+    "budgets.viewerBackdropCacheEntriesHint": "Maksymalna liczba rozmytych teł przechowywanych w pamięci do szybkiego przełączania (domyślnie {0}, {1}–{2}; 0 wyłącza pamięć podręczną)."
   }
 }

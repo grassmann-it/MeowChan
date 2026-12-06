@@ -7080,6 +7080,17 @@
     "budgets.photoHashDecodeMiB": "照片相似度：解码器缓冲预算 (MiB)",
     "budgets.photoHashDecodeMiBHint": "运行中的照片相似度任务合计可预留的最大估算原生解码器缓冲内存。默认：{0} MiB。范围：{1}–{2} MiB。",
     "budgets.photoHashCacheMiB": "照片相似度：索引缓存上限 (MiB)",
-    "budgets.photoHashCacheMiBHint": "此配置文件中派生的本地照片相似度数据库的最大磁盘大小；原始媒体文件不受影响。默认：{0} MiB。范围：{1}–{2} MiB。"
+    "budgets.photoHashCacheMiBHint": "此配置文件中派生的本地照片相似度数据库的最大磁盘大小；原始媒体文件不受影响。默认：{0} MiB。范围：{1}–{2} MiB。",
+    "settings.effects": "效果",
+    "settings.viewerBackdrop": "查看器背景",
+    "settings.viewerBackdrop.hint": "选择画廊查看器是保留纯色留白，还是用当前媒体的模糊变暗副本填充。查看器和视频始终保持不透明。",
+    "settings.viewerBackdrop.solid": "纯色",
+    "settings.viewerBackdrop.blurredMedia": "模糊媒体",
+    "settings.viewerBackdropIntensity": "模糊强度",
+    "settings.viewerBackdropIntensity.hint": "查看器留白区域模糊背景的强度（默认 {0} %，{1}–{2} %；0 % 隐藏该效果）。",
+    "settings.effects.disableOnBatteryOrRdp": "在使用电池或远程桌面时关闭效果",
+    "settings.effects.disableOnBatteryOrRdp.hint": "在使用电池供电、节能模式或远程桌面（RDP）会话期间自动关闭视觉效果。",
+    "budgets.viewerBackdropCacheEntries": "查看器模糊背景缓存",
+    "budgets.viewerBackdropCacheEntriesHint": "为快速切换而在内存中保留的最大模糊背景数量（默认 {0}，{1}–{2}；0 表示禁用缓存）。"
   }
 }
