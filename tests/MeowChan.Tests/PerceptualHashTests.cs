@@ -38,7 +38,7 @@ public sealed class PerceptualHashTests
         var candidates = Enumerable.Range(0, 100_000).Reverse().Select(i =>
             (new PhotoHashKey(i.ToString("x64"), 100),
                 i == 2 ? 0UL : i == 1 ? 3UL : 1UL << 63, source with { Name = i.ToString() }, i == 2 ? 4 : 1));
-        var result = PerceptualHash.Rank(0, 1, 3, candidates.Append((high, 0, source with { Name = "last" }, 1)), CancellationToken.None);
+        var result = PerceptualHash.Rank(0, 1, 3, candidates.Append((high, 0UL, source with { Name = "last" }, 1)), CancellationToken.None);
         Assert.Equal(new[] { "2", "last", "0" }, result.Select(item => item.Entry.Name));
         Assert.Equal(new[] { 0, 0, 1 }, result.Select(item => item.Distance));
         Assert.Equal(4, result[0].OccurrenceCount);

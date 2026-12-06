@@ -15,7 +15,7 @@ public sealed class HttpPolicyTests
         ManualPolicyTime clock = new();
         TimeSpan delay = TimeSpan.FromSeconds(30);
         DateTimeOffset retryAt = clock.GetUtcNow() + delay;
-        using RecordingTransport handler = new(clock, (count, _, _) =>
+        using RecordingTransport handler = new(clock, (_, count, _) =>
         {
             if (count != 1) return Task.FromResult(Response(HttpStatusCode.OK));
             HttpResponseMessage response = Response(HttpStatusCode.TooManyRequests);

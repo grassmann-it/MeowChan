@@ -362,9 +362,11 @@ public sealed class PluginWorkerManager : IAsyncDisposable
         token.ThrowIfCancellationRequested();
         // An isolated background restart must not queue: even merely joining the
         // queue lets NotifyIdleAsync evict a healthy slot on its behalf.
+#pragma warning disable CA2000 // StartAsync takes the admission on success; the catch releases it on failure.
         IDisposable process = onlyIfCapacityAvailable
             ? admission.TryEnter() ?? throw new PluginWorkerException("capacity", "Plugin worker is unavailable.")
             : await AdmitProcessAsync(owner, testWorker, admission, token).ConfigureAwait(false);
+#pragma warning restore CA2000
         try
         {
             using IDisposable starting = await _starts.EnterAsync(token).ConfigureAwait(false);
