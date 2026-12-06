@@ -41,12 +41,23 @@ public sealed class ThemeFontValidatorTests
     {
         string missingLicense = Document.Replace("\"license\":\"OFL-1.1\",", "", StringComparison.Ordinal);
         await Reject(Zip(missingLicense), ThemeTokenDiagnosticCode.FontLicense);
+        await Reject(Zip(Document.Replace("OFL-1.1", "Invented-License-9.9", StringComparison.Ordinal)), ThemeTokenDiagnosticCode.FontLicense);
         await Reject(Zip(Document.Replace("fonts/OFL.txt", "fonts/Missing.txt", StringComparison.Ordinal)), ThemeTokenDiagnosticCode.FontLicense);
         await Reject(Zip(Document.Replace("Noto Sans", "Segoe UI Variable Text", StringComparison.Ordinal)), ThemeTokenDiagnosticCode.FontFamily);
         await Reject(Zip(Document.Replace("Noto Sans", "Another Sans", StringComparison.Ordinal)), ThemeTokenDiagnosticCode.FontFamily);
         await Reject(Zip(Document.Replace("pack:fonts/NotoSans-Regular.ttf", "pack:other/NotoSans-Regular.ttf",
             StringComparison.Ordinal)), ThemeTokenDiagnosticCode.FontFormat);
         await Reject(Zip(extra: zip => Add(zip, "fonts/Undeclared.ttf", Font(Regular))), ThemeTokenDiagnosticCode.FontLicense);
+    }
+
+    [Theory]
+    [InlineData("Microsoft JhengHei")]
+    [InlineData("Apple SD Gothic Neo")]
+    public async Task OSFallbackFamiliesCannotBeBundledUnderAValidLicense(string family)
+    {
+        string manifest = Document.Replace("Noto Sans", family, StringComparison.Ordinal);
+        // No regular asset: the declared OS family must be rejected independently of SFNT name validation.
+        await Reject(ThemePackArchiveTests.Zip(manifest), ThemeTokenDiagnosticCode.FontFamily);
     }
 
     [Fact]
