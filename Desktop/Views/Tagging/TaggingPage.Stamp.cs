@@ -40,6 +40,7 @@ public sealed partial class TaggingPage
     private readonly TextBlock _stampEmpty = new() { Classes = { "workspace-help" }, IsVisible = false };
     private readonly TextBox _stampInput = new() { Name = "TaggingStampInput", MinWidth = StampTagInputMinWidth };
     private readonly Button _stampAdd = new() { Name = "TaggingStampAdd", VerticalAlignment = VerticalAlignment.Center };
+    private readonly ToggleButton _stampPin = new() { Name = "TaggingStampPin", HorizontalAlignment = HorizontalAlignment.Left };
     private readonly TextBlock _stampFeedback = new() { Name = "TaggingStampFeedback", Classes = { "workspace-meta" },
         TextWrapping = TextWrapping.Wrap, IsVisible = false };
     private int _stampCapacity = QuickTagOptions.DefaultStampSize;
@@ -65,6 +66,7 @@ public sealed partial class TaggingPage
             _queueWork.SharedStamp = value;
             if (value != null) { value.Changed += OnSharedStampChanged; _stampCapacity = value.Capacity; }
             RenderStamp();
+            UpdateSelectionBar();
         }
     }
 
@@ -78,12 +80,14 @@ public sealed partial class TaggingPage
     internal WrapPanel StampChips => _stampChips;
     internal TextBox StampInput => _stampInput;
     internal Button StampButton => _stampButton;
+    internal ToggleButton StampPinButton => _stampPin;
     internal bool StampOpen => _stampFlyout.IsOpen;
 
     private Button BuildStamp()
     {
         WorkViewElement.SetId(_stampButton, "tagging.stamp");
         AutomationProperties.SetAutomationId(_stampInput, "tagging.stamp-input");
+        AutomationProperties.SetAutomationId(_stampPin, "tagging.stamp-pin");
         StackPanel trigger = new() { Classes = { "workspace-tool-group" },
             Children = { CommandBindings.NamedIcon("tag"), _stampSummary, _stampPreview, CommandBindings.NamedIcon("chevron-down", 12) } };
         AutomationProperties.SetAccessibilityView(trigger, AccessibilityView.Raw);
@@ -92,6 +96,9 @@ public sealed partial class TaggingPage
         PopupToggle.BindFlyout(_stampHelp, _stampHelp.Popover);
         CommandBindings.EnsureIconBeforeText(_stampAdd, "plus", wrapLabel: true);
         ToolTip.SetShowOnDisabled(_stampAdd, true);
+        CommandBindings.EnsureIconBeforeText(_stampPin, CommandCatalog.Get(TaggingCommands.ApplyStamp).Icon, wrapLabel: true);
+        ToolTip.SetShowOnDisabled(_stampPin, true);
+        CommandBindings.ObservePresentation(_stampButton, RenderStamp);
 
         Grid header = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), ColumnSpacing = WorkspaceMetrics.Space8,
             Children = { _stampHeading, _stampHelp, _stampClose } };
@@ -105,7 +112,7 @@ public sealed partial class TaggingPage
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
         chips.Bind(IsVisibleProperty, _stampChips.GetObservable(IsVisibleProperty));
         StackPanel body = new() { Name = "TaggingStampPopover", MinWidth = StampEditorMinWidth, MaxWidth = 406, // the popover frame (440) less its 16 dip inset and border
-            Classes = { "workspace-section-header" }, Children = { header, _stampEmpty, chips, entry, _stampFeedback } };
+            Classes = { "workspace-section-header" }, Children = { header, _stampEmpty, chips, entry, _stampPin, _stampFeedback } };
         AutomationProperties.SetHeadingLevel(_stampHeading, 2);
         AutomationProperties.SetLiveSetting(_stampFeedback, AutomationLiveSetting.Polite);
         KeyboardNavigation.SetTabNavigation(body, KeyboardNavigationMode.Cycle);
@@ -144,6 +151,7 @@ public sealed partial class TaggingPage
         }, RoutingStrategies.Tunnel);
         _stampFlyout.Opened += (_, _) =>
         {
+            UpdateStampPinState();
             int visit = _stampVisit;
             Dispatcher.UIThread.Post(() =>
             {
@@ -160,6 +168,7 @@ public sealed partial class TaggingPage
         };
         _stampClose.Click += (_, _) => CloseStamp(restoreFocus: true);
         _stampAdd.Click += async (_, _) => await AddStampAsync(_stampInput.Text);
+        _stampPin.Click += (_, _) => SetSelectionStampPinned(_stampPin.IsChecked == true);
         _stampInput.TextChanged += (_, _) => UpdateStampEditorState();
         TagSuggestionInput.AttachPaste(_stampInput);
         _stampInput.KeyDown += async (_, e) =>
@@ -177,7 +186,7 @@ public sealed partial class TaggingPage
         return !ShortcutService.IsCapturing && CommandBindings.IsTextSafeChord(e)
             && e.Source is ComboBox combo
             && (ReferenceEquals(combo, _filter) || ReferenceEquals(combo, _group))
-            && ShortcutService.Current.Matches(e, StampCommandId);
+            && ShortcutService.Current.Matches(e, StampCommandId, "tagging");
     }
 
     internal bool DismissStampByEscape()
@@ -203,7 +212,11 @@ public sealed partial class TaggingPage
         _stampInput.PlaceholderText = Texts.T("tags.input.several");
         AutomationProperties.SetName(_stampInput, Texts.T("tagging.page.stamp.input"));
         _stampAdd.Content = Texts.T("tagging.page.stamp.add");
+        string pinLabel = Texts.T("tagging.page.selection.applyStamp") + " · " + Texts.T("toolbar.customize.onBar");
+        _stampPin.Content = pinLabel;
+        AutomationProperties.SetName(_stampPin, pinLabel);
         ShowStampFeedback(null);
+        UpdateStampPinState();
     }
 
     private void SetStampCompact(bool compact)
@@ -238,9 +251,12 @@ public sealed partial class TaggingPage
         UpdateStampSummary(names.Count);
         _stampHeading.Text = _queueWork.ActiveGroup is { } group
             ? Texts.T("tagging.page.stamp.editor.group", group.Name) : Texts.T("tagging.page.stamp.window");
+        string closeStamp = Texts.T("action.close") + " · " + _stampHeading.Text;
+        ToolTip.SetTip(_stampClose, closeStamp);
+        AutomationProperties.SetName(_stampClose, closeStamp);
         string description = Texts.T("tagging.page.stamp.describe", _stampHeading.Text, names.Count);
         AutomationProperties.SetName(_stampButton, description);
-        string tip = CommandBindings.Tooltip(StampCommandId, visibleLabel: description);
+        string tip = CommandBindings.Tooltip(StampCommandId, visibleLabel: description, keyContext: "tagging");
         if (names.Count > 0) tip += "\n" + string.Join(Texts.Culture.TextInfo.ListSeparator + " ", names);
         ToolTip.SetTip(_stampButton, tip);
         AutomationProperties.SetHelpText(_stampButton, tip);
@@ -277,6 +293,49 @@ public sealed partial class TaggingPage
             : _queueWork.ErrorText ?? Texts.T(_queueWork.Busy ? "queue.error.busy" : "media.menu.reason.unavailable");
         ToolTip.SetTip(_stampAdd, reason);
         AutomationProperties.SetHelpText(_stampAdd, reason);
+        UpdateStampPinState();
+    }
+
+    private bool CanPinSelectionStamp => _queueWork.StampNames.Count > 0
+        && TagServices != null
+        && _queueWork.Loaded
+        && _queueWork.LoadError == null;
+
+    private void UpdateStampPinState()
+    {
+        bool pinned = IsSelectionStampPinned;
+        bool usable = CanPinSelectionStamp;
+        _stampPin.IsChecked = pinned;
+        _stampPin.IsEnabled = usable || pinned;
+        string tip = usable
+            ? Texts.T("toolbar.customize.pinnedTip")
+            : _queueWork.StampNames.Count == 0
+                ? Texts.T("tagging.menu.reason.stampEmpty")
+                : TagServices == null
+                    ? Texts.T("tagging.menu.reason.noTagging")
+                    : _queueWork.ErrorText ?? Texts.T("tagging.menu.reason.notReady");
+        ToolTip.SetTip(_stampPin, tip);
+        AutomationProperties.SetHelpText(_stampPin, tip);
+    }
+
+    internal void SetSelectionStampPinned(bool pinned)
+    {
+        if (_queueWork.Ended) return;
+        if (pinned && !CanPinSelectionStamp)
+        {
+            UpdateStampPinState();
+            return;
+        }
+        ToolbarLayout current = ToolbarCustomization.Current.For(SelectionBarKey);
+        List<ToolbarItemChoice> items = current.Items
+            .Where(item => !string.Equals(item.Id, SelectionStampPolicyId, StringComparison.Ordinal))
+            .ToList();
+        if (pinned)
+            items.Add(new ToolbarItemChoice(SelectionStampPolicyId, ToolbarPlacement.Bar, Pinned: true));
+        ToolbarLayout next = new ToolbarLayout(current.Labels, current.Order, items).Normalize();
+        OpenActions.Start(() => ToolbarCustomization.SetLayout(SelectionBarKey, next), "tagging.selection.stamp.pin");
+        UpdateStampPinState();
+        UpdateSelectionBar();
     }
 
     private StackPanel StampChip(string name)

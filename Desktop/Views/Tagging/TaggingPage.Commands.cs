@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -37,6 +38,8 @@ public sealed partial class TaggingPage
     private bool _clearResetsDamagedQueue;
     private ContextMenuHost? _menuHost;
     private ListBoxItem? _spaceRow;
+    private ToggleButton? _trackedQueueMore;
+    private bool _updatingQueueMoreName;
 
     internal bool ClearQuestionOpen => _clearConfirm.IsVisible;
     internal Button ClearButton => _clear;
@@ -91,6 +94,13 @@ public sealed partial class TaggingPage
             if (_actions.More is not { } more) return;
             more.TabIndex = _filter.TabIndex + 1;
             AutomationProperties.SetAutomationId(more, "tagging.actions.more");
+            if (!ReferenceEquals(_trackedQueueMore, more))
+            {
+                if (_trackedQueueMore != null) _trackedQueueMore.PropertyChanged -= OnQueueMorePropertyChanged;
+                _trackedQueueMore = more;
+                more.PropertyChanged += OnQueueMorePropertyChanged;
+            }
+            RefreshQueueOverflowName();
         };
         // The error banner's "Retry" reads the queue file again (RetryLoadAsync is a no-op unless the page may reload now).
         AutomationProperties.SetAutomationId(_retryLoad, "tagging.retry");
@@ -156,6 +166,7 @@ public sealed partial class TaggingPage
         }
         SetContextLead(surface, row);
         (surface.ContainerFromItem(row) as Control)?.Focus();
+        _selectionMenuHost?.Close();
         _openingPointerMenu = true;
         try { ActiveMenuHost?.Show(atPointer: true); }
         finally { _openingPointerMenu = false; }
@@ -210,6 +221,7 @@ public sealed partial class TaggingPage
     /// <summary>The context menu of the selected entries (null without a selection); composed fresh at every opening.</summary>
     private ContextMenuBuilder? ComposeFocusedRowMenu()
     {
+        _selectionMenuHost?.Close();
         ListBox surface = ActiveList;
         if (!_openingPointerMenu && ItemActivation.ItemAt<TaggingQueueRow>(TopLevel.GetTopLevel(surface)?.FocusManager?.GetFocusedElement(), surface) is { } row)
             SetContextLead(surface, row);
@@ -266,8 +278,41 @@ public sealed partial class TaggingPage
     internal ContextMenuModel? ListMenuModel() => ComposeRowMenu()?.ToModel();
 
     /// <summary>Opens the context menu on the list (the keyboard way: under the list).</summary>
-    internal void ShowListMenu() => ActiveMenuHost?.Show(atPointer: false);
+    internal void ShowListMenu()
+    {
+        _selectionMenuHost?.Close();
+        ActiveMenuHost?.Show(atPointer: false);
+    }
     internal ContextMenu? OpenListMenu => ActiveMenuHost?.OpenMenu;
+
+    private void CloseOpenMenus()
+    {
+        _selectionMenuHost?.Close();
+        _menuHost?.Close();
+        _gridMenuHost?.Close();
+        _emptyMoreHost?.Close();
+    }
+
+    private void OnQueueMorePropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if ((e.Property == AutomationProperties.NameProperty || e.Property == ToolTip.TipProperty) && !_updatingQueueMoreName)
+            RefreshQueueOverflowName();
+    }
+
+    private void RefreshQueueOverflowName()
+    {
+        if (_updatingQueueMoreName || _actions.More is not { } more) return;
+        int count = _actions.Items.OfType<Control>().Count(item => item.IsVisible && !ActionToolBar.GetOmitted(item));
+        string scoped = Texts.T("tagging.page.title") + " · " + ActionToolBar.OverflowAccessibleName(count);
+        _updatingQueueMoreName = true;
+        try
+        {
+            ToolTip.SetTip(more, scoped);
+            AutomationProperties.SetName(more, scoped);
+            AutomationProperties.SetHelpText(more, scoped);
+        }
+        finally { _updatingQueueMoreName = false; }
+    }
 
     private TaggingCapabilities Capabilities => new(CanChange, StartTagging != null && CanChange, CanTag, _queueWork.StampNames.Count > 0,
         OpenGallery != null, ShowInThread != null, ShowInMedia != null, ShowInFolder != null, CopyPath != null, FindSimilar != null);
@@ -300,6 +345,7 @@ public sealed partial class TaggingPage
                 Shortcut("tagging.move-up"), Shortcut("tagging.move-down"))).ToArray() };
         };
         _actions.RefreshOverflowLabel();
+        RefreshQueueOverflowName();
     }
 
     // "Add…" and "Remove finished" always show their icon with their word (U06: removing the finished entries is a named action, not a
@@ -464,15 +510,20 @@ public sealed partial class TaggingPage
     private void OnListKeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Handled || _queueWork.Ended || ShortcutService.IsCapturing || !MainWindow.IsListCommandSource(e.Source, ActiveList)) return;
-        // Esc (fixed) clears a selection before anything else; without one the key is left to the window.
-        if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && SelectedCount > 0)
+        if (OpenListMenu != null || OpenSelectionMenu != null) return;
+        // Esc (fixed) dismisses any open local popover or confirmation before clearing a selection; without one the key is left to the window.
+        if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None)
         {
-            e.Handled = true;
-            ClearSelection();
-            return;
+            if (DismissStampByEscape() || TryDismissClearQuestion()) { e.Handled = true; return; }
+            if (SelectedCount > 0)
+            {
+                e.Handled = true;
+                ClearSelection();
+                return;
+            }
         }
         // R: "Rate and tag…" on the entry the key came from (or the selection), as on the media page; before, the key did nothing on this page.
-        if (ShortcutService.Current.Matches(e, "media.rating.edit"))
+        if (ShortcutService.Current.Matches(e, "media.rating.edit", "tagging"))
         {
             e.Handled = true;
             ListBoxItem? item = ResultItem(e.Source);
@@ -482,7 +533,7 @@ public sealed partial class TaggingPage
         }
         foreach (string id in TaggingCommands.All)
         {
-            if (!ShortcutService.Current.Matches(e, id)) continue;
+            if (!ShortcutService.Current.Matches(e, id, "tagging")) continue;
             e.Handled = true;
             // The Tag key over several entries is "Tag together…" (the entry of one medium is off for a selection).
             string command = id == TaggingCommands.Tag && Selected.Count > 1 ? TaggingCommands.TagTogether : id;

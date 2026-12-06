@@ -1,11 +1,21 @@
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
+using MeowChan.Archive;
+using MeowChan.Booru;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
+using MeowChan.Gallery;
+using MeowChan.Persistence;
 using MeowChan.Tags;
 
 namespace MeowChan.DesktopTests;
@@ -16,10 +26,12 @@ public sealed class TaggingResponsiveSelectionBarTests
     [Theory]
     [InlineData("en")]
     [InlineData("de")]
-    public void CountAndTwoDirectActionsKeepTheirOrderInEveryWorkView(string language) => TaggingPageSelectionTests.WithPage((page, window, host) =>
+    public void CountAndTwoDirectActionsKeepTheirOrderInEveryWorkView(string language) => WithConfiguredPage((page, window, host, _) =>
     {
         Texts.SetLanguage(language);
         Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+
         TaggingControlRow row = Assert.IsType<TaggingControlRow>(page.SelectionBar.Child);
         Assert.Equal(2, row.Children.Count);
         StackPanel actions = Assert.IsType<StackPanel>(row.Children[0]);
@@ -28,73 +40,530 @@ public sealed class TaggingResponsiveSelectionBarTests
         Assert.Equal(AutomationControlType.Group, AutomationProperties.GetControlTypeOverride(selectionEnd));
         Assert.Equal(Texts.T("media.selection.exportScope"), AutomationProperties.GetName(selectionEnd));
         Assert.Equal(new Control[] { page.SelectionText, page.SelectionClearButton }, selectionEnd.Children);
-        Button suggestions = Assert.Single(actions.Children.OfType<Button>(),
-            button => AutomationProperties.GetAutomationId(button) == "tagging.selection.suggestions");
-        Assert.Equal(new[] { page.SelectionTagButton, page.SelectionDoneButton, suggestions, page.SelectionMoreButton }, actions.Children);
+        Assert.Equal(new Control[] { page.SelectionTagButton, page.SelectionDoneButton, page.SelectionStampButton, page.SelectionMoreButton },
+            actions.Children);
+        Assert.DoesNotContain(actions.Children.OfType<Button>(),
+            button => AutomationProperties.GetAutomationId(button) is "tagging.selection.suggestions" or "tagging.selection.similar");
         Assert.Equal(AutomationLiveSetting.Polite, AutomationProperties.GetLiveSetting(page.SelectionText));
         Assert.False(page.SelectionBar.IsVisible);
+        Assert.False(page.SelectionStampButton.IsVisible);
         Assert.Null(page.SelectionMenuModel());
+        Assert.True(page.StartButton.Classes.Contains("primary"));
+
+        // Single selection: tagging leads, suggestions and similarity live in the selection/row menus rather than directly on the bar.
         page.ShownList.Selection.Select(0);
+        Assert.True(page.SelectionBar.IsVisible);
+        Assert.False(page.StartButton.Classes.Contains("primary"));
+        Assert.True(page.SelectionTagButton.Classes.Contains("primary"));
+        Assert.False(page.SelectionDoneButton.Classes.Contains("primary"));
+        Assert.False(page.SelectionStampButton.IsVisible);
         Assert.Equal(CommandLabel("media.tags.edit"), page.SelectionTagButton.Content);
-        Assert.False(suggestions.IsEffectivelyVisible);
+        Assert.Contains(page.SelectionMenuModel()!.Entries, entry => entry.Id == TaggingCommands.FindSimilar);
+        Assert.DoesNotContain(page.SelectionMenuModel()!.Entries, entry => entry.Id == "tagging.suggestions");
 
         TagQueueItem first = page.Rows[0].Item;
         TagSuggestionStore store = new(host.ProfileLeaseForTests);
         store.CommitRuns([new(first.Sha256, first.Length, new("test-adapter", "test-tagger", "1.2", "test-model", "r1"),
             TagSuggestionStore.TaggedOutcome, [new("river", "General", 0.9)])]);
         Dispatcher.UIThread.RunJobs();
-        Assert.True(suggestions.IsEffectivelyVisible);
-        Assert.Equal(Texts.T("tagging.page.suggestions.open"), AutomationProperties.GetName(suggestions));
+        Assert.Contains(page.SelectionMenuModel()!.Entries, entry => entry.Id == "tagging.suggestions");
+        Assert.Contains(page.ListMenuModel()!.Entries, entry => entry.Id == "tagging.suggestions");
+        Assert.DoesNotContain(actions.Children.OfType<Button>(),
+            button => AutomationProperties.GetAutomationId(button) == "tagging.selection.suggestions");
+
+        // Multi-selection: single-item menu extras drop out while direct order, primary handoff, and scoped accessible names stay stable across WorkViews.
         page.ShownList.Selection.Select(1);
         foreach (WorkView view in WorkViewSetting.All)
         {
             page.ApplyWorkView(view);
+            window.UpdateLayout();
             Assert.Equal(Texts.T("media.selection.count", 2), page.SelectionText.Text);
             Assert.Equal(CommandLabel("tagging.tag-together"), page.SelectionTagButton.Content);
             Assert.Equal(CommandLabel("tagging.mark-done"), page.SelectionDoneButton.Content);
             Assert.True(page.SelectionTagButton.IsEffectivelyVisible);
+            Assert.True(page.SelectionTagButton.Classes.Contains("primary"));
             Assert.True(page.SelectionDoneButton.IsEffectivelyVisible);
-            Assert.False(suggestions.IsEffectivelyVisible);
+            Assert.False(page.SelectionDoneButton.Classes.Contains("primary"));
+            Assert.False(page.StartButton.Classes.Contains("primary"));
+            Assert.False(page.SelectionStampButton.IsVisible);
             Assert.True(page.SelectionMoreButton.IsEffectivelyVisible);
-            window.UpdateLayout();
+            Assert.Equal(Texts.T("tagging.page.selection.name") + " · " + MediaLibraryCatalog.SelectionCount(2),
+                AutomationProperties.GetName(page.SelectionMoreButton));
+            Assert.Equal(
+                new[]
+                {
+                    TaggingCommands.ApplyStamp, TaggingCommands.MarkSkipped, TaggingCommands.MarkOpen,
+                    TaggingCommands.ContinueHere, TaggingCommands.GroupMenu, TaggingCommands.Remove
+                },
+                page.SelectionMenuModel()!.Entries.Select(entry => entry.Id).ToArray());
+            if (page.Actions.More is { } queueMore)
+                Assert.StartsWith(Texts.T("tagging.page.title") + " · ", AutomationProperties.GetName(queueMore), StringComparison.Ordinal);
+
             Assert.True(actions.Bounds.Right <= selectionEnd.Bounds.Left);
             Assert.Equal(row.Bounds.Width, selectionEnd.Bounds.Right, precision: 1);
             Assert.True(page.SelectionText.Bounds.Right <= page.SelectionClearButton.Bounds.Left);
             Assert.Equal(selectionEnd.Bounds.Width, page.SelectionClearButton.Bounds.Right, precision: 1);
         }
+
         page.SelectionClearButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.False(page.SelectionBar.IsVisible);
         Assert.Equal(0, page.SelectedCount);
+        Assert.True(page.StartButton.Classes.Contains("primary"));
     });
 
     [Theory]
     [InlineData("en")]
     [InlineData("de")]
-    public void NarrowWidthWrapsSelectionGroupToSecondRowAndKeepsItRightAligned(string language) => TaggingPageSelectionTests.WithPage((page, window, _) =>
+    public void NarrowWidthWrapsSelectionGroupToSecondRowAndKeepsItRightAligned(string language)
+    {
+        using IDisposable state = PreserveGlobalState();
+        TaggingPageSelectionTests.WithPage((page, window, _) =>
+        {
+            Texts.SetLanguage(language);
+            Dispatcher.UIThread.RunJobs();
+            page.ShownList.Selection.Select(0);
+            page.ShownList.Selection.Select(1);
+            TaggingControlRow row = Assert.IsType<TaggingControlRow>(page.SelectionBar.Child);
+            StackPanel actions = Assert.IsType<StackPanel>(row.Children[0]);
+            StackPanel selectionEnd = Assert.IsType<StackPanel>(row.Children[1]);
+
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+
+            Assert.True(page.SelectionBar.IsVisible);
+            Assert.True(selectionEnd.Bounds.Top >= actions.Bounds.Bottom,
+                $"Expected selection end group to wrap below actions at narrow width (actions={actions.Bounds}, end={selectionEnd.Bounds}).");
+            Assert.Equal(row.Bounds.Width, selectionEnd.Bounds.Right, precision: 1);
+            Assert.True(page.SelectionText.Bounds.Right <= page.SelectionClearButton.Bounds.Left);
+            Assert.Equal(selectionEnd.Bounds.Width, page.SelectionClearButton.Bounds.Right, precision: 1);
+
+            page.SelectionClearButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.False(page.SelectionBar.IsVisible);
+            Assert.Equal(0, page.SelectedCount);
+        }, width: 220);
+    }
+
+    [Fact]
+    public void PopulatedStampCanBePinnedAndUnusableStampStaysOffSelectionBar() => WithConfiguredPage((page, window, host, items) =>
+    {
+        string? savedLayouts = null;
+        ToolbarCustomization.Save = text => { savedLayouts = text; return Task.CompletedTask; };
+        Assert.Equal(Presence.Overflow, WorkViewPolicy.Resolve(TaggingPage.SelectionStampPolicyId, WorkView.Advanced));
+
+        // Add an untaggable Booru preview (allowed by a General content boundary, no local tag slot) and a group with an empty stamp.
+        BooruContentProfileStore rules = new(host.ProfileLeaseForTests);
+        using (ProfileAdmissionToken writer = host.ProfileLeaseForTests.Admission.EnterOrdinaryWriter())
+            rules.SaveAdmitted(new BooruContentSettings(BooruPostClaimRating.General, string.Empty, []), rules.Load().Revision, writer);
+        new BooruCatalogStore(host.ProfileDirectory, host.ProfileLeaseForTests).UpsertPost(
+            new BooruPostClaim("danbooru", "42", BooruPostClaimPresence.Rating, Rating: BooruPostClaimRating.General, RawRating: "g"),
+            DateTimeOffset.UnixEpoch);
+        TagQueueItem booruPreview = new(BooruMediaIdentity.Thread("42"), items[0].Directory, "asset-booru",
+            "f" + new string('b', 63), 256, "booru-42", "preview", null, null, null, "42", false, null, "preview-42.png",
+            SavedMediaKind.Image, TagQueueState.Open, DateTimeOffset.UnixEpoch.AddSeconds(10));
+        BooruComponentDispatcher.Wait(host.EnqueueTagQueueAsync([booruPreview]));
+        BooruComponentDispatcher.Wait(host.CreateTagQueueGroupAsync("EmptyStampGroup", [items[1].Key]));
+        page.Refresh();
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+
+        // Empty stamp: cannot pin, and even a forced Bar layout never puts an empty stamp onto the selection bar.
+        page.Stamp = new QuickTagStamp([]);
+        page.ShownList.Selection.Select(0);
+        Assert.False(page.StampPinButton.IsEnabled);
+        Assert.Equal(Texts.T("tagging.menu.reason.stampEmpty"), ToolTip.GetTip(page.StampPinButton));
+        Assert.False(page.SelectionStampButton.IsVisible);
+
+        ToolbarCustomization.Load(new ToolbarLayoutSetBuilder(TaggingPage.SelectionBarKey, TaggingPage.SelectionStampPolicyId).Format());
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(page.IsSelectionStampPinned);
+        Assert.False(page.SelectionStampButton.IsVisible);
+        Assert.True(page.StampPinButton.IsEnabled); // Still unpinnable while pinned with an empty stamp.
+        ToolbarCustomization.Load(string.Empty);
+        Dispatcher.UIThread.RunJobs();
+
+        // Populated stamp: still under Selection More by default until explicitly pinned.
+        BooruComponentDispatcher.Wait(host.DefinePrivateTagAsync("river"));
+        BooruComponentDispatcher.Wait(host.DefinePrivateTagAsync("forest"));
+        page.Stamp = new QuickTagStamp(["river", "forest"]);
+        Assert.True(page.StampPinButton.IsEnabled);
+        Assert.False(page.StampPinButton.IsChecked == true);
+        Assert.False(page.SelectionStampButton.IsVisible);
+        Assert.True(page.SelectionMenuModel()!.Entries.Single(entry => entry.Id == TaggingCommands.ApplyStamp).Available);
+
+        // Pin via the stamp popover toggle: persists through ToolbarCustomization and shows neutral direct action.
+        page.StampPinButton.IsChecked = true;
+        page.StampPinButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+
+        Assert.True(page.IsSelectionStampPinned);
+        Assert.False(string.IsNullOrEmpty(savedLayouts));
+        ToolbarItemChoice? choice = ToolbarCustomization.Current.For(TaggingPage.SelectionBarKey).Choice(TaggingPage.SelectionStampPolicyId);
+        Assert.NotNull(choice);
+        Assert.Equal(ToolbarPlacement.Bar, choice!.Placement);
+        Assert.True(choice.Pinned);
+        Assert.True(page.SelectionStampButton.IsEffectivelyVisible);
+        Assert.True(page.SelectionStampButton.IsEnabled);
+        Assert.False(page.SelectionStampButton.Classes.Contains("primary"));
+        Assert.Equal(Texts.T("media.selection.stampCount", "2"), page.SelectionStampButton.Content);
+        Assert.Equal(CommandCatalog.Get(TaggingCommands.ApplyStamp).Icon, IconButtons.KeyOf(page.SelectionStampButton));
+
+        // Clicking the pinned stamp applies its tags only to the displayed selection.
+        page.SelectionStampButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        BooruComponentDispatcher.WaitUntil(() =>
+        {
+            MediaLibraryUserData data = new(host.GetPublishedPrivateTagSnapshot().Snapshot, [], []);
+            return data.OwnTagCount(MediaTagSubjects.Of(items[0].ToLibraryEntry())) == 2;
+        }, "pinned stamp writes private tags to the selected row");
+        MediaLibraryUserData afterStamp = new(host.GetPublishedPrivateTagSnapshot().Snapshot, [], []);
+        Assert.Equal(2, afterStamp.OwnTagCount(MediaTagSubjects.Of(items[0].ToLibraryEntry())));
+        Assert.Equal(0, afterStamp.OwnTagCount(MediaTagSubjects.Of(items[1].ToLibraryEntry())));
+
+        // Reload round-trip preserves the pin state.
+        ToolbarCustomization.Load(string.Empty);
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(page.SelectionStampButton.IsVisible);
+        ToolbarCustomization.Load(savedLayouts);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(page.SelectionStampButton.IsEffectivelyVisible);
+
+        // Untaggable Booru preview keeps the pinned stamp hidden and disables Tag without primary accent.
+        int booruIndex = Enumerable.Range(0, page.Rows.Count).Single(i => page.Rows[i].Key == booruPreview.Key);
+        page.ShownList.SelectedItems!.Clear();
+        page.ShownList.SelectedIndex = booruIndex;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(1, page.SelectedCount);
+        Assert.False(page.SelectionStampButton.IsVisible);
+        Assert.False(page.SelectionTagButton.IsEnabled);
+        Assert.False(page.SelectionTagButton.Classes.Contains("primary"));
+        Assert.False(page.StartButton.Classes.Contains("primary"));
+
+        // Switching to a group whose stamp is empty hides the pinned stamp even for a taggable member.
+        TaggingGroupChoice emptyGroup = Assert.Single(page.GroupChoices, g => g.Label == "EmptyStampGroup");
+        page.GroupBox.SelectedItem = emptyGroup;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Single(page.Rows);
+        page.ShownList.SelectedIndex = 0;
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(page.SelectionStampButton.IsVisible);
+
+        // Returning to All restores the populated shared stamp; unpinning removes it cleanly.
+        page.GroupBox.SelectedItem = page.GroupChoices[0];
+        Dispatcher.UIThread.RunJobs();
+        page.ShownList.SelectedIndex = 0;
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(page.SelectionStampButton.IsEffectivelyVisible);
+
+        page.StampPinButton.IsChecked = false;
+        page.StampPinButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(page.IsSelectionStampPinned);
+        Assert.False(page.SelectionStampButton.IsVisible);
+    });
+
+    [Fact]
+    public void EmptyFilteredListGridAndGroupSwitchesKeepInvariantsAndCloseOpenMenus() => WithConfiguredPage((page, window, host, items) =>
+    {
+        // Filtered-empty state: Show all owns primary, Start loses primary.
+        page.Filter = TaggingQueueFilter.Skipped;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(TaggingEmptyKind.FilterNoHits, page.EmptyKind);
+        Assert.False(page.SelectionBar.IsVisible);
+        Assert.False(page.StartButton.Classes.Contains("primary"));
+        Assert.True(page.EmptyShowAllButton.Classes.Contains("primary"));
+
+        page.Filter = TaggingQueueFilter.All;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(TaggingEmptyKind.None, page.EmptyKind);
+        Assert.True(page.StartButton.Classes.Contains("primary"));
+
+        // Create a group holding only item 1 so switching groups drops item 0 from selection.
+        BooruComponentDispatcher.Wait(host.CreateTagQueueGroupAsync("FocusGroup", [items[1].Key]));
+        page.Refresh();
+        Dispatcher.UIThread.RunJobs();
+
+        // Select two items, open Selection More, then switch List -> Grid: selection and primary accent survive, stale menu closes.
+        page.ShownList.Selection.Select(0);
+        page.ShownList.Selection.Select(1);
+        window.UpdateLayout();
+        page.ShowSelectionMenu();
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(page.OpenSelectionMenu?.IsOpen);
+
+        page.RestoreViewMode(TaggingViewMode.Grid);
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+        Assert.Null(page.OpenSelectionMenu);
+        Assert.Equal(TaggingViewMode.Grid, page.ViewMode);
+        Assert.Equal(2, page.SelectedCount);
+        Assert.True(page.SelectionBar.IsVisible);
+        Assert.True(page.SelectionTagButton.Classes.Contains("primary"));
+        Assert.False(page.StartButton.Classes.Contains("primary"));
+
+        // Open menu in Grid, then switch back to List: selection survives and stale menu closes.
+        page.ShowSelectionMenu();
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(page.OpenSelectionMenu?.IsOpen);
+
+        page.RestoreViewMode(TaggingViewMode.List);
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+        Assert.Null(page.OpenSelectionMenu);
+        Assert.Equal(2, page.SelectedCount);
+        Assert.True(page.SelectionTagButton.Classes.Contains("primary"));
+
+        // Select only item 0 (outside FocusGroup), open Selection More, switch to FocusGroup: menu closes, selection clears, Start regains primary.
+        page.ShownList.SelectedIndex = 0;
+        Dispatcher.UIThread.RunJobs();
+        page.ShowSelectionMenu();
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(page.OpenSelectionMenu?.IsOpen);
+
+        TaggingGroupChoice group = Assert.Single(page.GroupChoices, choice => choice.Label == "FocusGroup");
+        page.GroupBox.SelectedItem = group;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Null(page.OpenSelectionMenu);
+        Assert.Equal(0, page.SelectedCount);
+        Assert.False(page.SelectionBar.IsVisible);
+        Assert.True(page.StartButton.Classes.Contains("primary"));
+
+        // Empty queue state: Add media owns primary, Start loses primary.
+        BooruComponentDispatcher.Wait(host.ClearTagQueueAsync());
+        page.Refresh();
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(TaggingEmptyKind.QueueEmpty, page.EmptyKind);
+        Assert.False(page.StartButton.Classes.Contains("primary"));
+        Assert.True(page.EmptyMediaButton.Classes.Contains("primary"));
+    });
+
+    [Fact]
+    public void DirectActionsUseDisplayedSelectionAndQueueRemovePreservesFiles() => WithConfiguredPage((page, window, host, items) =>
+    {
+        // Create actual files on disk backing the queued entries to verify queue removal never touches files.
+        string[] paths = items.Select(item => Path.Combine(item.Directory, item.Name)).ToArray();
+        Directory.CreateDirectory(items[0].Directory);
+        foreach (string path in paths) File.WriteAllBytes(path, [1, 2, 3, 4]);
+
+        // Direct "Mark as finished" acts only on the displayed selection (item 0), leaving item 1 open.
+        page.ShownList.SelectedIndex = 0;
+        window.UpdateLayout();
+        page.SelectionDoneButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        BooruComponentDispatcher.WaitUntil(() => page.Queue.Items.Single(i => i.Key == items[0].Key).State == TagQueueState.Done,
+            "SelectionDoneButton marks selected entry finished");
+        Assert.Equal(TagQueueState.Open, page.Queue.Items.Single(i => i.Key == items[1].Key).State);
+
+        // Key D in list focus marks the displayed selection (item 1) finished.
+        page.ShownList.SelectedIndex = 1;
+        window.UpdateLayout();
+        ListBoxItem secondRow = Assert.IsType<ListBoxItem>(page.ShownList.ContainerFromIndex(1));
+        secondRow.Focus();
+        KeyEventArgs doneKey = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.D, Source = secondRow };
+        secondRow.RaiseEvent(doneKey);
+        Assert.True(doneKey.Handled);
+        BooruComponentDispatcher.WaitUntil(() => page.Queue.Items.Single(i => i.Key == items[1].Key).State == TagQueueState.Done,
+            "D key marks selected entry finished");
+
+        // Selection menu "Remove from queue" removes only the displayed selection and preserves every file on disk.
+        page.ShownList.SelectedIndex = 0;
+        ContextMenuEntry removeEntry = page.SelectionMenuModel()!.Entries.Single(entry => entry.Id == TaggingCommands.Remove);
+        Assert.True(removeEntry.Available);
+        Assert.True(removeEntry.Dangerous);
+        removeEntry.Invoke!();
+        BooruComponentDispatcher.WaitUntil(() => !page.Queue.Contains(items[0].Key), "menu remove drops selected queue entry");
+        Assert.True(page.Queue.Contains(items[1].Key));
+        Assert.All(paths, path => Assert.True(File.Exists(path), path));
+
+        // Delete key in list focus removes the remaining selected queue entry and still leaves every file untouched.
+        page.ShownList.SelectedItems!.Clear();
+        page.ShownList.SelectedIndex = 0;
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+        ListBoxItem currentFirst = Assert.IsType<ListBoxItem>(page.ShownList.ContainerFromIndex(0));
+        TagQueueKey removedByKey = page.Rows[0].Key;
+        currentFirst.Focus();
+        KeyEventArgs deleteKey = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Delete, Source = currentFirst };
+        currentFirst.RaiseEvent(deleteKey);
+        Assert.True(deleteKey.Handled);
+        BooruComponentDispatcher.WaitUntil(() => !page.Queue.Contains(removedByKey), "Delete key removes selected queue entry");
+        Assert.All(paths, path => Assert.True(File.Exists(path), path));
+
+        // macOS shortcut contract: Cmd+Backspace removes from queue in "tagging" context only, ignores TextBox, and stays distinct from Trash.
+        EffectiveShortcutBindings mac = EffectiveShortcutBindings.Build(new ShortcutBindingsSection(), ShortcutPlatform.MacOS);
+        KeyEventArgs cmdBackspaceOnList = new() { Key = Key.Back, KeyModifiers = KeyModifiers.Meta, Source = currentFirst };
+        KeyEventArgs cmdBackspaceInText = new() { Key = Key.Back, KeyModifiers = KeyModifiers.Meta, Source = new TextBox() };
+        Assert.True(mac.Matches(cmdBackspaceOnList, TaggingCommands.Remove, "tagging"));
+        Assert.False(mac.Matches(cmdBackspaceInText, TaggingCommands.Remove, "tagging"));
+        Assert.False(mac.Matches(cmdBackspaceOnList, TaggingCommands.Remove, "archive"));
+        Assert.False(mac.Matches(cmdBackspaceOnList, CommandCatalog.MoveMediaToTrash, "tagging"));
+    });
+
+    [Theory]
+    [InlineData("en")]
+    [InlineData("de")]
+    public void Responsive800To1280To1920RoundTripKeepsHeaderAndSelectionBarStable(string language) => WithConfiguredPage((page, window, _, _) =>
     {
         Texts.SetLanguage(language);
         Dispatcher.UIThread.RunJobs();
+
         page.ShownList.Selection.Select(0);
         page.ShownList.Selection.Select(1);
-        TaggingControlRow row = Assert.IsType<TaggingControlRow>(page.SelectionBar.Child);
-        StackPanel actions = Assert.IsType<StackPanel>(row.Children[0]);
-        StackPanel selectionEnd = Assert.IsType<StackPanel>(row.Children[1]);
+        TaggingControlRow selectionRow = Assert.IsType<TaggingControlRow>(page.SelectionBar.Child);
+        StackPanel actions = Assert.IsType<StackPanel>(selectionRow.Children[0]);
+        StackPanel selectionEnd = Assert.IsType<StackPanel>(selectionRow.Children[1]);
 
-        window.UpdateLayout();
-        Dispatcher.UIThread.RunJobs();
-        window.UpdateLayout();
+        // 800: Start + Progress stay together on one row; Group + Filter sit together below them.
+        BooruReviewTestPlatform.Resize(window, 800);
+        Rect start800 = BoundsIn(page.StartButton, page.Header);
+        Rect progress800 = BoundsIn(page.ProgressText, page.Header);
+        Rect group800 = BoundsIn(page.GroupBox, page.Header);
+        Rect filter800 = BoundsIn(page.FilterBox, page.Header);
+        double headerHeight800 = page.Header.Bounds.Height;
+        Assert.True(Math.Abs(start800.Center.Y - progress800.Center.Y) <= 4, $"{language}/800 start={start800}, progress={progress800}");
+        Assert.True(start800.Right < progress800.Left, $"{language}/800 start={start800}, progress={progress800}");
+        Assert.True(group800.Top >= start800.Bottom - 1, $"{language}/800 start={start800}, group={group800}");
+        Assert.True(filter800.Top >= start800.Bottom - 1, $"{language}/800 start={start800}, filter={filter800}");
+        Assert.True(Math.Abs(group800.Center.Y - filter800.Center.Y) <= 4, $"{language}/800 group={group800}, filter={filter800}");
+        Assert.True(group800.Right < filter800.Left, $"{language}/800 group={group800}, filter={filter800}");
+        Assert.True(actions.Bounds.Right <= selectionEnd.Bounds.Left);
 
-        Assert.True(page.SelectionBar.IsVisible);
-        Assert.True(selectionEnd.Bounds.Top >= actions.Bounds.Bottom,
-            $"Expected selection end group to wrap below actions at narrow width (actions={actions.Bounds}, end={selectionEnd.Bounds}).");
-        Assert.Equal(row.Bounds.Width, selectionEnd.Bounds.Right, precision: 1);
-        Assert.True(page.SelectionText.Bounds.Right <= page.SelectionClearButton.Bounds.Left);
-        Assert.Equal(selectionEnd.Bounds.Width, page.SelectionClearButton.Bounds.Right, precision: 1);
+        // 1280: Both Group and Filter remain fully legible side-by-side with full minimum widths.
+        BooruReviewTestPlatform.Resize(window, 1280);
+        Rect group1280 = BoundsIn(page.GroupBox, page.Header);
+        Rect filter1280 = BoundsIn(page.FilterBox, page.Header);
+        Assert.True(page.GroupBox.IsEffectivelyVisible && page.FilterBox.IsEffectivelyVisible);
+        Assert.True(Math.Abs(group1280.Center.Y - filter1280.Center.Y) <= 4);
+        Assert.True(group1280.Right < filter1280.Left);
+        Assert.True(group1280.Width >= TaggingHeaderSettings.GroupMinWidth - 1, $"{language}/1280 group={group1280}");
+        Assert.True(filter1280.Width >= TaggingHeaderSettings.FilterMinWidth - 1, $"{language}/1280 filter={filter1280}");
+        Assert.True(actions.Bounds.Right <= selectionEnd.Bounds.Left);
 
-        page.SelectionClearButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Assert.False(page.SelectionBar.IsVisible);
-        Assert.Equal(0, page.SelectedCount);
-    }, width: 220);
+        // 1920: Single-row header layout with Start, Progress, Group and Filter aligned on one line.
+        BooruReviewTestPlatform.Resize(window, 1920);
+        Rect start1920 = BoundsIn(page.StartButton, page.Header);
+        Rect progress1920 = BoundsIn(page.ProgressText, page.Header);
+        Rect group1920 = BoundsIn(page.GroupBox, page.Header);
+        Rect filter1920 = BoundsIn(page.FilterBox, page.Header);
+        Assert.True(Math.Abs(start1920.Center.Y - group1920.Center.Y) <= 6, $"{language}/1920 start={start1920}, group={group1920}");
+        Assert.True(Math.Abs(start1920.Center.Y - filter1920.Center.Y) <= 6, $"{language}/1920 start={start1920}, filter={filter1920}");
+        Assert.True(progress1920.Right < group1920.Left, $"{language}/1920 progress={progress1920}, group={group1920}");
+        Assert.True(actions.Bounds.Right <= selectionEnd.Bounds.Left);
 
-    private static string CommandLabel(string id) => MeowChan.Desktop.Commands.CommandCatalog.Label(id);
+        // Return 1920 -> 800: reproduces the exact initial 800 arrangement.
+        BooruReviewTestPlatform.Resize(window, 800);
+        Rect startReturn = BoundsIn(page.StartButton, page.Header);
+        Rect groupReturn = BoundsIn(page.GroupBox, page.Header);
+        Rect filterReturn = BoundsIn(page.FilterBox, page.Header);
+        Assert.Equal(headerHeight800, page.Header.Bounds.Height, precision: 1);
+        Assert.Equal(start800.Top, startReturn.Top, precision: 1);
+        Assert.Equal(group800.Top, groupReturn.Top, precision: 1);
+        Assert.Equal(filter800.Top, filterReturn.Top, precision: 1);
+        Assert.True(actions.Bounds.Right <= selectionEnd.Bounds.Left);
+        Assert.Equal(selectionRow.Bounds.Width, selectionEnd.Bounds.Right, precision: 1);
+    }, width: 800);
+
+    [Fact]
+    public void EveryUsedLocalizationKeyExistsInAllTwelveLanguages()
+    {
+        using IDisposable state = PreserveGlobalState();
+        Texts.Initialize();
+        string[] languages = ["en", "de", .. Texts.BundledPackCodes()];
+        Assert.Equal(12, languages.Distinct(StringComparer.Ordinal).Count());
+        string[] keys =
+        [
+            "tagging.page.title", "tagging.page.selection.name", "tagging.page.selection.applyStamp",
+            "tagging.page.selection.skip", "tagging.page.selection.reopen", "tagging.page.suggestions.open",
+            "tagging.menu.reason.stampEmpty", "tagging.menu.reason.noTagging", "tagging.menu.reason.notReady",
+            "media.selection.count", "media.selection.stampCount", "media.selection.clear", "media.selection.exportScope",
+            "toolbar.customize.onBar", "toolbar.customize.pinnedTip", "workview.more", "workview.moreCount", "action.close"
+        ];
+        foreach (string language in languages)
+        {
+            Texts.SetLanguage(language);
+            foreach (string key in keys)
+                Assert.False(string.IsNullOrWhiteSpace(Texts.Own(key)), language + " · " + key);
+        }
+    }
+
+    private static void WithConfiguredPage(Action<TaggingPage, Window, DesktopSessionHost, TagQueueItem[]> check,
+        int itemCount = 3, int width = 1100) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable state = PreserveGlobalState();
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory profile = new();
+        string mediaDir = Path.Combine(profile.Path, "media");
+        Directory.CreateDirectory(mediaDir);
+        new Config { AutomaticUpdateChecks = false, SaveUrlsOnExit = false, DownloadPath = mediaDir }.SaveConfig(profile.Path);
+        DesktopSessionHost host = new(profile.Path, []);
+        TaggingPage? page = null;
+        Window window = new() { Width = width, Height = 640 };
+        try
+        {
+            BooruComponentDispatcher.Wait(host.StartAsync());
+            TagQueueItem[] items = Enumerable.Range(1, itemCount).Select(index => new TagQueueItem(
+                new ResourceId("4chan", "g", "123"), mediaDir, "asset-" + index,
+                (index % 16).ToString("x") + new string('a', 63), 100 + index, "media-" + index, "original",
+                null, null, null, null, false, $"file-{index}.png", $"file-{index}.png",
+                SavedMediaKind.Image, TagQueueState.Open, DateTimeOffset.UnixEpoch.AddSeconds(index))).ToArray();
+            BooruComponentDispatcher.Wait(host.EnqueueTagQueueAsync(items));
+            if (itemCount >= 3)
+                BooruComponentDispatcher.Wait(host.SetTagQueueStatesAsync([KeyValuePair.Create(items[2].Key, TagQueueState.Done)]));
+
+            page = new TaggingPage(host)
+            {
+                TagServices = host.SelectionTagServices(),
+                StartTagging = _ => Task.CompletedTask,
+                AddRequested = () => { },
+                FindSimilar = _ => Task.CompletedTask,
+                ReadUserData = () => new(host.GetPublishedPrivateTagSnapshot().Snapshot, host.GetFavorites(), host.GetMediaRatings())
+            };
+            window.Content = page;
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            BooruComponentDispatcher.Wait(page.ActivateAsync());
+            page.Filter = TaggingQueueFilter.All;
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Assert.Equal(itemCount, page.Rows.Count);
+            check(page, window, host, items);
+        }
+        finally
+        {
+            window.Close();
+            page?.End();
+            BooruComponentDispatcher.Wait(host.DisposeAsync().AsTask());
+        }
+    });
+
+    private static IDisposable PreserveGlobalState()
+    {
+        string previousLanguage = Texts.Language;
+        string previousLayouts = ToolbarCustomization.Current.Format();
+        Func<string, Task>? previousSave = ToolbarCustomization.Save;
+        ToolbarCustomization.Save = null;
+        ToolbarCustomization.Load(string.Empty);
+        return new StateScope(previousLanguage, previousLayouts, previousSave);
+    }
+
+    private sealed class StateScope(string language, string layouts, Func<string, Task>? save) : IDisposable
+    {
+        public void Dispose()
+        {
+            ToolbarCustomization.Save = null;
+            ToolbarCustomization.Load(layouts);
+            ToolbarCustomization.Save = save;
+            Texts.SetLanguage(language);
+        }
+    }
+
+    private sealed class ToolbarLayoutSetBuilder(string barKey, string itemId)
+    {
+        internal string Format() => ToolbarLayoutSet.Empty.With(barKey,
+            new ToolbarLayout(ToolbarLabels.Text, [], [new ToolbarItemChoice(itemId, ToolbarPlacement.Bar, Pinned: true)])).Format();
+    }
+
+    private static Rect BoundsIn(Control control, Control ancestor) =>
+        new(control.TranslatePoint(default, ancestor)!.Value, control.Bounds.Size);
+
+    private static string CommandLabel(string id) => CommandCatalog.Label(id);
 }
