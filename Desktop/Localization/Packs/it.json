@@ -7734,7 +7734,7 @@
     "settings.bottomDock.defaultHeight": "Altezza predefinita del pannello inferiore (px)",
     "settings.bottomDock.defaultHeightHint": "Altezza del pannello a metà dopo Invio, un doppio clic sulla maniglia o in un nuovo profilo. Predefinita {0}, da {1} a {2}; almeno l’altezza minima.",
     "settings.bottomDock.maxHeightPercent": "Altezza massima del pannello inferiore (%)",
-    "settings.bottomDock.maxHeightPercentHint": "La quota massima dell’altezza del contenuto che il pannello può occupare; l’area principale conserva sempre almeno 240 px. Predefinita {0}, da {1} a {2}.",
+    "settings.bottomDock.maxHeightPercentHint": "La quota massima dell’altezza del contenuto che il pannello può occupare; l’area principale conserva sempre l’altezza minima configurata. Predefinita {0}, da {1} a {2}.",
     "settings.bottomDock.minHeight": "Altezza minima del pannello inferiore (px)",
     "settings.bottomDock.minHeightHint": "L’altezza più piccola del pannello a metà. Trascinare sotto la metà comprime il pannello nella sua barra. Predefinita {0}, da {1} a {2}.",
     "media.fact.sha256": "SHA-256",

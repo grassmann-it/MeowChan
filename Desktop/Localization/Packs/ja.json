@@ -7593,7 +7593,7 @@
     "settings.bottomDock.defaultHeight": "下部ドックの既定の高さ（px）",
     "settings.bottomDock.defaultHeightHint": "Enter、ハンドルのダブルクリック、または新しいプロファイルで開いたときの、半分のサイズのドックの高さ。既定 {0}、{1}～{2}。最小の高さ以上にしてください。",
     "settings.bottomDock.maxHeightPercent": "下部ドックの最大の高さ（%）",
-    "settings.bottomDock.maxHeightPercentHint": "ドックが占有できるコンテンツ領域の高さの最大割合です。メイン領域は常に最低 240 px を確保します。既定 {0}、{1}～{2}。",
+    "settings.bottomDock.maxHeightPercentHint": "ドックが占有できるコンテンツ領域の高さの最大割合です。メイン領域は常に設定された最小高さを確保します。既定 {0}、{1}～{2}。",
     "settings.bottomDock.minHeight": "下部ドックの最小の高さ（px）",
     "settings.bottomDock.minHeightHint": "半分のサイズのドックの最も小さい高さです。半分未満までドラッグすると、ドックはレールに折りたたまれます。既定 {0}、{1}～{2}。",
     "media.fact.sha256": "SHA-256",

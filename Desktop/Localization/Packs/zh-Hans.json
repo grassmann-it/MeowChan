@@ -7593,7 +7593,7 @@
     "settings.bottomDock.defaultHeight": "底部停靠栏默认高度（像素）",
     "settings.bottomDock.defaultHeightHint": "按回车、双击拖动条或在新配置文件中打开时，半高停靠栏的高度。默认 {0}，范围 {1}～{2}；不得低于最小高度。",
     "settings.bottomDock.maxHeightPercent": "底部停靠栏最大高度（%）",
-    "settings.bottomDock.maxHeightPercentHint": "停靠栏可占内容高度的最大比例；主区域始终至少保留 240 像素。默认 {0}，范围 {1}～{2}。",
+    "settings.bottomDock.maxHeightPercentHint": "停靠栏可占内容高度的最大比例；主区域始终保留已配置的最小高度。默认 {0}，范围 {1}～{2}。",
     "settings.bottomDock.minHeight": "底部停靠栏最小高度（像素）",
     "settings.bottomDock.minHeightHint": "半高停靠栏的最小高度。拖动到低于其一半时，停靠栏会收起为窄栏。默认 {0}，范围 {1}～{2}。",
     "media.fact.sha256": "SHA-256",

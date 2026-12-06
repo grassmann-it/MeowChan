@@ -2,8 +2,8 @@ namespace MeowChan.Desktop.Localization;
 
 /// <summary>
 /// Texts of the reusable bottom dock host and its tab strip (BD-01): accessible region names,
-/// rail/half/full/close state actions and resize grip guidance; and of its three limits on the
-/// settings page (BD-02).
+/// rail/half/full/close state actions and resize grip guidance; its limits on the settings page
+/// (BD-02); and the gallery bottom dock tabs, settings, hints and empty states (BD-08).
 /// </summary>
 internal static class BottomDockCatalog
 {
@@ -47,8 +47,8 @@ internal static class BottomDockCatalog
         ("settings.bottomDock.minHeightHint", "The smallest height of the half-size dock. Dragging below half of it collapses the dock onto its rail. Default {0}, from {1} to {2}.",
             "Die kleinste Höhe des halben Docks. Ziehen unter die Hälfte klappt das Dock auf die Schiene. Standard {0}, von {1} bis {2}."),
         ("settings.bottomDock.maxHeightPercent", "Maximum height of the bottom dock (%)", "Maximalhöhe des unteren Docks (%)"),
-        ("settings.bottomDock.maxHeightPercentHint", "The largest share of the content height the dock may take; the main area always keeps at least 240 px. Default {0}, from {1} to {2}.",
-            "Der größte Anteil der Inhaltshöhe, den das Dock einnehmen darf; die Hauptfläche behält immer mindestens 240 px. Standard {0}, von {1} bis {2}."),
+        ("settings.bottomDock.maxHeightPercentHint", "The largest share of the content height the dock may take; the main area always keeps its configured minimum height. Default {0}, from {1} to {2}.",
+            "Der größte Anteil der Inhaltshöhe, den das Dock einnehmen darf; die Hauptfläche behält immer ihre konfigurierte Mindesthöhe. Standard {0}, von {1} bis {2}."),
         ("settings.bottomDock.defaultBelowMinimum", "The default height ({0}) must be at least the minimum height ({1}).", "Die Standardhöhe ({0}) muss mindestens der Mindesthöhe ({1}) entsprechen."),
         // BD-08: gallery dock states and the minimum height kept for the picture.
         ("bottomDock.gallery.media.empty", "There are no other media items to show in the filmstrip.",

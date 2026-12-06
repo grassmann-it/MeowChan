@@ -143,6 +143,21 @@ internal static partial class SmokeScenarios
             // The busiest bar by default (Advanced, window minimum 760); MEOWCHAN_GALLERY_NARROW_VIEW=Barebones reaches the 640 dip window of the compact density.
             Configure = config => { config.WorkspaceMode = Environment.GetEnvironmentVariable("MEOWCHAN_GALLERY_NARROW_VIEW") ?? "Advanced"; config.DownloadsPaused = true; config.SaveUrlsOnExit = false; }
         },
+        ["gallery-bottom-dock-geometry"] = new(SmokeStage.Ready, mainWindow => GalleryBottomDockGeometryChecks.RunAsync(mainWindow))
+        {
+            Seed = GalleryBottomDockGeometryChecks.SeedAsync,
+            Configure = config => { config.WorkspaceMode = "Advanced"; config.DownloadsPaused = true; config.SaveUrlsOnExit = false; }
+        },
+        ["gallery-bottom-dock-video"] = new(SmokeStage.Ready, mainWindow => GalleryBottomDockVideoChecks.RunAsync(mainWindow))
+        {
+            Seed = GalleryBottomDockVideoChecks.SeedAsync,
+            Configure = config => { config.WorkspaceMode = "Advanced"; config.DownloadsPaused = true; config.SaveUrlsOnExit = false; }
+        },
+        ["gallery-bottom-dock-scale"] = new(SmokeStage.Ready, mainWindow => GalleryBottomDockScaleChecks.RunAsync(mainWindow))
+        {
+            Seed = GalleryBottomDockScaleChecks.SeedAsync,
+            Configure = config => { config.WorkspaceMode = "Advanced"; config.DownloadsPaused = true; config.SaveUrlsOnExit = false; }
+        },
         ["theme-colors"] = new(SmokeStage.Ready, mainWindow => ThemeColorsChecks.RunAsync(mainWindow)),
         ["theme-palettes"] = new(SmokeStage.Ready, ThemePresetChecks.RunAsync)
         {

@@ -7734,7 +7734,7 @@
     "settings.bottomDock.defaultHeight": "Altura padrão do painel inferior (px)",
     "settings.bottomDock.defaultHeightHint": "Altura do painel no tamanho metade após Enter, um clique duplo na alça ou em um perfil novo. Padrão {0}, de {1} a {2}; pelo menos a altura mínima.",
     "settings.bottomDock.maxHeightPercent": "Altura máxima do painel inferior (%)",
-    "settings.bottomDock.maxHeightPercentHint": "A maior fatia da altura do conteúdo que o painel pode ocupar; a área principal sempre mantém pelo menos 240 px. Padrão {0}, de {1} a {2}.",
+    "settings.bottomDock.maxHeightPercentHint": "A maior fatia da altura do conteúdo que o painel pode ocupar; a área principal sempre mantém sua altura mínima configurada. Padrão {0}, de {1} a {2}.",
     "settings.bottomDock.minHeight": "Altura mínima do painel inferior (px)",
     "settings.bottomDock.minHeightHint": "A menor altura do painel no tamanho metade. Arrastar abaixo da metade recolhe o painel para a barra. Padrão {0}, de {1} a {2}.",
     "media.fact.sha256": "SHA-256",

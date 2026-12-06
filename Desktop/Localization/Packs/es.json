@@ -7728,7 +7728,7 @@
     "settings.bottomDock.defaultHeight": "Altura predeterminada del panel inferior (px)",
     "settings.bottomDock.defaultHeightHint": "Altura del panel a media escala tras pulsar Intro, hacer doble clic en el tirador o en un perfil nuevo. Valor predeterminado {0}, de {1} a {2}; al menos la altura mínima.",
     "settings.bottomDock.maxHeightPercent": "Altura máxima del panel inferior (%)",
-    "settings.bottomDock.maxHeightPercentHint": "La mayor parte de la altura del contenido que puede ocupar el panel; el área principal siempre conserva al menos 240 px. Valor predeterminado {0}, de {1} a {2}.",
+    "settings.bottomDock.maxHeightPercentHint": "La mayor parte de la altura del contenido que puede ocupar el panel; el área principal siempre conserva su altura mínima configurada. Valor predeterminado {0}, de {1} a {2}.",
     "settings.bottomDock.minHeight": "Altura mínima del panel inferior (px)",
     "settings.bottomDock.minHeightHint": "La altura más pequeña del panel a media escala. Arrastrar por debajo de la mitad lo contrae a su barra. Valor predeterminado {0}, de {1} a {2}.",
     "media.fact.sha256": "SHA-256",

@@ -7800,7 +7800,7 @@
     "settings.bottomDock.defaultHeight": "Výchozí výška spodního doku (px)",
     "settings.bottomDock.defaultHeightHint": "Výška doku v poloviční velikosti po Enteru, dvojkliku na úchop nebo v novém profilu. Výchozí {0}, od {1} do {2}; nejméně minimální výška.",
     "settings.bottomDock.maxHeightPercent": "Maximální výška spodního doku (%)",
-    "settings.bottomDock.maxHeightPercentHint": "Největší podíl výšky obsahu, který může dok zabrat; hlavní oblast si vždy ponechá nejméně 240 px. Výchozí {0}, od {1} do {2}.",
+    "settings.bottomDock.maxHeightPercentHint": "Největší podíl výšky obsahu, který může dok zabrat; hlavní oblast si vždy ponechá nastavenou minimální výšku. Výchozí {0}, od {1} do {2}.",
     "settings.bottomDock.minHeight": "Minimální výška spodního doku (px)",
     "settings.bottomDock.minHeightHint": "Nejmenší výška doku v poloviční velikosti. Tažení pod polovinu sbalí dok do lišty. Výchozí {0}, od {1} do {2}.",
     "media.fact.sha256": "SHA-256",

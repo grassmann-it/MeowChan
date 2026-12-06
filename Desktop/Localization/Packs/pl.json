@@ -7800,7 +7800,7 @@
     "settings.bottomDock.defaultHeight": "Domyślna wysokość dolnego doku (px)",
     "settings.bottomDock.defaultHeightHint": "Wysokość doku w połowie rozmiaru po Enter, dwukliku uchwytu lub w nowym profilu. Domyślnie {0}, od {1} do {2}; co najmniej wysokość minimalna.",
     "settings.bottomDock.maxHeightPercent": "Maksymalna wysokość dolnego doku (%)",
-    "settings.bottomDock.maxHeightPercentHint": "Największy udział wysokości zawartości, jaki może zająć dok; obszar główny zawsze zachowuje co najmniej 240 px. Domyślnie {0}, od {1} do {2}.",
+    "settings.bottomDock.maxHeightPercentHint": "Największy udział wysokości zawartości, jaki może zająć dok; obszar główny zawsze zachowuje skonfigurowaną minimalną wysokość. Domyślnie {0}, od {1} do {2}.",
     "settings.bottomDock.minHeight": "Minimalna wysokość dolnego doku (px)",
     "settings.bottomDock.minHeightHint": "Najmniejsza wysokość doku w połowie rozmiaru. Przeciągnięcie poniżej połowy zwija dok do paska. Domyślnie {0}, od {1} do {2}.",
     "media.fact.sha256": "SHA-256",

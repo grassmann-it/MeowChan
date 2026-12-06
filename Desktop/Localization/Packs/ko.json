@@ -7593,7 +7593,7 @@
     "settings.bottomDock.defaultHeight": "하단 도크 기본 높이(px)",
     "settings.bottomDock.defaultHeightHint": "Enter, 손잡이 두 번 클릭 또는 새 프로필에서 열 때 반 크기 도크의 높이입니다. 기본 {0}, {1}~{2}; 최소 높이 이상이어야 합니다.",
     "settings.bottomDock.maxHeightPercent": "하단 도크 최대 높이(%)",
-    "settings.bottomDock.maxHeightPercentHint": "도크가 차지할 수 있는 콘텐츠 높이의 최대 비율입니다. 기본 영역은 항상 240 px 이상을 유지합니다. 기본 {0}, {1}~{2}.",
+    "settings.bottomDock.maxHeightPercentHint": "도크가 차지할 수 있는 콘텐츠 높이의 최대 비율입니다. 기본 영역은 항상 설정된 최소 높이를 유지합니다. 기본 {0}, {1}~{2}.",
     "settings.bottomDock.minHeight": "하단 도크 최소 높이(px)",
     "settings.bottomDock.minHeightHint": "반 크기 도크의 가장 작은 높이입니다. 절반 아래로 끌면 도크가 레일로 접힙니다. 기본 {0}, {1}~{2}.",
     "media.fact.sha256": "SHA-256",

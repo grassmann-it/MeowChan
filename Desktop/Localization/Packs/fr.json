@@ -7728,7 +7728,7 @@
     "settings.bottomDock.defaultHeight": "Hauteur par défaut du panneau inférieur (px)",
     "settings.bottomDock.defaultHeightHint": "Hauteur du panneau à demi-taille après Entrée, un double-clic sur la poignée ou dans un nouveau profil. Par défaut {0}, de {1} à {2} ; au moins la hauteur minimale.",
     "settings.bottomDock.maxHeightPercent": "Hauteur maximale du panneau inférieur (%)",
-    "settings.bottomDock.maxHeightPercentHint": "La plus grande part de la hauteur du contenu que le panneau peut occuper ; la zone principale garde toujours au moins 240 px. Par défaut {0}, de {1} à {2}.",
+    "settings.bottomDock.maxHeightPercentHint": "La plus grande part de la hauteur du contenu que le panneau peut occuper ; la zone principale garde toujours sa hauteur minimale configurée. Par défaut {0}, de {1} à {2}.",
     "settings.bottomDock.minHeight": "Hauteur minimale du panneau inférieur (px)",
     "settings.bottomDock.minHeightHint": "La plus petite hauteur du panneau à demi-taille. Glisser en dessous de la moitié replie le panneau sur sa barre. Par défaut {0}, de {1} à {2}.",
     "media.fact.sha256": "SHA-256",
