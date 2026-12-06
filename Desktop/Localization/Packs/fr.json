@@ -7639,6 +7639,12 @@
     "budgets.mediaConflictsPageSize": "Alternatives de médias : entrées par page",
     "budgets.mediaConflictsPageSizeHint": "Nombre d’alternatives de médias enregistrées (conflits) que la fenêtre charge par page. Les grandes pages chargent plus de lignes à la fois. Par défaut : {0}. Plage : {1}–{2}.",
     "budgets.archiveLocalFileCheckPageSize": "Vérification locale des fichiers : constats par page",
-    "budgets.archiveLocalFileCheckPageSizeHint": "Nombre de constats de la vérification locale des fichiers d’archive listés par page. Par défaut : {0}. Plage : {1}–{2}."
+    "budgets.archiveLocalFileCheckPageSizeHint": "Nombre de constats de la vérification locale des fichiers d’archive listés par page. Par défaut : {0}. Plage : {1}–{2}.",
+    "settings.videoSeekShortSeconds": "Saut court dans la vidéo",
+    "settings.videoSeekShortSecondsHint": "Nombre de secondes dont les commandes de saut court reculent et avancent dans une vidéo de la galerie. Les touches peuvent être modifiées dans la fenêtre des raccourcis. Par défaut {0}, de {1} à {2}.",
+    "settings.videoSeekFarSeconds": "Saut long dans la vidéo",
+    "settings.videoSeekFarSecondsHint": "Nombre de secondes dont les commandes de saut long reculent et avancent dans une vidéo de la galerie. Les touches peuvent être modifiées dans la fenêtre des raccourcis. Par défaut {0}, de {1} à {2}.",
+    "settings.videoVolumeWheelStep": "Pas de volume de la molette",
+    "settings.videoVolumeWheelStepHint": "De combien de pour cent un cran de la molette de la souris sur le haut-parleur d'une vidéo modifie le volume. Par défaut {0}, de {1} à {2}."
   }
 }

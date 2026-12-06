@@ -7713,6 +7713,12 @@
     "budgets.mediaConflictsPageSize": "Alternatywy mediów: wpisów na stronę",
     "budgets.mediaConflictsPageSizeHint": "Ile zapisanych alternatyw mediów (konfliktów) ładuje okno na jedną stronę. Większe strony ładują więcej wierszy jednocześnie. Domyślnie: {0}. Zakres: {1}–{2}.",
     "budgets.archiveLocalFileCheckPageSize": "Lokalne sprawdzanie plików: wyników na stronę",
-    "budgets.archiveLocalFileCheckPageSizeHint": "Ile wyników lokalnego sprawdzania plików archiwum wypisuje się na jedną stronę. Domyślnie: {0}. Zakres: {1}–{2}."
+    "budgets.archiveLocalFileCheckPageSizeHint": "Ile wyników lokalnego sprawdzania plików archiwum wypisuje się na jedną stronę. Domyślnie: {0}. Zakres: {1}–{2}.",
+    "settings.videoSeekShortSeconds": "Krótki skok w wideo",
+    "settings.videoSeekShortSecondsHint": "O ile sekund polecenia krótkiego skoku cofają i przewijają do przodu wideo w galerii. Klawisze można zmienić w oknie skrótów. Domyślnie {0}, od {1} do {2}.",
+    "settings.videoSeekFarSeconds": "Długi skok w wideo",
+    "settings.videoSeekFarSecondsHint": "O ile sekund polecenia długiego skoku cofają i przewijają do przodu wideo w galerii. Klawisze można zmienić w oknie skrótów. Domyślnie {0}, od {1} do {2}.",
+    "settings.videoVolumeWheelStep": "Krok głośności kółka myszy",
+    "settings.videoVolumeWheelStepHint": "O ile procent jedno kliknięcie kółka myszy nad głośnikiem wideo zmienia głośność. Domyślnie {0}, od {1} do {2}."
   }
 }

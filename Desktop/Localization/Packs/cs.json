@@ -7713,6 +7713,12 @@
     "budgets.mediaConflictsPageSize": "Alternativy médií: záznamů na stránku",
     "budgets.mediaConflictsPageSizeHint": "Kolik uložených alternativ médií (konfliktů) načte dialog na jednu stránku. Větší stránky načítají více řádků najednou. Výchozí: {0}. Rozsah: {1}–{2}.",
     "budgets.archiveLocalFileCheckPageSize": "Místní kontrola souborů: zjištění na stránku",
-    "budgets.archiveLocalFileCheckPageSizeHint": "Kolik zjištění místní kontroly archivovaných souborů se vypíše na jednu stránku. Výchozí: {0}. Rozsah: {1}–{2}."
+    "budgets.archiveLocalFileCheckPageSizeHint": "Kolik zjištění místní kontroly archivovaných souborů se vypíše na jednu stránku. Výchozí: {0}. Rozsah: {1}–{2}.",
+    "settings.videoSeekShortSeconds": "Krátký skok ve videu",
+    "settings.videoSeekShortSecondsHint": "O kolik sekund příkazy krátkého skoku posunou video zpět a vpřed ve videu v galerii. Klávesy lze změnit v okně zkratek. Výchozí {0}, od {1} do {2}.",
+    "settings.videoSeekFarSeconds": "Dlouhý skok ve videu",
+    "settings.videoSeekFarSecondsHint": "O kolik sekund příkazy dlouhého skoku posunou video zpět a vpřed ve videu v galerii. Klávesy lze změnit v okně zkratek. Výchozí {0}, od {1} do {2}.",
+    "settings.videoVolumeWheelStep": "Krok hlasitosti kolečkem myši",
+    "settings.videoVolumeWheelStepHint": "O kolik procent změní hlasitost jedno cvaknutí kolečka myši nad reproduktorem videa. Výchozí {0}, od {1} do {2}."
   }
 }

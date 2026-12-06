@@ -1520,6 +1520,7 @@ namespace MeowChan
             NormalizeBooruTabs();
             SlashTagSuggestionCount = Math.Clamp(SlashTagSuggestionCount, SlashTagSuggestionCountMinimum, SlashTagSuggestionCountMaximum);
             GalleryVideoSeekStepSeconds = Math.Clamp(GalleryVideoSeekStepSeconds, GalleryVideoSeekStepSecondsMinimum, GalleryVideoSeekStepSecondsMaximum);
+            ClampVideoStepLimits();
             // A hand-edited file or a newer version with another range must not make the whole profile invalid (Validate throws): clamp like the seek step.
             MediaBadgeCollapseBelow = Math.Clamp(MediaBadgeCollapseBelow, MediaBadgeCollapseBelowMinimum, MediaBadgeCollapseBelowMaximum);
             MediaBadgeHideBelow = Math.Clamp(MediaBadgeHideBelow, MediaBadgeHideBelowMinimum, MediaBadgeHideBelowMaximum);
@@ -2478,6 +2479,7 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(GalleryFilmstripPreload), "GalleryFilmstripPreload is outside its supported range (" + GalleryFilmstripPreloadMinimum + " to " + GalleryFilmstripPreloadMaximum + ").");
             if (GalleryVideoSeekStepSeconds is < GalleryVideoSeekStepSecondsMinimum or > GalleryVideoSeekStepSecondsMaximum)
                 throw new ArgumentOutOfRangeException(nameof(GalleryVideoSeekStepSeconds), "GalleryVideoSeekStepSeconds is outside its supported range (" + GalleryVideoSeekStepSecondsMinimum + " to " + GalleryVideoSeekStepSecondsMaximum + ").");
+            ValidateVideoStepLimits();
             if (MediaBadgeCollapseBelow is < MediaBadgeCollapseBelowMinimum or > MediaBadgeCollapseBelowMaximum)
                 throw new ArgumentOutOfRangeException(nameof(MediaBadgeCollapseBelow), "MediaBadgeCollapseBelow is outside its supported range (" + MediaBadgeCollapseBelowMinimum + " to " + MediaBadgeCollapseBelowMaximum + ").");
             if (MediaBadgeHideBelow is < MediaBadgeHideBelowMinimum or > MediaBadgeHideBelowMaximum)
@@ -2891,6 +2893,9 @@ namespace MeowChan
                 GalleryFilmstripFlagUntagged = GalleryFilmstripFlagUntagged,
                 GalleryFilmstripPreload = GalleryFilmstripPreload,
                 GalleryVideoSeekStepSeconds = GalleryVideoSeekStepSeconds,
+                GalleryVideoSeekShortSeconds = GalleryVideoSeekShortSeconds,
+                GalleryVideoSeekFarSeconds = GalleryVideoSeekFarSeconds,
+                GalleryVideoVolumeWheelStep = GalleryVideoVolumeWheelStep,
                 MediaBadgeCollapseBelow = MediaBadgeCollapseBelow,
                 MediaBadgeHideBelow = MediaBadgeHideBelow,
                 MediaBadgeMaxPerCorner = MediaBadgeMaxPerCorner,
@@ -3349,6 +3354,7 @@ namespace MeowChan
             GalleryFilmstripFlagUntagged = source.GalleryFilmstripFlagUntagged;
             GalleryFilmstripPreload = source.GalleryFilmstripPreload;
             GalleryVideoSeekStepSeconds = source.GalleryVideoSeekStepSeconds;
+            CopyVideoStepLimitsFrom(source);
             MediaBadgeCollapseBelow = source.MediaBadgeCollapseBelow;
             MediaBadgeHideBelow = source.MediaBadgeHideBelow;
             MediaBadgeMaxPerCorner = source.MediaBadgeMaxPerCorner;
@@ -3737,6 +3743,7 @@ namespace MeowChan
             GalleryFilmstripPreload = source.GalleryFilmstripPreload;
             GalleryVideoSeekStepSeconds = source.GalleryVideoSeekStepSeconds;
             GalleryFrameDirectory = source.GalleryFrameDirectory;
+            CopyVideoStepLimitsFrom(source);
             // M1: only the tag list width of the draft's media layout, and only when the box was changed against its baseline. The media page changes the
             // rest of the layout (and the width, by its handle) directly; copying the layout as a whole would roll a dragged width back to a stale draft (H1).
             int draftTagListWidth = Desktop.MediaPageLayout.Parse(source.MediaLayout, source.MediaBooruMode).TagListWidth;

@@ -7502,6 +7502,12 @@
     "budgets.mediaConflictsPageSize": "媒体替代项：每页条目数",
     "budgets.mediaConflictsPageSizeHint": "对话框每页加载的已记录媒体替代项（冲突）数量。较大的页面一次加载更多行。默认：{0}。范围：{1}–{2}。",
     "budgets.archiveLocalFileCheckPageSize": "本地文件检查：每页结果数",
-    "budgets.archiveLocalFileCheckPageSizeHint": "归档本地文件检查每页列出的结果数量。默认：{0}。范围：{1}–{2}。"
+    "budgets.archiveLocalFileCheckPageSizeHint": "归档本地文件检查每页列出的结果数量。默认：{0}。范围：{1}–{2}。",
+    "settings.videoSeekShortSeconds": "视频短跳转",
+    "settings.videoSeekShortSecondsHint": "图库视频中，短跳转命令后退和前进的秒数。按键可以在快捷键窗口中更改。默认 {0}，范围 {1} 到 {2}。",
+    "settings.videoSeekFarSeconds": "视频长跳转",
+    "settings.videoSeekFarSecondsHint": "图库视频中，长跳转命令后退和前进的秒数。按键可以在快捷键窗口中更改。默认 {0}，范围 {1} 到 {2}。",
+    "settings.videoVolumeWheelStep": "鼠标滚轮音量步长",
+    "settings.videoVolumeWheelStepHint": "在视频的扬声器上滚动一格鼠标滚轮时音量变化的百分比。默认 {0}，范围 {1} 到 {2}。"
   }
 }

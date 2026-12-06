@@ -7639,6 +7639,12 @@
     "budgets.mediaConflictsPageSize": "Alternativas de medios: entradas por página",
     "budgets.mediaConflictsPageSizeHint": "Cuántas alternativas de medios registradas (conflictos) carga el cuadro de diálogo por página. Las páginas más grandes cargan más filas a la vez. Predeterminado: {0}. Rango: {1}–{2}.",
     "budgets.archiveLocalFileCheckPageSize": "Comprobación local de archivos: resultados por página",
-    "budgets.archiveLocalFileCheckPageSizeHint": "Cuántos resultados de la comprobación local de archivos del archivo se enumeran por página. Predeterminado: {0}. Rango: {1}–{2}."
+    "budgets.archiveLocalFileCheckPageSizeHint": "Cuántos resultados de la comprobación local de archivos del archivo se enumeran por página. Predeterminado: {0}. Rango: {1}–{2}.",
+    "settings.videoSeekShortSeconds": "Salto corto en el vídeo",
+    "settings.videoSeekShortSecondsHint": "Cuántos segundos retroceden y avanzan los comandos de salto corto en un vídeo de la galería. Las teclas se pueden cambiar en la ventana de atajos. Predeterminado {0}, de {1} a {2}.",
+    "settings.videoSeekFarSeconds": "Salto largo en el vídeo",
+    "settings.videoSeekFarSecondsHint": "Cuántos segundos retroceden y avanzan los comandos de salto largo en un vídeo de la galería. Las teclas se pueden cambiar en la ventana de atajos. Predeterminado {0}, de {1} a {2}.",
+    "settings.videoVolumeWheelStep": "Paso de volumen de la rueda del ratón",
+    "settings.videoVolumeWheelStepHint": "Cuántos puntos porcentuales cambia el volumen cada muesca de la rueda del ratón sobre el altavoz de un vídeo. Predeterminado {0}, de {1} a {2}."
   }
 }

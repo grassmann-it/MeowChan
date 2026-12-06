@@ -365,6 +365,9 @@ public partial class SettingsEditor
         yield return Flag(GalleryKeepVideoSpeedInput, () => GalleryKeepVideoSpeed, value => GalleryKeepVideoSpeed = value, config => GalleryPlaybackPreferences.FromConfig(config).KeepVideoSpeed);
         yield return Number(GalleryVideoSeekStepSecondsInput, () => GalleryVideoSeekStepSeconds, value => GalleryVideoSeekStepSeconds = value, config => config.GalleryVideoSeekStepSeconds);
         yield return Text(GalleryFrameDirectoryInput, () => GalleryFrameDirectory, value => GalleryFrameDirectory = value, config => config.GalleryFrameDirectory);
+        yield return Number(GalleryVideoSeekShortSecondsInput, () => GalleryVideoSeekShortSeconds, value => GalleryVideoSeekShortSeconds = value, config => config.GalleryVideoSeekShortSeconds);
+        yield return Number(GalleryVideoSeekFarSecondsInput, () => GalleryVideoSeekFarSeconds, value => GalleryVideoSeekFarSeconds = value, config => config.GalleryVideoSeekFarSeconds);
+        yield return Number(GalleryVideoVolumeWheelStepInput, () => GalleryVideoVolumeWheelStep, value => GalleryVideoVolumeWheelStep = value, config => config.GalleryVideoVolumeWheelStep);
         yield return Flag(GalleryMediaFocusInput, () => GalleryMediaFocus, value => GalleryMediaFocus = value, config => GalleryPlaybackPreferences.FromConfig(config).MediaFocus);
         yield return Flag(GalleryOverlayControlsInput, () => GalleryOverlayControls, value => GalleryOverlayControls = value, config => GalleryPlaybackPreferences.FromConfig(config).OverlayControls);
         yield return Flag(GalleryOverlayPostContextInput, () => GalleryOverlayPostContext, value => GalleryOverlayPostContext = value, config => GalleryPlaybackPreferences.FromConfig(config).OverlayPostContext);

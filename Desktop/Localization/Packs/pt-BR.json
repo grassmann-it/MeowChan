@@ -7645,6 +7645,12 @@
     "budgets.mediaConflictsPageSize": "Alternativas de mídia: itens por página",
     "budgets.mediaConflictsPageSizeHint": "Quantas alternativas de mídia registradas (conflitos) a janela carrega por página. Páginas maiores carregam mais linhas de uma vez. Padrão: {0}. Faixa: {1}–{2}.",
     "budgets.archiveLocalFileCheckPageSize": "Verificação local de arquivos: resultados por página",
-    "budgets.archiveLocalFileCheckPageSizeHint": "Quantos resultados da verificação local de arquivos do acervo são listados por página. Padrão: {0}. Faixa: {1}–{2}."
+    "budgets.archiveLocalFileCheckPageSizeHint": "Quantos resultados da verificação local de arquivos do acervo são listados por página. Padrão: {0}. Faixa: {1}–{2}.",
+    "settings.videoSeekShortSeconds": "Salto curto no vídeo",
+    "settings.videoSeekShortSecondsHint": "Quantos segundos os comandos de salto curto voltam e avançam em um vídeo da galeria. As teclas podem ser alteradas na janela de atalhos. Padrão {0}, de {1} a {2}.",
+    "settings.videoSeekFarSeconds": "Salto longo no vídeo",
+    "settings.videoSeekFarSecondsHint": "Quantos segundos os comandos de salto longo voltam e avançam em um vídeo da galeria. As teclas podem ser alteradas na janela de atalhos. Padrão {0}, de {1} a {2}.",
+    "settings.videoVolumeWheelStep": "Passo de volume da roda do mouse",
+    "settings.videoVolumeWheelStepHint": "Quantos por cento um clique da roda do mouse sobre o alto-falante de um vídeo altera o volume. Padrão {0}, de {1} a {2}."
   }
 }

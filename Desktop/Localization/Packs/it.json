@@ -7645,6 +7645,12 @@
     "budgets.mediaConflictsPageSize": "Alternative dei media: voci per pagina",
     "budgets.mediaConflictsPageSizeHint": "Quante alternative dei media registrate (conflitti) carica la finestra per pagina. Le pagine più grandi caricano più righe insieme. Predefinito: {0}. Intervallo: {1}–{2}.",
     "budgets.archiveLocalFileCheckPageSize": "Verifica locale dei file: risultati per pagina",
-    "budgets.archiveLocalFileCheckPageSizeHint": "Quanti risultati della verifica locale dei file archiviati vengono elencati per pagina. Predefinito: {0}. Intervallo: {1}–{2}."
+    "budgets.archiveLocalFileCheckPageSizeHint": "Quanti risultati della verifica locale dei file archiviati vengono elencati per pagina. Predefinito: {0}. Intervallo: {1}–{2}.",
+    "settings.videoSeekShortSeconds": "Salto breve nel video",
+    "settings.videoSeekShortSecondsHint": "Di quanti secondi i comandi di salto breve tornano indietro e avanzano in un video della galleria. I tasti si possono cambiare nella finestra delle scorciatoie. Predefinito {0}, da {1} a {2}.",
+    "settings.videoSeekFarSeconds": "Salto lungo nel video",
+    "settings.videoSeekFarSecondsHint": "Di quanti secondi i comandi di salto lungo tornano indietro e avanzano in un video della galleria. I tasti si possono cambiare nella finestra delle scorciatoie. Predefinito {0}, da {1} a {2}.",
+    "settings.videoVolumeWheelStep": "Passo del volume della rotellina",
+    "settings.videoVolumeWheelStepHint": "Di quanti punti percentuali cambia il volume uno scatto della rotellina del mouse sull'altoparlante di un video. Predefinito {0}, da {1} a {2}."
   }
 }

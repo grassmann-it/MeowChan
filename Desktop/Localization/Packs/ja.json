@@ -7502,6 +7502,12 @@
     "budgets.mediaConflictsPageSize": "メディアの代替:1ページの項目数",
     "budgets.mediaConflictsPageSizeHint": "記録されたメディアの代替(コンフリクト)をダイアログが1ページに読み込む件数。大きなページは一度に多くの行を読み込みます。既定:{0}。範囲:{1}–{2}。",
     "budgets.archiveLocalFileCheckPageSize": "ローカルファイル検査:1ページの件数",
-    "budgets.archiveLocalFileCheckPageSizeHint": "アーカイブのローカルファイル検査の結果を1ページに一覧する件数。既定:{0}。範囲:{1}–{2}。"
+    "budgets.archiveLocalFileCheckPageSizeHint": "アーカイブのローカルファイル検査の結果を1ページに一覧する件数。既定:{0}。範囲:{1}–{2}。",
+    "settings.videoSeekShortSeconds": "動画の短いジャンプ",
+    "settings.videoSeekShortSecondsHint": "ギャラリーの動画で、短いジャンプのコマンドが戻る・進む秒数です。キーはショートカットウィンドウで変更できます。既定 {0}、{1}～{2}。",
+    "settings.videoSeekFarSeconds": "動画の長いジャンプ",
+    "settings.videoSeekFarSecondsHint": "ギャラリーの動画で、長いジャンプのコマンドが戻る・進む秒数です。キーはショートカットウィンドウで変更できます。既定 {0}、{1}～{2}。",
+    "settings.videoVolumeWheelStep": "マウスホイールの音量ステップ",
+    "settings.videoVolumeWheelStepHint": "動画のスピーカー上でマウスホイールを1目盛り回したときに音量が変わる割合（％）です。既定 {0}、{1}～{2}。"
   }
 }
