@@ -7133,7 +7133,7 @@
     "perf.disk.unavailable": "Indisponible",
     "perf.disk.source.storage": "Compteur disque du système ; les lectures en cache peuvent manquer.",
     "perf.disk.source.transfer": "Compteur de lecture du système ; peut inclure des E/S hors disque.",
-    "perf.disk.diagnostic": "Le volume de lectures non attribuées reste élevé. La lecture multimédia ou l’accès à la base de données peuvent y contribuer.",
+    "perf.disk.diagnostic": "Le volume de lectures non attribuées reste élevé. La lecture multimédia native ou les entrées-sorties de la base de données peuvent y contribuer.",
     "perf.settings.unattributedRead": "Seuil d’alerte des lectures non attribuées (MiB/min)",
     "perf.settings.unattributedRead.hint": "Affiche une note dans le diagnostic des performances après deux minutes consécutives à ce seuil ou au-dessus.",
     "perf.disk.write": "Écriture / min",

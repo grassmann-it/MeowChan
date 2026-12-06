@@ -7004,7 +7004,7 @@
     "perf.disk.unavailable": "사용할 수 없음",
     "perf.disk.source.storage": "운영 체제의 디스크 카운터이며 캐시 읽기가 빠질 수 있습니다.",
     "perf.disk.source.transfer": "운영 체제의 읽기 카운터이며 디스크 이외의 I/O가 포함될 수 있습니다.",
-    "perf.disk.diagnostic": "출처 미확인 읽기가 계속 높습니다. 재생이나 데이터베이스 접근이 영향을 줄 수 있습니다.",
+    "perf.disk.diagnostic": "출처가 확인되지 않은 읽기 양이 계속 높습니다. 네이티브 재생이나 데이터베이스 입출력이 영향을 줄 수 있습니다.",
     "perf.settings.unattributedRead": "출처 미확인 읽기 알림 임계값(MiB/min)",
     "perf.settings.unattributedRead.hint": "값이 2분 연속으로 임계값 이상이면 성능 진단에 안내를 표시합니다.",
     "perf.disk.write": "쓰기 / 분",

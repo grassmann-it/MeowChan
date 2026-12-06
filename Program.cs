@@ -2,6 +2,7 @@ using Avalonia;
 using System;
 using Serilog;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Performance;
 using MeowChan.Persistence;
 using System.IO;
 
@@ -9,6 +10,11 @@ namespace MeowChan;
 
 internal static partial class Program
 {
+    internal static readonly PerformanceProbeClock PerformanceClock;
+
+    // Pin the monotonic origin at entry, not when the Performance tab is first opened.
+    static Program() => PerformanceClock = new(TimeProvider.System);
+
     // Optional development host; the call and declaration are erased when no implementation is compiled.
     static partial void RunDevelopmentHost(string[] args, ref int? exitCode);
 

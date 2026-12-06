@@ -7201,7 +7201,7 @@
     "perf.disk.unavailable": "Není k dispozici",
     "perf.disk.source.storage": "Čítač disku operačního systému; čtení z mezipaměti může chybět.",
     "perf.disk.source.transfer": "Čítač čtení operačního systému; může zahrnovat i jiné přenosy než z disku.",
-    "perf.disk.diagnostic": "Nepřiřazené čtení zůstává vysoké. Může k němu přispívat přehrávání nebo přístup k databázi.",
+    "perf.disk.diagnostic": "Nepřiřazený objem čtení zůstává vysoký. Může k tomu přispívat nativní přehrávání nebo vstup a výstup databáze.",
     "perf.settings.unattributedRead": "Prahová hodnota upozornění na nepřiřazené čtení (MiB/min)",
     "perf.settings.unattributedRead.hint": "Zobrazí poznámku v diagnostice výkonu, pokud je hodnota alespoň takto vysoká dvě minuty po sobě.",
     "perf.disk.write": "Zápis / min",

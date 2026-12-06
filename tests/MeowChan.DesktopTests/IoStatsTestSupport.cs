@@ -6,15 +6,17 @@ namespace MeowChan.DesktopTests;
 internal sealed class IoManualClock(DateTimeOffset startUtc) : TimeProvider
 {
     private long _ticks;
+    private TimeSpan _utcOffset;
     private readonly List<ManualTimer> _timers = [];
 
     public override long GetTimestamp() => _ticks;
     public override long TimestampFrequency => TimeSpan.TicksPerSecond;
-    public override DateTimeOffset GetUtcNow() => startUtc + TimeSpan.FromTicks(_ticks);
+    public override DateTimeOffset GetUtcNow() => startUtc + TimeSpan.FromTicks(_ticks) + _utcOffset;
     public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
 
     /// <summary>Moves time forward while timer callbacks are delayed.</summary>
     internal void AdvanceWithoutCallbacks(TimeSpan duration) => _ticks += duration.Ticks;
+    internal void ShiftUtc(TimeSpan duration) => _utcOffset += duration;
 
     internal int ActiveTimers { get { lock (_timers) return _timers.Count(timer => timer.Due != null); } }
 

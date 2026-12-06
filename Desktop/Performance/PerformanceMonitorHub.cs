@@ -119,6 +119,7 @@ internal sealed class PerformanceMonitorHub : IDisposable
     private int _sampleGeneration;
     private int _recordingGeneration;
     private bool _disposed;
+    private bool _sampleInFlight;
 
     private PerformanceProbeReading? _previousReading;
     private PerformanceProbeReading? _minuteStartReading;
@@ -149,7 +150,7 @@ internal sealed class PerformanceMonitorHub : IDisposable
         _activateGlobalCounters = activateGlobalCounters;
     }
 
-    /// <summary>Raised on the thread-pool timer thread ONLY while <see cref="CurrentMode"/> is <see cref="PerformanceMonitorMode.Visible"/>, or after <see cref="Clear"/> while visible.</summary>
+    /// <summary>Raised by the sampling timer for readings committed in <see cref="PerformanceMonitorMode.Visible"/> mode.</summary>
     internal event Action? Sampled;
 
     internal PerformanceMonitorOptions Options { get { lock (_gate) return _options; } }
@@ -174,14 +175,12 @@ internal sealed class PerformanceMonitorHub : IDisposable
     internal PerformanceMonitorSubscription Subscribe(PerformanceMonitorMode mode)
     {
         PerformanceMonitorSubscription subscription = new(this, mode);
-        int? baselineGeneration;
         lock (_gate)
         {
             if (_disposed) return subscription;
             _subscriptions.Add(subscription);
-            baselineGeneration = ApplyStateLocked();
+            ApplyStateLocked();
         }
-        if (baselineGeneration is int generation) CaptureBaselineOutsideLock(generation);
         return subscription;
     }
 
@@ -192,14 +191,12 @@ internal sealed class PerformanceMonitorHub : IDisposable
 
     internal void SetMode(PerformanceMonitorSubscription subscription, PerformanceMonitorMode mode)
     {
-        int? baselineGeneration;
         lock (_gate)
         {
             if (_disposed || subscription.Disposed || subscription.Current == mode) return;
             subscription.Current = mode;
-            baselineGeneration = ApplyStateLocked();
+            ApplyStateLocked();
         }
-        if (baselineGeneration is int generation) CaptureBaselineOutsideLock(generation);
     }
 
     internal void Unsubscribe(PerformanceMonitorSubscription subscription)
@@ -234,12 +231,11 @@ internal sealed class PerformanceMonitorHub : IDisposable
     /// <summary>Clears recorded live and minute history and resets peak markers.</summary>
     internal void Clear()
     {
-        int? baselineGeneration;
         lock (_gate)
         {
             if (_disposed) return;
             // A timer or baseline probe may already be reading outside the lock.
-            int generation = ++_recordingGeneration;
+            _recordingGeneration++;
             _ring?.Clear();
             _minuteHistory?.Clear();
             _partialHistory?.Clear();
@@ -256,9 +252,8 @@ internal sealed class PerformanceMonitorHub : IDisposable
             _peakRssBytes = 0L;
             _peakDiskReadPerMin = 0.0;
             _peakRecheckPerMin = 0.0;
-            baselineGeneration = _mode != PerformanceMonitorMode.None ? generation : null;
+            if (_mode != PerformanceMonitorMode.None) RestartTimerLocked(_options.SampleIntervalMs);
         }
-        if (baselineGeneration is int activeGeneration) CaptureBaselineOutsideLock(activeGeneration);
     }
 
     internal PerformanceMonitorSnapshot Snapshot()
@@ -354,15 +349,14 @@ internal sealed class PerformanceMonitorHub : IDisposable
         return strongest;
     }
 
-    // Returns the generation for an immediate baseline capture when transitioning from None to active.
-    private int? ApplyStateLocked()
+    private void ApplyStateLocked()
     {
         PerformanceMonitorMode wanted = WantedModeLocked();
         if (wanted == PerformanceMonitorMode.None)
         {
             StopActiveLocked();
             _mode = PerformanceMonitorMode.None;
-            return null;
+            return;
         }
 
         bool wasInactive = _mode == PerformanceMonitorMode.None;
@@ -379,15 +373,15 @@ internal sealed class PerformanceMonitorHub : IDisposable
             // Start a fresh delta baseline when reopening after a closed gap so CPU/disk deltas don't span idle closed hours.
             _previousReading = null;
             _minuteStartReading = null;
+            _hasBaseline = false;
             _hasRates = false;
             _highUnattributedMinutes = 0;
             RestartTimerLocked(_options.SampleIntervalMs);
-            return _recordingGeneration;
+            return;
         }
 
         if (_sampleTimer == null || _sampleIntervalMs != _options.SampleIntervalMs)
             RestartTimerLocked(_options.SampleIntervalMs);
-        return null;
     }
 
     private void RestartTimerLocked(int intervalMs)
@@ -395,8 +389,10 @@ internal sealed class PerformanceMonitorHub : IDisposable
         _sampleTimer?.Dispose();
         _sampleIntervalMs = intervalMs;
         int generation = ++_sampleGeneration;
-        TimeSpan period = TimeSpan.FromMilliseconds(intervalMs);
-        _sampleTimer = _time.CreateTimer(state => OnSampleTick((int)state!), generation, period, period);
+        // A one-shot never accumulates callbacks while a process probe is slow. A new
+        // generation waits for an existing probe to retire before entering the probe.
+        _sampleTimer = _time.CreateTimer(state => OnSampleTick((int)state!), generation,
+            _sampleInFlight ? Timeout.InfiniteTimeSpan : NextSampleDelayLocked(), Timeout.InfiniteTimeSpan);
     }
 
     private void StopActiveLocked()
@@ -419,45 +415,42 @@ internal sealed class PerformanceMonitorHub : IDisposable
         _phaseObserver = null;
     }
 
-    private void CaptureBaselineOutsideLock(int recordingGeneration)
-    {
-        PerformanceProbeReading reading;
-        try { reading = _probe.Capture(); }
-        catch (Exception) { return; }
-
-        bool notifyVisible;
-        lock (_gate)
-        {
-            if (_disposed || recordingGeneration != _recordingGeneration || _mode == PerformanceMonitorMode.None) return;
-            if (_previousReading != null) return;
-            _previousReading = reading;
-            _minuteStartReading = reading;
-            _minuteProcessReadContinuous = true;
-            _latestReading = reading;
-            _recordingStartedUtc ??= reading.Minute.TimestampUtc;
-            _peakRssBytes = Math.Max(_peakRssBytes, Math.Max(reading.PeakRssBytes, reading.Minute.Runtime.WorkingSetBytes));
-            _latestSample = PerformanceLiveSample.FromBaseline(reading, _peakRssBytes);
-            _hasBaseline = true;
-            notifyVisible = _mode == PerformanceMonitorMode.Visible;
-        }
-
-        if (notifyVisible)
-        {
-            Interlocked.Increment(ref _visibleNotifications);
-            Sampled?.Invoke();
-        }
-    }
+    private TimeSpan NextSampleDelayLocked() => _previousReading == null
+        ? TimeSpan.Zero : TimeSpan.FromMilliseconds(_sampleIntervalMs);
 
     private void OnSampleTick(int generation)
     {
-        // Probe outside the lock so DownloadQueue / PluginWorkerManager / procfs locks never nest under _gate.
         int recordingGeneration;
         lock (_gate)
         {
-            if (_disposed || generation != _sampleGeneration || _mode == PerformanceMonitorMode.None) return;
+            if (_disposed || generation != _sampleGeneration || _mode == PerformanceMonitorMode.None || _sampleInFlight) return;
+            _sampleInFlight = true;
             recordingGeneration = _recordingGeneration;
         }
 
+        long started = _time.GetTimestamp();
+        try { CaptureSample(generation, recordingGeneration); }
+        finally
+        {
+            lock (_gate)
+            {
+                _sampleInFlight = false;
+                // Retry a failed baseline on the normal cadence, not in a busy loop.
+                if (_sampleTimer != null)
+                {
+                    TimeSpan interval = TimeSpan.FromMilliseconds(_sampleIntervalMs);
+                    TimeSpan elapsed = _time.GetElapsedTime(started);
+                    TimeSpan delay = generation != _sampleGeneration ? NextSampleDelayLocked()
+                        : elapsed < interval ? interval - elapsed : interval;
+                    _sampleTimer.Change(delay, Timeout.InfiniteTimeSpan);
+                }
+            }
+        }
+    }
+
+    private void CaptureSample(int generation, int recordingGeneration)
+    {
+        // Probe outside the lock so DownloadQueue / PluginWorkerManager / procfs locks never nest under _gate.
         PerformanceProbeReading current;
         try { current = _probe.Capture(); }
         catch (Exception) { return; }
@@ -483,7 +476,8 @@ internal sealed class PerformanceMonitorHub : IDisposable
             }
             else
             {
-                double elapsedSeconds = Math.Max(0.0, (current.Minute.Uptime - previous.Minute.Uptime).TotalSeconds);
+                if (current.Minute.Uptime <= previous.Minute.Uptime) return;
+                double elapsedSeconds = (current.Minute.Uptime - previous.Minute.Uptime).TotalSeconds;
                 double elapsedMs = elapsedSeconds * 1000.0;
 
                 PerformanceWorkTotals workDelta = current.Minute.Work.Since(previous.Minute.Work);
