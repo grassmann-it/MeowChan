@@ -10,6 +10,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Data;
 using Avalonia.Layout;
 using Avalonia.LogicalTree;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -110,6 +111,7 @@ internal sealed class MenuLayout : AvaloniaObject
         shortcut.HorizontalAlignment = HorizontalAlignment.Right;
         shortcut.VerticalAlignment = VerticalAlignment.Center;
         shortcut.IsHitTestVisible = false;
+        shortcut[!TextBlock.MarginProperty] = new DynamicResourceExtension("MenuItemInputGestureTextMargin");
         return CreateFlyoutGrid(chip, text, shortcut);
     }
 
@@ -154,7 +156,7 @@ internal sealed class MenuLayout : AvaloniaObject
     internal static void SetFlyoutShortcut(TextBlock shortcut, string? text)
     {
         shortcut.Text = text ?? string.Empty;
-        shortcut.Margin = string.IsNullOrEmpty(text) ? default : new Thickness(MinimumShortcutGap, 0, 0, 0);
+        shortcut.IsVisible = !string.IsNullOrEmpty(text);
     }
 
     internal static void SetFlyoutIcon(MenuStateChip slot, string? key)
@@ -420,11 +422,10 @@ internal sealed class MenuLayout : AvaloniaObject
             && Grid.GetColumn(cell) is var index && index < grid.ColumnDefinitions.Count && grid.ColumnDefinitions[index].ActualWidth > 0);
         double sharedWidth = column.Sum();
         double rowWidth = rows.Select((row, index) => row.DesiredSize.Width + (final ? 0 : sharedWidth - own[index].Sum())).Max();
-        // A reopened submenu row can already have a trimmed header at the previous language's width.
-        // Its desired size then understates the space its full label needs next to the shared cells.
+        // A reopened menu may still have trimmed headers measured at its previous width.
         foreach (MenuItem row in rows)
         {
-            if (!row.HasSubMenu || Part(row, "PART_HeaderPresenter") is not ContentPresenter { Child: TextBlock } header) continue;
+            if (Part(row, "PART_HeaderPresenter") is not ContentPresenter { Child: TextBlock } header) continue;
             Thickness inset = row.Margin + row.BorderThickness + row.Padding;
             rowWidth = Math.Max(rowWidth, inset.Left + sharedWidth + NaturalLabelWidth(header) + inset.Right);
         }

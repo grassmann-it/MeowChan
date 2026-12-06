@@ -1,6 +1,7 @@
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:controls="clr-namespace:MeowChan.Desktop.Controls"
+                    xmlns:converters="using:Avalonia.Data.Converters"
                     xmlns:commands="clr-namespace:MeowChan.Desktop.Commands">
     <commands:MenuShortcutText x:Key="Workspace.MenuKeyGestureConverter" />
 
@@ -58,6 +59,7 @@
                                                   ContentTemplate="{TemplateBinding HeaderTemplate}" />
                                 <TextBlock Name="PART_InputGestureText" Grid.Column="2" HorizontalAlignment="Right"
                                            VerticalAlignment="Center" Margin="{DynamicResource MenuItemInputGestureTextMargin}"
+                                           IsVisible="{Binding Text, RelativeSource={RelativeSource Self}, Converter={x:Static converters:StringConverters.IsNotNullOrEmpty}}"
                                            FontSize="{DynamicResource Workspace.Type.Small.Size}" FontFeatures="tnum"
                                            Foreground="{DynamicResource MenuItemInputGestureTextForeground}">
                                     <TextBlock.Text>
@@ -82,7 +84,8 @@
                                     Background="{DynamicResource MenuFlyoutBackground}" BorderBrush="{DynamicResource MenuFlyoutBorderBrush}"
                                     BorderThickness="{DynamicResource MenuFlyoutBorderThickness}" BoxShadow="{DynamicResource Workspace.Elevation.E4.Shadow}"
                                     CornerRadius="{DynamicResource Workspace.Shape.Radius.Overlay}">
-                                <ScrollViewer Theme="{DynamicResource MenuScrollViewer}" CornerRadius="{DynamicResource Workspace.Shape.Radius.Overlay}">
+                                <ScrollViewer Theme="{DynamicResource MenuScrollViewer}" HorizontalScrollBarVisibility="Disabled"
+                                              CornerRadius="{DynamicResource Workspace.Shape.Radius.Overlay}">
                                     <ItemsPresenter Name="PART_ItemsPresenter" Grid.IsSharedSizeScope="True" ItemsPanel="{TemplateBinding ItemsPanel}" />
                                 </ScrollViewer>
                             </Border>
@@ -180,7 +183,8 @@
                                 BorderThickness="{DynamicResource MenuFlyoutBorderThickness}"
                                 BoxShadow="{DynamicResource Workspace.Elevation.E4.Shadow}"
                                 CornerRadius="{DynamicResource Workspace.Shape.Radius.Overlay}">
-                                <ScrollViewer Theme="{DynamicResource MenuScrollViewer}" IsScrollChainingEnabled="False" CornerRadius="{DynamicResource Workspace.Shape.Radius.Overlay}">
+                                <ScrollViewer Theme="{DynamicResource MenuScrollViewer}" HorizontalScrollBarVisibility="Disabled"
+                                              IsScrollChainingEnabled="False" CornerRadius="{DynamicResource Workspace.Shape.Radius.Overlay}">
                                     <ItemsPresenter
                                         Name="PART_ItemsPresenter"
                                         Grid.IsSharedSizeScope="True"

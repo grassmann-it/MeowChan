@@ -61,11 +61,11 @@ internal sealed class ContextMenuBuilder
     /// </summary>
     internal ContextMenuBuilder Item(string id, string label, Action invoke, bool available = true, string? reason = null,
         Func<bool>? availableWhen = null, Func<string?>? reasonWhen = null, Func<string>? labelWhen = null, string? icon = null, bool dangerous = false,
-        string? tooltip = null)
+        string? tooltip = null, string? shortcutCommandId = null)
     {
         ArgumentNullException.ThrowIfNull(invoke);
         return Add(new(ContextMenuEntryKind.Command, id, label, null, null, false, available, reason, invoke, true,
-            availableWhen, reasonWhen, labelWhen, Icon: icon, Dangerous: dangerous, Tooltip: tooltip));
+            availableWhen, reasonWhen, labelWhen, Icon: icon, Dangerous: dangerous, Tooltip: tooltip, ShortcutCommandId: shortcutCommandId));
     }
 
     /// <summary>
@@ -73,21 +73,21 @@ internal sealed class ContextMenuBuilder
     /// <paramref name="available"/> = false stays visible with its state, disabled, and says <paramref name="reason"/> as its tooltip and help text.
     /// </summary>
     internal ContextMenuBuilder Radio(string group, string id, string label, bool isChecked, Action invoke, bool available = true,
-        string? reason = null, string? icon = null)
+        string? reason = null, string? icon = null, string? shortcutCommandId = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(group);
         ArgumentNullException.ThrowIfNull(invoke);
         if (isChecked && _sections.SelectMany(section => section).Any(entry => entry.Kind == ContextMenuEntryKind.Radio && entry.Group == group && entry.Checked))
             throw new ArgumentException("Only one entry of the group \"" + group + "\" can be checked.", nameof(isChecked));
-        return Add(new(ContextMenuEntryKind.Radio, id, label, null, group, isChecked, available, reason, invoke, true, Icon: icon));
+        return Add(new(ContextMenuEntryKind.Radio, id, label, null, group, isChecked, available, reason, invoke, true, Icon: icon, ShortcutCommandId: shortcutCommandId));
     }
 
     /// <summary>A switch; a switch that is not <paramref name="available"/> stays visible with its state, disabled, and says <paramref name="reason"/>.</summary>
     internal ContextMenuBuilder Check(string id, string label, bool isChecked, Action invoke, bool available = true,
-        string? reason = null, string? icon = null)
+        string? reason = null, string? icon = null, string? shortcutCommandId = null)
     {
         ArgumentNullException.ThrowIfNull(invoke);
-        return Add(new(ContextMenuEntryKind.Check, id, label, null, null, isChecked, available, reason, invoke, true, Icon: icon));
+        return Add(new(ContextMenuEntryKind.Check, id, label, null, null, isChecked, available, reason, invoke, true, Icon: icon, ShortcutCommandId: shortcutCommandId));
     }
 
     /// <summary>A switch presented with its catalog command's icon, label and shortcut.</summary>
@@ -277,6 +277,12 @@ internal sealed class ContextMenuBuilder
         }
         item.Tag = entry.Id;
         AutomationProperties.SetAutomationId(item, entry.Id);
+        if (entry.ShortcutCommandId is { } shortcutId)
+        {
+            string? shortcut = CommandCatalog.ShortcutDisplay(shortcutId);
+            MenuShortcutText.SetText(item, shortcut);
+            AutomationProperties.SetAcceleratorKey(item, shortcut ?? string.Empty);
+        }
         if (entry.Dangerous) item.Classes.Add("danger");
         if (entry.Kind == ContextMenuEntryKind.Radio)
         {
