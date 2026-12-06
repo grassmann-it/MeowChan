@@ -175,7 +175,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         Grid.SetColumn(_start, 1);
         Grid.SetColumn(_progress, 2);
 
-        _filter.ItemTemplate = new FuncDataTemplate<string>((value, _) => new TrimTipTextBlock { Text = value });
+        _filter.SelectionBoxItemTemplate = new FuncDataTemplate<string>((value, _) => new TrimTipTextBlock { Text = value });
         ColumnDefinition groupColumn = new(1, GridUnitType.Star) { MinWidth = TaggingHeaderSettings.GroupMinWidth, MaxWidth = TaggingHeaderSettings.GroupMaxWidth };
         ColumnDefinition filterColumn = new(1, GridUnitType.Star) { MinWidth = TaggingHeaderSettings.FilterMinWidth, MaxWidth = TaggingHeaderSettings.FilterMaxWidth };
         // Bound the templates during the natural-width probe as well. Otherwise a
