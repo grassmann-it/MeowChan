@@ -7213,6 +7213,18 @@
     "budgets.photoHashDecodeMiB": "Similarité photo : budget de tampon du décodeur (MiB)",
     "budgets.photoHashDecodeMiBHint": "Mémoire tampon native estimée maximale réservée pour l’ensemble des tâches de similarité photo en cours. Défaut : {0} MiB. Plage : {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Similarité photo : limite du cache d’index (MiB)",
-    "budgets.photoHashCacheMiBHint": "Taille disque maximale de la base de données locale dérivée de similarité photo dans ce profil ; les fichiers médias originaux restent intacts. Défaut : {0} MiB. Plage : {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Taille disque maximale de la base de données locale dérivée de similarité photo dans ce profil ; les fichiers médias originaux restent intacts. Défaut : {0} MiB. Plage : {1}–{2} MiB.",
+    "settings.effects.heading": "Effets visuels",
+    "settings.effects.accentMode.label": "Couleur d’accentuation",
+    "settings.effects.accentMode.hint": "Choisissez si l’accentuation reste celle du thème actif (Système), s’adapte à l’image ou à la vignette vidéo affichée dans la galerie (Depuis le média), ou reste fixée sur vos couleurs de thème enregistrées (Personnalisée). Ne s’exécute jamais pendant le défilement de la galerie, en contraste élevé ou en sépia.",
+    "settings.effects.accentMode.system": "Système",
+    "settings.effects.accentMode.media": "Depuis le média",
+    "settings.effects.accentMode.custom": "Personnalisée",
+    "settings.effects.disableBatteryRdp.label": "Désactiver les effets sur batterie ou bureau à distance",
+    "settings.effects.disableBatteryRdp.hint": "Désactive les effets dynamiques sur batterie, en mode économie d’énergie ou dans une session de bureau à distance (RDP, VNC, X2Go ou X11 distant). Le contraste élevé les désactive toujours.",
+    "settings.effects.accentTransitionMs.label": "Durée de transition de l’accentuation du média (ms)",
+    "settings.effects.accentTransitionMs.hint": "Durée du fondu de la couleur d’accentuation lors du changement de média dans la galerie ; 0 s’applique immédiatement. Ignorée lorsque la réduction des animations est active. Par défaut : {0} ms (autorisé : de {1} à {2}).",
+    "settings.effects.accentCacheEntries.label": "Cache des couleurs d’accentuation des médias",
+    "settings.effects.accentCacheEntries.hint": "Nombre de couleurs d’accentuation extraites conservées en mémoire afin qu’un retour sur une image ou une vidéo s’applique immédiatement sans recalcul. Par défaut : {0} (autorisé : de {1} à {2})."
   }
 }

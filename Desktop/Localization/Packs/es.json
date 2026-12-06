@@ -7213,6 +7213,18 @@
     "budgets.photoHashDecodeMiB": "Similitud de fotos: límite de búfer del decodificador (MiB)",
     "budgets.photoHashDecodeMiBHint": "Memoria estimada máxima de búfer nativo del decodificador reservada entre los trabajos activos de similitud de fotos. Predeterminado: {0} MiB. Rango: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Similitud de fotos: límite de caché del índice (MiB)",
-    "budgets.photoHashCacheMiBHint": "Tamaño máximo en disco de la base de datos local derivada de similitud de fotos en este perfil; los archivos multimedia originales no se ven afectados. Predeterminado: {0} MiB. Rango: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Tamaño máximo en disco de la base de datos local derivada de similitud de fotos en este perfil; los archivos multimedia originales no se ven afectados. Predeterminado: {0} MiB. Rango: {1}–{2} MiB.",
+    "settings.effects.heading": "Efectos de diseño",
+    "settings.effects.accentMode.label": "Color de acento",
+    "settings.effects.accentMode.hint": "Elige si el color de acento sigue el tema activo (Sistema), se adapta a la imagen o miniatura de vídeo mostrada en la galería (Del medio) o permanece fijo en tus colores de tema guardados (Personalizado). Nunca se ejecuta al desplazarse por la galería, en Alto contraste ni en Sepia.",
+    "settings.effects.accentMode.system": "Sistema",
+    "settings.effects.accentMode.media": "Del medio",
+    "settings.effects.accentMode.custom": "Personalizado",
+    "settings.effects.disableBatteryRdp.label": "Desactivar efectos con batería o escritorio remoto",
+    "settings.effects.disableBatteryRdp.hint": "Desactiva los efectos dinámicos al funcionar con batería, en modo de ahorro de energía o en una sesión de escritorio remoto (RDP, VNC, X2Go o X11 remoto). El Alto contraste los desactiva siempre.",
+    "settings.effects.accentTransitionMs.label": "Duración de transición del acento del medio (ms)",
+    "settings.effects.accentTransitionMs.hint": "Cuánto tarda en fundirse el acento al cambiar de medio en la galería; 0 se aplica de inmediato. Se omite si el movimiento reducido está activo. Predeterminado: {0} ms (permitido: de {1} a {2}).",
+    "settings.effects.accentCacheEntries.label": "Caché de colores de acento del medio",
+    "settings.effects.accentCacheEntries.hint": "Cuántos colores de acento extraídos de medios se guardan en memoria para que volver a ver una imagen o vídeo se aplique al instante sin remuestrear. Predeterminado: {0} (permitido: de {1} a {2})."
   }
 }

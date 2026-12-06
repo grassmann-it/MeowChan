@@ -7080,6 +7080,18 @@
     "budgets.photoHashDecodeMiB": "写真の類似度: デコーダーバッファ上限 (MiB)",
     "budgets.photoHashDecodeMiBHint": "実行中の写真類似ジョブ全体で確保できるネイティブデコーダーバッファの推定上限です。既定: {0} MiB。範囲: {1}〜{2} MiB。",
     "budgets.photoHashCacheMiB": "写真の類似度: インデックスキャッシュ上限 (MiB)",
-    "budgets.photoHashCacheMiBHint": "このプロファイル内の派生ローカル写真類似データベースの最大ディスクサイズです。元のメディアファイルには影響しません。既定: {0} MiB。範囲: {1}〜{2} MiB。"
+    "budgets.photoHashCacheMiBHint": "このプロファイル内の派生ローカル写真類似データベースの最大ディスクサイズです。元のメディアファイルには影響しません。既定: {0} MiB。範囲: {1}〜{2} MiB。",
+    "settings.effects.heading": "デザイン効果",
+    "settings.effects.accentMode.label": "アクセントカラー",
+    "settings.effects.accentMode.hint": "アクセントカラーを現在のテーマのままにするか（システム）、ギャラリーに表示中の画像や動画サムネイルに合わせるか（メディアから）、保存したテーマ色に固定するか（カスタム）を選びます。ギャラリーのスクロール中、ハイコントラスト、セピアでは実行されません。",
+    "settings.effects.accentMode.system": "システム",
+    "settings.effects.accentMode.media": "メディアから",
+    "settings.effects.accentMode.custom": "カスタム",
+    "settings.effects.disableBatteryRdp.label": "バッテリー駆動・リモートデスクトップ時は効果をオフ",
+    "settings.effects.disableBatteryRdp.hint": "バッテリー駆動中、省電力モード中、またはリモートデスクトップセッション（RDP、VNC、X2Go、リモートX11）では動的効果を無効にします。ハイコントラストでは常に無効です。",
+    "settings.effects.accentTransitionMs.label": "メディアアクセントの切り替え時間 (ms)",
+    "settings.effects.accentTransitionMs.hint": "ギャラリーでメディアを切り替える際のアクセント色の変化時間です。0 で即時適用されます。モーション軽減が有効な場合は即時反映されます。既定: {0} ms（範囲: {1}〜{2}）。",
+    "settings.effects.accentCacheEntries.label": "メディアアクセント色キャッシュ",
+    "settings.effects.accentCacheEntries.hint": "抽出したメディアのアクセント色をメモリ上に保持する件数です。再表示時に再計算せず即時適用できます。既定: {0}（範囲: {1}〜{2}）。"
   }
 }
