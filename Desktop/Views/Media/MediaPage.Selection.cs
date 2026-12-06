@@ -35,7 +35,7 @@ public sealed partial class MediaPage
     private readonly ReservedTextBlock _selectionText = new()
     {
         Name = "MediaSelectionStatus", Classes = { "tnum" }, Padding = new Thickness(8, 0), IsHitTestVisible = false,
-        TextWrapping = TextWrapping.NoWrap, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center
+        TextWrapping = TextWrapping.NoWrap, VerticalAlignment = VerticalAlignment.Center
     };
     private readonly TextBlock _selectionReason = new() { Name = "MediaSelectionReason", Classes = { "muted" }, IsVisible = false, TextWrapping = Avalonia.Media.TextWrapping.NoWrap,
         TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
