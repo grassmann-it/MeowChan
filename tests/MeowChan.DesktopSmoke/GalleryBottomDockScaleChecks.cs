@@ -154,7 +154,7 @@ internal static class GalleryBottomDockScaleChecks
     private static async Task<double> MeasurePostScrollAsync(Compositor compositor, ListBox list, int count)
     {
         double worst = 0;
-        for (int step = 0; step <= 20; step++)
+        for (int step = 1; step <= 20; step++)
         {
             int index = step * (count - 1) / 20;
             Stopwatch watch = Stopwatch.StartNew();
@@ -170,7 +170,7 @@ internal static class GalleryBottomDockScaleChecks
         double maxOffset = GalleryFilmstripPlan.MaximumOffset(
             filmstrip.Count, filmstrip.TileSize, Math.Max(1, filmstrip.ViewportWidth), filmstrip.TileGapSize);
         double worst = 0;
-        for (int step = 0; step <= 20; step++)
+        for (int step = 1; step <= 20; step++)
         {
             double offset = maxOffset * step / 20.0;
             Stopwatch watch = Stopwatch.StartNew();

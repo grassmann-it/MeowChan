@@ -202,6 +202,16 @@ internal static class GalleryBottomDockVideoChecks
             await UntilAsync(async () => (await InspectAsync(initialPlayer)).State == "Playing");
             start = await InspectAsync(initialPlayer);
         }
+        // The fixture is finite. Rewind between passes, outside the measured dock transitions.
+        if (start.Time > 1000)
+        {
+            Require(initialPlayer.SeekRelative(TimeSpan.FromMilliseconds(-start.Length)),
+                $"{passTag}: unable to rewind the video before the dock checks.");
+            await UntilAsync(async () => (await InspectAsync(initialPlayer)) is { State: "Playing", Time: >= 0 and < 1000 });
+            start = await InspectAsync(initialPlayer);
+        }
+        long? playbackGeneration = initialPlayer.InspectPlaybackLifecycle().PlaybackGeneration;
+        Require(playbackGeneration.HasValue, $"{passTag}: no active playback generation.");
 
         // ---- 1. Running video: 1280x720 Half, 800x600 Overlay, Resize across 1000 DIP, Full and Return ----
         await ResizeWindowAsync(window, 1280, 720);
@@ -305,6 +315,8 @@ internal static class GalleryBottomDockVideoChecks
         GalleryVideoPlayer.PlaybackEvidence resumed = await InspectAsync(initialPlayer);
         Require((resumed.Muted, resumed.Volume, resumed.AudioAvailable, resumed.AudioTracks)
             == (start.Muted, start.Volume, start.AudioAvailable, start.AudioTracks), $"{passTag}: audio state changed during dock transitions.");
+        Require(initialPlayer.InspectPlaybackLifecycle().PlaybackGeneration == playbackGeneration,
+            $"{passTag}: dock transitions replaced the active native playback.");
         AssertSamePlayer(viewer, initialPlayer, $"{passTag}/end");
     }
 
