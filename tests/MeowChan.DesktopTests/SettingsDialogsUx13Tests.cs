@@ -179,6 +179,72 @@ public sealed class SettingsDialogsUx13Tests : IDisposable
         });
 
     [Fact]
+    public void ImportedThemeDialogShowsTheFourCategoryReportAndExplainsASeparateReaderPalette() =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            var report = new ThemeImportReport(ThemeImportOrigin.Base24,
+            [
+                new ThemeImportEntry(ThemeImportOutcome.Direct, "Workspace.Background", "base00"),
+                new ThemeImportEntry(ThemeImportOutcome.Derived, "Workspace.OnAccent", null),
+                new ThemeImportEntry(ThemeImportOutcome.AdjustedForContrast, "Workspace.Muted", "base04", "#112233", "#AABBCC"),
+                new ThemeImportEntry(ThemeImportOutcome.Omitted, null, "base06"),
+            ]);
+            ThemeColorsDialog dialog = new(
+                new ThemeConfiguratorModel(ThemeColorOverrides.Empty, ThemePaletteTests.Base),
+                ThemeTokenTheme.Dark,
+                (_, _) => Task.CompletedTask,
+                new ThemeColorsDialog.NamedTheme("settings.userThemes.importTitle", "Fixture", null,
+                    ThemeImportOrigin.Base24, AdjustedForContrast: true, ImportReport: report, ReaderPaletteName: "Yotsuba"),
+                null,
+                null);
+            dialog.Show();
+            try
+            {
+                Assert.True(dialog.ImportReportExpander.IsVisible);
+                Assert.False(dialog.ImportReportExpander.IsExpanded);
+                Assert.Equal(ThemeColorsText.ImportReportSummary(report), dialog.ImportReportSummaryText.Text);
+                string details = Assert.IsType<string>(dialog.ImportReportDetailsText.Text);
+                Assert.Contains("#112233 → #AABBCC", details);
+                Assert.Contains("base06", details);
+                Assert.Contains(Texts.T(ThemeColorsText.ImportOriginNoticeKey(ThemeImportOrigin.Base24)!), dialog.IntroText.Text!);
+                Assert.True(dialog.ReaderNoticeText.IsVisible);
+                Assert.Contains("Yotsuba", dialog.ReaderNoticeText.Text!);
+            }
+            finally { dialog.CloseWithOwner(); }
+
+            ThemeColorsDialog native = new(
+                new ThemeConfiguratorModel(ThemeColorOverrides.Empty, ThemePaletteTests.Base),
+                ThemeTokenTheme.Dark, _ => Task.CompletedTask);
+            native.Show();
+            try
+            {
+                Assert.False(native.ImportReportExpander.IsVisible);
+                Assert.False(native.ReaderNoticeText.IsVisible);
+            }
+            finally { native.CloseWithOwner(); }
+        });
+
+    [Fact]
+    public void ImportReportAndReaderNoticeTextsAreLocalizedAndOnlyShownForASeparateReaderPreset()
+    {
+        Assert.Null(ThemeColorsText.ReaderSeparateNotice(null));
+        Assert.Null(ThemeColorsText.ReaderSeparateNotice(ReaderPalette.AppTheme));
+        Assert.Null(ThemeColorsText.ImportOriginNoticeKey(null));
+        foreach (ThemeImportOrigin origin in Enum.GetValues<ThemeImportOrigin>())
+            Assert.NotNull(ThemeColorsText.ImportOriginNoticeKey(origin));
+
+        var report = new ThemeImportReport(ThemeImportOrigin.Kde, [new ThemeImportEntry(ThemeImportOutcome.Direct, "Workspace.Text", "Colors:View/ForegroundNormal")]);
+        Texts.SetLanguage("en");
+        string english = ThemeColorsText.ImportReportSummary(report);
+        string englishReader = Assert.IsType<string>(ThemeColorsText.ReaderSeparateNotice("Yotsuba"));
+        Texts.SetLanguage("de");
+        Assert.NotEqual(english, ThemeColorsText.ImportReportSummary(report));
+        Assert.NotEqual(englishReader, ThemeColorsText.ReaderSeparateNotice("Yotsuba"));
+        Assert.Contains("Importbericht", ThemeColorsText.ImportReportSummary(report));
+    }
+
+    [Fact]
     public void SwitchProfileDialogMovesNewProfileToLeadingShowsDisabledOpenTooltipsAndMakesPathsSelectable() =>
         BooruComponentDispatcher.Run(async () =>
         {
