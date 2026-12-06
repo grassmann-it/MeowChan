@@ -218,13 +218,6 @@ public sealed class PerformanceMinuteReportTests
             Assert.Equal("64", row1Cols[5]); // 64.0 MiB formatted as invariant "64"
             Assert.Equal(new[] { "", "", "" }, row1Cols[^3..]);
 
-            string legacyPath = Path.Combine(root, "legacy.tsv");
-            string legacyContent = string.Join('\t', headerColumns[..^3]) + "\n";
-            File.WriteAllText(legacyPath, legacyContent);
-            Assert.False(PerformanceMinuteFileWriter.TryAppendTsvRow(legacyPath, row1, out Exception? schemaError));
-            Assert.IsType<IOException>(schemaError);
-            Assert.Equal(legacyContent, File.ReadAllText(legacyPath));
-
             Assert.False(PerformanceMinuteFileWriter.TryAppendTsvRow("relative/minutes.tsv", row1, out Exception? relError));
             Assert.NotNull(relError);
         }
@@ -233,6 +226,61 @@ public sealed class PerformanceMinuteReportTests
             CultureInfo.CurrentCulture = previousCulture;
             if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
         }
+    }
+
+    [Theory]
+    [InlineData("\n")]
+    [InlineData("\r\n")]
+    public void TsvUpgradePreservesLegacyBytesAndContinuesInOneSchemaFile(string newline)
+    {
+        string root = TemporaryWorkspacePaths.CreateDirectory("meowchan-perf-minute-upgrade-");
+        try
+        {
+            string path = Path.Combine(root, "minutes.tsv");
+            string nextPath = Path.Combine(root, "minutes.schema-66.tsv");
+            string legacyHeader = string.Join('\t', PerformanceMinuteFormatter.TsvHeader.Split('\t')[..63]);
+            PerformanceMinuteDelta minute = BuildSampleDelta(isFinal: false);
+            PerformanceMinuteDelta final = BuildSampleDelta(isFinal: true);
+            string row1 = PerformanceMinuteFormatter.FormatTsvRow(in minute);
+            string row2 = PerformanceMinuteFormatter.FormatTsvRow(in final);
+            string legacyRow = string.Join('\t', row1.Split('\t')[..63]);
+            byte[] legacy = System.Text.Encoding.UTF8.GetBytes(legacyHeader + newline + legacyRow + newline);
+            File.WriteAllBytes(path, legacy);
+
+            Assert.True(PerformanceMinuteFileWriter.TryAppendTsvRow(path, row1, out Exception? firstError), firstError?.Message);
+            Assert.True(PerformanceMinuteFileWriter.TryAppendTsvRow(path, row2, out Exception? secondError), secondError?.Message);
+            Assert.Equal(legacy, File.ReadAllBytes(path));
+            Assert.Equal(new[] { PerformanceMinuteFormatter.TsvHeader, row1, row2 }, File.ReadAllLines(nextPath));
+            Assert.Equal(2, Directory.GetFiles(root).Length);
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TsvWriterRejectsUnknownSchemaAtConfiguredOrUpgradePath(bool atUpgradePath)
+    {
+        string root = TemporaryWorkspacePaths.CreateDirectory("meowchan-perf-minute-schema-");
+        try
+        {
+            string path = Path.Combine(root, "minutes.tsv");
+            string nextPath = Path.Combine(root, "minutes.schema-66.tsv");
+            string legacyHeader = string.Join('\t', PerformanceMinuteFormatter.TsvHeader.Split('\t')[..63]);
+            // Same column count as the legacy file, but not the exact supported legacy schema.
+            string unknown = "time" + legacyHeader["zeit".Length..] + "\n";
+            string invalidPath = atUpgradePath ? nextPath : path;
+            if (atUpgradePath) File.WriteAllText(path, legacyHeader + "\n");
+            File.WriteAllText(invalidPath, unknown);
+            PerformanceMinuteDelta minute = BuildSampleDelta(isFinal: false);
+
+            Assert.False(PerformanceMinuteFileWriter.TryAppendTsvRow(path, PerformanceMinuteFormatter.FormatTsvRow(in minute), out Exception? error));
+            Assert.IsType<IOException>(error);
+            Assert.Equal(unknown, File.ReadAllText(invalidPath));
+            if (atUpgradePath) Assert.Equal(legacyHeader + "\n", File.ReadAllText(path));
+            else Assert.False(File.Exists(nextPath));
+        }
+        finally { Directory.Delete(root, recursive: true); }
     }
 
     [Fact]
