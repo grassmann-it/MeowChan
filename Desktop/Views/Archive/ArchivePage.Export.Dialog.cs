@@ -84,17 +84,20 @@ public partial class ArchivePage
     {
         if (_exportCard != null) return;
         StackPanel content = new() { Spacing = WorkspaceMetrics.Space12 };
+        // R15 type scale: the dialog title is the one 16 dip heading; what is exported (compact scope) is a 14 dip section-title below it
+        // and the frozen result count a quiet meta line, so no two headings compete.
         TextBlock title = ExportName(new TextBlock { TextWrapping = TextWrapping.Wrap }, "ArchiveExportTitle");
-        title.Classes.Add("page-title");
+        title.Classes.Add("dialog-title");
         TextBlock compactScope = ExportName(new TextBlock { TextWrapping = TextWrapping.Wrap }, "ArchiveExportScopeCompact");
         compactScope.Classes.Add("section-title");
         TextBlock summary = ExportName(new TextBlock { TextWrapping = TextWrapping.Wrap }, "ArchiveExportSummary");
         summary.Classes.Add("workspace-meta");
         content.Children.Add(ExportName(new Expander { Content = summary, HorizontalAlignment = HorizontalAlignment.Stretch }, "ArchiveExportScopeDetails"));
+        // The explanation of the chosen format belongs to the head (one calm line under the scope), not in front of the target field.
         TextBlock hint = ExportName(new TextBlock { TextWrapping = TextWrapping.Wrap }, "ArchiveExportHint");
-        hint.Classes.Add("workspace-help"); content.Children.Add(hint);
+        DialogSections.Subtitle(hint);
         TextBlock webCopy = ExportName(new TextBlock { TextWrapping = TextWrapping.Wrap }, "ArchiveExportWebCopy");
-        webCopy.Classes.Add("workspace-help"); content.Children.Add(webCopy);
+        webCopy.Classes.Add("workspace-help");
         TextBlock targetLabel = ExportName(new TextBlock { Classes = { "workspace-field-label" } }, "ArchiveExportTargetLabel");
         TextBox destination = ExportName(new TextBox { MaxLength = 32768 }, "ArchiveExportDestination");
         Avalonia.Automation.AutomationProperties.SetLabeledBy(destination, targetLabel);
@@ -108,34 +111,50 @@ public partial class ArchivePage
             Children = { destination, browse }
         };
         Grid.SetColumn(browse, 1);
-        content.Children.Add(new StackPanel { Classes = { "workspace-field" }, Children = { targetLabel, targetRow } });
-        content.Children.Add(ExportName(new CheckBox { IsChecked = true }, "ArchiveExportMedia"));
+        // Target folder, media option and the note about the web copy are one quiet section card. The controls keep their names and their
+        // own visibility (the link list hides them); the card follows the destination field so it never stands empty.
+        StackPanel targetBody = new() { Spacing = WorkspaceMetrics.Space8 };
+        targetBody.Children.Add(new StackPanel { Classes = { "workspace-field" }, Children = { targetLabel, targetRow } });
+        targetBody.Children.Add(ExportName(new CheckBox { IsChecked = true }, "ArchiveExportMedia"));
+        targetBody.Children.Add(webCopy);
+        Control targetSection = DialogSections.Section(null, targetBody);
+        targetSection.IsVisible = destination.IsVisible;
+        destination.PropertyChanged += (_, change) => { if (change.Property == Visual.IsVisibleProperty) targetSection.IsVisible = destination.IsVisible; };
+        content.Children.Add(targetSection);
         // Target, media and the primary actions stay direct; updating a previous export (known exports, update mode,
-        // older exports, backup) is one extras section that folds in Barebones and Simple (plan AP5 §1.14).
-        StackPanel extras = new() { Spacing = 8 };
-        extras.Children.Add(ExportName(new TextBlock { TextWrapping = TextWrapping.Wrap }, "ArchiveExportHistoryLabel"));
+        // older exports, backup) is one extras section that folds in Barebones and Simple (plan AP5 §1.14). Inside it the parts
+        // are flat sections (a section title each), not a second expander.
+        StackPanel extras = new() { Spacing = WorkspaceMetrics.Space8 };
+        TextBlock historyLabel = ExportName(new TextBlock { TextWrapping = TextWrapping.Wrap }, "ArchiveExportHistoryLabel");
+        historyLabel.Classes.Add("section-title");
+        extras.Children.Add(historyLabel);
         ComboBox previous = ExportName(new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch }, "ArchiveExportHistory");
         previous.SelectionChanged += (_, _) => UpdateExportMode();
         extras.Children.Add(previous);
-        WrapPanel modes = new() { Orientation = Orientation.Horizontal, ItemSpacing = 12, LineSpacing = 8 };
+        WrapPanel modes = new() { Orientation = Orientation.Horizontal, ItemSpacing = WorkspaceMetrics.Space12, LineSpacing = WorkspaceMetrics.Space8 };
         // Unnamed radios are grouped by their shared parent, including while the dialog is detached.
         RadioButton fresh = ExportName(new RadioButton { IsChecked = true }, "ArchiveExportNew");
         RadioButton update = ExportName(new RadioButton(), "ArchiveExportUpdate");
         fresh.IsCheckedChanged += (_, _) => UpdateExportMode();
         update.IsCheckedChanged += (_, _) => UpdateExportMode();
         modes.Children.Add(fresh); modes.Children.Add(update); extras.Children.Add(modes);
-        // Vertical actions inherit the finite scroll-content width; wrapping a
-        // row of buttons would not constrain an individual long label.
-        StackPanel historyActions = new() { Spacing = 8, HorizontalAlignment = HorizontalAlignment.Stretch };
+        // Actions keep their natural width, left-aligned, and wrap into a further line in a narrow window (ApplyExportActionLabel
+        // wraps a long label inside the constrained button).
         Button prior = ExportName(new Button(), "ArchiveExportPrevious"); prior.Click += OnExportPrevious;
         Button associate = ExportName(new Button(), "ArchiveExportAssociate"); associate.Click += OnExportAssociate;
-        historyActions.Children.Add(prior); historyActions.Children.Add(associate); extras.Children.Add(historyActions);
-        StackPanel legacyContent = new() { Spacing = 8 };
-        Button legacyFind = ExportName(new Button(), "ArchiveExportLegacyFind"); legacyFind.Click += OnExportLegacyFind; legacyContent.Children.Add(legacyFind);
+        extras.Children.Add(ExportActionGroup(prior, associate));
+        StackPanel legacyContent = new() { Spacing = WorkspaceMetrics.Space8 };
+        TextBlock legacyTitle = ExportName(new TextBlock { TextWrapping = TextWrapping.Wrap }, "ArchiveExportLegacyTitle");
+        legacyTitle.Classes.Add("section-title");
+        legacyContent.Children.Add(legacyTitle);
+        Button legacyFind = ExportName(new Button(), "ArchiveExportLegacyFind"); legacyFind.Click += OnExportLegacyFind;
+        legacyContent.Children.Add(ExportActionGroup(legacyFind));
         ComboBox legacy = ExportName(new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch }, "ArchiveExportLegacy");
         legacy.SelectionChanged += (_, _) => UpdateExportActions(); legacyContent.Children.Add(legacy);
-        Button legacyAssociate = ExportName(new Button(), "ArchiveExportLegacyAssociate"); legacyAssociate.Click += OnExportLegacyAssociate; legacyContent.Children.Add(legacyAssociate);
-        extras.Children.Add(ExportName(new Expander { Content = legacyContent, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch }, "ArchiveExportLegacySection"));
+        Button legacyAssociate = ExportName(new Button(), "ArchiveExportLegacyAssociate"); legacyAssociate.Click += OnExportLegacyAssociate;
+        legacyContent.Children.Add(ExportActionGroup(legacyAssociate));
+        legacyContent.Margin = new Thickness(0, WorkspaceMetrics.Space4, 0, 0);
+        extras.Children.Add(ExportName(legacyContent, "ArchiveExportLegacySection"));
         extras.Children.Add(ExportName(new TextBlock { TextWrapping = TextWrapping.Wrap }, "ArchiveExportBackupHint"));
         CheckBox backup = ExportName(new CheckBox(), "ArchiveExportBackup"); extras.Children.Add(backup);
         Expander moreOptions = ExportName(new Expander { Content = extras, HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -153,26 +172,28 @@ public partial class ArchivePage
         MeowChan.Desktop.Controls.WorkspaceBanner errorBanner = ExportName(new MeowChan.Desktop.Controls.WorkspaceBanner { Type = Avalonia.Controls.Notifications.NotificationType.Error,
             IsVisible = false,
             Child = new ScrollViewer { Content = error, MaxHeight = 120, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled } }, "ArchiveExportErrorBanner");
-        TextBlock fixedScope = ExportName(new TextBlock { FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap }, "ArchiveExportFixedScope");
-        StackPanel header = new() { Spacing = 8 };
+        TextBlock fixedScope = ExportName(new TextBlock { TextWrapping = TextWrapping.Wrap }, "ArchiveExportFixedScope");
+        fixedScope.Classes.Add("workspace-meta");
+        StackPanel header = new() { Spacing = WorkspaceMetrics.Space4 };
         // MD4 overlay header: the title, then the cross alone at the right edge (end slot) like a dialog's. The cross is the footer Close's twin: it
         // runs the same OnExportClose, so while an export runs it cancels it, exactly as the footer button and Escape do.
         Button headerClose = ExportName(new Button(), "ArchiveExportHeaderClose"); headerClose.Click += OnExportClose;
         header.Children.Add(MeowChan.Desktop.Controls.OverlayFrame.Header(title, headerClose, Texts.T("action.close")));
-        header.Children.Add(BuildExportChoices()); header.Children.Add(compactScope); header.Children.Add(fixedScope);
+        header.Children.Add(BuildExportChoices()); header.Children.Add(compactScope); header.Children.Add(fixedScope); header.Children.Add(hint);
         Button close = ExportName(new Button(), "ArchiveExportClose"); close.Click += OnExportClose;
         Button open = ExportName(new Button(), "ArchiveExportOpen"); MeowChan.Desktop.Controls.IconButtons.WithText(open, "folder"); open.Click += OnExportOpen;
         Button start = ExportName(new Button(), "ArchiveExportStart"); start.Click += OnExportStart;
         close.Classes.Add("subtle"); start.Classes.Add("primary");
         ScrollViewer footerStatus = new() { Content = statusLine, MaxHeight = 140, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         Border footer = DialogFooter.Build(start, [close], footerStatus, statusAbove: true, leading: [open]);
-        content.Margin = new Thickness(WorkspaceMetrics.SectionInset, 0, WorkspaceMetrics.SectionInset, WorkspaceMetrics.Space12);
         // Fixed scope header, local error strip above the scrolling options, actions and status in the footer.
-        Grid body = MeowChan.Desktop.Controls.DialogFrame.Build(header, content, footer, errorBanner);
-        _exportCard = new Border { Child = body, MaxWidth = 680, Margin = new Thickness(16), HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Center };
+        Grid body = MeowChan.Desktop.Controls.DialogFrame.Build(header, DialogFrame.Body(content), footer, errorBanner);
+        // E5: the in-window modal card (overlay fill, outline, radius 8, overlay shadow, no inset of its own) on the page's Workspace.Scrim.
+        _exportCard = new Border { Child = body, MaxWidth = 680, Padding = default, ClipToBounds = true, Margin = new Thickness(WorkspaceMetrics.SectionInset),
+            HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Center };
         NameScope.SetNameScope(_exportCard, _exportNames);
         _exportNames.Complete();
-        _exportCard.Classes.Add("workspace-section-flush"); // the DialogFrame inside carries its own insets
+        _exportCard.Classes.Add("workspace-overlay"); _exportCard.Classes.Add("workspace-modal-card"); // the DialogFrame inside carries its own insets
         KeyboardNavigation.SetTabNavigation(_exportCard, KeyboardNavigationMode.Cycle);
         _exportCard.AddHandler(KeyDownEvent, OnExportKeyDown, RoutingStrategies.Tunnel);
         Border overlay = ArchiveExportDialog;
@@ -206,12 +227,20 @@ public partial class ArchivePage
         if (e.Source is Control control && !IsExportChild(control))
         { e.Handled = true; Control<Button>("ArchiveExportClose").Focus(); }
     }
-    // Keep the same text presenter on language refresh. Stretch through the
-    // vertical parent and button presenter, leaving height free for every line.
+    // Left-aligned actions at their natural width; they wrap into further lines in a narrow window (R15, no full-width stretched buttons).
+    private static WrapPanel ExportActionGroup(params Button[] buttons)
+    {
+        WrapPanel group = new() { HorizontalAlignment = HorizontalAlignment.Left };
+        group.Classes.Add("workspace-tool-group");
+        foreach (Button button in buttons) group.Children.Add(button);
+        return group;
+    }
+    // Keep the same text presenter on language refresh. The label wraps inside the button, whose width the wrap panel constrains,
+    // leaving height free for every line.
     internal static void ApplyExportActionLabel(Button button, string label)
     {
-        button.HorizontalAlignment = HorizontalAlignment.Stretch;
-        button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        button.HorizontalAlignment = HorizontalAlignment.Left;
+        button.HorizontalContentAlignment = HorizontalAlignment.Left;
         if (button.Content is not TextBlock text)
         {
             text = new TextBlock();
@@ -238,7 +267,7 @@ public partial class ArchivePage
         Control<RadioButton>("ArchiveExportNew").Content = Texts.T("export.new");
         Control<RadioButton>("ArchiveExportUpdate").Content = Texts.T("export.update");
         Control<Expander>("ArchiveExportMoreOptions").Header = Texts.T("workview.moreOptions");
-        Control<Expander>("ArchiveExportLegacySection").Header = Texts.T("export.older");
+        Control<TextBlock>("ArchiveExportLegacyTitle").Text = Texts.T("export.older");
         ApplyExportActionLabel(Control<Button>("ArchiveExportLegacyFind"), Texts.T("export.legacyFind"));
         ApplyExportActionLabel(Control<Button>("ArchiveExportLegacyAssociate"), Texts.T("export.legacyAssociate"));
         ApplyExportActionLabel(Control<Button>("ArchiveExportPrevious"), Texts.T("export.previous"));

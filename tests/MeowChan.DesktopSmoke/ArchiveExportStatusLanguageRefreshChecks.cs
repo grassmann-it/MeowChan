@@ -271,7 +271,6 @@ internal static class ArchiveExportStatusLanguageRefreshChecks
         byte[] original = await File.ReadAllBytesAsync(history);
         await OpenAsync(page, boundary, collection: false, Path.Combine(exports, "draft"));
         Need<Expander>(page, "ArchiveExportMoreOptions").IsExpanded = true;
-        Need<Expander>(page, "ArchiveExportLegacySection").IsExpanded = true;
         Click(page, "ArchiveExportLegacyFind");
         await WaitUntilAsync(() => Need<Button>(page, "ArchiveExportLegacyAssociate").IsEffectivelyEnabled, "legacy candidate discovery");
 

@@ -348,7 +348,7 @@ public partial class ArchivePage
         Control<Button>("ArchiveExportOpen").IsEnabled = ready && PublishedExportDirectory != null;
         Control<Button>("ArchiveExportClose").IsEnabled = !_exportFinalizing;
         Control<Button>("ArchiveExportHeaderClose").IsEnabled = !_exportFinalizing;
-        Control<Expander>("ArchiveExportLegacySection").IsVisible = !IsCollectionExport;
+        Control<Control>("ArchiveExportLegacySection").IsVisible = !IsCollectionExport;
         ApplyExportFormat();
         LocalizeExport();
     }
