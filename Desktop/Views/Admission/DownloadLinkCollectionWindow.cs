@@ -38,7 +38,9 @@ internal sealed class DownloadLinkCollectionWindow : Window, IDisposable
     private readonly TextBlock _error = new();
     private readonly WorkspaceEmptyState _empty = WorkspaceEmptyState.Create("DownloadsLinkCollectionEmpty", string.Empty,
         sentenceName: "DownloadsLinkCollectionEmptyText");
+#pragma warning disable CA2213 // CollectAsync owns this source in a using; the window borrows it for cancellation.
     private CancellationTokenSource? _reviewRun;
+#pragma warning restore CA2213
     private bool _closed, _disposed;
     private string? _errorKey;
     private object? _errorArgument;

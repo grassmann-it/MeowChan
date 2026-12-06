@@ -811,7 +811,9 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         private readonly TextBlock _occurrences = new() { Name = "SimilarPhotoOccurrences", Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap };
         private readonly Button _openButton = new() { Name = "SimilarPhotoOpen" };
         private readonly Button _threadButton = new() { Name = "SimilarPhotoShowInThread" };
+#pragma warning disable CA2213 // Dispose calls CancelDecode, which cancels, disposes and clears this source.
         private CancellationTokenSource? _decodeCts;
+#pragma warning restore CA2213
         private Bitmap? _bitmap;
         private Task _decodeTask = Task.CompletedTask;
         private bool _disposed;
@@ -989,7 +991,6 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
             _disposed = true;
             CancelDecode();
             ClearBitmap();
-            _decodeCts?.Dispose();
             _bitmap?.Dispose();
             _preview.SetTreatment(BooruPreviewTreatment.Show, resetReveal: true);
         }

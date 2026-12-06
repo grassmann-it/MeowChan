@@ -22,7 +22,9 @@ namespace MeowChan;
 
 // Pure request coordination, no UI or search predicate. Each completed page replaces count+rows
 // together. Edits, cancellation, supersession and close invalidate both results and selection.
+#pragma warning disable CA1001 // Each pending request disposes its source; CloseAsync cancels and joins the pending requests.
 internal sealed class FilenameSearchSession
+#pragma warning restore CA1001
 {
     internal const int PageSize = 100;
     internal sealed record View(string Text, bool Busy, string StatusKey, int Offset,
