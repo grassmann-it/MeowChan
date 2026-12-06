@@ -2335,6 +2335,7 @@ namespace MeowChan
             if (BooruPreviewCacheMiB is < BooruPreviewCacheMiBMinimum or > BooruPreviewCacheMiBMaximum)
                 throw new ArgumentOutOfRangeException(nameof(BooruPreviewCacheMiB), "BooruPreviewCacheMiB is outside its supported range (" + BooruPreviewCacheMiBMinimum + " to " + BooruPreviewCacheMiBMaximum + ").");
             ValidateBooruGalleryLimits();
+            ValidateBottomDock();
             ValidateBooruListLayout();
             if (MediaPanelMinimumPageWidth is < MediaPanelMinimumPageWidthMinimum or > MediaPanelMinimumPageWidthMaximum)
                 throw new ArgumentOutOfRangeException(nameof(MediaPanelMinimumPageWidth), "MediaPanelMinimumPageWidth is outside its supported range (" + MediaPanelMinimumPageWidthMinimum + " to " + MediaPanelMinimumPageWidthMaximum + ").");
@@ -2918,6 +2919,10 @@ namespace MeowChan
                 TileHoverPreview = TileHoverPreview,
                 GalleryContextOpen = GalleryContextOpen,
                 GalleryThreadDockExpanded = GalleryThreadDockExpanded,
+                BottomDockDefaultHeight = BottomDockDefaultHeight,
+                BottomDockMinHeight = BottomDockMinHeight,
+                BottomDockMaxHeightPercent = BottomDockMaxHeightPercent,
+                BottomDockViews = new(BottomDockViews, StringComparer.Ordinal),
                 ArchiveSplitWidth = ArchiveSplitWidth,
                 DownloadsInspectorDockWidth = DownloadsInspectorDockWidth,
                 WindowWidth = WindowWidth,
@@ -3269,6 +3274,10 @@ namespace MeowChan
             TileHoverPreview = source.TileHoverPreview;
             GalleryContextOpen = source.GalleryContextOpen;
             GalleryThreadDockExpanded = source.GalleryThreadDockExpanded;
+            BottomDockDefaultHeight = source.BottomDockDefaultHeight;
+            BottomDockMinHeight = source.BottomDockMinHeight;
+            BottomDockMaxHeightPercent = source.BottomDockMaxHeightPercent;
+            BottomDockViews = new(source.BottomDockViews, StringComparer.Ordinal);
             ArchiveSplitWidth = source.ArchiveSplitWidth;
             DownloadsInspectorDockWidth = source.DownloadsInspectorDockWidth;
             WindowWidth = source.WindowWidth;
@@ -3424,6 +3433,7 @@ namespace MeowChan
             BooruGalleryCacheMiB = source.BooruGalleryCacheMiB;
             BooruPreviewCacheMiB = source.BooruPreviewCacheMiB;
             CopyBooruGalleryLimitsFrom(source);
+            CopyBottomDockLimitsFrom(source);
             MediaPanelMinimumPageWidth = source.MediaPanelMinimumPageWidth;
             ProfileRegistryLimit = source.ProfileRegistryLimit;
             TagQueueWalkWindow = source.TagQueueWalkWindow;
@@ -3893,6 +3903,7 @@ namespace MeowChan
                     ShutdownTimeLimitSecondsMinimum, ShutdownTimeLimitSecondsMaximum);
                 config.BulkRetryConfirmTargets = Math.Clamp(config.BulkRetryConfirmTargets,
                     BulkRetryConfirmTargetsMinimum, BulkRetryConfirmTargetsMaximum);
+                config.ClampStoredBottomDockLimits();
 
                 config._relativePathBaseDirectory = relativePathBaseDirectory;
                 if (config.SchemaVersion != 1)

@@ -306,6 +306,7 @@ public partial class SettingsEditor
         // "Header graph" choice of the Behavior section are one stored setting, so the graph choice is reset here too.
         RefreshHeaderTaglineChoices(defaults.HeaderTagline, defaults.HeaderTaglineFixedId);
         LoadHeaderTaglineIntervalDraft(defaults.HeaderTaglineIntervalMinutes);
+        LoadBottomDockDraft(defaults);
         RefreshStatsHeaderGraphChoices(defaults.StatsHeaderGraph);
     }
 

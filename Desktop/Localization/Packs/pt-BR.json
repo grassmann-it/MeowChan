@@ -7228,6 +7228,13 @@
     "bottomDock.full": "Altura total",
     "bottomDock.close": "Fechar painel inferior",
     "bottomDock.resize": "Redimensionar painel inferior",
-    "bottomDock.resizeHint": "Arraste ou use seta para cima/baixo, Home/End, Enter ou clique duplo para a altura padrão"
+    "bottomDock.resizeHint": "Arraste ou use seta para cima/baixo, Home/End, Enter ou clique duplo para a altura padrão",
+    "settings.bottomDock.defaultHeight": "Altura padrão do painel inferior (px)",
+    "settings.bottomDock.defaultHeightHint": "Altura do painel no tamanho metade após Enter, um clique duplo na alça ou em um perfil novo. Padrão {0}, de {1} a {2}; pelo menos a altura mínima.",
+    "settings.bottomDock.minHeight": "Altura mínima do painel inferior (px)",
+    "settings.bottomDock.minHeightHint": "A menor altura do painel no tamanho metade. Arrastar abaixo da metade recolhe o painel para a barra. Padrão {0}, de {1} a {2}.",
+    "settings.bottomDock.maxHeightPercent": "Altura máxima do painel inferior (%)",
+    "settings.bottomDock.maxHeightPercentHint": "A maior fatia da altura do conteúdo que o painel pode ocupar; a área principal sempre mantém pelo menos 240 px. Padrão {0}, de {1} a {2}.",
+    "settings.bottomDock.defaultBelowMinimum": "A altura padrão ({0}) deve ser pelo menos a altura mínima ({1})."
   }
 }
