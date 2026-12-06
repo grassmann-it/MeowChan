@@ -12,11 +12,15 @@ namespace MeowChan.Desktop.Theming;
 /// that involves the role (<see cref="ThemeCustomization.ForRole"/>), so a weak derived colour is named at its role.
 /// </summary>
 internal sealed record ThemeRoleView(ThemeUserColor Role, ThemeTokenTheme Theme, Color Color, string Hex, bool IsCustom, string CounterpartRoleId,
-    double Ratio, double Minimum, bool PairPasses, int Errors, int Warnings)
+    double Ratio, double Minimum, bool PairPasses, int Errors, int Warnings, Color CounterpartColor = default)
 {
     internal string RoleId => Role.Id;
     /// <summary>A pair that must reach 4.5 : 1 (text) rather than 3 : 1 (a border or mark).</summary>
     internal bool IsTextPair => Minimum >= ContrastGate.TextMinimum;
+    /// <summary>Whether the edited role itself serves as the background surface of its displayed contrast pair.</summary>
+    internal bool IsSurfaceRole => Role.Id is ThemeUserColors.Background or ThemeUserColors.Surface;
+    /// <summary>WCAG 2.1 contrast classification of the displayed pair.</summary>
+    internal WcagContrastLevel WcagLevel => ThemeColorMath.WcagLevel(Ratio, Minimum);
 }
 
 /// <summary>Why Apply is refused: the first variant (Light, then Dark) with a text pair below 4.5 : 1 and, when one role owns it, that role.</summary>
@@ -85,7 +89,7 @@ internal sealed class ThemeConfiguratorModel
         return new ThemeRoleView(role, theme, color, ThemeColorMath.Format(color), role.Seeds.Any(explicitSeeds.ContainsKey),
             ThemeUserColors.OwnerOf(role.Counterpart)?.Id ?? roleId, ratio, minimum,
             ThemeColorMath.DisplayRatio(ratio) >= minimum, findings.Count(issue => issue.Severity == ThemeContrastSeverity.Error),
-            findings.Count(issue => issue.Severity == ThemeContrastSeverity.Warning));
+            findings.Count(issue => issue.Severity == ThemeContrastSeverity.Warning), counterpart);
     }
 
     /// <summary>

@@ -211,6 +211,7 @@ namespace MeowChan
                 {
                     PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsEditable)));
                     PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanForgetReadingPosition)));
+                    RaiseAccentColorEditability();
                 }
             }
         }
@@ -327,6 +328,7 @@ namespace MeowChan
             LoadArchiveThumbnailsDraft(config);
             LoadFooterDraft(config);
             RefreshChoices(config.Theme, config.WorkspaceMode, config.Language);
+            InitializeAccentColorPicker();
             DataContext = this;
             ApplyCommandIcons();
             InitializeSectionNavigation();
@@ -786,6 +788,7 @@ namespace MeowChan
                     PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(BusyStatusMessage)));
                     PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsEditable)));
                     PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanForgetReadingPosition)));
+                    RaiseAccentColorEditability();
                     BusyChanged?.Invoke(this, EventArgs.Empty);
                 }
             }

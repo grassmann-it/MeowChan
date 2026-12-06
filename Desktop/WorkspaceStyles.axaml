@@ -1777,6 +1777,13 @@
         <Setter Property="Background" Value="{DynamicResource Workspace.Overlay}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
     </Style>
+    <!-- Color picker flyout (Avalonia ColorView + Semi theme + WCAG contrast banner). -->
+    <Style Selector="FlyoutPresenter.theme-color-picker">
+        <Setter Property="Padding" Value="12" /><Setter Property="MinWidth" Value="0" /><Setter Property="MaxWidth" Value="400" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.Overlay}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
+        <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+    </Style>
     <Style Selector="Border.gallery-menu-separator">
         <Setter Property="Height" Value="1" />
         <Setter Property="Margin" Value="{StaticResource Workspace.Inset.MenuSeparator}" />

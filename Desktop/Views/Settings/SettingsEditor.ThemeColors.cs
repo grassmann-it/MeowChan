@@ -5,9 +5,12 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Platform;
+using Avalonia.Styling;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
@@ -22,9 +25,33 @@ public partial class SettingsEditor
     private const string UserThemeText = "settings.userThemes.";
     private ThemeColorsDialog? _themeColorsDialog;
     private Action? _cancelThemeFilePicker;
+    private Flyout? _accentFlyout;
+    private ThemeColorPicker? _accentPicker;
+    private TextBlock? _accentFlyoutStatus;
+    private Button? _accentFlyoutCancel;
+    private Button? _accentFlyoutApply;
+    private Color _accentSavedColor;
+    private Color _accentDraftColor;
+    private Color _accentBuiltInColor;
+    private bool _accentIsCustom;
+    private string _accentHex = string.Empty;
+    private string _accentState = string.Empty;
+    private string _accentContrast = string.Empty;
 
     private UserTheme? SelectedUserTheme => _config.UserThemes.Find(SelectedTheme?.Value ?? _config.Theme);
+    private bool IsSelectedThemeSepia => (SelectedTheme?.Value ?? _config.Theme) == ThemePreference.Sepia;
     public bool HasSelectedUserTheme => SelectedUserTheme != null;
+    public string AccentColorLabel => Texts.T("settings.accentColor.label");
+    public string AccentColorHint => IsSelectedThemeSepia
+        ? Texts.T("settings.accentColor.sepiaHint")
+        : Texts.T("settings.accentColor.hint", AccentTargetName());
+    public string AccentColorHex => _accentHex;
+    public string AccentColorState => _accentState;
+    public string AccentColorContrast => _accentContrast;
+    public bool HasAccentColorContrast => _accentContrast.Length > 0;
+    public string AccentColorButtonName => Texts.T("settings.accentColor.choose", AccentTargetName(), _accentHex);
+    public bool CanEditAccentColor => IsEditable && !IsSelectedThemeSepia;
+    public bool CanResetAccentColor => CanEditAccentColor && _accentIsCustom;
     public string ThemeColorsLabel => Texts.T("settings.themeColors.label");
     public string ThemeColorsHint => Texts.T(HasSelectedUserTheme ? UserThemeText + "editHint" : "settings.themeColors.hint");
     public string ThemeColorsOpenLabel => Texts.T(HasSelectedUserTheme ? UserThemeText + "edit" : "settings.themeColors.open");
@@ -36,6 +63,10 @@ public partial class SettingsEditor
     public string RemoveThemeLabel => Texts.T(UserThemeText + "remove");
 
     internal ThemeColorsDialog? ThemeColorsWindow => _themeColorsDialog;
+    internal Flyout? AccentColorFlyout => _accentFlyout;
+    internal ThemeColorPicker? AccentColorPicker => _accentPicker;
+    internal Button? AccentColorApplyButton => _accentFlyoutApply;
+    internal TextBlock? AccentColorStatusText => _accentFlyoutStatus;
 
     private void RefreshThemeChoices(string preference)
     {
@@ -50,18 +81,275 @@ public partial class SettingsEditor
         ThemeChoices = choices.AsReadOnly();
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ThemeChoices)));
         SelectedTheme = ThemeChoices.FirstOrDefault(choice => choice.Value == preference) ?? ThemeChoices[0];
+        RefreshAccentColorDisplay();
     }
 
-    private void RaiseSelectedThemeActions() => Raise(new[]
+    private void RaiseSelectedThemeActions()
     {
-        nameof(HasSelectedUserTheme), nameof(ThemeColorsHint), nameof(ThemeColorsOpenLabel), nameof(CreateThemeLabel)
-    });
+        Raise(new[]
+        {
+            nameof(HasSelectedUserTheme), nameof(ThemeColorsHint), nameof(ThemeColorsOpenLabel), nameof(CreateThemeLabel)
+        });
+        RefreshAccentColorDisplay();
+    }
 
     private void RaiseThemeEditorTextsChanged()
     {
-        Raise(new[] { nameof(ThemeColorsLabel), nameof(UserThemesLabel), nameof(UserThemesHint),
+        Raise(new[] { nameof(AccentColorLabel), nameof(ThemeColorsLabel), nameof(UserThemesLabel), nameof(UserThemesHint),
             nameof(ImportThemeLabel), nameof(ExportThemeLabel), nameof(RemoveThemeLabel) });
         RaiseSelectedThemeActions();
+    }
+
+    private void RaiseAccentColorEditability()
+    {
+        Raise(new[] { nameof(CanEditAccentColor), nameof(CanResetAccentColor) });
+        if (_accentFlyoutApply != null && _accentFlyout?.IsOpen == true)
+            OnAccentDraftChanged(_accentDraftColor);
+    }
+
+    private void InitializeAccentColorPicker()
+    {
+        _accentPicker = new ThemeColorPicker { ShowDoneButton = false };
+        _accentFlyoutStatus = new TextBlock
+        {
+            Name = "AccentColorPickerStatus",
+            TextWrapping = TextWrapping.Wrap,
+            IsVisible = false,
+            Classes = { "workspace-error" }
+        };
+        AutomationProperties.SetLiveSetting(_accentFlyoutStatus, AutomationLiveSetting.Assertive);
+        _accentFlyoutCancel = new Button { Name = "AccentColorPickerCancel" };
+        _accentFlyoutApply = new Button { Name = "AccentColorPickerApply", Classes = { "primary" } };
+        ToolTip.SetShowOnDisabled(_accentFlyoutApply, true);
+
+        Grid footer = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), ColumnSpacing = 8 };
+        Grid.SetColumn(_accentFlyoutCancel, 1);
+        footer.Children.Add(_accentFlyoutCancel);
+        Grid.SetColumn(_accentFlyoutApply, 2);
+        footer.Children.Add(_accentFlyoutApply);
+
+        StackPanel body = new() { Spacing = 8, Children = { _accentPicker, _accentFlyoutStatus, footer } };
+        _accentFlyout = new Flyout { Placement = PlacementMode.BottomEdgeAlignedLeft, Content = body };
+        _accentFlyout.FlyoutPresenterClasses.Add("theme-color-picker");
+
+        _accentPicker.ColorChanged += (_, _) => OnAccentDraftChanged(_accentPicker.Color);
+        _accentPicker.ResetRequested += (_, _) =>
+        {
+            _accentPicker.Color = _accentBuiltInColor;
+            OnAccentDraftChanged(_accentBuiltInColor);
+        };
+        _accentFlyoutCancel.Click += (_, _) => _accentFlyout.Hide();
+        _accentFlyoutApply.Click += OnApplyAccentColorClick;
+        _accentFlyout.Opening += (_, _) => PrepareAccentFlyout();
+        _accentFlyout.Opened += (_, _) => _accentPicker.FocusInitialControl();
+        _accentFlyout.Closed += (_, _) =>
+        {
+            if (!_isClosed && AccentColorPickerButton.IsEffectivelyVisible) AccentColorPickerButton.Focus();
+        };
+        AccentColorPickerButton.Flyout = _accentFlyout;
+        ThemeRuntime.FollowApplied(this, () =>
+        {
+            if (!_isClosed) RefreshAccentColorDisplay();
+        });
+        RefreshAccentColorDisplay();
+    }
+
+    private string AccentTargetName() =>
+        SelectedUserTheme is { } theme ? theme.Name : ThemeColorsText.VariantName(SelectedBase(TopLevel.GetTopLevel(this) as Window));
+
+    private ThemeTokenTheme CurrentAccentTarget(out ThemeColorOverrides overrides)
+    {
+        if (SelectedUserTheme is { } theme)
+        {
+            overrides = theme.Overrides;
+            return theme.BaseTheme;
+        }
+        overrides = _config.ThemeOverrides;
+        return SelectedBase(TopLevel.GetTopLevel(this) as Window);
+    }
+
+    private static ThemePaletteBase? TryBuiltInPalette(ThemeTokenTheme theme)
+    {
+        if (ThemeRuntime.BaseOf(ThemeRuntime.Variant(theme)) is { } installed) return installed;
+        if (Application.Current is { } app)
+        {
+            try { return ThemeRuntime.ReadBase(app.Styles, theme); }
+            catch (Exception error) when (error is ArgumentException or InvalidOperationException) { }
+        }
+        return null;
+    }
+
+    private void RefreshAccentColorDisplay()
+    {
+        if (_isClosed) return;
+        ThemeTokenTheme baseTheme = CurrentAccentTarget(out ThemeColorOverrides overrides);
+        Color swatch = default;
+        bool hasSwatch = false;
+        if (IsSelectedThemeSepia)
+        {
+            if (TryBuiltInPalette(ThemeTokenTheme.Light) is { } light)
+            {
+                ThemePalette sepia = WorkspaceThemePresets.BuildSepia(light);
+                swatch = sepia.Colors["Workspace.Accent"];
+                Color panel = sepia.Colors["Workspace.Panel"];
+                double ratio = ContrastRules.Contrast(ThemeColorMath.Format(swatch), ThemeColorMath.Format(panel));
+                _accentSavedColor = swatch;
+                _accentBuiltInColor = swatch;
+                _accentIsCustom = false;
+                _accentHex = ThemeColorMath.Format(swatch);
+                _accentState = Texts.T("theme.colors.state.default");
+                _accentContrast = ThemeColorsText.PickerContrast(ratio, ContrastGate.TextMinimum, isTextPair: true);
+                hasSwatch = true;
+            }
+            else
+            {
+                _accentIsCustom = false;
+                _accentHex = string.Empty;
+                _accentState = string.Empty;
+                _accentContrast = string.Empty;
+            }
+        }
+        else if (TryBuiltInPalette(baseTheme) is { } basePalette)
+        {
+            ThemeConfiguratorModel model = new(overrides, variant => TryBuiltInPalette(variant) ?? basePalette, baseTheme);
+            ThemeRoleView view = model.Role(baseTheme, ThemeUserColors.Accent);
+            swatch = view.Color;
+            _accentSavedColor = view.Color;
+            _accentBuiltInColor = model.BuiltInAccent(baseTheme);
+            _accentIsCustom = view.IsCustom;
+            _accentHex = view.Hex;
+            _accentState = ThemeColorsText.State(view);
+            _accentContrast = ThemeColorsText.PickerContrast(view);
+            hasSwatch = true;
+        }
+        else
+        {
+            _accentIsCustom = false;
+            _accentHex = string.Empty;
+            _accentState = string.Empty;
+            _accentContrast = string.Empty;
+        }
+
+        if (AccentColorSwatch != null)
+            AccentColorSwatch.Background = hasSwatch ? new SolidColorBrush(swatch) : null;
+        if (AccentColorResetButton != null)
+            IconButtons.Apply(AccentColorResetButton, "rotate-ccw", Texts.T("theme.colors.reset", ThemeColorsText.RoleName(ThemeUserColors.Accent)));
+        if (AccentColorPickerButton != null)
+            ToolTip.SetTip(AccentColorPickerButton, AccentColorButtonName);
+        if (_accentPicker != null)
+        {
+            AutomationProperties.SetName(_accentPicker, Texts.T("theme.colors.picker.name", ThemeColorsText.RoleName(ThemeUserColors.Accent)));
+            _accentPicker.ApplyTexts();
+        }
+        if (_accentFlyoutCancel != null)
+        {
+            string cancel = Texts.T("action.cancel");
+            _accentFlyoutCancel.Content = cancel;
+            AutomationProperties.SetName(_accentFlyoutCancel, cancel);
+        }
+        if (_accentFlyoutApply != null)
+        {
+            string apply = Texts.T("theme.colors.apply");
+            _accentFlyoutApply.Content = apply;
+            AutomationProperties.SetName(_accentFlyoutApply, apply);
+        }
+        if (_accentFlyout?.IsOpen == true)
+            OnAccentDraftChanged(_accentDraftColor);
+        Raise(new[]
+        {
+            nameof(AccentColorHint), nameof(AccentColorHex), nameof(AccentColorState),
+            nameof(AccentColorContrast), nameof(HasAccentColorContrast), nameof(AccentColorButtonName),
+            nameof(CanEditAccentColor), nameof(CanResetAccentColor)
+        });
+    }
+
+    private void PrepareAccentFlyout()
+    {
+        if (_accentPicker == null || IsSelectedThemeSepia) return;
+        RefreshAccentColorDisplay();
+        ThemeTokenTheme baseTheme = CurrentAccentTarget(out _);
+        _accentDraftColor = _accentSavedColor;
+        _accentPicker.SetPalette(baseTheme);
+        _accentPicker.Color = _accentSavedColor;
+        OnAccentDraftChanged(_accentSavedColor);
+    }
+
+    private void OnAccentDraftChanged(Color color)
+    {
+        if (_accentPicker == null || _accentFlyoutStatus == null || _accentFlyoutApply == null) return;
+        _accentDraftColor = Color.FromRgb(color.R, color.G, color.B);
+        ThemeTokenTheme baseTheme = CurrentAccentTarget(out ThemeColorOverrides overrides);
+        if (TryBuiltInPalette(baseTheme) is not { } basePalette)
+        {
+            _accentFlyoutApply.IsEnabled = false;
+            return;
+        }
+        ThemeConfiguratorModel model = new(overrides, variant => TryBuiltInPalette(variant) ?? basePalette, baseTheme);
+        model.SetRole(baseTheme, ThemeUserColors.Accent, _accentDraftColor);
+        ThemeRoleView view = model.Role(baseTheme, ThemeUserColors.Accent);
+        _accentPicker.SetPalette(baseTheme);
+        _accentPicker.CanReset = view.IsCustom;
+        _accentPicker.SetContrast(view);
+        string? block = ThemeColorsText.BlockText(model.Block);
+        _accentFlyoutStatus.Text = block ?? string.Empty;
+        _accentFlyoutStatus.IsVisible = block != null;
+        _accentFlyoutApply.IsEnabled = CanEditAccentColor && block == null && _accentDraftColor != _accentSavedColor;
+        ToolTip.SetTip(_accentFlyoutApply, _accentFlyoutApply.IsEnabled ? null : block);
+        AutomationProperties.SetHelpText(_accentFlyoutApply, block ?? string.Empty);
+    }
+
+    private async void OnApplyAccentColorClick(object? sender, RoutedEventArgs e)
+    {
+        try { await ApplyAccentColorAsync(); }
+        catch (Exception error)
+        {
+            Log.Warning(error, "The accent color could not be saved.");
+            ReportThemeError("theme.colors.saveFailed");
+        }
+    }
+
+    internal async Task ApplyAccentColorAsync()
+    {
+        if (_isClosed || !CanEditAccentColor) return;
+        ThemeTokenTheme baseTheme = CurrentAccentTarget(out ThemeColorOverrides overrides);
+        if (TryBuiltInPalette(baseTheme) is not { } basePalette) return;
+        ThemeConfiguratorModel model = new(overrides, variant => TryBuiltInPalette(variant) ?? basePalette, baseTheme);
+        model.SetRole(baseTheme, ThemeUserColors.Accent, _accentDraftColor);
+        if (model.Block != null || !model.IsDirty) return;
+        if (SelectedUserTheme is { } theme)
+            await SaveEditedThemeAsync(theme, model.Draft);
+        else
+            await CommitThemeColorsAsync(model.Draft);
+        if (!_isClosed)
+        {
+            _accentFlyout?.Hide();
+            RefreshAccentColorDisplay();
+        }
+    }
+
+    private async void OnResetAccentColorClick(object? sender, RoutedEventArgs e)
+    {
+        try { await ResetAccentColorAsync(); }
+        catch (Exception error)
+        {
+            Log.Warning(error, "The accent color could not be reset.");
+            ReportThemeError("theme.colors.saveFailed");
+        }
+    }
+
+    internal async Task ResetAccentColorAsync()
+    {
+        if (_isClosed || !CanResetAccentColor) return;
+        ThemeTokenTheme baseTheme = CurrentAccentTarget(out ThemeColorOverrides overrides);
+        if (TryBuiltInPalette(baseTheme) is not { } basePalette) return;
+        ThemeConfiguratorModel model = new(overrides, variant => TryBuiltInPalette(variant) ?? basePalette, baseTheme);
+        if (!model.ResetRole(baseTheme, ThemeUserColors.Accent)) return;
+        if (model.Block != null) return;
+        if (SelectedUserTheme is { } theme)
+            await SaveEditedThemeAsync(theme, model.Draft);
+        else
+            await CommitThemeColorsAsync(model.Draft);
+        if (!_isClosed) RefreshAccentColorDisplay();
     }
 
     private void EndThemeEditorLifetime()
@@ -69,6 +357,7 @@ public partial class SettingsEditor
         Action? cancelPicker = _cancelThemeFilePicker;
         _cancelThemeFilePicker = null;
         cancelPicker?.Invoke();
+        _accentFlyout?.Hide();
         _themeColorsDialog?.CloseWithOwner();
     }
 
@@ -193,13 +482,15 @@ public partial class SettingsEditor
         return IsEditable && !_isClosed ? TopLevel.GetTopLevel(this) as Window : null;
     }
 
-    private ThemeTokenTheme SelectedBase(Window owner) => (SelectedTheme?.Value ?? _config.Theme) switch
+    private ThemeTokenTheme SelectedBase(Window? owner) => (SelectedTheme?.Value ?? _config.Theme) switch
     {
         ThemePreference.Dark => ThemeTokenTheme.Dark,
         ThemePreference.Light or ThemePreference.Sepia => ThemeTokenTheme.Light,
         ThemePreference.System when Application.Current?.PlatformSettings is { } system =>
             system.GetColorValues().ThemeVariant == PlatformThemeVariant.Dark ? ThemeTokenTheme.Dark : ThemeTokenTheme.Light,
-        _ => ThemeRuntime.Base(owner.ActualThemeVariant)
+        _ => owner != null && owner.ActualThemeVariant != ThemeVariant.Default
+            ? ThemeRuntime.Base(owner.ActualThemeVariant)
+            : ActualThemeVariant == ThemeVariant.Dark ? ThemeTokenTheme.Dark : ThemeTokenTheme.Light
     };
 
     private ThemeColorOverrides SelectedBuiltInColors(ThemeTokenTheme baseTheme)
@@ -274,6 +565,8 @@ public partial class SettingsEditor
         try
         {
             await ThemeColorsCommit.CommitAsync(_config, draft, _applySettings, _applySettingsPublishesConfig);
+            if (!_isClosed && _applySettings == null) ThemeRuntime.ApplyOverrides(_config.EffectiveThemeOverrides);
+            if (!_isClosed) RefreshAccentColorDisplay();
             ClearThemeError();
         }
         finally { IsBusy = false; }
@@ -336,6 +629,6 @@ public partial class SettingsEditor
     private void ClearThemeError()
     {
         if (!_isClosed && _errorMessageState?.Key is { } key &&
-            (key.StartsWith(UserThemeText, StringComparison.Ordinal) || key == "settings.themeColors.openFailed")) SetErrorMessage(null);
+            (key.StartsWith(UserThemeText, StringComparison.Ordinal) || key is "settings.themeColors.openFailed" or "theme.colors.saveFailed")) SetErrorMessage(null);
     }
 }
