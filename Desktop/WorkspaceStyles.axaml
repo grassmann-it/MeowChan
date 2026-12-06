@@ -3541,13 +3541,33 @@
     </Style>
     <Style Selector="Button.bottom-dock-tab">
         <Setter Property="MinWidth" Value="0" />
-        <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Meta}" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Meta}" />
     </Style>
     <Style Selector="Button.bottom-dock-tab /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Control}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.Control}" />
     </Style>
     <Style Selector="Button.bottom-dock-tab.bottom-dock-tab-active /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Button.bottom-dock-tab.bottom-dock-tab-active:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
+    </Style>
+    <Style Selector="Button.bottom-dock-tab TextBlock.bottom-dock-tab-title">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+    </Style>
+    <Style Selector="Button.bottom-dock-tab:pointerover TextBlock.bottom-dock-tab-title">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
+    </Style>
+    <Style Selector="Button.bottom-dock-tab.bottom-dock-tab-active TextBlock.bottom-dock-tab-title">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="TextBlock.bottom-dock-tab-badge">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+    </Style>
+    <Style Selector="Button.bottom-dock-tab.bottom-dock-tab-active TextBlock.bottom-dock-tab-badge">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
+        <Setter Property="Opacity" Value="0.8" />
     </Style>
     <Style Selector="TextBlock.bottom-dock-hint">
         <Setter Property="Margin" Value="8,0,0,0" />
