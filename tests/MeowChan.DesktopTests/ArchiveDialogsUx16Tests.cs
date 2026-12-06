@@ -1,0 +1,291 @@
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using MeowChan.Archive;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Localization;
+using MeowChan.Interfaces;
+using MeowChan.Storage;
+
+namespace MeowChan.DesktopTests;
+
+[Collection("Localization")]
+public sealed class ArchiveDialogsUx16Tests : IDisposable
+{
+    private readonly string _previousLanguage = Texts.Language;
+
+    public ArchiveDialogsUx16Tests()
+    {
+        Texts.Initialize();
+        Texts.SetLanguage("en");
+    }
+
+    public void Dispose()
+    {
+        Texts.Initialize();
+        Texts.SetLanguage(_previousLanguage);
+    }
+
+    [Fact]
+    public void MediaConflictsDialogGatesActionsWhileBusyRoutesFailuresToErrorStripAndShowsEmptyState() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        TaskCompletionSource<MediaConflictPage> loadGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int loadCalls = 0;
+        MediaConflictsDialog emptyDialog = new(
+            (_, _, _) => { loadCalls++; return loadGate.Task; },
+            (_, _, _) => Task.FromResult(MediaConflictActionOutcome.Applied),
+            _ => Task.FromResult(new MediaReclaimSummary(0, 0)),
+            _ => Task.FromResult(new MediaReclaimSummary(0, 0)));
+        emptyDialog.Show();
+        try
+        {
+            WorkspaceEmptyState empty = Find<WorkspaceEmptyState>(emptyDialog, "MediaConflictsEmpty");
+            Button reclaim = Find<Button>(emptyDialog, "MediaConflictsReclaim");
+            WaitUntil(emptyDialog, () => loadCalls == 1 && empty.IsVisible, "initial conflict loading state");
+            Assert.Equal(Texts.T("resume.history.loading"), empty.Sentence?.Text);
+            Assert.False(reclaim.IsEnabled);
+            Assert.True(reclaim.GetVisualAncestors().Any(ancestor => ancestor.Name == DialogFooter.LeadingName));
+
+            loadGate.SetResult(new MediaConflictPage(0, []));
+            WaitUntil(emptyDialog, () => reclaim.IsEnabled && empty.Sentence?.Text == Texts.T("transfer.conflicts.empty"),
+                "empty conflict list state");
+            Assert.True(empty.IsVisible);
+            Assert.Empty(emptyDialog.RowsForTests.Children);
+        }
+        finally { emptyDialog.Close(); }
+
+        string active = new('a', 64), candidate = new('b', 64);
+        MediaConflictRow row = new(candidate, new ResourceId("4chan", "g", "100"), active, candidate,
+            100, 200, MediaConflictUserStatus.Open);
+        TaskCompletionSource<MediaConflictActionOutcome> decideGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int reloads = 0, decides = 0;
+        MediaConflictsDialog populated = new(
+            (_, _, _) => { reloads++; return Task.FromResult(new MediaConflictPage(1, [row])); },
+            (_, _, _) => { decides++; return decideGate.Task; },
+            _ => Task.FromResult(new MediaReclaimSummary(2, 4096)),
+            _ => Task.FromResult(new MediaReclaimSummary(2, 4096)));
+        populated.Show();
+        try
+        {
+            WaitUntil(populated, () => reloads == 1 && populated.RowsForTests.Children.Count == 1, "populated conflict row");
+            Assert.False(Find<WorkspaceEmptyState>(populated, "MediaConflictsEmpty").IsVisible);
+
+            Button discard = Find<Button>(populated, "MediaConflictDiscard");
+            Assert.DoesNotContain("danger", discard.Classes);
+            Click(discard);
+            WaitUntil(populated, () => Find<Button>(populated, "MediaConflictDiscard").Classes.Contains("danger"),
+                "discard confirmation danger style");
+            Assert.Equal(0, decides);
+
+            Button keep = Find<Button>(populated, "MediaConflictKeep");
+            Button promote = Find<Button>(populated, "MediaConflictPromote");
+            Button confirmDiscard = Find<Button>(populated, "MediaConflictDiscard");
+            Button reclaim = Find<Button>(populated, "MediaConflictsReclaim");
+            Click(keep);
+            WaitUntil(populated, () => decides == 1 && !keep.IsEnabled, "in-flight conflict decision busy lock");
+            Assert.False(keep.IsEnabled);
+            Assert.False(promote.IsEnabled);
+            Assert.False(confirmDiscard.IsEnabled);
+            Assert.False(reclaim.IsEnabled);
+
+            decideGate.SetResult(MediaConflictActionOutcome.NotAllowed);
+            WaitUntil(populated, () => reloads >= 2 && reclaim.IsEnabled
+                && populated.ErrorForTests.Text == Texts.T("transfer.conflicts.error.action"),
+                "conflict decision failure in ErrorStrip");
+            Control errorStrip = Find<Control>(populated, DialogFrame.ErrorStripName);
+            Assert.True(errorStrip.IsVisible);
+            Assert.Equal(string.Empty, Find<TextBlock>(populated, "MediaConflictsStatus").Text);
+
+            Assert.DoesNotContain("danger", reclaim.Classes);
+            Click(reclaim);
+            WaitUntil(populated, () => reclaim.Classes.Contains("danger"), "reclaim confirmation danger style");
+            Assert.True(reclaim.IsEnabled);
+        }
+        finally { populated.Close(); }
+    });
+
+    [Fact]
+    public void ArchiveCleanupDialogMovesRefreshToLeadingHidesCloseWhileBusyShowsEmptyStatesAndDisabledTooltips() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        ArchiveCleanupPreviewRow candidate = CleanupRow("100", 1);
+        TaskCompletionSource<ArchiveCleanupPreview> previewGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int previewCalls = 0;
+        ArchiveCleanupDialog dialog = new(
+            (_, _) => { previewCalls++; return previewGate.Task; },
+            (snapshot, ids, _) => Task.FromResult(new ArchiveCleanupExecutionPlan(snapshot, ids.ToArray(),
+                snapshot.Rows.Where(row => ids.Contains(row.Id)).ToArray(),
+                new Dictionary<ResourceId, IReadOnlyList<ArchiveCleanupDirectoryFiles>>(), [])),
+            (_, _) => throw new InvalidOperationException("No execution in this UI test."),
+            () => []);
+        dialog.Show();
+        try
+        {
+            Button refresh = dialog.FindControl<Button>("ArchiveCleanupRefresh")!;
+            Button close = dialog.FindControl<Button>("ArchiveCleanupClose")!;
+            Button cancel = dialog.FindControl<Button>("ArchiveCleanupCancel")!;
+            Button review = dialog.FindControl<Button>("ArchiveCleanupReview")!;
+            Button inspect = dialog.FindControl<Button>("ArchiveCleanupInspectSelection")!;
+            Button confirm = dialog.FindControl<Button>("ArchiveCleanupConfirm")!;
+            Button selectShown = dialog.FindControl<Button>("ArchiveCleanupSelectShown")!;
+            Button resetFilters = dialog.FindControl<Button>("ArchiveCleanupResetFilters")!;
+            WorkspaceEmptyState empty = dialog.FindControl<WorkspaceEmptyState>("ArchiveCleanupEmpty")!;
+            ListBox list = dialog.FindControl<ListBox>("ArchiveCleanupList")!;
+            TextBox search = dialog.FindControl<TextBox>("ArchiveCleanupSearch")!;
+
+            WaitUntil(dialog, () => previewCalls == 1 && cancel.IsVisible, "busy inventory preview");
+            Assert.False(close.IsVisible);
+            Assert.True(refresh.GetVisualAncestors().Any(ancestor => ancestor.Name == DialogFooter.LeadingName));
+
+            previewGate.SetResult(CleanupPreview(candidate));
+            WaitUntil(dialog, () => refresh.IsEnabled && close.IsVisible, "ready inventory");
+            Assert.False(cancel.IsVisible);
+            Assert.False(review.IsEnabled);
+            Assert.False(inspect.IsEnabled);
+            Assert.True(ToolTip.GetShowOnDisabled(review));
+            Assert.True(ToolTip.GetShowOnDisabled(inspect));
+            Assert.True(ToolTip.GetShowOnDisabled(confirm));
+            Assert.Equal(Texts.T("archive.cleanup.status.checked"), ToolTip.GetTip(review));
+            Assert.Equal(Texts.T("archive.cleanup.status.checked"), ToolTip.GetTip(inspect));
+
+            search.Text = "no-such-thread";
+            WaitUntil(dialog, () => empty.IsVisible && !list.IsVisible, "filtered empty state");
+            Assert.Equal(Texts.T("diagnostics.noMatch"), empty.Sentence?.Text);
+            Assert.Same(resetFilters, empty.Action);
+            Assert.Equal(Texts.T("archive.resetFilters"), resetFilters.Content);
+
+            Click(resetFilters);
+            WaitUntil(dialog, () => !empty.IsVisible && list.IsVisible && list.ItemCount == 1, "reset filters restores rows");
+            Assert.Equal(string.Empty, search.Text);
+
+            Click(selectShown);
+            Click(review);
+            WaitUntil(dialog, () => confirm.IsVisible, "confirmation step");
+            Assert.False(confirm.IsEnabled);
+            Assert.Equal(Texts.T("archive.cleanup.status.reviewLoss"), ToolTip.GetTip(confirm));
+        }
+        finally { dialog.Close(); }
+
+        ArchiveCleanupDialog emptyArchive = new(
+            (_, _) => Task.FromResult(CleanupPreview()),
+            (_, _, _) => throw new InvalidOperationException("No prepare for empty archive."),
+            (_, _) => throw new InvalidOperationException("No execute for empty archive."),
+            () => []);
+        emptyArchive.Show();
+        try
+        {
+            Button refresh = emptyArchive.FindControl<Button>("ArchiveCleanupRefresh")!;
+            WorkspaceEmptyState empty = emptyArchive.FindControl<WorkspaceEmptyState>("ArchiveCleanupEmpty")!;
+            ListBox list = emptyArchive.FindControl<ListBox>("ArchiveCleanupList")!;
+            WaitUntil(emptyArchive, () => refresh.IsEnabled && empty.IsVisible, "truly empty archive state");
+            Assert.Equal(Texts.T("archive.empty"), empty.Sentence?.Text);
+            Assert.Null(empty.Action);
+            Assert.False(list.IsVisible);
+        }
+        finally { emptyArchive.Close(); }
+    });
+
+    [Fact]
+    public void ArchiveLocalFileCheckDialogShowsEmptyStateAndPlacesChevronPagingInLeading() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using ArchiveLocalFileCheckDialog dialog = new(
+            new ResourceId("stub", "g", null),
+            (_, _) => Task.FromResult(new ArchiveLocalFileCheckResult(0, 0, 0, 0, 0, 0, [])));
+        dialog.Show();
+        try
+        {
+            WorkspaceEmptyState empty = Find<WorkspaceEmptyState>(dialog, "ArchiveLocalFilesEmpty");
+            Button previous = Find<Button>(dialog, "ArchiveLocalFilesPrevious");
+            Button next = Find<Button>(dialog, "ArchiveLocalFilesNext");
+            WaitUntil(dialog, () => empty.IsVisible, "zero-findings empty state");
+            Assert.Equal(Texts.T("archive.localCheck.empty"), empty.Sentence?.Text);
+            Assert.True(previous.GetVisualAncestors().Any(ancestor => ancestor.Name == DialogFooter.LeadingName));
+            Assert.True(next.GetVisualAncestors().Any(ancestor => ancestor.Name == DialogFooter.LeadingName));
+            Assert.Equal("chevron-left", IconButtons.KeyOf(previous));
+            Assert.Equal("chevron-right", IconButtons.KeyOf(next));
+        }
+        finally { dialog.Close(); }
+    });
+
+    [Fact]
+    public void FilenameAndMediaHashSearchDialogsPlacePagingInLeadingStyleSelectPrimaryAndShowPlaceholders() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        FilenameSearchDialog filename = new(_ => Task.FromException<ArchiveReader>(new InvalidOperationException("unused")));
+        filename.Show();
+        try
+        {
+            filename.UpdateLayout();
+            TextBox query = Find<TextBox>(filename, "FilenameSearchQuery");
+            Button previous = Find<Button>(filename, "FilenameSearchPrevious");
+            Button next = Find<Button>(filename, "FilenameSearchNext");
+            Button select = Find<Button>(filename, "FilenameSearchSelect");
+            Button close = Find<Button>(filename, "FilenameSearchClose");
+            WrapPanel actions = Find<WrapPanel>(filename, DialogFooter.ActionsName);
+
+            Assert.Equal(typeof(TextBox), query.GetType());
+            Assert.Equal(Texts.T("search.scope.filename.placeholder"), query.PlaceholderText);
+            Assert.True(previous.GetVisualAncestors().Any(ancestor => ancestor.Name == DialogFooter.LeadingName));
+            Assert.True(next.GetVisualAncestors().Any(ancestor => ancestor.Name == DialogFooter.LeadingName));
+            Assert.Contains("primary", select.Classes);
+            Assert.Equal(new Control[] { select, close }, actions.Children.ToArray());
+        }
+        finally
+        {
+            filename.Close();
+            BooruComponentDispatcher.Wait(filename.TerminateAsync());
+        }
+
+        MediaAssetSnapshot snapshot = new("/synthetic-never-opened", MediaManifestStatus.Available, 4, "generation", [], "synthetic");
+        MediaHashSearchDialog hash = new(snapshot);
+        hash.Show();
+        try
+        {
+            hash.UpdateLayout();
+            TextBox input = Find<TextBox>(hash, "MediaHashSearchInput");
+            Button previous = Find<Button>(hash, "MediaHashSearchPrevious");
+            Button next = Find<Button>(hash, "MediaHashSearchNext");
+            Assert.Equal(Texts.T("search.scope.hash.placeholder"), input.PlaceholderText);
+            Assert.True(previous.GetVisualAncestors().Any(ancestor => ancestor.Name == DialogFooter.LeadingName));
+            Assert.True(next.GetVisualAncestors().Any(ancestor => ancestor.Name == DialogFooter.LeadingName));
+        }
+        finally
+        {
+            hash.Close();
+            BooruComponentDispatcher.Wait(hash.TerminateAsync());
+        }
+    });
+
+    private static T Find<T>(Window dialog, string name) where T : Control =>
+        dialog.GetVisualDescendants().OfType<T>().Single(control => control.Name == name);
+
+    private static void Click(Button button)
+    {
+        Assert.True(button.IsEnabled);
+        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    }
+
+    private static void WaitUntil(Window dialog, Func<bool> condition, string stage) =>
+        Assert.True(SpinWait.SpinUntil(() =>
+        {
+            Dispatcher.UIThread.RunJobs();
+            dialog.UpdateLayout();
+            return condition();
+        }, TimeSpan.FromSeconds(4)), stage);
+
+    private static ArchiveCleanupPreviewRow CleanupRow(string thread, int? count)
+    {
+        ResourceId id = new("source", "board", thread);
+        ArchiveThreadSummary summary = new(id, "https://source.test/board/" + thread, "Thread " + thread,
+            "/not-opened-by-this-test/" + thread, ThreadSourceState.Archived, true, DateTimeOffset.UnixEpoch, null, 4, 1);
+        return new(summary, new(count, (count ?? 0) * 10, Array.Empty<ArchiveCleanupDirectoryEvidence>(), "media", null),
+            ArchiveCleanupEligibility.Candidate, Array.Empty<ArchiveCleanupReason>(), "row");
+    }
+
+    private static ArchiveCleanupPreview CleanupPreview(params ArchiveCleanupPreviewRow[] rows) => new("profile", 1, rows,
+        Array.Empty<ResourceId>(), "evidence", "protection", "work", true, false, Array.Empty<string>());
+}

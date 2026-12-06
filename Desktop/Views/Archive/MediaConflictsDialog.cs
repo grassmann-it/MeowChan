@@ -28,7 +28,10 @@ internal sealed class MediaConflictsDialog : Window
     private readonly Func<int, int, CancellationToken, Task<MediaConflictPage>> _list;
     private readonly Func<string, MediaConflictUserAction, CancellationToken, Task<MediaConflictActionOutcome>> _decide;
     private readonly TextBlock _status = new() { Name = "MediaConflictsStatus", TextWrapping = Avalonia.Media.TextWrapping.Wrap };
-    private readonly StackPanel _rows = new() { Name = "MediaConflictsRows", Spacing = 8 };
+    private readonly TextBlock _error = new() { Name = "MediaConflictsError", TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+    private readonly WorkspaceEmptyState _empty = WorkspaceEmptyState.Create("MediaConflictsEmpty", string.Empty, sentenceName: "MediaConflictsEmptyText");
+    private readonly StackPanel _rows = new() { Name = "MediaConflictsRows", Spacing = WorkspaceMetrics.Space8 };
+    private readonly List<Button> _rowButtons = new();
     private readonly Button _more = new() { Name = "MediaConflictsMore" };
     private readonly Button _close = new() { Name = "MediaConflictsClose" };
     private readonly Button _reclaim = new() { Name = "MediaConflictsReclaim" };
@@ -43,6 +46,9 @@ internal sealed class MediaConflictsDialog : Window
     private string? _confirmingPromote;
     private int _total;
     private bool _busy;
+    private bool _hasLoaded;
+    private bool _readFailed;
+    private bool _closed;
 
     internal MediaConflictsDialog(Func<int, int, CancellationToken, Task<MediaConflictPage>> list,
         Func<string, MediaConflictUserAction, CancellationToken, Task<MediaConflictActionOutcome>> decide,
@@ -59,25 +65,29 @@ internal sealed class MediaConflictsDialog : Window
         this[!ForegroundProperty] = new DynamicResourceExtension("Workspace.Text");
         _status.Classes.Add("workspace-meta");
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
+        AutomationProperties.SetLiveSetting(_empty.Sentence!, AutomationLiveSetting.Polite);
         _more.Click += async (_, _) => await LoadAsync(append: true);
         MeowChan.Desktop.Controls.IconButtons.WithText(_more, "list");
         _close.Click += (_, _) => Close();
         _reclaim.Click += async (_, _) => await ReclaimAsync();
         MeowChan.Desktop.Controls.IconButtons.WithText(_reclaim, "hard-drive");
-        // Body: the alternatives with their per-row Keep/Promote/Discard and More;
-        // footer: the polite status line (empty, done or failed) above Reclaim and Close (right-most).
-        StackPanel body = new() { Spacing = 12, Margin = new Thickness(16, 0, 16, 16) };
-        body.Children.Add(_rows); body.Children.Add(_more);
+        // Body: the alternatives with their per-row Keep/Promote/Discard and More (or centered empty/loading state);
+        // error strip: failure outcomes; footer: polite info status above Reclaim (leading) and Close (right-most).
+        StackPanel content = new() { Spacing = WorkspaceMetrics.Space12 };
+        content.Children.Add(_rows); content.Children.Add(_more);
+        Grid body = new() { Margin = new Thickness(WorkspaceMetrics.SectionInset, 0, WorkspaceMetrics.SectionInset, WorkspaceMetrics.SectionInset) };
+        body.Children.Add(content); body.Children.Add(_empty);
         bool canReclaim = _previewReclaim != null && _doReclaim != null;
-        Border footer = DialogFooter.Build(_close, canReclaim ? new Control[] { _reclaim } : null, _status, statusAbove: true);
-        DialogWindow.Frame(this, DialogFrame.Build(header: null, body, footer), modal: true);
+        Border footer = DialogFooter.Build(_close, status: _status, statusAbove: true,
+            leading: canReclaim ? new Control[] { _reclaim } : null);
+        DialogWindow.Frame(this, DialogFrame.Build(header: null, body, footer, DialogFrame.ErrorStrip(_error)), modal: true);
         Title = Texts.T("transfer.conflicts.title");
         Opened += async (_, _) => await LoadAsync(append: false);
-        Closed += (_, _) => { Texts.Changed -= OnLanguageChanged; _lifetime.Cancel(); _lifetime.Dispose(); };
+        Closed += (_, _) => { _closed = true; Texts.Changed -= OnLanguageChanged; _lifetime.Cancel(); _lifetime.Dispose(); };
         // Escape first withdraws a pending confirmation (discard, promote or reclaim), then closes.
         DialogEscape.Attach(this, () =>
         {
-            if (_confirming == null && _confirmingPromote == null && _reclaimQuote == null) return false;
+            if (_busy || (_confirming == null && _confirmingPromote == null && _reclaimQuote == null)) return false;
             _confirming = null; _confirmingPromote = null; _reclaimQuote = null; Render(); return true;
         });
         Texts.Changed += OnLanguageChanged;
@@ -85,33 +95,60 @@ internal sealed class MediaConflictsDialog : Window
     }
 
     internal StackPanel RowsForTests => _rows;
-    internal TextBlock StatusForTests => _status;
+    internal TextBlock StatusForTests => !string.IsNullOrEmpty(_error.Text) ? _error : _status;
+    internal TextBlock ErrorForTests => _error;
 
-    private void OnLanguageChanged(object? sender, EventArgs e) => Avalonia.Threading.Dispatcher.UIThread.Post(Render);
+    private void OnLanguageChanged(object? sender, EventArgs e) => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+    {
+        if (!_closed) Render();
+    });
+
+    private void SetBusy(bool busy)
+    {
+        _busy = busy;
+        if (!busy) return;
+        _reclaim.IsEnabled = false;
+        _more.IsEnabled = false;
+        foreach (Button button in _rowButtons) button.IsEnabled = false;
+        if (_loaded.Count == 0) UpdateEmptyState();
+    }
+
+    private void UpdateEmptyState()
+    {
+        bool showLoading = _loaded.Count == 0 && (_busy || !_hasLoaded);
+        bool showEmpty = _loaded.Count == 0 && !showLoading && !_readFailed;
+        if (showLoading) _empty.Show(Texts.T("resume.history.loading"));
+        else if (showEmpty) _empty.Show(Texts.T("transfer.conflicts.empty"));
+        _empty.IsVisible = showLoading || showEmpty;
+        _rows.IsVisible = _loaded.Count > 0;
+    }
 
     private async Task LoadAsync(bool append)
     {
-        if (_busy) return;
-        _busy = true;
+        if (_busy || _closed) return;
+        SetBusy(true);
         try
         {
             int offset = append ? _loaded.Count : 0;
             MediaConflictPage page = await _list(offset, PageSize, _lifetime.Token);
+            if (_closed) return;
             if (!append) _loaded.Clear();
             _loaded.AddRange(page.Rows);
             _total = page.Total;
+            _hasLoaded = true;
+            _readFailed = false;
             _statusBoard.ListRead(_loaded.Count);
         }
         catch (OperationCanceledException) { return; }
-        catch (Exception) { _statusBoard.ListReadFailed(); }
+        catch (Exception) { _hasLoaded = true; _readFailed = _loaded.Count == 0; _statusBoard.ListReadFailed(); }
         finally { _busy = false; }
-        Render();
+        if (!_closed) Render();
     }
 
     private async Task DecideAsync(MediaConflictRow row, MediaConflictUserAction action)
     {
-        if (_busy) return;
-        _busy = true;
+        if (_busy || _closed) return;
+        SetBusy(true);
         try
         {
             MediaConflictActionOutcome outcome = await _decide(row.Id, action, _lifetime.Token);
@@ -123,14 +160,14 @@ internal sealed class MediaConflictsDialog : Window
         catch (OperationCanceledException) { return; }
         catch (Exception) { _statusBoard.DecisionFailed(MediaConflictStatus.Failure("transfer.conflicts.error.action")); }
         finally { _busy = false; _confirming = null; _confirmingPromote = null; }
-        await LoadAsync(append: false);
+        if (!_closed) await LoadAsync(append: false);
     }
 
     // Two steps: the first press measures what would be freed and names it, the second performs it.
     private async Task ReclaimAsync()
     {
-        if (_busy || _previewReclaim == null || _doReclaim == null) return;
-        _busy = true;
+        if (_busy || _closed || _previewReclaim == null || _doReclaim == null) return;
+        SetBusy(true);
         try
         {
             if (_reclaimQuote is null)
@@ -149,25 +186,35 @@ internal sealed class MediaConflictsDialog : Window
         catch (OperationCanceledException) { return; }
         catch (Exception) { _reclaimQuote = null; _statusBoard.Reclaim(MediaConflictStatus.Failure("transfer.conflicts.reclaim.error")); }
         finally { _busy = false; }
-        Render();
+        if (!_closed) Render();
     }
 
     private void Render()
     {
         _reclaim.Content = _reclaimQuote is { } q
             ? Texts.T("transfer.conflicts.reclaim.confirmWithSize", SizeText.Format(q.Bytes), q.Roots) : Texts.T("transfer.conflicts.reclaim");
+        _reclaim.Classes.Set("danger", _reclaimQuote is not null);
+        _reclaim.IsEnabled = !_busy;
         Title = Texts.T("transfer.conflicts.title");
         _close.Content = Texts.T("action.close");
         _more.Content = Texts.T("transfer.conflicts.more", _loaded.Count, _total);
         _more.IsVisible = _loaded.Count < _total;
+        _more.IsEnabled = !_busy;
         // Reclaim and More change their words (confirmation, counts); the accessible names follow them.
         AutomationProperties.SetName(_reclaim, (string)_reclaim.Content);
         AutomationProperties.SetName(_close, (string)_close.Content);
         AutomationProperties.SetName(_more, (string)_more.Content);
         AutomationProperties.SetName(_rows, Title);
         _rows.Children.Clear();
+        _rowButtons.Clear();
         // Resolve at render time so a language switch re-renders the pending outcome as well.
-        _status.Text = _statusBoard.Display.Resolve();
+        MediaConflictStatus display = _statusBoard.Display;
+        bool failure = display.Tone == MediaConflictStatusTone.Failure;
+        string message = display.Resolve();
+        _error.Text = failure ? message : string.Empty;
+        _status.Text = failure ? string.Empty : message;
+        UpdateEmptyState();
+        _status.IsVisible = !string.IsNullOrEmpty(_status.Text) && !(_empty.IsVisible && display.Key == "transfer.conflicts.empty");
         foreach (MediaConflictRow row in _loaded) _rows.Children.Add(BuildRow(row));
     }
 
@@ -181,38 +228,44 @@ internal sealed class MediaConflictsDialog : Window
                 row.CandidateSha256[..12])
         };
         AutomationProperties.SetName(text, text.Text);
-        WrapPanel actions = new() { ItemSpacing = 8, LineSpacing = 8 };
+        WrapPanel actions = new() { ItemSpacing = WorkspaceMetrics.Space8, LineSpacing = WorkspaceMetrics.Space8 };
         bool open = row.Status is MediaConflictUserStatus.Open or MediaConflictUserStatus.Kept;
         Button keep = new() { Name = "MediaConflictKeep", Content = Texts.T("transfer.conflicts.keep"),
-            IsEnabled = row.Status == MediaConflictUserStatus.Open };
+            IsEnabled = !_busy && row.Status == MediaConflictUserStatus.Open };
         MeowChan.Desktop.Controls.IconButtons.WithText(keep, "check"); // I1b: keep and use-as-active carry a catalog icon; Discard stays text (no trash icon in the catalog).
         keep.Click += async (_, _) => await DecideAsync(row, MediaConflictUserAction.Keep);
         bool confirm = _confirming == row.Id;
-        Button discard = new() { Name = "MediaConflictDiscard", IsEnabled = open,
+        Button discard = new() { Name = "MediaConflictDiscard", IsEnabled = !_busy && open,
             Content = confirm ? Texts.T("transfer.conflicts.confirmDiscardWithSize", SizeText.Format(row.CandidateBytes)) : Texts.T("transfer.conflicts.discard") };
+        if (confirm) discard.Classes.Add("danger");
         discard.Click += async (_, _) =>
         {
+            if (_busy) return;
             if (_confirming == row.Id) await DecideAsync(row, MediaConflictUserAction.Discard);
             else { _confirmingPromote = null; _confirming = row.Id; Render(); }
         };
         // Promote needs its own confirmation: it changes which bytes the slot serves. The old active
         // version stays referenced until a later cleanup, so the action is not destructive by itself.
         bool confirmPromote = _confirmingPromote == row.Id;
-        Button promote = new() { Name = "MediaConflictPromote", IsEnabled = open,
+        Button promote = new() { Name = "MediaConflictPromote", IsEnabled = !_busy && open,
             Content = confirmPromote ? Texts.T("transfer.conflicts.confirmPromoteWithSize", SizeText.Format(row.CandidateBytes)) : Texts.T("transfer.conflicts.promote") };
         MeowChan.Desktop.Controls.IconButtons.WithText(promote, "check");
         promote.Click += async (_, _) =>
         {
+            if (_busy) return;
             if (_confirmingPromote == row.Id) await DecideAsync(row, MediaConflictUserAction.Promote);
             else { _confirming = null; _confirmingPromote = row.Id; Render(); }
         };
         // Every row repeats Keep, Promote and Discard: each name says which alternative it decides.
         foreach (Button action in new[] { keep, promote, discard })
+        {
             AutomationProperties.SetName(action, RowActionName((string)action.Content!, row));
+            _rowButtons.Add(action);
+        }
         actions.Children.Add(keep); actions.Children.Add(promote); actions.Children.Add(discard);
-        StackPanel panel = new() { Spacing = 4 };
+        StackPanel panel = new() { Spacing = WorkspaceMetrics.Space4 };
         panel.Children.Add(text); panel.Children.Add(actions);
-        Border border = new() { Child = panel, Padding = new Thickness(8), Name = "MediaConflictRow" };
+        Border border = new() { Child = panel, Padding = new Thickness(WorkspaceMetrics.Space8), Name = "MediaConflictRow" };
         border.Classes.Add("workspace-card");
         return border;
     }

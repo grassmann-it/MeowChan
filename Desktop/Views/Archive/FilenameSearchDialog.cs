@@ -210,15 +210,16 @@ internal sealed class FilenameSearchDialog : Window
         // UX103 P7: the draft, its actions and the request status stay in the fixed header;
         // results scroll in the body (the list keeps its own virtualized scrolling, bounded
         // to the body viewport), the scope note follows below, and paging/return stay fixed.
-        var header = new StackPanel { Spacing = 8 };
+        var header = new StackPanel { Spacing = WorkspaceMetrics.Space8 };
         header.Children.Add(_label); header.Children.Add(_query);
-        var actions = new WrapPanel { ItemSpacing = 8, LineSpacing = 8 };
+        var actions = new WrapPanel { ItemSpacing = WorkspaceMetrics.Space8, LineSpacing = WorkspaceMetrics.Space8 };
         actions.Children.Add(_search); actions.Children.Add(_cancel); header.Children.Add(actions); header.Children.Add(_status);
-        // Paging and Select come first, Close is the primary slot (right-most). The request status stays in the header.
-        var footer = DialogFooter.Build(_close, new Control[] { _previous, _next, _select });
+        // Paging sits on the left (leading); Select stands as primary right before Close on the right. The request status stays in the header.
+        _select.Classes.Add("primary");
+        var footer = DialogFooter.Build(_close, new Control[] { _select }, leading: new Control[] { _previous, _next });
         _results.ItemTemplate = new FuncDataTemplate<Row>((row, _) => new TextBlock
-        { Text = row?.Label, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(4) });
-        var body = new StackPanel { Spacing = 8, Margin = new Thickness(16, 0, 16, 16) };
+        { Text = row?.Label, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(WorkspaceMetrics.Space4) });
+        var body = new StackPanel { Spacing = WorkspaceMetrics.Space8, Margin = new Thickness(WorkspaceMetrics.SectionInset, 0, WorkspaceMetrics.SectionInset, WorkspaceMetrics.SectionInset) };
         body.Children.Add(_results); body.Children.Add(_scope);
         var frame = DialogFrame.Build(header, body, footer);
         var scroll = frame.Children.OfType<ScrollViewer>().Single(child => child.Name == DialogFrame.BodyName);
@@ -288,6 +289,8 @@ internal sealed class FilenameSearchDialog : Window
         Title = FilenameSearchCatalog.T("filename.search.title");
         _label.Text = FilenameSearchCatalog.T("filename.search.query");
         _scope.Text = FilenameSearchCatalog.T("filename.search.scope");
+        string placeholder = Texts.T("search.scope.filename.placeholder");
+        if (_query.PlaceholderText != placeholder) _query.PlaceholderText = placeholder;
         AutomationProperties.SetName(_query, _label.Text);
         AutomationProperties.SetName(_results, FilenameSearchCatalog.T("filename.search.results"));
         void Label(Button button, string key)

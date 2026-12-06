@@ -39,6 +39,8 @@ internal sealed class ArchiveCleanupDialog : Window
     private readonly MeowChan.Desktop.Controls.SearchBox _search = new();
     private readonly ComboBox _filter = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly ListBox _list = new();
+    private readonly WorkspaceEmptyState _empty = WorkspaceEmptyState.Create("ArchiveCleanupEmpty", string.Empty, sentenceName: "ArchiveCleanupEmptyText");
+    private readonly Button _resetFilters = new() { HorizontalAlignment = HorizontalAlignment.Center };
     private readonly IDataTemplate _inventoryRowTemplate;
     private readonly IDataTemplate _inspectionRowTemplate;
     private readonly StackPanel _inventoryControls = new() { Spacing = 8 };
@@ -99,6 +101,7 @@ internal sealed class ArchiveCleanupDialog : Window
         { string name = "ArchiveCleanup" + suffix; control.Name = name; names.Register(name, control); return control; }
         Named(_scope, "Scope"); Named(_selectionSummary, "SelectionSummary"); Named(_status, "Status"); Named(_error, "Error");
         Named(_search, "Search"); Named(_filter, "Filter"); Named(_list, "List"); Named(_details, "Details");
+        Named(_empty, "Empty"); Named(_resetFilters, "ResetFilters");
         Named(_loss, "LossSummary"); Named(_ack, "ConfirmAcknowledgement"); Named(_refresh, "Refresh");
         Named(_selectShown, "SelectShown"); Named(_clear, "ClearSelection"); Named(_review, "Review");
         Named(_inspectSelection, "InspectSelection");
@@ -113,10 +116,15 @@ internal sealed class ArchiveCleanupDialog : Window
         MeowChan.Desktop.Controls.IconButtons.WithText(_refresh, "refresh-cw"); MeowChan.Desktop.Controls.IconButtons.WithText(_selectShown, "check-square"); MeowChan.Desktop.Controls.IconButtons.WithText(_clear, "x");
         IconButtons.WithText(_inspectSelection, "eye");
         IconButtons.WithText(_folder, "folder");
+        IconButtons.WithText(_resetFilters, "rotate-ccw");
         _back.Classes.Add("subtle"); _close.Classes.Add("subtle");
+        ToolTip.SetShowOnDisabled(_inspectSelection, true);
+        ToolTip.SetShowOnDisabled(_review, true);
+        ToolTip.SetShowOnDisabled(_confirm, true);
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
         AutomationProperties.SetLiveSetting(_selectionSummary, AutomationLiveSetting.Polite);
         AutomationProperties.SetLiveSetting(_error, AutomationLiveSetting.Assertive);
+        AutomationProperties.SetLiveSetting(_empty.Sentence!, AutomationLiveSetting.Polite);
         _search.TextChanged += (_, _) => RenderRows();
         _filter.SelectionChanged += (_, _) => { if (!_localizing) RenderRows(); };
         _list.Styles.Add(new Style(selector => selector.OfType<ListBoxItem>())
@@ -131,6 +139,7 @@ internal sealed class ArchiveCleanupDialog : Window
             RenderRows(); _selectShown.Focus();
         };
         _clear.Click += (_, _) => { _selection.Clear(); RenderRows(); _clear.Focus(); };
+        _resetFilters.Click += (_, _) => ResetFilters();
         _inspectSelection.Click += (_, _) => InspectSelection();
         _review.Click += async (_, _) => await ReviewAsync();
         _back.Click += (_, _) => GoBack();
@@ -173,17 +182,19 @@ internal sealed class ArchiveCleanupDialog : Window
         _selectionSummary.VerticalAlignment = VerticalAlignment.Center;
         _selectionBar.Children.Add(_selectionSummary); _selectionBar.Children.Add(_inspectSelection);
         _outcome.Children.Add(_status);
-        // The outcome keeps the full width above the actions; the confirm step's action stands right-most (review and confirm never show together).
-        Border footer = DialogFooter.Build(_confirm, new Control[] { _refresh, _close, _cancel, _back, _review },
-            new StackPanel { Spacing = 4, Children =
+        // The outcome keeps the full width above the actions; Refresh sits on the left (leading), and the confirm step's action stands right-most (review and confirm never show together).
+        Border footer = DialogFooter.Build(_confirm, new Control[] { _close, _cancel, _back, _review },
+            new StackPanel { Spacing = WorkspaceMetrics.Space4, Children =
             {
                 _selectionBar,
                 new ScrollViewer { Content = _outcome, MaxHeight = 200, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled }
-            } }, statusAbove: true);
+            } }, statusAbove: true, leading: new Control[] { _refresh });
         // Inventory, details and loss summary scroll; the next safe action stays in the fixed footer.
-        Grid body = new() { Margin = new Thickness(16, 0, 16, 16), RowDefinitions = new RowDefinitions("Auto,Auto,Auto"), RowSpacing = 16 };
+        Grid body = new() { Margin = new Thickness(WorkspaceMetrics.SectionInset, 0, WorkspaceMetrics.SectionInset, WorkspaceMetrics.SectionInset), RowDefinitions = new RowDefinitions("Auto,Auto,Auto"), RowSpacing = WorkspaceMetrics.Space16 };
         body.Children.Add(_inventoryControls); body.Children.Add(_selectedHeading);
         body.Children.Add(_list); Grid.SetRow(_list, 1);
+        _empty.IsVisible = false;
+        body.Children.Add(_empty); Grid.SetRow(_empty, 1);
         body.Children.Add(bottom); Grid.SetRow(bottom, 2);
         _list.MinHeight = 100; _list.Height = 240;
         DialogWindow.Frame(this, DialogFrame.Build(header, body, footer, DialogFrame.ErrorStrip(_error)), modal: true);
@@ -243,6 +254,8 @@ internal sealed class ArchiveCleanupDialog : Window
         _back.Content = Texts.T("archive.cleanup.back");
         _cancel.Content = Texts.T("archive.cleanup.cancelOperation"); _close.Content = Texts.T("action.close");
         _folder.Content = Texts.T("archive.cleanup.openFolder");
+        _resetFilters.Content = Texts.T("archive.resetFilters");
+        AutomationProperties.SetName(_resetFilters, (string)_resetFilters.Content);
         _ack.Content = new TextBlock { TextWrapping = TextWrapping.Wrap, Text = Texts.T("archive.cleanup.acknowledge") };
         RenderRows(); UpdateSummary(); UpdateLoss(); UpdateActions();
     }
@@ -334,6 +347,20 @@ internal sealed class ArchiveCleanupDialog : Window
             selected.Sum(row => (long)row.PostCount), selected.Sum(row => (long)(row.Media.SavedAssetCount ?? 0)),
             SizeText.Format(selected.Sum(row => row.Media.VerifiedBytes)));
     }
+    private void ResetFilters()
+    {
+        if (_busy || _closed) return;
+        _localizing = true;
+        try
+        {
+            _search.SetTextSilently(string.Empty);
+            _filter.SelectedIndex = 0;
+        }
+        finally { _localizing = false; }
+        RenderRows();
+        _search.Focus();
+    }
+
     private void UpdateActions()
     {
         bool confirming = _plan != null;
@@ -343,7 +370,15 @@ internal sealed class ArchiveCleanupDialog : Window
         _hint.IsVisible = _inventoryControls.IsVisible = inventory;
         _scope.IsVisible = !_inspectingSelection;
         _selectedHeading.IsVisible = _inspectingSelection;
-        _list.IsVisible = !confirming;
+        bool hasArchiveRows = _selection.Preview is { Rows.Count: > 0 };
+        bool showEmpty = inventory && !_busy && _selection.Preview is { } preview && _list.ItemCount == 0
+            && (hasArchiveRows || (preview.Complete && !_selection.Invalidated));
+        if (showEmpty)
+            _empty.Show(Texts.T(hasArchiveRows ? "diagnostics.noMatch" : "archive.empty"),
+                hasArchiveRows ? _resetFilters : null);
+        _empty.IsVisible = showEmpty;
+        _resetFilters.IsEnabled = choosing;
+        _list.IsVisible = !confirming && !showEmpty;
         _selectionBar.IsVisible = inventory;
         _outcome.IsVisible = !_inspectingSelection;
         AutomationProperties.SetName(_list, _inspectingSelection ? _selectedHeading.Text : Texts.T("archive.cleanup.list.label"));
@@ -363,7 +398,20 @@ internal sealed class ArchiveCleanupDialog : Window
         _confirm.IsEnabled = !_busy && _plan?.CanExecute == true && _ack.IsChecked == true && _selection.CanChoose;
         _back.IsEnabled = _ack.IsEnabled = !_busy;
         _cancel.IsVisible = _busy; _cancel.IsEnabled = _busy && _operation?.IsCancellationRequested == false;
-        _close.IsEnabled = !_busy; _folder.IsEnabled = !_busy;
+        _close.IsVisible = !_busy; _close.IsEnabled = !_busy; _folder.IsEnabled = !_busy;
+        string? selectionReason = _inspectSelection.IsEnabled ? null
+            : _busy ? (_executing ? Texts.T("archive.cleanup.status.deleting") : Texts.T("archive.cleanup.status.checking"))
+            : _selection.Preview == null ? Texts.T("archive.cleanup.scope.unchecked")
+            : !_selection.Preview.Complete ? Texts.T("archive.cleanup.scope.incomplete")
+            : !_selection.CanChoose ? ArchiveCleanupText.Stale
+            : Texts.T("archive.cleanup.status.checked");
+        ToolTip.SetTip(_inspectSelection, selectionReason);
+        ToolTip.SetTip(_review, selectionReason);
+        string? confirmReason = _confirm.IsEnabled ? null
+            : _busy ? Texts.T("archive.cleanup.status.deleting")
+            : _plan?.CanExecute != true || !_selection.CanChoose ? ArchiveCleanupText.Stale
+            : Texts.T("archive.cleanup.status.reviewLoss");
+        ToolTip.SetTip(_confirm, confirmReason);
     }
     private void UpdateLoss()
     {
