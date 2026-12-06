@@ -1629,11 +1629,12 @@ public sealed partial class MediaPage : UserControl
         // "Tag the selection" is the common "Rate and tag…" entry when several tiles are selected (one entry, one surface).
         if (!panel)
         {
-            foreach ((Button action, string key, string icon) in new[] {
-                (_selGallery, "media.selection.gallery", MenuIcon("gallery.open")), (_selExport, "media.selection.export", MenuIcon("media.export-original")) })
+            foreach ((Button action, string key, string labelKey, string icon) in new[] {
+                (_selGallery, "media.selection.gallery", "media.selection.gallery", MenuIcon("gallery.open")),
+                (_selExport, "media.selection.export", "selection.export", MenuIcon("media.export-original")) })
             {
                 Button selectedAction = action;
-                context.Add(MediaMenuBuilder.ContextItem(session, key, () =>
+                context.Add(MediaMenuBuilder.ContextItem(session, key, Texts.T(labelKey), () =>
                 {
                     selectedAction.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     return Task.CompletedTask;

@@ -874,8 +874,8 @@ public partial class ArchivePage
                 () => AddToTagQueue != null && !_mediaSelectionBusy, Run, unavailable, Icon("media.queue.add")));
             context.Add(MediaMenuBuilder.ContextItem(session, "media.selection.gallery", () => OpenMediaSelectionGalleryAsync(thread, selection, entries, origin),
                 () => OpenMediaGallery != null, Run, unavailable, Icon("gallery.open")));
-            context.Add(MediaMenuBuilder.ContextItem(session, "media.selection.export", () => ExportMediaSelectionAsync(thread, selection, origin),
-                () => true, Run, icon: Icon("media.export-original")));
+            context.Add(MediaMenuBuilder.ContextItem(session, "media.selection.export", Texts.T("selection.export"),
+                () => ExportMediaSelectionAsync(thread, selection, origin), () => true, Run, icon: Icon("media.export-original")));
             context.Add(MediaMenuBuilder.ContextItem(session, "media.selection.clear", () => { ClearMediaSelection(); return Task.CompletedTask; },
                 () => true, Run, icon: "x"));
         }

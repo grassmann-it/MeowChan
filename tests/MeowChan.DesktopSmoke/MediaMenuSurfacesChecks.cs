@@ -109,6 +109,13 @@ internal static class MediaMenuSurfacesChecks
         RequireContextSectionLast(menu);
         Require(menu.Items.OfType<MenuItem>().Any(item => item.Tag as string == "media.filter.onlyThread"),
             "The media page lost its own context-specific section.");
+        MenuItem singleExport = menu.Items.OfType<MenuItem>().Single(item => item.Tag as string == "media.export-original");
+        MenuItem selectionExport = menu.Items.OfType<MenuItem>().Single(item => item.Tag as string == "media.selection.export");
+        MenuItem exportAll = menu.Items.OfType<MenuItem>().Single(item => item.Tag as string == "media.exportAll");
+        Require(!Equals(singleExport.Header, selectionExport.Header)
+            && !Equals(selectionExport.Header, exportAll.Header)
+            && Equals(selectionExport.Header, Texts.T("selection.export")),
+            "Media page menu export labels must be distinct.");
         Capture(menu, "media-page");
         menu.Close();
 
@@ -321,8 +328,13 @@ internal static class MediaMenuSurfacesChecks
             Require(tags.Contains(expected), "The menu on a selection lacks " + expected + " in " + mode + " mode: " + string.Join(",", tags));
         MenuItem open = menu.Items.OfType<MenuItem>().Single(item => item.Tag as string == "gallery.open");
         Require(open.IsEnabled, "Open in gallery must stay available on the focused file while several are selected.");
-        Require(menu.Items.OfType<MenuItem>().Single(item => item.Tag as string == "media.selection.export").IsEnabled
+        MenuItem archiveSingleExport = menu.Items.OfType<MenuItem>().Single(item => item.Tag as string == "media.export-original");
+        MenuItem archiveSelectionExport = menu.Items.OfType<MenuItem>().Single(item => item.Tag as string == "media.selection.export");
+        Require(archiveSelectionExport.IsEnabled
             && menu.Items.OfType<MenuItem>().Single(item => item.Tag as string == "media.selection.gallery").IsEnabled, "The selection export and gallery must be available.");
+        Require(!Equals(archiveSingleExport.Header, archiveSelectionExport.Header)
+            && Equals(archiveSelectionExport.Header, Texts.T("selection.export")),
+            "Archive menu selection export label must be distinct from single-file export.");
         Console.WriteLine("SMOKE media menu archive selection " + mode + ": " + string.Join(" | ", Snapshot(menu)));
         MenuItem tag = menu.Items.OfType<MenuItem>().Single(item => item.Tag as string == "media.selection.tag");
         if (tag.IsEnabled)
