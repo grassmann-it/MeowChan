@@ -104,7 +104,7 @@ public sealed class IconButtonConversionTests
             "ArchiveMediaSelectionClear", "ArchiveMediaSelectionExport", "ArchiveMediaSelectionGallery", "ArchiveMediaSelectionQueue",
             "ArchiveMediaSelectionStamp", "ArchiveMediaSelectionTag", "ArchiveMediaStampUndo", "ArchiveResetFilters", "ArchiveRetrySearch", "ArchiveRetrySuggestions", "ArchiveTagManage",
             "ArchiveThreadMediaMenuButton", "ArchiveUseDeviceZone", "PreviewArchiveMediaButton",
-            "ReaderFindListToggle", "ReaderFindRetry", "ReaderFindSearch", "ReaderFindShowHit",
+            "ReaderFindFilterMedia", "ReaderFindFilterOwnTags", "ReaderFindFilterReplies", "ReaderFindListToggle", "ReaderFindRetry", "ReaderFindSearch",
             "ReaderReferenceClose", "ReaderReferenceToggle", "ReaderReplyDraftCopy", "ReaderReplyDraftHide",
             "ReaderShowNewPosts", "ReaderTagAdd", "ReaderTagManage", "ReaderThreadDayOpen", "ReaderThreadInfoOpen" },
             ArchivePage.ToolButtonIcons.Select(entry => entry.Name).Order(StringComparer.Ordinal).ToArray());

@@ -287,8 +287,7 @@ internal sealed class ReaderThreadFindIndex
         string id = query.TrimStart('#').Trim();
         if (id.Length > 0 && string.Equals(post.PostId, id, StringComparison.OrdinalIgnoreCase)) return true;
         if (post.Author is not { Length: > 0 } author) return false;
-        return author.Contains(query, StringComparison.OrdinalIgnoreCase)
-            || id.Length > 0 && author.Contains(id, StringComparison.OrdinalIgnoreCase);
+        return author.Contains(query, StringComparison.OrdinalIgnoreCase);
     }
 
     private static readonly Regex QuoteReference = new(@"(?:&gt;|>){2}(\d{1,20})",

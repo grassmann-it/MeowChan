@@ -34,7 +34,7 @@ public partial class ArchivePage
         ("ReaderThreadInfoOpen", "info"),
         ("ReaderThreadDayOpen", "list"),
         ("ReaderFindListToggle", "list"),
-        ("ReaderFindShowHit", "corner-up-right"),
+        ("ReaderFindFilterMedia", "image"), ("ReaderFindFilterReplies", "message-square"), ("ReaderFindFilterOwnTags", "tag"),
         ("ReaderShowNewPosts", CommandCatalog.Get("reader.show-new-posts").Icon),
         ("ReaderReferenceToggle", "columns"),
         ("ReaderReferenceClose", "x"),
