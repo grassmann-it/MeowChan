@@ -67,8 +67,10 @@ public partial class ArchivePage
     // the sort stays), so the chips and the link always agree on what is cleared.
     private readonly Button _appliedResetAll = new()
     {
-        Name = "ArchiveAppliedResetAll", Classes = { "link" }, MinHeight = 24, Padding = new Avalonia.Thickness(8, 2),
-        BorderThickness = new Avalonia.Thickness(0), VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
+        Name = "ArchiveAppliedResetAll", Classes = { "link" }, MinHeight = 24,
+        Padding = new Avalonia.Thickness(WorkspaceMetrics.Space8, WorkspaceMetrics.Space2),
+        BorderThickness = new Avalonia.Thickness(0), VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+        Cursor = PointerCursors.Hand
     };
     private bool _appliedResetAllWired;
     private int _appliedFilterCount;
@@ -112,8 +114,8 @@ public partial class ArchivePage
     /// <summary>The search panel's rows carry no gap of their own; a row that shows something gets its 8 dip above it.</summary>
     private void SyncSearchPanelGaps()
     {
-        ArchiveAppliedFilters.Margin = ArchiveAppliedFilters.Children.Count > 0 ? new Thickness(0, 8, 0, 0) : default;
-        ArchiveSearchErrorHost.Margin = ArchiveSearchError.IsVisible || ArchiveRetrySearch.IsVisible ? new Thickness(0, 8, 0, 0) : default;
+        ArchiveAppliedFilters.Margin = ArchiveAppliedFilters.Children.Count > 0 ? new Thickness(0, WorkspaceMetrics.Space8, 0, 0) : default;
+        ArchiveSearchErrorHost.Margin = ArchiveSearchError.IsVisible || ArchiveRetrySearch.IsVisible ? new Thickness(0, WorkspaceMetrics.Space8, 0, 0) : default;
     }
     private static string CanonicalField(ArchiveSearchSpec spec, string field) => ArchiveSearchSpecJson.Serialize(field switch
     {

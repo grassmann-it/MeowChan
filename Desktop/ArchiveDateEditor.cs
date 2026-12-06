@@ -14,7 +14,8 @@ namespace MeowChan.Desktop;
 // must never widen an archive search. Calendar selection explicitly replaces raw.
 public sealed class ArchiveDateEditor : UserControl
 {
-    private readonly TextBox _raw = new() { PlaceholderText = Texts.T("archive.datePattern") };
+    // The ISO pattern is digits only: tabular figures keep them from wandering between the two fields while typing.
+    private readonly TextBox _raw = new() { PlaceholderText = Texts.T("archive.datePattern"), Classes = { "tnum" } };
     private sealed class CalendarPicker : DateOnlyPicker
     {
         private CalendarDisplayCulture? _displayCulture;
@@ -65,7 +66,7 @@ public sealed class ArchiveDateEditor : UserControl
     }
     public ArchiveDateEditor()
     {
-        Grid panel = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 4 };
+        Grid panel = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8 };
         panel.Children.Add(_raw); panel.Children.Add(_calendar); Grid.SetColumn(_calendar, 1); Content = panel;
         _raw.PropertyChanged += (_, e) =>
         {
