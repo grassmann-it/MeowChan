@@ -357,6 +357,7 @@ public partial class SettingsEditor
         Action? cancelPicker = _cancelThemeFilePicker;
         _cancelThemeFilePicker = null;
         cancelPicker?.Invoke();
+        EndMascotLifetime();
         _accentFlyout?.Hide();
         _themeColorsDialog?.CloseWithOwner();
     }

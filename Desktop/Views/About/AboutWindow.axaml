@@ -118,6 +118,13 @@
                                         Tag="https://flickr.com/people/204852984@N05/" Click="OnLinkClick"/>
                             </WrapPanel>
                         </StackPanel>
+                        <!-- TS-30: the active own mascot package, named apart from the two cats above. -->
+                        <StackPanel x:Name="MascotCreditSection" Spacing="{StaticResource Workspace.Space.8}" IsVisible="False">
+                            <TextBlock x:Name="MascotCreditTitle" Classes="section-title"/>
+                            <TextBlock x:Name="MascotCreditText"/>
+                            <TextBlock x:Name="MascotCreditAuthor" IsVisible="False"/>
+                            <TextBlock x:Name="MascotCreditHint" Classes="workspace-help"/>
+                        </StackPanel>
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>

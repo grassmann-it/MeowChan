@@ -336,6 +336,7 @@ namespace MeowChan
             LoadEffectsDraft(config);
             LoadWindowMaterialDraft(config);
             LoadViewerBackdropInterfaceDraft(config);
+            LoadMascotDraft(config);
             RefreshChoices(config.Theme, config.WorkspaceMode, config.Language);
             InitializeAccentColorPicker();
             DataContext = this;
@@ -1152,6 +1153,7 @@ namespace MeowChan
                 RaiseArchiveThumbnailsTextsChanged();
                 RaiseFooterTextsChanged();
                 RaiseViewerBackdropTextsChanged();
+                RaiseMascotTextsChanged();
                 RaiseTransferTextsChanged();
                 RaiseThemeEditorTextsChanged();
                 RefreshWorkViewOverviewTexts();
@@ -1522,6 +1524,7 @@ namespace MeowChan
                 ApplyLimitsDraft(candidate);
                 ApplyFooterDraft(candidate);
                 ApplyViewerBackdropDraft(candidate);
+                ApplyMascotDraft(candidate);
 
                 if (BandwidthLimiterMB is not decimal rate || !Config.TryConvertBandwidthMiB(rate, out long bandwidth))
                     throw new ArgumentException(Texts.T("settings.bandwidthRange", BandwidthLabel, Config.BandwidthLimiterMaximumMiB));
@@ -1713,7 +1716,8 @@ namespace MeowChan
                     nameof(SelectedTheme) or nameof(SelectedWindowBorderColor) or nameof(SelectedAnimations) or nameof(SelectedWorkspaceMode) or nameof(SelectedLanguage) or
                     nameof(SelectedReadingFontSize) or nameof(SelectedReaderPostWidth) or nameof(SelectedGalleryPlaybackMode) or nameof(SelectedStatsHeaderGraph) or nameof(SelectedHeaderTagline) or nameof(SelectedHeaderTaglineFixed) or nameof(SelectedReaderDateStyle) or nameof(SelectedReaderColorScheme) or nameof(SelectedReaderSpoilers) or nameof(SelectedGalleryFitUpscale)
                     or nameof(SelectedGallerySlideshowVideoRule) or nameof(SelectedVideoDecoding) or nameof(SelectedReaderMediaSidebarSide) or nameof(SelectedReaderMediaSidebarScope) or nameof(SelectedReaderMediaClick) or nameof(SelectedReaderNavigationMode) or nameof(SelectedGalleryFilmstripFlagUntagged) or nameof(SelectedGalleryWheelMode) or nameof(SelectedViewerBackdropMode)
-                    or nameof(SelectedTaggingCard1) or nameof(SelectedTaggingCard2) or nameof(SelectedTaggingCard3) or nameof(SelectedTaggingCard4) or nameof(SelectedTaggingCard5);
+                    or nameof(SelectedTaggingCard1) or nameof(SelectedTaggingCard2) or nameof(SelectedTaggingCard3) or nameof(SelectedTaggingCard4) or nameof(SelectedTaggingCard5)
+                    or nameof(SelectedMascotMode);
                 if (!rebindingChoice && propertyName is not (nameof(IsBusy) or nameof(ErrorMessage) or nameof(ErrorDetails) or nameof(StatusMessage)))
                 {
                     _draftRevision++;

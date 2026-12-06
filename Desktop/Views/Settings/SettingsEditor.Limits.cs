@@ -28,6 +28,7 @@ public partial class SettingsEditor
     public string ArchiveIndexGroupLabel => Texts.T("budgets.group.archiveIndex");
     public string BackgroundPolicyGroupLabel => Texts.T("budgets.group.backgroundPolicy");
     public string BackgroundPolicyGroupIntro => Texts.T("budgets.group.backgroundPolicyIntro");
+    public string MascotGroupLabel => Texts.T("budgets.group.mascot");
     public string ProductionWorkersHint => Texts.T("budgets.workersHint");
     public string WorkerIdleMinutesHint => Texts.T("budgets.idleHint");
     public string SourceHeapMiBHint => Texts.T("budgets.sourceHeapHint");
@@ -256,6 +257,14 @@ public partial class SettingsEditor
         AddCatalogLimitRow(nameof(Config.SqliteWalCheckpointMiB), "budgets.sqliteWalCheckpointMiB",
             Config.SqliteWalCheckpointMiBDefault, Config.SqliteWalCheckpointMiBMinimum, Config.SqliteWalCheckpointMiBMaximum,
             config => config.SqliteWalCheckpointMiB, (config, value) => config.SqliteWalCheckpointMiB = value, "settings.unitMiB");
+        AddCatalogLimitRow(nameof(Config.MascotFileLimitKiB), "budgets.mascotFileLimitKiB",
+            Config.MascotFileLimitKiBDefault, Config.MascotFileLimitKiBMinimum, Config.MascotFileLimitKiBMaximum,
+            config => config.MascotFileLimitKiB, (config, value) => config.MascotFileLimitKiB = value, "settings.unitKiB",
+            host: LimitsMascotRows, scope: SettingsResetScope.LimitsMascot);
+        AddCatalogLimitRow(nameof(Config.MascotSourceEdgePx), "budgets.mascotSourceEdgePx",
+            Config.MascotSourceEdgePxDefault, Config.MascotSourceEdgePxMinimum, Config.MascotSourceEdgePxMaximum,
+            config => config.MascotSourceEdgePx, (config, value) => config.MascotSourceEdgePx = value, "settings.unitDip",
+            host: LimitsMascotRows, scope: SettingsResetScope.LimitsMascot);
         UpdateCatalogLimitTexts();
     }
 

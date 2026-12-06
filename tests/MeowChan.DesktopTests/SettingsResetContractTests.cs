@@ -34,6 +34,7 @@ public sealed class SettingsResetContractTests
         ("LimitsQuickTagGroupResetButton", "settings.group-reset.limits-quick-tag"),
         ("LimitsBackgroundPolicyGroupResetButton", "settings.group-reset.limits-background-policy"),
         ("LimitsWorkerBudgetsGroupResetButton", "settings.group-reset.limits-worker-budgets"),
+        ("LimitsMascotGroupResetButton", "settings.group-reset.limits-mascot"),
     ];
 
     [Fact]

@@ -289,6 +289,10 @@ public partial class SettingsEditor
             });
         yield return Flag(DisableEffectsOnBatteryOrRdpInput, () => DisableEffectsOnBatteryOrRdp,
             value => DisableEffectsOnBatteryOrRdp = value, config => config.DisableEffectsOnBatteryOrRdp);
+        yield return Choice(MascotModeInput, () => SelectedMascotMode?.Value,
+            value => SelectedMascotMode = Choice(MascotModeChoices, value) ?? SelectedMascotMode,
+            config => config.MascotMode);
+        yield return Text(MascotLicenseInput, () => MascotLicense, value => MascotLicense = value, config => config.MascotLicense);
     }
 
     private IEnumerable<DefaultSetting> ReaderDefaults()

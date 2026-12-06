@@ -157,6 +157,7 @@ public partial class AboutWindow : Window
         PhotoCreditText.Text = Texts.T("about.photoCredit", PhotoCreditName);
         PhotoCreditLink.Content = PhotoCreditName;
         AutomationProperties.SetName(PhotoCreditFlickrLink, Texts.T("about.photoCreditFlickr", PhotoCreditName));
+        ApplyMascotCredit();
         ApplyLinkTooltips();
         LicenseText.Text = Texts.T("about.license");
         LicenseSearchBox.PlaceholderText = Texts.T("about.licenseSearch");
@@ -396,6 +397,23 @@ public partial class AboutWindow : Window
         if (_closed) return;
         _versionCopied = false;
         UpdateCopyVersionPresentation();
+    }
+
+    /// <summary>
+    /// TS-30: the active own mascot package, named apart from the two cats and the photographer's credit above it. The pair
+    /// and the photo credit stay exactly as they are; this section only appears while an own mascot is shown.
+    /// </summary>
+    private void ApplyMascotCredit()
+    {
+        MascotManifest? manifest = MascotStore.Active;
+        bool shown = MascotStore.IsCustom && manifest is { Slots.IsEmpty: false };
+        MascotCreditSection.IsVisible = shown;
+        if (!shown || manifest == null) return;
+        MascotCreditTitle.Text = Texts.T("about.mascotCreditTitle");
+        MascotCreditText.Text = Texts.T("about.mascotCredit", manifest.Name, manifest.PackageVersion, manifest.License);
+        MascotCreditAuthor.IsVisible = manifest.Author.Length > 0;
+        if (manifest.Author.Length > 0) MascotCreditAuthor.Text = Texts.T("about.mascotCreditAuthor", manifest.Author);
+        MascotCreditHint.Text = Texts.T("about.mascotExeHint");
     }
 
     private void ApplyLinkTooltips()

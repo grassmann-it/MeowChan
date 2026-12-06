@@ -234,6 +234,56 @@
                             </StackPanel>
                         </Grid>
                     </Border>
+                    <TextBlock Text="{Binding MascotHeadingLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <Border Classes="settings-divider" x:Name="Mascot">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="MascotModeFieldLabel" Text="{Binding MascotModeLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding MascotModeHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding MascotExeHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ComboBox x:Name="MascotModeInput" Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Stretch"
+                                      ItemsSource="{Binding MascotModeChoices}" SelectedItem="{Binding SelectedMascotMode, Mode=TwoWay}"
+                                      AutomationProperties.LabeledBy="{Binding ElementName=MascotModeFieldLabel}" AutomationProperties.Name="{Binding MascotModeLabel}" AutomationProperties.HelpText="{Binding MascotModeHint}">
+                                <ComboBox.ItemTemplate><DataTemplate x:DataType="local:SettingsChoice"><TextBlock Text="{Binding Label}" TextWrapping="Wrap" /></DataTemplate></ComboBox.ItemTemplate>
+                            </ComboBox>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="MascotLicenseFieldLabel" Text="{Binding MascotLicenseLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding MascotLicenseHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <TextBox x:Name="MascotLicenseInput" Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Stretch" MaxLength="200"
+                                     Text="{Binding MascotLicense, Mode=TwoWay}"
+                                     AutomationProperties.LabeledBy="{Binding ElementName=MascotLicenseFieldLabel}" AutomationProperties.Name="{Binding MascotLicenseLabel}" AutomationProperties.HelpText="{Binding MascotLicenseHint}" />
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row theme-actions-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}" Classes="settings-label">
+                                <TextBlock x:Name="MascotPicturesFieldLabel" Text="{Binding MascotPicturesLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding MascotPicturesHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                                <TextBlock x:Name="MascotImportStatus" Text="{Binding MascotStatus}" Classes="muted" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Stretch" MaxWidth="340" Spacing="{StaticResource Workspace.Space.8}">
+                                <Grid Classes="settings-actions" ColumnDefinitions="*,*">
+                                    <Button x:Name="MascotLightButton" Classes="settings-action-text" Content="{Binding MascotChooseLightLabel}" AutomationProperties.Name="{Binding MascotChooseLightLabel}" Click="OnMascotLightClick" />
+                                    <Button x:Name="MascotDarkButton" Classes="settings-action-text" Grid.Column="1" Content="{Binding MascotChooseDarkLabel}" AutomationProperties.Name="{Binding MascotChooseDarkLabel}" Click="OnMascotDarkClick" />
+                                </Grid>
+                                <Grid Classes="settings-actions" ColumnDefinitions="*,*">
+                                    <Button x:Name="MascotSingleButton" Classes="settings-action-text" Content="{Binding MascotChooseSingleLabel}" AutomationProperties.Name="{Binding MascotChooseSingleLabel}" Click="OnMascotSingleClick" />
+                                    <Button x:Name="MascotSepiaButton" Classes="settings-action-text" Grid.Column="1" Content="{Binding MascotChooseSepiaLabel}" AutomationProperties.Name="{Binding MascotChooseSepiaLabel}" Click="OnMascotSepiaClick" />
+                                </Grid>
+                                <Grid Classes="settings-actions" ColumnDefinitions="*,*">
+                                    <Button x:Name="MascotTrayLightButton" Classes="settings-action-text" Content="{Binding MascotChooseTrayLightLabel}" AutomationProperties.Name="{Binding MascotChooseTrayLightLabel}" Click="OnMascotTrayLightClick" />
+                                    <Button x:Name="MascotTrayDarkButton" Classes="settings-action-text" Grid.Column="1" Content="{Binding MascotChooseTrayDarkLabel}" AutomationProperties.Name="{Binding MascotChooseTrayDarkLabel}" Click="OnMascotTrayDarkClick" />
+                                </Grid>
+                                <Button x:Name="MascotResetButton" Classes="settings-action-text" Content="{Binding MascotResetLabel}" AutomationProperties.Name="{Binding MascotResetLabel}" Click="OnMascotResetClick" IsEnabled="{Binding HasOwnMascot}" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
                     <TextBlock Text="{Binding EffectsLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" TextWrapping="Wrap" />
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
@@ -2542,6 +2592,11 @@
                             </StackPanel>
                         </Grid>
                     </Border>
+                    <Grid Classes="settings-group-header" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
+                        <TextBlock x:Name="LimitsMascotHeading" Text="{Binding MascotGroupLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
+                        <Button x:Name="LimitsMascotGroupResetButton" Tag="settings.group-reset.limits-mascot" Classes="subtle" Content="{Binding ResetGroupLabel}" AutomationProperties.Name="{Binding ResetMascotGroupLabel}" ToolTip.Tip="{Binding ResetMascotGroupLabel}" Click="OnResetCategoryClick" IsEnabled="{Binding IsEditable}" VerticalAlignment="Center" Grid.Column="1" />
+                    </Grid>
+                    <StackPanel x:Name="LimitsMascotRows" Spacing="0" />
                     <Grid Classes="settings-group-header" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
                         <TextBlock x:Name="LimitsImportHeading" Text="{Binding ImportGroupLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
                         <Button x:Name="LimitsImportGroupResetButton" Tag="settings.group-reset.limits-import" Classes="subtle" Content="{Binding ResetGroupLabel}" AutomationProperties.Name="{Binding ResetImportGroupLabel}" ToolTip.Tip="{Binding ResetImportGroupLabel}" Click="OnResetCategoryClick" IsEnabled="{Binding IsEditable}" VerticalAlignment="Center" Grid.Column="1" />
