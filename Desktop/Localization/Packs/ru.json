@@ -7273,6 +7273,23 @@
     "gallery.quality.dimensions": "{0} × {1}",
     "gallery.quality.segment": "{0} · {1}",
     "gallery.mode.announce.tagClosed": "Режим тегов: панель тегов закрыта. Откройте ввод тегов, чтобы продолжить.",
-    "gallery.tagInput.open": "Ввод тегов"
+    "gallery.tagInput.open": "Ввод тегов",
+    "bottomDock.close": "Закрыть нижнюю панель",
+    "bottomDock.expand": "Открыть нижнюю панель",
+    "bottomDock.full": "Полная высота",
+    "bottomDock.half": "Половина высоты",
+    "bottomDock.name": "Нижняя панель",
+    "bottomDock.rail": "Свернуть в полосу",
+    "bottomDock.resize": "Изменить высоту нижней панели",
+    "bottomDock.resizeHint": "Перетащите или используйте стрелки вверх/вниз, Home/End, Enter или двойной щелчок для высоты по умолчанию",
+    "bottomDock.tabs": "Вкладки нижней панели",
+    "command.dock.bottom.toggle": "Переключить нижний док",
+    "settings.bottomDock.defaultBelowMinimum": "Высота по умолчанию ({0}) должна быть не меньше минимальной высоты ({1}).",
+    "settings.bottomDock.defaultHeight": "Высота нижней панели по умолчанию (пкс)",
+    "settings.bottomDock.defaultHeightHint": "Высота панели в половинном размере после Enter, двойного щелчка по маркеру или в новом профиле. По умолчанию {0}, от {1} до {2}; не меньше минимальной высоты.",
+    "settings.bottomDock.maxHeightPercent": "Максимальная высота нижней панели (%)",
+    "settings.bottomDock.maxHeightPercentHint": "Наибольшая доля высоты содержимого, которую может занимать панель; основная область всегда сохраняет не менее 240 пкс. По умолчанию {0}, от {1} до {2}.",
+    "settings.bottomDock.minHeight": "Минимальная высота нижней панели (пкс)",
+    "settings.bottomDock.minHeightHint": "Наименьшая высота панели в половинном размере. Перетаскивание ниже половины сворачивает панель в полосу. По умолчанию {0}, от {1} до {2}."
   }
 }

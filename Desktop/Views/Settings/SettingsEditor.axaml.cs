@@ -326,6 +326,7 @@ namespace MeowChan
             LoadMediaVerificationDraft(config);
             LoadArchiveThumbnailsDraft(config);
             LoadFooterDraft(config);
+            LoadBottomDockDraft(config);
             RefreshChoices(config.Theme, config.WorkspaceMode, config.Language);
             DataContext = this;
             ApplyCommandIcons();
@@ -952,6 +953,7 @@ namespace MeowChan
             LoadMediaVerificationDraft(_config);
             LoadArchiveThumbnailsDraft(_config);
             LoadFooterDraft(_config);
+            LoadBottomDockDraft(_config);
             RefreshChoices(_config.Theme, _config.WorkspaceMode, _config.Language);
             ResetNumber(RecheckTimerInput, RecheckTimer!.Value);
             ResetNumber(ParallelDownloadsInput, MaxParallelDownloads!.Value);
@@ -1117,6 +1119,7 @@ namespace MeowChan
                 RaiseMediaVerificationTextsChanged();
                 RaiseArchiveThumbnailsTextsChanged();
                 RaiseFooterTextsChanged();
+                RaiseBottomDockTextsChanged();
                 RaiseTransferTextsChanged();
                 RaiseThemeEditorTextsChanged();
                 RefreshWorkViewOverviewTexts();
@@ -1470,6 +1473,7 @@ namespace MeowChan
                 ApplyQuickTagDraft(candidate);
                 ApplyLimitsDraft(candidate);
                 ApplyFooterDraft(candidate);
+                ApplyBottomDockDraft(candidate);
 
                 if (!BandwidthLimiterMB.HasValue || BandwidthLimiterMB.Value <= 0)
                 {
@@ -1578,6 +1582,7 @@ namespace MeowChan
             LoadMediaVerificationDraft(_config);
             LoadArchiveThumbnailsDraft(_config);
             LoadFooterDraft(_config);
+            LoadBottomDockDraft(_config);
             RefreshChoices(_config.Theme, _config.WorkspaceMode, _config.Language);
             ResetNumber(RecheckTimerInput, RecheckTimer!.Value);
             ResetNumber(ParallelDownloadsInput, MaxParallelDownloads!.Value);
