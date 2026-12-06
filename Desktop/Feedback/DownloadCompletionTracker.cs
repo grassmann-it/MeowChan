@@ -16,40 +16,33 @@ internal sealed class DownloadCompletionTracker
 {
     private const int MaxLabelLength = 80;
 
-    private readonly record struct ObservedThread(int LastNotifiedCompletedMedia, bool WasCompletedIntent);
+    private readonly record struct ObservedThread(int AccountedCompletedMedia, bool WasCompletedIntent);
 
-    private readonly Dictionary<long, ObservedThread> _observed = new();
-    private bool _seeded;
-
-    internal bool IsSeeded => _seeded;
-
-    /// <summary>Records the initial restored session snapshot without emitting any notifications.</summary>
-    internal void Seed(IReadOnlyList<DesktopThreadEntry> threads)
-    {
-        ArgumentNullException.ThrowIfNull(threads);
-        _observed.Clear();
-        foreach (DesktopThreadEntry entry in threads)
-        {
-            ThreadSnapshot snapshot = entry.Snapshot;
-            bool finished = IsFinished(snapshot);
-            bool completedIntent = snapshot.Work?.Intent == WorkIntent.Completed;
-            _observed[entry.WatchId] = new ObservedThread(
-                LastNotifiedCompletedMedia: finished ? snapshot.CompletedMedia : 0,
-                WasCompletedIntent: completedIntent);
-        }
-        _seeded = true;
-    }
+    private Dictionary<long, ObservedThread>? _observed;
 
     /// <summary>
     /// Compares <paramref name="threads"/> against previous observations and returns only threads that newly finished
     /// saving media (or transitioned to <see cref="WorkIntent.Completed"/>) since the last observation.
+    /// The first enabled snapshot establishes a baseline without emitting notifications.
     /// </summary>
-    internal IReadOnlyList<CompletedThreadDownload> Observe(IReadOnlyList<DesktopThreadEntry> threads)
+    internal IReadOnlyList<CompletedThreadDownload> Observe(IReadOnlyList<DesktopThreadEntry> threads, bool enabled)
     {
         ArgumentNullException.ThrowIfNull(threads);
-        if (!_seeded)
+        if (!enabled)
         {
-            Seed(threads);
+            _observed = null;
+            return Array.Empty<CompletedThreadDownload>();
+        }
+        if (_observed == null)
+        {
+            Dictionary<long, ObservedThread> baseline = new(threads.Count);
+            foreach (DesktopThreadEntry entry in threads)
+            {
+                ThreadSnapshot snapshot = entry.Snapshot;
+                baseline[entry.WatchId] = new ObservedThread(
+                    snapshot.CompletedMedia, snapshot.Work?.Intent == WorkIntent.Completed);
+            }
+            _observed = baseline;
             return Array.Empty<CompletedThreadDownload>();
         }
 
@@ -64,7 +57,7 @@ internal sealed class DownloadCompletionTracker
 
             if (_observed.TryGetValue(entry.WatchId, out ObservedThread previous))
             {
-                bool newlySavedBatch = finished && snapshot.CompletedMedia > previous.LastNotifiedCompletedMedia;
+                bool newlySavedBatch = finished && snapshot.CompletedMedia > previous.AccountedCompletedMedia;
                 bool newlyCompletedIntent = completedIntent && !previous.WasCompletedIntent
                     && (snapshot.CompletedMedia > 0 || snapshot.Work?.ArchiveOnce == true);
                 if (newlySavedBatch || newlyCompletedIntent)
@@ -72,13 +65,13 @@ internal sealed class DownloadCompletionTracker
                     completed ??= new List<CompletedThreadDownload>();
                     completed.Add(new CompletedThreadDownload(entry.WatchId, ThreadLabel(snapshot), snapshot.CompletedMedia));
                     _observed[entry.WatchId] = new ObservedThread(
-                        Math.Max(previous.LastNotifiedCompletedMedia, snapshot.CompletedMedia),
+                        Math.Max(previous.AccountedCompletedMedia, snapshot.CompletedMedia),
                         completedIntent);
                 }
                 else
                 {
                     _observed[entry.WatchId] = new ObservedThread(
-                        previous.LastNotifiedCompletedMedia,
+                        previous.AccountedCompletedMedia,
                         completedIntent);
                 }
             }
@@ -93,7 +86,7 @@ internal sealed class DownloadCompletionTracker
                     completed.Add(new CompletedThreadDownload(entry.WatchId, ThreadLabel(snapshot), snapshot.CompletedMedia));
                 }
                 _observed[entry.WatchId] = new ObservedThread(
-                    LastNotifiedCompletedMedia: notifyImmediately ? snapshot.CompletedMedia : 0,
+                    AccountedCompletedMedia: notifyImmediately ? snapshot.CompletedMedia : 0,
                     WasCompletedIntent: completedIntent);
             }
         }

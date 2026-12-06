@@ -122,12 +122,8 @@ public partial class MainWindow
 
     private void ObserveDownloadCompletions(DesktopSessionView view)
     {
-        if (!_restoreCompleted || !_downloadCompletionTracker.IsSeeded)
-        {
-            _downloadCompletionTracker.Seed(view.Threads);
-            return;
-        }
-        foreach (CompletedThreadDownload completed in _downloadCompletionTracker.Observe(view.Threads))
+        foreach (CompletedThreadDownload completed in _downloadCompletionTracker.Observe(
+            view.Threads, enabled: _restoreCompleted && _config.SystemNotifyDownloads))
         {
             NotifyBackgroundOperation(new SystemNotificationRequest(
                 SystemNotificationKind.Download,
