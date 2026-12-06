@@ -40,7 +40,11 @@ public sealed class SavedMediaReaderTests
 {
     private static readonly ResourceId ThreadId = new("fixture", "g", "42");
     private static readonly ResourceId NextThreadId = new("fixture", "g", "50");
-    private static readonly string[] FooterActions = ["ArchiveEditRatingButton", "ArchiveManageRatingsButton"];
+    private static readonly string[] FooterActions =
+    [
+        "ArchiveMediaSelectionGallery", "ArchiveEditRatingButton", "ArchiveMediaSelectionTag", "ArchiveMediaSelectionQueue",
+        "ArchiveMediaSelectionExport", "ArchiveMediaSelectionStamp", "ArchiveMediaSelectionSimilar"
+    ];
 
     [Fact]
     public void NavigationModesFollowTheReaderTabAndAutoRevealsThenHides() => RunWithShell(async (page, window, host, _) =>
@@ -970,6 +974,9 @@ public sealed class SavedMediaReaderTests
         BooruComponentDispatcher.Wait(page.ReaderLocalizationTask);
         page.MediaTilesPreference = grid;
         Layout(window);
+        TabItem mediaTab = ById<TabItem>(window, "ArchiveMediaTab");
+        string header = Texts.T("archive.mediaCount", "1");
+        Assert.Equal(header, mediaTab.Header);
         ToggleButton favorites = page.FindControl<ToggleButton>("ArchiveFavoritesFilter")!;
         Assert.Equal(Texts.T("archive.favoritesOnly"), favorites.Content);
         IToggleProvider toggle = Assert.IsAssignableFrom<IToggleProvider>(ControlAutomationPeer.CreatePeerForElement(favorites));
@@ -979,36 +986,53 @@ public sealed class SavedMediaReaderTests
         Assert.Equal(Texts.T("archive.favoritesOnly"), favorites.Content);
         Assert.Equal(ToggleState.On, toggle.ToggleState);
         Assert.True(Assert.Single(ShownRows(page, grid)).Asset.IsCurrent);
+        Assert.Equal(header, mediaTab.Header);
         toggle.Toggle();
         Layout(window);
         Assert.Equal(Texts.T("archive.favoritesOnly"), favorites.Content);
         Assert.Equal(ToggleState.Off, toggle.ToggleState);
         Assert.Equal(2, ShownRows(page, grid).Length);
 
-        TextBlock total = page.FindControl<TextBlock>("ArchiveThreadMediaTotal")!;
-        Assert.True(total.IsEffectivelyVisible);
-        Assert.Equal(Texts.T("thread.media.total", 1), total.Text);
-        // Padding audit (Opus, item 9): the saved-media footer finishes at the regularly inset tab edge.
-        Control tabContent = Assert.IsAssignableFrom<Control>(ById<TabItem>(window, "ArchiveMediaTab").Content);
+        BooruReviewTestPlatform.Resize(window, 1920);
+        page.OpenMediaGallery = (_, _, _) => Task.CompletedTask;
+        page.AddToTagQueue = _ => Task.FromResult(string.Empty);
+        page.FindSimilarMediaRequested = _ => { };
+        Control tabContent = Assert.IsAssignableFrom<Control>(mediaTab.Content);
         Control footer = ById<Control>(window, "ArchiveMediaFooter");
+        Control strip = ById<Control>(window, "ArchiveMediaSelectionStrip");
+        Assert.False(strip.IsVisible);
+        if (grid) ById<ListBox>(window, "ArchiveMediaTiles").SelectedIndex = 0;
+        else ById<DataGrid>(window, "ArchiveMediaGrid").SelectedIndex = 0;
+        Layout(window);
+
+        TextBlock count = page.FindControl<TextBlock>("ArchiveMediaSelectionStatus")!;
+        Assert.True(count.IsEffectivelyVisible);
+        Assert.Equal(Texts.T("media.selection.count", 1), count.Text);
         Assert.Equal(new Thickness(8), tabContent.Margin);
         Assert.Equal(tabContent.Bounds.Height, footer.TranslatePoint(new Point(0, footer.Bounds.Height), tabContent)!.Value.Y, 1);
-        foreach (string name in FooterActions)
-        {
-            Button action = page.FindControl<Button>(name)!;
-            Assert.True(action.IsEffectivelyVisible);
-            SameFooterLine(action);
-            Assert.True(total.TranslatePoint(new Point(total.Bounds.Width, 0), window)!.Value.X
-                <= action.TranslatePoint(default, window)!.Value.X);
-        }
+        ActionToolBar bar = ById<ActionToolBar>(window, "ReaderMediaActions");
+        Assert.Equal(FooterActions, bar.DirectHost!.Children.OfType<Button>().Select(action => action.Name));
+        Assert.False(bar.More!.IsVisible);
+        foreach (Button action in bar.DirectHost.Children.OfType<Button>()) AssertSameLine(action);
+
         BooruReviewTestPlatform.Resize(window, 760);
         Layout(window);
-        SameFooterLine(page.FindControl<ActionToolBar>("ReaderMediaActions")!);
+        Assert.True(bar.More.IsVisible);
+        Assert.NotEmpty(bar.OverflowHost!.Children);
+        Assert.Equal(FooterActions, bar.Items.OfType<Button>().Select(action => action.Name));
+        Assert.Equal(FooterActions.Length, bar.DirectHost.Children.OfType<Button>().Count() + bar.OverflowHost.Children.OfType<Button>().Count());
+        foreach (Button action in bar.DirectHost.Children.OfType<Button>()) AssertSameLine(action);
+        AssertSameLine(bar.More);
+        Button clear = ById<Button>(window, "ArchiveMediaSelectionClear");
+        double Right(Control control) => control.TranslatePoint(new Point(control.Bounds.Width, 0), window)!.Value.X;
+        Assert.Equal(Right(strip), Right(clear), 1);
 
-        void SameFooterLine(Control action)
+        void AssertSameLine(Control action)
         {
             double CenterY(Control control) => control.TranslatePoint(new Point(0, control.Bounds.Height / 2), window)!.Value.Y;
-            Assert.InRange(Math.Abs(CenterY(total) - CenterY(action)), 0, 1);
+            Assert.InRange(Math.Abs(CenterY(count) - CenterY(action)), 0, 1);
+            Assert.True(action.TranslatePoint(new Point(action.Bounds.Width, 0), window)!.Value.X
+                <= count.TranslatePoint(default, window)!.Value.X);
         }
 
         page.ReaderNavigationMode = Config.ReaderNavigationModeAlways;
@@ -1290,55 +1314,47 @@ public sealed class SavedMediaReaderTests
     }, additionalRevisions: true);
 
     [Fact]
-    public void SavedMediaFooterActionsAcceptKeyboardFocusInOverflow() => Run((page, window) =>
+    public void SavedMediaOverflowIsKeyboardReachableAndTracksTheCurrentSelection() => Run((page, window) =>
     {
-        int clicks = 0;
-        page.ManageMediaRatingsAsync = () => { clicks++; return Task.CompletedTask; };
-        page.ArchiveColumnModePreference = WorkViewSetting.AdvancedName;
-        page.MediaTilesPreference = true;
-        ActionToolBar bar = ById<ActionToolBar>(window, "ReaderMediaActions");
-        bar.Width = 600;
-        Layout(window);
+        List<int> queued = new();
+        page.OpenMediaGallery = (_, _, _) => Task.CompletedTask;
+        page.FindSimilarMediaRequested = _ => { };
+        page.AddToTagQueue = entries => { queued.Add(entries.Count); return Task.FromResult(string.Empty); };
         ListBox tiles = ById<ListBox>(window, "ArchiveMediaTiles");
         Click(window, Assert.IsAssignableFrom<Control>(tiles.ContainerFromIndex(0)));
-        Button[] actions = bar.Items.OfType<Button>().ToArray();
-        Button manage = ById<Button>(window, "ArchiveManageRatingsButton");
-        Assert.Equal(FooterActions, actions.Select(action => action.Name));
-        Assert.True(manage.IsEnabled);
-        Assert.All(actions, action => Assert.False(action.Focusable || action.IsTabStop));
-
-        bar.Width = bar.MoreWidth();
+        ActionToolBar bar = ById<ActionToolBar>(window, "ReaderMediaActions");
+        Button queue = page.FindControl<Button>("ArchiveMediaSelectionQueue")!;
+        bar.Width = bar.MeasureMinimumInlineWidth();
         Layout(window);
-        Assert.Equal(actions, bar.OverflowHost!.Children.OfType<Button>());
-        Assert.All(actions, action => Assert.True(action.Focusable && action.IsTabStop));
+        Assert.Equal(FooterActions.Skip(2), bar.OverflowHost!.Children.OfType<Button>().Select(action => action.Name));
+        Assert.All(bar.OverflowHost.Children.OfType<Button>(), action => Assert.True(action.Focusable && action.IsTabStop));
         Assert.True(bar.More!.Focus(NavigationMethod.Tab));
         PressKey(window, PhysicalKey.Space);
-        Assert.Same(actions.First(action => action.IsEffectivelyEnabled), window.FocusManager!.GetFocusedElement());
-        PressKey(window, PhysicalKey.End);
-        Assert.True(manage.IsFocused);
-        PressKey(window, PhysicalKey.Enter);
-        Assert.Equal(1, clicks);
-        Assert.True(tiles.IsKeyboardFocusWithin);
+        Assert.True(queue.IsFocused);
 
-        bar.Width = 600;
+        tiles.Selection.Select(1);
         Layout(window);
-        Assert.Empty(bar.OverflowHost.Children);
-        Assert.All(actions, action => Assert.False(action.Focusable || action.IsTabStop));
+        Assert.False(bar.More.IsChecked == true);
+        Assert.True(bar.More.Focus(NavigationMethod.Tab));
+        PressKey(window, PhysicalKey.Space);
+        Assert.True(queue.IsFocused);
+        PressKey(window, PhysicalKey.Enter);
+        Assert.Equal([2], queued);
+        Assert.False(bar.More.IsChecked == true);
+        Assert.True(bar.More.IsFocused);
     });
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void SavedMediaFooterKeepsTheRangeLeadInBothViews(bool tilesShown) => Run((page, window) =>
+    public void SavedMediaGalleryKeepsTheRangeAndUsesTheSelectedRevisions(bool tilesShown) => Run((page, window) =>
     {
-        int clicks = 0;
-        page.ManageMediaRatingsAsync = () => { clicks++; return Task.CompletedTask; };
-        page.ArchiveColumnModePreference = WorkViewSetting.AdvancedName;
+        List<GalleryEntry> opened = new();
+        page.OpenMediaGallery = (entries, _, _) => { opened.AddRange(entries); return Task.CompletedTask; };
         page.MediaTilesPreference = tilesShown;
         Layout(window);
-        ListBox tiles = page.FindControl<ListBox>("ArchiveMediaTiles")!;
-        DataGrid grid = page.FindControl<DataGrid>("ArchiveMediaGrid")!;
-        Control list = tilesShown ? tiles : grid;
+        ListBox tiles = ById<ListBox>(window, "ArchiveMediaTiles");
+        DataGrid grid = ById<DataGrid>(window, "ArchiveMediaGrid");
         ArchiveAssetRow[] rows = ShownRows(page, tilesShown);
         if (tilesShown) Click(window, (Control)tiles.ContainerFromIndex(0)!);
         else SelectTableRow(window, grid, rows[0]);
@@ -1349,15 +1365,15 @@ public sealed class SavedMediaReaderTests
 
         ReaderMediaSidebar sidebar = Assert.IsType<ReaderMediaSidebar>(page.MediaSidebar);
         WaitUntil(() => sidebar.HeaderLine.Contains(rows[2].Name, StringComparison.Ordinal));
-        Button manage = VisibleById<Button>(window, "ArchiveManageRatingsButton");
-        Assert.False(manage.Focusable);
-        Assert.False(manage.IsTabStop);
-        Click(window, manage);
-        Assert.Equal(1, clicks);
-        Assert.True(list.IsKeyboardFocusWithin);
+        Button gallery = VisibleById<Button>(window, "ArchiveMediaSelectionGallery");
+        Assert.True(gallery.Focusable && gallery.IsTabStop);
+        Click(window, gallery);
+        Assert.Equal(rows[..3].Select(row => row.Asset.AssetId), opened.Select(entry => entry.Asset.AssetId));
+        Assert.Equal(rows[..3], page.SelectedMediaRows());
+
+        Assert.True(page.FocusAfterRateAndTag());
         if (tilesShown) Assert.True(((Control)tiles.ContainerFromItem(rows[2])!).IsFocused);
         else Assert.Same(rows[2], Assert.IsType<RowFocusDataGrid>(grid).CurrentRowItem);
-
         PressKey(window, next, RawInputModifiers.Shift);
         Assert.Equal(rows, page.SelectedMediaRows());
         WaitUntil(() => sidebar.HeaderLine.Contains(rows[3].Name, StringComparison.Ordinal)
@@ -1365,75 +1381,11 @@ public sealed class SavedMediaReaderTests
         Assert.Equal("42", page.CurrentReaderPostId);
         Assert.Equal(1, page.FindControl<TabControl>("ArchiveContentTabs")!.SelectedIndex);
 
-        PressKey(window, PhysicalKey.Tab);
-        Assert.NotSame(manage, window.FocusManager!.GetFocusedElement());
-        PressKey(window, PhysicalKey.Enter);
-        Assert.Equal(1, clicks);
-        Click(window, manage);
         PressKey(window, PhysicalKey.F10, RawInputModifiers.Shift);
         ContextMenu menu = Assert.IsType<ContextMenu>(page.ArchiveMediaMenu);
-        MenuItem manageFromMenu = VisibleById<MenuItem>(menu, "ArchiveManageRatingsMenu");
-        Assert.True(manageFromMenu.Focus());
-        PressKey(window, PhysicalKey.Enter);
-        Assert.Equal(3, clicks);
-    }, additionalRevisions: true);
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void SavedMediaAsyncFooterAndOverflowKeepTheRangeLeadInBothViews(bool tilesShown) => Run((page, window) =>
-    {
-        TaskCompletionSource? pending = null;
-        int clicks = 0;
-        page.ManageMediaRatingsAsync = () =>
-        {
-            clicks++;
-            pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            return pending.Task;
-        };
-        page.ArchiveColumnModePreference = WorkViewSetting.AdvancedName;
-        page.MediaTilesPreference = tilesShown;
-        Layout(window);
-        ListBox tiles = page.FindControl<ListBox>("ArchiveMediaTiles")!;
-        DataGrid grid = page.FindControl<DataGrid>("ArchiveMediaGrid")!;
-        Control list = tilesShown ? tiles : grid;
-        ArchiveAssetRow[] rows = ShownRows(page, tilesShown);
-        if (tilesShown) Click(window, (Control)tiles.ContainerFromIndex(0)!);
-        else SelectTableRow(window, grid, rows[0]);
-        PhysicalKey next = tilesShown ? PhysicalKey.ArrowRight : PhysicalKey.ArrowDown;
-        PressKey(window, next, RawInputModifiers.Shift);
-        PressKey(window, next, RawInputModifiers.Shift);
-        Assert.Equal(rows[..3], page.SelectedMediaRows());
-
-        Button manage = VisibleById<Button>(window, "ArchiveManageRatingsButton");
-        Click(window, manage);
-        Assert.Equal(1, clicks);
-        window.FocusManager!.Focus(null);
-        pending!.SetResult();
-        Layout(window);
-        Assert.True(list.IsKeyboardFocusWithin);
-        if (tilesShown) Assert.True(((Control)tiles.ContainerFromItem(rows[2])!).IsFocused);
-        else Assert.Same(rows[2], Assert.IsType<RowFocusDataGrid>(grid).CurrentRowItem);
-
-        PressKey(window, next, RawInputModifiers.Shift);
-        Assert.Equal(rows, page.SelectedMediaRows());
-
-        // Invoking the same action from overflow must not strand focus on More after an async dialog closes.
-        ActionToolBar bar = ById<ActionToolBar>(window, "ReaderMediaActions");
-        bar.Width = bar.MoreWidth();
-        Layout(window);
-        Assert.True(bar.More!.Focus(NavigationMethod.Tab));
-        PressKey(window, PhysicalKey.Space);
-        PressKey(window, PhysicalKey.End);
-        Assert.True(manage.IsFocused);
-        PressKey(window, PhysicalKey.Enter);
-        Assert.Equal(2, clicks);
-        bar.More.Focus(NavigationMethod.Tab);
-        pending!.SetResult();
-        Layout(window);
-        Assert.True(list.IsKeyboardFocusWithin);
-        if (tilesShown) Assert.True(((Control)tiles.ContainerFromItem(rows[3])!).IsFocused);
-        else Assert.Same(rows[3], Assert.IsType<RowFocusDataGrid>(grid).CurrentRowItem);
+        Assert.Contains(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "media.rating.edit"));
+        Assert.DoesNotContain(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "media.rating.manage"));
+        menu.Close();
     }, additionalRevisions: true);
 
     private static ArchiveAssetRow[] ShownRows(ArchivePage page, bool grid) =>

@@ -2455,6 +2455,7 @@
     "archive.back": "Volver a la lista de hilos",
     "archive.posts": "Publicaciones",
     "archive.media": "Medios guardados",
+    "archive.mediaCount": "Medios guardados {0}",
     "archive.postsCount": "{0} publicaciones capturadas",
     "archive.mediaOnly": "Solo medios · sin publicaciones capturadas",
     "archive.captured": "Última captura: {0} · {1} publicaciones",

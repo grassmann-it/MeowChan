@@ -209,7 +209,6 @@ public partial class MainWindow
                 if (NavigateWorkspace(WorkspacePage.Archive))
                     _archivePage?.ReceiveCarriedSearch(MeowChan.Desktop.Controls.SearchScope.FileName, query, Texts.T("nav.media"));
             },
-            ManageMediaRatingsAsync = ManageMediaRatingsAsync,
             PanelMinimumPageWidthSource = () => _session.Config.MediaPanelMinimumPageWidth
         };
         InitializeMediaDock(_mediaPage);

@@ -2319,6 +2319,7 @@
     "archive.back": "返回串列表",
     "archive.posts": "帖子",
     "archive.media": "已保存的媒体",
+    "archive.mediaCount": "已保存的媒体（{0}）",
     "archive.postsCount": "{0} 个已抓取的帖子",
     "archive.mediaOnly": "仅媒体 · 未抓取帖子",
     "archive.captured": "最近抓取：{0} · {1} 个帖子",

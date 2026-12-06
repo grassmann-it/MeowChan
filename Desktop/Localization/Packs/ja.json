@@ -2319,6 +2319,7 @@
     "archive.back": "スレッド一覧に戻る",
     "archive.posts": "投稿",
     "archive.media": "保存済みメディア",
+    "archive.mediaCount": "保存済みメディア（{0}）",
     "archive.postsCount": "取得した投稿 {0}件",
     "archive.mediaOnly": "メディアのみ · 投稿は未取得",
     "archive.captured": "最終取得: {0} · 投稿{1}件",

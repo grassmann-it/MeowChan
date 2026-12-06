@@ -54,7 +54,6 @@ public sealed partial class MediaPage : UserControl
     private readonly CheckBox _missing = new() { Name = "MediaShowMissing" };
     private readonly Button _refresh = new() { Name = "MediaRefresh" };
     // The saved ratings live with the media: the dialog that lists and removes them opens from here (it used to sit on Diagnostics).
-    private readonly Button _manageRatings = new() { Name = "MediaManageRatings" };
     private readonly TextBlock _status = new() { Name = "MediaStatus", TextWrapping = Avalonia.Media.TextWrapping.Wrap };
     private readonly ListBox _grid = new()
     {
@@ -144,21 +143,6 @@ public sealed partial class MediaPage : UserControl
     internal Func<IReadOnlyList<MediaLibraryEntry>, QuickTagInitialFocus, CancellationToken, QuickTagPopoverDecision?>? DecisionForEntries { get; set; }
     /// <summary>Limits and suggestions of the selection's tag popover (the shell binds the saved settings); unset uses the defaults.</summary>
     internal Func<TagContext, QuickTagPopoverOptions>? TagPopoverOptions { get; set; }
-    /// <summary>Opens the manager of saved ratings (the shell's dialog); the page re-reads ratings when the dialog has closed.</summary>
-    internal Func<Task>? ManageMediaRatingsAsync
-    {
-        get => _manageMediaRatings;
-        set { _manageMediaRatings = value; _manageRatings.IsEnabled = !_lifetime.IsCancellationRequested && value != null; }
-    }
-    private Func<Task>? _manageMediaRatings;
-    internal bool CanManageRatings => !_lifetime.IsCancellationRequested && _manageRatings.IsEnabled;
-    internal async Task ManageRatingsAsync()
-    {
-        if (_lifetime.IsCancellationRequested || _manageMediaRatings == null) return;
-        try { await _manageMediaRatings(); }
-        catch (Exception error) when (UnhandledErrors.TryRecover(error, "media.ratings.manage")) { /* Logged and shown. */ }
-        if (!_lifetime.IsCancellationRequested) RefreshUserData();
-    }
     internal ContextMenu? MediaMenu => _mediaMenuPresenter.Menu;
     internal MediaMenuSession? MediaMenuSession => _mediaMenuPresenter.Session;
     internal Task BuildTask { get; private set; } = Task.CompletedTask;
@@ -280,7 +264,6 @@ public sealed partial class MediaPage : UserControl
         _shuffle.Click += (_, _) => { _seed = unchecked(_seed * 31 + 17); Present(); };
         // Showing missing files is a filter term since M2 (MediaPage.Filters.cs WireFlag): chips, work view and the grid follow.
         _refresh.Click += (_, _) => BuildTask = BuildAsync(force: true);
-        _manageRatings.Click += async (_, _) => await ManageRatingsAsync();
         _goDownloads.Click += (_, _) => GoToDownloadsRequested?.Invoke();
         _importFiles.Click += (_, _) => { if (!_lifetime.IsCancellationRequested) ImportFilesRequested?.Invoke(); };
         _linkFolder.Click += (_, _) => { if (!_lifetime.IsCancellationRequested) LinkFolderRequested?.Invoke(); };
@@ -1940,8 +1923,6 @@ public sealed partial class MediaPage : UserControl
         LocalizePanel();
         LocalizeQueueTools();
         LocalizeWorkView();
-        CommandBindings.Apply(_manageRatings, "media.rating.manage");
-        _manageRatings.IsEnabled = !_lifetime.IsCancellationRequested && ManageMediaRatingsAsync != null;
         CommandBindings.ApplyLabeled(_goDownloads, "navigation.downloads", Texts.T("nav.goDownloads"));
         CommandBindings.Apply(_importFiles, "import.open", iconWithLabel: true);
         CommandBindings.Apply(_linkFolder, "media.link-folder", iconWithLabel: true);

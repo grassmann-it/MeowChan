@@ -85,7 +85,12 @@ public static partial class WorkViewPolicy
         new("reader.media.columns", WorkViewPage.Reader, WorkViewKind.Action, Overflow, Overflow, Direct, "table.choose-columns", OverflowOrder: 50),
         new("reader.media.version-scope", WorkViewPage.Reader, WorkViewKind.Action, Overflow, Overflow, Direct, OverflowOrder: 60),
         new("reader.media.thread-media-menu", WorkViewPage.Reader, WorkViewKind.Action, Overflow, Direct, Direct, OverflowOrder: 70),
-        new("reader.media.edit-rating", WorkViewPage.Reader, WorkViewKind.Action, Overflow, Direct, Direct, "media.rating.edit", OverflowOrder: 10),
-        new("reader.media.manage-ratings", WorkViewPage.Reader, WorkViewKind.Action, Overflow, Overflow, Direct, "media.rating.manage", OverflowOrder: 30),
+        Same("reader.media.selection.gallery", WorkViewPage.Reader, WorkViewKind.Action, Required, "gallery.open"),
+        Same("reader.media.edit-rating", WorkViewPage.Reader, WorkViewKind.Action, Required, "media.rating.edit"),
+        new("reader.media.selection.tag", WorkViewPage.Reader, WorkViewKind.Action, Direct, Direct, Direct, "tagging.tag-together", OverflowOrder: 20),
+        new("reader.media.selection.queue", WorkViewPage.Reader, WorkViewKind.Action, Direct, Direct, Direct, "media.queue.add", OverflowOrder: 30),
+        new("reader.media.selection.export", WorkViewPage.Reader, WorkViewKind.Action, Direct, Direct, Direct, "media.export-original", OverflowOrder: 40),
+        new("reader.media.selection.stamp", WorkViewPage.Reader, WorkViewKind.Action, Direct, Direct, Direct, "tags.quick.stamp-apply", OverflowOrder: 50),
+        new("reader.media.selection.similar", WorkViewPage.Reader, WorkViewKind.Action, Direct, Direct, Direct, "media.similar.find", OverflowOrder: 60),
     ];
 }

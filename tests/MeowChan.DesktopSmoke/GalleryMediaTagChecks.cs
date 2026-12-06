@@ -80,10 +80,8 @@ internal static class GalleryMediaTagChecks
             Require(!viewer.TagSurface!.Input.IsKeyboardFocusWithin,
                 "Ctrl+T left focus on the media tag input instead of the thread tag input.");
             await ResetGalleryTagEntryStateAsync(viewer);
-            // The row opens the shell's dialog, so it is only checked for its presence and label here (the media-ratings smoke opens the dialog).
-            Require(viewer.ManageRatingsButton.Tag != null && viewer.ManageRatingsButton.IsEnabled
-                && ToolTip.GetTip(viewer.ManageRatingsButton)?.ToString()?.StartsWith(CommandCatalog.Label("media.rating.manage"), StringComparison.Ordinal) == true,
-                "The gallery menu does not offer the saved-ratings manager next to the rating.");
+            Require(viewer.GetVisualDescendants().OfType<Button>().All(button => button.Name != "GalleryManageRatings"),
+                "The gallery offers library-wide ratings maintenance.");
             viewer.Focus();
             KeyEventArgs newKey = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.T, KeyModifiers = primary | KeyModifiers.Shift };
             viewer.RaiseEvent(newKey);

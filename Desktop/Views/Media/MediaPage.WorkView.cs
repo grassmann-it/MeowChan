@@ -64,7 +64,6 @@ public sealed partial class MediaPage
         WorkViewElement.SetId(_sizeOverviewTool, "media.toolbar.size-overview");
         IconButtons.Record(_sizeOverviewTool, "hard-drive");
         _sizeOverviewTool.Click += (_, _) => ShowSizeOverview();
-        WorkViewElement.SetId(_manageRatings, "media.toolbar.manage-ratings");
         WorkViewElement.SetId(_collections, "media.toolbar.collections");
         _collections.Click += (_, _) => RequestCollections();
         WorkViewElement.SetId(_albums, "media.toolbar.albums");
@@ -200,7 +199,6 @@ public sealed partial class MediaPage
         WorkViewGate.Apply(_openTrash, view, stateVisible: _showTrash != null);
         WorkViewGate.Apply(_shuffle, view, stateVisible: _scopedAlbum is null && Sort == MediaLibrarySort.Random);
         WorkViewGate.Apply(_exportAll, view);
-        WorkViewGate.Apply(_manageRatings, view);
         WorkViewGate.Apply(_sizeOverviewTool, view);
         WorkViewGate.Apply(_collections, view, stateVisible: _collectionStore is not null);
         WorkViewGate.Apply(_albums, view, stateVisible: _albumStore is not null);
@@ -256,7 +254,7 @@ public sealed partial class MediaPage
     [
         _collections, _albums, _queueWalk, _taggingPageOpen, _booruOpen,
         _tagAllMatches, _stampAllMatches, _queueAll, _exportAll,
-        _refresh, _managedImages, _openTrash, _mediaFolders, _manageRatings, _sizeOverviewTool, _focus
+        _refresh, _managedImages, _openTrash, _mediaFolders, _sizeOverviewTool, _focus
     ];
 
     private Control[] CustomizableHeaderTools() => [.. PageHeaderTools(), _layoutButton, _shuffle];

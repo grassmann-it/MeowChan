@@ -39,8 +39,8 @@ public sealed class ArchiveThreadStampTests
             foreach (ArchiveAssetRow row in media.ItemsSource!.Cast<ArchiveAssetRow>().Take(2))
                 media.SelectedItems.Add(row);
             Layout(window);
-            WrapPanel actions = Assert.Single(window.GetVisualDescendants().OfType<WrapPanel>(), panel => panel.Name == "ArchiveMediaSelectionActions");
-            Button[] buttons = actions.GetVisualDescendants().OfType<Button>().Where(button => button.IsEffectivelyVisible).ToArray();
+            ActionToolBar actions = ById<ActionToolBar>(window, "ReaderMediaActions");
+            Button[] buttons = actions.DirectHost!.Children.OfType<Button>().Where(button => button.IsVisible).ToArray();
             Assert.Contains(buttons, button => button.Name == "ArchiveMediaSelectionTag");
             Assert.Contains(buttons, button => button.Name == "ArchiveMediaSelectionStamp");
             Assert.All(buttons, button => { Assert.True(button.Focusable); Assert.True(button.IsTabStop); });

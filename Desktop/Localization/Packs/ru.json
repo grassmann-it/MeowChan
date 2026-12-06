@@ -2475,6 +2475,7 @@
     "archive.back": "Вернуться к списку тредов",
     "archive.posts": "Посты",
     "archive.media": "Сохранённые медиа",
+    "archive.mediaCount": "Сохранённые медиа: {0}",
     "archive.postsCount": "Захваченных постов: {0}",
     "archive.mediaOnly": "Только медиа · посты не захвачены",
     "archive.captured": "Последний захват: {0} · {1} постов",

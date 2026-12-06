@@ -131,7 +131,7 @@ public partial class ArchivePage
     {
         Grid split = ArchiveSplit;
         double bottom = 8;
-        Control[] footers = { ArchiveResultsBar, ArchiveMediaFooter, ArchiveReferencesNavigation, ArchiveMediaSelectionStrip, ReaderReplyDraftPanel };
+        Control[] footers = { ArchiveResultsBar, ArchiveMediaFooter, ArchiveReferencesNavigation, ArchiveMediaStampResult, ReaderReplyDraftPanel };
         foreach (Control footer in footers)
         {
             if (!footer.IsEffectivelyVisible || footer.Bounds.Height <= 0 || footer.TranslatePoint(default, split) is not Point top) continue;

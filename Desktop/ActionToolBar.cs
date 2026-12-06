@@ -66,6 +66,9 @@ public sealed class ActionToolBar : ToolBar, Controls.IPageHeaderOverflowActions
         set => SetValue(PrioritizedOverflowProperty, value);
     }
 
+    /// <summary>Extra space an action needs to return from width-driven overflow. In DIPs.</summary>
+    public double OverflowHysteresis { get; set; }
+
     /// <summary>The keep-visible rank of an AsNeeded item on a <see cref="PrioritizedOverflow"/> toolbar (WorkViewEntry.OverflowOrder).</summary>
     public static readonly AttachedProperty<int> OverflowPriorityProperty =
         AvaloniaProperty.RegisterAttached<ActionToolBar, Control, int>("OverflowPriority");
@@ -696,7 +699,11 @@ public sealed class ActionToolBarPanel : StackPanel
             // The header probe and the real placement must agree. Treat a required-inline primary like Never for this
             // layout pass only; its attached mode stays AsNeeded so a later work-view reduction can still set Always.
             _modes[i] = ActionToolBar.IsRequiredInline(item) ? OverflowMode.Never : ToolBar.GetOverflowMode(item);
-            _preferred[i] = visible && _modes[i] == OverflowMode.Always && item.GetValue(ActionToolBar.PreferOverflowProperty);
+            // Keep a width-overflowed action in More until there is room for it and the reentry margin.
+            bool heldForWidth = visible && owner.OverflowHysteresis > 0 && _modes[i] == OverflowMode.AsNeeded && _overflow.Contains(item);
+            if (heldForWidth) _modes[i] = OverflowMode.Always;
+            _preferred[i] = visible && _modes[i] == OverflowMode.Always
+                && (heldForWidth || item.GetValue(ActionToolBar.PreferOverflowProperty));
             _hasPreferredOverflow |= _preferred[i];
             _groups[i] = ActionToolBar.GetGroup(item);
             _segments[i] = IsSegment(item);
@@ -726,13 +733,13 @@ public sealed class ActionToolBarPanel : StackPanel
                 needsMenu |= _overflowed[i];
             }
             double allWidth = ActionOverflowLayout.BarWidth(count, _itemWidths, _groups, _segments, _visible, _overflowed, _gaps);
-            if (allWidth + (needsMenu ? moreWidth : 0) <= available)
+            if (allWidth + (needsMenu ? moreWidth : 0) + owner.OverflowHysteresis <= available)
                 fullWidth = allWidth;
         }
         double width = fullWidth ?? ActionOverflowLayout.ResolveSpaced(count, _itemWidths, _groups, _segments, _modes, _visible,
             available, moreWidth,
             owner.PrioritizedOverflow ? _priorities : null, _overflowed, _gaps, _widths, _previous, _order,
-            _hasPreferredOverflow ? _preferred : null);
+            _hasPreferredOverflow ? _preferred : null, owner.OverflowHysteresis);
         if (!commit) return width;
         _overflow.Clear();
         _omitted.Clear();
@@ -1009,9 +1016,11 @@ public static class ActionOverflowLayout
     /// <paramref name="gaps"/> ends with the real gap of each item that stays (0 for the others); <paramref name="widths"/>,
     /// <paramref name="previous"/> and <paramref name="order"/> are scratch of at least <paramref name="count"/>.
     /// <paramref name="preferred"/> marks Always items that can return to the bar after the normal width race.
+    /// <paramref name="reentryMargin"/> reserves extra space when a previously overflowed item returns.
     /// </summary>
     public static double ResolveSpaced(int count, double[] itemWidths, int[] groups, bool[] segments, OverflowMode[] modes, bool[] visible,
-        double available, double moreWidth, int[]? priorities, bool[] result, double[] gaps, double[] widths, bool[] previous, int[] order, bool[]? preferred = null)
+        double available, double moreWidth, int[]? priorities, bool[] result, double[] gaps, double[] widths, bool[] previous, int[] order, bool[]? preferred = null,
+        double reentryMargin = 0)
     {
         // First guess: every visible item stands on the bar except the Always ones.
         for (int i = 0; i < count; i++) { previous[i] = visible[i] && modes[i] == OverflowMode.Always; gaps[i] = 0; }
@@ -1057,9 +1066,11 @@ public static class ActionOverflowLayout
                 SetUnit(start, end, visible, result, false);
                 bool remaining = false;
                 for (int j = 0; j < count; j++) if (visible[j] && result[j]) { remaining = true; break; }
-                if (BarWidth(count, itemWidths, groups, segments, visible, result) + (remaining ? moreWidth : 0) <= available) continue;
+                double required = BarWidth(count, itemWidths, groups, segments, visible, result)
+                    + (remaining ? moreWidth : 0) + (restorePreferred ? reentryMargin : 0);
+                if (required <= available) continue;
                 SetUnit(start, end, visible, result, true);
-                if (!restorePreferred) break;
+                if (!restorePreferred || reentryMargin > 0) break;
             }
         }
     }

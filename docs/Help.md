@@ -4103,8 +4103,8 @@ demselben SHA-256 zählen nur einmal zur Bytessumme. Gehört derselbe Inhalt zu
 verschiedenen Endungen, findest du ihn unter **Mehrere Endungen**. Dateien mit
 bekannter Größe und unbestätigtem Hash können in der Detailliste erscheinen.
 
-Use the **Page menu** (**Seitenmenü**) for **Refresh**, **Managed images…** and
-**Manage saved ratings…**. On a narrow grid, **Layout** can move into the **View**
+Use the **Page menu** (**Seitenmenü**) for **Refresh** and **Managed images…**.
+On a narrow grid, **Layout** can move into the **View**
 section of this menu. Search and filters stay on the left, and the sort criterion
 and direction stay at the right edge of the grid. **Show captured but missing
 files** (**Erfasste, aber fehlende Dateien zeigen**) is in Filters, with the
@@ -5107,10 +5107,17 @@ In a thread's Archive media view, **Rating filter** offers **All ratings**,
 **Unrated** or **At least 1** through **At least 5**. A rating change can remove an
 item from that filtered view. This filters media within the thread, separately
 from the thread search above. Ratings do not alter saved files or download rules.
-**Manage saved ratings…** (German: **Gespeicherte Bewertungen verwalten…**) is in
-the Media page's More menu, the Archive rating row and the gallery's More menu,
-not Diagnostics. It lets you inspect stored entries and remove an individual
-rating, including one whose original is no longer available.
+Open **Manage tags… → Manage saved ratings…** to inspect stored entries and
+remove an individual rating, including one whose original is no longer available.
+In the archive, the **Saved media** tab shows the thread's attachment count.
+Select media to open them in the gallery or rate and tag them. The other selection
+actions move under **More** as space runs out.
+
+Unter **Tags verwalten… → Gespeicherte Bewertungen verwalten…** kannst du
+auch Bewertungen zu nicht mehr verfügbaren Originalen entfernen. Im Archiv steht
+die Anzahl der Thread-Anhänge am Tab **Gespeicherte Medien**. Bei einer Auswahl
+führt die Leiste zur Galerie und zum Bewerten und Taggen. Bei wenig Platz findest
+du die weiteren Auswahlaktionen unter **Mehr**.
 
 ### Tag kinds, parent tags and saved filters
 

@@ -121,7 +121,7 @@ internal static partial class MediaPageChecks
                 "The filter toggle and the view group must retain their group gap.");
             Require(new Control[] { sort, direction, more }.All(control => Math.Abs(control.Bounds.Height - 32) < 0.6),
                 "The toolbar and menu opener are 32 dip high.");
-            string[] fixedMenu = ["media.toolbar.export-all", "media.toolbar.refresh", "media.toolbar.manage-ratings", "media.toolbar.size-overview", "media.toolbar.focus"];
+            string[] fixedMenu = ["media.toolbar.export-all", "media.toolbar.refresh", "media.toolbar.size-overview", "media.toolbar.focus"];
             Require(page.HeaderMoreIds.SequenceEqual(fixedMenu), "Default page menu order: " + string.Join(",", page.HeaderMoreIds));
             Require(sort.ItemCount == Enum.GetValues<MediaLibrarySort>().Length - 1, "The criterion box must offer a single capture criterion.");
 

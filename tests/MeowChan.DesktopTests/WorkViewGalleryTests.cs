@@ -119,14 +119,13 @@ public sealed class WorkViewGalleryTests
     [Fact]
     public void DialogsOfReducedCommandsReturnFocusToMore()
     {
-        // Barebones keeps tags and the ratings manager under More; Simple brings tags onto the bar. The rating has no button and no dialog
-        // any more (review 15.11.), so R is never a "reduced" command that would return focus to More.
+        // Barebones keeps tags under More; Simple brings tags onto the bar. R still opens the media tag panel directly.
         Assert.True(WorkViewPolicy.GalleryCommandReduced("media.tags.edit", WorkView.Barebones));
         foreach (WorkView view in WorkViewSetting.All) Assert.False(WorkViewPolicy.GalleryCommandReduced("media.rating.edit", view));
         Assert.False(WorkViewPolicy.GalleryCommandReduced("media.tags.edit", WorkView.Advanced));
         foreach (WorkView view in WorkViewSetting.All)
         {
-            Assert.True(WorkViewPolicy.GalleryCommandReduced("media.rating.manage", view));
+            Assert.False(WorkViewPolicy.GalleryCommandReduced("media.rating.manage", view));
             Assert.False(WorkViewPolicy.GalleryCommandReduced("favorites.toggle", view));
             Assert.False(WorkViewPolicy.GalleryCommandReduced("gallery.close", view));
             Assert.False(WorkViewPolicy.GalleryCommandReduced("no.such.command", view));
@@ -135,7 +134,7 @@ public sealed class WorkViewGalleryTests
         Assert.Contains("FocusReturnTarget(origin, \"media.tags.edit\")", tags);
         string ratings = ReadSource("Desktop/Shell/MainWindow.Ratings.cs");
         Assert.DoesNotContain("FocusReturnTarget(origin, \"media.rating.edit\")", ratings);
-        Assert.Contains("FocusReturnTarget(origin, \"media.rating.manage\")", ratings);
+        Assert.DoesNotContain("FocusReturnTarget(origin, \"media.rating.manage\")", ratings);
     }
 
     [Fact]

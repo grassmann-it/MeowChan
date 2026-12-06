@@ -95,25 +95,28 @@ public partial class MainWindow
                 NotificationType.Error, operation: "media.rating");
         }
     }
-    private async Task ManageMediaRatingsAsync()
+    private async Task ManageMediaRatingsAsync(Window owner)
     {
         if (_isClosing || _ratingManagerOpen) return;
         _ratingManagerOpen = true;
-        Control? origin = FocusManager?.GetFocusedElement() as Control;
+        Control? origin = owner.FocusManager?.GetFocusedElement() as Control;
         try
         {
             using MediaRatingsManagerDialog dialog = new(_session);
             _refreshRatingsManagerBoundary = dialog.RefreshContentBoundary;
-            try { await dialog.ShowDialog(this); }
+            try { await dialog.ShowDialog(owner); }
             finally { _refreshRatingsManagerBoundary = null; }
         }
         finally
         {
             _ratingManagerOpen = false;
-            _archivePage?.RefreshMediaRatings(); RefreshGalleryRating();
-            // A19: opened from the gallery's More (or by its shortcut), focus returns to More while the view keeps it there.
-            Control? back = _gallery is { } open && !_gallerySuspended ? open.FocusReturnTarget(origin, "media.rating.manage") : origin;
-            if (back?.IsEffectivelyVisible == true) back.Focus();
+            if (!_isClosing)
+            {
+                _archivePage?.RefreshMediaRatings();
+                RefreshGalleryRating();
+                RefreshMediaPageUserData();
+                if (origin?.IsEffectivelyVisible == true) origin.Focus();
+            }
         }
     }
 }

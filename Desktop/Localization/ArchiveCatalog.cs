@@ -254,6 +254,7 @@ internal static class ArchiveCatalog
         ("archive.itemRange", "{0}–{1} of {2}", "{0}–{1} von {2}"),
         ("archive.posts", "Posts", "Posts"),
         ("archive.media", "Saved media", "Gespeicherte Medien"),
+        ("archive.mediaCount", "Saved media {0}", "Gespeicherte Medien {0}"),
         ("archive.postsCount", "{0} captured posts", "{0} erfasste Posts"),
         ("archive.mediaOnly", "Media only · no posts captured", "Nur Medien · keine Posts erfasst"),
         ("archive.captured", "Last capture: {0} · {1} posts", "Letzte Erfassung: {0} · {1} Posts"),

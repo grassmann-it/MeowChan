@@ -25,6 +25,7 @@ public partial class ArchivePage
     private TagParentCommands? _tagParentCommands;
     internal Func<CancellationToken, Task<IReadOnlyList<ArtistOverviewRow>>>? ReadArtistOverview { get; set; }
     internal Action<MediaFilterTerm>? ArtistFilterRequested { get; set; }
+    internal Func<Window, Task>? ManageSavedRatingsFromTagsAsync { get; set; }
     private bool _tagManagerOpen;
     internal TagManagerDialog? TagManagerWindow { get; private set; }
     internal Task TagManagerTask { get; private set; } = Task.CompletedTask;
@@ -50,7 +51,7 @@ public partial class ArchivePage
         {
             TagManagerDialog dialog = new(new TagManagerSession(_loadPrivateTags!, _renamePrivateTag!, _deletePrivateTag!,
                 _inspectLocalTagOrphans, _removeLocalTagOrphans, _tagMergeCommands, deleteMany: _deletePrivateTags, scopeThread: scopeThread, parents: _tagParentCommands),
-                ReadArtistOverview, _lifetime.Token)
+                ReadArtistOverview, _lifetime.Token, ManageSavedRatingsFromTagsAsync)
             {
                 Width = Math.Max(340, Math.Min(520, owner.ClientSize.Width - 32)),
                 Height = Math.Max(360, Math.Min(560, owner.ClientSize.Height - 32))

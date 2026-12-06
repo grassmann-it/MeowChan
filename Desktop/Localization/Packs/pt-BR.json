@@ -1935,6 +1935,7 @@
     "archive.back": "Voltar à lista de tópicos",
     "archive.posts": "Postagens",
     "archive.media": "Mídias salvas",
+    "archive.mediaCount": "Mídias salvas {0}",
     "archive.postsCount": "{0} postagens capturadas",
     "archive.mediaOnly": "Somente mídia · nenhuma postagem capturada",
     "archive.captured": "Última captura: {0} · {1} postagens",

@@ -5,7 +5,7 @@ using MeowChan.Desktop.Controls;
 
 namespace MeowChan.DesktopTests;
 
-/// <summary>AP6: one favourite mark everywhere, and the saved-ratings manager lives with the media instead of Diagnostics.</summary>
+/// <summary>One favourite mark everywhere and a dedicated management surface for stored ratings.</summary>
 // Non-parallel: the star test binds Stroke/Fill to the inherited foreground, and Avalonia posts a bound value to Dispatcher.UIThread when
 // another xunit worker owns that slot, so the test runs on an owned UI dispatcher (OwnedUiDispatcher, process-wide slot).
 [Collection("Localization")]
@@ -64,13 +64,12 @@ public sealed class CurationConsistencyTests
     }
 
     [Fact]
-    public void TheRatingsManagerBelongsToMediaArchiveAndGalleryAndNoLongerToDiagnostics()
+    public void TheRatingsManagerRunsOnlyInTheTagManager()
     {
         CommandDefinition manage = CommandCatalog.Get("media.rating.manage");
-        Assert.True(manage.Scope.HasFlag(CommandScope.Media) && manage.Scope.HasFlag(CommandScope.Archive) && manage.Scope.HasFlag(CommandScope.Gallery));
-        Assert.False(manage.Scope.HasFlag(CommandScope.Diagnostics));
-        Assert.Equal(new[] { "media", "archive", "gallery" }, manage.ExecutionContexts);
+        Assert.Equal(CommandScope.Dialog, manage.Scope);
+        Assert.Equal(new[] { "dialog:tag-manager" }, manage.ExecutionContexts);
         Assert.Null(manage.Shortcut);
-        Assert.DoesNotContain("diagnostics", manage.Contexts);
+        Assert.Equal(new[] { "tag-manager" }, manage.Contexts);
     }
 }

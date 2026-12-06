@@ -68,7 +68,7 @@ public static class CommandCatalog
         // entries no longer look alike.
         new("media.rating.edit", "command.media.rating.edit", "Rate and tag…", "Bewerten und taggen…", "star-half", "R", CommandScope.Media | CommandScope.Reader | CommandScope.Gallery, new[] { "media-rating" }),
         new("media.rating.clear", "command.media.rating.clear", "Remove rating", "Bewertung entfernen", "star-half", "0", CommandScope.Media | CommandScope.Gallery | CommandScope.Dialog, new[] { "media-rating" }),
-        new("media.rating.manage", "command.media.rating.manage", "Manage saved ratings…", "Gespeicherte Bewertungen verwalten…", "star-half", null, CommandScope.Media | CommandScope.Archive | CommandScope.Gallery, new[] { "media-page", "archive-media-rating", "gallery-overflow" }),
+        new("media.rating.manage", "command.media.rating.manage", "Manage saved ratings…", "Gespeicherte Bewertungen verwalten…", "star-half", null, CommandScope.Dialog, new[] { "tag-manager" }, new[] { "dialog:tag-manager" }),
         new("media.rating.remove-selected", "command.media.rating.remove-selected", "Remove selected rating…", "Ausgewählte Bewertung entfernen…", "star-half", null, CommandScope.Dialog, new[] { "media-ratings-manager" }),
         new("media.rating.cleanup-retry", "command.media.rating.cleanup-retry", "Retry rating cleanup", "Bewertungsbereinigung wiederholen", "star-half", null, CommandScope.Dialog, new[] { "archive-deletion-result" }),
         new("media.rating.set-1", "command.media.rating.set-1", "Rating: 1 of 5", "Bewertung: 1 von 5", "star-half", "1", CommandScope.Media | CommandScope.Gallery | CommandScope.Dialog, new[] { "media-rating" }),

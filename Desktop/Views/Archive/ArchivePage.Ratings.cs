@@ -2,16 +2,11 @@ using MeowChan.Desktop.WorkViews;
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
-using MeowChan.Desktop.MediaActions;
 using MeowChan.Favorites;
-using MeowChan.Gallery;
-
-using MeowChan.Desktop.Controls;
 
 namespace MeowChan;
 public partial class ArchivePage
@@ -56,38 +51,13 @@ public partial class ArchivePage
         _mediaRatingFilter = combo.SelectedIndex;
         if (this.FindControl<DataGrid>("ArchiveMediaGrid") != null) RenderMedia();
     }
-    /// <summary>Opens the saved-ratings manager (also reachable from Diagnostics); supplied by the shell.</summary>
-    internal Func<Task>? ManageMediaRatingsAsync
-    {
-        get => _manageMediaRatings;
-        set { _manageMediaRatings = value; ArchiveManageRatingsButton.IsEnabled = !_ended && value != null; }
-    }
-    private Func<Task>? _manageMediaRatings;
-    private async void OnManageMediaRatingsClick(object? sender, RoutedEventArgs e) =>
-        await OpenActions.RunAsync(ManageSelectedMediaRatingsAsync, "media.rating.manage");
-
-    private async Task ManageSelectedMediaRatingsAsync()
-    {
-        if (_ended || ManageMediaRatingsAsync == null) return;
-        FocusSelectedMedia();
-        try { await ManageMediaRatingsAsync(); }
-        catch (Exception error) { if (!_ended) Message(error.Message, true); }
-        finally
-        {
-            if (!_ended && ArchiveMediaTab.IsSelected)
-            {
-                Avalonia.Input.IInputElement? focused = TopLevel.GetTopLevel(VisibleMediaList)?.FocusManager?.GetFocusedElement();
-                if (focused is null || focused is Avalonia.Visual visual && ReaderMediaActions.IsVisualAncestorOf(visual))
-                    FocusSelectedMedia();
-            }
-        }
-    }
     // The button is "Rate and tag" (Tom's decision of 15.11.: no rating menu): the popover with the stars on top and the tag field under them, for the
     // selected file of the list. A button the toolbar keeps under "More" is no anchor while that menu is closed: the popover then opens on "More" (A19),
     // and on the media list when "More" is not shown either.
     private void OnEditMediaRatingClick(object? sender, RoutedEventArgs e)
     {
-        if (_selectedThread == null || SelectedMediaRow() == null) return;
+        if (!MediaSelectionReady || !ArchiveEditRatingButton.IsEnabled) return;
+        CloseMediaSelectionOverflow();
         FocusSelectedMedia();
         OpenActions.Start(() => OpenRateAndTagForFocusAsync(initialFocus: QuickTagInitialFocus.TagInput, ArchiveEditRatingButton), "media.rating.edit");
     }
@@ -102,15 +72,13 @@ public partial class ArchivePage
     private void UpdateMediaRatingAction()
     {
         if (this.FindControl<Button>("ArchiveEditRatingButton") is Button edit)
-            edit.IsEnabled = !_ended && _available && !_busy && _selectedThread != null && SelectedMediaRow() is ArchiveAssetRow row
+            edit.IsEnabled = MediaSelectionReady && _selectedThread != null && SelectedMediaRow() is ArchiveAssetRow row
                 && (_mediaRatingError == null && SetMediaRatingAsync != null && CanChangeMediaRating?.Invoke(FavoriteAssetKey.From(_selectedThread, row.Asset)) == true
                     || TagPopoverAsync != null || EditArchiveMediaTagsAsync != null);
     }
     private void LocalizeMediaRatings()
     {
         MeowChan.Desktop.Commands.CommandBindings.Apply(ArchiveEditRatingButton, "media.rating.edit");
-        MeowChan.Desktop.Commands.CommandBindings.Apply(ArchiveManageRatingsButton, "media.rating.manage");
-        ArchiveManageRatingsButton.IsEnabled = !_ended && ManageMediaRatingsAsync != null;
         ComboBox filter = ArchiveRatingFilter;
         filter.ItemsSource = new[] { MediaRatingText.LocalizedFilterAll, MediaRatingText.LocalizedValue(null) }
             .Concat(Enumerable.Range(1, 5).Select(value => MediaRatingText.LocalizedFilterAtLeast(value))).ToArray();

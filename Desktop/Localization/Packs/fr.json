@@ -2455,6 +2455,7 @@
     "archive.back": "Retour à la liste des fils",
     "archive.posts": "Messages",
     "archive.media": "Médias enregistrés",
+    "archive.mediaCount": "Médias enregistrés {0}",
     "archive.postsCount": "{0} messages capturés",
     "archive.mediaOnly": "Médias uniquement · aucun message capturé",
     "archive.captured": "Dernière capture : {0} · {1} messages",

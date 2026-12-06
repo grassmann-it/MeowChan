@@ -202,10 +202,6 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     internal event Action<Views.Shortcuts.ShortcutHelpContext>? ShortcutHelpRequested;
     internal event EventHandler<KeyEventArgs>? ShellKeyRequested;
     internal event Action<GalleryEntry>? FavoriteToggleRequested;
-    /// <summary>The saved-ratings manager (the shell's dialog), from the rating rows of the "⋯" menu.</summary>
-    internal event Action? ManageRatingsRequested;
-    private readonly Button _manageRatingsButton = new() { Name = "GalleryManageRatings" };
-    internal Button ManageRatingsButton => _manageRatingsButton;
     private readonly Button _findSimilarButton = new() { Name = "GalleryFindSimilar" };
     internal Button FindSimilarButton => _findSimilarButton;
     internal event Action<GalleryEntry, int?>? RatingSetRequested;
@@ -222,8 +218,6 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         // A text selection in the post panel does not keep R (a bare letter does nothing to it; Ctrl+C stays the selection's).
         router.RegisterOwned(new("media.rating.edit", owner, () => owner.IsEffectivelyVisible, () => _entry != null && !_terminalRetirement,
             RequestRateAndTag, Priority: 200, AllowInTextSelection: true));
-        router.RegisterOwned(new("media.rating.manage", owner, () => owner.IsEffectivelyVisible, () => ManageRatingsRequested != null,
-            () => ManageRatingsRequested?.Invoke(), Priority: 200));
         router.RegisterOwned(new("media.rating.clear", owner, () => owner.IsEffectivelyVisible, Ready,
             () => RequestRating(null), Priority: 200));
         for (int value = 1; value <= 5; value++)
@@ -494,9 +488,6 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         AddOverflowSeparator(_spreadSingle);
         InitializeSpreadMenu();
         AddOverflowSeparator();
-        CommandBindings.Apply(_manageRatingsButton, "media.rating.manage");
-        _manageRatingsButton.Click += (_, _) => { PauseSlideshow(); ManageRatingsRequested?.Invoke(); };
-        AddOverflowItem(_manageRatingsButton, "media.rating.manage", label: () => CommandCatalog.Label("media.rating.manage"));
         ToolTip.SetShowOnDisabled(_findSimilarButton, true);
         _findSimilarButton.Click += (_, _) => RequestFindSimilar(explain: false);
         AddOverflowItem(_findSimilarButton, PhotoSimilarityMenu.CommandId, label: () => CommandCatalog.Label(PhotoSimilarityMenu.CommandId));
@@ -707,7 +698,6 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     {
         if (!Avalonia.Threading.Dispatcher.UIThread.CheckAccess())
         { Avalonia.Threading.Dispatcher.UIThread.Post(() => OnLanguageChanged(sender, e)); return; }
-        CommandBindings.Apply(_manageRatingsButton, "media.rating.manage");
         SetRating(_ratingValue, _ratingError, _ratingAvailable, _ratingPending);
         if (IsFavoriteConfirmOpen) UpdateFavoriteConfirmText();
         UpdateTagsButton();

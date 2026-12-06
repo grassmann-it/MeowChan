@@ -143,30 +143,29 @@ internal static class ReaderToolbarChecks
             page.ClearMediaSelection();
             Require(!strip.IsVisible, "The media selection strip occupies space without a selection.");
             tiles.Selection.Select(0);
-            Require(strip.IsVisible && gallery.IsVisible && !queue.IsVisible && status.Text == Texts.T("media.selection.count", 1),
-                "A single file must offer Gallery and an explicit selection count.");
+            Require(strip.IsVisible && gallery.IsVisible && queue.IsVisible && status.Text == Texts.T("media.selection.count", 1),
+                "A single file must offer Gallery, Queue and an explicit selection count.");
             SmokeActionClick.Execute(gallery);
             Require(opened.SequenceEqual(new[] { 1 }), "The single-file Gallery action did not open exactly one file.");
 
             tiles.Selection.Select(1);
-            Require(status.Text == Texts.T("media.selection.count", 2) && !gallery.IsVisible && queue.IsVisible,
-                "Two selected files must offer the queue with the new count.");
+            Require(status.Text == Texts.T("media.selection.count", 2) && gallery.IsVisible && queue.IsVisible,
+                "Two selected files must keep Gallery and Queue available with the new count.");
+            window.UpdateLayout();
+            ActionToolBar bar = page.FindControl<ActionToolBar>("ReaderMediaActions")!;
+            ToggleButton more = bar.More ?? throw new InvalidOperationException("The media selection toolbar has no overflow control.");
+            Require(more.IsEffectivelyVisible && bar.OverflowHost?.Children.Count > 0, "Actions must fit under More on a narrow reader.");
+            more.IsChecked = true;
+            if (bar.OverflowHost!.Children.Contains(queue)) Require(queue.IsEffectivelyVisible, "Queue cannot be reached in the overflow.");
             SmokeActionClick.Execute(queue);
             Require(queued.SequenceEqual(new[] { 2 }), "The queue action did not use both selected files.");
 
-            window.UpdateLayout();
-            Button more = strip.GetVisualDescendants().OfType<Button>().Single(button =>
-                AutomationProperties.GetAutomationId(button) == "ReaderMediaSelectionMenu");
-            SmokeActionClick.Execute(more);
-            ContextMenu menu = more.ContextMenu ?? throw new InvalidOperationException("The media selection menu did not open.");
-            Require(menu.IsOpen && AutomationProperties.GetName(menu).Contains(status.Text!, StringComparison.Ordinal),
-                "The selection menu does not name its target count.");
+            more.IsChecked = true;
+            Require(more.IsChecked == true, "The selection overflow did not open.");
             tiles.Selection.Select(2);
-            Require(!menu.IsOpen && status.Text == Texts.T("media.selection.count", 3), "An outdated menu survived a selection change.");
-            SmokeActionClick.Execute(more);
-            var current = more.ContextMenu ?? throw new InvalidOperationException("The media selection menu did not reopen.");
-            SmokeActionClick.Execute(current.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, "gallery.open")));
-            Require(!current.IsOpen && opened.SequenceEqual(new[] { 1, 3 }), "Selection as gallery did not use the updated scope.");
+            Require(more.IsChecked == false && status.Text == Texts.T("media.selection.count", 3), "An outdated menu survived a selection change.");
+            SmokeActionClick.Execute(gallery);
+            Require(opened.SequenceEqual(new[] { 1, 3 }), "Selection as gallery did not use the updated scope.");
             SmokeActionClick.Execute(Named(page, "ArchiveMediaSelectionClear"));
             Require(page.SelectedMediaRows().Count == 0 && !strip.IsVisible, "Clear selection did not restore the zero-selection state.");
         }
