@@ -5458,6 +5458,7 @@
     "command.tags.quick.next": "Następne medium (panel tagów)",
     "command.tags.quick.previous": "Poprzednie medium (panel tagów)",
     "command.tags.quick.commit-next": "Zastosuj tagi i przejdź do następnego medium",
+    "command.tags.quick.copy-previous": "Kopiuj tagi z poprzedniego medium",
     "command.tags.quick.mark-next": "Oznacz medium do partii i kontynuuj",
     "command.tags.quick.mark-previous": "Wróć i usuń oznaczenie medium",
     "command.tags.quick.thread-section": "Sekcja tagów wątku",

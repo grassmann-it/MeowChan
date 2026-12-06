@@ -244,6 +244,7 @@ internal static class CommandLabelCatalog
         ("command.tags.quick.next", "Next media (tag panel)", "Nächstes Medium (Tag-Panel)"),
         ("command.tags.quick.previous", "Previous media (tag panel)", "Voriges Medium (Tag-Panel)"),
         ("command.tags.quick.commit-next", "Apply tags and go to next media", "Tags übernehmen und zum nächsten Medium"),
+        ("command.tags.quick.copy-previous", "Copy tags from previous media", "Tags vom vorigen Medium übernehmen"),
         ("command.tags.quick.mark-next", "Mark media for batch and go on", "Medium für Stapel markieren und weiter"),
         ("command.tags.quick.mark-previous", "Go back and unmark media", "Zurück und Markierung aufheben"),
         ("command.tags.quick.thread-section", "Thread tags section", "Abschnitt Thread-Tags"),

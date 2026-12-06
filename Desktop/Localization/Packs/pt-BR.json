@@ -5389,6 +5389,7 @@
     "command.tags.quick.next": "Próxima mídia (painel de tags)",
     "command.tags.quick.previous": "Mídia anterior (painel de tags)",
     "command.tags.quick.commit-next": "Aplicar tags e ir para a próxima mídia",
+    "command.tags.quick.copy-previous": "Copiar tags da mídia anterior",
     "command.tags.quick.mark-next": "Marcar mídia para o lote e continuar",
     "command.tags.quick.mark-previous": "Voltar e desmarcar a mídia",
     "command.tags.quick.thread-section": "Seção de tags do tópico",

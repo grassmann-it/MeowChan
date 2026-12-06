@@ -3893,10 +3893,10 @@ to remove it. A medium that cannot be tagged, for example without a bound versio
 or while the tag index is unavailable, shows the reason with a disabled field
 instead of writing to the previous medium.
 
-**Keys.** In the suggestion strip, Alt+1 through Alt+9 (Option+1 through Option+9
-on macOS) toggle the numbered suggestions by default. The letter shown on a chip
-also toggles it while focus is in the strip. On Windows and Linux, Alt+number also
-works in the tag field. On macOS, Option+number in the tag field goes to text input.
+**Keys.** Alt+1 through Alt+9 (Control+1 through Control+9 on macOS) toggle the
+numbered suggestions by default, both in the tag field and in the suggestion strip.
+The letter shown on a chip also toggles it while focus is in the strip. On macOS,
+Option+number in the tag field goes to text input.
 Page Down and Page Up show the next or previous medium and keep the
 field focused; the counter reads “Medium 4 of 27” or “Medium 4 of at least 27” while
 more threads are still being resolved. Ctrl+Enter (Command+Enter) adds the typed

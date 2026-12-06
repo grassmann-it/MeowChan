@@ -5329,6 +5329,7 @@
     "command.tags.quick.next": "다음 미디어(태그 패널)",
     "command.tags.quick.previous": "이전 미디어(태그 패널)",
     "command.tags.quick.commit-next": "태그를 적용하고 다음 미디어로 이동",
+    "command.tags.quick.copy-previous": "이전 미디어에서 태그 복사",
     "command.tags.quick.mark-next": "일괄 처리용으로 미디어를 마크하고 계속",
     "command.tags.quick.mark-previous": "뒤로 이동하며 미디어 마크 해제",
     "command.tags.quick.thread-section": "스레드 태그 섹션",
