@@ -27,7 +27,7 @@ internal sealed class InterruptedTransfersDialog : Window
     private readonly TextBlock _confirmText = new() { Name = "InterruptedTransfersConfirmText", TextWrapping = Avalonia.Media.TextWrapping.Wrap };
     private readonly Button _cancelConfirm = new() { Name = "InterruptedTransfersCancelConfirm" };
     private readonly Button _confirmDiscard = new() { Name = "InterruptedTransfersConfirmDiscard", Classes = { "danger" } };
-    private readonly StackPanel _rows = new() { Name = "InterruptedTransfersRows", Spacing = 8 };
+    private readonly StackPanel _rows = new() { Name = "InterruptedTransfersRows", Spacing = WorkspaceMetrics.Space8 };
     private readonly Button _discard = new() { Name = "InterruptedTransfersDiscard" };
     private readonly Button _keep = new() { Name = "InterruptedTransfersKeep" };
     private readonly TaskCompletionSource<bool> _decision = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -39,10 +39,12 @@ internal sealed class InterruptedTransfersDialog : Window
         _operations = operations ?? throw new ArgumentNullException(nameof(operations));
         Name = "InterruptedTransfersDialog";
         // Modals plan MD2: a modal form-step dialog; the title stands in the title bar only.
-        DialogWindow.Configure(this, DialogSize.M, modal: true);
+        DialogWindow.Configure(this, DialogSize.M, modal: true, maximize: false);
         this[!BackgroundProperty] = new DynamicResourceExtension("Workspace.Background");
         this[!ForegroundProperty] = new DynamicResourceExtension("Workspace.Text");
-        _explanation.Classes.Add("workspace-meta");
+        DialogSections.Subtitle(_explanation);
+        // One loud thing: Discard is the destructive action (danger); Keep is the safe way out in the primary slot and stays neutral.
+        _discard.Classes.Add("danger");
         AutomationProperties.SetLiveSetting(_confirmText, AutomationLiveSetting.Polite);
         _discard.Click += (_, _) => OnDiscard();
         _cancelConfirm.Click += (_, _) => OnCancelConfirm();
@@ -57,14 +59,9 @@ internal sealed class InterruptedTransfersDialog : Window
         confirmContent.Children.Add(_confirmText);
         confirmContent.Children.Add(confirmActions);
         _confirmPanel.Child = confirmContent;
-        // Header: what is at stake; body: separate confirmation section (when armed) and interrupted operations;
-        // footer: Discard, then Keep (the safe way out) right-most.
-        StackPanel header = new() { Spacing = 12 };
-        header.Children.Add(_explanation);
-        StackPanel body = new() { Spacing = 12, Margin = new Thickness(16, 0, 16, 16) };
-        body.Children.Add(_confirmPanel);
-        body.Children.Add(_rows);
-        DialogWindow.Frame(this, DialogFrame.Build(header, body, DialogFooter.Build(_keep, new Control[] { _discard })), modal: true);
+        StackPanel body = new() { Spacing = WorkspaceMetrics.Space12, Children = { _confirmPanel, _rows } };
+        DialogWindow.Frame(this, DialogFrame.Build(_explanation, DialogFrame.Body(body),
+            DialogFooter.Build(_keep, new Control[] { _discard })), modal: true);
         Opened += (_, _) => _keep.Focus();
         Closed += (_, _) => { _closed = true; Texts.Changed -= OnLanguageChanged; _decision.TrySetResult(false); };
         // Escape first withdraws the separate confirmation, then closes like Keep.
@@ -146,7 +143,7 @@ internal sealed class InterruptedTransfersDialog : Window
             };
             // Each entry is named by its own line (what, where, when, how much), never by the list.
             AutomationProperties.SetName(row, row.Text);
-            _rows.Children.Add(row);
+            _rows.Children.Add(DialogSections.Section(null, row));
         }
     }
 }

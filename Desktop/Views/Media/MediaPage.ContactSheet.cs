@@ -148,14 +148,13 @@ public sealed partial class MediaPage
         StackPanel body = new()
         {
             Spacing = WorkspaceMetrics.Space8,
-            Margin = new Thickness(WorkspaceMetrics.SectionInset, 0, WorkspaceMetrics.SectionInset, WorkspaceMetrics.SectionInset),
             Children = { count, names }
         };
         TextBlock status = new() { Classes = { "tnum" }, TextWrapping = Avalonia.Media.TextWrapping.Wrap, IsVisible = false };
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
         Button cancel = new() { Content = Texts.T("action.cancel") };
         Button choose = new() { Content = Texts.T("media.selection.contactSheet.choose"), Classes = { "primary" }, IsDefault = true };
-        DialogWindow.Frame(dialog, DialogFrame.Build(null, body, DialogFooter.Build(choose, [cancel], status, statusAbove: true)), modal: true);
+        DialogWindow.Frame(dialog, DialogFrame.Build(null, DialogFrame.Body(body), DialogFooter.Build(choose, [cancel], status, statusAbove: true)), modal: true);
 
         Task operation = Task.CompletedTask;
         string? saved = null;
@@ -173,7 +172,8 @@ public sealed partial class MediaPage
             closed = true;
             if (saved == null) cancellation.Cancel();
         };
-        DialogEscape.Attach(dialog);
+        // Escape never closes while the picker, the rendering or the saving runs; Cancel (which cancels the work) stays the way out.
+        DialogEscape.Attach(dialog, isBusy: () => !operation.IsCompleted);
         using var dismiss = token.Register(() => Dispatcher.UIThread.Post(() =>
         {
             if (!closed) dialog.Close();

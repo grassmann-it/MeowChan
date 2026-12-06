@@ -147,16 +147,16 @@ internal sealed class UrlTextExportDialog : Window, IAsyncDisposable
         _operation = new(plan, choose, write, token, limitMiB);
         Name = "UrlTextExportDialog";
         // Modals plan MD2: a modal form-step dialog; the title stands in the title bar only.
-        DialogWindow.Configure(this, DialogSize.M, modal: true, maximize: false);
+        DialogWindow.Configure(this, DialogSize.M, modal: true, heightToContent: true, maximize: false);
         this[!BackgroundProperty] = new DynamicResourceExtension("Workspace.Background");
         this[!ForegroundProperty] = new DynamicResourceExtension("Workspace.Text");
         _status.Classes.Add("workspace-meta");
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
         _save.Classes.Add("primary");
         var footer = DialogFooter.Build(_save, [_close], _status);
-        _labels.Margin = new Thickness(WorkspaceMetrics.SectionInset, 0, WorkspaceMetrics.SectionInset, WorkspaceMetrics.SectionInset);
+        _labels.Spacing = WorkspaceMetrics.Space12;
         // Consent labels scroll (the title is in the title bar), failures in the local strip, actions and status in the footer.
-        var frame = DialogFrame.Build(header: null, _labels, footer, DialogFrame.ErrorStrip(_error));
+        var frame = DialogFrame.Build(header: null, DialogFrame.Body(_labels), footer, DialogFrame.ErrorStrip(_error));
         DialogWindow.Frame(this, frame, modal: true, captionName: "UrlTextExportChrome");
         _save.Click += OnSave;
         _close.Click += OnClose;
@@ -165,7 +165,8 @@ internal sealed class UrlTextExportDialog : Window, IAsyncDisposable
         {
             if (e.CloseReason == WindowCloseReason.WindowClosing && _operation.TryCancel()) e.Cancel = true;
         };
-        Opened += (_, _) => _save.Focus();
+        // The first focus is the safe way out: a keystroke on a fresh dialog must not start a save.
+        Opened += (_, _) => _close.Focus();
         Closed += OnClosed;
         _operation.Changed += Refresh;
         Texts.Changed += OnTextsChanged;
@@ -177,19 +178,21 @@ internal sealed class UrlTextExportDialog : Window, IAsyncDisposable
         if (_terminated) return;
         Title = Texts.T("urltext.export.title");
         _labels.Children.Clear();
-        void Add(string key, params object?[] args)
+        // The identity (what is exported) is one quiet card, the statements about scope and privacy follow as calm help text. The localized
+        // sentences carry their own labels ("Source: {0}"), so they stay one text each; the controls stay stable across language refreshes.
+        static TextBlock Line(TextBlock label, string key, params object?[] args)
         {
-            // Keep identity controls themselves stable across language refreshes.
-            TextBlock label = key switch
-            {
-                "source" => _source, "board" => _board, "thread" => _thread, "url" => _url,
-                _ => new TextBlock { TextWrapping = TextWrapping.Wrap }
-            };
             label.Text = Texts.T("urltext.export." + key, args);
-            _labels.Children.Add(label);
+            return label;
         }
-        Add("source", _plan.Id.Source); Add("board", _plan.Id.Board); Add("thread", _plan.Id.Thread);
-        Add("url", _plan.Url); Add("scope"); Add("excluded"); Add("privacy"); Add("noClient"); Add("availability");
+        StackPanel identity = new() { Spacing = WorkspaceMetrics.Space4 };
+        identity.Children.Add(Line(_source, "source", _plan.Id.Source)); identity.Children.Add(Line(_board, "board", _plan.Id.Board));
+        identity.Children.Add(Line(_thread, "thread", _plan.Id.Thread)); identity.Children.Add(Line(_url, "url", _plan.Url));
+        _labels.Children.Add(DialogSections.Section(null, identity));
+        StackPanel notes = new() { Spacing = WorkspaceMetrics.Space8 };
+        foreach (string key in new[] { "scope", "excluded", "privacy", "noClient", "availability" })
+            notes.Children.Add(new TextBlock { Text = Texts.T("urltext.export." + key), TextWrapping = TextWrapping.Wrap, Classes = { "workspace-help" } });
+        _labels.Children.Add(notes);
         _save.Content = Texts.T("urltext.export.save");
         _save.IsEnabled = !_operation.Started && !_operation.Ended;
         bool cancelAction = !_operation.Started || _operation.IsCanceling
