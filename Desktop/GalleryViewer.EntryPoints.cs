@@ -34,6 +34,8 @@ internal sealed partial class GalleryViewer
         MenuExplanationRequested?.Invoke(string.IsNullOrWhiteSpace(reason) ? MediaMenuReasons.Unavailable : reason);
     }
 
+    private bool _focusThreadSectionOnTagPanelOpen;
+
     // Ctrl+Shift+T: the tag panel, or why the shown medium has none (the reason the Tags row and segment show).
     private void RequestTagsByKey(bool expandThreadDock = false)
     {
@@ -46,8 +48,10 @@ internal sealed partial class GalleryViewer
         {
             ThreadDockExpanded = true;
             ThreadDockExpandedChanged?.Invoke(true);
+            _focusThreadSectionOnTagPanelOpen = true;
         }
-        RequestTags();
+        try { RequestTags(); }
+        finally { _focusThreadSectionOnTagPanelOpen = false; }
     }
 
     // "Back to image" (gallery.context-close, unbound by default): the side panel's ×, by key. The focus returns to the picture.
