@@ -54,7 +54,8 @@ public sealed partial class MediaPage : UserControl
     // The saved ratings live with the media: the dialog that lists and removes them opens from here (it used to sit on Diagnostics).
     private readonly Button _manageRatings = new() { Name = "MediaManageRatings" };
     private readonly TextBlock _status = new() { Name = "MediaStatus", TextWrapping = Avalonia.Media.TextWrapping.Wrap };
-    private readonly ListBox _grid = new() { Name = "MediaGrid", SelectionMode = SelectionMode.Multiple, Classes = { "workspace-selection-bar" } };
+    private readonly ListBox _grid = new() { Name = "MediaGrid", SelectionMode = SelectionMode.Multiple, Classes = { "workspace-selection-bar" },
+        Margin = new Thickness(0, WorkspaceMetrics.Space8, 0, WorkspaceMetrics.Space8) };
     private readonly TextBlock _empty = new() { Name = "MediaEmpty", IsVisible = false };
     // An empty library points back to where media comes from; a filter that matches nothing offers its reset (MediaPage.FilterChips.cs).
     private readonly Button _goDownloads = new() { Name = "MediaGoDownloads" };
@@ -238,6 +239,19 @@ public sealed partial class MediaPage : UserControl
             CanToggleFavorite = () => ExecuteMediaMenuActionAsync != null, InTagQueue = IsInTagQueue, IsRejected = IsEntryRejected, Appearance = _tileAppearance,
             EditTags = EditTagsOfTile, OpenTagging = () => OpenTaggingPage?.Invoke(), CanOpenTagging = () => OpenTaggingPage != null });
         ScrollViewer.SetHorizontalScrollBarVisibility(_grid, Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled);
+        // UI-H7: the theme's list-row inset would push a tile off its selection card's start edge, and the card would run into the surface frame.
+        // The tile brings its own inset (MediaLibraryTileView.TileInset) and the card keeps one inset on every side: no container inset, and the
+        // grid sits WorkspaceMetrics.Space8 inside the surface on the sides where the card margin does not already do it.
+        _grid.Styles.Add(new Avalonia.Styling.Style(selector => selector.OfType<ListBoxItem>())
+        {
+            Setters =
+            {
+                new Avalonia.Styling.Setter(Avalonia.Controls.Primitives.TemplatedControl.PaddingProperty, new Thickness(0)),
+                new Avalonia.Styling.Setter(Layoutable.MarginProperty, new Thickness(WorkspaceMetrics.Space8, 0, WorkspaceMetrics.Space8, 0)),
+                new Avalonia.Styling.Setter(ContentControl.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch),
+                new Avalonia.Styling.Setter(ContentControl.VerticalContentAlignmentProperty, VerticalAlignment.Stretch)
+            }
+        });
         Panel body = new();
         _emptyActions.Children.Add(_importFiles); _emptyActions.Children.Add(_linkFolder); _emptyActions.Children.Add(_goDownloads);
         _empty.Classes.Add(WorkspaceEmptyState.TextClass);

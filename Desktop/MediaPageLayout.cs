@@ -250,6 +250,9 @@ internal static class MediaTileMetrics
     internal const double SmallPreviewHeight = 90, MediumPreviewHeight = 120, LargePreviewHeight = 170;
     /// <summary>What the rows under the picture take besides the name and source lines: margins, the size line, the tag row and the row gaps.</summary>
     internal const double BaseBelowPreview = 94 + 2 * WorkspaceMetrics.Space8;
+    /// <summary>Code mirror of the workspace-selection-bar's reserved 3 dip start edge (WorkspaceStyles.axaml). The tile's inset on the start side
+    /// gives it back, so the tile content keeps the designed 8 dip on every side of the selection card.</summary>
+    internal const double SelectionBar = 3;
     /// <summary>The height of the name line and of the source line with the 2 dip row gap in front of it (what a tile without them gives back).</summary>
     internal const double NameLine = 20, SourceLine = 18;
 
