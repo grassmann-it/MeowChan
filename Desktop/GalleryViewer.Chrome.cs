@@ -1,11 +1,15 @@
 using System;
+using System.Linq;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
 using MeowChan.Gallery;
@@ -69,6 +73,11 @@ internal sealed partial class GalleryViewer
     private Grid _controlsGrid = null!;
     private readonly ToggleButton _modeView = new() { Name = "GalleryModeView", Classes = { "gallery-toolbar-action" } };
     private readonly ToggleButton _modeTag = new() { Name = "GalleryModeTag", Classes = { "gallery-toolbar-action" } };
+    private readonly Button _moveToTrash = new() { Name = "GalleryMoveToTrash", Classes = { "gallery-toolbar-action" }, IsVisible = false };
+    private Func<GalleryEntry, bool>? _canMoveToTrash;
+    private Func<GalleryEntry, Func<bool>, Task>? _moveToTrashAction;
+    private bool _movingToTrash;
+    private Key? _moveToTrashKey;
     // The live region of the mode: in the tree at no size, only its text is for a screen reader (the media page's focus-mode pattern).
     private readonly TextBlock _modeAnnouncement = new()
     {
@@ -104,6 +113,16 @@ internal sealed partial class GalleryViewer
     /// <summary>The docked dock hosts the video bar (the Windows transparency fallback keeps it under the picture, as before).</summary>
     private GalleryTransportHostKind TransportHostKind => GalleryTransportPlacement.Resolve(OverlayControlsEffective, _nativeOverlayFallback);
     private bool DockHostsTransport => TransportHostKind == GalleryTransportHostKind.Dock;
+    private double DockWidth
+    {
+        get
+        {
+            double width = Bounds.Width;
+            if (!DockSharesColumnWithPanel || width <= 0) return width;
+            double panel = _body.ColumnDefinitions[2].ActualWidth;
+            return Math.Max(MinimumPictureWidth, width - (panel > 0 ? panel : DockedContextWidth) - PanelSplitterWidth);
+        }
+    }
     internal Panel DockTransportHost => _dockTransportHost;
     internal ToggleButton ModeViewButton => _modeView;
     internal ToggleButton ModeTagButton => _modeTag;
@@ -114,6 +133,75 @@ internal sealed partial class GalleryViewer
     internal bool IsTaggingAvailable => _taggingAvailable;
     /// <summary>The gallery is in its Tag mode: a walk of the tagging queue (<see cref="IsTaggingMode"/>) or the tag panel alone.</summary>
     internal bool IsTagMode => _tagging != null || _freeTagMode;
+
+    /// <summary>Binds the same occurrence check and executor used by the gallery's media context menu.</summary>
+    internal void ConfigureMoveToTrash(Func<GalleryEntry, bool> canExecute, Func<GalleryEntry, Func<bool>, Task> execute)
+    {
+        _canMoveToTrash = canExecute;
+        _moveToTrashAction = execute;
+        ApplyChrome();
+    }
+
+    private bool CanMoveCurrentMediaToTrash(GalleryEntry entry) => !_terminalRetirement && !_viewerInteractionStopped
+        && !_navigationPending && !_sessionCancellation.IsCancellationRequested
+        && AllowsMedia?.Invoke(entry) != false && _canMoveToTrash?.Invoke(entry) == true;
+
+    private string TrashKeyContext => IsTagMode ? "gallery-tagging" : "gallery";
+
+    private void InitializeMoveToTrash()
+    {
+        _mediaTools.Children.Add(_moveToTrash);
+        WorkViewElement.SetId(_moveToTrash, "gallery.toolbar.move-to-trash"); Mark(_moveToTrash);
+        AutomationProperties.SetAutomationId(_moveToTrash, CommandCatalog.MoveMediaToTrash);
+        _moveToTrash.Click += (_, _) => RequestMoveToTrash();
+        foreach (Control owner in new Control[] { this, _nativeVideoOverlay })
+        {
+            owner.AddHandler(KeyDownEvent, OnMoveToTrashKeyDown, RoutingStrategies.Tunnel);
+            owner.AddHandler(KeyUpEvent, OnMoveToTrashKeyUp, RoutingStrategies.Tunnel, handledEventsToo: true);
+        }
+    }
+
+    private void OnMoveToTrashKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (_moveToTrashAction == null || _entry == null || _helpOpen || IsFavoriteConfirmOpen || IsPictureOnlySlideshow || !_interactionAvailable
+            || (IsTaggingMode && e.Key == Key.Back && e.KeyModifiers == KeyModifiers.None)
+            || sender is not Control owner || !CanRouteGalleryShortcut(owner, e) || !IsGalleryShortcutInput(e) || QuickTagFieldOwnsKey(e))
+            return;
+        using var context = EffectiveShortcutBindings.EnterKeyContext(TrashKeyContext);
+        if (!CommandBindings.Matches(e, CommandCatalog.MoveMediaToTrash)) return;
+        e.Handled = true;
+        if (_moveToTrashKey == e.Key) return;
+        _moveToTrashKey = e.Key;
+        RequestMoveToTrash();
+    }
+
+    private void OnMoveToTrashKeyUp(object? sender, KeyEventArgs e)
+    {
+        if (_moveToTrashKey == e.Key) _moveToTrashKey = null;
+    }
+
+    private void RequestMoveToTrash()
+    {
+        if (_movingToTrash || _entry is not { } entry || _moveToTrashAction is not { } execute
+            || !CanMoveCurrentMediaToTrash(entry)) return;
+        int request = _request;
+        _movingToTrash = true;
+        ApplyChrome();
+        PauseSlideshow(pauseVideo: false);
+        FocusGallerySurface();
+        OpenActions.Start(async () =>
+        {
+            try
+            {
+                await execute(entry, () => request == _request && ReferenceEquals(entry, _entry) && CanMoveCurrentMediaToTrash(entry));
+            }
+            finally
+            {
+                _movingToTrash = false;
+                ApplyChrome();
+            }
+        }, CommandCatalog.MoveMediaToTrash);
+    }
 
     /// <summary>
     /// Tag in a gallery that is no walk of the tagging queue: the tag panel opens docked on the shown medium (its favourite and rating row
@@ -279,7 +367,7 @@ internal sealed partial class GalleryViewer
         // gives every block back unchanged, while the filmstrip's peek, the hints and the slideshow toggle ask this plan for the person's
         // layout wish. ChromeInput / ShownChromePlan carry the real state (GL2).
         return new GalleryChromeInput(mode, _workView, choice, _mediaFocus, OverlayControlsEffective, ControlsHidden: false,
-            _entry?.Kind == SavedMediaKind.Video, _contextOpen, _taggingSurface != null, Bounds.Width, Bounds.Height)
+            _entry?.Kind == SavedMediaKind.Video, _contextOpen, _taggingSurface != null, DockWidth, Bounds.Height)
         {
             SlideshowActive = _slideshow != null && (_playbackPreferences.Mode == GalleryPlaybackMode.Slideshow || _slideshow.IsRunning),
             SlideshowRunning = _slideshow?.IsRunning == true,
@@ -287,7 +375,9 @@ internal sealed partial class GalleryViewer
             TagAvailable = _taggingAvailable,
             TagInputClosed = CanReopenTagInput,
             FocusWalk = _focusWalk,
-            Walk = IsTaggingMode
+            Walk = IsTaggingMode,
+            CanMoveToTrash = _moveToTrashAction != null && _entry is { } entry && CanMoveCurrentMediaToTrash(entry),
+            ToolbarLayout = ToolbarCustomization.Current
         };
     }
 
@@ -301,6 +391,7 @@ internal sealed partial class GalleryViewer
         GalleryChromePlan plan = BuildChromePlan();
         GalleryChromePlan? last = _chromePlan;
         _chromePlan = plan;
+        UpdateToolbarDensity();
         bool focusLost = false;
         if (_toolSlots.Count > 0 && (force || last == null || !last.SamePlacement(plan))) PlaceChromeTools(plan);
         void Show(Control control, bool visible)
@@ -316,7 +407,15 @@ internal sealed partial class GalleryViewer
         _actualRow.IsVisible = plan.More && plan.Tools && !plan.ActualSize; // ... and is a row of "More" then (the key 1 stays)
         Show(_contextToggle, plan.PanelToggle);
         Show(_favorite, plan.Favorite);
-        Show(_mediaTools, plan.PanelToggle || plan.Favorite);
+        Show(_moveToTrash, plan.MoveToTrash);
+        Show(_mediaTools, plan.PanelToggle || plan.Favorite || plan.MoveToTrash);
+        if (plan.MoveToTrash)
+        {
+            CommandBindings.Apply(_moveToTrash, CommandCatalog.MoveMediaToTrash, iconOnly: true, keyContext: TrashKeyContext);
+            AutomationProperties.SetAcceleratorKey(_moveToTrash,
+                CommandCatalog.ShortcutTooltipDisplay(CommandCatalog.MoveMediaToTrash, TrashKeyContext) ?? string.Empty);
+            _moveToTrash.IsEnabled = !_movingToTrash;
+        }
         Show(_viewTools, plan.More);
         // GL3: the Layout button on the bar, or its rows as a section of "More" (placement in the plan, UX spec S4 GL3+a).
         Show(_layoutButton, plan.LayoutOnBar);
@@ -328,6 +427,7 @@ internal sealed partial class GalleryViewer
         ApplyCompactTools(plan);
         Show(_taggingStrip, plan.DecisionRow);
         LayOutControls(plan);
+        ApplyToolbarLabels();
         // The legacy action remains routable, but must never reappear as duplicate chrome.
         _autoHideToggle.IsVisible = false;
         // The position sits between the arrows, always; the caption no longer repeats it.
@@ -386,8 +486,27 @@ internal sealed partial class GalleryViewer
             else PlaceToolInMenu(slot);
         }
         PlaceSlideshowToggle();
+        OrderGalleryTools();
         PresentMovableTools();
         RefreshOverflowItems();
+    }
+
+    private void OrderGalleryTools()
+    {
+        int index = 0;
+        foreach (var slot in _toolSlots.Where(slot => slot.OnBar).OrderBy(slot => slot.Order))
+        {
+            int current = _workViewTools.Children.IndexOf(slot.Control);
+            if (current != index) _workViewTools.Children.Move(current, index);
+            index++;
+        }
+    }
+
+    private void ApplyToolbarLabels()
+    {
+        foreach (Button button in new[] { _fit, _actual, _contextToggle, _favorite, _tagsButton, _helpButton, _readPosts, _slideshowToggle })
+            if (button.Content is GalleryToolbarActionContent content)
+                content.AllowLabel = !_compactToolbar;
     }
 
     private void LayOutControls(GalleryChromePlan plan)

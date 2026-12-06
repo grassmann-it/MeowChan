@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using MeowChan.Desktop.Commands;
 using static MeowChan.Desktop.WorkViews.Presence;
 
 namespace MeowChan.Desktop.WorkViews;
@@ -64,11 +65,12 @@ public static partial class WorkViewPolicy
         Same("gallery.nav.next", WorkViewPage.Gallery, WorkViewKind.Action, Required, "gallery.next"),
         Same("gallery.position", WorkViewPage.Gallery, WorkViewKind.Element, Required),
         Same("gallery.favorite", WorkViewPage.Gallery, WorkViewKind.Action, Required, "favorites.toggle"),
+        Same("gallery.toolbar.move-to-trash", WorkViewPage.Gallery, WorkViewKind.Action, Required, CommandCatalog.MoveMediaToTrash),
         // The passive saved/not-saved mark beside the way back; a state, so never reduced.
         Same("gallery.favorite.indicator", WorkViewPage.Gallery, WorkViewKind.Element, Required, safety: true),
         // Play/pause, seek, volume and mute, repeat and speed of a shown video or GIF (GalleryVideoPlayer's one transport).
         Same("gallery.video.transport", WorkViewPage.Gallery, WorkViewKind.Element, Required),
-        // The transport's own "⋯" (speed choices, audio track, save frame, repeat): part of the transport, never reduced.
+        // The video options (speed, audio track, frame and repeat) stay with the transport.
         Same("gallery.video.player-menu", WorkViewPage.Gallery, WorkViewKind.Action, Required),
         // The tools toggle brings the hidden tools back; "More" is the way to everything a view moved; "Read posts" appears
         // only for an empty gallery (state) and is then the way on.

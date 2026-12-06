@@ -89,10 +89,13 @@ internal sealed partial class GalleryViewer
         content.Children.Add(_taggingStatus);
         _taggingStrip.Child = content;
         AutomationProperties.SetName(_taggingStrip, Texts.T("tagging.strip.name"));
-        // G1: a grid, so the tagging mode can lay toolbar and strip out in one row from the wide width on (GalleryViewer.Chrome.cs,
-        // LayOutControls); otherwise the strip is the second row, as before.
+        // Keep decisions on their own row so switching modes leaves the pager in the same place.
         _controlsGrid = new Grid { Name = "GalleryControlsStack", ColumnDefinitions = new ColumnDefinitions("Auto,*"), RowDefinitions = new RowDefinitions("Auto,Auto") };
         _controlsGrid.Children.Add(toolbar);
+        toolbar.SizeChanged += (_, e) =>
+        {
+            if (e.PreviousSize.Width != e.NewSize.Width) ApplyChrome();
+        };
         Grid.SetColumnSpan(toolbar, 2);
         _controlsGrid.Children.Add(_taggingStrip);
         Grid.SetRow(_taggingStrip, 1);
@@ -216,16 +219,16 @@ internal sealed partial class GalleryViewer
     {
         ApplyFocusTagTransferLabels();
         CommandBindings.EnsureIconBeforeText(_taggingBack, CommandCatalog.Get("tags.queue.back").Icon);
-        CommandBindings.ApplyLabeled(_taggingSkip, "tags.queue.skip", Texts.T("tagging.skip"));
+        CommandBindings.ApplyLabeled(_taggingSkip, "tags.queue.skip", Texts.T("tagging.skip"), null, keyContext: "gallery-tagging", wrapLabel: true);
         CommandBindings.EnsureIconBeforeText(_taggingFavorite, FavoriteAndNext.Icon);
         _taggingFavorite.Content = FavoriteAndNext.Label();
         AutomationProperties.SetName(_taggingFavorite, FavoriteAndNext.Label());
         ToolTip.SetTip(_taggingFavorite, FavoriteAndNext.Description());
-        CommandBindings.ApplyLabeled(_taggingDone, "tags.queue.done-next", Texts.T("tagging.done"));
-        CommandBindings.ApplyLabeled(_taggingStamp, QuickTagCommands.StampApply, Texts.T("tagging.stamp"));
+        CommandBindings.ApplyLabeled(_taggingDone, "tags.queue.done-next", Texts.T("tagging.done"), null, keyContext: "gallery-tagging", wrapLabel: true);
+        CommandBindings.ApplyLabeled(_taggingStamp, QuickTagCommands.StampApply, Texts.T("tagging.stamp"), null, keyContext: "gallery-tagging", wrapLabel: true);
         foreach ((Button button, string id) in new[] { (_taggingSkip, "tags.queue.skip"),
             (_taggingDone, "tags.queue.done-next"), (_taggingStamp, QuickTagCommands.StampApply) })
-            AutomationProperties.SetAcceleratorKey(button, CommandCatalog.ShortcutDisplay(id) ?? string.Empty);
+            AutomationProperties.SetAcceleratorKey(button, CommandCatalog.ShortcutTooltipDisplay(id, "gallery-tagging") ?? string.Empty);
         AutomationProperties.SetName(_taggingStrip, Texts.T("tagging.strip.name"));
         // TQ3: browsing decides nothing; the progress line carries that as its tooltip and the strip as its help text.
         string browse = Texts.T("tagging.strip.browseHint", CommandCatalog.ShortcutDisplay("tags.queue.done-next") ?? Texts.T("tagging.done"));
@@ -319,6 +322,7 @@ internal sealed partial class GalleryViewer
     private bool RouteTaggingKey(KeyEventArgs e)
     {
         if (_tagging == null || e.Handled) return false;
+        using var keyContext = EffectiveShortcutBindings.EnterKeyContext("gallery-tagging");
         QuickTagSurface? surface = _tagSurface;
         bool inField = surface?.Input.IsKeyboardFocusWithin == true;
         bool listOpen = inField && surface!.Input.IsDropDownOpen;
