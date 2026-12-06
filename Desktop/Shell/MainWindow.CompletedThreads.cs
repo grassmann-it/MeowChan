@@ -12,15 +12,17 @@ public partial class MainWindow
     private long _notifiedCompletedEpoch;
     private long _notifiedCompletedSequence;
 
+    private void SyncCompletedThreadsEpoch(DesktopSessionProjection projection)
+    {
+        if (projection.Epoch == _notifiedCompletedEpoch) return;
+        _notifiedCompletedEpoch = projection.Epoch;
+        _notifiedCompletedSequence = projection.CompletedThreadSequence;
+    }
+
     private void NotifyCompletedThreads(DesktopSessionProjection projection)
     {
         if (!_restoreCompleted || _isClosing || _galleryCoversWorkspace) return;
-        if (projection.Epoch != _notifiedCompletedEpoch)
-        {
-            _notifiedCompletedEpoch = projection.Epoch;
-            _notifiedCompletedSequence = projection.CompletedThreadSequence;
-            return;
-        }
+        SyncCompletedThreadsEpoch(projection);
         if (projection.CompletedThreadSequence <= _notifiedCompletedSequence) return;
 
         int totalCompleted = (int)Math.Min(int.MaxValue, projection.CompletedThreadSequence - _notifiedCompletedSequence);

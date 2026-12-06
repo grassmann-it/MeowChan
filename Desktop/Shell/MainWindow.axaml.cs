@@ -378,6 +378,7 @@ public partial class MainWindow : Window
         RefreshTray();
         NotifyNewWarnings(projection.View);
         RefreshDownloadTargetWaitBanner(projection.TargetWaitStates);
+        SyncCompletedThreadsEpoch(projection);
         // P-008: hidden in the tray or minimized only the tray and urgent notices stay current; restore applies once.
         if (DeferSessionWhileHidden()) return;
         NotifyCompletedThreads(projection);
