@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Avalonia.Automation;
@@ -6,6 +7,8 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop;
@@ -237,6 +240,111 @@ public sealed class DownloadsInspectorUx5Tests
         }
         finally { Texts.SetLanguage(previousLanguage); }
     });
+
+    [Fact]
+    public void InspectorRefreshUpdatesReadAndGalleryInSinglePassWithoutToggle() => Run(fixture =>
+    {
+        DesktopThreadEntry uncaptured = Thread(1, directory: "");
+        uncaptured = uncaptured with
+        {
+            Snapshot = uncaptured.Snapshot with { Content = new ThreadContentStatus(true, null, null, null, 0) }
+        };
+        fixture.ShowThreads([uncaptured]);
+        fixture.Select(1);
+        fixture.CallWindow("OpenWorkspaceDetails");
+        fixture.Layout();
+
+        Button read = fixture.Find<Button>("InspectorReadPosts");
+        Button gallery = fixture.Find<Button>("InspectorGallery");
+        string nothingCapturedRead = CommandBindings.Tooltip("thread.read", Texts.T("menu.unavailable.nothingCaptured"));
+        string nothingCapturedGallery = CommandBindings.Tooltip("gallery.open", Texts.T("menu.unavailable.nothingCaptured"));
+        AssertDisabledExplained(read, nothingCapturedRead);
+        AssertDisabledExplained(gallery, nothingCapturedGallery);
+
+        List<bool> galleryEnabledChanges = [];
+        List<object?> readTipChanges = [];
+        gallery.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == Button.IsEnabledProperty) galleryEnabledChanges.Add(gallery.IsEnabled);
+        };
+        read.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == ToolTip.TipProperty) readTipChanges.Add(ToolTip.GetTip(read));
+        };
+
+        // Re-running the inspector refresh for the same uncaptured thread must never flip Gallery enabled -> disabled.
+        fixture.CallWindow("RefreshWorkspaceInspector");
+        Assert.Empty(galleryEnabledChanges);
+        Assert.Empty(readTipChanges);
+        AssertDisabledExplained(read, nothingCapturedRead);
+        AssertDisabledExplained(gallery, nothingCapturedGallery);
+
+        // While a selection command is running, refreshing again must keep the busy tooltip on Read without toggling back to the plain tip.
+        FieldInfo selectionRunning = typeof(MainWindow).GetField("_selectionCommandRunning", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        selectionRunning.SetValue(fixture.Window, true);
+        try
+        {
+            fixture.CallWindow("RefreshWorkspaceInspector");
+            string busyRead = CommandBindings.Tooltip("thread.read", Texts.T("menu.unavailable.busy"));
+            string busyGallery = CommandBindings.Tooltip("gallery.open", Texts.T("menu.unavailable.busy"));
+            AssertDisabledExplained(read, busyRead);
+            AssertDisabledExplained(gallery, busyGallery);
+
+            galleryEnabledChanges.Clear();
+            readTipChanges.Clear();
+            fixture.CallWindow("RefreshWorkspaceInspector");
+            Assert.Empty(galleryEnabledChanges);
+            Assert.Empty(readTipChanges);
+            AssertDisabledExplained(read, busyRead);
+            AssertDisabledExplained(gallery, busyGallery);
+        }
+        finally { selectionRunning.SetValue(fixture.Window, false); }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public void InspectorLocalActionsResolveSelectionAndReasonOncePerRefresh()
+    {
+        SyntaxNode presentation = CSharpSource.Parse(File.ReadAllText(Root("Desktop/Shell/MainWindow.Presentation.cs")));
+        SyntaxNode readerActions = CSharpSource.Parse(File.ReadAllText(Root("Desktop/Shell/MainWindow.ReaderActions.cs")));
+        SyntaxNode inspectorActions = CSharpSource.Parse(File.ReadAllText(Root("Desktop/Shell/MainWindow.InspectorActions.cs")));
+
+        MethodDeclarationSyntax refresh = presentation.Method("RefreshWorkspaceInspector");
+        Assert.Single(refresh.Calls("RefreshInspectorLocalActions"));
+        Assert.Empty(refresh.Calls("RefreshInspectorGalleryAction"));
+
+        MethodDeclarationSyntax localActions = readerActions.Method("RefreshInspectorLocalActions");
+        Assert.Single(localActions.Calls("InspectorLocalActionReason"));
+        Assert.Empty(localActions.Calls("SelectedThreads"));
+        Assert.Empty(localActions.Calls("GetWorkspaceSelection"));
+        Assert.Empty(localActions.Calls("SingleSelectedThread"));
+        Assert.Empty(localActions.Calls("Contains"));
+        Assert.Single(localActions.Calls("ApplyInspectorLocalActionTip"),
+            call => call.ArgumentList.Arguments[0].Expression is IdentifierNameSyntax id && id.Identifier.ValueText == "InspectorReadPosts");
+        Assert.Single(localActions.Calls("ApplyInspectorLocalActionTip"),
+            call => call.ArgumentList.Arguments[0].Expression is IdentifierNameSyntax id && id.Identifier.ValueText == "InspectorGallery");
+
+        MethodDeclarationSyntax reasonMethod = readerActions.Method("InspectorLocalActionReason");
+        Assert.Empty(reasonMethod.Calls("SelectedThreads"));
+        Assert.Empty(reasonMethod.Calls("GetWorkspaceSelection"));
+        Assert.Empty(reasonMethod.Calls("SingleSelectedThread"));
+        Assert.Empty(reasonMethod.Calls("Contains"));
+
+        MethodDeclarationSyntax localizeBoth = inspectorActions.Method("ApplyInspectorReadAndGallery");
+        Assert.Single(localizeBoth.Calls("SingleSelectedThread"));
+        Assert.Single(localizeBoth.Calls("InspectorLocalActionReason"));
+        Assert.Empty(localizeBoth.Calls("SelectedThreads"));
+        Assert.Empty(localizeBoth.Calls("GetWorkspaceSelection"));
+
+        MethodDeclarationSyntax applyCheck = inspectorActions.Method("ApplyInspectorCheck");
+        Assert.Single(applyCheck.Calls("InspectorCheckReason"), call => call.ArgumentList.Arguments.Count == 2);
+        Assert.Empty(applyCheck.Calls("GetWorkspaceSelection"));
+        Assert.Empty(applyCheck.Calls("SelectedThreads"));
+        Assert.Empty(applyCheck.Calls("SelectedBoards"));
+    }
+
+    private static string Root(string relative, [CallerFilePath] string sourcePath = "") =>
+        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(sourcePath)!, "../..", relative));
 
     private static void AssertDisabledExplained(Button button, string expectedTip)
     {

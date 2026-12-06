@@ -18,8 +18,20 @@ public partial class MainWindow
     // reason, and the keys and the double click that reach the open path anyway say it as a message instead of opening an empty reader.
     private static bool NothingCaptured(ThreadRow? row) => row != null && DownloadReaderGate.NothingCaptured(row.Snapshot);
 
-    private string? InspectorReadReason() =>
-        SelectedThreads().Length == 1 && NothingCaptured(GetWorkspaceSelection() as ThreadRow) ? Texts.T("menu.unavailable.nothingCaptured") : null;
+    private ThreadRow? SingleSelectedThread()
+    {
+        if (_sessionRowsApplying || IsDownloadsWatcherTab || DownloadsTabs.SelectedIndex == 1) return null;
+        ThreadRow[] threads = SelectedThreads();
+        return threads.Length == 1 && UrlList.Contains(threads[0]) ? threads[0] : null;
+    }
+
+    private string? InspectorLocalActionReason(ThreadRow? singleThread)
+    {
+        if (singleThread == null) return null;
+        if (!_restoreCompleted) return Texts.T("menu.unavailable.restoring");
+        if (WorkspaceCommandBusy || _selectionCommandRunning) return Texts.T("menu.unavailable.busy");
+        return NothingCaptured(singleThread) ? Texts.T("menu.unavailable.nothingCaptured") : null;
+    }
 
     private bool ReportNothingCaptured(ThreadRow? row)
     {
@@ -29,19 +41,27 @@ public partial class MainWindow
         return true;
     }
 
-    private void RefreshInspectorLocalActions(bool thread, bool single)
+    private void RefreshInspectorLocalActions(ThreadRow? singleThread)
     {
-        InspectorLocalActions.IsVisible = thread && single;
-        bool ready = thread && single && _restoreCompleted && !WorkspaceCommandBusy && !_selectionCommandRunning;
-        string? uncaptured = ready ? InspectorReadReason() : null;
-        InspectorReadPosts.IsEnabled = ready && uncaptured == null;
-        // The reason stands in the tip of the disabled button; the command's own tip returns with the next capture.
-        string readTip = CommandBindings.Tooltip("thread.read", uncaptured);
-        ToolTip.SetTip(InspectorReadPosts, readTip);
-        ToolTip.SetShowOnDisabled(InspectorReadPosts, true);
-        Avalonia.Automation.AutomationProperties.SetHelpText(InspectorReadPosts, readTip);
-        InspectorGallery.IsEnabled = ready;
+        bool single = singleThread != null;
+        InspectorLocalActions.IsVisible = single;
+        bool ready = single && _restoreCompleted && !WorkspaceCommandBusy && !_selectionCommandRunning;
+        string? reason = InspectorLocalActionReason(singleThread);
+        bool canOpenLocal = ready && reason == null;
+        InspectorReadPosts.IsEnabled = canOpenLocal;
+        InspectorGallery.IsEnabled = canOpenLocal;
+        // The reason stands in the tip of both disabled buttons; each command's own tip returns with the next capture.
+        ApplyInspectorLocalActionTip(InspectorReadPosts, "thread.read", reason);
+        ApplyInspectorLocalActionTip(InspectorGallery, "gallery.open", reason);
         InspectorHtmlExport.IsEnabled = InspectorExportAction.IsEnabled = ready;
+    }
+
+    private static void ApplyInspectorLocalActionTip(Button button, string commandId, string? reason)
+    {
+        string tip = CommandBindings.Tooltip(commandId, reason);
+        ToolTip.SetTip(button, tip);
+        ToolTip.SetShowOnDisabled(button, true);
+        Avalonia.Automation.AutomationProperties.SetHelpText(button, tip);
     }
 
     private async void OnInspectorReadPosts(object? sender, RoutedEventArgs e)
