@@ -20,6 +20,7 @@ internal sealed partial class DesktopSessionHost
             catch (FileNotFoundException) { return ArchiveLocalFileCheckResult.Empty; }
             await using var catalog = reader;
             var journal = _registry.StorageRelocationWorkStore;
+            using var reads = _downloadQueue.MeasureVerificationReads();
             return await ArchiveLocalFileCheck.RunAsync(catalog, scope, journal == null ? GetThreadWorkSnapshots() : [], progress,
                 lifetime.Token, _profileLease.EnsureDirectoryIdentity,
                 readReceipts: journal == null ? null : journal.ReadCompletedArchiveReceipts).ConfigureAwait(false);
