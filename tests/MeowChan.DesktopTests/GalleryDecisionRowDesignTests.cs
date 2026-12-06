@@ -6,6 +6,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
@@ -16,8 +17,7 @@ namespace MeowChan.DesktopTests;
 
 // Shared "Rate and tag…" decision row: five equal star cells and the remove button, with the favourite
 // on the same row. Hover previews, one tab stop, the label of a partly favourite
-// selection, and the full help sentence stay intact. Controls without an application have no theme, so geometry is checked on the grid and
-// the real layout of the cells at the popover width and the narrow width belongs to the captures run centrally.
+// selection, and the full help sentence stay intact. The headless layout tests apply the workspace theme.
 [Collection("Localization")]
 public sealed class GalleryDecisionRowDesignTests : IDisposable
 {
@@ -243,6 +243,58 @@ public sealed class GalleryDecisionRowDesignTests : IDisposable
     }
 
     // ---- the favourite line --------------------------------------------------------------------------------------------------------
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheRussianSidebarFavouriteLabelFitsAtStandardWidthAndHidesWhenNarrow(bool dark) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Texts.SetLanguage("ru");
+        GalleryDecisionRow row = new("SidebarRow", compact: true) { Width = 286 };
+        row.UseGallerySidebarChrome();
+        row.Show(View(3));
+        ToggleButton favorite = row.FavoriteButton;
+        Grid content = Assert.IsType<Grid>(favorite.Content);
+        Control icon = content.Children[0];
+        TextBlock label = Assert.Single(content.Children.OfType<TextBlock>());
+        Window window = new()
+        {
+            Width = 400, Height = 240, Content = row,
+            RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light
+        };
+        try
+        {
+            window.Show();
+            foreach (double width in new[] { 286.0, 276.0 })
+            {
+                row.Width = width;
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                Assert.Equal("Избранное", label.Text);
+                Assert.True(label.IsEffectivelyVisible);
+                Assert.True(icon.IsEffectivelyVisible);
+                Assert.Equal(new Thickness(WorkspaceMetrics.Space8, 0), favorite.Padding);
+                Assert.Equal(WorkspaceMetrics.Space4, content.ColumnSpacing);
+                Assert.Equal(row.RatingBar.Bounds.Right + WorkspaceMetrics.Space8, row.ClearButton.Bounds.Left, 0.5);
+                Assert.Equal(row.ClearButton.Bounds.Right + WorkspaceMetrics.Space8, favorite.Bounds.Left, 0.5);
+                Assert.True(favorite.Bounds.Right <= width + 0.5);
+                Assert.DoesNotContain(label.TextLayout.TextLines, line => line.HasCollapsed);
+                Assert.InRange(label.TextLayout.Width, 1, label.Bounds.Width + 0.5);
+                Point labelOrigin = Assert.IsType<Point>(label.TranslatePoint(default, favorite));
+                Assert.True(labelOrigin.X + label.TextLayout.Width <= favorite.Bounds.Width + 0.5);
+            }
+
+            row.Width = 248;
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Assert.False(label.IsEffectivelyVisible);
+            Assert.True(icon.IsEffectivelyVisible);
+            Assert.Equal(WorkspaceMetrics.InputHeight, favorite.Bounds.Width, 0.5);
+            Assert.True(favorite.Bounds.Right <= row.Width + 0.5);
+        }
+        finally { window.Close(); }
+    });
 
     [Fact]
     public void FavouriteFollowsClearInTheSameRow()
