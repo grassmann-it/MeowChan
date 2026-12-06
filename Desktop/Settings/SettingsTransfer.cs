@@ -252,6 +252,7 @@ public static class SettingsTransfer
             MediaIndexMaxEntries = source.MediaIndexMaxEntries,
             MediaIndexMaxThreads = source.MediaIndexMaxThreads,
             ImportCatalogLimitMiB = source.ImportCatalogLimitMiB,
+            GtkCssImportLimitKiB = source.GtkCssImportLimitKiB,
             ReaderThumbnailWidth = source.ReaderThumbnailWidth,
             ReaderFoldLines = source.ReaderFoldLines,
             ReaderPreviewLines = source.ReaderPreviewLines,
