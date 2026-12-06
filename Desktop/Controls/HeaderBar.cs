@@ -8,6 +8,7 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Metadata;
 using Avalonia.VisualTree;
+using MeowChan.Desktop.Theming;
 
 namespace MeowChan.Desktop.Controls;
 
@@ -20,7 +21,7 @@ namespace MeowChan.Desktop.Controls;
 /// details panel; Tom's item 35), with no back slot, no back gap and no separator. Children marked
 /// <see cref="IsEndProperty"/> are the row's remaining buttons, right-aligned; everything else is the row's content (title,
 /// toolbar) and fills the room between. Between a back slot and the content lie <see cref="BackGap"/> dip of empty room with one thin
-/// vertical separator (the Workspace.Border token) in the middle, so the way back never reads as one more action.
+/// vertical separator (the Workspace.Line.Strong token) in the middle, so the way back never reads as one more action.
 /// </summary>
 /// <remarks>
 /// <para>Keyboard order (documented choice): the back slot first, then the row's own content, the remaining buttons last, in
@@ -70,6 +71,7 @@ public sealed class HeaderBar : Control
     private double? _separatorX;
     private double _separatorHeight;
     private IBrush? _separatorBrush;
+    private TopLevel? _scaleOwner;
 
     public HeaderBar()
     {
@@ -302,14 +304,21 @@ public sealed class HeaderBar : Control
     {
         base.OnAttachedToVisualTree(e);
         ActualThemeVariantChanged += OnThemeChanged;
+        _scaleOwner = TopLevel.GetTopLevel(this);
+        if (_scaleOwner != null) _scaleOwner.ScalingChanged += OnScalingChanged;
         _separatorBrush = null;
+        InvalidateVisual();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         ActualThemeVariantChanged -= OnThemeChanged;
+        if (_scaleOwner != null) _scaleOwner.ScalingChanged -= OnScalingChanged;
+        _scaleOwner = null;
         base.OnDetachedFromVisualTree(e);
     }
+
+    private void OnScalingChanged(object? sender, EventArgs e) => InvalidateVisual();
 
     private void OnThemeChanged(object? sender, EventArgs e) => ResetSeparatorBrush();
 
@@ -322,8 +331,14 @@ public sealed class HeaderBar : Control
     public override void Render(DrawingContext context)
     {
         if (_separatorX is not { } x || _separatorHeight <= 0) return;
-        // The token of the app's decorative lines; without the application resources (unit tests) nothing is drawn.
-        _separatorBrush ??= this.TryFindResource("Workspace.Border", ActualThemeVariant, out object? found) ? found as IBrush : null;
-        if (_separatorBrush != null) context.FillRectangle(_separatorBrush, new Rect(x, 0, SeparatorThickness, _separatorHeight));
+        _separatorBrush ??= this.TryFindResource(DesignTokenKeys.LineStrong, ActualThemeVariant, out object? found) && found is IBrush line
+            ? line
+            : this.TryFindResource("Workspace.Border", ActualThemeVariant, out found) ? found as IBrush : null;
+        if (_separatorBrush == null) return;
+
+        double hairline = DesignTokenContract.PhysicalHairlineDip(TopLevel.GetTopLevel(this)?.RenderScaling ?? 1.0);
+        double width = Math.Min(SeparatorThickness, hairline);
+        using (context.PushRenderOptions(new RenderOptions { EdgeMode = EdgeMode.Aliased }))
+            context.FillRectangle(_separatorBrush, new Rect(x + (SeparatorThickness - width) / 2, 0, width, _separatorHeight));
     }
 }
