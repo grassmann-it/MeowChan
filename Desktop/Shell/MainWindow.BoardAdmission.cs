@@ -139,7 +139,7 @@ public partial class MainWindow
                 }
                 catch (Exception exception)
                 {
-                    Log.Error(exception, "Could not apply board admission for {Url}", url);
+                    Log.Error(exception, "Could not apply board admission for {Url}", DesktopLog.RedactText(url));
                     _admissionResults.Add(new AdmissionFeedback(url, null, exception.Message)); result = null;
                 }
             }
@@ -169,7 +169,8 @@ public partial class MainWindow
         }
         catch (Exception exception)
         {
-            ShowNotification(Texts.T("notification.error"), Texts.T("boardAdmission.applyFailed", exception.Message), NotificationType.Error, context: board.Url, operation: "board.admission");
+            ShowNotification(Texts.T("notification.error"), Texts.T("boardAdmission.applyFailed", DesktopLog.RedactText(exception.Message)),
+                NotificationType.Error, context: DesktopLog.RedactText(board.Url), operation: "board.admission");
         }
         finally { _importing = false; UpdateInteractionState(); }
     }
