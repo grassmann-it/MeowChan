@@ -73,39 +73,60 @@ internal static class DroppedLinks
 
     private static IEnumerable<string> SplitLine(string line, Func<string, bool> pathExists)
     {
-        while (line.Contains(','))
+        int start = 0;
+        int comma = line.IndexOf(',');
+        while (comma >= 0)
         {
-            if (!IsUncTarget(line))
+            if (!IsUncTarget(line.AsSpan(start, comma - start)))
             {
-                // A comma can belong to an existing local path or file URI.
-                if (IsExistingPath(line, pathExists) || IsExistingFileUri(line, pathExists)) break;
-                foreach (string entry in line.Split(',', EntryOptions)) yield return entry;
+                // A comma can belong to an existing local path or file URI. Only this
+                // fallback needs the entire remainder, and it finishes processing the line.
+                string remainder = line[start..];
+                if (IsExistingPath(remainder, pathExists) || IsExistingFileUri(remainder, pathExists))
+                    yield return remainder;
+                else
+                    foreach (string entry in remainder.Split(',', EntryOptions)) yield return entry;
                 yield break;
             }
 
             // DragOver runs on the UI thread: never probe a share. For UNC targets a comma
             // stays in the name unless it introduces another explicit path or URI.
-            int separator = FindUncListSeparator(line);
+            int separator = FindUncListSeparator(line, comma, out int nextStart, out comma);
             if (separator < 0) break;
-            yield return line[..separator].TrimEnd();
-            line = line[(separator + 1)..].TrimStart();
+            yield return line.AsSpan(start, separator - start).TrimEnd().ToString();
+            start = nextStart;
         }
-        yield return line;
+        yield return line[start..];
     }
 
-    private static int FindUncListSeparator(string line)
+    private static int FindUncListSeparator(string line, int comma, out int nextStart, out int nextComma)
     {
-        for (int comma = line.IndexOf(','); comma >= 0; comma = line.IndexOf(',', comma + 1))
+        nextStart = line.Length;
+        nextComma = -1;
+        while (comma >= 0)
         {
-            string remainder = line[(comma + 1)..];
-            string next = remainder.TrimStart();
+            int start = comma + 1;
+            nextComma = line.IndexOf(',', start);
+            int end = nextComma < 0 ? line.Length : nextComma;
+            // Inspect only the next fragment, not the rest of the line, even for URI syntax.
+            ReadOnlySpan<char> fragment = line.AsSpan(start, end - start);
+            ReadOnlySpan<char> next = fragment.TrimStart();
             if (IsWindowsDrivePath(next) || IsUncPath(next)
-                || (next.Length < remainder.Length && Path.IsPathFullyQualified(next))
-                || Uri.TryCreate(next, UriKind.Absolute, out Uri? uri) && (!uri.IsFile || HasFileScheme(next)))
+                || (next.Length < fragment.Length && Path.IsPathFullyQualified(next))
+                || HasExplicitUriScheme(next) && Uri.TryCreate(next.ToString(), UriKind.Absolute, out Uri? uri)
+                    && (!uri.IsFile || HasFileScheme(next)))
+            {
+                nextStart = end - next.Length;
                 return comma;
+            }
+            comma = nextComma;
         }
         return -1;
     }
+
+    // Avoid materializing ordinary filename fragments for Uri.TryCreate (which takes a string).
+    private static bool HasExplicitUriScheme(ReadOnlySpan<char> entry) =>
+        !entry.IsEmpty && char.IsAsciiLetter(entry[0]) && entry.IndexOf(':') > 0;
 
     /// <summary>A drop adds links but never moves them: Move could delete the source's text.</summary>
     public static DragDropEffects AcceptedEffect(DragDropEffects requested) =>
@@ -125,12 +146,12 @@ internal static class DroppedLinks
         return IsExistingPath(entry, pathExists);
     }
 
-    private static bool HasFileScheme(string entry) => entry.StartsWith("file:", StringComparison.OrdinalIgnoreCase);
+    private static bool HasFileScheme(ReadOnlySpan<char> entry) => entry.StartsWith("file:", StringComparison.OrdinalIgnoreCase);
 
-    private static bool IsUncTarget(string entry) =>
+    private static bool IsUncTarget(ReadOnlySpan<char> entry) =>
         IsUncPath(entry)
         || HasFileScheme(entry)
-        && Uri.TryCreate(entry, UriKind.Absolute, out Uri? uri) && uri.IsFile
+        && Uri.TryCreate(entry.ToString(), UriKind.Absolute, out Uri? uri) && uri.IsFile
         && (uri.IsUnc || uri.Host.Length > 0 || LocalPath(uri) is { } path && IsUncPath(path));
 
     private static bool IsExistingFileUri(string entry, Func<string, bool> pathExists) =>
@@ -141,11 +162,11 @@ internal static class DroppedLinks
     private static bool IsExistingPath(string entry, Func<string, bool> pathExists) =>
         !IsUncPath(entry) && Path.IsPathRooted(entry) && pathExists(entry);
 
-    private static bool IsUncPath(string entry) =>
+    private static bool IsUncPath(ReadOnlySpan<char> entry) =>
         entry.StartsWith(@"\\", StringComparison.Ordinal)
         || OperatingSystem.IsWindows() && entry.Length >= 2 && (entry[0] is '/' or '\\') && (entry[1] is '/' or '\\');
 
-    private static bool IsWindowsDrivePath(string entry) =>
+    private static bool IsWindowsDrivePath(ReadOnlySpan<char> entry) =>
         entry.Length >= 3 && char.IsAsciiLetter(entry[0]) && entry[1] == ':' && (entry[2] == '\\' || entry[2] == '/');
 
     /// <summary>The local file system path of a dropped item; null when it names none (a relative or empty reference).</summary>

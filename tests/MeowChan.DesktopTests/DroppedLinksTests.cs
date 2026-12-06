@@ -161,6 +161,29 @@ public sealed class DroppedLinksTests
             Assert.Equal(new[] { @"\\server.invalid\share\cat, red.png", @"\\server.invalid\share\dog, blue.png" }, content.Paths);
     }
 
+    [Theory]
+    [InlineData(@"\\server.invalid\share\")]
+    [InlineData("file://server.invalid/share/")]
+    public void LongUncListsDoNotAllocateCopiesOfTheRemainingLine(string prefix)
+    {
+        const int count = 512;
+        string Entry(int index) => $"{prefix}image-{index}, red.png";
+        string text = string.Join(" ,\t", Enumerable.Range(0, count).Select(Entry));
+        _ = DroppedLinks.Classify($"{Entry(0)}, {Entry(1)}", [], NoPathProbe);
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        DroppedContent content = DroppedLinks.Classify(text, [], NoPathProbe);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.Equal(DroppedContentKind.Files, content.Kind);
+        Assert.Equal(count, content.FileCount);
+        if (OperatingSystem.IsWindows())
+            Assert.Equal(Enumerable.Range(0, count).Select(index => $@"\\server.invalid\share\image-{index}, red.png"),
+                content.Paths);
+        // The old outer loop alone copies more than 10 MiB of suffixes for these inputs.
+        Assert.True(allocated < 2 * 1024 * 1024, $"Classifying the UNC list allocated {allocated:N0} bytes.");
+    }
+
     [Fact]
     public void AUrlAfterACommaInAUncUriStillGoesToAdmission()
     {
